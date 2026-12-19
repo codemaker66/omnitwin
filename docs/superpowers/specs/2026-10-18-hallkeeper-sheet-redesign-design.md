@@ -6,9 +6,9 @@ true-size pages; spike code in `spike/`). This document is what to build.
 
 ## Why
 
-Blake, on the old 7 September test sheet: keep it retired "if we are making a
-new one that is far better layed out/more intelligent/not daunting and fits
-out aesthetic". The sheet is the paper (PDF) a Trades Hall hallkeeper sets a
+Blake, on the old 7 September test sheet: keep it retired if a new one is being
+made that is far better laid out, more intelligent, not daunting and fits the
+aesthetic. The sheet is the paper (PDF) a Trades Hall hallkeeper sets a
 room from, served signed-in at `GET /hallkeeper/:configId/sheet`.
 
 What today's renderer (`packages/api/src/services/hallkeeper-pdf-v2.ts`) does

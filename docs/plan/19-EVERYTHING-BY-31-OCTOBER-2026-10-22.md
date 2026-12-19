@@ -15,14 +15,14 @@ Session orchestration (local_04884754) keeps the one-at-a-time merge queue and t
 His answers the same afternoon, after the assessment told him plainly which done-when lines were at risk:
 
 - Scope: **every goal as written** (00–21 at full bar), on top of the invite-only Trades Hall pilot he chose on 16 October.
-- Splats: "you should be able to work out a way to make the splats to the standard we need, but we are also building
-  a new venue grand hall room planner redesign for the placing of the furniture."
-- Compute: "do ultimate research so you don't need to do as many splat trains, ask me for money when you have found
-  a winning formula." No new paid training until a researched formula is evidenced; then the lead asks him.
+- Splats: on 22 October Blake said a way should be worked out to bring the splats to the standard needed, while the
+  new Grand Hall room planner redesign for placing the furniture is also being built.
+- Compute: he asked for thorough research so that fewer splat trainings are needed, and to be asked for money once
+  a winning formula is found. No new paid training until a researched formula is evidenced; then the lead asks him.
 - Switched on for real use by 31 October: hold-reminder emails, AI drafting, finger drag on phones.
 - Payments: Stripe deposits and e-signing built in **test mode**; live only after his Stripe onboarding and
   Trades Hall's terms.
-- Lead: this session. He provides this week: the Railway login and the 45-minute setup sitting, Elaine and a
+- Lead: this session. He provides this week: the Railway login and the 45-minute setup sitting, the venue admin and a
   hallkeeper, physical devices, the BG3 Toolkit and a second-venue contact.
 
 ## 1. What "finished" means
@@ -31,8 +31,8 @@ His answers the same afternoon, after the assessment told him plainly which done
    deployed or accepted. A line that needs Blake's acceptance closes only with his recorded words.
 2. All pilot gates closed (16 October): monitoring and uptime, a restore drill, branch protection, honest claims,
    legal copy matching the product, Clerk polish, venue admins inviting staff, one real event, his acceptance.
-3. Final reviews passed on a frozen candidate (section 7). **The freeze never trims scope** (Blake, 25 October,
-   verbatim: "idk what you mean by freeze, i want you to complete everything now"): Thursday 29 at 18:00 is the
+3. Final reviews passed on a frozen candidate (section 7). **The freeze never trims scope** (Blake, 25 October:
+   he did not know what was meant by a freeze and wanted everything completed now): Thursday 29 at 18:00 is the
    release-candidate cut that Friday's review runs on. Every piece ships live as soon as it passes its own gates,
    before or after the cut; anything that lands after the cut gets a delta review before Saturday's tag. A flag is
    only for a piece that is not yet safe, never a way to drop it.
@@ -99,9 +99,9 @@ cap; L2 (research) is light and runs beside them.
 | Thu 22 | Done: assessment; this plan; API redeployed and verified; lane cards proposed | Done: Railway login |
 | Fri 23 | Lost to the usage stop | — |
 | Sat 24 | Wave A now: Assembly studies re-rendered on the 4090; chrome builder resumes slice 7; L1 starts (sitting first); flaky-test lane starts. Wave B after the 17:00 usage reset: L2 research | The setup sitting (time with orchestration); choose the Assembly direction when the studies land; start the cards |
-| Sun 25 | Clocks go back. Assembly build begins on his choice; L3c (finger drag, graphics-reset recovery) takes the flaky lane's slot once file ownership is agreed with the chrome builder; L6 (AI drafting) can start once the sitting has rotated the key | Invite Elaine and a hallkeeper if not done in the sitting |
+| Sun 25 | Clocks go back. Assembly build begins on his choice; L3c (finger drag, graphics-reset recovery) takes the flaky lane's slot once file ownership is agreed with the chrome builder; L6 (AI drafting) can start once the sitting has rotated the key | Invite the venue admin and a hallkeeper if not done in the sitting |
 | Mon 26 | L1 lands staff invitations; L2's formula and costing to Blake; Assembly behind a flag | Acceptance walk 1, evening (room fixes, front door, tour, chrome so far, the Assembly's first form); the training budget |
-| Tue 27 | L4 and L5 with Trades Hall: timetable walk, a real enquiry, usability run; L9 starts if a slot is free | Elaine and the hallkeeper, 60–90 minutes |
+| Tue 27 | L4 and L5 with Trades Hall: timetable walk, a real enquiry, usability run; L9 starts if a slot is free | The venue admin and the hallkeeper, 60–90 minutes |
 | Wed 28 | Device day: every surface on real iPhones, iPads and an office PC; splat candidate only if training ran Mon–Tue | The devices; the splat look call |
 | Thu 29 | Feature freeze 18:00; the real event run; the wall's night | — |
 | Fri 30 | Final reviews on the frozen candidate; fixes only | Acceptance walk 2; go/no-go |
@@ -117,7 +117,7 @@ L8's second venue and L9 do not all fit four PC lanes in three working days. Run
 1. Railway device login (now; blocks the API redeploy).
 2. The setup sitting (`SETUP-SITTING.md`, in the task's private notes): rotate the Anthropic, ElevenLabs and
    R2 keys; Clerk name, logo, legal URLs, Verify, sign-up mode; GitHub branch protection and a production reviewer;
-   uptime monitors; Railway and Vercel variable pass including VAPID and the AI variables; invite Elaine and a
+   uptime monitors; Railway and Vercel variable pass including VAPID and the AI variables; invite the venue admin and a
    hallkeeper (Friday 23; blocks L1's checks, L4, L6, L9).
 3. The BG3 Toolkit from his Steam account (blocks Goal 11's import gate).
 4. Trades Hall time on Tuesday 27 and the real event (blocks 05, 06, 19).
@@ -145,7 +145,7 @@ L8's second venue and L9 do not all fit four PC lanes in three working days. Run
 - Live production checks of every changed flow, signed out and signed in, web and API on the same commit.
 - The device day's numbers against each goal's targets.
 - The copy and legal read against what the product does.
-- Blake's acceptance walk, recorded verbatim. Go/no-go, then the tag.
+- Blake's acceptance walk, recorded in full outside the repository. Go/no-go, then the tag.
 
 ## 8. Risks and what triggers action
 

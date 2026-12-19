@@ -16,14 +16,24 @@
 # Chromium: the production route pass (e2e/production-live-route-pass.spec.ts,
 # which mutates nothing), and photographs of the front door, a retired address,
 # an unknown address and /pricing signed out, kept for 14 days.
+#
+# It also runs every day at about 05:30 UTC, with the browser pass on, so a
+# broken live page is seen within a day. That run reads the commit the web's
+# newest successful production deployment was built from, so the route pass is
+# the spec the live pages were built with, and it says when that commit is not
+# the default branch's head. A red scheduled run is the signal; nothing waits
+# on it, and it changes nothing a dispatched receipt would not.
 
 name: Production receipt
 
 on:
+  # GitHub may start a scheduled run some minutes late.
+  schedule:
+    - cron: "30 5 * * *"
   workflow_dispatch:
     inputs:
       sha:
-        description: Full commit SHA expected in production. Empty means the head of the chosen branch.
+        description: Full commit SHA expected in production, or "deployed" for the commit of the web's newest successful production deployment. Empty means the head of the chosen branch.
         required: false
         default: ""
       routes:
@@ -53,8 +63,62 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  choose:
+    name: Choose the commit
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      sha: ${{ steps.choose.outputs.sha }}
+    steps:
+      - name: Choose the commit this receipt reads
+        id: choose
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          # A scheduled run has no inputs: it reads the deployed commit.
+          ASKED: ${{ github.event_name == 'schedule' && 'deployed' || inputs.sha }}
+          BRANCH_HEAD: ${{ github.sha }}
+          API: https://api.venviewer.com
+        run: |
+          set -euo pipefail
+          note() { printf '%s\n' "$*" | tee -a "$GITHUB_STEP_SUMMARY"; }
+          if [[ "$ASKED" != "deployed" ]]; then
+            echo "sha=${ASKED:-$BRANCH_HEAD}" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # The newest production deployment of the web whose latest status is
+          # success. The API's own build can be older: Railway rebuilds it only
+          # when a file it is built from changes.
+          web=""
+          # A failed read gives no deployment, and the branch head is read instead.
+          while IFS=$'\t' read -r id sha; do
+            [[ "$id" =~ ^[0-9]+$ && "$sha" =~ ^[0-9a-f]{40}$ ]] || continue
+            state=$(gh api "repos/$REPOSITORY/deployments/$id/statuses?per_page=1" --jq '.[0].state // ""' 2>/dev/null || true)
+            if [[ "$state" == "success" ]]; then web=$sha; break; fi
+          done < <(gh api "repos/$REPOSITORY/deployments?environment=Production&per_page=10" \
+            --jq '.[] | select(.creator.login == "vercel[bot]") | [.id, .sha] | @tsv')
+          api=$(curl -fsS --max-time 20 "$API/health/version" | jq -r '.gitSha // empty' 2>/dev/null || true)
+          note "## The commit this receipt reads"
+          note "- the web's newest successful production deployment: \`${web:-none found}\`"
+          note "- the API's running build: \`${api:-no answer}\`"
+          note "- the head of \`$GITHUB_REF_NAME\`: \`$BRANCH_HEAD\`"
+          if [[ "$web" =~ ^[0-9a-f]{40}$ ]]; then
+            chosen=$web
+            note "- read: the web's deployed commit"
+          else
+            chosen=$BRANCH_HEAD
+            echo "::warning::No successful production deployment of the web was found, so the receipt reads the head of $GITHUB_REF_NAME."
+            note "- read: the head of \`$GITHUB_REF_NAME\`, because no successful production deployment of the web was found"
+          fi
+          if [[ "$chosen" != "$BRANCH_HEAD" ]]; then
+            note "- the commit read is not the head of \`$GITHUB_REF_NAME\`: a red result is about the deployed commit"
+          fi
+          note ""
+          echo "sha=$chosen" >> "$GITHUB_OUTPUT"
+
   receipt:
     name: Read production
+    needs: choose
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -62,10 +126,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           REPOSITORY: ${{ github.repository }}
-          EXPECTED_SHA: ${{ inputs.sha || github.sha }}
+          EXPECTED_SHA: ${{ needs.choose.outputs.sha }}
           ROUTE_CHECKS: ${{ inputs.routes }}
           WEB_ROUTE_CHECKS: ${{ inputs.web-routes }}
-          WAIT_MINUTES: ${{ inputs.wait-minutes }}
+          # A scheduled run reads the build that is running now, without waiting.
+          WAIT_MINUTES: ${{ inputs.wait-minutes || '0' }}
           API: https://api.venviewer.com
           WEB: https://venviewer.com
         run: |
@@ -195,7 +260,8 @@ jobs:
 
   browser:
     name: Public pages in a browser
-    if: ${{ inputs.browser == 'true' }}
+    needs: choose
+    if: ${{ github.event_name == 'schedule' || inputs.browser == 'true' }}
     # Pinned with ci.yml's e2e: Playwright 1.59.1 cannot install Chromium on Ubuntu 26.04 (ubuntu-latest).
     runs-on: ubuntu-24.04
     timeout-minutes: 25
@@ -203,7 +269,7 @@ jobs:
       - name: Checkout the commit
         uses: actions/checkout@v5
         with:
-          ref: ${{ inputs.sha || github.sha }}
+          ref: ${{ needs.choose.outputs.sha }}
 
       - name: Install pnpm
         uses: pnpm/action-setup@v4.4.0

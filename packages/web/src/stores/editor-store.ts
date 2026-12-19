@@ -87,13 +87,14 @@ import { useLightingRigStore } from "./lighting-rig-store.js";
 import { useActionLogStore } from "./action-log-store.js";
 import { createActionEmitter } from "../lib/action-log.js";
 import { plannerActionContext } from "./planner-action-log.js";
-import { flushActionLog } from "./action-log-sync.js";
+import { endActionLogRetries, flushActionLog } from "./action-log-sync.js";
 import { postActionBatch } from "../api/action-log.js";
 import { isLayoutTimelineMutationLocked, onLayoutTimelineMutationLockChange } from "../lib/layout-timeline-preview-lock.js";
 import { createOneShotHandoff } from "../lib/one-shot-handoff.js";
 import { changedBetween, locallyModifiedIds, rebaseOntoServer } from "../lib/layout-live/live-document.js";
 import { matchSavedLayout, serverHoldsLayout } from "../lib/saved-layout-content.js";
 import { openLayoutEventKind } from "../lib/event-kind-record.js";
+import { cutToLength } from "../lib/whole-characters.js";
 
 // ---------------------------------------------------------------------------
 // Editor object — local representation with numeric transforms
@@ -176,11 +177,11 @@ export function placedObjectToEditor(p: PlacedObject): EditorObject {
     tableSetting,
     chairStyle:
       typeof meta.chairStyle === "string" && meta.chairStyle.trim().length > 0
-        ? meta.chairStyle.trim().slice(0, 40)
+        ? cutToLength(meta.chairStyle.trim(), 40)
         : null,
     centerpiece:
       typeof meta.centerpiece === "string" && meta.centerpiece.trim().length > 0
-        ? meta.centerpiece.trim().slice(0, 80)
+        ? cutToLength(meta.centerpiece.trim(), 80)
         : null,
     groupId: typeof meta.groupId === "string" ? meta.groupId : null,
     notes: typeof meta.notes === "string" ? meta.notes : "",
@@ -712,6 +713,17 @@ export function beginActionLogForConfig(configId: string): void {
  *  drops late acks after a config switch — safe on every boundary. */
 function flushActionLogToServer(revision: number): void {
   void flushActionLog({ revision, post: postActionBatch });
+}
+
+/**
+ * The person whose changes these are has gone from this page, or another has
+ * come: the change record lets go of what it holds for them. The entries set
+ * aside are whole actions, with any note a person wrote in them, and a failed
+ * upload waiting to be tried again would go out in the next person's session.
+ */
+function letChangeRecordGo(): void {
+  useActionLogStore.getState().forgetSetAside();
+  endActionLogRetries();
 }
 
 let interactionEpoch = 0;
@@ -1578,6 +1590,12 @@ export const useEditorStore = create<EditorStore>()(withSaveFacts((set, get) => 
       history: recordedHistory(s.history, s.selectedObjectId, s.objects, after) ?? s.history,
     });
     notifyLocalChange(s.objects, after);
+    // The 2D plan moves a piece with this action. The bridge copies the change
+    // to the scene with its sync guard set, so its scene subscription never
+    // schedules the save: ask for it here, as the notes below do, or the move
+    // sits unsaved until a 3D gesture (T-856). A move made inside a pointer
+    // gesture is asked for once, when the gesture ends (endHistoryGesture).
+    if (!gestureOwnsCurrentDocument()) requestAutosave();
   },
 
   moveObjectsByDelta: (ids, dx, dz) => {
@@ -1596,6 +1614,8 @@ export const useEditorStore = create<EditorStore>()(withSaveFacts((set, get) => 
       history: recordedHistory(s.history, s.selectedObjectId, s.objects, after) ?? s.history,
     });
     notifyLocalChange(s.objects, after);
+    // The 2D plan moves a table with its chairs this way: the same ask (T-856).
+    if (!gestureOwnsCurrentDocument()) requestAutosave();
   },
 
   setObjectNotes: (objectId, notes) => {
@@ -1619,7 +1639,7 @@ export const useEditorStore = create<EditorStore>()(withSaveFacts((set, get) => 
     const s = get();
     const normalize = (value: string | null, max: number): string | null => {
       const trimmed = (value ?? "").trim();
-      return trimmed.length === 0 ? null : trimmed.slice(0, max);
+      return trimmed.length === 0 ? null : cutToLength(trimmed, max);
     };
     const after = s.objects.map((o) => {
       if (o.id !== objectId) return o;
@@ -2356,6 +2376,11 @@ async function saveDocument(
   // Deliberately before the revision guard below: the local gesture
   // happened regardless of whether this save can proceed.
   actionEmitter.flush(get().history);
+  // The log has closed that step, so the undo timeline closes it too. A
+  // continuous edit that goes on after this save (a 2D drag held still for a
+  // moment) then starts a new step, which the log records.
+  // Joined to the sealed step, the rest of the move would never reach it.
+  interactionEpoch++;
   if (configRevision === null) {
     set({
       saveError: "Cannot save because the layout revision is missing. Reload the layout and try again.",
@@ -2965,6 +2990,12 @@ if (useEditorStore.getState().isOnline !== readOnlineStatus()) {
   useEditorStore.setState({ isOnline: readOnlineStatus() });
 }
 
+// A sign-out, a session that ends, or someone else signing in on this page.
+// The same person confirmed again, or with a changed role, is neither.
+useAuthStore.subscribe((state, previous) => {
+  if (state.user?.id !== previous.user?.id) letChangeRecordGo();
+});
+
 // A phase preview opening or closing changes why the layout is view-only.
 onLayoutTimelineMutationLockChange(() => {
   useEditorStore.setState({});
@@ -2983,7 +3014,10 @@ export function onPlannerDraftStorageChange(event: Pick<StorageEvent, "key" | "n
     // Another tab is signing this person out and forgetting their drafts:
     // this tab keeps none of theirs here for the rest of this sign-in.
     const user = useAuthStore.getState().user;
-    if (user?.id === signingOut) signedOutUser = user;
+    if (user?.id === signingOut) {
+      signedOutUser = user;
+      letChangeRecordGo();
+    }
     return;
   }
   const state = useEditorStore.getState();
