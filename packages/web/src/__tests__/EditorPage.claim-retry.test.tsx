@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { Suspense, type ReactNode } from "react";
-import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { Suspense, useEffect, type ReactNode } from "react";
+import { MemoryRouter, Route, Routes, useNavigate } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "../api/client.js";
 import type { Configuration } from "../api/configurations.js";
@@ -96,10 +96,22 @@ function track(configId: string): void {
   localStorage.setItem("omnitwin_my_configs", JSON.stringify([{ configId, createdAt: "2026-11-10T10:00:00.000Z", claimSecret: secretFor(configId) }]));
 }
 
+/** Moves the page to another address, as a link followed inside the app does. */
+let go: (to: string) => void = () => undefined;
+function Navigator(): null {
+  const navigate = useNavigate();
+  useEffect(() => {
+    go = (to) => { void navigate(to); };
+    return () => { go = () => undefined; };
+  }, [navigate]);
+  return null;
+}
+
 function renderPlanner(entry: string): void {
   const page = <Suspense fallback={<p>Loading</p>}><PlannerAuthBoundary><EditorPage /></PlannerAuthBoundary></Suspense>;
   render(
     <MemoryRouter initialEntries={[entry]}>
+      <Navigator />
       <Routes>
         <Route path="/plan" element={page} />
         <Route path="/plan/:code" element={page} />
@@ -131,17 +143,17 @@ function claimAnswers(...answers: readonly (Error | "claimed")[]): void {
   });
 }
 
-/** A signed-in guest's own draft, opened at its address, whose first claim failed as `first`. */
 /** The arrival's curtain goes, as it does once the room is drawn. */
 function curtainLifts(): void {
   act(() => { usePlannerArrivalStore.getState().dismissImmediately(); });
 }
 
+/** A signed-in guest's own draft, opened at its address, whose first claim failed as `first`. */
 async function openWithFailedClaim(first: Error, lift = true): Promise<void> {
   useAuthStore.getState().setUser(client);
   track("draft-1");
   configApi.getConfig.mockRejectedValue(REFUSED);
-  configApi.getPublicConfig.mockResolvedValue(draft("draft-1"));
+  configApi.getPublicConfig.mockImplementation((id) => Promise.resolve(draft(id)));
   claimAnswers(first, "claimed");
   renderPlanner("/plan/draft-1");
   await plannerOpenOn("draft-1");
@@ -310,7 +322,12 @@ describe("a signed-in guest whose plan did not reach their account", () => {
 
   it("asks nothing for the plan once another layout is open in its place", async () => {
     await openWithFailedClaim(NO_CONNECTION);
-    act(() => { useEditorStore.setState({ configId: "draft-2" }); });
+    // The same page, moved to another plan's address, with that plan open and
+    // the page listening again: from here it would ask for a claim still standing.
+    act(() => { go("/plan/draft-2"); });
+    await plannerOpenOn("draft-2");
+    await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 0); }); });
+    curtainLifts();
     lineBack();
     showPageAgain();
     expect(configApi.claimConfig).not.toHaveBeenCalledWith("draft-2", expect.anything());
