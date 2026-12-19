@@ -588,11 +588,11 @@ export function latestVersionWords(version: number): string {
 }
 
 /** What a section below last read is due on it, and under which read of the records. The contract's
- *  also names the versions it shows signed. */
+ *  also says the number of the latest version it shows (null when it shows none). */
 export interface SectionDue<T> {
   readonly due: T | null;
   readonly read: number;
-  readonly signed?: readonly string[];
+  readonly latest?: number | null;
 }
 
 /**
@@ -603,20 +603,21 @@ export interface SectionDue<T> {
  * deposit asked for since) is said, and only nothing due takes a reason away.
  * A section not yet read again leaves the reason as the API gave it.
  *
- * The contract's reason goes only when the section shows a signature on the
- * very version the refusal named (`unsignedVersion`): a latest version the
- * section cannot show (its stored document unreadable) is still unsigned.
+ * The contract's reason goes only when the section shows the version the
+ * refusal named (`refusedVersion`, its number) or a newer one, signed: a
+ * refused version the section cannot show (its stored document unreadable,
+ * so an older one shows as the latest) is still unsigned.
  */
 export function dueStillStanding(
   due: AcceptedDue,
   since: number,
   deposit: SectionDue<DepositDue> | null,
   contract: SectionDue<"unsigned"> | null,
-  unsignedVersion?: string,
+  refusedVersion?: number,
 ): AcceptedDue {
   const depositNow = deposit !== null && deposit.read >= since ? deposit.due : due.deposit;
   let contractNow = contract !== null && contract.read >= since ? contract.due : due.contract;
-  if (contractNow === null && due.contract === "unsigned" && unsignedVersion !== undefined && !(contract?.signed ?? []).includes(unsignedVersion)) {
+  if (contractNow === null && due.contract === "unsigned" && refusedVersion !== undefined && (contract?.latest ?? 0) < refusedVersion) {
     contractNow = "unsigned";
   }
   return { deposit: depositNow, contract: contractNow };

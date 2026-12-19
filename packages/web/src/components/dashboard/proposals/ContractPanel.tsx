@@ -37,14 +37,14 @@ export function contractSignatureWords(version: StaffContractVersion, readOnly =
 /**
  * `readKey`: a change reads the contract again, keeping what is on screen
  * meanwhile. `onDue`: told after each read whether the latest version is still
- * to be signed, with the `readKey` that read was asked under and the versions
- * it shows signed.
+ * to be signed, with the `readKey` that read was asked under and the number
+ * of the latest version it shows.
  */
 export function ContractPanel({ proposal, readOnly = false, readKey = 0, onDue }: {
   readonly proposal: DeskProposal;
   readonly readOnly?: boolean;
   readonly readKey?: number;
-  readonly onDue?: (due: "unsigned" | null, read: number, signed: readonly string[]) => void;
+  readonly onDue?: (due: "unsigned" | null, read: number, latest: number | null) => void;
 }): ReactElement {
   const headingId = useId();
   const [load, setLoad] = useState<Load>({ kind: "loading" });
@@ -64,8 +64,7 @@ export function ContractPanel({ proposal, readOnly = false, readKey = 0, onDue }
     if (load.kind !== "ready" || onDue === undefined) return;
     // Only the latest version can be signed; an earlier one left unsigned is never owed.
     const latest = load.view.versions[0] ?? null;
-    onDue(latest !== null && latest.signature === null ? "unsigned" : null, load.read,
-      load.view.versions.filter((version) => version.signature !== null).map((version) => version.id));
+    onDue(latest !== null && latest.signature === null ? "unsigned" : null, load.read, latest?.version ?? null);
   }, [load, onDue]);
 
   return (

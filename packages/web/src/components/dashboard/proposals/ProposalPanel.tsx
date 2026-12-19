@@ -63,6 +63,8 @@ export interface ProposalFailure {
   /** The contract version that refusal named as unsigned: named back, it
    *  archives without the signature when nothing else is due. */
   readonly unsignedVersion?: string;
+  /** That version's number. */
+  readonly unsignedNumber?: number;
   /** That version's number when it was prepared since the second step was
    *  offered: said before the step is offered again. */
   readonly preparedSince?: number;
@@ -202,8 +204,8 @@ export function ProposalPanel(props: ProposalPanelProps): ReactElement {
   const onDepositDue = useCallback((due: DepositDue | null, read: number): void => {
     setDepositRead((current) => current?.due === due && current.read === read ? current : { due, read });
   }, []);
-  const onContractDue = useCallback((due: "unsigned" | null, read: number, signed: readonly string[]): void => {
-    setContractRead((current) => current?.due === due && current.read === read && current.signed?.join() === signed.join() ? current : { due, read, signed });
+  const onContractDue = useCallback((due: "unsigned" | null, read: number, latest: number | null): void => {
+    setContractRead((current) => current?.due === due && current.read === read && current.latest === latest ? current : { due, read, latest });
   }, []);
 
   // Words written in a composer the proposal then moves on from (a version
@@ -461,7 +463,7 @@ function NextStep({ proposal, shareUrl, working, failure, onMakeLink, onTransiti
   const canLink = LINKABLE.includes(proposal.status) && proposal.currentVersion >= 1;
   const busy = working !== null || templateWork;
   // The reasons a refusal gave that still stand, or null when none is left to say.
-  const standingDue = failure?.where === "step" && failure.due !== undefined ? dueStillStanding(failure.due, recordsRead, depositRead, contractRead, failure.unsignedVersion) : null;
+  const standingDue = failure?.where === "step" && failure.due !== undefined ? dueStillStanding(failure.due, recordsRead, depositRead, contractRead, failure.unsignedNumber) : null;
   const standing = standingDue !== null && dueSentences(standingDue).length > 0 ? standingDue : null;
   // Refused for the signature alone (a deposit due has no way past): the
   // version to name in archiving without it. The control stays while it works.

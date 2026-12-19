@@ -129,9 +129,9 @@ describe("what the contract tells the next step", () => {
     const replacing: StaffContractVersion = { ...SIGNED, id: "0e2d1c3b-4f5a-4b6c-9d7e-8f9a0b1c2d3e", version: 2 };
     mockGet.mockResolvedValueOnce(view([VERSION])).mockResolvedValue(view([replacing, VERSION]));
     const { rerender } = render(<ContractPanel proposal={PROPOSAL} readKey={2} onDue={told} />);
-    await waitFor(() => { expect(told).toHaveBeenLastCalledWith("unsigned", 2, []); });
+    await waitFor(() => { expect(told).toHaveBeenLastCalledWith("unsigned", 2, 1); });
     // Version 2 replaced the unsigned version 1 and was signed: nothing is owed.
     rerender(<ContractPanel proposal={PROPOSAL} readKey={3} onDue={told} />);
-    await waitFor(() => { expect(told).toHaveBeenLastCalledWith(null, 3, [replacing.id]); });
+    await waitFor(() => { expect(told).toHaveBeenLastCalledWith(null, 3, 2); });
   });
 });
