@@ -177,7 +177,7 @@ describe("Event details saved while it was changed elsewhere (T-935)", () => {
     patchMock.mockRejectedValueOnce(collision(["specialInstructions"]))
       .mockRejectedValueOnce(collision(["specialInstructions"]))
       .mockRejectedValueOnce(collision(["specialInstructions"], second));
-    await openAndType();
+    const text = await openAndType();
     const press = async (name: string, saves: number): Promise<void> => {
       fireEvent.click(within(footer()).getByRole("button", { name }));
       await waitFor(() => { expect(patchMock).toHaveBeenCalledTimes(saves); });
@@ -195,6 +195,10 @@ describe("Event details saved while it was changed elsewhere (T-935)", () => {
     expect(sent(4).over).toEqual(second);
     expect(sent(4).base).toEqual(OPENED);
     await within(footer()).findByText(/^Saved at /u);
+    // Settled: typing on does not bring the notice back.
+    fireEvent.change(text, { target: { value: "Piper arrives at 18:40, then speeches" } });
+    expect(within(footer()).getByText("Unsaved changes")).toBeTruthy();
+    expect(within(footer()).queryByRole("alert")).toBeNull();
   });
 
   it("holds saving over the collision, as it holds Save, while the day-of contact has no name", async () => {
