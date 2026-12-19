@@ -8,10 +8,12 @@ import { createDbConnection, type DatabaseConnection } from "../db/client.js";
 import * as schema from "../db/schema.js";
 import { registerConnectionBudget } from "../middleware/connection-budget.js";
 import { registerErrorNormalizer } from "../middleware/error-normalizer.js";
+import { competitorWatchRoutes } from "../routes/competitor-watch.js";
 import { configurationReviewRoutes } from "../routes/configuration-reviews.js";
 import { enquiryRoutes } from "../routes/enquiries.js";
 import { threadRoutes } from "../routes/conversations.js";
 import { eventRoutes } from "../routes/events.js";
+import { proposalTemplateRoutes } from "../routes/proposal-templates.js";
 import { publicEnquiryRoutes } from "../routes/public-enquiries.js";
 import { referencePhotoRoutes } from "../routes/reference-photos.js";
 import { requestRoutes } from "../routes/requests.js";
@@ -116,6 +118,8 @@ describe.skipIf(target === undefined)("a move's notices while every database con
     await server.register(referencePhotoRoutes, { db: connection.db, prefix: "/loadouts/:loadoutId/photos" });
     await server.register(threadRoutes, { db: connection.db, prefix: "/threads" });
     await server.register(rotaRoutes, { db: connection.db, prefix: "/venues/:venueId/rota" });
+    await server.register(competitorWatchRoutes, { db: connection.db, prefix: "/venues/:venueId/competitor-watch" });
+    await server.register(proposalTemplateRoutes, { db: connection.db, prefix: "/venues/:venueId/proposal-templates" });
     await server.ready();
   }, 60_000);
 
@@ -507,6 +511,42 @@ describe.skipIf(target === undefined)("a move's notices while every database con
     }), 201);
     const stored = await drizzle(fixturePool, { schema }).select({ id: schema.staffMembers.id }).from(schema.staffMembers)
       .where(eq(schema.staffMembers.venueId, f.venueId));
+    expect(stored).toHaveLength(1);
+  }, 60_000);
+
+  it("a competitor's price recorded while every connection is in use is answered 201 with the watch, and is recorded once", async () => {
+    const f = await fixture();
+    commit.atWriteOutsideATransaction = true;
+    const fixtures = drizzle(fixturePool, { schema });
+    const competitorId = randomUUID();
+    await fixtures.insert(schema.competitorVenues).values({
+      id: competitorId, venueId: f.venueId, name: "TEST ONLY rival", tier: "primary", reason: "The same buyer.", reviewDueOn: "2027-12-01",
+    });
+    const response = await storedWhileEveryConnectionIsInUse(() => server.inject({
+      method: "POST", url: `/venues/${f.venueId}/competitor-watch/${competitorId}/captures`, headers: { authorization: token(f, "admin") },
+      payload: {
+        sourceUrl: "https://files.example.org/prices.pdf", sourceKind: "brochure", seenOn: "2026-12-01", packageName: "TEST ONLY package",
+        amountMinor: 13_000, priceBasis: "per_head", guests: 150, priceYear: 2027, includes: [], includesNote: null, vat: "not_stated",
+        evidenceFileId: null, note: null, supersedesId: null,
+      },
+    }), 201);
+    const answer = response.json<{ data: { id: string; watch: { competitors: { captures: { id: string }[] }[] } } }>().data;
+    expect(answer.watch.competitors.flatMap((each) => each.captures.map((capture) => capture.id))).toEqual([answer.id]);
+    const stored = await fixtures.select({ id: schema.competitorPriceCaptures.id }).from(schema.competitorPriceCaptures)
+      .where(eq(schema.competitorPriceCaptures.competitorId, competitorId));
+    expect(stored).toHaveLength(1);
+  }, 60_000);
+
+  it("a proposal template kept while every connection is in use is answered 201 as it reads, never refused as a name already taken", async () => {
+    const f = await fixture();
+    commit.atWriteOutsideATransaction = true;
+    const response = await storedWhileEveryConnectionIsInUse(() => server.inject({
+      method: "POST", url: `/venues/${f.venueId}/proposal-templates`, headers: { authorization: token(f, "admin") },
+      payload: { name: "TEST ONLY template", spaceId: null, occasion: null, message: "Thank you for thinking of us.", lines: [] },
+    }), 201);
+    expect(response.json<{ data: { name: string } }>().data.name).toBe("TEST ONLY template");
+    const stored = await drizzle(fixturePool, { schema }).select({ id: schema.proposalTemplates.id }).from(schema.proposalTemplates)
+      .where(eq(schema.proposalTemplates.venueId, f.venueId));
     expect(stored).toHaveLength(1);
   }, 60_000);
 
