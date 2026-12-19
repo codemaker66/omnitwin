@@ -1,21 +1,45 @@
 #!/usr/bin/env bash
-# The judge's sorting, on master's planner (e2ff4b4a6, the base: its store, device copy, saved-layout reading, API client and live room): fifty-four chosen sessions told whole (every act each person made, what the
-# judge took it to be, and every revision stored with what it changed); the twenty thousand sessions counted by what
-# each unexplained save repeats; a thousand of the kept-work order, each failing one told whole. Every step is read,
-# not passed. Each step has a limit; together well under 40 minutes.
+# The When ribbon, its questions on a line at the ribbon's free edge and its foot one row: chain 3, the route's
+# PostgreSQL suite and the room-delete suite on the job's own database (both exit 0), the rest of the planted
+# faults, each against the cases named for it (each exits 1 as the lane's message says), and three faults in Chromium.
 set -u
 . .audit-lab/lib.sh
-BEFORE=5e32b2f7ab3df013971938d97355d0ded17054d7
-MASTER=e2ff4b4a68cc3e7fe152ffec45f3ed8a40b5d942
-WEB=packages/web/src
-PLANNER_ON_MASTER="$WEB/stores/editor-store.ts $WEB/lib/saved-layout-content.ts $WEB/lib/anonymous-planner-draft.ts $WEB/api/configurations.ts $WEB/lib/layout-live/live-document.ts $WEB/lib/layout-live/live-client.ts"
-SESSIONS=src/lib/layout-live/__tests__/piece-identity-sessions.test.ts
-CHOSEN="589 own ground,1101 one grid,1211 one grid,1539 own ground,1717 one grid,2502 one grid,2711 own ground,3063 one grid,3134 one grid,3324 one grid,3328 own ground,4874 own ground,5126 one grid,5187 own ground,6012 one grid,6433 one grid,6749 own ground,7073 own ground,7179 one grid,7331 own ground,7757 own ground,8124 own ground,8547 one grid,8580 own ground,9219 one grid,9421 own ground,4310 own ground,4346 own ground,6086 own ground,6119 one grid,9046 one grid,9568 own ground,9970 one grid,29 own ground,2629 one grid,74 own ground,122 own ground,157 one grid,189 one grid,201 one grid,212 own ground,231 own ground,265 own ground,269 own ground,280 own ground,161 one grid,191 one grid,298 own ground,300 own ground,408 own ground,695 own ground,742 one grid,767 one grid,946 one grid"
-mkdir -p "$LAB_OUT/notes"
-lab_note "master's planner (e2ff4b4a6, the base: its store, device copy, saved-layout reading, API client and live room): every step is read for its stories and counts"
-lab_old "$MASTER" $PLANNER_ON_MASTER
-lab_step chosen-sessions-told - packages/web env LAB_VARIANT=chosen-master LAB_SEEDS="$CHOSEN" LAB_STORIES=100 LAB_HELD_SESSIONS=1 LAB_KEPT_SESSIONS=1 timeout 600 npx vitest run --reporter=verbose "$SESSIONS" -t "answers are lost"
-lab_old "$MASTER" $PLANNER_ON_MASTER
-lab_step sessions-counted-by-repeat - packages/web env LAB_VARIANT=wide-master LAB_SESSIONS=10000 LAB_STORIES=0 LAB_HELD_SESSIONS=1 LAB_KEPT_SESSIONS=1 timeout 900 npx vitest run --reporter=verbose "$SESSIONS" -t "answers are lost"
-lab_old "$MASTER" $PLANNER_ON_MASTER
-lab_step kept-sessions-told - packages/web env LAB_VARIANT=kept-master LAB_SESSIONS=1 LAB_HELD_SESSIONS=1 LAB_KEPT_SESSIONS=1000 timeout 600 npx vitest run --reporter=verbose "$SESSIONS" -t "kept work"
+D=src/components/editor/cockpit/__tests__
+CASES=$D/WhenRibbon.test.tsx
+MODEL=$D/when-ribbon-model.test.ts
+PLAN=$D/when-ribbon-plan.test.ts
+SHEET=$D/when-ribbon-sheet-doors.test.ts
+lab_step postgres-phase-moves - packages/api npx vitest run src/__tests__/event-phase-moves-postgres.test.ts
+lab_step postgres-room-delete-writers - packages/api npx vitest run src/__tests__/room-delete-writers-postgres.test.ts
+
+lab_step fault-live-alone-drawn-doors-component live-alone-stores-drawn-doors packages/web npx vitest run $CASES -t "moving only Live where Doors is only drawn sends nothing"
+lab_step fault-live-alone-drawn-doors-left-behind live-alone-stores-drawn-doors packages/web npx vitest run $CASES -t "an arrival its booking has left behind"
+lab_step fault-live-alone-drawn-doors-model live-alone-stores-drawn-doors packages/web npx vitest run $MODEL -t "moving Live alone where Doors is only drawn plans nothing"
+lab_step fault-live-alone-drawn-doors-plan live-alone-stores-drawn-doors packages/web timeout -k 15 900 npx vitest run $PLAN -t "never stores a Doors time nobody set"
+lab_step fault-live-alone-drawn-doors-sheet live-alone-stores-drawn-doors packages/web timeout -k 15 300 npx vitest run $SHEET
+lab_step fault-doors-set-ignored-component doors-set-at-the-time-shown-ignored packages/web npx vitest run $CASES -t "stores one arrival, from Doors as shown"
+lab_step fault-doors-set-ignored-plan doors-set-at-the-time-shown-ignored packages/web timeout -k 15 900 npx vitest run $PLAN -t "plans nothing and names Doors as drawn, often"
+lab_step fault-doors-set-ignored-model doors-set-at-the-time-shown-ignored packages/web npx vitest run $MODEL -t "Live alone writes one arrival from Doors as shown"
+lab_step fault-doors-move-not-counted doors-move-not-counted-as-set packages/web npx vitest run $CASES -t "moving Doors answers the line"
+lab_step fault-live-refused-everywhere-plan live-alone-refused-everywhere packages/web timeout -k 15 900 npx vitest run $PLAN -t "never stores a Doors time nobody set"
+lab_step fault-live-refused-everywhere-component live-alone-refused-everywhere packages/web npx vitest run $CASES -t "moving only Live where the arrival is saved at Doors"
+lab_step fault-live-refused-everywhere-model live-alone-refused-everywhere packages/web npx vitest run $MODEL -t "Live alone writes it from that start"
+
+# The ribbon in Chromium with three faults planted (the stage as in chain 4).
+. .audit-lab/browser-steps.sh
+lab_step browser-setup - . bash .audit-lab/browser-setup.sh
+# The arrangement as on the head two pushes back (the questions first in a wrapping foot, the open box as wide as its
+# words): exits 1. The confirmed booking fails at all four widths, the strip moving when the line opens; the
+# provisional one at least at 1280, 1366 and 1536.
+stage
+lab_step browser-questions-in-the-foot-as-before questions-in-the-foot-as-before . env RIBBON_STILLS=questions-in-the-foot-as-before bash .audit-lab/browser-run.sh questions-in-the-foot-as-before $SPEC -g "moved with the mouse|provisional booking:"
+outcomes questions-in-the-foot-as-before
+# The foot wrapping again: exits 1, the foot at rest more than one row at all four widths (at 1920 px the provisional
+# booking's).
+stage
+lab_step browser-foot-wraps-again foot-wraps-again . env RIBBON_STILLS=foot-wraps-again bash .audit-lab/browser-run.sh foot-wraps-again $SPEC -g "the foot is one row"
+outcomes foot-wraps-again
+# The foot growing to the working mark: exits 1, at all four widths "undo on offer: the strip moved 8 px".
+stage
+lab_step browser-foot-grows-with-its-work foot-grows-with-its-work . env RIBBON_STILLS=foot-grows-with-its-work bash .audit-lab/browser-run.sh foot-grows-with-its-work $SPEC -g "provisional booking:"
+outcomes foot-grows-with-its-work

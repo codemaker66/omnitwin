@@ -1,0 +1,357 @@
+{
+  "live-alone-stores-drawn-doors": {
+    "what": "moving Live alone where Doors is only drawn writes the guests' arrival from the drawn Doors again",
+    "edits": [
+      {
+        "file": "packages/web/src/components/editor/cockpit/when-ribbon-model.ts",
+        "from": "  if (arrival !== undefined && !doorsSet) {\n",
+        "to": "  if (arrival === null && !doorsSet) {\n"
+      }
+    ]
+  },
+  "doors-set-at-the-time-shown-ignored": {
+    "what": "the line's control does not count as setting Doors, so pressing it asks again and saves nothing",
+    "edits": [
+      {
+        "file": "packages/web/src/components/editor/cockpit/when-ribbon-model.ts",
+        "from": "  const doorsSet = options.doorsSet === true || moved.doorsMs !== shown.doorsMs;\n",
+        "to": "  const doorsSet = moved.doorsMs !== shown.doorsMs;\n"
+      }
+    ]
+  },
+  "doors-move-not-counted-as-set": {
+    "what": "a Doors move is not taken as setting Doors, so moving Doors asks for Doors again",
+    "edits": [
+      {
+        "file": "packages/web/src/components/editor/cockpit/when-ribbon-model.ts",
+        "from": "  const doorsSet = options.doorsSet === true || moved.doorsMs !== shown.doorsMs;\n",
+        "to": "  const doorsSet = options.doorsSet === true;\n"
+      }
+    ]
+  },
+  "live-alone-refused-everywhere": {
+    "what": "Live alone is refused even where the event holds the arrival starting at Doors",
+    "edits": [
+      {
+        "file": "packages/web/src/components/editor/cockpit/when-ribbon-model.ts",
+        "from": "    if (startMs !== heldArrivalStart(phases, arrival)) return { writes: [], doorsUnset: startMs };\n",
+        "to": "    return { writes: [], doorsUnset: startMs };\n"
+      }
+    ]
+  },
+  "doors-line-never-shown": {
+    "what": "the line that asks for Doors never shows: Live alone stays on the markers with no word, a dead end",
+    "edits": [
+      {
+        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+        "from": "        setDoorsAsked(next);\n",
+        "to": ""
+      }
+    ]
+  },
+  "doors-line-not-spoken": {
+    "what": "the line that asks for Doors is not given to the spoken line",
+    "edits": [
+      {
+        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+        "from": "        setAnnouncement(RIBBON_COPY.doorsFirst);\n",
+        "to": ""
+      }
+    ]
+  },
+  "doors-control-saves-the-drawn-live": {
+    "what": "the line's control saves the markers as drawn, losing the Live the person asked for",
+    "edits": [
+      {
+        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+        "from": "    saveHandles(draft, true);\n",
+        "to": "    saveHandles(savedHandles ?? draft, true);\n"
+      }
+    ]
+  },
+  "leave-it-keeps-the-live-asked": {
+    "what": "Leave it closes the line but leaves Live where it was moved",
+    "edits": [
+      {
+        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+        "from": "  const leaveDoors = useCallback((fromKeys: boolean) => {\n    setDoorsAsked(null);\n    setHandleDraftBoth(null);\n",
+        "to": "  const leaveDoors = useCallback((fromKeys: boolean) => {\n    setDoorsAsked(null);\n"
+      }
+    ]
+  },
+  "escape-passes-the-doors-line-by": {
+    "what": "Escape does nothing while the line that asks for Doors is open",
+    "edits": [
+      {
+        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+        "from": "    open: () => handleDraftRef.current !== null && handleSessionRef.current === null && writable && handles !== null && pending === null,\n",
+        "to": "    open: () => handleDraftRef.current !== null && handleSessionRef.current === null && writable && handles !== null && pending === null && doorsAsked !== handleDraftRef.current,\n"
+      }
+    ]
+  },
+  "doors-line-outlives-its-markers": {
+    "what": "the line stays after the markers it kept are gone: a booking change, a read of other phases, a typed time",
+    "edits": [
+      {
+        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+        "from": "  const doorsQuestion = doorsAsked !== null && doorsAsked === handleDraft ? doorsAsked : null;\n",
+        "to": "  const doorsQuestion = doorsAsked;\n"
+      }
+    ]
+  },
+  "doors-control-free-under-the-lock": {
+    "what": "the line's control can be pressed while another write holds the lock",
+    "edits": [
+      {
+        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+        "from": "                disabled={work !== null || held}\n                onClick={(event) => {\n                  const keys = pressOnLine(event);\n                  if (keys !== null) setDoorsShown(doorsQuestion, keys);\n",
+        "to": "                disabled={held}\n                onClick={(event) => {\n                  const keys = pressOnLine(event);\n                  if (keys !== null) setDoorsShown(doorsQuestion, keys);\n"
+      }
+    ]
+  },
+  "doors-asked-where-setting-it-cannot-be-sent": {
+    "what": "the line asks for Doors where setting it could not be sent whole either, a dead end",
+    "edits": [
+      {
+        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+        "from": "      if (plan.doorsUnset !== null && phasesKnownRef.current\n        && ribbonPhaseMove(planRibbonPhases(next, phaseInputs, span, day.otherBookings, { doorsSet: true }).writes, phases, named) !== null) {\n",
+        "to": "      if (plan.doorsUnset !== null && phasesKnownRef.current) {\n"
+      }
+    ]
+  },
+  "marker-tap-moves-it": {
+    "what": "a marker moves on any pointer move, one with no travel too, so a tap snaps it to the quarter hour and saves it",
+    "edits": [
+      {
+        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+        "from": "      const next = Math.abs(travelPx) <= DRAG_THRESHOLD_PX\n",
+        "to": "      const next = Math.abs(travelPx) < 0\n"
+      }
+    ]
+  },
+  "marker-tap-saves-a-waiting-nudge": {
+    "what": "a release saves whatever draft stands, so a tap saves a nudge from the keys still waiting for Enter",
+    "edits": [
+      {
+        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+        "from": "      if (draft !== null && draft !== session.before) saveHandles(draft);\n",
+        "to": "      if (draft !== null) saveHandles(draft);\n"
+      }
+    ]
+  },
+  "marker-drag-counted-from-the-threshold": {
+    "what": "a marker's drag counts its travel from the threshold, not from where it was pressed, so it lags the pointer",
+    "edits": [
+      {
+        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+        "from": "(travelPx / pxPerHour) * HOUR_MS",
+        "to": "((travelPx - Math.sign(travelPx) * DRAG_THRESHOLD_PX) / pxPerHour) * HOUR_MS"
+      }
+    ]
+  },
+  "bar-tap-moves-it": {
+    "what": "the bar moves on any pointer move, so a tap snaps a booking off the quarter hour onto it",
+    "edits": [
+      {
+        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+        "from": "      const next: RibbonDrag = Math.abs(rawDeltaPx) <= DRAG_THRESHOLD_PX\n",
+        "to": "      const next: RibbonDrag = Math.abs(rawDeltaPx) < 0\n"
+      }
+    ]
+  },
+  "bar-still-inside-the-threshold": {
+    "what": "the bar stands still until the pointer passes the threshold, then jumps to it",
+    "edits": [
+      {
+        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+        "from": "        const clampedPx = next.overshootMs === 0\n          ? msToPx(rawDeltaMs)\n",
+        "to": "        const clampedPx = next.overshootMs === 0\n          ? (Math.abs(rawDeltaPx) <= DRAG_THRESHOLD_PX ? 0 : msToPx(rawDeltaMs))\n"
+      }
+    ]
+  },
+  "print-the-promise-counts": {
+    "what": "breaks nothing: prints how often each side of the plan's promise over the generated evenings is met",
+    "edits": [
+      {
+        "file": "packages/web/src/components/editor/cockpit/__tests__/when-ribbon-plan.test.ts",
+        "from": "    expect(keptStart).toBeGreaterThanOrEqual(1000);\n",
+        "to": "    console.log(JSON.stringify({ keptStart }));\n    expect(keptStart).toBeGreaterThanOrEqual(1000);\n"
+      },
+      {
+        "file": "packages/web/src/components/editor/cockpit/__tests__/when-ribbon-plan.test.ts",
+        "from": "    expect(refused).toBeGreaterThanOrEqual(1000);\n",
+        "to": "    console.log(JSON.stringify({ refused, setAndSaved }));\n    expect(refused).toBeGreaterThanOrEqual(1000);\n"
+      }
+    ]
+  },
+  "doors-line-hides-newer-sentences": {
+    "what": "while the line that asks for Doors stands, every sentence is hidden, a newer one too",
+    "edits": [
+      {
+        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+        "from": "        {notice !== null && pending === null ? (\n",
+        "to": "        {notice !== null && pending === null && doorsQuestion === null ? (\n"
+      }
+    ]
+  },
+  "doors-line-keeps-an-older-sentence": {
+    "what": "the line that asks for Doors opens beside the sentence of an earlier save, two lines at once",
+    "edits": [
+      {
+        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+        "from": "        setNotice(null);\n        setDoorsAsked(next);\n",
+        "to": "        setDoorsAsked(next);\n"
+      }
+    ]
+  },
+  "doors-answer-gives-the-keys-to-the-bar": {
+    "what": "an answer to the line from the keys leaves the focus to the bar, where the next arrow moves the booking",
+    "edits": [
+      {
+        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+        "from": "    stripRef.current?.querySelector<HTMLElement>(\".when-ribbon__grip--live\")?.focus({ preventScroll: true });\n",
+        "to": ""
+      }
+    ]
+  },
+  "answer-goes-by-the-planners-last-input": {
+    "what": "the line's answers judge where the focus goes by the planner's record of the last input alone, which a marker's own keys never reach and a click with no key before it does not change",
+    "edits": [
+      {
+        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+        "from": "  return event.detail === 0 || (\"pointerType\" in native && native.pointerType === \"\") || lastInputWasKeys();\n",
+        "to": "  return lastInputWasKeys();\n"
+      }
+    ]
+  },
+  "keys-test-without-the-pointer-kind": {
+    "what": "a press that counts one click but names no kind of pointer, as a screen reader's in Firefox does, is taken for the pointer's, so the keys are not handed back to Live's marker",
+    "edits": [
+      {
+        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+        "from": "  return event.detail === 0 || (\"pointerType\" in native && native.pointerType === \"\") || lastInputWasKeys();\n",
+        "to": "  return event.detail === 0 || lastInputWasKeys();\n"
+      }
+    ]
+  },
+  "questions-in-the-foot-as-before": {
+    "what": "the arrangement as it was: the questions and the sentence first in the foot, which wraps, and the open box as wide as its words, so a question that opens lifts the strip under the pointer",
+    "edits": [
+      {
+        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+        "from": "      {/* What must be answered or read (the questions, then the sentence)\n          stands on a line of its own at the ribbon's free edge: the top, where\n          the planner holds the box by its foot, so a line that opens or closes\n          grows or shrinks the box away from the strip, and the bar and the\n          markers stay under the pointer that let them go. Where the planner\n          holds the box by its top (ReferenceViewer.css), its sheet moves the\n          line to the foot. The line wraps rather than run past the ribbon's\n          edge, which clips. */}\n      {saying || sayHeld !== null ? (\n        <div\n          ref={sayRef}\n          className=\"when-ribbon__say\"\n          data-testid=\"when-ribbon-say\"\n          data-held={sayHeld !== null ? \"true\" : undefined}\n          style={sayHeld !== null ? { minHeight: `${String(sayHeld)}px` } : undefined}\n          onPointerEnter={onSayPointerEnter}\n          onPointerLeave={onSayPointerLeave}\n          onPointerDown={onSayPointerDown}\n        >\n          {pending !== null ? (\n            <span\n              className=\"when-ribbon__confirm\"\n              data-testid=\"when-ribbon-confirm\"\n              role=\"alertdialog\"\n              aria-label={confirmCopy.question(pendingRange)}\n            >\n              {confirmCopy.question(pendingRange)}\n              {pending.assumptions.length > 0 ? (\n                <span className=\"when-ribbon__confirm-note\" data-testid=\"when-ribbon-assumptions\">{pending.assumptions.join(\" · \")}</span>\n              ) : null}\n              {pending.warning !== null ? (\n                <span className=\"when-ribbon__confirm-warning\">{pending.warning}</span>\n              ) : null}\n              <button\n                type=\"button\"\n                className=\"when-ribbon__button when-ribbon__button--primary\"\n                disabled={work !== null || held}\n                onClick={(event) => {\n                  if (pressOnLine(event) !== null) commitSpan(pending.startsAt, pending.endsAt, pending.warning, pending.assumptions);\n                }}\n              >\n                {confirmCopy.yes}\n              </button>\n              <button\n                type=\"button\"\n                className=\"when-ribbon__button\"\n                onClick={(event) => {\n                  if (pressOnLine(event) === null) return;\n                  setPending(null);\n                  animateOffsetTo(0, INGOT_SETTLE);\n                }}\n              >\n                {confirmCopy.no}\n              </button>\n            </span>\n          ) : null}\n          {confirming !== null && pending === null ? (\n            <span\n              className=\"when-ribbon__confirm\"\n              data-testid=\"when-ribbon-confirm-time\"\n              role=\"alertdialog\"\n              aria-label={RIBBON_COPY.confirmQuestion(rangeLabel(self.startMs, self.endMs, timeZone), self.title)}\n            >\n              {RIBBON_COPY.confirmQuestion(rangeLabel(self.startMs, self.endMs, timeZone), self.title)}\n              <button type=\"button\" className=\"when-ribbon__button when-ribbon__button--primary\" disabled={confirmWaits} onClick={(event) => { if (pressOnLine(event) !== null) confirmHold(); }}>\n                {RIBBON_COPY.confirmYes}\n              </button>\n              <button type=\"button\" className=\"when-ribbon__button\" onClick={(event) => { if (pressOnLine(event) !== null) setConfirming(null); }}>\n                {RIBBON_COPY.confirmNo}\n              </button>\n            </span>\n          ) : null}\n          {doorsQuestion !== null && pending === null ? (\n            <span\n              ref={doorsLineRef}\n              className=\"when-ribbon__confirm\"\n              data-testid=\"when-ribbon-doors\"\n              role=\"alertdialog\"\n              aria-label={RIBBON_COPY.doorsFirst}\n            >\n              {RIBBON_COPY.doorsFirst}\n              <button\n                type=\"button\"\n                className=\"when-ribbon__button when-ribbon__button--primary\"\n                disabled={work !== null || held}\n                onClick={(event) => {\n                  const keys = pressOnLine(event);\n                  if (keys !== null) setDoorsShown(doorsQuestion, keys);\n                }}\n              >\n                {RIBBON_COPY.doorsSetAt(formatWallTime(doorsQuestion.doorsMs, timeZone))}\n              </button>\n              <button\n                type=\"button\"\n                className=\"when-ribbon__button\"\n                onClick={(event) => {\n                  const keys = pressOnLine(event);\n                  if (keys !== null) leaveDoors(keys);\n                }}\n              >\n                {RIBBON_COPY.doorsLeave}\n              </button>\n            </span>\n          ) : null}\n          {notice !== null && pending === null ? (\n            <span\n              className={`when-ribbon__notice when-ribbon__notice--${notice.kind === \"moved\" && notice.warned ? \"warning\" : notice.kind}`}\n              role={notice.kind === \"error\" ? \"alert\" : \"status\"}\n            >\n              {notice.text}\n              {offeredUndo !== null ? (\n                <button type=\"button\" className=\"when-ribbon__button\" disabled={work !== null || held} onClick={(event) => { if (pressOnLine(event) !== null) undoMove(offeredUndo); }}>\n                  {RIBBON_COPY.undo}\n                </button>\n              ) : null}\n            </span>\n          ) : null}\n        </div>\n      ) : null}\n      <div className=\"when-ribbon__row\">\n",
+        "to": "      <div className=\"when-ribbon__row\">\n"
+      },
+      {
+        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+        "from": "      <div className=\"when-ribbon__foot\">\n",
+        "to": "      <div className=\"when-ribbon__foot\">\n        {pending !== null ? (\n          <span\n            className=\"when-ribbon__confirm\"\n            data-testid=\"when-ribbon-confirm\"\n            role=\"alertdialog\"\n            aria-label={confirmCopy.question(pendingRange)}\n          >\n            {confirmCopy.question(pendingRange)}\n            {pending.assumptions.length > 0 ? (\n              <span className=\"when-ribbon__confirm-note\" data-testid=\"when-ribbon-assumptions\">{pending.assumptions.join(\" · \")}</span>\n            ) : null}\n            {pending.warning !== null ? (\n              <span className=\"when-ribbon__confirm-warning\">{pending.warning}</span>\n            ) : null}\n            <button\n              type=\"button\"\n              className=\"when-ribbon__button when-ribbon__button--primary\"\n              disabled={work !== null || held}\n              onClick={(event) => {\n                if (pressOnLine(event) !== null) commitSpan(pending.startsAt, pending.endsAt, pending.warning, pending.assumptions);\n              }}\n            >\n              {confirmCopy.yes}\n            </button>\n            <button\n              type=\"button\"\n              className=\"when-ribbon__button\"\n              onClick={(event) => {\n                if (pressOnLine(event) === null) return;\n                setPending(null);\n                animateOffsetTo(0, INGOT_SETTLE);\n              }}\n            >\n              {confirmCopy.no}\n            </button>\n          </span>\n        ) : null}\n        {confirming !== null && pending === null ? (\n          <span\n            className=\"when-ribbon__confirm\"\n            data-testid=\"when-ribbon-confirm-time\"\n            role=\"alertdialog\"\n            aria-label={RIBBON_COPY.confirmQuestion(rangeLabel(self.startMs, self.endMs, timeZone), self.title)}\n          >\n            {RIBBON_COPY.confirmQuestion(rangeLabel(self.startMs, self.endMs, timeZone), self.title)}\n            <button type=\"button\" className=\"when-ribbon__button when-ribbon__button--primary\" disabled={confirmWaits} onClick={(event) => { if (pressOnLine(event) !== null) confirmHold(); }}>\n              {RIBBON_COPY.confirmYes}\n            </button>\n            <button type=\"button\" className=\"when-ribbon__button\" onClick={(event) => { if (pressOnLine(event) !== null) setConfirming(null); }}>\n              {RIBBON_COPY.confirmNo}\n            </button>\n          </span>\n        ) : null}\n        {doorsQuestion !== null && pending === null ? (\n          <span\n            ref={doorsLineRef}\n            className=\"when-ribbon__confirm\"\n            data-testid=\"when-ribbon-doors\"\n            role=\"alertdialog\"\n            aria-label={RIBBON_COPY.doorsFirst}\n          >\n            {RIBBON_COPY.doorsFirst}\n            <button\n              type=\"button\"\n              className=\"when-ribbon__button when-ribbon__button--primary\"\n              disabled={work !== null || held}\n              onClick={(event) => {\n                const keys = pressOnLine(event);\n                if (keys !== null) setDoorsShown(doorsQuestion, keys);\n              }}\n            >\n              {RIBBON_COPY.doorsSetAt(formatWallTime(doorsQuestion.doorsMs, timeZone))}\n            </button>\n            <button\n              type=\"button\"\n              className=\"when-ribbon__button\"\n              onClick={(event) => {\n                const keys = pressOnLine(event);\n                if (keys !== null) leaveDoors(keys);\n              }}\n            >\n              {RIBBON_COPY.doorsLeave}\n            </button>\n          </span>\n        ) : null}\n        {notice !== null && pending === null ? (\n          <span\n            className={`when-ribbon__notice when-ribbon__notice--${notice.kind === \"moved\" && notice.warned ? \"warning\" : notice.kind}`}\n            role={notice.kind === \"error\" ? \"alert\" : \"status\"}\n          >\n            {notice.text}\n            {offeredUndo !== null ? (\n              <button type=\"button\" className=\"when-ribbon__button\" disabled={work !== null || held} onClick={(event) => { if (pressOnLine(event) !== null) undoMove(offeredUndo); }}>\n                {RIBBON_COPY.undo}\n              </button>\n            ) : null}\n          </span>\n        ) : null}\n"
+      },
+      {
+        "file": "packages/web/src/components/editor/cockpit/when-ribbon.css",
+        "from": "/* What must be answered or read (the questions, then the sentence) stands on\n   a line of its own at the ribbon's free edge, away from where the planner\n   holds the box (WhenRibbon.tsx says why). The ribbon clips what runs past\n   its edge, so the line wraps instead, and its buttons stay whole. */\n.when-ribbon__say {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 4px 12px;\n  min-width: 0;\n}\n\n/* The foot is one row as tall as its buttons, at rest and while a question\n   stands, so nothing in it moves the strip. Where the row is too short, what\n   gives way does so in turn: the disclosure first, then the price down to its\n   amount (the no-slot note down to its first words), then the work in hand\n   down to its mark and first letters, and the legend's end last, so the\n   marker times a person is setting stay whole on a laptop. While a save is\n   out beside \"Confirm this time\", the row cannot hold the times, the amount\n   and the working line together, and the price gives way wholly: the working\n   line is the only sign the change is being saved. The buttons never give\n   way. The working mark, taller than the row, overhangs it. */\n.when-ribbon__foot {\n  display: flex;\n  align-items: center;\n  gap: 12px;\n  height: 1.25rem;\n  min-width: 0;\n}\n.when-ribbon__foot > .when-ribbon__button,\n.when-ribbon__foot > .when-ribbon__toggle { flex: none; }\n.when-ribbon__foot > .when-ribbon__disclosure { flex: 0 1000000000 auto; }\n.when-ribbon__foot > .when-ribbon__price { flex: 0 1000000 auto; min-width: 3.75rem; }\n.when-ribbon__foot > .vv-activity-status { flex: 0 1000 auto; min-width: 3.75rem; overflow: hidden; }\n.when-ribbon__foot > .vv-activity-status ~ .when-ribbon__price:has(~ .when-ribbon__button) { min-width: 0; }\n.when-ribbon__foot > .when-ribbon__legend { flex: 0 1 auto; }\n.when-ribbon__foot .vv-activity-status__label {\n  white-space: nowrap;\n  overflow: hidden;\n  text-overflow: ellipsis;\n}\n\n.when-ribbon__disclosure {\n  min-width: 0;\n",
+        "to": "/* The ribbon clips what runs past its edge, so the foot wraps instead: the\n   questions and the sentence come first and are never cut, and the\n   disclosure, the legend and the price give way, onto the next line or\n   shortened. */\n.when-ribbon__foot {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 4px 12px;\n  min-height: 16px;\n  min-width: 0;\n}\n\n.when-ribbon__disclosure {\n"
+      },
+      {
+        "file": "packages/web/src/components/editor/cockpit/ReferenceViewer.css",
+        "from": "/* Open, the box takes its whole width, so the strip's scale follows the window alone and never what the ribbon is saying. */\n.reference-viewer .reference-when-ribbon[open] { width: calc(100% - 580px); }\n",
+        "to": ""
+      }
+    ]
+  },
+  "foot-wraps-again": {
+    "what": "the foot wraps again at rest: the disclosure, the legend, the price and the buttons take two or three rows on a laptop where they took one",
+    "edits": [
+      {
+        "file": "packages/web/src/components/editor/cockpit/when-ribbon.css",
+        "from": "/* The foot is one row as tall as its buttons, at rest and while a question\n   stands, so nothing in it moves the strip. Where the row is too short, what\n   gives way does so in turn: the disclosure first, then the price down to its\n   amount (the no-slot note down to its first words), then the work in hand\n   down to its mark and first letters, and the legend's end last, so the\n   marker times a person is setting stay whole on a laptop. While a save is\n   out beside \"Confirm this time\", the row cannot hold the times, the amount\n   and the working line together, and the price gives way wholly: the working\n   line is the only sign the change is being saved. The buttons never give\n   way. The working mark, taller than the row, overhangs it. */\n.when-ribbon__foot {\n  display: flex;\n  align-items: center;\n  gap: 12px;\n  height: 1.25rem;\n  min-width: 0;\n}\n.when-ribbon__foot > .when-ribbon__button,\n.when-ribbon__foot > .when-ribbon__toggle { flex: none; }\n.when-ribbon__foot > .when-ribbon__disclosure { flex: 0 1000000000 auto; }\n.when-ribbon__foot > .when-ribbon__price { flex: 0 1000000 auto; min-width: 3.75rem; }\n.when-ribbon__foot > .vv-activity-status { flex: 0 1000 auto; min-width: 3.75rem; overflow: hidden; }\n.when-ribbon__foot > .vv-activity-status ~ .when-ribbon__price:has(~ .when-ribbon__button) { min-width: 0; }\n.when-ribbon__foot > .when-ribbon__legend { flex: 0 1 auto; }\n.when-ribbon__foot .vv-activity-status__label {\n  white-space: nowrap;\n  overflow: hidden;\n  text-overflow: ellipsis;\n}\n\n.when-ribbon__disclosure {\n  min-width: 0;\n",
+        "to": "/* The ribbon clips what runs past its edge, so the foot wraps instead: the\n   questions and the sentence come first and are never cut, and the\n   disclosure, the legend and the price give way, onto the next line or\n   shortened. */\n.when-ribbon__foot {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 4px 12px;\n  min-height: 16px;\n  min-width: 0;\n}\n\n.when-ribbon__disclosure {\n"
+      }
+    ]
+  },
+  "foot-grows-with-its-work": {
+    "what": "the foot grows to the working mark while a price is worked out or phases are saved, so the strip rises under the pointer and falls back",
+    "edits": [
+      {
+        "file": "packages/web/src/components/editor/cockpit/when-ribbon.css",
+        "from": "  gap: 12px;\n  height: 1.25rem;\n  min-width: 0;\n",
+        "to": "  gap: 12px;\n  min-height: 16px;\n  min-width: 0;\n"
+      }
+    ]
+  },
+  "questions-in-the-foot-markup": {
+    "what": "the questions and the sentence first in the foot again, as the ribbon had them, its style sheets left as they are",
+    "edits": [
+      {
+        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+        "from": "      {/* What must be answered or read (the questions, then the sentence)\n          stands on a line of its own at the ribbon's free edge: the top, where\n          the planner holds the box by its foot, so a line that opens or closes\n          grows or shrinks the box away from the strip, and the bar and the\n          markers stay under the pointer that let them go. Where the planner\n          holds the box by its top (ReferenceViewer.css), its sheet moves the\n          line to the foot. The line wraps rather than run past the ribbon's\n          edge, which clips. */}\n      {saying || sayHeld !== null ? (\n        <div\n          ref={sayRef}\n          className=\"when-ribbon__say\"\n          data-testid=\"when-ribbon-say\"\n          data-held={sayHeld !== null ? \"true\" : undefined}\n          style={sayHeld !== null ? { minHeight: `${String(sayHeld)}px` } : undefined}\n          onPointerEnter={onSayPointerEnter}\n          onPointerLeave={onSayPointerLeave}\n          onPointerDown={onSayPointerDown}\n        >\n          {pending !== null ? (\n            <span\n              className=\"when-ribbon__confirm\"\n              data-testid=\"when-ribbon-confirm\"\n              role=\"alertdialog\"\n              aria-label={confirmCopy.question(pendingRange)}\n            >\n              {confirmCopy.question(pendingRange)}\n              {pending.assumptions.length > 0 ? (\n                <span className=\"when-ribbon__confirm-note\" data-testid=\"when-ribbon-assumptions\">{pending.assumptions.join(\" · \")}</span>\n              ) : null}\n              {pending.warning !== null ? (\n                <span className=\"when-ribbon__confirm-warning\">{pending.warning}</span>\n              ) : null}\n              <button\n                type=\"button\"\n                className=\"when-ribbon__button when-ribbon__button--primary\"\n                disabled={work !== null || held}\n                onClick={(event) => {\n                  if (pressOnLine(event) !== null) commitSpan(pending.startsAt, pending.endsAt, pending.warning, pending.assumptions);\n                }}\n              >\n                {confirmCopy.yes}\n              </button>\n              <button\n                type=\"button\"\n                className=\"when-ribbon__button\"\n                onClick={(event) => {\n                  if (pressOnLine(event) === null) return;\n                  setPending(null);\n                  animateOffsetTo(0, INGOT_SETTLE);\n                }}\n              >\n                {confirmCopy.no}\n              </button>\n            </span>\n          ) : null}\n          {confirming !== null && pending === null ? (\n            <span\n              className=\"when-ribbon__confirm\"\n              data-testid=\"when-ribbon-confirm-time\"\n              role=\"alertdialog\"\n              aria-label={RIBBON_COPY.confirmQuestion(rangeLabel(self.startMs, self.endMs, timeZone), self.title)}\n            >\n              {RIBBON_COPY.confirmQuestion(rangeLabel(self.startMs, self.endMs, timeZone), self.title)}\n              <button type=\"button\" className=\"when-ribbon__button when-ribbon__button--primary\" disabled={confirmWaits} onClick={(event) => { if (pressOnLine(event) !== null) confirmHold(); }}>\n                {RIBBON_COPY.confirmYes}\n              </button>\n              <button type=\"button\" className=\"when-ribbon__button\" onClick={(event) => { if (pressOnLine(event) !== null) setConfirming(null); }}>\n                {RIBBON_COPY.confirmNo}\n              </button>\n            </span>\n          ) : null}\n          {doorsQuestion !== null && pending === null ? (\n            <span\n              ref={doorsLineRef}\n              className=\"when-ribbon__confirm\"\n              data-testid=\"when-ribbon-doors\"\n              role=\"alertdialog\"\n              aria-label={RIBBON_COPY.doorsFirst}\n            >\n              {RIBBON_COPY.doorsFirst}\n              <button\n                type=\"button\"\n                className=\"when-ribbon__button when-ribbon__button--primary\"\n                disabled={work !== null || held}\n                onClick={(event) => {\n                  const keys = pressOnLine(event);\n                  if (keys !== null) setDoorsShown(doorsQuestion, keys);\n                }}\n              >\n                {RIBBON_COPY.doorsSetAt(formatWallTime(doorsQuestion.doorsMs, timeZone))}\n              </button>\n              <button\n                type=\"button\"\n                className=\"when-ribbon__button\"\n                onClick={(event) => {\n                  const keys = pressOnLine(event);\n                  if (keys !== null) leaveDoors(keys);\n                }}\n              >\n                {RIBBON_COPY.doorsLeave}\n              </button>\n            </span>\n          ) : null}\n          {notice !== null && pending === null ? (\n            <span\n              className={`when-ribbon__notice when-ribbon__notice--${notice.kind === \"moved\" && notice.warned ? \"warning\" : notice.kind}`}\n              role={notice.kind === \"error\" ? \"alert\" : \"status\"}\n            >\n              {notice.text}\n              {offeredUndo !== null ? (\n                <button type=\"button\" className=\"when-ribbon__button\" disabled={work !== null || held} onClick={(event) => { if (pressOnLine(event) !== null) undoMove(offeredUndo); }}>\n                  {RIBBON_COPY.undo}\n                </button>\n              ) : null}\n            </span>\n          ) : null}\n        </div>\n      ) : null}\n      <div className=\"when-ribbon__row\">\n",
+        "to": "      <div className=\"when-ribbon__row\">\n"
+      },
+      {
+        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+        "from": "      <div className=\"when-ribbon__foot\">\n",
+        "to": "      <div className=\"when-ribbon__foot\">\n        {pending !== null ? (\n          <span\n            className=\"when-ribbon__confirm\"\n            data-testid=\"when-ribbon-confirm\"\n            role=\"alertdialog\"\n            aria-label={confirmCopy.question(pendingRange)}\n          >\n            {confirmCopy.question(pendingRange)}\n            {pending.assumptions.length > 0 ? (\n              <span className=\"when-ribbon__confirm-note\" data-testid=\"when-ribbon-assumptions\">{pending.assumptions.join(\" · \")}</span>\n            ) : null}\n            {pending.warning !== null ? (\n              <span className=\"when-ribbon__confirm-warning\">{pending.warning}</span>\n            ) : null}\n            <button\n              type=\"button\"\n              className=\"when-ribbon__button when-ribbon__button--primary\"\n              disabled={work !== null || held}\n              onClick={(event) => {\n                if (pressOnLine(event) !== null) commitSpan(pending.startsAt, pending.endsAt, pending.warning, pending.assumptions);\n              }}\n            >\n              {confirmCopy.yes}\n            </button>\n            <button\n              type=\"button\"\n              className=\"when-ribbon__button\"\n              onClick={(event) => {\n                if (pressOnLine(event) === null) return;\n                setPending(null);\n                animateOffsetTo(0, INGOT_SETTLE);\n              }}\n            >\n              {confirmCopy.no}\n            </button>\n          </span>\n        ) : null}\n        {confirming !== null && pending === null ? (\n          <span\n            className=\"when-ribbon__confirm\"\n            data-testid=\"when-ribbon-confirm-time\"\n            role=\"alertdialog\"\n            aria-label={RIBBON_COPY.confirmQuestion(rangeLabel(self.startMs, self.endMs, timeZone), self.title)}\n          >\n            {RIBBON_COPY.confirmQuestion(rangeLabel(self.startMs, self.endMs, timeZone), self.title)}\n            <button type=\"button\" className=\"when-ribbon__button when-ribbon__button--primary\" disabled={confirmWaits} onClick={(event) => { if (pressOnLine(event) !== null) confirmHold(); }}>\n              {RIBBON_COPY.confirmYes}\n            </button>\n            <button type=\"button\" className=\"when-ribbon__button\" onClick={(event) => { if (pressOnLine(event) !== null) setConfirming(null); }}>\n              {RIBBON_COPY.confirmNo}\n            </button>\n          </span>\n        ) : null}\n        {doorsQuestion !== null && pending === null ? (\n          <span\n            ref={doorsLineRef}\n            className=\"when-ribbon__confirm\"\n            data-testid=\"when-ribbon-doors\"\n            role=\"alertdialog\"\n            aria-label={RIBBON_COPY.doorsFirst}\n          >\n            {RIBBON_COPY.doorsFirst}\n            <button\n              type=\"button\"\n              className=\"when-ribbon__button when-ribbon__button--primary\"\n              disabled={work !== null || held}\n              onClick={(event) => {\n                const keys = pressOnLine(event);\n                if (keys !== null) setDoorsShown(doorsQuestion, keys);\n              }}\n            >\n              {RIBBON_COPY.doorsSetAt(formatWallTime(doorsQuestion.doorsMs, timeZone))}\n            </button>\n            <button\n              type=\"button\"\n              className=\"when-ribbon__button\"\n              onClick={(event) => {\n                const keys = pressOnLine(event);\n                if (keys !== null) leaveDoors(keys);\n              }}\n            >\n              {RIBBON_COPY.doorsLeave}\n            </button>\n          </span>\n        ) : null}\n        {notice !== null && pending === null ? (\n          <span\n            className={`when-ribbon__notice when-ribbon__notice--${notice.kind === \"moved\" && notice.warned ? \"warning\" : notice.kind}`}\n            role={notice.kind === \"error\" ? \"alert\" : \"status\"}\n          >\n            {notice.text}\n            {offeredUndo !== null ? (\n              <button type=\"button\" className=\"when-ribbon__button\" disabled={work !== null || held} onClick={(event) => { if (pressOnLine(event) !== null) undoMove(offeredUndo); }}>\n                {RIBBON_COPY.undo}\n              </button>\n            ) : null}\n          </span>\n        ) : null}\n"
+      }
+    ]
+  },
+  "legend-gives-way-with-the-price": {
+    "what": "the foot as the head before had it: once the disclosure is gone, the legend gives way together with the price, so on a laptop the legend is shortened before its Clear-down time and the price before its amount",
+    "edits": [
+      {
+        "file": "packages/web/src/components/editor/cockpit/when-ribbon.css",
+        "from": ".when-ribbon__foot > .when-ribbon__disclosure { flex: 0 1000000000 auto; }\n.when-ribbon__foot > .when-ribbon__price { flex: 0 1000000 auto; min-width: 3.75rem; }\n.when-ribbon__foot > .vv-activity-status { flex: 0 1000 auto; min-width: 3.75rem; overflow: hidden; }\n.when-ribbon__foot > .vv-activity-status ~ .when-ribbon__price:has(~ .when-ribbon__button) { min-width: 0; }\n.when-ribbon__foot > .when-ribbon__legend { flex: 0 1 auto; }\n",
+        "to": ".when-ribbon__foot > .when-ribbon__disclosure { flex: 0 1000 auto; }\n.when-ribbon__foot > .vv-activity-status { flex: 0 0.25 auto; min-width: 0; }\n"
+      }
+    ]
+  },
+  "answers-as-before": {
+    "what": "an answer on the line as the head before took it: a press of the mouse is let through at once, however new the line, and the line closes up under the pointer",
+    "edits": [
+      {
+        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+        "from": "    if (sayDeafRef.current) return null;\n    holdSayPlace();\n    return false;\n",
+        "to": "    return false;\n"
+      }
+    ]
+  },
+  "line-hears-the-pointer-at-once": {
+    "what": "a line that has just opened takes a press of the mouse at once, so a pointer resting where it appears can answer it unread",
+    "edits": [
+      {
+        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+        "from": "    if (sayDeafRef.current) return null;\n    holdSayPlace();\n    return false;\n",
+        "to": "    holdSayPlace();\n    return false;\n"
+      }
+    ]
+  },
+  "answer-gives-up-the-lines-place": {
+    "what": "an answer with the mouse closes the line at once, so the box closes up under the pointer and a second press lands on the \"Booking time\" row or the room",
+    "edits": [
+      {
+        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+        "from": "    if (sayDeafRef.current) return null;\n    holdSayPlace();\n    return false;\n",
+        "to": "    if (sayDeafRef.current) return null;\n    return false;\n"
+      }
+    ]
+  },
+  "tap-holds-the-place-for-ever": {
+    "what": "an answer by a tap counts the finger as resting on the line, though it has lifted and left before the click, so the empty place stays until a mouse passes over it and leaves",
+    "edits": [
+      {
+        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+        "from": "    if (hold.pressedBy === \"mouse\") hold.pointerIn = true;\n",
+        "to": "    hold.pointerIn = true;\n"
+      }
+    ]
+  },
+  "working-line-without-a-floor": {
+    "what": "the working line has no floor in the foot, so on a laptop it gives way wholly before the legend's end and \"Saving phases…\" is not drawn at all while a save is out",
+    "edits": [
+      {
+        "file": "packages/web/src/components/editor/cockpit/when-ribbon.css",
+        "from": ".when-ribbon__foot > .vv-activity-status { flex: 0 1000 auto; min-width: 3.75rem; overflow: hidden; }\n",
+        "to": ".when-ribbon__foot > .vv-activity-status { flex: 0 1000 auto; min-width: 0; overflow: hidden; }\n"
+      }
+    ]
+  }
+}
