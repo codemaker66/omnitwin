@@ -298,11 +298,15 @@ export async function authBatchSave(
 // The planner's human layer: special instructions, day-of contact, per-
 // phase deadlines, access notes. Persists to the configurations.metadata
 // JSONB column via the auth PATCH endpoint. Each key sent replaces the stored
-// one whole and the others are kept (a shallow merge on the server). No single
-// key can be removed: the server refuses null for instructions and
-// gangwayReview, and only a null for the whole value clears the column, every
-// key with it. An eventKind of null is an answer, not a removal: the person
-// skipped the question (lib/event-kind-record).
+// one whole and the others are kept (a shallow merge on the server), except
+// instructions: they travel with the copy the Event details sheet opened with
+// (`instructionsBase`), and the server merges them onto what it holds field by
+// field, refusing a change that collides with one made elsewhere since
+// (lib/event-details-conflict, T-935). No single key can be removed: the
+// server refuses null for instructions and gangwayReview, and only a null for
+// the whole value clears the column, every key with it. An eventKind of null
+// is an answer, not a removal: the person skipped the question
+// (lib/event-kind-record).
 // ---------------------------------------------------------------------------
 
 export interface ConfigMetadataInput {
@@ -315,15 +319,22 @@ export interface ConfigMetadataInput {
 
 const PatchConfigResponseSchema = z.object({ id: z.string() }).loose();
 
+export interface PatchConfigMetadataOptions {
+  /** The instructions as the Event details sheet opened them, sent with its instructions (T-935). */
+  readonly instructionsBase?: EventInstructions;
+}
+
 export async function patchConfigMetadata(
   configId: string,
   metadata: ConfigMetadataInput | null,
   signal?: AbortSignal,
+  options: PatchConfigMetadataOptions = {},
 ): Promise<unknown> {
   const path = `/configurations/${configId}`;
+  const body = options.instructionsBase === undefined ? { metadata } : { metadata, instructionsBase: options.instructionsBase };
   return signal === undefined
-    ? api.patch(path, { metadata }, PatchConfigResponseSchema)
-    : api.patch(path, { metadata }, PatchConfigResponseSchema, { signal });
+    ? api.patch(path, body, PatchConfigResponseSchema)
+    : api.patch(path, body, PatchConfigResponseSchema, { signal });
 }
 
 // ---------------------------------------------------------------------------
