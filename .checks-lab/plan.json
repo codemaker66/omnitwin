@@ -1,0 +1,4 @@
+{ "parts": {
+  "1": { "steps": [ { "name": "web-one-file", "tests": "web.txt", "pkg": "web" } ] },
+  "2": { "steps": [ { "name": "api-with-postgres", "tests": "api.txt", "pkg": "api", "workers": 1 } ] }
+} }
