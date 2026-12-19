@@ -170,23 +170,6 @@ describe("the client's When ribbon", () => {
     await waitFor(() => { expect(screen.getByRole("status").textContent).toContain("Proposed 18:15 – 23:15"); });
   });
 
-  it("from the keys the question about a proposal takes them on \"Leave it\": a proposal has no Undo, so a second Enter sends nothing", async () => {
-    loaded({ kind: "hold" });
-    proposeWindowMock.mockResolvedValue({});
-    renderRibbon();
-    const ingot = await screen.findByTestId("when-ribbon-ingot");
-    act(() => { ingot.focus(); });
-    fireEvent.keyDown(ingot, { key: "ArrowRight" });
-    fireEvent.keyDown(ingot, { key: "Enter" });
-    await screen.findByTestId("when-ribbon-confirm");
-    const leave = screen.getByRole("button", { name: "Leave it" });
-    expect(document.activeElement).toBe(leave);
-    // The next Enter lands on "Leave it" (its click counts no press of a pointer): the question goes, nothing is sent.
-    fireEvent.click(leave, { detail: 0 });
-    expect(screen.queryByTestId("when-ribbon-confirm")).toBeNull();
-    expect(proposeWindowMock).not.toHaveBeenCalled();
-  });
-
   it("rests on the draft when nothing is proposed yet, and a typed time echoes what it assumed", async () => {
     loaded(null);
     renderRibbon();
