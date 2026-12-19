@@ -481,7 +481,7 @@ describe("the contract and the deposit, and what keeps a proposal accepted", () 
     expect(dueSentences({ deposit: null, contract: null })).toEqual([]);
   });
 
-  it("takes a reason away once its section reads otherwise since the refusal, and only then", () => {
+  it("follows each section's own reading once it has read since the refusal, and only then", () => {
     const due = { deposit: "unpaid", contract: "unsigned" } as const;
     // Not read again since the refusal (read 3): the reasons stand as the API gave them.
     expect(dueStillStanding(due, 3, null, null)).toEqual(due);
@@ -490,11 +490,25 @@ describe("the contract and the deposit, and what keeps a proposal accepted", () 
     expect(dueStillStanding(due, 3, { due: "unpaid", read: 3 }, { due: "unsigned", read: 3 })).toEqual(due);
     // The deposit withdrawn (or paid): its reason goes, the contract's stays.
     expect(dueStillStanding(due, 3, { due: null, read: 3 }, { due: "unsigned", read: 3 })).toEqual({ deposit: null, contract: "unsigned" });
-    // Now a bank payment on its way: something else, not what was said, so it goes too.
-    expect(dueStillStanding(due, 3, { due: "paying", read: 4 }, null)).toEqual({ deposit: null, contract: "unsigned" });
+    // Now a bank payment on its way: still money due, said in its own words.
+    expect(dueStillStanding(due, 3, { due: "paying", read: 4 }, null)).toEqual({ deposit: "paying", contract: "unsigned" });
     // The contract signed.
     expect(dueStillStanding(due, 3, null, { due: null, read: 3 })).toEqual({ deposit: "unpaid", contract: null });
-    // A section with nothing said of it changes nothing.
-    expect(dueStillStanding({ deposit: null, contract: "unsigned" }, 3, { due: "unpaid", read: 3 }, null)).toEqual({ deposit: null, contract: "unsigned" });
+    // A deposit asked for since a refusal for the signature alone: money is due now, and said.
+    expect(dueStillStanding({ deposit: null, contract: "unsigned" }, 3, { due: "unpaid", read: 3 }, null)).toEqual({ deposit: "unpaid", contract: "unsigned" });
+    // Read before the refusal, it changes nothing.
+    expect(dueStillStanding({ deposit: null, contract: "unsigned" }, 3, { due: "unpaid", read: 2 }, null)).toEqual({ deposit: null, contract: "unsigned" });
+  });
+
+  it("keeps the contract's reason until the section shows a signature on the very version refused", () => {
+    const due = { deposit: null, contract: "unsigned" } as const;
+    const refused = "9d1c0b2a-3e4f-4a5b-8c6d-7e8f9a0b1c2d";
+    // The latest version cannot be shown (its stored document unreadable), an earlier one signed: still unsigned.
+    expect(dueStillStanding(due, 3, null, { due: null, read: 3, signed: ["0e2d1c3b-4f5a-4b6c-9d7e-8f9a0b1c2d3e"] }, refused)).toEqual(due);
+    expect(dueStillStanding(due, 3, null, { due: null, read: 3, signed: [] }, refused)).toEqual(due);
+    // The version refused, now signed: the reason goes.
+    expect(dueStillStanding(due, 3, null, { due: null, read: 3, signed: [refused] }, refused)).toEqual({ deposit: null, contract: null });
+    // A newer version prepared and unsigned: the reason stands.
+    expect(dueStillStanding(due, 3, null, { due: "unsigned", read: 3, signed: [] }, refused)).toEqual(due);
   });
 });
