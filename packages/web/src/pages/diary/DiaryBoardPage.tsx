@@ -243,6 +243,17 @@ export function DiaryBoardPage(): ReactElement {
   // share the right-hand edge, so opening either closes the other.
   const [gapSheet, setGapSheet] = useState<{ readonly room: { readonly id: string; readonly name: string }; readonly gap: LaneGap } | null>(null);
   const gapReturnFocusRef = useRef<HTMLElement | null>(null);
+  // The drawer and the changeover sheet show one venue's booking and rooms.
+  // When the account's venue changes under the open page they close with the
+  // board they were opened from. Decided while rendering, so neither is ever
+  // drawn for the other venue.
+  const [openedInVenueId, setOpenedInVenueId] = useState(venueId);
+  if (openedInVenueId !== venueId) {
+    setOpenedInVenueId(venueId);
+    setDrawer(null);
+    setGapSheet(null);
+    setDrawerAsItStands(null);
+  }
   // Focus goes back a frame after the drawer or sheet closes, once it has
   // left the page. By then a newer open or close may have come, or someone may
   // have moved on: a hand-back acts only while it is the latest and focus is

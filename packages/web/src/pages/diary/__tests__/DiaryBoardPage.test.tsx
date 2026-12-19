@@ -57,6 +57,13 @@ vi.mock("../../../api/enquiries.js", () => ({
   getEnquiry: getEnquiryMock,
 }));
 
+// The changeover sheet reads the venue's times when it opens; the one case
+// that opens it never waits on them.
+vi.mock("../../../api/turnaround-rules.js", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../../../api/turnaround-rules.js")>(),
+  listTurnaroundRules: () => new Promise<never>(() => undefined),
+}));
+
 // The board now wears the app shell (DashboardLayout), which renders a Clerk
 // sign-out and fetches the venue name for its topbar. In production /diary is
 // withClerk()-wrapped so both are real; here they are stubbed so this file
@@ -2280,5 +2287,64 @@ describe("DiaryBoardPage — keeps what was typed: a save that lands closes only
     await act(async () => { land(macleodSavedAs("MacLeod ceilidh")); await Promise.resolve(); });
     expect(await screen.findByText("Saved MacLeod ceilidh.")).toBeDefined();
     expect(screen.queryByRole("dialog", { name: "Booking details" })).toBeNull();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The drawer and the changeover sheet show one venue's booking and rooms.
+// When the account's venue changes under the open page, both close with the
+// board they were opened from.
+// ---------------------------------------------------------------------------
+
+describe("DiaryBoardPage — keeps what was typed: a drawer belongs to the venue it was opened in", () => {
+  const BREAKFAST_ID = "00000000-0000-4000-8000-0000000000c9";
+
+  /** The same person, now of another venue, without the page being left. */
+  function moveToOtherVenue(): void {
+    act(() => {
+      const current = useAuthStore.getState().user;
+      if (current !== null) useAuthStore.setState({ user: { ...current, venueId: OTHER_VENUE } });
+    });
+  }
+
+  it("closes a booking's drawer when the account's venue changes, and it stays closed once the other venue's diary is read", async () => {
+    renderPage();
+    fireEvent.keyDown(await screen.findByRole("button", { name: /^MacLeod wedding — Provisional/u }), { key: "Enter" });
+    expect(await screen.findByDisplayValue("MacLeod wedding")).toBeDefined();
+    const readsBefore = getCalendarMock.mock.calls.length;
+    getCalendarMock.mockResolvedValue({ ...fixture(), venueId: OTHER_VENUE, entries: [] });
+
+    moveToOtherVenue();
+    // Gone with the first render for the other venue, before its diary is read.
+    expect(screen.queryByRole("dialog", { name: "Booking details" })).toBeNull();
+    expect(screen.queryByDisplayValue("MacLeod wedding")).toBeNull();
+
+    await waitFor(() => { expect(getCalendarMock.mock.calls.length).toBeGreaterThan(readsBefore); });
+    expect(getCalendarMock.mock.calls.at(-1)?.[0]).toBe(OTHER_VENUE);
+    expect(await screen.findByText("No bookings in this range.")).toBeDefined();
+    expect(screen.queryByRole("dialog", { name: "Booking details" })).toBeNull();
+    expect(screen.queryByDisplayValue("MacLeod wedding")).toBeNull();
+  });
+
+  it("closes the changeover sheet too", async () => {
+    const read = fixture();
+    const chamber = read.entries.find((entry) => entry.id === INK_ID);
+    if (chamber?.entryType !== "booking") throw new Error("fixture changed");
+    // A breakfast before the dinner, the same day and room: a gap between two functions.
+    getCalendarMock.mockResolvedValue({
+      ...read,
+      entries: [...read.entries, { ...chamber, id: BREAKFAST_ID, title: "Guild breakfast",
+        startsAt: "2026-09-18T07:00:00.000Z", endsAt: "2026-09-18T09:00:00.000Z" }],
+    });
+    render(
+      <MemoryRouter initialEntries={["/diary?view=day&date=2026-09-18"]}>
+        <DiaryBoardPage />
+      </MemoryRouter>,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: /^Changeover in Grand Hall: .* between Guild breakfast and Chamber dinner/u }));
+    expect(await screen.findByRole("dialog", { name: "Changeover" })).toBeDefined();
+
+    moveToOtherVenue();
+    expect(screen.queryByRole("dialog", { name: "Changeover" })).toBeNull();
   });
 });
