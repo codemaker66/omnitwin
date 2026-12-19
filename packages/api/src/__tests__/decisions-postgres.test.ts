@@ -466,6 +466,27 @@ describe.skipIf(target === undefined)("prepared decisions on migrated PostgreSQL
     expect((await booking(wedding.id)).startsAt.toISOString()).toBe(at(14).toISOString());
   });
 
+  it("prepares and carries out an earlier start as the Diary does: the Setup opens with it, keeping its end, and nothing else moves", async () => {
+    const v = await venue();
+    const wedding = await entry(v, "ink", "Crawford wedding", at(14), at(18));
+    if (wedding.eventId === null) throw new Error("the wedding has no event");
+    const [template] = defaultEventPhaseRows(wedding.eventId);
+    if (template === undefined) throw new Error("No phase template");
+    const [setup, speeches] = await db.insert(schema.eventPhases).values([
+      { ...template, templateKey: null, name: "Setup", spaceId: v.spaceId, startsAt: at(14), durationMinutes: 120, sortOrder: 100 },
+      { ...template, templateKey: null, name: "Speeches", spaceId: v.spaceId, startsAt: at(16), durationMinutes: 30, sortOrder: 101 },
+    ]).returning({ id: schema.eventPhases.id });
+    if (setup === undefined || speeches === undefined) throw new Error("Phases not written");
+    // Two hours more set-up: the hire starts at 12:00 and still ends at 18:00.
+    const decision = await prepared(v, wedding.id, at(12), at(18));
+    expect(decision.assumptions).toContain("1 of its event's timed phases move with it, as the Diary moves them.");
+    expect(await decideDecision(db, v.staff, decision.id, choose(decision, "move"), NOW)).toMatchObject({ ok: true, value: { status: "executed" } });
+    const rows = await db.select({ id: schema.eventPhases.id, startsAt: schema.eventPhases.startsAt, durationMinutes: schema.eventPhases.durationMinutes })
+      .from(schema.eventPhases).where(eq(schema.eventPhases.eventId, wedding.eventId));
+    const placed = (id: string) => rows.filter((row) => row.id === id).map((row) => [row.startsAt?.toISOString(), row.durationMinutes]);
+    expect([placed(setup.id), placed(speeches.id)]).toEqual([[[at(12).toISOString(), 240]], [[at(16).toISOString(), 30]]]);
+  });
+
   it("lists a turnaround that gets worse, and one against the same event's other day", async () => {
     const v = await venue();
     await turnaround(v, 60);
