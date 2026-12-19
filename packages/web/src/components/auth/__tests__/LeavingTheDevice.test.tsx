@@ -1,0 +1,241 @@
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { useAuthStore, type AuthUser } from "../../../stores/auth-store.js";
+import { DashboardLayout, forgetKnownVenueNames } from "../../dashboard/DashboardLayout.js";
+import { ProtectedRoute } from "../ProtectedRoute.js";
+import { WorkspaceAccessGate } from "../WorkspaceAccessGate.js";
+import { letPageGo } from "../../../lib/page-leave.js";
+import type { PushBrowser, PushSubscriptionLike } from "../../../lib/push-worker.js";
+
+// ---------------------------------------------------------------------------
+// Every way a signed-in person leaves a shared device forgets that device's
+// alerts first: the staff header's Sign Out, a refusal's "Use another
+// account" inside the staff shell and outside it, and the access card's.
+// Left subscribed, the desk would go on showing the next person alerts meant
+// for the last (a request landed for them, a reply to their request).
+//
+// Only the sign-in SDK, the network and the browser's push surface are stood
+// in. The stand-in browser holds one subscription, so each case sees the real
+// order: the server is asked to forget this device, the browser drops its
+// subscription, and only then does the account sign out.
+// ---------------------------------------------------------------------------
+
+const mocks = vi.hoisted(() => ({
+  /** What happened, in the order it happened. */
+  order: [] as string[],
+  signOut: vi.fn<(options?: unknown) => Promise<void>>(),
+  removePushSubscription: vi.fn<(endpoint: string) => Promise<void>>(),
+  venue: vi.fn(),
+  unreadCount: vi.fn(),
+  /** The browser this case runs on. */
+  device: { current: null as PushBrowser | null },
+}));
+
+vi.mock("@clerk/react", () => ({
+  useClerk: () => ({ signOut: mocks.signOut, openUserProfile: () => undefined, status: "ready" }),
+  useUser: () => ({ isLoaded: true, isSignedIn: true,
+    user: { id: "clerk_elaine", primaryEmailAddress: { emailAddress: "elaine@example.test", verification: { status: "verified" } } } }),
+}));
+vi.mock("../../../api/push.js", () => ({
+  removePushSubscription: mocks.removePushSubscription,
+  getVapidPublicKey: vi.fn(), savePushSubscription: vi.fn(), listMyPushSubscriptions: vi.fn(),
+}));
+vi.mock("../../../lib/push-worker.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../../lib/push-worker.js")>();
+  return {
+    ...actual,
+    browserPush: (): PushBrowser => {
+      if (mocks.device.current === null) throw new Error("This case set no browser");
+      return mocks.device.current;
+    },
+  };
+});
+vi.mock("../../../api/spaces.js", () => ({ getVenue: mocks.venue }));
+vi.mock("../../../api/notifications.js", () => ({ getUnreadNotificationCount: mocks.unreadCount }));
+vi.mock("../../../lib/requests-live.js", async () => {
+  const actual = await vi.importActual<typeof import("../../../lib/requests-live.js")>("../../../lib/requests-live.js");
+  return { listensForFloorRequests: actual.listensForFloorRequests, subscribeRequestsLive: () => () => undefined };
+});
+vi.mock("../../../lib/e2e-auth-bypass.js", () => ({ isE2EAuthBypassEnabled: () => false }));
+vi.mock("../../shared/ToastContainer.js", () => ({ ToastContainer: () => null }));
+vi.mock("../../dashboard/NotificationCenter.js", () => ({ NotificationCenter: () => null }));
+
+const ENDPOINT = "https://push.example.test/desk-1";
+const SERVER_FORGETS = `the server forgets ${ENDPOINT}`;
+const BROWSER_DROPS = "the browser drops its subscription";
+const SIGNS_OUT = "the account signs out";
+
+/** A desk where alerts were switched on. */
+function deskWithAlertsOn(): PushBrowser {
+  const subscription: PushSubscriptionLike = {
+    endpoint: ENDPOINT,
+    toJSON: () => ({ endpoint: ENDPOINT }),
+    unsubscribe: () => { mocks.order.push(BROWSER_DROPS); return Promise.resolve(true); },
+  };
+  return {
+    serviceWorker: {
+      register: () => Promise.resolve(undefined),
+      ready: Promise.resolve({ pushManager: {
+        getSubscription: () => Promise.resolve(subscription),
+        subscribe: () => Promise.resolve(subscription),
+      } }),
+    },
+    pushSupported: true,
+    permission: () => "granted",
+    requestPermission: () => Promise.resolve("granted"),
+    userAgent: "Test/1.0",
+  };
+}
+
+/** A browser with no push at all: there is nothing to forget. */
+function browserWithoutPush(): PushBrowser {
+  return { serviceWorker: undefined, pushSupported: false, permission: () => "denied",
+    requestPermission: () => Promise.resolve("denied"), userAgent: "Test/1.0" };
+}
+
+const admin: AuthUser = {
+  id: "admin-1", name: "Elaine Campbell", email: "elaine@example.test",
+  role: "admin", platformRole: "none", venueId: "venue-a",
+};
+
+// A refusal's "Use another account" is a lazy chunk; until it arrives the
+// screen shows a disabled, busy stand-in. Load it before any case and find
+// the real button by `busy: false`.
+beforeAll(async () => { await import("../ClerkExitButton.js"); });
+function findRefusalExit(): Promise<HTMLElement> {
+  return screen.findByRole("button", { name: "Use another account", busy: false });
+}
+
+/** The access card, as the bridge leaves it once a check has an answer. */
+function showAccessCard(accessStatus: "checking" | "pending" | "error"): void {
+  useAuthStore.setState({
+    user: null, isAuthenticated: false, isLoading: accessStatus === "checking", accessStatus,
+    error: accessStatus === "error" ? "We could not confirm your venue access." : null,
+    accessEmail: "elaine@example.test", accessIdentity: "clerk_elaine",
+  });
+  render(<WorkspaceAccessGate><h1>Venue operations</h1></WorkspaceAccessGate>);
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  mocks.order.length = 0;
+  mocks.device.current = deskWithAlertsOn();
+  mocks.removePushSubscription.mockImplementation((endpoint) => { mocks.order.push(`the server forgets ${endpoint}`); return Promise.resolve(); });
+  mocks.signOut.mockImplementation(() => { mocks.order.push(SIGNS_OUT); return Promise.resolve(); });
+  mocks.venue.mockResolvedValue({ name: "Trades Hall" });
+  mocks.unreadCount.mockResolvedValue(0);
+  forgetKnownVenueNames();
+  useAuthStore.getState().setUser(admin);
+});
+afterEach(() => { cleanup(); useAuthStore.getState().logout(); letPageGo(false); });
+
+describe("leaving a shared device forgets its alerts before the account signs out", () => {
+  it("from the staff header's Sign Out", async () => {
+    render(<MemoryRouter initialEntries={["/dashboard?view=inventory"]}><DashboardLayout activeView="inventory">
+      <h1>Inventory</h1>
+    </DashboardLayout></MemoryRouter>);
+    await screen.findByText("Trades Hall");
+    fireEvent.click(screen.getByRole("button", { name: "Account: Elaine Campbell" }));
+    fireEvent.click(screen.getByRole("button", { name: "Sign Out" }));
+    await waitFor(() => { expect(mocks.order).toEqual([SERVER_FORGETS, BROWSER_DROPS, SIGNS_OUT]); });
+    expect(useAuthStore.getState().user).toBeNull();
+  });
+
+  it("from a refusal's Use another account inside the staff shell", async () => {
+    render(<MemoryRouter initialEntries={["/dashboard?view=inventory"]}><DashboardLayout activeView="inventory">
+      <ProtectedRoute allowedRoles={["hallkeeper"]}><h1>Hallkeeper page</h1></ProtectedRoute>
+    </DashboardLayout></MemoryRouter>);
+    await screen.findByText("Trades Hall");
+    fireEvent.click(await findRefusalExit());
+    await waitFor(() => { expect(mocks.order).toEqual([SERVER_FORGETS, BROWSER_DROPS, SIGNS_OUT]); });
+    expect(mocks.signOut).toHaveBeenCalledWith({ redirectUrl: "/login" });
+    expect(useAuthStore.getState().user).toBeNull();
+  });
+
+  it("from a refusal's Use another account outside the staff shell", async () => {
+    render(<MemoryRouter initialEntries={["/hallkeeper/config-1"]}>
+      <ProtectedRoute allowedRoles={["hallkeeper"]}><h1>Sheet</h1></ProtectedRoute>
+    </MemoryRouter>);
+    fireEvent.click(await findRefusalExit());
+    await waitFor(() => { expect(mocks.order).toEqual([SERVER_FORGETS, BROWSER_DROPS, SIGNS_OUT]); });
+    expect(mocks.signOut).toHaveBeenCalledWith({ redirectUrl: "/login" });
+    expect(useAuthStore.getState().user).toBeNull();
+  });
+
+  it.each(["checking", "pending", "error"] as const)("from the access card's Use another account while access is %s", async (accessStatus) => {
+    showAccessCard(accessStatus);
+    fireEvent.click(screen.getByRole("button", { name: "Use another account" }));
+    await waitFor(() => { expect(mocks.order).toEqual([SERVER_FORGETS, BROWSER_DROPS, SIGNS_OUT]); });
+    expect(mocks.signOut).toHaveBeenCalledWith({ redirectUrl: "/login" });
+  });
+
+  it("holds the refusal's sign-out until the device is forgotten, and takes one press for it", async () => {
+    let forgotten: (() => void) | undefined;
+    mocks.removePushSubscription.mockImplementation((endpoint) => {
+      mocks.order.push(`the server forgets ${endpoint}`);
+      return new Promise<void>((resolve) => { forgotten = resolve; });
+    });
+    render(<MemoryRouter initialEntries={["/hallkeeper/config-1"]}>
+      <ProtectedRoute allowedRoles={["hallkeeper"]}><h1>Sheet</h1></ProtectedRoute>
+    </MemoryRouter>);
+    fireEvent.click(await findRefusalExit());
+    const working = await screen.findByRole("button", { name: "Signing out…" });
+    expect(working.getAttribute("aria-busy")).toBe("true");
+    expect(working.hasAttribute("disabled")).toBe(true);
+    await waitFor(() => { expect(mocks.order).toEqual([SERVER_FORGETS, BROWSER_DROPS]); });
+    // Still signed in: the request that forgets the device carries this person's token.
+    expect(mocks.signOut).not.toHaveBeenCalled();
+    expect(useAuthStore.getState().user).toEqual(admin);
+    forgotten?.();
+    await waitFor(() => { expect(mocks.signOut).toHaveBeenCalledOnce(); });
+    expect(mocks.order).toEqual([SERVER_FORGETS, BROWSER_DROPS, SIGNS_OUT]);
+  });
+
+  it("holds the access card's sign-out the same way, with the page already let go", async () => {
+    let forgotten: (() => void) | undefined;
+    mocks.removePushSubscription.mockImplementation((endpoint) => {
+      mocks.order.push(`the server forgets ${endpoint}`);
+      return new Promise<void>((resolve) => { forgotten = resolve; });
+    });
+    showAccessCard("error");
+    fireEvent.click(screen.getByRole("button", { name: "Use another account" }));
+    expect(screen.getByRole("button", { name: "Signing out…" }).getAttribute("aria-busy")).toBe("true");
+    await waitFor(() => { expect(mocks.order).toEqual([SERVER_FORGETS, BROWSER_DROPS]); });
+    expect(mocks.signOut).not.toHaveBeenCalled();
+    forgotten?.();
+    await waitFor(() => { expect(mocks.signOut).toHaveBeenCalledOnce(); });
+  });
+
+  it("signs out at once where the browser has no push to forget", async () => {
+    mocks.device.current = browserWithoutPush();
+    showAccessCard("pending");
+    fireEvent.click(screen.getByRole("button", { name: "Use another account" }));
+    expect(mocks.signOut).toHaveBeenCalledWith({ redirectUrl: "/login" });
+    expect(mocks.removePushSubscription).not.toHaveBeenCalled();
+
+    cleanup();
+    mocks.signOut.mockClear();
+    useAuthStore.getState().setUser(admin);
+    render(<MemoryRouter initialEntries={["/hallkeeper/config-1"]}>
+      <ProtectedRoute allowedRoles={["hallkeeper"]}><h1>Sheet</h1></ProtectedRoute>
+    </MemoryRouter>);
+    fireEvent.click(await findRefusalExit());
+    expect(mocks.signOut).toHaveBeenCalledWith({ redirectUrl: "/login" });
+    expect(mocks.removePushSubscription).not.toHaveBeenCalled();
+  });
+
+  it("still signs out when the server cannot be asked and the browser will not unsubscribe", async () => {
+    mocks.removePushSubscription.mockImplementation(() => Promise.reject(new Error("offline")));
+    const desk = deskWithAlertsOn();
+    mocks.device.current = { ...desk, serviceWorker: { register: () => Promise.resolve(undefined),
+      ready: Promise.resolve({ pushManager: {
+        getSubscription: () => Promise.resolve({ endpoint: ENDPOINT, toJSON: () => ({ endpoint: ENDPOINT }), unsubscribe: () => Promise.reject(new Error("refused")) }),
+        subscribe: () => Promise.reject(new Error("unused")),
+      } }) } };
+    showAccessCard("error");
+    fireEvent.click(screen.getByRole("button", { name: "Use another account" }));
+    await waitFor(() => { expect(mocks.signOut).toHaveBeenCalledWith({ redirectUrl: "/login" }); });
+    expect(mocks.removePushSubscription).toHaveBeenCalledWith(ENDPOINT);
+  });
+});

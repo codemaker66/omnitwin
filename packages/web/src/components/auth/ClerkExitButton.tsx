@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useClerk } from "@clerk/react";
 import { ActivityIndicator } from "../shared/Activity.js";
 import type { AskBeforeSignOut } from "../dashboard/staff-shell.js";
+import { leaveThisDevice } from "./leave-device.js";
 
 export interface ExitButtonProps {
   readonly onLocalSignOut: () => void;
@@ -22,15 +23,17 @@ export interface ExitButtonProps {
  * the E2E auth bypass, so calling useClerk() at the guard's level would throw
  * and take the whole refusal screen with it — a guard that renders nothing is
  * worse than the dead end it was meant to fix.
+ *
+ * It leaves the device as the staff header's Sign Out does (leave-device.ts):
+ * asked first, this device's alerts forgotten, and only then signed out, so
+ * the next person at the same screen is shown nothing meant for this one.
  */
 export function ClerkExitButton({ onLocalSignOut, askFirst }: ExitButtonProps): React.ReactElement {
   const { signOut } = useClerk();
   const [signingOut, setSigningOut] = useState(false);
   const [signOutError, setSignOutError] = useState<string | null>(null);
 
-  const handleSignOut = async (): Promise<void> => {
-    setSigningOut(true);
-    setSignOutError(null);
+  const finishSignOut = async (): Promise<void> => {
     try {
       onLocalSignOut();
       await signOut({ redirectUrl: "/login" });
@@ -40,11 +43,18 @@ export function ClerkExitButton({ onLocalSignOut, askFirst }: ExitButtonProps): 
       setSigningOut(false);
     }
   };
+  const handleSignOut = (): void => {
+    leaveThisDevice({
+      askFirst,
+      onLeaving: () => { setSigningOut(true); setSignOutError(null); },
+      signOut: () => { void finishSignOut(); },
+    });
+  };
 
   return (
     <>
       <button type="button" className="vv-button primary" disabled={signingOut} aria-busy={signingOut}
-        onClick={() => { askFirst(() => { void handleSignOut(); }); }}>
+        onClick={handleSignOut}>
         {signingOut && <ActivityIndicator size={18} />}
         {signingOut ? "Signing out…" : "Use another account"}
       </button>

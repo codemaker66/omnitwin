@@ -6,6 +6,7 @@ import { submitGuestEnquiry } from "../../api/configurations.js";
 import { letPageGo } from "../../lib/page-leave.js";
 import { ActivityIndicator, ActivityStatus } from "../shared/Activity.js";
 import { ArrivalCurtainLift } from "../shared/ArrivalCurtainLift.js";
+import { leaveThisDevice } from "./leave-device.js";
 import "./WorkspaceAccessGate.css";
 
 /**
@@ -101,11 +102,7 @@ export function WorkspaceAccessGate({ children }: { readonly children: ReactNode
       setProfileError("Account settings did not open. Please try again.");
     }
   };
-  const handleSignOut = async (): Promise<void> => {
-    setSigningOut(true);
-    setSignOutError(null);
-    // Clerk signs out, then leaves the page: nothing on it should hold that.
-    letPageGo(true);
+  const finishSignOut = async (): Promise<void> => {
     try {
       await signOut({ redirectUrl: "/login" });
     } catch {
@@ -114,6 +111,20 @@ export function WorkspaceAccessGate({ children }: { readonly children: ReactNode
     } finally {
       setSigningOut(false);
     }
+  };
+  // The same way out as the staff header's Sign Out (leave-device.ts): this
+  // device's alerts are forgotten before the account signs out. Nobody has
+  // been confirmed while this card shows, so there is no kept work to ask about.
+  const handleSignOut = (): void => {
+    leaveThisDevice({
+      onLeaving: () => {
+        setSigningOut(true);
+        setSignOutError(null);
+        // Clerk signs out, then leaves the page: nothing on it should hold that.
+        letPageGo(true);
+      },
+      signOut: () => { void finishSignOut(); },
+    });
   };
 
   return (
@@ -143,7 +154,7 @@ export function WorkspaceAccessGate({ children }: { readonly children: ReactNode
           {!checking && needsVerification && <button type="button" onClick={handleOpenProfile} disabled={signingOut}>Open account settings</button>}
           {!checking && <button type="button" onClick={retryAccess} disabled={signingOut}>Check my access</button>}
           <button type="button" className="workspace-access__secondary" disabled={signingOut}
-            aria-busy={signingOut} onClick={() => { void handleSignOut(); }}>
+            aria-busy={signingOut} onClick={handleSignOut}>
             {signingOut && <ActivityIndicator size={18} />}
             {signingOut ? "Signing out…" : "Use another account"}
           </button>
