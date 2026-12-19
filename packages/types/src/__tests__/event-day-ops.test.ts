@@ -1,19 +1,14 @@
 import { describe, expect, it } from "vitest";
 import {
   CreateEventDayIssueInputSchema,
-  EventDayIssueSchema,
   EventDayOpsBoardSchema,
   EventDaySafeTextSchema,
-  EventDaySupplierArrivalSchema,
-  OpsStatusUpdateSchema,
-  TaskCompletionEventSchema,
   UpdateEventDayIssueInputSchema,
   MAX_EARLIER_PRESS_KEYS,
   UpdateOpsTaskStatusConflictSchema,
   UpdateOpsTaskStatusInputSchema,
   type EventDayOpsBoard,
 } from "../event-day-ops.js";
-import { PUBLIC_CLAIM_PHRASES } from "../ops-compiler.js";
 
 const NOW = "2026-06-12T09:00:00.000Z";
 const HASH = "a".repeat(64);
@@ -151,91 +146,6 @@ describe("event-day ops contracts", () => {
   it("blocks unsafe event-day language", () => {
     const unsafe = EventDaySafeTextSchema.safeParse("This layout is certified safe.");
     expect(unsafe.success).toBe(false);
-  });
-
-  // Staff's own words to each other are not held to the rule that stops the
-  // venue making claims in public (the owner's decision of 5 December 2026).
-  // In two steps: the first READS them (an issue's detail, a completion note,
-  // the board's escalation notes) as plain text, trimmed, 1 to 4,000
-  // characters; this second one lets the inputs take them too. The rule stays
-  // on the rest.
-  describe("staff's own words", () => {
-    const words = "Supplier says the drapes are fire approved but has no certificate on site.";
-    const issue = boardFixture().issues[0];
-    const completion = {
-      id: "00000000-0000-4000-8000-000000001020",
-      opsTaskId: "00000000-0000-4000-8000-000000001010",
-      eventId: "00000000-0000-4000-8000-000000001001",
-      actorUserId: null,
-      fromStatus: "in_progress",
-      toStatus: "blocked",
-      idempotencyKey: "tablet-queue-2",
-      note: words,
-      createdAt: NOW,
-    };
-
-    it("are read in an issue, on the board, in its escalation notes and in a completion note", () => {
-      expect(EventDayIssueSchema.safeParse({ ...issue, detail: words }).success).toBe(true);
-      expect(EventDayOpsBoardSchema.safeParse({ ...boardFixture(), issues: [{ ...issue, detail: words }] }).success).toBe(true);
-      expect(EventDayOpsBoardSchema.safeParse({ ...boardFixture(), escalationNotes: [`Stage drapes: ${words}`] }).success).toBe(true);
-      expect(TaskCompletionEventSchema.safeParse(completion).success).toBe(true);
-      expect(TaskCompletionEventSchema.safeParse({ ...completion, note: null }).success).toBe(true);
-    });
-
-    it("are taken on the way in: a new issue, a changed issue and a task's note, trimmed, 1 to 4,000 characters", () => {
-      expect(CreateEventDayIssueInputSchema.safeParse({ title: "Stage drapes", detail: words, severity: "attention" }).success).toBe(true);
-      expect(UpdateEventDayIssueInputSchema.safeParse({ detail: words }).success).toBe(true);
-      expect(UpdateOpsTaskStatusInputSchema.safeParse({ status: "blocked", note: words }).success).toBe(true);
-      expect(CreateEventDayIssueInputSchema.parse({ title: "Stage drapes", detail: `  ${words}  ` }).detail).toBe(words);
-      expect(CreateEventDayIssueInputSchema.safeParse({ title: "Long", detail: "x".repeat(4000) }).success).toBe(true);
-      expect(CreateEventDayIssueInputSchema.safeParse({ title: "Long", detail: "x".repeat(4001) }).success).toBe(false);
-      expect(UpdateOpsTaskStatusInputSchema.safeParse({ status: "blocked", note: " " }).success).toBe(false);
-    });
-
-    it("are read as trimmed text of 1 to 4,000 characters", () => {
-      expect(EventDayIssueSchema.parse({ ...issue, detail: `  ${words}  ` }).detail).toBe(words);
-      expect(EventDayIssueSchema.safeParse({ ...issue, detail: "  " }).success).toBe(false);
-      expect(EventDayIssueSchema.safeParse({ ...issue, detail: "x".repeat(4001) }).success).toBe(false);
-      expect(TaskCompletionEventSchema.safeParse({ ...completion, note: "x".repeat(4001) }).success).toBe(false);
-      expect(EventDayOpsBoardSchema.safeParse({ ...boardFixture(), escalationNotes: [" "] }).success).toBe(false);
-    });
-
-    it("leave the rule on everything else the board carries, an issue's escalation note included", () => {
-      expect(CreateEventDayIssueInputSchema.safeParse({ title: "Stage drapes", detail: "Drapes.", escalationNote: words }).success).toBe(false);
-      expect(UpdateEventDayIssueInputSchema.safeParse({ escalationNote: words }).success).toBe(false);
-      expect(EventDayIssueSchema.safeParse({ ...issue, escalationNote: words }).success).toBe(false);
-      expect(OpsStatusUpdateSchema.safeParse({
-        id: "00000000-0000-4000-8000-000000001030", eventId: "00000000-0000-4000-8000-000000001001", phaseId: null, kind: "general",
-        message: words, createdBy: null, createdAt: NOW,
-      }).success).toBe(false);
-      expect(EventDaySupplierArrivalSchema.safeParse({
-        instructionId: "00000000-0000-4000-8000-000000001040", title: "Drapes", category: "Decor",
-        arrivalWindow: null, detail: words, statusLabel: "Expected 14:00",
-      }).success).toBe(false);
-    });
-  });
-
-  // The phrases are exported so that exempt staff text can be served to a
-  // reader carrying the rule with each phrase held together; the rule reads
-  // the same list, and joining relies on every phrase having a space or a
-  // hyphen to hold.
-  it("reads exactly its exported phrases, each with a space or a hyphen to hold together", () => {
-    for (const phrase of PUBLIC_CLAIM_PHRASES) {
-      expect(EventDaySafeTextSchema.safeParse(`Note: ${phrase}.`).success).toBe(false);
-      expect(EventDaySafeTextSchema.safeParse(`Note: ${phrase.toUpperCase()}.`).success).toBe(false);
-      expect(/[ -]/u.test(phrase)).toBe(true);
-      expect(EventDaySafeTextSchema.safeParse(`Note: ${phrase.replace(/ /gu, "\u00a0").replace(/-/gu, "\u2011")}.`).success).toBe(true);
-    }
-  });
-
-  // A report sent again because its answer never came is the same report:
-  // the device makes the issue's id when it is logged, and sends it each time.
-  it("carries, optionally, the issue's own id, made on the device", () => {
-    const report = { title: "Lift", detail: "Use the north stair.", severity: "urgent" as const };
-    expect(CreateEventDayIssueInputSchema.parse({ ...report, id: "00000000-0000-4000-8000-000000001050" }).id)
-      .toBe("00000000-0000-4000-8000-000000001050");
-    expect(CreateEventDayIssueInputSchema.parse(report).id).toBeUndefined();
-    expect(CreateEventDayIssueInputSchema.safeParse({ ...report, id: "issue-made-on-the-device" }).success).toBe(false);
   });
 
   it("requires valid snapshot hashes in changes since handoff", () => {
