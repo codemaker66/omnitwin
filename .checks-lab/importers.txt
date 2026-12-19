@@ -1,0 +1,14 @@
+src/__tests__/public-claim-guard.test.ts
+src/__tests__/public-copy-sweep.test.ts
+src/components/editor/cockpit/__tests__/CockpitRightDock.test.tsx
+src/components/editor/cockpit/__tests__/CostsLensPanel.margin.test.tsx
+src/components/editor/cockpit/__tests__/CostsLensPanel.test.tsx
+src/components/editor/cockpit/__tests__/PlannerCockpit.lenses.test.tsx
+src/components/editor/cockpit/__tests__/PlannerCockpit.test.tsx
+src/components/editor/cockpit/__tests__/banned-verdicts.test.tsx
+src/components/editor/cockpit/__tests__/LensSheet.test.tsx
+src/components/editor/__tests__/MobileLensSheetFlow.test.tsx
+src/components/planner-chrome/__tests__/placement-line.test.tsx
+src/lib/__tests__/cockpit-cost-model.test.ts
+src/lib/__tests__/cockpit-share-model.test.ts
+src/stores/__tests__/cost-store.test.ts

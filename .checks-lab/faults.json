@@ -1,0 +1,8 @@
+{
+  "markup-sum": { "file": "packages/web/src/lib/cockpit-cost-model.ts", "from": "costPercentOfPrice > 0 ? Math.round((subtotalMinor * 100) / costPercentOfPrice) : null;", "to": "costPercentOfPrice > 0 ? subtotalMinor + Math.round((subtotalMinor * marginPercent) / 100) : null;" },
+  "no-limit-at-100": { "file": "packages/web/src/lib/cockpit-cost-model.ts", "from": "costPercentOfPrice > 0 ?", "to": "costPercentOfPrice >= 0 ?" },
+  "per-cover-from-cost": { "file": "packages/web/src/lib/cockpit-cost-model.ts", "from": "Math.round(totalMinor / quantities.covers)", "to": "Math.round(subtotalMinor / quantities.covers)" },
+  "panel-shows-amount-at-100": { "file": "packages/web/src/components/editor/cockpit/CostsLensPanel.tsx", "from": "{model.totalMinor === null ? \"No total\" : formatMinorAsCurrency(model.totalMinor)}", "to": "{formatMinorAsCurrency(model.totalMinor ?? 0)}" },
+  "panel-field-unmarked": { "file": "packages/web/src/components/editor/cockpit/CostsLensPanel.tsx", "from": "aria-invalid={noTotal ? true : undefined}", "to": "aria-invalid={undefined}" },
+  "panel-silent-at-100": { "file": "packages/web/src/components/editor/cockpit/CostsLensPanel.tsx", "from": "announce(leavesNoTotal ? `${MARGIN_LABEL}. ${NO_TOTAL_WORDS}` : null);", "to": "announce(null);" }
+}
