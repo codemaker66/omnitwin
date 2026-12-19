@@ -1,0 +1,4 @@
+import base from "./vitest.config.ts";
+
+process.env.TZ = "America/New_York";
+export default { ...base, test: { ...base.test, setupFiles: [...(base.test?.setupFiles ?? []), "./zone-check.ts"] } };

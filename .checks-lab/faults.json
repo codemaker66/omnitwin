@@ -1,0 +1,87 @@
+{
+  "scale-always-24": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "(day === null ? 24 : (day.range.toMs - day.range.fromMs) / HOUR_MS)",
+    "to": "24"
+  },
+  "scale-never-shorter": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "(day === null ? 24 : (day.range.toMs - day.range.fromMs) / HOUR_MS)",
+    "to": "Math.max(24, (day === null ? 24 : (day.range.toMs - day.range.fromMs) / HOUR_MS))"
+  },
+  "scale-never-longer": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "(day === null ? 24 : (day.range.toMs - day.range.fromMs) / HOUR_MS)",
+    "to": "Math.min(24, (day === null ? 24 : (day.range.toMs - day.range.fromMs) / HOUR_MS))"
+  },
+  "labels-by-count": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "filter((tick) => Number(tick.label.slice(0, 2)) % 3 === 0)",
+    "to": "filter((_, index) => index % 3 === 0)"
+  },
+  "labels-on-the-houses-clock": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "hourTicks(day.range, timeZone)",
+    "to": "hourTicks(day.range)"
+  },
+  "labels-on-utc": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "filter((tick) => Number(tick.label.slice(0, 2)) % 3 === 0)",
+    "to": "filter((tick) => (tick.ms / HOUR_MS) % 3 === 0)"
+  },
+  "bar-dragged-on-the-old-scale": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "(rawDeltaPx / pxPerHour)",
+    "to": "(rawDeltaPx / (stripWidth / 24))"
+  },
+  "marker-dragged-on-the-old-scale": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "(travelPx / pxPerHour)",
+    "to": "(travelPx / (stripWidth / 24))"
+  },
+  "bar-follows-the-hand-on-the-old-scale": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "(ms: number) => (ms / HOUR_MS) * pxPerHour,\n    [pxPerHour],",
+    "to": "(ms: number) => (ms / HOUR_MS) * (stripWidth / 24),\n    [stripWidth],"
+  },
+  "bar-placed-on-the-old-scale": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "msToX(shownStartMs, day.range, pxPerHour)",
+    "to": "msToX(shownStartMs, day.range, (stripWidth / 24))"
+  },
+  "bar-as-long-as-on-the-old-scale": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "widthPx(shownStartMs, shownEndMs, pxPerHour)",
+    "to": "widthPx(shownStartMs, shownEndMs, (stripWidth / 24))"
+  },
+  "labels-placed-on-the-old-scale": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "msToX(tick.ms, day.range, pxPerHour)",
+    "to": "msToX(tick.ms, day.range, (stripWidth / 24))"
+  },
+  "now-placed-on-the-old-scale": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "msToX(nowMs, day.range, pxPerHour)",
+    "to": "msToX(nowMs, day.range, (stripWidth / 24))"
+  },
+  "turnaround-placed-on-the-old-scale": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "msToX(Math.max(buffer.startMs, day.range.fromMs), day.range, pxPerHour)",
+    "to": "msToX(Math.max(buffer.startMs, day.range.fromMs), day.range, (stripWidth / 24))"
+  },
+  "other-booking-placed-on-the-old-scale": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "msToX(Math.max(ghost.occStartMs, day.range.fromMs), day.range, pxPerHour)",
+    "to": "msToX(Math.max(ghost.occStartMs, day.range.fromMs), day.range, (stripWidth / 24))"
+  },
+  "landing-place-on-the-old-scale": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "msToX(shadowDrag.proposedStartMs, day.range, pxPerHour)",
+    "to": "msToX(shadowDrag.proposedStartMs, day.range, (stripWidth / 24))"
+  },
+  "markers-placed-on-the-old-scale": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "widthPx(shownStartMs, ms, pxPerHour)",
+    "to": "widthPx(shownStartMs, ms, (stripWidth / 24))"
+  }
+}
