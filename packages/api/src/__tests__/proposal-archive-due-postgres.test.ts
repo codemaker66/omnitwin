@@ -658,6 +658,18 @@ describe.skipIf(paymentsTestUrl === undefined)("an accepted proposal leaves acce
       await archived(second);
     }, 30_000);
 
+    it("a new contract version prepared as the client signs the one before: the client is told it changed, and nothing is kept", async () => {
+      const f = await accepted();
+      const first = await prepared(f);
+      const [preparedFirst, signedSecond] = await behindAHold(theProposal(f),
+        [() => prepare(f, `${TERMS}\n3. Music ends at midnight.`), () => sign(f, first)]);
+      expect(preparedFirst?.status, JSON.stringify(preparedFirst?.body)).toBe(201);
+      expect(signedSecond?.status, JSON.stringify(signedSecond?.body)).toBe(409);
+      expect(signedSecond?.body.code).toBe("CONTRACT_VERSION_CHANGED");
+      expect(await signatureKept(first)).toBe(false);
+      expect(await signedNotices(f)).toBe(0);
+    }, 30_000);
+
     it("a signature given as the second step is taken: whichever holds the proposal first stands whole", async () => {
       // Signed first: the second step is an ordinary archive, with no record of a contract unsigned.
       const first = await refusedForTheSignature();

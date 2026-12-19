@@ -5503,7 +5503,7 @@ describe("an accepted proposal is not archived while a deposit or a signature is
       expect((await panel.findByTestId("archive-due")).textContent).toBe("Not archived until the client signs the contract.");
       const anyway = panel.getByTestId("archive-unsigned");
       expect(anyway.textContent).toBe("Archive without the signature");
-      expect(panel.queryByTestId("contract-prepared-since")).toBeNull();
+      expect(panel.queryByTestId("contract-now-latest")).toBeNull();
       expect(mocks.archiveProposalUnsigned).not.toHaveBeenCalled();
 
       fireEvent.click(anyway);
@@ -5532,6 +5532,52 @@ describe("an accepted proposal is not archived while a deposit or a signature is
       expect(panel.queryByTestId("archive-unsigned")).toBeNull();
     });
 
+    it("keeps the money reason and offers no way past when the withdrawal finds a bank payment on its way", async () => {
+      existing = [proposal(ACCEPTED)];
+      mocks.getProposalDeposit.mockResolvedValue({ availability: "test", requests: [REQUESTED] });
+      mocks.getProposalContract.mockResolvedValue(UNSIGNED);
+      mocks.transitionProposal.mockRejectedValue(refusal({ deposit: "unpaid", contract: "unsigned", contractVersionId: VERSION, contractVersion: 1 }));
+      mocks.cancelProposalDeposit.mockRejectedValue(new ApiError(409, "This deposit has been paid, or is being paid.", "DEPOSIT_SETTLING"));
+      render(<ProposalsDesk />);
+      const panel = within(await openProposal());
+      expect(await panel.findByTestId("deposit-withdraw")).toBeDefined();
+      fireEvent.click(panel.getByTestId("archive-button"));
+      expect(Array.from((await panel.findByTestId("archive-due")).querySelectorAll("p")).length).toBe(2);
+
+      // The client started a bank payment meanwhile: the withdrawal is refused and the deposit reads again.
+      mocks.getProposalDeposit.mockResolvedValue({ availability: "test", requests: [PAYING] });
+      fireEvent.click(panel.getByTestId("deposit-withdraw"));
+      await waitFor(() => {
+        expect(Array.from(panel.getByTestId("archive-due").querySelectorAll("p"), (sentence) => sentence.textContent)).toEqual([
+          "Not archived until Stripe confirms the deposit's bank payment.",
+          "Not archived until the client signs the contract.",
+        ]);
+      });
+      expect(panel.queryByTestId("archive-unsigned")).toBeNull();
+      expect(panel.getByTestId("show-deposit")).toBeDefined();
+    });
+
+    it("says the money and takes the way past away when a deposit is asked for since a refusal for the signature alone", async () => {
+      existing = [proposal(ACCEPTED)];
+      mocks.getProposalContract.mockResolvedValue(UNSIGNED);
+      mocks.transitionProposal.mockImplementation(() => {
+        // A deposit asked for meanwhile: the read the refusal asks for finds it.
+        mocks.getProposalDeposit.mockResolvedValue({ availability: "test", requests: [REQUESTED] });
+        return Promise.reject(refusal({ deposit: null, contract: "unsigned", contractVersionId: VERSION, contractVersion: 1 }));
+      });
+      render(<ProposalsDesk />);
+      const panel = within(await openProposal());
+      expect(await panel.findByTestId("contract-panel")).toBeDefined();
+      fireEvent.click(panel.getByTestId("archive-button"));
+      await waitFor(() => {
+        expect(Array.from(panel.getByTestId("archive-due").querySelectorAll("p"), (sentence) => sentence.textContent)).toEqual([
+          "Not archived while the deposit asked for is unpaid.",
+          "Not archived until the client signs the contract.",
+        ]);
+      });
+      expect(panel.queryByTestId("archive-unsigned")).toBeNull();
+    });
+
     it("offers it once the deposit is withdrawn and the signature alone is left", async () => {
       existing = [proposal(ACCEPTED)];
       mocks.getProposalDeposit.mockResolvedValue({ availability: "test", requests: [REQUESTED] });
@@ -5551,7 +5597,7 @@ describe("an accepted proposal is not archived while a deposit or a signature is
       expect(panel.getByTestId("archive-due").textContent).toBe("Not archived until the client signs the contract.");
     });
 
-    it("waits on that control alone while it works, and says a version prepared since before offering it again", async () => {
+    it("waits on that control alone while it works, and says another version is now the latest before offering it again", async () => {
       existing = [proposal(ACCEPTED)];
       mocks.getProposalContract.mockResolvedValue(UNSIGNED);
       mocks.transitionProposal.mockRejectedValue(refusal({ deposit: null, contract: "unsigned", contractVersionId: VERSION, contractVersion: 1 }));
@@ -5574,7 +5620,7 @@ describe("an accepted proposal is not archived while a deposit or a signature is
       await waitFor(() => { expect(panel.getByTestId("archive-unsigned").textContent).toBe("Archive without the signature"); });
       // Said first, in the refusal, with the new version's number: the press is not offered again as if nothing changed.
       expect(Array.from(panel.getByTestId("archive-due").querySelectorAll("p"), (sentence) => sentence.textContent)).toEqual([
-        "Contract version 2 was prepared meanwhile.",
+        "Contract version 2 is now the latest.",
         "Not archived until the client signs the contract.",
       ]);
       expect(panel.getByText("Accepted", { selector: ".enq-chip" })).toBeDefined();

@@ -581,36 +581,45 @@ export function dueSentences(due: AcceptedDue): readonly string[] {
   return sentences;
 }
 
-/** Said when archiving without the signature was refused for a contract version prepared since it was offered. */
-export function preparedSinceWords(version: number): string {
-  return `Contract version ${String(version)} was prepared meanwhile.`;
+/** Said when archiving without the signature was refused for another contract version than the one it named:
+ *  true whoever prepared it, a colleague or the person pressing. */
+export function latestVersionWords(version: number): string {
+  return `Contract version ${String(version)} is now the latest.`;
 }
 
-/** What a section below last read is due on it, and under which read of the records. */
+/** What a section below last read is due on it, and under which read of the records. The contract's
+ *  also names the versions it shows signed. */
 export interface SectionDue<T> {
   readonly due: T | null;
   readonly read: number;
+  readonly signed?: readonly string[];
 }
 
 /**
- * The reasons a refusal gave that still stand. A section that has read again
- * since the refusal (`since`: the read the refusal asked for) and now finds
- * something else due, or nothing (a withdrawal, a payment, a signature), takes
- * its reason away, so no reason stands above a section that says otherwise.
- * A section not yet read again leaves its reason as the API gave it.
+ * The reasons that stand after a refusal. Once a section has read again
+ * since the refusal (`since`: the read the refusal asked for), its own reading
+ * is what stands, whatever the refusal said: money still due in other words (a
+ * bank payment on its way after a withdrawal was pressed) or newly due (a
+ * deposit asked for since) is said, and only nothing due takes a reason away.
+ * A section not yet read again leaves the reason as the API gave it.
+ *
+ * The contract's reason goes only when the section shows a signature on the
+ * very version the refusal named (`unsignedVersion`): a latest version the
+ * section cannot show (its stored document unreadable) is still unsigned.
  */
 export function dueStillStanding(
   due: AcceptedDue,
   since: number,
   deposit: SectionDue<DepositDue> | null,
   contract: SectionDue<"unsigned"> | null,
+  unsignedVersion?: string,
 ): AcceptedDue {
-  const readOtherwise = <T>(section: SectionDue<T> | null, said: T | null): boolean =>
-    said !== null && section !== null && section.read >= since && section.due !== said;
-  return {
-    deposit: readOtherwise(deposit, due.deposit) ? null : due.deposit,
-    contract: readOtherwise(contract, due.contract) ? null : due.contract,
-  };
+  const depositNow = deposit !== null && deposit.read >= since ? deposit.due : due.deposit;
+  let contractNow = contract !== null && contract.read >= since ? contract.due : due.contract;
+  if (contractNow === null && due.contract === "unsigned" && unsignedVersion !== undefined && !(contract?.signed ?? []).includes(unsignedVersion)) {
+    contractNow = "unsigned";
+  }
+  return { deposit: depositNow, contract: contractNow };
 }
 
 // ---------------------------------------------------------------------------

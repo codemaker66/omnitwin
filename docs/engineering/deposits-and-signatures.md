@@ -67,8 +67,8 @@ at the merge slot, and in production since. Deposits stay off there until the St
   money or a signature is due, and `details` says which (`{ deposit, contract, contractVersionId, contractVersion }`,
   the last two naming the latest version, by id and number, when it is unsigned). `services/accepted-due.ts` reads it
   inside the transaction that holds the proposal's row, the hold the deposit and contract routes take before adding
-  either; everything that changes them without that hold (a payment landing, a request withdrawn, a signature given)
-  only moves towards nothing due, so a read a moment behind refuses once and never archives with something due. The
+  either and the client's Sign takes before keeping a signature; everything that changes the deposit without that hold
+  (a payment landing, a request withdrawn) only moves towards nothing due, so a read a moment behind refuses once and never archives with something due. The
   one exception: Stripe reporting, late, another amount for a payment it reported paid turns the request into a
   mismatch (once seen, a mismatch stays), which on a proposal already archived shows read only, for the venue to
   settle in Stripe. Nothing else stops a proposal leaving accepted (no trigger guards the status), so any new way out
@@ -87,8 +87,9 @@ at the merge slot, and in production since. Deposits stay off there until the St
 
   A signature is due while the latest contract version has none: an earlier signed version does not sign it, and an
   earlier version left unsigned when its terms were replaced is never owed (it can no longer be signed). The desk
-  says why beside Archive, one sentence per reason, and leads to the deposit's own section; a reason goes as soon as
-  its section below reads otherwise (a withdrawal, a payment, a signature), and if none is left the desk still says
+  says why beside Archive, one sentence per reason, and leads to the deposit's own section; once a section below has
+  read again, its own reading stands (money still due in other words, or newly due, is said; only nothing due takes
+  a reason away, and the contract's only by a signature shown on the very version refused), and if none is left the desk still says
   the press did not go through. Once archived from accepted, the desk shows the contract and the deposit read only,
   as the client's link does.
 - **A signature alone has one way past; money due has none.** When the refusal names only the signature, the desk
@@ -96,8 +97,9 @@ at the merge slot, and in production since. Deposits stay off there until the St
   the refusal named. The transition route archives only if, under the same hold, nothing but that version's signature
   is due (`archivesUnsigned` in `services/accepted-due.ts`): a deposit due, a version prepared since, or a version of
   another proposal is refused as before, and the field is refused (400) on any other move or beside a note. When
-  the refusal names another version than the press sent, the desk says "Contract version N was prepared meanwhile."
-  before offering the step again. The history row the move writes in the same transaction is the record: who
+  the refusal names another version than the press sent, the desk says "Contract version N is now the latest."
+  before offering the step again. The API itself takes the step on a first request that names the unsigned version;
+  refusing once first is the desk's step. The history row the move writes in the same transaction is the record: who
   (`changed_by`), when (`created_at`) and `note` "Archived with contract version N unsigned.", built only by
   `archivedUnsignedNote` in `packages/types/src/deposits.ts`; if the row cannot be written, nothing is archived. The
   transition route refuses (400) any caller's note that reads as those words once trimmed, on any move, and the desk

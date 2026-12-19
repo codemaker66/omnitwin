@@ -18,10 +18,10 @@ import { latestContractVersion } from "./contracts.js";
 // when. Money due has no way past.
 //
 // Read inside the transaction that holds the proposal's row. A deposit is
-// asked for and a contract prepared only under that same hold, so neither can
-// be added between this read and the move. Everything that changes either
-// without the hold moves it one way only, towards nothing due: a payment
-// landing, a request withdrawn, a signature given. A read that is a moment
+// asked for, a contract prepared and a signature kept only under that same
+// hold, so none of them can land between this read and the move. Everything
+// that changes the deposit without the hold moves it one way only, towards
+// nothing due: a payment landing, a request withdrawn. A read that is a moment
 // behind one of those refuses once, and the next press goes through. The one
 // exception: Stripe reporting, late, another amount for a payment it reported
 // paid turns the request into a mismatch (once seen, a mismatch stays); on a
