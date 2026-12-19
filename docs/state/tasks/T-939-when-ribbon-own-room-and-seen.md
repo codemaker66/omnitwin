@@ -21,6 +21,14 @@
   what changed and what the person can do, sends nothing more, holds the bar and reads the Diary again, so the bar
   shows the booking as it now stands. Undo says it saw the booking where the move put it, so a colleague's later move
   is never put back over.
+- An Enter in the time field that the ribbon keeps while another write is out (from #618) is sent only if the bar still
+  stands where it stood at the press. It used to go from wherever the bar stood by then, saying the person had seen
+  that, so it could replace a colleague's move made in between, even straight after the ribbon had said the booking was
+  moved. Now the time stays in the field, the ribbon says it was not sent, and Set sends it from where the booking
+  stands.
+- After a refusal, or a confirmation that got no answer, a bar that has gone to another booking of the same event in
+  this room says so, with its day and hours. Two options can have the same title and hours, and the same question would
+  otherwise be asked of the wrong one, word for word.
 - A move or Undo goes through the Diary's own bridge for an API from before that rule (sent once more without the
   word), now with the ribbon's request time bound.
 
@@ -32,8 +40,12 @@
   Diary's own writes.
 - The standing is left out of a move made while this planner's own confirmation is still untold, since it may or may
   not have landed; the hours, room and event are still said.
-- A refusal says what changed (moved, moved to another room, confirmed, or changed), then what the person can do. A
-  confirmation refused because a colleague confirmed the booking first is said as a note, not an error.
+- A refusal says what changed (moved, moved to another room, confirmed, moved and confirmed, or changed), then what the
+  person can do. A confirmation refused because a colleague confirmed the booking first is said as a note, not an error.
+- The refusal never says that the ribbon shows where the booking stands: the bar is still at the refused place until the
+  calendar has been read, which may take a while.
+- A kept Enter waits while the bar's own move has had no answer: the read that tells that move also tells whether the
+  booking stands where the person saw it.
 
 ## Open
 

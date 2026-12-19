@@ -1,24 +1,172 @@
-{ "parts": {
-  "1": { "steps": [
-    { "name": "new-cases-on-old-code", "tests": "new.txt", "pkg": "web", "old": { "commit": "d29a82bf3cd6ec9003556b0547203652708e8009", "paths": ["packages/web/src/components/editor/cockpit/WhenRibbon.tsx", "packages/web/src/components/editor/cockpit/when-ribbon-model.ts", "packages/web/src/components/editor/cockpit/when-ribbon-phases.ts", "packages/web/src/components/editor/cockpit/when-ribbon-copy.ts", "packages/web/src/api/diary.ts"] }, "expect": "fail" },
-    { "name": "changed-cases-on-old-code", "tests": "changed.txt", "pkg": "web", "old": { "commit": "d29a82bf3cd6ec9003556b0547203652708e8009", "paths": ["packages/web/src/components/editor/cockpit/WhenRibbon.tsx", "packages/web/src/components/editor/cockpit/when-ribbon-model.ts", "packages/web/src/components/editor/cockpit/when-ribbon-phases.ts", "packages/web/src/components/editor/cockpit/when-ribbon-copy.ts", "packages/web/src/api/diary.ts"] }, "expect": "fail" },
-    { "name": "new-cases", "tests": "new.txt", "pkg": "web" },
-    { "name": "changed-cases", "tests": "changed.txt", "pkg": "web" },
-    { "name": "lint", "dir": "packages/web", "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/api/diary.ts src/components/editor/cockpit/WhenRibbon.tsx src/components/editor/cockpit/when-ribbon-copy.ts src/components/editor/cockpit/when-ribbon-model.ts src/components/editor/cockpit/when-ribbon-phases.ts src/components/editor/cockpit/__tests__/WhenRibbon.test.tsx src/components/editor/cockpit/__tests__/WhenRibbon.room-and-seen.test.tsx src/components/editor/cockpit/__tests__/when-ribbon-copy.test.ts src/components/editor/cockpit/__tests__/when-ribbon-model.test.ts src/components/editor/cockpit/__tests__/when-ribbon-requests.test.ts" }
-  ] },
-  "2": { "steps": [
-    { "name": "importers", "tests": "importers.txt", "pkg": "web", "workers": 4 },
-    { "name": "under-load-changed", "tests": "changed.txt", "pkg": "web", "times": 10, "busy": 3 }
-  ] },
-  "3": { "steps": [
-    { "name": "typecheck-web", "dir": "packages/web", "run": "node ./node_modules/typescript/bin/tsc --noEmit -p tsconfig.json" },
-    { "name": "under-load-new", "tests": "new.txt", "pkg": "web", "times": 10, "busy": 3 }
-  ] },
-  "4": { "steps": [],
-         "faults": { "against": "faults.txt", "pkg": "web", "names": [
-           "any-room", "move-unseen", "confirm-unseen", "changed-as-refused", "undo-seen-from-back",
-           "confirmed-state-unsaid", "untold-state-guessed", "room-told-after-hours", "kept-other-room",
-           "phases-kept-when-gone", "move-room-assumed", "not-in-this-room-unsaid", "confirm-changed-untold",
-           "bridge-unbounded"
-         ] } }
-} }
+{
+  "parts": {
+    "1": {
+      "steps": [
+        {
+          "name": "new-cases-on-old-code",
+          "tests": "new.txt",
+          "pkg": "web",
+          "old": {
+            "commit": "d29a82bf3cd6ec9003556b0547203652708e8009",
+            "paths": [
+              "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+              "packages/web/src/components/editor/cockpit/when-ribbon-model.ts",
+              "packages/web/src/components/editor/cockpit/when-ribbon-phases.ts",
+              "packages/web/src/components/editor/cockpit/when-ribbon-copy.ts",
+              "packages/web/src/api/diary.ts"
+            ]
+          },
+          "expect": "fail"
+        },
+        {
+          "name": "changed-cases-on-old-code",
+          "tests": "changed.txt",
+          "pkg": "web",
+          "old": {
+            "commit": "d29a82bf3cd6ec9003556b0547203652708e8009",
+            "paths": [
+              "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+              "packages/web/src/components/editor/cockpit/when-ribbon-model.ts",
+              "packages/web/src/components/editor/cockpit/when-ribbon-phases.ts",
+              "packages/web/src/components/editor/cockpit/when-ribbon-copy.ts",
+              "packages/web/src/api/diary.ts"
+            ]
+          },
+          "expect": "fail"
+        },
+        {
+          "name": "new-cases-on-the-first-build",
+          "tests": "new.txt",
+          "pkg": "web",
+          "old": {
+            "commit": "9c48daf65a6895c3d64a6e83c80a10f388ee08e2",
+            "paths": [
+              "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+              "packages/web/src/components/editor/cockpit/when-ribbon-model.ts",
+              "packages/web/src/components/editor/cockpit/when-ribbon-phases.ts",
+              "packages/web/src/components/editor/cockpit/when-ribbon-copy.ts",
+              "packages/web/src/api/diary.ts"
+            ]
+          },
+          "expect": "fail"
+        },
+        {
+          "name": "changed-cases-on-the-first-build",
+          "tests": "changed.txt",
+          "pkg": "web",
+          "old": {
+            "commit": "9c48daf65a6895c3d64a6e83c80a10f388ee08e2",
+            "paths": [
+              "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+              "packages/web/src/components/editor/cockpit/when-ribbon-model.ts",
+              "packages/web/src/components/editor/cockpit/when-ribbon-phases.ts",
+              "packages/web/src/components/editor/cockpit/when-ribbon-copy.ts",
+              "packages/web/src/api/diary.ts"
+            ]
+          },
+          "expect": "fail"
+        },
+        {
+          "name": "new-cases",
+          "tests": "new.txt",
+          "pkg": "web"
+        },
+        {
+          "name": "changed-cases",
+          "tests": "changed.txt",
+          "pkg": "web"
+        },
+        {
+          "name": "lint",
+          "dir": "packages/web",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/api/diary.ts src/components/editor/cockpit/WhenRibbon.tsx src/components/editor/cockpit/when-ribbon-copy.ts src/components/editor/cockpit/when-ribbon-model.ts src/components/editor/cockpit/when-ribbon-phases.ts src/components/editor/cockpit/__tests__/WhenRibbon.test.tsx src/components/editor/cockpit/__tests__/WhenRibbon.room-and-seen.test.tsx src/components/editor/cockpit/__tests__/when-ribbon-copy.test.ts src/components/editor/cockpit/__tests__/when-ribbon-model.test.ts src/components/editor/cockpit/__tests__/when-ribbon-requests.test.ts"
+        }
+      ]
+    },
+    "2": {
+      "steps": [
+        {
+          "name": "importers",
+          "tests": "importers.txt",
+          "pkg": "web",
+          "workers": 4
+        },
+        {
+          "name": "under-load-changed",
+          "tests": "changed.txt",
+          "pkg": "web",
+          "times": 10,
+          "busy": 3
+        }
+      ],
+      "faults": {
+        "against": "faults.txt",
+        "pkg": "web",
+        "names": [
+          "confirm-it-there-stays-once-confirmed",
+          "other-booking-unsaid-after-a-refusal",
+          "other-booking-unsaid-after-an-untold-confirmation",
+          "moved-and-confirmed-told-as-moved",
+          "room-and-confirmed-told-as-room",
+          "confirmed-before-told-as-news",
+          "released-told-as-moved",
+          "another-event-told-as-moved"
+        ]
+      }
+    },
+    "3": {
+      "steps": [
+        {
+          "name": "typecheck-web",
+          "dir": "packages/web",
+          "run": "node ./node_modules/typescript/bin/tsc --noEmit -p tsconfig.json"
+        },
+        {
+          "name": "under-load-new",
+          "tests": "new.txt",
+          "pkg": "web",
+          "times": 10,
+          "busy": 3
+        }
+      ],
+      "faults": {
+        "against": "faults.txt",
+        "pkg": "web",
+        "names": [
+          "kept-enter-any-place",
+          "kept-enter-start-alone",
+          "kept-enter-dropped-unsaid",
+          "kept-enter-sentence-alone",
+          "kept-enter-before-the-move-is-told",
+          "refusal-not-held",
+          "refusal-read-but-bar-free",
+          "undo-state-always-hold",
+          "refusal-sentence-untied"
+        ]
+      }
+    },
+    "4": {
+      "steps": [],
+      "faults": {
+        "against": "faults.txt",
+        "pkg": "web",
+        "names": [
+          "any-room",
+          "move-unseen",
+          "confirm-unseen",
+          "changed-as-refused",
+          "undo-seen-from-back",
+          "confirmed-state-unsaid",
+          "untold-state-guessed",
+          "room-told-after-hours",
+          "kept-other-room",
+          "phases-kept-when-gone",
+          "move-room-assumed",
+          "not-in-this-room-unsaid",
+          "confirm-changed-untold",
+          "bridge-unbounded"
+        ]
+      }
+    }
+  }
+}

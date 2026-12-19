@@ -186,16 +186,22 @@ describe("what the ribbon says the person saw", () => {
     expect(TransitionBookingSchema.safeParse({ toState: "ink", seen: unsaid }).success).toBe(false);
   });
 
-  it("a refusal is told by what changed: the room before the hours, a confirmation only when the booking now stands confirmed, and anything else as changed", () => {
+  it("a refusal is told by what changed: the room before the hours, a confirmation beside either only when the booking has been confirmed since, and a booking released or on another event as changed, whatever else changed with it", () => {
     const told = (fields: BookingChangedSinceSeen["fields"], state: "hold" | "ink" | "released" = "hold"): BookingChangedSinceSeen =>
       BookingChangedSinceSeenSchema.parse({ fields, booking: { ...BOOKING_ROW, state, kind: state === "released" ? "hold" : state, status: state === "released" ? "released" : "active" } });
     expect(ribbonChange(told(["spaceId", "startsAt", "endsAt"]))).toBe("room");
     expect(ribbonChange(told(["startsAt", "endsAt"]))).toBe("moved");
     expect(ribbonChange(told(["endsAt"]))).toBe("moved");
     expect(ribbonChange(told(["state"], "ink"))).toBe("confirmed");
-    expect(ribbonChange(told(["state", "startsAt"], "ink"))).toBe("moved");
+    expect(ribbonChange(told(["state", "startsAt"], "ink"))).toBe("moved-confirmed");
+    expect(ribbonChange(told(["state", "spaceId", "startsAt"], "ink"))).toBe("room-confirmed");
+    // Confirmed already when it was read here: only its move is news.
+    expect(ribbonChange(told(["startsAt", "endsAt"], "ink"))).toBe("moved");
+    expect(ribbonChange(told(["spaceId"], "ink"))).toBe("room");
     expect(ribbonChange(told(["state"], "released"))).toBe("changed");
+    expect(ribbonChange(told(["state", "startsAt", "endsAt"], "released"))).toBe("changed");
     expect(ribbonChange(told(["eventId"]))).toBe("changed");
+    expect(ribbonChange(told(["eventId", "startsAt", "endsAt"]))).toBe("changed");
     expect(ribbonChange(null)).toBe("changed");
   });
 });

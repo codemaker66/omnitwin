@@ -1,16 +1,157 @@
 {
-  "any-room": { "file": "packages/web/src/components/editor/cockpit/when-ribbon-model.ts", "from": "const here = live.filter((entry) => entry.spaceId === roomId);", "to": "const here = live;" },
-  "move-unseen": { "file": "packages/web/src/components/editor/cockpit/when-ribbon-phases.ts", "from": "updateBookingAsSeen(bookingId, { startsAt: span.startsAt, endsAt: span.endsAt, seen }, { restTimeoutMs })", "to": "updateBookingAsSeen(bookingId, { startsAt: span.startsAt, endsAt: span.endsAt }, { restTimeoutMs })" },
-  "confirm-unseen": { "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx", "from": "transitionBooking(asked.bookingId, \"ink\", undefined, undefined, undefined, seen)", "to": "transitionBooking(asked.bookingId, \"ink\")" },
-  "changed-as-refused": { "file": "packages/web/src/components/editor/cockpit/when-ribbon-phases.ts", "from": "if (changed !== null) return { kind: \"changed\", told: changed.told };", "to": "void changed;" },
-  "undo-seen-from-back": { "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx", "from": "const seen = ribbonSeen(previous, day.spaceId, variant.eventId, shownState);", "to": "const seen = ribbonSeen(asked, day.spaceId, variant.eventId, shownState);" },
-  "confirmed-state-unsaid": { "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx", "from": "const shownState: BookingState | null = self === null || confirmUntold ? null : countsConfirmed ? \"ink\" : self.kind;", "to": "const shownState: BookingState | null = self === null || confirmUntold ? null : self.kind;" },
-  "untold-state-guessed": { "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx", "from": "const shownState: BookingState | null = self === null || confirmUntold ? null : countsConfirmed ? \"ink\" : self.kind;", "to": "const shownState: BookingState | null = self === null ? null : countsConfirmed ? \"ink\" : self.kind;" },
-  "room-told-after-hours": { "file": "packages/web/src/components/editor/cockpit/when-ribbon-phases.ts", "from": "if (told.fields.includes(\"spaceId\")) return \"room\";", "to": "if (told.fields.includes(\"spaceId\") && !told.fields.includes(\"startsAt\") && !told.fields.includes(\"endsAt\")) return \"room\";" },
-  "kept-other-room": { "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx", "from": "shownRef.current.eventId === eventId && shownRef.current.roomId === roomId ? shownRef.current : null", "to": "shownRef.current.eventId === eventId ? shownRef.current : null" },
-  "phases-kept-when-gone": { "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx", "from": "if (office !== null && lastBookingKeyRef.current !== null) lastBookingKeyRef.current = \"\";", "to": "void office;" },
-  "move-room-assumed": { "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx", "from": "lastBookingKeyRef.current = bookingKeyOf(bookingId, asked, roomAsRead(dayRef.current, bookingId));", "to": "lastBookingKeyRef.current = bookingKeyOf(bookingId, asked, spaceId);" },
-  "not-in-this-room-unsaid": { "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx", "from": "{bookedElsewhere ? RIBBON_COPY.notInThisRoom : RIBBON_COPY.notInDiary}", "to": "{RIBBON_COPY.notInDiary}" },
-  "confirm-changed-untold": { "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx", "from": "return changed === null ? { kind: \"untold\" } : { kind: \"changed\", told: changed.told };", "to": "return changed === null ? { kind: \"untold\" } : { kind: \"untold\" };" },
-  "bridge-unbounded": { "file": "packages/web/src/api/diary.ts", "from": "return await updateBooking(bookingId, patch, bound);", "to": "return await updateBooking(bookingId, patch);" }
+  "any-room": {
+    "file": "packages/web/src/components/editor/cockpit/when-ribbon-model.ts",
+    "from": "const here = live.filter((entry) => entry.spaceId === roomId);",
+    "to": "const here = live;"
+  },
+  "move-unseen": {
+    "file": "packages/web/src/components/editor/cockpit/when-ribbon-phases.ts",
+    "from": "updateBookingAsSeen(bookingId, { startsAt: span.startsAt, endsAt: span.endsAt, seen }, { restTimeoutMs })",
+    "to": "updateBookingAsSeen(bookingId, { startsAt: span.startsAt, endsAt: span.endsAt }, { restTimeoutMs })"
+  },
+  "confirm-unseen": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "transitionBooking(asked.bookingId, \"ink\", undefined, undefined, undefined, seen)",
+    "to": "transitionBooking(asked.bookingId, \"ink\")"
+  },
+  "changed-as-refused": {
+    "file": "packages/web/src/components/editor/cockpit/when-ribbon-phases.ts",
+    "from": "if (changed !== null) return { kind: \"changed\", told: changed.told };",
+    "to": "void changed;"
+  },
+  "undo-seen-from-back": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "const seen = ribbonSeen(previous, day.spaceId, variant.eventId, shownState);",
+    "to": "const seen = ribbonSeen(asked, day.spaceId, variant.eventId, shownState);"
+  },
+  "confirmed-state-unsaid": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "const shownState: BookingState | null = self === null || confirmUntold ? null : countsConfirmed ? \"ink\" : self.kind;",
+    "to": "const shownState: BookingState | null = self === null || confirmUntold ? null : self.kind;"
+  },
+  "untold-state-guessed": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "const shownState: BookingState | null = self === null || confirmUntold ? null : countsConfirmed ? \"ink\" : self.kind;",
+    "to": "const shownState: BookingState | null = self === null ? null : countsConfirmed ? \"ink\" : self.kind;"
+  },
+  "room-told-after-hours": {
+    "file": "packages/web/src/components/editor/cockpit/when-ribbon-phases.ts",
+    "from": "if (told.fields.includes(\"spaceId\")) return",
+    "to": "if (told.fields.includes(\"spaceId\") && !told.fields.includes(\"startsAt\") && !told.fields.includes(\"endsAt\")) return"
+  },
+  "kept-other-room": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "shownRef.current.eventId === eventId && shownRef.current.roomId === roomId ? shownRef.current : null",
+    "to": "shownRef.current.eventId === eventId ? shownRef.current : null"
+  },
+  "phases-kept-when-gone": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "if (office !== null && lastBookingKeyRef.current !== null) lastBookingKeyRef.current = \"\";",
+    "to": "void office;"
+  },
+  "move-room-assumed": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "lastBookingKeyRef.current = bookingKeyOf(bookingId, asked, roomAsRead(dayRef.current, bookingId));",
+    "to": "lastBookingKeyRef.current = bookingKeyOf(bookingId, asked, spaceId);"
+  },
+  "not-in-this-room-unsaid": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "{bookedElsewhere ? RIBBON_COPY.notInThisRoom : RIBBON_COPY.notInDiary}",
+    "to": "{RIBBON_COPY.notInDiary}"
+  },
+  "confirm-changed-untold": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "return changed === null ? { kind: \"untold\" } : { kind: \"changed\", told: changed.told };",
+    "to": "return changed === null ? { kind: \"untold\" } : { kind: \"untold\" };"
+  },
+  "bridge-unbounded": {
+    "file": "packages/web/src/api/diary.ts",
+    "from": "return await updateBooking(bookingId, patch, bound);",
+    "to": "return await updateBooking(bookingId, patch);"
+  },
+  "kept-enter-any-place": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "    if (queued.bar === barKey) {",
+    "to": "    if (queued.bar === barKey || (day !== null && queued.bar.startsWith(`${self.id}|`) && queued.bar.endsWith(`|${day.spaceId}`))) {"
+  },
+  "kept-enter-start-alone": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "    if (queued.bar === barKey) {",
+    "to": "    if (barKey !== null && queued.bar.split(\"|\").slice(0, 2).join() === barKey.split(\"|\").slice(0, 2).join()) {"
+  },
+  "kept-enter-dropped-unsaid": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "    const bookingId = self.id;\n    setNotice((current) => {",
+    "to": "    const bookingId = self.id;\n    if (bookingId !== \"\") return;\n    setNotice((current) => {"
+  },
+  "kept-enter-sentence-alone": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "      if (current === null || current.kind === \"moved\") {",
+    "to": "      if (current === null || current.kind !== \"moved\") {"
+  },
+  "kept-enter-before-the-move-is-told": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "const moveUntold = moveCheck !== null && moveCheck.tell.kind === \"move\";",
+    "to": "const moveUntold = false;"
+  },
+  "refusal-not-held": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "afterFailedMove({ bookingId, tell: { kind: \"booking-moved\", refused: { change, asked } } });",
+    "to": "afterFailedMove(null);"
+  },
+  "refusal-read-but-bar-free": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "afterFailedMove({ bookingId, tell: { kind: \"booking-moved\", refused: { change, asked } } });",
+    "to": "afterFailedMove({ bookingId, tell: { kind: \"answered\" } });"
+  },
+  "undo-state-always-hold": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "const seen = ribbonSeen(previous, day.spaceId, variant.eventId, shownState);",
+    "to": "const seen = ribbonSeen(previous, day.spaceId, variant.eventId, \"hold\");"
+  },
+  "refusal-sentence-untied": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "text: RIBBON_COPY.changedSince(change, asked), about });",
+    "to": "text: RIBBON_COPY.changedSince(change, asked) });"
+  },
+  "confirm-it-there-stays-once-confirmed": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "const toConfirm = asked === \"confirm\" && (change === \"moved\" || change === \"changed\");",
+    "to": "const toConfirm = false;"
+  },
+  "other-booking-unsaid-after-a-refusal": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "if (tell.kind === \"booking-moved\" && tell.refused !== undefined) {",
+    "to": "if (tell.kind === \"booking-moved\" && tell.refused !== undefined && tell.refused.change === \"moved\") {"
+  },
+  "other-booking-unsaid-after-an-untold-confirmation": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "} else if (tell.kind === \"confirm\" && !tell.answered) {\n        setNotice({ kind: \"error\", text: RIBBON_COPY.otherBookingShown(where), about: here });",
+    "to": "} else if (tell.kind === \"confirm\" && tell.answered) {\n        setNotice({ kind: \"error\", text: RIBBON_COPY.otherBookingShown(where), about: here });"
+  },
+  "moved-and-confirmed-told-as-moved": {
+    "file": "packages/web/src/components/editor/cockpit/when-ribbon-phases.ts",
+    "from": "return confirmed ? \"moved-confirmed\" : \"moved\";",
+    "to": "return \"moved\";"
+  },
+  "room-and-confirmed-told-as-room": {
+    "file": "packages/web/src/components/editor/cockpit/when-ribbon-phases.ts",
+    "from": "return confirmed ? \"room-confirmed\" : \"room\";",
+    "to": "return \"room\";"
+  },
+  "confirmed-before-told-as-news": {
+    "file": "packages/web/src/components/editor/cockpit/when-ribbon-phases.ts",
+    "from": "const confirmed = told.fields.includes(\"state\") && told.booking.state === \"ink\";",
+    "to": "const confirmed = told.booking.state === \"ink\";"
+  },
+  "released-told-as-moved": {
+    "file": "packages/web/src/components/editor/cockpit/when-ribbon-phases.ts",
+    "from": "if (told === null || told.booking.status !== \"active\" || told.fields.includes(\"eventId\")) return \"changed\";",
+    "to": "if (told === null || told.fields.includes(\"eventId\")) return \"changed\";"
+  },
+  "another-event-told-as-moved": {
+    "file": "packages/web/src/components/editor/cockpit/when-ribbon-phases.ts",
+    "from": "if (told === null || told.booking.status !== \"active\" || told.fields.includes(\"eventId\")) return \"changed\";",
+    "to": "if (told === null || told.booking.status !== \"active\") return \"changed\";"
+  }
 }

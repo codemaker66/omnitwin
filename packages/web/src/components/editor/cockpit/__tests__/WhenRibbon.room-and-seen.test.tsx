@@ -23,7 +23,9 @@ import { apiDefaultPhases } from "./event-phase-fixtures.js";
 // nothing, when someone has changed one of them since
 // (BOOKING_CHANGED_SINCE_SEEN). The ribbon then says what changed and what the
 // person can do, sends nothing more, and reads the Diary again, so the bar
-// shows the booking as it now stands.
+// shows the booking as it now stands. An Enter in the time field kept
+// meanwhile belongs to the bar it was pressed on: it is not sent once the bar
+// stands elsewhere.
 // ---------------------------------------------------------------------------
 
 const VENUE = "00000000-0000-4000-8000-000000000001";
@@ -185,8 +187,31 @@ function renderRibbon(): void {
   );
 }
 
+/** A move or an Undo refused because someone moved the booking since. */
+const MOVED_SINCE = "This booking has been moved since you last saw it, so nothing was changed. Move it again from where it now stands if it still needs to change.";
+/** A kept Enter set aside, because the bar no longer stands where it was pressed. */
+const TYPED_NOT_SENT = "The time you typed was not sent, because the bar has changed since. Press Set to send it.";
+
 const alertText = (): string | null => screen.queryByRole("alert")?.textContent ?? null;
 const bar = (): string => screen.getByTestId("when-ribbon-ingot").getAttribute("aria-label") ?? "";
+
+const timeField = (): HTMLInputElement => screen.getByTestId<HTMLInputElement>("when-ribbon-entry");
+const pressSet = (): void => { fireEvent.submit(timeField().closest("form") ?? timeField()); };
+/** A time typed for the booking, and Enter. */
+function typeTime(text: string): void {
+  fireEvent.change(timeField(), { target: { value: text } });
+  pressSet();
+}
+/** The bar moved a quarter of an hour later from the keys, and Enter. */
+function moveAQuarterLater(): void {
+  fireEvent.keyDown(screen.getByTestId("when-ribbon-ingot"), { key: "ArrowRight" });
+  fireEvent.keyDown(screen.getByTestId("when-ribbon-ingot"), { key: "Enter" });
+}
+/** "Confirm this time", and "Confirm it". */
+function confirmShownTime(): void {
+  fireEvent.click(screen.getByTestId("when-ribbon-confirm-hold"));
+  fireEvent.click(screen.getByText("Confirm it"));
+}
 
 /** Until the ribbon has finished writing and reading. */
 async function untilQuiet(): Promise<void> {
@@ -344,11 +369,11 @@ describe("every write the When ribbon makes to the booking says what the person 
     fireEvent.keyDown(ingot, { key: "ArrowRight" });
     fireEvent.keyDown(ingot, { key: "Enter" });
     await waitFor(() => {
-      expect(alertText()).toBe("This booking has been moved since you last saw it, so nothing was changed. The ribbon now shows where it stands: move it again from there if it still needs to change.");
+      expect(alertText()).toBe(MOVED_SINCE);
     });
     await untilQuiet();
     expect(bar()).toMatch(/^Hall dinner, 19:30 – 00:30/u);
-    expect(alertText()).toBe("This booking has been moved since you last saw it, so nothing was changed. The ribbon now shows where it stands: move it again from there if it still needs to change.");
+    expect(alertText()).toBe(MOVED_SINCE);
     expect(screen.queryByText("Undo")).toBeNull();
     expect(bookingWriteMock).toHaveBeenCalledTimes(1);
   });
@@ -430,7 +455,7 @@ describe("every write the When ribbon makes to the booking says what the person 
     }]);
     expect(UpdateBookingSchema.safeParse(bookingWriteMock.mock.calls[1]?.[1]).success).toBe(true);
     await waitFor(() => {
-      expect(alertText()).toBe("This booking has been moved since you last saw it, so nothing was changed. The ribbon now shows where it stands: move it again from there if it still needs to change.");
+      expect(alertText()).toBe(MOVED_SINCE);
     });
     await untilQuiet();
     expect(bar()).toMatch(/^Hall dinner, 20:30 – 01:30/u);
@@ -453,7 +478,7 @@ describe("every write the When ribbon makes to the booking says what the person 
     const seenSent: unknown = transitionBookingMock.mock.calls[0]?.[5];
     expect(TransitionBookingSchema.safeParse({ toState: "ink", seen: seenSent }).success).toBe(true);
     await waitFor(() => {
-      expect(alertText()).toBe("This booking has been moved since you last saw it, so it was not confirmed. The ribbon now shows where it stands: confirm it there if that time is right.");
+      expect(alertText()).toBe("This booking has been moved since you last saw it, so it was not confirmed. Confirm it where it now stands if that time is right.");
     });
     await untilQuiet();
     expect(bar()).toMatch(/^Hall dinner, 19:30 – 00:30/u);
@@ -524,5 +549,339 @@ describe("every write the When ribbon makes to the booking says what the person 
     expect(screen.queryByTestId("when-ribbon-confirm-hold")).toBeNull();
     expect(alertText()).toBeNull();
     expect(transitionBookingMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("Undo of a confirmed booking's move says it saw the booking confirmed", async () => {
+    entries = [hallAt(0, 300, "ink")];
+    bookingWriteMock.mockImplementationOnce(() => {
+      entries = [hallAt(15, 315, "ink")];
+      return Promise.resolve({});
+    });
+    bookingWriteMock.mockResolvedValue({});
+    renderRibbon();
+    await screen.findByTestId("when-ribbon-ingot");
+    await untilQuiet();
+    moveAQuarterLater();
+    fireEvent.click(await screen.findByText("Move it"));
+    await waitFor(() => { expect(screen.getByText("Undo")).toHaveProperty("disabled", false); });
+    await untilQuiet();
+    fireEvent.click(screen.getByText("Undo"));
+    await waitFor(() => { expect(bookingWriteMock).toHaveBeenCalledTimes(2); });
+    expect(bookingWriteMock.mock.calls.map((call: unknown[]) => (call[1] as Record<string, unknown>)["seen"])).toEqual([
+      seenAt(0, 300, "ink"),
+      seenAt(15, 315, "ink"),
+    ]);
+  });
+});
+
+describe("after a refusal because someone changed the booking since, the ribbon says only what is so, and waits for a read", () => {
+  it("while the calendar cannot be read, the sentence does not say the bar shows where the booking stands, the bar and \"Confirm this time\" are held, and the read stays owed until one lands", async () => {
+    entries = [hallAt(0, 300)];
+    let reachable = true;
+    getCalendarMock.mockImplementation((_venueId: string, from: string, to: string) => (reachable
+      ? Promise.resolve(calendarFor(from, to))
+      : Promise.reject(new ApiError(0, "Network error", "NETWORK_ERROR"))));
+    bookingWriteMock.mockImplementationOnce(() => {
+      entries = [hallAt(60, 360)];
+      reachable = false;
+      return Promise.reject(changedSince(["startsAt", "endsAt"], bookingRow(HALL, 60, 360)));
+    });
+    bookingWriteMock.mockResolvedValue({});
+    renderRibbon();
+    await screen.findByTestId("when-ribbon-ingot");
+    await untilQuiet();
+    const reads = getCalendarMock.mock.calls.length;
+    moveAQuarterLater();
+    await waitFor(() => { expect(alertText()).toBe(MOVED_SINCE); });
+    await waitFor(() => { expect(getCalendarMock.mock.calls.length).toBeGreaterThan(reads); });
+    await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 0); }); });
+    // The read after the refusal failed: the bar is still at the refused place, and takes nothing.
+    expect(bar()).toMatch(/^Hall dinner, 18:30/u);
+    expect(screen.getByText("Refreshing event times…")).toBeTruthy();
+    expect(screen.getByTestId("when-ribbon-confirm-hold")).toHaveProperty("disabled", true);
+    moveAQuarterLater();
+    await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 0); }); });
+    expect(bookingWriteMock).toHaveBeenCalledTimes(1);
+    expect(alertText()).toBe(MOVED_SINCE);
+    // A read lands: the bar goes where the booking stands, and moves from there.
+    reachable = true;
+    act(() => { live.refetch?.(); });
+    await waitFor(() => { expect(bar()).toMatch(/^Hall dinner, 19:30/u); });
+    await untilQuiet();
+    expect(screen.getByTestId("when-ribbon-confirm-hold")).toHaveProperty("disabled", false);
+    moveAQuarterLater();
+    await waitFor(() => { expect(bookingWriteMock).toHaveBeenCalledTimes(2); });
+    expect((bookingWriteMock.mock.calls[1]?.[1] as Record<string, unknown>)["seen"]).toEqual(seenAt(60, 360));
+  });
+
+  it("a confirmation refused because someone moved the booking and confirmed it says it is confirmed, and asks for no confirmation there", async () => {
+    entries = [hallAt(0, 300)];
+    transitionBookingMock.mockImplementation(() => {
+      entries = [hallAt(60, 360, "ink")];
+      return Promise.reject(changedSince(["state", "startsAt", "endsAt"], bookingRow(HALL, 60, 360, "ink")));
+    });
+    renderRibbon();
+    await screen.findByTestId("when-ribbon-ingot");
+    confirmShownTime();
+    const said = "This booking has been moved and confirmed since you last saw it, so there is nothing more to confirm. Check the time it now stands at.";
+    await waitFor(() => { expect(alertText()).toBe(said); });
+    await untilQuiet();
+    expect(alertText()).toBe(said);
+    expect(bar()).toMatch(/^Hall dinner, 19:30/u);
+    expect(screen.queryByTestId("when-ribbon-confirm-hold")).toBeNull();
+  });
+
+  it("\"Confirm it where it now stands\" goes once someone confirms the booking there", async () => {
+    entries = [hallAt(0, 300)];
+    transitionBookingMock.mockImplementation(() => {
+      entries = [hallAt(60, 360)];
+      return Promise.reject(changedSince(["startsAt", "endsAt"], bookingRow(HALL, 60, 360)));
+    });
+    renderRibbon();
+    await screen.findByTestId("when-ribbon-ingot");
+    confirmShownTime();
+    await waitFor(() => { expect(alertText() ?? "").toContain("Confirm it where it now stands"); });
+    await untilQuiet();
+    expect(alertText() ?? "").toContain("Confirm it where it now stands");
+    entries = [hallAt(60, 360, "ink")];
+    act(() => { live.refetch?.(); });
+    await waitFor(() => { expect(screen.queryByTestId("when-ribbon-confirm-hold")).toBeNull(); });
+    await untilQuiet();
+    expect(alertText()).toBeNull();
+  });
+
+  // The event's two provisional options in the Grand Hall: the same title and hours, a day apart.
+  const OTHER_OPTION = "00000000-0000-4000-8000-0000000000b3";
+  const otherOption = (): CalendarResponse["entries"][number] => entry(OTHER_OPTION, HALL, "Hall dinner", 1440, 1740);
+  /** What is said beside the event's other booking, naming the day and the hours the ribbon shows. */
+  const otherShown = (): string =>
+    `The ribbon now shows another booking of this event in this room: ${document.querySelector(".when-ribbon__day")?.textContent ?? ""}, 18:30 – 23:30. Check it is the one you mean before you change it.`;
+
+  it("a confirmation refused because someone released the booking says the bar now shows another booking of the event, with its day, and still says so beside the next question", async () => {
+    entries = [hallAt(0, 300), otherOption()];
+    transitionBookingMock.mockImplementation(() => {
+      entries = [otherOption()];
+      return Promise.reject(changedSince(["state"], { ...bookingRow(HALL, 0, 300), status: "released", state: "released" }));
+    });
+    renderRibbon();
+    await screen.findByTestId("when-ribbon-ingot");
+    await untilQuiet();
+    const firstDay = document.querySelector(".when-ribbon__day")?.textContent;
+    confirmShownTime();
+    await waitFor(() => { expect(alertText() ?? "").toContain("another booking of this event"); });
+    await untilQuiet();
+    expect(document.querySelector(".when-ribbon__day")?.textContent).not.toBe(firstDay);
+    const said = `The booking you asked to confirm has been changed since you last saw it, so it was not confirmed. ${otherShown()}`;
+    expect(alertText()).toBe(said);
+    // The next question is word for word the first one's: the sentence stands beside it.
+    fireEvent.click(screen.getByTestId("when-ribbon-confirm-hold"));
+    expect(screen.getByTestId("when-ribbon-confirm-time").textContent).toContain("Confirm 18:30 – 23:30 for Hall dinner?");
+    expect(alertText()).toBe(said);
+    expect(transitionBookingMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("a confirmation with no answer whose booking is then released says the bar now shows another booking, and nothing of what became of the confirmation", async () => {
+    entries = [hallAt(0, 300), otherOption()];
+    transitionBookingMock.mockImplementation(() => {
+      entries = [otherOption()];
+      return Promise.reject(new ApiError(0, "Network error", "NETWORK_ERROR"));
+    });
+    renderRibbon();
+    await screen.findByTestId("when-ribbon-ingot");
+    await untilQuiet();
+    confirmShownTime();
+    await waitFor(() => { expect(alertText() ?? "").toContain("another booking of this event"); });
+    await untilQuiet();
+    expect(alertText()).toBe(otherShown());
+  });
+
+  it("a move refused because someone moved the booking to another room says the bar now shows another booking of the event in this one", async () => {
+    entries = [hallAt(0, 300), otherOption()];
+    bookingWriteMock.mockImplementation(() => {
+      entries = [hallAt(0, 300, "hold", SALOON), otherOption()];
+      return Promise.reject(changedSince(["spaceId"], bookingRow(SALOON, 0, 300)));
+    });
+    renderRibbon();
+    await screen.findByTestId("when-ribbon-ingot");
+    await untilQuiet();
+    moveAQuarterLater();
+    await waitFor(() => { expect(alertText() ?? "").toContain("another booking of this event"); });
+    await untilQuiet();
+    expect(alertText()).toBe(`The booking you asked to move has been moved to another room since you last saw it, so nothing was changed. ${otherShown()}`);
+    expect(bookingWriteMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("the sentence about a refused move goes once that booking is released and the bar shows another of the event's", async () => {
+    entries = [hallAt(0, 300), otherOption()];
+    bookingWriteMock.mockImplementation(() => {
+      entries = [hallAt(60, 360), otherOption()];
+      return Promise.reject(changedSince(["startsAt", "endsAt"], bookingRow(HALL, 60, 360)));
+    });
+    renderRibbon();
+    await screen.findByTestId("when-ribbon-ingot");
+    await untilQuiet();
+    moveAQuarterLater();
+    await waitFor(() => { expect(alertText()).toBe(MOVED_SINCE); });
+    await untilQuiet();
+    expect(alertText()).toBe(MOVED_SINCE);
+    entries = [otherOption()];
+    act(() => { live.refetch?.(); });
+    await waitFor(() => { expect(bar()).toMatch(/^Hall dinner, 18:30/u); });
+    await untilQuiet();
+    expect(alertText()).toBeNull();
+  });
+});
+
+describe("an Enter kept in the time field belongs to the bar it was pressed on", () => {
+  it("kept while a move is out that is refused because someone moved the booking, it is not sent over their move: the ribbon says so, the time stays typed, and Set sends it from where the booking now stands", async () => {
+    entries = [hallAt(0, 300)];
+    let refuse: () => void = () => undefined;
+    bookingWriteMock.mockImplementationOnce(() => new Promise((_resolve, reject) => {
+      refuse = () => { reject(changedSince(["startsAt", "endsAt"], bookingRow(HALL, 60, 360))); };
+    }));
+    bookingWriteMock.mockResolvedValue({});
+    renderRibbon();
+    await screen.findByTestId("when-ribbon-ingot");
+    await untilQuiet();
+    moveAQuarterLater();
+    await waitFor(() => { expect(bookingWriteMock).toHaveBeenCalledTimes(1); });
+    typeTime("20:00-23:00");
+    // A colleague has moved the booking to 19:30.
+    entries = [hallAt(60, 360)];
+    act(() => { refuse(); });
+    await waitFor(() => { expect(bar()).toMatch(/^Hall dinner, 19:30 – 00:30/u); });
+    await untilQuiet();
+    expect(bookingWriteMock).toHaveBeenCalledTimes(1);
+    expect(bar()).toMatch(/^Hall dinner, 19:30 – 00:30/u);
+    expect(alertText()).toBe(`${MOVED_SINCE} ${TYPED_NOT_SENT}`);
+    expect(timeField().value).toBe("20:00-23:00");
+    pressSet();
+    await waitFor(() => { expect(bookingWriteMock).toHaveBeenCalledTimes(2); });
+    expect(bookingWriteMock.mock.calls[1]?.[1]).toEqual({ startsAt: atEvening(90), endsAt: atEvening(270), seen: seenAt(60, 360) });
+  });
+
+  it("pressed after a refusal, with the bar still at the refused place, it is not sent once the read shows where the booking stands", async () => {
+    entries = [hallAt(0, 300)];
+    const reread = deferred<CalendarResponse>();
+    let refused = false;
+    getCalendarMock.mockImplementation((_venueId: string, from: string, to: string) => (refused ? reread.promise : Promise.resolve(calendarFor(from, to))));
+    bookingWriteMock.mockImplementationOnce(() => {
+      refused = true;
+      return Promise.reject(changedSince(["startsAt", "endsAt"], bookingRow(HALL, 60, 360)));
+    });
+    bookingWriteMock.mockResolvedValue({});
+    renderRibbon();
+    await screen.findByTestId("when-ribbon-ingot");
+    await untilQuiet();
+    moveAQuarterLater();
+    await waitFor(() => { expect(alertText()).toBe(MOVED_SINCE); });
+    expect(bar()).toMatch(/^Hall dinner, 18:30/u);
+    typeTime("18:45-23:45");
+    entries = [hallAt(60, 360)];
+    refused = false;
+    const range = getCalendarMock.mock.calls.at(-1) as unknown[];
+    await act(async () => { reread.resolve(calendarFor(String(range[1]), String(range[2]))); await reread.promise; });
+    await waitFor(() => { expect(bar()).toMatch(/^Hall dinner, 19:30/u); });
+    await untilQuiet();
+    expect(bookingWriteMock).toHaveBeenCalledTimes(1);
+    expect(alertText()).toBe(`${MOVED_SINCE} ${TYPED_NOT_SENT}`);
+    expect(timeField().value).toBe("18:45-23:45");
+  });
+
+  it.each([["moves it an hour later", 60, 360, "19:30 – 00:30"], ["pulls only its end an hour later", 0, 360, "18:30 – 00:30"]] as const)("kept while a marker is saved and a colleague %s, it is not sent over that change once it is read, and the ribbon says so", async (_how, startsAt, endsAt, hours) => {
+    entries = [hallAt(0, 300)];
+    const saved = deferred<{ phases: readonly EventPhase[] }>();
+    moveMock.mockImplementation(() => saved.promise);
+    bookingWriteMock.mockResolvedValue({});
+    renderRibbon();
+    const doors = await screen.findByTestId("when-ribbon-grip-doors");
+    await untilQuiet();
+    fireEvent.keyDown(doors, { key: "ArrowLeft" });
+    fireEvent.keyDown(doors, { key: "Enter" });
+    await waitFor(() => { expect(moveMock).toHaveBeenCalledTimes(1); });
+    expect(bar()).toMatch(/^Hall dinner, 18:30/u);
+    typeTime("20:00-23:00");
+    entries = [hallAt(startsAt, endsAt)];
+    act(() => { live.refetch?.(); });
+    await waitFor(() => { expect(bar()).toContain(hours); });
+    await act(async () => { saved.resolve({ phases: linked.phases }); await saved.promise; });
+    await untilQuiet();
+    expect(bookingWriteMock).not.toHaveBeenCalled();
+    expect(bar()).toContain(hours);
+    expect(alertText() ?? "").toContain(TYPED_NOT_SENT);
+    expect(timeField().value).toBe("20:00-23:00");
+  });
+
+  it("set aside a second time, it says so once", async () => {
+    entries = [hallAt(0, 300)];
+    const saved = deferred<{ phases: readonly EventPhase[] }>();
+    moveMock.mockImplementation(() => saved.promise);
+    bookingWriteMock.mockResolvedValue({});
+    renderRibbon();
+    const doors = await screen.findByTestId("when-ribbon-grip-doors");
+    await untilQuiet();
+    fireEvent.keyDown(doors, { key: "ArrowLeft" });
+    fireEvent.keyDown(doors, { key: "Enter" });
+    await waitFor(() => { expect(moveMock).toHaveBeenCalledTimes(1); });
+    typeTime("20:00-23:00");
+    /** A colleague moves the booking, and the calendar is read. */
+    const colleagueMoves = async (startsAt: number, hours: string): Promise<void> => {
+      entries = [hallAt(startsAt, startsAt + 300)];
+      act(() => { live.refetch?.(); });
+      await waitFor(() => { expect(bar()).toContain(hours); });
+    };
+    await colleagueMoves(60, "19:30 – 00:30");
+    await act(async () => { saved.resolve({ phases: linked.phases }); await saved.promise; });
+    await untilQuiet();
+    expect(alertText() ?? "").toContain(TYPED_NOT_SENT);
+    // Their next move has its phases read slowly: Set is pressed meanwhile, and they move it once more.
+    const phasesRead = deferred<{ event: { id: string; venueId: string }; phases: readonly EventPhase[] }>();
+    getPhaseGraphMock.mockImplementationOnce(() => phasesRead.promise);
+    await colleagueMoves(75, "19:45 – 00:45");
+    pressSet();
+    await colleagueMoves(105, "20:15 – 01:15");
+    await act(async () => { phasesRead.resolve({ event: { id: EVENT, venueId: VENUE }, phases: linked.phases }); await phasesRead.promise; });
+    await untilQuiet();
+    expect(bookingWriteMock).not.toHaveBeenCalled();
+    expect((alertText() ?? "").split(TYPED_NOT_SENT)).toHaveLength(2);
+  });
+
+  it.each([["landed", 15], ["did not land", 0]] as const)("kept while the bar's own move is out that gets no answer, it waits for the read that tells the move: the move %s", async (how, standsAt) => {
+    entries = [hallAt(0, 300)];
+    const told = deferred<CalendarResponse>();
+    let unanswered = false;
+    getCalendarMock.mockImplementation((_venueId: string, from: string, to: string) => (unanswered ? told.promise : Promise.resolve(calendarFor(from, to))));
+    let drop: () => void = () => undefined;
+    bookingWriteMock.mockImplementationOnce(() => new Promise((_resolve, reject) => {
+      drop = () => { unanswered = true; reject(new ApiError(0, "Network error", "NETWORK_ERROR")); };
+    }));
+    bookingWriteMock.mockResolvedValue({});
+    renderRibbon();
+    await screen.findByTestId("when-ribbon-ingot");
+    await untilQuiet();
+    moveAQuarterLater();
+    await waitFor(() => { expect(bookingWriteMock).toHaveBeenCalledTimes(1); });
+    expect(bar()).toMatch(/^Hall dinner, 18:45/u);
+    typeTime("20:00-23:00");
+    await act(async () => { drop(); await new Promise((resolve) => { setTimeout(resolve, 0); }); });
+    await waitFor(() => { expect(screen.queryByText("Saving event times…")).toBeNull(); });
+    // Where the booking stands is not known yet: nothing is sent, and nothing is said of the time typed.
+    expect(bookingWriteMock).toHaveBeenCalledTimes(1);
+    expect(alertText()).toBeNull();
+    entries = [hallAt(standsAt, standsAt + 300)];
+    unanswered = false;
+    const range = getCalendarMock.mock.calls.at(-1) as unknown[];
+    await act(async () => { told.resolve(calendarFor(String(range[1]), String(range[2]))); await told.promise; });
+    if (how === "landed") {
+      // The booking stands where the bar showed it when Enter was pressed: the typed time goes, saying so.
+      await waitFor(() => { expect(bookingWriteMock).toHaveBeenCalledTimes(2); });
+      expect(bookingWriteMock.mock.calls[1]?.[1]).toEqual({ startsAt: atEvening(90), endsAt: atEvening(270), seen: seenAt(15, 315) });
+      return;
+    }
+    await waitFor(() => { expect(alertText() ?? "").toContain(TYPED_NOT_SENT); });
+    await untilQuiet();
+    expect(alertText()).toBe(`The Diary could not record that change. The booking keeps its previous time. ${TYPED_NOT_SENT}`);
+    expect(bookingWriteMock).toHaveBeenCalledTimes(1);
+    expect(timeField().value).toBe("20:00-23:00");
   });
 });
