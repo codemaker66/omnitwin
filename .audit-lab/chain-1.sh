@@ -1,68 +1,67 @@
 #!/usr/bin/env bash
-# The sales desks keep a colleague's work, chain 1: the API on PostgreSQL. The deal, competitor and pipeline suites on a
-# second disposable server at the route database's port, as CI's API job runs them; the client profile suite on the
-# job's migrated database. Then each rule taken out alone, failing the case named for it, and the new cases on the
-# default branch's API files, each failing for its own reason.
+# This head as code: the web package's lint and typecheck; the planner's named cases whole (the twelve that name how a
+# table put back is lost fail, every other passes); the rules of its own pieces and the store suites beside them, which
+# pass. Then those twelve one by one, each failing, with the line it fails on beside it; what must go on as it is,
+# passing; and the nine on master's planner, passing: it keeps that work, under ids of its own. Then the generated
+# sessions file as an ordinary run has it, and each rule of this change taken out alone, the cases named for it failing.
 set -u
 . .audit-lab/lib.sh
-BEFORE=0a2c1551d9a305495019755da2eb8ea5b59720a2
-export VENVIEWER_ROUTE_TEST_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:55476/venviewer_route_atomicity_test
-T=src/__tests__
-DEALS=$T/opportunities-postgres.test.ts
-WATCH=$T/competitor-watch-postgres.test.ts
-PROFILE=$T/client-search-postgres.test.ts
-OPP=packages/api/src/routes/opportunities.ts
-CWD=packages/api/src/services/competitor-watch-data.ts
-CWR=packages/api/src/routes/competitor-watch.ts
-
-lab_step route-database - . bash .audit-lab/route-db.sh
-lab_note "the change: every step exits 0"
-lab_step deal-suite - packages/api npx vitest run --reporter=verbose "$DEALS"
-lab_step competitor-suite - packages/api npx vitest run --reporter=verbose "$WATCH"
-lab_step pipeline-suite - packages/api npx vitest run --reporter=verbose "$T/crm-postgres.test.ts" "$T/opportunity-merge-race-postgres.test.ts" "$T/deal-stage-from-proposal-postgres.test.ts"
-lab_step profile-suite - packages/api npx vitest run --reporter=verbose "$PROFILE"
-lab_step competitor-and-client-units - packages/api npx vitest run --reporter=verbose "$T/competitor-watch-routes.test.ts" "$T/competitor-watch-boundary.test.ts" "$T/client-search.test.ts"
-lab_step deal-suite-again - packages/api npx vitest run --reporter=verbose "$DEALS" "$WATCH"
-
-lab_note "each rule of the API taken out alone: each step must fail, at the case named (the shared rules' own are in chain 3: the API reads the built types)"
-lab_step fault-deal-judgement-skipped deal-seen-judgement-skipped packages/api npx vitest run --reporter=verbose "$DEALS" -t "keeps a colleague's next step and its date"
-lab_step fault-deal-row-not-locked deal-row-not-locked-for-judgement packages/api npx vitest run --reporter=verbose "$DEALS" -t "judges a save under the deal's lock"
-lab_step fault-competitor-old-read competitor-change-writes-every-field-from-an-unlocked-read packages/api npx vitest run --reporter=verbose "$WATCH" -t "never puts back an address"
-lab_step fault-competitor-row-not-locked competitor-row-not-locked-for-judgement packages/api npx vitest run --reporter=verbose "$WATCH" -t "judges what a change saw under the venue's lock"
-lab_step fault-competitor-judgement-skipped competitor-seen-judgement-skipped packages/api npx vitest run --reporter=verbose "$WATCH" -t "refuses, naming it"
-lab_step fault-allow-check-not-locked allow-check-not-locked packages/api npx vitest run --reporter=verbose "$WATCH" -t "judges the weekly check under the venue's lock"
-lab_step fault-allow-seen-comparison-dropped allow-seen-comparison-dropped packages/api npx vitest run --reporter=verbose "$WATCH" -t "never allows the weekly check for a site a colleague put in"
-lab_step fault-allow-named-site-not-locked allow-check-not-locked packages/api npx vitest run --reporter=verbose "$WATCH" -t "judges the site an allow names under the venue's lock"
-lab_step fault-archived-won-not-counted archived-won-not-counted packages/api npx vitest run --reporter=verbose "$PROFILE" -t "knows a won deal as won once it is archived"
-lab_step fault-any-move-out-of-won archived-deal-counted-for-any-move-out-of-won packages/api npx vitest run --reporter=verbose "$PROFILE" -t "knows a won deal as won once it is archived"
-
-lab_note "the default branch's API files (${BEFORE:0:9}) with the new cases: each must fail, for its own reason"
-lab_old "$BEFORE" "$OPP"
-lab_step before-deal-next-step - packages/api npx vitest run --reporter=verbose "$DEALS" -t "keeps a colleague's next step and its date"
-lab_old "$BEFORE" "$OPP"
-lab_step before-deal-value - packages/api npx vitest run --reporter=verbose "$DEALS" -t "keeps a colleague's value"
-lab_old "$BEFORE" "$OPP"
-lab_step before-deal-lock - packages/api npx vitest run --reporter=verbose "$DEALS" -t "judges a save under the deal's lock"
-lab_old "$BEFORE" "$OPP"
-lab_step before-deal-two-at-once - packages/api npx vitest run --reporter=verbose "$DEALS" -t "lets exactly one of two saves"
-lab_old "$BEFORE" "$CWD" "$CWR"
-lab_step before-competitor-address-put-back - packages/api npx vitest run --reporter=verbose "$WATCH" -t "never puts back an address"
-lab_old "$BEFORE" "$CWD" "$CWR"
-lab_step before-competitor-refusal - packages/api npx vitest run --reporter=verbose "$WATCH" -t "refuses, naming it"
-lab_old "$BEFORE" "$CWD" "$CWR"
-lab_step before-competitor-lock - packages/api npx vitest run --reporter=verbose "$WATCH" -t "judges what a change saw under the venue's lock"
-lab_old "$BEFORE" "$CWD" "$CWR"
-lab_step before-allow-check-lock - packages/api npx vitest run --reporter=verbose "$WATCH" -t "judges the weekly check under the venue's lock"
-lab_old "$BEFORE" "$CWD" "$CWR"
-lab_step before-allow-other-site - packages/api npx vitest run --reporter=verbose "$WATCH" -t "never allows the weekly check for a site a colleague put in"
-lab_old "$BEFORE" "$CWD" "$CWR"
-lab_step before-allow-named-site-lock - packages/api npx vitest run --reporter=verbose "$WATCH" -t "judges the site an allow names under the venue's lock"
-lab_old "$BEFORE" packages/api/src/services/client-search.ts packages/api/src/services/commercial-pipeline.ts
-lab_step before-archived-won - packages/api npx vitest run --reporter=verbose "$PROFILE" -t "knows a won deal as won once it is archived"
-lab_note "on the default branch these pass, as they should: a reason-only save made in turn, two fields saved in turn, and the weekly check allowed and cleared in turn"
-lab_old "$BEFORE" "$CWD" "$CWR"
-lab_step before-competitor-in-turn - packages/api npx vitest run --reporter=verbose "$WATCH" -t "keeps a colleague's price page"
-lab_old "$BEFORE" "$OPP"
-lab_step before-deal-two-fields - packages/api npx vitest run --reporter=verbose "$DEALS" -t "saves two people's changes to two different fields"
-lab_old "$BEFORE" "$CWD" "$CWR"
-lab_step before-allow-check-in-turn - packages/api npx vitest run --reporter=verbose "$WATCH" -t "never leaves the weekly check on"
+BEFORE=5e32b2f7ab3df013971938d97355d0ded17054d7
+MASTER=e2ff4b4a68cc3e7fe152ffec45f3ed8a40b5d942
+WEB=packages/web/src
+PLANNER_ON_MASTER="$WEB/stores/editor-store.ts $WEB/lib/saved-layout-content.ts $WEB/lib/anonymous-planner-draft.ts $WEB/api/configurations.ts $WEB/lib/layout-live/live-document.ts $WEB/lib/layout-live/live-client.ts"
+S=src
+NAMED=$S/lib/layout-live/__tests__/piece-identity.test.ts
+SESSIONS=$S/lib/layout-live/__tests__/piece-identity-sessions.test.ts
+RULES="$S/lib/__tests__/unheard-save.test.ts $S/lib/__tests__/replacement-identity.test.ts $S/lib/__tests__/name-based-uuid.test.ts"
+STORE="$S/stores/__tests__/editor-store-leaving.test.ts $S/stores/__tests__/editor-store-conflict-choice.test.ts $S/stores/__tests__/editor-store-live.test.ts"
+KEPT="a table a colleague keeps, which the person had put back with Undo and taken away again before any save sent it"
+LANDS="lands on the colleague's row when the person then puts it back with Undo"
+REMOVED="a table the person took away, the save's answer lost, that a newer copy still holds"
+PUT_BACK="stays when the colleague put it back with Undo under its own id"
+UNKNOWN="stays on the person's page when two or more saves came since"
+ONE_SINCE="is taken away again when one other save is all that came since"
+NINE="a table someone put back after it was taken away keeps the work"
+GOES_ON="is taken away by a colleague who saw it stand|is taken away by a colleague whose page had read it put back|goes when the person who put it back takes it away again|stands once when the person's own removal of it was given up|stands as the later save has it when two people|stands as a colleague who chose to keep their version|is saved by nobody again once two people|leaves removed a table taken away and put back while a save was out"
+# One named case, and the lines of the test file it stopped on, if it did.
+named_case() {
+  lab_step "$1" - packages/web npx vitest run --reporter=verbose "$NAMED" -t "$2"
+  lab_note "$1 stops at: $(sed 's/\x1b\[[0-9;]*m//g' "$LAB_OUT/logs/$LAB_CHAIN-$1.log" | grep -a -oE 'piece-identity\.test\.ts:[0-9]+:[0-9]+' | awk '!seen[$0]++' | head -n 3 | tr '\n' ' ')"
+}
+mkdir -p "$LAB_OUT/notes"
+lab_note "this head: every step but named-cases exits 0; there exactly the twelve cases below fail"
+lab_step web-lint - . pnpm --filter @omnitwin/web lint
+lab_step web-typecheck - . pnpm --filter @omnitwin/web typecheck
+lab_step named-cases - packages/web npx vitest run --reporter=verbose "$NAMED"
+lab_step rules-of-own-pieces - packages/web npx vitest run --reporter=verbose $RULES
+lab_step store-suites - packages/web npx vitest run --reporter=verbose $STORE
+lab_note "a table put back, lost to a removal that had not seen it: each of the nine steps below fails, one test each"
+named_case never-admitted-to-the-room "keeps the work on it when a person the live room never admits"
+named_case read-back-untouched-before-the-work "keeps the work on it when a colleague was taking it away, and their page had read it put back"
+named_case put-back-and-moved-in-one-save "keeps the work on it when one save put it back and moved it"
+named_case two-put-backs-meet "keeps the work of the person who put it back when a colleague had put it back before them"
+named_case kept-over-a-put-back-its-maker-takes-away "keeps the work of a colleague who kept their version with it"
+named_case own-put-back-never-heard "keeps the work of a colleague who put it back when the person had put it back too, unheard"
+named_case put-back-while-a-save-was-out "keeps the work on it when it was taken away and put back while a save was out"
+named_case the-second-time-round "keeps the work on it the second time it is put back"
+named_case stepped-forward-and-back-over-it "keeps the work on it when the person stepped forward and back over it"
+lab_note "two people each put it back: each of the three steps below fails, one test each"
+named_case untouched-after-the-colleagues-work "stands as the colleague who put it back first left it"
+named_case untouched-before-the-persons-work "stands as the person who put it back last left it"
+named_case untouched-and-the-first-taking-it-away "stands when the colleague who put it back first was taking it away again"
+lab_note "what goes on as it is: the step below passes, nine tests"
+lab_step what-goes-on-as-it-is - packages/web npx vitest run --reporter=verbose "$NAMED" -t "$GOES_ON"
+lab_note "the nine on master's planner: the step below passes, nine tests (it keeps that work, as a second row where two put it back)"
+lab_old "$MASTER" $PLANNER_ON_MASTER
+lab_step the-nine-on-master - packages/web npx vitest run --reporter=verbose "$NAMED" -t "$NINE"
+lab_note "the sessions as an ordinary run has them: read, not passed yet (the known older sessions are not listed yet)"
+lab_step sessions-as-ci-runs-them - packages/web env LAB_VARIANT=ci-default npx vitest run --reporter=verbose "$SESSIONS"
+lab_note "each rule taken out alone: every step below fails, on the cases named for it"
+lab_step identity-read-for-a-gone-piece an-identity-read-for-a-piece-the-page-no-longer-has packages/web npx vitest run --reporter=verbose "$NAMED" -t "$KEPT"
+lab_step step-back-beside-the-row a-step-back-beside-the-colleagues-row packages/web npx vitest run --reporter=verbose "$NAMED" -t "$LANDS"
+lab_step removal-sent-again-over-a-put-back a-removal-sent-again-over-a-table-put-back packages/web npx vitest run --reporter=verbose "$NAMED" -t "$PUT_BACK|$UNKNOWN"
+lab_step removal-given-up-one-revision-on a-removal-given-up-one-revision-on packages/web npx vitest run --reporter=verbose "$NAMED" -t "$ONE_SINCE"
+lab_note "earlier cases on the heads before them: both steps below fail (the kept table on four cases; the removals on the first and the third)"
+lab_old "$BEFORE" "$WEB/stores/editor-store.ts" "$WEB/lib/unheard-save.ts"
+lab_step kept-cases-on-the-head-before - packages/web npx vitest run --reporter=verbose "$NAMED" -t "$KEPT"
+lab_step removal-cases-on-the-head-before-them - packages/web bash ../../.audit-lab/with-old.sh "$NAMED" -t "$REMOVED"
