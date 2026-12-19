@@ -4,9 +4,13 @@
 import { photograph, roundsOfTen, PLAN } from "./frames-lib.mjs";
 
 await photograph(async (session) => {
-  await session.open({ name: "schedule-503", as: "manager", viewport: [1366, 641], objects: roundsOfTen(2, PLAN), answers: { "GET /calendar/layout-timeline": { status: 503 } } }, async (shot) => {
+  await session.open({ name: "schedule-503", as: "manager", viewport: [1366, 641], objects: roundsOfTen(2, PLAN), answers: { "GET /calendar/layout-timeline": { status: 503, times: 1 } } }, async (shot) => {
     await shot.page.getByText("The schedule could not be loaded. Your current layout is unchanged.").waitFor({ state: "visible", timeout: 20000 });
     await shot.take("schedule-503");
+    // Answered once so; asked again, the stand-in gives its usual answer, which the page must take.
+    await shot.page.getByRole("button", { name: "Retry", exact: true }).click();
+    await shot.page.getByText("No room phases this day").first().waitFor({ state: "visible", timeout: 20000 });
+    await shot.take("schedule-read-again");
   });
   await session.open({ name: "phone-visitor", as: "visitor", device: "phone", objects: roundsOfTen(2, PLAN) }, async (shot) => { await shot.take("phone-visitor"); });
   await session.open({ name: "asks-for-unknown", as: "staff" }, async (shot) => {
