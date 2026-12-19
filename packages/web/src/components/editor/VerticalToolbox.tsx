@@ -1,7 +1,7 @@
 import { Fragment, Suspense, lazy, useState, useCallback, useRef, useEffect, useLayoutEffect, useId, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { ActivityIndicator, ActivityStatus } from "../shared/Activity.js";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
 import { useIsCoarsePointer, useIsNarrowViewport } from "../../hooks/use-media-query.js";
 import {
   canRedo as historyCanRedo,
@@ -19,7 +19,6 @@ import { useCatalogueStore } from "../../stores/catalogue-store.js";
 import { useEditorStore } from "../../stores/editor-store.js";
 import { useAuthStore } from "../../stores/auth-store.js";
 import { accountRoute } from "../../lib/role-routing.js";
-import { hasRole, VENUE_ROOM_ROLES } from "../../lib/role-capabilities.js";
 import { useBookmarkStore } from "../../stores/bookmark-store.js";
 import { setWallsFull, useVisibilityStore } from "../../stores/visibility-store.js";
 import { useMarkupStore, MARKUP_COLOR_VALUES, type MarkupColor } from "../../stores/markup-store.js";
@@ -1516,7 +1515,6 @@ function MobilePlannerDock({
   // What a sentence says of a gesture follows the pointer, not the width of the window: a mouse in a narrow window has no hold.
   const finger = useIsCoarsePointer();
   const lensRail = useLensRail();
-  const offersSheet = useOffersSetupSheet();
   const shownLens = useShownLens();
   const moreButtonRef = useRef<HTMLButtonElement>(null);
   const moreSheetId = useId();
@@ -1598,7 +1596,7 @@ function MobilePlannerDock({
             <MobileDockButton label="Walls" active={allWallsUp} pressed={allWallsUp} onClick={onWalls} icon={<Eye size={20} />} />
             <MobileDockButton label="Undo" disabled={!canUndo} onClick={onUndo} icon={<Undo2 size={20} />} />
             <MobileDockButton label="Redo" disabled={!canRedo} onClick={onRedo} icon={<Redo2 size={20} />} />
-            {offersSheet && <MobileDockButton label="Sheet" onClick={onGenerateSheet} icon={<FileText size={20} />} />}
+            <MobileDockButton label="Sheet" onClick={onGenerateSheet} icon={<FileText size={20} />} />
             <MobileDockButton label={isAuthenticated ? "Account" : "Sign In"} onClick={onAuth} icon={<User size={20} />} />
           </div>
         </div>
@@ -1619,17 +1617,6 @@ function MobilePlannerDock({
 
 function shouldRenderDesktopToolbar(mobileChrome: boolean): boolean {
   return !mobileChrome;
-}
-
-/**
- * Whether the planner offers the setup sheet (Events Sheet, and Sheet in the
- * phone's More): to a guest, who may be the venue's staff not yet signed in
- * and is asked to sign in on the way, and to a signed-in person the sheet's
- * route admits, by the route's own list (router.tsx, /hallkeeper/:configId).
- * Anyone else would only meet "Access needed".
- */
-function useOffersSetupSheet(): boolean {
-  return useAuthStore((state) => !state.isAuthenticated || state.user === null || hasRole(VENUE_ROOM_ROLES, state.user.role));
 }
 
 interface VerticalToolboxProps {
@@ -1854,19 +1841,11 @@ export function VerticalToolbox({ compactDesktop = false, phoneNotices }: Vertic
     setWallsFull(useVisibilityStore.getState().mode !== "manual");
   }, []);
 
-  // The sheet is for the event the planner was opened from (?eventId=, as the
-  // Diary opens it): without it a layout serving two events printed the
-  // earlier one's hours and its ticks counted for neither. The sheet and its
-  // API ignore an event the layout does not serve, and say so.
-  const [plannerSearch] = useSearchParams();
-  const offersSheet = useOffersSetupSheet();
-  const sheetEventId = plannerSearch.get("eventId")?.trim() ?? "";
   const handleGenerateSheet = useCallback(() => {
     const configId = useEditorStore.getState().configId;
     if (configId === null) return;
-    const eventQuery = sheetEventId === "" ? "" : `?eventId=${encodeURIComponent(sheetEventId)}`;
-    window.open(`/hallkeeper/${configId}${eventQuery}`, "_blank");
-  }, [sheetEventId]);
+    window.open(`/hallkeeper/${configId}`, "_blank");
+  }, []);
 
   // Your Account (desktop) and Account (the phone's More sheet): the person's
   // own place, never a route that refuses their role (lib/role-routing.ts).
@@ -2268,11 +2247,9 @@ export function VerticalToolbox({ compactDesktop = false, phoneNotices }: Vertic
           <Eye size={ICON_SIZE} />
         </ToolBtn>
 
-        {offersSheet && (
-          <ToolBtn active={false} compact={isNarrow} subLabel="Sheet" label="Events Sheet" description="Print the crew setup sheet." tooltipEnabled={showDesktopHints} onClick={handleGenerateSheet}>
-            <FileText size={ICON_SIZE} />
-          </ToolBtn>
-        )}
+        <ToolBtn active={false} compact={isNarrow} subLabel="Sheet" label="Events Sheet" description="Print the crew setup sheet." tooltipEnabled={showDesktopHints} onClick={handleGenerateSheet}>
+          <FileText size={ICON_SIZE} />
+        </ToolBtn>
 
         <div style={{ flex: 1 }} />
 
