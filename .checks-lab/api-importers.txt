@@ -8,3 +8,4 @@ src/__tests__/phase-layout-snapshot-postgres.test.ts
 src/__tests__/placed-objects.test.ts
 src/__tests__/protected-premises-postgres.test.ts
 src/__tests__/route-atomicity-postgres.test.ts
+src/__tests__/required-postgres-suites-check.test.ts

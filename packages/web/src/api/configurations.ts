@@ -322,6 +322,8 @@ const PatchConfigResponseSchema = z.object({ id: z.string() }).loose();
 export interface PatchConfigMetadataOptions {
   /** The instructions as the Event details sheet opened them, sent with its instructions (T-935). */
   readonly instructionsBase?: EventInstructions;
+  /** The collisions a refused save was told of, sent back when the person chooses their own over them. */
+  readonly instructionsToReplace?: readonly { readonly at: string; readonly stored?: unknown }[];
 }
 
 export async function patchConfigMetadata(
@@ -331,7 +333,7 @@ export async function patchConfigMetadata(
   options: PatchConfigMetadataOptions = {},
 ): Promise<unknown> {
   const path = `/configurations/${configId}`;
-  const body = options.instructionsBase === undefined ? { metadata } : { metadata, instructionsBase: options.instructionsBase };
+  const body = { metadata, ...options };
   return signal === undefined
     ? api.patch(path, body, PatchConfigResponseSchema)
     : api.patch(path, body, PatchConfigResponseSchema, { signal });

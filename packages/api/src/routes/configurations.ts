@@ -78,6 +78,12 @@ const UpdateConfigBody = z.object({
    * of instructions without it is refused: nothing could tell what it changed.
    */
   instructionsBase: EventInstructionsSchema.optional(),
+  /**
+   * The collisions a refusal told the person of, sent back with the same save
+   * once they have chosen their own over them (T-935). Each is only compared
+   * with what the layout holds: changed again since, the save is refused again.
+   */
+  instructionsToReplace: z.array(z.object({ at: z.string().max(200), stored: z.unknown().optional() })).max(100).optional(),
 });
 
 /** The stored instructions as text: what a merged save is merged onto, and checked against when it writes. */
@@ -278,7 +284,7 @@ export async function configurationRoutes(
     const instructionsBase = parsed.data.instructionsBase;
     const merging = sentMetadata === undefined || sentMetadata === null || sentInstructions === undefined || instructionsBase === undefined
       ? null
-      : { metadata: sentMetadata, mine: sentInstructions, base: instructionsBase };
+      : { metadata: sentMetadata, mine: sentInstructions, base: instructionsBase, toReplace: parsed.data.instructionsToReplace };
 
     // Only what the access check and a merged save read; the response is the
     // UPDATE's own RETURNING row. Skipping thumbnail_url keeps a metadata save
@@ -323,7 +329,7 @@ export async function configurationRoutes(
     for (let attempt = 1; attempt <= INSTRUCTIONS_SAVE_ATTEMPTS; attempt += 1) {
       if (merging !== null) {
         const stored: unknown = seen === null ? undefined : JSON.parse(seen);
-        const merge = mergeInstructions(merging.base, merging.mine, settledInstructions(stored));
+        const merge = mergeInstructions(merging.base, merging.mine, settledInstructions(stored), merging.toReplace);
         if (merge.kind === "conflict") return reply.status(409).send(instructionsChangedBody(merge));
         updateData["metadata"] = metadataMergedOntoRow({ ...merging.metadata, instructions: merge.instructions });
       }

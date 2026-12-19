@@ -1,7 +1,6 @@
 import { z } from "zod";
 import {
   ConfigurationMetadataSchema,
-  EventInstructionsSchema,
   emptyEventInstructions,
   normalizeProtectedPremises,
   type EventInstructions,
@@ -15,30 +14,29 @@ import { ApiError } from "../api/client.js";
 // merges them onto what it holds field by field. Where a field this sheet
 // changed was changed elsewhere too since it opened (another person's sheet,
 // another tab, the allergy note's retention date), nothing is saved and the
-// API says which sections collided. The person keeps what they typed and
-// chooses: save theirs over those fields only, or discard theirs and reload.
+// API says where. The person keeps what they typed and chooses: save theirs over
+// those values only, or discard theirs and reload.
 // ---------------------------------------------------------------------------
 
 /** A save the API refused because a field it changed was changed elsewhere since the sheet opened. */
 export interface InstructionsConflict {
   /** The sections that collided, as the API names them (the instructions' fields). */
   readonly sections: readonly string[];
-  /** The copy to save from instead: the one the sheet opened with, holding what is stored now where the
-   *  save collided. Saved from it, the sheet's own values go there and every other change stays. */
-  readonly baseToOverwrite: EventInstructions;
+  /** Each value that collided: its place, and what the layout holds there. Sent back with the same save when
+   *  the person chooses their own over them, so the API replaces those, as they were told of them, and no other. */
+  readonly collisions: readonly { readonly at: string; readonly stored?: unknown }[];
 }
 
 const ConflictDetailsSchema = z.object({
   sections: z.array(z.string()),
-  baseToOverwrite: EventInstructionsSchema,
+  collisions: z.array(z.object({ at: z.string(), stored: z.unknown().optional() })),
 });
 
 /** The refusal an error is, or null for any other failure (or a refusal whose details do not read). */
 export function instructionsConflictOf(error: unknown): InstructionsConflict | null {
   if (!(error instanceof ApiError) || error.status !== 409 || error.code !== "INSTRUCTIONS_CHANGED") return null;
   const parsed = ConflictDetailsSchema.safeParse(error.details);
-  if (!parsed.success) return null;
-  return { sections: parsed.data.sections, baseToOverwrite: asOpened(parsed.data.baseToOverwrite) };
+  return parsed.success ? parsed.data : null;
 }
 
 /** Each section by the title the sheet gives it. */

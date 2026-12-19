@@ -6,8 +6,8 @@
  },
  "base-taken-as-stored": {
   "file": "packages/api/src/routes/configurations.ts",
-  "from": "const merge = mergeInstructions(merging.base, merging.mine, settledInstructions(stored));",
-  "to": "const merge = mergeInstructions(settledInstructions(stored), merging.mine, settledInstructions(stored));"
+  "from": "mergeInstructions(merging.base, merging.mine,",
+  "to": "mergeInstructions(settledInstructions(stored), merging.mine,"
  },
  "no-merge-again": {
   "file": "packages/api/src/routes/configurations.ts",
@@ -26,8 +26,8 @@
  },
  "collision-dropped": {
   "file": "packages/api/src/lib/event-instructions-merge.ts",
-  "from": "  collisions.push(path);",
-  "to": "  void path;"
+  "from": "  collisions.push({ at: path.join(\".\"), stored: current });\n",
+  "to": ""
  },
  "older-record-raw": {
   "file": "packages/api/src/lib/event-instructions-merge.ts",
@@ -36,28 +36,18 @@
  },
  "blocks-not-merged-inside": {
   "file": "packages/api/src/lib/event-instructions-merge.ts",
-  "from": "if (isRecord(base) && isRecord(mine) && isRecord(current)) {",
-  "to": "if (false) {"
- },
- "overwrite-copy-is-stored": {
-  "file": "packages/api/src/lib/event-instructions-merge.ts",
-  "from": "for (const path of collisions) overwrite = withValueAt(overwrite, path, valueAt(now, path));",
-  "to": "overwrite = now;"
+  "from": "if (isBlock(was) && isBlock(mine)",
+  "to": "if (false && isBlock(was) && isBlock(mine)"
  },
  "base-not-sent": {
   "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
-  "from": "limit.signal, { instructionsBase: before }));",
-  "to": "limit.signal));"
+  "from": "          instructionsBase: before,\n",
+  "to": ""
  },
  "collision-shown-as-failure": {
   "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
   "from": "const collided = instructionsConflictOf(err);",
   "to": "const collided = null;"
- },
- "overwrite-copy-unused": {
-  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
-  "from": "serverStateRef.current = conflict.baseToOverwrite;",
-  "to": "void conflict.baseToOverwrite;"
  },
  "close-ignores-collision": {
   "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
@@ -93,5 +83,115 @@
   "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
   "from": "setCloseAsked((asked) => (asked !== null && asked.draft === state ? { ...asked, draft: next } : asked));",
   "to": "void next;"
+ },
+ "choice-not-read": {
+  "file": "packages/api/src/routes/configurations.ts",
+  "from": "settledInstructions(stored), merging.toReplace);",
+  "to": "settledInstructions(stored));"
+ },
+ "choice-goes-over-newer-words": {
+  "file": "packages/api/src/lib/event-instructions-merge.ts",
+  "from": "toReplace.some((one) => one.at === at && sameValue(one.stored, stored))",
+  "to": "toReplace.some((one) => one.at === at)"
+ },
+ "choice-goes-over-the-untold": {
+  "file": "packages/api/src/lib/event-instructions-merge.ts",
+  "from": "toReplace.some((one) => one.at === at && sameValue(one.stored, stored))",
+  "to": "toReplace.length > 0"
+ },
+ "second-refusal-names-only-the-new": {
+  "file": "packages/api/src/lib/event-instructions-merge.ts",
+  "from": "collided.has(section)), collisions };",
+  "to": "collided.has(section)), collisions: collisions.filter(({ at, stored }) => !toReplace.some((one) => one.at === at && sameValue(one.stored, stored))) };"
+ },
+ "added-block-one-value": {
+  "file": "packages/api/src/lib/event-instructions-merge.ts",
+  "from": "const was = base === null && isRecord(mine) && isRecord(current) ? AS_FIRST_ADDED[path[0] ?? \"\"] : base;",
+  "to": "const was = base;"
+ },
+ "added-contact-one-value": {
+  "file": "packages/api/src/lib/event-instructions-merge.ts",
+  "from": "  dayOfContact: { name: \"\", role: \"\", phone: \"\", email: \"\" },\n",
+  "to": "  dayOfContact: null,\n"
+ },
+ "two-people-blended": {
+  "file": "packages/api/src/lib/event-instructions-merge.ts",
+  "from": " && mine?.[\"name\"] === current?.[\"name\"]",
+  "to": ""
+ },
+ "emptied-record-one-value": {
+  "file": "packages/api/src/lib/event-instructions-merge.ts",
+  "from": "return value === undefined || isRecord(value);",
+  "to": "return isRecord(value);"
+ },
+ "sections-in-found-order": {
+  "file": "packages/api/src/lib/event-instructions-merge.ts",
+  "from": "sections: Object.keys(EventInstructionsSchema.shape).filter((section) => collided.has(section))",
+  "to": "sections: [...collided].flatMap((section) => (section === undefined ? [] : [section]))"
+ },
+ "suite-off-the-list": {
+  "file": "packages/api/src/scripts/check-required-postgres-suites.ts",
+  "from": "  \"src/__tests__/event-details-concurrent-save-postgres.test.ts\",\n",
+  "to": ""
+ },
+ "choice-not-sent": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "          ...(over === null ? {} : { instructionsToReplace: over.collisions }),\n",
+  "to": ""
+ },
+ "base-moved-by-the-choice": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "    void handleSave(conflict);",
+  "to": "    serverStateRef.current = { ...(serverStateRef.current ?? emptyEventInstructions()), specialInstructions: String(conflict.collisions[0]?.stored) };\n    void handleSave(conflict);"
+ },
+ "failure-takes-the-choice-away": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "      if (collided !== null) setConflict(collided);\n      else setError(",
+  "to": "      setConflict(collided);\n      if (collided === null) setError("
+ },
+ "second-refusal-keeps-the-first-copy": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "if (collided !== null) setConflict(collided);",
+  "to": "if (collided !== null) setConflict((was) => was ?? collided);"
+ },
+ "save-mine-without-a-name": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "onClick={saveMineInstead}\n                  disabled={saveBlocked}",
+  "to": "onClick={saveMineInstead}\n                  disabled={saving}"
+ },
+ "save-mine-pressable-while-saving": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "onClick={saveMineInstead}\n                  disabled={saveBlocked}",
+  "to": "onClick={saveMineInstead}\n                  disabled={saveBlocked && !saving}"
+ },
+ "question-outlives-its-answer": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "    setCloseAsked(null);\n    void handleSave(conflict);",
+  "to": "    void handleSave(conflict);"
+ },
+ "notice-over-nothing-unsaved": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "{conflict !== null && unsaved && (",
+  "to": "{conflict !== null && ("
+ },
+ "notice-outlives-a-reopening": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "    setConflict(null);\n    setSavedAt(null);",
+  "to": "    setSavedAt(null);"
+ },
+ "base-moved-to-a-copy-never-shown": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "serverStateRef.current = adopted ?? payload;",
+  "to": "serverStateRef.current = held ?? payload;"
+ },
+ "ordinary-save-goes-over": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "onClick={() => { void handleSave(); }}",
+  "to": "onClick={() => { void handleSave(conflict); }}"
+ },
+ "discard-does-not-reload": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "    setConflict(null);\n    setLoadAttempt((n) => n + 1);",
+  "to": "    setConflict(null);"
  }
 }

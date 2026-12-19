@@ -56,6 +56,34 @@ venue's staff had saved meanwhile.
 - The collision is told in the sheet's gold notice, not the red of a failure: nothing went wrong on the person's side.
 - `metadata: null`, which clears every key, is unchanged. No page sends it.
 
+## Checked
+
+On GitHub's hosted Linux runners, from an instrument branch that is never merged, at the change's head:
+
+- The cases that pin the change. `event-details-concurrent-save-postgres.test.ts` runs the real route on a disposable
+  PostgreSQL with the saves really at once: a held row lock makes each save read the instructions and then wait at its
+  write, the race two open sheets run. Two saves of different fields both keep their change; two of the same field
+  give one 200 and one 409 naming the section, and the refused one wrote nothing; "save mine instead" from the copy the
+  API sent back puts that person's value in and keeps the other person's other change; a sheet filled in from a
+  remembered note keeps a staff note saved at the same moment; a write made from outside the route (the allergy note
+  blanked) between a save's read and its write is merged onto; a gangway review and an event kind written at the same
+  moment are kept and not refused; a save without its opening copy gets 428 and writes nothing; an older record's
+  missing keys are not taken for changes. With `event-instructions-merge.test.ts`: 16 cases, all passing. On the
+  route as it was before, 5 of the 7 PostgreSQL cases fail; the 2 that pass there hold that the gangway review, the
+  event kind and older records are left as they were.
+- `EventDetailsPanel.concurrent-save.test.tsx`: 9 cases, all passing. 7 fail on the sheet as it was before; the 2 that
+  pass there hold that typing done during a save is kept and that a close asked for over a save still closes.
+- Every API test file that imports the route or sends it a PATCH (10 files, 210 cases), the platform PostgreSQL gate
+  (75 files, 1,109 cases) and the integration gate (49 cases); every web test file that imports the sheet, its API
+  module or the new module (73 files, 1,507 cases): none failing. Lint on the changed files and the API and web
+  typechecks: clean.
+- 19 copies of the changed code, each with one decision removed or inverted (the write's condition, the base, merging
+  again, the read it merges again from, the refusal of a save without a base, a collision, older records, merging
+  inside a block, the copy to save over a collision from, and ten in the sheet), each against the new cases after a
+  control run with nothing changed: all 19 caught.
+- The new cases ten times over, beside three busy processes: no failure.
+- Not checked: the sheet in a browser; a screen reader; a live deploy.
+
 ## Open
 
-- The hosted runs, then merge, deploy and a live check.
+- Merge, deploy and a live check.

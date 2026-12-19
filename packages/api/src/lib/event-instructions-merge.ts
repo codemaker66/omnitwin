@@ -1,5 +1,8 @@
 import {
   EventInstructionsSchema,
+  emptyAccessibilityRequirements,
+  emptyDietarySummary,
+  emptyDoorSchedule,
   emptyEventInstructions,
   normalizeProtectedPremises,
   type EventInstructions,
@@ -21,13 +24,31 @@ import {
 //   - a field changed on the sheet and elsewhere, to different values, is a
 //     collision: nothing is written, and the sheet is told where.
 //
+// Told, the person may choose their own over what is stored. The sheet then
+// sends the same save again with the collisions it was told of, and its value
+// is written at each while the layout still holds what the person was told it
+// holds. A collision they were not told of refuses the save again. The base
+// stays the copy the sheet opened with, so a field the person did not change,
+// or has put back since, is never taken as theirs.
+//
 // Objects are merged key by key, so two people may change different dietary
-// counts, or the contact's phone and email. A list (phase deadlines, doors),
-// a piece of text, a number and a block added or removed whole are each one
-// value. All three copies are compared as the sheet holds them: parsed with
-// their defaults, the Martyn's Law record normalised, so a key that an older
-// record lacks is never taken for a change.
+// counts, or the contact's phone and email, or each add the same block and
+// fill in different parts of it. A list (phase deadlines, doors), a piece of
+// text, a number and a block removed whole are each one value. So is a person
+// (the day-of contact, the duty lead) where the two copies name different
+// people: neither's details are put under the other's name. All three copies
+// are compared as the sheet holds them: parsed with their defaults, the
+// Martyn's Law record normalised, so a key that an older record lacks is never
+// taken for a change.
 // ---------------------------------------------------------------------------
+
+/** One value changed on the sheet and elsewhere, differently. */
+export interface InstructionsCollision {
+  /** Its place in the instructions, "dietary.otherAllergies". */
+  readonly at: string;
+  /** What the layout holds there; absent when it holds nothing. */
+  readonly stored?: unknown;
+}
 
 export type InstructionsMerge =
   | { readonly kind: "merged"; readonly instructions: EventInstructions }
@@ -35,9 +56,9 @@ export type InstructionsMerge =
     readonly kind: "conflict";
     /** The fields of the instructions (the sheet's sections) where the save collided, in the schema's order. */
     readonly sections: readonly string[];
-    /** The base with the stored value at each collision. A save sent with it puts the sheet's own values
-     *  there, and still keeps every change made elsewhere that it did not collide with. */
-    readonly baseToOverwrite: EventInstructions;
+    /** Every collision, those the person was told of before included. The same save sent again with them as
+     *  `toReplace` puts the sheet's own values there, and still keeps every other change made elsewhere. */
+    readonly collisions: readonly InstructionsCollision[];
   };
 
 /** The answer to a save whose sheet sent no base: an open page from before the base existed. Nothing is written. */
@@ -50,12 +71,12 @@ export const INSTRUCTIONS_BASE_REQUIRED_BODY = {
 export function instructionsChangedBody(merge: Extract<InstructionsMerge, { kind: "conflict" }>): {
   readonly error: string;
   readonly code: "INSTRUCTIONS_CHANGED";
-  readonly details: { readonly sections: readonly string[]; readonly baseToOverwrite: EventInstructions };
+  readonly details: { readonly sections: readonly string[]; readonly collisions: readonly InstructionsCollision[] };
 } {
   return {
     error: "These event details were changed elsewhere after they were opened, in a part this save changes too. Nothing was saved.",
     code: "INSTRUCTIONS_CHANGED",
-    details: { sections: merge.sections, baseToOverwrite: merge.baseToOverwrite },
+    details: { sections: merge.sections, collisions: merge.collisions },
   };
 }
 
@@ -70,21 +91,18 @@ export function settledInstructions(value: unknown): EventInstructions {
   return parsed.success ? settle(parsed.data) : emptyEventInstructions();
 }
 
-/** Merges a sheet's save onto the instructions as stored now. See the note at the top. */
-export function mergeInstructions(base: EventInstructions, mine: EventInstructions, current: EventInstructions): InstructionsMerge {
-  const was = plain(settle(base));
-  const now = plain(settle(current));
-  const collisions: (readonly string[])[] = [];
-  const merged = mergeValue(was, plain(settle(mine)), now, [], collisions);
-  if (collisions.length === 0) return { kind: "merged", instructions: settle(EventInstructionsSchema.parse(merged)) };
-  const collided = new Set(collisions.map((path) => path[0]));
-  let overwrite = was;
-  for (const path of collisions) overwrite = withValueAt(overwrite, path, valueAt(now, path));
-  return {
-    kind: "conflict",
-    sections: Object.keys(EventInstructionsSchema.shape).filter((section) => collided.has(section)),
-    baseToOverwrite: settle(EventInstructionsSchema.parse(overwrite)),
-  };
+/**
+ * Merges a sheet's save onto the instructions as stored now. `toReplace` is
+ * the collisions a refusal told the person of, when they chose their own over
+ * them. See the note at the top.
+ */
+export function mergeInstructions(base: EventInstructions, mine: EventInstructions, current: EventInstructions, toReplace: readonly InstructionsCollision[] = []): InstructionsMerge {
+  const collisions: InstructionsCollision[] = [];
+  const merged = mergeValue(plain(settle(base)), plain(settle(mine)), plain(settle(current)), [], collisions);
+  const told = collisions.every(({ at, stored }) => toReplace.some((one) => one.at === at && sameValue(one.stored, stored)));
+  if (told) return { kind: "merged", instructions: settle(EventInstructionsSchema.parse(merged)) };
+  const collided = new Set(collisions.map(({ at }) => at.split(".")[0]));
+  return { kind: "conflict", sections: Object.keys(EventInstructionsSchema.shape).filter((section) => collided.has(section)), collisions };
 }
 
 function settle(instructions: EventInstructions): EventInstructions {
@@ -96,9 +114,24 @@ function plain(value: EventInstructions): unknown {
   return JSON.parse(JSON.stringify(value)) as unknown;
 }
 
-function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
+type Fields = Readonly<Record<string, unknown>>;
+
+function isRecord(value: unknown): value is Fields {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
+
+/** A record to merge inside. Only the Martyn's Law record and its parts are ever absent, when nothing in them is filled in. */
+function isBlock(value: unknown): value is Fields | undefined {
+  return value === undefined || isRecord(value);
+}
+
+/** Each block that is null until it is added, as the sheet first adds it: what a block two people both added is merged from. */
+const AS_FIRST_ADDED: Fields = {
+  dayOfContact: { name: "", role: "", phone: "", email: "" },
+  accessibility: emptyAccessibilityRequirements(),
+  dietary: emptyDietarySummary(),
+  doorSchedule: emptyDoorSchedule(),
+};
 
 /** Equal as JSON values, whatever the order of an object's keys. */
 function sameValue(a: unknown, b: unknown): boolean {
@@ -109,33 +142,20 @@ function sameValue(a: unknown, b: unknown): boolean {
   return keys.length === Object.keys(b).length && keys.every((key) => Object.hasOwn(b, key) && sameValue(a[key], b[key]));
 }
 
-function mergeValue(base: unknown, mine: unknown, current: unknown, path: readonly string[], collisions: (readonly string[])[]): unknown {
+/** The three copies merged, with the sheet's own value at each collision. */
+function mergeValue(base: unknown, mine: unknown, current: unknown, path: readonly string[], collisions: InstructionsCollision[]): unknown {
   if (sameValue(mine, base)) return current;
   if (sameValue(current, base) || sameValue(current, mine)) return mine;
-  if (isRecord(base) && isRecord(mine) && isRecord(current)) {
+  const was = base === null && isRecord(mine) && isRecord(current) ? AS_FIRST_ADDED[path[0] ?? ""] : base;
+  // Only a person's record has a name.
+  if (isBlock(was) && isBlock(mine) && isBlock(current) && mine?.["name"] === current?.["name"]) {
     const out: Record<string, unknown> = {};
-    for (const key of new Set([...Object.keys(base), ...Object.keys(mine), ...Object.keys(current)])) {
-      const value = mergeValue(base[key], mine[key], current[key], [...path, key], collisions);
+    for (const key of new Set([was, mine, current].flatMap((copy) => Object.keys(copy ?? {})))) {
+      const value = mergeValue(was?.[key], mine?.[key], current?.[key], [...path, key], collisions);
       if (value !== undefined) out[key] = value;
     }
     return out;
   }
-  collisions.push(path);
-  return current;
-}
-
-function valueAt(root: unknown, path: readonly string[]): unknown {
-  let at = root;
-  for (const key of path) at = isRecord(at) ? at[key] : undefined;
-  return at;
-}
-
-/** A copy of `root` holding `value` at `path`, or nothing there when `value` is undefined. */
-function withValueAt(root: unknown, path: readonly string[], value: unknown): unknown {
-  const [key, ...rest] = path;
-  if (key === undefined) return value;
-  const record = isRecord(root) ? root : {};
-  const next = withValueAt(record[key], rest, value);
-  const others = Object.fromEntries(Object.entries(record).filter(([name]) => name !== key));
-  return next === undefined ? others : { ...others, [key]: next };
+  collisions.push({ at: path.join("."), stored: current });
+  return mine;
 }

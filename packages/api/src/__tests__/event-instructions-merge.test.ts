@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { emptyDietarySummary, emptyEventInstructions, type EventInstructions } from "@omnitwin/types";
+import { emptyAccessibilityRequirements, emptyDietarySummary, emptyDoorSchedule, emptyEventInstructions, type EventInstructions } from "@omnitwin/types";
 import { mergeInstructions, settledInstructions } from "../lib/event-instructions-merge.js";
 
 // T-935: an Event details save is merged onto the instructions as stored now,
@@ -14,9 +14,16 @@ const OPENED: EventInstructions = {
   dietary: { ...emptyDietarySummary(), vegetarian: 4, otherAllergies: "One guest: shellfish." },
 };
 
-function merged(result: ReturnType<typeof mergeInstructions>): EventInstructions {
+type Merge = ReturnType<typeof mergeInstructions>;
+
+function merged(result: Merge): EventInstructions {
   if (result.kind !== "merged") throw new Error(`expected a merge, got a collision in ${result.sections.join(", ")}`);
   return result.instructions;
+}
+
+function refused(result: Merge): Extract<Merge, { kind: "conflict" }> {
+  if (result.kind !== "conflict") throw new Error("expected a collision");
+  return result;
 }
 
 describe("mergeInstructions", () => {
@@ -35,13 +42,36 @@ describe("mergeInstructions", () => {
   it("calls two different changes to the same field a collision, naming its section", () => {
     const mine = { ...OPENED, dietary: { ...OPENED.dietary!, otherAllergies: "Nuts." } };
     const current = { ...OPENED, specialInstructions: "Changed elsewhere.", dietary: { ...OPENED.dietary!, vegan: 2, otherAllergies: "Sesame." } };
-    const result = mergeInstructions(OPENED, mine, current);
-    if (result.kind !== "conflict") throw new Error("expected a collision");
-    expect(result.sections).toEqual(["dietary"]);
-    // The copy to save over it from holds what is stored there now, and nothing else of it.
-    expect(result.baseToOverwrite).toEqual({ ...OPENED, dietary: { ...OPENED.dietary!, otherAllergies: "Sesame." } });
-    // Saved from that copy, the sheet's note goes there and the other changes made elsewhere stay.
-    expect(merged(mergeInstructions(result.baseToOverwrite, mine, current))).toEqual({ ...current, dietary: { ...current.dietary, otherAllergies: "Nuts." } });
+    const refusal = refused(mergeInstructions(OPENED, mine, current));
+    expect(refusal.sections).toEqual(["dietary"]);
+    expect(refusal.collisions).toEqual([{ at: "dietary.otherAllergies", stored: "Sesame." }]);
+    // Chosen over what is stored there, the sheet's note goes there and the other changes made elsewhere stay.
+    expect(merged(mergeInstructions(OPENED, mine, current, refusal.collisions))).toEqual({ ...current, dietary: { ...current.dietary, otherAllergies: "Nuts." } });
+  });
+
+  it("puts the sheet's values over a collision only while the layout holds what the person was told", () => {
+    const mine = { ...OPENED, specialInstructions: "Mine." };
+    const { collisions } = refused(mergeInstructions(OPENED, mine, { ...OPENED, specialInstructions: "Theirs." }));
+    const since = { ...OPENED, specialInstructions: "Theirs, changed again." };
+    expect(refused(mergeInstructions(OPENED, mine, since, collisions)).collisions).toEqual([{ at: "specialInstructions", stored: "Theirs, changed again." }]);
+  });
+
+  it("refuses again where the person was told of one collision and now has another, naming both", () => {
+    const mine = { ...OPENED, specialInstructions: "Mine." };
+    const current = { ...OPENED, specialInstructions: "Theirs.", accessNotes: "Their access note." };
+    const first = refused(mergeInstructions(OPENED, mine, current));
+    expect(first.sections).toEqual(["specialInstructions"]);
+    const more = { ...mine, accessNotes: "My access note." };
+    const second = refused(mergeInstructions(OPENED, more, current, first.collisions));
+    expect(second.sections).toEqual(["specialInstructions", "accessNotes"]);
+    // Told of both, one more save settles both.
+    expect(merged(mergeInstructions(OPENED, more, current, second.collisions))).toEqual({ ...current, specialInstructions: "Mine.", accessNotes: "My access note." });
+  });
+
+  it("does not take a change the person has put back for theirs, when they save over the collision it made", () => {
+    const current = { ...OPENED, specialInstructions: "Theirs." };
+    const { collisions } = refused(mergeInstructions(OPENED, { ...OPENED, specialInstructions: "Mine." }, current));
+    expect(merged(mergeInstructions(OPENED, { ...OPENED, accessNotes: "South door." }, current, collisions))).toEqual({ ...current, accessNotes: "South door." });
   });
 
   it("does not call the same change made in both places a collision", () => {
@@ -49,16 +79,63 @@ describe("mergeInstructions", () => {
     expect(merged(mergeInstructions(OPENED, mine, mine))).toEqual(mine);
   });
 
-  it("treats a block added, removed or replaced whole as one value", () => {
+  it("merges a block both people added from the block as the sheet first adds it", () => {
+    const empty = emptyEventInstructions();
+    const note = "One guest: peanuts, carries adrenaline.";
+    // One adds dietary counts; the other adds the same block with an allergy note. Neither touched the other's.
+    const count = { ...empty, dietary: { ...emptyDietarySummary(), vegan: 3 } };
+    const noted = { ...empty, dietary: { ...emptyDietarySummary(), vegetarian: 12, otherAllergies: note } };
+    expect(merged(mergeInstructions(empty, count, noted)).dietary).toEqual({ ...emptyDietarySummary(), vegan: 3, vegetarian: 12, otherAllergies: note });
+
+    // A sheet filled in from a remembered note collides with the note alone: saved over it, the counts stay.
+    const filled = { ...empty, dietary: { ...emptyDietarySummary(), otherAllergies: "Two guests: sesame." } };
+    const refusal = refused(mergeInstructions(empty, filled, noted));
+    expect(refusal.collisions).toEqual([{ at: "dietary.otherAllergies", stored: note }]);
+    expect(merged(mergeInstructions(empty, filled, noted, refusal.collisions)).dietary).toEqual({ ...emptyDietarySummary(), vegetarian: 12, otherAllergies: "Two guests: sesame." });
+
+    const loop = { ...empty, accessibility: { ...emptyAccessibilityRequirements(), hearingLoopRequired: true } };
+    const spaces = { ...empty, accessibility: { ...emptyAccessibilityRequirements(), wheelchairSpaces: 2 }, doorSchedule: { entries: [{ label: "Side door", events: [] }] } };
+    const both = merged(mergeInstructions(empty, { ...loop, doorSchedule: emptyDoorSchedule() }, spaces));
+    expect(both.accessibility).toMatchObject({ hearingLoopRequired: true, wheelchairSpaces: 2 });
+    expect(both.doorSchedule).toEqual(spaces.doorSchedule);
+
+    const sarah = { name: "Sarah", role: "", phone: "", email: "" };
+    expect(merged(mergeInstructions(empty, { ...empty, dayOfContact: { ...sarah, phone: "+44 7700 900111" } }, { ...empty, dayOfContact: { ...sarah, email: "sarah@example.test" } })).dayOfContact)
+      .toEqual({ ...sarah, phone: "+44 7700 900111", email: "sarah@example.test" });
+  });
+
+  it("never puts one person's details under another's name", () => {
+    const sarah = { name: "Sarah", role: "Planner", phone: "+44 7700 900000", email: "" };
+    const tom = { name: "Tom", role: "Best man", phone: "+44 7700 900222", email: "" };
+    const mine = { ...OPENED, dayOfContact: tom };
+    const current = { ...OPENED, dayOfContact: { ...sarah, email: "sarah@example.test" } };
+    const refusal = refused(mergeInstructions(OPENED, mine, current));
+    expect(refusal.collisions).toEqual([{ at: "dayOfContact", stored: current.dayOfContact }]);
+    expect(merged(mergeInstructions(OPENED, mine, current, refusal.collisions)).dayOfContact).toEqual(tom);
+    // Two contacts added at once, and the Martyn's Law duty lead, are people too.
+    const empty = emptyEventInstructions();
+    expect(refused(mergeInstructions(empty, { ...empty, dayOfContact: { ...tom, role: "", phone: "" } }, { ...empty, dayOfContact: sarah })).collisions).toEqual([{ at: "dayOfContact", stored: sarah }]);
+    const led = { ...empty, protectedPremises: { dutyLead: { name: "Ann" } } };
+    expect(refused(mergeInstructions(led, { ...empty, protectedPremises: { dutyLead: { name: "Bea" } } }, { ...empty, protectedPremises: { dutyLead: { name: "Ann", role: "House manager" } } })).collisions)
+      .toEqual([{ at: "protectedPremises.dutyLead", stored: { name: "Ann", role: "House manager" } }]);
+  });
+
+  it("settles a Martyn's Law collision with one save over it, and keeps an entry made elsewhere", () => {
+    const empty = emptyEventInstructions();
+    const opened = { ...empty, protectedPremises: { notes: "Plan v2" } };
+    const mine = { ...empty, protectedPremises: { notes: "Plan v3", procedures: { evacuation: { briefed: true } } } };
+    const current = { ...empty, protectedPremises: { responsiblePerson: "The venue", procedures: { lockdown: { briefed: true } } } };
+    const refusal = refused(mergeInstructions(opened, mine, current));
+    expect(refusal.collisions).toEqual([{ at: "protectedPremises.notes" }]);
+    expect(merged(mergeInstructions(opened, mine, current, refusal.collisions)).protectedPremises)
+      .toEqual({ responsiblePerson: "The venue", notes: "Plan v3", procedures: { evacuation: { briefed: true }, lockdown: { briefed: true } } });
+  });
+
+  it("treats a block removed whole, and a list, as one value", () => {
     const removed = { ...OPENED, dayOfContact: null };
     const phoneChanged = { ...OPENED, dayOfContact: { ...OPENED.dayOfContact!, phone: "+44 7700 900111" } };
     const removal = mergeInstructions(OPENED, removed, phoneChanged);
     expect(removal.kind === "conflict" ? removal.sections : []).toEqual(["dayOfContact"]);
-
-    const empty = emptyEventInstructions();
-    const added = mergeInstructions(empty, { ...empty, accessibility: { hearingLoopRequired: true, hearingLoopZone: null, wheelchairSpaces: 0, stepFreeRouteRequired: false, signLanguageInterpreter: false, largePrintProgrammes: 0, notes: "" } },
-      { ...empty, accessibility: { hearingLoopRequired: false, hearingLoopZone: null, wheelchairSpaces: 2, stepFreeRouteRequired: false, signLanguageInterpreter: false, largePrintProgrammes: 0, notes: "" } });
-    expect(added.kind === "conflict" ? added.sections : []).toEqual(["accessibility"]);
 
     const deadline = { phase: "furniture", deadline: "2026-06-15T14:30:00.000Z", reason: "" } as const;
     const lists = mergeInstructions(OPENED, { ...OPENED, phaseDeadlines: [deadline] }, { ...OPENED, phaseDeadlines: [{ ...deadline, reason: "AV check" }] });
@@ -68,8 +145,9 @@ describe("mergeInstructions", () => {
   it("names every collided section in the sheet's order", () => {
     const mine = { ...OPENED, specialInstructions: "Mine.", accessNotes: "Mine.", dietary: { ...OPENED.dietary!, otherAllergies: "Mine." } };
     const current = { ...OPENED, specialInstructions: "Theirs.", accessNotes: "Theirs.", dietary: { ...OPENED.dietary!, otherAllergies: "Theirs." } };
-    const result = mergeInstructions(OPENED, mine, current);
-    expect(result.kind === "conflict" ? result.sections : []).toEqual(["specialInstructions", "accessNotes", "dietary"]);
+    // The copies' own keys in another order, as JSON may hold them.
+    const { dietary, accessNotes, ...others } = OPENED;
+    expect(refused(mergeInstructions({ dietary, accessNotes, ...others }, mine, current)).sections).toEqual(["specialInstructions", "accessNotes", "dietary"]);
   });
 
   it("does not take an empty Martyn's Law record for a change", () => {
