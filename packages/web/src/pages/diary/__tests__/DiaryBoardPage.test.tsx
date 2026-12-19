@@ -2224,3 +2224,61 @@ describe("DiaryBoardPage — a date held from the Enquiries desk (roadmap N6)", 
     expect(screen.getByTestId("diary-location").textContent).toBe("?view=week&date=2026-09-19");
   });
 });
+
+// ---------------------------------------------------------------------------
+// The drawer is not modal: with one booking's save on its way, the board
+// behind it still opens another booking, or a new one. A save that lands
+// closes the drawer it came from, and only that one.
+// ---------------------------------------------------------------------------
+
+describe("DiaryBoardPage — keeps what was typed: a save that lands closes only its own drawer", () => {
+  /** MacLeod's title changed and saved from its drawer, the save still on
+   *  its way: what lands it. */
+  async function saveOnItsWay(): Promise<(saved: Booking) => void> {
+    let land: (saved: Booking) => void = () => undefined;
+    updateBookingAsSeenMock.mockReset().mockReturnValueOnce(new Promise<Booking>((resolve) => { land = resolve; }));
+    renderPage();
+    fireEvent.keyDown(await screen.findByRole("button", { name: /^MacLeod wedding — Provisional/u }), { key: "Enter" });
+    fireEvent.change(await screen.findByDisplayValue("MacLeod wedding"), { target: { value: "MacLeod ceilidh" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => { expect(updateBookingAsSeenMock).toHaveBeenCalledTimes(1); });
+    return (saved) => { land(saved); };
+  }
+
+  it("leaves another booking's drawer open with what was typed in it, says the save and reads the board again", async () => {
+    const land = await saveOnItsWay();
+    fireEvent.keyDown(screen.getByRole("button", { name: /^Chamber dinner — / }), { key: "Enter" });
+    await screen.findByDisplayValue("Chamber dinner");
+    fireEvent.change(screen.getByRole("textbox", { name: "Notes" }), { target: { value: "Piper at 18:45" } });
+    const readsBefore = getCalendarMock.mock.calls.length;
+
+    await act(async () => { land(macleodSavedAs("MacLeod ceilidh")); await Promise.resolve(); });
+    // The save is said, the board reads again and shows the booking as saved.
+    expect(await screen.findByText("Saved MacLeod ceilidh.")).toBeDefined();
+    await waitFor(() => { expect(getCalendarMock.mock.calls.length).toBeGreaterThan(readsBefore); });
+    expect(screen.queryByRole("button", { name: /^MacLeod ceilidh — Provisional/u })).not.toBeNull();
+    // The drawer open now is not the one that saved: it stays, with its note.
+    const drawer = screen.getByRole("dialog", { name: "Booking details" });
+    expect(within(drawer).getByDisplayValue("Chamber dinner")).toBeTruthy();
+    expect(within(drawer).getByRole<HTMLTextAreaElement>("textbox", { name: "Notes" }).value).toBe("Piper at 18:45");
+  });
+
+  it("leaves a new booking's drawer open with its title when the earlier save lands", async () => {
+    const land = await saveOnItsWay();
+    fireEvent.click(screen.getByRole("button", { name: "New booking" }));
+    const drawer = await screen.findByRole("dialog", { name: "New booking" });
+    fireEvent.change(within(drawer).getByLabelText("Title"), { target: { value: "Fraser wedding" } });
+
+    await act(async () => { land(macleodSavedAs("MacLeod ceilidh")); await Promise.resolve(); });
+    expect(await screen.findByText("Saved MacLeod ceilidh.")).toBeDefined();
+    expect(within(screen.getByRole("dialog", { name: "New booking" })).getByLabelText<HTMLInputElement>("Title").value).toBe("Fraser wedding");
+  });
+
+  it("still closes the drawer that saved, when it is the one open", async () => {
+    const land = await saveOnItsWay();
+    expect(screen.getByRole("dialog", { name: "Booking details" })).toBeDefined();
+    await act(async () => { land(macleodSavedAs("MacLeod ceilidh")); await Promise.resolve(); });
+    expect(await screen.findByText("Saved MacLeod ceilidh.")).toBeDefined();
+    expect(screen.queryByRole("dialog", { name: "Booking details" })).toBeNull();
+  });
+});

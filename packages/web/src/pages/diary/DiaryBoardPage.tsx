@@ -981,7 +981,7 @@ export function DiaryBoardPage(): ReactElement {
   }, [enquiryDragActive, openConvertDrawer, range.fromMs, range.toMs, range.view]);
 
   const onDrawerSaved = useCallback(
-    (message: string, saved?: Booking) => {
+    (nonce: number, message: string, saved?: Booking) => {
       // A booking moved from the drawer outdates this board's Undo of its
       // earlier moves: Undo would meet the person's own change as one made
       // elsewhere.
@@ -992,7 +992,10 @@ export function DiaryBoardPage(): ReactElement {
         // which is what now stands; one still on its way may land after it.
         if (!movesOutRef.current.has(saved.id)) setOverrides((previous) => withoutBooking(previous, saved.id));
       }
-      setDrawer(null);
+      // Only the drawer that saved closes. The drawer is not modal: while its
+      // save was on its way the person may have opened another booking, or a
+      // new one, and that drawer keeps what was typed in it.
+      setDrawer((current) => (current?.nonce === nonce ? null : current));
       setToast({ key: Date.now(), message, showUndo: false });
       // Read again; the booking as saved stands until this range's read is in.
       const askedOn = rangeKeyRef.current;
@@ -1542,7 +1545,7 @@ export function DiaryBoardPage(): ReactElement {
               if (opener !== null && opener.isConnected) opener.focus({ preventScroll: true });
             });
           }}
-          onSaved={onDrawerSaved}
+          onSaved={(message, saved) => { onDrawerSaved(drawer.nonce, message, saved); }}
           ladderPlace={placeOnLadder}
           contested={drawerContested}
           ladderRead={drawerLadderRead}
