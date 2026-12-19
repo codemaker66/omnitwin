@@ -219,7 +219,7 @@ class ActsJudge {
    * meets this merge where it once stood beside the remover's act as a second row.
    */
   readonly olderActs: string[] = [];
-  /** When the act each table stands by in the stored layout was made (a save no act explains: when it was stored). */
+  /** When the act each table stands by in the stored layout was made; none after a save no act explains. */
   readonly #storedActAt = new Map<string, number>();
   readonly #server: StandInServer;
   readonly #people: readonly { readonly userId: string; readonly name: string }[];
@@ -370,7 +370,8 @@ class ActsJudge {
         this.#storedActAt.set(name, Math.max(by, this.#storedActAt.get(name) ?? -1));
         continue;
       }
-      this.#storedActAt.set(name, Date.now());
+      // A save nothing explains stamps nothing: an older act is counted only against an act of a person's.
+      this.#storedActAt.delete(name);
       const repeats = this.#repeats(person, name);
       this.unexplained.push(`${what} ${name} by ${who} (${repeats})`);
       this.#say(`judge: ${who}'s save ${what} ${name}, which no act of theirs not yet stored did (${repeats})`);
@@ -454,6 +455,8 @@ interface Turn {
   readonly x?: number;
   readonly z?: number;
   readonly viaScene?: boolean;
+  /** The exact piece the dice chose, acted on in an ordinary run; a played-again session finds its table by name. */
+  readonly id?: string;
 }
 
 /**
@@ -466,10 +469,12 @@ interface Script {
   readonly turns: Turn[];
   readonly fates: { readonly person: string; readonly at: number; readonly how: SaveFate }[];
   readonly elsewhere: string[];
+  /** The settling rounds' answers, drawn in order, whether or not a question stood. */
+  readonly settles: boolean[];
 }
 
 async function session(seed: number, ground: Ground, replay?: Script): Promise<{ readonly outcome: Outcome; readonly story: readonly string[]; readonly script: Script }> {
-  const script: Script = { seed, ground, turns: [], fates: [], elsewhere: [] };
+  const script: Script = { seed, ground, turns: [], fates: [], elsewhere: [], settles: [] };
   /** Where a played-again session could not do what the script says. */
   const diverged: string[] = [];
   const usedFates = new Set<number>();
@@ -500,6 +505,7 @@ async function session(seed: number, ground: Ground, replay?: Script): Promise<{
       usedFates.add(best);
       return replay?.fates[best]?.how ?? "answered";
     }
+    diverged.push(`${String(now)} ${person}: a save with no scripted fate`);
     return settling || !down.has(person) ? "answered" : "dropped-before-commit";
   };
   server.fate = (person): SaveFate => {
@@ -659,10 +665,10 @@ async function session(seed: number, ground: Ground, replay?: Script): Promise<{
       if (roll < 0.5 && name !== undefined && spot !== undefined) {
         // Through the scene when no live drawing is shown: then the scene holds the document's pieces in its order.
         const viaScene = sceneDice() < 0.4 && desk.page.liveStore.useLayoutLiveStore.getState().overlay.size === 0;
-        return { person, at, what: "move", name, x: spot.x, z: spot.z, viaScene };
+        return { person, at, what: "move", name, id: chosen?.id, x: spot.x, z: spot.z, viaScene };
       }
-      if (roll < 0.6 && name !== undefined) return { person, at, what: "dress", name };
-      if (roll < 0.72 && name !== undefined) return { person, at, what: "take away", name };
+      if (roll < 0.6 && name !== undefined) return { person, at, what: "dress", name, id: chosen?.id };
+      if (roll < 0.72 && name !== undefined) return { person, at, what: "take away", name, id: chosen?.id };
       if (roll < 0.86) return { person, at, what: "undo" };
       if (roll < 0.97) return { person, at, what: "redo" };
       if (!reloaded && !down.has(desk.person.userId)) return { person, at, what: "reload" };
@@ -682,7 +688,7 @@ async function session(seed: number, ground: Ground, replay?: Script): Promise<{
         return;
       }
       const chosen = step.what === "place" || step.name === undefined ? undefined
-        : desk.state.objects.find((object) => nameOf(object.positionY) === step.name);
+        : desk.state.objects.find((object) => (replay === undefined ? object.id === step.id : nameOf(object.positionY) === step.name));
       if (step.what !== "place" && step.name !== undefined && chosen === undefined) {
         diverged.push(`${String(step.at)} ${who}: no ${step.name} to ${step.what}`);
         return;
@@ -735,8 +741,14 @@ async function session(seed: number, ground: Ground, replay?: Script): Promise<{
       }
     };
     const turn = (at: number): void => {
-      if (reopening.has(person)) return;
+      const scripted = replay?.turns.some((one) => one.person === person && one.at === at) === true;
+      const who = PEOPLE[person]?.name ?? "";
+      if (reopening.has(person)) {
+        if (scripted) diverged.push(`${String(at)} ${who}: a scripted turn while the page reloads`);
+        return;
+      }
       if (desk.state.configId === null) {
+        if (scripted) diverged.push(`${String(at)} ${who}: a scripted turn with no layout open`);
         reloadAgain(person);
         return;
       }
@@ -780,7 +792,11 @@ async function session(seed: number, ground: Ground, replay?: Script): Promise<{
   desks.forEach((_, person) => { reloadAgain(person); });
   for (let round = 0; round < 4; round += 1) {
     await until(startMs, from + 8_000 + round * 15_000);
-    desks.forEach((_, person) => { answer(person, random() < 0.7); });
+    desks.forEach((_, person) => {
+      const keep = replay === undefined ? random() < 0.7 : replay.settles[script.settles.length] ?? true;
+      script.settles.push(keep);
+      answer(person, keep);
+    });
     for (const [person, desk] of desks.entries()) {
       await until(startMs, from + 12_000 + person * 2_000 + round * 15_000);
       void desk.page.bridge.flushAutoSave();
@@ -827,7 +843,9 @@ async function session(seed: number, ground: Ground, replay?: Script): Promise<{
     own, shared, nobodys, neverSaved, changedWhileAsked, strays,
     unsettled: desks.some((desk) => desk.state.isDirty || desk.state.saveConflict !== null || desk.state.configRevision !== server.revision),
     sceneMoves,
-    ...(replay === undefined ? {} : { diverged }),
+    ...(replay === undefined ? {} : {
+      diverged: [...diverged, ...(replay.fates.length > usedFates.size ? [`${String(replay.fates.length - usedFates.size)} scripted fates unused`] : [])],
+    }),
   };
   say(`verdict ${JSON.stringify({ unexplained: outcome.unexplained, own, shared, nobodys, neverSaved, changedWhileAsked })}`);
   for (const stop of watching) stop();
