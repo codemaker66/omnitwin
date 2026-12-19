@@ -1682,8 +1682,6 @@ describe.skipIf(target === undefined)("the spine: the join of old records", () =
     /** "A>B": a proposal of A's under B's deal, at `proposalStatus` (sent unless given). */
     readonly proposals: readonly string[];
     readonly proposalStatus?: string;
-    /** The orders of age to write it in; every order when none is given. */
-    readonly orders?: ReadonlyArray<readonly string[]>;
   }
   const AB = ["A", "B"], ABC = ["A", "B", "C"], ABCD = ["A", "B", "C", "D"];
   const RING_OF_TWO = ["A>B", "B>A"], RING_OF_THREE = ["A>B", "B>C", "C>A"];
@@ -1702,10 +1700,8 @@ describe.skipIf(target === undefined)("the spine: the join of old records", () =
     ringOfThree,
     ringWithAWaiter,
     tailOfATail,
-    // A, on a ring with B, has a second proposal under C's deal; C is on a ring with D. The six orders that keep A
-    // before B and C before D.
-    { family: "two rings, one waiting on the other's deals", enquiries: ABCD, deals: ABCD, proposals: [...RING_OF_TWO, "C>D", "D>C", "A>C"],
-      orders: [ABCD, ["C", "D", "A", "B"], ["A", "C", "B", "D"], ["A", "C", "D", "B"], ["C", "A", "B", "D"], ["C", "A", "D", "B"]] },
+    // A, on a ring with B, has a second proposal under C's deal; C is on a ring with D.
+    { family: "two rings, one waiting on the other's deals", enquiries: ABCD, deals: ABCD, proposals: [...RING_OF_TWO, "C>D", "D>C", "A>C"] },
     // Rings none of whose members step 1 can make (every enquiry withdrawn).
     { family: "all-closed ring, open deals", enquiries: AB, withdrawn: AB, deals: AB, proposals: RING_OF_TWO },
     { family: "all-closed ring, lost deals", enquiries: AB, withdrawn: AB, deals: AB, dealStage: "lost", proposals: RING_OF_TWO },
@@ -1727,7 +1723,6 @@ describe.skipIf(target === undefined)("the spine: the join of old records", () =
 
   const everyOrder = (names: readonly string[]): string[][] => (names.length <= 1 ? [[...names]]
     : names.flatMap((name, at) => everyOrder([...names.slice(0, at), ...names.slice(at + 1)]).map((rest) => [name, ...rest])));
-  const ringOrders = (family: RingFamily): ReadonlyArray<readonly string[]> => family.orders ?? everyOrder(family.enquiries);
   const ringLabel = (family: RingFamily, ages: readonly string[]): string => `${family.family}, ages ${ages.join("<")}`;
 
   /** A record as it is shown in a row, and what a row is read from: its venue, its records in the order they are
@@ -1920,16 +1915,52 @@ describe.skipIf(target === undefined)("the spine: the join of old records", () =
       "made B, T, U | A=B proposal, deal A=-, B=B new_event, deal B=B enquiry, T=T new_event, deal T=T enquiry, U=U new_event, A>B=B deal, B>A=-, T>A=-, U>T=- | listed U>T paths_disagree (T, U), deal A second_open_deal (B) | count proposalsWithoutEvent 3, openDealsWithoutEvent 1",
     "two rings, one waiting on the other's deals, ages A<B<C<D":
       "made A, C | A=A new_event, deal A=A enquiry, B=A proposal, deal B=-, C=C new_event, deal C=C enquiry, D=C proposal, deal D=-, A>B=-, B>A=A deal, C>D=-, D>C=C deal, A>C=- | listed A>C paths_disagree (A, C), deal B second_open_deal (A), deal D second_open_deal (C) | count proposalsWithoutEvent 3, openDealsWithoutEvent 2",
-    "two rings, one waiting on the other's deals, ages C<D<A<B":
-      "made B, C | A=-, deal A=-, B=B new_event, deal B=B enquiry, C=C new_event, deal C=C enquiry, D=C proposal, deal D=-, A>B=B deal, B>A=-, C>D=-, D>C=C deal, A>C=C deal | listed A reaches_many_events (B, C), deal D second_open_deal (C) | count proposalsWithoutEvent 2, openDealsWithoutEvent 2, workedEnquiriesWithoutEvent 1",
+    "two rings, one waiting on the other's deals, ages A<B<D<C":
+      "made A, D | A=A new_event, deal A=A enquiry, B=A proposal, deal B=-, C=D proposal, deal C=-, D=D new_event, deal D=D enquiry, A>B=-, B>A=A deal, C>D=D deal, D>C=-, A>C=- | listed deal B second_open_deal (A), deal C second_open_deal (D) | count proposalsWithoutEvent 3, openDealsWithoutEvent 2",
     "two rings, one waiting on the other's deals, ages A<C<B<D":
       "made A, C | A=A new_event, deal A=A enquiry, B=A proposal, deal B=-, C=C new_event, deal C=C enquiry, D=C proposal, deal D=-, A>B=-, B>A=A deal, C>D=-, D>C=C deal, A>C=- | listed A>C paths_disagree (A, C), deal B second_open_deal (A), deal D second_open_deal (C) | count proposalsWithoutEvent 3, openDealsWithoutEvent 2",
     "two rings, one waiting on the other's deals, ages A<C<D<B":
       "made A, C | A=A new_event, deal A=A enquiry, B=A proposal, deal B=-, C=C new_event, deal C=C enquiry, D=C proposal, deal D=-, A>B=-, B>A=A deal, C>D=-, D>C=C deal, A>C=- | listed A>C paths_disagree (A, C), deal B second_open_deal (A), deal D second_open_deal (C) | count proposalsWithoutEvent 3, openDealsWithoutEvent 2",
+    "two rings, one waiting on the other's deals, ages A<D<B<C":
+      "made A, D | A=A new_event, deal A=A enquiry, B=A proposal, deal B=-, C=D proposal, deal C=-, D=D new_event, deal D=D enquiry, A>B=-, B>A=A deal, C>D=D deal, D>C=-, A>C=- | listed deal B second_open_deal (A), deal C second_open_deal (D) | count proposalsWithoutEvent 3, openDealsWithoutEvent 2",
+    "two rings, one waiting on the other's deals, ages A<D<C<B":
+      "made A, D | A=A new_event, deal A=A enquiry, B=A proposal, deal B=-, C=D proposal, deal C=-, D=D new_event, deal D=D enquiry, A>B=-, B>A=A deal, C>D=D deal, D>C=-, A>C=- | listed deal B second_open_deal (A), deal C second_open_deal (D) | count proposalsWithoutEvent 3, openDealsWithoutEvent 2",
+    "two rings, one waiting on the other's deals, ages B<A<C<D":
+      "made B, C | A=-, deal A=-, B=B new_event, deal B=B enquiry, C=C new_event, deal C=C enquiry, D=C proposal, deal D=-, A>B=B deal, B>A=-, C>D=-, D>C=C deal, A>C=C deal | listed A reaches_many_events (B, C), deal D second_open_deal (C) | count proposalsWithoutEvent 2, openDealsWithoutEvent 2, workedEnquiriesWithoutEvent 1",
+    "two rings, one waiting on the other's deals, ages B<A<D<C":
+      "made B, D | A=B proposal, deal A=-, B=B new_event, deal B=B enquiry, C=D proposal, deal C=-, D=D new_event, deal D=D enquiry, A>B=B deal, B>A=-, C>D=D deal, D>C=-, A>C=- | listed deal A second_open_deal (B), deal C second_open_deal (D) | count proposalsWithoutEvent 3, openDealsWithoutEvent 2",
+    "two rings, one waiting on the other's deals, ages B<C<A<D":
+      "made B, C | A=-, deal A=-, B=B new_event, deal B=B enquiry, C=C new_event, deal C=C enquiry, D=C proposal, deal D=-, A>B=B deal, B>A=-, C>D=-, D>C=C deal, A>C=C deal | listed A reaches_many_events (B, C), deal D second_open_deal (C) | count proposalsWithoutEvent 2, openDealsWithoutEvent 2, workedEnquiriesWithoutEvent 1",
+    "two rings, one waiting on the other's deals, ages B<C<D<A":
+      "made B, C | A=-, deal A=-, B=B new_event, deal B=B enquiry, C=C new_event, deal C=C enquiry, D=C proposal, deal D=-, A>B=B deal, B>A=-, C>D=-, D>C=C deal, A>C=C deal | listed A reaches_many_events (B, C), deal D second_open_deal (C) | count proposalsWithoutEvent 2, openDealsWithoutEvent 2, workedEnquiriesWithoutEvent 1",
+    "two rings, one waiting on the other's deals, ages B<D<A<C":
+      "made B, D | A=B proposal, deal A=-, B=B new_event, deal B=B enquiry, C=D proposal, deal C=-, D=D new_event, deal D=D enquiry, A>B=B deal, B>A=-, C>D=D deal, D>C=-, A>C=- | listed deal A second_open_deal (B), deal C second_open_deal (D) | count proposalsWithoutEvent 3, openDealsWithoutEvent 2",
+    "two rings, one waiting on the other's deals, ages B<D<C<A":
+      "made B, D | A=B proposal, deal A=-, B=B new_event, deal B=B enquiry, C=D proposal, deal C=-, D=D new_event, deal D=D enquiry, A>B=B deal, B>A=-, C>D=D deal, D>C=-, A>C=- | listed deal A second_open_deal (B), deal C second_open_deal (D) | count proposalsWithoutEvent 3, openDealsWithoutEvent 2",
     "two rings, one waiting on the other's deals, ages C<A<B<D":
       "made B, C | A=-, deal A=-, B=B new_event, deal B=B enquiry, C=C new_event, deal C=C enquiry, D=C proposal, deal D=-, A>B=B deal, B>A=-, C>D=-, D>C=C deal, A>C=C deal | listed A reaches_many_events (B, C), deal D second_open_deal (C) | count proposalsWithoutEvent 2, openDealsWithoutEvent 2, workedEnquiriesWithoutEvent 1",
     "two rings, one waiting on the other's deals, ages C<A<D<B":
       "made B, C | A=-, deal A=-, B=B new_event, deal B=B enquiry, C=C new_event, deal C=C enquiry, D=C proposal, deal D=-, A>B=B deal, B>A=-, C>D=-, D>C=C deal, A>C=C deal | listed A reaches_many_events (B, C), deal D second_open_deal (C) | count proposalsWithoutEvent 2, openDealsWithoutEvent 2, workedEnquiriesWithoutEvent 1",
+    "two rings, one waiting on the other's deals, ages C<B<A<D":
+      "made B, C | A=-, deal A=-, B=B new_event, deal B=B enquiry, C=C new_event, deal C=C enquiry, D=C proposal, deal D=-, A>B=B deal, B>A=-, C>D=-, D>C=C deal, A>C=C deal | listed A reaches_many_events (B, C), deal D second_open_deal (C) | count proposalsWithoutEvent 2, openDealsWithoutEvent 2, workedEnquiriesWithoutEvent 1",
+    "two rings, one waiting on the other's deals, ages C<B<D<A":
+      "made B, C | A=-, deal A=-, B=B new_event, deal B=B enquiry, C=C new_event, deal C=C enquiry, D=C proposal, deal D=-, A>B=B deal, B>A=-, C>D=-, D>C=C deal, A>C=C deal | listed A reaches_many_events (B, C), deal D second_open_deal (C) | count proposalsWithoutEvent 2, openDealsWithoutEvent 2, workedEnquiriesWithoutEvent 1",
+    "two rings, one waiting on the other's deals, ages C<D<A<B":
+      "made B, C | A=-, deal A=-, B=B new_event, deal B=B enquiry, C=C new_event, deal C=C enquiry, D=C proposal, deal D=-, A>B=B deal, B>A=-, C>D=-, D>C=C deal, A>C=C deal | listed A reaches_many_events (B, C), deal D second_open_deal (C) | count proposalsWithoutEvent 2, openDealsWithoutEvent 2, workedEnquiriesWithoutEvent 1",
+    "two rings, one waiting on the other's deals, ages C<D<B<A":
+      "made B, C | A=-, deal A=-, B=B new_event, deal B=B enquiry, C=C new_event, deal C=C enquiry, D=C proposal, deal D=-, A>B=B deal, B>A=-, C>D=-, D>C=C deal, A>C=C deal | listed A reaches_many_events (B, C), deal D second_open_deal (C) | count proposalsWithoutEvent 2, openDealsWithoutEvent 2, workedEnquiriesWithoutEvent 1",
+    "two rings, one waiting on the other's deals, ages D<A<B<C":
+      "made A, D | A=A new_event, deal A=A enquiry, B=A proposal, deal B=-, C=D proposal, deal C=-, D=D new_event, deal D=D enquiry, A>B=-, B>A=A deal, C>D=D deal, D>C=-, A>C=- | listed deal B second_open_deal (A), deal C second_open_deal (D) | count proposalsWithoutEvent 3, openDealsWithoutEvent 2",
+    "two rings, one waiting on the other's deals, ages D<A<C<B":
+      "made A, D | A=A new_event, deal A=A enquiry, B=A proposal, deal B=-, C=D proposal, deal C=-, D=D new_event, deal D=D enquiry, A>B=-, B>A=A deal, C>D=D deal, D>C=-, A>C=- | listed deal B second_open_deal (A), deal C second_open_deal (D) | count proposalsWithoutEvent 3, openDealsWithoutEvent 2",
+    "two rings, one waiting on the other's deals, ages D<B<A<C":
+      "made B, D | A=B proposal, deal A=-, B=B new_event, deal B=B enquiry, C=D proposal, deal C=-, D=D new_event, deal D=D enquiry, A>B=B deal, B>A=-, C>D=D deal, D>C=-, A>C=- | listed deal A second_open_deal (B), deal C second_open_deal (D) | count proposalsWithoutEvent 3, openDealsWithoutEvent 2",
+    "two rings, one waiting on the other's deals, ages D<B<C<A":
+      "made B, D | A=B proposal, deal A=-, B=B new_event, deal B=B enquiry, C=D proposal, deal C=-, D=D new_event, deal D=D enquiry, A>B=B deal, B>A=-, C>D=D deal, D>C=-, A>C=- | listed deal A second_open_deal (B), deal C second_open_deal (D) | count proposalsWithoutEvent 3, openDealsWithoutEvent 2",
+    "two rings, one waiting on the other's deals, ages D<C<A<B":
+      "made A, D | A=A new_event, deal A=A enquiry, B=A proposal, deal B=-, C=D proposal, deal C=-, D=D new_event, deal D=D enquiry, A>B=-, B>A=A deal, C>D=D deal, D>C=-, A>C=- | listed deal B second_open_deal (A), deal C second_open_deal (D) | count proposalsWithoutEvent 3, openDealsWithoutEvent 2",
+    "two rings, one waiting on the other's deals, ages D<C<B<A":
+      "made B, D | A=B proposal, deal A=-, B=B new_event, deal B=B enquiry, C=D proposal, deal C=-, D=D new_event, deal D=D enquiry, A>B=B deal, B>A=-, C>D=D deal, D>C=-, A>C=- | listed deal A second_open_deal (B), deal C second_open_deal (D) | count proposalsWithoutEvent 3, openDealsWithoutEvent 2",
     "all-closed ring, open deals, ages A<B":
       "made A | A=A new_event, deal A=A enquiry, B=A proposal, deal B=-, A>B=-, B>A=A deal | listed deal B second_open_deal (A) | count proposalsWithoutEvent 1, openDealsWithoutEvent 1",
     "all-closed ring, open deals, ages B<A":
@@ -2076,7 +2107,7 @@ describe.skipIf(target === undefined)("the spine: the join of old records", () =
     if (before === undefined) throw new Error("The database before the spine was not made");
     const copies: RingCopy[] = [];
     for (const family of RING_FAMILIES) {
-      for (const ages of ringOrders(family)) {
+      for (const ages of everyOrder(family.enquiries)) {
         const c = await ringCopy(family, ages, "whole", "paired");
         for (const row of c.records) await row.write();
         copies.push(c);
@@ -2647,7 +2678,7 @@ describe.skipIf(target === undefined)("the spine: the join of old records", () =
     "ages R<M<Q, beside ages R<Q<M": WAITER_ONE_EVENT,
   };
 
-  it("ends an enquiry that waits on an enquiry a last round lists, in every order of age, alone and beside another venue's records, as written here: one event, or two and a listing, by which enquiry is read first and by whether anything joined anywhere in that round", async () => {
+  it("ends an enquiry that waits on an enquiry a last round lists, alone in every order of age and beside another venue's records in the one order that ends with two events alone, as written here: one event, or two and a listing, by which enquiry is read first and by whether anything joined anywhere in that round", async () => {
     if (before === undefined) throw new Error("The database before the spine was not made");
     await before.migrateToHead();
     const rows: Record<string, string> = {}, silent: Record<string, string[]> = {};

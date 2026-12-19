@@ -478,9 +478,9 @@ ON CONFLICT DO NOTHING;
 --     enquiries are made events, how many (from a ring of four, or with an
 --     enquiry waiting on the ring) and what is listed turn on the records'
 --     ages. Pinned in every order of the enquiries' ages (a deal and its
---     proposals take their enquiry's place in the order), but for two rings
---     of which one waits on the other's deals: six of their twenty-four
---     orders.
+--     proposals take their enquiry's place in the order), two rings of
+--     which one waits on the other's deals among them: their twenty-four
+--     orders end in four ways.
 -- (4) An enquiry R waits on the deal of an enquiry Q, which waits on the
 --     deal of an enquiry M that a last round lists (no ring). Q read after M
 --     is listed: Q is made an event in that round, and R joins it. Q read
