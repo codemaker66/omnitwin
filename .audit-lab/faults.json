@@ -1,71 +1,31 @@
 {
-  "inputs-hold-staff-words-to-public-wording": {
-    "what": "a new issue's detail is held to the public-wording rule on the way in again, so a hallkeeper's own report is refused",
+  "tape-surface-misplaced": {
+    "what": "the tape's hidden copy of a round piece stands 5 cm along from where the piece is drawn",
     "edits": [
       {
-        "file": "packages/types/src/event-day-ops.ts",
-        "from": "  detail: EventDayStaffTextSchema,\n  severity: EventDayIssueSeveritySchema.default(\"attention\"),",
-        "to": "  detail: EventDaySafeTextSchema,\n  severity: EventDayIssueSeveritySchema.default(\"attention\"),"
+        "file": "packages/web/src/components/PlacedFurniture.tsx",
+        "from": "          name=\"item-tape-surface\"\n          position={[placed.x, placed.y, placed.z]}",
+        "to": "          name=\"item-tape-surface\"\n          position={[placed.x + 0.05, placed.y, placed.z]}"
       }
     ]
   },
-  "older-api-wording-refusal-drops-the-row": {
-    "what": "a queued report in staff's own words is deleted when an API that does not yet take them refuses it, during a release or after this step is rolled back",
+  "tape-surface-unturned": {
+    "what": "the tape meets a round piece as if it were not turned",
     "edits": [
       {
-        "file": "packages/web/src/pages/EventDayOpsPage.tsx",
-        "from": "  if (err instanceof ZodError || refusedStaffWords(err)) return true;",
-        "to": "  if (err instanceof ZodError) return true;"
+        "file": "packages/web/src/components/PlacedFurniture.tsx",
+        "from": "          name=\"item-tape-surface\"\n          position={[placed.x, placed.y, placed.z]}\n          rotation={[0, drawnRotationY(placed), 0]}",
+        "to": "          name=\"item-tape-surface\"\n          position={[placed.x, placed.y, placed.z]}\n          rotation={[0, placed.rotationY, 0]}"
       }
     ]
   },
-  "older-api-wording-refusal-not-recognised": {
-    "what": "the board no longer recognises an API refusing staff's own words in a report's detail, so a queued report it refuses is deleted without a word",
+  "tape-surface-unscaled": {
+    "what": "the tape meets a round piece at its catalogue size, not the size it is drawn",
     "edits": [
       {
-        "file": "packages/web/src/pages/EventDayOpsPage.tsx",
-        "from": "function refusedStaffWords(err: unknown): boolean {\n  if (",
-        "to": "function refusedStaffWords(err: unknown): boolean {\n  return false;\n  if ("
-      }
-    ]
-  },
-  "refusal-of-the-words-takes-any-issue-code": {
-    "what": "the board keeps any 400 naming a report's detail, a detail too long included, so a report that can never land waits on the tablet for good",
-    "edits": [
-      {
-        "file": "packages/web/src/pages/EventDayOpsPage.tsx",
-        "from": "    && \"code\" in issue && issue.code === \"custom\"\n",
-        "to": ""
-      }
-    ]
-  },
-  "refusal-of-the-words-takes-any-field": {
-    "what": "the board keeps the public rule's refusal of any field, an escalation note included, so a report that can never land waits on the tablet for good",
-    "edits": [
-      {
-        "file": "packages/web/src/pages/EventDayOpsPage.tsx",
-        "from": "    && \"path\" in issue && Array.isArray(issue.path) && (issue.path[0] === \"detail\" || issue.path[0] === \"note\"));",
-        "to": "    && \"path\" in issue && Array.isArray(issue.path));"
-      }
-    ]
-  },
-  "a-refused-note-taken-for-final": {
-    "what": "a queued task status whose note in staff's own words the API does not yet take is deleted without a word",
-    "edits": [
-      {
-        "file": "packages/web/src/pages/EventDayOpsPage.tsx",
-        "from": "(issue.path[0] === \"detail\" || issue.path[0] === \"note\")",
-        "to": "issue.path[0] === \"detail\""
-      }
-    ]
-  },
-  "refused-press-clears-the-form": {
-    "what": "a report the API refuses when pressed live loses what was typed",
-    "edits": [
-      {
-        "file": "packages/web/src/pages/EventDayOpsPage.tsx",
-        "from": "          setNotice(\"Issue could not be logged. Check the wording and try again.\");",
-        "to": "          setIssueDraft(EMPTY_ISSUE_DRAFT);\n          setNotice(\"Issue could not be logged. Check the wording and try again.\");"
+        "file": "packages/web/src/components/PlacedFurniture.tsx",
+        "from": "          scale={presentationScale}\n          visible={false}\n          userData={TAPE_SURFACE_USER_DATA}",
+        "to": "          visible={false}\n          userData={TAPE_SURFACE_USER_DATA}"
       }
     ]
   }
