@@ -7,7 +7,7 @@
      "tests": "own.txt",
      "workers": 4,
      "old": {
-      "commit": "6b4702e4e75b83a1457f4a452848913b7d04629b",
+      "commit": "105d0c406788f762e0cb1dc2008cfddfe6008ffe",
       "paths": [
        "packages/web/src/components/editor/PlacementNotice.css",
        "packages/web/src/components/editor/PlacementNotice.tsx",
@@ -142,7 +142,7 @@
      "name": "case-before",
      "dir": "packages/web",
      "old": {
-      "commit": "6b4702e4e75b83a1457f4a452848913b7d04629b",
+      "commit": "105d0c406788f762e0cb1dc2008cfddfe6008ffe",
       "paths": [
        "packages/web/src/components/editor/PlacementNotice.css",
        "packages/web/src/components/editor/PlacementNotice.tsx",
@@ -182,6 +182,7 @@
      "tied-as-the-view-mounts",
      "tied-to-a-change-that-did-not-come-with-it",
      "known-by-how-many-changes-there-are",
+     "known-by-its-number-alone",
      "undo-stays-after-another-change",
      "receipt-left-in-the-store",
      "press-takes-nothing-back",
@@ -226,7 +227,7 @@
     },
     {
      "name": "build-before",
-     "run": "bash .checks-lab/build.sh 6b4702e4e75b83a1457f4a452848913b7d04629b \"$RUNNER_TEMP/builds/before\""
+     "run": "bash .checks-lab/build.sh 105d0c406788f762e0cb1dc2008cfddfe6008ffe \"$RUNNER_TEMP/builds/before\""
     },
     {
      "name": "journeys-before",

@@ -3,7 +3,6 @@ import { usePlacementNoticeStore } from "../../stores/placement-notice-store.js"
 import { useCatalogueStore } from "../../stores/catalogue-store.js";
 import { useEditorStore } from "../../stores/editor-store.js";
 import { useLayoutTimelinePreviewStore } from "../../stores/layout-timeline-preview-store.js";
-import { handKeyboardOn } from "../planner-hud/keyboard-hand-off.js";
 import "./PlacementNotice.css";
 
 // ---------------------------------------------------------------------------
@@ -54,6 +53,23 @@ function afterTheReceipt(): readonly (HTMLElement | null)[] {
 }
 
 /**
+ * Gives the keyboard to the first of those places that can take it, once the page has settled (the deck's Undo may
+ * only then be off, with nothing left to undo), and only where the keyboard has been left nowhere. The heads-up
+ * chrome has the same in a module of its own, which nothing outside it may import.
+ */
+function handKeyboardOn(places: () => readonly (HTMLElement | null)[]): void {
+  queueMicrotask(() => {
+    const now = document.activeElement;
+    if (now instanceof HTMLElement && now !== document.body && now.isConnected) return;
+    for (const place of places()) {
+      if (place === null || !place.isConnected || (place instanceof HTMLButtonElement && place.disabled)) continue;
+      place.focus({ preventScroll: true });
+      if (document.activeElement === place) return;
+    }
+  });
+}
+
+/**
  * The Undo beside a receipt: the one part of the line that takes a pointer. The line stays while a pointer or the
  * keyboard is on it, and has its few seconds again after. A press takes the change back, and the receipt then goes as
  * it does however that change is taken back; an Undo the store refuses says why in a line of its own.
@@ -76,20 +92,30 @@ function UndoBeside({ notice, disabled }: { readonly notice: number; readonly di
   );
 }
 
+/**
+ * The last change made: the top of the undo timeline, by its number and the epoch it was made in. The number alone
+ * comes round again (after an Undo, and when the timeline is replaced whole); the epoch only ever grows. It is the
+ * same all through a drag, whose frames join one step.
+ */
+function lastChangeOf(state: { readonly history: { readonly past: readonly { readonly seq: number; readonly epoch: number }[] } }): string | null {
+  const top = state.history.past.at(-1);
+  return top === undefined ? null : `${String(top.seq)}:${String(top.epoch)}`;
+}
+
 interface ToldOf {
   /** The line this was read for. */
   readonly notice: number | null;
   /** The last change made when this was read. */
-  readonly last: number | null;
+  readonly last: string | null;
   /** The change the line tells of, when one came with it. */
-  readonly change: number | null;
+  readonly change: string | null;
 }
 
 export function PlacementNotice({ mobile = false }: { readonly mobile?: boolean }): ReactElement {
   const notice = usePlacementNoticeStore((state) => state.notice);
   const dismiss = usePlacementNoticeStore((state) => state.dismiss);
   const selectedItemId = useCatalogueStore((state) => state.selectedItemId);
-  const lastChange = useEditorStore((state) => state.history.past.at(-1)?.seq ?? null);
+  const lastChange = useEditorStore(lastChangeOf);
   const previewing = useLayoutTimelinePreviewStore((state) => state.mode !== "inactive");
   const id = notice?.id ?? null;
   // The change a receipt tells of is the one that came with it: the last change, when that is a new one as the line

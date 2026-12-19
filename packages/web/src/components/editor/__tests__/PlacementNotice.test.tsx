@@ -5,7 +5,7 @@ import { PLACEMENT_NOTICE_MS, usePlacementNoticeStore } from "../../../stores/pl
 import { useCatalogueStore } from "../../../stores/catalogue-store.js";
 import { useEditorStore } from "../../../stores/editor-store.js";
 import { useLayoutTimelinePreviewStore } from "../../../stores/layout-timeline-preview-store.js";
-import { MAX_HISTORY_ENTRIES } from "../../../lib/editor-history.js";
+import { emptyHistory, MAX_HISTORY_ENTRIES } from "../../../lib/editor-history.js";
 import { capReachedLine } from "../../../lib/placement-cap.js";
 
 const LINE = capReachedLine(4);
@@ -105,6 +105,24 @@ describe.each([
 
     changeWithItsReceipt("a1");
 
+    expect(words()).toBe(`${PASTED}Undo`);
+  });
+
+  // Showing the newer version of a layout replaces the timeline with one step, which takes the number the last
+  // step had.
+  it("offers Undo for a change that replaced the whole timeline, though its number is the old one's", () => {
+    render(<PlacementNotice mobile={mobile} />);
+    change("a1");
+    const before = useEditorStore.getState().history.past.at(-1)?.seq;
+
+    act(() => {
+      useEditorStore.setState({ history: emptyHistory() });
+      useEditorStore.getState().bumpHistoryEpoch();
+      useEditorStore.getState().addObject("b1", 1, 0, 2);
+      usePlacementNoticeStore.getState().post(PASTED, { undo: true });
+    });
+
+    expect(useEditorStore.getState().history.past.at(-1)?.seq).toBe(before);
     expect(words()).toBe(`${PASTED}Undo`);
   });
 

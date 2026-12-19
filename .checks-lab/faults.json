@@ -46,8 +46,13 @@
  },
  "known-by-how-many-changes-there-are": {
   "file": "packages/web/src/components/editor/PlacementNotice.tsx",
-  "from": "  const lastChange = useEditorStore((state) => state.history.past.at(-1)?.seq ?? null);",
-  "to": "  const lastChange = useEditorStore((state) => state.history.past.length || null);"
+  "from": "  return top === undefined ? null : `${String(top.seq)}:${String(top.epoch)}`;",
+  "to": "  return top === undefined ? null : String(state.history.past.length);"
+ },
+ "known-by-its-number-alone": {
+  "file": "packages/web/src/components/editor/PlacementNotice.tsx",
+  "from": "  return top === undefined ? null : `${String(top.seq)}:${String(top.epoch)}`;",
+  "to": "  return top === undefined ? null : String(top.seq);"
  },
  "undo-stays-after-another-change": {
   "file": "packages/web/src/components/editor/PlacementNotice.tsx",

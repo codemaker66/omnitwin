@@ -1,7 +1,8 @@
 /* One plain line near the floor when a tap placed nothing (PlacementNotice).
    The planner's dark register: ivory words on the panel ground, a hairline
-   edge, no hue of its own (it is information, not a warning). It never takes
-   a pointer, so the floor under it stays usable. */
+   edge, no hue of its own (it is information, not a warning). Its words never
+   take a pointer, so the floor under them stays usable; the Undo beside a
+   receipt is the one part that does. */
 
 @keyframes placementNoticeIn {
   from { opacity: 0; }

@@ -491,14 +491,17 @@ placedObjectsTest.describe("Editor with placed objects", () => {
     });
     const deck = page.getByRole("region", { name: "Planner command deck" });
     // The table is chosen through the planner's own stores, as a click on it chooses it, and removed by the deck.
-    const removeTheTable = async (): Promise<void> => {
-      await page.evaluate(async () => {
+    // Named first where a name is given, as the inspector names it: a long name makes a long line.
+    const removeTheTable = async (named?: string): Promise<void> => {
+      await page.evaluate(async (name) => {
         const editor = await import("/src/stores/editor-store.ts") as { readonly useEditorStore: { getState(): { readonly objects: readonly { readonly id: string }[] } } };
         const selection = await import("/src/stores/selection-store.ts") as { readonly useSelectionStore: { getState(): { select(id: string): void } } };
+        const placement = await import("/src/stores/placement-store.ts") as { readonly usePlacementStore: { getState(): { setItemLabel(id: string, label: string): void } } };
         const table = editor.useEditorStore.getState().objects[0];
         if (table === undefined) throw new Error("the layout holds no piece to choose");
+        if (name !== undefined) placement.usePlacementStore.getState().setItemLabel(table.id, name);
         selection.useSelectionStore.getState().select(table.id);
-      });
+      }, named);
       await deck.getByTestId("planner-command-action-delete").click();
       expect(await pieces()).toBe(0);
     };
@@ -553,10 +556,11 @@ placedObjectsTest.describe("Editor with placed objects", () => {
     await expect(line).toHaveCount(0);
     expect(await pieces()).toBe(1);
 
-    // Half a small laptop's screen: the side columns reach over the middle of the room.
+    // Half a small laptop's screen: the side columns reach over the middle of the room, and the line is longer than
+    // the room between them, so its words wrap.
     await page.setViewportSize({ width: 700, height: 600 });
-    await removeTheTable();
-    await expect(line.locator("span")).toHaveText(/^Removed \S/u);
+    await removeTheTable("The top table by the tall windows");
+    await expect(line.locator("span")).toHaveText("Removed The top table by the tall windows");
     await undo.hover();
     expect(await stands()).toEqual(CLEAR);
     // From the keyboard: the key takes Enter, and as it goes with its line the keyboard goes to the deck's own Undo
