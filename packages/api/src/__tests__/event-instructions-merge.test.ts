@@ -41,7 +41,7 @@ describe("mergeInstructions", () => {
     // The copy to save over it from holds what is stored there now, and nothing else of it.
     expect(result.baseToOverwrite).toEqual({ ...OPENED, dietary: { ...OPENED.dietary!, otherAllergies: "Sesame." } });
     // Saved from that copy, the sheet's note goes there and the other changes made elsewhere stay.
-    expect(merged(mergeInstructions(result.baseToOverwrite, mine, current))).toEqual({ ...current, dietary: { ...current.dietary!, otherAllergies: "Nuts." } });
+    expect(merged(mergeInstructions(result.baseToOverwrite, mine, current))).toEqual({ ...current, dietary: { ...current.dietary, otherAllergies: "Nuts." } });
   });
 
   it("does not call the same change made in both places a collision", () => {

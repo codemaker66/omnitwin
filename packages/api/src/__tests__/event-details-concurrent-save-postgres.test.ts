@@ -87,7 +87,7 @@ describe.skipIf(testUrl === undefined)("Event details saves at once on isolated 
     }
   });
 
-  interface Answer { readonly statusCode: number; json<T>(): T }
+  interface Answer { readonly statusCode: number; json(): unknown }
 
   function save(who: "staff" | "client", base: EventInstructions | undefined, mine: EventInstructions): Promise<Answer> {
     return server.inject({
@@ -154,7 +154,7 @@ describe.skipIf(testUrl === undefined)("Event details saves at once on isolated 
     expect(responses.map((r) => r.statusCode).sort()).toEqual([200, 409]);
     const won = responses[0]?.statusCode === 200 ? first : second;
     const lost = won === first ? second : first;
-    const refusal = responses.find((r) => r.statusCode === 409)?.json<{ code: string; details: { sections: string[]; baseToOverwrite: EventInstructions } }>();
+    const refusal = responses.find((r) => r.statusCode === 409)?.json() as { code: string; details: { sections: string[]; baseToOverwrite: EventInstructions } } | undefined;
     expect(refusal?.code).toBe("INSTRUCTIONS_CHANGED");
     expect(refusal?.details.sections).toEqual(["dietary"]);
     // Only the save that went through is stored: the refused one wrote nothing at all.
@@ -214,7 +214,7 @@ describe.skipIf(testUrl === undefined)("Event details saves at once on isolated 
     const response = await save("staff", undefined, { ...OPENED, specialInstructions: "TEST ONLY: from an old page." });
 
     expect(response.statusCode).toBe(428);
-    expect(response.json<{ code: string; error: string }>()).toEqual({
+    expect(response.json()).toEqual({
       code: "INSTRUCTIONS_BASE_REQUIRED",
       error: "This page is out of date, so these event details were not saved. Copy anything you typed, then reload the page and save again.",
     });

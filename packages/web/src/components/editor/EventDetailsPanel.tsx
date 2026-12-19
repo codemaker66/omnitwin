@@ -61,9 +61,9 @@ import {
 } from "../../lib/dietary-memory.js";
 import {
   allergyNoteIn,
-  allergyNoteSaved,
   instructionsConflictOf,
   instructionsConflictWords,
+  instructionsSaved,
   type InstructionsConflict,
 } from "../../lib/event-details-conflict.js";
 import { RememberDietaryNote } from "./RememberDietaryNote.js";
@@ -117,6 +117,10 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
   // Holding null until the GET resolves prevents a mid-load Save from
   // wiping real data on the server (the form is hidden while null).
   const [state, setState] = useState<EventInstructions | null>(null);
+  // The draft as last shown, for a save that lands to tell whether anything
+  // was typed while it was on its way.
+  const shownRef = useRef<EventInstructions | null>(null);
+  useLayoutEffect(() => { shownRef.current = state; }, [state]);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -393,10 +397,14 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
     // faithful deep-equal here.
     const changed = JSON.stringify(before) !== JSON.stringify(payload);
     if (!changed && memoryStep === "none") return;
+    // The layout as this save left it, when the sheet shows that in place of
+    // what it sent (below).
+    let adopted: EventInstructions | null = null;
     // Whether the sheet still stands on what this save began from, or on what
     // it wrote. Filled afresh meanwhile (opened again, or for another layout),
     // it is not this save's to call saved, nor to put its failure on.
-    const stillThisSheet = (): boolean => serverStateRef.current === before || serverStateRef.current === payload;
+    const stillThisSheet = (): boolean => serverStateRef.current === before || serverStateRef.current === payload
+      || (adopted !== null && serverStateRef.current === adopted);
     setSaving(true);
     setError(null);
     // The sheet does not close over a save that has no answer, and no request
@@ -422,8 +430,8 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
       if (changed) {
         if (isLayoutTimelineMutationLocked()) return;
         const answer = await inTime(patchConfigMetadata(configId, { instructions: payload }, limit.signal, { instructionsBase: before }));
-        const savedNote = allergyNoteSaved(answer);
-        noteWritten = savedNote === undefined || savedNote === sheetNote;
+        const saved = instructionsSaved(answer);
+        noteWritten = saved === undefined || (saved !== null && (saved.dietary?.otherAllergies ?? "") === sheetNote);
         // G4: one Action per changed save.
         //
         // Guarded: a PATCH for layout A can answer after layout B has taken the
@@ -447,7 +455,18 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
           // pass for an edit of the person's and be offered for saving. Nor is
           // that copy what was saved.
           if (serverStateRef.current === before) {
-            serverStateRef.current = payload;
+            // The API keeps changes made elsewhere to fields this sheet left
+            // alone (T-935): what the layout holds then is shown in place of
+            // what was sent, unless something was typed while the save was on its way.
+            const held = saved ?? null;
+            if (held !== null && shownRef.current === state && JSON.stringify(held) !== JSON.stringify(payload)) adopted = held;
+            serverStateRef.current = adopted ?? payload;
+            if (adopted !== null) {
+              const next = adopted;
+              setState(next);
+              // A close asked for over the draft just saved goes on over what it shows now.
+              setCloseAsked((asked) => (asked !== null && asked.draft === state ? { ...asked, draft: next } : asked));
+            }
             setSavedAt(new Date());
           }
           // The note is on this layout now, whether or not it came from memory.

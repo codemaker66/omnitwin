@@ -169,6 +169,50 @@ describe("Event details saved while it was changed elsewhere (T-935)", () => {
     expect(text).toHaveProperty("value", "Piper arrives at 18:40");
   });
 
+  it("shows what the layout holds once a save lands, a change made elsewhere to a field it left alone included", async () => {
+    // The API keeps a colleague's allergy note this sheet did not touch: the
+    // sheet must not go on showing its older copy beside "Saved at".
+    patchMock.mockResolvedValueOnce({
+      id: "cfg-evt",
+      metadata: { instructions: { ...OPENED, specialInstructions: "Piper arrives at 18:40", dietary: { ...emptyDietarySummary(), otherAllergies: "Two guests: sesame, severe." } } },
+    });
+    const text = await openAndType();
+    fireEvent.click(within(footer()).getByRole("button", { name: "Save" }));
+
+    expect(await screen.findByDisplayValue("Two guests: sesame, severe.")).toBeTruthy();
+    expect(text).toHaveProperty("value", "Piper arrives at 18:40");
+    await within(footer()).findByText(/^Saved at /u);
+    expect(within(footer()).queryByText("Unsaved changes")).toBeNull();
+  });
+
+  it("keeps what was typed while the save was on its way, and shows the layout's copy only of what was not", async () => {
+    let land: () => void = () => undefined;
+    patchMock.mockImplementationOnce(() => new Promise<object>((resolve) => {
+      land = () => { resolve({ id: "cfg-evt", metadata: { instructions: { ...OPENED, specialInstructions: "Piper arrives at 18:40", accessNotes: "Their access note" } } }); };
+    }));
+    const text = await openAndType();
+    fireEvent.click(within(footer()).getByRole("button", { name: "Save" }));
+    await waitFor(() => { expect(patchMock).toHaveBeenCalledTimes(1); });
+    fireEvent.change(text, { target: { value: "Piper arrives at 18:40, then speeches" } });
+
+    await act(async () => { land(); await Promise.resolve(); });
+
+    await waitFor(() => { expect(within(footer()).getByRole("button", { name: "Save" })).toHaveProperty("disabled", false); });
+    expect(text).toHaveProperty("value", "Piper arrives at 18:40, then speeches");
+    expect(screen.queryByDisplayValue("Their access note")).toBeNull();
+    expect(within(footer()).getByText("Unsaved changes")).toBeTruthy();
+  });
+
+  it("closes when a save asked for on closing lands with changes made elsewhere", async () => {
+    patchMock.mockResolvedValueOnce({ id: "cfg-evt", metadata: { instructions: { ...OPENED, specialInstructions: "Piper arrives at 18:40", accessNotes: "Their access note" } } });
+    const onClose = vi.fn();
+    await openAndType("Piper arrives at 18:40", onClose);
+    fireEvent.click(within(footer()).getByRole("button", { name: "Close" }));
+    fireEvent.click(within(within(footer()).getByRole("alertdialog")).getByRole("button", { name: "Save and close" }));
+
+    await waitFor(() => { expect(onClose).toHaveBeenCalledTimes(1); });
+  });
+
   it("does not remember a note the save left as it was stored, when the layout now holds another", async () => {
     // A client ticks "remember" on their own layout's note and changes something
     // else. The API keeps the note as it is stored, and a colleague has changed

@@ -26,6 +26,9 @@ venue's staff had saved meanwhile.
   collided fields only, and every other change made elsewhere stays; while it saves, the button shows the shared
   working indicator and reads "Saving…". "Discard mine and reload" opens the sheet again on what the layout holds. A
   close asked for over a save that collides leaves the sheet open with the choice.
+- Once a save lands, the sheet shows what the layout now holds, a change made elsewhere to a field it left alone
+  included, so it never shows an older allergy note beside "Saved at". Anything typed while the save was on its way
+  stays as typed, and a close asked for over that save still closes.
 - The write is a conditional update. It lands only while the layout still holds exactly the instructions the save was
   merged onto. If they changed in between (another sheet's save, the allergy note's retention date, a person's
   erasure), the save reads them again and merges again, up to four times. No migration and no new lock.

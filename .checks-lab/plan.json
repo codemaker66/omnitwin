@@ -1,26 +1,146 @@
-{ "parts": {
-  "1": { "steps": [
-    { "name": "api-new-cases-on-old-code", "tests": "api-new.txt", "pkg": "api", "workers": 1, "old": { "commit": "120703d46b806cc28994a292d68874dba5f26a59", "paths": ["packages/api/src/routes/configurations.ts"] }, "expect": "fail" },
-    { "name": "api-new-cases", "tests": "api-cases.txt", "pkg": "api", "workers": 1 },
-    { "name": "api-importers", "tests": "api-importers.txt", "pkg": "api", "workers": 1 },
-    { "name": "api-lint", "dir": "packages/api", "run": "node --max-old-space-size=8192 ../../node_modules/eslint/bin/eslint.js src/routes/configurations.ts src/lib/event-instructions-merge.ts src/__tests__/event-details-concurrent-save-postgres.test.ts src/__tests__/event-instructions-merge.test.ts src/__tests__/route-atomicity-postgres.test.ts src/__tests__/protected-premises-postgres.test.ts src/__tests__/api-hot-paths-postgres.test.ts src/__tests__/phase-layout-snapshot-postgres.test.ts" },
-    { "name": "api-typecheck", "dir": "packages/api", "run": "node --max-old-space-size=8192 node_modules/typescript/bin/tsc --noEmit" }
-  ] },
-  "2": { "steps": [
-    { "name": "web-new-cases-on-old-code", "tests": "web-new.txt", "pkg": "web", "old": { "commit": "120703d46b806cc28994a292d68874dba5f26a59", "paths": ["packages/web/src/components/editor/EventDetailsPanel.tsx", "packages/web/src/api/configurations.ts"] }, "expect": "fail" },
-    { "name": "web-new-cases", "tests": "web-new.txt", "pkg": "web" },
-    { "name": "web-importers", "tests": "web-importers.txt", "pkg": "web", "workers": 4 },
-    { "name": "web-lint", "dir": "packages/web", "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/components/editor/EventDetailsPanel.tsx src/api/configurations.ts src/lib/event-details-conflict.ts src/components/editor/__tests__/EventDetailsPanel.concurrent-save.test.tsx" }
-  ],
-    "faults": { "against": "web-new.txt", "pkg": "web", "names": ["base-not-sent", "collision-shown-as-failure", "overwrite-copy-unused", "close-ignores-collision", "remember-trusts-any-save", "collision-notice-stays", "collision-code-misread"] } },
-  "3": { "steps": [
-    { "name": "platform-postgres-gate", "dir": "packages/api", "run": "node ../../.checks-lab/pg-port-55477.mjs & P=$!; sleep 1; VENVIEWER_PLATFORM_TEST_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:55477/venviewer_platform_test pnpm run test:platform-db; s=$?; kill $P; exit $s" },
-    { "name": "integration-postgres-gate", "dir": "packages/api", "run": "node ../../.checks-lab/pg-port-55477.mjs & P=$!; sleep 1; VENVIEWER_INTEGRATION_TEST_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:55477/venviewer_integration_test pnpm run test:integration-db; s=$?; kill $P; exit $s" },
-    { "name": "web-typecheck", "dir": "packages/web", "run": "node --max-old-space-size=8192 ./node_modules/typescript/bin/tsc --noEmit -p tsconfig.json && node --max-old-space-size=8192 ./node_modules/typescript/bin/tsc -p e2e --noEmit" }
-  ] },
-  "4": { "steps": [
-    { "name": "api-under-load", "tests": "api-cases.txt", "pkg": "api", "workers": 1, "times": 10, "busy": 3 },
-    { "name": "web-under-load", "tests": "web-new.txt", "pkg": "web", "times": 10, "busy": 3 }
-  ],
-    "faults": { "against": "api-cases.txt", "pkg": "api", "workers": 1, "names": ["write-unguarded", "base-taken-as-stored", "no-merge-again", "merge-again-on-old-read", "old-page-accepted", "collision-dropped", "older-record-raw", "blocks-not-merged-inside", "overwrite-copy-is-stored"] } }
-} }
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "api-new-cases-on-old-code",
+     "tests": "api-new.txt",
+     "pkg": "api",
+     "workers": 1,
+     "old": {
+      "commit": "120703d46b806cc28994a292d68874dba5f26a59",
+      "paths": [
+       "packages/api/src/routes/configurations.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "api-new-cases",
+     "tests": "api-cases.txt",
+     "pkg": "api",
+     "workers": 1
+    },
+    {
+     "name": "api-importers",
+     "tests": "api-importers.txt",
+     "pkg": "api",
+     "workers": 1
+    },
+    {
+     "name": "api-lint",
+     "dir": "packages/api",
+     "run": "node --max-old-space-size=8192 ../../node_modules/eslint/bin/eslint.js src/routes/configurations.ts src/lib/event-instructions-merge.ts src/__tests__/event-details-concurrent-save-postgres.test.ts src/__tests__/event-instructions-merge.test.ts src/__tests__/route-atomicity-postgres.test.ts src/__tests__/protected-premises-postgres.test.ts src/__tests__/api-hot-paths-postgres.test.ts src/__tests__/phase-layout-snapshot-postgres.test.ts"
+    },
+    {
+     "name": "api-typecheck",
+     "dir": "packages/api",
+     "run": "node --max-old-space-size=8192 node_modules/typescript/bin/tsc --noEmit"
+    }
+   ]
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "web-new-cases-on-old-code",
+     "tests": "web-new.txt",
+     "pkg": "web",
+     "old": {
+      "commit": "120703d46b806cc28994a292d68874dba5f26a59",
+      "paths": [
+       "packages/web/src/components/editor/EventDetailsPanel.tsx",
+       "packages/web/src/api/configurations.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "web-new-cases",
+     "tests": "web-new.txt",
+     "pkg": "web"
+    },
+    {
+     "name": "web-importers",
+     "tests": "web-importers.txt",
+     "pkg": "web",
+     "workers": 4
+    },
+    {
+     "name": "web-lint",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/components/editor/EventDetailsPanel.tsx src/api/configurations.ts src/lib/event-details-conflict.ts src/components/editor/__tests__/EventDetailsPanel.concurrent-save.test.tsx"
+    }
+   ],
+   "faults": {
+    "against": "web-new.txt",
+    "pkg": "web",
+    "names": [
+     "base-not-sent",
+     "collision-shown-as-failure",
+     "overwrite-copy-unused",
+     "close-ignores-collision",
+     "remember-trusts-any-save",
+     "collision-notice-stays",
+     "collision-code-misread",
+     "stored-copy-not-shown",
+     "typing-replaced-by-stored-copy",
+     "close-called-off-by-stored-copy"
+    ]
+   }
+  },
+  "3": {
+   "steps": [
+    {
+     "name": "platform-postgres-gate",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/pg-port-55477.mjs & P=$!; sleep 1; VENVIEWER_PLATFORM_TEST_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:55477/venviewer_platform_test pnpm run test:platform-db; s=$?; kill $P; exit $s"
+    },
+    {
+     "name": "integration-postgres-gate",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/pg-port-55477.mjs & P=$!; sleep 1; VENVIEWER_INTEGRATION_TEST_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:55477/venviewer_integration_test pnpm run test:integration-db; s=$?; kill $P; exit $s"
+    },
+    {
+     "name": "web-typecheck",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/typescript/bin/tsc --noEmit -p tsconfig.json && node --max-old-space-size=8192 ./node_modules/typescript/bin/tsc -p e2e --noEmit"
+    }
+   ]
+  },
+  "4": {
+   "steps": [
+    {
+     "name": "api-under-load",
+     "tests": "api-cases.txt",
+     "pkg": "api",
+     "workers": 1,
+     "times": 10,
+     "busy": 3
+    },
+    {
+     "name": "web-under-load",
+     "tests": "web-new.txt",
+     "pkg": "web",
+     "times": 10,
+     "busy": 3
+    }
+   ],
+   "faults": {
+    "against": "api-cases.txt",
+    "pkg": "api",
+    "workers": 1,
+    "names": [
+     "write-unguarded",
+     "base-taken-as-stored",
+     "no-merge-again",
+     "merge-again-on-old-read",
+     "old-page-accepted",
+     "collision-dropped",
+     "older-record-raw",
+     "blocks-not-merged-inside",
+     "overwrite-copy-is-stored"
+    ]
+   }
+  }
+ }
+}

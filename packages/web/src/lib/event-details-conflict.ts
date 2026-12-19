@@ -38,12 +38,7 @@ export function instructionsConflictOf(error: unknown): InstructionsConflict | n
   if (!(error instanceof ApiError) || error.status !== 409 || error.code !== "INSTRUCTIONS_CHANGED") return null;
   const parsed = ConflictDetailsSchema.safeParse(error.details);
   if (!parsed.success) return null;
-  // Held as the sheet holds a copy it loads, so comparing it with the sheet's draft compares like with like.
-  const base = parsed.data.baseToOverwrite;
-  return {
-    sections: parsed.data.sections,
-    baseToOverwrite: { ...emptyEventInstructions(), ...base, protectedPremises: normalizeProtectedPremises(base.protectedPremises) },
-  };
+  return { sections: parsed.data.sections, baseToOverwrite: asOpened(parsed.data.baseToOverwrite) };
 }
 
 /** Each section by the title the sheet gives it. */
@@ -83,10 +78,21 @@ export function allergyNoteIn(metadata: unknown): string | null {
 }
 
 /**
- * The allergy note a save's answer says the layout holds now; undefined when
- * the answer carries no metadata, and says nothing about it.
+ * The instructions a save's answer says the layout holds now, held as the
+ * sheet holds a copy it loads. The API keeps changes made elsewhere to fields
+ * the sheet left alone, so this can differ from what the sheet sent. Undefined
+ * when the answer carries no metadata and says nothing; null when its
+ * metadata does not read as the sheet's.
  */
-export function allergyNoteSaved(answer: unknown): string | null | undefined {
+export function instructionsSaved(answer: unknown): EventInstructions | null | undefined {
   if (typeof answer !== "object" || answer === null || !("metadata" in answer)) return undefined;
-  return allergyNoteIn(answer.metadata);
+  const parsed = ConfigurationMetadataSchema.nullable().safeParse(answer.metadata ?? null);
+  if (!parsed.success) return null;
+  const saved = parsed.data?.instructions;
+  return saved === undefined ? emptyEventInstructions() : asOpened(saved);
+}
+
+/** Instructions as the sheet holds a copy it loads, so comparing one with the sheet's draft compares like with like. */
+function asOpened(instructions: EventInstructions): EventInstructions {
+  return { ...emptyEventInstructions(), ...instructions, protectedPremises: normalizeProtectedPremises(instructions.protectedPremises) };
 }
