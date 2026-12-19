@@ -28,6 +28,7 @@ function allCopyStrings(): string[] {
     RIBBON_COPY.confirmed("14:00 – 18:00"),
     RIBBON_COPY.handleSavedWith(["Live at 20:00"]),
     RIBBON_COPY.doorsSetAt("19:30"),
+    RIBBON_COPY.askAloud(RIBBON_COPY.doorsFirst, RIBBON_COPY.doorsSetAt("19:30"), RIBBON_COPY.doorsLeave),
     RIBBON_COPY.priceLine("£1,250"),
   );
   return out;
@@ -38,6 +39,11 @@ describe("when-ribbon copy — the line that asks for Doors", () => {
     expect(RIBBON_COPY.doorsFirst).toBe("Set Doors first. Live ends the guests' arrival, which starts at Doors.");
     expect(RIBBON_COPY.doorsSetAt("19:30")).toBe("Set Doors at 19:30");
     expect(RIBBON_COPY.doorsLeave).toBe("Leave it");
+  });
+
+  it("is said aloud with both its choices", () => {
+    expect(RIBBON_COPY.askAloud(RIBBON_COPY.doorsFirst, RIBBON_COPY.doorsSetAt("19:30"), RIBBON_COPY.doorsLeave))
+      .toBe("Set Doors first. Live ends the guests' arrival, which starts at Doors. Set Doors at 19:30, or Leave it.");
   });
 
   it("a save names only Live as stored at a time nobody moved it to", () => {

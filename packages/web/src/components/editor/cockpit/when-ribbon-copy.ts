@@ -95,6 +95,9 @@ export const RIBBON_COPY = {
   doorsFirst: "Set Doors first. Live ends the guests' arrival, which starts at Doors.",
   doorsSetAt: (time: string): string => `Set Doors at ${time}`,
   doorsLeave: "Leave it",
+  /** A question spoken with its choices, as the screen reader hears it when
+   *  the question opens: "… Set Doors at 19:30, or Leave it." */
+  askAloud: (question: string, yes: string, no: string): string => `${question} ${yes}, or ${no}.`,
   handleFailed: "The phases could not be saved. The markers show the saved times.",
   /** The same failure's first sentence alone, where the second would not be
    *  true: the saved times are not known yet, or the move was not saved. */

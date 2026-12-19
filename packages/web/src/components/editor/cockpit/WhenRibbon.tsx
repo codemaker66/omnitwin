@@ -311,6 +311,14 @@ function isDisabled(element: HTMLElement): boolean {
   return (element instanceof HTMLButtonElement || element instanceof HTMLInputElement) && element.disabled;
 }
 
+/** The words of the question a move asks before it goes: the client's
+ *  proposal to the office, or the office's move of a confirmed booking. */
+function moveQuestionCopy(kind: RibbonVariant["kind"]): { readonly question: (range: string) => string; readonly yes: string; readonly no: string } {
+  return kind === "client"
+    ? { question: RIBBON_COPY.proposeConfirm, yes: RIBBON_COPY.proposeYes, no: RIBBON_COPY.proposeNo }
+    : { question: RIBBON_COPY.inkConfirm, yes: RIBBON_COPY.inkConfirmYes, no: RIBBON_COPY.inkConfirmNo };
+}
+
 /** Whether a button's click came from the keys. A click Enter or Space gives
  *  (or an assistive tool that presses the button) counts no presses of a
  *  pointer, so its `detail` is 0; a screen reader's press in Firefox counts
@@ -675,6 +683,9 @@ function RibbonBody({
   // a press of the mouse the planner gives the arrows back to the room, and
   // that stays. A control the person left for somewhere else is forgotten.
   const focusedControlRef = useRef<HTMLElement | null>(null);
+  // A question opened from the keys, whose button takes them in the render
+  // that shows it (the layout effect below the line's own hooks).
+  const focusQuestionRef = useRef<"move" | "confirm" | "doors" | null>(null);
   const onRibbonFocus = useCallback((event: React.FocusEvent<HTMLElement>) => {
     if (event.target instanceof HTMLElement) focusedControlRef.current = event.target;
   }, []);
@@ -1289,9 +1300,11 @@ function RibbonBody({
     },
     [afterFailedMove, animateOffsetTo, beginWork, bookingMoved, countsConfirmed, day, endWork, moveOwnBooking, readAgain, refetch, self, setOffsetPx, shiftWork, timeZone, variant],
   );
-  // Undo sends the booking back to where this planner's bar stood. A booking
-  // move carries no "as I saw it" (that is the Diary's API), so the last write
-  // wins: over a colleague's move not yet read here, Undo's goes last.
+  // Undo sends the booking back to where this planner's bar stood. The
+  // ribbon's booking move sends no record of what this planner saw (the
+  // Diary's writes can carry one, and are then refused when the booking has
+  // changed since; sending it from here is a change of its own), so the last
+  // write wins: over a colleague's move not yet read here, Undo's goes last.
   const undoMove = useCallback((undo: UndoState) => {
     if (day === null || self === null || variant.kind !== "office") return;
     // A time moved while provisional and confirmed since (by a colleague, or
@@ -1551,6 +1564,12 @@ function RibbonBody({
         if (drop.effect === "commit") {
           // Keyboard commits are never animated — they repeat all day.
           if (needsConfirm(drop)) {
+            // Opened from the keys, the question takes them: its first button
+            // gets the focus (this Enter's own press is prevented above, so it
+            // answers nothing), and it is spoken with its choices.
+            const ask = moveQuestionCopy(variant.kind);
+            focusQuestionRef.current = "move";
+            setAnnouncement(RIBBON_COPY.askAloud(ask.question(rangeLabel(Date.parse(drop.startsAt), Date.parse(drop.endsAt), timeZone)), ask.yes, ask.no));
             setPending({ startsAt: drop.startsAt, endsAt: drop.endsAt, warning: drop.warning, assumptions: [] });
           } else {
             commitSpan(drop.startsAt, drop.endsAt, drop.warning);
@@ -1559,7 +1578,7 @@ function RibbonBody({
         return;
       }
     },
-    [commitSpan, day, keyboardDrag, needsConfirm, override, pending, tick, timeZone, writable],
+    [commitSpan, day, keyboardDrag, needsConfirm, override, pending, tick, timeZone, variant.kind, writable],
   );
   // An hour held from the keyboard is an operation in progress: Escape puts
   // it back where it was before it steps back anything else.
@@ -1807,7 +1826,7 @@ function RibbonBody({
   // person left them, and the line asks for Doors with one control that sets
   // it at the time shown, keeping the Live they asked for (`doorsSet`).
   const saveHandles = useCallback(
-    (next: RibbonHandles, doorsSet = false) => {
+    (next: RibbonHandles, doorsSet = false, fromKeys = false) => {
       setHandleDraftBoth(null);
       if (day === null || office === null || self === null || savedHandles === null) return;
       const notSaved = (): void => { setNotice({ kind: "error", text: RIBBON_COPY.handleNotSaved }); };
@@ -1826,7 +1845,8 @@ function RibbonBody({
         // goes, and whatever is said after it shows beside it.
         setNotice(null);
         setDoorsAsked(next);
-        setAnnouncement(RIBBON_COPY.doorsFirst);
+        if (fromKeys) focusQuestionRef.current = "doors";
+        setAnnouncement(RIBBON_COPY.askAloud(RIBBON_COPY.doorsFirst, RIBBON_COPY.doorsSetAt(formatWallTime(next.doorsMs, timeZone)), RIBBON_COPY.doorsLeave));
         return;
       }
       const writes = plan.writes;
@@ -1987,7 +2007,8 @@ function RibbonBody({
         if (event.key === "Enter" && handleDraft !== null) {
           event.preventDefault();
           event.stopPropagation();
-          saveHandles(handleDraft);
+          // Should this Enter open the line that asks for Doors, the line takes the keys.
+          saveHandles(handleDraft, false, true);
           return;
         }
       },
@@ -2112,6 +2133,61 @@ function RibbonBody({
     holdSayPlace();
     return false;
   }, [holdSayPlace, releaseSayHold]);
+  // A question holds the keyboard while it stands, as an alertdialog does: the
+  // planner's own keys wait (none nudges the furniture from one of its
+  // buttons), and Escape answers no. For the question about a move and for
+  // "Confirm it" the focus then goes back to the bar; for the line that asks
+  // for Doors, to Live's marker, as "Leave it" does.
+  useEscapeLayer("modal", {
+    element: stripRef,
+    open: pending !== null && writable,
+    onEscape: () => {
+      releaseSayHold();
+      setPending(null);
+      setAnnouncement("");
+      animateOffsetTo(0, INGOT_SETTLE);
+    },
+    returnFocusTo: ingotRef,
+  });
+  useEscapeLayer("modal", {
+    element: stripRef,
+    open: confirming !== null && pending === null,
+    onEscape: () => {
+      releaseSayHold();
+      setConfirming(null);
+      setAnnouncement("");
+    },
+    returnFocusTo: ingotRef,
+  });
+  useEscapeLayer("modal", {
+    element: stripRef,
+    open: doorsQuestion !== null && pending === null,
+    onEscape: () => {
+      releaseSayHold();
+      leaveDoors(true);
+    },
+  });
+  // Opened from the keys, a question takes them (focusQuestionRef): the
+  // question about a move and "Confirm it" give the focus to their first
+  // button; the line that asks for Doors gives it to "Leave it", which stores
+  // nothing, since the line is there so that no Doors time is stored by
+  // reflex. The Enter that opened it had its own press prevented, so it
+  // answers nothing; a held key's repeats are swallowed on the line (below).
+  useLayoutEffect(() => {
+    const asked = focusQuestionRef.current;
+    if (asked === null) return;
+    focusQuestionRef.current = null;
+    const selector = asked === "move"
+      ? '[data-testid="when-ribbon-confirm"] > button'
+      : asked === "confirm"
+        ? '[data-testid="when-ribbon-confirm-time"] > button'
+        : '[data-testid="when-ribbon-doors"] > button:last-of-type';
+    sayRef.current?.querySelector<HTMLButtonElement>(selector)?.focus({ preventScroll: true });
+  });
+  /** A held Enter or Space repeats; on the line its repeats press nothing. */
+  const onSayKeyDown = useCallback((event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (event.repeat && (event.key === "Enter" || event.key === " ")) event.preventDefault();
+  }, []);
   // So is a phase handle moved from the keyboard and not yet saved, and the
   // markers kept for the line that asks for Doors. A handle held by the
   // pointer is left to its pointer, which saves on release. Escape pressed on
@@ -2229,9 +2305,7 @@ function RibbonBody({
       : isDraft
         ? RIBBON_COPY.clientDraftNote
         : RIBBON_COPY.clientHint;
-  const confirmCopy = variant.kind === "client"
-    ? { question: RIBBON_COPY.proposeConfirm, yes: RIBBON_COPY.proposeYes, no: RIBBON_COPY.proposeNo }
-    : { question: RIBBON_COPY.inkConfirm, yes: RIBBON_COPY.inkConfirmYes, no: RIBBON_COPY.inkConfirmNo };
+  const confirmCopy = moveQuestionCopy(variant.kind);
   const showGrips = office !== null && writable && handles !== null && drag === null && keyboardDrag === null && pending === null;
   const canConfirmHold = office !== null && writable && self.kind === "hold" && !isDraft && pending === null && confirming === null && !countsConfirmed;
   // Confirming waits while a write is out, a booking move is untold or the bar
@@ -2263,6 +2337,7 @@ function RibbonBody({
           onPointerEnter={onSayPointerEnter}
           onPointerLeave={onSayPointerLeave}
           onPointerDown={onSayPointerDown}
+          onKeyDown={onSayKeyDown}
         >
           {pending !== null ? (
             <span
@@ -2520,10 +2595,12 @@ function RibbonBody({
           }) : null}
         </div>
       </div>
-      {/* The foot is one row, at rest and while a question stands: the
-          disclosure gives way first, then the legend and the price, shortened
-          (their words in full on hover and to a screen reader); its buttons
-          stay whole. */}
+      {/* The foot is one row, at rest and while a question stands. What gives
+          way does so in turn (when-ribbon.css): the disclosure first, then the
+          price down to its amount, then the work in hand down to its mark and
+          first letter, and the legend's end last, so the marker times stay
+          whole; the buttons stay whole. Shortened words are in full on hover
+          and to a screen reader. */}
       <div className="when-ribbon__foot">
         <span className="when-ribbon__disclosure" title={RIBBON_COPY.disclosure}>{RIBBON_COPY.disclosure}</span>
         {legendText !== null ? (
@@ -2545,7 +2622,14 @@ function RibbonBody({
             className="when-ribbon__button when-ribbon__button--primary"
             data-testid="when-ribbon-confirm-hold"
             disabled={confirmWaits}
-            onClick={() => { setConfirming({ bookingId: self.id, startMs: self.startMs, endMs: self.endMs }); }}
+            onClick={(event) => {
+              // Pressed from the keys, the question it opens takes them, spoken with its choices.
+              if (pressedFromKeys(event)) {
+                focusQuestionRef.current = "confirm";
+                setAnnouncement(RIBBON_COPY.askAloud(RIBBON_COPY.confirmQuestion(rangeLabel(self.startMs, self.endMs, timeZone), self.title), RIBBON_COPY.confirmYes, RIBBON_COPY.confirmNo));
+              }
+              setConfirming({ bookingId: self.id, startMs: self.startMs, endMs: self.endMs });
+            }}
           >
             {RIBBON_COPY.confirmTime}
           </button>
