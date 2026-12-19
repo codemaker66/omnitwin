@@ -306,7 +306,11 @@ export function SelectionSystem(): null {
   /** Initial rotation/scale per item at drag start (rotate/scale gestures). */
   const gestureInitial = useRef<ReadonlyMap<string, number>>(new Map());
   const gestureCentre = useRef<{ x: number; z: number }>({ x: 0, z: 0 });
-  const gestureGrabFloor = useRef<{ x: number; z: number }>({ x: 0, z: 0 });
+  /**
+   * Where a turn or a resize took hold, on the floor: null until the pointer's ray has met the floor, so a press
+   * above the horizon (a tall piece's top from a low eye) starts its sweep where the pointer first comes down to it.
+   */
+  const gestureGrabFloor = useRef<{ x: number; z: number } | null>(null);
   /** The full moving set of the current move drag, for the release settle. */
   const lastMovingIds = useRef<ReadonlySet<string>>(new Set());
   const wallClickKey = useRef<WallKey | null>(null);
@@ -476,8 +480,32 @@ export function SelectionSystem(): null {
 
     // Cancellation retains the last real placement as one undoable gesture.
     // No synthetic snap is introduced on blur, pointer cancellation or preview.
+    /**
+     * A carried set let go, or cut off (Esc, the window losing focus, the browser cancelling the pointer, a save
+     * that replaced the gesture), where a save would refuse it: it was taken up already outside the room and not
+     * brought back in. It goes back where it was taken up, where it is kept, in the gesture's own undo step, and the
+     * notice says so. True when it went back.
+     */
+    function setBackIfOutside(): boolean {
+      const origin = dragOrigin.current;
+      const primaryId = dragItemId.current;
+      if (!isDragging.current || gestureKind.current !== "move" || origin === null || primaryId === null) return false;
+      const placement = usePlacementStore.getState();
+      const primary = placement.placedItems.find((item) => item.id === primaryId);
+      const moving = placement.placedItems.filter((item) => lastMovingIds.current.has(item.id));
+      if (primary === undefined || moving.length === 0) return false;
+      // Already back (a finger's cancel returns it first): nothing to set back, nothing to say.
+      if (Math.abs(primary.x - origin.x) < 1e-9 && Math.abs(primary.z - origin.z) < 1e-9) return false;
+      if (saveKeepsAll(currentRoomEdge(), moving)) return false;
+      placement.moveItemsByDelta(lastMovingIds.current, origin.x - primary.x, origin.z - primary.z);
+      postPlacementNotice(SET_BACK_OUTSIDE_ROOM);
+      return true;
+    }
+
     function closePointerGesture(): void {
       cancelAnimationFrame(marqueeRafId.current);
+      // A carry cut off where a save would refuse it goes back, as one let go there does (settleDrop).
+      if (setBackIfOutside()) invalidateRef.current();
       const token = historyGesture.current;
       historyGesture.current = null;
       gestureIdMap.current = null;
@@ -566,12 +594,9 @@ export function SelectionSystem(): null {
         const primary = placement.placedItems.find((p) => p.id === dragItemId.current);
         const edge = currentRoomEdge();
         const moving = placement.placedItems.filter((item) => lastMovingIds.current.has(item.id));
-        const origin = dragOrigin.current;
-        if (primary !== undefined && origin !== null && moving.length > 0 && !saveKeepsAll(edge, moving)) {
-          // Let go where a save would refuse it (it was taken up already outside the room and
-          // not brought back in): it goes back where it was taken up, where it is kept.
-          placement.moveItemsByDelta(lastMovingIds.current, origin.x - primary.x, origin.z - primary.z);
-          postPlacementNotice(SET_BACK_OUTSIDE_ROOM);
+        // Let go where a save would refuse it: back where it was taken up (setBackIfOutside); else onto the grid.
+        if (setBackIfOutside()) {
+          invalidateRef.current();
         } else if (placement.snapEnabled && primary !== undefined && lastMovingIds.current.size > 0) {
           const snapped = snapPositionToGrid(primary.x, primary.z);
           // The grid takes the set only where it keeps the room: both ways, else the one way that does, else neither.
@@ -990,16 +1015,19 @@ export function SelectionSystem(): null {
         const hold = holdAt(found.grabPoint, event.clientX, event.clientY);
         const grabPos = screenToFloor(event.clientX + hold.shiftX, event.clientY + hold.shiftY, cachedRect, camera, raycaster, hold.height);
         const item = placedItems.find((placed) => placed.id === found.itemId);
-        if (floorPos !== null && grabPos !== null && item !== undefined) {
+        // The hold needs only its own plane: a press whose ray never comes down to the floor (a screen's top from a
+        // standing eye, a table from the lowest orbit, a nameplate, a walk looking up) is held as any other, as a
+        // finger's lift is (beginTouchLift).
+        if (grabPos !== null && item !== undefined) {
           dragHold.current = hold;
           dragGrabOffset.current = {
             x: grabPos.x - item.x,
             z: grabPos.z - item.z,
           };
           dragOrigin.current = { x: item.x, z: item.z };
-          gestureCentre.current = { x: item.x, z: item.z };
-          gestureGrabFloor.current = { x: floorPos.x, z: floorPos.z };
         }
+        if (item !== undefined) gestureCentre.current = { x: item.x, z: item.z };
+        gestureGrabFloor.current = floorPos === null ? null : { x: floorPos.x, z: floorPos.z };
         const tool = useToolStore.getState().activeTool;
         gestureKind.current = tool === "rotate" ? "rotate" : tool === "scale" ? "scale" : "move";
       }
@@ -1257,15 +1285,18 @@ export function SelectionSystem(): null {
         // One batched store write per frame, and the live readout feeds the
         // pill's value chip.
         const floorHit = screenToFloor(event.clientX, event.clientY, cachedRect, camera, raycaster);
-        if (floorHit !== null && gestureInitial.current.size > 0) {
+        // Pressed where the pointer's ray met no floor: the sweep starts where it first does, and turns nothing yet.
+        if (floorHit !== null && gestureGrabFloor.current === null) gestureGrabFloor.current = { x: floorHit.x, z: floorHit.z };
+        const grabFloor = gestureGrabFloor.current;
+        if (floorHit !== null && grabFloor !== null && gestureInitial.current.size > 0) {
           const rotate = gestureKind.current === "rotate";
           const free = event.shiftKey;
           const next = new Map<string, number>();
           let readout: string | null = null;
           for (const [id, initial] of gestureInitial.current) {
             const value = rotate
-              ? rotationFromDrag(gestureCentre.current, gestureGrabFloor.current, floorHit, initial, free)
-              : scaleFromDrag(gestureCentre.current, gestureGrabFloor.current, floorHit, initial, free);
+              ? rotationFromDrag(gestureCentre.current, grabFloor, floorHit, initial, free)
+              : scaleFromDrag(gestureCentre.current, grabFloor, floorHit, initial, free);
             next.set(id, value);
             readout ??= rotate ? formatDegrees(value) : formatScale(value);
           }

@@ -1,10 +1,10 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { TRADES_HALL_ROOMS, TRADES_HALL_ROOM_FLOORS, placementsOutsideFloor, type FloorPlanPoint } from "@omnitwin/types";
+import { TRADES_HALL_ROOMS, TRADES_HALL_ROOM_FLOORS, placementsOutsideFloor, storedMillimetres, type FloorPlanPoint } from "@omnitwin/types";
 import type { Space } from "../../api/spaces.js";
 import { SelectedFurnitureInspector } from "../../components/editor/cockpit/SelectedFurnitureInspector.js";
 import { getCatalogueItem, getCatalogueItemBySlug } from "../catalogue.js";
-import { GRID_SPACING_M, computeRotatedFootprint, createPlacedItem, isWithinRoomBounds, type PlacedItem } from "../placement.js";
+import { computeRotatedFootprint, createPlacedItem, isWithinRoomBounds, type PlacedItem } from "../placement.js";
 import { MOVE_CLEAR_REACH_M, moveDoorBlockersClear } from "../door-clear-actions.js";
 import { GRAND_HALL_DOOR_CLEAR_SPACES } from "../door-clear-spaces.js";
 import { doorSlideForPieces } from "../keep-doors-clear.js";
@@ -176,6 +176,44 @@ describe("a position typed in the inspector", () => {
     expect(placed?.x).toBeCloseTo(-3.25, 9);
     expect(placed?.z).toBeCloseTo(0.5, 9);
   });
+
+  /** What the field says now. */
+  function fieldSays(label: string): string {
+    const control = screen.getByRole("spinbutton", { name: label });
+    if (!(control instanceof HTMLInputElement)) throw new Error("The field is no input");
+    return control.value;
+  }
+
+  it("past a wall the piece already stands against: the field says where it stands, and the line says the number was changed", () => {
+    openRoom(HALL);
+    const round = createPlacedItem(catalogueId("round-table-6ft"), 0, 0);
+    usePlacementStore.setState({ placedItems: [round], snapEnabled: false });
+    useSelectionStore.getState().select(round.id);
+    render(<SelectedFurnitureInspector />);
+    typeIn("X (m)", "-15");
+    const atWall = usePlacementStore.getState().placedItems[0]?.x ?? Number.NaN;
+    expect(fieldSays("X (m)")).toBe(String(Number(atWall.toFixed(3))));
+    usePlacementNoticeStore.getState().dismiss();
+    // A second number past the wall: the table cannot go further, and the field must not keep the typed number.
+    typeIn("X (m)", "-12");
+    const after = usePlacementStore.getState().placedItems[0]?.x ?? Number.NaN;
+    expect(after).toBeCloseTo(atWall, 6);
+    expect(fieldSays("X (m)")).toBe(String(Number(after.toFixed(3))));
+    expect(usePlacementNoticeStore.getState().notice?.text).toBe(`Stopped at the room's wall: X is ${Number(after.toFixed(3)).toFixed(3).replace("-", "\u2212")} m.`);
+  });
+
+  it("refused for a piece standing outside the room: the field says where it still stands", () => {
+    openRoom(HALL);
+    // Stored before the hall's outline was what it is: its centre past the west wall.
+    const chair = createPlacedItem(catalogueId("banquet-chair"), -10.8, 0);
+    usePlacementStore.setState({ placedItems: [chair], snapEnabled: false });
+    useSelectionStore.getState().select(chair.id);
+    render(<SelectedFurnitureInspector />);
+    typeIn("X (m)", "-11.5");
+    expect(usePlacementStore.getState().placedItems[0]?.x).toBeCloseTo(-10.8, 9);
+    expect(fieldSays("X (m)")).toBe("-10.8");
+    expect(usePlacementNoticeStore.getState().notice?.text).toBe("Not moved: it would still stand outside the room's walls.");
+  });
 });
 
 describe("a turn of a table with its chairs beside a wall", () => {
@@ -222,33 +260,85 @@ describe("a turn of a table with its chairs beside a wall", () => {
 });
 
 describe("a door's \"Move it clear\"", () => {
-  it("takes a piece clear of the door only as far as a save keeps it", () => {
+  it("counts a door clear only when the piece is out of it, and says so when the room's walls stop it short", () => {
     // The hall's walls at the door cases' 21 x 10.5 m, with its doors' surveyed clear spaces, and a chair in front
-    // of the end door, as those cases set it.
+    // of the end door, as those cases set it; no grid, so the slide is the least that clears the door.
     useRoomDimensionsStore.getState().setDimensions({ width: 21, length: 10.5, height: 7 });
     useDoorClearSpaceStore.getState().setRoomSpaces(GRAND_HALL_DOOR_CLEAR_SPACES);
     const chair = createPlacedItem(catalogueId("burgess-turini-18-3"), 8.8, 4.8, 0);
-    usePlacementStore.setState({ placedItems: [chair], snapEnabled: true });
-    const slide = doorSlideForPieces([chair], [chair], { spaces: GRAND_HALL_DOOR_CLEAR_SPACES, roomWidthM: 21, roomLengthM: 10.5 }, GRID_SPACING_M, {
+    usePlacementStore.setState({ placedItems: [chair], snapEnabled: false });
+    const slide = doorSlideForPieces([chair], [chair], { spaces: GRAND_HALL_DOOR_CLEAR_SPACES, roomWidthM: 21, roomLengthM: 10.5 }, null, {
       avoidOthers: "require", maxDistanceM: MOVE_CLEAR_REACH_M,
     });
     if (slide.kind !== "slide") throw new Error("The chair before the end door has nowhere to go");
-    // A stored outline whose edge stands half way between where the chair is and where the slide would set it:
-    // the room as the API holds it is less than the walls the slide is planned in.
+    // A stored outline whose edge stands a tenth of the way from where the chair is to where the slide would set
+    // it: the room as the API holds it is less than the walls the slide is planned in, and stops the chair while
+    // it is still in front of the door.
     const alongX = Math.abs(slide.dx) >= Math.abs(slide.dz);
-    const edge = alongX ? chair.x + slide.dx / 2 : chair.z + slide.dz / 2;
+    const edge = alongX ? chair.x + slide.dx / 10 : chair.z + slide.dz / 10;
     const minX = alongX && slide.dx < 0 ? edge : -10.5;
     const maxX = alongX && slide.dx > 0 ? edge : 10.5;
     const minZ = !alongX && slide.dz < 0 ? edge : -5.25;
     const maxZ = !alongX && slide.dz > 0 ? edge : 5.25;
     const outline = [{ x: minX, y: minZ }, { x: maxX, y: minZ }, { x: maxX, y: maxZ }, { x: minX, y: maxZ }];
     useEditorStore.setState({ space: { ...HALL.space, floorPlanOutline: outline } });
-    moveDoorBlockersClear();
-    const [moved] = usePlacementStore.getState().placedItems;
-    if (moved === undefined) throw new Error("The chair is gone");
-    // Where the save keeps it: at that edge, to the API's millimetre, and not short of it.
-    expect(placementsOutsideFloor([{ positionX: moved.x, positionZ: moved.z }], outline)).toEqual([]);
-    const along = alongX ? moved.x : moved.z;
-    expect(Math.abs(along - edge)).toBeLessThan(0.0011);
+    expect(moveDoorBlockersClear()).toBe(0);
+    const [stood] = usePlacementStore.getState().placedItems;
+    if (stood === undefined) throw new Error("The chair is gone");
+    // Where a save keeps it, and where it stood: a move that clears no door is no move.
+    expect(placementsOutsideFloor([{ positionX: stood.x, positionZ: stood.z }], outline)).toEqual([]);
+    expect([stood.x, stood.z]).toEqual([expect.closeTo(8.8, 9), expect.closeTo(4.8, 9)]);
+    expect(usePlacementNoticeStore.getState().notice?.text).toBe("The room's walls stop a piece short of clearing the end door.");
+  });
+});
+
+describe("a piece turned beside a wall", () => {
+  /** Where a save's answer puts it back: the millimetre the API stores, read back. */
+  function asStored(value: number): number {
+    const millimetres = storedMillimetres(value);
+    if (millimetres === null) throw new Error("A position no save could store");
+    return millimetres / 1000;
+  }
+
+  it("stops a millimetre inside the wall at every turn, so the save's rounded answer is never marked through it", () => {
+    const hall = HALL;
+    openRoom(hall);
+    const trestle = getCatalogueItemBySlug("trestle-6ft");
+    if (trestle === undefined) throw new Error("Missing the trestle");
+    const through: string[] = [];
+    for (let degrees = 1; degrees <= 89; degrees += 1) {
+      useSelectionStore.getState().clearSelection();
+      const piece = createPlacedItem(trestle.id, -5, 0, (degrees * Math.PI) / 180);
+      usePlacementStore.setState({ placedItems: [piece], snapEnabled: false });
+      useSelectionStore.getState().select(piece.id);
+      for (let press = 0; press < 4; press += 1) nudgeSelection({ x: -1, z: 0 }, 2.5);
+      const [stood] = usePlacementStore.getState().placedItems;
+      if (stood === undefined) throw new Error("The trestle is gone");
+      const x = asStored(stood.x);
+      const z = asStored(stood.z);
+      if (!isWithinRoomBounds(x, z, trestle, stood.rotationY, hall.walls, stood.scale)) through.push(`${String(degrees)} degrees at ${stood.x.toFixed(4)}`);
+    }
+    expect(through).toEqual([]);
+  });
+
+  it("holds a 6 ft round flush at the wall however it is turned: a disc is the same at every angle", () => {
+    const hall = HALL;
+    openRoom(hall);
+    const round = getCatalogueItemBySlug("round-table-6ft");
+    if (round === undefined) throw new Error("Missing the round");
+    for (const degrees of [0, 15, 45, 60]) {
+      useSelectionStore.getState().clearSelection();
+      const piece = createPlacedItem(round.id, -5, 0, (degrees * Math.PI) / 180);
+      usePlacementStore.setState({ placedItems: [piece], snapEnabled: false });
+      useSelectionStore.getState().select(piece.id);
+      for (let press = 0; press < 4; press += 1) nudgeSelection({ x: -1, z: 0 }, 2.5);
+      const [stood] = usePlacementStore.getState().placedItems;
+      if (stood === undefined) throw new Error("The round is gone");
+      // Its edge a millimetre off the west wall (the hand's clearance), not the 0.38 m a turned square stood off.
+      const gap = stood.x - round.width / 2 + 21.135 / 2;
+      expect({ degrees, gap }).toEqual({ degrees, gap: expect.closeTo(0.001, 5) });
+      // And the red mark agrees: it stands in the room.
+      expect(isWithinRoomBounds(stood.x, stood.z, round, stood.rotationY, hall.walls, stood.scale)).toBe(true);
+    }
   });
 });

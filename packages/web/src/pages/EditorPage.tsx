@@ -21,7 +21,7 @@ import { useCockpitStore } from "../stores/cockpit-store.js";
 import { useLayoutTimelinePreviewStore } from "../stores/layout-timeline-preview-store.js";
 import { isLayoutTimelineMutationLocked } from "../lib/layout-timeline-preview-lock.js";
 import { NOTE_HELD_CODE, pieceNamedForRefusedSave, refusedOverHeldNote } from "../lib/guest-plan-notes.js";
-import { PLACEMENT_OUT_OF_BOUNDS_CODE, endedOnce, outsideRoomLine, piecesOutsideRoom } from "../lib/outside-room-refusal.js";
+import { BACK_INSIDE_LINE, PLACEMENT_OUT_OF_BOUNDS_CODE, endedOnce, outsideRoomLine, piecesOutsideRoom } from "../lib/outside-room-refusal.js";
 import { useSelectionStore } from "../stores/selection-store.js";
 import { SaveSendPanel } from "../components/editor/SaveSendPanel.js";
 import { MobilePlannerTopBar } from "../components/editor/MobilePlannerTopBar.js";
@@ -1290,6 +1290,8 @@ export function SaveErrorToast({
     [outsideRoom, objects, baseObjects, space],
   );
   const outsideLine = outsideRoomLine(piecesOutside, objects);
+  // Moved back inside before the next save has landed: nothing stands outside, so the line no longer says it does.
+  const backInside = outsideRoom && space !== null && space.floorPlanOutline.length >= 3 && piecesOutside.length === 0;
   const showOutside = (): void => {
     const ids = piecesOutside.map((piece) => piece.id);
     const [first] = ids;
@@ -1302,7 +1304,9 @@ export function SaveErrorToast({
     // them outside this tab, and the next attempt is Retry or the next change
     // (EditorBridge's autosave), not a timer. It used to say "Your layout is
     // safe; we'll try again." The API's sentence ends in its own full stop.
-    ? outsideLine ?? `Couldn't save — ${endedOnce(message)} Your changes are held in this tab until they save: press Retry, or your next change will try again.`
+    ? outsideLine ?? (backInside
+      ? BACK_INSIDE_LINE
+      : `Couldn't save — ${endedOnce(message)} Your changes are held in this tab until they save: press Retry, or your next change will try again.`)
     : `Couldn't save — ${endedOnce(message)} Server revision ${String(conflict.currentRevision)} is newer than this tab's revision ${String(conflict.expectedRevision)}.`;
   const body = refusedForHeldNote ? heldNoteRefusal : failure;
   if (putAway && refusedForHeldNote) return null;

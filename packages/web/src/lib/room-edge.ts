@@ -1,7 +1,7 @@
 import { distanceToEdge, placementInFloor, placementsOutsideFloor, pointInPolygon, positionUnchanged, type FloorPlanPoint } from "@omnitwin/types";
 import { toRealWorld } from "../constants/scale.js";
 import { getCatalogueItem } from "./catalogue.js";
-import { computeRotatedFootprint } from "./placement.js";
+import { wallFootprint } from "./placement.js";
 import { resolveRoomGeometry, type SpaceLike } from "../data/room-geometries.js";
 import {
   NO_PIER_RUNS,
@@ -138,7 +138,7 @@ export function saveKeeps(edge: RoomEdge, x: number, z: number): boolean {
 export function edgeFootprint(piece: EdgePiece): { readonly halfW: number; readonly halfD: number } {
   const item = getCatalogueItem(piece.catalogueItemId);
   if (item === undefined || isTableDressingApplicatorSlug(item.slug)) return { halfW: 0, halfD: 0 };
-  return computeRotatedFootprint(item, piece.rotationY, piece.scale);
+  return wallFootprint(item, piece.rotationY, piece.scale);
 }
 
 /** How far a footprint reaches through the room's walls: 0 when it stands wholly on the floor. */
@@ -148,6 +148,16 @@ function throughWalls(edge: RoomEdge, x: number, z: number, halfW: number, halfD
   for (const crossing of floorCrossings(edge.floor, x, z, halfW, halfD)) deepest = Math.max(deepest, crossing.depth);
   return deepest;
 }
+
+/**
+ * How far inside the walls the hand stops a footprint, render space: a
+ * millimetre. A save stores a position to the millimetre and the planner takes
+ * the stored answer back, which can move a piece up to half a millimetre; one
+ * stopped flush, turned so its footprint is no round number, came back that
+ * far through the wall and was marked red (82 of 178 turns of a trestle at the
+ * Grand Hall's end wall).
+ */
+export const HAND_CLEARANCE = 0.001;
 
 /** A hair of float noise in a depth compared with itself after a move along a wall. */
 const SAME_DEPTH = 1e-9;
@@ -166,7 +176,10 @@ interface MovingPiece {
 
 function movingPieces(edge: RoomEdge, pieces: readonly EdgePiece[]): readonly MovingPiece[] {
   return pieces.map((piece) => {
-    const { halfW, halfD } = edgeFootprint(piece);
+    // Judged a millimetre larger, so the hand stops it a millimetre inside (HAND_CLEARANCE).
+    const footprint = edgeFootprint(piece);
+    const halfW = footprint.halfW + HAND_CLEARANCE;
+    const halfD = footprint.halfD + HAND_CLEARANCE;
     return {
       x: piece.x, z: piece.z, halfW, halfD,
       depth: throughWalls(edge, piece.x, piece.z, halfW, halfD),

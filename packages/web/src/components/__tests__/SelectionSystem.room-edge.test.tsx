@@ -483,9 +483,11 @@ describe("a table carried past a wall of the Grand Hall", () => {
           const t0 = 2_000 + round * 5_000;
           pointer("pointerDown", "mouse", press, t0);
           for (const [i, at] of path.entries()) pointer("pointerMove", "mouse", at, t0 + (i + 1) * 16);
-          // In the hand: in the room, its chairs flush against the wall it was pushed to.
+          // In the hand: in the room, its chairs against the wall it was pushed to, a millimetre off it, so the
+          // save's answer, rounded to the millimetre, never puts one through it.
           expect(outsideTheRoom()).toEqual([]);
-          expect(gapsToWalls()[wall]).toBeLessThan(0.001);
+          expect(gapsToWalls()[wall]).toBeGreaterThan(0.001 - 1e-6);
+          expect(gapsToWalls()[wall]).toBeLessThan(0.0011);
           // And along the wall it went where the hand went: the grabbed point under the pointer along the wall.
           const under = rayAt(last, top);
           const carried = placedNow(primary.id);
@@ -543,4 +545,25 @@ describe("a piece already standing outside the room, where a save refuses it", (
     expect(outsideTheRoom()).toEqual([]);
     expect(usePlacementNoticeStore.getState().notice).toBeNull();
   });
+
+  for (const cut of ["the window losing focus", "the browser cancelling the pointer"] as const) {
+    it(`is set back where it was taken up when the carry is cut off by ${cut}, as a release sets it back`, () => {
+      const piece = setUp();
+      render(<SelectionSystem />);
+      const top = 0.45;
+      pointer("pointerDown", "mouse", screenOf(-10.8, top, 0), 2_000);
+      for (let step = 1; step <= 6; step += 1) {
+        pointer("pointerMove", "mouse", screenOf(-10.8 - 0.4 * (step / 6), top, 0.6 * (step / 6)), 2_000 + step * 16);
+      }
+      // Carried, still outside: somewhere else than where it was taken up.
+      expect(placedNow(piece.id).x).toBeLessThan(-10.9);
+      act(() => {
+        if (cut === "the window losing focus") window.dispatchEvent(new Event("blur"));
+        else fireEvent.pointerCancel(canvas, { pointerId: 1, pointerType: "mouse", isPrimary: true });
+      });
+      expect(placedNow(piece.id).x).toBeCloseTo(-10.8, 9);
+      expect(placedNow(piece.id).z).toBeCloseTo(0, 9);
+      expect(usePlacementNoticeStore.getState().notice?.text).toBe("Set back where it was. A piece cannot be set down outside the room's walls.");
+    });
+  }
 });

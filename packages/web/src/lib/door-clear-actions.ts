@@ -1,8 +1,8 @@
 import { toRealWorld, toRenderSpace } from "../constants/scale.js";
 import { GRID_SPACING_M } from "./placement.js";
 import { asOneUndoStep } from "./planner-keymap.js";
-import { keptClearLine, type DoorClearSpace } from "./door-clear-spaces.js";
-import { doorBlockers, doorSlideForPieces, type DoorRoom } from "./keep-doors-clear.js";
+import { doorNameList, keptClearLine, type DoorClearSpace } from "./door-clear-spaces.js";
+import { doorBlockers, doorSlideForPieces, doorsBlockedByAny, type DoorRoom } from "./keep-doors-clear.js";
 import { usePlacementStore } from "../stores/placement-store.js";
 import { useRoomDimensionsStore } from "../stores/room-dimensions-store.js";
 import { postPlacementNotice } from "../stores/placement-notice-store.js";
@@ -16,6 +16,15 @@ import { announceDoorSlide, useDoorClearSpaceStore } from "../stores/door-clear-
 // DoorClearNotice say so quietly, and the notice's "Move it clear" moves each
 // table with its chairs to free floor, as one undo step.
 // ---------------------------------------------------------------------------
+
+/**
+ * Said when the room's walls stop a piece short of clearing a door (its slide
+ * was planned in the room's rectangle, and the room's own floor or its stored
+ * outline is less): "The room's walls stop a piece short of clearing the end door."
+ */
+export function heldShortLine(doors: readonly DoorClearSpace[]): string {
+  return `The room's walls stop a piece short of clearing ${doorNameList(doors)}.`;
+}
 
 /** How far "Move it clear" may carry a piece to free floor, metres. */
 export const MOVE_CLEAR_REACH_M = 4;
@@ -36,6 +45,7 @@ export function moveDoorBlockersClear(): number {
   const spaces = useDoorClearSpaceStore.getState().spaces;
   if (spaces.length === 0) return 0;
   const kept = new Set<DoorClearSpace>();
+  const heldShort = new Set<DoorClearSpace>();
   let moved = 0;
   asOneUndoStep(() => {
     for (const blocker of doorBlockers(usePlacementStore.getState().placedItems, spaces)) {
@@ -50,13 +60,31 @@ export function moveDoorBlockersClear(): number {
       // Held to the room's edge as a person's own move is (lib/room-edge): the slide is planned in the room's
       // rectangle, and a room with a floor of its own may end short of it.
       const move = placement.moveItemsInRoom(ids, toRenderSpace(slide.dx), toRenderSpace(slide.dz));
-      if (move === null || (move.dx === 0 && move.dz === 0)) continue;
+      if (move === null || (move.dx === 0 && move.dz === 0)) {
+        if (move !== null && move.held) for (const door of slide.doors) heldShort.add(door);
+        continue;
+      }
+      // A door is kept clear only where its own check no longer finds the piece in it.
+      const stillIn = new Set(doorsBlockedByAny(usePlacementStore.getState().placedItems.filter((piece) => ids.has(piece.id)), slide.doors));
+      const cleared = slide.doors.filter((door) => !stillIn.has(door));
+      if (cleared.length === 0) {
+        // Held short of every door it was to clear: the piece stays where it stood, and the line says why.
+        usePlacementStore.getState().moveItemsByDelta(ids, -move.dx, -move.dz);
+        for (const door of slide.doors) heldShort.add(door);
+        continue;
+      }
       const { dx, dz } = move;
       announceDoorSlide({ ids: blocker.ids, dx, dz });
-      for (const door of slide.doors) kept.add(door);
+      for (const door of cleared) kept.add(door);
+      for (const door of stillIn) heldShort.add(door);
       moved += 1;
     }
   });
-  if (kept.size > 0) postPlacementNotice(keptClearLine(spaces.filter((space) => kept.has(space))));
+  const stopped = spaces.filter((space) => heldShort.has(space) && !kept.has(space));
+  const lines = [
+    ...(kept.size > 0 ? [keptClearLine(spaces.filter((space) => kept.has(space)))] : []),
+    ...(stopped.length > 0 ? [heldShortLine(stopped)] : []),
+  ];
+  if (lines.length > 0) postPlacementNotice(lines.join(" "));
   return moved;
 }

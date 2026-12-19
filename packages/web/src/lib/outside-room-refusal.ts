@@ -61,6 +61,13 @@ export function outsideRoomLine(pieces: readonly EditorObject[], among: readonly
     + `Move ${one ? "it" : "them"} back inside to save; your changes are held in this tab until then.`;
 }
 
+/**
+ * The line for a save refused for a piece outside the room once every piece
+ * stands inside again, until the next save lands: nothing outside is named,
+ * and trying again would now save.
+ */
+export const BACK_INSIDE_LINE = "Every piece stands inside the room's walls now. Your changes are held in this tab until they save: press Retry, or your next change will try again.";
+
 /** A sentence ended once: the API's own sentences end in a full stop, and a line built on one must not add another. */
 export function endedOnce(sentence: string): string {
   const trimmed = sentence.trimEnd();

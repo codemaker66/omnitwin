@@ -142,6 +142,22 @@ describe("a save refused for a piece outside the room", () => {
   });
 });
 
+describe("a save refused for a piece outside the room, the piece since brought back in", () => {
+  it("no longer says that anything stands outside, and offers to try again", () => {
+    // The run's table, refused at -11, 1, then taken back to -2, 1 before the next save has landed.
+    const back = table("t3", "Table 3", -2, 1);
+    useEditorStore.setState({
+      configId: "plan", space: GRAND_HALL, objects: [back], baseObjects: [{ ...back, positionX: -2, positionZ: -1 }],
+      isDirty: true, saveError: REFUSAL, saveErrorCode: "PLACEMENT_OUT_OF_BOUNDS",
+    });
+    render(<SaveErrorToast message={REFUSAL} isAuthenticated conflict={null} />);
+    const text = screen.getByRole("status").textContent ?? "";
+    expect(text).toContain("Every piece stands inside the room's walls now. Your changes are held in this tab until they save: press Retry, or your next change will try again.");
+    expect(text).not.toMatch(/stands? outside|fall outside/u);
+    expect(screen.getByRole("button", { name: "Retry" })).toBeTruthy();
+  });
+});
+
 describe("a refused save's line", () => {
   it("ends the API's own sentence once, not twice", () => {
     useEditorStore.setState({ configId: "plan", isDirty: true, saveError: REFUSAL, saveErrorCode: "PLACEMENT_OUT_OF_BOUNDS" });

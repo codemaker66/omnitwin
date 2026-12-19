@@ -81,7 +81,7 @@ function standing(id: string): EditorObject {
 }
 
 describe("a table dragged in the 2D plan past a wall of the Grand Hall", () => {
-  it("stops flush against the wall, its save kept, and slides along it with the pointer", () => {
+  it("stops against the wall, its save kept, and slides along it with the pointer", () => {
     useEditorStore.setState({ configId: "plan", space: GRAND_HALL, objects: [round("table", -6, 0)] });
     const { container } = render(<BlueprintPage source="editor-store" />);
     const [shape] = container.querySelectorAll("g.bp-furn");
@@ -90,9 +90,9 @@ describe("a table dragged in the 2D plan past a wall of the Grand Hall", () => {
     // Far past the west wall, and a little along it.
     fireEvent.pointerMove(shape, { pointerId: 1, buttons: 1, clientX: 400 - 100_000, clientY: 300 });
     const held = standing("table");
-    // Flush against the wall the planner draws: its footprint inside, by less than a millimetre.
-    expect(held.positionX - ROUND_HALF + DRAWN_HALF_X).toBeGreaterThanOrEqual(-1e-9);
-    expect(held.positionX - ROUND_HALF + DRAWN_HALF_X).toBeLessThan(0.001);
+    // Against the wall the planner draws, a millimetre off it (the hand's clearance, lib/room-edge).
+    expect(held.positionX - ROUND_HALF + DRAWN_HALF_X).toBeGreaterThan(0.001 - 1e-6);
+    expect(held.positionX - ROUND_HALF + DRAWN_HALF_X).toBeLessThan(0.0011);
     expect(placementsOutsideFloor([{ positionX: held.positionX, positionZ: held.positionZ }], GRAND_HALL.floorPlanOutline)).toEqual([]);
     // Along the wall it follows the pointer: 40 px down the drawing is 40 px of the plan's scale south.
     fireEvent.pointerMove(shape, { pointerId: 1, buttons: 1, clientX: 400 - 100_000, clientY: 340 });

@@ -10,7 +10,9 @@
 ## What a person gets
 
 - **A piece stays under the hand.** The drag holds a piece at the height it was grabbed, where the press met it
-  (a table by its top, a chair by its seat), for a mouse, a pen and a finger. It measured the pointer on the floor
+  (a table by its top; a chair drawn by the instanced layer, whose pick box covers the whole chair, by its back), for
+  a mouse, a pen and a finger, also where the press's ray never comes down to the floor (a screen's top from a
+  standing eye, a table from the lowest orbit, a nameplate, a walk looking up). It measured the pointer on the floor
   instead, so a table grabbed by its top 0.74 m up ran h / (h - 0.74) times as far as the pointer for a camera h
   metres up: a third further at 3 m, more lower down.
 - **A piece grabbed near or above the camera's height is carried calmly.** The plane a piece is held on is no
@@ -21,22 +23,38 @@
   further for 100 px up, 0.6 m for 100 px sideways. Held at its own height instead, a 1.65 m grab under a 1.7 m eye
   ran 3.7 m for 100 px down and could not be pushed away, and a grab above the eye went away as the pointer came
   down, or did not move. A table top or a chair seat under a camera 1.6 m up or more is held exactly as grabbed.
+  A turn or a resize pressed where the ray meets no floor starts its sweep where the pointer first comes down to it.
 - **A piece stops at the room's edge and slides along it.** A drag, an arrow nudge, a position typed in the
-  inspector, "Move it clear" of a door and a drag in the 2D plan stop a piece flush against the walls the planner
-  draws, and the piece slides along them while the hand goes on. Letting go, the 1 m grid takes the piece only
+  inspector, "Move it clear" of a door and a drag in the 2D plan stop a piece a millimetre inside the walls the planner
+  draws, and the piece slides along them while the hand goes on. The millimetre is the save's: a save stores a
+  position to the millimetre and its answer comes back rounded, and a piece stopped exactly on the wall's line, turned
+  so its footprint was no round number, came back up to half a millimetre through it and was marked red (82 of 178
+  turns of a trestle at the Grand Hall's end wall). A round piece (a round table, a poseur: what the catalogue makes
+  round) does not turn at the walls, in the hand and in the red mark alike: a disc is the same at every angle, and
+  its turned square had stood a 6 ft round turned 45 degrees 0.38 m off a wall. Letting go, the 1 m grid takes the piece only
   where that keeps it in the room (both ways, else one way, else neither): on master the grid could push a table
   flush against a wall half a metre through it, which is how the run's table came to stand at exactly -11.000.
 - **A piece already outside** (a layout stored before its room's outline changed) follows the hand until it is back
-  in the room; let go still outside, it is set back where it was taken up, with the line "Set back where it was.
-  A piece cannot be set down outside the room's walls." A nudge or a typed position that would leave it outside
+  in the room; let go still outside, or cut off there (Esc, the window losing focus, the browser cancelling the
+  pointer, a save that replaced the gesture), it is set back where it was taken up, with the line "Set back where it
+  was. A piece cannot be set down outside the room's walls." A nudge or a typed position that would leave it outside
   does not move it, with "Not moved: it would still stand outside the room's walls."
+- **A typed X or Z is never left standing in the field.** Past a wall, the piece goes to the wall, the field shows
+  the number it now has, and the line says so, for example "Stopped at the room's wall: X is −9.652 m." Refused, the field shows
+  the number it still has.
+- **"Move it clear" counts a door kept clear only where the door's own check no longer finds the piece in it.** A
+  slide the room's walls stop while the piece is still in front of the door is not made, and the line says why: "The
+  room's walls stop a piece short of clearing the end door."
 - **A turn that would swing a piece out of the room is not made** (a table turned with its chairs beside a wall),
   with "Not turned: a piece would stand outside the room's walls." A piece turned where it stands keeps its centre.
 - **A refused save says which piece.** When a save is refused for a piece outside the room, the banner reads, for
   example, "Couldn't save — Table 3 stands outside the room's walls. Move it back inside to save; your changes are
   held in this tab until then." and offers Show, which selects the piece (the 3D selection and the inspector, and
   the 2D plan's selection). Retry is not offered for it: retrying sends the same refusal, and the change that brings
-  the piece back saves. Every other refused save ends the API's own sentence once (it read "floor plan.. Your").
+  the piece back saves. Once every piece stands inside again, before the next save has landed, it no longer says that
+  anything stands outside: "Every piece stands inside the room's walls now. Your changes are held in this tab until
+  they save: press Retry, or your next change will try again." Every other refused save ends the API's own sentence
+  once (it read "floor plan.. Your").
 
 ## One rule
 
@@ -46,9 +64,16 @@ space's stored outline, as the page loaded it), with the API's tolerance (a mill
 by the same rule the API refuses them by (`placementsOutsideFloor` with `positionUnchanged`: a piece re-sent where
 its last landed save left it is never refused).
 
-For the eye, the hand also keeps a footprint on the floor the planner draws: the room store's floor
-(`useRoomDimensionsStore`), tested exactly as `isWithinRoomBounds` tests it, so a piece stopped at a wall is never
-marked as through it. The planner's floor stands inside the stored outline (the Grand Hall's walls are drawn at the
+For the eye, the hand also keeps a footprint on the floor the planner draws, a millimetre inside it
+(`HAND_CLEARANCE`): the room store's floor (`useRoomDimensionsStore`), tested as `isWithinRoomBounds` tests it, so a
+piece stopped at a wall is never marked as through it, also once its save's rounded answer comes back. Both take a
+piece's footprint from `wallFootprint` (`lib/placement.ts`): its turned box, except that a round piece's does not
+turn. The other judges that read `computeRotatedFootprint` are unchanged: the overlaps and the ghost's truth
+(`placementBody`), the platform and wall snaps, the surface height, `checkCollision`, the automatic layouts
+(`auto-fill`, `seat-shortfall`, `table-group`), the chair brush, the door spaces (`keep-doors-clear`,
+`DoorClearSpaceLayer`), the edits (`placement-edit`), the alignment guides (`snap-guide`), the violation skin and the
+just-placed check in the placement store; so a ghost or a wall snap still judges a turned round by its turned
+square. A test holds every room the planner opens to drawing its floor inside its stored outline. The planner's floor stands inside the stored outline (the Grand Hall's walls are drawn at the
 scan's 21.135 m, its row stores 21.14 m), so a piece whose footprint stands on the floor always saves. A piece
 already through a wall when a move begins may move along it or out of it, never deeper.
 
@@ -68,7 +93,9 @@ already through a wall when a move begins may move along it or out of it, never 
 - A null. The press ray always meets the plane at the point it grabbed. During a drag a frame whose ray misses the
   plane is skipped and the piece stays where it was; above the eye every pointer position below the horizon misses
   it. On master the floor misses above the horizon in the same way, and a press above the horizon left no offset, so
-  the piece's centre jumped to the floor under the pointer.
+  the piece's centre jumped to the floor under the pointer. The mouse's press kept that check, so a press whose ray
+  never met the floor still dropped its hold; it is gone, and the press and the finger's lift now both hold whatever
+  their own plane meets.
 - The bound, chosen from a table of travel per 100 px (`HOLD_SHARE_OF_CAMERA_HEIGHT` in `lib/furniture-drag.ts`):
   half the camera's height keeps every table top and chair seat exact under any camera 1.6 m up or more, and three
   fifths made the eye-level grab worse when pushed away (19.8 m against 8.5 m for 100 px up at 1.7 m). Lowering the
@@ -112,8 +139,9 @@ already through a wall when a move begins may move along it or out of it, never 
 T-860 (the Grand Hall's radiator cases stop furniture, local and unpushed) puts the floor the cases leave into the
 room store's dimensions (`roomOnStandingFloor` in `usePlannerRoomDimensions`). The edge rule reads its floor from
 there (`currentRoomEdge` in `stores/placement-store.ts`), so with T-860 the hand stops at a case as at a wall, with
-nothing changed here. The 2D plan builds its edge from the loaded space (`spaceRoomEdge`), which would take the
-standing floor in that one function.
+nothing changed here. The 2D plan builds its edge from the loaded space (`spaceRoomEdge` in `lib/room-edge.ts`),
+which has no radiator cases: whichever of T-860 and this lands second adds them there, in that one function, or the
+2D plan lets a table onto a case.
 
 ## Checked
 
@@ -123,13 +151,19 @@ Nothing yet. The cases and the lab are written; they have not been run.
   camera heights, grab heights and pieces, for a mouse, a pen and a finger; a microphone stand and a screen grabbed
   just under and above a sitting, a standing and a 1.7 m eye, carried as if held at half the camera's height, never
   still, never the wrong way, by a mouse and a finger; a table with and without its chairs carried past each wall of
-  the Grand Hall at a low and a high camera; a piece stored outside set back, and carried back in.
-- `lib/__tests__/room-edge-keys.test.tsx`: generated arrow nudges in all four Trades Hall rooms; typed positions;
-  a turn that would swing a chair out; a door's "Move it clear" stopped where a save keeps the piece.
-- `__tests__/blueprint-room-edge.test.tsx`: a table dragged in the 2D plan past the west wall stops flush against it
-  and slides along it.
+  the Grand Hall at a low and a high camera; a piece stored outside set back when let go, and when its carry is cut
+  off by the window losing focus or the pointer cancelled, and carried back in; a camera looking up at a tall piece
+  close by.
+- `lib/__tests__/room-edge-keys.test.tsx`: generated arrow nudges in all four Trades Hall rooms; typed positions, a
+  second one past the wall the piece already stands against, and one refused; a turn that would swing a chair out;
+  a door's "Move it clear" the walls stop short, and its line; a trestle turned 1 to 89 degrees nudged to a wall and
+  rounded as a save stores it; a 6 ft round turned 0, 15, 45 and 60 degrees at a wall.
+- `__tests__/blueprint-room-edge.test.tsx`: a table dragged in the 2D plan past the west wall stops against it and
+  slides along it.
 - `__tests__/save-error-toast-outside-room.test.tsx`: over generated layouts the banner names exactly the pieces the
-  API's rule refuses, and Show selects them; the words; one full stop.
+  API's rule refuses, and Show selects them; the words; once the piece is back inside; one full stop.
+- `data/__tests__/drawn-floor-inside-stored.test.ts`: every room the planner opens draws its floor inside its stored
+  outline. It holds on master too, by design.
 - To be checked: the cases on hosted runners, on this change and on master's sources (where each must fail); one
   planted fault per rule; the web and API typechecks; the web package's whole lint; the planner's browser specs; and
   in Chromium on the live stack, a table dragged by its top past each wall at a low and a high camera, let go, saved;
@@ -137,7 +171,25 @@ Nothing yet. The cases and the lab are written; they have not been run.
 
 ## Open
 
-- Whether the hand should stop a piece flush at the walls (as built) or only where its centre reaches the stored
+- Whether the hand should stop a piece at the walls (as built, a millimetre inside them) or only where its centre reaches the stored
   outline (the API's own line, half a table further) is the owner's call. Stopping flush matches the planner's own
   "outside the room" mark and the wall snap.
-- The words of the three new lines and of the banner are plain defaults for the owner.
+- The words of the new lines and of the banner are plain defaults for the owner.
+
+## Limits
+
+- A wheel zoom, a resize or a turned phone during a drag: every hold places the piece afresh from the new camera at
+  the next move of the pointer; the held point's screen offset adds little (a 1.5 m dolly with the pointer still
+  moved a lectern 1.50 m held either way). The canvas's place on the page is read at the press, in every version
+  since before this change, so a resize during a drag reads the pointer against the old place until the next press.
+- A ghost from the catalogue, a paste and the wall snap still judge a turned round by its turned square; a piece the
+  wall snap sets exactly flush can still come back half a millimetre through the wall after its save. Only the hand
+  stops a millimetre inside.
+- Not done, by the owner's direction of 19 December 2026 (a newer planner is to replace these screens):
+  - the banner names a table's chairs one by one ("Table 3, a chair at Table 3, ...") and does not cap a long list;
+  - Show selects the piece and does not bring it into view: a piece behind a wall stays out of sight;
+  - the newer look's save line (the Slate) still says only "The last save did not reach Venviewer." for this refusal;
+  - a nudge into a wall that moves nothing says nothing, to a screen reader either;
+  - the generated cases of an ordinary piece held by the point below it (a table or a chair under a sitting eye or
+    the lowest orbit) are not added: under a 1.18 m eye a table's grabbed point ends 26 to 28 px off the pointer for
+    100 px of travel, a chair's about 54 px, calm and never the wrong way.

@@ -96,8 +96,25 @@ function furnitureVerticalInterval(
 }
 
 /**
+ * A piece's footprint as the room's walls judge it (isWithinRoomBounds, the
+ * red mark; lib/room-edge, the hand): its turned box (computeRotatedFootprint),
+ * except that a piece the catalogue makes round (tableShape "round": a round
+ * table, a poseur) does not turn. A disc is the same at every angle, and its
+ * turned square stood a 6 ft round turned 45 degrees 0.38 m off a wall.
+ * Every other judge (overlaps, the snaps, the ghost, the layouts) keeps the
+ * turned box.
+ */
+export function wallFootprint(
+  item: CatalogueItem,
+  rotationY: number,
+  scale?: number,
+): { readonly halfW: number; readonly halfD: number } {
+  return computeRotatedFootprint(item, item.tableShape === "round" ? 0 : rotationY, scale);
+}
+
+/**
  * Returns true if an item placed at (x, z) in render-space fits within the
- * room bounds using its rotated footprint, not only its centre point.
+ * room bounds using its rotated footprint (wallFootprint), not only its centre point.
  *
  * @param roomDims - Current render-space room dimensions. Defaults to Grand
  *   Hall for backward compatibility with tests; production callers should
@@ -113,7 +130,7 @@ export function isWithinRoomBounds(
 ): boolean {
   const halfRoomW = roomDims.width / 2;
   const halfRoomL = roomDims.length / 2;
-  const { halfW, halfD } = computeRotatedFootprint(item, rotationY, scale);
+  const { halfW, halfD } = wallFootprint(item, rotationY, scale);
   // A room whose walls are not the centred rectangle of its size is judged by its walls (lib/room-floor).
   if (roomDims.floor !== undefined) return rectWithinFloor(roomDims.floor, x, z, halfW, halfD);
 
