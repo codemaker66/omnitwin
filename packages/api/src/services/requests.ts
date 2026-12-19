@@ -695,11 +695,7 @@ export async function transitionRequestCore(
     if (fresh.threadId !== null) {
       await postSystemMessage(tx, fresh.threadId, stepMessage(actor, transition, target?.name ?? null));
     }
-    // The room's name for the answer, read on the step's own connection. Read
-    // after the commit, it could be refused in a full pool: the step stood but
-    // was answered 503, and the screen's retry was told somebody else had moved
-    // the request, when it was this person.
-    return { row: fresh, roomName: await roomNameFor(tx, fresh.roomId) };
+    return fresh;
   });
 
   if (updated === null) {
@@ -718,7 +714,8 @@ export async function transitionRequestCore(
 
   // A handover sets a relief deadline to wake for (S7), a reopen a window.
   if (transition.to === "handed-over" || transition.to === "reopened") pokeEscalationScheduler();
-  return { ok: true, request: serializeRequest(updated.row, updated.roomName), fromState: row.state };
+  const roomName = await roomNameFor(db, updated.roomId);
+  return { ok: true, request: serializeRequest(updated, roomName), fromState: row.state };
 }
 
 // ---------------------------------------------------------------------------
