@@ -110,17 +110,20 @@ The skip is safe only while no skipped check reads those files, and a check
 that does must take them out of `RECORD_PATHS` in the same change. A tooling
 test (`.github/scripts/record-only-scope.test.mjs`) searches the tracked code
 and config outside `docs/` for a line that could be such a read. It finds a
-line that names the record files; names `docs` as a folder, by itself or at the
-end of a path; names `docs/state` or anything below it; has anything but a
-plain name straight after `docs/` (a glob, a pattern, a path built in place);
-or picks out markdown files by a glob, a quoted `.md`, or a pattern in which
-`.md` ends the name or is one of a group of endings. It fails on any such line
-that is not listed, by its own words and with a reason, in
+line that names the record files; names `docs` as a folder by itself (in
+quotes, as a word of a command, as an option's value, at the start of an
+anchored pattern or at the end of a path); names `docs/state` or anything below
+it; has anything but a plain name straight after `docs/` (a glob, a pattern, a
+path built in place), or a glob or a pattern after the first letters of a name
+there; or picks out markdown files by a glob, a quoted `.md`, or a pattern in
+which `.md` ends the name or is one of a group of endings. It fails on any such
+line that is not listed, by its own words and with a reason, in
 `.github/scripts/record-only-scope.known-mentions.json`, and on a listed line
 that has gone from its file. A search cannot find a walk that names nothing,
 such as a tool handed the whole repository. Nor can it find a path put together
-from parts it does not know, or a file ending compared without its dot. Review
-holds those.
+from parts it does not know, a file ending compared without its dot, `docs`
+among the alternatives of a group or a brace list, or the first letters of a
+name written as a plain string. Review holds those.
 
 The browser cases that need no GPU run in eight shards. The number is
 `BROWSER_POLICY.cpuShards` in `.github/gpu/reconcile-browser.mjs`, and the same
@@ -167,7 +170,11 @@ the line reads the other package, add what it reads to `LEFT_IN_FULL_SCOPE` and
 list the line with that path; if it reads nothing, list the line with the
 reason. A listed line that climbs to a path of the other package, or holds one
 as a quoted string by itself, must name that path as a read whatever its reason
-says. A path read from the file's own folder says so on its line
+says. A glob where a package's name would stand (`../*/src`,
+`packages/a*/src`) names the whole of the other package, unless its first
+letters or its ending are another name's, so such a line cannot be listed:
+write the folders it reads by their names. A path read from the file's own
+folder says so on its line
 (`resolve(import.meta.dirname, ...)` or `join` of `node:path`, or
 `new URL(..., import.meta.url)`); a glob handed to the bundler is written with
 the bundler's alias; and a quoted path that is only data is said in a sentence
