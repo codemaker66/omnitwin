@@ -2133,14 +2133,19 @@ function RibbonBody({
     holdSayPlace();
     return false;
   }, [holdSayPlace, releaseSayHold]);
-  // A question holds the keyboard while it stands, as an alertdialog does: the
-  // planner's own keys wait (none nudges the furniture from one of its
-  // buttons), and Escape answers no. For the question about a move and for
-  // "Confirm it" the focus then goes back to the bar; for the line that asks
-  // for Doors, to Live's marker, as "Leave it" does.
+  // A question holds the keyboard while the keyboard is in the ribbon, as an
+  // alertdialog does: the planner's own keys wait (none nudges the furniture
+  // from one of its buttons), and Escape answers no. For the question about a
+  // move and for "Confirm it" the focus then goes back to the bar; for the line
+  // that asks for Doors, to Live's marker, as "Leave it" does. With the
+  // keyboard elsewhere (a question opened with the pointer and left for later,
+  // the panel closed over it, the chrome cleared away) the planner keeps its
+  // keys, and Escape does what it does for the room; a marker's draft still
+  // puts Live back on Escape (the layer below) and leaves the focus be.
+  const keysInRibbon = useCallback((): boolean => stripRef.current?.closest(".when-ribbon")?.contains(document.activeElement) === true, []);
   useEscapeLayer("modal", {
     element: stripRef,
-    open: pending !== null && writable,
+    open: pending !== null && writable ? keysInRibbon : false,
     onEscape: () => {
       releaseSayHold();
       setPending(null);
@@ -2151,7 +2156,7 @@ function RibbonBody({
   });
   useEscapeLayer("modal", {
     element: stripRef,
-    open: confirming !== null && pending === null,
+    open: confirming !== null && pending === null ? keysInRibbon : false,
     onEscape: () => {
       releaseSayHold();
       setConfirming(null);
@@ -2161,17 +2166,17 @@ function RibbonBody({
   });
   useEscapeLayer("modal", {
     element: stripRef,
-    open: doorsQuestion !== null && pending === null,
+    open: doorsQuestion !== null && pending === null ? keysInRibbon : false,
     onEscape: () => {
       releaseSayHold();
       leaveDoors(true);
     },
   });
-  // Opened from the keys, a question takes them (focusQuestionRef): the
-  // question about a move and "Confirm it" give the focus to their first
-  // button; the line that asks for Doors gives it to "Leave it", which stores
-  // nothing, since the line is there so that no Doors time is stored by
-  // reflex. The Enter that opened it had its own press prevented, so it
+  // Opened from the keys, a question takes them (focusQuestionRef), on the
+  // answer that can be undone, or, where the act cannot be undone or would
+  // store what nobody chose, on the answer that stores nothing: "Move it" (a
+  // move has its Undo), "Not yet" (a confirmation has none), "Leave it" (the
+  // line is there so that no Doors time is stored by reflex). The Enter that opened it had its own press prevented, so it
   // answers nothing; a held key's repeats are swallowed on the line (below).
   useLayoutEffect(() => {
     const asked = focusQuestionRef.current;
@@ -2180,7 +2185,7 @@ function RibbonBody({
     const selector = asked === "move"
       ? '[data-testid="when-ribbon-confirm"] > button'
       : asked === "confirm"
-        ? '[data-testid="when-ribbon-confirm-time"] > button'
+        ? '[data-testid="when-ribbon-confirm-time"] > button:last-of-type'
         : '[data-testid="when-ribbon-doors"] > button:last-of-type';
     sayRef.current?.querySelector<HTMLButtonElement>(selector)?.focus({ preventScroll: true });
   });

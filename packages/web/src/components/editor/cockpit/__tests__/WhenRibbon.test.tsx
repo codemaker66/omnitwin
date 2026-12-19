@@ -4127,7 +4127,7 @@ describe("WhenRibbon phase markers on an event the product made", () => {
     await waitFor(() => { expect(moveBookingMock).toHaveBeenCalledTimes(1); });
   });
 
-  it("from the keys \"Confirm this time\" hands them to \"Confirm it\", said with its choices, and Escape answers not yet with the keys back on the bar", async () => {
+  it("from the keys \"Confirm this time\" hands them to \"Not yet\", which stores nothing, said with its choices, and Escape answers not yet with the keys back on the bar", async () => {
     serve(apiDefaultPhases(EVENT));
     renderEvening(apiDefaultPhases(EVENT), bookingAt(0, 300, "hold"));
     await screen.findByTestId("when-ribbon-ingot");
@@ -4136,14 +4136,45 @@ describe("WhenRibbon phase markers on an event the product made", () => {
     await waitFor(() => { expect(confirmTime).toHaveProperty("disabled", false); });
     act(() => { confirmTime.focus(); });
     fireEvent.click(confirmTime, { detail: 0 });
-    const confirmIt = screen.getByRole("button", { name: "Confirm it" });
-    expect(document.activeElement).toBe(confirmIt);
+    // A confirmation has no Undo: the keys land on the answer that stores nothing, and "Confirm it" is one Shift+Tab back.
+    const notYet = screen.getByRole("button", { name: "Not yet" });
+    expect(document.activeElement).toBe(notYet);
     expect(spokenLine().startsWith("Confirm 18:30 – 23:30 for ")).toBe(true);
     expect(spokenLine().endsWith(" Confirm it, or Not yet.")).toBe(true);
-    fireEvent.keyDown(confirmIt, { key: "Escape", code: "Escape" });
+    fireEvent.keyDown(notYet, { key: "Escape", code: "Escape" });
     expect(screen.queryByTestId("when-ribbon-confirm-time")).toBeNull();
     expect(document.activeElement).toBe(screen.getByTestId("when-ribbon-ingot"));
     expect(transitionBookingMock).not.toHaveBeenCalled();
+  });
+
+  it("the line that asks for Doors, opened with the pointer, leaves the planner its keys and its Escape while the keyboard is elsewhere: a planner key runs, Escape puts Live back and leaves the focus be; with the focus on \"Leave it\" the planner's key waits", async () => {
+    serve(apiDefaultPhases(EVENT));
+    renderEvening(apiDefaultPhases(EVENT));
+    await screen.findByTestId("when-ribbon-grip-live");
+    let ran = 0;
+    const unbind = registerKeyBindings([{ keys: [{ code: "KeyM" }], run: () => { ran += 1; } }]);
+    try {
+      liveAQuarterEarlier("the pointer");
+      await settle();
+      expect(doorsLine()).not.toBeNull();
+      // The keyboard is on the page, not in the ribbon: the planner's key runs.
+      act(() => { if (document.activeElement instanceof HTMLElement) document.activeElement.blur(); });
+      fireEvent.keyDown(document.body, { key: "m", code: "KeyM" });
+      expect(ran).toBe(1);
+      // With the focus on "Leave it" the line holds the keyboard: the planner's key waits.
+      const leave = screen.getByRole("button", { name: "Leave it" });
+      act(() => { leave.focus(); });
+      fireEvent.keyDown(leave, { key: "m", code: "KeyM" });
+      expect(ran).toBe(1);
+      // Back on the page, Escape puts Live back as it did before the line held keys, and the focus stays on the page.
+      act(() => { leave.blur(); });
+      fireEvent.keyDown(document.body, { key: "Escape", code: "Escape" });
+      expect(doorsLine()).toBeNull();
+      expect(legend()).toContain("Live 20:00");
+      expect(document.activeElement).toBe(document.body);
+    } finally {
+      unbind();
+    }
   });
 
   it("a mouse's press on a line's button in its first half second does nothing, and the keys answer at once", async () => {
