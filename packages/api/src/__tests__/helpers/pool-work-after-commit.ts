@@ -304,7 +304,8 @@ class PoolReading {
     const chain = this.chain(call, pools);
     if (chain !== undefined) return chain.first === call || isOutermost(call) ? this.chainEffect(file, chain) : "none";
     const known = this.called(file, call);
-    if (known === undefined) return "none";
+    // A function handed in as an argument and given a connection (`make(tx)`): what it does is its caller's, so it may write.
+    if (known === undefined) return isHandedIn(call) && this.waysIn(call, pools).length > 0 ? "writes" : "none";
     const ways = this.ways(known, call, pools, file);
     return ways.length === 0 ? "none" : this.effectOf(known, ways);
   }
@@ -328,7 +329,7 @@ class PoolReading {
       return { effect: this.chainEffect(known.file, chain), answers: chain.method === "transaction" ? this.answersOf(known.file, callbackOf(chain.first), firstOf(callbackOf(chain.first))) : NO_ANSWERS, text: `${chain.method}${table === undefined ? named : `(${table})`}` };
     }
     const called = this.called(known.file, call);
-    if (called === undefined) return { effect: "none", text: "", answers: NO_ANSWERS };
+    if (called === undefined) return { effect: this.callEffect(known.file, call, pools), text: calleeName(call), answers: NO_ANSWERS };
     const ways = this.ways(called, call, pools, known.file);
     if (ways.length === 0) return { effect: "none", text: "", answers: NO_ANSWERS };
     const effect = this.effectOf(called, ways);
@@ -371,6 +372,16 @@ function firstOf(callback: FunctionNode | undefined): ReadonlySet<string> {
   return new Set(callback?.parameters.slice(0, 1).map((parameter) => parameter.name.getText()));
 }
 
+/** Whether a call runs a function its own function was handed: `make(tx)` inside `change(make)`. */
+function isHandedIn(call: ts.CallExpression): boolean {
+  const callee = bare(call.expression);
+  if (!ts.isIdentifier(callee)) return false;
+  for (let at: ts.Node = call; !ts.isSourceFile(at); at = at.parent) {
+    if (isFunction(at) && at.parameters.some((parameter) => parameter.name.getText() === callee.text)) return true;
+  }
+  return false;
+}
+
 /** Whether a call is the end of its chain: `db.update(…).set(…)` is one piece of work, at its last call. */
 function isOutermost(call: ts.CallExpression): boolean {
   return !(ts.isPropertyAccessExpression(call.parent) && ts.isCallExpression(call.parent.parent) && call.parent.parent.expression === call.parent
@@ -396,8 +407,12 @@ class Follower {
   ) {}
 
   follow(body: ts.ConciseBody): void {
-    if (ts.isBlock(body)) this.statement(body, []);
-    else this.returned?.(body, this.expression(body, []));
+    if (ts.isBlock(body)) {
+      this.statement(body, []);
+      return;
+    }
+    const after = this.expression(body, []);
+    this.returned?.(body, after);
   }
 
   private statements(list: readonly ts.Statement[], state: State): State {

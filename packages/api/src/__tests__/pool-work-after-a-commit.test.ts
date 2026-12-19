@@ -16,6 +16,8 @@ import { poolWorkAfterACommit, sourceUnder, type PoolWorkAfterACommit } from "./
 // fails, and so does an entry that no longer matches. Before adding to it,
 // read the answer on the write's transaction or hand the notice to
 // besideTheRequest; an entry says what the person sees, and why it may stay.
+// A function handed in as an argument and run on a connection is taken to
+// write, as what it does is its caller's.
 //
 // What it cannot see: what a name stands for (it reads syntax, not types), so
 // a pool held under another name than `db` and not handed on as an argument;
@@ -59,6 +61,8 @@ const STANDING: readonly Standing[] = [
 
   // --- Nothing was written where it reads: the walk cannot tell ---
   { file: "services/jobs/store.ts", where: "abandonDeadJob", then: ["execute"], why: "Read only when the update changed no row." },
+  { file: "routes/placed-objects.ts", where: "POST /batch", then: ["loadRevisionChange"], why: "Read only for a save refused as a conflict, which is rolled back." },
+  { file: "routes/public-configs.ts", where: "POST /configurations/:configId/objects/batch", then: ["loadRevisionChange"], why: "As the save above." },
   { file: "services/venue-team-removal.ts", where: "removeVenueTeamMember", then: ["transaction"], why: "Tried again only after a try that removed nobody." },
 
   // --- An operator's or a service's own work, done in steps that each stand; run again, it goes on from where it stopped ---
@@ -67,9 +71,10 @@ const STANDING: readonly Standing[] = [
   { file: "services/dietary-retention.ts", where: "eachLayout", then: ["attempt", "recordAllergyFailure"], why: "One layout at a time." },
   { file: "services/dietary-retention.ts", where: "removeLapsed", then: ["eachLayout", "attempt", "pieceNotesOf"], why: "One kind of note at a time." },
   { file: "services/piece-note-retention.ts", where: "removeLapsedPieceNotes", then: ["transaction", "recordFailure"], why: "One layout at a time." },
-  { file: "services/people-retention.ts", where: "runSteps", then: ["step", "step"], why: "One step of an erasure at a time." },
+  { file: "services/people-retention.ts", where: "runSteps", then: ["step", "candidates", "step"], why: "One step of an erasure at a time." },
   { file: "services/sheet-snapshot.ts", where: "pruneArchivedConfigSnapshots", then: ["pruneSnapshotsForConfig"], why: "One archived layout at a time." },
-  { file: "services/requests.ts", where: "runRequestEscalationPass", then: ["transaction", "update(requests)"], why: "One escalation at a time; the next pass takes those left." },
+  { file: "services/requests.ts", where: "runRequestEscalationPass", then: ["transaction", "sendEscalationEmails", "update(requests)"], why: "One escalation at a time; the next pass takes those left." },
+  { file: "services/requests.ts", where: "sendEscalationEmails", then: ["send"], why: "One administrator's e-mail at a time, in that pass; an e-mail sent is never sent twice." },
   { file: "routes/admin-jobs.ts", where: "POST /selftest", then: ["readJobState", "readJobState"], why: "The operator's self-test waits for its own job to finish; run again, it starts a second." },
   { file: "ws/diary-live.ts", where: "GET /ws/diary", then: ["select(users)", "replayConversation"], why: "Signing a socket in may first link the person's account; refused after it, the socket closes and the page connects again." },
 ];
@@ -116,6 +121,16 @@ describe("the reading itself, on small sources", () => {
   it("names an answer read after a lone write, and after a write inside a function", () => {
     expect(found(`await db.update(things).set({}); const [row] = await db.select().from(things); return { data: row };`)).toEqual(["select(things)"]);
     expect(found(`await note(db, "1"); return { data: await db.select().from(things) };`)).toEqual(["select(things)"]);
+  });
+
+  it("names an answer read after a write made by a function handed in", () => {
+    const places = poolWorkAfterACommit(new Map([["routes/things.ts", `export async function thingRoutes(server: FastifyInstance, opts: { db: Database }): Promise<void> {
+      const { db } = opts;
+      async function change(make: (conn: Connection) => Promise<string>): Promise<unknown> { const id = await db.transaction(async (tx) => make(tx)); return { id, now: await readThings(db) }; }
+      async function readThings(conn: Connection): Promise<unknown> { return conn.select().from(things); }
+      server.post("/", async () => change(async (conn) => { await conn.insert(things).values({}); return "1"; }));
+    }`]]));
+    expect(places.map((place) => `${place.where}: ${place.then}`)).toEqual(["change: readThings"]);
   });
 
   it("passes a notice handed beside the request, and an answer read on the write's own transaction", () => {
