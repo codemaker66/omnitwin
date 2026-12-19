@@ -125,6 +125,34 @@ describe("the furniture list under a finger", () => {
     render(<MemoryRouter><VerticalToolbox /></MemoryRouter>);
     expect(within(screen.getByTestId("mobile-object-sheet")).queryByText(/hold for a moment/u)).toBeNull();
   });
+
+  it("says nothing of the chair brush, which a finger cannot paint, and nothing of dragging", () => {
+    openList();
+    expect(screen.queryByTestId("chair-brush-hint")).toBeNull();
+    // The card that leads to the chairs says what a tap sets down there, and promises no row.
+    expect(screen.getByTestId("catalogue-workflow-cards").textContent).toBe("Chairsone per tapTablesrounds + rowsDresscloth + plates");
+    expect(screen.getByTestId("furniture-panel").textContent).not.toMatch(/drag/iu);
+  });
+
+  it("says the same on a tablet, whose screen is wide and whose pointer is a finger's", () => {
+    media.narrow = false;
+    const row = openList();
+    expect(screen.queryByTestId("chair-brush-hint")).toBeNull();
+    expect(screen.getByTestId("catalogue-workflow-cards").textContent).toBe("Chairsone per tapTablesrounds + rowsDresscloth + plates");
+    expect(screen.getByText("Tap a piece, then tap the floor to set it down.")).toBeTruthy();
+    fireEvent.click(row);
+    expect(screen.getByTestId("mobile-planner-sheet").textContent).toBe("Tap to place 6ft Round TableTap a clear spot in the hall, or hold and drag to choose one.");
+  });
+
+  it("keeps the brush's words for a mouse in a narrow window, which can paint it, and tells it of no hold", () => {
+    media.coarse = false;
+    const row = openList();
+    expect(screen.getByTestId("chair-brush-hint").textContent).toBe("Chair brushDrag straight for a row; diagonally for a block.");
+    expect(screen.getByTestId("catalogue-workflow-cards").textContent).toBe("Rowsdrag chairTablesrounds + rowsDresscloth + plates");
+    expect(screen.getByText("Drag chairs into rows or blocks. Drop cloths and place settings straight onto selected tables.")).toBeTruthy();
+    fireEvent.click(row);
+    expect(screen.getByTestId("mobile-planner-sheet").textContent).toBe("Tap to place 6ft Round TableTap a clear spot in the hall.");
+  });
 });
 
 describe("the furniture list under a mouse", () => {
