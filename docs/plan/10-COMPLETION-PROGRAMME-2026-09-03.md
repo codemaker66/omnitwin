@@ -142,7 +142,7 @@ Gate per item; order per docs/plan/08: Event Cinema (M1 director, M2 trailer, M3
 
 ## 5. Everything the owner supplies, ordered by leverage
 
-1. **RunPod** (today): credits loaded, the API key (received and stored), the SSH public key pasted, a 500 GB network volume (created). `docs/operations/runpod-owner-setup-2026-09-03.md`.
+1. **RunPod** (today): credits ($150 to start), the API key (received and stored), the SSH public key pasted, the 500 GB `omnitwin-foundry` network volume (created, EUR-IS-3). `docs/operations/runpod-owner-setup-2026-09-03.md`.
 2. **Rights and policy** (this week): sign the rights record; choose the dispatch policy; accept or park D-006a; a written spend cap.
 3. **The platform hour** (this week): Clerk verify and one production session; Sentry EU; an uptime monitor; Resend domain records; the Neon restore drill; rotate the R2 tile token and the Google OAuth secret; confirm the hallkeeper user or an enquiry fallback address; confirm the production venue slug.
 4. **Merges** (this week): authorise the Codex lane merge with renumbering, the slice-3 cherry-picks, and the Arrival merge.

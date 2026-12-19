@@ -1,6 +1,6 @@
 # The first Grand Hall training run: why it failed, and what a real run needs
 
-**For:** the Foundry programme (T-502's first run) · **Written:** 2026-09-04, 01:00–03:00 BST · **Pod:** an H100 80 GB ($3.49/h, stopped at the end) · **Dataset:** hall-t502 (41,737 images: 7,178 undistorted pinholes at 4000×3000 and 34,559 virtual pinhole views at 1400×1400 rendered from the two fisheyes; 2,477,228 triangulated points; `images_2` a uniform half)
+**For:** the Foundry programme (T-502's first run) · **Written:** 2026-09-04, 01:00–03:00 BST · **Pod:** trmciz4jo6yf6m (H100 80 GB, $3.49/h, stopped at the end) · **Dataset:** hall-t502 (41,737 images: 7,178 undistorted pinholes at 4000×3000 and 34,559 virtual pinhole views at 1400×1400 rendered from the two fisheyes; 2,477,228 triangulated points; `images_2` a uniform half)
 
 ## 1. What happened
 
