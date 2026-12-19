@@ -95,6 +95,16 @@ try {
       meets, keyCovered: key === null ? null : covered(key), keyBox: key === null ? null : { w: Math.round(key.getBoundingClientRect().width), h: Math.round(key.getBoundingClientRect().height) },
       deckKeysCovered: deckKeys.map((one) => `${one.getAttribute("aria-label") ?? (one.textContent ?? "").trim()}:${String(covered(one))}`).filter((one) => !one.endsWith(":0")), window: { w: innerWidth, h: innerHeight } };
   }) : null;
+  // The command deck's own keys, in either build: which have something else on top at any of five points across, and what.
+  row.deck = await page.evaluate(() => {
+    const AROUND = { viewBar: ".reference-layer-controls", leftColumn: ".reference-left-dock", rightColumn: ".reference-inspector-dock, .lens-panel, .reference-view-switch, [data-testid=save-send-panel]", line: ".placement-notice" };
+    const by = (hit) => hit === null ? "nothing" : (Object.entries(AROUND).find(([, selector]) => hit.closest(selector) !== null)?.[0] ?? "other");
+    return [...document.querySelectorAll(".planner-command-deck button")].filter((one) => one.getBoundingClientRect().width > 0).map((one) => {
+      const b = one.getBoundingClientRect();
+      const over = [0.1, 0.3, 0.5, 0.7, 0.9].map((share) => document.elementFromPoint(b.left + b.width * share, b.top + b.height / 2)).filter((hit) => hit === null || (hit !== one && !one.contains(hit))).map(by);
+      return over.length === 0 ? null : `${(one.getAttribute("aria-label") ?? (one.textContent ?? "").trim()).replace(/^Undo .*/u, "Undo")}:${String(over.length)}:${[...new Set(over)].sort().join("+")}`;
+    }).filter((one) => one !== null);
+  });
   await shot("removed");
 
   // The way back.
@@ -113,6 +123,41 @@ try {
   await shot("back");
   row.savedBackMs = await until("the plan is whole again on the server", async () => held() === row.before, 15000);
   row.after = held();
+
+  // The 2D plan mounts a line of its own. The same slip there: what is said, and where the key stands among the plan's
+  // own controls. A failure here is written down and does not fail the journey above.
+  if (!run.touch) {
+    try {
+      await page.getByRole("button", { name: "2D", exact: true }).click();
+      await page.locator("g.bp-furn").first().waitFor({ state: "visible", timeout: 30000 });
+      await page.waitForTimeout(1200);
+      const drawn = await page.locator("g.bp-furn").count();
+      await page.locator("g.bp-furn").first().click();
+      await page.waitForTimeout(500);
+      await page.keyboard.press("Delete");
+      await page.waitForTimeout(700);
+      row.flat = { drawn, heldAfterDelete: held(), says: await line.count() > 0 ? await line.evaluate((node) => {
+        const box = node.getBoundingClientRect();
+        const key = node.querySelector("button");
+        const keyBox = key?.getBoundingClientRect() ?? null;
+        const covered = key === null || keyBox === null ? null : [0.1, 0.3, 0.5, 0.7, 0.9].filter((share) => { const hit = document.elementFromPoint(keyBox.left + keyBox.width * share, keyBox.top + keyBox.height / 2); return hit === null || (hit !== key && !key.contains(hit)); }).length;
+        // What else a person could press or read where the line stands: anything pressable whose box meets the line's.
+        const under = [...document.querySelectorAll("button, a[href], input, select, [role=button], [role=slider]")].filter((one) => !node.contains(one)).filter((one) => { const b = one.getBoundingClientRect(); return b.width > 0 && b.height > 0 && b.left < box.right - 0.5 && b.right > box.left + 0.5 && b.top < box.bottom - 0.5 && b.bottom > box.top + 0.5; }).map((one) => (one.getAttribute("aria-label") ?? one.textContent ?? one.tagName).trim().slice(0, 40));
+        return { words: (node.querySelector("span") ?? node).textContent, undoBeside: key !== null, box: { x: Math.round(box.left), y: Math.round(box.top), w: Math.round(box.width), h: Math.round(box.height) }, keyCovered: covered, under, insideTheWindow: box.left >= 0 && box.top >= 0 && box.right <= innerWidth && box.bottom <= innerHeight };
+      }) : null };
+      await shot("flat-removed");
+      if (await beside.count() > 0) {
+        await beside.click({ timeout: 8000 });
+        row.flat.backMs = await until("the plan is whole again after the 2D removal", async () => held() === row.before, 15000).catch(() => null);
+        row.flat.lineGone = await line.count() === 0;
+      }
+      row.flat.heldAtTheEnd = held();
+      await shot("flat-back");
+    } catch (error) {
+      row.flatFailure = String(error?.message ?? error).slice(0, 400);
+      await shot("flat-failure");
+    }
+  }
 } catch (error) {
   row.failure = String(error?.stack ?? error).slice(0, 900);
   await shot("failure");

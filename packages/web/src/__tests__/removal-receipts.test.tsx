@@ -8,6 +8,7 @@ import { EditorBridge, __resetEditorBridgeMountCountForTests } from "../componen
 import { PlacementNotice } from "../components/editor/PlacementNotice.js";
 import { PlannerCommandDeck } from "../components/editor/PlannerCommandDeck.js";
 import { VerticalToolbox } from "../components/editor/VerticalToolbox.js";
+import { SelectedFurnitureInspector } from "../components/editor/cockpit/SelectedFurnitureInspector.js";
 import { useRemovalReceipts } from "../components/editor/use-removal-receipts.js";
 import { GRAND_HALL_RENDER_DIMENSIONS, toRealWorld } from "../constants/scale.js";
 import { getCatalogueItemBySlug } from "../lib/catalogue.js";
@@ -23,10 +24,10 @@ import { useSelectionStore } from "../stores/selection-store.js";
 
 // ---------------------------------------------------------------------------
 // Removing furniture says what went, with Undo beside it, whichever control
-// removed it. It went without a word: on a phone the bar's Delete, a finger's
-// width from Rotate, took a table and its ten chairs away, and Undo was folded
-// away under More. The real controls run, through the real stores and the
-// scene bridge; only the network is replaced.
+// removed it. On a phone the bar's Delete stands a finger's width from Rotate
+// and takes a table with its ten chairs, and Undo is folded away under More.
+// The real controls run, through the real stores and the scene bridge; only
+// the network is replaced.
 // ---------------------------------------------------------------------------
 
 const media = vi.hoisted(() => ({ narrow: false, coarse: false }));
@@ -117,6 +118,7 @@ describe("removing furniture", () => {
   const WAYS: readonly { readonly way: string; readonly phone?: true; readonly mount: ReactNode; readonly press: () => void }[] = [
     { way: "the command deck's Delete", mount: <PlannerCommandDeck />, press: () => { fireEvent.click(screen.getByTestId("planner-command-action-delete")); } },
     { way: "the Delete on a phone's bar", phone: true, mount: <VerticalToolbox />, press: () => { fireEvent.click(screen.getByRole("button", { name: "Delete" })); } },
+    { way: "the inspector's Remove", mount: <SelectedFurnitureInspector />, press: () => { fireEvent.click(screen.getByRole("button", { name: /^Remove / })); } },
   ];
 
   it.each(WAYS)("says what went after $way, and its Undo brings the table and all its chairs back", async ({ phone, mount, press }) => {
@@ -167,11 +169,36 @@ describe("removing furniture", () => {
     expect(left).not.toContain(first?.[0]?.id);
   });
 
-  it("says nothing when nothing was chosen", async () => {
-    render(<Planner><PlannerCommandDeck /></Planner>);
-    await openPlan(1);
-    act(() => { usePlacementStore.getState().removeItems(new Set()); });
-    expect(screen.queryByTestId("placement-notice")).toBeNull();
+  it("takes the line away when the table is brought back another way, as Ctrl and Z bring it", async () => {
+    const release = registerKeyBindings(selectionKeyBindings({ invalidate: () => undefined, cancelGesture: () => undefined, screenUp: () => ({ x: 0, z: -1 }) }));
+    try {
+      render(<Planner />);
+      const [first] = await openPlan(2);
+      const before = placed();
+      choose(first?.[0]);
+      pressDelete();
+      expect(line()).toBe("Removed Table 1 and 10 chairs");
+
+      act(() => { useEditorStore.getState().undo(); });
+
+      expect(placed()).toEqual(before);
+      expect(screen.queryByTestId("placement-notice")).toBeNull();
+    } finally {
+      release();
+    }
+  });
+
+  it("says nothing when Delete is pressed with nothing chosen", async () => {
+    const release = registerKeyBindings(selectionKeyBindings({ invalidate: () => undefined, cancelGesture: () => undefined, screenUp: () => ({ x: 0, z: -1 }) }));
+    try {
+      render(<Planner />);
+      await openPlan(1);
+      pressDelete();
+      expect(placed()).toHaveLength(11);
+      expect(screen.queryByTestId("placement-notice")).toBeNull();
+    } finally {
+      release();
+    }
   });
 
   // A piece the catalogue does not know has no name to be told of (lib/pieces-label counts only what it can name).

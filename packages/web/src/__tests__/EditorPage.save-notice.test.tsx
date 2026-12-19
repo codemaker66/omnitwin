@@ -100,7 +100,7 @@ afterEach(() => {
   useEditorStore.getState().reset();
 });
 
-it("says what was removed, in today's planner, whichever control removed it", async () => {
+it("listens for removals in today's planner: one made through the store is said, as a receipt", async () => {
   useEditorStore.setState({ isDirty: false, objects: [], baseObjects: [] });
   render(
     <MemoryRouter initialEntries={["/plan/cfg-1"]}>
@@ -108,12 +108,15 @@ it("says what was removed, in today's planner, whichever control removed it", as
     </MemoryRouter>,
   );
   await waitFor(() => { expect(screen.getByTestId("planner-cockpit")).toBeTruthy(); });
-  act(() => {
-    usePlacementStore.setState({ placedItems: createTableGroup(ROUND, 0, 0, 0, 10) });
-    usePlacementStore.getState().removeItems(new Set(usePlacementStore.getState().placedItems.map((piece) => piece.id)));
-  });
-  expect(usePlacementNoticeStore.getState().notice).toMatchObject({ text: "Removed 1 round table and 10 chairs", undo: true });
-  usePlacementNoticeStore.getState().dismiss();
+  try {
+    act(() => {
+      usePlacementStore.setState({ placedItems: createTableGroup(ROUND, 0, 0, 0, 10) });
+      usePlacementStore.getState().removeItems(new Set(usePlacementStore.getState().placedItems.map((piece) => piece.id)));
+    });
+    expect(usePlacementNoticeStore.getState().notice).toMatchObject({ text: "Removed 1 round table and 10 chairs", undo: true });
+  } finally {
+    usePlacementNoticeStore.getState().dismiss();
+  }
 });
 
 describe("the page's notice of a save refused over a held note", () => {

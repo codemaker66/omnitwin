@@ -63,22 +63,24 @@
   text-align: left;
 }
 
+/* The house's one accent marks it as the thing to press, as it marks the command deck's own leading keys. */
 .placement-notice__undo {
   flex: none;
   min-width: 64px;
   min-height: 44px;
   padding: 0 14px;
-  border: 1px solid var(--house-hairline-hover, rgba(245, 240, 232, 0.12));
+  border: 1px solid rgba(201, 138, 91, 0.42);
   border-radius: 9px;
-  background: transparent;
-  color: var(--house-text-1, #f4efe6);
+  background: rgba(201, 138, 91, 0.1);
+  color: var(--house-accent-copper-bright, #dca475);
   font: 600 14px/1.2 var(--house-sans, "Inter", system-ui, sans-serif);
   cursor: pointer;
   pointer-events: auto;
 }
 
-.placement-notice__undo:hover { background: rgba(245, 240, 232, 0.08); }
-.placement-notice__undo:focus-visible { outline: 2px solid #c98a5b; outline-offset: 2px; }
+.placement-notice__undo:hover { background: rgba(201, 138, 91, 0.18); }
+.placement-notice__undo:active { background: rgba(201, 138, 91, 0.28); }
+.placement-notice__undo:focus-visible { outline: 2px solid var(--house-accent-copper, #c98a5b); outline-offset: 2px; }
 .placement-notice__undo:disabled { opacity: 0.6; cursor: default; }
 
 @media (prefers-reduced-motion: reduce) {

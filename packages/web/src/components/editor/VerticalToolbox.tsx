@@ -26,7 +26,7 @@ import { useToolStore } from "../../stores/tool-store.js";
 import { useCockpitStore } from "../../stores/cockpit-store.js";
 import type { PlannerTool } from "../../lib/planner-tools.js";
 import { useEscapeLayer } from "../../lib/planner-keys.js";
-import { putDownPieceInHand, removeSelection } from "../../lib/planner-keymap.js";
+import { putDownPieceInHand } from "../../lib/planner-keymap.js";
 import { useLensRail, useShownLens } from "../../lib/use-lens-rail.js";
 import { ReferenceSceneSettings } from "./cockpit/ReferenceSceneSettings.js";
 import { HallViewSheetControls } from "./cockpit/CanvasLayerControls.js";
@@ -1889,7 +1889,9 @@ export function VerticalToolbox({ compactDesktop = false, phoneNotices }: Vertic
   }, []);
 
   const handleDeleteSelected = useCallback(() => {
-    removeSelection();
+    const ids = useSelectionStore.getState().selectedIds;
+    usePlacementStore.getState().removeItems(ids);
+    useSelectionStore.getState().clearSelection();
     setTool("select");
   }, [setTool]);
 

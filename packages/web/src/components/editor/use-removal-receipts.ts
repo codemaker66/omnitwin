@@ -5,8 +5,8 @@ import { subscribeFurnitureRemoved } from "../../stores/placement-store.js";
 // ---------------------------------------------------------------------------
 // Taking furniture away says what went, with Undo beside it (PlacementNotice),
 // whichever control took it: the keys, the phone's bar, the command deck or the
-// inspector. It used to go without a word, a table with all its chairs, and a
-// phone folds Undo away under More.
+// inspector. A table goes with all its chairs, and a phone folds Undo away
+// under More, so the way back stands beside the words.
 //
 // Mounted once, by today's planner. The chrome with a store to put things back
 // in says it in its own words (planner-chrome/put-back.ts).

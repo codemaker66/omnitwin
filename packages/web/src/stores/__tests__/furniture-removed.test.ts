@@ -75,4 +75,12 @@ describe("piecesLabel (lib/pieces-label), the receipt's words", () => {
     expect(piecesLabel([createPlacedItem(stage.id, 0, 0, 0)])).toBe(stage.name);
     expect(piecesLabel([...tableThree(), createPlacedItem(stage.id, 6, 0, 0)])).toBe("Table 3, 10 chairs and 1 other piece");
   });
+
+  it("calls pieces \"other\" only beside tables or chairs: several on their own are pieces", () => {
+    const stage = getCatalogueItemBySlug("platform");
+    if (stage === undefined) throw new Error("No platform in the catalogue");
+    const three = [0, 2, 4].map((x) => createPlacedItem(stage.id, x, 0, 0));
+    expect(piecesLabel(three)).toBe("3 pieces");
+    expect(piecesLabel([...createTableGroup(ROUND, 8, 0, 0, 10), ...three])).toBe("1 round table, 10 chairs and 3 other pieces");
+  });
 });

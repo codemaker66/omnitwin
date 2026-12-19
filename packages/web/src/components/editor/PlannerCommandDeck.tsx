@@ -37,7 +37,6 @@ import { sceneFurniturePlacements } from "../../lib/table-dressing.js";
 import { countLabel } from "../../lib/count-label.js";
 import { canLayOut } from "../../lib/auto-fill.js";
 import { plannerFeatureEnabled } from "../../lib/planner-features.js";
-import { removeSelection } from "../../lib/planner-keymap.js";
 import { layOutStyleFor } from "../../lib/event-kind-record.js";
 import { usePlannerEventStore } from "../../stores/planner-event-store.js";
 
@@ -327,7 +326,10 @@ export const PlannerCommandDeck = memo(function PlannerCommandDeck({ compact = f
           ariaLabel: "Delete selected furniture",
           tone: "danger",
           icon: <Trash2 size={16} aria-hidden="true" />,
-          onClick: () => { removeSelection(); },
+          onClick: () => {
+            usePlacementStore.getState().removeItems(selectedIdSet);
+            useSelectionStore.getState().clearSelection();
+          },
         },
       ];
 

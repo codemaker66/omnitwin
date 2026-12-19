@@ -11,16 +11,16 @@
   "to": "  cursor: pointer;\n}",
   "grep": "a table removed on a desk is told of clear of the planner"
  },
- "receipt-left-over-the-deck": {
-  "file": "packages/web/src/components/editor/cockpit/ReferenceViewer.css",
-  "from": "body:has(.cockpit-shell.reference-viewer) .placement-notice:not(.is-mobile):has(.placement-notice__undo) { bottom: 206px; }\n",
-  "to": "",
-  "grep": "a table removed on a desk is told of clear of the planner"
- },
  "undo-key-smaller-than-a-finger": {
   "file": "packages/web/src/components/editor/PlacementNotice.css",
   "from": "  min-width: 64px;\n  min-height: 44px;\n",
   "to": "  min-width: 64px;\n  min-height: 28px;\n",
+  "grep": "a table removed on a phone is told of above the bar"
+ },
+ "key-under-the-words": {
+  "file": "packages/web/src/components/editor/PlacementNotice.css",
+  "from": ".placement-notice__line.has-undo {\n  display: flex;\n",
+  "to": ".placement-notice__line.has-undo {\n",
   "grep": "a table removed on a phone is told of above the bar"
  },
  "no-undo-beside-it-in-a-browser": {
@@ -37,8 +37,26 @@
  },
  "undo-takes-nothing-back": {
   "file": "packages/web/src/components/editor/PlacementNotice.tsx",
-  "from": "useEditorStore.getState().undo(); dismiss(notice.id);",
-  "to": "dismiss(notice.id);",
+  "from": "      onClick={() => { useEditorStore.getState().undo(); }}>",
+  "to": "      onClick={() => undefined}>",
   "grep": "a table removed on a phone is told of above the bar"
+ },
+ "receipt-left-over-the-deck": {
+  "file": "packages/web/src/components/editor/PlacementNotice.tsx",
+  "from": "      if (lift > 0) node.style.marginBottom = `${String(lift)}px`;\n",
+  "to": "",
+  "grep": "a table removed on a desk is told of clear of the planner"
+ },
+ "under-the-side-columns": {
+  "file": "packages/web/src/components/editor/PlacementNotice.tsx",
+  "from": "      if (width < own.width) node.style.maxWidth = `${String(Math.max(width, 0))}px`;\n",
+  "to": "",
+  "grep": "a table removed on a desk is told of clear of the planner"
+ },
+ "keyboard-left-on-the-bare-page-in-a-browser": {
+  "file": "packages/web/src/components/editor/PlacementNotice.tsx",
+  "from": "    return () => { if (leaving !== null && leaving === document.activeElement) handKeyboardOn(afterTheReceipt); };",
+  "to": "    return () => undefined;",
+  "grep": "a table removed on a desk is told of clear of the planner"
  }
 }

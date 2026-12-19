@@ -118,9 +118,6 @@
 .reference-layer-controls { position: absolute; bottom: 154px; left: 50%; transform: translateX(-50%); z-index: 24; border: 1px solid var(--cockpit-hairline); border-radius: 6px; background: rgba(20, 19, 17, .92); padding: 3px; }
 .reference-layer-controls .cockpit-layer-btn { padding: 7px 10px; font-size: 11px; font-weight: 450; background: transparent; border: 0; color: #c6c0b5; box-shadow: none; }
 .reference-layer-controls .cockpit-layer-btn.is-active { color: #dca475; background: rgba(201, 138, 91, .11); }
-/* A line that carries a key (a removal's Undo) stands above this bar. Where the planner's other lines go it would lie
-   over the command deck, its key over the deck's own. */
-body:has(.cockpit-shell.reference-viewer) .placement-notice:not(.is-mobile):has(.placement-notice__undo) { bottom: 206px; }
 .reference-viewer > .cockpit-bottom {
   position: absolute; bottom: 14px; left: 12px; right: 14px; width: auto; height: 292px;
   margin: 0; border-radius: 7px; border: 1px solid var(--cockpit-hairline); background: rgba(20, 19, 17, .95);
@@ -139,7 +136,6 @@ body:has(.cockpit-shell.reference-viewer) .placement-notice:not(.is-mobile):has(
 .reference-viewer:has(> .cockpit-bottom:not(.is-collapsed)) .reference-left-dock { bottom: 326px; }
 .reference-viewer:has(> .cockpit-bottom:not(.is-collapsed)) > :is(.reference-inspector-dock, .cockpit-panel, .lens-panel, .cockpit-truth) { bottom: 390px; }
 .reference-viewer:has(> .cockpit-bottom:not(.is-collapsed)) .reference-layer-controls { bottom: 376px; }
-body:has(.reference-viewer > .cockpit-bottom:not(.is-collapsed)) .placement-notice:not(.is-mobile):has(.placement-notice__undo) { bottom: 428px; }
 .reference-viewer:has(> .cockpit-bottom:not(.is-collapsed)) .planner-command-deck.is-reference-compact { bottom: 326px; }
 .reference-viewer .room-resolve-caption { top: auto; bottom: 211px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 9px; color: #e7d2a7; font: 400 12px/1.5 "Inter", sans-serif; }
 .reference-viewer .cockpit-preview-lock { padding: 18px; box-sizing: border-box; }
