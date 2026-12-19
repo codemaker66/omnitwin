@@ -59,11 +59,21 @@ export interface PriceCalculationInput {
  */
 export const ESTIMATE_CURRENCY: string = SUPPORTED_CURRENCIES[0];
 
-/** Full price calculation result. */
+/**
+ * Full price calculation result. A day or month uplift belongs to the one
+ * rate that carries it, as on the proposal's price list: it raises that
+ * rate's line and no other.
+ */
 export interface PriceResult {
+  /** One line for each rate charged, at what it costs on the event's date,
+   *  its own uplift included. The lines add up to the total. */
   readonly lineItems: readonly LineItem[];
+  /** What the rates come to before any day or month uplift. */
   readonly subtotal: number;
+  /** Each uplift applied, named for the one rate it raises
+   *  ("Hall hire: saturday surcharge"). */
   readonly modifiers: readonly Modifier[];
+  /** The lines added up. */
   readonly total: number;
   /** Always ESTIMATE_CURRENCY: every line, the subtotal and the total. */
   readonly currency: string;
@@ -198,6 +208,94 @@ export function applicableRules(
 }
 
 // ---------------------------------------------------------------------------
+// Uplifts. A rate may carry an adjustment for a day of the week or a month.
+// It is that rate's own: it changes the rate's unit price, which is rounded
+// to the penny before it is multiplied by the guests or the hours. This is
+// the arithmetic of the proposal's price list (web proposals/
+// price-list-format.ts, adjust), so a rate costs the same on the estimate as
+// on the quote line made from it. fixtures/price-parity-cases.json is the
+// table both are tested against.
+// ---------------------------------------------------------------------------
+
+interface Uplift {
+  /** The day's and the month's multipliers multiplied together. */
+  readonly factor: number;
+  /** Each one applied, named for the rate; none when the rate has none for the date. */
+  readonly applied: readonly Modifier[];
+}
+
+function upliftOn(rule: PricingRuleInput, dayOfWeek: string, month: string): Uplift {
+  const applied: Modifier[] = [];
+  let factor = 1;
+  const day = rule.dayOfWeekModifiers?.[dayOfWeek];
+  if (day !== undefined && day !== 1) {
+    factor *= day;
+    applied.push({ name: `${rule.name}: ${dayOfWeek} surcharge`, multiplier: day });
+  }
+  const season = rule.seasonalModifiers?.[month];
+  if (season !== undefined && season !== 1) {
+    factor *= season;
+    applied.push({ name: `${rule.name}: ${month} seasonal`, multiplier: season });
+  }
+  return { factor, applied };
+}
+
+/** How one rate charges: its unit price before any uplift, what a unit price
+ *  comes to for the event, and the words for the line. */
+interface Charge {
+  readonly unitMinor: Minor;
+  readonly lineOf: (unitMinor: Minor) => Minor;
+  readonly words: (unitMinor: Minor) => string;
+}
+
+/** A tier's price in whole pence, read as the price list reads it (to two
+ *  decimal places first), so a tier held with a fraction of a penny costs
+ *  the same on both. */
+function tierMinor(amount: number): Minor {
+  return poundsToMinor(Number(amount.toFixed(2)));
+}
+
+function chargeOf(rule: PricingRuleInput, hours: number, guestCount: number): Charge | null {
+  switch (rule.type) {
+    case "flat_rate":
+      return { unitMinor: poundsToMinor(rule.amount), lineOf: (unitMinor) => unitMinor, words: () => "Flat rate" };
+
+    case "per_hour": {
+      const billableHours = Math.max(hours, rule.minHours ?? 0);
+      return {
+        unitMinor: poundsToMinor(rule.amount),
+        // Whole hours are exact; a part hour rounds the line once to pence.
+        lineOf: (unitMinor) => scaleMinor(unitMinor, billableHours),
+        words: (unitMinor) => `${String(billableHours)}h × £${String(minorToMajor(unitMinor))}/h`,
+      };
+    }
+
+    case "per_head": {
+      const billableGuests = Math.max(guestCount, rule.minGuests ?? 0);
+      return {
+        unitMinor: poundsToMinor(rule.amount),
+        // Integer guest count → exact, no rounding.
+        lineOf: (unitMinor) => multiplyMinor(unitMinor, billableGuests),
+        words: (unitMinor) => `${String(billableGuests)} guests × £${String(minorToMajor(unitMinor))}/head`,
+      };
+    }
+
+    case "tiered": {
+      if (rule.tiers === null || rule.tiers.length === 0) return null;
+      const sorted = [...rule.tiers].sort((a, b) => a.upTo - b.upTo);
+      // The first tier the guests fit, else the highest.
+      const matched = sorted.find((tier) => guestCount <= tier.upTo) ?? sorted[sorted.length - 1];
+      if (matched === undefined) return null;
+      return {
+        unitMinor: tierMinor(matched.amount),
+        lineOf: (unitMinor) => unitMinor,
+        words: () => `Tiered (up to ${String(matched.upTo)} guests)`,
+      };
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Main calculator
 // ---------------------------------------------------------------------------
 
@@ -212,11 +310,12 @@ export function calculatePrice(input: PriceCalculationInput): PriceResult {
   const month = getMonth(eventDate);
 
   const lineItems: LineItem[] = [];
-  // Line-item amounts are accumulated in exact integer minor units (pence), so
-  // the subtotal and total never drift the way a float `+=` over major-unit
+  const modifiers: Modifier[] = [];
+  // Amounts are accumulated in exact integer minor units (pence), so the
+  // subtotal and total never drift the way a float `+=` over major-unit
   // numbers would. The single major-unit conversion happens at the boundary.
-  const itemMinors: Minor[] = [];
-  const modifierMap = new Map<string, number>();
+  const beforeUpliftMinors: Minor[] = [];
+  const chargedMinors: Minor[] = [];
   const otherCurrencyRates: OtherCurrencyRate[] = [];
 
   const inScope = rules.filter((rule) => isRuleValidForDate(rule, eventDate) && isRuleForSpace(rule, spaceId));
@@ -234,88 +333,29 @@ export function calculatePrice(input: PriceCalculationInput): PriceResult {
       continue;
     }
 
-    let amountMinor: Minor = 0;
-    let description = "";
+    const charge = chargeOf(rule, hours, guestCount);
+    if (charge === null) continue;
+    const beforeUpliftMinor = charge.lineOf(charge.unitMinor);
+    // A rate that comes to nothing earns no line, and so no uplift.
+    if (beforeUpliftMinor <= 0) continue;
 
-    switch (rule.type) {
-      case "flat_rate":
-        amountMinor = poundsToMinor(rule.amount);
-        description = "Flat rate";
-        break;
+    // The rate's own uplift, on its unit price, rounded once to the penny:
+    // the unit price times (day × month), as the price list works it.
+    const uplift = upliftOn(rule, dayOfWeek, month);
+    const unitMinor = uplift.applied.length === 0 ? charge.unitMinor : scaleMinor(charge.unitMinor, uplift.factor);
+    const chargedMinor = charge.lineOf(unitMinor);
 
-      case "per_hour": {
-        const billableHours = Math.max(hours, rule.minHours ?? 0);
-        // Fractional hours → scale the per-hour rate and round once to pence.
-        amountMinor = scaleMinor(poundsToMinor(rule.amount), billableHours);
-        description = `${String(billableHours)}h × £${String(rule.amount)}/h`;
-        break;
-      }
-
-      case "per_head": {
-        const billableGuests = Math.max(guestCount, rule.minGuests ?? 0);
-        // Integer guest count → exact, no rounding.
-        amountMinor = multiplyMinor(poundsToMinor(rule.amount), billableGuests);
-        description = `${String(billableGuests)} guests × £${String(rule.amount)}/head`;
-        break;
-      }
-
-      case "tiered": {
-        if (rule.tiers !== null && rule.tiers.length > 0) {
-          const sorted = [...rule.tiers].sort((a, b) => a.upTo - b.upTo);
-          let matched = sorted[sorted.length - 1];
-          for (const tier of sorted) {
-            if (guestCount <= tier.upTo) {
-              matched = tier;
-              break;
-            }
-          }
-          amountMinor = poundsToMinor(matched?.amount ?? 0);
-          description = `Tiered (up to ${String(matched?.upTo ?? 0)} guests)`;
-        }
-        break;
-      }
-    }
-
-    if (amountMinor > 0) {
-      lineItems.push({ ruleName: rule.name, description, amount: minorToMajor(amountMinor) });
-      itemMinors.push(amountMinor);
-    }
-
-    // Collect modifiers from this rule
-    if (rule.dayOfWeekModifiers !== null && dayOfWeek in rule.dayOfWeekModifiers) {
-      const mod = rule.dayOfWeekModifiers[dayOfWeek];
-      if (mod !== undefined && mod !== 1) {
-        const key = `${dayOfWeek} surcharge`;
-        modifierMap.set(key, mod);
-      }
-    }
-
-    if (rule.seasonalModifiers !== null && month in rule.seasonalModifiers) {
-      const mod = rule.seasonalModifiers[month];
-      if (mod !== undefined && mod !== 1) {
-        const key = `${month} seasonal`;
-        modifierMap.set(key, mod);
-      }
-    }
+    lineItems.push({ ruleName: rule.name, description: charge.words(unitMinor), amount: minorToMajor(chargedMinor) });
+    modifiers.push(...uplift.applied);
+    beforeUpliftMinors.push(beforeUpliftMinor);
+    chargedMinors.push(chargedMinor);
   }
-
-  const subtotalMinor = sumMinor(itemMinors);
-
-  const modifiers: Modifier[] = [];
-  let totalMultiplier = 1;
-  for (const [name, multiplier] of modifierMap) {
-    modifiers.push({ name, multiplier });
-    totalMultiplier *= multiplier;
-  }
-
-  // Apply the combined modifier to the exact subtotal and round once to pence.
-  const totalMinor = scaleMinor(subtotalMinor, totalMultiplier);
 
   return {
     lineItems,
-    subtotal: minorToMajor(subtotalMinor),
+    subtotal: minorToMajor(sumMinor(beforeUpliftMinors)),
     modifiers,
-    total: minorToMajor(totalMinor),
+    total: minorToMajor(sumMinor(chargedMinors)),
     currency: ESTIMATE_CURRENCY,
     otherCurrencyRates,
   };
