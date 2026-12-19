@@ -27,9 +27,21 @@ async function read(shot, section) {
   };
 }
 
+/** Drawn in software, the room shows a new choice some time after the panel does: it is given until it has drawn since the
+ *  last click or tap, and then nothing has moved for three seconds (which is also time enough for the save). */
+async function drawn(shot) {
+  const ok = await shot.page.waitForFunction(() => {
+    const clicks = window.__qol.inputs.filter((one) => one.type === "pointerdown");
+    return window.__qol.draws.some((at) => at > clicks[clicks.length - 1].at);
+  }, null, { timeout: 20000, polling: 250 }).then(() => true, () => false);
+  const still = await shot.run.settle(3000, 30000);
+  if (!ok || !still) console.log(`    the room: drawn since the last click ${String(ok)}, at rest ${String(still)}`);
+}
+
 /** One frame with the foot of the fields in view, and one more with the chair style where it did not fit. */
 async function fields(shot, name, panel, section, facts) {
-  await section.evaluate((node) => { node.scrollIntoView({ block: "end" }); });
+  await drawn(shot);
+  await panel.evaluate((node) => { node.scrollTop = node.scrollHeight; });
   await shot.take(name, { panel, facts: { ...facts, ...await read(shot, section) } });
   const chair = section.getByLabel("Chair style");
   const [inside, field] = [await panel.boundingBox(), await chair.boundingBox()];
@@ -113,6 +125,7 @@ await photograph(async (session) => {
       throw new Error(`no such table was found in ${String(tapped.length)} taps`);
     };
     const first = await find(async () => true);
+    await drawn(shot);
     await shot.take("note-390x844-0-table-chosen", { panel, facts: { taps: first.taps } });
     await typeWords(page, section);
     await fields(shot, "note-390x844-1-typed", panel, section, {});
