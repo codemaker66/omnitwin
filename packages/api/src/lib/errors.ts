@@ -41,15 +41,8 @@ export type ApiErrorCode =
   | "SNAPSHOT_CONFLICT"          // Concurrent-submit race
   | "ALREADY_CLAIMED"            // Public-preview claim collision
   | "RATE_LIMITED"               // Too many requests
-  | "DB_UNREACHABLE"             // No database connection (health probe; a request whose connection was not made in time)
-  | "DB_POOL_FULL"               // Every database connection in use and none came free in time (503)
+  | "DB_UNREACHABLE"             // Health-probe specific
   | "INTERNAL_ERROR";            // Last-resort fallback
-
-/**
- * What a request refused for want of a database connection is told (503 DB_POOL_FULL or DB_UNREACHABLE). Some
- * screens print it after their own words ("Couldn’t record …: "); the planner says its own "did not reach".
- */
-export const NO_CONNECTION_REFUSAL = "Venviewer is too busy to do this just now. Try again in a moment.";
 
 export interface ApiErrorBody<C extends ApiErrorCode = ApiErrorCode> {
   readonly error: string;
