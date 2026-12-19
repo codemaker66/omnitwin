@@ -34,10 +34,13 @@ export async function withBaseCommit<T>(
   }
 }
 
-/** The commit `refs/heads/master` points at, read with `git ls-remote`: no repository is needed and nothing is written. */
-export async function remoteMasterSha(repoUrl: string): Promise<string> {
-  const listing = await git(tmpdir(), ["ls-remote", repoUrl, "refs/heads/master"]);
+/**
+ * The commit `refs/heads/<branch>` (master unless the night shift's settings name another) points at, read with
+ * `git ls-remote`: no repository is needed and nothing is written.
+ */
+export async function remoteMasterSha(repoUrl: string, branch = "master"): Promise<string> {
+  const listing = await git(tmpdir(), ["ls-remote", repoUrl, `refs/heads/${branch}`]);
   const sha = listing.split(/\s+/u)[0] ?? "";
-  if (!/^[0-9a-f]{40}$/u.test(sha)) throw new Error("could not read master's commit from the repository");
+  if (!/^[0-9a-f]{40}$/u.test(sha)) throw new Error(`could not read ${branch}'s commit from the repository`);
   return sha;
 }
