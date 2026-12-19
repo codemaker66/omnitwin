@@ -2,11 +2,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { useState, type ReactElement } from "react";
 import { createMemoryRouter, Link, RouterProvider } from "react-router-dom";
-import { emptyEventInstructions, type EventInstructions } from "@omnitwin/types";
+import { DIETARY_MEMORY_CONSENT, emptyEventInstructions, type EventInstructions, type RememberedDietaryNote } from "@omnitwin/types";
 import { EventDetailsPanel } from "../EventDetailsPanel.js";
 import { useEditorStore } from "../../../stores/editor-store.js";
 import { useActionLogStore } from "../../../stores/action-log-store.js";
-import { useAuthStore } from "../../../stores/auth-store.js";
+import { useAuthStore, type AuthUser } from "../../../stores/auth-store.js";
 import { useLayoutTimelinePreviewStore } from "../../../stores/layout-timeline-preview-store.js";
 
 // T-886: the browser's Back, a phone's back gesture and a link to another page
@@ -17,14 +17,20 @@ import { useLayoutTimelinePreviewStore } from "../../../stores/layout-timeline-p
 // The real sheet under the application's kind of router; only the network is
 // replaced.
 
-const { getConfigMock, patchMock } = vi.hoisted(() => ({
+const { getConfigMock, patchMock, listMock } = vi.hoisted(() => ({
   getConfigMock: vi.fn(),
   patchMock: vi.fn((_configId: string, _body: { readonly instructions: EventInstructions }, _signal?: AbortSignal) => Promise.resolve({})),
+  listMock: vi.fn(),
 }));
 
 vi.mock("../../../api/configurations.js", () => ({
   getConfig: getConfigMock,
   patchConfigMetadata: patchMock,
+}));
+vi.mock("../../../api/dietary-memory.js", () => ({
+  listRememberedDietaryNotes: listMock,
+  rememberDietaryNote: vi.fn(() => Promise.resolve()),
+  removeRememberedDietaryNote: vi.fn(() => Promise.resolve()),
 }));
 
 const holding = (specialInstructions: string): object => ({ metadata: { instructions: { ...emptyEventInstructions(), specialInstructions } } });
@@ -34,6 +40,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   patchMock.mockReset().mockImplementation(() => Promise.resolve({}));
   getConfigMock.mockReset().mockResolvedValue(holding("Old text"));
+  listMock.mockReset().mockResolvedValue([]);
   useAuthStore.getState().setUser(null);
   useLayoutTimelinePreviewStore.getState().clear();
   useEditorStore.setState({ configId: "cfg-evt", isPublicPreview: false });
@@ -56,14 +63,14 @@ function Planner(): ReactElement {
 }
 
 /** The planner at /plan/abc, reached from /before, under a router of the application's kind. */
-async function openPlanner(typed: string | null = TYPED): Promise<{ readonly at: () => string; readonly go: (to: number | string, replace?: boolean) => Promise<void> }> {
+async function openPlanner(typed: string | null = TYPED, loaded = "Old text"): Promise<{ readonly at: () => string; readonly go: (to: number | string, replace?: boolean) => Promise<void> }> {
   const router = createMemoryRouter([
     { path: "/before", element: <p>The page before</p> },
     { path: "/plan/:code", element: <Planner /> },
     { path: "/dashboard", element: <p>The dashboard</p> },
   ], { initialEntries: ["/before", "/plan/abc"], initialIndex: 1 });
   render(<RouterProvider router={router} />);
-  const text = await screen.findByDisplayValue("Old text");
+  const text = await screen.findByDisplayValue(loaded);
   if (typed !== null) {
     text.focus();
     fireEvent.change(text, { target: { value: typed } });
@@ -121,11 +128,17 @@ describe("leaving the planner with changes in Event details not saved (T-886)", 
     expect(patchMock).not.toHaveBeenCalled();
   });
 
-  it("saves what was typed on Save and leave, and then goes", async () => {
+  it("saves what was typed on Save and leave, says it is leaving once that is saved, and then goes", async () => {
+    let land: (value: object) => void = () => undefined;
+    patchMock.mockImplementationOnce(() => new Promise<object>((resolve) => { land = resolve; }));
     const { at, go } = await openPlanner();
     await go(-1);
 
     await answer("Save and leave");
+
+    expect(at()).toBe("/plan/abc");
+    expect(within(screen.getByRole("contentinfo")).getByRole("status").textContent).toBe("Leaving once this is saved.");
+    await act(async () => { land({}); await Promise.resolve(); });
 
     await waitFor(() => { expect(at()).toBe("/before"); });
     expect(patchMock).toHaveBeenCalledTimes(1);
@@ -230,6 +243,42 @@ describe("leaving the planner with changes in Event details not saved (T-886)", 
     await go(-1);
 
     expect(at()).toBe("/before");
+  });
+
+  // A client's remembered allergy note is filled in when the sheet opens. Nothing of the person's is lost by leaving
+  // (it is filled in again next time), so leaving asks nothing, as the browser asks nothing when the page goes.
+  describe("a note the sheet filled in by itself", () => {
+    const CLIENT: AuthUser = { id: "client-1", email: "client@example.test", role: "client", platformRole: "none", venueId: null, name: "Morag" };
+    const NOTE = "Two guests: sesame, severe.";
+    const rememberedNote: RememberedDietaryNote = {
+      id: "00000000-0000-4000-8000-0000000000f1", venueId: "venue-1", venueName: "Trades Hall", otherAllergies: NOTE,
+      consentWording: `${DIETARY_MEMORY_CONSENT.question} ${DIETARY_MEMORY_CONSENT.detail}`,
+      consentedAt: "2026-10-17T10:00:00.000Z", updatedAt: "2026-10-17T10:00:00.000Z",
+      sourceLayout: { id: "cfg-last-year", name: "Annual dinner 2026" },
+    };
+    beforeEach(() => {
+      useAuthStore.getState().setUser(CLIENT);
+      getConfigMock.mockResolvedValue({ id: "cfg-evt", venueId: "venue-1", userId: CLIENT.id, metadata: null });
+      listMock.mockResolvedValue([rememberedNote]);
+    });
+
+    it("is not asked about: Back goes at once", async () => {
+      const { at, go } = await openPlanner(null, NOTE);
+
+      await go(-1);
+
+      expect(at()).toBe("/before");
+    });
+
+    it("is asked about once the person has changed something", async () => {
+      const { at, go } = await openPlanner(null, NOTE);
+      fireEvent.change(screen.getByDisplayValue(NOTE), { target: { value: `${NOTE} One: nuts.` } });
+
+      await go(-1);
+
+      expect(at()).toBe("/plan/abc");
+      expect(question().textContent).toContain("Save before leaving?");
+    });
   });
 
   // The planner moves a layout to its own address by replacing the entry (a new draft gets its id, a claimed layout a
