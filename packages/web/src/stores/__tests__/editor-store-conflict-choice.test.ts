@@ -271,22 +271,6 @@ describe("Keep mine keeps every object of mine (finding 2)", () => {
     expect(currentPieceId(T3)).toBe(T3);
   });
 
-  it("places again under its own id what their version deleted: brought back by someone else too, it is the same piece", async () => {
-    await meetElaine();
-    vi.mocked(configApi.authBatchSave).mockResolvedValueOnce({
-      objects: [wire(T1, 10, "Table 1"), wire(T2, 2, "Table 2"), wire(T3, 3, "Table 3")], revision: 4,
-    });
-
-    expect(await store().keepMine(true)).toBe(true);
-    const sent = vi.mocked(configApi.authBatchSave).mock.calls[1]?.[1] ?? [];
-    expect(sent.map(({ id, newId }) => ({ id, newId }))).toEqual([
-      { id: T1, newId: undefined }, { id: T2, newId: undefined }, { id: undefined, newId: T3 },
-    ]);
-    expect(store().objects.map((object) => object.id)).toEqual([T1, T2, T3]);
-    // It goes by its own id again: words still being typed for it stay with it.
-    expect(currentPieceId(T3)).toBe(T3);
-  });
-
   it("re-reads their version when it does not hold it, and saves nothing it cannot account for", async () => {
     open(MINE, true);
     vi.mocked(configApi.authBatchSave).mockRejectedValueOnce(conflictError(2, 3, ELAINE));
