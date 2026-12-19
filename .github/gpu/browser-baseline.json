@@ -1082,6 +1082,22 @@
       ],
       "expectedStatus": "passed",
       "limits": "This is reviewed inventory admission, not execution evidence. This case was absent from sourceRunId, sourceReports and the earlier admissions. It answers the plan read by a route mock and records every other off-origin request (house pattern), and its portraits are synthetic PNGs the test draws, so it proves the guest list's seating, portrait storage, print-media drawing and erasure in hosted Chromium (not a printer's output), not a real photograph's decode on a phone, nor what the production error reporter would send. The listing bytes carry the checkout's absolute paths and the listing's start time, so a re-listing reproduces this identity, not this hash."
+    },
+    {
+      "date": "2026-12-19",
+      "reason": "On a phone or a tablet the line that says why a tap set nothing down was drawn behind the bottom bar, the notice of a table in front of a door was covered by that table's own card once it was chosen, and the furniture list did not scroll under a finger that landed on a row (T-887). Three cases hold where these now stand, in a browser. A table is set down and the next is tapped onto the same spot: the line that answers is asked what is drawn over it, whether it is inside the window, and whether it stands one step of the column above the card of the piece in hand. Two run as a phone's own browser answers, at 320 by 568 with touch and a coarse pointer: a table in front of the fire exit is chosen with a tap, its notice is asked what is drawn over it at fifteen points, whether it is inside the window and one step above that table's card, and its button is pressed and the notice goes; and a finger lands on a row of the furniture list and goes up the screen by touch events given to the browser's own input code, the list scrolls, and no piece is picked up at any moment of it.",
+      "sourceCommit": "968ef409c838795f8a394422e84cd4ae90ae13ab",
+      "sourceFile": "packages/web/e2e/editor-mobile-shell.spec.ts",
+      "sourceFileGitBlobSha256": "88310fbd62201f7641b5ae91394063795156c5a7f93dc8abb12738375d4d6bb7",
+      "inventoryCommand": "pnpm --filter @omnitwin/web exec playwright test --list --update-snapshots=none --reporter=json",
+      "inventorySha256": "65ab8962bdd477bcd3f0dc7748c6372db674cc46a070e698f2b9f50510871de4",
+      "caseIds": [
+        "0566ce7e918d6e1cf20c-3f59a7f3cba851fcbd93",
+        "0566ce7e918d6e1cf20c-6a77b51bb020126cb71f",
+        "0566ce7e918d6e1cf20c-b7466a1ce42d592aaec8"
+      ],
+      "expectedStatus": "passed",
+      "limits": "This is reviewed inventory admission, not execution evidence. These cases were absent from sourceRunId, sourceReports and the earlier admissions. They run at one phone size against a stand-in API, the list's case in a plain room, so they prove where the notices stand and that the list scrolls there; they do not prove the same on a tablet, nor with a timeline open at the foot of the screen, where the column still reaches under the top bar, nor what a real finger, Safari or a pen does; every current case still requires execution in the hosted browser gate. The listing was made by the gate's own command at sourceCommit on a hosted runner; its bytes carry the checkout's absolute paths and the listing's start time, so a re-listing reproduces this identity, not this hash."
     }
   ],
   "cases": [
@@ -6012,6 +6028,41 @@
       "suitePath": [
         "guest-list-portraits.spec.ts",
         "named guest seating rings and local portraits"
+      ],
+      "project": "chromium",
+      "expectedStatus": "passed"
+    },
+    {
+      "id": "0566ce7e918d6e1cf20c-b7466a1ce42d592aaec8",
+      "file": "editor-mobile-shell.spec.ts",
+      "title": "a tap that can set nothing down says why above the bar and its card, where it can be read",
+      "suitePath": [
+        "editor-mobile-shell.spec.ts",
+        "Small phone canvas placement"
+      ],
+      "project": "chromium",
+      "expectedStatus": "passed"
+    },
+    {
+      "id": "0566ce7e918d6e1cf20c-6a77b51bb020126cb71f",
+      "file": "editor-mobile-shell.spec.ts",
+      "title": "the notice of a table before a door stands whole above that table's card, and its button moves the table clear",
+      "suitePath": [
+        "editor-mobile-shell.spec.ts",
+        "Small phone canvas placement",
+        "as a phone's own browser answers"
+      ],
+      "project": "chromium",
+      "expectedStatus": "passed"
+    },
+    {
+      "id": "0566ce7e918d6e1cf20c-3f59a7f3cba851fcbd93",
+      "file": "editor-mobile-shell.spec.ts",
+      "title": "the furniture list scrolls under a finger that lands on a row, and the finger picks nothing up",
+      "suitePath": [
+        "editor-mobile-shell.spec.ts",
+        "Small phone canvas placement",
+        "as a phone's own browser answers"
       ],
       "project": "chromium",
       "expectedStatus": "passed"

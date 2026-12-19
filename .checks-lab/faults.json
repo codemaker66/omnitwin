@@ -146,8 +146,48 @@
  },
  "desk-says-nothing": {
   "file": "packages/web/src/components/editor/SaveSendPanel.tsx",
-  "from": "(embedded ? underTheButton : noWider) }}>{stoppedBy}</p>",
-  "to": "(embedded ? underTheButton : noWider) }}>{null}</p>"
+  "from": "    style={words === null ? undefined : { ...stoppedStyle, ...overTheButton }}>{words}</p>;\n",
+  "to": "    style={words === null ? undefined : { ...stoppedStyle, ...overTheButton }}>{null}</p>;\n"
+ },
+ "desk-region-put-in-with-its-words": {
+  "file": "packages/web/src/components/editor/SaveSendPanel.tsx",
+  "from": "  return <p ref={said} role=\"alert\" className={words === null ? \"vv-sr-only\" : undefined}\n    style={words === null ? undefined : { ...stoppedStyle, ...overTheButton }}>{words}</p>;\n",
+  "to": "  return words === null ? <></> : <p ref={said} role=\"alert\" style={{ ...stoppedStyle, ...overTheButton }}>{words}</p>;\n"
+ },
+ "desk-words-after-the-button": {
+  "file": "packages/web/src/components/editor/SaveSendPanel.tsx",
+  "from": "<SaidOverTheButton words={stoppedBy} />{sendButton}</div>",
+  "to": "{sendButton}<SaidOverTheButton words={stoppedBy} /></div>"
+ },
+ "stylesheet-never-told": {
+  "file": "packages/web/src/components/editor/SaveSendPanel.tsx",
+  "from": "      root.style.setProperty(SEND_WORDS_RISE, `${String(Math.ceil(node.getBoundingClientRect().height) + 2 * WORDS_GAP)}px`);\n",
+  "to": ""
+ },
+ "room-kept-after-the-words-go": {
+  "file": "packages/web/src/components/editor/SaveSendPanel.tsx",
+  "from": "      observer?.disconnect();\n      root.style.removeProperty(SEND_WORDS_RISE);\n",
+  "to": "      observer?.disconnect();\n"
+ },
+ "stylesheet-told-another-name": {
+  "file": "packages/web/src/components/editor/SaveSendPanel.tsx",
+  "from": "const SEND_WORDS_RISE = \"--send-words-rise\";",
+  "to": "const SEND_WORDS_RISE = \"--send-words-room\";"
+ },
+ "stylesheet-does-not-listen": {
+  "file": "packages/web/src/components/editor/cockpit/ReferenceViewer.css",
+  "from": ".reference-view-switch,\n.reference-inspector-dock, .reference-viewer > .cockpit-panel, .reference-viewer > .lens-panel, .reference-viewer > .cockpit-truth { margin-bottom: var(--send-words-rise, 0px); }\n",
+  "to": ""
+ },
+ "the-switch-left-where-it-was": {
+  "file": "packages/web/src/components/editor/cockpit/ReferenceViewer.css",
+  "from": ".reference-view-switch,\n.reference-inspector-dock, .reference-viewer > .cockpit-panel,",
+  "to": ".reference-inspector-dock, .reference-viewer > .cockpit-panel,"
+ },
+ "the-panel-left-where-it-was": {
+  "file": "packages/web/src/components/editor/cockpit/ReferenceViewer.css",
+  "from": ".reference-view-switch,\n.reference-inspector-dock, .reference-viewer > .cockpit-panel, .reference-viewer > .lens-panel, .reference-viewer > .cockpit-truth { margin-bottom: var(--send-words-rise, 0px); }\n",
+  "to": ".reference-view-switch { margin-bottom: var(--send-words-rise, 0px); }\n"
  },
  "phone-says-nothing": {
   "file": "packages/web/src/components/editor/MobilePlannerTopBar.tsx",
@@ -158,11 +198,6 @@
   "file": "packages/web/src/components/planner-hud/HudSheets.tsx",
   "from": "role=\"alert\">{stoppedBy}</p>",
   "to": "role=\"alert\">{null}</p>"
- },
- "desk-region-put-in-with-its-words": {
-  "file": "packages/web/src/components/editor/SaveSendPanel.tsx",
-  "from": "    <p role=\"alert\" className={stoppedBy === null ? \"vv-sr-only\" : undefined}\n      style={stoppedBy === null ? undefined : { ...stoppedStyle, ...(embedded ? underTheButton : noWider) }}>{stoppedBy}</p>\n",
-  "to": "    {stoppedBy !== null && <p role=\"alert\" style={{ ...stoppedStyle, ...(embedded ? underTheButton : noWider) }}>{stoppedBy}</p>}\n"
  },
  "phone-region-put-in-with-its-words": {
   "file": "packages/web/src/components/editor/MobilePlannerTopBar.tsx",

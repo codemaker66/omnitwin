@@ -24,11 +24,17 @@ src/__tests__/save-send-panel.test.ts
 src/__tests__/sspp-performance-budget.test.ts
 src/__tests__/timeline-preview-action-isolation.test.tsx
 src/components/auth/__tests__/GuardedPagePreload.test.tsx
+src/components/editor/__tests__/MobileLensSheetFlow.test.tsx
 src/components/editor/__tests__/MobilePlannerTopBar.test.tsx
 src/components/editor/__tests__/SaveSendPanel.test.tsx
 src/components/editor/__tests__/editor-bridge-autosave.test.ts
 src/components/editor/__tests__/send-layout-request-ownership.test.ts
 src/components/editor/__tests__/use-send-press.test.ts
+src/components/editor/cockpit/__tests__/CockpitNavRail.lenses.test.tsx
+src/components/editor/cockpit/__tests__/CockpitRightDock.test.tsx
+src/components/editor/cockpit/__tests__/LensSheet.test.tsx
+src/components/editor/cockpit/__tests__/PlannerCockpit.test.tsx
+src/components/editor/cockpit/__tests__/chrome-fold-css.test.ts
 src/components/planner-chrome/__tests__/placement-line.test.tsx
 src/components/planner-hud/__tests__/hud-room.test.tsx
 src/components/planner-hud/__tests__/hud-stations.test.tsx
@@ -38,6 +44,7 @@ src/components/planner-hud/__tests__/view-station.test.tsx
 src/components/shared/__tests__/arrival-media.test.ts
 src/floor/assembly/__tests__/GrandAssembly.test.tsx
 src/lib/__tests__/home-route-preload-plugin.test.ts
+src/lib/__tests__/tool-card-placement.test.ts
 src/lib/hud/__tests__/flag-only-copies.test.ts
 src/pages/diary/components/__tests__/BookingDrawer.test.tsx
 src/stores/__tests__/editor-store-guest-notes.test.ts

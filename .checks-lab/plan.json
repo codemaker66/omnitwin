@@ -7,10 +7,11 @@
      "tests": "own.txt",
      "workers": 4,
      "old": {
-      "commit": "7edffc10fa66231c46c81e278fe04415fcef1215",
+      "commit": "6b4702e4e75b83a1457f4a452848913b7d04629b",
       "paths": [
        "packages/web/src/components/editor/MobilePlannerTopBar.tsx",
        "packages/web/src/components/editor/SaveSendPanel.tsx",
+       "packages/web/src/components/editor/cockpit/ReferenceViewer.css",
        "packages/web/src/components/planner-hud/HudSheets.tsx"
       ]
      },
@@ -31,12 +32,68 @@
     {
      "name": "eslint",
      "dir": "packages/web",
-     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/save-send-panel.test.ts src/components/editor/MobilePlannerTopBar.tsx src/components/editor/SaveSendPanel.tsx src/components/editor/__tests__/MobilePlannerTopBar.test.tsx src/components/editor/__tests__/SaveSendPanel.test.tsx src/components/editor/__tests__/use-send-press.test.ts src/components/editor/use-send-press.ts src/components/planner-hud/HudSheets.tsx src/components/planner-hud/__tests__/send-sheet.test.tsx"
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js e2e/public-config-flow.spec.ts src/__tests__/save-send-panel.test.ts src/components/editor/MobilePlannerTopBar.tsx src/components/editor/SaveSendPanel.tsx src/components/editor/__tests__/MobilePlannerTopBar.test.tsx src/components/editor/__tests__/SaveSendPanel.test.tsx src/components/editor/__tests__/use-send-press.test.ts src/components/editor/use-send-press.ts src/components/planner-hud/HudSheets.tsx src/components/planner-hud/__tests__/send-sheet.test.tsx"
     },
     {
      "name": "web-typecheck",
      "dir": ".",
      "run": "pnpm --filter @omnitwin/web typecheck"
+    },
+    {
+     "name": "inventory",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/web exec playwright test --list --update-snapshots=none --reporter=json > \"$LAB_OUT/inventory.json\" && sha256sum \"$LAB_OUT/inventory.json\" && wc -c \"$LAB_OUT/inventory.json\""
+    },
+    {
+     "name": "browser",
+     "run": "bash .checks-lab/install-browser.sh"
+    },
+    {
+     "name": "captures",
+     "dir": ".",
+     "run": "E2E_CAPTURE_CACHE_DIR=/tmp/venviewer-e2e-captures-v1 pnpm --filter @omnitwin/web e2e:stage-captures"
+    },
+    {
+     "name": "fault-words-kept-under-the-button",
+     "dir": ".",
+     "expect": "fail",
+     "run": "node .checks-lab/plant.mjs words-kept-under-the-button || exit 0; cd packages/web; E2E_CAPTURE_CACHE_DIR=/tmp/venviewer-e2e-captures-v1 CI=1 E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/public-config-flow.spec.ts -g \"a layout that could not be sent says why over the Send button\" --retries=0 --reporter=list 2>&1 | tee \"$LAB_OUT/fault-words-kept-under-the-button.txt\"; status=${PIPESTATUS[0]}; cp -r test-results \"$LAB_OUT/fault-words-kept-under-the-button\" 2>/dev/null; cd ../..; git checkout --quiet -- packages; exit $status"
+    },
+    {
+     "name": "fault-words-after-the-button-in-a-browser",
+     "dir": ".",
+     "expect": "fail",
+     "run": "node .checks-lab/plant.mjs words-after-the-button-in-a-browser || exit 0; cd packages/web; E2E_CAPTURE_CACHE_DIR=/tmp/venviewer-e2e-captures-v1 CI=1 E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/public-config-flow.spec.ts -g \"a layout that could not be sent says why over the Send button\" --retries=0 --reporter=list 2>&1 | tee \"$LAB_OUT/fault-words-after-the-button-in-a-browser.txt\"; status=${PIPESTATUS[0]}; cp -r test-results \"$LAB_OUT/fault-words-after-the-button-in-a-browser\" 2>/dev/null; cd ../..; git checkout --quiet -- packages; exit $status"
+    },
+    {
+     "name": "fault-stylesheet-never-told-in-a-browser",
+     "dir": ".",
+     "expect": "fail",
+     "run": "node .checks-lab/plant.mjs stylesheet-never-told-in-a-browser || exit 0; cd packages/web; E2E_CAPTURE_CACHE_DIR=/tmp/venviewer-e2e-captures-v1 CI=1 E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/public-config-flow.spec.ts -g \"a layout that could not be sent says why over the Send button\" --retries=0 --reporter=list 2>&1 | tee \"$LAB_OUT/fault-stylesheet-never-told-in-a-browser.txt\"; status=${PIPESTATUS[0]}; cp -r test-results \"$LAB_OUT/fault-stylesheet-never-told-in-a-browser\" 2>/dev/null; cd ../..; git checkout --quiet -- packages; exit $status"
+    },
+    {
+     "name": "fault-room-kept-after-the-words-go-in-a-browser",
+     "dir": ".",
+     "expect": "fail",
+     "run": "node .checks-lab/plant.mjs room-kept-after-the-words-go-in-a-browser || exit 0; cd packages/web; E2E_CAPTURE_CACHE_DIR=/tmp/venviewer-e2e-captures-v1 CI=1 E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/public-config-flow.spec.ts -g \"a layout that could not be sent says why over the Send button\" --retries=0 --reporter=list 2>&1 | tee \"$LAB_OUT/fault-room-kept-after-the-words-go-in-a-browser.txt\"; status=${PIPESTATUS[0]}; cp -r test-results \"$LAB_OUT/fault-room-kept-after-the-words-go-in-a-browser\" 2>/dev/null; cd ../..; git checkout --quiet -- packages; exit $status"
+    },
+    {
+     "name": "fault-stylesheet-does-not-listen-in-a-browser",
+     "dir": ".",
+     "expect": "fail",
+     "run": "node .checks-lab/plant.mjs stylesheet-does-not-listen-in-a-browser || exit 0; cd packages/web; E2E_CAPTURE_CACHE_DIR=/tmp/venviewer-e2e-captures-v1 CI=1 E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/public-config-flow.spec.ts -g \"a layout that could not be sent says why over the Send button\" --retries=0 --reporter=list 2>&1 | tee \"$LAB_OUT/fault-stylesheet-does-not-listen-in-a-browser.txt\"; status=${PIPESTATUS[0]}; cp -r test-results \"$LAB_OUT/fault-stylesheet-does-not-listen-in-a-browser\" 2>/dev/null; cd ../..; git checkout --quiet -- packages; exit $status"
+    },
+    {
+     "name": "fault-the-switch-left-where-it-was-in-a-browser",
+     "dir": ".",
+     "expect": "fail",
+     "run": "node .checks-lab/plant.mjs the-switch-left-where-it-was-in-a-browser || exit 0; cd packages/web; E2E_CAPTURE_CACHE_DIR=/tmp/venviewer-e2e-captures-v1 CI=1 E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/public-config-flow.spec.ts -g \"a layout that could not be sent says why over the Send button\" --retries=0 --reporter=list 2>&1 | tee \"$LAB_OUT/fault-the-switch-left-where-it-was-in-a-browser.txt\"; status=${PIPESTATUS[0]}; cp -r test-results \"$LAB_OUT/fault-the-switch-left-where-it-was-in-a-browser\" 2>/dev/null; cd ../..; git checkout --quiet -- packages; exit $status"
+    },
+    {
+     "name": "fault-the-panel-left-where-it-was-in-a-browser",
+     "dir": ".",
+     "expect": "fail",
+     "run": "node .checks-lab/plant.mjs the-panel-left-where-it-was-in-a-browser || exit 0; cd packages/web; E2E_CAPTURE_CACHE_DIR=/tmp/venviewer-e2e-captures-v1 CI=1 E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/public-config-flow.spec.ts -g \"a layout that could not be sent says why over the Send button\" --retries=0 --reporter=list 2>&1 | tee \"$LAB_OUT/fault-the-panel-left-where-it-was-in-a-browser.txt\"; status=${PIPESTATUS[0]}; cp -r test-results \"$LAB_OUT/fault-the-panel-left-where-it-was-in-a-browser\" 2>/dev/null; cd ../..; git checkout --quiet -- packages; exit $status"
     }
    ]
   },
@@ -52,9 +109,39 @@
      "run": "bash .checks-lab/install-browser.sh"
     },
     {
+     "name": "captures",
+     "dir": ".",
+     "run": "E2E_CAPTURE_CACHE_DIR=/tmp/venviewer-e2e-captures-v1 pnpm --filter @omnitwin/web e2e:stage-captures"
+    },
+    {
      "name": "specs-that-send",
      "dir": "packages/web",
-     "run": "E2E_CAPTURE_CACHE_DIR=/tmp/venviewer-e2e-captures-v1 pnpm --filter @omnitwin/web e2e:stage-captures && E2E_CAPTURE_CACHE_DIR=/tmp/venviewer-e2e-captures-v1 CI=1 pnpm exec playwright test e2e/editor-mobile-shell.spec.ts e2e/public-config-flow.spec.ts e2e/planner-submit.spec.ts --retries=0 --reporter=line && echo passed; status=$?; cp -r test-results \"$LAB_OUT/specs-that-send\" 2>/dev/null; exit $status"
+     "run": "E2E_CAPTURE_CACHE_DIR=/tmp/venviewer-e2e-captures-v1 CI=1 E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/editor-mobile-shell.spec.ts e2e/public-config-flow.spec.ts e2e/planner-submit.spec.ts --retries=0 --reporter=list 2>&1 | tee \"$LAB_OUT/specs-that-send.txt\"; status=${PIPESTATUS[0]}; cp -r test-results \"$LAB_OUT/specs-that-send\" 2>/dev/null; exit $status"
+    },
+    {
+     "name": "case-before",
+     "dir": "packages/web",
+     "old": {
+      "commit": "6b4702e4e75b83a1457f4a452848913b7d04629b",
+      "paths": [
+       "packages/web/src/components/editor/MobilePlannerTopBar.tsx",
+       "packages/web/src/components/editor/SaveSendPanel.tsx",
+       "packages/web/src/components/editor/cockpit/ReferenceViewer.css",
+       "packages/web/src/components/planner-hud/HudSheets.tsx"
+      ]
+     },
+     "run": "E2E_CAPTURE_CACHE_DIR=/tmp/venviewer-e2e-captures-v1 CI=1 E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/public-config-flow.spec.ts -g \"a layout that could not be sent says why over the Send button\" --retries=0 --reporter=list 2>&1 | tee \"$LAB_OUT/case-before.txt\"; status=${PIPESTATUS[0]}; cp -r test-results \"$LAB_OUT/case-before\" 2>/dev/null; grep -q -E \"^ +1 failed\" \"$LAB_OUT/case-before.txt\" && exit 1; echo \"THE NEW CASE DID NOT FAIL\"; exit 0",
+     "expect": "fail"
+    },
+    {
+     "name": "case-quiet",
+     "dir": "packages/web",
+     "run": "E2E_CAPTURE_CACHE_DIR=/tmp/venviewer-e2e-captures-v1 CI=1 E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/public-config-flow.spec.ts -g \"a layout that could not be sent says why over the Send button\" --repeat-each=5 --retries=0 --reporter=list 2>&1 | tee \"$LAB_OUT/case-quiet.txt\"; status=${PIPESTATUS[0]}; cp -r test-results \"$LAB_OUT/case-quiet\" 2>/dev/null; exit $status"
+    },
+    {
+     "name": "case-busy",
+     "dir": "packages/web",
+     "run": "for n in 1 2 3; do node -e \"for(;;);\" & done; E2E_CAPTURE_CACHE_DIR=/tmp/venviewer-e2e-captures-v1 CI=1 E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/public-config-flow.spec.ts -g \"a layout that could not be sent says why over the Send button\" --repeat-each=5 --retries=0 --reporter=list 2>&1 | tee \"$LAB_OUT/case-busy.txt\"; status=${PIPESTATUS[0]}; cp -r test-results \"$LAB_OUT/case-busy\" 2>/dev/null; kill $(jobs -p) 2>/dev/null; exit $status"
     }
    ]
   },
@@ -93,9 +180,16 @@
      "two-presses-at-once",
      "one-press-and-no-more",
      "desk-says-nothing",
+     "desk-region-put-in-with-its-words",
+     "desk-words-after-the-button",
+     "stylesheet-never-told",
+     "room-kept-after-the-words-go",
+     "stylesheet-told-another-name",
+     "stylesheet-does-not-listen",
+     "the-switch-left-where-it-was",
+     "the-panel-left-where-it-was",
      "phone-says-nothing",
      "sheet-says-nothing",
-     "desk-region-put-in-with-its-words",
      "phone-region-put-in-with-its-words",
      "sheet-region-put-in-with-its-words"
     ]
@@ -113,15 +207,19 @@
     },
     {
      "name": "journeys-after",
-     "run": "s=0; { QOL_SOFTWARE=1 node .checks-lab/send.mjs --build \"$RUNNER_TEMP/builds/after\" --device lap-1366 --label after-lap-1366 --out \"$LAB_OUT/send\"; } || s=1; { QOL_SOFTWARE=1 node .checks-lab/send.mjs --build \"$RUNNER_TEMP/builds/after\" --device win-1100 --label after-win-1100 --out \"$LAB_OUT/send\"; } || s=1; { QOL_SOFTWARE=1 node .checks-lab/send.mjs --build \"$RUNNER_TEMP/builds/after\" --device win-960 --label after-win-960 --out \"$LAB_OUT/send\"; } || s=1; { QOL_SOFTWARE=1 node .checks-lab/send.mjs --build \"$RUNNER_TEMP/builds/after\" --device phone --label after-phone --out \"$LAB_OUT/send\"; } || s=1; { QOL_SOFTWARE=1 node .checks-lab/send.mjs --build \"$RUNNER_TEMP/builds/after\" --device phone-320 --label after-phone-320 --out \"$LAB_OUT/send\"; } || s=1; exit $s"
+     "run": "s=0; { QOL_SOFTWARE=1 node .checks-lab/send.mjs --build \"$RUNNER_TEMP/builds/after\" --device lap-1366 --label after-lap-1366 --out \"$LAB_OUT/send\"; } || s=1; { QOL_SOFTWARE=1 node .checks-lab/send.mjs --build \"$RUNNER_TEMP/builds/after\" --device win-1100 --label after-win-1100 --out \"$LAB_OUT/send\"; } || s=1; { QOL_SOFTWARE=1 node .checks-lab/send.mjs --build \"$RUNNER_TEMP/builds/after\" --device win-960 --label after-win-960 --out \"$LAB_OUT/send\"; } || s=1; { QOL_SOFTWARE=1 node .checks-lab/send.mjs --build \"$RUNNER_TEMP/builds/after\" --device win-700 --label after-win-700 --out \"$LAB_OUT/send\"; } || s=1; { QOL_SOFTWARE=1 node .checks-lab/send.mjs --build \"$RUNNER_TEMP/builds/after\" --device phone --label after-phone --out \"$LAB_OUT/send\"; } || s=1; { QOL_SOFTWARE=1 node .checks-lab/send.mjs --build \"$RUNNER_TEMP/builds/after\" --device phone-320 --label after-phone-320 --out \"$LAB_OUT/send\"; } || s=1; exit $s"
+    },
+    {
+     "name": "journeys-after-link",
+     "run": "s=0; { QOL_SOFTWARE=1 node .checks-lab/send.mjs --build \"$RUNNER_TEMP/builds/after\" --device lap-1366 --label after-link-lap-1366 --out \"$LAB_OUT/send\" --link --cases failed-save; } || s=1; { QOL_SOFTWARE=1 node .checks-lab/send.mjs --build \"$RUNNER_TEMP/builds/after\" --device win-1100 --label after-link-win-1100 --out \"$LAB_OUT/send\" --link --cases failed-save; } || s=1; { QOL_SOFTWARE=1 node .checks-lab/send.mjs --build \"$RUNNER_TEMP/builds/after\" --device win-960 --label after-link-win-960 --out \"$LAB_OUT/send\" --link --cases failed-save; } || s=1; { QOL_SOFTWARE=1 node .checks-lab/send.mjs --build \"$RUNNER_TEMP/builds/after\" --device win-700 --label after-link-win-700 --out \"$LAB_OUT/send\" --link --cases failed-save; } || s=1; exit $s"
     },
     {
      "name": "build-before",
-     "run": "bash .checks-lab/build.sh 7edffc10fa66231c46c81e278fe04415fcef1215 \"$RUNNER_TEMP/builds/before\""
+     "run": "bash .checks-lab/build.sh 6b4702e4e75b83a1457f4a452848913b7d04629b \"$RUNNER_TEMP/builds/before\""
     },
     {
      "name": "journeys-before",
-     "run": "s=0; { QOL_SOFTWARE=1 node .checks-lab/send.mjs --build \"$RUNNER_TEMP/builds/before\" --device lap-1366 --label before-lap-1366 --out \"$LAB_OUT/send\"; } || s=1; { QOL_SOFTWARE=1 node .checks-lab/send.mjs --build \"$RUNNER_TEMP/builds/before\" --device phone --label before-phone --out \"$LAB_OUT/send\"; } || s=1; exit $s"
+     "run": "s=0; { QOL_SOFTWARE=1 node .checks-lab/send.mjs --build \"$RUNNER_TEMP/builds/before\" --device lap-1366 --label before-lap-1366 --out \"$LAB_OUT/send\"; } || s=1; { QOL_SOFTWARE=1 node .checks-lab/send.mjs --build \"$RUNNER_TEMP/builds/before\" --device phone --label before-phone --out \"$LAB_OUT/send\"; } || s=1; { QOL_SOFTWARE=1 node .checks-lab/send.mjs --build \"$RUNNER_TEMP/builds/before\" --device phone-320 --label before-phone-320 --out \"$LAB_OUT/send\" --cases failed-save; } || s=1; { QOL_SOFTWARE=1 node .checks-lab/send.mjs --build \"$RUNNER_TEMP/builds/before\" --device win-700 --label before-win-700 --out \"$LAB_OUT/send\" --cases failed-save; } || s=1; exit $s"
     }
    ]
   }

@@ -54,6 +54,48 @@ describe("SaveSendPanel", () => {
     expect(screen.getByRole("alert").textContent).toBe("");
   });
 
+  // The foot of the window under the button is not Send's: the planner's own notice of a failed save stands there,
+  // and so does a schedule card. So the words stand over the button, and the column above is told to make room.
+  it("stands its words over the button in the desk's corner, and tells the stylesheet their height for as long as they stand", async () => {
+    const rise = (): string => document.documentElement.style.getPropertyValue("--send-words-rise");
+    mocks.prepare.mockImplementationOnce(() => {
+      useEditorStore.setState({ saveError: "Request failed (HTTP 503)." });
+      return Promise.resolve(false);
+    });
+    render(<SaveSendPanel embedded />);
+    expect(rise()).toBe("");
+    const button = screen.getByRole("button", { name: "Send to Events Team" });
+    await act(async () => { fireEvent.click(button); await Promise.resolve(); });
+
+    const said = screen.getByRole("alert");
+    expect(said.textContent).toBe("Not sent: your latest changes did not save. Send again to try once more.");
+    // Over the button: before it in the column, which is anchored by its foot, so the button does not move.
+    const column = [...(button.parentElement?.children ?? [])];
+    expect(column.indexOf(said)).toBeGreaterThanOrEqual(0);
+    expect(column.indexOf(said)).toBeLessThan(column.indexOf(button));
+    expect(said.style.position).toBe("");
+    expect(rise()).toMatch(/^\d+px$/u);
+
+    // Sent at the next press: the words go, and so does the room made for them.
+    mocks.prepare.mockResolvedValueOnce(true);
+    await act(async () => { fireEvent.click(button); await Promise.resolve(); });
+    expect(screen.getByRole("alert").textContent).toBe("");
+    expect(rise()).toBe("");
+  });
+
+  it("takes back the room it asked for when the panel leaves the page with its words still standing", async () => {
+    const rise = (): string => document.documentElement.style.getPropertyValue("--send-words-rise");
+    mocks.prepare.mockImplementationOnce(() => {
+      useEditorStore.setState({ saveError: "Request failed (HTTP 503)." });
+      return Promise.resolve(false);
+    });
+    const { unmount } = render(<SaveSendPanel embedded />);
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Send to Events Team" })); await Promise.resolve(); });
+    expect(rise()).toMatch(/^\d+px$/u);
+    unmount();
+    expect(rise()).toBe("");
+  });
+
   it("is not offered before anything is placed", () => {
     useEditorStore.setState({ objects: [] });
     render(<SaveSendPanel embedded />);

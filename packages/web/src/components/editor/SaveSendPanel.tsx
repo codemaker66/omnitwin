@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { ActivityIndicator } from "../shared/Activity.js";
 import { useEditorStore } from "../../stores/editor-store.js";
 import { GuestEnquiryModal } from "./GuestEnquiryModal.js";
@@ -63,7 +63,6 @@ const sendBtn: React.CSSProperties = {
 
 const stoppedStyle: React.CSSProperties = {
   boxSizing: "border-box",
-  margin: "8px 0 0",
   padding: "8px 12px",
   border: "1px solid rgba(201, 138, 91,0.5)",
   borderRadius: 8,
@@ -72,13 +71,45 @@ const stoppedStyle: React.CSSProperties = {
   fontSize: 12.5,
   lineHeight: 1.4,
 };
+/** Between the words and the button under them, and the switch over them, in px. */
+const WORDS_GAP = 8;
 /**
- * In the desk's fixed corner the button stays where it was pressed, and the words go in the clear space under it:
- * wider than the button, towards the room, so that the longest of them still ends above the foot of the window.
+ * In the desk's fixed corner the words stand over the button, at its width, and the button stays where it was
+ * pressed. Under it is the foot of the window, which is not Send's to take: the planner's own notices stand there
+ * (a failed save's, with its Retry), and so does the schedule card of a visitor who came by an event link.
  */
-const underTheButton: React.CSSProperties = { position: "absolute", top: "100%", right: 0, width: "max(100%, 320px)" };
-/** In the floating panel the words take the panel's width and never set it: a long sentence would widen the panel and move its button. */
-const noWider: React.CSSProperties = { width: 0, minWidth: "100%" };
+const overTheButton: React.CSSProperties = { margin: `${String(WORDS_GAP)}px 0` };
+/** In the floating panel the words go under the button, at the panel's width, and never set it: a long sentence would widen the panel and move its button. */
+const underNoWider: React.CSSProperties = { margin: `${String(WORDS_GAP)}px 0 0`, width: 0, minWidth: "100%" };
+/** The room the words take over the desk's button: the switch and the panel above it step up by this much (cockpit/ReferenceViewer.css). */
+const SEND_WORDS_RISE = "--send-words-rise";
+
+/**
+ * What Send says in the desk's corner. One region, there from the start: a notice put into the page already holding
+ * its words is not reliably read out.
+ */
+function SaidOverTheButton({ words }: { readonly words: string | null }): React.ReactElement {
+  const said = useRef<HTMLParagraphElement>(null);
+  // Told before the paint, as the planner's other measured heights are: the switch is never seen under the words.
+  useLayoutEffect(() => {
+    const node = said.current;
+    if (words === null || node === null) return undefined;
+    const root = document.documentElement;
+    const tell = (): void => {
+      root.style.setProperty(SEND_WORDS_RISE, `${String(Math.ceil(node.getBoundingClientRect().height) + 2 * WORDS_GAP)}px`);
+    };
+    tell();
+    // The words wrap again when the window changes the column's width.
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(tell);
+    observer?.observe(node);
+    return () => {
+      observer?.disconnect();
+      root.style.removeProperty(SEND_WORDS_RISE);
+    };
+  }, [words]);
+  return <p ref={said} role="alert" className={words === null ? "vv-sr-only" : undefined}
+    style={words === null ? undefined : { ...stoppedStyle, ...overTheButton }}>{words}</p>;
+}
 
 export function SaveSendPanel({
   avoidRightDock = false,
@@ -106,20 +137,16 @@ export function SaveSendPanel({
     if (!timelinePreviewActive) press(configId);
   };
 
-  const sendAction = <><button type="button" aria-label="Send to Events Team"
+  const sendButton = <button type="button" aria-label="Send to Events Team"
     style={{ ...sendBtn, opacity: flushing || timelinePreviewActive ? 0.6 : 1 }}
     onClick={handleSend} disabled={flushing || timelinePreviewActive} aria-busy={flushing}
     title={timelinePreviewActive ? "Exit the room timeline preview before sending this saved plan." : undefined}>
     {flushing && <ActivityIndicator size={18} />}
     {flushing ? "Preparing layout" : timelinePreviewActive ? "Exit preview to send" : "Send to Events Team"}
-  </button>
-    {/* One region, there from the start: a notice put into the page already holding its words is not reliably read out. */}
-    <p role="alert" className={stoppedBy === null ? "vv-sr-only" : undefined}
-      style={stoppedBy === null ? undefined : { ...stoppedStyle, ...(embedded ? underTheButton : noWider) }}>{stoppedBy}</p>
-  </>;
+  </button>;
   return (
     <>
-      {embedded ? <div className="reference-handoff-action" data-testid="save-send-panel">{sendAction}</div> : <FloatingWidgetFrame
+      {embedded ? <div className="reference-handoff-action" data-testid="save-send-panel"><SaidOverTheButton words={stoppedBy} />{sendButton}</div> : <FloatingWidgetFrame
         id="save-send-panel"
         title="Client handoff"
         compactLabel="Send"
@@ -133,7 +160,10 @@ export function SaveSendPanel({
         storageScope={avoidRightDock ? "cockpit" : "planner"}
         autoCompact={cameraInteractionActive}
       >
-        {sendAction}
+        {sendButton}
+        {/* One region, there from the start: a notice put into the page already holding its words is not reliably read out. */}
+        <p role="alert" className={stoppedBy === null ? "vv-sr-only" : undefined}
+          style={stoppedBy === null ? undefined : { ...stoppedStyle, ...underNoWider }}>{stoppedBy}</p>
       </FloatingWidgetFrame>}
 
       {showEnquiry && (

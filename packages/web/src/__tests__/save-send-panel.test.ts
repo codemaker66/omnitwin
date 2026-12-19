@@ -104,6 +104,18 @@ describe("SaveSendPanel cockpit placement", () => {
     expect(codeOnly).toContain('".lens-panel"');
   });
 
+  // The panel tells the stylesheet how much room its words take over the button, and the stylesheet has the switch
+  // and the panel above step up by it. Neither half does anything alone, and no rendered test here has a layout to
+  // show it: a browser case holds the result (e2e/public-config-flow.spec.ts), and this holds the two to one name.
+  it("the desk's stylesheet makes room for what Send says over its button, by the name the panel tells it", async () => {
+    const { codeOnly: panel } = await readSource("src/components/editor/SaveSendPanel.tsx");
+    const { codeOnly: sheet } = await readSource("src/components/editor/cockpit/ReferenceViewer.css");
+    expect(panel).toContain("const SEND_WORDS_RISE = \"--send-words-rise\";");
+    expect(panel).toContain("root.style.setProperty(SEND_WORDS_RISE,");
+    expect(panel).toContain("root.style.removeProperty(SEND_WORDS_RISE)");
+    expect(sheet).toMatch(/\.reference-view-switch,\s*\.reference-inspector-dock, \.reference-viewer > \.cockpit-panel, \.reference-viewer > \.lens-panel, \.reference-viewer > \.cockpit-truth \{ margin-bottom: var\(--send-words-rise, 0px\); \}/u);
+  });
+
   it("enables right-dock avoidance only for the desktop 3D planner cockpit", async () => {
     const { codeOnly } = await readSource("src/pages/EditorPage.tsx");
 

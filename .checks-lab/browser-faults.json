@@ -1,0 +1,37 @@
+{
+ "words-kept-under-the-button": {
+  "file": "packages/web/src/components/editor/SaveSendPanel.tsx",
+  "from": "const overTheButton: React.CSSProperties = { margin: `${String(WORDS_GAP)}px 0` };\n",
+  "to": "const overTheButton: React.CSSProperties = { position: \"absolute\", top: \"100%\", right: 0, width: \"max(100%, 320px)\", margin: `${String(WORDS_GAP)}px 0 0` };\n"
+ },
+ "words-after-the-button-in-a-browser": {
+  "file": "packages/web/src/components/editor/SaveSendPanel.tsx",
+  "from": "<SaidOverTheButton words={stoppedBy} />{sendButton}</div>",
+  "to": "{sendButton}<SaidOverTheButton words={stoppedBy} /></div>"
+ },
+ "stylesheet-never-told-in-a-browser": {
+  "file": "packages/web/src/components/editor/SaveSendPanel.tsx",
+  "from": "      root.style.setProperty(SEND_WORDS_RISE, `${String(Math.ceil(node.getBoundingClientRect().height) + 2 * WORDS_GAP)}px`);\n",
+  "to": ""
+ },
+ "room-kept-after-the-words-go-in-a-browser": {
+  "file": "packages/web/src/components/editor/SaveSendPanel.tsx",
+  "from": "      observer?.disconnect();\n      root.style.removeProperty(SEND_WORDS_RISE);\n",
+  "to": "      observer?.disconnect();\n"
+ },
+ "stylesheet-does-not-listen-in-a-browser": {
+  "file": "packages/web/src/components/editor/cockpit/ReferenceViewer.css",
+  "from": ".reference-view-switch,\n.reference-inspector-dock, .reference-viewer > .cockpit-panel, .reference-viewer > .lens-panel, .reference-viewer > .cockpit-truth { margin-bottom: var(--send-words-rise, 0px); }\n",
+  "to": ""
+ },
+ "the-switch-left-where-it-was-in-a-browser": {
+  "file": "packages/web/src/components/editor/cockpit/ReferenceViewer.css",
+  "from": ".reference-view-switch,\n.reference-inspector-dock, .reference-viewer > .cockpit-panel,",
+  "to": ".reference-inspector-dock, .reference-viewer > .cockpit-panel,"
+ },
+ "the-panel-left-where-it-was-in-a-browser": {
+  "file": "packages/web/src/components/editor/cockpit/ReferenceViewer.css",
+  "from": ".reference-view-switch,\n.reference-inspector-dock, .reference-viewer > .cockpit-panel, .reference-viewer > .lens-panel, .reference-viewer > .cockpit-truth { margin-bottom: var(--send-words-rise, 0px); }\n",
+  "to": ".reference-view-switch { margin-bottom: var(--send-words-rise, 0px); }\n"
+ }
+}
