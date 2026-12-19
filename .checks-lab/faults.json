@@ -1,0 +1,122 @@
+{
+  "any-room": {
+    "file": "packages/web/src/components/editor/cockpit/when-ribbon-model.ts",
+    "from": "const here = live.filter((entry) => entry.spaceId === roomId);",
+    "to": "const here = live;"
+  },
+  "move-unseen": {
+    "file": "packages/web/src/components/editor/cockpit/when-ribbon-phases.ts",
+    "from": "updateBookingAsSeen(bookingId, { startsAt: span.startsAt, endsAt: span.endsAt, seen }, { restTimeoutMs })",
+    "to": "updateBookingAsSeen(bookingId, { startsAt: span.startsAt, endsAt: span.endsAt }, { restTimeoutMs })"
+  },
+  "confirm-unseen": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "transitionBooking(asked.bookingId, \"ink\", undefined, undefined, undefined, seen)",
+    "to": "transitionBooking(asked.bookingId, \"ink\")"
+  },
+  "changed-as-refused": {
+    "file": "packages/web/src/components/editor/cockpit/when-ribbon-phases.ts",
+    "from": "if (changed !== null) return { kind: \"changed\", told: changed.told };",
+    "to": "void changed;"
+  },
+  "undo-seen-from-back": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "const seen = ribbonSeen(previous, day.spaceId, variant.eventId, shownState);",
+    "to": "const seen = ribbonSeen(asked, day.spaceId, variant.eventId, shownState);"
+  },
+  "confirmed-state-unsaid": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "const shownState: BookingState | null = self === null || confirmUntold ? null : countsConfirmed ? \"ink\" : self.kind;",
+    "to": "const shownState: BookingState | null = self === null || confirmUntold ? null : self.kind;"
+  },
+  "untold-state-guessed": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "const shownState: BookingState | null = self === null || confirmUntold ? null : countsConfirmed ? \"ink\" : self.kind;",
+    "to": "const shownState: BookingState | null = self === null ? null : countsConfirmed ? \"ink\" : self.kind;"
+  },
+  "room-told-after-hours": {
+    "file": "packages/web/src/components/editor/cockpit/when-ribbon-phases.ts",
+    "from": "if (told.fields.includes(\"spaceId\")) return \"room\";",
+    "to": "if (told.fields.includes(\"spaceId\") && !told.fields.includes(\"startsAt\") && !told.fields.includes(\"endsAt\")) return \"room\";"
+  },
+  "kept-other-room": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "shownRef.current.eventId === eventId && shownRef.current.roomId === roomId ? shownRef.current : null",
+    "to": "shownRef.current.eventId === eventId ? shownRef.current : null"
+  },
+  "phases-kept-when-gone": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "if (office !== null && lastBookingKeyRef.current !== null) lastBookingKeyRef.current = \"\";",
+    "to": "void office;"
+  },
+  "move-room-assumed": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "lastBookingKeyRef.current = bookingKeyOf(bookingId, asked, roomAsRead(dayRef.current, bookingId));",
+    "to": "lastBookingKeyRef.current = bookingKeyOf(bookingId, asked, spaceId);"
+  },
+  "not-in-this-room-unsaid": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "{bookedElsewhere ? RIBBON_COPY.notInThisRoom : RIBBON_COPY.notInDiary}",
+    "to": "{RIBBON_COPY.notInDiary}"
+  },
+  "confirm-changed-untold": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "return changed === null ? { kind: \"untold\" } : { kind: \"changed\", told: changed.told };",
+    "to": "return changed === null ? { kind: \"untold\" } : { kind: \"untold\" };"
+  },
+  "bridge-unbounded": {
+    "file": "packages/web/src/api/diary.ts",
+    "from": "return await updateBooking(bookingId, patch, bound);",
+    "to": "return await updateBooking(bookingId, patch);"
+  },
+  "refusal-leaves-question-spoken": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "    setAnnouncement(\"\");\n    afterFailedMove({ bookingId, tell: { kind: \"booking-moved\" } });",
+    "to": "    afterFailedMove({ bookingId, tell: { kind: \"booking-moved\" } });"
+  },
+  "note-takes-no-keys": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "const home = ingotRef.current ?? noteRef.current;",
+    "to": "const home = ingotRef.current;"
+  },
+  "note-takes-the-pointers-focus": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "const keysLost = lastInputWasKeys() && (",
+    "to": "const keysLost = ("
+  },
+  "note-not-waited-for": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "if (keysLost && home === null && office !== null) return;",
+    "to": ""
+  },
+  "note-gives-arrows-away": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "data-keys-own-arrows=\"true\"",
+    "to": "data-keys-own-arrows=\"false\""
+  },
+  "note-always-a-stop": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "data-keys-own-arrows=\"true\"",
+    "to": "data-keys-own-arrows=\"true\" tabIndex={-1}"
+  },
+  "note-stays-a-stop": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "onBlur={(event) => { event.currentTarget.removeAttribute(\"tabindex\"); }}",
+    "to": ""
+  },
+  "left-room-sentence-dropped": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "{notice !== null && notice.kind !== \"moved\" && notice.leftRoom === true ? (",
+    "to": "{notice !== null && notice.kind === \"moved\" && notice.undo === undefined ? ("
+  },
+  "left-room-sentence-kept-on-return": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "if (barBack) setNotice(",
+    "to": "if (barBack && day === null) setNotice("
+  },
+  "keys-lost-when-the-bar-returns": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "aria-label=\"When\" onFocus={onRibbonFocus} onBlur={onRibbonBlur}>\n        {notice !== null",
+    "to": "aria-label=\"When\">\n        {notice !== null"
+  }
+}

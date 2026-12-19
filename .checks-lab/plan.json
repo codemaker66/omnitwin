@@ -1,0 +1,145 @@
+{
+  "parts": {
+    "1": {
+      "steps": [
+        {
+          "name": "new-cases-on-old-code",
+          "tests": "new.txt",
+          "pkg": "web",
+          "old": {
+            "commit": "7ac0b6ef4d99e0b20eb4ca1d0f1e17a701865c5d",
+            "paths": [
+              "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+              "packages/web/src/components/editor/cockpit/when-ribbon-model.ts",
+              "packages/web/src/components/editor/cockpit/when-ribbon-phases.ts",
+              "packages/web/src/components/editor/cockpit/when-ribbon-copy.ts",
+              "packages/web/src/api/diary.ts"
+            ]
+          },
+          "expect": "fail"
+        },
+        {
+          "name": "changed-cases-on-old-code",
+          "tests": "changed.txt",
+          "pkg": "web",
+          "old": {
+            "commit": "7ac0b6ef4d99e0b20eb4ca1d0f1e17a701865c5d",
+            "paths": [
+              "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+              "packages/web/src/components/editor/cockpit/when-ribbon-model.ts",
+              "packages/web/src/components/editor/cockpit/when-ribbon-phases.ts",
+              "packages/web/src/components/editor/cockpit/when-ribbon-copy.ts",
+              "packages/web/src/api/diary.ts"
+            ]
+          },
+          "expect": "fail"
+        },
+        {
+          "name": "new-cases",
+          "tests": "new.txt",
+          "pkg": "web"
+        },
+        {
+          "name": "changed-cases",
+          "tests": "changed.txt",
+          "pkg": "web"
+        },
+        {
+          "name": "lint",
+          "dir": "packages/web",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/api/diary.ts src/components/editor/cockpit/WhenRibbon.tsx src/components/editor/cockpit/when-ribbon-copy.ts src/components/editor/cockpit/when-ribbon-model.ts src/components/editor/cockpit/when-ribbon-phases.ts src/components/editor/cockpit/__tests__/WhenRibbon.test.tsx src/components/editor/cockpit/__tests__/WhenRibbon.room-and-seen.test.tsx src/components/editor/cockpit/__tests__/when-ribbon-copy.test.ts src/components/editor/cockpit/__tests__/when-ribbon-model.test.ts src/components/editor/cockpit/__tests__/when-ribbon-requests.test.ts"
+        }
+      ],
+      "faults": {
+        "against": "faults.txt",
+        "pkg": "web",
+        "names": [
+          "any-room",
+          "move-unseen",
+          "confirm-unseen",
+          "changed-as-refused",
+          "undo-seen-from-back",
+          "confirmed-state-unsaid"
+        ]
+      }
+    },
+    "2": {
+      "steps": [
+        {
+          "name": "importers",
+          "tests": "importers.txt",
+          "pkg": "web",
+          "workers": 4
+        }
+      ],
+      "faults": {
+        "against": "faults.txt",
+        "pkg": "web",
+        "names": [
+          "untold-state-guessed",
+          "room-told-after-hours",
+          "kept-other-room",
+          "phases-kept-when-gone",
+          "move-room-assumed",
+          "not-in-this-room-unsaid",
+          "confirm-changed-untold"
+        ]
+      }
+    },
+    "3": {
+      "steps": [
+        {
+          "name": "typecheck-web-src",
+          "dir": "packages/web",
+          "run": "node ./node_modules/typescript/bin/tsc --noEmit"
+        },
+        {
+          "name": "typecheck-web-e2e",
+          "dir": "packages/web",
+          "run": "node ./node_modules/typescript/bin/tsc -p e2e --noEmit"
+        },
+        {
+          "name": "under-load-new",
+          "tests": "new.txt",
+          "pkg": "web",
+          "times": 10,
+          "busy": 3
+        }
+      ],
+      "faults": {
+        "against": "faults.txt",
+        "pkg": "web",
+        "names": [
+          "bridge-unbounded",
+          "refusal-leaves-question-spoken",
+          "note-takes-no-keys",
+          "note-takes-the-pointers-focus",
+          "note-not-waited-for",
+          "note-gives-arrows-away",
+          "note-always-a-stop"
+        ]
+      }
+    },
+    "4": {
+      "steps": [
+        {
+          "name": "under-load-changed",
+          "tests": "changed.txt",
+          "pkg": "web",
+          "times": 10,
+          "busy": 3
+        }
+      ],
+      "faults": {
+        "against": "faults.txt",
+        "pkg": "web",
+        "names": [
+          "note-stays-a-stop",
+          "left-room-sentence-dropped",
+          "left-room-sentence-kept-on-return",
+          "keys-lost-when-the-bar-returns"
+        ]
+      }
+    }
+  }
+}
