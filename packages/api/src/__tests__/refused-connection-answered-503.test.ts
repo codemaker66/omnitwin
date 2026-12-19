@@ -26,7 +26,10 @@ import { codeOnly } from "./helpers/source-text.js";
 // name, a catch-all in any other folder or a subfolder, a refusal answered by a
 // helper the catch calls, a rethrow that stands before the answer but inside a
 // narrower branch, and a catch that throws an error of its own without the
-// refusal as its cause.
+// refusal as its cause. Nor four forms: a promise `.catch((e) => reply…)`
+// whose callback has no braces, a typed callback `.catch((e): FastifyReply =>
+// …)`, a failure handled as `.then(ok, fail)`, and a negation inside a
+// condition that otherwise names its error (`if (e instanceof A && !…)`).
 // ---------------------------------------------------------------------------
 
 const SOURCE = join(import.meta.dirname, "..");

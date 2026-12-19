@@ -1833,6 +1833,9 @@ export async function assetRoutes(
           ),
         };
       } catch (error: unknown) {
+        // A refused connection is answered 503, as every refusal is; the page treats
+        // it as it treats no package, and the pool says it once, not a line a request.
+        if (connectionWaitRefusalIn(error) !== null) throw error;
         request.log.warn({
           err: error,
           venueSlug: parsedQuery.data.venue,
@@ -1866,6 +1869,9 @@ export async function assetRoutes(
         ),
       };
     } catch (error: unknown) {
+      // A refused connection is answered 503, as every refusal is; the page treats
+      // it as it treats no package, and the pool says it once, not a line a request.
+      if (connectionWaitRefusalIn(error) !== null) throw error;
       request.log.warn({
         err: error,
         venueSlug: parsedQuery.data.venue,
