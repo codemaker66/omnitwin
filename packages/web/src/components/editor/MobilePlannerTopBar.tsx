@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { FileText } from "lucide-react";
 import { ActivityIndicator } from "../shared/Activity.js";
-import { captureEditorSession, isCurrentEditorSession, useEditorStore } from "../../stores/editor-store.js";
+import { useEditorStore } from "../../stores/editor-store.js";
 import { useAuthStore } from "../../stores/auth-store.js";
 import {
   copyForEditorSaveStatus,
@@ -10,7 +10,7 @@ import {
 import { NOTE_HELD_CODE, pieceNamedForRefusedSave, refusedOverHeldNote } from "../../lib/guest-plan-notes.js";
 import { GuestEnquiryModal } from "./GuestEnquiryModal.js";
 import { VisitorPlanPdfSheet } from "./VisitorPlanPdfSheet.js";
-import { prepareLayoutForGuestEnquiry } from "./send-layout-flow.js";
+import { useSendPress } from "./use-send-press.js";
 import { useLayoutTimelinePreviewStore } from "../../stores/layout-timeline-preview-store.js";
 import { isLayoutTimelineMutationLocked } from "../../lib/layout-timeline-preview-lock.js";
 import { useOnlineStatus } from "../../hooks/use-online-status.js";
@@ -120,6 +120,16 @@ const sendStyle: React.CSSProperties = {
   boxShadow: "0 8px 18px rgba(122,31,42,0.2)",
 };
 
+const stoppedStyle: React.CSSProperties = {
+  gridColumn: "1 / -1",
+  margin: 0,
+  padding: "2px 4px 4px 0",
+  color: "#8c2432",
+  fontSize: 12.5,
+  fontWeight: 600,
+  lineHeight: 1.4,
+};
+
 // The plan-as-PDF control sits beside Send: the same 44 px pill height, the
 // bar's own ink, quieter than Send because asking the venue is the main act.
 const planPdfStyle: React.CSSProperties = {
@@ -183,15 +193,7 @@ export function MobilePlannerTopBar({
   const online = useOnlineStatus();
   const [showEnquiry, setShowEnquiry] = useState(false);
   const [showPlanPdf, setShowPlanPdf] = useState(false);
-  const [sending, setSending] = useState(false);
-  const mountedRef = useRef(true);
-
-  useEffect(() => {
-    mountedRef.current = true;
-    return () => {
-      mountedRef.current = false;
-    };
-  }, []);
+  const { preparing: sending, stoppedBy, press } = useSendPress(() => { setShowEnquiry(true); });
 
   // A save refused over a note this browser is not shown (409 NOTE_HELD) is
   // not offered for retry: the same save meets the same refusal. This bar has
@@ -228,22 +230,7 @@ export function MobilePlannerTopBar({
   };
 
   const sendLayout = (): void => {
-    if (configId === null || timelinePreviewActive) return;
-    const session = captureEditorSession();
-    setSending(true);
-    void prepareLayoutForGuestEnquiry(configId)
-      .then((readyToSend) => {
-        if (!mountedRef.current) return;
-        setSending(false);
-        if (readyToSend && isCurrentEditorSession(session)) {
-          setShowEnquiry(true);
-        }
-      })
-      .catch(() => {
-        if (mountedRef.current) {
-          setSending(false);
-        }
-      });
+    if (configId !== null && !timelinePreviewActive) press(configId);
   };
 
   // A guest plan (no account) can go to anyone as a PDF or a view-only link;
@@ -342,6 +329,9 @@ export function MobilePlannerTopBar({
             {sending ? "Sending" : timelinePreviewActive ? "Exit preview" : "Send"}
           </button>
         ) : null}
+        {/* Under the buttons, across the bar: the save notice has the foot of the screen. */}
+        {/* One region, there from the start: a notice put into the page already holding its words is not reliably read out. */}
+        <p role="alert" className={stoppedBy === null ? "vv-sr-only" : undefined} style={stoppedBy === null ? undefined : stoppedStyle}>{stoppedBy}</p>
       </div>
 
       {showPlanPdf && configId !== null ? (
