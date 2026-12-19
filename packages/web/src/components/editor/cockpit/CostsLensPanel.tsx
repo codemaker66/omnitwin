@@ -39,6 +39,13 @@ function minorAsPoundsText(minor: number): string {
 /** How long after a composition ends an Enter is taken as the one that confirmed it, in milliseconds. */
 const CONFIRMING_ENTER_MS = 100;
 
+/** The margin field's label: the share of the price that is not cost. */
+const MARGIN_LABEL = "Margin (%)";
+
+/** What the line under the margin field says when the margin leaves no total:
+ *  a price is cost ÷ (1 − margin), so at 100% no price leaves that margin. */
+const NO_TOTAL_WORDS = "A margin of 100% leaves none of the price to cover the cost, so there is no total. Enter a margin below 100.";
+
 /** What the line under a rate field says while its text stands for no
  *  amount: the rate the totals use, and the form the field reads. */
 function unreadRateWords(minor: number): string {
@@ -259,19 +266,16 @@ function ExampleCosts({ quantities }: { readonly quantities: CostQuantities }): 
   const setLightingPerFixtureMinor = useCostStore((state) => state.setLightingPerFixtureMinor);
   const setMarginPercent = useCostStore((state) => state.setMarginPercent);
 
-  const model = buildCostScenario(quantities, {
+  const rates = {
     roomHireMinor,
     cateringPerCoverMinor,
     furniturePerTableMinor,
     avPerItemMinor,
     lightingPerFixtureMinor,
-    marginPercent,
-  });
-
-  const onMargin = (event: ChangeEvent<HTMLInputElement>): void => {
-    const parsed = Number.parseInt(event.target.value, 10);
-    setMarginPercent(Number.isFinite(parsed) ? parsed : 0);
   };
+  const model = buildCostScenario(quantities, { ...rates, marginPercent });
+  const noTotal = model.totalMinor === null;
+  const noTotalId = useId();
 
   // One polite announcement when a rate field judges text it does not read, so
   // a person who has just left the field hears it. Each one is a new node in
@@ -283,6 +287,16 @@ function ExampleCosts({ quantities }: { readonly quantities: CostQuantities }): 
     announced.current += 1;
     setAnnouncement({ words, n: announced.current });
   }, []);
+
+  // A margin that leaves no total is said once in the same region, as the
+  // field's label and the line under it; any other margin clears the region.
+  const onMargin = (event: ChangeEvent<HTMLInputElement>): void => {
+    const parsed = Number.parseInt(event.target.value, 10);
+    setMarginPercent(Number.isFinite(parsed) ? parsed : 0);
+    const stored = useCostStore.getState().marginPercent;
+    const leavesNoTotal = buildCostScenario(quantities, { ...rates, marginPercent: stored }).totalMinor === null;
+    announce(leavesNoTotal ? `${MARGIN_LABEL}. ${NO_TOTAL_WORDS}` : null);
+  };
 
   return (
     <LensPanel
@@ -300,7 +314,7 @@ function ExampleCosts({ quantities }: { readonly quantities: CostQuantities }): 
         <RateField label="AV (£/item)" minor={avPerItemMinor} onMinor={setAvPerItemMinor} testId="cost-av" onAnnounce={announce} />
         <RateField label="Lighting (£/fixture)" minor={lightingPerFixtureMinor} onMinor={setLightingPerFixtureMinor} testId="cost-lighting" onAnnounce={announce} />
         <label className="lens-panel__field lens-panel__field--inline">
-          <span className="lens-panel__field-label">Margin (%)</span>
+          <span className="lens-panel__field-label">{MARGIN_LABEL}</span>
           <input
             className="lens-panel__input"
             type="number"
@@ -309,10 +323,15 @@ function ExampleCosts({ quantities }: { readonly quantities: CostQuantities }): 
             max={100}
             value={String(marginPercent)}
             onChange={onMargin}
+            aria-invalid={noTotal ? true : undefined}
+            aria-describedby={noTotal ? noTotalId : undefined}
             data-testid="cost-margin"
             aria-label="Margin percent"
           />
         </label>
+        {noTotal && (
+          <p className="lens-panel__field-hint" id={noTotalId} data-testid="cost-margin-no-total">{NO_TOTAL_WORDS}</p>
+        )}
         <p className="vv-sr-only" role="status" aria-live="polite" data-testid="cost-rate-announcement">
           {announcement !== null && <span key={announcement.n}>{announcement.words}</span>}
         </p>
@@ -329,19 +348,23 @@ function ExampleCosts({ quantities }: { readonly quantities: CostQuantities }): 
           </div>
         ))}
         <LensPanelMetric label="Subtotal" value={formatMinorAsCurrency(model.subtotalMinor)} />
-        {model.marginMinor > 0 && (
+        {model.marginMinor !== null && model.marginMinor > 0 && (
           <LensPanelMetric label={`Margin (${String(marginPercent)}%)`} value={formatMinorAsCurrency(model.marginMinor)} />
         )}
         <div className="lens-panel__cost-line lens-panel__cost-line--total" data-testid="cost-total">
           <span className="lens-panel__cost-line-label">
             Total at example rates
             <small>
-              {model.perCoverMinor !== null
-                ? `${formatMinorAsCurrency(model.perCoverMinor)} per cover`
-                : "Set guest count for price per cover"}
+              {model.totalMinor === null
+                ? `At a ${String(marginPercent)}% margin`
+                : model.perCoverMinor !== null
+                  ? `${formatMinorAsCurrency(model.perCoverMinor)} per cover`
+                  : "Set guest count for price per cover"}
             </small>
           </span>
-          <span className="lens-panel__cost-line-amount">{formatMinorAsCurrency(model.totalMinor)}</span>
+          <span className="lens-panel__cost-line-amount">
+            {model.totalMinor === null ? "No total" : formatMinorAsCurrency(model.totalMinor)}
+          </span>
         </div>
       </LensPanelSection>
 

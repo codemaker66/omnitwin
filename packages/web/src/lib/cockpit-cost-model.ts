@@ -74,9 +74,14 @@ export interface CostLineItem {
 export interface CostScenarioModel {
   readonly lineItems: readonly CostLineItem[];
   readonly subtotalMinor: number;
-  readonly marginMinor: number;
-  readonly totalMinor: number;
-  /** Total ÷ covers, or null when no covers are planned. */
+  /** Total − subtotal: the margin's share of the total, or null when there is no total. */
+  readonly marginMinor: number | null;
+  /**
+   * The price that leaves the margin: subtotal ÷ (1 − margin), to the nearest
+   * penny. Null at a margin of 100% or more, which no price can leave.
+   */
+  readonly totalMinor: number | null;
+  /** Total ÷ covers, or null when no covers are planned or there is no total. */
   readonly perCoverMinor: number | null;
 }
 
@@ -128,10 +133,19 @@ export function buildCostScenario(quantities: CostQuantities, rates: CostRates):
   }
 
   const subtotalMinor = lineItems.reduce((sum, item) => sum + item.amountMinor, 0);
-  const marginPercent = Number.isFinite(rates.marginPercent) && rates.marginPercent > 0 ? rates.marginPercent : 0;
-  const marginMinor = Math.round((subtotalMinor * marginPercent) / 100);
-  const totalMinor = subtotalMinor + marginMinor;
-  const perCoverMinor = quantities.covers > 0 ? Math.round(totalMinor / quantities.covers) : null;
+  // A margin is the share of the price that is not cost, so the cost is the
+  // other (100 − margin)% of the price: price = cost × 100 ÷ (100 − margin).
+  // Adding the margin to the cost instead (a mark-up) leaves a smaller margin:
+  // 20% added to £1,000 is £1,200, of which £200 is only 16.7%. At 100% or more
+  // no price leaves that margin, so there is no total rather than an infinite
+  // or a negative one. A margin that is not a number, or not above 0, adds nothing.
+  // At a whole-number margin (all the lens stores) both sides of the division
+  // are whole numbers, so rounding its quotient gives the nearest penny exactly.
+  const marginPercent = Number.isNaN(rates.marginPercent) || rates.marginPercent <= 0 ? 0 : rates.marginPercent;
+  const costPercentOfPrice = 100 - marginPercent;
+  const totalMinor = costPercentOfPrice > 0 ? Math.round((subtotalMinor * 100) / costPercentOfPrice) : null;
+  const marginMinor = totalMinor === null ? null : totalMinor - subtotalMinor;
+  const perCoverMinor = totalMinor !== null && quantities.covers > 0 ? Math.round(totalMinor / quantities.covers) : null;
 
   return { lineItems, subtotalMinor, marginMinor, totalMinor, perCoverMinor };
 }
