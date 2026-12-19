@@ -18,13 +18,19 @@ interface RoomDimensionsState {
    * origin (lib/room-floor): bounds, wall snap and the automatic layouts keep to it.
    */
   readonly dimensions: PlannerRoomDimensions;
+  /** The space this is the size of, or null while the Grand Hall's size stands in for a room not read yet. */
+  readonly roomId: string | null;
   /** Replace dimensions when the active space changes. */
   readonly setDimensions: (dims: PlannerRoomDimensions) => void;
+  /** Say whose size it is. Apart from the size, which two rooms, or a room and the stand-in, can share. */
+  readonly setRoomId: (roomId: string | null) => void;
 }
 
 export const useRoomDimensionsStore = create<RoomDimensionsState>()((set) => ({
   dimensions: GRAND_HALL_RENDER_DIMENSIONS,
+  roomId: null,
   setDimensions: (dims: PlannerRoomDimensions) => {
     set({ dimensions: dims });
   },
+  setRoomId: (roomId) => { set({ roomId }); },
 }));

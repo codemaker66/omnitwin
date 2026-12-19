@@ -19,6 +19,7 @@ import {
   type Saved,
   type SaveOptions,
   type Stamp,
+  type ListView,
 } from "../lib/guest-list/store.js";
 
 /** A change is written to the device within this long of being made. */
@@ -35,6 +36,11 @@ export type KitNotice =
   | { readonly kind: "other-tab" }
   /** The list this page held is no longer stored: an empty one was taken, and nothing was written back. */
   | { readonly kind: "removed-elsewhere" }
+  /**
+   * The list this page held was deleted in another tab, and a list started there since is stored: the
+   * page took that one up in its place, and its own last change, made to the deleted list, was not kept.
+   */
+  | { readonly kind: "replaced-elsewhere" }
   /** The list was deleted in this tab, and a list another tab stored since has been taken up. */
   | { readonly kind: "added-after-delete" }
   /** This page's own sweep removed the list, past its removal day: an empty one was taken. */
@@ -530,6 +536,24 @@ async function saveSafely(store: GuestListStore, list: GuestList, loaded: Stamp 
   }
 }
 
+/** Takes a view with a list the page takes up. A store that refuses costs the view, never the action. */
+function adoptSafely(store: GuestListStore, planId: string, view: ListView | undefined): void {
+  try {
+    store.adoptView(planId, view);
+  } catch {
+    // The page keeps its list; its portraits last for the visit until it takes up another view.
+  }
+}
+
+/** Removes the portraits a removed list named. Best effort: a refusal leaves them to the tidy-up. */
+async function forgetSafely(store: GuestListStore, planId: string, photoIds: ReadonlySet<string>): Promise<void> {
+  try {
+    await store.forgetPortraits(planId, photoIds);
+  } catch {
+    // Storage refused: the boot sweep removes them once their grace has passed.
+  }
+}
+
 async function eraseSafely(store: GuestListStore, planId: string): Promise<void> {
   try {
     await store.erase(planId);
@@ -570,13 +594,27 @@ export const useGuestListStore: UseBoundStore<StoreApi<GuestListState>> = create
     const whatWaits = (session: Session): Pick<Session, "ordinary" | "ifOther"> => ({ ordinary: session.ordinary, ifOther: session.ifOther });
 
     /**
-     * The page takes an empty list in place of one that is no longer stored,
-     * and says why: this page's own sweep removed it under the rule, or it was
-     * removed elsewhere. Undo goes too: its steps belong to the list that was
-     * removed. Nothing is left to save, so the names are not written back.
+     * The page takes up the removal of a list that is no longer stored, and
+     * says why: this page's own sweep removed it under the rule, or it was
+     * removed elsewhere. In its place the page takes the list another tab has
+     * started since (`startedThere`, from a save's answer), so its next change
+     * is saved over that list as the copy it loaded; or, with none, an empty
+     * one. Undo goes too: its steps belong to the list that was removed.
+     * Nothing is left to save, so the names are not written back.
      */
-    function takeEmpty(session: Session): void {
-      const notice: KitNotice = session.sweptHere ? { kind: "removed-by-rule" } : { kind: "removed-elsewhere" };
+    function takeRemoval(session: Session, view: ListView | undefined, startedThere?: GuestList): void {
+      let notice: KitNotice = session.sweptHere ? { kind: "removed-by-rule" } : { kind: "removed-elsewhere" };
+      if (startedThere !== undefined) notice = { kind: "replaced-elsewhere" };
+      // The removed list's portraits leave the device now, not after a grace: its Undo goes with it, so
+      // nothing can bring them back. Those of the page's list, its Undo and the copies of the last give-way;
+      // never one the list stored now names, which the store keeps back.
+      const named = new Set<string>();
+      for (const list of [get().list, ...session.undo, session.gaveWay?.theirs, session.gaveWay?.shown]) {
+        for (const guest of list?.guests ?? []) {
+          if (guest.photoId !== undefined && guest.photoId !== null) named.add(guest.photoId);
+        }
+      }
+      if (named.size > 0) void forgetSafely(session.store, session.planId, named);
       session.sweptHere = false;
       // The device has answered for this plan, and can keep a list: a downloaded file no longer stands in for it.
       session.downloaded = false;
@@ -584,10 +622,14 @@ export const useGuestListStore: UseBoundStore<StoreApi<GuestListState>> = create
       nothingWaiting(session);
       // The lists remembered from the last give-way go too: no name of a removed list stays in memory here.
       session.gaveWay = null;
-      session.loaded = null;
       session.undo = [];
+      // The list started since is the copy this page has loaded now; with none, the page has loaded none.
+      session.loaded = startedThere === undefined ? null : stampOf(startedThere);
+      if (startedThere !== undefined) session.erasedHere = false;
+      // The page takes the removal up, and with it the mark as read with it.
+      adoptSafely(session.store, session.planId, view);
       set({
-        list: emptyGuestList(session.planId, session.now()),
+        list: startedThere ?? emptyGuestList(session.planId, session.now()),
         kept: true,
         canUndo: false,
         notice,
@@ -604,8 +646,9 @@ export const useGuestListStore: UseBoundStore<StoreApi<GuestListState>> = create
      * An unread session reads the device first and writes only when nothing is
      * stored; otherwise the change stays unsaved and the list is not kept.
      * When the list has been removed from the device since this session loaded
-     * it, nothing is written: the page takes an empty list and says so, and a
-     * session no longer on the page drops its change.
+     * it, nothing is written: the page takes up the list another tab has started
+     * since, or an empty one, and says so, and a session no longer on the page
+     * drops its change.
      * The run answers how it ended: busy only when it stopped on a busy answer
      * with the change still waiting on the page.
      */
@@ -672,8 +715,9 @@ export const useGuestListStore: UseBoundStore<StoreApi<GuestListState>> = create
             return BUSY;
           }
           if (answer.kind === "removed-elsewhere") {
-            // A change made while this save ran belongs to the removed list, and goes with it.
-            if (isCurrent(session)) takeEmpty(session);
+            // A change made while this save ran belongs to the removed list, and goes with it. The page takes
+            // up the list another tab started since, when one is stored, or an empty one.
+            if (isCurrent(session)) takeRemoval(session, answer.view, answer.list);
             else nothingWaiting(session);
             return NOT_BUSY;
           }
@@ -715,6 +759,8 @@ export const useGuestListStore: UseBoundStore<StoreApi<GuestListState>> = create
             if (isCurrent(session)) {
               // Remembered for a press of the Print button that ends with no dialog opened.
               session.gaveWay = { theirs, shown: next };
+              // Their list is taken up, and with it the mark as the save read it.
+              adoptSafely(session.store, session.planId, answer.view);
               set({
                 list: next,
                 kept: true,
@@ -734,6 +780,8 @@ export const useGuestListStore: UseBoundStore<StoreApi<GuestListState>> = create
           // The device is keeping the list: a file downloaded while it was not no longer stands in for it.
           session.downloaded = false;
           if (isCurrent(session)) {
+            // The page's list is the stored one: it takes the mark as the save read it.
+            adoptSafely(session.store, session.planId, answer.view);
             set({ kept: true });
             // The change that was waiting on another tab is kept now, and the busy words go. When
             // they also said that nothing was printed, that half still holds: the word that a print
@@ -865,6 +913,8 @@ export const useGuestListStore: UseBoundStore<StoreApi<GuestListState>> = create
         switch (opened.kind) {
           case "ready": {
             session.loaded = stampOf(opened.list);
+            // The page takes the list up, and with it the mark as read with it.
+            adoptSafely(store, planId, opened.view);
             // A change left waiting when the page last went from this plan was kept over another tab's copy,
             // or was not kept at all, as another tab was busy with the list. A repair is said before either.
             const keptOverAnother = wentOverAnother.delete(planId);
@@ -889,13 +939,17 @@ export const useGuestListStore: UseBoundStore<StoreApi<GuestListState>> = create
             let notice: KitNotice = notKept ? { kind: "last-change-not-kept" } : null;
             // The page's own sweep removed the list just before this read, and nothing is stored: say why.
             if (mount?.sweptHere === true) notice = { kind: "removed-by-rule" };
+            adoptSafely(store, planId, opened.view);
             set({ phase: "ready", list: emptyGuestList(planId, now()), kept: true, notice });
             return;
           }
           case "unreadable":
+            adoptSafely(store, planId, undefined);
             set({ phase: "unreadable", list: null });
             return;
           case "not-kept":
+            // The device was not read: where its list stands is not known, and portraits last for the visit.
+            adoptSafely(store, planId, undefined);
             session.unread = true;
             set({ phase: "ready", list: emptyGuestList(planId, now()), kept: false, unread: true });
             return;
@@ -948,6 +1002,8 @@ export const useGuestListStore: UseBoundStore<StoreApi<GuestListState>> = create
       async startAgain() {
         const session = current;
         if (session === null || get().phase !== "unreadable") return;
+        /** The mark as read after the device's read, when it found no list: the new list's view. */
+        let newView: ListView | undefined;
         // A session that has not read the device clears the page only.
         if (!session.unread) {
           // Only a value that still cannot be read is removed, compared and deleted in one step of
@@ -970,11 +1026,13 @@ export const useGuestListStore: UseBoundStore<StoreApi<GuestListState>> = create
             watchLeaving();
           }
           if (!isCurrent(session) || get().phase !== "unreadable") return;
+          if (now.kind === "new") newView = now.view;
           if (now.kind === "ready") {
             session.undo = [];
             session.loaded = stampOf(now.list);
             // The device holds a list: a downloaded file does not stand in for it.
             session.downloaded = false;
+            adoptSafely(session.store, session.planId, now.view);
             set({
               phase: "ready",
               list: now.list,
@@ -992,6 +1050,8 @@ export const useGuestListStore: UseBoundStore<StoreApi<GuestListState>> = create
         session.loaded = null;
         // A new list, which the device is taken to keep: a downloaded file does not stand in for it.
         session.downloaded = false;
+        // Nothing is stored for it to protect: the mark as read after the device's read, when it was read.
+        adoptSafely(session.store, session.planId, newView);
         set({
           phase: "ready",
           list: emptyGuestList(session.planId, session.now()),
@@ -1017,6 +1077,8 @@ export const useGuestListStore: UseBoundStore<StoreApi<GuestListState>> = create
           // A list this session never read is not erased unseen: only the page is cleared.
           let gone = true;
           let stillKept: GuestList | null = null;
+          /** The mark as read with the read after the delete: the page takes it with what it shows next. */
+          let afterView: ListView | undefined;
           if (!session.unread) {
             await eraseSafely(session.store, session.planId);
             // The device is read again: only a delete seen to have taken is remembered, and only that
@@ -1025,6 +1087,7 @@ export const useGuestListStore: UseBoundStore<StoreApi<GuestListState>> = create
             gone = after.kind === "new" || after.kind === "no-storage";
             session.erasedHere = after.kind === "new";
             if (after.kind === "ready") stillKept = after.list;
+            if (after.kind === "new" || after.kind === "ready") afterView = after.view;
           }
           // Anything changed while erasing is dropped with the rest of the list, and so are the lists
           // remembered from the last give-way: no name of a deleted list stays in memory here.
@@ -1041,6 +1104,7 @@ export const useGuestListStore: UseBoundStore<StoreApi<GuestListState>> = create
               session.loaded = stampOf(stillKept);
               // The device holds the list: a file downloaded while it was not keeping it no longer stands in for it.
               session.downloaded = false;
+              adoptSafely(session.store, session.planId, afterView);
               set({ phase: "ready", list: stillKept, kept: true, notice: { kind: "not-deleted" }, canUndo: false });
             } else {
               set({ notice: { kind: "not-deleted" }, canUndo: false });
@@ -1048,6 +1112,7 @@ export const useGuestListStore: UseBoundStore<StoreApi<GuestListState>> = create
             return false;
           }
           session.loaded = null;
+          adoptSafely(session.store, session.planId, afterView);
           set({
             phase: "ready",
             list: emptyGuestList(session.planId, session.now()),
@@ -1242,7 +1307,8 @@ export const useGuestListStore: UseBoundStore<StoreApi<GuestListState>> = create
         if (mount?.sweptHere === true) session.sweptHere = true;
         if (get().phase !== "ready" || !quiet(session)) return;
         const opened = await openSafely(session.store, session.planId);
-        // A change made here while reading goes first; so do a reset and another plan.
+        // A change made here while reading goes first; so do a reset and another plan. The read is thrown
+        // away, and so is the mark read with it: the page's view stays that of the list it shows.
         if (!isCurrent(session) || get().phase !== "ready" || !quiet(session)) return;
         if (opened.kind === "new") {
           if (session.unread) {
@@ -1254,13 +1320,19 @@ export const useGuestListStore: UseBoundStore<StoreApi<GuestListState>> = create
             set({ unread: false, kept: true });
           }
           // This session opened or saved a list that is no longer stored, or this page's sweep has just removed one.
-          if (session.loaded !== null || session.sweptHere) takeEmpty(session);
+          if (session.loaded !== null || session.sweptHere) takeRemoval(session, opened.view);
+          // Nothing is stored, and the page keeps its list, which is not stored either: the mark read after
+          // the read is taken, with no stored list for it to protect.
+          else adoptSafely(session.store, session.planId, opened.view);
           return;
         }
         if (opened.kind !== "ready") return;
         const stored = stampOf(opened.list);
-        // The stored copy is the one this session loaded: there is nothing to take.
-        if (session.loaded !== null && sameStamp(stored, session.loaded)) return;
+        // The stored copy is the one this session loaded: there is nothing to take but the mark read with it.
+        if (session.loaded !== null && sameStamp(stored, session.loaded)) {
+          adoptSafely(session.store, session.planId, opened.view);
+          return;
+        }
         // A list is stored after all: whatever the sweep removed, this one was stored since.
         session.sweptHere = false;
         // Deleted in this tab, and stored again since: another tab added these names.
@@ -1277,6 +1349,8 @@ export const useGuestListStore: UseBoundStore<StoreApi<GuestListState>> = create
         let notice: KitNotice = before?.kind === "print-of-older-copy" ? before : null;
         if (addedAfterDelete) notice = { kind: "added-after-delete" };
         else if (opened.repaired > 0) notice = { kind: "repaired", unseated: opened.repaired };
+        // The page takes the list up, and with it the mark as read with it.
+        adoptSafely(session.store, session.planId, opened.view);
         set({
           list: opened.list,
           kept: true,

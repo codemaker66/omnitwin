@@ -1,7 +1,7 @@
 # Diary Slice 5 — the production rollout pack — Report
 
 **Date:** 2026-07-16 · **Branch:** `feature/diary-p0-slice-3` (never pushed; production untouched — every apply in this slice ran against disposable local databases)
-**Task:** T-520 · **Authority:** Diary Canon §12/§18 per `docs/strategy/authority-map.md`; Blake's instruction: "the owner-run migration script + checklist for 0050/0051, dev-instance Clerk claims verification, and the Board's first-run onboarding for the Trades Hall team."
+**Task:** T-520 · **Authority:** Diary Canon §12/§18 per `docs/strategy/authority-map.md`; Blake's instruction was for an owner-run migration script and checklist for 0050/0051, dev-instance Clerk claims verification, and the Board's first-run onboarding for the Trades Hall team.
 
 ## Status: GREEN
 
