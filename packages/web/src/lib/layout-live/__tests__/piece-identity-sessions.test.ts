@@ -1,4 +1,4 @@
-import { appendFileSync, mkdirSync } from "node:fs";
+import { appendFileSync, mkdirSync, readFileSync } from "node:fs";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import type { PlacedObject } from "../../../api/configurations.js";
 import type { EditorObject } from "../../../stores/editor-store.js";
@@ -75,6 +75,10 @@ import {
 const SESSIONS = Number(process.env["LAB_SESSIONS"] ?? "40");
 /** How many odd sessions are told whole in the notes, in order. */
 const STORIES = Number(process.env["LAB_STORIES"] ?? "40");
+/** Write the script of every odd session, so that it can be played again on another planner. */
+const RECORD = process.env["LAB_RECORD"] === "1";
+/** Play again the sessions whose scripts this file holds (one JSON line each), in place of rolling new ones. */
+const REPLAY = process.env["LAB_REPLAY"];
 /** Only these sessions, when named ("589 own ground,1101 one grid"), each told whole whatever its ending. */
 const ONLY: readonly { readonly seed: number; readonly ground: Ground }[] = (process.env["LAB_SEEDS"] ?? "").split(",")
   .map((named) => named.trim()).filter((named) => named.length > 0)
@@ -209,6 +213,14 @@ interface Carried {
  */
 class ActsJudge {
   readonly unexplained: string[] = [];
+  /**
+   * Changes a save made that its person's act explains, though that act is older than the act the table stood by in
+   * the stored layout: the product's merge takes the later save. Told, not judged: a table put back as the same row
+   * meets this merge where it once stood beside the remover's act as a second row.
+   */
+  readonly olderActs: string[] = [];
+  /** When the act each table stands by in the stored layout was made (a save no act explains: when it was stored). */
+  readonly #storedActAt = new Map<string, number>();
   readonly #server: StandInServer;
   readonly #people: readonly { readonly userId: string; readonly name: string }[];
   readonly #say: (line: string) => void;
@@ -349,7 +361,16 @@ class ActsJudge {
       changes.push(`${what} ${name}`);
       // Explained by an act of the saver's that no save had stored when this one was sent, or by "Keep mine" (an act on
       // every table): two people's acts on one table meet in the product's merge, which takes the later save.
-      if (carried !== undefined && (carried.keepsAllAt >= 0 || carried.unsent.has(name))) continue;
+      if (carried !== undefined && (carried.keepsAllAt >= 0 || carried.unsent.has(name))) {
+        const by = Math.max(carried.unsent.get(name)?.atMs ?? -1, carried.keepsAllAt);
+        if (by < (this.#storedActAt.get(name) ?? -1)) {
+          this.olderActs.push(`${what} ${name} by ${who}`);
+          this.#say(`judge: ${who}'s save ${what} ${name} by an act older than the one it stood by (the merge takes the later save)`);
+        }
+        this.#storedActAt.set(name, Math.max(by, this.#storedActAt.get(name) ?? -1));
+        continue;
+      }
+      this.#storedActAt.set(name, Date.now());
       const repeats = this.#repeats(person, name);
       this.unexplained.push(`${what} ${name} by ${who} (${repeats})`);
       this.#say(`judge: ${who}'s save ${what} ${name}, which no act of theirs not yet stored did (${repeats})`);
@@ -400,6 +421,8 @@ interface Outcome {
   readonly refusedIdentities: number;
   /** Rows a save named more than once. */
   readonly namedTwice: number;
+  /** Changes a save made by an act of its person's older than the act the table stood by: told, not judged. */
+  readonly olderActs: readonly string[];
   /** Tables a save placed, took away or changed that its person had no act on not yet stored. */
   readonly unexplained: readonly string[];
   /** Failures on tables only one person acted on, and every table stored twice, whoever acted on it. */
@@ -417,9 +440,39 @@ interface Outcome {
   readonly unsettled: boolean;
   /** Moves made as a drag on the page makes them: every piece rebuilt through the scene bridge. */
   readonly sceneMoves: number;
+  /** A session played again from another planner's script: where it could not do what the script says. */
+  readonly diverged?: readonly string[];
 }
 
-async function session(seed: number, ground: Ground): Promise<{ readonly outcome: Outcome; readonly story: readonly string[] }> {
+/** One person's turn as it was decided: what they did, to which named table, where. */
+interface Turn {
+  readonly person: number;
+  readonly at: number;
+  readonly what: "answer" | "place" | "move" | "dress" | "take away" | "undo" | "redo" | "reload" | "nothing";
+  readonly keep?: boolean;
+  readonly name?: string;
+  readonly x?: number;
+  readonly z?: number;
+  readonly viaScene?: boolean;
+}
+
+/**
+ * A session as it was played, to be played again on another planner: every turn, every save's fate by person and
+ * time, and the names of the tables whose ids another layout took.
+ */
+interface Script {
+  readonly seed: number;
+  readonly ground: Ground;
+  readonly turns: Turn[];
+  readonly fates: { readonly person: string; readonly at: number; readonly how: SaveFate }[];
+  readonly elsewhere: string[];
+}
+
+async function session(seed: number, ground: Ground, replay?: Script): Promise<{ readonly outcome: Outcome; readonly story: readonly string[]; readonly script: Script }> {
+  const script: Script = { seed, ground, turns: [], fates: [], elsewhere: [] };
+  /** Where a played-again session could not do what the script says. */
+  const diverged: string[] = [];
+  const usedFates = new Set<number>();
   const random = seeded(seed * 7 + (ground === "one grid" ? 1 : 0));
   const between = (low: number, high: number): number => Math.round(low + random() * (high - low));
   // Whether a move goes as the page's drags go, through the scene: dice of its own, so the session's choices stay as they were.
@@ -435,12 +488,32 @@ async function session(seed: number, ground: Ground): Promise<{ readonly outcome
   let startMs = Date.now();
   const story: string[] = [];
   const say = (line: string): void => { story.push(`${((Date.now() - startMs) / 1000).toFixed(2)} s ${line}`); };
+  /** A played-again save takes the fate of the script's save of that person nearest in time, within 1.5 s; else as its link is. */
+  const fateAgain = (person: string): SaveFate => {
+    const now = Date.now() - startMs;
+    let best = -1;
+    (replay?.fates ?? []).forEach((one, index) => {
+      if (one.person !== person || usedFates.has(index) || Math.abs(one.at - now) > 1_500) return;
+      if (best < 0 || Math.abs(one.at - now) < Math.abs((replay?.fates[best]?.at ?? 0) - now)) best = index;
+    });
+    if (best >= 0) {
+      usedFates.add(best);
+      return replay?.fates[best]?.how ?? "answered";
+    }
+    return settling || !down.has(person) ? "answered" : "dropped-before-commit";
+  };
   server.fate = (person): SaveFate => {
-    const roll = random();
-    const how: SaveFate = settling ? "answered"
-      : down.has(person) ? (roll < 0.5 ? "dropped-before-commit" : "dropped-after-commit")
-        : roll < 0.7 ? "answered" : roll < 0.8 ? "dropped-after-commit" : roll < 0.85 ? "gateway-after-commit"
-          : roll < 0.9 ? "sent-twice-after-commit" : roll < 0.95 ? "unavailable" : "dropped-before-commit";
+    let how: SaveFate;
+    if (replay === undefined) {
+      const roll = random();
+      how = settling ? "answered"
+        : down.has(person) ? (roll < 0.5 ? "dropped-before-commit" : "dropped-after-commit")
+          : roll < 0.7 ? "answered" : roll < 0.8 ? "dropped-after-commit" : roll < 0.85 ? "gateway-after-commit"
+            : roll < 0.9 ? "sent-twice-after-commit" : roll < 0.95 ? "unavailable" : "dropped-before-commit";
+    } else {
+      how = fateAgain(person);
+    }
+    script.fates.push({ person, at: Date.now() - startMs, how });
     say(`${person} saves on ${String(server.revision)}: ${how}`);
     return how;
   };
@@ -460,9 +533,13 @@ async function session(seed: number, ground: Ground): Promise<{ readonly outcome
     for (const id of server.commits.flatMap((commit) => commit.removed)) {
       if (considered.has(id) || standing.has(id)) continue;
       considered.add(id);
-      if (elsewhere() >= 0.4) continue;
+      const row = [...server.commits].reverse().flatMap((commit) => commit.rows).find((one) => one.id === id)
+        ?? NAMED_ROWS.find((one) => one.id === id);
+      const name = row === undefined ? "" : nameOf(row.positionY);
+      if (replay === undefined ? elsewhere() >= 0.4 : !replay.elsewhere.includes(name)) continue;
       server.takenElsewhere.add(id);
-      say(`another layout takes the id ${id}`);
+      script.elsewhere.push(name);
+      say(`another layout takes the id ${id} (${name})`);
     }
   };
 
@@ -567,67 +644,117 @@ async function session(seed: number, ground: Ground): Promise<{ readonly outcome
       const open = spots.filter((spot) => !taken.has(`${String(spot.x)},${String(spot.z)}`));
       return open[Math.floor(random() * open.length)];
     };
-    const turn = (): void => {
-      if (reopening.has(person)) return;
-      if (desk.state.configId === null) {
-        reloadAgain(person);
-        return;
-      }
+    /** What this person does now, from the session's dice. */
+    const decide = (at: number): Turn => {
       if (desk.state.saveConflict !== null) {
         const keep = random() < 0.7;
-        answer(person, keep || down.has(desk.person.userId));
-        return;
+        return { person, at, what: "answer", keep: keep || down.has(desk.person.userId) };
       }
       const roll = random();
       const onScreen = desk.state.objects.filter((object) => object.assetDefinitionId === ROUND_TABLE);
       const chosen = onScreen[Math.floor(random() * onScreen.length)];
       const spot = free();
-      const name = PEOPLE[person]?.name ?? "";
-      if (roll < 0.3 && spot !== undefined) {
-        const height = nextHeight();
-        say(`${name} places ${nameOf(height)} at ${String(spot.x)},${String(spot.z)}`);
-        act(person, () => { desk.place(ROUND_TABLE, spot.x, spot.z, height); });
-      } else if (roll < 0.5 && chosen !== undefined && spot !== undefined) {
-        say(`${name} moves ${nameOf(chosen.positionY)} (${chosen.id}) to ${String(spot.x)},${String(spot.z)}`);
+      const name = chosen === undefined ? undefined : nameOf(chosen.positionY);
+      if (roll < 0.3 && spot !== undefined) return { person, at, what: "place", name: nameOf(nextHeight()), x: spot.x, z: spot.z };
+      if (roll < 0.5 && name !== undefined && spot !== undefined) {
         // Through the scene when no live drawing is shown: then the scene holds the document's pieces in its order.
         const viaScene = sceneDice() < 0.4 && desk.page.liveStore.useLayoutLiveStore.getState().overlay.size === 0;
+        return { person, at, what: "move", name, x: spot.x, z: spot.z, viaScene };
+      }
+      if (roll < 0.6 && name !== undefined) return { person, at, what: "dress", name };
+      if (roll < 0.72 && name !== undefined) return { person, at, what: "take away", name };
+      if (roll < 0.86) return { person, at, what: "undo" };
+      if (roll < 0.97) return { person, at, what: "redo" };
+      if (!reloaded && !down.has(desk.person.userId)) return { person, at, what: "reload" };
+      return { person, at, what: "nothing" };
+    };
+    /** Does what was decided, on the table its name names; a played-again session notes where it cannot. */
+    const perform = (step: Turn): void => {
+      const who = PEOPLE[person]?.name ?? "";
+      if (step.what === "answer") {
+        if (desk.state.saveConflict === null) diverged.push(`${String(step.at)} ${who}: asked in the script only`);
+        else answer(person, step.keep === true || down.has(desk.person.userId));
+        return;
+      }
+      if (desk.state.saveConflict !== null) {
+        diverged.push(`${String(step.at)} ${who}: asked here only`);
+        answer(person, true);
+        return;
+      }
+      const chosen = step.what === "place" || step.name === undefined ? undefined
+        : desk.state.objects.find((object) => nameOf(object.positionY) === step.name);
+      if (step.what !== "place" && step.name !== undefined && chosen === undefined) {
+        diverged.push(`${String(step.at)} ${who}: no ${step.name} to ${step.what}`);
+        return;
+      }
+      const x = step.x ?? 0;
+      const z = step.z ?? 0;
+      if (step.what === "place") {
+        const height = Number((step.name ?? "t0").slice(1)) * HEIGHT_PER_NAME;
+        named = Math.max(named, Number((step.name ?? "t0").slice(1)));
+        say(`${who} places ${step.name ?? ""} at ${String(x)},${String(z)}`);
+        act(person, () => { desk.place(ROUND_TABLE, x, z, height); });
+      } else if (step.what === "move" && chosen !== undefined) {
+        say(`${who} moves ${step.name ?? ""} (${chosen.id}) to ${String(x)},${String(z)}`);
         act(person, () => {
-          if (viaScene) {
+          if (step.viaScene === true) {
             sceneMoves += 1;
-            desk.moveThroughScene(chosen.id, { positionX: spot.x, positionZ: spot.z });
+            desk.moveThroughScene(chosen.id, { positionX: x, positionZ: z });
             return;
           }
           desk.state.bumpHistoryEpoch();
-          desk.state.updateObject(chosen.id, { positionX: spot.x, positionZ: spot.z });
+          desk.state.updateObject(chosen.id, { positionX: x, positionZ: z });
           desk.page.bridge.scheduleAutoSave(true);
         });
-      } else if (roll < 0.6 && chosen !== undefined) {
-        say(`${name} dresses ${nameOf(chosen.positionY)} (${chosen.id})`);
+      } else if (step.what === "dress" && chosen !== undefined) {
+        say(`${who} dresses ${step.name ?? ""} (${chosen.id})`);
         act(person, () => {
           desk.state.bumpHistoryEpoch();
           desk.state.setObjectDressing(chosen.id, { centerpiece: chosen.centerpiece === null ? "Candles" : null });
           desk.page.bridge.scheduleAutoSave(true);
         });
-      } else if (roll < 0.72 && chosen !== undefined) {
-        say(`${name} takes ${nameOf(chosen.positionY)} (${chosen.id}) away`);
+      } else if (step.what === "take away" && chosen !== undefined) {
+        say(`${who} takes ${step.name ?? ""} (${chosen.id}) away`);
         act(person, () => { desk.takeAway(chosen.id); });
-      } else if (roll < 0.86) {
-        say(`${name} undoes`);
+      } else if (step.what === "undo") {
+        say(`${who} undoes`);
         act(person, () => { desk.state.undo(); });
-      } else if (roll < 0.97) {
-        say(`${name} redoes`);
+      } else if (step.what === "redo") {
+        say(`${who} redoes`);
         act(person, () => { desk.state.redo(); });
-      } else if (!reloaded && !down.has(desk.person.userId)) {
+      } else if (step.what === "reload") {
+        if (reloaded || down.has(desk.person.userId)) {
+          diverged.push(`${String(step.at)} ${who}: cannot reload here`);
+          return;
+        }
         reloaded = true;
-        say(`${name}'s page reloads`);
+        say(`${who}'s page reloads`);
         judge.reloads(person);
         reopening.add(person);
         void desk.reopen().finally(() => { reopening.delete(person); });
       }
     };
+    const turn = (at: number): void => {
+      if (reopening.has(person)) return;
+      if (desk.state.configId === null) {
+        reloadAgain(person);
+        return;
+      }
+      const decided = replay === undefined ? decide(at) : replay.turns.find((one) => one.person === person && one.at === at);
+      if (decided === undefined) {
+        if (desk.state.saveConflict !== null) {
+          diverged.push(`${String(at)} ${PEOPLE[person]?.name ?? ""}: asked here only`);
+          answer(person, true);
+        }
+        return;
+      }
+      script.turns.push(decided);
+      perform(decided);
+    };
     let at = between(0, 2_000);
     while (at < ACTIVE_MS) {
-      schedule(at, turn);
+      const when = at;
+      schedule(at, () => { turn(when); });
       at += between(400, 3_500);
     }
     let dropAt = between(1_000, 8_000);
@@ -696,17 +823,18 @@ async function session(seed: number, ground: Ground): Promise<{ readonly outcome
     seed, ground, asked, reloaded,
     storedUnheard: server.commits.filter((commit) => !commit.heard).length,
     refusedIdentities: server.refusedIdentities.length, namedTwice: server.namedTwice.length,
-    unexplained: [...judge.unexplained],
+    unexplained: [...judge.unexplained], olderActs: [...judge.olderActs],
     own, shared, nobodys, neverSaved, changedWhileAsked, strays,
     unsettled: desks.some((desk) => desk.state.isDirty || desk.state.saveConflict !== null || desk.state.configRevision !== server.revision),
     sceneMoves,
+    ...(replay === undefined ? {} : { diverged }),
   };
   say(`verdict ${JSON.stringify({ unexplained: outcome.unexplained, own, shared, nobodys, neverSaved, changedWhileAsked })}`);
   for (const stop of watching) stop();
   for (const desk of desks) desk.close();
   await vi.advanceTimersByTimeAsync(1_000);
   vi.clearAllTimers();
-  return { outcome, story };
+  return { outcome, story, script };
 }
 
 beforeAll(async () => { pages = [await loadPlannerPage(), await loadPlannerPage()]; }, 180_000);
@@ -756,17 +884,24 @@ describe(`two people on one layout while answers are lost, on ${VARIANT}`, () =>
     const outcomes: Outcome[] = [];
     const stories: string[] = [];
     const besides: string[] = [];
-    const runs = ONLY.length > 0 ? ONLY : [
+    const replays: readonly Script[] = REPLAY === undefined ? []
+      : readFileSync(REPLAY, "utf8").split("\n").filter((line) => line.trim().length > 0).map((line) => JSON.parse(line) as Script);
+    const runs: readonly { readonly seed: number; readonly ground: Ground; readonly script?: Script }[] = replays.length > 0
+      ? replays.map((script) => ({ seed: script.seed, ground: script.ground, script }))
+      : ONLY.length > 0 ? ONLY : [
       ...Array.from({ length: SESSIONS }, (_, index) => index + 1)
         .flatMap((seed) => (["own ground", "one grid"] as const).map((ground) => ({ seed, ground }))),
       ...ONCE_WRONG.filter(({ seed }) => seed > SESSIONS),
     ];
-    for (const { seed, ground } of runs) {
+    const scripts: string[] = [];
+    for (const { seed, ground, script: played } of runs) {
       localStorage.clear();
-      const { outcome, story } = await session(seed, ground);
+      const { outcome, story, script } = await session(seed, ground, played);
       outcomes.push(outcome);
       const told = `${JSON.stringify(outcome)}\n${story.join("\n")}`;
-      if (ONLY.length > 0 || outcome.unexplained.length + outcome.own.length + outcome.nobodys.length + outcome.strays + outcome.namedTwice > 0) {
+      const odd = outcome.unexplained.length + outcome.own.length + outcome.nobodys.length + outcome.strays + outcome.namedTwice > 0;
+      if (RECORD && odd) scripts.push(JSON.stringify(script));
+      if (ONLY.length > 0 || replays.length > 0 || odd) {
         if (stories.length < STORIES) stories.push(told);
       } else if (outcome.neverSaved.length + outcome.changedWhileAsked.length > 0 && besides.length < 10) besides.push(told);
     }
@@ -798,6 +933,7 @@ describe(`two people on one layout while answers are lost, on ${VARIANT}`, () =>
       storingUnheard: count((one) => one.storedUnheard > 0).count,
       refusedAnIdentity: count((one) => one.refusedIdentities > 0).count,
       sessionsWithAnUnexplainedSave: count((one) => one.unexplained.length > 0), unexplainedByKind: kinds((one) => one.unexplained),
+      sessionsWithAnOlderActSaved: count((one) => one.olderActs.length > 0), olderActsByKind: kinds((one) => one.olderActs),
       unexplainedByRepeat: Object.fromEntries([...outcomes.flatMap((one) => one.unexplained.map((line) => line.replace(/ t\d+ by \S+/u, "")))
         .reduce((tally, line) => tally.set(line, (tally.get(line) ?? 0) + 1), new Map<string, number>())]),
       sessionsNamingARowTwice: count((one) => one.namedTwice > 0),
@@ -819,6 +955,7 @@ describe(`two people on one layout while answers are lost, on ${VARIANT}`, () =>
       mkdirSync(`${out}/notes`, { recursive: true });
       appendFileSync(`${out}/notes/identity-sessions-${VARIANT}.jsonl`, outcomes.map((outcome) => `${JSON.stringify(outcome)}\n`).join(""));
       appendFileSync(`${out}/notes/identity-stories-${VARIANT}.txt`, `${[...stories, ...besides].join("\n\n")}\n`);
+      if (scripts.length > 0) appendFileSync(`${out}/notes/identity-scripts-${VARIANT}.jsonl`, scripts.map((line) => `${line}\n`).join(""));
     }
     process.stdout.write(`${JSON.stringify({ knownOlder: outcomes.filter(knownOlder).map((one) => `${String(one.seed)} ${one.ground}`) })}\n`);
     expect({
@@ -1147,7 +1284,7 @@ describe("a colleague away with kept work keeps their version with a table the o
       const twice = [...storedByName(server.rows)].filter(([, states]) => states.length > 1).map(([stored]) => stored);
       const settled = [here, there].every((desk) => !desk.state.isDirty && desk.state.saveConflict === null && desk.state.configRevision === server.revision);
       const outcome = {
-        seed, table: name, keptBack, unexplained: [...judge.unexplained], twice, namedTwice: server.namedTwice.length, settled,
+        seed, table: name, keptBack, unexplained: [...judge.unexplained], olderActs: [...judge.olderActs], twice, namedTwice: server.namedTwice.length, settled,
       };
       outcomes.push(JSON.stringify(outcome));
       if (outcome.unexplained.length > 0 || twice.length > 0 || outcome.namedTwice > 0 || !settled) {
@@ -1165,7 +1302,8 @@ describe("a colleague away with kept work keeps their version with a table the o
       appendFileSync(`${out}/notes/kept-sessions-${VARIANT}.jsonl`, outcomes.map((line) => `${line}\n`).join(""));
       appendFileSync(`${out}/notes/kept-stories-${VARIANT}.txt`, `${failures.slice(0, 40).join("\n\n")}\n`);
     }
-    process.stdout.write(`${JSON.stringify({ variant: VARIANT, keptSessions: KEPT_SESSIONS, met, failures: failures.length,
+    const olderActSessions = outcomes.filter((line) => !line.includes("\"olderActs\":[]")).length;
+    process.stdout.write(`${JSON.stringify({ variant: VARIANT, keptSessions: KEPT_SESSIONS, met, failures: failures.length, olderActSessions,
       firstFailing: failures.slice(0, 10).map((failure) => failure.split("\n")[0] ?? "") })}\n`);
     expect({ failures: failures.length, unplanned: [...unplanned.keys()], metEnough: met >= Math.ceil(KEPT_SESSIONS / 2) })
       .toEqual({ failures: 0, unplanned: [], metEnough: true });
