@@ -91,7 +91,7 @@ describe("onboarding routes", () => {
           slug: "trades-hall-glasgow",
           address: "85 Glassford Street, Glasgow G1 1UH",
         },
-        ownerInvite: { email: "owner@tradeshall.co.uk" },
+        ownerInvite: { email: "owner@example.test" },
         entitlement: {
           planKey: "managed_deployment",
           billingProvider: "stripe",
@@ -146,9 +146,9 @@ describe("onboarding routes", () => {
           slug: "trades-hall-glasgow",
           address: "85 Glassford Street, Glasgow G1 1UH",
         },
-        ownerInvite: { email: "owner@tradeshall.co.uk" },
+        ownerInvite: { email: "owner@example.test" },
         staffInvites: [
-          { email: "events@tradeshall.co.uk", workspaceRole: "staff", venueRole: "staff" },
+          { email: "events@example.test", workspaceRole: "staff", venueRole: "staff" },
         ],
         entitlement: {
           planKey: "managed_deployment",

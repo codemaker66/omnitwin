@@ -27,13 +27,13 @@ export interface Coordinator {
 }
 
 export const FIONA: Coordinator = {
-  email: "fiona.coordinator+clerk_test@tradeshall.co.uk",
+  email: "fiona.coordinator+clerk_test@example.test",
   username: "fiona-coordinator",
   name: "Fiona Coordinator",
 };
 
 export const GRAHAM: Coordinator = {
-  email: "graham.coordinator+clerk_test@tradeshall.co.uk",
+  email: "graham.coordinator+clerk_test@example.test",
   username: "graham-coordinator",
   name: "Graham Coordinator",
 };
