@@ -42,7 +42,7 @@ const NOTICES: readonly { readonly file: string; readonly notice: string; readon
   { file: "routes/enquiries.ts", notice: "idempotencyKey: `enquiry-approved:${enquiry.id}`,", what: "an enquiry decision's email" },
   { file: "routes/enquiries.ts", notice: ".from(spaces).where(eq(spaces.id, enquiry.spaceId))", what: "an enquiry decision's read of the room it names" },
   { file: "routes/enquiries.ts", notice: ".from(venues).where(eq(venues.id, enquiry.venueId))", what: "an enquiry decision's read of the venue it names" },
-  { file: "routes/events.ts", notice: "await recordEventPlanChange(db, {", what: "an event phase's change note" },
+  { file: "routes/events.ts", notice: "await recordEventPlanChange(db, {", what: "an event phase's change note, and a marker move's", times: 2 },
 ];
 
 /** The review routes' four moves each hand their notices to the wrapper. */

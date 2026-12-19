@@ -766,47 +766,52 @@ export async function eventRoutes(server: FastifyInstance, opts: { db: Database 
     // writes for that change. A phase given a room when it had none (the
     // booking's, from its marker) has its times set, not its layout changed:
     // only a change of a room it had names the layout.
-    const actorRole = toEventPlanAudienceRole(request.user.role);
-    for (const { change, row } of outcome.named) {
-      const updated = outcome.saved.find((candidate) => candidate.id === row.id);
-      if (updated === undefined) continue;
-      const firstRoom = row.spaceId === null && change.write.spaceId !== null;
-      const roomChanged = row.spaceId !== null && row.spaceId !== change.write.spaceId;
-      const timeChanged = firstRoom || row.startsAt?.getTime() !== Date.parse(change.write.startsAt)
-        || row.durationMinutes !== change.write.durationMinutes;
-      const affectedSurfaces = changedSurfacesForPhasePatch({
-        ...(roomChanged ? { spaceId: change.write.spaceId } : {}),
-        ...(timeChanged ? { startsAt: change.write.startsAt, durationMinutes: change.write.durationMinutes } : {}),
-      });
-      if (affectedSurfaces.length === 0) continue;
-      try {
-        await recordEventPlanChange(db, {
-          eventId: eventRow.id,
-          venueId: eventRow.venueId,
-          actorUserId: request.user.id,
-          actorRole,
-          actorLabel: request.user.email,
-          sourceKind: "event",
-          sourceId: updated.id,
-          title: "Event phase updated",
-          summary: `${updated.name} phase changed: ${affectedSurfaces.join(", ").replace(/_/g, " ")}.`,
-          beforeSummary: `${row.name}, ${String(row.durationMinutes)} min`,
-          afterSummary: `${updated.name}, ${String(updated.durationMinutes)} min`,
-          affectedSurfaces,
-          audienceRoles: ["staff", "hallkeeper"],
-          riskLevel: requiresHallkeeperAcknowledgement(affectedSurfaces) ? "attention" : "info",
-          requiresHallkeeperAcknowledgement: requiresHallkeeperAcknowledgement(affectedSurfaces),
-          actionPath: `/ops/events/${eventRow.id}`,
+    // Written beside the request (db/connection-wait.ts), as the PATCH's is: the
+    // move has committed, so a busy minute delays its rows rather than dropping
+    // them, and they never hold the answer past the request's own time.
+    await besideTheRequest(async () => {
+      const actorRole = toEventPlanAudienceRole(request.user.role);
+      for (const { change, row } of outcome.named) {
+        const updated = outcome.saved.find((candidate) => candidate.id === row.id);
+        if (updated === undefined) continue;
+        const firstRoom = row.spaceId === null && change.write.spaceId !== null;
+        const roomChanged = row.spaceId !== null && row.spaceId !== change.write.spaceId;
+        const timeChanged = firstRoom || row.startsAt?.getTime() !== Date.parse(change.write.startsAt)
+          || row.durationMinutes !== change.write.durationMinutes;
+        const affectedSurfaces = changedSurfacesForPhasePatch({
+          ...(roomChanged ? { spaceId: change.write.spaceId } : {}),
+          ...(timeChanged ? { startsAt: change.write.startsAt, durationMinutes: change.write.durationMinutes } : {}),
         });
-      } catch (error) {
-        reportFailureAfterWrite(request.log, error, {
-          event: "event_phase_move.change_feed_failed",
-          message: "A saved phase move's change-feed row was not written",
-          fields: { eventId: eventRow.id, phaseId: updated.id },
-          tags: { "event.id": eventRow.id, "phase_move.stage": "change_feed" },
-        });
+        if (affectedSurfaces.length === 0) continue;
+        try {
+          await recordEventPlanChange(db, {
+            eventId: eventRow.id,
+            venueId: eventRow.venueId,
+            actorUserId: request.user.id,
+            actorRole,
+            actorLabel: request.user.email,
+            sourceKind: "event",
+            sourceId: updated.id,
+            title: "Event phase updated",
+            summary: `${updated.name} phase changed: ${affectedSurfaces.join(", ").replace(/_/g, " ")}.`,
+            beforeSummary: `${row.name}, ${String(row.durationMinutes)} min`,
+            afterSummary: `${updated.name}, ${String(updated.durationMinutes)} min`,
+            affectedSurfaces,
+            audienceRoles: ["staff", "hallkeeper"],
+            riskLevel: requiresHallkeeperAcknowledgement(affectedSurfaces) ? "attention" : "info",
+            requiresHallkeeperAcknowledgement: requiresHallkeeperAcknowledgement(affectedSurfaces),
+            actionPath: `/ops/events/${eventRow.id}`,
+          });
+        } catch (error) {
+          reportFailureAfterWrite(request.log, error, {
+            event: "event_phase_move.change_feed_failed",
+            message: "A saved phase move's change-feed row was not written",
+            fields: { eventId: eventRow.id, phaseId: updated.id },
+            tags: { "event.id": eventRow.id, "phase_move.stage": "change_feed" },
+          });
+        }
       }
-    }
+    });
     return { data: { phases: outcome.saved.map(serializePhase) } };
   });
 

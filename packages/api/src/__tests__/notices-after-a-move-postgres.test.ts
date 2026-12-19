@@ -19,6 +19,7 @@ import { revenueScenarioRoutes } from "../routes/revenue-analytics.js";
 import { rotaRoutes } from "../routes/rota.js";
 import { venueTeamRoutes } from "../routes/venue-team.js";
 import { isEmailDeliveryConfigured } from "../services/email.js";
+import { insertBoundBookings } from "../services/event-binding.js";
 
 // ---------------------------------------------------------------------------
 // A move's notices while every database connection is in use (T-888). A
@@ -378,6 +379,46 @@ describe.skipIf(target === undefined)("a move's notices while every database con
     expect(graph.phases.length).toBeGreaterThan(0);
     const stored = await drizzle(fixturePool, { schema }).select({ id: schema.events.id }).from(schema.events).where(eq(schema.events.venueId, f.venueId));
     expect(stored).toHaveLength(1);
+  }, 60_000);
+
+  it("a marker move saved while every connection is in use is answered 200 with its phases, and its change-feed row is written once connections come back", async () => {
+    const f = await fixture();
+    const fixtures = drizzle(fixturePool, { schema });
+    const startsAt = new Date("2027-03-12T18:30:00.000Z");
+    const endsAt = new Date("2027-03-12T23:30:00.000Z");
+    const [booking] = await insertBoundBookings(fixtures, [{
+      venueId: f.venueId, spaceId: f.spaceId, kind: "ink", title: "TEST ONLY dinner", eventType: "wedding", createdBy: f.users.admin, startsAt, endsAt,
+    }]);
+    const eventId = booking?.eventId ?? null;
+    if (booking === undefined || eventId === null) throw new Error("The booking was not bound to an event");
+    const [arrival] = await fixtures.select().from(schema.eventPhases)
+      .where(and(eq(schema.eventPhases.eventId, eventId), eq(schema.eventPhases.templateKey, "arrival")));
+    if (arrival === undefined) throw new Error("The event was made without its arrival");
+    const feedRows = async (): Promise<number> => (await fixtures.select({ id: schema.eventPlanChanges.id }).from(schema.eventPlanChanges)
+      .where(and(eq(schema.eventPlanChanges.eventId, eventId), eq(schema.eventPlanChanges.sourceId, arrival.id)))).length;
+
+    // The change feed names who made a change by their e-mail, so this person has one.
+    const admin = `Bearer ${JSON.stringify({ id: f.users.admin, email: "admin@example.test", name: "Admin", role: "admin", platformRole: "none", venueId: f.venueId })}`;
+
+    let rowsByTheAnswer = -1;
+    const response = await storedWhileEveryConnectionIsInUse(async () => {
+      const answer = await server.inject({
+        method: "POST", url: `/events/${eventId}/phase-moves`, headers: { authorization: admin },
+        payload: {
+          booking: { id: booking.id, startsAt: startsAt.toISOString(), endsAt: endsAt.toISOString(), spaceId: f.spaceId },
+          changes: [{
+            phaseId: arrival.id,
+            before: { startsAt: arrival.startsAt?.toISOString() ?? null, durationMinutes: arrival.durationMinutes, spaceId: arrival.spaceId },
+            write: { startsAt: "2027-03-12T19:15:00.000Z", durationMinutes: 45, spaceId: f.spaceId },
+          }],
+        },
+      });
+      rowsByTheAnswer = await feedRows();
+      return answer;
+    }, 200);
+    const moved = response.json<{ data: { phases: { id: string; durationMinutes: number }[] } }>().data.phases.find((phase) => phase.id === arrival.id);
+    expect({ durationMinutes: moved?.durationMinutes, rowsByTheAnswer }).toEqual({ durationMinutes: 45, rowsByTheAnswer: 0 });
+    await expect.poll(feedRows, { timeout: 10_000 }).toBe(1);
   }, 60_000);
 
   it("a revenue scenario made while every connection is in use is answered 201, and is stored once", async () => {
