@@ -1,0 +1,55 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "browser",
+     "run": "bash .checks-lab/install-browser.sh"
+    },
+    {
+     "name": "live",
+     "dir": ".",
+     "run": "QOL_SOFTWARE=1 OUT_DIR=\"$LAB_OUT/live-t837\" node .checks-lab/live-check.mjs --only t837 2>&1 | tee \"$LAB_OUT/live-t837.txt\"; s_t837=${PIPESTATUS[0]}; QOL_SOFTWARE=1 OUT_DIR=\"$LAB_OUT/live-t881\" node .checks-lab/live-check.mjs --only t881 2>&1 | tee \"$LAB_OUT/live-t881.txt\"; s_t881=${PIPESTATUS[0]}; QOL_SOFTWARE=1 OUT_DIR=\"$LAB_OUT/live-t856\" node .checks-lab/live-check.mjs --only t856 2>&1 | tee \"$LAB_OUT/live-t856.txt\"; s_t856=${PIPESTATUS[0]}; [ \"$s_t837\" -eq 0 ] && [ \"$s_t881\" -eq 0 ] && [ \"$s_t856\" -eq 0 ]"
+    }
+   ]
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "browser",
+     "run": "bash .checks-lab/install-browser.sh"
+    },
+    {
+     "name": "build-before",
+     "run": "bash .checks-lab/build.sh 6a6eab0d575383d2dc01c73c6042b4a084c84369 \"$RUNNER_TEMP/builds/before\""
+    },
+    {
+     "name": "control-before",
+     "dir": ".",
+     "run": "QOL_SOFTWARE=1 BUILD_DIR=\"$RUNNER_TEMP/builds/before\" OUT_DIR=\"$LAB_OUT/before-t837\" node .checks-lab/live-check.mjs --only t837 2>&1 | tee \"$LAB_OUT/before-t837.txt\"; s_t837=${PIPESTATUS[0]}; QOL_SOFTWARE=1 BUILD_DIR=\"$RUNNER_TEMP/builds/before\" OUT_DIR=\"$LAB_OUT/before-t881\" node .checks-lab/live-check.mjs --only t881 2>&1 | tee \"$LAB_OUT/before-t881.txt\"; s_t881=${PIPESTATUS[0]}; QOL_SOFTWARE=1 BUILD_DIR=\"$RUNNER_TEMP/builds/before\" OUT_DIR=\"$LAB_OUT/before-t856\" node .checks-lab/live-check.mjs --only t856 2>&1 | tee \"$LAB_OUT/before-t856.txt\"; s_t856=${PIPESTATUS[0]}; if [ \"$s_t837\" -ne 0 ] && [ \"$s_t881\" -ne 0 ] && [ \"$s_t856\" -ne 0 ]; then exit 1; fi; echo \"NOT ALL OF THEM FAILED\"; exit 0",
+     "expect": "fail"
+    }
+   ]
+  },
+  "3": {
+   "steps": [
+    {
+     "name": "browser",
+     "run": "bash .checks-lab/install-browser.sh"
+    },
+    {
+     "name": "build-deployed",
+     "run": "bash .checks-lab/build.sh HEAD \"$RUNNER_TEMP/builds/deployed\""
+    },
+    {
+     "name": "control-deployed",
+     "dir": ".",
+     "run": "QOL_SOFTWARE=1 BUILD_DIR=\"$RUNNER_TEMP/builds/deployed\" OUT_DIR=\"$LAB_OUT/deployed-t837\" node .checks-lab/live-check.mjs --only t837 2>&1 | tee \"$LAB_OUT/deployed-t837.txt\"; s_t837=${PIPESTATUS[0]}; QOL_SOFTWARE=1 BUILD_DIR=\"$RUNNER_TEMP/builds/deployed\" OUT_DIR=\"$LAB_OUT/deployed-t881\" node .checks-lab/live-check.mjs --only t881 2>&1 | tee \"$LAB_OUT/deployed-t881.txt\"; s_t881=${PIPESTATUS[0]}; QOL_SOFTWARE=1 BUILD_DIR=\"$RUNNER_TEMP/builds/deployed\" OUT_DIR=\"$LAB_OUT/deployed-t856\" node .checks-lab/live-check.mjs --only t856 2>&1 | tee \"$LAB_OUT/deployed-t856.txt\"; s_t856=${PIPESTATUS[0]}; [ \"$s_t837\" -eq 0 ] && [ \"$s_t881\" -eq 0 ] && [ \"$s_t856\" -eq 0 ]"
+    }
+   ]
+  },
+  "4": {
+   "steps": []
+  }
+ }
+}
