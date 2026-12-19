@@ -46,8 +46,6 @@ import { recordEventPlanChange } from "../services/event-plan-lifecycle.js";
 import { updateEventCore } from "../services/event-mutations.js";
 import { lockLiveRoom } from "../services/room-liveness.js";
 import { sqlStateOf } from "../utils/sql-state.js";
-import { besideTheRequest } from "../db/connection-wait.js";
-import { reportFailureAfterWrite } from "../observability/report-failure.js";
 
 type EventRow = typeof events.$inferSelect;
 type EventPhaseRow = typeof eventPhases.$inferSelect;
@@ -271,7 +269,7 @@ const PhaseGraphQuery = z.object({
 });
 
 async function buildPhaseGraph(
-  db: Pick<Database, "select">,
+  db: Database,
   eventRow: EventRow,
   options: { readonly snapshotPayloads: "include" | "omit" } = { snapshotPayloads: "include" },
 ): Promise<EventPhaseGraph> {
@@ -467,17 +465,14 @@ export async function eventRoutes(server: FastifyInstance, opts: { db: Database 
         notes: phase.notes,
       }));
       await tx.insert(eventPhases).values(defaultPhaseValues);
-      // The answer, read on the event's own connection before it commits. Read
-      // after, it could be refused in a full pool: the event stood but was
-      // answered 503, and sending it again made a second event.
-      return buildPhaseGraph(tx, eventRow);
+      return eventRow;
     });
 
     if (created === null) {
       return reply.status(500).send({ error: "Failed to create event", code: "EVENT_CREATE_FAILED" });
     }
 
-    return reply.status(201).send({ data: created });
+    return reply.status(201).send({ data: await buildPhaseGraph(db, created) });
   });
 
   server.get("/:id", { preHandler: [authenticate] }, async (request, reply) => {
@@ -791,39 +786,24 @@ export async function eventPhaseRoutes(server: FastifyInstance, opts: { db: Data
     }
     const affectedSurfaces = changedSurfacesForPhasePatch(parsed.data);
     if (affectedSurfaces.length > 0) {
-      // The change feed's note of the phase, once the phase has committed: beside
-      // the request (db/connection-wait.ts), so a busy minute delays it rather
-      // than dropping it, and one that cannot be written is reported and
-      // logged, never answered as a failed change (the phase stands).
-      await besideTheRequest(async () => {
-        try {
-          const actorRole = toEventPlanAudienceRole(request.user.role);
-          await recordEventPlanChange(db, {
-            eventId: joined.event.id,
-            venueId: joined.event.venueId,
-            actorUserId: request.user.id,
-            actorRole,
-            actorLabel: request.user.email,
-            sourceKind: "event",
-            sourceId: updated.id,
-            title: "Event phase updated",
-            summary: `${updated.name} phase changed: ${affectedSurfaces.join(", ").replace(/_/g, " ")}.`,
-            beforeSummary: `${joined.phase.name}, ${String(joined.phase.durationMinutes)} min`,
-            afterSummary: `${updated.name}, ${String(updated.durationMinutes)} min`,
-            affectedSurfaces,
-            audienceRoles: ["staff", "hallkeeper"],
-            riskLevel: requiresHallkeeperAcknowledgement(affectedSurfaces) ? "attention" : "info",
-            requiresHallkeeperAcknowledgement: requiresHallkeeperAcknowledgement(affectedSurfaces),
-            actionPath: `/ops/events/${joined.event.id}`,
-          });
-        } catch (err) {
-          reportFailureAfterWrite(request.log, err, {
-            event: "event.change_note_failed",
-            message: "event phase updated but its change note could not be written",
-            fields: { eventId: joined.event.id, phaseId: updated.id },
-            tags: { "event.event": "event.change_note_failed", "event.id": joined.event.id },
-          });
-        }
+      const actorRole = toEventPlanAudienceRole(request.user.role);
+      await recordEventPlanChange(db, {
+        eventId: joined.event.id,
+        venueId: joined.event.venueId,
+        actorUserId: request.user.id,
+        actorRole,
+        actorLabel: request.user.email,
+        sourceKind: "event",
+        sourceId: updated.id,
+        title: "Event phase updated",
+        summary: `${updated.name} phase changed: ${affectedSurfaces.join(", ").replace(/_/g, " ")}.`,
+        beforeSummary: `${joined.phase.name}, ${String(joined.phase.durationMinutes)} min`,
+        afterSummary: `${updated.name}, ${String(updated.durationMinutes)} min`,
+        affectedSurfaces,
+        audienceRoles: ["staff", "hallkeeper"],
+        riskLevel: requiresHallkeeperAcknowledgement(affectedSurfaces) ? "attention" : "info",
+        requiresHallkeeperAcknowledgement: requiresHallkeeperAcknowledgement(affectedSurfaces),
+        actionPath: `/ops/events/${joined.event.id}`,
       });
     }
     return { data: serializePhase(updated) };
