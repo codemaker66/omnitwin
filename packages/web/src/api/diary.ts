@@ -55,10 +55,27 @@ export interface MoveBookingPatch {
   readonly endsAt?: string;
 }
 
-export async function moveBooking(bookingId: string, patch: MoveBookingPatch): Promise<Booking> {
+/** How long a booking write's REST request may take, counted from when that
+ *  request starts; it is aborted at the bound. A command sent on the Diary's
+ *  live channel has its own wait for an ack, which this does not shorten, and
+ *  its REST retry gets the whole bound (the When ribbon bounds its own moves). */
+export interface BookingRequestBound {
+  readonly restTimeoutMs: number;
+}
+
+export async function moveBooking(bookingId: string, patch: MoveBookingPatch, bound?: BookingRequestBound): Promise<Booking> {
   // A move IS an update whose patch is the space/time subset — one code
   // path, one envelope shape (reviewer P2, T-537).
-  return updateBooking(bookingId, patch);
+  return updateBooking(bookingId, patch, bound);
+}
+
+/** Runs a REST request bounded from its own start: aborted `restTimeoutMs`
+ *  after it set out if it has not answered by then. */
+function boundedFromStart<T>(bound: BookingRequestBound | undefined, send: (signal: AbortSignal | undefined) => Promise<T>): Promise<T> {
+  if (bound === undefined) return send(undefined);
+  const controller = new AbortController();
+  const timer = setTimeout(() => { controller.abort(); }, bound.restTimeoutMs);
+  return send(controller.signal).finally(() => { clearTimeout(timer); });
 }
 
 export interface EditBookingPatch extends MoveBookingPatch {
@@ -98,11 +115,11 @@ export async function createBooking(input: CreateBookingInput, commandId?: strin
   );
 }
 
-export async function updateBooking(bookingId: string, patch: EditBookingPatch): Promise<Booking> {
+export async function updateBooking(bookingId: string, patch: EditBookingPatch, bound?: BookingRequestBound): Promise<Booking> {
   return sendViaChannelOrRest(
     (commandId) => ({ kind: "booking.update", commandId, bookingId, payload: patch }),
-    (commandId) =>
-      api.patch(`/bookings/${bookingId}`, patch, BookingSchema, { idempotencyKey: commandId }),
+    (commandId) => boundedFromStart(bound, (signal) =>
+      api.patch(`/bookings/${bookingId}`, patch, BookingSchema, { idempotencyKey: commandId, signal })),
   );
 }
 
