@@ -69,21 +69,20 @@ export function forgetPushAlertsThen(then: () => void, browser: PushBrowser = br
 
 /** On sign-out: the server forgets this device and the browser drops the
  *  subscription, each on its own; neither failing, nor taking long, holds
- *  the sign-out up. */
+ *  the sign-out up. Reading the subscription is inside the same limit: the
+ *  browser's `ready` waits for an active worker and never rejects, so where
+ *  none could be registered it would hold the sign-out for good. */
 export async function forgetPushAlertsOnSignOut(browser: PushBrowser = browserPush()): Promise<void> {
-  let subscription: PushSubscriptionLike | null = null;
-  try {
-    subscription = await currentSubscription(browser);
-  } catch {
-    return;
-  }
-  if (subscription === null) return;
-  const forget = Promise.allSettled([
-    removePushSubscription(subscription.endpoint),
-    subscription.unsubscribe(),
-  ]).then(() => undefined);
+  const forget = async (): Promise<void> => {
+    const subscription = await currentSubscription(browser);
+    if (subscription === null) return;
+    await Promise.allSettled([
+      removePushSubscription(subscription.endpoint),
+      subscription.unsubscribe(),
+    ]);
+  };
   const deadline = new Promise<void>((resolve) => { setTimeout(resolve, SIGN_OUT_FORGET_MS); });
-  await Promise.race([forget, deadline]);
+  await Promise.race([forget().catch(() => undefined), deadline]);
 }
 
 /** The press that turns alerts on: asks the browser, subscribes with the

@@ -113,6 +113,27 @@ describe("alerts on this device", () => {
     }
   });
 
+  it("signs out all the same on a device whose worker never became ready", async () => {
+    // The browser's `ready` waits for an active worker and never rejects: where
+    // the worker could not be registered (site data blocked, the file refused)
+    // it waits for good, and the sign-out must not wait with it.
+    const stuck: PushBrowser = {
+      ...fakeBrowser({}).browser,
+      serviceWorker: { register: () => Promise.resolve(undefined), ready: new Promise<PushRegistrationLike>(() => undefined) },
+    };
+    vi.useFakeTimers();
+    try {
+      const signOut = vi.fn();
+      forgetPushAlertsThen(signOut, stuck);
+      expect(signOut).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1500);
+      expect(signOut).toHaveBeenCalledOnce();
+      expect(mocks.removePushSubscription).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("turns on: asks the browser, subscribes with the server's key and saves the device, as a phone", async () => {
     const { browser, subscribe } = fakeBrowser({});
     expect(await subscribeThisDevice(VENUE, "phone", browser)).toBe("on");
