@@ -369,7 +369,7 @@
     "edits": [
       {
         "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
-        "from": "            focusQuestionRef.current = \"move\";\n",
+        "from": "            focusQuestionRef.current = variant.kind === \"client\" ? \"propose\" : \"move\";\n",
         "to": ""
       }
     ]
@@ -441,6 +441,16 @@
         "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
         "from": "    open: doorsQuestion !== null && pending === null ? keysInRibbon : false,\n",
         "to": "    open: doorsQuestion !== null && pending === null,\n"
+      }
+    ]
+  },
+  "proposal-takes-the-keys-on-propose": {
+    "what": "a client's proposal opened from the keys takes them on \"Propose this time\", so two presses of Enter send a proposal, which has no Undo",
+    "edits": [
+      {
+        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+        "from": "            focusQuestionRef.current = variant.kind === \"client\" ? \"propose\" : \"move\";\n",
+        "to": "            focusQuestionRef.current = \"move\";\n"
       }
     ]
   }

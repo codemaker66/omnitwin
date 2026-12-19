@@ -41,3 +41,17 @@ with the focus on the page, while with the focus on "Leave it" the planner's key
 keys puts the focus on "Not yet".
 
 
+A client's proposal opened from the keys takes them on "Leave it", as no proposal can be undone (T-798)
+
+What a person meets: a client who moves the bar from the keys and presses Enter now finds "Propose … to the office?"
+with the focus on "Leave it", not on "Propose this time", so a second Enter sends nothing; "Propose this time" is one
+Shift+Tab back. Before, two presses of Enter sent a proposal, which offers no Undo.
+
+The cause: the client's question opened by the same path as the office's and took the keys on its first button. Now
+every question opened from the keys holds one rule: the focus goes to the answer that can be undone ("Move it", as a
+move has its Undo), or, where the act cannot be undone or would store what nobody chose, to the answer that stores
+nothing ("Not yet" for a confirmation, "Leave it" for a client's proposal and for the line that asks for Doors).
+
+The case: the client's question from the keys puts the focus on "Leave it", and its click sends no proposal.
+
+
