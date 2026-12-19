@@ -5,17 +5,11 @@ import {
   CreateActivitySchema,
   CreateFollowUpTaskSchema,
   CreateOpportunitySchema,
-  OPPORTUNITY_CHANGED_SINCE_SEEN,
-  OPPORTUNITY_SEEN_FIELDS,
   OPPORTUNITY_STAGES,
   UpdateFollowUpTaskSchema,
   UpdateOpportunitySchema,
   isValidOpportunityStageTransition,
-  opportunityFieldsChangedSinceSeen,
-  type OpportunitySeenField,
-  type OpportunitySeenValue,
   type OpportunityStage,
-  type UpdateOpportunity,
 } from "@omnitwin/types";
 import {
   activities,
@@ -74,32 +68,6 @@ const STAGE_CHANGED = {
   error: "The deal changed after this screen read it, so nothing was done. Reload it to see where it stands.",
   code: "OPPORTUNITY_STAGE_CHANGED",
 } as const;
-
-/** Refused because someone else changed a field this change changes after
- *  the person's screen read it: the Diary's words, for a deal. */
-const CHANGED_SINCE_SEEN_WORDS = "This deal was changed elsewhere after it was opened here, so nothing was saved.";
-
-/** A deal's fields as the API answers them, to judge what a person saw. */
-function seenFormOf(row: typeof opportunities.$inferSelect): Record<OpportunitySeenField, OpportunitySeenValue> {
-  return {
-    title: row.title,
-    clientAccountId: row.clientAccountId,
-    primaryContactId: row.primaryContactId,
-    sourceEnquiryId: row.sourceEnquiryId,
-    eventType: row.eventType,
-    preferredDate: row.preferredDate,
-    guestCount: row.guestCount,
-    estimatedValueMinor: row.estimatedValueMinor,
-    currency: row.currency,
-    nextAction: row.nextAction,
-    nextActionDueAt: row.nextActionDueAt === null ? null : row.nextActionDueAt.toISOString(),
-  };
-}
-
-/** What a change sets, of the fields a person can say they saw. */
-function settingOf(patch: UpdateOpportunity): Partial<Record<OpportunitySeenField, OpportunitySeenValue>> {
-  return Object.fromEntries(OPPORTUNITY_SEEN_FIELDS.map((field) => [field, patch[field]]));
-}
 
 function isoToDate(value: string | null | undefined): Date | null {
   if (value === undefined || value === null) return null;
@@ -528,7 +496,6 @@ export async function opportunityRoutes(
       | { kind: "refused"; refusal: LinkRefusal }
       | { kind: "stage_refused"; refusal: StageRefusal }
       | { kind: "stage_changed" }
-      | { kind: "changed_since_seen"; fields: OpportunitySeenField[]; opportunity: typeof opportunities.$inferSelect }
       | { kind: "not_found" }
       | { kind: "updated"; opportunity: typeof opportunities.$inferSelect };
     // The deal, its stage move and who won are written together, or not at
@@ -540,26 +507,6 @@ export async function opportunityRoutes(
       const refusal = await refuseLinks(tx, opportunity.venueId, parsed.data);
       if (refusal !== null) return { kind: "refused", refusal };
       if (stageRefusal !== null) return { kind: "stage_refused", refusal: stageRefusal };
-      // What the person saw of the fields this changes, judged under the
-      // deal's row lock: the lock the UPDATE below takes (FOR NO KEY UPDATE),
-      // taken a few statements early at the same point, so the person is
-      // still held before the deal. It waits for any other change to the deal
-      // and makes every other change wait for it, but not a new follow-up,
-      // note, move or quote that only names the deal. A field stored as neither
-      // what they saw nor what they set was changed by someone else since:
-      // nothing is written, and the deal is answered as it stands. A change
-      // that says nothing of what it saw (a page from before this) is judged
-      // as before.
-      const seen = parsed.data.seen;
-      if (seen !== undefined) {
-        const [locked] = await tx.select().from(opportunities)
-          .where(eq(opportunities.id, opportunity.id))
-          .limit(1)
-          .for("no key update");
-        if (locked === undefined) return { kind: "not_found" };
-        const fields = opportunityFieldsChangedSinceSeen(seenFormOf(locked), seen, settingOf(parsed.data));
-        if (fields.length > 0) return { kind: "changed_since_seen", fields, opportunity: locked };
-      }
       // A stage is written only over the stage it was judged from: a move
       // that landed since (a colleague's, or the client's acceptance) stands,
       // and this one writes nothing, neither its history nor who won.
@@ -615,11 +562,6 @@ export async function opportunityRoutes(
       case "refused": return reply.status(outcome.refusal.status).send(outcome.refusal.body);
       case "stage_refused": return reply.status(422).send(outcome.refusal);
       case "stage_changed": return reply.status(409).send(STAGE_CHANGED);
-      case "changed_since_seen": return reply.status(409).send({
-        error: CHANGED_SINCE_SEEN_WORDS,
-        code: OPPORTUNITY_CHANGED_SINCE_SEEN,
-        details: { fields: outcome.fields, opportunity: outcome.opportunity },
-      });
       case "not_found": return reply.status(404).send({ error: "Opportunity not found", code: "NOT_FOUND" });
       case "updated": return { data: outcome.opportunity };
     }
