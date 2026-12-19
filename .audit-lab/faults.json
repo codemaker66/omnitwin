@@ -1,446 +1,746 @@
 {
-  "live-alone-stores-drawn-doors": {
-    "what": "moving Live alone where Doors is only drawn writes the guests' arrival from the drawn Doors again",
+  "limit-never-passes": {
+    "what": "a caller's limit is a thousand times longer: in practice a request waits for a connection without end again",
     "edits": [
       {
-        "file": "packages/web/src/components/editor/cockpit/when-ribbon-model.ts",
-        "from": "  if (arrival !== undefined && !doorsSet) {\n",
-        "to": "  if (arrival === null && !doorsSet) {\n"
-      }
-    ]
-  },
-  "doors-set-at-the-time-shown-ignored": {
-    "what": "the line's control does not count as setting Doors, so pressing it asks again and saves nothing",
-    "edits": [
-      {
-        "file": "packages/web/src/components/editor/cockpit/when-ribbon-model.ts",
-        "from": "  const doorsSet = options.doorsSet === true || moved.doorsMs !== shown.doorsMs;\n",
-        "to": "  const doorsSet = moved.doorsMs !== shown.doorsMs;\n"
-      }
-    ]
-  },
-  "doors-move-not-counted-as-set": {
-    "what": "a Doors move is not taken as setting Doors, so moving Doors asks for Doors again",
-    "edits": [
-      {
-        "file": "packages/web/src/components/editor/cockpit/when-ribbon-model.ts",
-        "from": "  const doorsSet = options.doorsSet === true || moved.doorsMs !== shown.doorsMs;\n",
-        "to": "  const doorsSet = options.doorsSet === true;\n"
-      }
-    ]
-  },
-  "live-alone-refused-everywhere": {
-    "what": "Live alone is refused even where the event holds the arrival starting at Doors",
-    "edits": [
-      {
-        "file": "packages/web/src/components/editor/cockpit/when-ribbon-model.ts",
-        "from": "    if (startMs !== heldArrivalStart(phases, arrival)) return { writes: [], doorsUnset: startMs };\n",
-        "to": "    return { writes: [], doorsUnset: startMs };\n"
-      }
-    ]
-  },
-  "doors-line-never-shown": {
-    "what": "the line that asks for Doors never shows: Live alone stays on the markers with no word, a dead end",
-    "edits": [
-      {
-        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
-        "from": "        setDoorsAsked(next);\n",
-        "to": ""
-      }
-    ]
-  },
-  "doors-line-not-spoken": {
-    "what": "the line that asks for Doors is not given to the spoken line",
-    "edits": [
-      {
-        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
-        "from": "        setAnnouncement(RIBBON_COPY.askAloud(RIBBON_COPY.doorsFirst, RIBBON_COPY.doorsSetAt(formatWallTime(next.doorsMs, timeZone)), RIBBON_COPY.doorsLeave));\n",
-        "to": ""
-      }
-    ]
-  },
-  "doors-control-saves-the-drawn-live": {
-    "what": "the line's control saves the markers as drawn, losing the Live the person asked for",
-    "edits": [
-      {
-        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
-        "from": "    saveHandles(draft, true);\n",
-        "to": "    saveHandles(savedHandles ?? draft, true);\n"
-      }
-    ]
-  },
-  "leave-it-keeps-the-live-asked": {
-    "what": "Leave it closes the line but leaves Live where it was moved",
-    "edits": [
-      {
-        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
-        "from": "  const leaveDoors = useCallback((fromKeys: boolean) => {\n    setDoorsAsked(null);\n    setHandleDraftBoth(null);\n",
-        "to": "  const leaveDoors = useCallback((fromKeys: boolean) => {\n    setDoorsAsked(null);\n"
-      }
-    ]
-  },
-  "escape-passes-the-doors-line-by": {
-    "what": "Escape does nothing while the line that asks for Doors is open",
-    "edits": [
-      {
-        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
-        "from": "    open: () => handleDraftRef.current !== null && handleSessionRef.current === null && writable && handles !== null && pending === null,\n",
-        "to": "    open: () => handleDraftRef.current !== null && handleSessionRef.current === null && writable && handles !== null && pending === null && doorsAsked !== handleDraftRef.current,\n"
-      }
-    ]
-  },
-  "doors-line-outlives-its-markers": {
-    "what": "the line stays after the markers it kept are gone: a booking change, a read of other phases, a typed time",
-    "edits": [
-      {
-        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
-        "from": "  const doorsQuestion = doorsAsked !== null && doorsAsked === handleDraft ? doorsAsked : null;\n",
-        "to": "  const doorsQuestion = doorsAsked;\n"
-      }
-    ]
-  },
-  "doors-control-free-under-the-lock": {
-    "what": "the line's control can be pressed while another write holds the lock",
-    "edits": [
-      {
-        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
-        "from": "                disabled={work !== null || held}\n                onClick={(event) => {\n                  const keys = pressOnLine(event);\n                  if (keys !== null) setDoorsShown(doorsQuestion, keys);\n",
-        "to": "                disabled={held}\n                onClick={(event) => {\n                  const keys = pressOnLine(event);\n                  if (keys !== null) setDoorsShown(doorsQuestion, keys);\n"
-      }
-    ]
-  },
-  "doors-asked-where-setting-it-cannot-be-sent": {
-    "what": "the line asks for Doors where setting it could not be sent whole either, a dead end",
-    "edits": [
-      {
-        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
-        "from": "      if (plan.doorsUnset !== null && phasesKnownRef.current\n        && ribbonPhaseMove(planRibbonPhases(next, phaseInputs, span, day.otherBookings, { doorsSet: true }).writes, phases, named) !== null) {\n",
-        "to": "      if (plan.doorsUnset !== null && phasesKnownRef.current) {\n"
-      }
-    ]
-  },
-  "marker-tap-moves-it": {
-    "what": "a marker moves on any pointer move, one with no travel too, so a tap snaps it to the quarter hour and saves it",
-    "edits": [
-      {
-        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
-        "from": "      const next = Math.abs(travelPx) <= DRAG_THRESHOLD_PX\n",
-        "to": "      const next = Math.abs(travelPx) < 0\n"
-      }
-    ]
-  },
-  "marker-tap-saves-a-waiting-nudge": {
-    "what": "a release saves whatever draft stands, so a tap saves a nudge from the keys still waiting for Enter",
-    "edits": [
-      {
-        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
-        "from": "      if (draft !== null && draft !== session.before) saveHandles(draft);\n",
-        "to": "      if (draft !== null) saveHandles(draft);\n"
-      }
-    ]
-  },
-  "marker-drag-counted-from-the-threshold": {
-    "what": "a marker's drag counts its travel from the threshold, not from where it was pressed, so it lags the pointer",
-    "edits": [
-      {
-        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
-        "from": "(travelPx / pxPerHour) * HOUR_MS",
-        "to": "((travelPx - Math.sign(travelPx) * DRAG_THRESHOLD_PX) / pxPerHour) * HOUR_MS"
-      }
-    ]
-  },
-  "bar-tap-moves-it": {
-    "what": "the bar moves on any pointer move, so a tap snaps a booking off the quarter hour onto it",
-    "edits": [
-      {
-        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
-        "from": "      const next: RibbonDrag = Math.abs(rawDeltaPx) <= DRAG_THRESHOLD_PX\n",
-        "to": "      const next: RibbonDrag = Math.abs(rawDeltaPx) < 0\n"
-      }
-    ]
-  },
-  "bar-still-inside-the-threshold": {
-    "what": "the bar stands still until the pointer passes the threshold, then jumps to it",
-    "edits": [
-      {
-        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
-        "from": "        const clampedPx = next.overshootMs === 0\n          ? msToPx(rawDeltaMs)\n",
-        "to": "        const clampedPx = next.overshootMs === 0\n          ? (Math.abs(rawDeltaPx) <= DRAG_THRESHOLD_PX ? 0 : msToPx(rawDeltaMs))\n"
-      }
-    ]
-  },
-  "print-the-promise-counts": {
-    "what": "breaks nothing: prints how often each side of the plan's promise over the generated evenings is met",
-    "edits": [
-      {
-        "file": "packages/web/src/components/editor/cockpit/__tests__/when-ribbon-plan.test.ts",
-        "from": "    expect(keptStart).toBeGreaterThanOrEqual(1000);\n",
-        "to": "    console.log(JSON.stringify({ keptStart }));\n    expect(keptStart).toBeGreaterThanOrEqual(1000);\n"
+        "file": "packages/api/src/db/connection-wait.ts",
+        "from": "    if (callback === undefined) return connectPromised(limitMs, true, nobody);",
+        "to": "    if (callback === undefined) return connectPromised(limitMs * 1000, true, nobody);"
       },
       {
-        "file": "packages/web/src/components/editor/cockpit/__tests__/when-ribbon-plan.test.ts",
-        "from": "    expect(refused).toBeGreaterThanOrEqual(1000);\n",
-        "to": "    console.log(JSON.stringify({ refused, setAndSaved }));\n    expect(refused).toBeGreaterThanOrEqual(1000);\n"
+        "file": "packages/api/src/db/connection-wait.ts",
+        "from": "    wait(limitMs, true, callback, nobody);",
+        "to": "    wait(limitMs * 1000, true, callback, nobody);"
       }
     ]
   },
-  "doors-line-hides-newer-sentences": {
-    "what": "while the line that asks for Doors stands, every sentence is hidden, a newer one too",
+  "each-wait-takes-a-fresh-limit": {
+    "what": "a request's waits each take a person's whole wait afresh instead of what its budget leaves, so a request that waits several times outlives its socket",
     "edits": [
       {
-        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
-        "from": "        {notice !== null && pending === null ? (\n",
-        "to": "        {notice !== null && pending === null && doorsQuestion === null ? (\n"
+        "file": "packages/api/src/db/connection-wait.ts",
+        "from": "    return wouldQueue() ? Math.min(own, budget.deadline - Date.now()) : own;",
+        "to": "    return own;"
       }
     ]
   },
-  "doors-line-keeps-an-older-sentence": {
-    "what": "the line that asks for Doors opens beside the sentence of an earlier save, two lines at once",
+  "spent-budget-still-queues": {
+    "what": "a request whose time for waiting has run out still joins the pool's queue, and can be lent a connection",
     "edits": [
       {
-        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
-        "from": "        setNotice(null);\n        setDoorsAsked(next);\n",
-        "to": "        setDoorsAsked(next);\n"
+        "file": "packages/api/src/db/connection-wait.ts",
+        "from": "    if (limitMs <= 0) {",
+        "to": "    if (limitMs <= 0 && limitMs > 0) {"
       }
     ]
   },
-  "doors-answer-gives-the-keys-to-the-bar": {
-    "what": "an answer to the line from the keys leaves the focus to the bar, where the next arrow moves the booking",
+  "late-connection-kept": {
+    "what": "the connection that comes for a refused caller is never given back, so the pool loses it",
     "edits": [
       {
-        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
-        "from": "    stripRef.current?.querySelector<HTMLElement>(\".when-ribbon__grip--live\")?.focus({ preventScroll: true });\n",
+        "file": "packages/api/src/db/connection-wait.ts",
+        "from": "          client.release();\n          settle();",
+        "to": "          settle();"
+      }
+    ]
+  },
+  "refused-caller-answered-again": {
+    "what": "the connection that comes for a refused caller is handed to it as well, so it is answered twice and its statement runs",
+    "edits": [
+      {
+        "file": "packages/api/src/db/connection-wait.ts",
+        "from": "      if (client !== undefined) {\n        queueMicrotask(() => {\n          client.release();\n          settle();\n        });\n      }",
+        "to": "      callback(error, client, done);"
+      }
+    ]
+  },
+  "late-connection-released-twice": {
+    "what": "the connection that comes for a refused caller is given back twice",
+    "edits": [
+      {
+        "file": "packages/api/src/db/connection-wait.ts",
+        "from": "          client.release();\n          settle();",
+        "to": "          client.release();\n          client.release();\n          settle();"
+      }
+    ]
+  },
+  "episode-never-ends": {
+    "what": "the line that says requests are answered again is never written",
+    "edits": [
+      {
+        "file": "packages/api/src/db/connection-wait.ts",
+        "from": "    if (episode === null || !episode.quietPassed) return;",
+        "to": "    if (episode === null || episode.refused >= 0) return;"
+      }
+    ]
+  },
+  "episode-ends-only-when-a-caller-is-served": {
+    "what": "the episode ends only when a caller is handed a connection, so on a pool that goes quiet its last line waits for the next request",
+    "edits": [
+      {
+        "file": "packages/api/src/db/connection-wait.ts",
+        "from": "    if (!episode.servedSince && pool.waitingCount > 0) return;",
+        "to": "    if (!episode.servedSince) return;"
+      }
+    ]
+  },
+  "episode-ends-without-a-quiet-time": {
+    "what": "the episode ends the moment the queue empties, so a pool hovering at capacity writes a pair of lines for each refusal",
+    "edits": [
+      {
+        "file": "packages/api/src/db/connection-wait.ts",
+        "from": "    if (episode === null || !episode.quietPassed) return;",
+        "to": "    if (episode === null) return;"
+      }
+    ]
+  },
+  "health-refusals-counted-as-people": {
+    "what": "a health check's refusal opens and counts an episode, as a person's does",
+    "edits": [
+      {
+        "file": "packages/api/src/db/connection-wait.ts",
+        "from": "      const refusal = refusalNow(limitMs);\n      if (counted) refused(refusal);",
+        "to": "      const refusal = refusalNow(limitMs);\n      refused(refusal);"
+      }
+    ]
+  },
+  "notice-waits-with-the-request": {
+    "what": "work beside a request waits for its connections as the person's request does, so a busy moment drops a notice instead of delaying it",
+    "edits": [
+      {
+        "file": "packages/api/src/db/connection-wait.ts",
+        "from": "  const running = keptUntilClosed(unattended(before === undefined ? work : () => before.then(() => work(), () => work())));",
+        "to": "  const running = keptUntilClosed(before === undefined ? work() : before.then(() => work(), () => work()));"
+      }
+    ]
+  },
+  "notice-holds-the-answer": {
+    "what": "the request waits for its notices however long they take, past its own time",
+    "edits": [
+      {
+        "file": "packages/api/src/db/connection-wait.ts",
+        "from": "  lastBeside.set(budget, running.then(() => undefined, () => undefined));\n  return new Promise<void>((resolve, reject) => {",
+        "to": "  lastBeside.set(budget, running.then(() => undefined, () => undefined));\n  if (budget.waitMs > 0) return running;\n  return new Promise<void>((resolve, reject) => {"
+      }
+    ]
+  },
+  "email-waits-with-the-request": {
+    "what": "an e-mail sent from a request waits for its connection as the person's request does",
+    "edits": [
+      {
+        "file": "packages/api/src/services/email.ts",
+        "from": "  void keptUntilClosed(unattended(() => new Promise<void>((resolve) => { setImmediate(resolve); })",
+        "to": "  void keptUntilClosed(((run: () => Promise<void>) => run())(() => new Promise<void>((resolve) => { setImmediate(resolve); })"
+      }
+    ]
+  },
+  "push-waits-with-the-request": {
+    "what": "a push a request sets off waits for its connection as the person's request does",
+    "edits": [
+      {
+        "file": "packages/api/src/services/push-triggers.ts",
+        "from": "  return keptUntilClosed(unattended(() => replied(db, reply, deps)));",
+        "to": "  return keptUntilClosed(replied(db, reply, deps));"
+      }
+    ]
+  },
+  "push-record-refusal-written-as-failed": {
+    "what": "a delivered push whose record cannot be written is written down as failed instead",
+    "edits": [
+      {
+        "file": "packages/api/src/services/push.ts",
+        "from": "      deps.logger?.warn({ event: \"push.record_failed\", subscriptionId: device.id, status: \"sent\", err: recordError }, \"push.record_failed\");",
+        "to": "      await db.update(pushSends).set({ status: \"failed\", statusCode: delivered.statusCode, lastError: \"record refused\" }).where(eq(pushSends.id, row.id));"
+      }
+    ]
+  },
+  "push-claim-refusal-stops-the-loop": {
+    "what": "one device's claim that cannot be written stops the loop, so the venue's other devices are never told",
+    "edits": [
+      {
+        "file": "packages/api/src/services/push.ts",
+        "from": "      deps.logger?.warn({ event: \"push.claim_failed\", subscriptionId: device.id, err: error }, \"push.claim_failed\");\n      continue;",
+        "to": "      throw error;"
+      }
+    ]
+  },
+  "dietary-guard-hides-refusal": {
+    "what": "the remembered-note store turns a refused connection into a failed write, answered 500 and reported",
+    "edits": [
+      {
+        "file": "packages/api/src/services/dietary-memory.ts",
+        "from": "    throw connectionWaitRefusalIn(error) ?? new DietaryMemoryWriteError(error);",
+        "to": "    throw new DietaryMemoryWriteError(error);"
+      }
+    ]
+  },
+  "refusal-answered-as-a-server-error": {
+    "what": "the error handler no longer knows a refusal: the request is answered 500 Internal server error",
+    "edits": [
+      {
+        "file": "packages/api/src/middleware/error-normalizer.ts",
+        "from": "    if (refusal !== null) {",
+        "to": "    if (refusal === undefined) {"
+      }
+    ]
+  },
+  "lock-check-fails-open": {
+    "what": "a save's lock check fails open on a refusal, so the save waits for a connection a second time in the route",
+    "edits": [
+      {
+        "file": "packages/api/src/middleware/require-editable-config.ts",
+        "from": "      if (connectionWaitRefusalIn(err) !== null) throw err;\n",
         "to": ""
       }
     ]
   },
-  "answer-goes-by-the-planners-last-input": {
-    "what": "the line's answers judge where the focus goes by the planner's record of the last input alone, which a marker's own keys never reach and a click with no key before it does not change",
+  "health-checks-queue-each": {
+    "what": "every health check takes its own place in the pool's queue, however full it is",
     "edits": [
       {
-        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
-        "from": "  return event.detail === 0 || (\"pointerType\" in native && native.pointerType === \"\") || lastInputWasKeys();\n",
-        "to": "  return lastInputWasKeys();\n"
+        "file": "packages/api/src/db/client.ts",
+        "from": "    if (!saturated(pool)) return probeOnce(limited, read, () => undefined);",
+        "to": "    if (saturated(pool) || !saturated(pool)) return probeOnce(limited, read, () => undefined);"
       }
     ]
   },
-  "keys-test-without-the-pointer-kind": {
-    "what": "a press that counts one click but names no kind of pointer, as a screen reader's in Firefox does, is taken for the pointer's, so the keys are not handed back to Live's marker",
+  "health-checks-queue-again-after-a-refusal": {
+    "what": "once a health check has been refused, the next one asked while the pool is still full takes another place in its queue",
     "edits": [
       {
-        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
-        "from": "  return event.detail === 0 || (\"pointerType\" in native && native.pointerType === \"\") || lastInputWasKeys();\n",
-        "to": "  return event.detail === 0 || lastInputWasKeys();\n"
+        "file": "packages/api/src/db/client.ts",
+        "from": "    if (queued && refusedAs !== null) return Promise.resolve(refusedAs);",
+        "to": "    if (queued && refusedAs !== null && !queued) return Promise.resolve(refusedAs);"
       }
     ]
   },
-  "questions-in-the-foot-as-before": {
-    "what": "the arrangement as it was: the questions and the sentence first in the foot, which wraps, and the open box as wide as its words, so a question that opens lifts the strip under the pointer",
+  "health-waits-past-its-limit": {
+    "what": "a health check waits four times its limit for a connection",
     "edits": [
       {
-        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
-        "from": "      {/* What must be answered or read (the questions, then the sentence)\n          stands on a line of its own at the ribbon's free edge: the top, where\n          the planner holds the box by its foot, so a line that opens or closes\n          grows or shrinks the box away from the strip, and the bar and the\n          markers stay under the pointer that let them go. Where the planner\n          holds the box by its top (ReferenceViewer.css), its sheet moves the\n          line to the foot. The line wraps rather than run past the ribbon's\n          edge, which clips. */}\n      {saying || sayHeld !== null ? (\n        <div\n          ref={sayRef}\n          className=\"when-ribbon__say\"\n          data-testid=\"when-ribbon-say\"\n          data-held={sayHeld !== null ? \"true\" : undefined}\n          style={sayHeld !== null ? { minHeight: `${String(sayHeld)}px` } : undefined}\n          onPointerEnter={onSayPointerEnter}\n          onPointerLeave={onSayPointerLeave}\n          onPointerDown={onSayPointerDown}\n          onKeyDown={onSayKeyDown}\n        >\n          {pending !== null ? (\n            <span\n              className=\"when-ribbon__confirm\"\n              data-testid=\"when-ribbon-confirm\"\n              role=\"alertdialog\"\n              aria-label={confirmCopy.question(pendingRange)}\n            >\n              {confirmCopy.question(pendingRange)}\n              {pending.assumptions.length > 0 ? (\n                <span className=\"when-ribbon__confirm-note\" data-testid=\"when-ribbon-assumptions\">{pending.assumptions.join(\" · \")}</span>\n              ) : null}\n              {pending.warning !== null ? (\n                <span className=\"when-ribbon__confirm-warning\">{pending.warning}</span>\n              ) : null}\n              <button\n                type=\"button\"\n                className=\"when-ribbon__button when-ribbon__button--primary\"\n                disabled={work !== null || held}\n                onClick={(event) => {\n                  if (pressOnLine(event) !== null) commitSpan(pending.startsAt, pending.endsAt, pending.warning, pending.assumptions);\n                }}\n              >\n                {confirmCopy.yes}\n              </button>\n              <button\n                type=\"button\"\n                className=\"when-ribbon__button\"\n                onClick={(event) => {\n                  if (pressOnLine(event) === null) return;\n                  setPending(null);\n                  animateOffsetTo(0, INGOT_SETTLE);\n                }}\n              >\n                {confirmCopy.no}\n              </button>\n            </span>\n          ) : null}\n          {confirming !== null && pending === null ? (\n            <span\n              className=\"when-ribbon__confirm\"\n              data-testid=\"when-ribbon-confirm-time\"\n              role=\"alertdialog\"\n              aria-label={RIBBON_COPY.confirmQuestion(rangeLabel(self.startMs, self.endMs, timeZone), self.title)}\n            >\n              {RIBBON_COPY.confirmQuestion(rangeLabel(self.startMs, self.endMs, timeZone), self.title)}\n              <button type=\"button\" className=\"when-ribbon__button when-ribbon__button--primary\" disabled={confirmWaits} onClick={(event) => { if (pressOnLine(event) !== null) confirmHold(); }}>\n                {RIBBON_COPY.confirmYes}\n              </button>\n              <button type=\"button\" className=\"when-ribbon__button\" onClick={(event) => { if (pressOnLine(event) !== null) setConfirming(null); }}>\n                {RIBBON_COPY.confirmNo}\n              </button>\n            </span>\n          ) : null}\n          {doorsQuestion !== null && pending === null ? (\n            <span\n              ref={doorsLineRef}\n              className=\"when-ribbon__confirm\"\n              data-testid=\"when-ribbon-doors\"\n              role=\"alertdialog\"\n              aria-label={RIBBON_COPY.doorsFirst}\n            >\n              {RIBBON_COPY.doorsFirst}\n              <button\n                type=\"button\"\n                className=\"when-ribbon__button when-ribbon__button--primary\"\n                disabled={work !== null || held}\n                onClick={(event) => {\n                  const keys = pressOnLine(event);\n                  if (keys !== null) setDoorsShown(doorsQuestion, keys);\n                }}\n              >\n                {RIBBON_COPY.doorsSetAt(formatWallTime(doorsQuestion.doorsMs, timeZone))}\n              </button>\n              <button\n                type=\"button\"\n                className=\"when-ribbon__button\"\n                onClick={(event) => {\n                  const keys = pressOnLine(event);\n                  if (keys !== null) leaveDoors(keys);\n                }}\n              >\n                {RIBBON_COPY.doorsLeave}\n              </button>\n            </span>\n          ) : null}\n          {notice !== null && pending === null ? (\n            <span\n              className={`when-ribbon__notice when-ribbon__notice--${notice.kind === \"moved\" && notice.warned ? \"warning\" : notice.kind}`}\n              role={notice.kind === \"error\" ? \"alert\" : \"status\"}\n            >\n              {notice.text}\n              {offeredUndo !== null ? (\n                <button type=\"button\" className=\"when-ribbon__button\" disabled={work !== null || held} onClick={(event) => { if (pressOnLine(event) !== null) undoMove(offeredUndo); }}>\n                  {RIBBON_COPY.undo}\n                </button>\n              ) : null}\n            </span>\n          ) : null}\n        </div>\n      ) : null}\n      <div className=\"when-ribbon__row\">\n",
-        "to": "      <div className=\"when-ribbon__row\">\n"
-      },
+        "file": "packages/api/src/db/client.ts",
+        "from": "    lent = await limited.connectWithin(HEALTH_PROBE_MS, left);",
+        "to": "    lent = await limited.connectWithin(HEALTH_PROBE_MS * 4, left);"
+      }
+    ]
+  },
+  "health-statement-given-no-floor": {
+    "what": "a health check lent its connection at the end of its wait gives SELECT 1 no time, reports the database unreachable and closes a healthy connection",
+    "edits": [
       {
-        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
-        "from": "      <div className=\"when-ribbon__foot\">\n",
-        "to": "      <div className=\"when-ribbon__foot\">\n        {pending !== null ? (\n          <span\n            className=\"when-ribbon__confirm\"\n            data-testid=\"when-ribbon-confirm\"\n            role=\"alertdialog\"\n            aria-label={confirmCopy.question(pendingRange)}\n          >\n            {confirmCopy.question(pendingRange)}\n            {pending.assumptions.length > 0 ? (\n              <span className=\"when-ribbon__confirm-note\" data-testid=\"when-ribbon-assumptions\">{pending.assumptions.join(\" · \")}</span>\n            ) : null}\n            {pending.warning !== null ? (\n              <span className=\"when-ribbon__confirm-warning\">{pending.warning}</span>\n            ) : null}\n            <button\n              type=\"button\"\n              className=\"when-ribbon__button when-ribbon__button--primary\"\n              disabled={work !== null || held}\n              onClick={(event) => {\n                if (pressOnLine(event) !== null) commitSpan(pending.startsAt, pending.endsAt, pending.warning, pending.assumptions);\n              }}\n            >\n              {confirmCopy.yes}\n            </button>\n            <button\n              type=\"button\"\n              className=\"when-ribbon__button\"\n              onClick={(event) => {\n                if (pressOnLine(event) === null) return;\n                setPending(null);\n                animateOffsetTo(0, INGOT_SETTLE);\n              }}\n            >\n              {confirmCopy.no}\n            </button>\n          </span>\n        ) : null}\n        {confirming !== null && pending === null ? (\n          <span\n            className=\"when-ribbon__confirm\"\n            data-testid=\"when-ribbon-confirm-time\"\n            role=\"alertdialog\"\n            aria-label={RIBBON_COPY.confirmQuestion(rangeLabel(self.startMs, self.endMs, timeZone), self.title)}\n          >\n            {RIBBON_COPY.confirmQuestion(rangeLabel(self.startMs, self.endMs, timeZone), self.title)}\n            <button type=\"button\" className=\"when-ribbon__button when-ribbon__button--primary\" disabled={confirmWaits} onClick={(event) => { if (pressOnLine(event) !== null) confirmHold(); }}>\n              {RIBBON_COPY.confirmYes}\n            </button>\n            <button type=\"button\" className=\"when-ribbon__button\" onClick={(event) => { if (pressOnLine(event) !== null) setConfirming(null); }}>\n              {RIBBON_COPY.confirmNo}\n            </button>\n          </span>\n        ) : null}\n        {doorsQuestion !== null && pending === null ? (\n          <span\n            ref={doorsLineRef}\n            className=\"when-ribbon__confirm\"\n            data-testid=\"when-ribbon-doors\"\n            role=\"alertdialog\"\n            aria-label={RIBBON_COPY.doorsFirst}\n          >\n            {RIBBON_COPY.doorsFirst}\n            <button\n              type=\"button\"\n              className=\"when-ribbon__button when-ribbon__button--primary\"\n              disabled={work !== null || held}\n              onClick={(event) => {\n                const keys = pressOnLine(event);\n                if (keys !== null) setDoorsShown(doorsQuestion, keys);\n              }}\n            >\n              {RIBBON_COPY.doorsSetAt(formatWallTime(doorsQuestion.doorsMs, timeZone))}\n            </button>\n            <button\n              type=\"button\"\n              className=\"when-ribbon__button\"\n              onClick={(event) => {\n                const keys = pressOnLine(event);\n                if (keys !== null) leaveDoors(keys);\n              }}\n            >\n              {RIBBON_COPY.doorsLeave}\n            </button>\n          </span>\n        ) : null}\n        {notice !== null && pending === null ? (\n          <span\n            className={`when-ribbon__notice when-ribbon__notice--${notice.kind === \"moved\" && notice.warned ? \"warning\" : notice.kind}`}\n            role={notice.kind === \"error\" ? \"alert\" : \"status\"}\n          >\n            {notice.text}\n            {offeredUndo !== null ? (\n              <button type=\"button\" className=\"when-ribbon__button\" disabled={work !== null || held} onClick={(event) => { if (pressOnLine(event) !== null) undoMove(offeredUndo); }}>\n                {RIBBON_COPY.undo}\n              </button>\n            ) : null}\n          </span>\n        ) : null}\n"
-      },
+        "file": "packages/api/src/db/client.ts",
+        "from": "Math.max(HEALTH_STATEMENT_FLOOR_MS, HEALTH_PROBE_MS - (Date.now() - startedAt))",
+        "to": "Math.max(0, HEALTH_PROBE_MS - (Date.now() - startedAt))"
+      }
+    ]
+  },
+  "health-select-kept-open": {
+    "what": "a health check whose SELECT 1 did not answer gives its connection back to be lent again instead of closing it",
+    "edits": [
       {
-        "file": "packages/web/src/components/editor/cockpit/when-ribbon.css",
-        "from": "/* What must be answered or read (the questions, then the sentence) stands on\n   a line of its own at the ribbon's free edge, away from where the planner\n   holds the box (WhenRibbon.tsx says why). The ribbon clips what runs past\n   its edge, so the line wraps instead, and its buttons stay whole. */\n.when-ribbon__say {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 4px 12px;\n  min-width: 0;\n}\n\n/* The foot is one row as tall as its buttons, at rest and while a question\n   stands, so nothing in it moves the strip. Where the row is too short, what\n   gives way does so in turn: the disclosure first, then the price down to its\n   amount (the no-slot note down to its first words), then the work in hand\n   down to its mark and first letters, and the legend's end last, so the\n   marker times a person is setting stay whole on a laptop. While a save is\n   out beside \"Confirm this time\", the row cannot hold the times, the amount\n   and the working line together, and the price gives way wholly: the working\n   line is the only sign the change is being saved. The buttons never give\n   way. The working mark, taller than the row, overhangs it. */\n.when-ribbon__foot {\n  display: flex;\n  align-items: center;\n  gap: 12px;\n  height: 1.25rem;\n  min-width: 0;\n}\n.when-ribbon__foot > .when-ribbon__button,\n.when-ribbon__foot > .when-ribbon__toggle { flex: none; }\n.when-ribbon__foot > .when-ribbon__disclosure { flex: 0 1000000000 auto; }\n.when-ribbon__foot > .when-ribbon__price { flex: 0 1000000 auto; min-width: 3.75rem; }\n.when-ribbon__foot > .vv-activity-status { flex: 0 1000 auto; min-width: 3.75rem; overflow: hidden; }\n.when-ribbon__foot > .vv-activity-status ~ .when-ribbon__price:has(~ .when-ribbon__button) { min-width: 0; }\n.when-ribbon__foot > .when-ribbon__legend { flex: 0 1 auto; }\n.when-ribbon__foot .vv-activity-status__label {\n  white-space: nowrap;\n  overflow: hidden;\n  text-overflow: ellipsis;\n}\n\n.when-ribbon__disclosure {\n  min-width: 0;\n",
-        "to": "/* The ribbon clips what runs past its edge, so the foot wraps instead: the\n   questions and the sentence come first and are never cut, and the\n   disclosure, the legend and the price give way, onto the next line or\n   shortened. */\n.when-ribbon__foot {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 4px 12px;\n  min-height: 16px;\n  min-width: 0;\n}\n\n.when-ribbon__disclosure {\n"
-      },
+        "file": "packages/api/src/db/client.ts",
+        "from": "    client.release(new Error(\"The health check's statement did not answer in time\"));",
+        "to": "    client.release();"
+      }
+    ]
+  },
+  "spent-budget-refused-with-room": {
+    "what": "a request whose time for waiting has run out is refused at once even with an idle connection or room to make one",
+    "edits": [
       {
-        "file": "packages/web/src/components/editor/cockpit/ReferenceViewer.css",
-        "from": "/* Open, the box takes its whole width, so the strip's scale follows the window alone and never what the ribbon is saying. */\n.reference-viewer .reference-when-ribbon[open] { width: calc(100% - 580px); }\n",
+        "file": "packages/api/src/db/connection-wait.ts",
+        "from": "    return wouldQueue() ? Math.min(own, budget.deadline - Date.now()) : own;",
+        "to": "    return Math.min(own, budget.deadline - Date.now());"
+      }
+    ]
+  },
+  "budget-begins-before-the-body": {
+    "what": "a request's budget begins when it arrives, so a body slow to arrive spends it, and its waits in a full pool are refused at once",
+    "edits": [
+      {
+        "file": "packages/api/src/middleware/connection-budget.ts",
+        "from": "  server.addHook(\"preValidation\", (_request, reply, done) => {\n    const answer = new WeakRef(reply);\n    withinConnectionBudget({ deadline: Date.now() + budgetMs, waitMs, answered: () => answer.deref()?.sent ?? true }, done);\n  });",
+        "to": "  const arrived = new WeakMap<object, number>();\n  server.addHook(\"onRequest\", (request, _reply, done) => {\n    arrived.set(request, Date.now());\n    done();\n  });\n  server.addHook(\"preValidation\", (request, reply, done) => {\n    const answer = new WeakRef(reply);\n    withinConnectionBudget({ deadline: (arrived.get(request) ?? Date.now()) + budgetMs, waitMs, answered: () => answer.deref()?.sent ?? true }, done);\n  });"
+      }
+    ]
+  },
+  "work-beside-out-of-order": {
+    "what": "a request's second piece of work beside it does not wait for the first, so after its deadline a change can be announced before its deal moves",
+    "edits": [
+      {
+        "file": "packages/api/src/db/connection-wait.ts",
+        "from": "  const before = lastBeside.get(budget);",
+        "to": "  const before: Promise<void> | undefined = undefined;"
+      }
+    ]
+  },
+  "pool-ends-before-work-beside": {
+    "what": "a closing pool ends at once, so work beside a request still waiting for a connection is dropped at a deploy",
+    "edits": [
+      {
+        "file": "packages/api/src/db/client.ts",
+        "from": "      closing ??= workBesideSettled(WORK_BESIDE_CLOSE_MS).then(() => pool.end());",
+        "to": "      closing ??= pool.end();"
+      }
+    ]
+  },
+  "spent-refusal-logged-as-a-wait": {
+    "what": "callers refused at once are logged as if they had waited 0 ms for a connection",
+    "edits": [
+      {
+        "file": "packages/api/src/db/connection-wait.ts",
+        "from": "${event.limitMs === 0 ? \"their requests' time for waiting had run out\" : `no connection within ${String(event.limitMs)} ms`}",
+        "to": "no connection within ${String(event.limitMs)} ms"
+      }
+    ]
+  },
+  "health-answer-at-once-always-pool-full": {
+    "what": "a health check asked again while a refused check's place is still queued always says every connection is in use, even when the database does not answer",
+    "edits": [
+      {
+        "file": "packages/api/src/db/client.ts",
+        "from": "    if (queued && refusedAs !== null) return Promise.resolve(refusedAs);",
+        "to": "    if (queued && refusedAs !== null) return Promise.resolve<ProbeOutcome<T>>({ status: \"pool-full\" });"
+      }
+    ]
+  },
+  "review-notices-wait-with-the-request": {
+    "what": "a review move's notices run inside the person's request: refused while the pool is full, the approval's emails never go",
+    "edits": [
+      {
+        "file": "packages/api/src/routes/configuration-reviews.ts",
+        "from": "  return besideTheRequest(async () => {",
+        "to": "  return (async (work: () => Promise<void>): Promise<void> => { await work(); })(async () => {"
+      }
+    ]
+  },
+  "enquiry-decision-email-waits-with-the-request": {
+    "what": "an enquiry decision's email to the guest runs inside the person's request: refused while the pool is full, it never goes",
+    "edits": [
+      {
+        "file": "packages/api/src/routes/enquiries.ts",
+        "from": "      await besideTheRequest(async () => {\n        try {\n          const recipientEmail",
+        "to": "      await (async (work: () => Promise<void>): Promise<void> => { await work(); })(async () => {\n        try {\n          const recipientEmail"
+      }
+    ]
+  },
+  "event-change-note-waits-with-the-request": {
+    "what": "an event phase's change note runs inside the person's request",
+    "edits": [
+      {
+        "file": "packages/api/src/routes/events.ts",
+        "from": "      await besideTheRequest(async () => {\n        try {\n          const actorRole",
+        "to": "      await (async (work: () => Promise<void>): Promise<void> => { await work(); })(async () => {\n        try {\n          const actorRole"
+      }
+    ]
+  },
+  "enquiry-notices-wait-with-the-request": {
+    "what": "a stored enquiry's notice and emails run inside the guest's request",
+    "edits": [
+      {
+        "file": "packages/api/src/routes/public-enquiries.ts",
+        "from": "    await besideTheRequest(async () => {",
+        "to": "    await (async (work: () => Promise<void>): Promise<void> => { await work(); })(async () => {"
+      }
+    ]
+  },
+  "stripe-notice-waits-with-the-request": {
+    "what": "a deposit payment's notice runs inside Stripe's request",
+    "edits": [
+      {
+        "file": "packages/api/src/routes/stripe-webhook.ts",
+        "from": "    await besideTheRequest(() => announce(db, outcome, request.log));",
+        "to": "    await announce(db, outcome, request.log);"
+      }
+    ]
+  },
+  "deposit-notice-waits-with-the-request": {
+    "what": "a deposit mismatch's notice runs inside the client's request",
+    "edits": [
+      {
+        "file": "packages/api/src/routes/deposits.ts",
+        "from": "      await besideTheRequest(async () => {",
+        "to": "      await (async (work: () => Promise<void>): Promise<void> => { await work(); })(async () => {"
+      }
+    ]
+  },
+  "contract-notice-waits-with-the-request": {
+    "what": "a contract signature's notice runs inside the signer's request",
+    "edits": [
+      {
+        "file": "packages/api/src/routes/contracts.ts",
+        "from": "    await besideTheRequest(async () => {",
+        "to": "    await (async (work: () => Promise<void>): Promise<void> => { await work(); })(async () => {"
+      }
+    ]
+  },
+  "deal-move-waits-with-the-request": {
+    "what": "a proposal's deal move runs inside the person's request",
+    "edits": [
+      {
+        "file": "packages/api/src/routes/proposals.ts",
+        "from": "  await besideTheRequest(async () => {\n    try {\n      // A send names the version sent;",
+        "to": "  await (async (work: () => Promise<void>): Promise<void> => { await work(); })(async () => {\n    try {\n      // A send names the version sent;"
+      }
+    ]
+  },
+  "proposal-announcement-waits-with-the-request": {
+    "what": "a proposal change's announcement runs inside the person's request",
+    "edits": [
+      {
+        "file": "packages/api/src/routes/proposals.ts",
+        "from": "  await besideTheRequest(async () => {\n    try {\n      await db.transaction(async (tx) => {",
+        "to": "  await (async (work: () => Promise<void>): Promise<void> => { await work(); })(async () => {\n    try {\n      await db.transaction(async (tx) => {"
+      }
+    ]
+  },
+  "supplier-notice-waits-with-the-request": {
+    "what": "a supplier reply's notice runs inside the supplier's request",
+    "edits": [
+      {
+        "file": "packages/api/src/routes/supplier-coordination.ts",
+        "from": "    await besideTheRequest(async () => {",
+        "to": "    await (async (work: () => Promise<void>): Promise<void> => { await work(); })(async () => {"
+      }
+    ]
+  },
+  "ai-usage-record-waits-with-the-request": {
+    "what": "an AI call's usage record runs inside the person's request",
+    "edits": [
+      {
+        "file": "packages/api/src/services/ai-usage.ts",
+        "from": "        await besideTheRequest(async () => {",
+        "to": "        await (async (work: () => Promise<void>): Promise<void> => { await work(); })(async () => {"
+      }
+    ]
+  },
+  "decision-refusal-answered-as-a-failed-change": {
+    "what": "a prepared decision refused a connection is answered 500 as a change that failed, with an error line per request",
+    "edits": [
+      {
+        "file": "packages/api/src/routes/decisions.ts",
+        "from": "      if (connectionWaitRefusalIn(err) !== null) throw err;\n",
         "to": ""
       }
     ]
   },
-  "foot-wraps-again": {
-    "what": "the foot wraps again at rest: the disclosure, the legend, the price and the buttons take two or three rows on a laptop where they took one",
+  "invitation-inviter-read-after-its-commit": {
+    "what": "a team invitation reads its inviter's name after the invitation is written: refused while the pool is full, the administrator is told 503 for an invitation that stands, and its e-mail never goes",
     "edits": [
       {
-        "file": "packages/web/src/components/editor/cockpit/when-ribbon.css",
-        "from": "/* The foot is one row as tall as its buttons, at rest and while a question\n   stands, so nothing in it moves the strip. Where the row is too short, what\n   gives way does so in turn: the disclosure first, then the price down to its\n   amount (the no-slot note down to its first words), then the work in hand\n   down to its mark and first letters, and the legend's end last, so the\n   marker times a person is setting stay whole on a laptop. While a save is\n   out beside \"Confirm this time\", the row cannot hold the times, the amount\n   and the working line together, and the price gives way wholly: the working\n   line is the only sign the change is being saved. The buttons never give\n   way. The working mark, taller than the row, overhangs it. */\n.when-ribbon__foot {\n  display: flex;\n  align-items: center;\n  gap: 12px;\n  height: 1.25rem;\n  min-width: 0;\n}\n.when-ribbon__foot > .when-ribbon__button,\n.when-ribbon__foot > .when-ribbon__toggle { flex: none; }\n.when-ribbon__foot > .when-ribbon__disclosure { flex: 0 1000000000 auto; }\n.when-ribbon__foot > .when-ribbon__price { flex: 0 1000000 auto; min-width: 3.75rem; }\n.when-ribbon__foot > .vv-activity-status { flex: 0 1000 auto; min-width: 3.75rem; overflow: hidden; }\n.when-ribbon__foot > .vv-activity-status ~ .when-ribbon__price:has(~ .when-ribbon__button) { min-width: 0; }\n.when-ribbon__foot > .when-ribbon__legend { flex: 0 1 auto; }\n.when-ribbon__foot .vv-activity-status__label {\n  white-space: nowrap;\n  overflow: hidden;\n  text-overflow: ellipsis;\n}\n\n.when-ribbon__disclosure {\n  min-width: 0;\n",
-        "to": "/* The ribbon clips what runs past its edge, so the foot wraps instead: the\n   questions and the sentence come first and are never cut, and the\n   disclosure, the legend and the price give way, onto the next line or\n   shortened. */\n.when-ribbon__foot {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 4px 12px;\n  min-height: 16px;\n  min-width: 0;\n}\n\n.when-ribbon__disclosure {\n"
-      }
-    ]
-  },
-  "foot-grows-with-its-work": {
-    "what": "the foot grows to the working mark while a price is worked out or phases are saved, so the strip rises under the pointer and falls back",
-    "edits": [
-      {
-        "file": "packages/web/src/components/editor/cockpit/when-ribbon.css",
-        "from": "  gap: 12px;\n  height: 1.25rem;\n  min-width: 0;\n",
-        "to": "  gap: 12px;\n  min-height: 16px;\n  min-width: 0;\n"
-      }
-    ]
-  },
-  "questions-in-the-foot-markup": {
-    "what": "the questions and the sentence first in the foot again, as the ribbon had them, its style sheets left as they are",
-    "edits": [
-      {
-        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
-        "from": "      {/* What must be answered or read (the questions, then the sentence)\n          stands on a line of its own at the ribbon's free edge: the top, where\n          the planner holds the box by its foot, so a line that opens or closes\n          grows or shrinks the box away from the strip, and the bar and the\n          markers stay under the pointer that let them go. Where the planner\n          holds the box by its top (ReferenceViewer.css), its sheet moves the\n          line to the foot. The line wraps rather than run past the ribbon's\n          edge, which clips. */}\n      {saying || sayHeld !== null ? (\n        <div\n          ref={sayRef}\n          className=\"when-ribbon__say\"\n          data-testid=\"when-ribbon-say\"\n          data-held={sayHeld !== null ? \"true\" : undefined}\n          style={sayHeld !== null ? { minHeight: `${String(sayHeld)}px` } : undefined}\n          onPointerEnter={onSayPointerEnter}\n          onPointerLeave={onSayPointerLeave}\n          onPointerDown={onSayPointerDown}\n          onKeyDown={onSayKeyDown}\n        >\n          {pending !== null ? (\n            <span\n              className=\"when-ribbon__confirm\"\n              data-testid=\"when-ribbon-confirm\"\n              role=\"alertdialog\"\n              aria-label={confirmCopy.question(pendingRange)}\n            >\n              {confirmCopy.question(pendingRange)}\n              {pending.assumptions.length > 0 ? (\n                <span className=\"when-ribbon__confirm-note\" data-testid=\"when-ribbon-assumptions\">{pending.assumptions.join(\" · \")}</span>\n              ) : null}\n              {pending.warning !== null ? (\n                <span className=\"when-ribbon__confirm-warning\">{pending.warning}</span>\n              ) : null}\n              <button\n                type=\"button\"\n                className=\"when-ribbon__button when-ribbon__button--primary\"\n                disabled={work !== null || held}\n                onClick={(event) => {\n                  if (pressOnLine(event) !== null) commitSpan(pending.startsAt, pending.endsAt, pending.warning, pending.assumptions);\n                }}\n              >\n                {confirmCopy.yes}\n              </button>\n              <button\n                type=\"button\"\n                className=\"when-ribbon__button\"\n                onClick={(event) => {\n                  if (pressOnLine(event) === null) return;\n                  setPending(null);\n                  animateOffsetTo(0, INGOT_SETTLE);\n                }}\n              >\n                {confirmCopy.no}\n              </button>\n            </span>\n          ) : null}\n          {confirming !== null && pending === null ? (\n            <span\n              className=\"when-ribbon__confirm\"\n              data-testid=\"when-ribbon-confirm-time\"\n              role=\"alertdialog\"\n              aria-label={RIBBON_COPY.confirmQuestion(rangeLabel(self.startMs, self.endMs, timeZone), self.title)}\n            >\n              {RIBBON_COPY.confirmQuestion(rangeLabel(self.startMs, self.endMs, timeZone), self.title)}\n              <button type=\"button\" className=\"when-ribbon__button when-ribbon__button--primary\" disabled={confirmWaits} onClick={(event) => { if (pressOnLine(event) !== null) confirmHold(); }}>\n                {RIBBON_COPY.confirmYes}\n              </button>\n              <button type=\"button\" className=\"when-ribbon__button\" onClick={(event) => { if (pressOnLine(event) !== null) setConfirming(null); }}>\n                {RIBBON_COPY.confirmNo}\n              </button>\n            </span>\n          ) : null}\n          {doorsQuestion !== null && pending === null ? (\n            <span\n              ref={doorsLineRef}\n              className=\"when-ribbon__confirm\"\n              data-testid=\"when-ribbon-doors\"\n              role=\"alertdialog\"\n              aria-label={RIBBON_COPY.doorsFirst}\n            >\n              {RIBBON_COPY.doorsFirst}\n              <button\n                type=\"button\"\n                className=\"when-ribbon__button when-ribbon__button--primary\"\n                disabled={work !== null || held}\n                onClick={(event) => {\n                  const keys = pressOnLine(event);\n                  if (keys !== null) setDoorsShown(doorsQuestion, keys);\n                }}\n              >\n                {RIBBON_COPY.doorsSetAt(formatWallTime(doorsQuestion.doorsMs, timeZone))}\n              </button>\n              <button\n                type=\"button\"\n                className=\"when-ribbon__button\"\n                onClick={(event) => {\n                  const keys = pressOnLine(event);\n                  if (keys !== null) leaveDoors(keys);\n                }}\n              >\n                {RIBBON_COPY.doorsLeave}\n              </button>\n            </span>\n          ) : null}\n          {notice !== null && pending === null ? (\n            <span\n              className={`when-ribbon__notice when-ribbon__notice--${notice.kind === \"moved\" && notice.warned ? \"warning\" : notice.kind}`}\n              role={notice.kind === \"error\" ? \"alert\" : \"status\"}\n            >\n              {notice.text}\n              {offeredUndo !== null ? (\n                <button type=\"button\" className=\"when-ribbon__button\" disabled={work !== null || held} onClick={(event) => { if (pressOnLine(event) !== null) undoMove(offeredUndo); }}>\n                  {RIBBON_COPY.undo}\n                </button>\n              ) : null}\n            </span>\n          ) : null}\n        </div>\n      ) : null}\n      <div className=\"when-ribbon__row\">\n",
-        "to": "      <div className=\"when-ribbon__row\">\n"
+        "file": "packages/api/src/routes/venue-team.ts",
+        "from": "    // The name people know the administrator by, as the list shows it. Read\n    // before the invitation is written (nothing below changes their own row):\n    // read after it, a read refused for want of a database connection answered\n    // 503 for an invitation that stood, and its email never went.\n    const [actor] = await db.select({ name: users.name, displayName: users.displayName }).from(users)\n      .where(eq(users.id, actorId)).limit(1);\n    const inviterName = actor?.displayName ?? actor?.name ?? request.user.name;\n    try {\n",
+        "to": "    try {\n"
       },
       {
-        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
-        "from": "      <div className=\"when-ribbon__foot\">\n",
-        "to": "      <div className=\"when-ribbon__foot\">\n        {pending !== null ? (\n          <span\n            className=\"when-ribbon__confirm\"\n            data-testid=\"when-ribbon-confirm\"\n            role=\"alertdialog\"\n            aria-label={confirmCopy.question(pendingRange)}\n          >\n            {confirmCopy.question(pendingRange)}\n            {pending.assumptions.length > 0 ? (\n              <span className=\"when-ribbon__confirm-note\" data-testid=\"when-ribbon-assumptions\">{pending.assumptions.join(\" · \")}</span>\n            ) : null}\n            {pending.warning !== null ? (\n              <span className=\"when-ribbon__confirm-warning\">{pending.warning}</span>\n            ) : null}\n            <button\n              type=\"button\"\n              className=\"when-ribbon__button when-ribbon__button--primary\"\n              disabled={work !== null || held}\n              onClick={(event) => {\n                if (pressOnLine(event) !== null) commitSpan(pending.startsAt, pending.endsAt, pending.warning, pending.assumptions);\n              }}\n            >\n              {confirmCopy.yes}\n            </button>\n            <button\n              type=\"button\"\n              className=\"when-ribbon__button\"\n              onClick={(event) => {\n                if (pressOnLine(event) === null) return;\n                setPending(null);\n                animateOffsetTo(0, INGOT_SETTLE);\n              }}\n            >\n              {confirmCopy.no}\n            </button>\n          </span>\n        ) : null}\n        {confirming !== null && pending === null ? (\n          <span\n            className=\"when-ribbon__confirm\"\n            data-testid=\"when-ribbon-confirm-time\"\n            role=\"alertdialog\"\n            aria-label={RIBBON_COPY.confirmQuestion(rangeLabel(self.startMs, self.endMs, timeZone), self.title)}\n          >\n            {RIBBON_COPY.confirmQuestion(rangeLabel(self.startMs, self.endMs, timeZone), self.title)}\n            <button type=\"button\" className=\"when-ribbon__button when-ribbon__button--primary\" disabled={confirmWaits} onClick={(event) => { if (pressOnLine(event) !== null) confirmHold(); }}>\n              {RIBBON_COPY.confirmYes}\n            </button>\n            <button type=\"button\" className=\"when-ribbon__button\" onClick={(event) => { if (pressOnLine(event) !== null) setConfirming(null); }}>\n              {RIBBON_COPY.confirmNo}\n            </button>\n          </span>\n        ) : null}\n        {doorsQuestion !== null && pending === null ? (\n          <span\n            ref={doorsLineRef}\n            className=\"when-ribbon__confirm\"\n            data-testid=\"when-ribbon-doors\"\n            role=\"alertdialog\"\n            aria-label={RIBBON_COPY.doorsFirst}\n          >\n            {RIBBON_COPY.doorsFirst}\n            <button\n              type=\"button\"\n              className=\"when-ribbon__button when-ribbon__button--primary\"\n              disabled={work !== null || held}\n              onClick={(event) => {\n                const keys = pressOnLine(event);\n                if (keys !== null) setDoorsShown(doorsQuestion, keys);\n              }}\n            >\n              {RIBBON_COPY.doorsSetAt(formatWallTime(doorsQuestion.doorsMs, timeZone))}\n            </button>\n            <button\n              type=\"button\"\n              className=\"when-ribbon__button\"\n              onClick={(event) => {\n                const keys = pressOnLine(event);\n                if (keys !== null) leaveDoors(keys);\n              }}\n            >\n              {RIBBON_COPY.doorsLeave}\n            </button>\n          </span>\n        ) : null}\n        {notice !== null && pending === null ? (\n          <span\n            className={`when-ribbon__notice when-ribbon__notice--${notice.kind === \"moved\" && notice.warned ? \"warning\" : notice.kind}`}\n            role={notice.kind === \"error\" ? \"alert\" : \"status\"}\n          >\n            {notice.text}\n            {offeredUndo !== null ? (\n              <button type=\"button\" className=\"when-ribbon__button\" disabled={work !== null || held} onClick={(event) => { if (pressOnLine(event) !== null) undoMove(offeredUndo); }}>\n                {RIBBON_COPY.undo}\n              </button>\n            ) : null}\n          </span>\n        ) : null}\n"
+        "file": "packages/api/src/routes/venue-team.ts",
+        "from": "      const emailDelivery = await deliverInvitation(db, request.log, venue, invitation, inviterName);",
+        "to": "      const [actor] = await db.select({ name: users.name, displayName: users.displayName }).from(users)\n        .where(eq(users.id, actorId)).limit(1);\n      const inviterName = actor?.displayName ?? actor?.name ?? request.user.name;\n      const emailDelivery = await deliverInvitation(db, request.log, venue, invitation, inviterName);"
       }
     ]
   },
-  "legend-gives-way-with-the-price": {
-    "what": "the foot as the head before had it: once the disclosure is gone, the legend gives way together with the price, so on a laptop the legend is shortened before its Clear-down time and the price before its amount",
+  "submit-notice-read-in-front": {
+    "what": "a submission's read of who is emailed runs in front of its notices, in the person's request: refused while the pool is full, the submission that stands is answered 503",
     "edits": [
       {
-        "file": "packages/web/src/components/editor/cockpit/when-ribbon.css",
-        "from": ".when-ribbon__foot > .when-ribbon__disclosure { flex: 0 1000000000 auto; }\n.when-ribbon__foot > .when-ribbon__price { flex: 0 1000000 auto; min-width: 3.75rem; }\n.when-ribbon__foot > .vv-activity-status { flex: 0 1000 auto; min-width: 3.75rem; overflow: hidden; }\n.when-ribbon__foot > .vv-activity-status ~ .when-ribbon__price:has(~ .when-ribbon__button) { min-width: 0; }\n.when-ribbon__foot > .when-ribbon__legend { flex: 0 1 auto; }\n",
-        "to": ".when-ribbon__foot > .when-ribbon__disclosure { flex: 0 1000 auto; }\n.when-ribbon__foot > .vv-activity-status { flex: 0 0.25 auto; min-width: 0; }\n"
+        "file": "packages/api/src/routes/configuration-reviews.ts",
+        "from": "    await noticesAfterMove(request.log, \"submit\", config.id, async () => {\n      const ctx = await loadReviewEmailContext(db, config, request.user);\n",
+        "to": "    const ctx = await loadReviewEmailContext(db, config, request.user);\n    await noticesAfterMove(request.log, \"submit\", config.id, async () => {\n"
       }
     ]
   },
-  "answers-as-before": {
-    "what": "an answer on the line as the head before took it: a press of the mouse is let through at once, however new the line, and the line closes up under the pointer",
+  "reject-notice-read-in-front": {
+    "what": "a rejection's read of who is emailed runs in front of its notices, in the person's request",
     "edits": [
       {
-        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
-        "from": "    if (sayDeafRef.current) return null;\n    holdSayPlace();\n    return false;\n",
-        "to": "    return false;\n"
+        "file": "packages/api/src/routes/configuration-reviews.ts",
+        "from": "    await noticesAfterMove(request.log, \"reject\", config.id, async () => {\n      const ctx = await loadReviewEmailContext(db, config, request.user);\n",
+        "to": "    const ctx = await loadReviewEmailContext(db, config, request.user);\n    await noticesAfterMove(request.log, \"reject\", config.id, async () => {\n"
       }
     ]
   },
-  "line-hears-the-pointer-at-once": {
-    "what": "a line that has just opened takes a press of the mouse at once, so a pointer resting where it appears can answer it unread",
+  "request-changes-notice-read-in-front": {
+    "what": "a request for changes reads the version it names in front of its notices, in the person's request",
     "edits": [
       {
-        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
-        "from": "    if (sayDeafRef.current) return null;\n    holdSayPlace();\n    return false;\n",
-        "to": "    holdSayPlace();\n    return false;\n"
+        "file": "packages/api/src/routes/configuration-reviews.ts",
+        "from": "    await noticesAfterMove(request.log, \"request-changes\", config.id, async () => {\n      const ctx = await loadReviewEmailContext(db, config, request.user);\n      const latest = await getLatestSnapshot(db, config.id);\n",
+        "to": "    const latest = await getLatestSnapshot(db, config.id);\n    await noticesAfterMove(request.log, \"request-changes\", config.id, async () => {\n      const ctx = await loadReviewEmailContext(db, config, request.user);\n"
       }
     ]
   },
-  "answer-gives-up-the-lines-place": {
-    "what": "an answer with the mouse closes the line at once, so the box closes up under the pointer and a second press lands on the \"Booking time\" row or the room",
+  "enquiry-decision-venue-read-in-front": {
+    "what": "an enquiry decision reads its venue's name in front of its email, in the person's request",
     "edits": [
       {
-        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
-        "from": "    if (sayDeafRef.current) return null;\n    holdSayPlace();\n    return false;\n",
-        "to": "    if (sayDeafRef.current) return null;\n    return false;\n"
-      }
-    ]
-  },
-  "tap-holds-the-place-for-ever": {
-    "what": "an answer by a tap counts the finger as resting on the line, though it has lifted and left before the click, so the empty place stays until a mouse passes over it and leaves",
-    "edits": [
-      {
-        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
-        "from": "    if (hold.pressedBy === \"mouse\") hold.pointerIn = true;\n",
-        "to": "    hold.pointerIn = true;\n"
-      }
-    ]
-  },
-  "working-line-without-a-floor": {
-    "what": "the working line has no floor in the foot, so on a laptop it gives way wholly before the legend's end and \"Saving phases…\" is not drawn at all while a save is out",
-    "edits": [
-      {
-        "file": "packages/web/src/components/editor/cockpit/when-ribbon.css",
-        "from": ".when-ribbon__foot > .vv-activity-status { flex: 0 1000 auto; min-width: 3.75rem; overflow: hidden; }\n",
-        "to": ".when-ribbon__foot > .vv-activity-status { flex: 0 1000 auto; min-width: 0; overflow: hidden; }\n"
-      }
-    ]
-  },
-  "doors-line-spoken-without-its-choices": {
-    "what": "the line that asks for Doors is spoken without its choices: a screen reader hears the problem, not \"Set Doors at 19:30\" or \"Leave it\"",
-    "edits": [
-      {
-        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
-        "from": "        setAnnouncement(RIBBON_COPY.askAloud(RIBBON_COPY.doorsFirst, RIBBON_COPY.doorsSetAt(formatWallTime(next.doorsMs, timeZone)), RIBBON_COPY.doorsLeave));\n",
-        "to": "        setAnnouncement(RIBBON_COPY.doorsFirst);\n"
-      }
-    ]
-  },
-  "question-keeps-the-keys-on-the-bar": {
-    "what": "the question that Enter on the bar opens leaves the focus on the bar, so Tab goes past the question and out of the ribbon",
-    "edits": [
-      {
-        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
-        "from": "            focusQuestionRef.current = \"move\";\n",
+        "file": "packages/api/src/routes/enquiries.ts",
+        "from": "          const [venue] = await db.select({ name: venues.name }).from(venues).where(eq(venues.id, enquiry.venueId)).limit(1);\n",
         "to": ""
-      }
-    ]
-  },
-  "confirm-question-keeps-the-keys-off": {
-    "what": "\"Confirm this time\" pressed from the keys opens its question without giving it the focus, which is left where the button went",
-    "edits": [
-      {
-        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
-        "from": "                focusQuestionRef.current = \"confirm\";\n",
-        "to": ""
-      }
-    ]
-  },
-  "doors-line-leaves-the-keys-on-live": {
-    "what": "the line that asks for Doors, opened from Live's keys, leaves the focus on Live's marker, outside the line",
-    "edits": [
-      {
-        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
-        "from": "        if (fromKeys) focusQuestionRef.current = \"doors\";\n",
-        "to": ""
-      }
-    ]
-  },
-  "questions-hear-a-held-key": {
-    "what": "a held Enter's repeats reach the button that took the focus, so the key that opened a question can also answer it",
-    "edits": [
-      {
-        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
-        "from": "    if (event.repeat && (event.key === \"Enter\" || event.key === \" \")) event.preventDefault();\n",
-        "to": ""
-      }
-    ]
-  },
-  "escape-passes-the-question-by": {
-    "what": "Escape does nothing while the question about a move stands",
-    "edits": [
-      {
-        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
-        "from": "    open: pending !== null && writable ? keysInRibbon : false,\n",
-        "to": "    open: false,\n"
-      }
-    ]
-  },
-  "marker-tap-threshold-too-small": {
-    "what": "a marker takes 3 px of travel for a drag, below the planner's threshold of 5 px, so a tap that slides 4 or 5 px snaps it to the quarter hour",
-    "edits": [
-      {
-        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
-        "from": "      const next = Math.abs(travelPx) <= DRAG_THRESHOLD_PX\n",
-        "to": "      const next = Math.abs(travelPx) <= 2\n"
-      }
-    ]
-  },
-  "question-holds-the-keys-from-anywhere": {
-    "what": "a question holds the planner's keys and its Escape whenever it stands, with the keyboard anywhere: a question left for later stops the room's keys, and Escape for the room answers it",
-    "edits": [
-      {
-        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
-        "from": "    open: pending !== null && writable ? keysInRibbon : false,\n",
-        "to": "    open: pending !== null && writable,\n"
       },
       {
-        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
-        "from": "    open: confirming !== null && pending === null ? keysInRibbon : false,\n",
-        "to": "    open: confirming !== null && pending === null,\n"
+        "file": "packages/api/src/routes/enquiries.ts",
+        "from": "      await besideTheRequest(async () => {\n        try {\n          const recipientEmail",
+        "to": "      const [venue] = await db.select({ name: venues.name }).from(venues).where(eq(venues.id, enquiry.venueId)).limit(1);\n      await besideTheRequest(async () => {\n        try {\n          const recipientEmail"
+      }
+    ]
+  },
+  "request-step-room-read-after-its-commit": {
+    "what": "a step on a request reads its room's name after its commit: refused while the pool is full, the step that stands is answered 503, and the screen's retry is told somebody else moved it",
+    "edits": [
+      {
+        "file": "packages/api/src/services/requests.ts",
+        "from": "serializeRequest(updated.row, updated.roomName)",
+        "to": "serializeRequest(updated.row, await roomNameFor(db, updated.row.roomId))"
+      }
+    ]
+  },
+  "event-graph-read-after-its-commit": {
+    "what": "a new event's answer is read after its commit: refused while the pool is full, the event that stands is answered 503",
+    "edits": [
+      {
+        "file": "packages/api/src/routes/events.ts",
+        "from": "      return buildPhaseGraph(tx, eventRow);\n    });\n",
+        "to": "      return eventRow;\n    });\n"
       },
       {
-        "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
-        "from": "    open: doorsQuestion !== null && pending === null ? keysInRibbon : false,\n",
-        "to": "    open: doorsQuestion !== null && pending === null,\n"
+        "file": "packages/api/src/routes/events.ts",
+        "from": "    return reply.status(201).send({ data: created });",
+        "to": "    return reply.status(201).send({ data: await buildPhaseGraph(db, created) });"
+      }
+    ]
+  },
+  "revenue-bundle-read-after-its-commit": {
+    "what": "a new revenue scenario's answer is read after its commit: refused while the pool is full, the scenario that stands is answered 503",
+    "edits": [
+      {
+        "file": "packages/api/src/routes/revenue-analytics.ts",
+        "from": "      return loadRevenueScenarioBundle(tx, scenario);\n    });\n",
+        "to": "      return scenario;\n    });\n"
+      },
+      {
+        "file": "packages/api/src/routes/revenue-analytics.ts",
+        "from": "    return reply.status(201).send({ data: created });",
+        "to": "    return reply.status(201).send({ data: await loadRevenueScenarioBundle(db, created) });"
+      }
+    ]
+  },
+  "photo-read-after-its-commit": {
+    "what": "a new reference photo's answer is read after its commit: refused while the pool is full, the photo that stands is answered 503",
+    "edits": [
+      {
+        "file": "packages/api/src/routes/reference-photos.ts",
+        "from": "    const [linked] = await db.transaction(async (tx) => {",
+        "to": "    const [inserted] = await db.transaction(async (tx) => {"
+      },
+      {
+        "file": "packages/api/src/routes/reference-photos.ts",
+        "from": "      return photo === undefined ? [] : photosAsRead(tx, params.data.loadoutId, photo.id);\n    });\n",
+        "to": "      return photo === undefined ? [] : [photo];\n    });\n    const [linked] = inserted === undefined ? [] : await photosAsRead(db, params.data.loadoutId, inserted.id);\n"
+      }
+    ]
+  },
+  "photo-order-read-after-its-commit": {
+    "what": "a new order of reference photos is read after its commit: refused while the pool is full, the order that stands is answered 503",
+    "edits": [
+      {
+        "file": "packages/api/src/routes/reference-photos.ts",
+        "from": "    const photos = await db.transaction(async (tx) => {",
+        "to": "    await db.transaction(async (tx) => {"
+      },
+      {
+        "file": "packages/api/src/routes/reference-photos.ts",
+        "from": "      // The loadout's photos in their new order.\n      return photosAsRead(tx, params.data.loadoutId);\n    });\n",
+        "to": "    });\n    const photos = await photosAsRead(db, params.data.loadoutId);\n"
+      }
+    ]
+  },
+  "decision-history-error-replaces-the-step-error": {
+    "what": "a failed decision step's history write, refused too, takes the place of the step's own error, which is then never answered or logged",
+    "edits": [
+      {
+        "file": "packages/api/src/services/decisions.ts",
+        "from": "      } catch (historyError) {\n        if (connectionWaitRefusalIn(historyError) === null) {\n          captureBackgroundError(historyError, { \"decision.event\": \"decision.history_write_failed\", \"decision.id\": decisionId });\n        }\n      }\n",
+        "to": "      } finally {\n        // The history's failure is not caught.\n      }\n"
+      }
+    ]
+  },
+  "ai-draft-refusal-answered-as-a-failed-draft": {
+    "what": "an AI draft refused a connection is answered 502 \"AI draft generation failed\", with an error line per request",
+    "edits": [
+      {
+        "file": "packages/api/src/routes/ai-assistant.ts",
+        "from": "      if (connectionWaitRefusalIn(err) !== null) throw err;\n      request.log.error({ err }, \"AI draft generation failed\");",
+        "to": "      request.log.error({ err }, \"AI draft generation failed\");"
+      }
+    ]
+  },
+  "foundry-mapper-refusal-answered-500": {
+    "what": "a Foundry admin route refused a connection is answered 500 through its error mapper",
+    "edits": [
+      {
+        "file": "packages/api/src/routes/reconstruction-foundry.ts",
+        "from": "): FastifyReply {\n  if (connectionWaitRefusalIn(error) !== null) throw error;\n",
+        "to": "): FastifyReply {\n"
+      }
+    ]
+  },
+  "preview-refusal-answered-502": {
+    "what": "a runtime package preview refused a connection is answered 502, with a warning per request",
+    "edits": [
+      {
+        "file": "packages/api/src/routes/runtime-package-previews.ts",
+        "from": "        if (connectionWaitRefusalIn(error) !== null) throw error;\n        request.log.warn({ err: error }, \"exact runtime package preview metadata failed\");",
+        "to": "        request.log.warn({ err: error }, \"exact runtime package preview metadata failed\");"
+      }
+    ]
+  },
+  "catch-names-the-refusal-but-answers-500": {
+    "what": "a catch that names a refused connection, logs it and answers 500 instead of passing it on",
+    "edits": [
+      {
+        "file": "packages/api/src/routes/reconstruction-foundry.ts",
+        "from": "      if (connectionWaitRefusalIn(error) !== null) throw error;\n      request.log.error({ err: error }, \"active reconstruction release lookup failed\");",
+        "to": "      if (connectionWaitRefusalIn(error) !== null) request.log.error({ err: error }, \"active reconstruction release refused a connection\");\n      request.log.error({ err: error }, \"active reconstruction release lookup failed\");"
+      }
+    ]
+  },
+  "catch-answers-5xx-unnamed-then-throws": {
+    "what": "a catch that answers an error it does not name 503, and only then rethrows the rest",
+    "edits": [
+      {
+        "file": "packages/api/src/routes/assets.ts",
+        "from": "        if (error instanceof RuntimePackageRevisionAdmissionError) {",
+        "to": "        if (error !== undefined) {"
+      }
+    ]
+  },
+  "lock-status-refusal-answered-as-lock-unavailable": {
+    "what": "a configuration's lock-status read refused a connection is answered 503 CONFIG_LOCK_UNAVAILABLE in its own words",
+    "edits": [
+      {
+        "file": "packages/api/src/middleware/require-editable-config.ts",
+        "from": "    if (connectionWaitRefusalIn(err) !== null) throw err;\n    return {\n      ok: false,\n      status: 503,",
+        "to": "    return {\n      ok: false,\n      status: 503,"
+      }
+    ]
+  },
+  "decision-history-failure-unreported": {
+    "what": "a failed decision step's history write that fails for another reason is reported nowhere",
+    "edits": [
+      {
+        "file": "packages/api/src/services/decisions.ts",
+        "from": "          captureBackgroundError(historyError, { \"decision.event\": \"decision.history_write_failed\", \"decision.id\": decisionId });\n",
+        "to": ""
+      }
+    ]
+  },
+  "decision-history-refusal-reported": {
+    "what": "a failed decision step's history write refused a connection is reported as a failure, once a request",
+    "edits": [
+      {
+        "file": "packages/api/src/services/decisions.ts",
+        "from": "        if (connectionWaitRefusalIn(historyError) === null) {",
+        "to": "        if (historyError !== undefined) {"
+      }
+    ]
+  },
+  "message-thread-read-after-its-commit": {
+    "what": "a message's thread is read after its commit: refused while the pool is full, the message that stands is answered 503 and, its retry being a replay, never announced",
+    "edits": [
+      {
+        "file": "packages/api/src/services/conversations.ts",
+        "from": "    const after = await loadThread(tx, threadId);\n",
+        "to": ""
+      },
+      {
+        "file": "packages/api/src/services/conversations.ts",
+        "from": "    return { ...appended, after, receipts };\n",
+        "to": "    return { ...appended, receipts };\n"
+      },
+      {
+        "file": "packages/api/src/services/conversations.ts",
+        "from": "  return {\n    ok: true,\n    replay: sent.replay,\n    thread: serializeThread(sent.after ?? thread),",
+        "to": "  const after = await loadThread(db, threadId);\n  return {\n    ok: true,\n    replay: sent.replay,\n    thread: serializeThread(after ?? thread),"
+      }
+    ]
+  },
+  "staff-member-read-after-its-commit": {
+    "what": "a person added to the rota is read back after the insert commits: refused while the pool is full, the person who stands is answered 503 and added twice on the retry",
+    "edits": [
+      {
+        "file": "packages/api/src/services/rota.ts",
+        "from": "    return await db.transaction(async (tx): Promise<StaffOutcome> => {\n    // The answer is read on the write's own connection before it commits. Read\n    // after, it could be refused in a full pool: the write stood, the person was\n    // told 503, and their retry added the person a second time.\n    const [created] = await tx.insert(staffMembers)",
+        "to": "    const [created] = await db.insert(staffMembers)"
+      },
+      {
+        "file": "packages/api/src/services/rota.ts",
+        "from": "    const row = await loadStaffMember(tx, venueId, created.id);\n",
+        "to": "    const row = await loadStaffMember(db, venueId, created.id);\n"
+      },
+      {
+        "file": "packages/api/src/services/rota.ts",
+        "from": "    return { kind: \"saved\", record: serializeRecord(row) };\n    });\n  } catch (error) {\n    if (!isUniqueViolation(error) || body.userId === null) throw error;",
+        "to": "    return { kind: \"saved\", record: serializeRecord(row) };\n  } catch (error) {\n    if (!isUniqueViolation(error) || body.userId === null) throw error;"
+      }
+    ]
+  },
+  "shift-change-read-after-its-commit": {
+    "what": "a rota shift's change is read back after it commits: refused while the pool is full, the change that stands is answered 503 and its retry told \"stale\"",
+    "edits": [
+      {
+        "file": "packages/api/src/services/rota.ts",
+        "from": "  // The change is a step (a savepoint) inside a transaction whose answer is\n  // read before it commits. Read after, it could be refused in a full pool:\n  // the change stood, the manager was told 503, and their retry was answered\n  // \"stale\", as if someone else had changed the shift.\n  return db.transaction(async (conn): Promise<ChangeShiftOutcome> => {\n  const updated = await conn.transaction(",
+        "to": "  const updated = await db.transaction("
+      },
+      {
+        "file": "packages/api/src/services/rota.ts",
+        "from": "  const after = await loadShift(conn, venueId, shiftId);\n  if (after === null) return { kind: \"not_found\" };\n  if (updated === null) {\n    if (after.shift.status === \"cancelled\") return { kind: \"cancelled\", shift: serializeShift(after, []) };\n    return { kind: \"stale\", shift: await shiftForManager(conn, venueId, timeZone, after) };\n  }\n  return { kind: \"changed\", shift: await shiftForManager(conn, venueId, timeZone, after) };\n  });\n",
+        "to": "  const after = await loadShift(db, venueId, shiftId);\n  if (after === null) return { kind: \"not_found\" };\n  if (updated === null) {\n    if (after.shift.status === \"cancelled\") return { kind: \"cancelled\", shift: serializeShift(after, []) };\n    return { kind: \"stale\", shift: await shiftForManager(db, venueId, timeZone, after) };\n  }\n  return { kind: \"changed\", shift: await shiftForManager(db, venueId, timeZone, after) };\n"
+      }
+    ]
+  },
+  "review-notice-failure-unlogged": {
+    "what": "a review move's notice that fails is swallowed, logged nowhere",
+    "edits": [
+      {
+        "file": "packages/api/src/routes/configuration-reviews.ts",
+        "from": "    } catch (err) {\n      reportFailureAfterWrite(logger, err, {\n        event: \"review.notice_failed\",",
+        "to": "    } catch (err) {\n      if (err === logger) reportFailureAfterWrite(logger, err, {\n        event: \"review.notice_failed\","
+      }
+    ]
+  },
+  "close-waits-on-a-snapshot": {
+    "what": "a closing pool waits only for the work in hand when it began: work that starts while it waits is cut off",
+    "edits": [
+      {
+        "file": "packages/api/src/db/connection-wait.ts",
+        "from": "export async function workBesideSettled(withinMs: number): Promise<void> {\n  const until = Date.now() + withinMs;\n  while (workBeside.size > 0) {\n    const left = until - Date.now();\n    if (left <= 0) return;\n    let timer: NodeJS.Timeout | undefined;\n    const timedOut = await Promise.race([\n      Promise.allSettled([...workBeside]).then(() => false),\n      new Promise<boolean>((resolve) => { timer = setTimeout(() => { resolve(true); }, left); }),\n    ]);\n    clearTimeout(timer);\n    if (timedOut) return;\n  }\n}\n",
+        "to": "export async function workBesideSettled(withinMs: number): Promise<void> {\n  if (workBeside.size === 0) return;\n  let timer: NodeJS.Timeout | undefined;\n  await Promise.race([\n    Promise.allSettled([...workBeside]),\n    new Promise<void>((resolve) => { timer = setTimeout(resolve, withinMs); }),\n  ]);\n  clearTimeout(timer);\n}\n"
+      }
+    ]
+  },
+  "email-registers-late": {
+    "what": "an e-mail is counted as work in hand only on its next tick: a pool closing in between does not wait for it",
+    "edits": [
+      {
+        "file": "packages/api/src/services/email.ts",
+        "from": "  void keptUntilClosed(unattended(() => new Promise<void>((resolve) => { setImmediate(resolve); })\n    .then(() => sendEmail(payload, options)).catch((err: unknown) => {",
+        "to": "  unattended(() => setImmediate(() => {\n    void keptUntilClosed(sendEmail(payload, options).catch((err: unknown) => {"
+      },
+      {
+        "file": "packages/api/src/services/email.ts",
+        "from": "        // Nothing left to log with.\n      }\n    })));\n}",
+        "to": "        // Nothing left to log with.\n      }\n    }));\n  }));\n}"
+      }
+    ]
+  },
+  "command-record-failure-loses-the-announcement": {
+    "what": "a socket command whose ledger row is refused after its core commits throws before it is announced: the change stands, the device is told it failed, and its retry is a replay never announced",
+    "edits": [
+      {
+        "file": "packages/api/src/services/conversation-commands.ts",
+        "from": "  // The core has committed; its ledger row is a write of its own, on a new\n  // connection. Refused or failed, the change still stands, so it is still\n  // announced and acknowledged as applied. A retry then finds no row, runs the\n  // core again, and is a replay by the core's own key, announced by nobody. A\n  // refused connection is said once in the pool's lines; any other failure is\n  // reported and logged here, once.\n  let written: \"recorded\" | \"duplicate\" | \"unrecorded\";\n  try {\n    written = await record(db, command, connectionVenueId, actor, \"applied\", outcome.status, null);\n  } catch (error) {\n    written = \"unrecorded\";\n    if (connectionWaitRefusalIn(error) === null) {\n      captureBackgroundError(error, { \"conversation.event\": \"conversation.command_record_failed\" });\n      logger?.error({ event: \"conversation.command_record_failed\", commandId: command.commandId, err: error }, \"an applied command could not be recorded\");\n    }\n  }\n",
+        "to": "  const written = await record(db, command, connectionVenueId, actor, \"applied\", outcome.status, null);\n"
       }
     ]
   }
