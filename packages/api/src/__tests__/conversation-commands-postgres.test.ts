@@ -140,17 +140,16 @@ describe.skipIf(target === undefined)("conversation commands on migrated Postgre
     const refuseLedger = { once: true };
     const flaky = new Proxy(db, {
       get(target, prop, receiver) {
-        if (prop === "insert") {
-          return (table: unknown): unknown => {
-            if (table === schema.diaryCommands && refuseLedger.once) {
-              refuseLedger.once = false;
-              throw new ConnectionWaitRefusal("DB_POOL_FULL", 60_000);
-            }
-            return Reflect.apply(target.insert, target, [table]);
-          };
-        }
         const value: unknown = Reflect.get(target, prop, receiver);
-        return typeof value === "function" ? (...args: unknown[]): unknown => Reflect.apply(value, target, args) : value;
+        if (typeof value !== "function") return value;
+        return (...args: unknown[]): unknown => {
+          // The ledger's own insert, once; every other call goes on as it is.
+          if (prop === "insert" && args[0] === schema.diaryCommands && refuseLedger.once) {
+            refuseLedger.once = false;
+            throw new ConnectionWaitRefusal("DB_POOL_FULL", 60_000);
+          }
+          return Reflect.apply(value, target, args);
+        };
       },
     });
     const first = await executeConversationCommand(flaky, f.staff, f.venueId, command);

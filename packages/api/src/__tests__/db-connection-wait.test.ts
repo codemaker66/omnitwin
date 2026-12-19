@@ -272,10 +272,12 @@ describe("the limit on a pool", () => {
     const order: string[] = [];
     let letRecordFinish: () => void = () => undefined;
     const recordMayFinish = new Promise<void>((resolve) => { letRecordFinish = resolve; });
+    let emailDone: () => void = () => undefined;
+    const emailFinished = new Promise<void>((resolve) => { emailDone = resolve; });
     // The e-mail's record waits until let go; with no provider key it is then marked as not sent for real.
     const db = {
       insert: () => ({ values: () => recordMayFinish.then(() => { order.push("the e-mail recorded"); }) }),
-      update: () => ({ set: () => ({ where: () => Promise.resolve() }) }),
+      update: () => ({ set: () => ({ where: () => Promise.resolve().then(() => { emailDone(); }) }) }),
     };
     const key = process.env["RESEND_API_KEY"];
     delete process.env["RESEND_API_KEY"];
@@ -290,9 +292,13 @@ describe("the limit on a pool", () => {
       // Ended for the e-mail, not at the 5 s limit a close waits for other work.
       expect({ order, endedSoonAfter: Date.now() - letGoAt < 1_000 }).toEqual({ order: ["the e-mail recorded", "the pool ended"], endedSoonAfter: true });
     } finally {
+      // The e-mail is let go and finished whatever happens, so it is not left behind to hold a later case's close.
+      letRecordFinish();
+      await emailFinished;
       if (key !== undefined) process.env["RESEND_API_KEY"] = key;
     }
   }, 10_000);
+
   it("a closing pool waits for work that starts while it waits, not only the work in hand when it began", async () => {
     const connection = createDbConnection(silentUrl, { onConnectionWait: () => undefined });
     const order: string[] = [];
@@ -304,17 +310,20 @@ describe("the limit on a pool", () => {
       void keptUntilClosed(laterMayFinish.then(() => { order.push("the later work finished"); }));
     });
     const closing = connection.close().then(() => { order.push("the pool ended"); });
+    let letGoAt = Number.POSITIVE_INFINITY;
     try {
       await new Promise<void>((resolve) => { setTimeout(resolve, 300); });
       expect(order).toEqual([]);
+      letGoAt = Date.now();
     } finally {
       // Let go whatever happens, so no work is left behind for the cases after this one.
       letLaterFinish();
+      await laterMayFinish;
     }
     await closing;
-    expect(order).toEqual(["the later work finished", "the pool ended"]);
+    // Ended for the later work, not at the 5 s limit a close waits for other work.
+    expect({ order, endedSoonAfter: Date.now() - letGoAt < 1_000 }).toEqual({ order: ["the later work finished", "the pool ended"], endedSoonAfter: true });
   }, 10_000);
-
 
   it("an e-mail sent from a request, and a push it sets off, wait for their connections as unattended work does, not as the person's request", async () => {
     const pool = new Pool({ connectionString: silentUrl, max: 1 });
