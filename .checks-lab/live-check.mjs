@@ -1,10 +1,11 @@
-// Three merged fixes of the planner pass on the live site, read-only: T-837 (a plan that will not open says so and
-// offers three ways on), T-881 (closing Event details asks before it throws away what was typed) and T-856 (a table
-// moved in the 2D plan is saved without another change). The planner opens as a visitor's does. Its draft-create
+// Merged fixes of the planner pass on the live site, read-only: T-837 (a plan that will not open says so and
+// offers three ways on), T-881 (closing Event details asks before it throws away what was typed), T-856 (a table
+// moved in the 2D plan is saved without another change) and T-887 (on a phone, what the planner says stands above the
+// bar, and the furniture list scrolls under a finger). The planner opens as a visitor's does. Its draft-create
 // POST is answered here with a stand-in on Trades Hall's real venue id and the room it asked for; the stand-in's own
 // reads and saves are answered here; every other write is refused before it leaves the browser. Nothing is written
 // to production. Each check has its own fresh browser context.
-//   node live-check-merged.mjs [--only t837,t881,t856]      the live site (OUT_DIR=<folder> for the report and frames)
+//   node live-check-merged.mjs [--only t837,t881,t856,t887] the live site (OUT_DIR=<folder> for the report and frames)
 //   BUILD_DIR=<built folder> node live-check-merged.mjs      the control: the same presses against a local build
 // On a build from before the fixes every check must FAIL; a check that passes on every build proves nothing.
 import { createRequire } from "node:module";
@@ -24,6 +25,12 @@ const served = BUILD_DIR === "" ? null : await serveBuild(BUILD_DIR);
 const ORIGIN = served === null ? LIVE_ORIGIN : served.base;
 const isApi = (url) => (served === null ? url.hostname === "api.venviewer.com" : url.hostname === "localhost" && url.port === "3001");
 const OUT = process.env.OUT_DIR ?? "live-merged";
+const LAPTOP = { viewport: { width: 1366, height: 641 }, deviceScaleFactor: 1 };
+// The small phone the repository's own browser cases use for these notices.
+const SMALL_PHONE = {
+  viewport: { width: 320, height: 568 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true,
+  userAgent: "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Mobile Safari/537.36",
+};
 const TRADES_HALL = "100c31e6-e146-4df8-92bc-f3633b316bbb";
 const ROUND_TABLE = "a1ef4d89-7786-5878-bee1-87b3fac28200";
 // An id no plan has: its read is a GET that production answers with "not found".
@@ -43,13 +50,13 @@ const browser = await chromium.launch(process.env.QOL_SOFTWARE === "1"
   : { channel: "chrome", headless: true, args: ["--enable-unsafe-webgpu", "--ignore-gpu-blocklist", "--enable-gpu-rasterization"] });
 
 /**
- * A fresh visitor's browser at a laptop's window, with every write but the stand-in's own refused. `dress` changes the
+ * A fresh visitor's browser (a laptop's window unless a device is given), with every write but the stand-in's own refused. `dress` changes the
  * stand-in once the planner has made it, before the planner is opened on it again: the pieces it holds, or whose it is.
  */
-async function visitor(name, dress = () => undefined) {
+async function visitor(name, dress = () => undefined, device = LAPTOP) {
   const run = { blocked: [], refusedWrites: [], answered: [], relayed: [], batches: [], reads: [], errors: [], standIn: null, writesSeen: 0, dress };
   report.runs[name] = run;
-  const context = await browser.newContext({ viewport: { width: 1366, height: 641 }, deviceScaleFactor: 1 });
+  const context = await browser.newContext(device);
   // The "What are you planning?" question is another change's; it is told to keep quiet so the room is reachable.
   // The hall's first-opening replay of a layout is another change's too: off, so a layout opens as placed.
   await context.addInitScript(() => { localStorage.setItem("venviewer.planner.eventKind", JSON.stringify({ version: 1, entries: [], quiet: true })); localStorage.setItem("venviewer.assembly", "off"); });
@@ -124,9 +131,9 @@ async function visitor(name, dress = () => undefined) {
   return { run, context, page };
 }
 
-/** Waits for the planner's shell and for the arrival's curtain to go. */
-async function plannerReady(page) {
-  await page.getByTestId("cockpit-shell").waitFor({ state: "visible", timeout: 90000 });
+/** Waits for the planner's shell (on a phone, its top bar) and for the arrival's curtain to go. */
+async function plannerReady(page, phone = false) {
+  await page.getByTestId(phone ? "mobile-planner-topbar" : "cockpit-shell").waitFor({ state: "visible", timeout: 90000 });
   const skip = page.locator("[data-testid=event-kind-skip]");
   if (await skip.isVisible().catch(() => false)) await skip.click();
   const began = Date.now();
@@ -142,12 +149,12 @@ async function plannerReady(page) {
  * opens, which the stand-in answers. A draft just made opens empty whatever the answer holds, so the stand-in is then
  * dressed (run.dress) and the planner is opened on it again by its address, which reads it.
  */
-async function openThePlanner(page, run) {
+async function openThePlanner(page, run, phone = false) {
   await page.goto(`${ORIGIN}/plan`, { waitUntil: "domcontentloaded", timeout: 60000 });
-  await plannerReady(page);
+  await plannerReady(page, phone);
   if (run.standIn !== null && run.dress(run.standIn, run) !== undefined) {
     await page.goto(`${ORIGIN}/plan/${run.id}`, { waitUntil: "domcontentloaded", timeout: 60000 });
-    await plannerReady(page);
+    await plannerReady(page, phone);
   }
   report.entryScript ??= await page.evaluate(() => [...document.querySelectorAll("script[src]")].map((s) => s.getAttribute("src") ?? "").find((src) => src.includes("/assets/index-")) ?? null);
   check(`the planner opened on ${served === null ? "the live site" : "the local build"} on a stand-in draft`, run.standIn !== null, `entry ${String(report.entryScript)}`);
@@ -302,10 +309,191 @@ if (ONLY.includes("t856")) {
   await context.close();
 }
 
+// T-887: on a phone, what the planner says stands above the bar, and the furniture list scrolls under a finger.
+if (ONLY.includes("t887")) {
+  section = "T-887";
+  const sleep = (ms) => new Promise((wake) => { setTimeout(wake, ms); });
+  const wrote = (run) => check("no write reached the live service: each one the page tried was answered by the stand-in or refused in the browser", run.writesSeen === run.answered.length + run.refusedWrites.length, `tried ${String(run.writesSeen)}: answered ${run.answered.join(", ")}; refused ${run.refusedWrites.join(", ")}`);
+  /** Where a notice stands, what is drawn over it at five points across, and what it covers. It takes no pointer, so for the question the pointer is let through to it. */
+  const measure = (page, testId) => page.getByTestId(testId).first().evaluate((node) => {
+    const own = node.style.pointerEvents;
+    node.style.pointerEvents = "auto";
+    const box = node.getBoundingClientRect();
+    const points = [0.04, 0.27, 0.5, 0.73, 0.96].map((share) => document.elementFromPoint(box.left + box.width * share, box.top + box.height / 2));
+    node.style.pointerEvents = own;
+    const mine = (one) => one !== null && (one === node || node.contains(one));
+    const meets = (selector) => [...document.querySelectorAll(selector)].some((other) => {
+      const b = other.getBoundingClientRect();
+      return b.width > 0 && b.height > 0 && b.left < box.right - 0.5 && b.right > box.left + 0.5 && b.top < box.bottom - 0.5 && b.bottom > box.top + 0.5;
+    });
+    const label = (one) => (one === null ? "nothing" : (one.closest("button")?.getAttribute("aria-label") ?? one.closest("[data-testid]")?.getAttribute("data-testid") ?? one.tagName.toLowerCase()));
+    return {
+      words: (node.textContent ?? "").trim(), box: { x: Math.round(box.left), y: Math.round(box.top), w: Math.round(box.width), h: Math.round(box.height) },
+      insideTheWindow: box.left >= 0 && box.top >= 0 && box.right <= innerWidth && box.bottom <= innerHeight,
+      pointsSeen: points.filter(mine).length, drawnOverIt: [...new Set(points.filter((one) => !mine(one)).map(label))],
+      coversTheBar: meets(".mobile-planner-dock button"), coversTheCard: meets("[data-testid=mobile-planner-sheet], [data-testid=mobile-object-sheet]"),
+    };
+  });
+  const addKey = (page) => page.getByTestId("planner-toolbar").getByRole("button", { name: "Add", exact: true });
+
+  // (1) A tap that can set nothing down: the line that says why.
+  {
+    const { run, context, page } = await visitor("t887-line", undefined, SMALL_PHONE);
+    try {
+      await openThePlanner(page, run, true);
+      await addKey(page).tap();
+      const card = page.getByRole("region", { name: "Furniture catalogue" }).getByText("6ft Round Table", { exact: true });
+      await card.waitFor({ state: "visible", timeout: 20000 });
+      await card.scrollIntoViewIfNeeded();
+      await card.tap();
+      await page.getByText("Tap to place 6ft Round Table").waitFor({ state: "visible", timeout: 15000 });
+      await page.waitForTimeout(500);
+      const question = page.locator("[data-testid=chair-count-dialog]");
+      const size = page.viewportSize();
+      let spot = null;
+      for (const [x, y] of [[0.5, 0.65], [0.5, 0.6], [0.5, 0.56], [0.4, 0.62], [0.6, 0.62], [0.5, 0.7]]) {
+        const at = [Math.round(size.width * x), Math.round(size.height * y)];
+        await page.touchscreen.tap(...at);
+        if (await question.waitFor({ state: "visible", timeout: 5000 }).then(() => true, () => false)) { spot = at; break; }
+      }
+      check("a table is set down on the floor by a tap", spot !== null, JSON.stringify(spot));
+      if (spot === null) throw new Error("no floor point took the table");
+      await page.waitForTimeout(900);
+      await question.getByRole("button", { name: "Table only" }).tap();
+      await question.waitFor({ state: "hidden", timeout: 8000 });
+      await page.waitForTimeout(900);
+      // The next one is put on the very same spot, where it cannot stand.
+      await page.touchscreen.tap(...spot);
+      const said = await page.getByTestId("placement-notice").first().waitFor({ state: "attached", timeout: 8000 }).then(() => true, () => false);
+      await page.waitForTimeout(400);
+      const line = said ? await measure(page, "placement-notice") : null;
+      await shot(page, "t887-1-line");
+      check("a tap that can set nothing down is answered by a line", line !== null && line.words !== "", line === null ? "no line" : line.words);
+      check("the line stands whole: inside the window, and itself on the screen at each of five points across it", line !== null && line.insideTheWindow && line.pointsSeen === 5, line === null ? undefined : JSON.stringify({ box: line.box, drawnOverIt: line.drawnOverIt }));
+      check("it covers neither the bar nor the card the bar carries", line !== null && !line.coversTheBar && !line.coversTheCard);
+    } catch (error) {
+      check("the run completed", false, String(error?.message ?? error).slice(0, 300));
+      await shot(page, "t887-1-failure");
+    }
+    wrote(run);
+    await context.close();
+  }
+
+  // (2) The furniture list under a finger that lands on a row.
+  {
+    const { run, context, page } = await visitor("t887-list", undefined, SMALL_PHONE);
+    try {
+      await openThePlanner(page, run, true);
+      const list = page.getByRole("region", { name: "Furniture catalogue" });
+      const state = () => list.evaluate((node) => {
+        const scroller = [node, ...node.querySelectorAll("*")].find((one) => { const style = getComputedStyle(one); return /auto|scroll/u.test(style.overflowY) && one.scrollHeight > one.clientHeight + 1; });
+        return scroller === undefined ? null : Math.round(scroller.scrollTop);
+      });
+      const cdp = await page.context().newCDPSession(page);
+      await addKey(page).tap();
+      await list.waitFor({ state: "visible", timeout: 20000 });
+      await page.waitForTimeout(700);
+      await page.getByTestId("catalogue-item-round-table-6ft-white").first().scrollIntoViewIfNeeded();
+      await page.waitForTimeout(400);
+      const box = await list.boundingBox();
+      const spot = await page.evaluate(({ top, bottom, left, right }) => {
+        for (const node of document.querySelectorAll("[data-testid^=catalogue-item-]")) {
+          const b = node.getBoundingClientRect();
+          const x = b.left + b.width / 2, y = b.top + b.height / 2;
+          if (b.height > 0 && y > top + 60 && y < bottom - 12 && x > left && x < right && node.contains(document.elementFromPoint(x, y))) return { x, y, name: node.getAttribute("data-testid") };
+        }
+        return null;
+      }, { top: box.y, bottom: box.y + box.height, left: box.x, right: box.x + box.width });
+      check("a row of the list is on the screen to land a finger on", spot !== null, spot === null ? undefined : spot.name);
+      if (spot === null) throw new Error("no row in view");
+      const before = await state();
+      const finger = (type, y) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x: Math.round(spot.x), y: Math.round(y), id: 1 }] });
+      await finger("touchStart", spot.y);
+      for (let step = 1; step <= 14; step += 1) { await finger("touchMove", spot.y - step * 12); await sleep(16); }
+      await sleep(60);
+      await finger("touchEnd", 0);
+      // Drawn in software, a frame can take seconds: the list is given six to show where it went.
+      for (let waited = 0; waited < 6000; waited += 200) {
+        await sleep(200);
+        const now = await list.isVisible().catch(() => false) ? await state() : null;
+        if (now === null || Math.abs(now - (before ?? 0)) > 60) break;
+      }
+      const open = await list.isVisible().catch(() => false);
+      const after = open ? await state() : null;
+      const picked = await page.evaluate(() => document.body.classList.contains("omni-catalogue-dragging")) || await page.getByTestId("mobile-planner-sheet").isVisible().catch(() => false);
+      await shot(page, "t887-2-swiped");
+      check("a finger that lands on a row and goes up scrolls the list", open && after !== null && before !== null && after - before > 60, `from ${String(before)} to ${String(after)} px, a swipe of 168 px`);
+      check("and picks nothing up", open && !picked);
+      const words = ((await list.textContent()) ?? "").replace(/\s+/gu, " ");
+      check("under a finger the list promises no drag of a chair, and shows no hint for the chair brush", !/drag chair/iu.test(words) && await page.getByTestId("chair-brush-hint").count() === 0, /one per tap/iu.test(words) ? "the chairs' card reads: one per tap" : "no chairs' card on the screen");
+      const round = list.getByText("6ft Round Table", { exact: true });
+      await round.scrollIntoViewIfNeeded();
+      await round.tap();
+      const taken = await page.getByTestId("mobile-planner-sheet").waitFor({ state: "visible", timeout: 8000 }).then(() => true, () => false);
+      check("a tap on a row still takes the piece", taken, taken ? ((await page.getByTestId("mobile-planner-sheet").textContent()) ?? "").replace(/\s+/gu, " ").trim().slice(0, 120) : undefined);
+    } catch (error) {
+      check("the run completed", false, String(error?.message ?? error).slice(0, 300));
+      await shot(page, "t887-2-failure");
+    }
+    wrote(run);
+    await context.close();
+  }
+
+  // (3) A table standing before a door, chosen: its notice, and the notice's button.
+  {
+    const { run, context, page } = await visitor("t887-door", (standIn, own) => {
+      // The fire exit at the fireplace end: its clear space reaches 1.5 m into the room, and this table stands in it.
+      standIn.objects = [own.row({ assetDefinitionId: ROUND_TABLE, positionX: -9.6, positionY: 0, positionZ: -3.235, rotationX: 0, rotationY: 0, rotationZ: 0, scale: 1, sortOrder: 1, metadata: { displayLabel: "Table 1" } }, "live-check-seed-0001")];
+      return standIn;
+    }, SMALL_PHONE);
+    try {
+      await openThePlanner(page, run, true);
+      const noticed = await page.getByTestId("door-clear-notice").first().waitFor({ state: "attached", timeout: 20000 }).then(() => true, () => false);
+      check("a table before a door is noticed", noticed);
+      if (!noticed) throw new Error("no notice about the door");
+      await page.waitForTimeout(800);
+      const move = page.getByTestId("door-clear-notice-move").first();
+      const pressable = () => move.evaluate((node) => { const b = node.getBoundingClientRect(); const on = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2); return on !== null && (on === node || node.contains(on)); });
+      // The table is looked for with taps on the room by the door: only the room is tapped, never the notice's own button.
+      const size = page.viewportSize();
+      const chosen = page.getByTestId("mobile-object-sheet");
+      let chosenAt = null;
+      for (const [x, y] of [[0.5, 0.56], [0.5, 0.53], [0.45, 0.56], [0.55, 0.56], [0.4, 0.55], [0.6, 0.55], [0.5, 0.6], [0.35, 0.57], [0.65, 0.57], [0.5, 0.5], [0.5, 0.46], [0.45, 0.5], [0.55, 0.5], [0.4, 0.48], [0.6, 0.48], [0.5, 0.42], [0.3, 0.52], [0.7, 0.5], [0.5, 0.64], [0.4, 0.42], [0.6, 0.42], [0.3, 0.46], [0.7, 0.46]]) {
+        const at = [Math.round(size.width * x), Math.round(size.height * y)];
+        if (!(await page.evaluate(([px, py]) => document.elementFromPoint(px, py)?.tagName === "CANVAS", at))) continue;
+        await page.touchscreen.tap(...at);
+        if (await chosen.waitFor({ state: "visible", timeout: 1200 }).then(() => true, () => false)) { chosenAt = [x, y]; break; }
+      }
+      check("the table is chosen by a tap, and the bar carries its card", chosenAt !== null, JSON.stringify(chosenAt));
+      if (chosenAt === null) throw new Error("no tap chose the table");
+      await page.waitForTimeout(800);
+      const notice = await measure(page, "door-clear-notice");
+      const canPress = await pressable();
+      await shot(page, "t887-3-chosen");
+      check("with the table chosen the notice stands whole: inside the window, and itself on the screen at each of five points", notice.insideTheWindow && notice.pointsSeen === 5, JSON.stringify({ box: notice.box, drawnOverIt: notice.drawnOverIt }));
+      check("the table's card is not drawn over it, and its button takes a press", !notice.coversTheCard && canPress, `covers the card ${String(notice.coversTheCard)}, button takes a press ${String(canPress)}`);
+      const savesBefore = run.batches.length;
+      if (canPress) await move.tap();
+      const gone = canPress && await page.getByTestId("door-clear-notice").first().waitFor({ state: "detached", timeout: 10000 }).then(() => true, () => false);
+      check("\"Move it clear\" moves the table and the notice goes", gone);
+      const until = Date.now() + 12000;
+      while (run.batches.length === savesBefore && Date.now() < until) await page.waitForTimeout(200);
+      const save = run.batches[savesBefore];
+      check("and the move is saved (to the stand-in)", save !== undefined && save.pieces.length === 1 && Math.hypot(save.pieces[0].x + 9.6, save.pieces[0].z + 3.235) > 0.2, save === undefined ? "no save in 12 s" : JSON.stringify(save.pieces));
+      await shot(page, "t887-4-moved");
+    } catch (error) {
+      check("the run completed", false, String(error?.message ?? error).slice(0, 300));
+      await shot(page, "t887-3-failure");
+    }
+    wrote(run);
+    await context.close();
+  }
+}
+
 await browser.close();
 served?.close();
 report.finishedAt = new Date().toISOString();
 writeFileSync(join(OUT, "report.json"), JSON.stringify(report, null, 2));
 const by = (name) => { const mine = report.checks.filter((one) => one.section === name); return `${name} ${String(mine.filter((one) => one.ok).length)}/${String(mine.length)}`; };
-console.log(`against ${report.against}; entry ${String(report.entryScript)}; ${["T-837", "T-881", "T-856"].filter((name) => report.checks.some((one) => one.section === name)).map(by).join(", ")}: ${failed === 0 ? "ALL PASS" : `${String(failed)} FAILED`}`);
+console.log(`against ${report.against}; entry ${String(report.entryScript)}; ${["T-837", "T-881", "T-856", "T-887"].filter((name) => report.checks.some((one) => one.section === name)).map(by).join(", ")}: ${failed === 0 ? "ALL PASS" : `${String(failed)} FAILED`}`);
 process.exit(failed === 0 ? 0 : 1);

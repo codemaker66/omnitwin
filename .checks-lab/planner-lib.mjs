@@ -23,6 +23,8 @@ export const DEVICES = {
   // Narrower desk windows, where the planner's right-hand column is at its two smaller widths.
   "win-1100": { viewport: { width: 1100, height: 700 }, deviceScaleFactor: 1, isMobile: false, hasTouch: false },
   "win-960": { viewport: { width: 960, height: 600 }, deviceScaleFactor: 1, isMobile: false, hasTouch: false },
+  // Half of a 1366 or 1440 screen: still the desk's layout (a mouse, wider than 640), with the least room it ever has.
+  "win-700": { viewport: { width: 700, height: 600 }, deviceScaleFactor: 1, isMobile: false, hasTouch: false },
   phone: {
     viewport: { width: 393, height: 852 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true,
     userAgent: "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Mobile Safari/537.36",
