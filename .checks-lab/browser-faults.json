@@ -2,26 +2,43 @@
  "undo-key-takes-no-pointer": {
   "file": "packages/web/src/components/editor/PlacementNotice.css",
   "from": "  cursor: pointer;\n  pointer-events: auto;\n}",
-  "to": "  cursor: pointer;\n}"
+  "to": "  cursor: pointer;\n}",
+  "grep": "a table removed on a phone is told of above the bar"
+ },
+ "desk-undo-key-takes-no-pointer": {
+  "file": "packages/web/src/components/editor/PlacementNotice.css",
+  "from": "  cursor: pointer;\n  pointer-events: auto;\n}",
+  "to": "  cursor: pointer;\n}",
+  "grep": "a table removed on a desk is told of clear of the planner"
+ },
+ "receipt-left-over-the-deck": {
+  "file": "packages/web/src/components/editor/cockpit/ReferenceViewer.css",
+  "from": "body:has(.cockpit-shell.reference-viewer) .placement-notice:not(.is-mobile):has(.placement-notice__undo) { bottom: 206px; }\n",
+  "to": "",
+  "grep": "a table removed on a desk is told of clear of the planner"
  },
  "undo-key-smaller-than-a-finger": {
   "file": "packages/web/src/components/editor/PlacementNotice.css",
   "from": "  min-width: 64px;\n  min-height: 44px;\n",
-  "to": "  min-width: 64px;\n  min-height: 28px;\n"
+  "to": "  min-width: 64px;\n  min-height: 28px;\n",
+  "grep": "a table removed on a phone is told of above the bar"
  },
  "no-undo-beside-it-in-a-browser": {
   "file": "packages/web/src/components/editor/use-removal-receipts.ts",
   "from": "`Removed ${label}`, { undo: true });",
-  "to": "`Removed ${label}`);"
+  "to": "`Removed ${label}`);",
+  "grep": "a table removed on a phone is told of above the bar"
  },
  "page-does-not-say-it-in-a-browser": {
   "file": "packages/web/src/pages/EditorPage.tsx",
   "from": "  useRemovalReceipts();\n",
-  "to": ""
+  "to": "",
+  "grep": "a table removed on a phone is told of above the bar"
  },
  "undo-takes-nothing-back": {
   "file": "packages/web/src/components/editor/PlacementNotice.tsx",
   "from": "useEditorStore.getState().undo(); dismiss(notice.id);",
-  "to": "dismiss(notice.id);"
+  "to": "dismiss(notice.id);",
+  "grep": "a table removed on a phone is told of above the bar"
  }
 }

@@ -478,6 +478,63 @@ placedObjectsTest.describe("Editor with placed objects", () => {
     ).toBeVisible();
   });
 
+  // A table taken away by mistake, on a desk (T-906). The line that says what went carries a key, Undo, so it
+  // stands above the hall's view bar: where the planner's other lines go it would lie over the command deck, its
+  // key over the deck's own. A stylesheet places it, so it is held here and not in a component case.
+  placedObjectsTest("a table removed on a desk is told of clear of the planner's bars, and the Undo beside it puts the table back", async ({ page }) => {
+    await page.setViewportSize({ width: 1100, height: 700 });
+    await openPlacedLayout(page);
+    const pieces = (): Promise<number> => page.evaluate(async () => {
+      const editor = await import("/src/stores/editor-store.ts") as { readonly useEditorStore: { getState(): { readonly objects: readonly unknown[] } } };
+      return editor.useEditorStore.getState().objects.length;
+    });
+    // The table is chosen through the planner's own stores, as a click on it chooses it.
+    await page.evaluate(async () => {
+      const editor = await import("/src/stores/editor-store.ts") as { readonly useEditorStore: { getState(): { readonly objects: readonly { readonly id: string }[] } } };
+      const selection = await import("/src/stores/selection-store.ts") as { readonly useSelectionStore: { getState(): { select(id: string): void } } };
+      const table = editor.useEditorStore.getState().objects[0];
+      if (table === undefined) throw new Error("the layout holds no piece to choose");
+      selection.useSelectionStore.getState().select(table.id);
+    });
+    const deck = page.getByRole("region", { name: "Planner command deck" });
+    await deck.getByTestId("planner-command-action-delete").click();
+    expect(await pieces()).toBe(0);
+
+    const line = page.getByTestId("placement-notice");
+    await expect(line.locator("span")).toHaveText(/^Removed \S/u);
+    const undo = line.getByRole("button", { name: "Undo", exact: true });
+    await expect(undo).toBeVisible();
+    const stands = await line.evaluate(async (said) => {
+      await Promise.allSettled(said.getAnimations().map((animation) => animation.finished));
+      const box = said.getBoundingClientRect();
+      const key = said.querySelector("button");
+      const keyBox = key?.getBoundingClientRect();
+      // Five points across the key: each must be the key itself.
+      const onTheKey = keyBox === undefined || key === null ? [] : [0.1, 0.3, 0.5, 0.7, 0.9].map((across) => {
+        const hit = document.elementFromPoint(keyBox.left + keyBox.width * across, keyBox.top + keyBox.height / 2);
+        return hit !== null && (hit === key || key.contains(hit));
+      });
+      const meets = (selector: string): boolean => [...document.querySelectorAll(selector)].some((other) => {
+        const at = other.getBoundingClientRect();
+        return at.width > 0 && at.height > 0 && at.left < box.right && at.right > box.left && at.top < box.bottom && at.bottom > box.top;
+      });
+      return {
+        insideTheWindow: box.left >= 0 && box.top >= 0 && box.right <= innerWidth && box.bottom <= innerHeight,
+        keyTakesAPress: onTheKey.length === 5 && onTheKey.every(Boolean),
+        overTheDeck: meets(".planner-command-deck"),
+        overTheViewBar: meets(".reference-layer-controls"),
+        overAColumn: meets(".reference-left-dock, .reference-inspector-dock, .reference-view-switch, [data-testid='save-send-panel']"),
+      };
+    });
+    expect(stands).toEqual({ insideTheWindow: true, keyTakesAPress: true, overTheDeck: false, overTheViewBar: false, overAColumn: false });
+    await expectClear(line, deck, 4);
+
+    // The key takes the removal back: the table is in the layout again, and the line has gone.
+    await undo.click();
+    await expect(line).toHaveCount(0);
+    expect(await pieces()).toBe(1);
+  });
+
   placedObjectsTest("SaveSendPanel clears the cockpit Truth Mode rail", async ({ page }) => {
     await openPlacedLayout(page);
     const sendPanel = page.getByTestId("save-send-panel");

@@ -1,5 +1,5 @@
 // A table removed by mistake: what does the planner say, and what does it take to have it back?
-//   node journey-removed.mjs --build <dist> [--device lap-1366|phone|phone-320|tablet] [--out <dir>] [--label NAME]
+//   node journey-removed.mjs --build <dist> [--device lap-1366|win-1100|win-960|win-700|phone|phone-320|tablet] [--out <dir>] [--label NAME]
 // The production build against the stand-in API held in memory: a saved plan with three rounds of ten. The person chooses one
 // (from the list on a laptop, by a tap on a touch screen) and removes it (the Delete key; the bar's Delete). Then: the words on
 // the screen, whether they can be read, and the way back: the Undo beside them when there is one, otherwise the planner's own.
@@ -80,8 +80,20 @@ try {
     const box = node.getBoundingClientRect();
     const across = [0.04, 0.27, 0.5, 0.73, 0.96].map((share) => document.elementFromPoint(box.left + box.width * share, box.top + box.height / 2));
     node.style.pointerEvents = own;
-    return { words: (node.querySelector("span") ?? node).textContent, undoBeside: node.querySelector("button") !== null, box: { w: Math.round(box.width), h: Math.round(box.height) },
-      readable: across.every((one) => one !== null && (one === node || node.contains(one))) && box.left >= 0 && box.right <= innerWidth && box.bottom <= innerHeight };
+    // What the line's box meets, of the things a person presses or reads around it.
+    const AROUND = { deck: ".planner-command-deck", viewBar: ".reference-layer-controls", leftColumn: ".reference-left-dock", rightColumn: ".reference-inspector-dock, .lens-panel, .reference-view-switch, [data-testid=save-send-panel]", phoneBar: ".mobile-planner-dock button", topBar: "[data-testid=mobile-planner-topbar]" };
+    const meets = Object.entries(AROUND).filter(([, selector]) => [...document.querySelectorAll(selector)].some((other) => {
+      const b = other.getBoundingClientRect();
+      return b.width > 0 && b.height > 0 && b.left < box.right - 0.5 && b.right > box.left + 0.5 && b.top < box.bottom - 0.5 && b.bottom > box.top + 0.5;
+    })).map(([name]) => name);
+    // Of five points across a key, those where something else is on top.
+    const covered = (one) => { const b = one.getBoundingClientRect(); return [0.1, 0.3, 0.5, 0.7, 0.9].filter((share) => { const hit = document.elementFromPoint(b.left + b.width * share, b.top + b.height / 2); return hit === null || (hit !== one && !one.contains(hit)); }).length; };
+    const key = node.querySelector("button");
+    const deckKeys = [...document.querySelectorAll(".planner-command-deck button")].filter((one) => one.getBoundingClientRect().width > 0);
+    return { words: (node.querySelector("span") ?? node).textContent, undoBeside: key !== null, box: { x: Math.round(box.left), y: Math.round(box.top), w: Math.round(box.width), h: Math.round(box.height) },
+      readable: across.every((one) => one !== null && (one === node || node.contains(one))) && box.left >= 0 && box.right <= innerWidth && box.bottom <= innerHeight,
+      meets, keyCovered: key === null ? null : covered(key), keyBox: key === null ? null : { w: Math.round(key.getBoundingClientRect().width), h: Math.round(key.getBoundingClientRect().height) },
+      deckKeysCovered: deckKeys.map((one) => `${one.getAttribute("aria-label") ?? (one.textContent ?? "").trim()}:${String(covered(one))}`).filter((one) => !one.endsWith(":0")), window: { w: innerWidth, h: innerHeight } };
   }) : null;
   await shot("removed");
 

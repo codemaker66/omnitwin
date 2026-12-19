@@ -14,7 +14,7 @@ import { subscribeFurnitureRemoved } from "../../stores/placement-store.js";
 
 export function useRemovalReceipts(): void {
   useEffect(() => subscribeFurnitureRemoved((_ids, label) => {
-    // A cloth or a place setting has no name of its own: with nothing else gone, there is nothing to say.
+    // A piece the catalogue does not know has no name to be told of: with nothing else gone, there is nothing to say.
     if (label !== "") postPlacementNotice(`Removed ${label}`, { undo: true });
   }), []);
 }

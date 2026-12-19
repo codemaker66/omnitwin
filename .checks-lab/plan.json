@@ -13,6 +13,7 @@
        "packages/web/src/components/editor/PlacementNotice.tsx",
        "packages/web/src/components/editor/PlannerCommandDeck.tsx",
        "packages/web/src/components/editor/VerticalToolbox.tsx",
+       "packages/web/src/components/editor/cockpit/ReferenceViewer.css",
        "packages/web/src/pages/EditorPage.tsx"
       ]
      },
@@ -33,7 +34,7 @@
     {
      "name": "eslint",
      "dir": "packages/web",
-     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js e2e/editor-mobile-shell.spec.ts src/__tests__/EditorPage.save-notice.test.tsx src/__tests__/removal-receipts.test.tsx src/components/editor/PlacementNotice.tsx src/components/editor/PlannerCommandDeck.tsx src/components/editor/VerticalToolbox.tsx src/components/editor/__tests__/PlacementNotice.test.tsx src/components/editor/use-removal-receipts.ts src/pages/EditorPage.tsx"
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js e2e/editor-mobile-shell.spec.ts e2e/public-config-flow.spec.ts src/__tests__/EditorPage.save-notice.test.tsx src/__tests__/removal-receipts.test.tsx src/components/editor/PlacementNotice.tsx src/components/editor/PlannerCommandDeck.tsx src/components/editor/VerticalToolbox.tsx src/components/editor/__tests__/PlacementNotice.test.tsx src/components/editor/use-removal-receipts.ts src/pages/EditorPage.tsx"
     },
     {
      "name": "web-typecheck",
@@ -50,34 +51,51 @@
      "run": "bash .checks-lab/install-browser.sh"
     },
     {
+     "name": "captures",
+     "dir": ".",
+     "run": "E2E_CAPTURE_CACHE_DIR=/tmp/venviewer-e2e-captures-v1 pnpm --filter @omnitwin/web e2e:stage-captures"
+    },
+    {
      "name": "fault-undo-key-takes-no-pointer",
      "dir": ".",
      "expect": "fail",
-     "run": "node .checks-lab/plant.mjs undo-key-takes-no-pointer || exit 0; cd packages/web; CI=1 E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/editor-mobile-shell.spec.ts -g \"a table removed on a phone is told of above the bar\" --retries=0 --reporter=list 2>&1 | tee \"$LAB_OUT/fault-undo-key-takes-no-pointer.txt\"; status=${PIPESTATUS[0]}; cp -r test-results \"$LAB_OUT/fault-undo-key-takes-no-pointer\" 2>/dev/null; cd ../..; git checkout --quiet -- packages; exit $status"
+     "run": "node .checks-lab/plant.mjs undo-key-takes-no-pointer || exit 0; cd packages/web; E2E_CAPTURE_CACHE_DIR=/tmp/venviewer-e2e-captures-v1 CI=1 E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/editor-mobile-shell.spec.ts e2e/public-config-flow.spec.ts -g \"a table removed on a phone is told of above the bar\" --retries=0 --reporter=list 2>&1 | tee \"$LAB_OUT/fault-undo-key-takes-no-pointer.txt\"; status=${PIPESTATUS[0]}; cp -r test-results \"$LAB_OUT/fault-undo-key-takes-no-pointer\" 2>/dev/null; cd ../..; git checkout --quiet -- packages; exit $status"
+    },
+    {
+     "name": "fault-desk-undo-key-takes-no-pointer",
+     "dir": ".",
+     "expect": "fail",
+     "run": "node .checks-lab/plant.mjs desk-undo-key-takes-no-pointer || exit 0; cd packages/web; E2E_CAPTURE_CACHE_DIR=/tmp/venviewer-e2e-captures-v1 CI=1 E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/editor-mobile-shell.spec.ts e2e/public-config-flow.spec.ts -g \"a table removed on a desk is told of clear of the planner\" --retries=0 --reporter=list 2>&1 | tee \"$LAB_OUT/fault-desk-undo-key-takes-no-pointer.txt\"; status=${PIPESTATUS[0]}; cp -r test-results \"$LAB_OUT/fault-desk-undo-key-takes-no-pointer\" 2>/dev/null; cd ../..; git checkout --quiet -- packages; exit $status"
+    },
+    {
+     "name": "fault-receipt-left-over-the-deck",
+     "dir": ".",
+     "expect": "fail",
+     "run": "node .checks-lab/plant.mjs receipt-left-over-the-deck || exit 0; cd packages/web; E2E_CAPTURE_CACHE_DIR=/tmp/venviewer-e2e-captures-v1 CI=1 E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/editor-mobile-shell.spec.ts e2e/public-config-flow.spec.ts -g \"a table removed on a desk is told of clear of the planner\" --retries=0 --reporter=list 2>&1 | tee \"$LAB_OUT/fault-receipt-left-over-the-deck.txt\"; status=${PIPESTATUS[0]}; cp -r test-results \"$LAB_OUT/fault-receipt-left-over-the-deck\" 2>/dev/null; cd ../..; git checkout --quiet -- packages; exit $status"
     },
     {
      "name": "fault-undo-key-smaller-than-a-finger",
      "dir": ".",
      "expect": "fail",
-     "run": "node .checks-lab/plant.mjs undo-key-smaller-than-a-finger || exit 0; cd packages/web; CI=1 E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/editor-mobile-shell.spec.ts -g \"a table removed on a phone is told of above the bar\" --retries=0 --reporter=list 2>&1 | tee \"$LAB_OUT/fault-undo-key-smaller-than-a-finger.txt\"; status=${PIPESTATUS[0]}; cp -r test-results \"$LAB_OUT/fault-undo-key-smaller-than-a-finger\" 2>/dev/null; cd ../..; git checkout --quiet -- packages; exit $status"
+     "run": "node .checks-lab/plant.mjs undo-key-smaller-than-a-finger || exit 0; cd packages/web; E2E_CAPTURE_CACHE_DIR=/tmp/venviewer-e2e-captures-v1 CI=1 E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/editor-mobile-shell.spec.ts e2e/public-config-flow.spec.ts -g \"a table removed on a phone is told of above the bar\" --retries=0 --reporter=list 2>&1 | tee \"$LAB_OUT/fault-undo-key-smaller-than-a-finger.txt\"; status=${PIPESTATUS[0]}; cp -r test-results \"$LAB_OUT/fault-undo-key-smaller-than-a-finger\" 2>/dev/null; cd ../..; git checkout --quiet -- packages; exit $status"
     },
     {
      "name": "fault-no-undo-beside-it-in-a-browser",
      "dir": ".",
      "expect": "fail",
-     "run": "node .checks-lab/plant.mjs no-undo-beside-it-in-a-browser || exit 0; cd packages/web; CI=1 E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/editor-mobile-shell.spec.ts -g \"a table removed on a phone is told of above the bar\" --retries=0 --reporter=list 2>&1 | tee \"$LAB_OUT/fault-no-undo-beside-it-in-a-browser.txt\"; status=${PIPESTATUS[0]}; cp -r test-results \"$LAB_OUT/fault-no-undo-beside-it-in-a-browser\" 2>/dev/null; cd ../..; git checkout --quiet -- packages; exit $status"
+     "run": "node .checks-lab/plant.mjs no-undo-beside-it-in-a-browser || exit 0; cd packages/web; E2E_CAPTURE_CACHE_DIR=/tmp/venviewer-e2e-captures-v1 CI=1 E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/editor-mobile-shell.spec.ts e2e/public-config-flow.spec.ts -g \"a table removed on a phone is told of above the bar\" --retries=0 --reporter=list 2>&1 | tee \"$LAB_OUT/fault-no-undo-beside-it-in-a-browser.txt\"; status=${PIPESTATUS[0]}; cp -r test-results \"$LAB_OUT/fault-no-undo-beside-it-in-a-browser\" 2>/dev/null; cd ../..; git checkout --quiet -- packages; exit $status"
     },
     {
      "name": "fault-page-does-not-say-it-in-a-browser",
      "dir": ".",
      "expect": "fail",
-     "run": "node .checks-lab/plant.mjs page-does-not-say-it-in-a-browser || exit 0; cd packages/web; CI=1 E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/editor-mobile-shell.spec.ts -g \"a table removed on a phone is told of above the bar\" --retries=0 --reporter=list 2>&1 | tee \"$LAB_OUT/fault-page-does-not-say-it-in-a-browser.txt\"; status=${PIPESTATUS[0]}; cp -r test-results \"$LAB_OUT/fault-page-does-not-say-it-in-a-browser\" 2>/dev/null; cd ../..; git checkout --quiet -- packages; exit $status"
+     "run": "node .checks-lab/plant.mjs page-does-not-say-it-in-a-browser || exit 0; cd packages/web; E2E_CAPTURE_CACHE_DIR=/tmp/venviewer-e2e-captures-v1 CI=1 E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/editor-mobile-shell.spec.ts e2e/public-config-flow.spec.ts -g \"a table removed on a phone is told of above the bar\" --retries=0 --reporter=list 2>&1 | tee \"$LAB_OUT/fault-page-does-not-say-it-in-a-browser.txt\"; status=${PIPESTATUS[0]}; cp -r test-results \"$LAB_OUT/fault-page-does-not-say-it-in-a-browser\" 2>/dev/null; cd ../..; git checkout --quiet -- packages; exit $status"
     },
     {
      "name": "fault-undo-takes-nothing-back",
      "dir": ".",
      "expect": "fail",
-     "run": "node .checks-lab/plant.mjs undo-takes-nothing-back || exit 0; cd packages/web; CI=1 E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/editor-mobile-shell.spec.ts -g \"a table removed on a phone is told of above the bar\" --retries=0 --reporter=list 2>&1 | tee \"$LAB_OUT/fault-undo-takes-nothing-back.txt\"; status=${PIPESTATUS[0]}; cp -r test-results \"$LAB_OUT/fault-undo-takes-nothing-back\" 2>/dev/null; cd ../..; git checkout --quiet -- packages; exit $status"
+     "run": "node .checks-lab/plant.mjs undo-takes-nothing-back || exit 0; cd packages/web; E2E_CAPTURE_CACHE_DIR=/tmp/venviewer-e2e-captures-v1 CI=1 E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/editor-mobile-shell.spec.ts e2e/public-config-flow.spec.ts -g \"a table removed on a phone is told of above the bar\" --retries=0 --reporter=list 2>&1 | tee \"$LAB_OUT/fault-undo-takes-nothing-back.txt\"; status=${PIPESTATUS[0]}; cp -r test-results \"$LAB_OUT/fault-undo-takes-nothing-back\" 2>/dev/null; cd ../..; git checkout --quiet -- packages; exit $status"
     }
    ]
   },
@@ -93,9 +111,14 @@
      "run": "bash .checks-lab/install-browser.sh"
     },
     {
+     "name": "captures",
+     "dir": ".",
+     "run": "E2E_CAPTURE_CACHE_DIR=/tmp/venviewer-e2e-captures-v1 pnpm --filter @omnitwin/web e2e:stage-captures"
+    },
+    {
      "name": "spec-after",
      "dir": "packages/web",
-     "run": "CI=1 E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/editor-mobile-shell.spec.ts --retries=0 --reporter=list 2>&1 | tee \"$LAB_OUT/spec-after.txt\"; status=${PIPESTATUS[0]}; cp -r test-results \"$LAB_OUT/spec-after\" 2>/dev/null; exit $status"
+     "run": "E2E_CAPTURE_CACHE_DIR=/tmp/venviewer-e2e-captures-v1 CI=1 E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/editor-mobile-shell.spec.ts e2e/public-config-flow.spec.ts --retries=0 --reporter=list 2>&1 | tee \"$LAB_OUT/spec-after.txt\"; status=${PIPESTATUS[0]}; cp -r test-results \"$LAB_OUT/spec-after\" 2>/dev/null; exit $status"
     },
     {
      "name": "case-before",
@@ -107,21 +130,22 @@
        "packages/web/src/components/editor/PlacementNotice.tsx",
        "packages/web/src/components/editor/PlannerCommandDeck.tsx",
        "packages/web/src/components/editor/VerticalToolbox.tsx",
+       "packages/web/src/components/editor/cockpit/ReferenceViewer.css",
        "packages/web/src/pages/EditorPage.tsx"
       ]
      },
-     "run": "CI=1 E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/editor-mobile-shell.spec.ts -g \"a table removed on a phone is told of above the bar\" --retries=0 --reporter=list 2>&1 | tee \"$LAB_OUT/case-before.txt\"; status=${PIPESTATUS[0]}; cp -r test-results \"$LAB_OUT/case-before\" 2>/dev/null; grep -q -E \"^ +1 failed\" \"$LAB_OUT/case-before.txt\" && exit 1; echo \"THE NEW CASE DID NOT FAIL\"; exit 0",
+     "run": "E2E_CAPTURE_CACHE_DIR=/tmp/venviewer-e2e-captures-v1 CI=1 E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/editor-mobile-shell.spec.ts e2e/public-config-flow.spec.ts -g \"a table removed on a phone is told of above the bar|a table removed on a desk is told of clear of the planner\" --retries=0 --reporter=list 2>&1 | tee \"$LAB_OUT/case-before.txt\"; status=${PIPESTATUS[0]}; cp -r test-results \"$LAB_OUT/case-before\" 2>/dev/null; grep -q -E \"^ +2 failed\" \"$LAB_OUT/case-before.txt\" && exit 1; echo \"NOT BOTH NEW CASES FAILED\"; exit 0",
      "expect": "fail"
     },
     {
      "name": "case-quiet",
      "dir": "packages/web",
-     "run": "CI=1 E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/editor-mobile-shell.spec.ts -g \"a table removed on a phone is told of above the bar\" --repeat-each=5 --retries=0 --reporter=list 2>&1 | tee \"$LAB_OUT/case-quiet.txt\"; status=${PIPESTATUS[0]}; cp -r test-results \"$LAB_OUT/case-quiet\" 2>/dev/null; exit $status"
+     "run": "E2E_CAPTURE_CACHE_DIR=/tmp/venviewer-e2e-captures-v1 CI=1 E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/editor-mobile-shell.spec.ts e2e/public-config-flow.spec.ts -g \"a table removed on a phone is told of above the bar|a table removed on a desk is told of clear of the planner\" --repeat-each=5 --retries=0 --reporter=list 2>&1 | tee \"$LAB_OUT/case-quiet.txt\"; status=${PIPESTATUS[0]}; cp -r test-results \"$LAB_OUT/case-quiet\" 2>/dev/null; exit $status"
     },
     {
      "name": "case-busy",
      "dir": "packages/web",
-     "run": "for n in 1 2 3; do node -e \"for(;;);\" & done; CI=1 E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/editor-mobile-shell.spec.ts -g \"a table removed on a phone is told of above the bar\" --repeat-each=5 --retries=0 --reporter=list 2>&1 | tee \"$LAB_OUT/case-busy.txt\"; status=${PIPESTATUS[0]}; cp -r test-results \"$LAB_OUT/case-busy\" 2>/dev/null; kill $(jobs -p) 2>/dev/null; exit $status"
+     "run": "for n in 1 2 3; do node -e \"for(;;);\" & done; E2E_CAPTURE_CACHE_DIR=/tmp/venviewer-e2e-captures-v1 CI=1 E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/editor-mobile-shell.spec.ts e2e/public-config-flow.spec.ts -g \"a table removed on a phone is told of above the bar|a table removed on a desk is told of clear of the planner\" --repeat-each=5 --retries=0 --reporter=list 2>&1 | tee \"$LAB_OUT/case-busy.txt\"; status=${PIPESTATUS[0]}; cp -r test-results \"$LAB_OUT/case-busy\" 2>/dev/null; kill $(jobs -p) 2>/dev/null; exit $status"
     }
    ]
   },
@@ -157,7 +181,7 @@
     },
     {
      "name": "journeys-after",
-     "run": "QOL_SOFTWARE=1 node .checks-lab/removed.mjs --build \"$RUNNER_TEMP/builds/after\" --device lap-1366 --label after-lap-1366 --out \"$LAB_OUT/removed\" ; QOL_SOFTWARE=1 node .checks-lab/removed.mjs --build \"$RUNNER_TEMP/builds/after\" --device phone --label after-phone --out \"$LAB_OUT/removed\" ; QOL_SOFTWARE=1 node .checks-lab/removed.mjs --build \"$RUNNER_TEMP/builds/after\" --device phone-320 --label after-phone-320 --out \"$LAB_OUT/removed\" ; QOL_SOFTWARE=1 node .checks-lab/removed.mjs --build \"$RUNNER_TEMP/builds/after\" --device tablet --label after-tablet --out \"$LAB_OUT/removed\""
+     "run": "QOL_SOFTWARE=1 node .checks-lab/removed.mjs --build \"$RUNNER_TEMP/builds/after\" --device lap-1366 --label after-lap-1366 --out \"$LAB_OUT/removed\" ; QOL_SOFTWARE=1 node .checks-lab/removed.mjs --build \"$RUNNER_TEMP/builds/after\" --device phone --label after-phone --out \"$LAB_OUT/removed\" ; QOL_SOFTWARE=1 node .checks-lab/removed.mjs --build \"$RUNNER_TEMP/builds/after\" --device phone-320 --label after-phone-320 --out \"$LAB_OUT/removed\" ; QOL_SOFTWARE=1 node .checks-lab/removed.mjs --build \"$RUNNER_TEMP/builds/after\" --device tablet --label after-tablet --out \"$LAB_OUT/removed\" ; QOL_SOFTWARE=1 node .checks-lab/removed.mjs --build \"$RUNNER_TEMP/builds/after\" --device win-1100 --label after-win-1100 --out \"$LAB_OUT/removed\" ; QOL_SOFTWARE=1 node .checks-lab/removed.mjs --build \"$RUNNER_TEMP/builds/after\" --device win-960 --label after-win-960 --out \"$LAB_OUT/removed\" ; QOL_SOFTWARE=1 node .checks-lab/removed.mjs --build \"$RUNNER_TEMP/builds/after\" --device win-700 --label after-win-700 --out \"$LAB_OUT/removed\""
     },
     {
      "name": "build-before",

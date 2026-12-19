@@ -174,12 +174,13 @@ describe("removing furniture", () => {
     expect(screen.queryByTestId("placement-notice")).toBeNull();
   });
 
-  it("says nothing of a cloth that had no table, which has no name of its own", () => {
+  // A piece the catalogue does not know has no name to be told of (lib/pieces-label counts only what it can name).
+  // It goes like any other, and "Removed" with nothing after it is not said.
+  it("says nothing of a removal it has no name for", () => {
     render(<Planner />);
-    act(() => {
-      usePlacementStore.setState({ placedItems: [createPlacedItem(getCatalogueItemBySlug("black-table-cloth")?.id ?? "missing-cloth", 0, 0)] });
-      usePlacementStore.getState().removeItems(new Set(placed()));
-    });
+    const unknown = createPlacedItem("0f0f0f0f-0000-4000-8000-0000000000ee", 0, 0);
+    act(() => { usePlacementStore.setState({ placedItems: [unknown] }); });
+    act(() => { usePlacementStore.getState().removeItems(new Set([unknown.id])); });
     expect(placed()).toEqual([]);
     expect(usePlacementNoticeStore.getState().notice).toBeNull();
   });
