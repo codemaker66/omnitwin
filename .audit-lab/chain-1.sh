@@ -1,45 +1,68 @@
 #!/usr/bin/env bash
-# The When ribbon, its questions on a line at the ribbon's free edge and its foot one row: chain 1, the ribbon's
-# component suite three times over, how often each side of the plan's promise is met, and planted faults, each run
-# against the cases named for it (each exits 1 as the lane's message says, but the one that says it exits 0).
+# The sales desks keep a colleague's work, chain 1: the API on PostgreSQL. The deal, competitor and pipeline suites on a
+# second disposable server at the route database's port, as CI's API job runs them; the client profile suite on the
+# job's migrated database. Then each rule taken out alone, failing the case named for it, and the new cases on the
+# default branch's API files, each failing for its own reason.
 set -u
 . .audit-lab/lib.sh
-D=src/components/editor/cockpit/__tests__
-CASES=$D/WhenRibbon.test.tsx
-PLAN=$D/when-ribbon-plan.test.ts
-KEYS="the keys go back to Live.s marker|goes by what it names"
+BEFORE=0a2c1551d9a305495019755da2eb8ea5b59720a2
+export VENVIEWER_ROUTE_TEST_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:55476/venviewer_route_atomicity_test
+T=src/__tests__
+DEALS=$T/opportunities-postgres.test.ts
+WATCH=$T/competitor-watch-postgres.test.ts
+PROFILE=$T/client-search-postgres.test.ts
+OPP=packages/api/src/routes/opportunities.ts
+CWD=packages/api/src/services/competitor-watch-data.ts
+CWR=packages/api/src/routes/competitor-watch.ts
 
-# Clean, three times over: every step exits 0.
-for run in first second third; do
-  lab_step ribbon-component-$run-run - packages/web timeout -k 15 900 npx vitest run $CASES
-done
-# How often each side of the promise is met, printed into this step's log: exits 0.
-lab_step plan-promise-counts print-the-promise-counts packages/web timeout -k 15 900 npx vitest run $PLAN -t "never stores a Doors time nobody set|plans nothing and names Doors as drawn, often"
+lab_step route-database - . bash .audit-lab/route-db.sh
+lab_note "the change: every step exits 0"
+lab_step deal-suite - packages/api npx vitest run --reporter=verbose "$DEALS"
+lab_step competitor-suite - packages/api npx vitest run --reporter=verbose "$WATCH"
+lab_step pipeline-suite - packages/api npx vitest run --reporter=verbose "$T/crm-postgres.test.ts" "$T/opportunity-merge-race-postgres.test.ts" "$T/deal-stage-from-proposal-postgres.test.ts"
+lab_step profile-suite - packages/api npx vitest run --reporter=verbose "$PROFILE"
+lab_step competitor-and-client-units - packages/api npx vitest run --reporter=verbose "$T/competitor-watch-routes.test.ts" "$T/competitor-watch-boundary.test.ts" "$T/client-search.test.ts"
+lab_step deal-suite-again - packages/api npx vitest run --reporter=verbose "$DEALS" "$WATCH"
 
-# This change's own rules.
-lab_step fault-questions-in-the-foot-as-before questions-in-the-foot-as-before packages/web npx vitest run $CASES -t "stands on a line of its own"
-lab_step fault-keys-test-without-the-pointer-kind keys-test-without-the-pointer-kind packages/web npx vitest run $CASES -t "goes by what it names"
-lab_step fault-answer-by-the-last-input-alone answer-goes-by-the-planners-last-input packages/web npx vitest run $CASES -t "$KEYS"
-lab_step fault-answer-gives-the-keys-to-the-bar doors-answer-gives-the-keys-to-the-bar packages/web npx vitest run $CASES -t "$KEYS"
-lab_step fault-line-hears-the-pointer-at-once line-hears-the-pointer-at-once packages/web npx vitest run $CASES -t "first half second"
-lab_step fault-answer-gives-up-the-lines-place answer-gives-up-the-lines-place packages/web npx vitest run $CASES -t "keeps its place|place goes half a second|goes by what it names"
-lab_step fault-tap-holds-the-place-for-ever tap-holds-the-place-for-ever packages/web npx vitest run $CASES -t "after a tap"
-# Exits 0, 2 passed: the pointer's answers keep the arrows the room's under the last-input rule too.
-lab_step answer-by-the-pointer-under-the-last-input answer-goes-by-the-planners-last-input packages/web npx vitest run $CASES -t "answered with the pointer"
+lab_note "each rule of the API taken out alone: each step must fail, at the case named (the shared rules' own are in chain 3: the API reads the built types)"
+lab_step fault-deal-judgement-skipped deal-seen-judgement-skipped packages/api npx vitest run --reporter=verbose "$DEALS" -t "keeps a colleague's next step and its date"
+lab_step fault-deal-row-not-locked deal-row-not-locked-for-judgement packages/api npx vitest run --reporter=verbose "$DEALS" -t "judges a save under the deal's lock"
+lab_step fault-competitor-old-read competitor-change-writes-every-field-from-an-unlocked-read packages/api npx vitest run --reporter=verbose "$WATCH" -t "never puts back an address"
+lab_step fault-competitor-row-not-locked competitor-row-not-locked-for-judgement packages/api npx vitest run --reporter=verbose "$WATCH" -t "judges what a change saw under the venue's lock"
+lab_step fault-competitor-judgement-skipped competitor-seen-judgement-skipped packages/api npx vitest run --reporter=verbose "$WATCH" -t "refuses, naming it"
+lab_step fault-allow-check-not-locked allow-check-not-locked packages/api npx vitest run --reporter=verbose "$WATCH" -t "judges the weekly check under the venue's lock"
+lab_step fault-allow-seen-comparison-dropped allow-seen-comparison-dropped packages/api npx vitest run --reporter=verbose "$WATCH" -t "never allows the weekly check for a site a colleague put in"
+lab_step fault-allow-named-site-not-locked allow-check-not-locked packages/api npx vitest run --reporter=verbose "$WATCH" -t "judges the site an allow names under the venue's lock"
+lab_step fault-archived-won-not-counted archived-won-not-counted packages/api npx vitest run --reporter=verbose "$PROFILE" -t "knows a won deal as won once it is archived"
+lab_step fault-any-move-out-of-won archived-deal-counted-for-any-move-out-of-won packages/api npx vitest run --reporter=verbose "$PROFILE" -t "knows a won deal as won once it is archived"
 
-# The earlier rules, on this head.
-lab_step fault-marker-tap-moves-it marker-tap-moves-it packages/web npx vitest run $CASES -t "px of travel on a marker off the quarter hour"
-lab_step fault-tap-saves-a-waiting-nudge marker-tap-saves-a-waiting-nudge packages/web npx vitest run $CASES -t "while a nudge from the keys waits for Enter"
-lab_step fault-drag-counted-from-the-threshold marker-drag-counted-from-the-threshold packages/web npx vitest run $CASES -t "a real drag goes from where it was pressed|a pointer drag of Doors saves as the keyboard does"
-lab_step fault-bar-tap-moves-it bar-tap-moves-it packages/web npx vitest run $CASES -t "px of travel on a booking off the quarter hour"
-lab_step fault-bar-still-inside-the-threshold bar-still-inside-the-threshold packages/web npx vitest run $CASES -t "a real drag goes from where it was pressed"
-lab_step fault-doors-line-never-shown doors-line-never-shown packages/web npx vitest run $CASES -t "moving only Live where Doors is only drawn sends nothing"
-lab_step fault-doors-line-not-spoken doors-line-not-spoken packages/web npx vitest run $CASES -t "moving only Live where Doors is only drawn sends nothing"
-lab_step fault-control-saves-the-drawn-live doors-control-saves-the-drawn-live packages/web npx vitest run $CASES -t "stores one arrival, from Doors as shown"
-lab_step fault-leave-it-keeps-live leave-it-keeps-the-live-asked packages/web npx vitest run $CASES -t "puts Live back where it was drawn"
-lab_step fault-escape-passes-the-line-by escape-passes-the-doors-line-by packages/web npx vitest run $CASES -t "puts Live back where it was drawn"
-lab_step fault-line-outlives-its-markers doors-line-outlives-its-markers packages/web timeout -k 15 300 npx vitest run $CASES -t "with the line open, a colleague moves the booking to|a late read that brings a colleague.s arrival ends it|a time typed for the booking moves it"
-lab_step fault-control-free-under-the-lock doors-control-free-under-the-lock packages/web npx vitest run $CASES -t "its control waits while a confirmation holds the lock"
-lab_step fault-line-keeps-an-older-sentence doors-line-keeps-an-older-sentence packages/web timeout -k 15 300 npx vitest run $CASES -t "a late read that brings a colleague.s arrival ends it"
-lab_step fault-line-hides-newer-sentences doors-line-hides-newer-sentences packages/web npx vitest run $CASES -t "a time typed that cannot be read shows its hint|a confirmation that does not go through says so beside the line"
-lab_step fault-asked-where-not-sendable doors-asked-where-setting-it-cannot-be-sent packages/web npx vitest run $CASES -t "could not be sent whole either"
+lab_note "the default branch's API files (${BEFORE:0:9}) with the new cases: each must fail, for its own reason"
+lab_old "$BEFORE" "$OPP"
+lab_step before-deal-next-step - packages/api npx vitest run --reporter=verbose "$DEALS" -t "keeps a colleague's next step and its date"
+lab_old "$BEFORE" "$OPP"
+lab_step before-deal-value - packages/api npx vitest run --reporter=verbose "$DEALS" -t "keeps a colleague's value"
+lab_old "$BEFORE" "$OPP"
+lab_step before-deal-lock - packages/api npx vitest run --reporter=verbose "$DEALS" -t "judges a save under the deal's lock"
+lab_old "$BEFORE" "$OPP"
+lab_step before-deal-two-at-once - packages/api npx vitest run --reporter=verbose "$DEALS" -t "lets exactly one of two saves"
+lab_old "$BEFORE" "$CWD" "$CWR"
+lab_step before-competitor-address-put-back - packages/api npx vitest run --reporter=verbose "$WATCH" -t "never puts back an address"
+lab_old "$BEFORE" "$CWD" "$CWR"
+lab_step before-competitor-refusal - packages/api npx vitest run --reporter=verbose "$WATCH" -t "refuses, naming it"
+lab_old "$BEFORE" "$CWD" "$CWR"
+lab_step before-competitor-lock - packages/api npx vitest run --reporter=verbose "$WATCH" -t "judges what a change saw under the venue's lock"
+lab_old "$BEFORE" "$CWD" "$CWR"
+lab_step before-allow-check-lock - packages/api npx vitest run --reporter=verbose "$WATCH" -t "judges the weekly check under the venue's lock"
+lab_old "$BEFORE" "$CWD" "$CWR"
+lab_step before-allow-other-site - packages/api npx vitest run --reporter=verbose "$WATCH" -t "never allows the weekly check for a site a colleague put in"
+lab_old "$BEFORE" "$CWD" "$CWR"
+lab_step before-allow-named-site-lock - packages/api npx vitest run --reporter=verbose "$WATCH" -t "judges the site an allow names under the venue's lock"
+lab_old "$BEFORE" packages/api/src/services/client-search.ts packages/api/src/services/commercial-pipeline.ts
+lab_step before-archived-won - packages/api npx vitest run --reporter=verbose "$PROFILE" -t "knows a won deal as won once it is archived"
+lab_note "on the default branch these pass, as they should: a reason-only save made in turn, two fields saved in turn, and the weekly check allowed and cleared in turn"
+lab_old "$BEFORE" "$CWD" "$CWR"
+lab_step before-competitor-in-turn - packages/api npx vitest run --reporter=verbose "$WATCH" -t "keeps a colleague's price page"
+lab_old "$BEFORE" "$OPP"
+lab_step before-deal-two-fields - packages/api npx vitest run --reporter=verbose "$DEALS" -t "saves two people's changes to two different fields"
+lab_old "$BEFORE" "$CWD" "$CWR"
+lab_step before-allow-check-in-turn - packages/api npx vitest run --reporter=verbose "$WATCH" -t "never leaves the weekly check on"

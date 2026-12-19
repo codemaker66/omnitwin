@@ -131,8 +131,6 @@
 .reference-viewer .reference-when-ribbon { position: absolute; z-index: 26; left: calc(var(--reference-left) + 26px); bottom: 102px; max-width: calc(100% - 580px); border: 1px solid var(--cockpit-hairline); border-radius: 6px; background: #171612; font-size: 11px; }
 .reference-when-ribbon > summary { padding: 9px 12px; cursor: pointer; color: #d4c5a7; }
 .reference-when-ribbon[open] { min-width: min(680px, calc(100% - 580px)); }
-/* Open, the box takes its whole width, so the strip's scale follows the window alone and never what the ribbon is saying. */
-.reference-viewer .reference-when-ribbon[open] { width: calc(100% - 580px); }
 .reference-when-ribbon .when-ribbon { margin: 0; }
 .reference-viewer:has(> .cockpit-bottom:not(.is-collapsed)) .reference-when-ribbon { bottom: 311px; }
 .reference-viewer:has(> .cockpit-bottom:not(.is-collapsed)) .reference-left-dock { bottom: 326px; }
@@ -167,8 +165,6 @@ body:has(.reference-viewer > .cockpit-bottom:not(.is-collapsed)) .reference-even
   .reference-layer-controls .cockpit-layer-btn { padding: 7px; }
   .reference-view-switch, .reference-handoff-action { width: 230px; }
   .reference-viewer .reference-when-ribbon { top: 82px; bottom: auto; }
-  /* Held by its top here, the ribbon says what must be answered at its foot, its free edge, so the strip stays put. */
-  .reference-viewer .reference-when-ribbon .when-ribbon__say { order: 1; }
 }
 @media (max-width: 1240px) {
   .reference-viewer > .cockpit-bottom.is-collapsed .layout-timeline__header { grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; }

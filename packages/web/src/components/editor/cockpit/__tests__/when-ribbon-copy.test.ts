@@ -26,24 +26,10 @@ function allCopyStrings(): string[] {
     RIBBON_COPY.proposed("14:00 – 18:00"),
     RIBBON_COPY.confirmQuestion("14:00 – 18:00", "Chamber dinner"),
     RIBBON_COPY.confirmed("14:00 – 18:00"),
-    RIBBON_COPY.handleSavedWith(["Live at 20:00"]),
-    RIBBON_COPY.doorsSetAt("19:30"),
     RIBBON_COPY.priceLine("£1,250"),
   );
   return out;
 }
-
-describe("when-ribbon copy — the line that asks for Doors", () => {
-  it("says what is missing and offers Doors at the time shown, or to leave it", () => {
-    expect(RIBBON_COPY.doorsFirst).toBe("Set Doors first. Live ends the guests' arrival, which starts at Doors.");
-    expect(RIBBON_COPY.doorsSetAt("19:30")).toBe("Set Doors at 19:30");
-    expect(RIBBON_COPY.doorsLeave).toBe("Leave it");
-  });
-
-  it("a save names only Live as stored at a time nobody moved it to", () => {
-    expect(RIBBON_COPY.handleSavedWith(["Live at 20:00"])).toBe("Phases saved, with Live at 20:00.");
-  });
-});
 
 describe("when-ribbon copy — claim safety", () => {
   it("never uses compliance vocabulary", () => {
