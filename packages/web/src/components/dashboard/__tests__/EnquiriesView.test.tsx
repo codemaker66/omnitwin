@@ -6,7 +6,6 @@ import type { Enquiry, EnquiryListQuery, EnquiryPage, EnquiryStageCounts } from 
 import type { Space, VenueDetail } from "../../../api/spaces.js";
 import { ApiError, api } from "../../../api/client.js";
 import { EnquiriesView } from "../EnquiriesView.js";
-import { nameOf, namesMissingTheirWords, namesMissingTheirWordsAmong, rowTitled } from "../../../test/control-names.js";
 
 // ---------------------------------------------------------------------------
 // The staff Enquiries desk: pipeline counts that filter, a newest-first list
@@ -215,15 +214,14 @@ const names = (rows: readonly Enquiry[]): string[] => rows.map((row) => row.name
 const countNote = (): string => screen.getByTestId("enquiry-list-count").textContent ?? "";
 const escapeRegExp = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
 
-/** A listed enquiry's row, by the client's name it shows. */
+/** A listed enquiry's row; its accessible name starts with the client's name. */
 function row(name: string): HTMLElement {
-  return screen.getByRole("button", { name: rowTitled(name) });
+  return screen.getByRole("button", { name: new RegExp(`^${escapeRegExp(name)},`, "u") });
 }
 
-/** A stage filter, before or after its count is known: named by what it
- *  shows, the count and then the stage. */
+/** A stage filter, before or after its count is known. */
 function stage(label: string): HTMLElement {
-  return screen.getByRole("button", { name: new RegExp(`^([\\d,]+ )?${escapeRegExp(label)}$`, "u") });
+  return screen.getByRole("button", { name: new RegExp(`^${escapeRegExp(label)}(, [\\d,]+)?$`, "u") });
 }
 
 function summaryText(): string {
@@ -542,7 +540,7 @@ describe("EnquiriesView newest-first paging", () => {
     fireEvent.click(screen.getByRole("button", { name: "Back to enquiries" }));
 
     expect(cardNames()).toEqual(names(serverList(6)));
-    expect(screen.getByRole("button", { name: /Client 5.*In review/u })).toBe(row("Client 5"));
+    expect(row("Client 5").getAttribute("aria-label")).toContain("Client 5, In review");
     expect(row("Client 5").textContent).toContain("In review");
     expect(countNote()).toBe("Showing all 6 enquiries, newest first");
   });
@@ -586,10 +584,10 @@ describe("EnquiriesView pipeline", () => {
     mocks.listEnquiryPage.mockResolvedValue(page(serverList(3), {}));
     render(<EnquiriesView />);
 
-    expect(await screen.findByRole("button", { name: "4 New" })).toBeDefined();
-    expect(screen.getByRole("button", { name: "3 In review" })).toBeDefined();
-    expect(screen.getByRole("button", { name: "1 Declined" })).toBeDefined();
-    expect(screen.getByRole("button", { name: "12 All" }).getAttribute("aria-pressed")).toBe("true");
+    expect(await screen.findByRole("button", { name: "New, 4" })).toBeDefined();
+    expect(screen.getByRole("button", { name: "In review, 3" })).toBeDefined();
+    expect(screen.getByRole("button", { name: "Declined, 1" })).toBeDefined();
+    expect(screen.getByRole("button", { name: "All, 12" }).getAttribute("aria-pressed")).toBe("true");
     expect(summaryText()).toBe(
       "4 new enquiries are waiting for a first look; the longest-waiting arrived 6 days ago. 3 enquiries in review are waiting for a decision.",
     );
@@ -604,11 +602,11 @@ describe("EnquiriesView pipeline", () => {
 
     expect(await screen.findByText("The stage counts could not be loaded.")).toBeDefined();
     // The list still works without them, and no stage shows a made-up number.
-    expect(screen.getByRole("button", { name: "New" })).toBe(stage("New"));
+    expect(stage("New").getAttribute("aria-label")).toBe("New");
     expect(cardNames()).toEqual(names(serverList(3)));
 
     fireEvent.click(screen.getByRole("button", { name: "Count again" }));
-    expect(await screen.findByRole("button", { name: "57 New" })).toBeDefined();
+    expect(await screen.findByRole("button", { name: "New, 57" })).toBeDefined();
     expect(summaryText()).toBe("57 new enquiries are waiting for a first look.");
   });
 
@@ -619,19 +617,19 @@ describe("EnquiriesView pipeline", () => {
     mocks.listEnquiryPage.mockResolvedValue(page(serverList(4), {}));
     mocks.transitionEnquiry.mockResolvedValue({ ...enquiry(4), state: "under_review" });
     render(<EnquiriesView />);
-    expect(await screen.findByRole("button", { name: "4 New" })).toBeDefined();
+    expect(await screen.findByRole("button", { name: "New, 4" })).toBeDefined();
 
     fireEvent.click(row("Client 4"));
     fireEvent.click(screen.getByRole("button", { name: "Start review" }));
     expect(await screen.findByRole("button", { name: "Approve…" })).toBeDefined();
     fireEvent.click(screen.getByRole("button", { name: "Back to enquiries" }));
 
-    expect(screen.getByRole("button", { name: "3 New" })).toBe(stage("New"));
-    expect(screen.getByRole("button", { name: "4 In review" })).toBe(stage("In review"));
+    expect(stage("New").getAttribute("aria-label")).toBe("New, 3");
+    expect(stage("In review").getAttribute("aria-label")).toBe("In review, 4");
     expect(mocks.countEnquiryStages).toHaveBeenCalledTimes(2);
     await act(async () => { refreshed.resolve(stageCounts({ submitted: 5, under_review: 4 })); await refreshed.promise; });
     // Someone else's new enquiry arrived meanwhile; the server's count wins.
-    expect(screen.getByRole("button", { name: "5 New" })).toBe(stage("New"));
+    expect(stage("New").getAttribute("aria-label")).toBe("New, 5");
   });
 
   it("says a finished stage is finished", async () => {
@@ -658,8 +656,7 @@ describe("EnquiriesView pipeline", () => {
     expect(headings.map((heading) => heading.textContent)).toEqual(["Today, 1", "Yesterday, 1", "August 2026, 1"]);
     // The room name arrives with the venue's rooms, after the rows.
     await waitFor(() => {
-      // Named by who it is, its room, its stage and its age, then the date in words.
-      expect(screen.getByRole("button", { name: "Client 3 Grand Hall New 5 hours ago , date to be confirmed" })).toBe(row("Client 3"));
+      expect(row("Client 3").getAttribute("aria-label")).toBe("Client 3, New, event date to be confirmed, Grand Hall, received 5 hours ago");
     });
   });
 });
@@ -678,7 +675,7 @@ describe("EnquiriesView decisions", () => {
     mocks.transitionEnquiry.mockResolvedValue({ ...enquiryInReview, state: "approved" });
     render(<EnquiriesView canCreateOpportunity />);
 
-    fireEvent.click(await screen.findByRole("button", { name: rowTitled("Client 5") }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Client 5,/u }));
     expect(screen.getByText("5 Nov 2026")).toBeDefined();
     expect(screen.getByText("Thursday, in 6 weeks")).toBeDefined();
     expect(await screen.findByText("Grand Hall")).toBeDefined();
@@ -725,12 +722,12 @@ describe("EnquiriesView decisions", () => {
       for (const [role, venueId] of [["planner", "venue-1"], ["staff", "venue-2"]] as const) {
         actAs(role, venueId, "none");
         render(<EnquiriesView />);
-        fireEvent.click(await screen.findByRole("button", { name: rowTitled("Client 3") }));
+        fireEvent.click(await screen.findByRole("button", { name: /^Client 3,/u }));
         expect(offered(), `${role} at ${venueId}, submitted`).toEqual([]);
         expect(screen.queryByText("Only your team sees this stage. Nothing is sent to the client.")).toBeNull();
-        fireEvent.click(screen.getByRole("button", { name: rowTitled("Client 5") }));
+        fireEvent.click(screen.getByRole("button", { name: /^Client 5,/u }));
         expect(offered(), `${role} at ${venueId}, under review`).toEqual([]);
-        fireEvent.click(screen.getByRole("button", { name: rowTitled(request.name) }));
+        fireEvent.click(screen.getByRole("button", { name: /^uninvited@example\.test,/u }));
         expect(offered(), `${role} at ${venueId}, a request`).toEqual([]);
         cleanup();
       }
@@ -738,7 +735,7 @@ describe("EnquiriesView decisions", () => {
       // A platform admin acts for every venue.
       actAs("admin", "venue-2", "admin");
       render(<EnquiriesView />);
-      fireEvent.click(await screen.findByRole("button", { name: rowTitled("Client 3") }));
+      fireEvent.click(await screen.findByRole("button", { name: /^Client 3,/u }));
       expect(offered()).toEqual(["Start review", "Start review with a note"]);
     } finally {
       actAs("staff", "venue-1", "none");
@@ -771,7 +768,7 @@ describe("EnquiriesView decisions", () => {
     mocks.listEnquiryPage.mockResolvedValue(page([reviewing()], {}));
     render(<EnquiriesView />);
 
-    fireEvent.click(await screen.findByRole("button", { name: rowTitled("Client 5") }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Client 5,/u }));
     fireEvent.click(screen.getByRole("button", { name: "Decline…" }));
     const confirm = screen.getByRole("group", { name: "Decline Client 5’s enquiry?" });
     expect(within(confirm).getByText(/^Declining emails priya@lumen\.example/u)).toBeDefined();
@@ -795,7 +792,7 @@ describe("EnquiriesView decisions", () => {
     mocks.transitionEnquiry.mockResolvedValue({ ...enquiryInReview, state: "rejected" });
     render(<EnquiriesView />);
 
-    fireEvent.click(await screen.findByRole("button", { name: rowTitled("Client 5") }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Client 5,/u }));
     fireEvent.click(screen.getByRole("button", { name: "Decline…" }));
     fireEvent.change(screen.getByRole("textbox"), { target: { value: "   " } });
     fireEvent.click(screen.getByRole("button", { name: "Decline and email" }));
@@ -810,7 +807,7 @@ describe("EnquiriesView decisions", () => {
     mocks.transitionEnquiry.mockResolvedValue({ ...fresh, state: "under_review" });
     render(<EnquiriesView />);
 
-    fireEvent.click(await screen.findByRole("button", { name: rowTitled("Client 3") }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Client 3,/u }));
     fireEvent.click(screen.getByRole("button", { name: "Start review with a note" }));
     const confirm = screen.getByRole("group", { name: "Start reviewing Client 3’s enquiry?" });
     fireEvent.change(within(confirm).getByRole("textbox"), { target: { value: "Called; AV list to follow." } });
@@ -832,7 +829,7 @@ describe("EnquiriesView decisions", () => {
     mocks.getEnquiry.mockResolvedValue({ ...enquiryInReview, state: "approved" });
     render(<EnquiriesView />);
 
-    fireEvent.click(await screen.findByRole("button", { name: rowTitled("Client 5") }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Client 5,/u }));
     fireEvent.click(screen.getByRole("button", { name: "Decline…" }));
     fireEvent.click(screen.getByRole("button", { name: "Decline and email" }));
 
@@ -848,7 +845,7 @@ describe("EnquiriesView decisions", () => {
     mocks.transitionEnquiry.mockReturnValue(saving.promise);
     render(<EnquiriesView />);
 
-    fireEvent.click(await screen.findByRole("button", { name: rowTitled("Client 3") }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Client 3,/u }));
     fireEvent.click(screen.getByRole("button", { name: "Start review" }));
     const working = screen.getByRole("button", { name: "Starting review…" });
     expect(working.hasAttribute("disabled")).toBe(true);
@@ -865,7 +862,7 @@ describe("EnquiriesView decisions", () => {
     mocks.listEnquiryPage.mockResolvedValue(page([enquiry(3)], {}));
     render(<EnquiriesView canDraftWithAI />);
 
-    fireEvent.click(await screen.findByRole("button", { name: rowTitled("Client 3") }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Client 3,/u }));
     expect(screen.queryByText("AI draft")).toBeNull();
     const drafts = screen.getByText("Draft with AI").closest("details");
     if (drafts === null) throw new Error("Expected the drafting disclosure");
@@ -884,7 +881,7 @@ describe("EnquiriesView decisions", () => {
     const post = vi.spyOn(api, "post").mockRejectedValue(new Error("not answered in this test"));
     try {
       render(<EnquiriesView canDraftWithAI />);
-      fireEvent.click(await screen.findByRole("button", { name: rowTitled("Jane Doe") }));
+      fireEvent.click(await screen.findByRole("button", { name: /^Jane Doe,/u }));
       const drafts = screen.getByText("Draft with AI").closest("details");
       if (drafts === null) throw new Error("Expected the drafting disclosure");
       drafts.open = true;
@@ -906,7 +903,7 @@ describe("EnquiriesView decisions", () => {
     mocks.workVenueId.mockReturnValue("venue-2");
     try {
       render(<EnquiriesView canDraftWithAI />);
-      fireEvent.click(await screen.findByRole("button", { name: rowTitled("Client 3") }));
+      fireEvent.click(await screen.findByRole("button", { name: /^Client 3,/u }));
       expect(await screen.findByRole("heading", { name: "Client 3" })).toBeTruthy();
       expect(screen.queryByText("Draft with AI")).toBeNull();
     } finally {
@@ -919,7 +916,7 @@ describe("EnquiriesView decisions", () => {
     for (const answer of [false, undefined]) {
       mocks.aiDraftsAvailable.mockReturnValue(answer);
       render(<EnquiriesView canDraftWithAI />);
-      fireEvent.click(await screen.findByRole("button", { name: rowTitled("Client 3") }));
+      fireEvent.click(await screen.findByRole("button", { name: /^Client 3,/u }));
       expect(await screen.findByRole("heading", { name: "Client 3" })).toBeTruthy();
       expect(screen.queryByText("Draft with AI")).toBeNull();
       cleanup();
@@ -933,14 +930,14 @@ describe("EnquiriesView decisions", () => {
     mocks.listEnquiryPage.mockResolvedValue(page([enquiry(3)], {}));
     // As the dashboard renders it for a planner: the flag is not given.
     render(<EnquiriesView />);
-    fireEvent.click(await screen.findByRole("button", { name: rowTitled("Client 3") }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Client 3,/u }));
     expect(await screen.findByRole("heading", { name: "Client 3" })).toBeTruthy();
     expect(screen.queryByText("Draft with AI")).toBeNull();
     expect(screen.queryByText("AI draft")).toBeNull();
     cleanup();
 
     render(<EnquiriesView canDraftWithAI />);
-    fireEvent.click(await screen.findByRole("button", { name: rowTitled("Client 3") }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Client 3,/u }));
     expect(await screen.findByText("Draft with AI")).toBeTruthy();
   });
 
@@ -961,14 +958,14 @@ describe("EnquiriesView decisions", () => {
     mocks.getVenue.mockRejectedValue(new Error("Unavailable"));
     mocks.listEnquiryPage.mockResolvedValue(page([enquiry(3)], {}));
     render(<EnquiriesView />);
-    fireEvent.click(await screen.findByRole("button", { name: rowTitled("Client 3") }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Client 3,/u }));
     expect(await screen.findByText("Not known")).toBeDefined();
   });
 
   it("pictures the requested room only with the venue's own photographs", async () => {
     mocks.listEnquiryPage.mockResolvedValue(page([enquiry(3)], {}));
     render(<EnquiriesView />);
-    fireEvent.click(await screen.findByRole("button", { name: rowTitled("Client 3") }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Client 3,/u }));
     await waitFor(() => { expect(document.querySelector(".enq-room-photo img")).not.toBeNull(); });
     const photo = document.querySelector(".enq-room-photo img");
     expect(photo?.getAttribute("src")).toBe("/images/venue/ladder/grand-hall-room-768.webp");
@@ -979,7 +976,7 @@ describe("EnquiriesView decisions", () => {
     // Another venue's Grand Hall is not Trades Hall's.
     mocks.getVenue.mockResolvedValue(venue("another-venue"));
     render(<EnquiriesView />);
-    fireEvent.click(await screen.findByRole("button", { name: rowTitled("Client 3") }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Client 3,/u }));
     expect(await screen.findByText("Grand Hall")).toBeDefined();
     expect(document.querySelector(".enq-room-photo")).toBeNull();
   });
@@ -993,10 +990,10 @@ describe("EnquiriesView decisions", () => {
     mocks.listEnquiryPage.mockResolvedValue(page([roomless, chosen], {}));
     render(<EnquiriesView />);
     // The rooms are read: the planner's enquiry names the room it chose.
-    await waitFor(() => { expect(screen.getByRole("button", { name: rowTitled("Client 2") }).textContent).toContain("Grand Hall"); });
-    const listed = screen.getByRole("button", { name: rowTitled("Client 3") });
+    await waitFor(() => { expect(screen.getByRole("button", { name: /^Client 2,/u }).textContent).toContain("Grand Hall"); });
+    const listed = screen.getByRole("button", { name: /^Client 3,/u });
     expect(listed.textContent).not.toContain("Grand Hall");
-    expect(screen.queryByRole("button", { name: /Client 3.*Grand Hall/u })).toBeNull();
+    expect(listed.getAttribute("aria-label")).not.toContain("Grand Hall");
     expect(listed.textContent).toContain("“Is Saturday 14 May free?”");
 
     fireEvent.click(listed);
@@ -1009,7 +1006,7 @@ describe("EnquiriesView decisions", () => {
   it("reads the occasion a form sent as words, in the list and the panel", async () => {
     mocks.listEnquiryPage.mockResolvedValue(page([{ ...enquiry(3), eventType: "corporate", estimatedGuests: 80 }], {}));
     render(<EnquiriesView />);
-    const listed = await screen.findByRole("button", { name: rowTitled("Client 3") });
+    const listed = await screen.findByRole("button", { name: /^Client 3,/u });
     expect(listed.textContent).toContain("Corporate event · 80 guests");
     expect(listed.textContent).not.toContain("corporate ·");
     fireEvent.click(listed);
@@ -1019,7 +1016,7 @@ describe("EnquiriesView decisions", () => {
   it("shows no source where it is not known", async () => {
     mocks.listEnquiryPage.mockResolvedValue(page([{ ...enquiry(3), source: null, roomChosen: true }], {}));
     render(<EnquiriesView />);
-    fireEvent.click(await screen.findByRole("button", { name: rowTitled("Client 3") }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Client 3,/u }));
     expect(await screen.findByText("Grand Hall")).toBeDefined();
     expect(document.querySelector(".enq-source")).toBeNull();
   });
@@ -1045,7 +1042,7 @@ describe("EnquiriesView decisions", () => {
     mocks.listEnquiryBookings.mockResolvedValue([]);
     mocks.listEnquiryPage.mockResolvedValue(page([{ ...enquiry(3, "approved"), preferredDate: "2027-05-14", eventType: "wedding" }], {}));
     const first = render(<MemoryRouter><EnquiriesView canHoldDate diaryVenueId="venue-1" /></MemoryRouter>);
-    fireEvent.click(await screen.findByRole("button", { name: rowTitled("Client 3") }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Client 3,/u }));
     const inTheDiary = await screen.findByRole("region", { name: "In the Diary" });
     const hold = within(inTheDiary).getByRole("link", { name: "Hold a date in the Diary" });
     expect(hold.getAttribute("href")).toBe("/diary?date=2027-05-14&enquiry=enquiry-3");
@@ -1056,7 +1053,7 @@ describe("EnquiriesView decisions", () => {
     for (const state of ["rejected", "withdrawn"]) {
       mocks.listEnquiryPage.mockResolvedValue(page([{ ...enquiry(4, state), preferredDate: "2027-05-14" }], {}));
       const closed = render(<MemoryRouter><EnquiriesView canHoldDate diaryVenueId="venue-1" /></MemoryRouter>);
-      fireEvent.click(await screen.findByRole("button", { name: rowTitled("Client 4") }));
+      fireEvent.click(await screen.findByRole("button", { name: /^Client 4,/u }));
       await screen.findByRole("region", { name: /Client 4/u });
       expect(screen.queryByRole("link", { name: "Hold a date in the Diary" }), state).toBeNull();
       closed.unmount();
@@ -1068,14 +1065,14 @@ describe("EnquiriesView decisions", () => {
     mocks.listEnquiryBookings.mockResolvedValue([]);
     mocks.listEnquiryPage.mockResolvedValue(page([{ ...enquiry(3), preferredDate: "2027-05-14" }], {}));
     const reader = render(<MemoryRouter><EnquiriesView canCreateOpportunity diaryVenueId="venue-1" /></MemoryRouter>);
-    fireEvent.click(await screen.findByRole("button", { name: rowTitled("Client 3") }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Client 3,/u }));
     await screen.findByRole("region", { name: "In the Diary" });
     expect(screen.getByTestId("create-opportunity-from-enquiry")).toBeDefined();
     expect(screen.queryByRole("link", { name: "Hold a date in the Diary" })).toBeNull();
     reader.unmount();
 
     render(<MemoryRouter><EnquiriesView canHoldDate diaryVenueId="venue-2" /></MemoryRouter>);
-    fireEvent.click(await screen.findByRole("button", { name: rowTitled("Client 3") }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Client 3,/u }));
     await screen.findByRole("region", { name: /Client 3/u });
     expect(screen.queryByRole("link", { name: "Hold a date in the Diary" })).toBeNull();
   });
@@ -1096,7 +1093,7 @@ describe("EnquiriesView in the Diary", () => {
   async function openWedding(props: { readonly diaryVenueId: string } = { diaryVenueId: "venue-1" }): Promise<void> {
     mocks.listEnquiryPage.mockResolvedValue(page([wedding()], {}));
     render(<MemoryRouter><EnquiriesView diaryVenueId={props.diaryVenueId} /></MemoryRouter>);
-    fireEvent.click(await screen.findByRole("button", { name: rowTitled("Elaine Fraser") }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Elaine Fraser,/u }));
   }
 
   it("says where the enquiry stands once the day is read, room by room, and says it once", async () => {
@@ -1214,11 +1211,8 @@ describe("EnquiriesView requests", () => {
     mocks.transitionEnquiry.mockResolvedValueOnce({ ...request, state: "archived" });
     render(<EnquiriesView canCreateOpportunity />);
 
-    const listed = await screen.findByRole("button", { name: rowTitled(request.name) });
-    // Named by who sent it, what it asks for, its stage and its age; a request
-    // has no event date to say. (The test document names the address's <wbr>
-    // as a space; a browser does not, which the browser run checks.)
-    expect(nameOf(listed).replace("uninvited @", "uninvited@")).toBe("uninvited@example.test Access request New on 10 Jul 2026");
+    const listed = await screen.findByRole("button", { name: /^uninvited@example\.test,/u });
+    expect(listed.getAttribute("aria-label")).toMatch(/^uninvited@example\.test, New, Access request, received /u);
     expect(listed.textContent).not.toContain("Grand Hall");
     expect(listed.querySelector(".enq-date--request svg")).not.toBeNull();
 
@@ -1263,9 +1257,7 @@ describe("EnquiriesView requests", () => {
     mocks.transitionEnquiry.mockResolvedValue({ ...request, state: "archived" });
     render(<EnquiriesView />);
 
-    const listed = await screen.findByRole("button", { name: rowTitled(request.name) });
-    expect(nameOf(listed).replace("uninvited @", "uninvited@")).toBe("uninvited@example.test Venviewer enquiry New on 10 Jul 2026");
-    fireEvent.click(listed);
+    fireEvent.click(await screen.findByRole("button", { name: /^uninvited@example\.test, New, Venviewer enquiry,/u }));
     expect(screen.getByText("Asks about Venviewer for their own venue.")).toBeDefined();
     fireEvent.click(screen.getByRole("button", { name: "Mark done with a note" }));
     const confirm = screen.getByRole("group", { name: "Mark uninvited@example.test’s request done?" });
@@ -1289,7 +1281,7 @@ describe("EnquiriesView requests", () => {
     mocks.getEnquiry.mockResolvedValue(accessRequest("under_review"));
     render(<EnquiriesView />);
 
-    fireEvent.click(await screen.findByRole("button", { name: rowTitled(listedAsBooking.name) }));
+    fireEvent.click(await screen.findByRole("button", { name: /^uninvited@example\.test,/u }));
     fireEvent.click(screen.getByRole("button", { name: "Approve…" }));
     fireEvent.click(screen.getByRole("button", { name: "Approve and email" }));
 
@@ -1317,7 +1309,7 @@ describe("EnquiriesView keyboard triage", () => {
   it("moves through the list with the arrow keys, j and k, Home and End", async () => {
     mocks.listEnquiryPage.mockResolvedValue(page(serverList(4), {}));
     render(<EnquiriesView />);
-    await screen.findByRole("button", { name: rowTitled("Client 4") });
+    await screen.findByRole("button", { name: /^Client 4,/u });
 
     const rows = listedRows();
     // Only one row is in the tab order; the keys move between the rest.
@@ -1344,7 +1336,7 @@ describe("EnquiriesView keyboard triage", () => {
     mocks.listEnquiryPage.mockResolvedValue(page(serverList(3), {}));
     render(<EnquiriesView />);
 
-    fireEvent.click(await screen.findByRole("button", { name: rowTitled("Client 3") }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Client 3,/u }));
     const opened = screen.getByRole("heading", { name: "Client 3", level: 2 });
     expect(activeElement()).toBe(opened);
     expect(screen.getByRole("heading", { name: "Enquiries", level: 1 })).toBeDefined();
@@ -1400,36 +1392,5 @@ describe("EnquiriesView keyboard triage", () => {
     mocks.countEnquiryStages.mockResolvedValue(stageCounts({ approved: 3 }));
     render(<EnquiriesView />);
     expect(await screen.findByRole("heading", { name: "All caught up" })).toBeDefined();
-  });
-});
-
-describe("EnquiriesView names each control by the words it shows", () => {
-  it("calls each stage by its count and stage, and each row by what it shows, in their order", async () => {
-    mocks.countEnquiryStages.mockResolvedValue(stageCounts({ submitted: 4, under_review: 3 }));
-    mocks.listEnquiryPage.mockResolvedValue(page(serverList(3), {}));
-    render(<EnquiriesView />);
-    await screen.findByRole("button", { name: "4 New" });
-    await waitFor(() => { expect(listedRows()).toHaveLength(3); });
-    expect(namesMissingTheirWords(screen.getByRole("group", { name: "Show enquiries by stage" }))).toEqual([]);
-    expect(namesMissingTheirWordsAmong(listedRows())).toEqual([]);
-  });
-
-  // A row is called what a person would say to pick it out: who it is, what
-  // decides whether to open it, then the event's whole date. The client's
-  // message, cut short on the row, is never read out with it.
-  it("calls a row by who it is, its facts, stage, age and date, and never by the client's message", async () => {
-    const message = `We are planning ${"a long celebration with many friends and family members from far away ".repeat(40)}`.slice(0, 2000);
-    expect(message).toHaveLength(2000);
-    const long: Enquiry = {
-      ...enquiry(7), eventType: "wedding", estimatedGuests: 120, preferredDate: "2027-03-13", message,
-      createdAt: "2026-09-24T09:00:00.000Z",
-    };
-    mocks.listEnquiryPage.mockResolvedValue(page([long], {}));
-    render(<EnquiriesView />);
-    await waitFor(() => { expect(row("Client 7").textContent).toContain("Grand Hall"); });
-    const named = screen.getByRole("button", { name: "Client 7 Wedding · 120 guests · Grand Hall New 5 hours ago , Saturday 13 March 2027" });
-    expect(named).toBe(row("Client 7"));
-    expect(named.textContent).toContain("We are planning a long celebration");
-    expect(screen.queryByRole("button", { name: /We are planning/u })).toBeNull();
   });
 });

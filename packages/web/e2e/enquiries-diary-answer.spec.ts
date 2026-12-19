@@ -137,7 +137,7 @@ test.describe("Enquiries desk, where an enquiry stands in the Diary", () => {
       const reads = await openDesk(page);
 
       // Opening the enquiry is the only press.
-      await page.locator("button[data-enquiry-id]").filter({ has: page.locator(".enq-row__title").getByText("Elaine Fraser", { exact: true }) }).click();
+      await page.getByRole("button", { name: /^Elaine Fraser,/u }).click();
       const fact = page.locator(".enq-facts__diary dd");
       await expect(fact).toHaveText("Reading the Diary…", { timeout: 20_000 });
       const waiting = await approveTop(page);

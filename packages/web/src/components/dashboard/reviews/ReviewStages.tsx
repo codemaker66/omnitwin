@@ -38,13 +38,13 @@ export function ReviewStages({ filter, counts, onFilter }: ReviewStagesProps): R
             type="button"
             className={`enq-stage enq-stage--${stage === "all" ? "all" : stageTone(stage)}`}
             aria-pressed={filter === stage}
+            aria-label={count === null ? label : `${label}, ${shown}`}
             onClick={() => { onFilter(stage); }}
           >
-            {/* Named by what it shows, the count and then the stage. */}
-            <span className={`enq-stage__count${count !== null && count > 0 ? " enq-stage__count--has" : ""}`}>
+            <span className={`enq-stage__count${count !== null && count > 0 ? " enq-stage__count--has" : ""}`} aria-hidden="true">
               {shown}
-            </span>{" "}
-            <span className="enq-stage__label">
+            </span>
+            <span className="enq-stage__label" aria-hidden="true">
               {stage !== "all" && <span className="enq-dot" data-tone={stageTone(stage)} />}
               {label}
             </span>

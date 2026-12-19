@@ -5,7 +5,6 @@ import type { Enquiry, EnquiryPage, EnquiryStageCounts } from "../../../api/enqu
 import type { VenueDetail } from "../../../api/spaces.js";
 import { ApiError } from "../../../api/client.js";
 import { EnquiriesView } from "../EnquiriesView.js";
-import { rowTitled } from "../../../test/control-names.js";
 
 // ---------------------------------------------------------------------------
 // The Enquiries desk's first reply (migration 0100, run-first item 3): the
@@ -124,7 +123,7 @@ function recorded(id: string, overrides: Partial<RecordFirstResponseResult["firs
 }
 
 function row(name: string): HTMLElement {
-  return screen.getByRole("button", { name: rowTitled(name) });
+  return screen.getByRole("button", { name: new RegExp(`^${name},`, "u") });
 }
 
 /** The First reply section's one line, its parts read as one sentence. */
@@ -133,7 +132,7 @@ function replyLine(reply: HTMLElement): string {
 }
 
 async function openClient(n: number): Promise<HTMLElement> {
-  fireEvent.click(await screen.findByRole("button", { name: rowTitled(`Client ${String(n)}`) }));
+  fireEvent.click(await screen.findByRole("button", { name: new RegExp(`^Client ${String(n)},`, "u") }));
   return screen.findByRole("region", { name: "First reply" });
 }
 
@@ -178,7 +177,7 @@ describe("the reply-time alarm on the Enquiries desk", () => {
     expect(alarm.querySelector("p")?.textContent).toBe("2 enquiries have waited more than 24 hours with no reply recorded; the longest, 3 days.");
     // The flagged row says so, in its mark and in what is read out; the others do not.
     expect(within(row("Client 3")).getByTestId("reply-alarm-mark").textContent).toBe("No reply · 30 hours");
-    expect(screen.getByRole("button", { name: /Client 3.*No reply\s*·\s*30 hours/u })).toBe(row("Client 3"));
+    expect(row("Client 3").getAttribute("aria-label")).toContain("no reply recorded after 30 hours");
     expect(within(row("Client 1")).queryByTestId("reply-alarm-mark")).toBeNull();
     expect(within(row("Client 5")).queryByTestId("reply-alarm-mark")).toBeNull();
 
@@ -238,7 +237,7 @@ describe("the reply-time alarm on the Enquiries desk", () => {
 
   it("says nothing, and reads no alarm, for someone who does not record replies", async () => {
     render(<EnquiriesView />);
-    fireEvent.click(await screen.findByRole("button", { name: rowTitled("Client 3") }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Client 3,/u }));
     await screen.findByRole("heading", { name: "Client 3", level: 2 });
     expect(mocks.getReplyAlarm).not.toHaveBeenCalled();
     expect(screen.queryByTestId("reply-alarm")).toBeNull();
@@ -249,7 +248,7 @@ describe("the reply-time alarm on the Enquiries desk", () => {
   it("offers no reply control for another venue's enquiry", async () => {
     mocks.listEnquiryPage.mockResolvedValue(page([enquiry(3, { venueId: "venue-2" })]));
     render(<EnquiriesView replyVenueId="venue-1" />);
-    fireEvent.click(await screen.findByRole("button", { name: rowTitled("Client 3") }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Client 3,/u }));
     await screen.findByRole("heading", { name: "Client 3", level: 2 });
     expect(screen.queryByRole("region", { name: "First reply" })).toBeNull();
   });
@@ -543,7 +542,7 @@ describe("recording a reply made outside Venviewer", () => {
     mocks.listEnquiryPage.mockResolvedValue(page([enquiry(5)]));
     mocks.transitionEnquiry.mockResolvedValue({ ...enquiry(5), state: "under_review" });
     render(<EnquiriesView replyVenueId="venue-1" />);
-    fireEvent.click(await screen.findByRole("button", { name: rowTitled("Client 5") }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Client 5,/u }));
     await act(async () => { fireEvent.click(await screen.findByRole("button", { name: "Start review" })); });
     await waitFor(() => { expect(mocks.transitionEnquiry).toHaveBeenCalled(); });
     await waitFor(() => { expect(mocks.getReplyAlarm).toHaveBeenCalledTimes(2); });

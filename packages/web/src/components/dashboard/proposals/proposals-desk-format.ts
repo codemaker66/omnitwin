@@ -1,4 +1,4 @@
-import { occasionLabel, type PricingType, type ProposalNextVersion, type ProposalVersionPayload } from "@omnitwin/types";
+import { archivedUnsignedNote, archivedUnsignedVersionIn, occasionLabel, type AcceptedDue, type DepositDue, type PricingType, type ProposalNextVersion, type ProposalVersionPayload } from "@omnitwin/types";
 import type { DeskProposal, ProposalDeskGroup, ProposalHistoryEntry } from "../../../api/proposals.js";
 import { formatMinorAsCurrency, parsePoundsToMinor } from "../../../lib/money-input.js";
 import { documentFacts } from "../../proposal/proposal-document-format.js";
@@ -552,6 +552,77 @@ export function notCarriedWords(from: ProposalVersionPayload | null): string | n
 }
 
 // ---------------------------------------------------------------------------
+// The contract and the deposit once accepted, and what keeps it accepted
+// ---------------------------------------------------------------------------
+
+/**
+ * How the contract and the deposit show: to work on while the proposal is
+ * accepted; read only once it is archived from acceptance, as the client's
+ * link still shows them (an archived proposal's link opens only when it was
+ * archived from accepted, which is what `linkOpen` says of it); else not at
+ * all.
+ */
+export function recordsShown(row: Pick<DeskProposal, "status" | "linkOpen">): "open" | "read only" | null {
+  if (row.status === "accepted") return "open";
+  return row.status === "archived" && row.linkOpen ? "read only" : null;
+}
+
+const DEPOSIT_DUE_WORDS: Readonly<Record<DepositDue, string>> = {
+  unpaid: "Not archived while the deposit asked for is unpaid.",
+  paying: "Not archived until Stripe confirms the deposit's bank payment.",
+  mismatch: "Not archived while Stripe's payment does not match the deposit asked for.",
+};
+
+/** Why it was not archived, one sentence for each thing still due, as the API said it. */
+export function dueSentences(due: AcceptedDue): readonly string[] {
+  const sentences: string[] = [];
+  if (due.deposit !== null) sentences.push(DEPOSIT_DUE_WORDS[due.deposit]);
+  if (due.contract === "unsigned") sentences.push("Not archived until the client signs the contract.");
+  return sentences;
+}
+
+/** Said when archiving without the signature was refused for another contract version than the one it named:
+ *  true whoever prepared it, a colleague or the person pressing. */
+export function latestVersionWords(version: number): string {
+  return `Contract version ${String(version)} is now the latest.`;
+}
+
+/** What a section below last read is due on it, and under which read of the records. The contract's
+ *  also names the versions it shows signed. */
+export interface SectionDue<T> {
+  readonly due: T | null;
+  readonly read: number;
+  readonly signed?: readonly string[];
+}
+
+/**
+ * The reasons that stand after a refusal. Once a section has read again
+ * since the refusal (`since`: the read the refusal asked for), its own reading
+ * is what stands, whatever the refusal said: money still due in other words (a
+ * bank payment on its way after a withdrawal was pressed) or newly due (a
+ * deposit asked for since) is said, and only nothing due takes a reason away.
+ * A section not yet read again leaves the reason as the API gave it.
+ *
+ * The contract's reason goes only when the section shows a signature on the
+ * very version the refusal named (`unsignedVersion`): a latest version the
+ * section cannot show (its stored document unreadable) is still unsigned.
+ */
+export function dueStillStanding(
+  due: AcceptedDue,
+  since: number,
+  deposit: SectionDue<DepositDue> | null,
+  contract: SectionDue<"unsigned"> | null,
+  unsignedVersion?: string,
+): AcceptedDue {
+  const depositNow = deposit !== null && deposit.read >= since ? deposit.due : due.deposit;
+  let contractNow = contract !== null && contract.read >= since ? contract.due : due.contract;
+  if (contractNow === null && due.contract === "unsigned" && unsignedVersion !== undefined && !(contract?.signed ?? []).includes(unsignedVersion)) {
+    contractNow = "unsigned";
+  }
+  return { deposit: depositNow, contract: contractNow };
+}
+
+// ---------------------------------------------------------------------------
 // The history, told as what happened
 // ---------------------------------------------------------------------------
 
@@ -577,11 +648,26 @@ function historySentence(entry: ProposalHistoryEntry): string {
   }
 }
 
+/** The history's own record of an archive made with the contract unsigned,
+ *  told with the person who made it when the API names them. Only a move a
+ *  person made from accepted to archived carries it: the same words on any
+ *  other move are someone's note. */
+function unsignedArchiveSentence(entry: ProposalHistoryEntry): string | null {
+  if (entry.fromStatus !== "accepted" || entry.toStatus !== "archived" || entry.changedBy === null || entry.note === null) return null;
+  const version = archivedUnsignedVersionIn(entry.note);
+  if (version === null) return null;
+  const who = entry.changedByName?.trim() ?? "";
+  return who === "" ? archivedUnsignedNote(version) : `${who} archived it with contract version ${String(version)} unsigned.`;
+}
+
 /** Every move, newest first, with what was said about it, and when the
- *  proposal was started. */
+ *  proposal was started. An archive made with the contract unsigned says so
+ *  as its own sentence, with who made it: the API's record, not a note. */
 export function historyMoments(history: readonly ProposalHistoryEntry[], startedAt: string | null): readonly HistoryMoment[] {
   const moments: HistoryMoment[] = history.map((entry) => {
     const note = entry.note === null ? "" : entry.note.trim();
+    const unsigned = unsignedArchiveSentence(entry);
+    if (unsigned !== null) return { key: `move:${entry.id}`, at: entry.createdAt, sentence: unsigned, quote: null };
     return { key: `move:${entry.id}`, at: entry.createdAt, sentence: historySentence(entry), quote: note === "" ? null : note };
   });
   if (startedAt !== null) moments.push({ key: "started", at: startedAt, sentence: "The proposal was started.", quote: null });

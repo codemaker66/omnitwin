@@ -325,14 +325,11 @@ export function RoomsHomePage(): ReactElement {
             </div>
           </section>
 
-          {/* Named once, on the rail a keyboard stops on, not again on its section. */}
-          <section className="rooms__rail">
+          <section className="rooms__rail" aria-labelledby="rooms-rail-title">
             <div className="rooms__railHead">
               <h2 className="rooms__railTitle" id="rooms-rail-title">{HOME_ROOMS_TITLE}</h2>
             </div>
-            {/* The rail scrolls sideways where the rooms outrun the window, so a
-                keyboard can reach it, and the arrow keys then scroll it. */}
-            <div className="rooms__track" tabIndex={0} role="group" aria-labelledby="rooms-rail-title">
+            <div className="rooms__track">
               {rest.map((slug) => {
                 const bundle = roomCardFacts(slug);
                 return bundle === null ? null : <RoomCard key={slug} slug={slug} bundle={bundle} posterDeferred={!heroSettled} />;
@@ -356,13 +353,11 @@ export function RoomsHomePage(): ReactElement {
           <p className="fr-section-lede">{HOME_RATES_NOTE}</p>
           <div className="fr-rate-columns">
             {TRADES_HALL_WEDDING_PRICING.seasons.map((season) => (
-              // Each rate a term and its price, each in its own group; the
-              // season's year heads the list as a group of its own.
               <dl key={season.years}>
-                <div className="fr-rate-season"><dt>{season.years}</dt></div>
+                <dt>{season.years}</dt>
                 {season.rates.map((rate) => (
                   <div className="fr-rate" key={rate.packageName}>
-                    <dt>{rate.packageName}</dt>
+                    <dd>{rate.packageName}</dd>
                     <dd className="fr-price">{formatPriceGBP(rate.priceGBP)}</dd>
                   </div>
                 ))}

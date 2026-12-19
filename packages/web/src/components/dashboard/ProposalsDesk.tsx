@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactElement } from "react";
 import {
-  findUnsupportedProposalClaim, PROPOSAL_VERSION_PAYLOAD_SCHEMA_VERSION, ProposalVersionPayloadSchema, type ProposalNextVersion,
-  type ProposalVersionPayload,
+  ACCEPTED_DUE_CODE, AcceptedDueDetailsSchema, AcceptedDueSchema, findUnsupportedProposalClaim, PROPOSAL_VERSION_PAYLOAD_SCHEMA_VERSION, ProposalVersionPayloadSchema,
+  type AcceptedDue, type ProposalNextVersion, type ProposalVersionPayload,
 } from "@omnitwin/types";
 import { Plus, X } from "lucide-react";
 import { ApiError } from "../../api/client.js";
 import {
-  changeProposalLayout, createProposal, createProposalShareToken, createProposalVersion, createQuote, deleteQuote, getDeskProposal,
+  archiveProposalUnsigned, changeProposalLayout, createProposal, createProposalShareToken, createProposalVersion, createQuote, deleteQuote, getDeskProposal,
   getLatestProposalVersion, getProposalComments, getProposalHistory, getProposalNextVersion, listProposalDesk, postProposalComment,
   transitionProposal, type DeskProposal, type ProposalCommentRow, type ProposalDeskPage, type ProposalHistoryEntry, type StaffProposalVersion,
 } from "../../api/proposals.js";
@@ -25,8 +25,8 @@ import { recallDraft, recallKept, rememberDraft, subscribeKept, updateKept, type
 import { ProposalsLedger } from "./proposals/ProposalsLedger.js";
 import { ProposalsStages } from "./proposals/ProposalsStages.js";
 import {
-  groupRows, groupWords, layoutChoice, proposalStatusWords, proposalsSummary, sameWords, startedAgainWords, type ComposerDraft, type KeptVersion, type LayoutChoice,
-  type ProposalFilter,
+  dueSentences, groupRows, groupWords, layoutChoice, proposalStatusWords, proposalsSummary, sameWords, startedAgainWords, type ComposerDraft, type KeptVersion,
+  type LayoutChoice, type ProposalFilter,
 } from "./proposals/proposals-desk-format.js";
 import "./enquiries/EnquiriesDesk.css";
 import "./pipeline/PipelineDesk.css";
@@ -102,6 +102,24 @@ const LAYOUT_UNCONFIRMED_WORDS = "The change could not be confirmed. The layout 
  *  its links changed as it arrived. The start line above says what is known
  *  of it now, checked again or not, so this claims nothing more. */
 const TAKEN_CHANGED_WORDS = "The layout or the event's details changed before the version arrived, so it did not save. Your changes are still here.";
+
+/** What the API says is still due when it keeps a proposal accepted, or null
+ *  for any other refusal (or details from an API this page cannot read). */
+function dueIn(error: unknown): AcceptedDue | null {
+  if (!(error instanceof ApiError) || error.code !== ACCEPTED_DUE_CODE) return null;
+  const due = AcceptedDueSchema.safeParse(error.details);
+  return due.success && dueSentences(due.data).length > 0 ? due.data : null;
+}
+
+/** The contract version a refusal names as unsigned (its id and number),
+ *  which the step to archive without the signature names back; null when it
+ *  names none. */
+function unsignedIn(error: unknown): { readonly id: string; readonly version: number } | null {
+  if (!(error instanceof ApiError) || error.code !== ACCEPTED_DUE_CODE) return null;
+  const details = AcceptedDueDetailsSchema.safeParse(error.details);
+  if (!details.success || details.data.contractVersionId === null || details.data.contractVersion === null) return null;
+  return { id: details.data.contractVersionId, version: details.data.contractVersion };
+}
 
 function isEditable(target: EventTarget | null): boolean {
   return target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement
@@ -214,7 +232,7 @@ function PersonalDesk({ proposalId = null, onProposalShown, onOpenDeal, person }
   const keptDrafts = useSyncExternalStore(subscribeKept, () => recallKept(person));
   const setKeptDrafts = useCallback((update: (current: KeptCopies) => KeptCopies): void => { updateKept(person, update); }, [person]);
   const [creating, setCreating] = useState(false);
-  const [reads, setReads] = useState({ latest: 0, history: 0, comments: 0, next: 0 });
+  const [reads, setReads] = useState({ latest: 0, history: 0, comments: 0, next: 0, records: 0 });
   const listRequest = useLatestRequest();
   // The proposal that should be open, and each time it should be read again.
   // The read is an effect keyed on it, so a read cut short (a newer proposal,
@@ -483,6 +501,8 @@ function PersonalDesk({ proposalId = null, onProposalShown, onOpenDeal, person }
 
   const openIdRef = useRef<string | null>(null);
   useEffect(() => { openIdRef.current = openId; }, [openId]);
+  /** The contract version the last press to archive without the signature named. */
+  const unsignedPressedRef = useRef<string | null>(null);
 
   /** A proposal the API has just answered with, over the one open. */
   const applyProposal = (next: Partial<DeskProposal> & { readonly id: string }): void => {
@@ -506,11 +526,23 @@ function PersonalDesk({ proposalId = null, onProposalShown, onOpenDeal, person }
       if (openIdRef.current === id) {
         const moved = error instanceof ApiError && MOVED_CODES.includes(error.code);
         const taken = where === "version" && error instanceof ApiError && error.code === "REVISION_CONFLICT";
+        // Kept accepted for what is still due: said beside the step, and the
+        // contract and the deposit read again so they show what the API saw.
+        // Its plain words stand once each reason has gone with a change below.
+        const due = dueIn(error);
+        const unsigned = due === null ? null : unsignedIn(error);
+        // The second step refused for a version prepared since it was
+        // offered: said, with its number, before it is offered again.
+        const preparedSince = work === "archive-unsigned" && unsigned !== null && unsigned.id !== unsignedPressedRef.current ? unsigned.version : null;
         setFailure({
           where,
           message: error instanceof RefusedHere ? error.message : taken ? TAKEN_CHANGED_WORDS : moved ? MOVED_WORDS[where] : FAILURE_WORDS[where],
           ...(composer === undefined ? {} : { composer }), moved,
+          ...(due === null ? {} : { due }),
+          ...(unsigned === null ? {} : { unsignedVersion: unsigned.id }),
+          ...(preparedSince === null ? {} : { preparedSince }),
         });
+        if (due !== null) setReads((current) => ({ ...current, records: current.records + 1 }));
         if (moved) {
           readAgain(id);
           // The latest version too, even when the proposal's number has not
@@ -543,16 +575,33 @@ function PersonalDesk({ proposalId = null, onProposalShown, onOpenDeal, person }
     return "The client's link is made. Copy it into your message to them.";
   });
 
-  const onTransition = (to: "withdrawn" | "archived"): Promise<boolean> => attempt("step", to === "withdrawn" ? "withdraw" : "archive", async (id) => {
-    const moved = await transitionProposal(id, to);
+  /** A move the API made: shown, and what it changes read again. */
+  const madeMove = (id: string, moved: DeskProposal, to: "withdrawn" | "archived"): string => {
     applyProposal(moved);
     stepClosedRef.current = { id, status: moved.status };
     setStampKey(Date.now());
     readAgain(id);
-    setReads((current) => ({ ...current, history: current.history + 1 }));
+    // The contract and the deposit too: archived, they show what was on record as it went.
+    setReads((current) => ({ ...current, history: current.history + 1, records: current.records + 1 }));
     readList(Math.max(PAGE, rows.length));
     return `The proposal is ${proposalStatusWords(to).toLowerCase()}.`;
+  };
+
+  const onTransition = (to: "withdrawn" | "archived"): Promise<boolean> => attempt("step", to === "withdrawn" ? "withdraw" : "archive", async (id) => {
+    const moved = await transitionProposal(id, to);
+    return madeMove(id, moved, to);
   });
+
+  // The second step after a refusal for the signature alone: the API archives
+  // it only while the version named is still the one unsigned and no money is
+  // due, and records on its history that it went with the contract unsigned.
+  const onArchiveUnsigned = (contractVersionId: string): Promise<boolean> => {
+    unsignedPressedRef.current = contractVersionId;
+    return attempt("step", "archive-unsigned", async (id) => {
+      const moved = await archiveProposalUnsigned(id, contractVersionId);
+      return madeMove(id, moved, "archived");
+    });
+  };
 
   const saveVersion = (draft: ComposerDraft, composer: number, basedOn: number, basis: string | undefined): Promise<boolean> => attempt("version", "version", async (id) => {
     if (proposal === null) return null;
@@ -795,6 +844,7 @@ function PersonalDesk({ proposalId = null, onProposalShown, onOpenDeal, person }
     failure,
     onMakeLink,
     onTransition,
+    onArchiveUnsigned,
     onSaveVersion,
     onComposerGone,
     onStartAgain,
@@ -805,6 +855,7 @@ function PersonalDesk({ proposalId = null, onProposalShown, onOpenDeal, person }
     onRetryHistory: () => { setReads((current) => ({ ...current, history: current.history + 1 })); },
     onRetryComments: () => { setReads((current) => ({ ...current, comments: current.comments + 1 })); },
     onOpenDeal: onOpenDeal ?? null,
+    recordsRead: reads.records,
   };
 
   return (

@@ -1,4 +1,4 @@
-import { memo, useCallback, useId, useMemo, useState, type CSSProperties, type FocusEvent, type KeyboardEvent, type ReactElement } from "react";
+import { memo, useCallback, useMemo, useState, type CSSProperties, type FocusEvent, type KeyboardEvent, type ReactElement } from "react";
 import { AlertTriangle, ArrowRight, CalendarDays, Plus } from "lucide-react";
 import type { CalendarBookingEntry, CalendarEntry, CalendarRoom, ConflictSeverity } from "@omnitwin/types";
 import { diaryRoomPhoto, DIARY_ROOM_PHOTO_SIZES } from "../../../lib/diary-room-photos.js";
@@ -48,9 +48,6 @@ function placeOf(target: EventTarget | null): NavPlace | null {
  *  is rebuilt only when the entries (or the visible days) change, so a render
  *  costs one pass over the visible cards — no per-cell filtering or Intl. */
 export const BoardOverview = memo(function BoardOverview({ rooms, entries, range, nowMs, conflictSeverity, onOpenBooking, onOpenDay, onCreateOnDay, pending = false, soughtDayMs = null }: BoardOverviewProps): ReactElement {
-  // What a control's name adds after the words on it is said as its
-  // description, from text that is never drawn.
-  const moreId = useId();
   const days = useMemo(() => dayColumns(range), [range]);
   const columns = useMemo(() => days.map((day) => ({ day, date: msToWallInput(day.startMs).slice(0, 10) })), [days]);
   const index = useMemo(() => buildOverviewIndex(entries, days), [entries, days]);
@@ -107,10 +104,8 @@ export const BoardOverview = memo(function BoardOverview({ rooms, entries, range
         <div className="diary-overview-row diary-overview-axis">
           <div className="diary-overview-room-heading">Rooms <span>{rooms.length}</span></div>
           {days.map((day, col) => <button type="button" key={day.startMs} {...nav(dayKey(day.startMs), 0, col, 0)} className={`diary-overview-day${nowMs >= day.startMs && nowMs < day.endMs ? " is-today" : ""}${day.startMs === soughtDayMs ? " is-sought" : ""}`}
-            onClick={() => { onOpenDay(day.startMs); }} aria-describedby={`${moreId}-day-${String(day.startMs)}`}>
-            {/* Named by what it shows ("Wed 9 Dec Today"), then told what it does. */}
-            <span>{day.label}</span>{" "}{nowMs >= day.startMs && nowMs < day.endMs ? <small>Today</small> : <ArrowRight size={13} aria-hidden="true" />}
-            <span id={`${moreId}-day-${String(day.startMs)}`} hidden>{BOARD_COPY.agenda.openInDayView}</span></button>)}
+            onClick={() => { onOpenDay(day.startMs); }} aria-label={`Open ${day.label} in Day view`}>
+            <span>{day.label}</span>{nowMs >= day.startMs && nowMs < day.endMs ? <small>Today</small> : <ArrowRight size={13} />}</button>)}
         </div>
         {rooms.map((room, roomIndex) => {
           const row = roomIndex + 1;
@@ -130,8 +125,8 @@ export const BoardOverview = memo(function BoardOverview({ rooms, entries, range
               const items = roomCells?.get(day.startMs) ?? NO_ITEMS;
               const bookings = items.filter((item) => item.type === "booking");
               return <div key={day.startMs} className={`diary-overview-cell${day.isWeekend ? " is-weekend" : ""}`}
-              data-diary-day={date} role="group" aria-label={`${room.name}, ${day.label}`}>
-              {items.map((item, position) => {
+              data-diary-day={date} aria-label={`${room.name}, ${day.label}`}>
+              {items.map((item) => {
                 if (item.type === "phase") return <div key={item.entry.id} className="diary-overview-phase">
                   <span>Occupancy footprint</span><strong>{item.entry.name}</strong><small>{item.entry.eventName}</small><time>{item.timeLabel}</time></div>;
                 const { entry, timeLabel, stateLabel } = item;
@@ -144,28 +139,19 @@ export const BoardOverview = memo(function BoardOverview({ rooms, entries, range
                 const stated = statedGuestCount(entry.guestCount);
                 const guests = stated === null ? "" : `${String(stated)} guests`;
                 const detail = [entry.title, timeLabel, stateLabel, client, guests].filter(Boolean).join(" · ");
-                // By the square and the booking's place in it, never by the
-                // booking's id: a list of ids is split at spaces.
-                const moreAboutId = `${moreId}-${String(row)}-${String(col)}-${String(position)}`;
                 return <button type="button" key={entry.id} {...nav(bookingKey(entry.id, day.startMs), row, col, bookings.indexOf(item))}
                   id={item.anchorDayMs === day.startMs ? `diary-block-${entry.id}` : `diary-block-${entry.id}-${String(day.startMs)}`}
                   data-booking-id={entry.id}
                   className={`diary-overview-booking is-${entry.status === "active" ? entry.kind : "exited"}${severity === undefined ? "" : ` has-${severity}`}`}
                   onClick={() => { onOpenBooking(entry); }}
                   onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); onOpenBooking(entry); } }}
-                  title={detail} aria-describedby={moreAboutId}>
-                  {/* Named by the booking, its time, its state and what wants doing,
-                      in that order; for whom, and that it began on an earlier day,
-                      follow as its description. The square around it is named for
-                      its room and day, so neither is said again here. */}
-                  {continuation ? <small className="diary-overview-continuation" aria-hidden="true" data-unspoken>Continues</small> : null}
-                  <strong>{entry.title}</strong>{" "}<time>{timeLabel}</time>{" "}
-                  <span className="diary-overview-meta"><span className="diary-overview-status"><BookingState entry={entry} /></span>{" "}
-                    {age === null ? null : <span className="diary-overview-age">{age}</span>}{" "}
-                    {severity !== undefined ? <span className={`diary-overview-warning is-${severity}`}><AlertTriangle size={12} aria-hidden="true" />{severity === "blocking" ? "Conflict" : "Review"}</span> : null}</span>
-                  <span id={moreAboutId} hidden>
-                    {[client, guests, continuation ? "continues from an earlier day" : "", severity === undefined ? "" : `${severity} conflict`].filter(Boolean).join(", ")}
-                  </span>
+                  title={detail}
+                  aria-label={`${entry.title} — ${stateLabel}, ${timeLabel}, ${room.name}, ${day.label}${client.length > 0 ? `, ${client}` : ""}${guests.length > 0 ? `, ${guests}` : ""}${age === null ? "" : `, ${age}`}${continuation ? ", continues from an earlier day" : ""}${severity === undefined ? "" : `, ${severity} conflict`}`}>
+                  {continuation ? <small className="diary-overview-continuation">Continues</small> : null}
+                  <strong>{entry.title}</strong><time>{timeLabel}</time>
+                  <span className="diary-overview-meta"><span className="diary-overview-status"><BookingState entry={entry} /></span>
+                    {age === null ? null : <span className="diary-overview-age">{age}</span>}
+                    {severity !== undefined ? <span className={`diary-overview-warning is-${severity}`}><AlertTriangle size={12} />{severity === "blocking" ? "Conflict" : "Review"}</span> : null}</span>
                 </button>;
               })}
               {/* Create-in-context (T-619): the obvious gesture on an empty

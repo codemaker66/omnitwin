@@ -1,0 +1,156 @@
+diff --git a/packages/web/src/api/proposals.ts b/packages/web/src/api/proposals.ts
+index 592955a24..02b934fac 100644
+--- a/packages/web/src/api/proposals.ts
++++ b/packages/web/src/api/proposals.ts
+@@ -168,2 +167,0 @@ export const ProposalHistoryEntrySchema = z.object({
+-  /** The person at the venue who made the move; absent from an API before it said. */
+-  changedByName: z.string().nullable().optional(),
+diff --git a/packages/web/src/components/dashboard/ProposalsDesk.tsx b/packages/web/src/components/dashboard/ProposalsDesk.tsx
+index a85e2b76a..31fd787a8 100644
+--- a/packages/web/src/components/dashboard/ProposalsDesk.tsx
++++ b/packages/web/src/components/dashboard/ProposalsDesk.tsx
+@@ -114,4 +114,3 @@ function dueIn(error: unknown): AcceptedDue | null {
+-/** The contract version a refusal names as unsigned (its id and number),
+- *  which the step to archive without the signature names back; null when it
+- *  names none. */
+-function unsignedIn(error: unknown): { readonly id: string; readonly version: number } | null {
++/** The contract version a refusal names as unsigned, which the step to
++ *  archive without the signature names back; null when it names none. */
++function unsignedIn(error: unknown): string | null {
+@@ -120,2 +119 @@ function unsignedIn(error: unknown): { readonly id: string; readonly version: nu
+-  if (!details.success || details.data.contractVersionId === null || details.data.contractVersion === null) return null;
+-  return { id: details.data.contractVersionId, version: details.data.contractVersion };
++  return details.success ? details.data.contractVersionId : null;
+@@ -504,2 +501,0 @@ function PersonalDesk({ proposalId = null, onProposalShown, onOpenDeal, person }
+-  /** The contract version the last press to archive without the signature named. */
+-  const unsignedPressedRef = useRef<string | null>(null);
+@@ -534,3 +529,0 @@ function PersonalDesk({ proposalId = null, onProposalShown, onOpenDeal, person }
+-        // The second step refused for a version prepared since it was
+-        // offered: said, with its number, before it is offered again.
+-        const preparedSince = work === "archive-unsigned" && unsigned !== null && unsigned.id !== unsignedPressedRef.current ? unsigned.version : null;
+@@ -542,2 +535 @@ function PersonalDesk({ proposalId = null, onProposalShown, onOpenDeal, person }
+-          ...(unsigned === null ? {} : { unsignedVersion: unsigned.id }),
+-          ...(preparedSince === null ? {} : { preparedSince }),
++          ...(unsigned === null ? {} : { unsignedVersion: unsigned }),
+@@ -598,7 +590,4 @@ function PersonalDesk({ proposalId = null, onProposalShown, onOpenDeal, person }
+-  const onArchiveUnsigned = (contractVersionId: string): Promise<boolean> => {
+-    unsignedPressedRef.current = contractVersionId;
+-    return attempt("step", "archive-unsigned", async (id) => {
+-      const moved = await archiveProposalUnsigned(id, contractVersionId);
+-      return madeMove(id, moved, "archived");
+-    });
+-  };
++  const onArchiveUnsigned = (contractVersionId: string): Promise<boolean> => attempt("step", "archive-unsigned", async (id) => {
++    const moved = await archiveProposalUnsigned(id, contractVersionId);
++    return madeMove(id, moved, "archived");
++  });
+diff --git a/packages/web/src/components/dashboard/proposals/ContractPanel.tsx b/packages/web/src/components/dashboard/proposals/ContractPanel.tsx
+index 38fa352bf..62e57cc7b 100644
+--- a/packages/web/src/components/dashboard/proposals/ContractPanel.tsx
++++ b/packages/web/src/components/dashboard/proposals/ContractPanel.tsx
+@@ -40,2 +40 @@ export function contractSignatureWords(version: StaffContractVersion, readOnly =
+- * to be signed, with the `readKey` that read was asked under and the versions
+- * it shows signed.
++ * to be signed, with the `readKey` that read was asked under.
+@@ -47 +46 @@ export function ContractPanel({ proposal, readOnly = false, readKey = 0, onDue }
+-  readonly onDue?: (due: "unsigned" | null, read: number, signed: readonly string[]) => void;
++  readonly onDue?: (due: "unsigned" | null, read: number) => void;
+@@ -67,2 +66 @@ export function ContractPanel({ proposal, readOnly = false, readKey = 0, onDue }
+-    onDue(latest !== null && latest.signature === null ? "unsigned" : null, load.read,
+-      load.view.versions.filter((version) => version.signature !== null).map((version) => version.id));
++    onDue(latest !== null && latest.signature === null ? "unsigned" : null, load.read);
+diff --git a/packages/web/src/components/dashboard/proposals/ProposalPanel.tsx b/packages/web/src/components/dashboard/proposals/ProposalPanel.tsx
+index c785a79f4..e05b20320 100644
+--- a/packages/web/src/components/dashboard/proposals/ProposalPanel.tsx
++++ b/packages/web/src/components/dashboard/proposals/ProposalPanel.tsx
+@@ -16 +16 @@ import {
+-  dueStillStanding, historyMoments, latestVersionWords, layoutChoice, layoutFact, linkOpenedSentence, linkVersionWords, notCarriedWords, putAsideWords, recordsShown, savedLayoutWords,
++  dueStillStanding, historyMoments, layoutChoice, layoutFact, linkOpenedSentence, linkVersionWords, notCarriedWords, putAsideWords, recordsShown, savedLayoutWords,
+@@ -66,3 +65,0 @@ export interface ProposalFailure {
+-  /** That version's number when it was prepared since the second step was
+-   *  offered: said before the step is offered again. */
+-  readonly preparedSince?: number;
+@@ -205,2 +202,2 @@ export function ProposalPanel(props: ProposalPanelProps): ReactElement {
+-  const onContractDue = useCallback((due: "unsigned" | null, read: number, signed: readonly string[]): void => {
+-    setContractRead((current) => current?.due === due && current.read === read && current.signed?.join() === signed.join() ? current : { due, read, signed });
++  const onContractDue = useCallback((due: "unsigned" | null, read: number): void => {
++    setContractRead((current) => current?.due === due && current.read === read ? current : { due, read });
+@@ -464 +461 @@ function NextStep({ proposal, shareUrl, working, failure, onMakeLink, onTransiti
+-  const standingDue = failure?.where === "step" && failure.due !== undefined ? dueStillStanding(failure.due, recordsRead, depositRead, contractRead, failure.unsignedVersion) : null;
++  const standingDue = failure?.where === "step" && failure.due !== undefined ? dueStillStanding(failure.due, recordsRead, depositRead, contractRead) : null;
+@@ -605,3 +601,0 @@ function NextStep({ proposal, shareUrl, working, failure, onMakeLink, onTransiti
+-            {unsignedVersion !== null && failure?.preparedSince !== undefined && (
+-              <p className="enq-confirm__error" data-testid="contract-now-latest">{latestVersionWords(failure.preparedSince)}</p>
+-            )}
+diff --git a/packages/web/src/components/dashboard/proposals/proposals-desk-format.ts b/packages/web/src/components/dashboard/proposals/proposals-desk-format.ts
+index 7712d9231..fb07d9053 100644
+--- a/packages/web/src/components/dashboard/proposals/proposals-desk-format.ts
++++ b/packages/web/src/components/dashboard/proposals/proposals-desk-format.ts
+@@ -1 +1 @@
+-import { archivedUnsignedNote, archivedUnsignedVersionIn, occasionLabel, type AcceptedDue, type DepositDue, type PricingType, type ProposalNextVersion, type ProposalVersionPayload } from "@omnitwin/types";
++import { occasionLabel, type AcceptedDue, type DepositDue, type PricingType, type ProposalNextVersion, type ProposalVersionPayload } from "@omnitwin/types";
+@@ -584,8 +584 @@ export function dueSentences(due: AcceptedDue): readonly string[] {
+-/** Said when archiving without the signature was refused for another contract version than the one it named:
+- *  true whoever prepared it, a colleague or the person pressing. */
+-export function latestVersionWords(version: number): string {
+-  return `Contract version ${String(version)} is now the latest.`;
+-}
+-
+-/** What a section below last read is due on it, and under which read of the records. The contract's
+- *  also names the versions it shows signed. */
++/** What a section below last read is due on it, and under which read of the records. */
+@@ -595 +587,0 @@ export interface SectionDue<T> {
+-  readonly signed?: readonly string[];
+@@ -599,10 +591,5 @@ export interface SectionDue<T> {
+- * The reasons that stand after a refusal. Once a section has read again
+- * since the refusal (`since`: the read the refusal asked for), its own reading
+- * is what stands, whatever the refusal said: money still due in other words (a
+- * bank payment on its way after a withdrawal was pressed) or newly due (a
+- * deposit asked for since) is said, and only nothing due takes a reason away.
+- * A section not yet read again leaves the reason as the API gave it.
+- *
+- * The contract's reason goes only when the section shows a signature on the
+- * very version the refusal named (`unsignedVersion`): a latest version the
+- * section cannot show (its stored document unreadable) is still unsigned.
++ * The reasons a refusal gave that still stand. A section that has read again
++ * since the refusal (`since`: the read the refusal asked for) and now finds
++ * something else due, or nothing (a withdrawal, a payment, a signature), takes
++ * its reason away, so no reason stands above a section that says otherwise.
++ * A section not yet read again leaves its reason as the API gave it.
+@@ -615 +601,0 @@ export function dueStillStanding(
+-  unsignedVersion?: string,
+@@ -617,6 +603,6 @@ export function dueStillStanding(
+-  const depositNow = deposit !== null && deposit.read >= since ? deposit.due : due.deposit;
+-  let contractNow = contract !== null && contract.read >= since ? contract.due : due.contract;
+-  if (contractNow === null && due.contract === "unsigned" && unsignedVersion !== undefined && !(contract?.signed ?? []).includes(unsignedVersion)) {
+-    contractNow = "unsigned";
+-  }
+-  return { deposit: depositNow, contract: contractNow };
++  const readOtherwise = <T>(section: SectionDue<T> | null, said: T | null): boolean =>
++    said !== null && section !== null && section.read >= since && section.due !== said;
++  return {
++    deposit: readOtherwise(deposit, due.deposit) ? null : due.deposit,
++    contract: readOtherwise(contract, due.contract) ? null : due.contract,
++  };
+@@ -651,12 +636,0 @@ function historySentence(entry: ProposalHistoryEntry): string {
+-/** The history's own record of an archive made with the contract unsigned,
+- *  told with the person who made it when the API names them. Only a move a
+- *  person made from accepted to archived carries it: the same words on any
+- *  other move are someone's note. */
+-function unsignedArchiveSentence(entry: ProposalHistoryEntry): string | null {
+-  if (entry.fromStatus !== "accepted" || entry.toStatus !== "archived" || entry.changedBy === null || entry.note === null) return null;
+-  const version = archivedUnsignedVersionIn(entry.note);
+-  if (version === null) return null;
+-  const who = entry.changedByName?.trim() ?? "";
+-  return who === "" ? archivedUnsignedNote(version) : `${who} archived it with contract version ${String(version)} unsigned.`;
+-}
+-
+@@ -665 +639 @@ function unsignedArchiveSentence(entry: ProposalHistoryEntry): string | null {
+- *  as its own sentence, with who made it: the API's record, not a note. */
++ *  as its own sentence: the API's record of it, not someone's note. */
+@@ -669,2 +643,3 @@ export function historyMoments(history: readonly ProposalHistoryEntry[], started
+-    const unsigned = unsignedArchiveSentence(entry);
+-    if (unsigned !== null) return { key: `move:${entry.id}`, at: entry.createdAt, sentence: unsigned, quote: null };
++    if (entry.toStatus === "archived" && note === "Archived with the contract unsigned.") {
++      return { key: `move:${entry.id}`, at: entry.createdAt, sentence: "Archived with the contract unsigned.", quote: null };
++    }
