@@ -3225,8 +3225,9 @@ describe("EventDayOpsPage", () => {
   // server refuses it for a reason that can never change. An expired session
   // is no such reason, nor a refusal of the person signed in now (on a shared
   // tablet the row may be another's), nor this page's own schema refusing a
-  // row that another version of the page may send. Pressed live, what this
-  // page's schema refuses is said at once and never queued.
+  // row that another version of the page may send, nor an API from before
+  // staff's own words refusing them. Pressed live, what this page's schema
+  // refuses is said at once and never queued.
   describe("a queued change is dropped only by a refusal that can never change", () => {
     /** The device's real queue behind the module's mocks, and the store it
      *  keeps its rows in (for a row only another version of the page writes). */
