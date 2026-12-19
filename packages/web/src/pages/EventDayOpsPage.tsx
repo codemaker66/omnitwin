@@ -224,17 +224,19 @@ function isRetriableError(err: unknown): boolean {
 }
 
 /** An API that does not yet take staff's own words on the way in refuses them
- *  in an issue's detail with the public-wording rule: a 400 naming the detail
- *  with the rule's own (custom) issue, which no other check on the detail
- *  raises. A page that takes them meets one while the web runs minutes ahead
- *  of the API in a release, or after that API step is rolled back; the row
- *  waits for the API that takes them. */
+ *  in an issue's detail or a task's note with the public-wording rule: a 400
+ *  naming that field with the rule's own (custom) issue, which no other check
+ *  on either field raises. A page that takes them meets one while the web runs
+ *  minutes ahead of the API in a release, or after that API step is rolled
+ *  back; the row waits for the API that takes them. Only that answer: any
+ *  other refusal, of those fields (too long, say) or of another field (an
+ *  escalation note keeps the rule), can never change, and the row goes. */
 function refusedStaffWords(err: unknown): boolean {
   if (!(err instanceof ApiError) || err.status !== 400 || err.code !== "VALIDATION_ERROR") return false;
   const issues: unknown = err.details;
   return Array.isArray(issues) && issues.some((issue: unknown) => typeof issue === "object" && issue !== null
     && "code" in issue && issue.code === "custom"
-    && "path" in issue && Array.isArray(issue.path) && issue.path[0] === "detail");
+    && "path" in issue && Array.isArray(issue.path) && (issue.path[0] === "detail" || issue.path[0] === "note"));
 }
 
 /** Whether a queued change keeps its row after this failure: always, unless

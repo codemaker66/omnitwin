@@ -3587,6 +3587,26 @@ describe("EventDayOpsPage", () => {
       expect(screen.getByText("Synced")).toBeTruthy();
     });
 
+    // The web can go live minutes before the API that takes staff's own words.
+    it("says at once that the API refused an issue's words, keeps what was typed, and queues nothing", async () => {
+      mockCreateEventDayIssue.mockRejectedValue(new ApiError(400, "Validation failed", "VALIDATION_ERROR", [
+        { code: "custom", path: ["detail"], message: "Unsafe public/client claim phrase \"fire approved\" is not allowed." },
+      ]));
+      mockGetEventDayOpsBoard.mockResolvedValue(boardFixture());
+      renderPage();
+      await screen.findByText("Issue report");
+      fireEvent.change(screen.getByLabelText("Title"), { target: { value: staffWordsIssue.title } });
+      fireEvent.change(screen.getByLabelText("Detail"), { target: { value: staffWordsIssue.detail } });
+      fireEvent.click(screen.getByRole("button", { name: "Log issue" }));
+
+      expect(await screen.findByText("Issue could not be logged. Check the wording and try again.")).toBeTruthy();
+      expect(mockCreateEventDayIssue).toHaveBeenCalledTimes(1);
+      expect(screen.queryByText("Issue saved on this device and will sync when the connection returns.")).toBeNull();
+      expect(mockEnqueueEventDayIssueCreate).not.toHaveBeenCalled();
+      expect(screen.getByLabelText("Title")).toHaveProperty("value", staffWordsIssue.title);
+      expect(screen.getByLabelText("Detail")).toHaveProperty("value", staffWordsIssue.detail);
+    });
+
     // This case asserted that such a row waits: in this second step it goes.
     it("sends an issue in staff's own words that an earlier page kept on the device, and acks it", async () => {
       // Queued by a page that took the browser's own refusal of these words
@@ -4030,6 +4050,49 @@ describe("EventDayOpsPage", () => {
         } finally {
           vi.unstubAllGlobals();
         }
+      });
+
+      // Only the refusal of staff's own words waits: any other refusal can
+      // never change, and kept it would wait on the tablet for good.
+      it.each([
+        ["a detail too long", { code: "too_big", path: ["detail"], message: "Too big: expected string to have <=4000 characters" }],
+        ["an escalation note the public-wording rule refuses", { code: "custom", path: ["escalationNote"], message: "Unsafe public/client claim phrase \"certified safe\" is not allowed." }],
+      ])("lets go of a queued issue the API refuses for good: %s", async (_why, refusal) => {
+        const queue = await deviceQueue();
+        await queue.enqueueIssueCreate(EVENT_ID, queuedIssue);
+        mockCreateEventDayIssue.mockRejectedValue(new ApiError(400, "Validation failed", "VALIDATION_ERROR", [refusal]));
+        mockGetEventDayOpsBoard.mockResolvedValue(boardFixture());
+        renderPage();
+        await screen.findByText("Issue report");
+
+        await comeBackOnline();
+        expect(mockCreateEventDayIssue).toHaveBeenCalledTimes(1);
+        expect(await queue.list()).toEqual([]);
+        expect(screen.queryByText(/pending sync/u)).toBeNull();
+      });
+
+      // A task's note is staff's own words too. No screen sends one yet; a row
+      // that holds one waits as a report does.
+      it("keeps a queued task status whose note in staff's own words the API refuses, and sends it once the API takes it", async () => {
+        const queue = await deviceQueue();
+        const note = "Drapes not fire approved yet; waiting on the supplier.";
+        await queue.enqueueTaskStatus(TASK_ID, { status: "blocked", idempotencyKey: "blocked-with-a-note", note });
+        mockUpdateOpsTaskStatus.mockRejectedValue(new ApiError(400, "Validation failed", "VALIDATION_ERROR", [
+          { code: "custom", path: ["note"], message: "Unsafe public/client claim phrase \"fire approved\" is not allowed." },
+        ]));
+        mockGetEventDayOpsBoard.mockResolvedValue(boardFixture());
+        renderPage();
+        await screen.findByText("Issue report");
+
+        await comeBackOnline();
+        expect(mockUpdateOpsTaskStatus).toHaveBeenCalledTimes(1);
+        expect((await queue.list()).map((op) => op.kind)).toEqual(["task_status"]);
+        expect(screen.getByText("1 pending sync")).toBeTruthy();
+
+        mockUpdateOpsTaskStatus.mockResolvedValue(task("blocked"));
+        await comeBackOnline();
+        expect(mockUpdateOpsTaskStatus).toHaveBeenLastCalledWith(TASK_ID, expect.objectContaining({ note, idempotencyKey: "blocked-with-a-note" }));
+        expect(await queue.list()).toEqual([]);
       });
 
       it("logs an issue pressed live without its id, sent once more as it used to be", async () => {
