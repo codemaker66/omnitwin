@@ -1,0 +1,386 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { act, cleanup, fireEvent, render } from "@testing-library/react";
+import { ObjectNotePanel } from "../ObjectNotePanel.js";
+import { EditorBridge, __resetEditorBridgeMountCountForTests, placedItemToEditor } from "../EditorBridge.js";
+import { createPlacedItem, type PlacedItem } from "../../../lib/placement.js";
+import { getCatalogueItemBySlug } from "../../../lib/catalogue.js";
+import { plannerDraftKeyFor } from "../../../lib/anonymous-planner-draft.js";
+import { editorToBatch, useEditorStore, type EditorObject } from "../../../stores/editor-store.js";
+import { useCockpitStore } from "../../../stores/cockpit-store.js";
+import { useSelectionStore } from "../../../stores/selection-store.js";
+import { useLayoutTimelinePreviewStore } from "../../../stores/layout-timeline-preview-store.js";
+import type { Configuration, PlacedObject } from "../../../api/configurations.js";
+
+// ---------------------------------------------------------------------------
+// Words still in a note or dressing field when the person leaves it some way
+// other than clicking out of it. The note waited 400 ms for its pause and the
+// chair style and centrepiece waited for a blur, so choosing another piece,
+// closing the panel, leaving the planner, stepping back in the browser or
+// hiding or closing the tab could drop them before they reached the layout,
+// and the hallkeeper set the room without them. Each of those ways out now
+// writes them into the layout, through the editor store's own actions, and
+// the save is asked for; as the page goes, the save that goes with it carries
+// them. Only the network is stood in for: the saves are the store's own.
+// ---------------------------------------------------------------------------
+
+vi.mock("../../../api/configurations.js", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../../../api/configurations.js")>(),
+  authBatchSave: vi.fn(),
+  publicBatchSave: vi.fn(),
+  getConfig: vi.fn(),
+}));
+vi.mock("../../../api/action-log.js", () => ({
+  postActionBatch: vi.fn(() => Promise.resolve({ accepted: 0, duplicates: 0 })),
+}));
+
+const configApi = await import("../../../api/configurations.js");
+
+const LAYOUT_ID = "7a1c0e52-3f4b-4d2a-9c61-0b5e8d2f4a10";
+
+function catalogueId(slug: string): string {
+  const item = getCatalogueItemBySlug(slug);
+  if (item === undefined) throw new Error(`Missing catalogue fixture ${slug}`);
+  return item.id;
+}
+
+function DockFixture(): React.ReactElement {
+  const mode = useCockpitStore((state) => state.activeMode);
+  const preview = useLayoutTimelinePreviewStore((state) => state.mode);
+  return <>{mode === "design" && preview === "inactive" && <div id="reference-object-notes" />}<ObjectNotePanel embedded /></>;
+}
+
+/** The planner as EditorPage mounts it: the bridge first, the panel after it. */
+function Planner(): React.ReactElement {
+  return <><EditorBridge /><DockFixture /></>;
+}
+
+function pieceOf(id: string): EditorObject | undefined {
+  return useEditorStore.getState().objects.find((object) => object.id === id);
+}
+
+function noteField(container: HTMLElement): HTMLTextAreaElement {
+  const note = container.querySelector("textarea");
+  if (note === null) throw new Error("Missing note input");
+  return note;
+}
+
+function textInput(container: HTMLElement, placeholderStart: string): HTMLInputElement {
+  const input = container.querySelector<HTMLInputElement>(`input[placeholder^="${placeholderStart}"]`);
+  if (input === null) throw new Error(`Missing input ${placeholderStart}`);
+  return input;
+}
+
+const chairField = (container: HTMLElement): HTMLInputElement => textInput(container, "e.g. Chiavari");
+const centrepieceField = (container: HTMLElement): HTMLInputElement => textInput(container, "e.g. low white");
+
+let visibility: DocumentVisibilityState = "visible";
+
+/** The tab goes out of sight (a phone switching apps, another tab chosen) or comes back. */
+function setVisibility(next: DocumentVisibilityState): void {
+  visibility = next;
+  act(() => { document.dispatchEvent(new Event("visibilitychange")); });
+}
+
+/** The tab closes or reloads. */
+function pageHides(): void {
+  act(() => { window.dispatchEvent(new Event("pagehide")); });
+}
+
+/** Lets a save asked for as the page goes run up to its request (it waits on nothing but promises). */
+async function settle(): Promise<void> {
+  await act(async () => {
+    for (let tick = 0; tick < 20; tick += 1) await Promise.resolve();
+  });
+}
+
+/** A piece as the API sends it back, holding exactly what the editor holds. */
+function wireOf(id: string, object: EditorObject): PlacedObject {
+  const sent = editorToBatch(object);
+  return {
+    id,
+    configurationId: LAYOUT_ID,
+    assetDefinitionId: sent.assetDefinitionId,
+    positionX: String(sent.positionX),
+    positionY: String(sent.positionY),
+    positionZ: String(sent.positionZ),
+    rotationX: String(sent.rotationX),
+    rotationY: String(sent.rotationY),
+    rotationZ: String(sent.rotationZ),
+    scale: String(sent.scale),
+    sortOrder: sent.sortOrder,
+    metadata: sent.metadata ?? null,
+  };
+}
+
+function serverCopy(revision: number, objects: readonly PlacedObject[]): Configuration {
+  return {
+    id: LAYOUT_ID,
+    spaceId: "7a1c0e52-3f4b-4d2a-9c61-0b5e8d2f4b11",
+    venueId: "7a1c0e52-3f4b-4d2a-9c61-0b5e8d2f4b12",
+    userId: null,
+    name: "TEST ONLY layout",
+    isPublicPreview: false,
+    revision,
+    objects: [...objects],
+  };
+}
+
+interface SentSave {
+  /** What the save sent of the first table. */
+  readonly firstTable: Record<string, unknown> | null | undefined;
+  /** Whether it was sent to outlive the page. */
+  readonly keepalive: boolean;
+}
+
+/** Every layout save sent. */
+function savesSent(): SentSave[] {
+  return vi.mocked(configApi.authBatchSave).mock.calls.map(([, objects, , options]) => ({
+    firstTable: objects[0]?.metadata,
+    keepalive: options?.keepalive === true,
+  }));
+}
+
+/** The one layout save sent. */
+function theOneSave(): SentSave {
+  const saves = savesSent();
+  expect(saves).toHaveLength(1);
+  const [only] = saves;
+  if (only === undefined) throw new Error("No save was sent");
+  return only;
+}
+
+let firstTable: PlacedItem;
+let secondTable: PlacedItem;
+
+beforeEach(() => {
+  __resetEditorBridgeMountCountForTests();
+  visibility = "visible";
+  Object.defineProperty(document, "visibilityState", { configurable: true, get: () => visibility });
+  useEditorStore.getState().reset();
+  useCockpitStore.getState().reset();
+  useLayoutTimelinePreviewStore.getState().clear();
+  useSelectionStore.getState().clearSelection();
+  const round = catalogueId("round-table-6ft");
+  firstTable = createPlacedItem(round, 0, 0);
+  secondTable = createPlacedItem(round, 4, 0);
+  const objects = [firstTable, secondTable].map((item) => placedItemToEditor(item, undefined));
+  // An open layout, saved: nothing unsaved until the person types.
+  useEditorStore.setState({
+    objects, baseObjects: objects, isDirty: false, isOnline: true,
+    configId: LAYOUT_ID, configRevision: 1, isPublicPreview: false,
+  });
+  useSelectionStore.getState().select(firstTable.id);
+  // A save on its way stays on its way: the page it was sent from is going.
+  vi.mocked(configApi.authBatchSave).mockReturnValue(new Promise(() => undefined));
+});
+
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+  window.dispatchEvent(new Event("online"));
+  vi.mocked(configApi.authBatchSave).mockReset();
+  useLayoutTimelinePreviewStore.getState().clear();
+  useSelectionStore.getState().clearSelection();
+  useEditorStore.getState().reset();
+});
+
+describe("words in a dressing field when the person moves on without clicking out", () => {
+  it("writes a chair style being typed to its own table when another piece is chosen, and the next table's field shows its own", () => {
+    const { container } = render(<DockFixture />);
+    fireEvent.change(chairField(container), { target: { value: "Gold ballroom" } });
+
+    act(() => { useSelectionStore.getState().select(secondTable.id); });
+    expect(pieceOf(firstTable.id)?.chairStyle).toBe("Gold ballroom");
+    expect(pieceOf(secondTable.id)?.chairStyle).toBeNull();
+    expect(chairField(container).value).toBe("");
+    expect(useEditorStore.getState().isDirty).toBe(true);
+
+    // And back: each table keeps the words typed for it, and no other's.
+    fireEvent.change(chairField(container), { target: { value: "House banquet" } });
+    act(() => { useSelectionStore.getState().select(firstTable.id); });
+    expect(pieceOf(secondTable.id)?.chairStyle).toBe("House banquet");
+    expect(pieceOf(firstTable.id)?.chairStyle).toBe("Gold ballroom");
+    expect(chairField(container).value).toBe("Gold ballroom");
+  });
+
+  it("writes a centrepiece being typed when the selection is cleared and the panel closes", () => {
+    const { container } = render(<DockFixture />);
+    fireEvent.change(centrepieceField(container), { target: { value: "Low white florals" } });
+
+    act(() => { useSelectionStore.getState().clearSelection(); });
+    expect(container.querySelector("input")).toBeNull();
+    expect(pieceOf(firstTable.id)?.centerpiece).toBe("Low white florals");
+  });
+
+  it("writes the dressing being typed when another lens takes the inspector and the panel leaves it", () => {
+    const { container } = render(<DockFixture />);
+    fireEvent.change(chairField(container), { target: { value: "House banquet" } });
+
+    act(() => { useCockpitStore.getState().setMode("flow"); });
+    expect(container.querySelector("input")).toBeNull();
+    expect(pieceOf(firstTable.id)?.chairStyle).toBe("House banquet");
+  });
+});
+
+describe("words in a field when the person leaves the planner inside the app", () => {
+  it("sends the note and the chair style still being typed in the save that goes as the planner unmounts", async () => {
+    const view = render(<Planner />);
+    fireEvent.change(noteField(view.container), { target: { value: "VIP, needs HDMI" } });
+    fireEvent.change(chairField(view.container), { target: { value: "Gold ballroom" } });
+
+    view.unmount();
+    await settle();
+    expect(theOneSave().firstTable).toMatchObject({ notes: "VIP, needs HDMI", chairStyle: "Gold ballroom" });
+  });
+
+  it("writes the note still in its pause when the browser steps back to another page", () => {
+    const { container } = render(<DockFixture />);
+    fireEvent.change(noteField(container), { target: { value: "Top table" } });
+
+    act(() => { window.dispatchEvent(new PopStateEvent("popstate")); });
+    expect(pieceOf(firstTable.id)?.notes).toBe("Top table");
+    expect(useEditorStore.getState().isDirty).toBe(true);
+  });
+});
+
+describe("words in a field when the tab is hidden or closed", () => {
+  it("sends the note still in its 400 ms pause in the save that goes as the tab closes", async () => {
+    vi.useFakeTimers();
+    const { container } = render(<Planner />);
+    fireEvent.change(noteField(container), { target: { value: "Bride's parents" } });
+
+    pageHides();
+    await settle();
+    const save = theOneSave();
+    expect(save.firstTable).toMatchObject({ notes: "Bride's parents" });
+    expect(save.keepalive).toBe(true);
+  });
+
+  it("sends a chair style still in its field in the save that goes as the tab is hidden", async () => {
+    const { container } = render(<Planner />);
+    fireEvent.change(chairField(container), { target: { value: "Chiavari gold" } });
+
+    setVisibility("hidden");
+    await settle();
+    const save = theOneSave();
+    expect(save.firstTable).toMatchObject({ chairStyle: "Chiavari gold" });
+    expect(save.keepalive).toBe(true);
+  });
+
+  it("sends a centrepiece still in its field in the save that goes as the tab closes", async () => {
+    const { container } = render(<Planner />);
+    fireEvent.change(centrepieceField(container), { target: { value: "Candelabra" } });
+
+    pageHides();
+    await settle();
+    const save = theOneSave();
+    expect(save.firstTable).toMatchObject({ centerpiece: "Candelabra" });
+    expect(save.keepalive).toBe(true);
+  });
+
+  it("puts the note in the one save the tab sends as it closes when other work was already unsaved", async () => {
+    // A piece moved a moment ago: the planner's own page-leave save has work
+    // of its own to send, and it listened first. One request carries both.
+    const { container } = render(<Planner />);
+    act(() => {
+      useEditorStore.setState({
+        objects: useEditorStore.getState().objects.map((object) => (object.id === secondTable.id ? { ...object, positionX: object.positionX + 1 } : object)),
+        isDirty: true,
+      });
+    });
+    fireEvent.change(noteField(container), { target: { value: "Speakers' table" } });
+
+    pageHides();
+    await settle();
+    const save = theOneSave();
+    expect(save.firstTable).toMatchObject({ notes: "Speakers' table" });
+    expect(save.keepalive).toBe(true);
+  });
+
+  it("asks for the save itself as the tab closes, so the words go whichever page-leave listener runs first", async () => {
+    // The panel alone, with no planner bridge listening: only the panel's own ask can send them.
+    const { container } = render(<DockFixture />);
+    fireEvent.change(noteField(container), { target: { value: "Gluten-free starter" } });
+
+    pageHides();
+    await settle();
+    const save = theOneSave();
+    expect(save.firstTable).toMatchObject({ notes: "Gluten-free starter" });
+    expect(save.keepalive).toBe(true);
+  });
+
+  it("puts the note in the copy this device keeps as the tab closes, even with a piece held mid-drag", () => {
+    // A guest plan, which this device keeps. While a piece is held, the layout
+    // keeps its copy only when asked (as the page goes) and sends no save: the
+    // note has to be in the layout before the planner's own page-leave
+    // keeping hears the page go.
+    useEditorStore.setState({
+      isPublicPreview: true, notesIncluded: true,
+      spaceId: "7a1c0e52-3f4b-4d2a-9c61-0b5e8d2f4b11", venueId: "7a1c0e52-3f4b-4d2a-9c61-0b5e8d2f4b12",
+    });
+    const key = plannerDraftKeyFor(LAYOUT_ID, null);
+    const { container } = render(<Planner />);
+    const held = useEditorStore.getState().beginHistoryGesture();
+    try {
+      fireEvent.change(noteField(container), { target: { value: "Keep the aisle clear" } });
+
+      pageHides();
+      const kept = window.localStorage.getItem(key);
+      expect(kept).not.toBeNull();
+      const copy = JSON.parse(kept ?? "{}") as { readonly objects?: readonly { readonly id: string; readonly notes?: string }[] };
+      expect(copy.objects?.find((object) => object.id === firstTable.id)?.notes).toBe("Keep the aisle clear");
+    } finally {
+      if (held !== null) useEditorStore.getState().endHistoryGesture(held);
+      window.localStorage.removeItem(key);
+    }
+  });
+
+  it("keeps the note in the layout but sends no request as the tab closes offline, where it could only fail", async () => {
+    vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+    const { container } = render(<Planner />);
+    act(() => { window.dispatchEvent(new Event("offline")); });
+    fireEvent.change(noteField(container), { target: { value: "Nut-free" } });
+
+    pageHides();
+    await settle();
+    expect(pieceOf(firstTable.id)?.notes).toBe("Nut-free");
+    expect(useEditorStore.getState().isDirty).toBe(true);
+    expect(savesSent()).toEqual([]);
+  });
+
+  it("asks for no save of its own as the tab hides when it wrote nothing, even with other work unsaved", async () => {
+    // The panel alone: other work waits for the planner's own save, not the panel's.
+    render(<DockFixture />);
+    act(() => { useEditorStore.setState({ isDirty: true }); });
+
+    setVisibility("hidden");
+    pageHides();
+    await settle();
+    expect(savesSent()).toEqual([]);
+  });
+
+  it("writes nothing and sends nothing when nothing was typed, and nothing over a colleague's newer dressing", async () => {
+    const opened = useEditorStore.getState().objects.map((object) => (object.id === firstTable.id ? { ...object, chairStyle: "Chiavari gold", centerpiece: "Low florals", notes: "Top table" } : object));
+    useEditorStore.setState({ objects: opened, baseObjects: opened });
+    const { container } = render(<Planner />);
+    expect(chairField(container).value).toBe("Chiavari gold");
+
+    // A colleague's save is adopted while the fields sit untouched.
+    const state = useEditorStore.getState();
+    const theirs = state.baseObjects.map((object) => (object.id === firstTable.id ? { ...object, chairStyle: "House banquet", centerpiece: "Candelabra" } : object));
+    act(() => {
+      expect(state.adoptServerConfiguration(serverCopy(2, theirs.map((object) => wireOf(object.id, object)))).status).toBe("adopted");
+    });
+
+    setVisibility("hidden");
+    setVisibility("visible");
+    pageHides();
+    await settle();
+    expect(savesSent()).toEqual([]);
+    expect(useEditorStore.getState().isDirty).toBe(false);
+    expect(pieceOf(firstTable.id)?.chairStyle).toBe("House banquet");
+    expect(pieceOf(firstTable.id)?.centerpiece).toBe("Candelabra");
+    expect(pieceOf(firstTable.id)?.notes).toBe("Top table");
+  });
+});

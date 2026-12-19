@@ -1,0 +1,72 @@
+{
+  "dressing-not-written-on-the-way-out": {
+    "file": "packages/web/src/components/editor/ObjectNotePanel.tsx",
+    "from": "  useEffect(() => writeDrafts, [objectId, writeDrafts]);",
+    "to": "  useEffect(() => undefined, [objectId, writeDrafts]);"
+  },
+  "listens-after-the-bridge": {
+    "file": "packages/web/src/components/editor/ObjectNotePanel.tsx",
+    "from": "    window.addEventListener(\"pagehide\", going, true);",
+    "to": "    window.addEventListener(\"pagehide\", going);"
+  },
+  "no-own-save-ask": {
+    "file": "packages/web/src/components/editor/ObjectNotePanel.tsx",
+    "from": "  if (useEditorStore.getState().isOnline) void flushAutoSave({ keepalive: true });",
+    "to": "  if (useEditorStore.getState().isOnline) void Promise.resolve();"
+  },
+  "hidden-check-inverted": {
+    "file": "packages/web/src/components/editor/ObjectNotePanel.tsx",
+    "from": "      if (document.visibilityState === \"hidden\") going();",
+    "to": "      if (document.visibilityState === \"visible\") going();"
+  },
+  "no-pagehide": {
+    "file": "packages/web/src/components/editor/ObjectNotePanel.tsx",
+    "from": "    window.addEventListener(\"pagehide\", going, true);",
+    "to": "    window.addEventListener(\"pageshow\", going, true);"
+  },
+  "no-history-step": {
+    "file": "packages/web/src/components/editor/ObjectNotePanel.tsx",
+    "from": "    window.addEventListener(\"popstate\", stepped, true);",
+    "to": "    window.addEventListener(\"hashchange\", stepped, true);"
+  },
+  "note-waits-for-its-pause": {
+    "file": "packages/web/src/components/editor/ObjectNotePanel.tsx",
+    "from": "  useWordsKeptAsThePageGoes(flush);",
+    "to": ""
+  },
+  "dressing-not-on-page-leave": {
+    "file": "packages/web/src/components/editor/ObjectNotePanel.tsx",
+    "from": "  useWordsKeptAsThePageGoes(writeDrafts);",
+    "to": ""
+  },
+  "stale-draft-written-back": {
+    "file": "packages/web/src/components/editor/ObjectNotePanel.tsx",
+    "from": "        chair: shown.chair.trim() === previous.chair.trim() ? chair : shown.chair,",
+    "to": "        chair: shown.chair,"
+  },
+  "draft-not-tracked": {
+    "file": "packages/web/src/components/editor/ObjectNotePanel.tsx",
+    "from": "                drafts.current = { ...drafts.current, chair: e.target.value };",
+    "to": ""
+  },
+  "writes-whatever-it-holds": {
+    "file": "packages/web/src/components/editor/ObjectNotePanel.tsx",
+    "from": "    if (chair.trim() !== (piece.chairStyle ?? \"\")) patch.chairStyle = chair;",
+    "to": "    patch.chairStyle = chair;"
+  },
+  "asks-for-work-not-its-own": {
+    "file": "packages/web/src/components/editor/ObjectNotePanel.tsx",
+    "from": "      if (useEditorStore.getState().objects !== before) saveAsThePageGoes();",
+    "to": "      saveAsThePageGoes();"
+  },
+  "sends-while-offline": {
+    "file": "packages/web/src/components/editor/ObjectNotePanel.tsx",
+    "from": "  if (useEditorStore.getState().isOnline) void flushAutoSave({ keepalive: true });",
+    "to": "  void flushAutoSave({ keepalive: true });"
+  },
+  "writes-to-the-piece-now-chosen": {
+    "file": "packages/web/src/components/editor/ObjectNotePanel.tsx",
+    "from": "    const piece = at === null ? undefined : editor.objects.find((object) => object.id === at.objectId);",
+    "to": "    const piece = editor.objects.find((object) => object.id === useSelectionStore.getState().selectedIds.values().next().value);"
+  }
+}

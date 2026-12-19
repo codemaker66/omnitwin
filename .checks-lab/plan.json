@@ -1,0 +1,80 @@
+{
+  "parts": {
+    "1": {
+      "steps": [
+        {
+          "name": "new-cases-on-old-code",
+          "tests": "new.txt",
+          "pkg": "web",
+          "old": {
+            "commit": "120703d46b806cc28994a292d68874dba5f26a59",
+            "paths": [
+              "packages/web/src/components/editor/ObjectNotePanel.tsx"
+            ]
+          },
+          "expect": "fail"
+        },
+        {
+          "name": "new-cases",
+          "tests": "new.txt",
+          "pkg": "web"
+        },
+        {
+          "name": "lint",
+          "dir": "packages/web",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/components/editor/ObjectNotePanel.tsx src/components/editor/__tests__/ObjectNotePanel.leaving.test.tsx"
+        }
+      ]
+    },
+    "2": {
+      "steps": [
+        {
+          "name": "importers",
+          "tests": "importers.txt",
+          "pkg": "web",
+          "workers": 4
+        }
+      ]
+    },
+    "3": {
+      "steps": [
+        {
+          "name": "typecheck",
+          "dir": "packages/web",
+          "run": "node ./node_modules/typescript/bin/tsc --noEmit -p tsconfig.json"
+        }
+      ]
+    },
+    "4": {
+      "steps": [
+        {
+          "name": "under-load",
+          "tests": "new.txt",
+          "pkg": "web",
+          "times": 10,
+          "busy": 3
+        }
+      ],
+      "faults": {
+        "against": "new.txt",
+        "names": [
+          "dressing-not-written-on-the-way-out",
+          "listens-after-the-bridge",
+          "no-own-save-ask",
+          "hidden-check-inverted",
+          "no-pagehide",
+          "no-history-step",
+          "note-waits-for-its-pause",
+          "dressing-not-on-page-leave",
+          "stale-draft-written-back",
+          "draft-not-tracked",
+          "writes-whatever-it-holds",
+          "asks-for-work-not-its-own",
+          "sends-while-offline",
+          "writes-to-the-piece-now-chosen"
+        ],
+        "pkg": "web"
+      }
+    }
+  }
+}
