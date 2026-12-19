@@ -31,6 +31,19 @@ web and the API, and no rollback of one step, leaves a page or an API unable to 
 - Rolled back alone, step two leaves step one, which reads everything step two stores. A report in staff's own words
   queued by step two's board waits on the tablet under step one's board, which refuses those words before sending,
   and goes once step two's board is back.
+- How far back the API can go. Once step two has taken one report whose detail holds a phrase of the rule, do not roll
+  the API back past step one (120703d46). An API from before step one reads every issue of an event with the rule,
+  whatever its status, so one such detail makes that event's board answer 400 for everyone, with nothing in the error
+  log. If the API must go further back, first list every such issue with this read-only query (the rule's own
+  phrases, without its word boundaries, so it may also list a row the rule would pass), and change each detail
+  through `PATCH /events/{event_id}/issues/{id}`. Step one's own query before a rollback reads titles only, and
+  would miss these rows.
+
+  ```sql
+  select id, event_id, status
+  from event_day_issues
+  where detail ~* '(fire approved|certified safe|legally compliant|survey-grade|approved for occupancy|guaranteed accessible|black label|production ready|photoreal digital twin)';
+  ```
 
 ## What it does not do
 
