@@ -6,6 +6,7 @@ src/__tests__/held-note-layout-changes.test.tsx
 src/__tests__/planner-keyboard-owner.test.ts
 src/__tests__/removal-receipts.test.tsx
 src/__tests__/sspp-performance-budget.test.ts
+src/components/__tests__/CameraRig.glide-takeover.test.tsx
 src/components/__tests__/PlacementGhost.pointer.test.tsx
 src/components/__tests__/SelectionSystem.doors.test.tsx
 src/components/editor/__tests__/DoorClearNotice.test.tsx

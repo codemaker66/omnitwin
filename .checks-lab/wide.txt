@@ -32,8 +32,10 @@ src/__tests__/replace-notes-undo.test.tsx
 src/__tests__/route-error-boundary.test.tsx
 src/__tests__/save-error-toast-timeline.test.tsx
 src/__tests__/save-send-panel.test.ts
+src/__tests__/send-after-a-clash.test.tsx
 src/__tests__/sspp-performance-budget.test.ts
 src/components/__tests__/CameraReferenceComposer.test.tsx
+src/components/__tests__/CameraRig.glide-takeover.test.tsx
 src/components/__tests__/ChairCountDialog.test.tsx
 src/components/__tests__/CirculationOverlay.test.tsx
 src/components/__tests__/GhostSet.test.tsx

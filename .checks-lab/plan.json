@@ -7,7 +7,7 @@
      "tests": "own.txt",
      "workers": 4,
      "old": {
-      "commit": "105d0c406788f762e0cb1dc2008cfddfe6008ffe",
+      "commit": "eb49e913889f8d4b1e34540b22a5a287226099c3",
       "paths": [
        "packages/web/src/components/editor/PlacementNotice.css",
        "packages/web/src/components/editor/PlacementNotice.tsx",
@@ -142,7 +142,7 @@
      "name": "case-before",
      "dir": "packages/web",
      "old": {
-      "commit": "105d0c406788f762e0cb1dc2008cfddfe6008ffe",
+      "commit": "eb49e913889f8d4b1e34540b22a5a287226099c3",
       "paths": [
        "packages/web/src/components/editor/PlacementNotice.css",
        "packages/web/src/components/editor/PlacementNotice.tsx",
@@ -227,7 +227,7 @@
     },
     {
      "name": "build-before",
-     "run": "bash .checks-lab/build.sh 105d0c406788f762e0cb1dc2008cfddfe6008ffe \"$RUNNER_TEMP/builds/before\""
+     "run": "bash .checks-lab/build.sh eb49e913889f8d4b1e34540b22a5a287226099c3 \"$RUNNER_TEMP/builds/before\""
     },
     {
      "name": "journeys-before",

@@ -53,6 +53,34 @@ interface MockPlacedObject {
   readonly metadata: null;
 }
 
+/** The planner's own store, as the page's module serves it: enough of it to make a change that has not been saved. */
+interface SendEditorModule {
+  readonly useEditorStore: {
+    getState(): {
+      readonly objects: readonly { readonly id: string }[];
+      beginHistoryGesture(): symbol | null;
+      endHistoryGesture(token: symbol): void;
+      updateObject(id: string, patch: { positionX: number }): void;
+    };
+  };
+}
+
+/** How Send's words stand on the page, measured in one browser task. */
+interface SendWordsStanding {
+  readonly insideTheWindow: boolean;
+  /** What is drawn over the words, by name: nothing should be. */
+  readonly drawnOver: readonly string[];
+  /** What the words lie over that a person presses or reads, by name: nothing should be. */
+  readonly liesOver: readonly string[];
+  readonly overTheButton: boolean;
+  /** The view switch stands a gap above the words: it stepped up by their height and no more. */
+  readonly switchJustAbove: boolean;
+  /** The Send button's own box, in whole pixels. */
+  readonly send: { readonly x: number; readonly y: number; readonly width: number; readonly height: number } | null;
+  readonly pressed: { readonly send: boolean; readonly switches: boolean; readonly retry: boolean; readonly cardKey: boolean };
+  readonly rise: string;
+}
+
 interface MockConfig {
   readonly id: string;
   readonly spaceId: string;
@@ -665,6 +693,136 @@ placedObjectsTest.describe("Editor with placed objects", () => {
 
     await page.getByRole("button", { name: "Send to Events Team" }).click();
     await expect(page.getByTestId("guest-enquiry-form")).toBeVisible({ timeout: 8_000 });
+  });
+
+  // Send's answer when the layout cannot go (T-884). In the desk's corner the words stand over the button, at its
+  // width, and the switch above steps up for them. Under the button is the foot of the window, which is shared: the
+  // planner's own notice of the failed save stands there, and so does the schedule card of a visitor who came by an
+  // event link. Words kept under the button met both at this width. No component case has a layout to show any of
+  // it, so it is held here: nothing is drawn over the words, they lie over nothing a person presses or reads, the
+  // button has not moved, the switch stands just above them, and every control beside them still takes a press, with
+  // the schedule card folded and then open. A second press is then held open: nothing moves while it is tried.
+  placedObjectsTest("a layout that could not be sent says why over the Send button, clear of the view switch, the save notice and the schedule card", async ({ page }) => {
+    await page.setViewportSize({ width: 1100, height: 700 });
+    let saves: "refused" | "held" | "taken" = "refused";
+    let letTheSaveAnswer: () => void = () => undefined;
+    const heldBack = new Promise<void>((answer) => { letTheSaveAnswer = answer; });
+    await page.route(`${API}/public/configurations/${CONFIG_ID}/objects/batch`, async (route) => {
+      if (saves === "refused") { await route.fulfill({ status: 503, json: { error: "The server could not save the layout.", code: "SERVICE_UNAVAILABLE" } }); return; }
+      if (saves === "held") await heldBack;
+      await route.fulfill({ json: { data: { objects: [MOCK_OBJECT], revision: 2 } } });
+    });
+    await page.route(`${API}/public/configurations/${CONFIG_ID}/thumbnail`, (route) => { void route.fulfill({ json: { data: MOCK_CONFIG_WITH_OBJECTS } }); });
+    await openPlacedLayout(page, "?eventId=e2e-event-001");
+    const card = page.getByRole("contentinfo", { name: "Your event schedule" });
+    await expect(card).toBeVisible();
+
+    // A change that has not been saved: the move a drag ends in, made through the planner's own store.
+    await page.evaluate(async () => {
+      const editor = await import("/src/stores/editor-store.ts") as SendEditorModule;
+      const state = editor.useEditorStore.getState();
+      const table = state.objects[0];
+      if (table === undefined) throw new Error("the layout holds no piece to move");
+      const gesture = state.beginHistoryGesture();
+      state.updateObject(table.id, { positionX: 1.5 });
+      if (gesture !== null) editor.useEditorStore.getState().endHistoryGesture(gesture);
+    });
+
+    const panel = page.getByTestId("save-send-panel");
+    const send = panel.getByRole("button", { name: "Send to Events Team" });
+    const said = panel.getByRole("alert");
+    await expect(said).toHaveText("");
+    const sendWas = await send.boundingBox();
+    await send.click();
+    await expect(said).toHaveText("Not sent: your latest changes did not save. Send again to try once more.");
+    await expect(page.getByTestId("guest-enquiry-form")).toHaveCount(0);
+    const notice = page.getByRole("status").filter({ hasText: "Couldn't save" });
+    await expect(notice).toBeVisible();
+    const viewMode = page.getByRole("group", { name: "View mode", exact: true });
+    // The panel over the switch: it is there in the Design lens whether or not a piece is chosen.
+    const inspector = page.locator(".reference-inspector-dock");
+
+    /** Where the words stand, what is on the screen across them, what they lie over, and what beside them still takes a press. */
+    const standing = (): Promise<SendWordsStanding> => said.evaluate((words) => {
+      const box = words.getBoundingClientRect();
+      // Fifteen points: on three lines down the words, at both edges (2 px in), the quarters and the middle.
+      const across = [box.left + 2, box.left + box.width * 0.25, box.left + box.width * 0.5, box.left + box.width * 0.75, box.right - 2];
+      const points = [0.2, 0.5, 0.8].flatMap((down) => across.map((x) => ({ x, y: box.top + box.height * down })));
+      const named = (one: Element): string => one.getAttribute("data-testid") ?? one.getAttribute("aria-label") ?? `${one.tagName.toLowerCase()}.${(one.getAttribute("class") ?? "").slice(0, 40)}`;
+      const drawnOver = points.map(({ x, y }) => document.elementFromPoint(x, y)).filter((one) => one === null || (one !== words && !words.contains(one))).map((one) => (one === null ? "nothing" : named(one)));
+      const read = "button, a[href], input, select, textarea, summary, [role='status'], [role='alert'], [role='group'], [role='contentinfo'], .reference-inspector-dock, .lens-panel, .cockpit-panel, .cockpit-truth, .reference-layer-controls";
+      const liesOver = points.flatMap(({ x, y }) => {
+        const stack = document.elementsFromPoint(x, y);
+        return stack.slice(stack.findIndex((one) => one === words || words.contains(one)) + 1);
+      }).filter((one) => !one.contains(words) && one.closest(read) !== null).map(named);
+      const takesAPress = (one: Element | null): boolean => {
+        if (one === null) return false;
+        const at = one.getBoundingClientRect();
+        const hit = document.elementFromPoint(at.left + at.width / 2, at.top + at.height / 2);
+        return at.width > 0 && at.height > 0 && hit !== null && (hit === one || one.contains(hit));
+      };
+      const button = words.parentElement?.querySelector("button") ?? null;
+      const switches = [...document.querySelectorAll("[role='group'][aria-label='View mode'] button")];
+      const status = [...document.querySelectorAll("[role='status']")].find((one) => (one.textContent ?? "").includes("Couldn't save")) ?? null;
+      const cardKey = document.querySelector("footer[aria-label='Your event schedule'] button[aria-expanded]");
+      const sendBox = button?.getBoundingClientRect() ?? null;
+      const switchFoot = switches.length === 0 ? null : Math.max(...switches.map((one) => one.getBoundingClientRect().bottom));
+      return {
+        insideTheWindow: box.left >= 0 && box.top >= 0 && box.right <= innerWidth && box.bottom <= innerHeight,
+        drawnOver: [...new Set(drawnOver)],
+        liesOver: [...new Set(liesOver)],
+        overTheButton: sendBox !== null && box.bottom <= sendBox.top && Math.abs(box.left - sendBox.left) <= 1 && Math.abs(box.right - sendBox.right) <= 1,
+        // The switch has stepped up by the words' height and no more: it stands a gap above them.
+        switchJustAbove: switchFoot !== null && box.top - switchFoot > 0 && box.top - switchFoot <= 16,
+        send: sendBox === null ? null : { x: Math.round(sendBox.x), y: Math.round(sendBox.y), width: Math.round(sendBox.width), height: Math.round(sendBox.height) },
+        pressed: {
+          send: takesAPress(button),
+          switches: switches.length === 2 && switches.every(takesAPress),
+          retry: takesAPress(status?.querySelector("button") ?? null),
+          cardKey: takesAPress(cardKey),
+        },
+        rise: document.documentElement.style.getPropertyValue("--send-words-rise"),
+      };
+    });
+    const whole = { insideTheWindow: true, drawnOver: [], liesOver: [], overTheButton: true, switchJustAbove: true, pressed: { send: true, switches: true, retry: true, cardKey: true } };
+    if (sendWas === null) throw new Error("The Send button has no box");
+    const whereSendWas = { x: Math.round(sendWas.x), y: Math.round(sendWas.y), width: Math.round(sendWas.width), height: Math.round(sendWas.height) };
+
+    // The schedule card folded, as it opens on a desk. The button is where it was pressed.
+    await expect(card.getByRole("button", { name: "Show event schedule" })).toBeVisible();
+    const folded = await standing();
+    expect(folded).toEqual({ ...whole, send: whereSendWas, rise: expect.stringMatching(/^\d+px$/u) });
+    await expectClearPairs([[said, viewMode], [said, notice], [said, card]], 6);
+    await expectClear(viewMode, inspector, 4);
+
+    // And open: the button and its words stand above the card, as the switch does.
+    await card.getByRole("button", { name: "Show event schedule" }).click();
+    await expect(card.getByRole("button", { name: "Hide event schedule" })).toBeVisible();
+    const open = await standing();
+    expect(open).toEqual({ ...whole, send: { ...whereSendWas, y: open.send?.y }, rise: folded.rise });
+    await expectClearPairs([[said, viewMode], [said, card]], 6);
+    await expectClear(viewMode, inspector, 4);
+
+    // Sent again, as the words ask, with the save's answer held back. The words go with the press; the room made
+    // for them does not, so the switch stays where it is, and the button keeps its foot, while it is tried.
+    const switchWas = await viewMode.boundingBox();
+    saves = "held";
+    await send.click();
+    await expect(send).toHaveAttribute("aria-busy", "true");
+    await expect(said).toHaveText("");
+    expect(await page.evaluate(() => document.documentElement.style.getPropertyValue("--send-words-rise"))).toBe(folded.rise);
+    expect(await viewMode.boundingBox()).toEqual(switchWas);
+    // The button keeps its foot. It is a little taller while it shows that it is working, and grows upward.
+    const sendNow = await send.boundingBox();
+    if (sendNow === null || open.send === null) throw new Error("The Send button has no box");
+    expect(Math.abs(sendNow.y + sendNow.height - (open.send.y + open.send.height))).toBeLessThanOrEqual(1.5);
+
+    // Once the save gets through, the press sends: the form opens, and the switch steps back down.
+    saves = "taken";
+    letTheSaveAnswer();
+    await expect(page.getByTestId("guest-enquiry-form")).toBeVisible({ timeout: 8_000 });
+    await expect(said).toHaveText("");
+    expect(await page.evaluate(() => document.documentElement.style.getPropertyValue("--send-words-rise"))).toBe("");
   });
 
   placedObjectsTest("submitting the enquiry with a valid email shows the success state", async ({ page }) => {
