@@ -2,8 +2,9 @@
 // another table chosen straight from the chair style field, then the first table chosen again. At 1366 by 641 with a
 // mouse (tables chosen in the list), and at 390 by 844 with a finger (tables chosen by a tap in the room).
 import { photograph, roundsOfTen, PLAN } from "./frames-lib.mjs";
-import { DEVICES } from "./qol-lib.mjs";
 
+// The shared library has one name in the lane and another beside this file.
+const { DEVICES } = await import("./planner-lib.mjs").catch(() => import("./qol-lib.mjs"));
 DEVICES["phone-390"] = { ...DEVICES.phone, viewport: { width: 390, height: 844 } };
 const NOTE = "One guest uses a wheelchair: leave the seat nearest the door free, and keep the aisle clear.";
 const CHAIR = "Chiavari gold, ivory pads";
