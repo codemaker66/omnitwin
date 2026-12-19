@@ -140,6 +140,63 @@ describe("SaveSendPanel", () => {
     expect(rise()).toBe("");
   });
 
+  // The desk's corner stands in a planner that shows its save notice, which is what settles a clash.
+  it("points to the save notice when a clash stopped it", async () => {
+    mocks.prepare.mockImplementationOnce(() => {
+      useEditorStore.setState({
+        saveConflict: { expectedRevision: 2, currentRevision: 3, message: "Layout changed on the server. Reload before saving again.", changedBy: null, changedAt: null, byYou: false, theirChange: null },
+        saveError: "This layout changed in another tab. Reload the server copy before saving again.", saveErrorCode: "REVISION_CONFLICT",
+      });
+      return Promise.resolve(false);
+    });
+    render(<SaveSendPanel embedded />);
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Send to Events Team" })); await Promise.resolve(); });
+    expect(screen.getByRole("alert").textContent).toBe("Not sent: this layout was changed in another tab. Use the save notice first, then send again.");
+  });
+
+  it("measures the room again when the words wrap again, as the window changes the column's width", async () => {
+    const rise = (): string => document.documentElement.style.getPropertyValue("--send-words-rise");
+    const watching: (() => void)[] = [];
+    vi.stubGlobal("ResizeObserver", class {
+      constructor(heard: () => void) { watching.push(heard); }
+      observe(): void { return undefined; }
+      disconnect(): void { return undefined; }
+    });
+    try {
+      mocks.prepare.mockImplementationOnce(() => {
+        useEditorStore.setState({ saveError: "Request failed (HTTP 503)." });
+        return Promise.resolve(false);
+      });
+      render(<SaveSendPanel embedded />);
+      await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Send to Events Team" })); await Promise.resolve(); });
+      expect(rise()).toBe("16px");
+
+      // Three lines where there was one.
+      Object.defineProperty(screen.getByRole("alert"), "offsetHeight", { configurable: true, value: 54 });
+      act(() => { for (const heard of watching) heard(); });
+      expect(rise()).toBe("70px");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  // The 2D plan's panel floats, with no corner of the desk around it: the words go under its button and ask the
+  // stylesheet for no room.
+  it("says it under the button in the 2D plan's floating panel, and asks for no room there", async () => {
+    mocks.prepare.mockImplementationOnce(() => {
+      useEditorStore.setState({ saveError: "Request failed (HTTP 503)." });
+      return Promise.resolve(false);
+    });
+    render(<SaveSendPanel />);
+    const button = screen.getByRole("button", { name: "Send to Events Team" });
+    await act(async () => { fireEvent.click(button); await Promise.resolve(); });
+
+    const said = screen.getByRole("alert");
+    expect(said.textContent).toBe("Not sent: your latest changes did not save. Send again to try once more.");
+    expect(button.compareDocumentPosition(said) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
+    expect(document.documentElement.style.getPropertyValue("--send-words-rise")).toBe("");
+  });
+
   it("is not offered before anything is placed", () => {
     useEditorStore.setState({ objects: [] });
     render(<SaveSendPanel embedded />);

@@ -14,6 +14,7 @@ src/__tests__/blueprint-from-store.test.tsx
 src/__tests__/gangway-review-room.test.tsx
 src/__tests__/public-copy-sweep.test.ts
 src/__tests__/save-send-panel.test.ts
+src/__tests__/send-after-a-clash.test.tsx
 src/__tests__/timeline-preview-action-isolation.test.tsx
 src/components/editor/__tests__/GuestEnquiryModal.test.tsx
 src/components/editor/__tests__/MobilePlannerTopBar.test.tsx

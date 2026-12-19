@@ -7,7 +7,7 @@
      "tests": "own.txt",
      "workers": 4,
      "old": {
-      "commit": "6b4702e4e75b83a1457f4a452848913b7d04629b",
+      "commit": "ae619ccb8346810f66390c183d61a49a3d885d21",
       "paths": [
        "packages/web/src/components/editor/MobilePlannerTopBar.tsx",
        "packages/web/src/components/editor/SaveSendPanel.tsx",
@@ -32,7 +32,7 @@
     {
      "name": "eslint",
      "dir": "packages/web",
-     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js e2e/public-config-flow.spec.ts src/__tests__/save-send-panel.test.ts src/components/editor/MobilePlannerTopBar.tsx src/components/editor/SaveSendPanel.tsx src/components/editor/__tests__/MobilePlannerTopBar.test.tsx src/components/editor/__tests__/SaveSendPanel.test.tsx src/components/editor/__tests__/use-send-press.test.ts src/components/editor/use-send-press.ts src/components/planner-hud/HudSheets.tsx src/components/planner-hud/__tests__/send-sheet.test.tsx"
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js e2e/public-config-flow.spec.ts src/__tests__/save-send-panel.test.ts src/__tests__/send-after-a-clash.test.tsx src/components/editor/MobilePlannerTopBar.tsx src/components/editor/SaveSendPanel.tsx src/components/editor/__tests__/MobilePlannerTopBar.test.tsx src/components/editor/__tests__/SaveSendPanel.test.tsx src/components/editor/__tests__/use-send-press.test.ts src/components/editor/use-send-press.ts src/components/planner-hud/HudSheets.tsx src/components/planner-hud/__tests__/send-sheet.test.tsx"
     },
     {
      "name": "web-typecheck",
@@ -134,7 +134,7 @@
      "name": "case-before",
      "dir": "packages/web",
      "old": {
-      "commit": "6b4702e4e75b83a1457f4a452848913b7d04629b",
+      "commit": "ae619ccb8346810f66390c183d61a49a3d885d21",
       "paths": [
        "packages/web/src/components/editor/MobilePlannerTopBar.tsx",
        "packages/web/src/components/editor/SaveSendPanel.tsx",
@@ -191,6 +191,13 @@
      "preview-words-outlast-the-preview",
      "two-presses-at-once",
      "one-press-and-no-more",
+     "save-notice-pointed-to-where-none-is-shown",
+     "save-notice-pointed-to-after-it-is-put-away",
+     "save-notice-never-pointed-to",
+     "words-kept-from-the-press",
+     "held-notes-piece-not-named",
+     "desk-not-said-to-stand-in-the-planner",
+     "phone-not-said-to-stand-in-the-planner",
      "desk-says-nothing",
      "desk-region-put-in-with-its-words",
      "desk-words-after-the-button",
@@ -231,7 +238,7 @@
     },
     {
      "name": "build-before",
-     "run": "bash .checks-lab/build.sh 6b4702e4e75b83a1457f4a452848913b7d04629b \"$RUNNER_TEMP/builds/before\""
+     "run": "bash .checks-lab/build.sh ae619ccb8346810f66390c183d61a49a3d885d21 \"$RUNNER_TEMP/builds/before\""
     },
     {
      "name": "journeys-before",

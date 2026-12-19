@@ -162,6 +162,25 @@ describe("the Send sheet", () => {
     act(() => { useEditorStore.setState({ saveError: null }); });
   });
 
+  // The heads-up chrome shows a guest no save notice, so nothing the sheet could advise about a clash would work:
+  // it says what is true and no more.
+  it("says a clash without advising what cannot be done from here", async () => {
+    const refused = pendingSave();
+    const sheet = openSend();
+    fireEvent.click(within(sheet).getByRole("button", { name: "Continue" }));
+    act(() => {
+      useEditorStore.setState({
+        saveConflict: { expectedRevision: 2, currentRevision: 3, message: "Layout changed on the server. Reload before saving again.", changedBy: null, changedAt: null, byYou: false, theirChange: null },
+        saveError: "This layout changed in another tab. Reload the server copy before saving again.", saveErrorCode: "REVISION_CONFLICT",
+      });
+    });
+    await refused.settle(false);
+    const said = within(sheet).getByRole("alert").textContent;
+    expect(said).toBe("Not sent: this layout was changed in another tab, and cannot be sent until that is settled.");
+    expect(said).not.toMatch(/reload|send again|notice/iu);
+    act(() => { useEditorStore.setState({ saveConflict: null, saveError: null, saveErrorCode: null }); });
+  });
+
   it("asks for nothing when another layout has been opened while the first was saving", async () => {
     const save = pendingSave();
     const sheet = openSend();

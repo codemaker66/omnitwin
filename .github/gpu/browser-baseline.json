@@ -1098,6 +1098,20 @@
       ],
       "expectedStatus": "passed",
       "limits": "This is reviewed inventory admission, not execution evidence. These cases were absent from sourceRunId, sourceReports and the earlier admissions. They run at one phone size against a stand-in API, the list's case in a plain room, so they prove where the notices stand and that the list scrolls there; they do not prove the same on a tablet, nor with a timeline open at the foot of the screen, where the column still reaches under the top bar, nor what a real finger, Safari or a pen does; every current case still requires execution in the hosted browser gate. The listing was made by the gate's own command at sourceCommit on a hosted runner; its bytes carry the checkout's absolute paths and the listing's start time, so a re-listing reproduces this identity, not this hash."
+    },
+    {
+      "date": "2026-12-19",
+      "reason": "A browser that refuses the site its storage, as one set to block site data does, opened every layout to the error screen, and a drawing on the floor was lost when the 3D view left the page (T-901). One case holds both in a browser, in a describe of its own that opens the planner once, refusing storage from the start: with both of the site's storages refused, a layout opens with the room drawn, a stroke is drawn, the 2D plan is opened and closed, the Draw tools' Undo still has the stroke, and the Draw tools say the drawing is kept in this tab until it closes.",
+      "sourceCommit": "d463cdf144b72dea5633f56b06b30c2a4a9e4133",
+      "sourceFile": "packages/web/e2e/editor.spec.ts",
+      "sourceFileGitBlobSha256": "3b1dffb301155c0952c54a0d1b5bc2574b31fb59c6f7df2d51a5cb0206b9fe3c",
+      "inventoryCommand": "pnpm --filter @omnitwin/web exec playwright test --list --update-snapshots=none --reporter=json",
+      "inventorySha256": "226723b0c562f9009732c6f2e2499c7d473c175bfac256821c619cc3a4fea093",
+      "caseIds": [
+        "d2f56d7d370f0ba02e91-fb2aedfcfa8e83bc9c9d"
+      ],
+      "expectedStatus": "passed",
+      "limits": "This is reviewed inventory admission, not execution evidence. This case was absent from sourceRunId, sourceReports and the earlier admissions. It refuses storage by making the page's own storage getters throw against a stand-in API on the test's own machine, so it proves that the planner opens and keeps one stroke through the 2D plan and back there; it does not prove a full storage, which unit cases hold, nor every browser's own refusal, nor the other shells that keep drawings; every current case still requires execution in the hosted browser gate. The listing was made by the gate's own command at sourceCommit on a hosted runner; its bytes carry the checkout's absolute paths and the listing's start time, so a re-listing reproduces this identity, not this hash."
     }
   ],
   "cases": [
@@ -6063,6 +6077,17 @@
         "editor-mobile-shell.spec.ts",
         "Small phone canvas placement",
         "as a phone's own browser answers"
+      ],
+      "project": "chromium",
+      "expectedStatus": "passed"
+    },
+    {
+      "id": "d2f56d7d370f0ba02e91-fb2aedfcfa8e83bc9c9d",
+      "file": "editor.spec.ts",
+      "title": "a browser that refuses the site its storage opens the layout, and a drawing stays through the 2D plan and back",
+      "suitePath": [
+        "editor.spec.ts",
+        "A browser that refuses the site its storage"
       ],
       "project": "chromium",
       "expectedStatus": "passed"

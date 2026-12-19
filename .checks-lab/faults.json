@@ -1,7 +1,7 @@
 {
  "failure-answered-with-silence": {
   "file": "packages/web/src/components/editor/use-send-press.ts",
-  "from": "      else if (send.stop !== null && send.because !== null) setStopped({ session, stop: send.stop, because: send.because });\n",
+  "from": "      else if (send.stop !== null) setStopped({ session, stop: send.stop });\n",
   "to": ""
  },
  "form-not-opened": {
@@ -31,13 +31,13 @@
  },
  "said-of-the-next-layout": {
   "file": "packages/web/src/components/editor/use-send-press.ts",
-  "from": "    && isCurrentEditorSession(stopped.session) && stillStands(",
-  "to": "    && stillStands("
+  "from": "    if (stopped === null || !isCurrentEditorSession(stopped.session) || !stillStands(stopped.stop, state, previewShowing)) return null;",
+  "to": "    if (stopped === null || !stillStands(stopped.stop, state, previewShowing)) return null;"
  },
  "the-layouts-name-taken-for-the-session": {
   "file": "packages/web/src/components/editor/use-send-press.ts",
-  "from": "    && isCurrentEditorSession(stopped.session) && stillStands(",
-  "to": "    && stopped.session.configId === state.configId && stillStands("
+  "from": "    if (stopped === null || !isCurrentEditorSession(stopped.session) || !stillStands(stopped.stop, state, previewShowing)) return null;",
+  "to": "    if (stopped === null || stopped.session.configId !== state.configId || !stillStands(stopped.stop, state, previewShowing)) return null;"
  },
  "opens-after-its-button-has-gone": {
   "file": "packages/web/src/components/editor/use-send-press.ts",
@@ -51,22 +51,22 @@
  },
  "a-throw-called-a-save-on-its-way": {
   "file": "packages/web/src/components/editor/use-send-press.ts",
-  "from": "  return threw ? \"threw\" : \"unsaved\";",
-  "to": "  return \"unsaved\";"
+  "from": " ?? (threw ? \"threw\" : \"unsaved\");",
+  "to": " ?? \"unsaved\";"
  },
  "clash-put-before-offline": {
   "file": "packages/web/src/components/editor/use-send-press.ts",
-  "from": "  if (isLayoutTimelineMutationLocked()) return \"preview\";\n  // The browser's own answer as well: a save can fail before the page has heard that it is offline.\n  if (!state.isOnline || !browserSaysOnline()) return \"offline\";\n  if (state.saveConflict !== null) return \"clash\";\n",
-  "to": "  if (isLayoutTimelineMutationLocked()) return \"preview\";\n  if (state.saveConflict !== null) return \"clash\";\n  if (!state.isOnline || !browserSaysOnline()) return \"offline\";\n"
+  "from": "  if (previewShowing) return \"preview\";\n  // The browser's own answer as well: a save can fail before the page has heard that it is offline.\n  if (!state.isOnline || !browserSaysOnline()) return \"offline\";\n  if (state.saveConflict !== null) return \"clash\";\n",
+  "to": "  if (previewShowing) return \"preview\";\n  if (state.saveConflict !== null) return \"clash\";\n  if (!state.isOnline || !browserSaysOnline()) return \"offline\";\n"
  },
  "preview-not-put-first": {
   "file": "packages/web/src/components/editor/use-send-press.ts",
-  "from": "  if (isLayoutTimelineMutationLocked()) return \"preview\";\n  // The browser's own answer as well: a save can fail before the page has heard that it is offline.\n  if (!state.isOnline || !browserSaysOnline()) return \"offline\";\n  if (state.saveConflict !== null) return \"clash\";\n",
-  "to": "  if (!state.isOnline || !browserSaysOnline()) return \"offline\";\n  if (state.saveConflict !== null) return \"clash\";\n  if (isLayoutTimelineMutationLocked()) return \"preview\";\n"
+  "from": "  if (previewShowing) return \"preview\";\n  // The browser's own answer as well: a save can fail before the page has heard that it is offline.\n  if (!state.isOnline || !browserSaysOnline()) return \"offline\";\n  if (state.saveConflict !== null) return \"clash\";\n",
+  "to": "  if (!state.isOnline || !browserSaysOnline()) return \"offline\";\n  if (state.saveConflict !== null) return \"clash\";\n  if (previewShowing) return \"preview\";\n"
  },
  "preview-not-said": {
   "file": "packages/web/src/components/editor/use-send-press.ts",
-  "from": "  if (isLayoutTimelineMutationLocked()) return \"preview\";\n",
+  "from": "  if (previewShowing) return \"preview\";\n",
   "to": ""
  },
  "browsers-own-word-not-taken": {
@@ -106,7 +106,7 @@
  },
  "said-again-with-no-press": {
   "file": "packages/web/src/components/editor/use-send-press.ts",
-  "from": "  useEffect(() => {\n    if (stopped !== null && !stands) setStopped(null);\n  }, [stands, stopped]);\n",
+  "from": "  useEffect(() => {\n    if (stopped !== null && said === null) setStopped(null);\n  }, [said, stopped]);\n",
   "to": ""
  },
  "failure-forgotten-with-its-notice": {
@@ -143,6 +143,41 @@
   "file": "packages/web/src/components/editor/use-send-press.ts",
   "from": "      going.current = false;\n",
   "to": ""
+ },
+ "save-notice-pointed-to-where-none-is-shown": {
+  "file": "packages/web/src/components/editor/use-send-press.ts",
+  "from": "      return place.saveNotice && state.saveError !== null\n",
+  "to": "      return state.saveError !== null\n"
+ },
+ "save-notice-pointed-to-after-it-is-put-away": {
+  "file": "packages/web/src/components/editor/use-send-press.ts",
+  "from": "      return place.saveNotice && state.saveError !== null\n",
+  "to": "      return place.saveNotice\n"
+ },
+ "save-notice-never-pointed-to": {
+  "file": "packages/web/src/components/editor/use-send-press.ts",
+  "from": "      return place.saveNotice && state.saveError !== null\n",
+  "to": "      return false\n"
+ },
+ "words-kept-from-the-press": {
+  "file": "packages/web/src/components/editor/use-send-press.ts",
+  "from": "    return wordsFor(standsNow(state, previewShowing) ?? stopped.stop, state, { saveNotice });",
+  "to": "    return wordsFor(stopped.stop, state, { saveNotice });"
+ },
+ "held-notes-piece-not-named": {
+  "file": "packages/web/src/components/editor/use-send-press.ts",
+  "from": "      const piece = state.saveErrorCode === NOTE_HELD_CODE ? pieceNamedForRefusedSave(state) : null;",
+  "to": "      const piece = state.saveErrorCode === NOTE_HELD_CODE ? null : pieceNamedForRefusedSave(state);"
+ },
+ "desk-not-said-to-stand-in-the-planner": {
+  "file": "packages/web/src/components/editor/SaveSendPanel.tsx",
+  "from": "useSendPress(() => { setShowEnquiry(true); }, IN_THE_PLANNER);",
+  "to": "useSendPress(() => { setShowEnquiry(true); });"
+ },
+ "phone-not-said-to-stand-in-the-planner": {
+  "file": "packages/web/src/components/editor/MobilePlannerTopBar.tsx",
+  "from": "useSendPress(() => { setShowEnquiry(true); }, IN_THE_PLANNER);",
+  "to": "useSendPress(() => { setShowEnquiry(true); });"
  },
  "desk-says-nothing": {
   "file": "packages/web/src/components/editor/SaveSendPanel.tsx",

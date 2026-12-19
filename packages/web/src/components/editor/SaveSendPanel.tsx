@@ -3,7 +3,7 @@ import { ActivityIndicator } from "../shared/Activity.js";
 import { useEditorStore } from "../../stores/editor-store.js";
 import { GuestEnquiryModal } from "./GuestEnquiryModal.js";
 import { useIsCoarsePointer, useIsNarrowViewport } from "../../hooks/use-media-query.js";
-import { useSendPress } from "./use-send-press.js";
+import { IN_THE_PLANNER, useSendPress } from "./use-send-press.js";
 import { FloatingWidgetFrame, type FloatingWidgetPlacement } from "../shared/FloatingWidgetFrame.js";
 import { useCockpitStore } from "../../stores/cockpit-store.js";
 import { useLayoutTimelinePreviewStore } from "../../stores/layout-timeline-preview-store.js";
@@ -130,7 +130,7 @@ export function SaveSendPanel({
   const cameraInteractionActive = useCockpitStore((state) => state.cameraInteractionActive);
   const timelinePreviewActive = useLayoutTimelinePreviewStore((state) => state.mode !== "inactive");
   const [showEnquiry, setShowEnquiry] = useState(false);
-  const { preparing: flushing, stoppedBy, press } = useSendPress(() => { setShowEnquiry(true); });
+  const { preparing: flushing, stoppedBy, press } = useSendPress(() => { setShowEnquiry(true); }, IN_THE_PLANNER);
 
   if (!hasObjects || configId === null) return null;
   // The guest enquiry (POST /public/enquiries) accepts only a guest's draft. A

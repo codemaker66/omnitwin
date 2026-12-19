@@ -1,9 +1,9 @@
 import { StrictMode } from "react";
 import { act, cleanup, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { useEditorStore, type EditorSaveConflict } from "../../../stores/editor-store.js";
+import { useEditorStore, type EditorObject, type EditorSaveConflict } from "../../../stores/editor-store.js";
 import { useLayoutTimelinePreviewStore } from "../../../stores/layout-timeline-preview-store.js";
-import { readyToSend, useSendPress } from "../use-send-press.js";
+import { IN_THE_PLANNER, readyToSend, useSendPress } from "../use-send-press.js";
 
 // Send saves the layout before it asks for anyone's details. When that save
 // did not go through, the button went back to its first words and nothing said
@@ -29,7 +29,8 @@ const SAYS = {
   preview: "Not sent: leave the preview first, then send again.",
   offlineKept: "Not sent: you are offline. Your changes are kept on this device. Send again when you are back online.",
   offlineNotKept: "Not sent: you are offline. Keep this page open, and send again when you are back online.",
-  clash: "Not sent: this layout was changed in another tab. Reload the page to see that version, then send again.",
+  clashBesideItsNotice: "Not sent: this layout was changed in another tab. Use the save notice first, then send again.",
+  clashWithNoNotice: "Not sent: this layout was changed in another tab, and cannot be sent until that is settled.",
   locked: "Not sent: this layout is locked while the venue reviews it.",
   failed: "Not sent: your latest changes did not save. Send again to try once more.",
   threw: "Not sent: something went wrong on this page. Send again to try once more.",
@@ -81,9 +82,21 @@ describe("readyToSend", () => {
     expect(await readyToSend("plan")).toEqual({ ready: false, stop: "threw", because: SAYS.threw });
   });
 
-  it("names no one for a clash, which the planner cannot know, and says what its own notice says", async () => {
+  // Only the save notice settles a clash. Reloading the page does not: work kept on the device comes back with its
+  // clash, and work that is not kept is lost. So nothing here says to reload.
+  it("names no one for a clash, which the planner cannot know, and points to the save notice in a place that shows one", async () => {
     saveLeaves(CLASHED);
-    expect(await readyToSend("plan")).toEqual({ ready: false, stop: "clash", because: SAYS.clash });
+    expect(await readyToSend("plan", IN_THE_PLANNER)).toEqual({ ready: false, stop: "clash", because: SAYS.clashBesideItsNotice });
+  });
+
+  it.each([
+    ["the heads-up chrome's sheet, which shows a guest no save notice", undefined, CLASHED],
+    ["the planner once its save notice has been put away", IN_THE_PLANNER, { ...CLASHED, saveError: null, saveErrorCode: null }],
+  ])("advises nothing about a clash where nothing it could say would work: %s", async (_where, place, left) => {
+    saveLeaves(left);
+    const send = await readyToSend("plan", place);
+    expect(send).toEqual({ ready: false, stop: "clash", because: SAYS.clashWithNoNotice });
+    expect(SAYS.clashWithNoNotice).not.toMatch(/reload|send again|notice/iu);
   });
 
   // The save line says where the work is only when it knows; so does this.
@@ -118,9 +131,24 @@ describe("readyToSend", () => {
     expect(await readyToSend("plan")).toEqual({ ready: false, stop: "preview", because: SAYS.preview });
   });
 
-  it.each(["NOTE_HELD", "HELD_PIECE_OMITTED"])("says a save refused for a held note in the refusal's own words, and offers no other try (%s)", async (code) => {
-    saveLeaves({ saveError: "Clear the note you wrote on Table 4 before you save.", saveErrorCode: code });
-    expect(await readyToSend("plan")).toEqual({ ready: false, stop: "held-note", because: "Not sent. Clear the note you wrote on Table 4 before you save." });
+  // The API names no piece ("... on that piece"): the planner knows which one the person wrote over, and says so first,
+  // as its save notice does.
+  it("says a save refused over a held note in the API's own words, with the piece named first", async () => {
+    const refusal = "A note on this plan cannot be changed from here, and this save tried to change it. Clear the note you wrote on that piece.";
+    const written: EditorObject = {
+      id: "0a0a0a04-0000-4000-8000-000000000000", assetDefinitionId: "asset", label: "Table 4", notes: "TEST ONLY typed over",
+      positionX: 0, positionY: 0, positionZ: 0, rotationX: 0, rotationY: 0, rotationZ: 0,
+      scale: 1, sortOrder: 0, clothed: false, clothStyle: null, tableSetting: null, chairStyle: null, centerpiece: null, groupId: null,
+    };
+    useEditorStore.setState({ notesIncluded: false, baseObjects: [{ ...written, notes: "", noteHeld: true }], objects: [written] });
+    saveLeaves({ saveError: refusal, saveErrorCode: "NOTE_HELD" });
+    expect(await readyToSend("plan")).toEqual({ ready: false, stop: "held-note", because: `Not sent. Table 4: ${refusal}` });
+  });
+
+  it("says a save refused for leaving out a piece with a held note in the API's own words, which name no piece", async () => {
+    const refusal = "Nothing was saved: this save would remove a piece with a note that cannot be shown here. Reload the page to put it back.";
+    saveLeaves({ saveError: refusal, saveErrorCode: "HELD_PIECE_OMITTED" });
+    expect(await readyToSend("plan")).toEqual({ ready: false, stop: "held-note", because: `Not sent. ${refusal}` });
   });
 
   it("says when the layout is locked while the venue reviews it", async () => {
@@ -214,9 +242,47 @@ describe("useSendPress", () => {
 
   it("lets them go once a clash is settled", async () => {
     const { said } = await pressed(CLASHED);
-    expect(said()).toBe(SAYS.clash);
+    expect(said()).toBe(SAYS.clashWithNoNotice);
     act(() => { useEditorStore.setState({ saveConflict: null, saveError: null, saveErrorCode: null }); });
     expect(said()).toBeNull();
+  });
+
+  // The words are read from the store as it is now, not as it was at the press.
+  it("points to the save notice only while it is showing: once it is put away, the clash is said without it", async () => {
+    const { result } = renderHook(() => useSendPress(() => undefined, IN_THE_PLANNER));
+    saveLeaves(CLASHED);
+    await act(async () => { result.current.press("plan"); await Promise.resolve(); });
+    expect(result.current.stoppedBy).toBe(SAYS.clashBesideItsNotice);
+
+    act(() => { useEditorStore.getState().clearSaveError(); });
+    expect(useEditorStore.getState().saveConflict).not.toBeNull();
+    expect(result.current.stoppedBy).toBe(SAYS.clashWithNoNotice);
+  });
+
+  it("says a clash once a save that had failed meets one, in place of sending again", async () => {
+    const { said } = await pressed(FAILED);
+    expect(said()).toBe(SAYS.failed);
+    act(() => { useEditorStore.setState(CLASHED); });
+    expect(said()).toBe(SAYS.clashWithNoNotice);
+  });
+
+  it("stops saying the changes are kept on this device once they are not", async () => {
+    // As the store keeps a guest's plan; a private plan with nobody signed in has nowhere to keep them.
+    useEditorStore.setState({ spaceId: "room", venueId: "venue", configRevision: 2 });
+    const { said } = await pressed({ isOnline: false, saveError: null });
+    expect(useEditorStore.getState().keptOnDevice).toBe(true);
+    expect(said()).toBe(SAYS.offlineKept);
+
+    act(() => { useEditorStore.setState({ isPublicPreview: false }); });
+    expect(useEditorStore.getState().keptOnDevice).toBe(false);
+    expect(said()).toBe(SAYS.offlineNotKept);
+  });
+
+  it("says a failed save once changes that were only unsaved have been refused", async () => {
+    const { said } = await pressed({});
+    expect(said()).toBe(SAYS.unsaved);
+    act(() => { useEditorStore.setState(FAILED); });
+    expect(said()).toBe(SAYS.failed);
   });
 
   it("keeps them while the changes are still unsaved, though the notice of the failed save has been put away, and lets them go once they are saved", async () => {

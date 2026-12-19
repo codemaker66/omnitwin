@@ -21,6 +21,7 @@ src/__tests__/public-copy-sweep.test.ts
 src/__tests__/route-error-boundary.test.tsx
 src/__tests__/save-error-toast-timeline.test.tsx
 src/__tests__/save-send-panel.test.ts
+src/__tests__/send-after-a-clash.test.tsx
 src/__tests__/sspp-performance-budget.test.ts
 src/__tests__/timeline-preview-action-isolation.test.tsx
 src/components/auth/__tests__/GuardedPagePreload.test.tsx
