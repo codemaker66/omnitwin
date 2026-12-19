@@ -1,0 +1,62 @@
+{
+ "says-nothing": {
+  "file": "packages/web/src/components/editor/use-removal-receipts.ts",
+  "from": "if (label !== \"\") postPlacementNotice(`Removed ${label}`, { undo: true });",
+  "to": "void label;"
+ },
+ "no-undo-beside-it": {
+  "file": "packages/web/src/components/editor/use-removal-receipts.ts",
+  "from": "`Removed ${label}`, { undo: true });",
+  "to": "`Removed ${label}`);"
+ },
+ "says-an-empty-name": {
+  "file": "packages/web/src/components/editor/use-removal-receipts.ts",
+  "from": "if (label !== \"\") postPlacementNotice",
+  "to": "postPlacementNotice"
+ },
+ "goes-on-listening": {
+  "file": "packages/web/src/components/editor/use-removal-receipts.ts",
+  "from": "useEffect(() => subscribeFurnitureRemoved((_ids, label) => {",
+  "to": "useEffect(() => void subscribeFurnitureRemoved((_ids, label) => {"
+ },
+ "page-does-not-say-it": {
+  "file": "packages/web/src/pages/EditorPage.tsx",
+  "from": "  useRemovalReceipts();\n",
+  "to": ""
+ },
+ "deck-removes-with-the-last-step": {
+  "file": "packages/web/src/components/editor/PlannerCommandDeck.tsx",
+  "from": "onClick: () => { removeSelection(); },",
+  "to": "onClick: () => { usePlacementStore.getState().removeItems(selectedIdSet); useSelectionStore.getState().clearSelection(); },"
+ },
+ "bar-removes-with-the-last-step": {
+  "file": "packages/web/src/components/editor/VerticalToolbox.tsx",
+  "from": "    removeSelection();\n    setTool(\"select\");",
+  "to": "    usePlacementStore.getState().removeItems(useSelectionStore.getState().selectedIds);\n    useSelectionStore.getState().clearSelection();\n    setTool(\"select\");"
+ },
+ "undo-beside-every-line": {
+  "file": "packages/web/src/components/editor/PlacementNotice.tsx",
+  "from": "const undoable = notice?.undo === true && lastChange !== null",
+  "to": "const undoable = notice !== null && lastChange !== null"
+ },
+ "undo-stays-after-another-change": {
+  "file": "packages/web/src/components/editor/PlacementNotice.tsx",
+  "from": " && lastChange !== null && lastChange === toldOf.change;",
+  "to": " && lastChange !== null;"
+ },
+ "undo-offered-with-nothing-to-undo": {
+  "file": "packages/web/src/components/editor/PlacementNotice.tsx",
+  "from": "notice?.undo === true && lastChange !== null && lastChange === toldOf.change;",
+  "to": "notice?.undo === true && lastChange === toldOf.change;"
+ },
+ "line-stays-after-its-undo": {
+  "file": "packages/web/src/components/editor/PlacementNotice.tsx",
+  "from": "useEditorStore.getState().undo(); dismiss(notice.id);",
+  "to": "useEditorStore.getState().undo();"
+ },
+ "undo-live-in-a-preview": {
+  "file": "packages/web/src/components/editor/PlacementNotice.tsx",
+  "from": " disabled={previewing}\n",
+  "to": "\n"
+ }
+}

@@ -1,0 +1,3 @@
+src/__tests__/removal-receipts.test.tsx
+src/components/editor/__tests__/PlacementNotice.test.tsx
+src/__tests__/EditorPage.save-notice.test.tsx

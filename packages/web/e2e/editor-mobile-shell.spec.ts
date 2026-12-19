@@ -858,6 +858,71 @@ test.describe("Small phone canvas placement", () => {
       await expect(notice).toHaveCount(0);
     });
 
+    // A table taken away by mistake (T-906). The line that says what went takes no pointer, so that a tap meant for
+    // the room behind it reaches the room; its Undo is the one part of it that does, by the stylesheet alone. On a
+    // phone the planner's own Undo is folded away under More, which is not offered while a piece is chosen.
+    test("a table removed on a phone is told of above the bar, and the Undo beside it takes a press and puts the table back", async ({ page }) => {
+      const saved: (readonly BatchObjectInput[])[] = [];
+      const table: StoredObject = { ...MOCK_OBJECT, id: "e2e-mobile-obj-removed", positionX: "0", positionZ: "0", metadata: { displayLabel: "Table 1" } };
+      await openAsVisitor(page, (objects) => { saved.push(objects); }, { space: PLAIN_ROOM, objects: [table] });
+      await waitForCurtainGone(page);
+
+      // The table is chosen as a finger chooses it: a tap where the camera draws the middle of its top, once the
+      // camera has come to rest (the same place twice, a quarter of a second apart).
+      let tableTop = await drawnAt(page, 0, TABLE_TOP_M, 0);
+      await expect.poll(async () => {
+        const was = tableTop;
+        await page.waitForTimeout(250);
+        tableTop = await drawnAt(page, 0, TABLE_TOP_M, 0);
+        return was !== null && tableTop !== null && Math.hypot(tableTop.x - was.x, tableTop.y - was.y) < 1;
+      }, { message: "the table is in view with nothing over it, and the camera is at rest" }).toBe(true);
+      if (tableTop === null) throw new Error("The table is not in view");
+      await page.touchscreen.tap(tableTop.x, tableTop.y);
+      await expect(page.getByTestId("mobile-object-sheet")).toBeVisible();
+
+      const bar = page.getByTestId("planner-toolbar");
+      await bar.getByRole("button", { name: "Delete", exact: true }).tap();
+      const line = page.getByTestId("placement-notice");
+      await expect(line.locator("span")).toHaveText("Removed Table 1");
+      const undo = line.getByRole("button", { name: "Undo", exact: true });
+      await expect(undo).toBeVisible();
+
+      const stands = await line.evaluate(async (said) => {
+        await Promise.allSettled(said.getAnimations().map((animation) => animation.finished));
+        const box = said.getBoundingClientRect();
+        const key = said.querySelector("button");
+        const keyBox = key?.getBoundingClientRect();
+        // Five points across the key: each must be the key itself, since the line around it lets a pointer through.
+        const onTheKey = keyBox === undefined || key === null ? [] : [0.1, 0.3, 0.5, 0.7, 0.9].map((across) => {
+          const hit = document.elementFromPoint(keyBox.left + keyBox.width * across, keyBox.top + keyBox.height / 2);
+          return hit !== null && (hit === key || key.contains(hit));
+        });
+        const words = said.querySelector("span")?.getBoundingClientRect();
+        const dock = document.querySelector(".mobile-planner-dock")?.getBoundingClientRect();
+        return {
+          insideTheWindow: box.left >= 0 && box.top >= 0 && box.right <= innerWidth && box.bottom <= innerHeight,
+          aboveTheBar: dock !== undefined && box.bottom <= dock.top,
+          keyTakesAPress: onTheKey.length === 5 && onTheKey.every(Boolean),
+          keyIsFingerSized: keyBox !== undefined && keyBox.width >= 44 && keyBox.height >= 44,
+          // The words themselves let a tap through to what is behind them.
+          wordsLetATapThrough: words !== undefined && !said.contains(document.elementFromPoint(words.left + words.width / 2, words.top + words.height / 2)),
+        };
+      });
+      expect(stands).toEqual({ insideTheWindow: true, aboveTheBar: true, keyTakesAPress: true, keyIsFingerSized: true, wordsLetATapThrough: true });
+
+      // The removal is one step of the layout's history, and the key takes that step back: the table is in the
+      // layout again, the line has gone, and what is saved after it holds the table.
+      const pieces = (): Promise<number> => page.evaluate(async () => {
+        const editor = await import("/src/stores/editor-store.ts") as { readonly useEditorStore: { getState(): { readonly objects: readonly unknown[] } } };
+        return editor.useEditorStore.getState().objects.length;
+      });
+      expect(await pieces()).toBe(0);
+      await undo.tap();
+      await expect(line).toHaveCount(0);
+      expect(await pieces()).toBe(1);
+      await expect.poll(() => saved.at(-1)?.length ?? null, { timeout: 12_000, message: "the layout saved after the Undo holds the table" }).toBe(1);
+    });
+
     test("the furniture list scrolls under a finger that lands on a row, and the finger picks nothing up", async ({ page }, testInfo) => {
       const add = await openAsVisitor(page, undefined, { space: PLAIN_ROOM });
       await add.tap();
