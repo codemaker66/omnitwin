@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  BookingChangedSinceSeenSchema,
   TransitionBookingSchema,
   UpdateBookingSchema,
   type BookingChangedSinceSeen,
@@ -187,7 +188,7 @@ describe("what the ribbon says the person saw", () => {
 
   it("a refusal is told by what changed: the room before the hours, a confirmation only when the booking now stands confirmed, and anything else as changed", () => {
     const told = (fields: BookingChangedSinceSeen["fields"], state: "hold" | "ink" | "released" = "hold"): BookingChangedSinceSeen =>
-      ({ fields, booking: { ...BOOKING_ROW, state } } as unknown as BookingChangedSinceSeen);
+      BookingChangedSinceSeenSchema.parse({ fields, booking: { ...BOOKING_ROW, state, kind: state === "released" ? "hold" : state, status: state === "released" ? "released" : "active" } });
     expect(ribbonChange(told(["spaceId", "startsAt", "endsAt"]))).toBe("room");
     expect(ribbonChange(told(["startsAt", "endsAt"]))).toBe("moved");
     expect(ribbonChange(told(["endsAt"]))).toBe("moved");

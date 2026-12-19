@@ -450,7 +450,8 @@ describe("every write the When ribbon makes to the booking says what the person 
     fireEvent.click(screen.getByText("Confirm it"));
     await waitFor(() => { expect(transitionBookingMock).toHaveBeenCalledTimes(1); });
     expect(transitionBookingMock).toHaveBeenCalledWith(HALL_BOOKING, "ink", undefined, undefined, undefined, seenAt(0, 300));
-    expect(TransitionBookingSchema.safeParse({ toState: "ink", seen: transitionBookingMock.mock.calls[0]?.[5] }).success).toBe(true);
+    const seenSent: unknown = transitionBookingMock.mock.calls[0]?.[5];
+    expect(TransitionBookingSchema.safeParse({ toState: "ink", seen: seenSent }).success).toBe(true);
     await waitFor(() => {
       expect(alertText()).toBe("This booking has been moved since you last saw it, so it was not confirmed. The ribbon now shows where it stands: confirm it there if that time is right.");
     });
