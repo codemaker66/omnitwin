@@ -37,10 +37,16 @@ const FOOT_OF_THE_ROOM = ".planner-command-deck, .reference-layer-controls, .roo
 /** The columns at the sides of the desk, drawn over the room: in a narrow window the line stands between them. */
 const SIDES_OF_THE_ROOM = ".reference-left-dock, .reference-inspector-dock, .cockpit-panel, .lens-panel, .cockpit-truth, .reference-view-switch, .reference-handoff-action";
 /**
- * The furniture panel, while it is open: the widest thing drawn over the room, and it can cover the line's middle. The
- * line stands beside it when there is room for it there, and over it, above it, when there is not.
+ * What can be open over the room, wide enough to cover where the line would stand: the furniture panel, and the planner's
+ * tools when More is open on a narrow desk. The line stands beside them when there is room for it there, and over them,
+ * above them, when there is not.
  */
-const FURNITURE_PANEL = "[data-testid='furniture-panel']";
+const OPEN_PANELS = "[data-testid='furniture-panel'], [data-testid='planner-toolbar'].reference-extra-tools";
+/**
+ * The booking-time ribbon, open, stands on the foot of the room as the deck and the view bar do, and the line stands
+ * above it. Open, it hangs from the top of a narrow desk window instead, and the line is not lifted for that.
+ */
+const BOOKING_RIBBON = ".reference-when-ribbon[open]";
 /** What moves the foot of the room while a line stands: the dock opening or folding. */
 const DOCK_AT_THE_FOOT = ".cockpit-bottom";
 /** Between the line and what stands under it, in px. */
@@ -51,6 +57,8 @@ const NARROWEST_LINE = 160;
 const WORTH_MOVING_FOR = 240;
 /** How many frames a line that has gone waits for the planner's bar to settle, before it gives up on handing the keyboard on. */
 const SETTLE_FRAMES = 10;
+/** The longest the keyboard waits to be handed on for a key still held on the line's key, in ms: a held Enter repeats. */
+const HELD_KEY_MS = 1500;
 
 /**
  * Where the keyboard goes when a receipt leaves with the keyboard in use on its Undo (pressed, or the line cleared).
@@ -65,7 +73,25 @@ function afterTheReceipt(mobile: boolean): readonly (HTMLElement | null)[] {
     document.querySelector<HTMLElement>("[data-testid='planner-command-action-undo']"),
     document.querySelector<HTMLElement>("[data-testid='planner-command-action-redo']"),
     document.querySelector<HTMLElement>(`${bar} button[aria-expanded]`),
+    document.querySelector<HTMLElement>(".reference-more-tools"),
   ];
+}
+
+/**
+ * Runs `then` once no key is held: at once when none is, else at the next key release (or, if none comes, after a
+ * while). A key that activated the line's Undo and is still down would repeat on whatever has the keyboard next, the
+ * planner's own Undo or Redo, and take the table away again.
+ */
+function whenNoKeyIsHeld(held: boolean, then: () => void): void {
+  if (!held) { then(); return; }
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const release = (): void => {
+    window.removeEventListener("keyup", release, true);
+    if (timer !== null) clearTimeout(timer);
+    then();
+  };
+  window.addEventListener("keyup", release, true);
+  timer = setTimeout(release, HELD_KEY_MS);
 }
 
 /**
@@ -114,8 +140,8 @@ function UndoBeside({ notice, mobile, disabled }: { readonly notice: number; rea
   const key = useRef<HTMLButtonElement>(null);
   /** A pointer is on the key, and the keyboard is on it. */
   const on = useRef({ pointer: false, keyboard: false });
-  /** A pointer is down on the key; the keyboard is in use on it. */
-  const how = useRef({ pointerDown: false, keyboardInUse: false });
+  /** A pointer is down on the key; the keyboard is in use on it; a key is down on it. */
+  const how = useRef({ pointerDown: false, keyboardInUse: false, keyHeld: false });
   /** The line waits while either is on the key, and has its few seconds again when neither is. */
   const settle = (): void => {
     const store = usePlacementNoticeStore.getState();
@@ -128,17 +154,24 @@ function UndoBeside({ notice, mobile, disabled }: { readonly notice: number; rea
     return () => {
       // With a pointer or the keyboard on it as it goes, no leave or blur will come to start the few seconds again.
       usePlacementNoticeStore.getState().release(notice);
-      if (leaving !== null && leaving === document.activeElement && how.current.keyboardInUse) handKeyboardOn(() => afterTheReceipt(mobile));
+      if (leaving !== null && leaving === document.activeElement && how.current.keyboardInUse) whenNoKeyIsHeld(how.current.keyHeld, () => { handKeyboardOn(() => afterTheReceipt(mobile)); });
     };
   }, [notice, mobile]);
   return (
     <button ref={key} type="button" className="placement-notice__undo" disabled={disabled}
       onPointerEnter={() => { on.current.pointer = true; settle(); }}
       onPointerLeave={() => { on.current.pointer = false; settle(); }}
-      onPointerDown={() => { how.current = { pointerDown: true, keyboardInUse: false }; }}
-      onKeyDown={() => { how.current.keyboardInUse = true; }}
+      onPointerDown={() => { how.current = { pointerDown: true, keyboardInUse: false, keyHeld: false }; }}
+      onKeyDown={() => { how.current.keyboardInUse = true; how.current.keyHeld = true; }}
+      onKeyUp={() => { how.current.keyHeld = false; }}
       onFocus={() => { on.current.keyboard = true; how.current.keyboardInUse = !how.current.pointerDown; settle(); }}
-      onBlur={() => { on.current.keyboard = false; how.current = { pointerDown: false, keyboardInUse: false }; settle(); }}
+      onBlur={() => {
+        // The window losing the keyboard blurs the key too, and gives it back when the person returns: nothing changes.
+        if (!document.hasFocus()) return;
+        on.current.keyboard = false;
+        how.current = { pointerDown: false, keyboardInUse: false, keyHeld: false };
+        settle();
+      }}
       onClick={() => { useEditorStore.getState().undo(); }}>
       Undo
     </button>
@@ -215,7 +248,7 @@ export function PlacementNotice({ mobile = false }: { readonly mobile?: boolean 
       node.style.removeProperty("margin-left");
       node.style.removeProperty("max-width");
       const own = node.getBoundingClientRect();
-      const tops = boxes(FOOT_OF_THE_ROOM).map((box) => box.top);
+      const tops = [...boxes(FOOT_OF_THE_ROOM).map((box) => box.top), ...boxes(BOOKING_RIBBON).filter((box) => box.top > window.innerHeight / 2).map((box) => box.top)];
       const lift = tops.length === 0 ? 0 : Math.max(0, Math.ceil(own.bottom - (Math.min(...tops) - CLEAR_BY)));
       if (lift > 0) node.style.marginBottom = `${String(lift)}px`;
       const middle = (own.left + own.right) / 2;
@@ -241,21 +274,34 @@ export function PlacementNotice({ mobile = false }: { readonly mobile?: boolean 
         else if (side.left >= middle) to = Math.min(to, side.left - CLEAR_BY);
       }
       const stands = stand(from, to);
-      // The furniture panel, open, can lie over where it stands: beside it, if there is room worth moving to, and
-      // if there is none the line stays between the columns, over the panel and above it (PlacementNotice.css).
-      const panelEdges = boxes(FURNITURE_PANEL).filter((box) => inItsBand(box) && box.left < stands.right && box.right > stands.left).map((box) => box.right);
-      if (panelEdges.length === 0) return;
-      const beside = Math.max(from, Math.max(...panelEdges) + CLEAR_BY);
+      // A panel open over the room can lie over where it stands: the line moves to the room beside it that is nearest its
+      // own middle, if there is room worth moving to, and if there is none it stays between the columns, over the
+      // panel and above it (PlacementNotice.css).
+      const panels = boxes(OPEN_PANELS).filter(inItsBand).sort((one, other) => one.left - other.left);
+      if (!panels.some((box) => box.left < stands.right && box.right > stands.left)) return;
       const edge = Math.min(to, window.innerWidth - CLEAR_BY);
-      if (edge - beside < Math.min(own.width, WORTH_MOVING_FOR)) return;
+      const rooms: (readonly [number, number])[] = [];
+      let cursor = Math.max(from, CLEAR_BY);
+      for (const box of panels) {
+        if (box.left - CLEAR_BY > cursor) rooms.push([cursor, Math.min(box.left - CLEAR_BY, edge)]);
+        cursor = Math.max(cursor, box.right + CLEAR_BY);
+      }
+      if (edge > cursor) rooms.push([cursor, edge]);
+      const worth = rooms.filter(([lo, hi]) => hi - lo >= Math.min(own.width, WORTH_MOVING_FOR));
+      const away = ([lo, hi]: readonly [number, number]): number => {
+        const width = Math.min(own.width, hi - lo);
+        return Math.abs(Math.min(Math.max(middle, lo + width / 2), hi - width / 2) - middle);
+      };
+      const nearest = worth.sort((one, other) => away(one) - away(other))[0];
+      if (nearest === undefined) return;
       node.style.removeProperty("max-width");
       node.style.removeProperty("margin-left");
-      stand(beside, edge);
+      stand(nearest[0], nearest[1]);
     };
     place();
     window.addEventListener("resize", place);
     const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(place);
-    for (const one of document.querySelectorAll(`${FOOT_OF_THE_ROOM}, ${DOCK_AT_THE_FOOT}, ${FURNITURE_PANEL}`)) observer?.observe(one);
+    for (const one of document.querySelectorAll(`${FOOT_OF_THE_ROOM}, ${DOCK_AT_THE_FOOT}, ${OPEN_PANELS}, ${BOOKING_RIBBON}`)) observer?.observe(one);
     return () => {
       window.removeEventListener("resize", place);
       observer?.disconnect();

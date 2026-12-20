@@ -265,8 +265,90 @@ describe.each([
     changeWithItsReceipt("a2");
     pointerOnKey();
     fireEvent.keyDown(itsUndo(), { key: "Enter" });
+    fireEvent.keyUp(itsUndo(), { key: "Enter" });
     await act(async () => { fireEvent.click(itsUndo()); await Promise.resolve(); });
     expect(document.activeElement).toBe(screen.getByTestId("planner-command-action-undo"));
+  });
+
+  // Enter presses at the key's down and repeats while it is held; Space presses at its release. A key still held when
+  // the keyboard is handed on would repeat on the planner's Undo or Redo: Redo takes the table away again.
+  it.skipIf(mobile)("waits for the key to be let go before handing the keyboard on, so a held Enter does not repeat on the planner's own Undo or Redo", async () => {
+    render(<>
+      <button type="button" data-testid="planner-command-action-undo">Undo the last change</button>
+      <PlacementNotice mobile={mobile} />
+    </>);
+    changeWithItsReceipt("a1");
+    keyboardOnKey();
+    fireEvent.keyDown(itsUndo(), { key: "Enter" });
+
+    await act(async () => { fireEvent.click(itsUndo()); await Promise.resolve(); });
+    expect(document.activeElement).toBe(document.body);
+
+    await act(async () => { fireEvent.keyUp(document.body, { key: "Enter" }); await Promise.resolve(); });
+    expect(document.activeElement).toBe(screen.getByTestId("planner-command-action-undo"));
+  });
+
+  it.skipIf(mobile)("hands the keyboard on after a while when no key release is heard", async () => {
+    vi.useFakeTimers();
+    render(<>
+      <button type="button" data-testid="planner-command-action-undo">Undo the last change</button>
+      <PlacementNotice mobile={mobile} />
+    </>);
+    changeWithItsReceipt("a1");
+    keyboardOnKey();
+    fireEvent.keyDown(itsUndo(), { key: "Enter" });
+    await act(async () => { fireEvent.click(itsUndo()); await Promise.resolve(); });
+    expect(document.activeElement).toBe(document.body);
+
+    await act(async () => { await vi.advanceTimersByTimeAsync(1600); });
+
+    expect(document.activeElement).toBe(screen.getByTestId("planner-command-action-undo"));
+  });
+
+  it.skipIf(mobile)("hands the keyboard on at once for a key already let go, as Space is at its release", async () => {
+    render(<>
+      <button type="button" data-testid="planner-command-action-undo">Undo the last change</button>
+      <PlacementNotice mobile={mobile} />
+    </>);
+    changeWithItsReceipt("a1");
+    keyboardOnKey();
+    fireEvent.keyDown(itsUndo(), { key: " " });
+    fireEvent.keyUp(itsUndo(), { key: " " });
+
+    await act(async () => { fireEvent.click(itsUndo()); await Promise.resolve(); });
+
+    expect(document.activeElement).toBe(screen.getByTestId("planner-command-action-undo"));
+  });
+
+  // The window losing the keyboard blurs the key and gives it back when the person returns: the line waits, and the
+  // keyboard stays in use.
+  it("keeps the line while the window has gone to another, with the keyboard on its key", () => {
+    vi.useFakeTimers();
+    render(<PlacementNotice mobile={mobile} />);
+    changeWithItsReceipt("a1");
+    keyboardOnKey();
+    const focus = vi.spyOn(document, "hasFocus").mockReturnValue(false);
+    try {
+      act(() => { itsUndo().blur(); });
+      act(() => { vi.advanceTimersByTime(PLACEMENT_NOTICE_MS * 3); });
+
+      expect(words()).toBe(`${PASTED}Undo`);
+    } finally {
+      focus.mockRestore();
+    }
+  });
+
+  it.skipIf(mobile)("hands the keyboard to More on a narrow desk when the deck has neither Undo nor Redo to take it", async () => {
+    render(<>
+      <button type="button" className="reference-more-tools" aria-label="More planner tools">More</button>
+      <PlacementNotice mobile={mobile} />
+    </>);
+    changeWithItsReceipt("a1");
+    keyboardOnKey();
+
+    await act(async () => { fireEvent.click(itsUndo()); await Promise.resolve(); });
+
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "More planner tools" }));
   });
 
   it.skipIf(mobile)("hands the keyboard on when the line is cleared with it on the key", async () => {
@@ -496,16 +578,21 @@ describe("PlacementNotice on a desk, over the foot of the room", () => {
   function laidOut(parts: Readonly<Record<string, Place>>): void {
     for (const name of Object.keys(parts)) {
       const part = document.createElement("div");
-      if (name.startsWith("@")) part.setAttribute("data-testid", name.slice(1));
-      else part.className = name;
+      if (name.startsWith("@")) {
+        const [id = "", ...classes] = name.slice(1).split(".");
+        part.setAttribute("data-testid", id);
+        if (classes.length > 0) part.className = classes.join(" ");
+      } else part.className = name;
       part.setAttribute("data-laid-out", "");
       if (name === "room-resolve-caption") part.setAttribute("data-visible", "true");
+      if (name === "reference-when-ribbon") part.setAttribute("open", "");
       document.body.append(part);
     }
     vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function measured(this: Element): DOMRect {
       const testId = this.getAttribute("data-testid");
       if (testId === "placement-notice-region") return box(regionAt);
-      if (testId !== null && parts[`@${testId}`] !== undefined) return box(parts[`@${testId}`] ?? [0, 0, 0, 0]);
+      const named = testId === null ? undefined : Object.keys(parts).find((key) => key === `@${testId}` || key.startsWith(`@${testId}.`));
+      if (named !== undefined) return box(parts[named] ?? [0, 0, 0, 0]);
       return box(parts[this.className] ?? [0, 0, 0, 0]);
     });
   }
@@ -626,6 +713,87 @@ describe("PlacementNotice on a desk, over the foot of the room", () => {
 
     expect(region().style.marginLeft).toBe("");
     expect(region().style.maxWidth).toBe("");
+  });
+
+  // The planner's tools, open on a narrow desk, are a panel over the room as well.
+  it("stands beside the planner's open tools too, in the room nearer its middle", () => {
+    laidOut({ "planner-command-deck": [520, 44], "@planner-toolbar.reference-extra-tools": [70, 480, 300, 500] });
+    render(<PlacementNotice />);
+    changeWithItsReceipt("a1");
+
+    // Left of the tools: from 6 to 294, 288 wide, its middle at 150, ten pixels left of the line's own.
+    expect(region().style.maxWidth).toBe("288px");
+    expect(region().style.marginLeft).toBe("-10px");
+  });
+
+  it("stands where there is room beyond the tools when the room before them is too small", () => {
+    laidOut({ "planner-command-deck": [520, 44], "@planner-toolbar.reference-extra-tools": [70, 480, 200, 440] });
+    render(<PlacementNotice />);
+    changeWithItsReceipt("a1");
+
+    expect(region().style.marginLeft).toBe("446px");
+    expect(region().style.maxWidth).toBe("");
+  });
+
+  it("stands in the gap between the furniture panel and the tools when both are open", () => {
+    laidOut({ "planner-command-deck": [520, 44], "@furniture-panel": [70, 480, 0, 100], "@planner-toolbar.reference-extra-tools": [70, 480, 520, 740] });
+    render(<PlacementNotice />);
+    changeWithItsReceipt("a1");
+
+    expect(region().style.marginLeft).toBe("106px");
+  });
+
+  it("measures again when the furniture panel changes size while the line stands", () => {
+    const callbacks: (() => void)[] = [];
+    vi.stubGlobal("ResizeObserver", class { constructor(callback: () => void) { callbacks.push(callback); } observe(): void { /* watched */ } disconnect(): void { /* done */ } });
+    try {
+      const parts: Record<string, Place> = { "planner-command-deck": [520, 44], "@furniture-panel": [70, 480, 0, 200] };
+      laidOut(parts);
+      render(<PlacementNotice />);
+      changeWithItsReceipt("a1");
+      expect(region().style.marginLeft).toBe("206px");
+
+      parts["@furniture-panel"] = [70, 480, 0, 100];
+      act(() => { for (const callback of callbacks) callback(); });
+
+      expect(region().style.marginLeft).toBe("106px");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  // The booking-time ribbon, open, stands on the foot of the room from about 1200 px wide and hangs from its top below that.
+  it("stands above the booking-time ribbon when that is open on the foot of the room", () => {
+    laidOut({ "planner-command-deck": [520, 44], "reference-when-ribbon": [400, 139] });
+    render(<PlacementNotice />);
+    changeWithItsReceipt("a1");
+    expect(region().style.marginBottom).toBe("166px");
+  });
+
+  it("is not lifted for a booking-time ribbon that hangs from the top of the room", () => {
+    laidOut({ "planner-command-deck": [520, 44], "reference-when-ribbon": [14, 150] });
+    render(<PlacementNotice />);
+    changeWithItsReceipt("a1");
+    expect(region().style.marginBottom).toBe("46px");
+  });
+
+  it("is no narrower than a few words and its key, and stands in the middle of what room there is", () => {
+    laidOut({ "reference-layer-controls": [470, 46], "reference-left-dock": [100, 400, 0, 200], "reference-inspector-dock": [100, 330, 250, 400] });
+    render(<PlacementNotice />);
+    changeWithItsReceipt("a1");
+
+    // From 206 to 244 is 38 wide: the line is 160 wide, its middle at 225.
+    expect(region().style.maxWidth).toBe("160px");
+    expect(region().style.marginLeft).toBe("65px");
+  });
+
+  it("leaves a column that lies across its middle to the layers: it can be neither side's", () => {
+    laidOut({ "reference-layer-controls": [470, 46], "reference-left-dock": [100, 400, 100, 260] });
+    render(<PlacementNotice />);
+    changeWithItsReceipt("a1");
+
+    expect(region().style.maxWidth).toBe("");
+    expect(region().style.marginLeft).toBe("");
   });
 
   it("stays between the columns, over the panel, when they leave no room beside it", () => {
