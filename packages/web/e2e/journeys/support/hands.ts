@@ -1,0 +1,354 @@
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { expect, type BrowserContext, type Page, type TestInfo } from "@playwright/test";
+import { countsSaid, judgeHands, measuredRow, type Hands, type JobTarget, type Row } from "./scoreboard.js";
+
+// ---------------------------------------------------------------------------
+// Counting a person's hands on a journey.
+//
+// A journey does one everyday office job as a person would and is scored on
+// what the job cost them: clicks, and the fields they typed into. The count is
+// kept here, in Node, and reaches it from the page through one exposed
+// binding, so a reload or a second tab loses nothing.
+//
+// A click is one of:
+//   - one press of a pointer. A drag is one press, so it is one; pressing a
+//     label is one though the browser also clicks the control it names;
+//   - Enter, anywhere but a field that takes several lines; or Space on a
+//     control. The click the browser raises from that key is not counted
+//     again;
+//   - a chord: a key pressed with Ctrl or Cmd;
+//   - a bare key pressed outside any field (a shortcut such as G);
+//   - a choice in a select: one, however the list was opened.
+// Presses and keys count only when the browser says a person's device made
+// them, so a click a script raises is not a hand's.
+//
+// A typed field is one distinct field that took text, typed or pasted. The
+// same field edited twice is one. A date or a time field counts when its value
+// is set, because a browser under test can fill those in no other way.
+//
+// Leaving the product is any attempt to open an address the product does not
+// serve (a mailto: or tel: address, another origin) and any write to the
+// clipboard. A journey that left has not finished the job inside the product,
+// so it fails whatever its count.
+//
+// The browser is also stopped from reaching anywhere but this machine and the
+// app's own origin: every other request and socket is refused before it leaves.
+// ---------------------------------------------------------------------------
+
+export type { Hands, JobTarget, Target } from "./scoreboard.js";
+
+const BINDING = "__journeyHands";
+const LOOPBACK = new Set(["127.0.0.1", "localhost", "[::1]"]);
+
+/** Where a run's rows are kept, beside Playwright's own JSON report. */
+export const REPORT_DIRECTORY = join(import.meta.dirname, "..", "..", "..", "journeys-report");
+export const REPORT_FILE = join(REPORT_DIRECTORY, "journeys.json");
+
+interface Tally {
+  clicks: number;
+  readonly fields: Set<string>;
+  readonly left: string[];
+  /** Origins the browser was stopped from reaching for something other than opening a page. */
+  readonly refused: Set<string>;
+  readonly app: string | null;
+}
+
+const tallies = new WeakMap<BrowserContext, Tally>();
+
+function tallyOf(context: BrowserContext): Tally {
+  const tally = tallies.get(context);
+  if (tally === undefined) throw new Error("countHands(context) must be called before the first page is opened");
+  return tally;
+}
+
+function inside(url: URL, app: string | null): boolean {
+  return LOOPBACK.has(url.hostname) || (app !== null && url.origin === app);
+}
+
+function noteLeft(tally: Tally, how: string): void {
+  if (!tally.left.includes(how)) tally.left.push(how);
+}
+
+interface WatchInput {
+  readonly binding: string;
+  readonly app: string | null;
+  readonly loopback: readonly string[];
+}
+
+/**
+ * Runs in every document before the page's own code. It only listens: it
+ * reports each press, key, typed field and attempt to leave, and changes
+ * nothing the page does.
+ */
+function watchHands(input: WatchInput): void {
+  if (Reflect.get(window, `${input.binding}Watching`) === true) return;
+  Reflect.set(window, `${input.binding}Watching`, true);
+  const tell = (kind: string, detail: string): void => {
+    const send: unknown = Reflect.get(window, input.binding);
+    if (typeof send === "function") void (send as (kind: string, detail: string) => Promise<void>)(kind, detail);
+  };
+
+  const TEXT_TYPES = new Set(["", "text", "search", "email", "url", "tel", "password", "number", "date", "time", "datetime-local", "month", "week"]);
+  /** The field an event's target is, when it is one a person types words, numbers or a date into. */
+  const textEntry = (target: EventTarget | null): Element | null => {
+    if (!(target instanceof Element)) return null;
+    if (target instanceof HTMLTextAreaElement) return target;
+    if (target instanceof HTMLInputElement) return TEXT_TYPES.has(target.type.toLowerCase()) ? target : null;
+    return target instanceof HTMLElement && target.isContentEditable ? target : null;
+  };
+  const inSelect = (target: EventTarget | null): boolean => target instanceof Element && target.closest("select") !== null;
+
+  // Each field has a name of its own for as long as its document lives.
+  const documentName = `${String(Date.now())}-${Math.random().toString(36).slice(2)}`;
+  const fieldNames = new WeakMap<Element, string>();
+  let fieldsNamed = 0;
+  const typedInto = (target: EventTarget | null): void => {
+    const field = textEntry(target);
+    if (field === null) return;
+    let name = fieldNames.get(field);
+    if (name === undefined) {
+      fieldsNamed += 1;
+      name = `${documentName}:${String(fieldsNamed)}`;
+      fieldNames.set(field, name);
+    }
+    tell("field", name);
+  };
+
+  /** What opening this address would be called, when the product does not serve it; otherwise null. */
+  const leaving = (raw: string): string | null => {
+    let url: URL;
+    try {
+      url = new URL(raw, document.baseURI);
+    } catch {
+      return null;
+    }
+    if (url.protocol === "http:" || url.protocol === "https:") {
+      if (input.loopback.includes(url.hostname) || url.origin === input.app || url.origin === window.location.origin) return null;
+      return `opened ${url.origin}`;
+    }
+    if (url.protocol === "blob:" || url.protocol === "data:" || url.protocol === "about:" || url.protocol === "javascript:") return null;
+    // mailto:, tel:, sms: and any other address another program answers. Its query (a subject, a body) is left out.
+    return `opened ${url.protocol}${url.pathname.slice(0, 80)}`;
+  };
+
+  window.addEventListener("pointerdown", (event) => {
+    if (!event.isTrusted || !event.isPrimary || inSelect(event.target)) return;
+    tell("click", "press");
+  }, true);
+
+  window.addEventListener("keydown", (event) => {
+    if (!event.isTrusted || event.repeat) return;
+    const key = event.key;
+    if (key === "Control" || key === "Meta" || key === "Shift" || key === "Alt" || key === "AltGraph") return;
+    if (event.ctrlKey || event.metaKey) {
+      tell("click", "chord");
+      return;
+    }
+    if (inSelect(event.target)) return;
+    const field = textEntry(event.target);
+    if (key === "Enter") {
+      const severalLines = field instanceof HTMLTextAreaElement || (field instanceof HTMLElement && field.isContentEditable);
+      if (!severalLines) tell("click", "Enter");
+      return;
+    }
+    if (field !== null) return;
+    const onTheDocument = event.target === document.body || event.target === document.documentElement || !(event.target instanceof Element);
+    if (key === " ") {
+      if (!onTheDocument) tell("click", "Space");
+      return;
+    }
+    if (key.length === 1 && !event.altKey) tell("click", "key");
+  }, true);
+
+  window.addEventListener("change", (event) => {
+    if (event.target instanceof HTMLSelectElement) tell("click", "choice");
+  }, true);
+
+  window.addEventListener("input", (event) => { typedInto(event.target); }, true);
+  window.addEventListener("paste", (event) => { if (event.isTrusted) typedInto(event.target); }, true);
+
+  window.addEventListener("click", (event) => {
+    const link = event.target instanceof Element ? event.target.closest("a[href], area[href]") : null;
+    if (!(link instanceof HTMLAnchorElement) && !(link instanceof HTMLAreaElement)) return;
+    const how = leaving(link.href);
+    if (how !== null) tell("left", how);
+  }, true);
+
+  const open = window.open.bind(window);
+  window.open = (url?: string | URL, target?: string, features?: string): WindowProxy | null => {
+    if (url !== undefined) {
+      const how = leaving(String(url));
+      if (how !== null) tell("left", how);
+    }
+    return open(url, target, features);
+  };
+
+  // A script that sends the page itself to such an address (location.assign) is seen here, where the browser has this.
+  const navigation: unknown = Reflect.get(window, "navigation");
+  if (typeof navigation === "object" && navigation !== null && "addEventListener" in navigation && typeof navigation.addEventListener === "function") {
+    (navigation.addEventListener as (type: string, listener: (event: unknown) => void) => void).call(navigation, "navigate", (event) => {
+      const destination: unknown = typeof event === "object" && event !== null ? Reflect.get(event, "destination") : null;
+      const address: unknown = typeof destination === "object" && destination !== null ? Reflect.get(destination, "url") : null;
+      const how = typeof address === "string" ? leaving(address) : null;
+      if (how !== null) tell("left", how);
+    });
+  }
+
+  const wrote = (): void => { tell("left", "wrote to the clipboard"); };
+  window.addEventListener("copy", wrote, true);
+  window.addEventListener("cut", wrote, true);
+  if (typeof Clipboard === "function") {
+    const writeText = Clipboard.prototype.writeText;
+    Clipboard.prototype.writeText = function (this: Clipboard, text: string): Promise<void> {
+      wrote();
+      return writeText.call(this, text);
+    };
+    const write = Clipboard.prototype.write;
+    Clipboard.prototype.write = function (this: Clipboard, items: ClipboardItems): Promise<void> {
+      wrote();
+      return write.call(this, items);
+    };
+  }
+}
+
+/**
+ * Starts counting in this browser context. Call it before the first page is
+ * opened. `app` is the app's own origin when it is not on this machine; this
+ * machine's own addresses are always inside.
+ */
+export async function countHands(context: BrowserContext, app: string | null = null): Promise<void> {
+  if (tallies.has(context)) throw new Error("countHands(context) was already called for this context");
+  if (context.pages().some((page) => page.url() !== "about:blank")) {
+    throw new Error("countHands(context) must be called before the first page is opened");
+  }
+  const appOrigin = app === null ? null : new URL(app).origin;
+  const tally: Tally = { clicks: 0, fields: new Set(), left: [], refused: new Set(), app: appOrigin };
+  tallies.set(context, tally);
+
+  await context.exposeBinding(BINDING, (_source, kind: unknown, detail: unknown) => {
+    if (kind === "click") tally.clicks += 1;
+    else if (kind === "field" && typeof detail === "string") tally.fields.add(detail);
+    else if (kind === "left" && typeof detail === "string") noteLeft(tally, detail);
+  });
+
+  // Nothing leaves for anywhere but this machine and the app's own origin.
+  await context.route("**/*", async (route) => {
+    const request = route.request();
+    let url: URL;
+    try {
+      url = new URL(request.url());
+    } catch {
+      await route.abort("blockedbyclient");
+      return;
+    }
+    if ((url.protocol !== "http:" && url.protocol !== "https:") || inside(url, appOrigin)) {
+      await route.fallback();
+      return;
+    }
+    // A page being opened there is the person leaving; anything else (a font, a beacon, a frame inside a page) is
+    // only refused. A navigation whose frame does not exist yet is a new tab's first address.
+    let openingAPage = false;
+    if (request.isNavigationRequest()) {
+      try {
+        openingAPage = request.frame().parentFrame() === null;
+      } catch {
+        openingAPage = true;
+      }
+    }
+    if (openingAPage) noteLeft(tally, `opened ${url.origin}`);
+    else tally.refused.add(url.origin);
+    // A cancelled navigation leaves the person on the page they were on; a refused request fails as a blocked one does.
+    await route.abort(openingAPage ? "aborted" : "blockedbyclient");
+  });
+  await context.routeWebSocket(/.*/u, (socket) => {
+    let url: URL | null = null;
+    try {
+      url = new URL(socket.url().replace(/^ws/u, "http"));
+    } catch {
+      url = null;
+    }
+    if (url !== null && inside(url, appOrigin)) {
+      socket.connectToServer();
+      return;
+    }
+    tally.refused.add(url === null ? "a socket to an address that could not be read" : `a socket to ${url.host}`);
+    void socket.close();
+  });
+
+  await context.addInitScript(watchHands, { binding: BINDING, app: appOrigin, loopback: [...LOOPBACK] });
+}
+
+function snapshot(tally: Tally): Hands {
+  return { clicks: tally.clicks, fields: tally.fields.size, left: [...tally.left] };
+}
+
+/** The count as Node holds it now. A press still on its way from the page is not in it: `settledHands` waits for those. */
+export function hands(context: BrowserContext): Hands {
+  return snapshot(tallyOf(context));
+}
+
+async function settle(page: Page): Promise<void> {
+  if (page.isClosed()) return;
+  // One more call through the same binding, awaited: the page's calls are answered in order, so every earlier one is in.
+  await page.evaluate(async (binding) => {
+    const send: unknown = Reflect.get(window, binding);
+    if (typeof send === "function") await (send as (kind: string, detail: string) => Promise<void>)("settled", "");
+  }, BINDING).catch(() => undefined);
+}
+
+/** The count once everything the open pages have reported is in. */
+export async function settledHands(context: BrowserContext): Promise<Hands> {
+  const tally = tallyOf(context);
+  await Promise.all(context.pages().map(async (page) => { await settle(page); }));
+  return snapshot(tally);
+}
+
+/** What the browser was stopped from reaching that was not a page being opened (a font, a beacon, a socket). */
+export function refusedOrigins(context: BrowserContext): readonly string[] {
+  return [...tallyOf(context).refused].sort();
+}
+
+/** The run a row belongs to: named by the workflow, or a local run. */
+function runIdentity(): { readonly evidence: string; readonly commit: string } {
+  return { evidence: process.env["JOURNEYS_EVIDENCE"] ?? "a local run", commit: process.env["JOURNEYS_COMMIT"] ?? "local" };
+}
+
+function isRow(value: unknown): value is Row {
+  return typeof value === "object" && value !== null && "n" in value && typeof value.n === "number";
+}
+
+/** Adds one job's row to the report file, in place of any earlier row for that job. */
+function appendRow(file: string, row: Row): void {
+  mkdirSync(dirname(file), { recursive: true });
+  const held: unknown = existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : [];
+  if (!Array.isArray(held) || !held.every(isRow)) throw new Error(`${file} does not hold a list of journey rows`);
+  const rows = [...held.filter((one) => one.n !== row.n), row].sort((a, b) => a.n - b.n);
+  writeFileSync(file, `${JSON.stringify(rows, null, 2)}\n`);
+}
+
+/**
+ * The last line of every journey. Fails when the person had to leave the
+ * product or the count is over the job's target (or off its pinned path);
+ * attaches the count to the case; and writes the job's row to the report,
+ * pass or fail. `reportFile` is for the instrument's own checks, which must
+ * not write into a run's report.
+ */
+export async function expectInsideTarget(
+  context: BrowserContext,
+  testInfo: TestInfo,
+  job: JobTarget,
+  reportFile: string = REPORT_FILE,
+): Promise<void> {
+  const counted = await settledHands(context);
+  const verdict = judgeHands(counted, job);
+  await testInfo.attach("hands", {
+    contentType: "application/json",
+    body: JSON.stringify({ job: job.n, name: job.job, measured: counted, target: job.target, pin: job.pin, verdict, refused: refusedOrigins(context) }, null, 2),
+  });
+  appendRow(reportFile, measuredRow(job, counted, verdict, runIdentity()));
+  expect(
+    verdict.reasons,
+    `Job ${String(job.n)}, ${job.job}: measured ${countsSaid(counted.clicks, counted.fields)} (clicks + typed fields) against a target of ${countsSaid(job.target.clicks, job.target.fields)}`,
+  ).toEqual([]);
+}
