@@ -778,13 +778,13 @@ describe("PlacementNotice on a desk, over the foot of the room", () => {
   });
 
   it("is no narrower than a few words and its key, and stands in the middle of what room there is", () => {
-    laidOut({ "reference-layer-controls": [470, 46], "reference-left-dock": [100, 400, 0, 200], "reference-inspector-dock": [100, 330, 250, 400] });
+    laidOut({ "reference-layer-controls": [470, 46], "reference-left-dock": [100, 400, 0, 100], "reference-inspector-dock": [100, 330, 170, 400] });
     render(<PlacementNotice />);
     changeWithItsReceipt("a1");
 
-    // From 206 to 244 is 38 wide: the line is 160 wide, its middle at 225.
+    // From 106 to 164 is 58 wide: the line is 160 wide, its middle at 135, twenty-five pixels left of its own.
     expect(region().style.maxWidth).toBe("160px");
-    expect(region().style.marginLeft).toBe("65px");
+    expect(region().style.marginLeft).toBe("-25px");
   });
 
   it("leaves a column that lies across its middle to the layers: it can be neither side's", () => {
