@@ -76,13 +76,19 @@ export function PhaseLayoutSnapshotAction({
     onFrozen(result);
   };
 
+  // While it saves and freezes, and once it has frozen, the button takes no
+  // press (the press above returns at once) but is not switched off: a
+  // switched-off button that has the keyboard drops it to the page. A preview
+  // still switches it off, and says why.
+  const working = flushing || freeze.status === "saving";
   return (
     <div className="phase-layout-freeze-action">
       <button
         type="button"
         className="phase-layout-freeze-action__button"
-        disabled={previewActive || flushing || freeze.status === "saving" || freeze.status === "success"}
-        aria-busy={flushing || freeze.status === "saving"}
+        disabled={previewActive}
+        aria-disabled={working || freeze.status === "success" || undefined}
+        aria-busy={working}
         title={previewActive ? "Exit the room timeline preview before freezing a layout." : undefined}
         onClick={() => { void freezeSavedPlan(); }}
       >

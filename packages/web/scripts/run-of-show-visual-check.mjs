@@ -10,9 +10,9 @@
 //   2. the deep-link auto-preview engages once and "Exit preview" STICKS
 //      (regression pin for the engage-key latch);
 //   3. clicking another frozen chip runs the spring crossfade — the
-//      claim-safe "Visualizing phase change" banner appears and the
-//      cockpit's phase binding settles onto the target within the spring
-//      bound;
+//      stage's caption says the motion changes nothing ("Nothing here
+//      changes your layout.") and the cockpit's phase binding settles onto
+//      the target within the spring bound;
 //   4. scrubbing the playhead moves the preview back;
 //   5. play walks the event's day — the playhead advances monotonically;
 //   6. selecting the dressed table shows the clearance ring label in real
@@ -555,7 +555,8 @@ try {
   // 6. Chip-click crossfade: claim-safe banner + spring settles on target.
   const liveChip = chips.nth(1);
   await liveChip.click();
-  const banner = page.getByText(/Visualizing phase change/i).first();
+  // The stage's caption, through the motion and once settled on a phase.
+  const banner = page.getByText(/Nothing here changes your layout\./).first();
   const bannerSeen = await banner.waitFor({ timeout: 2_000 }).then(() => true).catch(() => false);
   check("crossfade shows the claim-safe motion banner", bannerSeen);
   await shot(page, "03-crossfade-mid.png");

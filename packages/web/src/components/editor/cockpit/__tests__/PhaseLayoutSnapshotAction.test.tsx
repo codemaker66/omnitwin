@@ -98,12 +98,56 @@ describe("PhaseLayoutSnapshotAction", () => {
     render(<PhaseLayoutSnapshotAction eventId={EVENT_ID} phaseId={PHASE_ID} configurationId={CONFIGURATION_ID} onFrozen={onFrozen} />);
     fireEvent.click(screen.getByRole("button", { name: "Freeze current saved plan" }));
     const saving = await screen.findByRole("button", { name: "Saving your changes…" });
-    expect(saving.hasAttribute("disabled")).toBe(true);
+    expect(saving.getAttribute("aria-disabled")).toBe("true");
     expect(saving.querySelector("[data-activity-indicator]")).not.toBeNull();
     expect(mocks.freeze).not.toHaveBeenCalled();
     save.resolve(true);
     await waitFor(() => { expect(onFrozen).toHaveBeenCalledWith(RESULT); });
     expect(mocks.order).toEqual(["flush", "freeze"]);
+  });
+
+  // A switched-off button that has the keyboard drops it to the page in a
+  // real browser (the lane's frames follow one); here, where nothing drops
+  // it, the button must never be switched off while it works or once done.
+  it("keeps the keyboard on the button while it saves, while it freezes and once frozen, taking no second press", async () => {
+    const save = deferred<boolean>();
+    const frozen = deferred<FreezePhaseLayoutSnapshotResponse>();
+    mocks.flush.mockReturnValue(save.promise);
+    mocks.freeze.mockReturnValue(frozen.promise);
+    let status: "idle" | "saving" | "success" = "idle";
+    mocks.useFreeze.mockImplementation(() => ({ status, result: null, error: null, errorCode: null, freeze: mocks.freeze }));
+    const onFrozen = vi.fn();
+    const { rerender } = render(<PhaseLayoutSnapshotAction eventId={EVENT_ID} phaseId={PHASE_ID} configurationId={CONFIGURATION_ID} onFrozen={onFrozen} />);
+    const button = screen.getByRole("button", { name: "Freeze current saved plan" });
+    button.focus();
+    fireEvent.click(button);
+
+    await screen.findByRole("button", { name: "Saving your changes…" });
+    const said = (): readonly (string | null)[] => [
+      String(button.hasAttribute("disabled")), button.getAttribute("aria-disabled"), button.getAttribute("aria-busy"),
+    ];
+    expect(said()).toEqual(["false", "true", "true"]);
+    expect(document.activeElement).toBe(button);
+    fireEvent.click(button);
+
+    status = "saving";
+    save.resolve(true);
+    await waitFor(() => { expect(mocks.freeze).toHaveBeenCalledTimes(1); });
+    rerender(<PhaseLayoutSnapshotAction eventId={EVENT_ID} phaseId={PHASE_ID} configurationId={CONFIGURATION_ID} onFrozen={onFrozen} />);
+    expect(button.textContent).toBe("Freezing saved plan…");
+    expect(said()).toEqual(["false", "true", "true"]);
+    expect(document.activeElement).toBe(button);
+    fireEvent.click(button);
+
+    status = "success";
+    frozen.resolve(RESULT);
+    expect(await screen.findByText("Frozen layout saved.")).toBeTruthy();
+    expect(said()).toEqual(["false", "true", "false"]);
+    expect(document.activeElement).toBe(button);
+    fireEvent.click(button);
+    expect(mocks.flush).toHaveBeenCalledTimes(1);
+    expect(mocks.freeze).toHaveBeenCalledTimes(1);
+    expect(onFrozen).toHaveBeenCalledTimes(1);
   });
 
   it("freezes nothing when the save does not reach the server, and says so plainly", async () => {
@@ -131,11 +175,12 @@ describe("PhaseLayoutSnapshotAction", () => {
     expect(mocks.freeze).not.toHaveBeenCalled();
   });
 
-  it("surfaces the server's exact 409 without a success claim", () => {
+  // The words are the hook's, in the planner's own words (its own cases).
+  it("says a refusal without a success claim", () => {
     mocks.useFreeze.mockReturnValue({
       status: "error",
       result: null,
-      error: "This saved plan has no canonical planning snapshot.",
+      error: "This layout did not pass the checks a frozen layout needs, so nothing was frozen.",
       errorCode: "CONFIGURATION_CANONICAL_SNAPSHOT_MISSING",
       freeze: mocks.freeze,
     });
@@ -148,7 +193,7 @@ describe("PhaseLayoutSnapshotAction", () => {
       />,
     );
     expect(screen.getByRole("alert").textContent).toBe(
-      "This saved plan has no canonical planning snapshot.",
+      "This layout did not pass the checks a frozen layout needs, so nothing was frozen.",
     );
     expect(screen.queryByText("Frozen layout saved.")).toBeNull();
     expect(screen.queryByText("This frozen layout is already current.")).toBeNull();
