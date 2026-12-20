@@ -19,23 +19,13 @@
       }
     ]
   },
-  "a-removal-sent-again-over-a-table-put-back": {
-    "what": "a removal an unanswered save carried always goes again, whatever the newer copy's revision: a colleague's put-back after the removal landed is taken away again",
-    "edits": [
-      {
-        "file": "packages/web/src/lib/unheard-save.ts",
-        "from": "    return saves.some((save) => save.removed.has(id) && copyRevision < save.revision + 2) ? [] : [row];\n",
-        "to": "    return [];\n"
-      }
-    ]
-  },
   "a-removal-given-up-one-revision-on": {
-    "what": "a removal an unanswered save carried is given up as soon as any one save comes after it, though one revision on the page can tell it did not land",
+    "what": "a removal an unanswered save carried is given up as soon as any one save comes after it, though nobody has put the table back",
     "edits": [
       {
         "file": "packages/web/src/lib/unheard-save.ts",
-        "from": "    return saves.some((save) => save.removed.has(id) && copyRevision < save.revision + 2) ? [] : [row];\n",
-        "to": "    return saves.some((save) => save.removed.has(id) && copyRevision < save.revision + 1) ? [] : [row];\n"
+        "from": "    return row !== undefined && putBackSince(row) ? [row] : [];\n",
+        "to": "    return row !== undefined && (putBackSince(row) || saves.some((save) => save.removed.has(id))) ? [row] : [];\n"
       }
     ]
   },
@@ -44,8 +34,8 @@
     "edits": [
       {
         "file": "packages/web/src/lib/unheard-save.ts",
-        "from": "  const cameBack = !merging ? [] : base.flatMap(({ id }) => {\n",
-        "to": "  const cameBack = !merging || merging ? [] : base.flatMap(({ id }) => {\n"
+        "from": "  const comingBack = !merging ? [] : base.flatMap(({ id }) => {\n",
+        "to": "  const comingBack = !merging || merging ? [] : base.flatMap(({ id }) => {\n"
       }
     ]
   },
@@ -59,8 +49,8 @@
       },
       {
         "file": "packages/web/src/lib/unheard-save.ts",
-        "from": "  const cameBack = !merging ? [] : base.flatMap(({ id }) => {\n",
-        "to": "  const cameBack = !merging || merging ? [] : base.flatMap(({ id }) => {\n"
+        "from": "  const comingBack = !merging ? [] : base.flatMap(({ id }) => {\n",
+        "to": "  const comingBack = !merging || merging ? [] : base.flatMap(({ id }) => {\n"
       }
     ]
   },
@@ -69,8 +59,8 @@
     "edits": [
       {
         "file": "packages/web/src/stores/editor-store.ts",
-        "from": "  putBackMarks.set(pieceId, { mark: crypto.randomUUID().slice(0, 8), untouched });\n",
-        "to": "  putBackMarks.set(pieceId, { mark: \"back\", untouched });\n"
+        "from": "mark = crypto.randomUUID().slice(0, 8)): void {\n",
+        "to": "mark = \"back\"): void {\n"
       }
     ]
   },
@@ -141,6 +131,56 @@
         "file": "packages/web/src/stores/editor-store.ts",
         "from": "    putBacks: putBackMarks,\n",
         "to": ""
+      }
+    ]
+  },
+  "a-worked-on-put-back-goes-with-the-removal": {
+    "what": "a copy that lacks a table put back here and worked on since, not stored yet, takes it away with the work, as any table a colleague removes",
+    "edits": [
+      {
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "    if (held.saveConflict === null) workedOnPutBacksGoAgain(server);\n",
+        "to": ""
+      }
+    ]
+  },
+  "a-live-removal-drawn-over-a-worked-on-put-back": {
+    "what": "in the live room a colleague's removal takes a table off the screen that will be sent again, puts the work on it back, and tells its person that it was removed",
+    "edits": [
+      {
+        "file": "packages/web/src/lib/layout-live/live-client.ts",
+        "from": "    const overlay = withoutRemovalsOf(drawn, putBackStandsFor);\n",
+        "to": "    const overlay = drawn;\n"
+      }
+    ]
+  },
+  "a-removal-given-up-two-revisions-on": {
+    "what": "the older rule: a removal an unanswered save carried is given up once two saves have come after it, whatever the table's mark says: a table one person took away and nobody touched stands again",
+    "edits": [
+      {
+        "file": "packages/web/src/lib/unheard-save.ts",
+        "from": "    return row !== undefined && putBackSince(row) ? [row] : [];\n",
+        "to": "    return row !== undefined && (putBackSince(row) || saves.some((save) => save.removed.has(id) && (copyRevision ?? 0) >= save.revision + 2)) ? [row] : [];\n"
+      }
+    ]
+  },
+  "a-table-sent-again-after-a-reload-under-a-mark-already-read": {
+    "what": "a page that has reloaded does not know that a save of its own may have been stored: it sends the table again under the mark, or with none, that the person who took it away has read, and their removal takes it",
+    "edits": [
+      {
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "    const mayBeStored = carried.has(identity) || !pieceIdentities.minted.has(identity);\n",
+        "to": "    const mayBeStored = carried.has(identity);\n"
+      }
+    ]
+  },
+  "a-removal-of-the-selected-table-not-told": {
+    "what": "the room tells of a colleague's live change only where the person's own change to the table still stands: once their work has given way, the table they have selected is taken away without a word",
+    "edits": [
+      {
+        "file": "packages/web/src/lib/layout-live/live-client.ts",
+        "from": "    const landedOn = claimedIds.find((id) => modified.has(id) || selected.has(id));\n",
+        "to": "    void selected;\n    const landedOn = claimedIds.find((id) => modified.has(id));\n"
       }
     ]
   }

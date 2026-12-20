@@ -542,7 +542,26 @@ describe("a table the person took away, the save's answer lost, that a newer cop
     expect(depthsAt(server, 3)).toEqual([5]);
   });
 
-  it("stays on the person's page when two or more saves came since: whether the removal landed cannot be told", async () => {
+  it("stays when the colleague put it back after the removal was stored unheard, and saved something else since", async () => {
+    const server = new StandInServer();
+    const { here, there } = await personAway(server, ["dropped-after-commit"], ["dropped-before-commit"]);
+    there.takeAway(SECOND);
+    await until(startMs, 4_000);
+    here.takeAway(SECOND);
+    await until(startMs, 9_000);
+    expect(server.storedAt(2)).toEqual([]);
+    there.state.undo();
+    await until(startMs, 15_000);
+    there.move(THIRD, 5);
+    await until(startMs, 20_000);
+    expect({ second: server.storedAt(2).map((row) => row.id), third: depthsAt(server, 3) }).toEqual({ second: [SECOND], third: [5] });
+    await back(here, there, server, 20_000);
+    expect({ stored: server.storedAt(2).length, here: here.piecesAt(2).length, there: there.piecesAt(2).length })
+      .toEqual({ stored: 1, here: 1, there: 1 });
+    expect(depthsAt(server, 3)).toEqual([5]);
+  });
+
+  it("is taken away again when two or more other saves came since and nobody had put it back: the page can tell", async () => {
     const server = new StandInServer();
     const { here, there } = await personAway(server, ["dropped-before-commit"]);
     here.takeAway(SECOND);
@@ -553,8 +572,7 @@ describe("a table the person took away, the save's answer lost, that a newer cop
     await until(startMs, 15_000);
     expect({ revision: server.revision, second: server.storedAt(2).length }).toEqual({ revision: START_REVISION + 2, second: 1 });
     await back(here, there, server, 15_000);
-    expect({ stored: server.storedAt(2).length, here: here.piecesAt(2).length, there: there.piecesAt(2).length })
-      .toEqual({ stored: 1, here: 1, there: 1 });
+    expect({ stored: server.storedAt(2), here: here.piecesAt(2), there: there.piecesAt(2) }).toEqual({ stored: [], here: [], there: [] });
     expect({ first: depthsAt(server, 1), third: depthsAt(server, 3) }).toEqual({ first: [4], third: [5] });
   });
 });
@@ -983,6 +1001,139 @@ describe("a table someone put back after it was taken away", () => {
     expect(depthsAt(server, 3)).toEqual([2]);
   });
 
+  // A put-back not saved yet, which its person has worked on, when a colleague who had put it back first takes it away.
+
+  /** The second table as this page's screen shows it, the room's live drawing on top. */
+  function tableShown(desk: Planner): Standing[] {
+    return desk.shown().filter((piece) => Math.abs(piece.positionX - 2) < 1e-6).map((piece) => ({ depth: piece.positionZ, note: piece.notes }));
+  }
+
+  it("stands as the person has worked on it when their save failed and the colleague's removal of their own put-back was stored first", async () => {
+    const server = new StandInServer();
+    const { here, there } = await apart(server);
+    offline.add(COLLEAGUE);
+    takeTableAway(here);
+    there.move(FIRST, 5);
+    await colleagueKeepsTheirs(there, 4_000, () => { server.dropRoom(ME.userId); });
+    await until(startMs, 6_000);
+    here.state.undo();
+    await until(startMs, 6_200);
+    workOnTable(here);
+    // That save (9.2 s) meets the colleague's and goes again at once, and a gateway refuses it: the work waits.
+    let mine = 0;
+    server.fate = (person) => {
+      if (person === ME.userId) mine += 1;
+      return person === ME.userId && mine === 2 ? "unavailable" : "answered";
+    };
+    await until(startMs, 10_000);
+    expect({ sent: mine, stored: tableStored(server), here: tableOn(here) }).toEqual({ sent: 2, stored: [AS_OPENED], here: [WORKED_ON] });
+    takeTableAway(there);
+    await until(startMs, 14_000);
+    expect(tableStored(server)).toEqual([]);
+    here.move(THIRD, 2);
+    await backInTheRoom(server);
+    expectTable(here, there, server, WORKED_ON);
+    expect({ first: depthsAt(server, 1), third: depthsAt(server, 3) }).toEqual({ first: [5], third: [2] });
+  });
+
+  /**
+   * Each takes the table away, the person while out of the room, and their removal is stored. Back in the room, each puts
+   * it back: the colleague's put-back is stored and read by the person, whose own saves do not arrive. Then the person
+   * does `work`. The table is the one they have selected, as it is for whoever removes one, and so again once a step back
+   * returns it. `told` is what the person's screen says from 33 s on.
+   */
+  async function bothPutBackInTheRoom(server: StandInServer, work: (desk: Planner) => void): Promise<{ readonly here: Planner; readonly there: Planner; readonly told: readonly string[] }> {
+    const here = await personOpens(server);
+    const there = colleagueOpens(server);
+    await until(startMs, 300);
+    server.dropRoom(ME.userId);
+    offline.add(COLLEAGUE);
+    await until(startMs, 500);
+    takeTableAway(there);
+    await until(startMs, 1_000);
+    here.page.selection.useSelectionStore.getState().select(SECOND);
+    takeTableAway(here);
+    await until(startMs, 4_500);
+    expect(tableStored(server)).toEqual([]);
+    offline.delete(COLLEAGUE);
+    server.restoreRoom(ME.userId);
+    await until(startMs, 30_000);
+    expect([ME.userId, COLLEAGUE].map((person) => server.inRoom(person))).toEqual([true, true]);
+    offline.add(ME.userId);
+    here.state.undo();
+    await until(startMs, 30_200);
+    there.state.undo();
+    await until(startMs, 32_000);
+    expect({ stored: tableStored(server), here: tableOn(here), read: here.state.configRevision }).toEqual({ stored: [AS_OPENED], here: [AS_OPENED], read: server.revision });
+    work(here);
+    await until(startMs, 33_000);
+    const told: string[] = [];
+    here.page.liveStore.useLayoutLiveStore.subscribe((state, previous) => { if (state.notice !== null && state.notice !== previous.notice) told.push(state.notice.text); });
+    return { here, there, told };
+  }
+
+  /** As above, and at 33 s the colleague takes the table away again: their save goes 0.4 s later. */
+  async function takenAwayAgainInTheRoom(server: StandInServer, work: (desk: Planner) => void): ReturnType<typeof bothPutBackInTheRoom> {
+    const room = await bothPutBackInTheRoom(server, work);
+    takeTableAway(room.there);
+    await until(startMs, 33_200);
+    expect(tableStored(server)).toEqual([AS_OPENED]);
+    return room;
+  }
+
+  it("stays on the person's screen in the live room, with their work and their steps, when the colleague takes it away, and is sent again: nobody is told it was removed", async () => {
+    const server = new StandInServer();
+    const { here, there, told } = await takenAwayAgainInTheRoom(server, workOnTable);
+    expect({ shown: tableShown(here), told }).toEqual({ shown: [WORKED_ON], told: [] });
+    // The colleague's removal is stored and read.
+    await until(startMs, 35_000);
+    expect({ stored: tableStored(server), there: tableOn(there), read: here.state.configRevision }).toEqual({ stored: [], there: [], read: server.revision });
+    expect({ shown: tableShown(here), told }).toEqual({ shown: [WORKED_ON], told: [] });
+    here.state.undo();
+    expect(tableOn(here)).toEqual([{ depth: AS_OPENED.depth, note: WORKED_ON.note }]);
+    here.state.redo();
+    expect(tableOn(here)).toEqual([WORKED_ON]);
+    // The person's saves arrive again: the table comes back to the colleague, once.
+    offline.delete(ME.userId);
+    here.move(THIRD, 2);
+    await until(startMs, 70_000);
+    expectTable(here, there, server, WORKED_ON);
+    expect(depthsAt(server, 3)).toEqual([2]);
+  });
+
+  it("goes with the colleague's removal in the live room when the person had put it back too and done nothing else to it", async () => {
+    const server = new StandInServer();
+    const { here, there } = await takenAwayAgainInTheRoom(server, () => undefined);
+    expect(tableShown(here)).toEqual([]);
+    await until(startMs, 35_000);
+    expect({ stored: tableStored(server), here: tableOn(here) }).toEqual({ stored: [], here: [] });
+    offline.delete(ME.userId);
+    here.move(THIRD, 2);
+    await until(startMs, 70_000);
+    expectTable(here, there, server, null);
+    expect(depthsAt(server, 3)).toEqual([2]);
+  });
+
+  it("gives way to the colleague's live move, and then goes with their removal, and the person who has it selected is told both times", async () => {
+    const server = new StandInServer();
+    const { here, there, told } = await bothPutBackInTheRoom(server, workOnTable);
+    expect({ shown: tableShown(here), told }).toEqual({ shown: [WORKED_ON], told: [] });
+    // The colleague moves the table and takes it away again before either is saved. Each reaches the person's screen at once.
+    there.move(SECOND, 8);
+    await until(startMs, 33_100);
+    expect({ shown: tableShown(here), told }).toEqual({ shown: [{ depth: 8, note: "" }], told: ["Planner moved this table"] });
+    takeTableAway(there);
+    await until(startMs, 33_200);
+    expect({ shown: tableShown(here), told }).toEqual({ shown: [], told: ["Planner moved this table", "Planner removed this table"] });
+    await until(startMs, 35_000);
+    expect({ stored: tableStored(server), here: tableOn(here) }).toEqual({ stored: [], here: [] });
+    offline.delete(ME.userId);
+    here.move(THIRD, 2);
+    await until(startMs, 70_000);
+    expectTable(here, there, server, null);
+    expect(depthsAt(server, 3)).toEqual([2]);
+  });
+
   // A step back that comes to put it back and finds it standing, as someone else left it.
 
   it("stands as the colleague who put it back left it when the person's step back finds it standing, and the colleague may no longer take it away unseen", async () => {
@@ -1134,6 +1285,55 @@ describe("a table someone put back after it was taken away", () => {
     expectTable(here, there, server, WORKED_ON);
   });
 
+  /** The person's first save, and this one of the colleague's, are stored and their answers lost; every other save is answered. */
+  function losesTheAnswersOf(server: StandInServer, theirs: number): void {
+    const sent = new Map<string, number>();
+    server.fate = (who) => {
+      const nth = (sent.get(who) ?? 0) + 1;
+      sent.set(who, nth);
+      return nth === (who === ME.userId ? 1 : theirs) ? "dropped-after-commit" : "answered";
+    };
+  }
+
+  it("stands when the save that put it back went unheard, a person who read it took it away unheard too, and the page reloaded and kept it", async () => {
+    const server = new StandInServer();
+    const { here, there } = await apart(server);
+    losesTheAnswersOf(server, 2);
+    takeTableAway(there);
+    await until(startMs, 3_500);
+    there.state.undo();
+    await until(startMs, 8_000);
+    expect({ stored: tableStored(server), here: tableOn(here) }).toEqual({ stored: [AS_OPENED], here: [AS_OPENED] });
+    server.dropRoom(ME.userId);
+    takeTableAway(here);
+    await until(startMs, 11_500);
+    expect(tableStored(server)).toEqual([]);
+    // The colleague's page, which heard nothing of its put-back, reloads, and they keep their version with the table.
+    await colleagueKeepsTheirs(there, 12_000);
+    expect(tableStored(server)).toEqual([AS_OPENED]);
+    await backInTheRoom(server);
+    expectTable(here, there, server, AS_OPENED);
+  });
+
+  it("stands when it was a new table placed unheard, a person who read it took it away unheard too, and the page reloaded and kept it", async () => {
+    const server = new StandInServer();
+    const { here, there } = await apart(server);
+    losesTheAnswersOf(server, 1);
+    there.place(ROUND_TABLE, 6);
+    await until(startMs, 5_000);
+    expect(here.piecesAt(6)).toHaveLength(1);
+    server.dropRoom(ME.userId);
+    here.takeAway(here.piecesAt(6)[0]?.id ?? "");
+    await until(startMs, 8_500);
+    expect(server.storedAt(6)).toEqual([]);
+    await colleagueKeepsTheirs(there, 9_000);
+    expect(server.storedAt(6)).toHaveLength(1);
+    await backInTheRoom(server);
+    expect({ stored: server.storedAt(6).length, here: here.piecesAt(6).length, there: there.piecesAt(6).length }).toEqual({ stored: 1, here: 1, there: 1 });
+    expectSettled(here, server);
+    expectSettled(there, server);
+  });
+
   it("stands when the page took the colleague's table in place of its own put-back and reloads before it saves, and the colleague takes theirs away again", async () => {
     const server = new StandInServer();
     const { here, there } = await apart(server);
@@ -1234,14 +1434,16 @@ describe("a table someone put back after it was taken away", () => {
     });
   }
 
-  it("stands once when the person's own removal of it was given up and they then press Undo", async () => {
+  it("stands once when the person's own removal of it was given up, somebody having put it back, and they then press Undo", async () => {
     const server = new StandInServer();
-    const here = await open(server, ["dropped-before-commit"]);
+    const here = await open(server, ["dropped-after-commit"]);
     takeTableAway(here);
     await until(startMs, 2_000);
     server.dropRoom(ME.userId);
-    // That save (3 s) never arrives, and two others are stored: whether it landed cannot be told, and the table stays.
+    // That save (3 s) is stored and its answer lost. A colleague puts the table back, and two more saves are stored.
     await until(startMs, 5_000);
+    expect(tableStored(server)).toEqual([]);
+    server.commitAs(COLLEAGUE, (rows) => [...rows, { ...storedTable(SECOND, 2), metadata: { putBackAs: "0f3a9c21" } }]);
     server.colleagueMoves(COLLEAGUE, THIRD, 5);
     server.colleagueMoves(COLLEAGUE, FIRST, 4);
     server.restoreRoom(ME.userId);

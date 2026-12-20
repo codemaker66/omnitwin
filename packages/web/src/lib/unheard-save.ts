@@ -286,7 +286,7 @@ export interface OwnPieces {
   readonly objects: readonly EditorObject[];
   readonly base: readonly EditorObject[];
   readonly changed: boolean;
-  /** Rows taken away here that the copy holds again, put back since or for all this page can tell: the person gives those removals up. */
+  /** Rows taken away here that somebody has put back since, as their marks in the copy say: the person gives those removals up. */
   readonly givenUp: ReadonlySet<string>;
 }
 
@@ -439,22 +439,13 @@ export function ownPiecesIn(
     base = [...base.filter((piece) => piece.id !== id), { ...mine, putBackAs: confirmed.get(id)?.putBackAs }];
   }
   base = base.map((piece) => (putBackSince(piece) ? { ...piece, putBackAs: confirmed.get(piece.id)?.putBackAs } : piece));
-  // A row one of these saves took away, which this copy holds again. Each save is conditional on the revision it was
-  // sent against: one revision on, the copy is either that save (it would not hold the row) or someone else's, so
-  // this save never landed and its removal stands, to go again. Two or more revisions on, whether it landed and the
-  // row was put back since, or it never landed, cannot be told: the table stays and the person gives the removal up,
-  // for work comes back rather than goes.
-  const mayHaveComeBack = landed !== null || copyRevision === undefined ? [] : [...mayBeGone].flatMap((id) => {
-    const row = rows.get(id);
-    if (row === undefined || row.noteHeld === true || now.has(id)) return [];
-    return saves.some((save) => save.removed.has(id) && copyRevision < save.revision + 2) ? [] : [row];
-  });
-  // And one this page took away, waiting or saved unheard, that somebody has put back since: it stands.
-  const cameBack = !merging ? [] : base.flatMap(({ id }) => {
+  // A table this page took away, its removal waiting or in a save whose answer was lost, that the copy holds. Whoever
+  // puts one back stores it under a new mark. So under the mark this page knew, or with none, nobody has: that save
+  // never landed, however many came since, and the removal stands, to go again. Put back since, the table stands.
+  const comingBack = !merging ? [] : base.flatMap(({ id }) => {
     const row = now.has(id) ? undefined : rows.get(id);
     return row !== undefined && putBackSince(row) ? [row] : [];
   });
-  const comingBack = [...new Set([...mayHaveComeBack, ...cameBack])];
   const givenUp = new Set(comingBack.map((row) => row.id));
   if (givenUp.size > 0) base = [...base.filter((piece) => !givenUp.has(piece.id)), ...comingBack];
   const changed = renames.size > 0 || givenUp.size > 0 || base.length !== held.baseObjects.length
