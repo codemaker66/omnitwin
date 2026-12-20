@@ -176,13 +176,18 @@
  },
  "a-note-may-be-carried": {
   "file": "packages/types/src/plan-rows.ts",
-  "from": ".filter(([key]) => key !== NOTE && key !== NOTE_MARK)",
-  "to": ".filter(([key]) => key !== NOTE_MARK)"
+  "from": "!NEVER_CARRIED_KEYS.includes(key)",
+  "to": "key === NOTE || !NEVER_CARRIED_KEYS.includes(key)"
  },
  "a-mark-on-a-row-is-carried": {
   "file": "packages/types/src/plan-rows.ts",
-  "from": ".filter(([key]) => key !== NOTE && key !== NOTE_MARK)",
-  "to": ".filter(([key]) => key !== NOTE)"
+  "from": "!NEVER_CARRIED_KEYS.includes(key)",
+  "to": "key === \"noteHeld\" || !NEVER_CARRIED_KEYS.includes(key)"
+ },
+ "a-stacks-word-is-carried": {
+  "file": "packages/types/src/plan-document.ts",
+  "from": "\"serviceToken\", \"stackBaseId\", \"stackLevel\"]",
+  "to": "\"serviceToken\", \"stackBaseId\"]"
  },
  "a-long-note-is-lost-without-a-word": {
   "file": "packages/types/src/plan-rows.ts",

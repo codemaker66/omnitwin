@@ -21,7 +21,8 @@ import type { RequestLimiter } from "./layouts.js";
 // double it. A request by id has the API's general limit.
 //
 // One address answers two readers differently, so no answer may be kept by
-// anything in between, the refusals too: a 404 may be kept by default.
+// anything in between, the refusals too: a 404 may be kept by default. The
+// contract is docs/engineering/studio-bridge.md, section 3.
 // ---------------------------------------------------------------------------
 
 interface PlanRoutesOptions {

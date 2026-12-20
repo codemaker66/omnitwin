@@ -194,6 +194,7 @@ describe("the document the server keeps", () => {
     ["a note among the carried keys", kept({ carried: { notes: "By the door" } })],
     ["a note that is not text among them", kept({ carried: { notes: { text: "By the door" } } })],
     ["a mark among them", kept({}, { carried: { noteHeld: true } })],
+    ["a word of its own rows among them", kept({ carried: { stackLevel: 1 } })],
     ["carried keys that are a list", kept({ carried: ["By the door"] })],
   ])("never holds %s", (_what, stored) => {
     expect(StoredPlanDocumentV1Schema.safeParse(stored).success).toBe(false);

@@ -13,7 +13,7 @@
      "pkg": "api",
      "workers": 1,
      "old": {
-      "commit": "b500e6783264e5d8c8be2b331acd854b01232bb7",
+      "commit": "ec1b59432d9f5eff9593c1ccc6c695fb2064daec",
       "paths": [
        "packages/api/src/index.ts",
        "packages/api/src/routes/layouts.ts"
@@ -71,7 +71,7 @@
      "tests": "types-redaction.txt",
      "pkg": "types",
      "old": {
-      "commit": "b500e6783264e5d8c8be2b331acd854b01232bb7",
+      "commit": "ec1b59432d9f5eff9593c1ccc6c695fb2064daec",
       "paths": [
        "packages/types/src/capability-paths.ts"
       ]
@@ -121,6 +121,7 @@
      "an-empty-note-is-marked",
      "a-note-may-be-carried",
      "a-mark-on-a-row-is-carried",
+     "a-stacks-word-is-carried",
      "a-long-note-is-lost-without-a-word",
      "a-note-that-does-not-fit-is-reported-in-full",
      "a-value-that-does-not-fit-is-dropped",

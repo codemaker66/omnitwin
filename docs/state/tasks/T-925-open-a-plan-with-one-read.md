@@ -3,7 +3,7 @@
 - Status: in review.
 - Impact: 4. Effort: 3 days. Dependencies: T-923 (the platform on the Studio planner), of which this is the first
   slice's platform side. The bridge inside Studio's pages is a later part of the same task.
-- Source: the contract between the Studio planner and the platform, slice S1.
+- Source: slice S1 of [the contract](../../engineering/studio-bridge.md) between the Studio planner and the platform.
 
 ## What has changed
 

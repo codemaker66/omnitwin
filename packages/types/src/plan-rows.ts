@@ -1,5 +1,6 @@
 import type { z } from "zod";
 import {
+  NEVER_CARRIED_KEYS,
   PLAN_DOCUMENT_FRAME,
   PLAN_DOCUMENT_SCHEMA,
   PlanCenterpieceSchema,
@@ -31,7 +32,8 @@ import {
 //
 //   - a detail the document has a field for, and can hold, is in that field;
 //   - any other detail is kept in `stored`, under the key its row has it by,
-//     and is in no document that travels;
+//     and is in no document that travels, except the few keys that are nobody's
+//     word about the piece (NEVER_CARRIED_KEYS), which are ignored;
 //   - a note that cannot be held (too long, or not text) stays on its row and
 //     goes nowhere, not into `stored` either. Its piece says it holds one,
 //     whoever reads it;
@@ -71,9 +73,6 @@ export interface PlanFromRows {
   readonly unfit: readonly UnfitValue[];
 }
 
-/** The mark a public read puts in place of a note. It is that read's word to
- *  its reader, so one found on a row says nothing about the piece. */
-const NOTE_MARK = "noteHeld";
 const NOTE = "notes";
 
 type NumericColumn = "positionX" | "positionY" | "positionZ" | "rotationX" | "rotationY" | "rotationZ" | "scale";
@@ -103,7 +102,7 @@ function pieceFromRow(row: PlanRow, unfit: UnfitValue[]): PieceFromRow {
 
   const details = isRecord(row.metadata) ? row.metadata : {};
   const carried = new Map<string, unknown>(
-    Object.entries(details).filter(([key]) => key !== NOTE && key !== NOTE_MARK),
+    Object.entries(details).filter(([key]) => !NEVER_CARRIED_KEYS.includes(key)),
   );
   if (row.metadata !== null && row.metadata !== undefined && !isRecord(row.metadata)) {
     carried.set("metadata", row.metadata);

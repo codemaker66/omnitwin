@@ -18,7 +18,7 @@ import { TableSettingTokenSchema } from "./plan-table-service.js";
 //
 // Any change of shape is a new schema name with a function that upgrades the
 // old one. A reader that meets a name it does not know opens the plan to look
-// at and never saves it.
+// at and never saves it. The contract is docs/engineering/studio-bridge.md.
 // ---------------------------------------------------------------------------
 
 export const PLAN_DOCUMENT_SCHEMA = "plan-document.v1";
@@ -119,11 +119,19 @@ export const PlanPieceSchema = z.strictObject({
 });
 export type PlanPiece = z.infer<typeof PlanPieceSchema>;
 
+/**
+ * The keys of a row's details that are never carried. A note goes nowhere but
+ * its row. `noteHeld` is a public read's word to its reader, and the other
+ * three are the words a stored document's own rows are written with: on any
+ * other row they are nobody's, and carried they would pass for those.
+ */
+export const NEVER_CARRIED_KEYS: readonly string[] = ["notes", "noteHeld", "serviceToken", "stackBaseId", "stackLevel"];
+
 /** What other services put on a piece's row, and a known key whose value the
- *  document cannot hold. Kept on the server; never a note, whatever its value. */
+ *  document cannot hold. Kept on the server. */
 export const CarriedPieceKeysSchema = z.custom<Readonly<Record<string, unknown>>>(
   (value) => typeof value === "object" && value !== null && !Array.isArray(value)
-    && !Object.hasOwn(value, "notes") && !Object.hasOwn(value, "noteHeld"),
+    && !NEVER_CARRIED_KEYS.some((key) => Object.hasOwn(value, key)),
   "Not a set of carried keys",
 );
 

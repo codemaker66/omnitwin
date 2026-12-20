@@ -89,11 +89,13 @@ describe("the document a plan's rows give", () => {
     }
   });
 
-  it("takes no row's word that a note is held: that mark is a read's word to its reader", () => {
-    const { piece, stored, unfit } = read({ metadata: { noteHeld: true, centerpiece: null } });
-    expect(piece).not.toHaveProperty("noteHeld");
-    expect(stored.carried).toBeUndefined();
-    expect(unfit).toEqual([]);
+  it("takes no row's word that a note is held, or that a piece is stacked: those are a read's and a stored document's own", () => {
+    for (const word of [{ noteHeld: true }, { serviceToken: "service-5" }, { stackBaseId: TABLE }, { stackLevel: 1 }]) {
+      const { piece, stored, unfit } = read({ metadata: { ...word, centerpiece: null } });
+      expect(piece, JSON.stringify(word)).toEqual(read({ metadata: { centerpiece: null } }).piece);
+      expect(stored.carried, JSON.stringify(word)).toBeUndefined();
+      expect(unfit).toEqual([]);
+    }
   });
 
   it("carries a key named __proto__ as a key, and is not changed by it", () => {
@@ -149,6 +151,8 @@ const FITS: Record<TypedKey, (value: unknown) => boolean> = {
   centerpiece: (value) => value === null || (typeof value === "string" && value.length <= 80 && storable(value)),
   displayLabel: (value) => typeof value === "string" && value.length >= 1 && value.length <= 80 && storable(value),
 };
+/** Nobody's word about a piece, so never carried: what a public read marks, and what a stored document's rows are written with. */
+const IGNORED = ["noteHeld", "serviceToken", "stackBaseId", "stackLevel"];
 const noteFits = (value: unknown): boolean => typeof value === "string" && value.length <= 500 && storable(value);
 function storable(text: string): boolean {
   return !text.includes("\u0000") && Buffer.from(text, "utf8").toString("utf8") === text;
@@ -180,7 +184,7 @@ function generate(seed: number): Generated {
       const shape = next();
       if (shape < 0.05) return null;
       if (shape < 0.08) return anything("metadata");
-      const keys = [...TYPED_KEYS, "notes", "noteHeld", "eventArchitectCandidateId", "label", "stacked", "carried", "serviceToken", "stackBaseId", "metadata", "id"];
+      const keys = [...TYPED_KEYS, "notes", "noteHeld", "eventArchitectCandidateId", "label", "stacked", "carried", "serviceToken", "stackBaseId", "stackLevel", "metadata", "id"];
       return Object.fromEntries(keys.filter(() => next() < 0.45).map((key) => [key, anything(key)]));
     };
     const place = (): string => one([() => (next() * 40 - 20).toFixed(3), () => "99999.999", () => "-99999.999", () => "0.000", () => "NaN"])();
@@ -236,7 +240,11 @@ describe("over generated rows", () => {
           continue;
         }
         for (const [key, value] of Object.entries(details)) {
-          if (key === "notes" || key === "noteHeld") continue;
+          if (key === "notes") continue;
+          if (IGNORED.includes(key)) {
+            expect(Object.hasOwn(carried, key) || reported.some((each) => each.field === key), `${where}, ${key}`).toBe(false);
+            continue;
+          }
           const field = Object.hasOwn(TYPED, key) ? TYPED[key as TypedKey] : null;
           if (field !== null && FITS[key as TypedKey](value)) {
             typedSeen += 1;
@@ -277,7 +285,7 @@ describe("over generated rows", () => {
         const fits = key === "notes" ? noteFits(value) : Object.hasOwn(TYPED, key) && FITS[key as TypedKey](value);
         expect(asMaker.includes(word), where).toBe(fits);
         expect(asHolder.includes(word), where).toBe(fits && key !== "notes");
-        if (key === "notes" || key === "noteHeld") {
+        if (key === "notes" || IGNORED.includes(key)) {
           held += 1;
           expect(JSON.stringify(stored).includes(word), where).toBe(false);
           expect(JSON.stringify(unfit).includes(word), where).toBe(false);
