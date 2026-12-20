@@ -4,17 +4,20 @@ import type { QueueAuthor, QueuedEventDayOp } from "./event-day-offline-queue.js
 
 // ---------------------------------------------------------------------------
 // event-day-kept — what the event-day board keeps on the device before it
-// sends
+// sends, and the time it orders its presses by
 //
 // The offline queue (event-day-offline-queue.ts) holds work that could not be
-// sent. One thing belongs before that point, and lives here so the queue and
-// the board share one definition of it:
+// sent. Two things belong before that point, and live here so the queue and
+// the board share one definition of each:
 //
 //   - An issue is written to the queue's own store BEFORE it is sent, as the
 //     very row the queue would write after a failure. A page that is closed,
 //     reloaded or discarded while the issue is on its way leaves that row
 //     behind, and the next sync sends it. When the answer comes, the row is
 //     cleared, only while it is still that row.
+//
+//   - A press and a queued row are ordered by a time that never runs
+//     backwards on this device (deviceStamp), whatever its clock does.
 // ---------------------------------------------------------------------------
 
 /** Where the event-day queue keeps its rows. */
@@ -111,4 +114,35 @@ export async function letGoKeptIssue(row: QueuedIssue): Promise<void> {
   } catch {
     // Left queued: sent again under its own id, and answered with the issue it made.
   }
+}
+
+const STAMP_KEY = "omnitwin-event-day:last-stamp";
+/** This page's own last stamp, for a browser that keeps nothing shared. */
+let lastStamp = 0;
+
+/**
+ * A time to order presses and queued rows by on this device: the clock's,
+ * but never at or behind the last one handed out here, in any tab. A clock
+ * that steps back between two presses (a correction from the network, a hand
+ * on the settings) would otherwise make the later press read as the earlier
+ * one. The last stamp is kept where every tab of the device reads it at once;
+ * where the browser keeps nothing shared, each tab still never runs
+ * backwards against itself.
+ */
+export function deviceStamp(): string {
+  let last = lastStamp;
+  try {
+    const kept = Number(window.localStorage.getItem(STAMP_KEY));
+    if (Number.isFinite(kept)) last = Math.max(last, kept);
+  } catch {
+    // No shared storage: this tab's own last stamp stands.
+  }
+  const stamp = Math.max(Date.now(), last + 1);
+  lastStamp = stamp;
+  try {
+    window.localStorage.setItem(STAMP_KEY, String(stamp));
+  } catch {
+    // As above.
+  }
+  return new Date(stamp).toISOString();
 }

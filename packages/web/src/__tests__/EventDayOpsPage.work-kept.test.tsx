@@ -183,6 +183,7 @@ afterEach(async () => {
   vi.useRealTimers();
   useAuthStore.setState({ user: null, isAuthenticated: false, isLoading: true });
   Reflect.deleteProperty(window.navigator, "clipboard");
+  window.localStorage.clear();
   await emptyDeviceStores();
 });
 
@@ -498,5 +499,30 @@ describe("a queued change the server refuses for good is named, never dropped", 
     expect(await deviceStoreRows(REFUSED_STORE)).toEqual([]);
     expect(screen.queryByRole("group", { name: ISSUE_LINE })).toBeNull();
     expect(await screen.findByText("1 pending sync")).toBeTruthy();
+  });
+});
+
+// Two tabs of one tablet share one queue, with one row per task. A press
+// that lands clears a row queued before it was made; "before" is read from a
+// time that never runs backwards on the device, not from its clock alone.
+describe("a newer task status from another tab survives the device's clock stepping back", () => {
+  it("keeps another tab's later status queued when this page's earlier press lands after the clock stepped back", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-06-12T10:00:00.000Z"));
+    const landing = deferred<OpsTask>();
+    api.updateOpsTaskStatus.mockReturnValue(landing.promise);
+    renderPage();
+    await screen.findByText("Set 12 x Round Table");
+    fireEvent.click(screen.getByRole("button", { name: "Start" }));
+    await waitFor(() => { expect(api.updateOpsTaskStatus).toHaveBeenCalledTimes(1); });
+
+    // The tablet's clock is put back two minutes. In another tab the task is
+    // then set to Done, which cannot be sent and is queued.
+    vi.setSystemTime(new Date("2026-06-12T09:58:00.000Z"));
+    await enqueueEventDayTaskStatus(TASK_ID, { status: "done", idempotencyKey: "pressed-in-the-other-tab", expectedStatus: "todo" }, null);
+
+    await act(async () => { landing.resolve({ ...task("in_progress"), updatedAt: "2026-06-12T10:00:01.000Z" }); await Promise.resolve(); });
+    await settle();
+    expect((await listPendingEventDayOps()).map((op) => (op.kind === "task_status" ? op.input.status : op.kind))).toEqual(["done"]);
   });
 });

@@ -26,7 +26,7 @@ import {
   type QueueAuthor,
   type QueuedEventDayOp,
 } from "../lib/event-day-offline-queue.js";
-import { deviceKeepsEventDayWork, issueOperationId, issueQueueKey, keepIssueWhileSending, letGoKeptIssue } from "../lib/event-day-kept.js";
+import { deviceKeepsEventDayWork, deviceStamp, issueOperationId, issueQueueKey, keepIssueWhileSending, letGoKeptIssue } from "../lib/event-day-kept.js";
 import { openRefusedWork, type RefusedWork } from "../lib/refused-work.js";
 import { RefusedWorkLines, type RefusedLine } from "../components/shared/RefusedWorkLines.js";
 import { EventMissionControl } from "../components/mission-control/EventMissionControl.js";
@@ -364,6 +364,9 @@ interface TaskPress {
   /** When it was pressed, by this device's clock (every tab on the device
    *  reads the same one, and a queued row's queuedAt comes from it too). */
   readonly pressedAt: string;
+  /** When it was pressed, on the time a queued row's order is stamped with
+   *  (deviceStamp), which never runs backwards on the device. */
+  readonly order: string;
   /** The task as the server had last told this page when this was pressed. */
   readonly seen: ServerTaskWrite;
   /** Who pressed it, kept with its row if it is queued: the row is sent
@@ -447,12 +450,12 @@ function withRowKeys(input: UpdateOpsTaskStatusInput, row: UpdateOpsTaskStatusIn
  *  holds that press. A press made here before it is known by its key, and a
  *  press made here after it is never acked by it. A row from another tab,
  *  or from this page before a reload, is judged by the device's clock: it
- *  is acked when it was queued before this press was made. The ack is more
- *  than a saved request: a row pressed against the very status this press
- *  set would otherwise be written over it when it replays (review DQ7).
- *  Limit: a backward step of the device's clock between another tab's press
- *  and this one can make that tab's later row read as older, and ack it
- *  unsent (review DQ2). */
+ *  is acked when it was queued before this press was made, read from the
+ *  row's order and the press's (deviceStamp), which never run backwards on
+ *  the device whatever its clock does; a row from before rows carried one is
+ *  read from its queuedAt, by the clock. The ack is more than a saved
+ *  request: a row pressed against the very status this press set would
+ *  otherwise be written over it when it replays (review DQ7). */
 async function ackOlderQueuedPresses(presses: TaskPresses, opsTaskId: string, landed: TaskPress): Promise<void> {
   const own = presses.get(opsTaskId) ?? [];
   const at = own.indexOf(landed);
@@ -460,12 +463,15 @@ async function ackOlderQueuedPresses(presses: TaskPresses, opsTaskId: string, la
   const earlier = keys(at < 0 ? [] : own.slice(0, at));
   const later = keys(at < 0 ? [] : own.slice(at + 1));
   const pressedAt = Date.parse(landed.pressedAt);
+  const queuedBefore = (op: QueuedTaskStatus): boolean => (op.order === undefined
+    ? Date.parse(op.queuedAt) < pressedAt
+    : op.order < landed.order);
   const queued = await listPendingEventDayOps();
   await Promise.all(queued.flatMap((op) => {
     if (op.kind !== "task_status" || op.opsTaskId !== opsTaskId) return [];
     const key = op.input.idempotencyKey;
     if (key === undefined || later.has(key)) return [];
-    return earlier.has(key) || Date.parse(op.queuedAt) < pressedAt ? [ackEventDayOpIf(op.queueKey, key)] : [];
+    return earlier.has(key) || queuedBefore(op) ? [ackEventDayOpIf(op.queueKey, key)] : [];
   }));
 }
 
@@ -1225,6 +1231,7 @@ export function EventDayOpsPage(): ReactElement {
     const press: TaskPress = {
       input,
       pressedAt: new Date().toISOString(),
+      order: deviceStamp(),
       seen: serverTasks.current.get(task.id) ?? { status: task.status, updatedAt: task.updatedAt },
       author: queueAuthor(),
       outcome: "sending",

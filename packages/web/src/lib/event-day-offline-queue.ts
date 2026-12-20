@@ -6,7 +6,7 @@ import type {
   UpdateOpsTaskStatusInput,
 } from "@omnitwin/types";
 import { openCache, type CacheHandle } from "./idb-cache.js";
-import { issueOperationId, queuedIssueRow } from "./event-day-kept.js";
+import { deviceStamp, issueOperationId, queuedIssueRow } from "./event-day-kept.js";
 
 /** The most earlier-press keys a task's row keeps: the API's bound
  *  (MAX_EARLIER_PRESS_KEYS in @omnitwin/types), copied here rather than
@@ -67,6 +67,12 @@ export type QueuedEventDayOp =
      *  sent. A press put back in the queue keeps it; queuedAt is then when it
      *  was put back. Rows queued before rows carried this have none. */
     readonly pressedAt?: string;
+    /** When the row was queued, on a time that never runs backwards on this
+     *  device, in any of its tabs (deviceStamp): what a press landed on the
+     *  board is judged against, since the device's clock can step back
+     *  between two presses. Rows queued before rows carried this have none,
+     *  and are judged by queuedAt. */
+    readonly order?: string;
   } & Partial<QueueAuthor>)
   | ({
     readonly kind: "issue_create";
@@ -245,6 +251,7 @@ export function createEventDayQueue(handle: CacheHandle<QueuedEventDayOp>) {
           opsTaskId,
           input: { ...pressed, idempotencyKey, ...(earlierPressKeys.length === 0 ? {} : { earlierPressKeys: [...earlierPressKeys] }) },
           queuedAt: new Date().toISOString(),
+          order: deviceStamp(),
           // The row is this press now, so its author and its time are this press's.
           ...authorFields(author),
           ...(pressedAt === undefined ? {} : { pressedAt }),
