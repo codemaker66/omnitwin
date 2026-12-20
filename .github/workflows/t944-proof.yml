@@ -1,0 +1,73 @@
+# T-944, the change's proof. A measurement on a throwaway branch, never to be
+# merged; it gates nothing. On the development server as CI's browser shards
+# serve it: the page-load case as changed, many times, and a copy that prints
+# the runner's clock and the page's own for every load.
+name: T-944 proof
+
+on:
+  push:
+    branches: ['claude/t944-page-load-probe-2']
+
+permissions:
+  contents: read
+
+jobs:
+  proof:
+    name: Page-load case (sample ${{ matrix.sample }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        sample: [1, 2, 3, 4, 5, 6]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4.4.0
+        with:
+          version: 9.15.4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build @omnitwin/types (required by the Vite dev server Playwright boots)
+        run: pnpm --filter @omnitwin/types build
+
+      - name: Install Playwright browsers
+        run: pnpm --filter @omnitwin/web exec playwright install --with-deps chromium
+
+      - name: The runner
+        run: |
+          lscpu | grep -E 'Model name|^CPU\(s\)' || true
+          echo "CLOUD vendor=$(cat /sys/class/dmi/id/sys_vendor) image=${ImageOS:-?} ${ImageVersion:-?}"
+
+      - name: Lint and types of the changed case
+        if: matrix.sample == 1
+        continue-on-error: true
+        working-directory: packages/web
+        run: |
+          pnpm exec eslint e2e/performance.spec.ts && echo "LINT clean" || echo "LINT faults"
+          rc=0; pnpm exec tsc -p e2e --noEmit > types.txt 2>&1 || rc=$?
+          echo "TYPES rc=$rc, lines naming the case: $(grep -c performance.spec types.txt || true), errors in all: $(grep -c 'error TS' types.txt || true)"; grep performance.spec types.txt | head -5 || true
+
+      - name: Both measures for every load, then the case itself
+        working-directory: packages/web
+        env:
+          CI: "true"
+          E2E_WARM_UP: "1"
+        run: |
+          xvfb-run --auto-servernum pnpm exec playwright test e2e/t944-proof.spec.ts --repeat-each=24 --workers=1 --retries=0 --reporter=list > both.txt 2>&1 || true
+          sed -i 's/\x1b\[[0-9;]*[A-Za-z]//g' both.txt
+          echo "BOTH runner: $(grep -a -o 'runner=[0-9]*' both.txt | cut -d= -f2 | tr '\n' ' ')"
+          echo "BOTH page:   $(grep -a -o 'page=[0-9-]*' both.txt | cut -d= -f2 | tr '\n' ' ')"
+          xvfb-run --auto-servernum pnpm exec playwright test e2e/performance.spec.ts -g "page loads within 10 seconds" --repeat-each=24 --workers=1 --retries=0 --reporter=list > case.txt 2>&1 || true
+          sed -i 's/\x1b\[[0-9;]*[A-Za-z]//g' case.txt
+          echo "CASE $(grep -a -E '^ +[0-9]+ (passed|failed|flaky)' case.txt | tr -s ' ' | tr '\n' ';')"; grep -a -E '^\s+Error:|Expected|Received' case.txt | sort | uniq -c | head -6 || true
