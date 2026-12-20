@@ -28,7 +28,7 @@ import { MeshBasicNodeMaterial } from "three/webgpu";
 import { float, min, smoothstep, uniform, uv, vec3 } from "three/tsl";
 import { usePlacementStore } from "../../stores/placement-store.js";
 import type { PlacedItem } from "../../lib/placement.js";
-import { useEditorStore } from "../../stores/editor-store.js";
+import { currentPieceId, useEditorStore } from "../../stores/editor-store.js";
 import { useSelectionStore } from "../../stores/selection-store.js";
 import { useCockpitStore } from "../../stores/cockpit-store.js";
 import { useHallViewStore } from "../../stores/hall-view-store.js";
@@ -39,11 +39,11 @@ import { prefersReducedMotion } from "../../lib/reduced-motion.js";
 import { useEscapeLayer } from "../../lib/planner-keys.js";
 import { presentedPiece, publishFurniturePresentation, type PresentationFrame } from "../presentation-channel.js";
 import { ACCIO_CAMERA_LANDSCAPE, ACCIO_CAMERA_PORTRAIT, accioWindows, type AccioWindow } from "./accio.js";
-import { assemblySeed, createAssemblyShow, sameLayout, type AssemblyShow } from "./show.js";
+import { assemblySeed, createAssemblyShow, type AssemblyShow } from "./show.js";
 import type { CameraPose } from "./engine.js";
 import {
   EMPTY_ROOM, consumeAssemblyRequest, markLayoutSeen, notePressOverShow, pressBelongsToTheAsking, pressEndsAssembly, releaseHold,
-  speedUpAssembly, takeHold, useAssemblyRecallStore,
+  goOnStage, speedUpAssembly, takeHold, takePressForTheShow, useAssemblyRecallStore,
   type AssemblyRequest,
 } from "./recall.js";
 
@@ -416,6 +416,9 @@ export function GrandAssembly({ onCamera }: GrandAssemblyProps): ReactElement {
       // to be kept from the planner would otherwise be the person's next tap, wherever it lands.
       swallowing = null;
       swallowClick = false;
+      // A press that goes down while the show has the room is the show's, whatever it does to the show below: the
+      // touch arbiter may hear it after this, once the show is over, and must not lift a piece with it (recall.ts).
+      if (stage.current.kind !== "idle") takePressForTheShow(event);
       // A press on the arrival's curtain (or its links) is not the show's at all (AH1).
       const phase = usePlannerArrivalStore.getState().phase;
       if (isThresholdCovering(phase)) {
@@ -501,11 +504,13 @@ export function GrandAssembly({ onCamera }: GrandAssemblyProps): ReactElement {
   const mounted = useRef(false);
   useEffect(() => {
     mounted.current = true;
-    // On its stage until it leaves: a replay asked for meanwhile (Present) is taken up here.
-    useAssemblyRecallStore.setState({ onStage: true });
+    // On its stage until it leaves: a replay asked for meanwhile (Present) is taken up here. While the show holds the
+    // room or plays, a press on the room is the show's alone, by touch as by mouse. Leaving takes it off its stage only
+    // if no newer Assembly has gone on since (recall.ts, goOnStage).
+    const leave = goOnStage(() => stage.current.kind !== "idle");
     return () => {
       mounted.current = false;
-      useAssemblyRecallStore.setState({ onStage: false });
+      leave();
     };
   }, []);
   useEffect(() => () => {
@@ -607,8 +612,13 @@ export function GrandAssembly({ onCamera }: GrandAssemblyProps): ReactElement {
       const surfaces = useHallViewStore.getState().surfaces;
       const surfacesIn = surfaces !== null && (surfaces.total <= 0 || surfaces.loaded + surfaces.failed >= surfaces.total);
       const waited = started - current.since;
-      const ready = usePlacementStore.getState().placedItems.length > 0
-        && ((surfacesIn && waited >= EMPTY_BEAT_MS) || waited >= SURFACES_WAIT_MS);
+      const furnished = usePlacementStore.getState().placedItems.length > 0;
+      if (!furnished && waited >= SURFACES_WAIT_MS) {
+        // The floor emptied under the hold (an undo, a co-editor): there is nothing to set, and the room is given back.
+        cancel();
+        return;
+      }
+      const ready = furnished && ((surfacesIn && waited >= EMPTY_BEAT_MS) || waited >= SURFACES_WAIT_MS);
       if (ready) {
         consumeAssemblyRequest(current.request);
         // Seen here from now on: by default it opens as placed next time.
@@ -620,10 +630,12 @@ export function GrandAssembly({ onCamera }: GrandAssemblyProps): ReactElement {
     }
     const { show } = current;
     // The layout changed under the show (an edit, a co-editor, another layout): its true state at once.
-    // The same layout handed over again (a store re-sync) is not a change.
+    // The same layout handed over again is not a change: a store re-sync, or a save's answer, which gives new pieces
+    // the ids the server chose (currentPieceId) and keeps each place as the layout stores it. The show then goes on,
+    // each piece drawn under the id it goes by now.
     const placed = usePlacementStore.getState().placedItems;
     if (placed !== current.items) {
-      if (!sameLayout(placed, show.items)) {
+      if (!show.follow(placed, currentPieceId)) {
         cancel();
         return;
       }

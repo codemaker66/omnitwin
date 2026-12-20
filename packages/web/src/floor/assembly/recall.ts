@@ -243,6 +243,48 @@ export function notePressOverShow(over: boolean): void {
   pressOverShow = over;
 }
 
+/** Whether the show has the room now (holding it or playing; not its held ending), as the Assembly on its stage tells. */
+let showHasTheRoom: () => boolean = () => false;
+/** Presses that went down while the show had the room, taken by the Assembly's own listener. */
+let pressesTheShowTook = new WeakSet<Event>();
+/** The Assembly on its stage now: the last to go on it. */
+let onStageNow: symbol | null = null;
+
+/**
+ * The Assembly goes on its stage (it is mounted over the drawn hall): a replay asked for from now is taken up, and
+ * `hasTheRoom` tells whether its show holds the room or plays. The returned leave() takes it off its stage only if no
+ * Assembly has gone on since: a 3D view built again can mount the new Assembly before the old one has left, and the
+ * old one's leaving must not take the new one off its stage, nor drop its say over a press on the room.
+ */
+export function goOnStage(hasTheRoom: () => boolean): () => void {
+  const mine = Symbol("on stage");
+  onStageNow = mine;
+  showHasTheRoom = hasTheRoom;
+  useAssemblyRecallStore.setState({ onStage: true });
+  return () => {
+    if (onStageNow !== mine) return;
+    onStageNow = null;
+    showHasTheRoom = () => false;
+    useAssemblyRecallStore.setState({ onStage: false });
+  };
+}
+
+/** The Assembly's own listener takes a press that went down while the show had the room, before it acts on it. */
+export function takePressForTheShow(press: Event): void {
+  pressesTheShowTook.add(press);
+}
+
+/**
+ * Whether a press on the room is the show's: it went down while the show held the room or played. Such a press only
+ * hurries or ends the show, by touch as by mouse; it never selects, lifts or moves a piece (SelectionSystem's touch
+ * arbiter asks). The answer does not depend on which of the window's listeners hears the press first: until the
+ * Assembly's own listener has heard it the show still has the room, and that listener takes the press before it
+ * ends the show, so the press that ends the show is the show's too.
+ */
+export function pressIsTheShows(press: Event): boolean {
+  return pressesTheShowTook.has(press) || showHasTheRoom();
+}
+
 /** Whether a press at `at` is still the press that asked for the show. */
 export function pressBelongsToTheAsking(at: number): boolean {
   return at - replayAskedAt < SAME_PRESS_MS;
@@ -392,6 +434,9 @@ export function resetAssemblyRecallForTests(): void {
   forgetReloading = null;
   replayAskedAt = Number.NEGATIVE_INFINITY;
   pressOverShow = false;
+  showHasTheRoom = () => false;
+  pressesTheShowTook = new WeakSet<Event>();
+  onStageNow = null;
   nonce = 0;
   try { window.localStorage.removeItem(SEEN_KEY); } catch { /* none to forget */ }
   publishFurniturePresentation(null);
