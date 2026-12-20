@@ -34,45 +34,23 @@ import "./PlacementNotice.css";
  * the page as the line comes. The words of a line without a key take no pointer, and stand where they always have.
  */
 const FOOT_OF_THE_ROOM = ".planner-command-deck, .reference-layer-controls, .room-resolve-caption[data-visible='true']";
+/** The columns at the sides of the desk, drawn over the room: in a narrow window the line stands between them. */
+const SIDES_OF_THE_ROOM = ".reference-left-dock, .reference-inspector-dock, .cockpit-panel, .lens-panel, .cockpit-truth, .reference-view-switch, .reference-handoff-action";
 /**
- * The columns at the sides of the desk, drawn over the room: in a narrow window the line stands between them. The
- * furniture panel is one of them while it is open, and the widest: it can cover the room's middle.
+ * The furniture panel, while it is open: the widest thing drawn over the room, and it can cover the line's middle. The
+ * line stands beside it when there is room for it there, and over it, above it, when there is not.
  */
-const SIDES_OF_THE_ROOM = ".reference-left-dock, .reference-inspector-dock, .cockpit-panel, .lens-panel, .cockpit-truth, .reference-view-switch, .reference-handoff-action, [data-testid='furniture-panel']";
+const FURNITURE_PANEL = "[data-testid='furniture-panel']";
 /** What moves the foot of the room while a line stands: the dock opening or folding. */
 const DOCK_AT_THE_FOOT = ".cockpit-bottom";
 /** Between the line and what stands under it, in px. */
 const CLEAR_BY = 6;
-/** The narrowest stand a line is worth moving to, in px: its key, its padding and a word or two. Narrower, it stays where it is, above whatever is there. */
-const NARROWEST_STAND = 160;
+/** The narrowest a line is made, in px: its key, its padding and a word or two. */
+const NARROWEST_LINE = 160;
+/** The room beside the furniture panel that is worth moving the line to, in px: enough for its words on two lines. Less, and it stays over the panel. */
+const WORTH_MOVING_FOR = 240;
 /** How many frames a line that has gone waits for the planner's bar to settle, before it gives up on handing the keyboard on. */
 const SETTLE_FRAMES = 10;
-
-/**
- * Whether the last thing done on the page was a key pressed and not a pointer: where the keyboard is on the line's key
- * as it goes, it is only in use if it is. A pointer that pressed the key left the keyboard on it without using it
- * (a browser gives a pressed button the keyboard), and handing it on to the planner's Undo or Redo would put a
- * button under the next Space or Enter. Watched only while a line with a key stands.
- */
-let keyboardLast = false;
-let watchers = 0;
-const noteKey = (): void => { keyboardLast = true; };
-const notePointer = (): void => { keyboardLast = false; };
-function watchHowItIsUsed(): () => void {
-  if (watchers === 0) {
-    keyboardLast = false;
-    window.addEventListener("keydown", noteKey, true);
-    window.addEventListener("pointerdown", notePointer, true);
-  }
-  watchers += 1;
-  return () => {
-    watchers -= 1;
-    if (watchers === 0) {
-      window.removeEventListener("keydown", noteKey, true);
-      window.removeEventListener("pointerdown", notePointer, true);
-    }
-  };
-}
 
 /**
  * Where the keyboard goes when a receipt leaves with the keyboard in use on its Undo (pressed, or the line cleared).
@@ -125,11 +103,19 @@ function handKeyboardOn(places: () => readonly (HTMLElement | null)[]): void {
  * The Undo beside a receipt: the one part of the line that takes a pointer. The line stays while a pointer or the
  * keyboard is on it, and has its few seconds again once neither is. A press takes the change back, and the receipt
  * then goes as it does however that change is taken back; an Undo the store refuses says why in a line of its own.
+ *
+ * Where the keyboard is when the key goes decides where it is handed on to, and only a keyboard in use is. A browser
+ * gives a button a pointer pressed the keyboard too, and handing that on to the planner's Undo or Redo would put a
+ * button under the next Space or Enter. The keyboard is in use when it came to the key without a pointer pressing it
+ * (Tab, a script) or a key was pressed on the key, and no pointer has pressed the key since. This is read from the
+ * key's own events: the planner has one owner of the keyboard (lib/planner-keys.ts) and no other file listens.
  */
 function UndoBeside({ notice, mobile, disabled }: { readonly notice: number; readonly mobile: boolean; readonly disabled: boolean }): ReactElement {
   const key = useRef<HTMLButtonElement>(null);
+  /** A pointer is on the key, and the keyboard is on it. */
   const on = useRef({ pointer: false, keyboard: false });
-  useEffect(() => watchHowItIsUsed(), []);
+  /** A pointer is down on the key; the keyboard is in use on it. */
+  const how = useRef({ pointerDown: false, keyboardInUse: false });
   /** The line waits while either is on the key, and has its few seconds again when neither is. */
   const settle = (): void => {
     const store = usePlacementNoticeStore.getState();
@@ -142,15 +128,17 @@ function UndoBeside({ notice, mobile, disabled }: { readonly notice: number; rea
     return () => {
       // With a pointer or the keyboard on it as it goes, no leave or blur will come to start the few seconds again.
       usePlacementNoticeStore.getState().release(notice);
-      if (leaving !== null && leaving === document.activeElement && keyboardLast) handKeyboardOn(() => afterTheReceipt(mobile));
+      if (leaving !== null && leaving === document.activeElement && how.current.keyboardInUse) handKeyboardOn(() => afterTheReceipt(mobile));
     };
   }, [notice, mobile]);
   return (
     <button ref={key} type="button" className="placement-notice__undo" disabled={disabled}
       onPointerEnter={() => { on.current.pointer = true; settle(); }}
       onPointerLeave={() => { on.current.pointer = false; settle(); }}
-      onFocus={() => { on.current.keyboard = true; settle(); }}
-      onBlur={() => { on.current.keyboard = false; settle(); }}
+      onPointerDown={() => { how.current = { pointerDown: true, keyboardInUse: false }; }}
+      onKeyDown={() => { how.current.keyboardInUse = true; }}
+      onFocus={() => { on.current.keyboard = true; how.current.keyboardInUse = !how.current.pointerDown; settle(); }}
+      onBlur={() => { on.current.keyboard = false; how.current = { pointerDown: false, keyboardInUse: false }; settle(); }}
       onClick={() => { useEditorStore.getState().undo(); }}>
       Undo
     </button>
@@ -230,32 +218,39 @@ export function PlacementNotice({ mobile = false }: { readonly mobile?: boolean 
       const tops = boxes(FOOT_OF_THE_ROOM).map((box) => box.top);
       const lift = tops.length === 0 ? 0 : Math.max(0, Math.ceil(own.bottom - (Math.min(...tops) - CLEAR_BY)));
       if (lift > 0) node.style.marginBottom = `${String(lift)}px`;
-      // The room it may stand in across the band it now stands in: between the columns that reach it, those on the
-      // left of its middle and those on the right.
       const middle = (own.left + own.right) / 2;
+      const inItsBand = (box: DOMRect): boolean => box.bottom > own.top - lift && box.top < own.bottom - lift;
+      /**
+       * The line in the room between `lo` and `hi`, as near its own middle as it can stand: its words wrap sooner
+       * where there is less, its key keeping its size. Returns where it stands.
+       */
+      const stand = (lo: number, hi: number): { readonly left: number; readonly right: number } => {
+        const room = hi - lo;
+        const width = Math.min(own.width, Math.max(room, NARROWEST_LINE));
+        const centre = room < width ? (lo + hi) / 2 : Math.min(Math.max(middle, lo + width / 2), hi - width / 2);
+        if (width < own.width) node.style.maxWidth = `${String(Math.floor(width))}px`;
+        if (Math.round(centre - middle) !== 0) node.style.marginLeft = `${String(Math.round(centre - middle))}px`;
+        return { left: centre - width / 2, right: centre + width / 2 };
+      };
+      // Between the columns that reach its band, those on the left of its middle and those on the right.
       let from = -Infinity;
       let to = Infinity;
       for (const side of boxes(SIDES_OF_THE_ROOM)) {
-        if (side.bottom <= own.top - lift || side.top >= own.bottom - lift) continue;
-        if ((side.left + side.right) / 2 <= middle) from = Math.max(from, side.right + CLEAR_BY);
-        else to = Math.min(to, side.left - CLEAR_BY);
+        if (!inItsBand(side)) continue;
+        if (side.right <= middle) from = Math.max(from, side.right + CLEAR_BY);
+        else if (side.left >= middle) to = Math.min(to, side.left - CLEAR_BY);
       }
-      const spread = Math.min(middle - from, to - middle);
-      if (spread > 0) {
-        // Its middle is clear: it stays there, and its words wrap sooner, its key keeping its size.
-        const width = Math.floor(2 * spread);
-        if (width < own.width) node.style.maxWidth = `${String(width)}px`;
-        return;
-      }
-      // A column covers its middle (the furniture panel, open): it stands beside that column, as near its own
-      // middle as it can, if there is room for it there; if there is none it stays, above whatever is there.
-      from = Math.max(from, CLEAR_BY);
-      to = Math.min(to, window.innerWidth - CLEAR_BY);
-      if (to - from < NARROWEST_STAND) return;
-      const width = Math.min(own.width, to - from);
-      if (width < own.width) node.style.maxWidth = `${String(Math.floor(width))}px`;
-      const centre = Math.min(Math.max(middle, from + width / 2), to - width / 2);
-      if (centre !== middle) node.style.marginLeft = `${String(Math.round(centre - middle))}px`;
+      const stands = stand(from, to);
+      // The furniture panel, open, can lie over where it stands: beside it, if there is room worth moving to, and
+      // if there is none the line stays between the columns, over the panel and above it (PlacementNotice.css).
+      const panelEdges = boxes(FURNITURE_PANEL).filter((box) => inItsBand(box) && box.left < stands.right && box.right > stands.left).map((box) => box.right);
+      if (panelEdges.length === 0) return;
+      const beside = Math.max(from, Math.max(...panelEdges) + CLEAR_BY);
+      const edge = Math.min(to, window.innerWidth - CLEAR_BY);
+      if (edge - beside < Math.min(own.width, WORTH_MOVING_FOR)) return;
+      node.style.removeProperty("max-width");
+      node.style.removeProperty("margin-left");
+      stand(beside, edge);
     };
     place();
     window.addEventListener("resize", place);

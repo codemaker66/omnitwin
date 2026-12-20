@@ -207,7 +207,6 @@ describe("removing furniture", () => {
 
     it("goes to the first button of a phone's bar from the keyboard, and the bar then has no More", async () => {
       const key = await removeAndFocusItsUndo(true);
-      fireEvent.keyDown(document.body, { key: "Tab" });
       act(() => { key.focus(); });
 
       await act(async () => { fireEvent.click(key); await Promise.resolve(); });
@@ -221,7 +220,7 @@ describe("removing furniture", () => {
 
     it("stays where it is for a press of a pointer: nothing under the next Space or Enter", async () => {
       const key = await removeAndFocusItsUndo(true);
-      fireEvent.pointerDown(document.body);
+      fireEvent.pointerDown(key);
       act(() => { key.focus(); });
 
       await act(async () => { fireEvent.click(key); await Promise.resolve(); });
@@ -232,7 +231,6 @@ describe("removing furniture", () => {
 
     it("goes to the deck's Redo on a desk from the keyboard when nothing is left to undo", async () => {
       const key = await removeAndFocusItsUndo(false);
-      fireEvent.keyDown(document.body, { key: "Tab" });
       act(() => { key.focus(); });
 
       await act(async () => { fireEvent.click(key); await Promise.resolve(); });
@@ -244,7 +242,7 @@ describe("removing furniture", () => {
 
     it("stays where it is on a desk for a press of a pointer, so that Space or Enter does not take the table away again", async () => {
       const key = await removeAndFocusItsUndo(false);
-      fireEvent.pointerDown(document.body);
+      fireEvent.pointerDown(key);
       act(() => { key.focus(); });
 
       await act(async () => { fireEvent.click(key); await Promise.resolve(); });
@@ -259,7 +257,6 @@ describe("removing furniture", () => {
     it("still offers the Undo that is right after this person's own save has landed, and it brings everything back", async () => {
       render(<Planner><PlannerCommandDeck /></Planner>);
       const [first, second] = await openPlan(2);
-      const before = placed();
       choose(first?.[0]);
       fireEvent.click(screen.getByTestId("planner-command-action-delete"));
       expect(line()).toBe("Removed Table 1 and 10 chairs");
@@ -269,7 +266,10 @@ describe("removing furniture", () => {
 
       expect(line()).toBe("Removed Table 1 and 10 chairs");
       pressItsUndo();
-      expect(placed()).toEqual(before);
+      // The table and its chairs are back (a piece the server holds comes back as a new row, under an id of its own).
+      expect(placed()).toHaveLength(22);
+      expect(usePlacementStore.getState().placedItems.filter((piece) => piece.label === "Table 1")).toHaveLength(1);
+      expect(screen.queryByTestId("placement-notice")).toBeNull();
     });
 
     it("takes the line away when a colleague's save takes a piece out of the step it tells of: its Undo would bring back fewer", async () => {

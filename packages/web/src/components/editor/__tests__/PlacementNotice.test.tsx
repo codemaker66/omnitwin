@@ -26,10 +26,10 @@ const changeWithItsReceipt = (id: string): void => {
 const words = (): string | null => screen.queryByTestId("placement-notice")?.textContent ?? null;
 const itsUndo = (): HTMLButtonElement => within(screen.getByTestId("placement-notice")).getByRole<HTMLButtonElement>("button", { name: "Undo" });
 const noUndo = (): boolean => screen.queryByTestId("placement-notice")?.querySelector("button") === null;
-/** A key pressed, as a person at the keyboard does before the keyboard is on the line's key. */
-const keyboardInUse = (): void => { fireEvent.keyDown(document.body, { key: "Tab" }); };
-/** A pointer pressed, as a mouse does on the key itself: a browser then gives the pressed button the keyboard. */
-const pointerInUse = (): void => { fireEvent.pointerDown(document.body); };
+/** The keyboard comes to the line's key, as Tab brings it: no pointer pressed the key. */
+const keyboardOnKey = (): void => { act(() => { itsUndo().focus(); }); };
+/** A pointer presses the line's key, as a mouse does: a browser then gives the pressed button the keyboard too. */
+const pointerOnKey = (): void => { fireEvent.pointerDown(itsUndo()); act(() => { itsUndo().focus(); }); };
 
 beforeEach(() => {
   usePlacementNoticeStore.getState().dismiss();
@@ -225,8 +225,7 @@ describe.each([
       <PlacementNotice mobile={mobile} />
     </>);
     changeWithItsReceipt("a1");
-    keyboardInUse();
-    act(() => { itsUndo().focus(); });
+    keyboardOnKey();
     expect(document.activeElement).toBe(itsUndo());
 
     await act(async () => { fireEvent.click(itsUndo()); await Promise.resolve(); });
@@ -244,8 +243,7 @@ describe.each([
       <PlacementNotice mobile={mobile} />
     </>);
     changeWithItsReceipt("a1");
-    pointerInUse();
-    act(() => { itsUndo().focus(); });
+    pointerOnKey();
 
     await act(async () => { fireEvent.click(itsUndo()); await Promise.resolve(); });
 
@@ -259,16 +257,14 @@ describe.each([
       <PlacementNotice mobile={mobile} />
     </>);
     changeWithItsReceipt("a1");
-    keyboardInUse();
-    pointerInUse();
-    act(() => { itsUndo().focus(); });
+    keyboardOnKey();
+    fireEvent.pointerDown(itsUndo());
     await act(async () => { fireEvent.click(itsUndo()); await Promise.resolve(); });
     expect(document.activeElement).toBe(document.body);
 
     changeWithItsReceipt("a2");
-    pointerInUse();
-    keyboardInUse();
-    act(() => { itsUndo().focus(); });
+    pointerOnKey();
+    fireEvent.keyDown(itsUndo(), { key: "Enter" });
     await act(async () => { fireEvent.click(itsUndo()); await Promise.resolve(); });
     expect(document.activeElement).toBe(screen.getByTestId("planner-command-action-undo"));
   });
@@ -279,8 +275,7 @@ describe.each([
       <PlacementNotice mobile={mobile} />
     </>);
     changeWithItsReceipt("a1");
-    keyboardInUse();
-    act(() => { itsUndo().focus(); });
+    keyboardOnKey();
 
     await act(async () => { change("a2"); await Promise.resolve(); });
 
@@ -294,8 +289,7 @@ describe.each([
     vi.useFakeTimers();
     render(<PlacementNotice mobile />);
     changeWithItsReceipt("a1");
-    keyboardInUse();
-    act(() => { itsUndo().focus(); });
+    keyboardOnKey();
     const bar = document.createElement("div");
     bar.setAttribute("data-testid", "planner-toolbar");
     for (const name of ["Done", "Rotate", "Delete", "View"]) {
@@ -326,8 +320,7 @@ describe.each([
       <PlacementNotice mobile />
     </>);
     changeWithItsReceipt("a1");
-    keyboardInUse();
-    act(() => { itsUndo().focus(); });
+    keyboardOnKey();
     act(() => { fireEvent.click(itsUndo()); });
     act(() => { screen.getByTestId("elsewhere").focus(); });
     const bar = document.createElement("div");
@@ -519,16 +512,31 @@ describe("PlacementNotice on a desk, over the foot of the room", () => {
   // A narrow window: the side columns are drawn over the room and would lie over the ends of the line.
   it("is no wider than the room between the side columns that reach its band, so its words wrap and its key is whole", () => {
     // Lifted 96 px, the line stands from 410 to 464. The left column reaches across to 60 and the panel on the right
-    // starts at 250, so the nearer one is 90 px from the line's middle at 160.
+    // starts at 250: the room between them, with six pixels clear of each, runs from 66 to 244, 178 wide, and its middle
+    // is five pixels left of the line's own, at 160.
     laidOut({ "reference-layer-controls": [470, 46], "reference-left-dock": [100, 400, 0, 60], "reference-inspector-dock": [100, 330, 250, 400], "reference-view-switch": [500, 30, 200, 400] });
     render(<PlacementNotice />);
     changeWithItsReceipt("a1");
 
     expect(region().style.marginBottom).toBe("96px");
-    expect(region().style.maxWidth).toBe("168px");
+    expect(region().style.maxWidth).toBe("178px");
+    expect(region().style.marginLeft).toBe("-5px");
 
     fireEvent.click(itsUndo());
     expect(region().style.maxWidth).toBe("");
+    expect(region().style.marginLeft).toBe("");
+  });
+
+  // Where one column is nearer than the other the line moves to the room there is, and does not shrink to what is
+  // left on the nearer side of its own middle.
+  it("moves to the room there is when one column is nearer than the other, and is as wide as it", () => {
+    laidOut({ "reference-layer-controls": [470, 46], "reference-left-dock": [100, 400, 0, 120] });
+    render(<PlacementNotice />);
+    changeWithItsReceipt("a1");
+
+    // From 126 on, with nothing on the right: the line, 320 wide, would stand from 0, so it stands from 126.
+    expect(region().style.maxWidth).toBe("");
+    expect(region().style.marginLeft).toBe("126px");
   });
 
   // A second line in a row: the receipt for the next change replaces the one standing, so a line stays up while the
@@ -543,12 +551,11 @@ describe("PlacementNotice on a desk, over the foot of the room", () => {
     regionAt = [506, 54, 0, 320];
     changeWithItsReceipt("a2");
 
-    expect(region().style.maxWidth).toBe("168px");
+    expect(region().style.maxWidth).toBe("178px");
   });
 
-  // The furniture panel, open, is the widest column and is drawn over the room: in a narrow window it covers the
-  // line's middle, which the columns at the sides of it never do.
-  it("stands beside the furniture panel when that covers its middle, as near its own middle as it can", () => {
+  // The furniture panel, open, is the widest thing drawn over the room and can cover where the line would stand.
+  it("stands beside the furniture panel when it covers where the line would stand, as near its own middle as it can", () => {
     laidOut({ "planner-command-deck": [520, 44], "@furniture-panel": [70, 480, 0, 200] });
     render(<PlacementNotice />);
     changeWithItsReceipt("a1");
@@ -562,22 +569,33 @@ describe("PlacementNotice on a desk, over the foot of the room", () => {
   });
 
   it("stands beside the panel and short of the column on the other side, its words wrapping", () => {
-    laidOut({ "planner-command-deck": [520, 44], "@furniture-panel": [70, 480, 0, 200], "reference-inspector-dock": [100, 400, 380, 500] });
+    laidOut({ "planner-command-deck": [520, 44], "@furniture-panel": [70, 480, 0, 200], "reference-inspector-dock": [100, 400, 480, 600] });
     render(<PlacementNotice />);
     changeWithItsReceipt("a1");
 
-    // From 206 to 374: 168 wide, its middle at 290.
-    expect(region().style.maxWidth).toBe("168px");
-    expect(region().style.marginLeft).toBe("130px");
+    // From 206 to 474: 268 wide, its middle at 340.
+    expect(region().style.maxWidth).toBe("268px");
+    expect(region().style.marginLeft).toBe("180px");
   });
 
-  it("stays where it is, above whatever is there, when no room worth standing in is left beside the panel", () => {
-    laidOut({ "planner-command-deck": [520, 44], "@furniture-panel": [70, 480, 0, 200], "reference-inspector-dock": [100, 400, 300, 500] });
+  // Little room beside the panel, and what there is would crush the words: the line stays where it stands, over the
+  // panel and above it (a line with a key has the higher layer: see the stylesheet).
+  it("stays where it is, over the panel, when no room worth moving to is left beside it", () => {
+    laidOut({ "planner-command-deck": [520, 44], "@furniture-panel": [70, 480, 0, 200], "reference-inspector-dock": [100, 400, 380, 500] });
     render(<PlacementNotice />);
     changeWithItsReceipt("a1");
 
     expect(region().style.marginLeft).toBe("");
     expect(region().style.maxWidth).toBe("");
+  });
+
+  it("stays between the columns, over the panel, when they leave no room beside it", () => {
+    laidOut({ "reference-layer-controls": [470, 46], "reference-left-dock": [100, 400, 0, 60], "reference-inspector-dock": [100, 330, 250, 400], "@furniture-panel": [70, 480, 0, 200] });
+    render(<PlacementNotice />);
+    changeWithItsReceipt("a1");
+
+    expect(region().style.maxWidth).toBe("178px");
+    expect(region().style.marginLeft).toBe("-5px");
   });
 
   it("leaves the furniture panel alone when it stops short of the line's band", () => {
