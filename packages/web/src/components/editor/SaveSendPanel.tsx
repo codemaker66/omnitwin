@@ -140,13 +140,16 @@ export function SaveSendPanel({
   if (!isPublicPreview) return null;
   if (isNarrow || isTouch) return null;
 
+  // While a send is being prepared the button is not disabled, only said to be (aria-disabled): a disabled button
+  // that has the keyboard drops it, and a person who pressed Enter on it would find the keyboard on the page. The
+  // hook lets one press through at a time, whatever its button shows.
   const handleSend = (): void => {
     if (!timelinePreviewActive) press(configId);
   };
 
   const sendButton = <button type="button" aria-label="Send to Events Team"
     style={{ ...sendBtn, opacity: flushing || timelinePreviewActive ? 0.6 : 1 }}
-    onClick={handleSend} disabled={flushing || timelinePreviewActive} aria-busy={flushing}
+    onClick={handleSend} disabled={timelinePreviewActive} aria-disabled={flushing || undefined} aria-busy={flushing}
     title={timelinePreviewActive ? "Exit the room timeline preview before sending this saved plan." : undefined}>
     {flushing && <ActivityIndicator size={18} />}
     {flushing ? "Preparing layout" : timelinePreviewActive ? "Exit preview to send" : "Send to Events Team"}

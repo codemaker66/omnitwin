@@ -320,7 +320,8 @@ export function MobilePlannerTopBar({
             }}
             aria-label="Send to Events Team"
             onClick={sendLayout}
-            disabled={sending || timelinePreviewActive}
+            disabled={timelinePreviewActive}
+            aria-disabled={sending || undefined}
             title={timelinePreviewActive
               ? "Exit the room timeline preview before sending this saved plan."
               : undefined}

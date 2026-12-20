@@ -118,6 +118,27 @@ describe("SaveSendPanel", () => {
     expect(rise()).toBe("");
   });
 
+  // A disabled button that has the keyboard drops it. While a send is being prepared the button is only said to be
+  // disabled, so that whoever pressed Enter on it still has the keyboard there when its words say to send again.
+  it("keeps the keyboard on the button while a send is being prepared, and lets only one press through", async () => {
+    let answer: (ready: boolean) => void = () => undefined;
+    mocks.prepare.mockImplementationOnce(() => new Promise<boolean>((resolve) => { answer = resolve; }));
+    render(<SaveSendPanel embedded />);
+    const button = screen.getByRole("button", { name: "Send to Events Team" });
+    act(() => { button.focus(); });
+    await act(async () => { fireEvent.click(button); await Promise.resolve(); });
+
+    expect(button.getAttribute("aria-disabled")).toBe("true");
+    expect(button.hasAttribute("disabled")).toBe(false);
+    expect(document.activeElement).toBe(button);
+    await act(async () => { fireEvent.click(button); await Promise.resolve(); });
+    expect(mocks.prepare).toHaveBeenCalledTimes(1);
+
+    await act(async () => { answer(false); await Promise.resolve(); });
+    expect(button.getAttribute("aria-disabled")).toBeNull();
+    expect(document.activeElement).toBe(button);
+  });
+
   it("asks for no room on a first press that is still under way", async () => {
     const rise = (): string => document.documentElement.style.getPropertyValue("--send-words-rise");
     mocks.prepare.mockImplementationOnce(() => new Promise<boolean>(() => undefined));
