@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { generalAuditLog, pricingRules, users } from "../db/schema.js";
 import type { Database } from "../db/client.js";
 import { PRICING_WRITE_ROLES } from "../utils/query.js";
@@ -136,6 +136,33 @@ export async function recordPricingRuleChange(
       ...(adviceKey === null ? {} : { followedAdvice: adviceKey }),
     },
   });
+}
+
+/**
+ * The rate on the price list that was added by following this suggestion, if
+ * there is one: the venue's oldest rule, not deleted, whose record of being
+ * added names the suggestion. That record is the one place the link is kept.
+ * A rate since retired does not count, so its suggestion can be followed again.
+ */
+export async function findRateAddedFromAdvice(
+  conn: Conn,
+  venueId: string,
+  adviceKey: string,
+): Promise<PricingRuleRow | undefined> {
+  const [found] = await conn
+    .select({ rule: pricingRules })
+    .from(generalAuditLog)
+    .innerJoin(pricingRules, eq(sql`${pricingRules.id}::text`, generalAuditLog.targetId))
+    .where(and(
+      eq(generalAuditLog.targetType, PRICING_RULE_AUDIT_TARGET),
+      eq(generalAuditLog.action, PRICING_RULE_AUDIT_ACTIONS.created),
+      sql`${generalAuditLog.metadata}->>'followedAdvice' = ${adviceKey}`,
+      eq(pricingRules.venueId, venueId),
+      isNull(pricingRules.deletedAt),
+    ))
+    .orderBy(asc(pricingRules.createdAt), asc(pricingRules.id))
+    .limit(1);
+  return found?.rule;
 }
 
 export interface PricingRuleHistoryEntry {

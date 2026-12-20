@@ -1,17 +1,20 @@
 import type { FastifyInstance, FastifyReply } from "fastify";
 import { z } from "zod";
-import { eq, and, isNotNull, isNull } from "drizzle-orm";
+import { eq, and, isNotNull, isNull, sql } from "drizzle-orm";
 import { CreatePricingRuleSchema, PricingAdviceKeySchema } from "@omnitwin/types";
 import { pricingRules, spaces, venues } from "../db/schema.js";
 import type { Database } from "../db/client.js";
 import { authenticate } from "../middleware/auth.js";
 import { canAdministerVenue, canManageCommercial, canWritePricing } from "../utils/query.js";
+import { poundsToMinor } from "../services/money.js";
 import { calculatePrice } from "../services/price-calculator.js";
 import type { PricingRuleInput } from "../services/price-calculator.js";
 import {
+  findRateAddedFromAdvice,
   listPricingRuleHistory,
   pricingWriteRefusal,
   recordPricingRuleChange,
+  type PricingRuleRow,
 } from "../services/pricing-rule-audit.js";
 
 /** A write by someone outside PRICING_WRITE_ROLES. The words say who can. */
@@ -104,6 +107,56 @@ async function adviceKeyIsThisVenues(db: Database, venueId: string, adviceKey: s
   return rule !== undefined;
 }
 const ADVICE_KEY_MESSAGE = "That suggestion is not one of this venue's";
+
+// One rate from one suggestion. Accepting a suggestion adds a rate for its
+// date; accepting it again would add a second, and both would be charged.
+// A repeat that asks for the rate already there is answered with that rate; a
+// repeat that asks for anything else is refused, with the rate that stands
+// named, so nobody is told a different price was saved.
+const SUGGESTION_ALREADY_FOLLOWED = "SUGGESTION_ALREADY_FOLLOWED";
+function alreadyFollowedWords(standing: PricingRuleRow): string {
+  return `“${standing.name}” is already on the price list from this suggestion, so nothing was added. Change that rate if it should be different.`;
+}
+
+/** The fields a person sets on a new rule, as the insert writes them. */
+type NewRuleFields = Pick<typeof pricingRules.$inferInsert,
+  "spaceId" | "name" | "type" | "currency" | "minHours" | "minGuests" | "tiers" | "dayOfWeekModifiers"
+  | "seasonalModifiers" | "validFrom" | "validTo" | "isActive" | "appliesFrom" | "appliesUntil"> & { readonly amount: number };
+
+/** JSON with its keys in one order, so two objects that say the same compare equal. */
+function inOneOrder(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(inOneOrder).join(",")}]`;
+  if (value !== null && typeof value === "object") {
+    const entries = Object.entries(value as Record<string, unknown>).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+    return `{${entries.map(([key, inner]) => `${JSON.stringify(key)}:${inOneOrder(inner)}`).join(",")}}`;
+  }
+  return JSON.stringify(value ?? null);
+}
+
+/** "19:00:00" as PostgreSQL holds a time, or "19:00" as it is sent. */
+function clockFace(time: string | null | undefined): string | null {
+  return time === null || time === undefined ? null : time.slice(0, 5);
+}
+
+/** Whether a rate on the list is the very rate a write asks for: every field
+ *  a person sets, the amount to the penny. */
+function isSameRate(standing: PricingRuleRow, asked: NewRuleFields): boolean {
+  return (standing.spaceId ?? null) === (asked.spaceId ?? null)
+    && standing.name === asked.name
+    && standing.type === asked.type
+    && poundsToMinor(Number(standing.amount)) === poundsToMinor(asked.amount)
+    && standing.currency === asked.currency
+    && (standing.minHours ?? null) === (asked.minHours ?? null)
+    && (standing.minGuests ?? null) === (asked.minGuests ?? null)
+    && inOneOrder(standing.tiers) === inOneOrder(asked.tiers)
+    && inOneOrder(standing.dayOfWeekModifiers) === inOneOrder(asked.dayOfWeekModifiers)
+    && inOneOrder(standing.seasonalModifiers) === inOneOrder(asked.seasonalModifiers)
+    && (standing.validFrom ?? null) === (asked.validFrom ?? null)
+    && (standing.validTo ?? null) === (asked.validTo ?? null)
+    && standing.isActive === asked.isActive
+    && clockFace(standing.appliesFrom) === clockFace(asked.appliesFrom)
+    && clockFace(standing.appliesUntil) === clockFace(asked.appliesUntil);
+}
 // A patch may send one side when the other is already stored; the handler
 // judges the pair as it will be stored.
 
@@ -236,13 +289,11 @@ export async function pricingRuleRoutes(
       return reply.status(400).send({ error: ADVICE_KEY_MESSAGE, code: "VALIDATION_ERROR" });
     }
 
-    const rule = await db.transaction(async (tx) => {
-      const [created] = await tx.insert(pricingRules).values({
-      venueId: params.data.venueId,
+    const asked: NewRuleFields = {
       spaceId: parsed.data.spaceId ?? null,
       name: parsed.data.name,
       type: parsed.data.type,
-      amount: String(parsed.data.amount),
+      amount: parsed.data.amount,
       currency: parsed.data.currency,
       minHours: parsed.data.minHours ?? null,
       minGuests: parsed.data.minGuests ?? null,
@@ -254,15 +305,34 @@ export async function pricingRuleRoutes(
       isActive: parsed.data.isActive,
       appliesFrom: parsed.data.appliesFrom ?? null,
       appliesUntil: parsed.data.appliesUntil ?? null,
-      }).returning();
+    };
+    const adviceKey = parsed.data.adviceKey ?? null;
+
+    const outcome = await db.transaction(async (tx) => {
+      if (adviceKey !== null) {
+        // A second press, another tab, or a colleague accepting the same
+        // suggestion at the same moment waits here, then finds the rate the
+        // first made.
+        await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`pricing-advice:${params.data.venueId}:${adviceKey}`}, 0))`);
+        const standing = await findRateAddedFromAdvice(tx, params.data.venueId, adviceKey);
+        if (standing !== undefined) {
+          return isSameRate(standing, asked) ? { kind: "already" as const, rule: standing } : { kind: "differs" as const, rule: standing };
+        }
+      }
+      const [created] = await tx.insert(pricingRules)
+        .values({ ...asked, venueId: params.data.venueId, amount: String(asked.amount) })
+        .returning();
       if (created === undefined) throw new Error("Pricing rule insert returned no row");
       await recordPricingRuleChange(tx, {
-        kind: "created", actorUserId: request.user.id, before: null, after: created, adviceKey: parsed.data.adviceKey ?? null,
+        kind: "created", actorUserId: request.user.id, before: null, after: created, adviceKey,
       });
-      return created;
+      return { kind: "created" as const, rule: created };
     });
 
-    return reply.status(201).send({ data: rule });
+    if (outcome.kind === "differs") {
+      return reply.status(409).send({ error: alreadyFollowedWords(outcome.rule), code: SUGGESTION_ALREADY_FOLLOWED });
+    }
+    return reply.status(outcome.kind === "created" ? 201 : 200).send({ data: outcome.rule });
   });
 
   // PATCH /venues/:venueId/pricing/:id — PRICING_WRITE_ROLES only
