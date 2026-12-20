@@ -732,8 +732,8 @@ describe.skipIf(target === undefined)("opening a plan with one read, on the migr
         const client = await pool.connect();
         try {
           await client.query("BEGIN");
-          await client.query("UPDATE configurations SET revision = revision + 1, name = $2, review_note = $2 WHERE id = $1", [id, `saved at ${x}`]);
-          await client.query("UPDATE placed_objects SET position_x = $2, coordinate_write_token = gen_random_uuid() WHERE configuration_id = $1", [id, x]);
+          await client.query("UPDATE configurations SET revision = revision + 1, name = $2::text, review_note = $2::text WHERE id = $1", [id, `saved at ${x}`]);
+          await client.query("UPDATE placed_objects SET position_x = $2::numeric, coordinate_write_token = gen_random_uuid() WHERE configuration_id = $1", [id, x]);
           await client.query("COMMIT");
         } finally {
           client.release();

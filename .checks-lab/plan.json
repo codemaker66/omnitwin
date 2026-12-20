@@ -1,15 +1,200 @@
-{ "parts": {
-  "1": { "steps": [
-    { "name": "migrate", "dir": "packages/api", "run": "node ../../.checks-lab/migrate.mjs" },
-    { "name": "api-new", "tests": "api-new.txt", "pkg": "api", "workers": 1 }
-  ] },
-  "2": { "steps": [
-    { "name": "types-new", "tests": "types-new.txt", "pkg": "types", "workers": 2 },
-    { "name": "types-typecheck", "dir": "packages/types", "run": "node ./node_modules/typescript/bin/tsc --noEmit" },
-    { "name": "types-lint", "dir": "packages/types", "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/plan-*.ts src/capability-paths.ts src/index.ts src/__tests__/plan-*.ts src/__tests__/plan-fixtures/read.ts src/__tests__/capability-paths.test.ts" }
-  ] },
-  "3": { "steps": [ { "name": "api-typecheck", "dir": "packages/api", "run": "node --max-old-space-size=8192 node_modules/typescript/bin/tsc --noEmit" } ] },
-  "4": { "steps": [
-    { "name": "api-lint", "dir": "packages/api", "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/index.ts src/middleware/auth.ts src/middleware/optional-sign-in.ts src/routes/layouts.ts src/routes/plans.ts src/services/plan-load.ts src/scripts/run-platform-postgres-tests.ts src/__tests__/plan-load-postgres.test.ts" }
-  ] }
-} }
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "migrate",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/migrate.mjs"
+    },
+    {
+     "name": "api-new-on-master",
+     "tests": "api-new.txt",
+     "pkg": "api",
+     "workers": 1,
+     "old": {
+      "commit": "eb49e913889f8d4b1e34540b22a5a287226099c3",
+      "paths": [
+       "packages/api/src/index.ts",
+       "packages/api/src/routes/layouts.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "api-new",
+     "tests": "api-new.txt",
+     "pkg": "api",
+     "workers": 1
+    }
+   ],
+   "faults": {
+    "against": "api-new.txt",
+    "pkg": "api",
+    "workers": 1,
+    "names": [
+     "a-plan-with-no-owner-opens-by-link",
+     "any-plan-opens-by-link",
+     "a-secret-opens-a-private-plan",
+     "any-venues-floor-is-the-venues",
+     "every-account-is-the-owner",
+     "the-owner-is-a-stranger",
+     "a-platform-administrator-is-a-stranger",
+     "any-secret-is-the-makers",
+     "the-maker-is-a-link",
+     "a-deleted-plan-opens",
+     "a-private-plan-is-told-to-nobody-signed-in",
+     "a-plan-not-yours-is-called-gone",
+     "a-token-that-ended-is-no-token",
+     "a-refused-person-is-a-stranger",
+     "a-header-of-another-kind-is-no-token",
+     "a-link-is-shown-notes"
+    ]
+   }
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "types-new",
+     "tests": "types-new.txt",
+     "pkg": "types",
+     "workers": 2
+    },
+    {
+     "name": "types-redaction-on-master",
+     "tests": "types-redaction.txt",
+     "pkg": "types",
+     "old": {
+      "commit": "eb49e913889f8d4b1e34540b22a5a287226099c3",
+      "paths": [
+       "packages/types/src/capability-paths.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "types-lint",
+     "dir": "packages/types",
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/plan-*.ts src/capability-paths.ts src/index.ts src/__tests__/plan-*.ts src/__tests__/plan-fixtures/read.ts src/__tests__/capability-paths.test.ts"
+    },
+    {
+     "name": "types-typecheck",
+     "dir": "packages/types",
+     "run": "node ./node_modules/typescript/bin/tsc --noEmit"
+    },
+    {
+     "name": "types-all",
+     "dir": "packages/types",
+     "run": "node node_modules/vitest/vitest.mjs run"
+    },
+    {
+     "name": "web-importers",
+     "tests": "web-importers.txt",
+     "pkg": "web",
+     "workers": 2
+    },
+    {
+     "name": "web-typecheck",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/typescript/bin/tsc --noEmit"
+    }
+   ],
+   "faults": {
+    "against": "types-new.txt",
+    "pkg": "types",
+    "workers": 2,
+    "names": [
+     "a-stacked-piece-keeps-its-note",
+     "a-held-note-has-no-mark",
+     "an-empty-note-is-marked",
+     "a-note-may-be-carried",
+     "a-mark-on-a-row-is-carried",
+     "a-long-note-is-lost-without-a-word",
+     "a-note-that-does-not-fit-is-reported-in-full",
+     "a-value-that-does-not-fit-is-dropped",
+     "a-value-that-does-not-fit-is-not-reported",
+     "ties-keep-the-order-they-came-in",
+     "details-that-are-no-record-are-dropped",
+     "a-number-that-is-none-refuses-the-plan",
+     "the-digest-covers-the-marks",
+     "a-key-nobody-named-is-let-through",
+     "the-plans-address-is-logged",
+     "a-service-past-the-last"
+    ]
+   }
+  },
+  "3": {
+   "steps": [
+    {
+     "name": "platform-database-gate",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/platform-gate.mjs"
+    },
+    {
+     "name": "api-importers",
+     "tests": "api-importers.txt",
+     "pkg": "api",
+     "workers": 1
+    }
+   ]
+  },
+  "4": {
+   "steps": [
+    {
+     "name": "migrate",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/migrate.mjs"
+    },
+    {
+     "name": "api-lint",
+     "dir": "packages/api",
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/index.ts src/middleware/auth.ts src/middleware/optional-sign-in.ts src/routes/layouts.ts src/routes/plans.ts src/services/plan-load.ts src/scripts/run-platform-postgres-tests.ts src/__tests__/plan-load-postgres.test.ts"
+    },
+    {
+     "name": "api-typecheck",
+     "dir": "packages/api",
+     "run": "node --max-old-space-size=8192 node_modules/typescript/bin/tsc --noEmit"
+    },
+    {
+     "name": "api-under-load",
+     "tests": "api-new.txt",
+     "pkg": "api",
+     "workers": 1,
+     "times": 10,
+     "busy": 3
+    },
+    {
+     "name": "types-under-load",
+     "tests": "types-new.txt",
+     "pkg": "types",
+     "workers": 2,
+     "times": 10,
+     "busy": 3
+    }
+   ],
+   "faults": {
+    "against": "api-new.txt",
+    "pkg": "api",
+    "workers": 1,
+    "names": [
+     "the-maker-is-not-shown-notes",
+     "a-link-is-shown-the-review-note",
+     "a-link-is-not-told-what-is-withheld",
+     "what-is-kept-on-the-server-travels",
+     "the-digest-is-the-makers",
+     "the-review-holds-the-venues-admin",
+     "the-review-holds-nobody",
+     "every-room-is-furnished",
+     "a-link-may-withdraw",
+     "a-save-can-land-inside-a-load",
+     "the-code-limit-runs-too-late",
+     "codes-have-a-second-allowance",
+     "a-refusal-may-be-kept",
+     "a-frozen-version-is-answered-with-the-live-plan",
+     "a-log-line-names-a-public-preview",
+     "a-log-line-holds-the-words"
+    ]
+   }
+  }
+ }
+}

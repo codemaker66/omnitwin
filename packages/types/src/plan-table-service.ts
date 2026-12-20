@@ -29,7 +29,7 @@ export type TableSettingToken = "dinner" | `service-${number}`;
 /** Every word a `tableSetting` may hold: "dinner", then "service-0" to "service-63". */
 export const TABLE_SETTING_TOKENS: readonly TableSettingToken[] = Object.freeze([
   "dinner" as const,
-  ...Array.from({ length: TABLE_SERVICE_COUNT }, (_, service): TableSettingToken => `service-${service}`),
+  ...Array.from({ length: TABLE_SERVICE_COUNT }, (_, service) => `service-${String(service)}` as TableSettingToken),
 ]);
 
 const TOKENS: ReadonlySet<unknown> = new Set<unknown>(TABLE_SETTING_TOKENS);

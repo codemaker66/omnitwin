@@ -1,0 +1,5 @@
+src/__tests__/sentry.test.ts
+src/__tests__/error-boundary.test.tsx
+src/__tests__/route-error-boundary.test.tsx
+src/__tests__/startup-guardrails.test.ts
+src/observability/__tests__/failure-reports.test.ts

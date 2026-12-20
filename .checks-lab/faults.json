@@ -1,0 +1,242 @@
+{
+ "a-plan-with-no-owner-opens-by-link": {
+  "file": "packages/api/src/services/plan-load.ts",
+  "from": "  if (!plan.isPublicPreview) return null;\n",
+  "to": "  if (!plan.isPublicPreview && plan.ownerId !== null) return null;\n"
+ },
+ "any-plan-opens-by-link": {
+  "file": "packages/api/src/services/plan-load.ts",
+  "from": "  if (!plan.isPublicPreview) return null;\n",
+  "to": ""
+ },
+ "a-secret-opens-a-private-plan": {
+  "file": "packages/api/src/services/plan-load.ts",
+  "from": "  if (!plan.isPublicPreview) return null;\n",
+  "to": "  if (!plan.isPublicPreview) return await madeThisPlan(tx, plan.id, caller.claimSecret) ? \"maker\" : null;\n"
+ },
+ "any-venues-floor-is-the-venues": {
+  "file": "packages/api/src/services/plan-load.ts",
+  "from": "venueId: user.venueId, platformRole: \"none\" }, plan.venue.id)",
+  "to": "venueId: plan.venue.id, platformRole: \"none\" }, plan.venue.id)"
+ },
+ "every-account-is-the-owner": {
+  "file": "packages/api/src/services/plan-load.ts",
+  "from": "user.id === plan.ownerId ? \"owner\"",
+  "to": "user.id !== \"\" ? \"owner\""
+ },
+ "the-owner-is-a-stranger": {
+  "file": "packages/api/src/services/plan-load.ts",
+  "from": "return plan.ownerId !== null && user.id === plan.ownerId ? \"owner\" : null;",
+  "to": "return null;"
+ },
+ "a-platform-administrator-is-a-stranger": {
+  "file": "packages/api/src/services/plan-load.ts",
+  "from": "  if (isPlatformAdmin(user)) return \"platform\";\n",
+  "to": ""
+ },
+ "any-secret-is-the-makers": {
+  "file": "packages/api/src/services/plan-load.ts",
+  "from": "secret !== undefined && claimSecretMatches(secret.hash, presented)",
+  "to": "secret !== undefined"
+ },
+ "the-maker-is-a-link": {
+  "file": "packages/api/src/services/plan-load.ts",
+  "from": "? \"maker\" : \"link\"",
+  "to": "? \"link\" : \"link\""
+ },
+ "a-deleted-plan-opens": {
+  "file": "packages/api/src/services/plan-load.ts",
+  "from": ".where(and(named, isNull(configurations.deletedAt)))",
+  "to": ".where(and(named))"
+ },
+ "a-private-plan-is-told-to-nobody-signed-in": {
+  "file": "packages/api/src/services/plan-load.ts",
+  "from": "caller.user === null ? \"not-found\" : \"not-yours\"",
+  "to": "\"not-yours\""
+ },
+ "a-plan-not-yours-is-called-gone": {
+  "file": "packages/api/src/services/plan-load.ts",
+  "from": "caller.user === null ? \"not-found\" : \"not-yours\"",
+  "to": "\"not-found\""
+ },
+ "a-token-that-ended-is-no-token": {
+  "file": "packages/api/src/middleware/optional-sign-in.ts",
+  "from": "  if (!signIn.ok) {\n",
+  "to": "  if (!signIn.ok && signIn.status === 401) return { kind: \"nobody\" };\n  if (!signIn.ok) {\n"
+ },
+ "a-refused-person-is-a-stranger": {
+  "file": "packages/api/src/middleware/optional-sign-in.ts",
+  "from": "  if (!signIn.ok) {\n",
+  "to": "  if (!signIn.ok && signIn.status === 403) return { kind: \"nobody\" };\n  if (!signIn.ok) {\n"
+ },
+ "a-header-of-another-kind-is-no-token": {
+  "file": "packages/api/src/middleware/optional-sign-in.ts",
+  "from": "request.headers.authorization === undefined",
+  "to": "request.headers.authorization?.startsWith(\"Bearer \") !== true"
+ },
+ "a-link-is-shown-notes": {
+  "file": "packages/api/src/services/plan-load.ts",
+  "from": "byLink ? withNotesWithheld(read.document) : read.document",
+  "to": "read.document"
+ },
+ "the-maker-is-not-shown-notes": {
+  "file": "packages/api/src/services/plan-load.ts",
+  "from": "byLink ? withNotesWithheld(read.document) : read.document",
+  "to": "byLink || reader === \"maker\" ? withNotesWithheld(read.document) : read.document"
+ },
+ "a-link-is-shown-the-review-note": {
+  "file": "packages/api/src/services/plan-load.ts",
+  "from": "note: byLink ? null : plan.reviewNote",
+  "to": "note: plan.reviewNote"
+ },
+ "a-link-is-not-told-what-is-withheld": {
+  "file": "packages/api/src/services/plan-load.ts",
+  "from": "withheld: byLink ? [\"notes\", \"brief\"] : []",
+  "to": "withheld: []"
+ },
+ "what-is-kept-on-the-server-travels": {
+  "file": "packages/api/src/services/plan-load.ts",
+  "from": "withNotesWithheld(read.document) : read.document",
+  "to": "withNotesWithheld(read.document) : read.stored as typeof read.document"
+ },
+ "the-digest-is-the-makers": {
+  "file": "packages/api/src/services/plan-load.ts",
+  "from": "digest: planDocumentDigest(document)",
+  "to": "digest: planDocumentDigest(read.document)"
+ },
+ "the-review-holds-the-venues-admin": {
+  "file": "packages/api/src/services/plan-load.ts",
+  "from": "? lockHolds(user, plan.venue.id, status)",
+  "to": "? !isPlannerEditable(status)"
+ },
+ "the-review-holds-nobody": {
+  "file": "packages/api/src/services/plan-load.ts",
+  "from": "const review = held ? REVIEW_REASONS[status] : null;",
+  "to": "const review = held ? null : null;"
+ },
+ "every-room-is-furnished": {
+  "file": "packages/api/src/services/plan-load.ts",
+  "from": "studioFurnishes(plan.venue.slug, plan.space.slug) ?",
+  "to": "plan.space.slug !== \"\" ?"
+ },
+ "a-link-may-withdraw": {
+  "file": "packages/api/src/services/plan-load.ts",
+  "from": "reader === \"owner\" ? \"client\" : user.role",
+  "to": "\"admin\""
+ },
+ "a-save-can-land-inside-a-load": {
+  "file": "packages/api/src/services/plan-load.ts",
+  "from": "isolationLevel: \"repeatable read\"",
+  "to": "isolationLevel: \"read committed\""
+ },
+ "the-code-limit-runs-too-late": {
+  "file": "packages/api/src/routes/plans.ts",
+  "from": "    onRequest: async function limitCodes",
+  "to": "    preHandler: async function limitCodes"
+ },
+ "codes-have-a-second-allowance": {
+  "file": "packages/api/src/index.ts",
+  "from": "await server.register(planRoutes, { db, codeLimit, prefix",
+  "to": "await server.register(planRoutes, { db, codeLimit: server.rateLimit(PLAN_CODE_LIMIT), prefix"
+ },
+ "a-refusal-may-be-kept": {
+  "file": "packages/api/src/routes/plans.ts",
+  "from": "      reply.header(\"Cache-Control\", \"private, no-store\");\n",
+  "to": ""
+ },
+ "a-frozen-version-is-answered-with-the-live-plan": {
+  "file": "packages/api/src/routes/plans.ts",
+  "from": "if (asksForFrozenVersion(request.query))",
+  "to": "if (Date.now() < 0)"
+ },
+ "a-log-line-names-a-public-preview": {
+  "file": "packages/api/src/routes/plans.ts",
+  "from": "...(planClass === \"preview\" ? {} : { configId: id })",
+  "to": "configId: id"
+ },
+ "a-log-line-holds-the-words": {
+  "file": "packages/api/src/routes/plans.ts",
+  "from": "        count: load.unfit.length,\n",
+  "to": "        count: load.unfit.length,\n        values: load.unfit,\n"
+ },
+ "a-stacked-piece-keeps-its-note": {
+  "file": "packages/types/src/plan-document.ts",
+  "from": "stacked: shown.stacked.map(noteWithheld)",
+  "to": "stacked: shown.stacked"
+ },
+ "a-held-note-has-no-mark": {
+  "file": "packages/types/src/plan-document.ts",
+  "from": "notes === \"\" ? rest : { ...rest, noteHeld: true as const }",
+  "to": "rest"
+ },
+ "an-empty-note-is-marked": {
+  "file": "packages/types/src/plan-document.ts",
+  "from": "notes === \"\" ? rest : { ...rest, noteHeld: true as const }",
+  "to": "{ ...rest, noteHeld: true as const }"
+ },
+ "a-note-may-be-carried": {
+  "file": "packages/types/src/plan-rows.ts",
+  "from": ".filter(([key]) => key !== NOTE && key !== NOTE_MARK)",
+  "to": ".filter(([key]) => key !== NOTE_MARK)"
+ },
+ "a-mark-on-a-row-is-carried": {
+  "file": "packages/types/src/plan-rows.ts",
+  "from": ".filter(([key]) => key !== NOTE && key !== NOTE_MARK)",
+  "to": ".filter(([key]) => key !== NOTE)"
+ },
+ "a-long-note-is-lost-without-a-word": {
+  "file": "packages/types/src/plan-rows.ts",
+  "from": "  return { noteHeld: true };",
+  "to": "  return {};"
+ },
+ "a-note-that-does-not-fit-is-reported-in-full": {
+  "file": "packages/types/src/plan-rows.ts",
+  "from": "unfit.push({ pieceId, field: NOTE });",
+  "to": "unfit.push({ pieceId, field: NOTE, value });"
+ },
+ "a-value-that-does-not-fit-is-dropped": {
+  "file": "packages/types/src/plan-rows.ts",
+  "from": "    if (!fits.success) {\n",
+  "to": "    if (!fits.success) {\n      carried.delete(key);\n"
+ },
+ "a-value-that-does-not-fit-is-not-reported": {
+  "file": "packages/types/src/plan-rows.ts",
+  "from": "      unfit.push({ pieceId: id, field: key, value });\n",
+  "to": ""
+ },
+ "ties-keep-the-order-they-came-in": {
+  "file": "packages/types/src/plan-rows.ts",
+  "from": "return one.id < other.id ? -1 : one.id > other.id ? 1 : 0;",
+  "to": "return 0;"
+ },
+ "details-that-are-no-record-are-dropped": {
+  "file": "packages/types/src/plan-rows.ts",
+  "from": "    carried.set(\"metadata\", row.metadata);\n",
+  "to": ""
+ },
+ "a-number-that-is-none-refuses-the-plan": {
+  "file": "packages/types/src/plan-rows.ts",
+  "from": "if (schema.safeParse(read).success) return read + 0;",
+  "to": "if (schema.safeParse(read).success || read !== 0) return read + 0;"
+ },
+ "the-digest-covers-the-marks": {
+  "file": "packages/types/src/plan-document.ts",
+  "from": "const { notes: note, noteHeld: _mark, ...rest } = piece;",
+  "to": "const { notes: note, ...rest } = piece;"
+ },
+ "a-key-nobody-named-is-let-through": {
+  "file": "packages/types/src/plan-document.ts",
+  "from": "export const PlanPieceSchema = z.strictObject({",
+  "to": "export const PlanPieceSchema = z.looseObject({"
+ },
+ "the-plans-address-is-logged": {
+  "file": "packages/types/src/capability-paths.ts",
+  "from": "  \"plans\",\n",
+  "to": ""
+ },
+ "a-service-past-the-last": {
+  "file": "packages/types/src/plan-table-service.ts",
+  "from": "const TABLE_SERVICE_COUNT = 64;",
+  "to": "const TABLE_SERVICE_COUNT = 65;"
+ }
+}

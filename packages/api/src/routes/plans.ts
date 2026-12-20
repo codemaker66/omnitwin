@@ -8,7 +8,7 @@ import { loadPlan, type PlanRef } from "../services/plan-load.js";
 import type { RequestLimiter } from "./layouts.js";
 
 // ---------------------------------------------------------------------------
-// GET /plans/:ref — open a plan with one read (T-925)
+// GET /plans/:ref opens a plan with one read (T-925)
 //
 // `:ref` is the plan's id or its six-character code. The sign-in is optional
 // (middleware/optional-sign-in.ts), and a browser that made the plan presents
@@ -43,10 +43,12 @@ function refOf(request: FastifyRequest): PlanRef | null {
   return planRef((request.params as { readonly ref?: unknown }).ref);
 }
 
-/** A frozen version is asked for by these names, and none can be opened yet.
- *  Answering such a request with the plan as it stands now would show it as
- *  something it is not. */
-const FrozenVersionQuery = z.object({ snapshot: z.undefined(), view: z.undefined() });
+/** Whether a request asks for a frozen version, by either of the two names one
+ *  will have. None can be opened yet, and answering with the plan as it stands
+ *  now would show it as something it is not. */
+function asksForFrozenVersion(query: unknown): boolean {
+  return typeof query === "object" && query !== null && ("snapshot" in query || "view" in query);
+}
 
 /** The seconds to wait, off what the limiter throws (index.ts). */
 const LimitedSchema = z.object({
@@ -88,7 +90,7 @@ export async function planRoutes(server: FastifyInstance, opts: PlanRoutesOption
     if (ref === null) {
       return reply.status(400).send({ error: "Not a plan's id or code", code: "VALIDATION_ERROR" });
     }
-    if (!FrozenVersionQuery.safeParse(request.query).success) {
+    if (asksForFrozenVersion(request.query)) {
       return reply.status(400).send({ error: "A frozen version cannot be opened here yet", code: "VALIDATION_ERROR" });
     }
 

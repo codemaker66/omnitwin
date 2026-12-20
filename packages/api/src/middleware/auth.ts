@@ -384,7 +384,7 @@ function decodesAsToken(token: string): boolean {
 }
 
 // ---------------------------------------------------------------------------
-// verifySignIn — who a request's Authorization header says is asking
+// verifySignIn: who a request's Authorization header says is asking
 //
 // The one place a token is judged. `authenticate` below answers its refusals
 // as they are; a route that people also open without an account asks through
