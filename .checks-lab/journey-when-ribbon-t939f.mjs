@@ -1,7 +1,8 @@
 // The When ribbon's own room and what the person saw, as venue staff see it at 1366 by 641: a drag refused because a
 // colleague moved the booking; a typed time kept while a move was out, then not sent because the bar changed; an event
 // booked only in another room; a provisional booking moved and confirmed by a colleague meanwhile (a drag, then the
-// confirmation); and an ordinary drag with its Undo. Last, the planner at 390 by 844. The Diary here is a small store in
+// confirmation); a booking released by a colleague while it is moved, with and without a time typed meanwhile, the
+// bar then on the event's other booking; and an ordinary drag with its Undo. Last, the planner at 390 by 844. The Diary here is a small store in
 // memory: it answers each read with what it holds for the dates asked, and judges each write by the product's own rule
 // for "changed since the person saw it". Every request body it is sent, and every word the ribbon's live regions are
 // given, is written beside the frame.
@@ -24,6 +25,10 @@ const booking = (id, title, more = {}) => ({
 });
 const breakfast = booking("00000000-0000-4000-8000-00000000a0c1", "Craft breakfast", { eventId: null, startsAt: at("07:00"), endsAt: at("10:00") });
 const dinner = (more) => booking(BOOKING, "Chamber dinner", more);
+/** The event's other booking in the Grand Hall: the same title and hours, the next day. */
+const SECOND = "00000000-0000-4000-8000-00000000a0b2";
+const nextDay = () => booking(SECOND, "Chamber dinner", { startsAt: at("17:00", 17), endsAt: at("22:00", 17) });
+const RELEASED = { status: "released", state: "released" };
 const provisional = { kind: "hold", state: "hold", rank: 1 };
 const gate = () => { let open; const shut = new Promise((wake) => { open = wake; }); return { shut, open }; };
 
@@ -66,6 +71,11 @@ class Diary {
     const setting = kind === "transition" ? (body.hold ?? {}) : patch;
     const fields = seen === undefined || seen === null ? [] : bookingFieldsChangedSinceSeen(stored, seen, setting);
     const said = { request: `${kind === "transition" ? "POST" : "PATCH"} /bookings/…${id.slice(-4)}${kind === "transition" ? "/transition" : ""}`, body };
+    // As the API does for a move: a booking no longer active is refused before what was seen is judged.
+    if (kind === "move" && stored.status !== "active") {
+      this.writes.push({ ...said, answer: "409 BOOKING_NOT_ACTIVE" });
+      return { status: 409, json: { error: `This booking has exited the diary (${stored.status}) — exited bookings are records, not editable plans.`, code: "BOOKING_NOT_ACTIVE" } };
+    }
     if (fields.length === 0 && stored.status !== "active") {
       this.writes.push({ ...said, answer: "409 BOOKING_STATE_CHANGED" });
       return { status: 409, json: { error: "This booking has changed state since it was opened.", code: "BOOKING_STATE_CHANGED" } };
@@ -174,6 +184,9 @@ await photograph(async (session) => {
             line: words(line), role: line.getAttribute("role"), colour: style.color, size: style.fontSize, lines: new Set([...range.getClientRects()].map((one) => Math.round(one.top))).size,
             bar: barNode === null ? null : barNode.getAttribute("aria-label").split(". ")[0], barDrawn: drawn, day: words(node.querySelector(".when-ribbon__day")),
             field: input === null ? null : input.value,
+            typed: words(node.querySelector("[data-testid=when-ribbon-typed]")),
+            note: words(node.querySelector("[role=note]")),
+            all: words(node),
             focus: document.activeElement === null || document.activeElement === document.body ? "page" : `${document.activeElement.tagName.toLowerCase()} ${(document.activeElement.getAttribute("aria-label") ?? words(document.activeElement) ?? "").slice(0, 60)}`.trim(),
             buttons: [...node.querySelectorAll("button, a")].map((one) => `${words(one)}${one.disabled === true ? " (off)" : ""}`),
             ribbon: [Math.round(box.left), Math.round(box.top), Math.round(box.width), Math.round(box.height)],
@@ -259,7 +272,7 @@ await photograph(async (session) => {
     await page.keyboard.type("8pm-11pm");
     await page.keyboard.press("Enter");
     await page.waitForTimeout(400);
-    await take("kept-typed-1-entered-while-out");
+    must("the time is said to wait", (await take("kept-typed-1-entered-while-out")).typed === "The time you typed is not sent yet: it waits for the Diary to answer.");
     store.colleague(BOOKING, COLLEAGUE);
     const openReads = store.holdReads();
     openWrites();
@@ -271,7 +284,8 @@ await photograph(async (session) => {
     await until(ribbon.getByText("The time you typed was not sent", { exact: false }));
     await page.waitForTimeout(600);
     const told = await take("kept-typed-3-not-sent");
-    must("not sent, the bar at the colleague's time, the time still in the field", told.line.includes("The time you typed was not sent") && told.bar.includes("15:00 – 20:00") && told.field === "8pm-11pm");
+    must("not sent, the bar at the colleague's time, the time still in the field", told.typed === "The time you typed was not sent, because the booking has since moved to 15:00 – 20:00. Press Set to send it." && told.bar.includes("15:00 – 20:00") && told.field === "8pm-11pm");
+    must("the refusal gives only what happened", told.line === "This booking has been moved since you last saw it, so nothing was changed.");
     if (told.field === "") return;
     await ribbon.getByRole("button", { name: "Set", exact: true }).click();
     if (!(await until(ribbon.getByTestId("when-ribbon-confirm")))) return;
@@ -279,13 +293,14 @@ await photograph(async (session) => {
     await page.waitForTimeout(700);
     await ribbon.getByRole("button", { name: "Leave it", exact: true }).click();
     await page.waitForTimeout(600);
-    await take("kept-typed-5-left");
+    const left = await take("kept-typed-5-left");
+    must("nothing left to send, and nothing says to press Set", left.field === "" && left.typed === null && !left.all.includes("Press Set"));
   });
 
   // (3) The event is booked in the Saloon only; the plan is the Grand Hall's.
   await screen("other-room-only", [breakfast, dinner({ spaceId: SALOON.id })], async ({ bar, take, must }) => {
     const { line } = await take("other-room-only");
-    must("no bar, and the sentence", (await bar.count()) === 0 && line.startsWith("This event is booked in the Diary, but not in this room"));
+    must("no bar, and the sentence that says where", (await bar.count()) === 0 && line.startsWith("This event is booked in another room: Saloon, Sat 16 Jan"));
   }, { priced: !fresh });
 
   // (4a) A provisional booking: this person drags it an hour later; meanwhile a colleague moves it and confirms it.
@@ -351,11 +366,56 @@ await photograph(async (session) => {
     await page.waitForTimeout(700);
     await ribbon.getByRole("button", { name: "Confirm it", exact: true }).click();
     await notice.waitFor({ state: "visible", timeout: 30000 });
-    must("refused", (await take("refused-released-1-at-once")).line.startsWith("This booking has been changed since you last saw it"));
+    must("refused as released", (await take("refused-released-1-at-once")).line === "This booking has left the Diary since you last saw it, so it was not confirmed.");
     openReads();
     await quiet();
     await page.waitForTimeout(1500);
-    await take("refused-released-2-read-again");
+    const told = await take("refused-released-2-read-again");
+    must("the sentence stays beside the note, which says the plan has no booking now", told.line === "This booking has left the Diary since you last saw it, so it was not confirmed." && (told.note ?? "").startsWith("This plan has no booking in the Diary now"));
+  });
+
+  // A colleague releases the booking while this person moves it; the event has another booking here the next day.
+  await screen("released-move", [breakfast, dinner(), nextDay()], async ({ page, ribbon, bar, notice, take, pull, moveIt, quiet, must, until, diary: store }) => {
+    await bar.waitFor({ state: "visible", timeout: 30000 });
+    let open = () => undefined;
+    await pull(1);
+    await moveIt(() => { store.colleague(BOOKING, RELEASED); open = store.holdReads(); });
+    await notice.waitFor({ state: "visible", timeout: 30000 });
+    await page.waitForTimeout(400);
+    must("refused as released, the bar held", (await take("released-move-1-at-once")).line === "This booking has left the Diary since you last saw it, so nothing was changed." && (await ribbon.getByText("Refreshing event times…").count()) === 1);
+    open();
+    await quiet();
+    await until(ribbon.getByText("another booking of this event", { exact: false }));
+    await page.waitForTimeout(600);
+    const told = await take("released-move-2-read-again");
+    must("the other booking named, with its day and hours", told.day === "Sun 17 Jan" && told.line === "The booking you asked to move has left the Diary since you last saw it, so nothing was changed. The ribbon now shows another booking of this event in this room: Sun 17 Jan, 17:00 – 22:00. Check it is the one you mean before you change it.");
+  });
+
+  // The same, with a time typed and Entered while the move is out.
+  await screen("released-kept-typed", [breakfast, dinner(), nextDay()], async ({ page, ribbon, bar, notice, field, take, pull, moveIt, quiet, must, until, writesOut, diary: store }) => {
+    await bar.waitFor({ state: "visible", timeout: 30000 });
+    const openWrites = store.holdWrites();
+    await pull(1);
+    await moveIt();
+    must("the move is out", await writesOut(1));
+    await field.click();
+    await page.keyboard.type("8pm-11pm");
+    await page.keyboard.press("Enter");
+    await page.waitForTimeout(400);
+    store.colleague(BOOKING, RELEASED);
+    const openReads = store.holdReads();
+    openWrites();
+    await notice.waitFor({ state: "visible", timeout: 30000 });
+    await page.waitForTimeout(400);
+    await take("released-kept-typed-1-refused");
+    openReads();
+    await quiet();
+    await until(ribbon.getByText("The time you typed was not sent", { exact: false }));
+    await page.waitForTimeout(600);
+    const told = await take("released-kept-typed-2-other");
+    must("what happened, then the other booking named for the typed time, and nothing invites Set", told.line === "The booking you asked to move has left the Diary since you last saw it, so nothing was changed."
+      && told.typed === "The time you typed was not sent, because the ribbon now shows another booking of this event in this room: Sun 17 Jan, 17:00 – 22:00. Check it is the one you mean before you press Set."
+      && !told.all.includes("Press Set to send it") && told.field === "8pm-11pm");
   });
 
   // A phone: does the ribbon show at 390 by 844?

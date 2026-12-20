@@ -161,13 +161,15 @@ describe("the booking's own move, as the Diary sends it", () => {
       code: "BOOKING_CHANGED_SINCE_SEEN",
       details: { fields: ["startsAt", "endsAt"], booking: { ...BOOKING_ROW, ...later } },
     }));
-    const outcome = await sendBookingMove(BOOKING, SPAN, REQUEST_BOUND_MS, SEEN);
-    expect(outcome.kind).toBe("changed");
-    const told = outcome.kind === "changed" ? outcome.told : null;
-    expect(told?.fields).toEqual(["startsAt", "endsAt"]);
-    expect(told?.booking).toMatchObject({ id: BOOKING, spaceId: ROOM, ...later });
+    expect(await sendBookingMove(BOOKING, SPAN, REQUEST_BOUND_MS, SEEN)).toEqual({ kind: "changed", change: "moved" });
     standIn(() => jsonAnswer(409, { error: "This booking was changed elsewhere.", code: "BOOKING_CHANGED_SINCE_SEEN" }));
-    expect(await sendBookingMove(BOOKING, SPAN, REQUEST_BOUND_MS, SEEN)).toEqual({ kind: "changed", told: null });
+    expect(await sendBookingMove(BOOKING, SPAN, REQUEST_BOUND_MS, SEEN)).toEqual({ kind: "changed", change: "changed" });
+  });
+
+  it("a booking that has left the Diary is told as a change made since the person saw it, not as a refusal of the move", async () => {
+    // The Diary says so before it judges what was seen: the person saw it active.
+    standIn(() => jsonAnswer(409, { error: "This booking has exited the diary (released).", code: "BOOKING_NOT_ACTIVE" }));
+    expect(await sendBookingMove(BOOKING, SPAN, REQUEST_BOUND_MS, SEEN)).toEqual({ kind: "changed", change: "left" });
   });
 });
 
@@ -186,7 +188,7 @@ describe("what the ribbon says the person saw", () => {
     expect(TransitionBookingSchema.safeParse({ toState: "ink", seen: unsaid }).success).toBe(false);
   });
 
-  it("a refusal is told by what changed: the room before the hours, a confirmation beside either only when the booking has been confirmed since, and a booking released or on another event as changed, whatever else changed with it", () => {
+  it("a refusal is told by what changed: a booking out of the Diary or on another event first, whatever else changed with it, then the room before the hours, and a confirmation beside either only when the booking has been confirmed since", () => {
     const told = (fields: BookingChangedSinceSeen["fields"], state: "hold" | "ink" | "released" = "hold"): BookingChangedSinceSeen =>
       BookingChangedSinceSeenSchema.parse({ fields, booking: { ...BOOKING_ROW, state, kind: state === "released" ? "hold" : state, status: state === "released" ? "released" : "active" } });
     expect(ribbonChange(told(["spaceId", "startsAt", "endsAt"]))).toBe("room");
@@ -198,10 +200,11 @@ describe("what the ribbon says the person saw", () => {
     // Confirmed already when it was read here: only its move is news.
     expect(ribbonChange(told(["startsAt", "endsAt"], "ink"))).toBe("moved");
     expect(ribbonChange(told(["spaceId"], "ink"))).toBe("room");
-    expect(ribbonChange(told(["state"], "released"))).toBe("changed");
-    expect(ribbonChange(told(["state", "startsAt", "endsAt"], "released"))).toBe("changed");
-    expect(ribbonChange(told(["eventId"]))).toBe("changed");
-    expect(ribbonChange(told(["eventId", "startsAt", "endsAt"]))).toBe("changed");
+    expect(ribbonChange(told(["state"], "released"))).toBe("left");
+    expect(ribbonChange(told(["state", "startsAt", "endsAt"], "released"))).toBe("left");
+    expect(ribbonChange(told(["eventId"]))).toBe("other-event");
+    expect(ribbonChange(told(["eventId", "startsAt", "endsAt"]))).toBe("other-event");
+    expect(ribbonChange(told(["eventId", "spaceId"]))).toBe("other-event");
     expect(ribbonChange(null)).toBe("changed");
   });
 });

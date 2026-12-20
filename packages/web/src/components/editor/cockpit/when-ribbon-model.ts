@@ -158,7 +158,7 @@ function toSlot(
 /** One calendar response + the plan's eventId and room → the ribbon's whole
  *  world, or null when no active booking of that event stands in that room
  *  (the honest "not in the Diary yet" state, or "booked in another room" when
- *  eventBookedInOtherRoom says so). A plan is laid out in one room, and the
+ *  eventBookingElsewhere says so). A plan is laid out in one room, and the
  *  bar is that room's booking only: an event's booking in another room, even
  *  one that starts first, is never on it, so a move made on one room's plan
  *  never lands on another room's booking. The bar keeps the booking it shows:
@@ -241,12 +241,24 @@ export function buildRibbonDay(response: CalendarResponse, eventId: string, room
   };
 }
 
-/** Whether the event holds a live booking in a room other than the plan's:
- *  with none in the plan's own room, the ribbon then says the event is booked
- *  in another room rather than that it is not in the Diary. */
-export function eventBookedInOtherRoom(response: CalendarResponse, eventId: string, roomId: string): boolean {
-  return response.entries.some((entry) => isBookingEntry(entry)
-    && entry.eventId === eventId && entry.status === "active" && entry.spaceId !== roomId);
+/** The event's live booking in a room other than the plan's, the soonest one
+ *  this read holds: its room's name (null where the read does not name the
+ *  room) and start, and how many more the event holds in other rooms. With
+ *  none in the plan's own room, the ribbon then says where the event is booked
+ *  rather than that it is not in the Diary. Null when it holds none. */
+export function eventBookingElsewhere(
+  response: CalendarResponse,
+  eventId: string,
+  roomId: string,
+): { readonly room: string | null; readonly startMs: number; readonly more: number } | null {
+  const elsewhere = response.entries
+    .filter(isBookingEntry)
+    .filter((entry) => entry.eventId === eventId && entry.status === "active" && entry.spaceId !== roomId)
+    .sort((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt));
+  const first = elsewhere[0];
+  if (first === undefined) return null;
+  const room = response.rooms.find((one) => one.id === first.spaceId)?.name ?? null;
+  return { room, startMs: Date.parse(first.startsAt), more: elsewhere.length - 1 };
 }
 
 // --- the drag reducer ------------------------------------------------------

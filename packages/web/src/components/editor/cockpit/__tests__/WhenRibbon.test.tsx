@@ -162,7 +162,7 @@ function seenOf(startMs: number, endMs: number, state: "hold" | "ink" = "hold"):
 function seedUser(role: string, platformRole: "none" | "admin" = "none"): void {
   useAuthStore.getState().setUser({
     id: "00000000-0000-4000-8000-0000000000ff",
-    email: "user@tradeshall.co.uk",
+    email: "user@example.test",
     role,
     platformRole,
     venueId: VENUE,
@@ -1493,7 +1493,7 @@ describe("WhenRibbon phase markers on an event the product made", () => {
     getCalendarMock.mockImplementation((_venueId: string, from: string, to: string) => Promise.resolve(overlapping([bookingAt(0, 300, "ink", OTHER_ROOM)], from, to)));
     act(() => { live.refetch?.(); });
     // The plan is the Grand Hall's: a booking in the other room is not on its bar, and the ribbon says where the event stands.
-    await waitFor(() => { expect(screen.queryByRole("note")?.textContent ?? "").toContain("This event is booked in the Diary, but not in this room"); });
+    await waitFor(() => { expect(screen.queryByRole("note")?.textContent ?? "").toContain("This event is booked in another room:"); });
     expect(screen.queryByTestId("when-ribbon-grip-doors")).toBeNull();
     expect(screen.queryByTestId("when-ribbon-ingot")).toBeNull();
     await settle();
@@ -2281,7 +2281,7 @@ describe("WhenRibbon phase markers on an event the product made", () => {
 
   // --- what may tell a move with no answer ---------------------------------------
 
-  it("a move with no answer whose booking is then released: the calendar read after it, with no booking, closes the question, the reads for it stop, and nothing is said of the move", async () => {
+  it("a move with no answer whose booking is then released: the calendar read after it, with no booking, closes the question, the reads for it stop, nothing is said of the move, and the plan is not said to be not in the Diary yet", async () => {
     serve(apiDefaultPhases(EVENT));
     let calls = 0;
     // Each read answers for the range it asked for, as the server does.
@@ -2297,8 +2297,9 @@ describe("WhenRibbon phase markers on an event the product made", () => {
     fireEvent.keyDown(ingot, { key: "ArrowRight" });
     fireEvent.keyDown(ingot, { key: "Enter" });
     await waitFor(() => { expect(calls).toBeGreaterThanOrEqual(2); });
-    // The plan's booking is not in the calendar: the ribbon says what it says for a plan with no booking.
-    await waitFor(() => { expect(screen.getByText(/isn't in the Diary yet/u)).toBeTruthy(); });
+    // The plan's booking is not in the calendar: the ribbon says the plan has no booking now, not that it was never booked.
+    await waitFor(() => { expect(screen.getByText(/has no booking in the Diary now/u)).toBeTruthy(); });
+    expect(screen.queryByText(/isn't in the Diary yet/u)).toBeNull();
     const readsOnceTold = calls;
     for (let step = 0; step < 120; step += 1) await advance(250);
     expect(calls).toBe(readsOnceTold);
@@ -3156,7 +3157,7 @@ describe("WhenRibbon phase markers on an event the product made", () => {
     await settle();
     fireEvent.keyDown(ingot, { key: "ArrowRight" });
     fireEvent.keyDown(ingot, { key: "Enter" });
-    await waitFor(() => { expect(screen.queryByRole("note")?.textContent ?? "").toContain("This event is booked in the Diary, but not in this room"); });
+    await waitFor(() => { expect(screen.queryByRole("note")?.textContent ?? "").toContain("This event is booked in another room:"); });
     expect(screen.queryByTestId("when-ribbon-ingot")).toBeNull();
     expect(screen.queryByText("Refreshing event times…")).toBeNull();
     expect(alertText()).toBeNull();
@@ -4477,7 +4478,7 @@ describe("WhenRibbon phase markers on an event the product made", () => {
     expect(moveBookingMock).not.toHaveBeenCalled();
   }, 15_000);
 
-  it("a move of an option called off a moment before says only that the Diary could not record it, and still says so once the bar shows the event's other option", async () => {
+  it("a move of an option called off a moment before says it has left the Diary, holds the bar until a read lands, and then says the bar shows the event's other option, with its day and hours", async () => {
     serve(apiDefaultPhases(EVENT));
     moveBookingMock.mockRejectedValue(new ApiError(409, "This booking has exited the diary", "BOOKING_NOT_ACTIVE"));
     let calledOff = false;
@@ -4492,7 +4493,8 @@ describe("WhenRibbon phase markers on an event the product made", () => {
     fireEvent.keyDown(ingot, { key: "Enter" });
     await waitFor(() => { expect(bar()).toMatch(/^Booking b2/u); });
     await untilQuiet();
-    expect(alertText()).toBe("The Diary could not record that change.");
+    expect(alertText()).toBe("The booking you asked to move has left the Diary since you last saw it, so nothing was changed. The ribbon now shows another booking of this event in this room: Wed 16 Sept, 19:30 – 23:30. Check it is the one you mean before you change it.");
+    expect(moveBookingMock).toHaveBeenCalledTimes(1);
   });
 
   it("a move refused after a calendar read has landed since it went out says only that the Diary could not record it, and the bar shows where that read has the booking", async () => {
@@ -4657,7 +4659,7 @@ describe("WhenRibbon phase markers on an event the product made", () => {
     await waitFor(() => { expect(bar()).toContain("19:30"); });
     await untilQuiet();
     expect(moveBookingMock).toHaveBeenCalledTimes(1);
-    expect(alertText()).toBe("The time you typed was not sent, because the bar has changed since. Press Set to send it.");
+    expect(screen.getByTestId("when-ribbon-typed").textContent).toBe("The time you typed was not sent, because the booking has since moved to 19:30 – 00:30. Press Set to send it.");
     expect((entry() as HTMLInputElement).value).toBe("20:00-23:00");
     // Pressed again, with 19:30 on screen, it goes.
     fireEvent.submit(entry().closest("form") ?? entry());

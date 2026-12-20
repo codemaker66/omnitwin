@@ -9,7 +9,7 @@ import {
   CLIENT_DRAFT_SLOT_ID,
   deriveRibbonHandles,
   dropRibbonDrag,
-  eventBookedInOtherRoom,
+  eventBookingElsewhere,
   moveRibbonDrag,
   moveRibbonHandle,
   planRibbonPhases,
@@ -211,10 +211,19 @@ describe("buildRibbonDay", () => {
     expect(buildRibbonDay(both, EVENT, ROOM, SALOON_BOOKING)?.self.id).toBe(SELF);
     // With none of the event's bookings in the plan's room the bar is empty, whatever another room holds.
     expect(buildRibbonDay(response([saloon]), EVENT, ROOM)).toBeNull();
-    expect(eventBookedInOtherRoom(response([saloon]), EVENT, ROOM)).toBe(true);
-    expect(eventBookedInOtherRoom(response([saloon]), EVENT, OTHER_ROOM)).toBe(false);
-    expect(eventBookedInOtherRoom(response([{ ...saloon, status: "released" } as CalendarResponse["entries"][number]]), EVENT, ROOM)).toBe(false);
-    expect(eventBookedInOtherRoom(response([booking(GHOST, NOON, NOON + 60 * MIN, { spaceId: OTHER_ROOM })]), EVENT, ROOM)).toBe(false);
+    expect(eventBookingElsewhere(response([saloon]), EVENT, ROOM)).toEqual({ room: "Saloon", startMs: NOON, more: 0 });
+    expect(eventBookingElsewhere(response([saloon]), EVENT, OTHER_ROOM)).toBeNull();
+    expect(eventBookingElsewhere(response([{ ...saloon, status: "released" } as CalendarResponse["entries"][number]]), EVENT, ROOM)).toBeNull();
+    expect(eventBookingElsewhere(response([booking(GHOST, NOON, NOON + 60 * MIN, { spaceId: OTHER_ROOM })]), EVENT, ROOM)).toBeNull();
+  });
+
+  it("says where the event is booked when it is not in the plan's room: the soonest booking elsewhere, its room by name, and how many more", () => {
+    const THIRD_ROOM = "00000000-0000-4000-8000-0000000000a3";
+    const later = booking("00000000-0000-4000-8000-0000000000b4", NOON + 240 * MIN, NOON + 300 * MIN, { eventId: EVENT, spaceId: OTHER_ROOM });
+    const sooner = booking("00000000-0000-4000-8000-0000000000b5", NOON + 60 * MIN, NOON + 120 * MIN, { eventId: EVENT, spaceId: THIRD_ROOM });
+    // Listed later first; the room of the soonest is not among the rooms the read names.
+    expect(eventBookingElsewhere(response([later, sooner]), EVENT, ROOM)).toEqual({ room: null, startMs: NOON + 60 * MIN, more: 1 });
+    expect(eventBookingElsewhere(response([later]), EVENT, ROOM)).toEqual({ room: "Saloon", startMs: NOON + 240 * MIN, more: 0 });
   });
 
   it("keeps the booking on the bar while it is live on the event in this room, takes the event's first live booking here only once that one is gone, and lists the event's other live bookings in every room", () => {
