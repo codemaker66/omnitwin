@@ -1122,7 +1122,10 @@ function RibbonBody({
       && (!about.whileProvisional || self.kind === "hold")));
     if (!stillTrue) setNotice((current) => (current === notice ? null : current));
   }, [notice, noticeKey, readOwed]);
-  const pxPerHour = stripWidth / 24;
+  // The strip is as long as its day really is: 25 hours when the clocks go
+  // back, 23 when they go forward, 24 on every other day. All that is drawn on
+  // it, and all that a drag works out, goes by this one scale.
+  const pxPerHour = stripWidth / (day === null ? 24 : (day.range.toMs - day.range.fromMs) / HOUR_MS);
   const msToPx = useCallback(
     (ms: number) => (ms / HOUR_MS) * pxPerHour,
     [pxPerHour],
@@ -2348,7 +2351,9 @@ function RibbonBody({
   }
   if (self === null) return null;
   const active = drag ?? keyboardDrag;
-  const ticks = hourTicks(day.range, timeZone).filter((_, index) => index % 3 === 0);
+  // Every third hour of the venue's own clock (a count of ticks would slip by
+  // an hour once the clocks have changed).
+  const ticks = hourTicks(day.range, timeZone).filter((tick) => Number(tick.label.slice(0, 2)) % 3 === 0);
   const nowMs = Date.now();
   const showNow = nowMs >= day.range.fromMs && nowMs < day.range.toMs;
   const shadowDrag =
