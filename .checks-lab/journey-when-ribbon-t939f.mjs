@@ -45,7 +45,8 @@ class Diary {
   async read(from, to) {
     if (this.readGate !== null) await this.readGate;
     this.reads.push(`${from.slice(0, 10)} to ${to.slice(0, 10)}`);
-    const entries = this.bookings.filter((one) => Date.parse(one.startsAt) < Date.parse(to) && Date.parse(one.endsAt) > Date.parse(from))
+    // Only live bookings are on the calendar: a released one is gone from it.
+    const entries = this.bookings.filter((one) => one.status === "active" && Date.parse(one.startsAt) < Date.parse(to) && Date.parse(one.endsAt) > Date.parse(from))
       .map(({ venueId: _v, notes: _n, createdBy: _c, enquiryId: _e, createdAt: _m, updatedAt: _u, ...one }) => ({ entryType: "booking", ...one }));
     return { status: 200, json: { data: {
       venueId: VENUE.id, range: { from, to },
@@ -61,9 +62,14 @@ class Diary {
     this.waiting -= 1;
     const stored = this.bookings.find((one) => one.id === id);
     const { seen, ...patch } = body;
-    const setting = kind === "transition" ? { state: body.toState } : patch;
+    // As the API judges it: a move by the fields it sets; a step by the hold details it gives (never by its new standing).
+    const setting = kind === "transition" ? (body.hold ?? {}) : patch;
     const fields = seen === undefined || seen === null ? [] : bookingFieldsChangedSinceSeen(stored, seen, setting);
     const said = { request: `${kind === "transition" ? "POST" : "PATCH"} /bookings/…${id.slice(-4)}${kind === "transition" ? "/transition" : ""}`, body };
+    if (fields.length === 0 && stored.status !== "active") {
+      this.writes.push({ ...said, answer: "409 BOOKING_STATE_CHANGED" });
+      return { status: 409, json: { error: "This booking has changed state since it was opened.", code: "BOOKING_STATE_CHANGED" } };
+    }
     if (fields.length > 0) {
       this.writes.push({ ...said, answer: `409 BOOKING_CHANGED_SINCE_SEEN ${fields.join(",")}` });
       return { status: 409, json: { error: "This booking was changed elsewhere after it was opened here, so nothing was saved.", code: "BOOKING_CHANGED_SINCE_SEEN", details: { fields, booking: { ...stored } } } };
@@ -312,12 +318,44 @@ await photograph(async (session) => {
     await page.waitForTimeout(700);
     await ribbon.getByRole("button", { name: "Confirm it", exact: true }).click();
     await notice.waitFor({ state: "visible", timeout: 30000 });
-    must("nothing more to confirm", (await take("moved-confirmed-confirm-2-at-once")).line.includes("so there is nothing more to confirm"));
+    must("nothing more to confirm", (await take("moved-confirmed-confirm-2-at-once")).line.startsWith("This booking has been moved and confirmed since you last saw it, so there is nothing more to confirm"));
     openReads();
     await quiet();
     await until(bar);
     await page.waitForTimeout(600);
     await take("moved-confirmed-confirm-3-read-again");
+  });
+
+  // The second should-fix of the last review, on this head. A colleague moves the booking to the Saloon while this person
+  // moves it here: the refusal should stay beside the note that takes the bar's place.
+  await screen("refused-room", [breakfast, dinner()], async ({ page, notice, bar, take, pull, moveIt, quiet, must, diary: store }) => {
+    await bar.waitFor({ state: "visible", timeout: 30000 });
+    let open = () => undefined;
+    await pull(1);
+    await moveIt(() => { store.colleague(BOOKING, { spaceId: SALOON.id }); open = store.holdReads(); });
+    await notice.waitFor({ state: "visible", timeout: 30000 });
+    must("refused", (await take("refused-room-1-at-once")).line.startsWith("This booking has been moved to another room"));
+    open();
+    await quiet();
+    await page.waitForTimeout(1500);
+    await take("refused-room-2-read-again");
+  });
+
+  // And a colleague releases a provisional booking while this person confirms it: nothing of the event is left here.
+  await screen("refused-released", [breakfast, dinner(provisional)], async ({ page, ribbon, bar, notice, take, quiet, must, diary: store }) => {
+    await bar.waitFor({ state: "visible", timeout: 30000 });
+    await ribbon.getByTestId("when-ribbon-confirm-hold").click();
+    await ribbon.getByTestId("when-ribbon-confirm-time").waitFor({ state: "visible", timeout: 30000 });
+    store.colleague(BOOKING, { status: "released", state: "released" });
+    const openReads = store.holdReads();
+    await page.waitForTimeout(700);
+    await ribbon.getByRole("button", { name: "Confirm it", exact: true }).click();
+    await notice.waitFor({ state: "visible", timeout: 30000 });
+    must("refused", (await take("refused-released-1-at-once")).line.startsWith("This booking has been changed since you last saw it"));
+    openReads();
+    await quiet();
+    await page.waitForTimeout(1500);
+    await take("refused-released-2-read-again");
   });
 
   // A phone: does the ribbon show at 390 by 844?
