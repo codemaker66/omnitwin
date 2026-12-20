@@ -12,6 +12,13 @@ const WARM_UP = "The browser shards' warm-up (E2E_WARM_UP)";
 
 const toTheLog = (line: string): void => { process.stdout.write(`${line}\n`); };
 
+/** On GitHub's runners, a warning that shows on the run's own page as well as in the job's log. */
+const warnOnTheRun = (title: string, message: string): void => {
+  if (process.env["GITHUB_ACTIONS"] !== "true") return;
+  const escaped = message.replace(/%/gu, "%25").replace(/\r/gu, "%0D").replace(/\n/gu, "%0A");
+  process.stdout.write(`::warning title=${title}::${escaped}\n`);
+};
+
 /** How long the capture browser's graphics may take to warm: they took 21 to 26 s with the disk read at 4 MB/s. */
 const GRAPHICS_LIMIT_MS = 120_000;
 
@@ -224,9 +231,14 @@ export default async function warmTheServer(config: WithBaseUrl, report: (line: 
     overdue = setTimeout(() => { reject(new Error("it had not finished after four minutes")); }, 240_000);
   });
   let warmed: { readonly api: URL; readonly quiet: boolean };
+  // Its browser is closed on every path before this settles, so none is left running while the cases do.
   const graphics = warmTheCaptureGraphics().then(
     ({ ms, renderer }) => `The capture browser's graphics: warmed in ${(ms / 1000).toFixed(1)} s, drawn by ${renderer}.`,
-    (error: unknown) => `The capture browser's graphics could not be warmed (${(error instanceof Error ? error.message.split("\n")[0] ?? "" : String(error)).replace(/\.$/u, "")}); the first capture case will wait for them itself.`,
+    (error: unknown) => {
+      const line = `The capture browser's graphics could not be warmed (${(error instanceof Error ? error.message.split("\n")[0] ?? "" : String(error)).replace(/\.$/u, "")}); the first capture case will wait for them itself.`;
+      warnOnTheRun("Graphics warm-up", line);
+      return line;
+    },
   );
   const warming = warm();
   // Should the limit come first, the browser is closed under the rest of it: that later failure is not news.
