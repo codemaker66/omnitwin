@@ -39,7 +39,26 @@
           "dir": "packages/web",
           "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/components/editor/cockpit/WhenRibbon.tsx src/components/editor/cockpit/__tests__/WhenRibbon.past-midnight.test.tsx src/components/editor/cockpit/__tests__/WhenRibbon.test.tsx src/components/editor/cockpit/__tests__/when-ribbon-copy.test.ts src/components/editor/cockpit/__tests__/when-ribbon-model.test.ts src/components/editor/cockpit/__tests__/when-ribbon-past-midnight.test.ts src/components/editor/cockpit/when-ribbon-copy.ts src/components/editor/cockpit/when-ribbon-model.ts src/hooks/__tests__/use-room-day.test.tsx src/hooks/use-room-day.ts"
         }
-      ]
+      ],
+      "faults": {
+        "against": "new.txt",
+        "pkg": "web",
+        "names": [
+          "office-judged-by-the-bars-day-again",
+          "strip-does-not-follow-the-bar",
+          "strip-goes-by-the-booking-without-its-set-up",
+          "strip-runs-to-the-bars-own-end",
+          "turnaround-cut-at-midnight",
+          "a-slide-of-eight-steps-at-most",
+          "the-end-falls-in-on-the-start",
+          "a-marker-let-go-still-holds-the-strip",
+          "no-slide-back",
+          "the-week-without-the-day-before",
+          "a-failed-day-taken-as-free",
+          "a-long-hire-read-for-its-first-day",
+          "unread-hours-hidden-by-another-warning"
+        ]
+      }
     },
     "2": {
       "steps": [
@@ -49,7 +68,26 @@
           "pkg": "web",
           "workers": 4
         }
-      ]
+      ],
+      "faults": {
+        "against": "new.txt",
+        "pkg": "web",
+        "names": [
+          "client-judged-by-the-bars-day-again",
+          "strip-runs-on-at-midnight-exactly",
+          "strip-goes-by-the-set-up-without-its-booking",
+          "every-booking-drawn",
+          "labels-stop-at-midnight",
+          "the-first-wall-met-is-named",
+          "scale-changes-under-the-bar",
+          "a-moved-booking-leaves-the-strip-held",
+          "slides-back-by-the-questions-scale",
+          "the-week-without-the-bars-own-end",
+          "one-failed-day-rests-the-ribbon",
+          "a-night-counted-as-the-next-venue-day",
+          "unread-turnaround-not-counted"
+        ]
+      }
     },
     "3": {
       "steps": [
@@ -63,7 +101,25 @@
           "dir": "packages/web",
           "run": "node ./node_modules/typescript/bin/tsc -p e2e --noEmit"
         }
-      ]
+      ],
+      "faults": {
+        "against": "new.txt",
+        "pkg": "web",
+        "names": [
+          "the-evening-before-forgotten",
+          "strip-does-not-follow-a-neighbour",
+          "strip-ends-four-hours-after-midnight",
+          "a-gap-hatched-without-its-booking",
+          "midnight-labelled-as-a-second-00-00",
+          "a-wall-named-though-nothing-stopped-the-bar",
+          "scale-changes-under-a-marker",
+          "new-phases-leave-the-strip-held",
+          "an-edge-slides-the-whole-bar",
+          "the-search-swings",
+          "known-past-the-gap",
+          "unread-hours-not-said-at-rest"
+        ]
+      }
     },
     "4": {
       "steps": [
@@ -74,7 +130,25 @@
           "times": 10,
           "busy": 3
         }
-      ]
+      ],
+      "faults": {
+        "against": "new.txt",
+        "pkg": "web",
+        "names": [
+          "touching-counts-as-a-clash",
+          "strip-runs-on-for-one-that-began-that-evening",
+          "strip-ends-by-londons-clock",
+          "neighbour-cut-at-midnight",
+          "now-stops-at-midnight",
+          "the-start-falls-in-on-the-end",
+          "scale-changes-while-the-bar-settles",
+          "the-offset-stays-under-the-question",
+          "the-week-without-the-day-after",
+          "the-day-after-not-read",
+          "a-month-of-reads",
+          "unread-hours-not-said-in-the-question"
+        ]
+      }
     }
   }
 }

@@ -353,12 +353,18 @@ describe("what staff see of a night that runs on", () => {
 
 describe("what a typed time is told", () => {
   it("a provisional 7pm to 2am goes, and says it lands under the booking at 00:30", async () => {
-    bookingWriteMock.mockResolvedValue({});
     await openAsStaff(EVENING, "hold", [LATE]);
+    bookingWriteMock.mockImplementation(() => {
+      diaryHolds(SEVEN_TO_TWO, "hold", [LATE]);
+      return Promise.resolve({});
+    });
     type("7pm-2am");
     expect(await bookingAsked()).toEqual(SEVEN_TO_TWO.map(full));
     await waitFor(() => { expect(screen.getByTestId("when-ribbon-say").textContent).toContain("Moved to 19:00 – 02:00."); });
+    // Said still once the Diary has been read again, with the bar where it was put.
+    await waitFor(() => { expect(screen.queryByText("Refreshing event times…")).toBeNull(); });
     expect(screen.getByTestId("when-ribbon-say").textContent).toContain("Lands under \"Late party\"");
+    expectPlace(bar(), 651.429, 240);
   });
 
   it("a confirmed one is refused as booked: nothing is asked, nothing is sent, and the booking in the way is on the strip", async () => {
