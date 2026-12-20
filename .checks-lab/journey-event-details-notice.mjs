@@ -4,8 +4,9 @@
 import { photograph, roundsOfTen, PLAN } from "./frames-lib.mjs";
 const { DEVICES } = await import("./planner-lib.mjs");
 
+DEVICES["phone-on-its-side"] = { ...DEVICES.phone, viewport: { width: 844, height: 390 } };
 DEVICES["phone-390"] = { ...DEVICES.phone, viewport: { width: 390, height: 844 } };
-const SIZES = [["desk", { viewport: [1366, 641] }], ["phone-390", { device: "phone-390" }], ["phone-320", { device: "phone-320" }]];
+const SIZES = [["desk", { viewport: [1366, 641] }], ["phone-390", { device: "phone-390" }], ["phone-320", { device: "phone-320" }], ["phone-on-its-side", { device: "phone-on-its-side" }]];
 const LONG = [
   "Board arriving at 18:30 by the side door on Garthamlock Street, not the front. Coats go to the Saloon, which stays locked until Rab opens it at 18:15.",
   "The piper plays from the first landing as they come up and stops when the Deacon reaches the top step. Top table is served first; table 3 has the bride's grandmother, who needs the chair with arms from the Reception Room.",
@@ -56,13 +57,14 @@ await photograph(async (session) => {
             said: dialog.querySelector("footer [role=status]").textContent,
           };
         });
-        for (const [name, [, top, , height]] of Object.entries(facts.buttons)) if (top < 0 || top + height > facts.window[1]) throw new Error(`${state}: "${name}" is out of the window: ${JSON.stringify(facts)}`);
+        // On its side the sheet is taller than the window and scrolls whole; the keyboard's move to the notice brings the answers in.
+        for (const [name, [, top, , height]] of Object.entries(facts.buttons)) if ((size !== "phone-on-its-side" || /^(Replace|Use)/u.test(name)) && (top < 0 || top + height > facts.window[1])) throw new Error(`${state}: "${name}" is out of the window: ${JSON.stringify(facts)}`);
         await shot.take(`event-details-${size}-${state}`, { panel: footer, facts: { ...facts, ...more } });
       };
       await work({ page, sheet, words, footer, mine, theirs, save, take });
     });
 
-    await screen("one-field", EMPTY, told({ at: "specialInstructions", stored: "Board arriving at 18:30, side door." }), async ({ page, sheet, words, footer, mine, theirs, save, take }) => {
+    if (size !== "phone-on-its-side") await screen("one-field", EMPTY, told({ at: "specialInstructions", stored: "Board arriving at 18:30, side door." }), async ({ page, sheet, words, footer, mine, theirs, save, take }) => {
       await words.fill("Board arriving at 18:45. Piper at 18:40.");
       await sheet.getByRole("textbox").nth(1).fill("Caterers use the service lift.");
       await save();
@@ -91,7 +93,7 @@ await photograph(async (session) => {
       await save();
       await take("2-two-fields-one-a-list");
       const fresh = await footer.getByRole("button", { name: "Use what is saved" }).count() === 1;
-      if (fresh) {
+      if (fresh && size !== "phone-on-its-side") {
         await sheet.getByRole("button", { name: "+ Add day-of contact" }).click();
         await take("6-contact-without-a-name", { mineDisabled: await mine.isDisabled() });
         await sheet.getByLabel(/^Name/u).fill("Sarah Reid");

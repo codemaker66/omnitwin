@@ -71,7 +71,7 @@ const sent = (n: number): { readonly mine: EventInstructions | undefined; readon
   return { mine: body?.instructions, base: options?.instructionsBase, over: options?.instructionsToReplace };
 };
 
-const NOTICE = "These details changed after you opened them, and what you typed is safe but not saved yet.";
+const NOTICE = "These details changed after you opened them, and what you typed is safe but not saved.";
 const BOTH: readonly Collision[] = [...THEIRS, { at: "dietary.otherAllergies", stored: "Two guests: sesame, severe." }];
 
 beforeEach(() => {

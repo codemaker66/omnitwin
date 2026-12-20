@@ -123,7 +123,7 @@ describe("what the sheet shows when a save meets a change made since it was open
     const notice = await refused();
 
     expect(shown()).toEqual(["Special instructions: Their text", "Dietary Other allergies / notes: Two guests: sesame, severe."]);
-    expect(notice.textContent).toContain("These details changed after you opened them, and what you typed is safe but not saved yet.");
+    expect(notice.textContent).toContain("These details changed after you opened them, and what you typed is safe but not saved.");
     expect(notice.textContent).not.toMatch(/otherAllergies|specialInstructions|[{}[\]"]/u);
     expect(instructions()).toHaveProperty("value", "Piper arrives at 18:40");
   });
@@ -193,7 +193,7 @@ describe("what the sheet shows when a save meets a change made since it was open
 
     press("Replace with mine");
 
-    const notice = await within(footer()).findByRole("group", { name: "These details changed again before yours were saved, and what you typed is safe but not saved yet." });
+    const notice = await within(footer()).findByRole("group", { name: "These details changed again in the meantime, and what you typed is safe but not saved." });
     expect(notice.textContent).toContain("Their second text");
     expect(document.activeElement).toBe(notice);
   });
@@ -228,7 +228,7 @@ describe("what the sheet shows when a save meets a change made since it was open
       const part = document.querySelector(`[data-part="${section ?? ""}"]`);
       expect(part?.firstElementChild?.textContent, at).toBe(title);
       if (label === null) continue;
-      const written = [...part?.querySelectorAll("label, legend, [aria-label]") ?? []].map((one) => one.getAttribute("aria-label") ?? one.textContent);
+      const written = [...part?.querySelectorAll("label, legend, [aria-label]") ?? []].map((one) => one.getAttribute("aria-label") ?? one.textContent ?? "");
       // A number's own label goes on to say its range: "Wheelchair spaces (0–50)".
       expect(written.some((words) => words.startsWith(label)), `${at}: ${label}`).toBe(true);
     }
@@ -308,6 +308,27 @@ describe("using what is saved (T-935)", () => {
     press("Close");
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(patchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("still has a contact renamed since the refusal to save, where both sides had added that contact", async () => {
+    refuseTheNextSave({ at: "dayOfContact.phone", stored: "0141 496 0000" });
+    await open();
+    fireEvent.click(screen.getByRole("button", { name: "+ Add day-of contact" }));
+    type(screen.getByLabelText(/^Name/u), "Sarah Reid");
+    type(screen.getByLabelText("Phone"), "999");
+    press("Save");
+    await findNotice();
+    type(screen.getByLabelText(/^Name/u), "Sara Reid");
+
+    press("Use what is saved");
+
+    expect(screen.getByLabelText("Phone")).toHaveProperty("value", "0141 496 0000");
+    press("Save");
+    await waitFor(() => { expect(patchMock).toHaveBeenCalledTimes(2); });
+    // The layout's contact has the name the refused save gave it, so the new one is a change.
+    expect(sent(2).base?.dayOfContact).toEqual({ name: "Sarah Reid", role: "", phone: "0141 496 0000", email: "" });
+    expect(sent(2).mine?.dayOfContact).toEqual({ name: "Sara Reid", role: "", phone: "0141 496 0000", email: "" });
+    await within(footer()).findByText(/^Saved at /u);
   });
 
   it("takes a failure said beside the notice away with it", async () => {
@@ -410,7 +431,7 @@ describe("the keyboard and the closing question while the notice stands (T-935)"
 
     expect(await findNotice()).toBeTruthy();
     expect(document.activeElement).toBe(access());
-    expect(said()).toBe("These details changed after you opened them, and what you typed is safe but not saved yet.");
+    expect(said()).toBe("These details changed after you opened them, and what you typed is safe but not saved.");
   });
 
   it("moves the keyboard to the notice when the save was asked for on closing, wherever it was before", async () => {

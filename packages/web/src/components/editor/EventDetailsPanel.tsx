@@ -349,7 +349,7 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
     if (inTheFields) return;
     const part = firstCollided === null ? null : form?.querySelector(`[data-part="${firstCollided}"]`) ?? null;
     if (form !== null && part !== null) form.scrollTop += part.getBoundingClientRect().top - form.getBoundingClientRect().top - FORM_PADDING;
-    noticeRef.current?.focus({ preventScroll: true });
+    noticeRef.current?.focus();
   }, [conflict, closing, firstCollided]);
 
   // Answered, or settled in the fields: the notice has gone, and the keyboard
@@ -877,7 +877,8 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
           marginTop: 40, marginBottom: 40,
           // The middle scrolls, between a header and a footer that stay in view and cover nothing. In a window too
           // short for that (a phone on its side, or zoomed far in), the sheet keeps its height and scrolls whole.
-          display: "flex", flexDirection: "column", maxHeight: "max(calc(100dvh - 80px), 420px)",
+          // While the notice of a collision stands the footer needs more, most of all on a narrow phone, where its answers are one above the other.
+          display: "flex", flexDirection: "column", maxHeight: choosing ? "max(calc(100dvh - 80px), 420px, calc(660px - 40vw))" : "max(calc(100dvh - 80px), 420px)",
           background: CARD_BG,
           border: `1px solid ${BORDER}`, borderRadius: 12,
           color: "#ddd", fontFamily: "Inter, ui-sans-serif, system-ui, sans-serif",
@@ -904,7 +905,8 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
         </header>
 
         <div ref={formRef} style={{
-          flex: "1 1 auto", minHeight: 0, overflowY: "auto", overscrollBehavior: "contain",
+          // It gives way before the footer does.
+          flex: "1 1000 auto", minHeight: 0, overflowY: "auto", overscrollBehavior: "contain",
           padding: FORM_PADDING, display: "flex", flexDirection: "column", gap: 18,
         }}>
           {signInRequired && (
@@ -1121,11 +1123,13 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
         <footer style={{
           display: "flex", flexDirection: "column", gap: 12,
           padding: 18, borderTop: `1px solid ${BORDER}`, borderRadius: "0 0 12px 12px", background: "#17171a",
+          // Only the notice has something that can shrink: the saved values, which scroll.
+          ...(choosing ? { flex: "0 1 auto", minHeight: 0 } : {}),
         }}>
           {/* In the page before it has anything to say: a region that arrives already holding its words is not reliably announced. */}
           <p className="vv-sr-only" role="status">{closing === "saving" ? CLOSING_ONCE_SAVED : choosing && noticeSaid ? noticeWords : takenWords ?? ""}</p>
           {error !== null && (
-            <div role="alert" style={{ fontSize: 12, color: "#ef4444", background: "rgba(239,68,68,0.1)", padding: 10, borderRadius: 6 }}>
+            <div role="alert" style={{ flexShrink: 0, fontSize: 12, color: "#ef4444", background: "rgba(239,68,68,0.1)", padding: 10, borderRadius: 6 }}>
               {error}
             </div>
           )}
@@ -1152,7 +1156,7 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
               onKeep={() => { setCloseAsked(null); }}
             />
           ) : (
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
+            <div style={{ flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
               <div style={{ fontSize: 11, color: TEXT_SEC }} aria-hidden={closing === "saving" || takenWords !== null}>
                 {closing === "saving"
                   ? CLOSING_ONCE_SAVED

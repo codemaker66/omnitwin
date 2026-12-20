@@ -217,11 +217,12 @@ export function sectionTitlesOf(fields: readonly SavedField[]): readonly string[
   return [...new Set(fields.map(({ title }) => title))];
 }
 
-// A long value is cut to its first lines, but not for the sake of a word or two.
+// A long value is cut to its first lines, but not for the sake of a word or two, nor to leave one on a line of its own.
 const LONG_TEXT = 200;
 const LONG_LINES = 4;
 const SHORT_TEXT = 160;
 const SHORT_LINES = 3;
+const WORD_OR_TWO = /\n[^\n]{0,24}$/u;
 
 /** The first few lines of a long value, ending in "…"; the whole of one that is not long. */
 export function firstFewLines(text: string): string {
@@ -229,7 +230,8 @@ export function firstFewLines(text: string): string {
   if (text.length <= LONG_TEXT && all.length <= LONG_LINES) return text;
   const first = all.slice(0, SHORT_LINES).join("\n");
   const cut = cutToLength(first, SHORT_TEXT);
-  return `${(cut === first ? first : cut.replace(/\s+\S*$/u, "")).trimEnd()}…`;
+  const kept = (cut === first ? first : cut.replace(/\s+\S*$/u, "").replace(WORD_OR_TWO, "")).trimEnd();
+  return /[.!?]$/u.test(kept) ? `${kept} …` : `${kept}…`;
 }
 
 // ---------------------------------------------------------------------------

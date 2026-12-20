@@ -98,17 +98,18 @@ export function EventDetailsConflictNotice({
     <div
       ref={noticeRef} tabIndex={-1} role="group" aria-labelledby={wordsId}
       style={{
-        display: hidden ? "none" : "flex", flexDirection: "column", gap: 10,
+        display: hidden ? "none" : "flex", flexDirection: "column", gap: 10, flex: "0 1 auto", minHeight: 0,
         padding: 12, borderRadius: 6, background: "rgba(201, 138, 91,0.08)", border: "1px solid rgba(201, 138, 91,0.2)",
       }}
     >
-      <p id={wordsId} style={{ margin: 0, fontSize: 13, lineHeight: 1.45, fontWeight: 600, color: "#fff" }}>{words}</p>
-      <div>
-        <div id={savedId} style={{ fontSize: 12, color: GOLD, marginBottom: 4 }}>Saved now</div>
-        {/* A place for the keyboard to stop, so that it can scroll what does not fit. */}
+      <p id={wordsId} style={{ margin: 0, flexShrink: 0, fontSize: 13, lineHeight: 1.45, fontWeight: 600, color: "#fff" }}>{words}</p>
+      <div style={{ display: "flex", flexDirection: "column", flex: "0 1 auto", minHeight: 0 }}>
+        <div id={savedId} style={{ flexShrink: 0, fontSize: 12, color: GOLD, marginBottom: 4 }}>Saved now</div>
+        {/* It leaves the person's own words some of the sheet above it, and shrinks before anything else in the footer. A
+            place for the keyboard to stop, so that it can scroll what does not fit. */}
         <div
           role="group" aria-labelledby={savedId} tabIndex={0}
-          style={{ overflowY: "auto", overscrollBehavior: "contain", maxHeight: whole.length > 0 ? "clamp(120px, 34dvh, 420px)" : "clamp(84px, 18dvh, 220px)" }}
+          style={{ flex: "0 1 auto", minHeight: 56, maxHeight: whole.length > 0 ? "max(34dvh, 120px)" : "max(18dvh, 84px)", overflowY: "auto", overscrollBehavior: "contain" }}
         >
           <dl style={{ margin: 0, display: "flex", flexDirection: "column", gap: 10 }}>
             {fields.map((field) => (
@@ -120,7 +121,7 @@ export function EventDetailsConflictNotice({
           </dl>
         </div>
       </div>
-      <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+      <div style={{ flexShrink: 0, display: "flex", flexWrap: "wrap", gap: 8 }}>
         <Answer
           name={saving ? "Saving…" : "Replace with mine"} effect={replaceWaitsFor ?? "Saves yours over what is shown."}
           working={saving} disabled={!canReplace} onClick={onReplace}

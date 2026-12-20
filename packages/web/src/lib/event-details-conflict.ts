@@ -55,8 +55,8 @@ export function instructionsConflictOf(error: unknown): InstructionsConflict | n
  */
 export function instructionsConflictWords(again: boolean): string {
   return again
-    ? "These details changed again before yours were saved, and what you typed is safe but not saved yet."
-    : "These details changed after you opened them, and what you typed is safe but not saved yet.";
+    ? "These details changed again in the meantime, and what you typed is safe but not saved."
+    : "These details changed after you opened them, and what you typed is safe but not saved.";
 }
 
 /** What the sheet says once the saved values are in those sections, and whether anything typed elsewhere is still to be saved. */
