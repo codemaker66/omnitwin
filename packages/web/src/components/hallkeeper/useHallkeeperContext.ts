@@ -28,6 +28,10 @@ export interface HallkeeperVerifiedContext {
   readonly layouts: readonly HallkeeperContextLayout[];
   readonly unavailableLayoutCount: number;
   readonly opsError: string | null;
+  /** The event the sheet was asked for is cancelled or lost: this is the
+   *  layout's own context, as with no event named, and the sheet says why
+   *  (KeepInView, and the time card). */
+  readonly notGoingAhead?: boolean;
 }
 
 export interface HallkeeperContextResult {
@@ -97,10 +101,12 @@ async function loadContext(configId: string, requestedEventId: string, isCurrent
   }
   // An event no longer going ahead is not shown as planned: its own start
   // would read as tonight's on a sheet somebody may print. The sheet's API
-  // reads it as an event the layout does not serve (servedRequestedEvent), so
-  // its hours and ticks are the layout's own, as with no event named.
+  // reads it as an event the layout does not serve (eventsGoingAhead), so its
+  // hours and ticks are those of the layout's events going ahead. The sheet
+  // keeps its room, as with no event named: reading the event again could
+  // never make it go ahead, so this is no error to retry.
   if (graph.event.status === "cancelled" || graph.event.status === "lost") {
-    throw new Error("The requested event is no longer going ahead. The setup sheet remains available.");
+    return { ...base, notGoingAhead: true };
   }
 
   let board: EventDayOpsBoard | null = null;

@@ -16,8 +16,8 @@ import { useSheetReviewStatus } from "../useSheetReviewStatus.js";
 // links, opens the sheet for it. The hallkeeper's sheet read the event and
 // showed its own start as "Planned start", what looks like a live event's
 // hour on a sheet somebody may print. It now says the event is no longer going
-// ahead, and the hours are the layout's own, as with no event named.
-// The real event context runs here; only the network is replaced.
+// ahead, and the room and its hours are the layout's own, as with no event
+// named. The real event context runs here; only the network is replaced.
 // ---------------------------------------------------------------------------
 
 vi.mock("../../../api/configurations.js", () => ({ getConfig: vi.fn() }));
