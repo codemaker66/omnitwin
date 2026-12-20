@@ -4619,7 +4619,7 @@ describe("WhenRibbon phase markers on an event the product made", () => {
 
   // --- a kept Enter, when the reads land together -------------------------------------
 
-  it("a kept Enter waits for the render in which the booking is the one now standing: when a colleague's move and the phases' read land together, the typed time goes from there, and its Undo returns to the colleague's time", async () => {
+  it("a kept Enter waits for the render in which the booking is the one now standing: when a colleague's move and the phases' read land together, it is not sent over their move; pressed again, the typed time goes from there, and its Undo returns to the colleague's time", async () => {
     serve(apiDefaultPhases(EVENT));
     let standing: readonly [number, number] = [0, 300];
     moveBookingMock.mockImplementation((_id: string, span: { readonly startsAt: string; readonly endsAt: string }) => {
@@ -4653,6 +4653,14 @@ describe("WhenRibbon phase markers on an event the product made", () => {
       await Promise.all([calendar.promise, phasesRead.promise]);
       await new Promise((resolve) => { setTimeout(resolve, 0); });
     });
+    // Enter was pressed with the bar at 18:45: nothing goes over 19:30, and the ribbon says so.
+    await waitFor(() => { expect(bar()).toContain("19:30"); });
+    await untilQuiet();
+    expect(moveBookingMock).toHaveBeenCalledTimes(1);
+    expect(alertText()).toBe("The time you typed was not sent, because the bar has changed since. Press Set to send it.");
+    expect((entry() as HTMLInputElement).value).toBe("20:00-23:00");
+    // Pressed again, with 19:30 on screen, it goes.
+    fireEvent.submit(entry().closest("form") ?? entry());
     await waitFor(() => { expect(moveBookingMock).toHaveBeenCalledTimes(2); });
     expect(moveBookingMock.mock.calls[1]?.[1]).toEqual({ startsAt: atEvening(90), endsAt: atEvening(270), seen: seenAt(60, 360) });
     await waitFor(() => { expect(screen.getByText("Undo")).toHaveProperty("disabled", false); });

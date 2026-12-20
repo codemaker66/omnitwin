@@ -7,7 +7,7 @@
           "tests": "new.txt",
           "pkg": "web",
           "old": {
-            "commit": "7ac0b6ef4d99e0b20eb4ca1d0f1e17a701865c5d",
+            "commit": "b500e6783264e5d8c8be2b331acd854b01232bb7",
             "paths": [
               "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
               "packages/web/src/components/editor/cockpit/when-ribbon-model.ts",
@@ -23,7 +23,39 @@
           "tests": "changed.txt",
           "pkg": "web",
           "old": {
-            "commit": "7ac0b6ef4d99e0b20eb4ca1d0f1e17a701865c5d",
+            "commit": "b500e6783264e5d8c8be2b331acd854b01232bb7",
+            "paths": [
+              "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+              "packages/web/src/components/editor/cockpit/when-ribbon-model.ts",
+              "packages/web/src/components/editor/cockpit/when-ribbon-phases.ts",
+              "packages/web/src/components/editor/cockpit/when-ribbon-copy.ts",
+              "packages/web/src/api/diary.ts"
+            ]
+          },
+          "expect": "fail"
+        },
+        {
+          "name": "new-cases-on-the-first-build",
+          "tests": "new.txt",
+          "pkg": "web",
+          "old": {
+            "commit": "7e767d292c3d8b3c765d6c19ffefdd332c3bf363",
+            "paths": [
+              "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+              "packages/web/src/components/editor/cockpit/when-ribbon-model.ts",
+              "packages/web/src/components/editor/cockpit/when-ribbon-phases.ts",
+              "packages/web/src/components/editor/cockpit/when-ribbon-copy.ts",
+              "packages/web/src/api/diary.ts"
+            ]
+          },
+          "expect": "fail"
+        },
+        {
+          "name": "changed-cases-on-the-first-build",
+          "tests": "changed.txt",
+          "pkg": "web",
+          "old": {
+            "commit": "7e767d292c3d8b3c765d6c19ffefdd332c3bf363",
             "paths": [
               "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
               "packages/web/src/components/editor/cockpit/when-ribbon-model.ts",
@@ -59,7 +91,11 @@
           "confirm-unseen",
           "changed-as-refused",
           "undo-seen-from-back",
-          "confirmed-state-unsaid"
+          "confirmed-state-unsaid",
+          "untold-state-guessed",
+          "room-told-after-hours",
+          "kept-other-room",
+          "phases-kept-when-gone"
         ]
       }
     },
@@ -76,13 +112,20 @@
         "against": "faults.txt",
         "pkg": "web",
         "names": [
-          "untold-state-guessed",
-          "room-told-after-hours",
-          "kept-other-room",
-          "phases-kept-when-gone",
           "move-room-assumed",
           "not-in-this-room-unsaid",
-          "confirm-changed-untold"
+          "confirm-changed-untold",
+          "bridge-unbounded",
+          "kept-enter-any-place",
+          "kept-enter-start-alone",
+          "kept-enter-dropped-unsaid",
+          "kept-enter-sentence-alone",
+          "kept-enter-before-the-move-is-told",
+          "refusal-not-held",
+          "refusal-read-but-bar-free",
+          "undo-state-always-hold",
+          "refusal-sentence-untied",
+          "confirm-it-there-stays-once-confirmed"
         ]
       }
     },
@@ -110,13 +153,18 @@
         "against": "faults.txt",
         "pkg": "web",
         "names": [
-          "bridge-unbounded",
+          "other-booking-unsaid-after-a-refusal",
+          "other-booking-unsaid-after-an-untold-confirmation",
+          "moved-and-confirmed-told-as-moved",
+          "room-and-confirmed-told-as-room",
+          "confirmed-before-told-as-news",
+          "released-told-as-moved",
+          "another-event-told-as-moved",
           "refusal-leaves-question-spoken",
           "note-takes-no-keys",
           "note-takes-the-pointers-focus",
           "note-not-waited-for",
-          "note-gives-arrows-away",
-          "note-always-a-stop"
+          "note-gives-arrows-away"
         ]
       }
     },
@@ -134,9 +182,12 @@
         "against": "faults.txt",
         "pkg": "web",
         "names": [
+          "note-always-a-stop",
           "note-stays-a-stop",
           "left-room-sentence-dropped",
           "left-room-sentence-kept-on-return",
+          "room-and-confirmed-loses-its-sentence",
+          "kept-enter-outlives-the-bar",
           "keys-lost-when-the-bar-returns"
         ]
       }

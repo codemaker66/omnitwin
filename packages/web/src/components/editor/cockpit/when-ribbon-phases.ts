@@ -14,6 +14,7 @@ import { ApiError } from "../../../api/client.js";
 import { updateBookingAsSeen } from "../../../api/diary.js";
 import { moveEventPhases } from "../../../api/events.js";
 import { COMMAND_ACK_TIMEOUT_MS } from "../../../pages/diary/lib/live-protocol.js";
+import type { BookingChange } from "./when-ribbon-copy.js";
 import type { RibbonPhaseInput, RibbonPhaseWrite } from "./when-ribbon-model.js";
 
 // ---------------------------------------------------------------------------
@@ -259,15 +260,18 @@ export function refusedAsChanged(error: unknown): { readonly told: BookingChange
 }
 
 /** What changed, by the refusal's own account, for the sentence that says so:
- *  the booking's room, its hours, its confirmation, or something else (or it
- *  did not say). A change of room is told first: the plan's room no longer
- *  holds the booking at all. */
-export function ribbonChange(told: BookingChangedSinceSeen | null): "moved" | "room" | "confirmed" | "changed" {
-  if (told === null) return "changed";
-  if (told.fields.includes("spaceId")) return "room";
-  if (told.fields.includes("startsAt") || told.fields.includes("endsAt")) return "moved";
-  if (told.fields.includes("state") && told.booking.state === "ink") return "confirmed";
-  return "changed";
+ *  the booking's room, its hours, its confirmation (alone, or with either: it
+ *  is then not offered for confirming where it stands), or something else (or
+ *  it did not say). A change of room is told before the hours: the plan's room
+ *  no longer holds the booking at all. A booking released, or now on another
+ *  event, is told as changed whatever else changed with it: this plan has
+ *  nothing to move or confirm where it stands. */
+export function ribbonChange(told: BookingChangedSinceSeen | null): BookingChange {
+  if (told === null || told.booking.status !== "active" || told.fields.includes("eventId")) return "changed";
+  const confirmed = told.fields.includes("state") && told.booking.state === "ink";
+  if (told.fields.includes("spaceId")) return confirmed ? "room-confirmed" : "room";
+  if (told.fields.includes("startsAt") || told.fields.includes("endsAt")) return confirmed ? "moved-confirmed" : "moved";
+  return confirmed ? "confirmed" : "changed";
 }
 
 /** How the booking's own write ended: moved; refused because someone changed
