@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { ClerkAuthBridge } from "../ClerkAuthBridge.js";
 import { WorkspaceAccessGate } from "../WorkspaceAccessGate.js";
 import { useAuthStore } from "../../../stores/auth-store.js";
@@ -41,6 +42,18 @@ function deferred<T>(): { promise: Promise<T>; resolve: (value: T) => void; reje
 
 function Flow(): React.ReactElement {
   return <><ClerkAuthBridge /><WorkspaceAccessGate><div>Venue operations</div></WorkspaceAccessGate></>;
+}
+
+/** The same, on a page whose address may name a venue, as the venue's own planner address does. */
+function FlowAt({ path }: { readonly path: string }): React.ReactElement {
+  return (
+    <MemoryRouter initialEntries={[path]}>
+      <Routes>
+        <Route path="/v/:venueSlug/plan" element={<Flow />} />
+        <Route path="*" element={<Flow />} />
+      </Routes>
+    </MemoryRouter>
+  );
 }
 
 beforeEach(() => {
@@ -101,7 +114,11 @@ describe("authoritative account access", () => {
     expect(screen.getByRole("link", { name: "Back to Venviewer" }).getAttribute("href")).toBe("/");
 
     fireEvent.click(screen.getByRole("button", { name: "Request access" }));
-    fireEvent.change(screen.getByLabelText("Anything the venue should know? (optional)"),
+    // This page's address names no venue, so the form says who will read the
+    // request before anything is sent, and where to turn for any other venue.
+    expect(screen.getByText("Your request goes to the Trades Hall Glasgow team, with this email address. "
+      + "For another venue, ask your contact there to invite this email.")).toBeDefined();
+    fireEvent.change(screen.getByLabelText("A note for the Trades Hall Glasgow team (optional)"),
       { target: { value: "I run the Saturday ceilidh." } });
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Send request" })); await Promise.resolve(); });
 
@@ -114,8 +131,87 @@ describe("authoritative account access", () => {
     });
     // The gate's own pending copy is also a status region, so match the text.
     expect((await screen.findByText(/Request sent/)).textContent)
-      .toContain("The venue will reply to elaine@example.test");
+      .toBe("Request sent to the Trades Hall Glasgow team. They will reply to elaine@example.test.");
     expect(screen.queryByRole("button", { name: "Send request" })).toBeNull();
+  });
+
+  it("sends a request made on a venue's own planner address to that venue, and never to another in its place", async () => {
+    mocks.getCurrentAuthUser.mockRejectedValueOnce(new ApiError(403, "Invitation required", "INVITATION_REQUIRED"));
+    mocks.submitGuestEnquiry.mockResolvedValueOnce({ id: "enq-2" });
+    render(<FlowAt path="/v/city-rooms/plan" />);
+    await screen.findByRole("heading", { name: "Venue access pending" });
+    fireEvent.click(screen.getByRole("button", { name: "Request access" }));
+    // Said before anything is sent: who reads it, and what goes with it.
+    expect(screen.getByText("Your request goes to the team at the venue this page is for, with this email address.")).toBeDefined();
+    fireEvent.change(screen.getByLabelText("A note for the venue's team (optional)"), { target: { value: "I book the Tuesday dance class." } });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Send request" })); await Promise.resolve(); });
+
+    expect(mocks.submitGuestEnquiry).toHaveBeenCalledExactlyOnceWith({
+      venueSlug: "city-rooms",
+      source: "website",
+      email: "elaine@example.test",
+      eventType: "venue-access",
+      message: "Venue access request from elaine@example.test. I book the Tuesday dance class.",
+    });
+    expect((await screen.findByText(/Request sent/)).textContent)
+      .toBe("Request sent to the venue this page is for. Its team will reply to elaine@example.test.");
+    // Nothing on the card names a venue the request did not go to.
+    expect(document.body.textContent).not.toContain("Trades Hall");
+  });
+
+  it("says so when the venue of the address takes no requests, and hands the person's details to nobody else", async () => {
+    mocks.getCurrentAuthUser.mockRejectedValueOnce(new ApiError(403, "Invitation required", "INVITATION_REQUIRED"));
+    mocks.submitGuestEnquiry.mockRejectedValueOnce(new ApiError(404, "Venue not found", "NOT_FOUND"));
+    render(<FlowAt path="/v/city-rooms/plan" />);
+    await screen.findByRole("heading", { name: "Venue access pending" });
+    fireEvent.click(screen.getByRole("button", { name: "Request access" }));
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "I book the Tuesday dance class." } });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Send request" })); await Promise.resolve(); });
+
+    expect((await screen.findByText(/cannot reach the venue/)).textContent)
+      .toBe("Ask your contact at the venue to invite elaine@example.test. A request from this page cannot reach the venue it is for.");
+    expect(screen.queryByText(/Request sent/)).toBeNull();
+    // One attempt, to the venue of the address: no second one to a different venue.
+    expect(mocks.submitGuestEnquiry).toHaveBeenCalledOnce();
+    expect(mocks.submitGuestEnquiry).toHaveBeenCalledWith(expect.objectContaining({ venueSlug: "city-rooms" }));
+    // What was typed is still there to copy.
+    expect(screen.getByRole<HTMLTextAreaElement>("textbox").value).toBe("I book the Tuesday dance class.");
+  });
+
+  it("keeps a request to the venue of the address retryable when it fails for another reason", async () => {
+    mocks.getCurrentAuthUser.mockRejectedValueOnce(new ApiError(403, "Invitation required", "INVITATION_REQUIRED"));
+    mocks.submitGuestEnquiry.mockRejectedValueOnce(new ApiError(503, "Unavailable", "SERVER_ERROR"));
+    render(<FlowAt path="/v/city-rooms/plan" />);
+    await screen.findByRole("heading", { name: "Venue access pending" });
+    fireEvent.click(screen.getByRole("button", { name: "Request access" }));
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Send request" })); await Promise.resolve(); });
+    expect((await screen.findByText(/did not send/)).textContent).toBe("That request did not send. Please try again.");
+    expect(screen.queryByText(/cannot reach the venue/)).toBeNull();
+  });
+
+  it.each(["/v/trades-hall-glasgow/plan", "/v/trades-hall/plan"])("files a request made at %s with Trades Hall, under the slug the enquiry route knows", async (path) => {
+    mocks.getCurrentAuthUser.mockRejectedValueOnce(new ApiError(403, "Invitation required", "INVITATION_REQUIRED"));
+    mocks.submitGuestEnquiry.mockResolvedValueOnce({ id: "enq-3" });
+    render(<FlowAt path={path} />);
+    await screen.findByRole("heading", { name: "Venue access pending" });
+    fireEvent.click(screen.getByRole("button", { name: "Request access" }));
+    // The address has already said which venue: no pointer to another one.
+    expect(screen.getByText("Your request goes to the Trades Hall Glasgow team, with this email address.")).toBeDefined();
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Send request" })); await Promise.resolve(); });
+    expect(mocks.submitGuestEnquiry).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ venueSlug: "trades-hall-glasgow" }));
+    expect((await screen.findByText(/Request sent/)).textContent)
+      .toBe("Request sent to the Trades Hall Glasgow team. They will reply to elaine@example.test.");
+  });
+
+  it("treats a refusal of the house's own desk as a failure to send, not as a venue out of reach", async () => {
+    mocks.getCurrentAuthUser.mockRejectedValueOnce(new ApiError(403, "Invitation required", "INVITATION_REQUIRED"));
+    mocks.submitGuestEnquiry.mockRejectedValueOnce(new ApiError(404, "Venue not found", "NOT_FOUND"));
+    render(<Flow />);
+    await screen.findByRole("heading", { name: "Venue access pending" });
+    fireEvent.click(screen.getByRole("button", { name: "Request access" }));
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Send request" })); await Promise.resolve(); });
+    expect((await screen.findByText(/did not send/)).textContent).toBe("That request did not send. Please try again.");
+    expect(screen.queryByText(/cannot reach the venue/)).toBeNull();
   });
 
   it("keeps a failed access request retryable", async () => {

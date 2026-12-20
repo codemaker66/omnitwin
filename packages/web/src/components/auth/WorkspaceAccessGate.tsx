@@ -1,13 +1,64 @@
 import { useState, type FormEvent, type ReactNode } from "react";
+import { useParams } from "react-router-dom";
 import { useClerk, useUser } from "@clerk/react";
 import { TRADES_HALL_ENQUIRY_VENUE_SLUG, VENUE_ACCESS_ENQUIRY_TYPE } from "@omnitwin/types";
 import { useAuthStore } from "../../stores/auth-store.js";
+import { ApiError } from "../../api/client.js";
 import { submitGuestEnquiry } from "../../api/configurations.js";
 import { letPageGo } from "../../lib/page-leave.js";
+import { isTradesHallVenueSlug } from "../../lib/trades-hall-slugs.js";
 import { ActivityIndicator, ActivityStatus } from "../shared/Activity.js";
 import { ArrivalCurtainLift } from "../shared/ArrivalCurtainLift.js";
 import { leaveThisDevice } from "./leave-device.js";
 import "./WorkspaceAccessGate.css";
+
+/** Who reads a request for access sent from this page, in the words the form
+ *  says it with. */
+interface AccessDesk {
+  /** The venue the request is filed with, by the slug the enquiry route knows. */
+  readonly venueSlug: string;
+  /** Said before sending: who will read it, and what goes with it. */
+  readonly goesTo: string;
+  /** The note's label. */
+  readonly noteLabel: string;
+  /** Said once it is sent; the email it will be answered at follows. */
+  readonly sentTo: string;
+  /** The page's own address named this venue, and it is not the house's. */
+  readonly byAddress: boolean;
+}
+
+const HOUSE_TEAM = "the Trades Hall Glasgow team";
+
+/**
+ * Where a request for access goes. A page whose address names a venue (the
+ * venue's own planner address, /v/:venueSlug/plan) sends it to that venue and
+ * to no other: if that venue takes no requests the person is told so, and
+ * their email and note are not handed to a different venue in its place. Any
+ * other page cannot tell which venue the person means. This deployment's one
+ * venue reads those, and the form names it before anything is sent, so nobody
+ * is left thinking their own venue received it.
+ */
+function accessDeskFor(addressVenueSlug: string | undefined): AccessDesk {
+  if (addressVenueSlug !== undefined && !isTradesHallVenueSlug(addressVenueSlug)) {
+    return {
+      venueSlug: addressVenueSlug,
+      goesTo: "Your request goes to the team at the venue this page is for, with this email address.",
+      noteLabel: "A note for the venue's team (optional)",
+      sentTo: "Request sent to the venue this page is for. Its team will reply to",
+      byAddress: true,
+    };
+  }
+  return {
+    // The house's venue has two spellings; the enquiry route knows this one.
+    venueSlug: TRADES_HALL_ENQUIRY_VENUE_SLUG,
+    goesTo: addressVenueSlug === undefined
+      ? `Your request goes to ${HOUSE_TEAM}, with this email address. For another venue, ask your contact there to invite this email.`
+      : `Your request goes to ${HOUSE_TEAM}, with this email address.`,
+    noteLabel: `A note for ${HOUSE_TEAM} (optional)`,
+    sentTo: `Request sent to ${HOUSE_TEAM}. They will reply to`,
+    byAddress: false,
+  };
+}
 
 /**
  * The public dead end, closed.
@@ -19,16 +70,17 @@ import "./WorkspaceAccessGate.css";
  * refused, so the venue answers the identity it is actually looking at.
  */
 function RequestAccessForm({ email }: { readonly email: string }): React.ReactElement {
+  const desk = accessDeskFor(useParams<{ venueSlug?: string }>().venueSlug);
   const [open, setOpen] = useState(false);
   const [note, setNote] = useState("");
-  const [state, setState] = useState<"idle" | "sending" | "sent" | "error">("idle");
+  const [state, setState] = useState<"idle" | "sending" | "sent" | "error" | "unreachable">("idle");
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>): Promise<void> => {
     event.preventDefault();
     setState("sending");
     try {
       await submitGuestEnquiry({
-        venueSlug: TRADES_HALL_ENQUIRY_VENUE_SLUG,
+        venueSlug: desk.venueSlug,
         // Sent from the website, not the walkthrough.
         source: "website",
         email,
@@ -38,15 +90,17 @@ function RequestAccessForm({ email }: { readonly email: string }): React.ReactEl
           : `Venue access request from ${email}.`,
       });
       setState("sent");
-    } catch {
-      setState("error");
+    } catch (error) {
+      // The venue of the address takes no requests (the route answers "not
+      // found" for it): trying again cannot help, and nothing goes elsewhere.
+      setState(desk.byAddress && error instanceof ApiError && error.status === 404 ? "unreachable" : "error");
     }
   };
 
   if (state === "sent") {
     return (
       <p role="status" className="workspace-access__request-sent">
-        Request sent. The venue will reply to {email}.
+        {desk.sentTo} {email}.
       </p>
     );
   }
@@ -64,14 +118,21 @@ function RequestAccessForm({ email }: { readonly email: string }): React.ReactEl
   const sending = state === "sending";
   return (
     <form className="workspace-access__request" onSubmit={(event) => { void handleSubmit(event); }}>
-      <label htmlFor="workspace-access-note">Anything the venue should know? (optional)</label>
+      <p id="workspace-access-desk" className="workspace-access__request-desk">{desk.goesTo}</p>
+      <label htmlFor="workspace-access-note">{desk.noteLabel}</label>
       <textarea id="workspace-access-note" name="note" rows={3} maxLength={500} value={note}
+        aria-describedby="workspace-access-desk"
         disabled={sending} onChange={(event) => { setNote(event.target.value); }} />
       <button type="submit" disabled={sending} aria-busy={sending}>
         {sending && <ActivityIndicator size={18} />}
         {sending ? "Sending…" : "Send request"}
       </button>
       {state === "error" && <p role="alert">That request did not send. Please try again.</p>}
+      {state === "unreachable" && (
+        <p role="alert">
+          Ask your contact at the venue to invite {email}. A request from this page cannot reach the venue it is for.
+        </p>
+      )}
     </form>
   );
 }
