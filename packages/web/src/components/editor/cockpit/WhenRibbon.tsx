@@ -243,6 +243,9 @@ interface PendingCommit {
   readonly warning: string | null;
   /** What a typed entry had to assume, echoed beside the question. */
   readonly assumptions: readonly string[];
+  /** The pointer carried the whole bar there: answered no, it slides home from
+   *  there. A time from the keys, a typed one or an Undo is put back at once. */
+  readonly carried?: boolean;
 }
 
 /** What Undo puts back: the booking that was moved, the room it is in, the
@@ -798,6 +801,9 @@ function RibbonBody({
     target: 0,
     raf: null,
   });
+  // A move has put the booking's hours where the offset had carried the bar:
+  // the offset goes in the commit that draws those hours (the effect below).
+  const offsetSpentRef = useRef(false);
   // The office's phase handles: the phases as the server holds them, the
   // marker under the hand, and the write in flight.
   const officePhases = office?.phases ?? EMPTY_PHASES;
@@ -1131,7 +1137,10 @@ function RibbonBody({
     setTickOn(next);
     writeTickPreference(next);
   }, [tickOn]);
+  // The offset is one number, drawn here and held by the spring, so a bar let
+  // go moves on from where the hand had it, and not from home.
   const setOffsetPx = useCallback((px: number) => {
+    springRef.current.state.value = px;
     const ingot = ingotRef.current;
     if (ingot !== null) ingot.style.transform = px === 0 ? "" : `translateX(${String(px)}px)`;
   }, []);
@@ -1212,8 +1221,6 @@ function RibbonBody({
       const echo = assumptions.length === 0 ? "" : ` ${assumptions.join(" · ")}.`;
       if (variant.kind === "client") {
         setOverride(asked);
-        setOffsetPx(0);
-        springRef.current.state = { value: 0, velocity: 0 };
         setPending(null);
         setNotice(warning === null ? null : { kind: "warning", text: warning });
         setPendingRequests((count) => count + 1);
@@ -1266,8 +1273,7 @@ function RibbonBody({
       void (async () => {
         try {
           setOverride(asked);
-          setOffsetPx(0);
-          springRef.current.state = { value: 0, velocity: 0 };
+          offsetSpentRef.current = true;
           setPending(null);
           setNotice(warning === null ? null : { kind: "warning", text: warning });
           setPendingRequests((count) => count + 1);
@@ -1309,7 +1315,7 @@ function RibbonBody({
         }
       })();
     },
-    [afterFailedMove, animateOffsetTo, beginWork, bookingMoved, countsConfirmed, day, endWork, moveOwnBooking, readAgain, refetch, self, setOffsetPx, shiftWork, timeZone, variant],
+    [afterFailedMove, animateOffsetTo, beginWork, bookingMoved, countsConfirmed, day, endWork, moveOwnBooking, readAgain, refetch, self, shiftWork, timeZone, variant],
   );
   // Undo sends the booking back to where this planner's bar stood. The
   // ribbon's booking move sends no record of what this planner saw (the
@@ -1418,7 +1424,7 @@ function RibbonBody({
       }
       const land = (): void => {
         if (needsConfirm(drop)) {
-          setPending({ startsAt: drop.startsAt, endsAt: drop.endsAt, warning: drop.warning, assumptions: [] });
+          setPending({ startsAt: drop.startsAt, endsAt: drop.endsAt, warning: drop.warning, assumptions: [], carried: finalDrag.mode === "move" });
         } else {
           commitSpan(drop.startsAt, drop.endsAt, drop.warning);
         }
@@ -1651,12 +1657,9 @@ function RibbonBody({
   // time is a time of that day, and goes from where the booking then stands.
   const typedBooking = self === null || day === null ? null : `${self.id}|${day.spaceId}|${String(day.range.fromMs)}`;
   const enterTypedNow = useCallback((text: string) => {
-    if (pendingRef.current !== null) {
-      setPending(null);
-      animateOffsetTo(0, INGOT_SETTLE);
-    }
+    if (pendingRef.current !== null) setPending(null);
     enterTyped(text);
-  }, [animateOffsetTo, enterTyped]);
+  }, [enterTyped]);
   const submitTyped = useCallback(
     (event: React.FormEvent<HTMLFormElement>) => {
       event.preventDefault();
@@ -1687,6 +1690,31 @@ function RibbonBody({
     handleDraftRef.current = next;
     setHandleDraft(next);
   }, []);
+  // The bar is drawn at the hours shown (its `left`) plus the spring's offset
+  // from there. When the hours shown become the ones the bar was carried to (a
+  // question opens, which shows the hours it asks about, or a move goes out),
+  // the offset goes. When a question closes with the booking where it was, a
+  // bar the pointer had carried takes its offset back and springs home from
+  // where it stands. Each in the commit that changes the hours shown, so no
+  // frame is painted with the one and not the other: the bar stands once as
+  // far along as it was pulled, not twice, and does not jump as the question
+  // opens or closes. A drop still settling when a time typed meanwhile asks
+  // or moves is set aside: the last thing the person did stands.
+  const questionDrawnRef = useRef<PendingCommit | null>(null);
+  useLayoutEffect(() => {
+    const before = questionDrawnRef.current;
+    questionDrawnRef.current = pending;
+    const spent = offsetSpentRef.current || pending !== null;
+    offsetSpentRef.current = false;
+    if (!spent && (before?.carried !== true || self === null)) return;
+    const offsetPx = spent || before === null || self === null ? 0 : msToPx(Date.parse(before.startsAt) - self.startMs);
+    stopSpring();
+    landingRef.current = null;
+    setSettling(false);
+    springRef.current.state = { value: offsetPx, velocity: 0 };
+    setOffsetPx(offsetPx);
+    if (offsetPx !== 0) animateOffsetTo(0, INGOT_SETTLE);
+  }, [override, pending]);
   // A marker draft dies when the booking on the bar changes (which booking,
   // its start, end or room), whoever changed it: its times were read against
   // the booking as it was. So do the bar's own keyboard hold and pointer drag,
@@ -1718,6 +1746,7 @@ function RibbonBody({
     }
     if (pendingRef.current !== null || landingRef.current !== null) {
       pendingRef.current = null;
+      questionDrawnRef.current = null;
       landingRef.current = null;
       setPending(null);
       setSettling(false);
@@ -2162,7 +2191,6 @@ function RibbonBody({
       releaseSayHold();
       setPending(null);
       setAnnouncement("");
-      animateOffsetTo(0, INGOT_SETTLE);
     },
     returnFocusTo: ingotRef,
   });
@@ -2380,9 +2408,7 @@ function RibbonBody({
                 type="button"
                 className="when-ribbon__button"
                 onClick={(event) => {
-                  if (pressOnLine(event) === null) return;
-                  setPending(null);
-                  animateOffsetTo(0, INGOT_SETTLE);
+                  if (pressOnLine(event) !== null) setPending(null);
                 }}
               >
                 {confirmCopy.no}
