@@ -166,6 +166,21 @@ describe("leaving the planner with changes in Event details not saved (T-886)", 
     expect(held()).toBe(1);
   });
 
+  // The router asks the guard's function with what was last drawn: a move can be held, and by the time the guard looks
+  // nothing is left to lose. It then goes, with no question about nothing.
+  it("lets a held move go, and asks nothing, when what was unsaved is put back before the guard looks", async () => {
+    const { at, go } = await openPlanner();
+    const text = screen.getByDisplayValue(TYPED);
+    await act(async () => {
+      const moving = go(-1);
+      fireEvent.change(text, { target: { value: "Old text" } });
+      await moving;
+    });
+
+    await waitFor(() => { expect(at()).toBe("/before"); });
+    expect(asked()).toBe(false);
+  });
+
   it("stays on Keep editing, with the words, and asks again at the next Back", async () => {
     const { at, go } = await openPlanner();
     await go(-1);

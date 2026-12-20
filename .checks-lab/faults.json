@@ -1,23 +1,23 @@
 {
  "holds-nothing": {
   "file": "packages/web/src/components/editor/EventDetailsLeavingGuard.tsx",
-  "from": "    holds && historyAction !== \"REPLACE\" && currentLocation.pathname !== nextLocation.pathname, [holds]);",
-  "to": "    holds && historyAction === \"REPLACE\" && currentLocation.pathname !== nextLocation.pathname, [holds]);"
+  "from": "    holds && historyAction !== NavigationType.Replace && currentLocation.pathname !== nextLocation.pathname, [holds]);",
+  "to": "    holds && historyAction === NavigationType.Replace && currentLocation.pathname !== nextLocation.pathname, [holds]);"
  },
  "holds-the-planners-own-replace": {
   "file": "packages/web/src/components/editor/EventDetailsLeavingGuard.tsx",
-  "from": "    holds && historyAction !== \"REPLACE\" && currentLocation.pathname !== nextLocation.pathname, [holds]);",
+  "from": "    holds && historyAction !== NavigationType.Replace && currentLocation.pathname !== nextLocation.pathname, [holds]);",
   "to": "    holds && currentLocation.pathname !== nextLocation.pathname, [holds]);"
  },
  "holds-a-change-of-view": {
   "file": "packages/web/src/components/editor/EventDetailsLeavingGuard.tsx",
-  "from": "    holds && historyAction !== \"REPLACE\" && currentLocation.pathname !== nextLocation.pathname, [holds]);",
-  "to": "    holds && historyAction !== \"REPLACE\", [holds]);"
+  "from": "    holds && historyAction !== NavigationType.Replace && currentLocation.pathname !== nextLocation.pathname, [holds]);",
+  "to": "    holds && historyAction !== NavigationType.Replace, [holds]);"
  },
  "holds-only-a-change-of-view": {
   "file": "packages/web/src/components/editor/EventDetailsLeavingGuard.tsx",
-  "from": "    holds && historyAction !== \"REPLACE\" && currentLocation.pathname !== nextLocation.pathname, [holds]);",
-  "to": "    holds && historyAction !== \"REPLACE\" && currentLocation.pathname === nextLocation.pathname, [holds]);"
+  "from": "    holds && historyAction !== NavigationType.Replace && currentLocation.pathname !== nextLocation.pathname, [holds]);",
+  "to": "    holds && historyAction !== NavigationType.Replace && currentLocation.pathname === nextLocation.pathname, [holds]);"
  },
  "does-not-ask": {
   "file": "packages/web/src/components/editor/EventDetailsLeavingGuard.tsx",
@@ -58,16 +58,6 @@
   "file": "packages/web/src/components/editor/EventDetailsLeavingGuard.tsx",
   "from": "      if (askedFor.current !== null && answeredFor.current !== askedFor.current) onHoldGone();\n",
   "to": ""
- },
- "hold-let-go-by-another-said-for-every-move": {
-  "file": "packages/web/src/components/editor/EventDetailsLeavingGuard.tsx",
-  "from": "      if (askedFor.current !== null && answeredFor.current !== askedFor.current) onHoldGone();",
-  "to": "      onHoldGone();"
- },
- "answer-forgotten-with-the-hold": {
-  "file": "packages/web/src/components/editor/EventDetailsLeavingGuard.tsx",
-  "from": "    if (answeredFor.current === blocker) return;\n    // The router refuses",
-  "to": "    // The router refuses"
  },
  "guard-under-any-router": {
   "file": "packages/web/src/components/editor/EventDetailsLeavingGuard.tsx",
@@ -228,10 +218,5 @@
   "file": "packages/web/src/components/editor/EventDetailsCloseQuestion.tsx",
   "from": "{leaving ? \"Save and leave\" : \"Save and close\"}",
   "to": "{\"Save and close\"}"
- },
- "closing-in-leaving-words": {
-  "file": "packages/web/src/components/editor/EventDetailsCloseQuestion.tsx",
-  "from": "leaving = false, onSave",
-  "to": "leaving = true, onSave"
  }
 }

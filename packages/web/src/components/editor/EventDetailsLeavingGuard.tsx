@@ -1,5 +1,5 @@
 import { useCallback, useContext, useEffect, useRef, useState, type ReactElement, type ReactNode } from "react";
-import { UNSAFE_DataRouterContext, useBlocker, type Blocker, type BlockerFunction } from "react-router-dom";
+import { NavigationType, UNSAFE_DataRouterContext, useBlocker, type Blocker, type BlockerFunction } from "react-router-dom";
 
 // ---------------------------------------------------------------------------
 // EventDetailsLeavingGuard: leaving the planner while Event details holds
@@ -38,7 +38,7 @@ export interface EventDetailsLeavingGuardProps {
 
 function DataRouterLeavingGuard({ holds, closed, asking, onAsk, onHoldGone, children }: EventDetailsLeavingGuardProps): ReactElement {
   const leaves = useCallback<BlockerFunction>(({ currentLocation, nextLocation, historyAction }) =>
-    holds && historyAction !== "REPLACE" && currentLocation.pathname !== nextLocation.pathname, [holds]);
+    holds && historyAction !== NavigationType.Replace && currentLocation.pathname !== nextLocation.pathname, [holds]);
   const blocker = useBlocker(leaves);
   // Which held move the question was asked for, and which has had its answer. Each is known by the hold itself (the
   // router makes a new one for every move it holds), not by having seen the last one let go: the router's word of

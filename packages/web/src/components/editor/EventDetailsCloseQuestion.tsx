@@ -17,7 +17,7 @@ export interface EventDetailsCloseQuestionProps {
   /** What stands in the way of saving, in words; null when the changes can be saved. */
   readonly blockedBy: string | null;
   /** The person is leaving the planner, not closing the sheet. */
-  readonly leaving?: boolean;
+  readonly leaving: boolean;
   readonly onSave: () => void;
   readonly onDiscard: () => void;
   readonly onKeep: () => void;
@@ -30,7 +30,7 @@ const buttonStyle: React.CSSProperties = {
 const firstStyle: React.CSSProperties = { ...buttonStyle, background: GOLD, color: "#111", border: "none" };
 const otherStyle: React.CSSProperties = { ...buttonStyle, background: "transparent", color: "#ddd", border: `1px solid ${BORDER}` };
 
-export function EventDetailsCloseQuestion({ firstAnswerRef, blockedBy, leaving = false, onSave, onDiscard, onKeep }: EventDetailsCloseQuestionProps): ReactElement {
+export function EventDetailsCloseQuestion({ firstAnswerRef, blockedBy, leaving, onSave, onDiscard, onKeep }: EventDetailsCloseQuestionProps): ReactElement {
   const titleId = useId();
   const wordsId = useId();
   const canSave = blockedBy === null;

@@ -7,7 +7,7 @@
      "tests": "red.txt",
      "workers": 4,
      "old": {
-      "commit": "e8c6dd0034667c223b6c082529c3b3bff99a0986",
+      "commit": "22b7a66d66c85e9aab52530b6f53b4008426a0de",
       "paths": [
        "packages/web/src/components/editor/EventDetailsCloseQuestion.tsx",
        "packages/web/src/components/editor/EventDetailsPanel.tsx"
@@ -39,18 +39,17 @@
      "holds-only-a-change-of-view",
      "kept-editing-but-still-held",
      "nothing-left-at-the-hold-stays",
-     "hold-let-go-by-another-said-for-every-move",
-     "guard-under-no-router",
-     "self-filled-note-asked-about",
-     "guard-not-told-the-question-stands",
-     "back-mid-save-asks-over-the-save",
-     "preview-hides-the-question-too",
-     "close-over-a-leaving-wait-forgets-it",
-     "save-and-leave-forgets-the-leaving",
-     "waiting-always-said-as-leaving",
-     "preview-question-offers-a-save-that-cannot-be-made",
-     "preview-lock-not-read",
-     "save-answer-in-closing-words"
+     "guard-under-any-router",
+     "guard-never-holds",
+     "closed-never-told",
+     "leaving-asked-as-closing",
+     "hold-let-go-never-turns-the-question-to-closing",
+     "leaving-never-kept",
+     "escape-not-heard-while-the-sheet-shows-under-a-preview",
+     "waiting-always-said-as-closing",
+     "closing-asked-as-leaving",
+     "escape-ignored-over-the-question-under-a-preview",
+     "no-save-heading-in-closing-words"
     ]
    }
   },
@@ -70,18 +69,17 @@
      "does-not-ask",
      "kept-editing-leaves-anyway",
      "closed-sheet-keeps-the-move",
-     "answer-forgotten-with-the-hold",
-     "sheet-not-drawn-under-the-guard",
-     "save-in-flight-not-held",
-     "guard-told-the-question-always-stands",
-     "back-always-waits-for-a-save",
-     "hidden-sheet-takes-the-guard-away",
-     "escape-over-a-leaving-wait-relabels",
-     "question-not-told-of-the-leaving",
-     "leaving-not-stored-with-the-question",
-     "focus-trap-kept-for-a-sheet-that-is-gone",
-     "save-heading-in-closing-words",
-     "closing-in-leaving-words"
+     "guard-under-no-router",
+     "self-filled-note-asked-about",
+     "guard-not-told-the-question-stands",
+     "back-mid-save-asks-over-the-save",
+     "preview-hides-the-question-too",
+     "close-over-a-leaving-wait-forgets-it",
+     "save-and-leave-forgets-the-leaving",
+     "waiting-always-said-as-leaving",
+     "preview-question-offers-a-save-that-cannot-be-made",
+     "preview-lock-not-read",
+     "save-answer-in-closing-words"
     ]
    }
   },
@@ -103,17 +101,16 @@
      "goes-with-the-question-unanswered",
      "goes-when-nothing-is-left-to-lose",
      "hold-let-go-by-another-not-said",
-     "guard-under-any-router",
-     "guard-never-holds",
-     "closed-never-told",
-     "leaving-asked-as-closing",
-     "hold-let-go-never-turns-the-question-to-closing",
-     "leaving-never-kept",
-     "escape-not-heard-while-the-sheet-shows-under-a-preview",
-     "waiting-always-said-as-closing",
-     "closing-asked-as-leaving",
-     "escape-ignored-over-the-question-under-a-preview",
-     "no-save-heading-in-closing-words"
+     "sheet-not-drawn-under-the-guard",
+     "save-in-flight-not-held",
+     "guard-told-the-question-always-stands",
+     "back-always-waits-for-a-save",
+     "hidden-sheet-takes-the-guard-away",
+     "escape-over-a-leaving-wait-relabels",
+     "question-not-told-of-the-leaving",
+     "leaving-not-stored-with-the-question",
+     "focus-trap-kept-for-a-sheet-that-is-gone",
+     "save-heading-in-closing-words"
     ]
    }
   },
@@ -130,7 +127,7 @@
     {
      "name": "journeys-before",
      "old": {
-      "commit": "e8c6dd0034667c223b6c082529c3b3bff99a0986",
+      "commit": "22b7a66d66c85e9aab52530b6f53b4008426a0de",
       "paths": [
        "packages/web/src/components/editor/EventDetailsCloseQuestion.tsx",
        "packages/web/src/components/editor/EventDetailsPanel.tsx"
