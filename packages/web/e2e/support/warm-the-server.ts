@@ -23,11 +23,12 @@ const GRAPHICS_LIMIT_MS = 120_000;
  * here first, outside every case's time. It reaches nothing: every address, this machine's included, goes to a proxy
  * where nothing listens, its context is offline and refuses every request, and its page is set from a string.
  */
-async function warmTheCaptureGraphics(): Promise<number> {
+async function warmTheCaptureGraphics(): Promise<{ readonly ms: number; readonly renderer: string }> {
   const started = Date.now();
   const browser = await chromium.launch({ ...captureLaunchOptions, proxy: { server: NOWHERE, bypass: "<-loopback>" }, timeout: GRAPHICS_LIMIT_MS });
   // Drawing has no limit of its own, so the browser is closed under it when the time is up.
   const time = { up: false };
+  let renderer: string;
   const limit = setTimeout(() => { time.up = true; void browser.close(); }, Math.max(0, GRAPHICS_LIMIT_MS - (Date.now() - started)));
   try {
     const context = await browser.newContext({ serviceWorkers: "block" });
@@ -36,7 +37,8 @@ async function warmTheCaptureGraphics(): Promise<number> {
     const page = await context.newPage();
     page.setDefaultTimeout(GRAPHICS_LIMIT_MS);
     await page.setContent("<!doctype html><title>graphics warm-up</title><body></body>");
-    await page.evaluate(async () => {
+    // It says which renderer it got, so that a change of the capture options that loads another driver shows at once.
+    renderer = await page.evaluate(async () => {
       for (const size of [1, 64, 512]) {
         const canvas = document.createElement("canvas");
         canvas.width = size;
@@ -50,11 +52,15 @@ async function warmTheCaptureGraphics(): Promise<number> {
         drawing.getImageData(0, 0, 1, 1);
       }
       const gl = document.createElement("canvas").getContext("webgl2");
+      let drawnWith = "no WebGL 2 context";
       if (gl !== null) {
         gl.clear(gl.COLOR_BUFFER_BIT);
         gl.finish();
+        const named = gl.getExtension("WEBGL_debug_renderer_info");
+        drawnWith = String(gl.getParameter(named === null ? gl.RENDERER : named.UNMASKED_RENDERER_WEBGL));
       }
       await new Promise<void>((done) => { requestAnimationFrame(() => { requestAnimationFrame(() => { done(); }); }); });
+      return drawnWith;
     });
   } catch (error) {
     if (time.up) throw new Error(`it had not drawn after ${String(GRAPHICS_LIMIT_MS / 1000)} s`, { cause: error });
@@ -63,7 +69,7 @@ async function warmTheCaptureGraphics(): Promise<number> {
     clearTimeout(limit);
     await browser.close();
   }
-  return Date.now() - started;
+  return { ms: Date.now() - started, renderer };
 }
 
 /** The part of Playwright's resolved configuration this reads. */
@@ -219,7 +225,7 @@ export default async function warmTheServer(config: WithBaseUrl, report: (line: 
   });
   let warmed: { readonly api: URL; readonly quiet: boolean };
   const graphics = warmTheCaptureGraphics().then(
-    (ms) => `The capture browser's graphics: warmed in ${(ms / 1000).toFixed(1)} s.`,
+    ({ ms, renderer }) => `The capture browser's graphics: warmed in ${(ms / 1000).toFixed(1)} s, drawn by ${renderer}.`,
     (error: unknown) => `The capture browser's graphics could not be warmed (${(error instanceof Error ? error.message.split("\n")[0] ?? "" : String(error)).replace(/\.$/u, "")}); the first capture case will wait for them itself.`,
   );
   const warming = warm();
