@@ -4,7 +4,8 @@
 # printed by seed, ground and kinds; five thousand more with one of the two never admitted to the live room; the first
 # few with a put-back taken away, written over or stored twice told whole, and thirty-two chosen ones; three thousand of
 # the kept-work order; two thousand of a table held while the other takes it away; then the kept-work order with the
-# identity rule taken out (it fails). After each, one line of the counts that decide.
+# identity rule and the reading of the marks both taken out (it fails: either of the two covers it alone). After each, one
+# line of the counts that decide.
 # Every odd session is then played again on master's planner (the same turns on the same named tables, fates and ids
 # taken), and the key of odd seeds lists only sessions master shows too.
 set -u
@@ -28,8 +29,8 @@ lab_step chosen-sessions-told - packages/web env LAB_VARIANT=chosen-this-head LA
 lab_step kept-sessions-on-this-head - packages/web env LAB_VARIANT=kept-this-head LAB_SESSIONS=1 LAB_HELD_SESSIONS=1 LAB_KEPT_SESSIONS=3000 timeout 500 npx vitest run --reporter=verbose "$SESSIONS" -t "kept work"
 decides kept-sessions-on-this-head
 lab_step held-sessions-on-this-head - packages/web env LAB_VARIANT=held LAB_SESSIONS=1 LAB_HELD_SESSIONS=2000 LAB_KEPT_SESSIONS=1 timeout 400 npx vitest run --reporter=verbose "$SESSIONS" -t "holding a table"
-lab_note "the kept-work order with an identity read for a piece the page no longer has: the step below fails"
-lab_step kept-sessions-identity-read-for-a-gone-piece an-identity-read-for-a-piece-the-page-no-longer-has packages/web env LAB_VARIANT=kept-rule-out LAB_SESSIONS=1 LAB_HELD_SESSIONS=1 LAB_KEPT_SESSIONS=500 timeout 250 npx vitest run --reporter=verbose "$SESSIONS" -t "kept work"
+lab_note "the kept-work order with an identity read for a piece the page no longer has and no mark read: the step below fails"
+lab_step kept-sessions-with-both-rules-out the-mark-never-read-and-an-identity-for-a-gone-piece packages/web env LAB_VARIANT=kept-rule-out LAB_SESSIONS=1 LAB_HELD_SESSIONS=1 LAB_KEPT_SESSIONS=500 timeout 250 npx vitest run --reporter=verbose "$SESSIONS" -t "kept work"
 lab_note "every odd session of this head played again on master's planner (the same turns, fates and ids taken), set beside it: read, not passed"
 lab_old "$MASTER" $PLANNER_ON_MASTER
 lab_step odd-sessions-played-on-master - packages/web env LAB_VARIANT=master-replay LAB_REPLAY="$LAB_OUT/notes/identity-scripts-this-head.jsonl" LAB_STORIES=1000 LAB_HELD_SESSIONS=1 LAB_KEPT_SESSIONS=1 bash -c 'timeout 300 npx vitest run --reporter=verbose "$0" -t "answers are lost" > "$LAB_OUT/notes/replay-master.txt" 2>&1; tail -n 5 "$LAB_OUT/notes/replay-master.txt"; node ../../.audit-lab/same-on-master.mjs "$LAB_OUT/notes/identity-sessions-this-head.jsonl" "$LAB_OUT/notes/identity-sessions-master-replay.jsonl"' "$SESSIONS"

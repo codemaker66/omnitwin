@@ -107,6 +107,7 @@ import {
   saveMayHaveLanded,
   sentTwice,
   underSentIds,
+  type PutBack,
   type UnheardSave,
 } from "../lib/unheard-save.js";
 import { openLayoutEventKind } from "../lib/event-kind-record.js";
@@ -156,6 +157,13 @@ export interface EditorObject {
    * (lib/guest-plan-notes.ts); never sent back.
    */
   readonly noteHeld?: boolean;
+  /**
+   * The mark of the put-back this piece stands by, as the server has it
+   * (PlacedObjectMetadataSchema; lib/unheard-save). Read from `baseObjects`
+   * alone, like `noteHeld`: a save hands that one back (withIdentities), and
+   * one still to be stored waits in `putBackMarks`.
+   */
+  readonly putBackAs?: string;
 }
 
 /**
@@ -201,6 +209,7 @@ export function placedObjectToEditor(p: PlacedObject): EditorObject {
     groupId: typeof meta.groupId === "string" ? meta.groupId : null,
     notes: typeof meta.notes === "string" ? meta.notes : "",
     ...(meta.noteHeld === true ? { noteHeld: true } : {}),
+    ...(typeof meta.putBackAs === "string" ? { putBackAs: meta.putBackAs } : {}),
   };
   return displayLabel.length > 0
     ? { ...editorObject, label: displayLabel }
@@ -240,6 +249,11 @@ export function editorToBatch(o: EditorObject): BatchObjectInput {
       ...(o.notes.length > 0 ? { notes: o.notes } : {}),
     },
   };
+}
+
+/** The piece as a save sends it, with the mark of the put-back it stands by; editorToBatch leaves it off, so the live room never carries one. */
+function markedAs(piece: BatchObjectInput, putBackAs: string | undefined): BatchObjectInput {
+  return putBackAs === undefined ? piece : { ...piece, metadata: { ...piece.metadata, putBackAs } };
 }
 
 // ---------------------------------------------------------------------------
@@ -566,6 +580,36 @@ const yieldedIds = new Set<string>();
  * delta review R7).
  */
 const healedCopies = new Map<string, string>();
+/**
+ * The tables put back on this page whose marks are still to be stored
+ * (lib/unheard-save PutBack), by the id of the piece: a step back or forward,
+ * or "Keep mine", marks each wherever a planner that never reuses a row's id
+ * would give it a new one (comeBackAsNew), at the press. The mark stays with
+ * the piece through a refusal, a newer copy, a rename and a reload, and leaves
+ * once a save carrying it is stored (settlePutBackMarks). Taken off the screen
+ * again, the piece takes it along: only one on the document waits to be sent,
+ * and that is unsaved work (putBackMarksWait). Scoped as healedCopies is.
+ */
+const putBackMarks = new Map<string, PutBack>();
+
+/** Marks this piece as put back now. `untouched`: the piece just as it comes back, when nothing else of its person's stands on it. */
+function markPutBack(pieceId: string, untouched: EditorObject | null = null): void {
+  // Compared only with the marks one table has had, and stored with it from now on: short.
+  putBackMarks.set(pieceId, { mark: crypto.randomUUID().slice(0, 8), untouched });
+}
+
+/** Whether a table on this document was put back and its mark is not stored yet. */
+function putBackMarksWait(objects: readonly EditorObject[]): boolean {
+  return putBackMarks.size > 0 && objects.some((object) => putBackMarks.has(object.id));
+}
+
+/** This document is the confirmed one now: a mark it holds is stored, and one for a row it lacks has gone with the row. */
+function settlePutBackMarks(confirmed: readonly EditorObject[]): void {
+  const marks = new Map(confirmed.map((object) => [object.id, object.putBackAs]));
+  for (const [pieceId, { mark }] of [...putBackMarks]) {
+    if (!EDITOR_HISTORY_IDS.isLocalId(pieceId) && (!marks.has(pieceId) || marks.get(pieceId) === mark)) putBackMarks.delete(pieceId);
+  }
+}
 
 /**
  * Pieces that have gone on under another id in the open configuration: a save
@@ -584,6 +628,8 @@ function recordRenames(renames: ReadonlyMap<string, string>): void {
     renamedPieces.ids.set(from, to);
     // A piece back under an id it had before goes by that id again.
     renamedPieces.ids.delete(to);
+    const putBack = putBackMarks.get(from);
+    if (putBack !== undefined && putBackMarks.delete(from)) putBackMarks.set(to, putBack);
   }
 }
 
@@ -857,29 +903,44 @@ function historyIdsFor(state: Pick<EditorState, "baseObjects" | "isSaving" | "co
 /**
  * Rows brought back under a fresh local id, by a step back or forward or by
  * "Keep mine": each goes as new under its own id. So two people who each bring
- * the same removed piece back store that one row, and it stands once.
+ * the same removed piece back store that one row, and it stands once. Each is
+ * marked as put back (putBackMarks). `returned`: the document a step left,
+ * which holds each just as it came back; a version kept whole is its person's
+ * choice, and gives way to nothing.
  */
-function comeBackAsNew(healed: ReadonlyMap<string, string>): void {
+function comeBackAsNew(healed: ReadonlyMap<string, string>, returned: readonly EditorObject[] = []): void {
+  const untouched = new Map(returned.map((object) => [object.id, object]));
   for (const [original, copy] of healed) {
     healedCopies.set(original, copy);
     identities().set(copy, original);
     pieceIdentities.broughtBack.add(original);
+    markPutBack(copy, untouched.get(copy));
   }
+}
+
+/** A step back or forward, and the rows it came to put back that stand already (landedOnStandingReplacements). */
+interface LandedStep extends HistoryStep<EditorObject> {
+  readonly landedOn: ReadonlySet<string>;
 }
 
 /**
  * A row a step back or forward returned under a fresh local id whose
  * replacement already stands in the document: another page of this layout
  * brought the same piece back after its id was taken elsewhere, under the
- * identity every page takes (lib/unheard-save replacementsOf). The step puts
- * that row where it puts the piece, never a second one beside it.
+ * identity every page takes (lib/unheard-save replacementsOf). The step never
+ * puts a second one beside that row. Nor does it put the person's older place,
+ * note and dressing over it: the row stays as whoever put it back has it, and
+ * every step forgets its part in the piece, as for any piece someone else
+ * changed, or a step forward would take their table away and the next step
+ * back return the old copy of it. The person has put the table back all the
+ * same, so the row is marked for it (putBackMarks).
  */
 function landedOnStandingReplacements(
   step: HistoryStep<EditorObject>,
   before: readonly EditorObject[],
   configId: string | null,
-): HistoryStep<EditorObject> {
-  if (configId === null) return step;
+): LandedStep {
+  if (configId === null) return { ...step, landedOn: new Set() };
   const standing = new Set(step.objects.map((object) => object.id));
   const onto = new Map<string, string>();
   for (const [original, copy] of step.healed) {
@@ -898,18 +959,21 @@ function landedOnStandingReplacements(
     const row = identity === undefined ? undefined : [identity, ...replacementsOf(identity, configId)].find((id) => standing.has(id));
     if (row !== undefined) onto.set(object.id, row);
   }
-  if (onto.size === 0) return step;
-  const rows = new Set(onto.values());
+  const copies = new Set(onto.keys());
   return {
     ...step,
-    objects: step.objects.filter((object) => !rows.has(object.id)).map((object) => {
-      const row = onto.get(object.id);
-      return row === undefined ? object : { ...object, id: row };
-    }),
-    history: remapHistoryIds(step.history, onto),
+    objects: step.objects.filter((object) => !copies.has(object.id)),
+    history: forgetHistoryIds(step.history, copies),
     selection: step.selection.map((id) => onto.get(id) ?? id),
-    healed: new Map([...step.healed].filter(([, copy]) => !onto.has(copy))),
+    healed: new Map([...step.healed].filter(([, copy]) => !copies.has(copy))),
+    landedOn: new Set(onto.values()),
   };
+}
+
+/** The pieces a step back or forward put back go on from here: as new under their own ids, or as the rows that stand for them. */
+function putBackBy(step: LandedStep): void {
+  comeBackAsNew(step.healed, step.objects);
+  for (const row of step.landedOn) markPutBack(row);
 }
 
 // G4 Slice 1: every sealed gesture ALSO lands in the append-only action log
@@ -1068,6 +1132,11 @@ function describeDelta(delta: HistoryDelta<EditorObject>): string {
   return "Rearrange items";
 }
 
+/** These pieces as the undo timeline keeps them: without the marks of their put-backs, so no step returns an old one. */
+function withoutPutBackMarks(objects: readonly EditorObject[]): readonly EditorObject[] {
+  return objects.map((object) => (object.putBackAs === undefined ? object : { ...object, putBackAs: undefined }));
+}
+
 /**
  * Record a document change against the timeline, or return null when the
  * change is a no-op. Selection is captured live so undo can restore it.
@@ -1075,10 +1144,12 @@ function describeDelta(delta: HistoryDelta<EditorObject>): string {
 function recordedHistory(
   history: EditorHistory<EditorObject>,
   selectedObjectId: string | null,
-  before: readonly EditorObject[],
-  after: readonly EditorObject[],
+  from: readonly EditorObject[],
+  to: readonly EditorObject[],
   selectionAfter?: readonly string[],
 ): EditorHistory<EditorObject> | null {
+  const before = withoutPutBackMarks(from);
+  const after = withoutPutBackMarks(to);
   const delta = diffObjects(before, after);
   if (delta === null) {
     return null;
@@ -1286,6 +1357,7 @@ function keepWorkOnDevice(state: EditorState): boolean {
     // pass a document read without the plan's notes off as the whole of them.
     notesIncluded: state.notesIncluded,
     identities: identities(),
+    putBacks: putBackMarks,
   });
 }
 
@@ -1583,6 +1655,14 @@ export const useEditorStore = create<EditorStore>()(withSaveFacts((set, get) => 
       const staleDraftBase = keptWork !== null && !draftIsCurrent ? draftBase : null;
       const restoredDraft = keptWork;
       const objects = restoredDraft?.objects ?? serverObjects;
+      // A table the kept work had put back, its mark not stored yet, still waits to be saved: on its piece, or, where
+      // this copy holds that work already, on its row.
+      const sentUnder = new Map<string, string>(restoredDraft === null ? localDraft?.identities ?? [] : []);
+      const putBacksKept = (localDraft?.putBacks ?? []).flatMap(([pieceId, mark, untouched]): [string, PutBack][] => {
+        const piece = objects.find((object) => object.id === (sentUnder.get(pieceId) ?? pieceId));
+        return piece === undefined || piece.putBackAs === mark ? [] : [[piece.id, { mark, untouched: untouched ? piece : null }]];
+      });
+      const unsaved = restoredDraft !== null || putBacksKept.length > 0;
       if (restoredDraft !== null) bumpLocalIdsPast(restoredDraft.objects);
       const loadConflict: EditorSaveConflict | null = restoredDraft === null || staleDraftBase === null ? null : {
         expectedRevision: restoredDraft.baseRevision,
@@ -1614,6 +1694,8 @@ export const useEditorStore = create<EditorStore>()(withSaveFacts((set, get) => 
       healedCopies.clear();
       // Restored work goes on under the identities its pieces were sent under.
       for (const [localId, identity] of restoredDraft?.identities ?? []) identities().set(localId, identity);
+      putBackMarks.clear();
+      for (const [pieceId, putBack] of putBacksKept) putBackMarks.set(pieceId, putBack);
       conflictServerCopy = loadConflict === null
         ? null
         : { session: configurationSession, configId: config.id, revision: config.revision, objects: serverObjects };
@@ -1630,7 +1712,7 @@ export const useEditorStore = create<EditorStore>()(withSaveFacts((set, get) => 
         notesIncluded: notesRead && (restoredDraft === null || restoredDraft.notesIncluded === true),
         objects,
         baseObjects: staleDraftBase ?? serverObjects,
-        isDirty: restoredDraft !== null,
+        isDirty: unsaved,
         isSaving: false,
         saveError: loadConflict === null ? null : CONFLICT_SAVE_ERROR,
         saveErrorCode: loadConflict === null ? null : "REVISION_CONFLICT",
@@ -1676,7 +1758,7 @@ export const useEditorStore = create<EditorStore>()(withSaveFacts((set, get) => 
       // it waits for the person's choice. Kept work that lacks a piece holding
       // a note this browser is not shown takes it back now, not at that save:
       // the API's refusal of such a save says a reload puts the piece back.
-      if (restoredDraft !== null && loadConflict === null) {
+      if (unsaved && loadConflict === null) {
         putBackHeldNotePieces();
         requestAutosave();
       }
@@ -1977,11 +2059,15 @@ export const useEditorStore = create<EditorStore>()(withSaveFacts((set, get) => 
       // full-sync save (it rewrites only ids the server still has): it goes
       // as a new placement instead, under its own id (comeBackAsNew). An
       // object yielded to their later write is theirs, as it was on screen.
+      // One their version holds because somebody has put it back since is
+      // put back by this choice too (putBackMarks).
       const theirsById = new Map(theirs.map((object) => [object.id, object]));
+      const marksRead = new Map(current.baseObjects.map((object) => [object.id, object.putBackAs]));
       const rekeyed = new Map<string, string>();
       const kept = current.objects.map((object) => {
         const their = theirsById.get(object.id);
         if (yieldedIds.has(object.id) && their !== undefined) return their;
+        if (their?.putBackAs !== undefined && their.putBackAs !== marksRead.get(object.id) && !putBackMarks.has(object.id)) markPutBack(object.id);
         if (EDITOR_HISTORY_IDS.isLocalId(object.id) || their !== undefined) return object;
         const localId = `local-${String(++localIdCounter)}`;
         rekeyed.set(object.id, localId);
@@ -1990,6 +2076,7 @@ export const useEditorStore = create<EditorStore>()(withSaveFacts((set, get) => 
       yieldedIds.clear();
       recordRenames(rekeyed);
       comeBackAsNew(rekeyed);
+      settlePutBackMarks(theirs);
       const selection = useSelectionStore.getState();
       if ([...selection.selectedIds].some((id) => rekeyed.has(id))) {
         selection.selectMultiple([...selection.selectedIds].map((id) => rekeyed.get(id) ?? id));
@@ -2098,8 +2185,9 @@ export const useEditorStore = create<EditorStore>()(withSaveFacts((set, get) => 
     if (held.configRevision !== null && config.revision <= held.configRevision) return { status: "stale" };
     if ((held.isSaving && options.whileSaving !== true) || gestureOwnsCurrentDocument()) return { status: "busy" };
     const server = (config.objects ?? []).map(placedObjectToEditor);
-    // This page's own pieces in the copy first: they are those rows, never someone else's.
-    takeOwnPieces(config.revision, server);
+    // This page's own pieces in the copy first: they are those rows, never someone else's. With nobody asked, its
+    // removals of tables somebody has put back since are given up there too.
+    takeOwnPieces(config.revision, server, held.saveConflict === null);
     const s = get();
     const reviewFacts = {
       reviewStatus: config.reviewStatus ?? s.reviewStatus,
@@ -2132,8 +2220,9 @@ export const useEditorStore = create<EditorStore>()(withSaveFacts((set, get) => 
     const inCopy = new Set(server.map((object) => object.id));
     const changedElsewhere = new Set([...changedBetween(s.baseObjects, server)].filter((id) => !takenAwayHere.has(id) || inCopy.has(id)));
     const history = forgetHistoryIds(s.history, changedElsewhere);
+    settlePutBackMarks(server);
     const modified = locallyModifiedIds(s.baseObjects, s.objects);
-    const hasLocalEdits = [...modified].some((id) => !yieldedIds.has(id))
+    const hasLocalEdits = putBackMarksWait(s.objects) || [...modified].some((id) => !yieldedIds.has(id))
       || s.baseObjects.some((object) => !s.objects.some((local) => local.id === object.id))
       || s.objects.some((object) => changedOverColleague.has(object.id));
     if (!hasLocalEdits) {
@@ -2237,6 +2326,7 @@ export const useEditorStore = create<EditorStore>()(withSaveFacts((set, get) => 
     yieldedIds.clear();
     changedOverColleague.clear();
     healedCopies.clear();
+    putBackMarks.clear();
     useCockpitStore.getState().setPlannedGuestCount(null);
     conflictServerCopy = null;
     layoutChangeAttempt = null;
@@ -2273,7 +2363,7 @@ export const useEditorStore = create<EditorStore>()(withSaveFacts((set, get) => 
     if (stepRefusedForHeldNote(s, step.objects, nothingUndoneLine)) return;
     actionEmitter.afterUndo(s.history); // G4: seals the popped gesture + logs history.undo
     interactionEpoch++;
-    comeBackAsNew(step.healed);
+    putBackBy(step);
     set(historyStepPatch(step));
     notifyLocalChange(s.objects, step.objects);
     useSelectionStore.getState().selectMultiple(step.selection);
@@ -2288,9 +2378,9 @@ export const useEditorStore = create<EditorStore>()(withSaveFacts((set, get) => 
     if (performed === null) return;
     const step = landedOnStandingReplacements(performed, s.objects, s.configId);
     if (stepRefusedForHeldNote(s, step.objects, nothingRedoneLine)) return;
-    actionEmitter.afterRedo(step.history); // G4: logs history.redo
+    actionEmitter.afterRedo(performed.history); // G4: logs history.redo
     interactionEpoch++;
-    comeBackAsNew(step.healed);
+    putBackBy(step);
     set(historyStepPatch(step));
     notifyLocalChange(s.objects, step.objects);
     useSelectionStore.getState().selectMultiple(step.selection);
@@ -2493,7 +2583,8 @@ async function saveLeavingOutOfDateNotes(
     const pieces = batch.map((piece, index) => {
       const object = objects[index];
       if (object === undefined) return piece;
-      const going = left.has(object.id) ? { ...editorToBatch({ ...object, notes: "" }), newId: piece.newId } : piece;
+      const going = left.has(object.id)
+        ? { ...markedAs(editorToBatch({ ...object, notes: "" }), piece.metadata?.putBackAs), newId: piece.newId } : piece;
       // Placed by the first of these saves: a row now, named by its id alone.
       const id = placedAs.get(object.id);
       return id === undefined ? going : { ...going, id, newId: undefined };
@@ -2655,7 +2746,8 @@ async function saveDocument(
   // Only that save's confirmed document and revision are taken: the working
   // document is untouched, so the piece does not come back on screen.
   const confirmed = get().baseObjects;
-  const clearing = viaSignedIn || get().notesIncluded ? null : batchClearingOwnNotesOfRemovedPieces(confirmed, objects, editorToBatch);
+  const clearing = viaSignedIn || get().notesIncluded ? null
+    : batchClearingOwnNotesOfRemovedPieces(confirmed, objects, (piece) => markedAs(editorToBatch(piece), piece.putBackAs));
   // Never as the page hides or closes: the second save cannot be counted on
   // to follow the first. Nothing is sent, and nothing on screen changes (a
   // refusal standing there still stands); the work stays unsaved and on this
@@ -2769,6 +2861,8 @@ async function saveDocument(
     const idMap = placedIds ?? new Map<string, string>();
     recordRenames(idMap);
     piecesAnswered(idMap.keys());
+    // The marks it carried are stored; one made since it went waits for the next.
+    settlePutBackMarks(thisSave.sent);
     // The user may have kept editing while the request was in flight —
     // remap the latest state, not the snapshot captured before the await.
     const latest = get();
@@ -3011,14 +3105,20 @@ async function saveDocument(
 /**
  * The batch with each piece not yet answered under its identity, made now if
  * it has none (pieceIdentities). A new one goes into this device's copy at
- * once, so a reload sends the piece again under the same identity.
+ * once, so a reload sends the piece again under the same identity. Each piece
+ * goes with the mark of the put-back it stands by, written nowhere else: its
+ * own, still to be stored (putBackMarks), or else the one the confirmed
+ * document has on its row, never one the piece on screen came back with.
  */
 function withIdentities(objects: readonly EditorObject[], batch: readonly BatchObjectInput[]): readonly BatchObjectInput[] {
   const ids = identities();
   const known = ids.size;
-  const sent = batch.map((item, index) => {
+  const confirmed = new Map(useEditorStore.getState().baseObjects.map((row) => [row.id, row.putBackAs]));
+  const sent = batch.map((piece, index) => {
     const localId = objects[index]?.id;
-    if (item.id !== undefined || localId === undefined || !EDITOR_HISTORY_IDS.isLocalId(localId)) return item;
+    if (localId === undefined) return piece;
+    const item = markedAs(piece, putBackMarks.get(localId)?.mark ?? confirmed.get(ids.get(localId) ?? localId));
+    if (item.id !== undefined || !EDITOR_HISTORY_IDS.isLocalId(localId)) return item;
     let identity = ids.get(localId);
     if (identity === undefined) {
       identity = crypto.randomUUID();
@@ -3061,18 +3161,30 @@ function followRenames(renames: ReadonlyMap<string, string>, revision: number): 
  * pieces this page sent under identities the copy holds take their rows' ids
  * everywhere an answer would give them, and what the copy says of the rows
  * this page's unanswered saves sent is taken (lib/unheard-save ownPiecesIn).
- * Nothing else changes, and no piece is compared with another.
+ * Nothing else changes, and no piece is compared with another. `merging`: the
+ * copy is being taken in with nobody asked, so a removal waiting here of a
+ * table somebody has put back since is given up.
  */
-function takeOwnPieces(revision: number, copy: readonly EditorObject[]): void {
+function takeOwnPieces(revision: number, copy: readonly EditorObject[], merging = false): void {
   const s = useEditorStore.getState();
   if (s.configRevision === null || revision <= s.configRevision) return;
   // A piece another page sent first under its replacement is that row (lib/unheard-save replacedIn).
   if (s.configId !== null) identitiesReplaced(replacedIn(copy, identities(), s.configId));
   const saves = unheardSaves().heldAt(configurationSession, s.configId, s.configRevision);
   const own = ownPiecesIn(copy, s, identities(), saves, (identity) => pieceIdentities.minted.has(identity),
-    (identity) => pieceIdentities.broughtBack.has(identity), revision);
+    (identity) => pieceIdentities.broughtBack.has(identity), revision, putBackMarks, merging);
+  // A table one of those saves carried, which this copy does not hold by it. One revision on, that save never landed.
+  // Later, it may have, and somebody taken the table away since: going again, it is put back, under a mark of its own.
+  const rows = new Map(copy.map((row) => [row.id, row.putBackAs]));
+  const carried = new Set(revision > s.configRevision + 1 ? saves.flatMap((save) => save.sent.map((piece) => piece.id)) : []);
+  for (const [localId, identity] of identities()) {
+    const waiting = putBackMarks.get(localId);
+    if (carried.has(identity) && (!rows.has(identity) || (waiting !== undefined && rows.get(identity) !== waiting.mark))) markPutBack(localId, waiting?.untouched);
+  }
   if (!own.changed) return;
   followRenames(own.renames, revision);
+  // Standing again by someone else's doing: a put-back of the person's own, taken away since, is not what it stands by.
+  for (const id of own.givenUp) putBackMarks.delete(id);
   useEditorStore.setState({
     objects: own.objects,
     baseObjects: own.base,
@@ -3109,12 +3221,13 @@ function answerUnheardSave(theirs: configApi.Configuration): boolean {
 function takeAnsweredCopy(theirs: configApi.Configuration, copy: readonly EditorObject[]): void {
   const latest = useEditorStore.getState();
   const objects = snapYieldedToBase(latest.objects, copy);
+  settlePutBackMarks(copy);
   useEditorStore.setState({
     objects,
     baseObjects: copy,
     configRevision: theirs.revision,
     configName: theirs.name,
-    isDirty: changedBetween(copy, objects).size > 0,
+    isDirty: putBackMarksWait(objects) || changedBetween(copy, objects).size > 0,
     isSaving: false,
     lastSavedAt: theirs.updatedAt === undefined ? new Date() : new Date(theirs.updatedAt),
     ...standingRefusal(latest),
@@ -3133,8 +3246,8 @@ const RESTORE_LABEL = "Restore changes kept on this device";
 function restoreStep(base: readonly EditorObject[], kept: readonly EditorObject[]): EditorHistory<EditorObject> {
   interactionEpoch += 1;
   return recordChange(emptyHistory<EditorObject>(), {
-    before: base,
-    after: kept,
+    before: withoutPutBackMarks(base),
+    after: withoutPutBackMarks(kept),
     label: RESTORE_LABEL,
     epoch: interactionEpoch,
     selectionBefore: [],

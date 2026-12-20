@@ -39,6 +39,10 @@ export interface ObjectMetadata {
   /** Said by the API in place of `notes`, to a reader a guest plan's notes
    *  are kept from: this piece holds one. Never sent back. */
   readonly noteHeld?: boolean;
+  /** The put-back this piece stands by, if somebody put it back after it was
+   *  taken away: a mark made new each time (PlacedObjectMetadataSchema in
+   *  @omnitwin/types; lib/unheard-save). A save hands back the one it read. */
+  readonly putBackAs?: string;
 }
 
 export const ObjectMetadataResponseSchema = z.object({
@@ -52,6 +56,8 @@ export const ObjectMetadataResponseSchema = z.object({
   notes: z.string().optional(),
   // A mark, not the layout: anything but a boolean reads as absent.
   noteHeld: z.boolean().optional().catch(undefined),
+  // A mark too: anything but a string reads as absent.
+  putBackAs: z.string().optional().catch(undefined),
 }).nullable();
 
 const PlacedObjectResponseSchema = z.object({

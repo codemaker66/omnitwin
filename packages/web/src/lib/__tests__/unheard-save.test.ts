@@ -12,6 +12,7 @@ import {
   saveMayHaveLanded,
   sentTwice,
   underSentIds,
+  type PutBack,
   type UnheardSave,
 } from "../unheard-save.js";
 
@@ -121,6 +122,73 @@ describe("the saves kept unanswered", () => {
     const kept = asSent([first, local], [editorToBatch(first), { ...editorToBatch(local), newId: MINE }], BASE);
     expect(kept.sent.map((one) => one.id)).toEqual([FIRST, MINE]);
     expect([...kept.removed]).toEqual([SECOND]);
+  });
+});
+
+describe("the mark of the put-back a table stands by", () => {
+  const marked = (id: string, positionX: number, putBackAs: string, positionZ = 1): EditorObject => piece(id, positionX, positionZ, { putBackAs });
+  const local = (id: string, positionX: number, positionZ = 1): EditorObject => ({ ...piece(FIRST, positionX, positionZ), id });
+  const waiting = (pieceId: string, mark: string, untouched: EditorObject | null): ReadonlyMap<string, PutBack> => new Map([[pieceId, { mark, untouched }]]);
+  const never = (): boolean => false;
+
+  it("is kept with a save as it was really sent, whatever the piece on screen carries", () => {
+    const onScreen = marked(FIRST, 1, "older");
+    const batch = [{ ...editorToBatch(onScreen), metadata: { putBackAs: "sent" } }, editorToBatch(marked(SECOND, 2, "on screen only"))];
+    const kept = asSent([onScreen, marked(SECOND, 2, "on screen only")], batch, BASE);
+    expect(kept.sent.map((one) => one.putBackAs)).toEqual(["sent", undefined]);
+  });
+
+  it("tells a save of this page's from the same layout with a table somebody has put back since", () => {
+    const sent = save([piece(FIRST, 1), marked(SECOND, 2, "ours")]);
+    expect(ownSaveIn([piece(FIRST, 1), marked(SECOND, 2, "ours")], [sent])).toBe(sent);
+    expect(ownSaveIn([piece(FIRST, 1), marked(SECOND, 2, "theirs")], [sent])).toBeNull();
+    expect(ownSaveIn([marked(FIRST, 1, "theirs"), marked(SECOND, 2, "ours")], [sent])).toBeNull();
+  });
+
+  it("gives up a waiting removal only where it is unknown, and only as the copy is taken in with nobody asked", () => {
+    const held = { objects: [piece(FIRST, 1)], baseObjects: [piece(FIRST, 1), marked(SECOND, 2, "known")] };
+    const read = (copy: readonly EditorObject[], merging: boolean) => ownPiecesIn(copy, held, new Map(), [], never, never, 3, new Map(), merging);
+    const putBackSince = [piece(FIRST, 1), marked(SECOND, 2, "new", 5)];
+    const merged = read(putBackSince, true);
+    expect([...merged.givenUp]).toEqual([SECOND]);
+    expect(merged.objects.map((one) => [one.id, one.positionZ])).toEqual([[FIRST, 1], [SECOND, 5]]);
+    expect(read(putBackSince, false).changed).toBe(false);
+    expect(read([piece(FIRST, 1), marked(SECOND, 2, "known", 5)], true).changed).toBe(false);
+    expect(read([piece(FIRST, 1), piece(SECOND, 2, 5)], true).changed).toBe(false);
+  });
+
+  it("is not learned from a copy read before it is taken in, so reading it twice still gives the removal up", () => {
+    // A save that moved SECOND went unheard; the copy holds it just there, put back by somebody since.
+    const held = { objects: [piece(FIRST, 1)], baseObjects: BASE };
+    const copy = [piece(FIRST, 1), marked(SECOND, 2, "new", 5)];
+    const saves = [save([piece(FIRST, 1), piece(SECOND, 2, 5)])];
+    const asked = ownPiecesIn(copy, held, new Map(), saves, never, never, 5);
+    expect(asked.base.map((one) => [one.id, one.positionZ, one.putBackAs])).toEqual([[FIRST, 1, undefined], [SECOND, 5, undefined]]);
+    const merged = ownPiecesIn(copy, { objects: asked.objects, baseObjects: asked.base }, new Map(), saves, never, never, 5, new Map(), true);
+    expect([...merged.givenUp]).toEqual([SECOND]);
+    expect(merged.base.find((one) => one.id === SECOND)?.putBackAs).toBe("new");
+  });
+
+  it("is this page's own when the page made it, taken away again since included", () => {
+    const own = ownPiecesIn([piece(FIRST, 1), marked(SECOND, 2, "mine")], { objects: [piece(FIRST, 1)], baseObjects: [piece(FIRST, 1)] },
+      new Map([["local-9", SECOND]]), [save([piece(FIRST, 1), marked(SECOND, 2, "mine")])], never, always, 4, waiting("local-9", "mine", null), true);
+    expect(own.givenUp.size).toBe(0);
+    expect(own.base.map((one) => one.id)).toEqual([FIRST, SECOND]);
+    expect(own.objects.map((one) => one.id)).toEqual([FIRST]);
+  });
+
+  it("leaves a table put back here and not touched since to whoever else put it back or changed it, and one worked on to its person", () => {
+    const read = (mine: EditorObject, copy: EditorObject, confirmed: readonly EditorObject[] = [piece(FIRST, 1)]) => ownPiecesIn([piece(FIRST, 1), copy],
+      { objects: [piece(FIRST, 1), mine], baseObjects: confirmed }, new Map([["local-9", SECOND]]), [], never, always, 3, waiting("local-9", "mine", local("local-9", 2)));
+    /** Whether taking the copy in takes its table: the piece stands just as the confirmed document has it. */
+    const taken = (own: ReturnType<typeof read>): boolean => {
+      const [confirmedNow, mineNow] = [own.base, own.objects].map((objects) => objects.find((one) => one.id === SECOND)?.positionZ);
+      return confirmedNow === mineNow;
+    };
+    expect(taken(read(local("local-9", 2), marked(SECOND, 2, "theirs", 5)))).toBe(true);
+    expect(taken(read(local("local-9", 2, 3), marked(SECOND, 2, "theirs", 5)))).toBe(false);
+    // The row never left the layout, and somebody moved it.
+    expect(taken(read(local("local-9", 2), piece(SECOND, 2, 5), BASE))).toBe(true);
   });
 });
 

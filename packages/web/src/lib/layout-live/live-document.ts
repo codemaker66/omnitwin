@@ -74,7 +74,8 @@ function near(a: number, b: number): boolean {
   return Math.abs(a - b) <= POSITION_EPSILON;
 }
 
-/** Same placement and dressing, ignoring id and float noise from the
+/** Same placement and dressing, ignoring id, the mark of the put-back a piece
+ *  stands by (putBackAs: never a change in itself) and float noise from the
  *  metres ↔ render-space round trip. */
 export function sameObjectState(a: EditorObject, b: EditorObject): boolean {
   return a.assetDefinitionId === b.assetDefinitionId
