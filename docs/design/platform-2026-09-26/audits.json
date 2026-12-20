@@ -5796,7 +5796,7 @@
      "Inference: the deck's buttons (Present, chapter dots, layout options) take the global scale(1.06) spring because the page has no calm-controls opt-out."
     ],
     "workflowGaps": [
-     "'A SHOWCASE FOR ELAINE' is hard-coded on a public URL, with a downloadable PDF named for her (DemoShowcasePage.tsx:61).",
+     "'A SHOWCASE FOR [THE VENUE ADMIN]' is hard-coded on a public URL, with a downloadable PDF named for her (DemoShowcasePage.tsx:61).",
      "Chapter dots are 29\u00d732 px targets, below 44 px on touch."
     ],
     "strengths": [
