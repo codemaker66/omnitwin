@@ -444,7 +444,7 @@ describe("Accio, second pass", () => {
     for (const seed of [SEED, 7]) expect(collisions(seed), `seed ${String(seed)}`).toEqual([]);
   });
 
-  it("never flies one piece through another in the air where pieces let out of the window's limit stand by the window wall", () => {
+  it("never flies one piece through another, in the air or into one already down, where pieces let out of the window's limit stand by the window wall", () => {
     const trestle = getCatalogueItemBySlug("trestle-6ft-white");
     if (trestle === undefined) throw new Error("trestle-6ft-white is missing from the catalogue");
     const flush = -HALL_HALF_WIDTH + trestle.depth / 2;
@@ -464,12 +464,14 @@ describe("Accio, second pass", () => {
     };
     const contacts: string[] = [];
     const inTheAir: Record<string, string[]> = {};
+    const intoLanded: Record<string, number> = {};
     for (const [name, layout] of Object.entries(layouts)) {
       const flown = assemblyPieces(layout);
       for (const seed of [SEED, 7]) {
         // In the air the plan keeps them apart, as it flies them.
         inTheAir[`${name}, seed ${String(seed)}`] = collisions(seed, flown).filter((line) => line.includes(" through "));
         const landed = contactWithLanded(seed, flown);
+        intoLanded[`${name}, seed ${String(seed)}`] = landed.deepest;
         const { model } = accio(seed, false, flown);
         const letOut = flown.filter((piece) => model.flight(piece.id)?.limitedAtItsPlace === true)
           .map((piece) => `${piece.id} through ${model.flight(piece.id)?.window.id ?? "none"}`);
@@ -477,7 +479,6 @@ describe("Accio, second pass", () => {
           + `; let out: ${letOut.length > 0 ? letOut.join(", ") : "none"}; ${String(model.fallbacks())} start(s) the plan found no clear moment for`);
       }
     }
-    // A piece already down cannot be planned out of the way: how far a neighbour coming down meets it is reported.
     console.log(`contact with a landed neighbour by the window wall: ${contacts.join("; ")}`);
     console.log(`met in the air: ${JSON.stringify(inTheAir)}`);
     const record = process.env["ASSEMBLY_WALL_DEPTHS"];
@@ -486,6 +487,9 @@ describe("Accio, second pass", () => {
       writeFileSync(join(record, "contact-with-landed-neighbours.json"), `${JSON.stringify({ contacts, inTheAir }, null, 2)}\n`);
     }
     for (const [which, met] of Object.entries(inTheAir)) expect(met, which).toEqual([]);
+    // These stand end to end, touching. One coming down beside another already down meets it by no more than the 1 cm
+    // allowed two in the air: it comes straight down, and broadens by a few millimetres as it sets its weight down.
+    for (const [which, deepest] of Object.entries(intoLanded)) expect(deepest, which).toBeLessThanOrEqual(0.01);
   });
 
   it("settles every piece exactly at its saved transform within the 8 s clip", () => {
