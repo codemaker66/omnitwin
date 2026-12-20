@@ -734,27 +734,34 @@ describe("a colleague's change to the same deal", () => {
     await waitFor(() => { expect(panel.queryByLabelText("Estimated value, in pounds")).toBeNull(); });
   });
 
-  it("keeps the step typed beside the colleague's, takes the date they set where the person left it alone, and sends only the words", async () => {
+  it("keeps the step typed beside the colleague's, takes the date they set where the person left it alone, and names the date it saw beside the words", async () => {
     const theirs = { nextAction: "Call the client back", nextActionDueAt: "2026-10-05T12:00:00.000Z" };
     mocks.getOpportunity.mockResolvedValueOnce(detail()).mockResolvedValue(detail({}, theirs));
-    mocks.updateOpportunity.mockRejectedValueOnce(changedSince(["nextAction"], theirs)).mockResolvedValueOnce(deal({ ...theirs, nextAction: "Send the menus" }));
+    mocks.updateOpportunity.mockRejectedValueOnce(changedSince(["nextAction", "nextActionDueAt"], theirs)).mockResolvedValueOnce(deal({ ...theirs, nextAction: "Send the menus" }));
     render(<PipelineDesk />);
     const panel = within(await openDeal());
     fireEvent.click(panel.getByRole("button", { name: "Change" }));
     fireEvent.change(panel.getByLabelText("What is owed next"), { target: { value: "Send the menus" } });
     fireEvent.click(panel.getByRole("button", { name: "Save the next step" }));
 
-    expect(mocks.updateOpportunity).toHaveBeenLastCalledWith("opp1", { nextAction: "Send the menus", seen: { nextAction: "Confirm the date and numbers" } });
+    // The date the person left alone is named as they saw it, beside the words.
+    expect(mocks.updateOpportunity).toHaveBeenLastCalledWith("opp1", {
+      nextAction: "Send the menus", nextActionDueAt: "2026-10-02T12:00:00.000Z",
+      seen: { nextAction: "Confirm the date and numbers", nextActionDueAt: "2026-10-02T12:00:00.000Z" },
+    });
     expect(await panel.findByText("This deal was changed elsewhere at 10:32, so nothing was saved. The saved version is shown beside yours.")).toBeDefined();
     expect(panel.getByTestId("deal-next-elsewhere").textContent).toBe("Saved elsewhere: Call the client back");
     expect(panel.getByDisplayValue("Send the menus")).toBeDefined();
-    // The date the person left alone is the colleague's now, and is not sent.
+    // The date the person left alone is the colleague's now, with theirs said beside it.
     expect((panel.getAllByLabelText("Due on")[0] as HTMLInputElement).value).toBe("2026-10-05");
-    expect(panel.queryByTestId("deal-due-elsewhere")).toBeNull();
+    expect(panel.getByTestId("deal-due-elsewhere").textContent).toBe("Saved elsewhere: 5 Oct 2026");
 
     fireEvent.click(panel.getByRole("button", { name: "Save the next step" }));
     await waitFor(() => {
-      expect(mocks.updateOpportunity).toHaveBeenLastCalledWith("opp1", { nextAction: "Send the menus", seen: { nextAction: "Call the client back" } });
+      expect(mocks.updateOpportunity).toHaveBeenLastCalledWith("opp1", {
+        nextAction: "Send the menus", nextActionDueAt: "2026-10-05T12:00:00.000Z",
+        seen: { nextAction: "Call the client back", nextActionDueAt: "2026-10-05T12:00:00.000Z" },
+      });
     });
     await waitFor(() => { expect(panel.queryByLabelText("What is owed next")).toBeNull(); });
   });
@@ -776,8 +783,11 @@ describe("a colleague's change to the same deal", () => {
 
     mocks.updateOpportunity.mockRejectedValueOnce(changedSince(["nextAction"], { estimatedValueMinor: 1_900_000, nextAction: "Call the client back" }));
     fireEvent.click(panel.getByRole("button", { name: "Save the next step" }));
-    // The person never saw the colleague's step: the save says the one it opened on.
-    expect(mocks.updateOpportunity).toHaveBeenLastCalledWith("opp1", { nextAction: "Send the menus", seen: { nextAction: "Confirm the date and numbers" } });
+    // The person never saw the colleague's step: the save says the one it opened on, with its date.
+    expect(mocks.updateOpportunity).toHaveBeenLastCalledWith("opp1", {
+      nextAction: "Send the menus", nextActionDueAt: "2026-10-02T12:00:00.000Z",
+      seen: { nextAction: "Confirm the date and numbers", nextActionDueAt: "2026-10-02T12:00:00.000Z" },
+    });
     expect(await panel.findByTestId("deal-next-elsewhere")).toBeDefined();
     expect(panel.getByDisplayValue("Send the menus")).toBeDefined();
   });

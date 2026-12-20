@@ -378,8 +378,6 @@ function NextStep({ detail, nowMs, saving, failure, onMove, onDraftProposal, onS
   };
   const saveNext = (): void => {
     if (held || text.trim() === "") return;
-    // Only what the person changed is sent, with what they saw of it, so a
-    // colleague's step or date saved meanwhile is never put back.
     const words = text.trim();
     const textChanged = words !== base.nextAction;
     const dayChanged = day !== dueDay(base.nextActionDueAt);
@@ -387,15 +385,16 @@ function NextStep({ detail, nowMs, saving, failure, onMove, onDraftProposal, onS
       closeEditor();
       return;
     }
-    const dueAt = day === "" ? null : dayToDueAt(day);
+    // A step and its date are one thing: a date means something only beside
+    // the step it was set for. Whichever the person changed, the save names
+    // both and says what was seen of both, so a colleague's date is never
+    // left under words the person rewrote, nor a colleague's words over a
+    // date they set. The half left alone is sent as it was seen.
     const change: NextStepChange = {
-      ...(textChanged ? { nextAction: words } : {}),
-      ...(dayChanged ? { nextActionDueAt: dueAt } : {}),
+      nextAction: textChanged ? words : base.nextAction,
+      nextActionDueAt: dayChanged ? (day === "" ? null : dayToDueAt(day)) : base.nextActionDueAt,
     };
-    const seenOf: NextStepChange = {
-      ...(textChanged ? { nextAction: base.nextAction } : {}),
-      ...(dayChanged ? { nextActionDueAt: base.nextActionDueAt } : {}),
-    };
+    const seenOf: NextStepChange = { nextAction: base.nextAction, nextActionDueAt: base.nextActionDueAt };
     void onSaveNext(change, seenOf).then((outcome) => {
       if (outcome.kind === "saved") closeEditor();
       if (outcome.kind !== "changed") return;
