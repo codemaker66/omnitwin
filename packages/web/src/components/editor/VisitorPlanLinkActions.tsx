@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type ReactElement } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactElement } from "react";
 import { PLAN_VIEW_LINK_DAYS } from "@omnitwin/types";
 import { ActivityIndicator } from "../shared/Activity.js";
 import {
@@ -110,7 +110,9 @@ export function VisitorPlanLinkActions({ links, tone, unavailableReason }: Visit
   const refusals = made?.copyRefusals ?? 0;
   const madeUrl = made?.url ?? null;
   const refused = made !== null && !made.copied;
-  useEffect(() => {
+  // Before the screen is painted, so the sentence never shows one state for a
+  // frame and then the other.
+  useLayoutEffect(() => {
     const field = fieldRef.current;
     if (refusals === 0 || field === null) return;
     if (typingElsewhere(field)) {

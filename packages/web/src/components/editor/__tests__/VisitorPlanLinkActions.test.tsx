@@ -172,6 +172,33 @@ describe("view-only link", () => {
       expect(field().getAttribute("aria-describedby")).toBe(said.id);
     });
 
+    it("never shows the sentence for an unselected link while the link is being selected, on a slow device", async () => {
+      // A render longer than React's slice of time lets the page be seen between drawing the sentence and the work
+      // that follows it, as a slow phone does.
+      function SlowHarness(): React.ReactElement {
+        const links = useVisitorPlanLinks(CONFIG_ID);
+        const until = performance.now() + 8;
+        while (performance.now() < until) { /* a slow device */ }
+        return <VisitorPlanLinkActions links={links} tone="sheet" unavailableReason={null} />;
+      }
+      deviceIs("phone", "Mozilla/5.0 (Linux; Android 14; Pixel 8)");
+      refused();
+      mocks.create.mockResolvedValue(MADE);
+      render(<SlowHarness />);
+      // Every wording the sentence has had in the page, from before the press.
+      const shown = new Set<string>();
+      const watch = new MutationObserver(() => {
+        const said = document.querySelector("[data-testid='visitor-link-copy-refused']");
+        if (said !== null) shown.add(said.textContent ?? "");
+      });
+      watch.observe(document.body, { childList: true, subtree: true, characterData: true });
+      fireEvent.click(screen.getByTestId("visitor-link-make"));
+      await screen.findByTestId("visitor-link-copy-refused");
+      await waitFor(() => { expect(isSelected()).toBe(true); });
+      watch.disconnect();
+      expect([...shown]).toEqual(["The browser did not allow copying. The link is selected: copy it from the box."]);
+    });
+
     it("selects it again at every refused press, and takes the sentence away once a copy works", async () => {
       deviceIs("desk");
       mocks.create.mockResolvedValue(MADE);

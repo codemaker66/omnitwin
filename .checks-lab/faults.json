@@ -119,6 +119,11 @@
   "from": "if (typingElsewhere(field)) {",
   "to": "if (field === null) {"
  },
+ "copy-refused-selected-after-paint": {
+  "file": "packages/web/src/components/editor/VisitorPlanLinkActions.tsx",
+  "from": "  useLayoutEffect(() => {\n    const field = fieldRef.current;",
+  "to": "  useEffect(() => {\n    const field = fieldRef.current;"
+ },
  "key-named-on-a-phone": {
   "file": "packages/web/src/components/editor/VisitorPlanLinkActions.tsx",
   "from": "if (!keyboard) return \"copy it from the box.\";",
