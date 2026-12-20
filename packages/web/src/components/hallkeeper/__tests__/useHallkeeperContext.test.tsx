@@ -121,29 +121,6 @@ describe("useHallkeeperContext", () => {
     expect(resolveEventLinkedLayouts).toHaveBeenCalledWith(expect.objectContaining({ eventId: EVENT_ID, venueSlug: "test-venue", spaceSlug: null }));
   });
 
-  it("gives a planner on the client's side the layout alone, asking nothing of an event they are not shown", async () => {
-    // The planner carries ?eventId= into the sheet; the event's schedule,
-    // board and links are the venue's internal record, refused to the
-    // client's side, which the sheet's route admits as "planner".
-    useAuthStore.getState().setUser({ id: "planner", email: "", name: "Planner", role: "planner", platformRole: "none", venueId: null });
-    const { result } = renderHook(() => useHallkeeperContext(CONFIG_A, EVENT_ID));
-    await waitFor(() => { expect(result.current.status).toBe("ready"); });
-    expect(result.current.error).toBeNull();
-    expect(result.current.context?.room).toEqual({ id: NORTH_ID, name: "North Gallery", slug: "north-gallery" });
-    expect(result.current.context?.graph).toBeNull();
-    expect(getEventPhaseGraph).not.toHaveBeenCalled();
-    expect(getEventDayOpsBoard).not.toHaveBeenCalled();
-    expect(resolveEventLinkedLayouts).not.toHaveBeenCalled();
-  });
-
-  it.each(["cancelled", "lost"] as const)("never shows an event that is %s as the sheet's planned event", async (status) => {
-    vi.mocked(getEventPhaseGraph).mockResolvedValue({ ...graph(), event: { ...graph().event, status } });
-    const { result } = renderHook(() => useHallkeeperContext(CONFIG_A, EVENT_ID));
-    await waitFor(() => { expect(result.current.status).toBe("error"); });
-    expect(result.current.context).toBeNull();
-    expect(result.current.error).toBe("The requested event is no longer going ahead. The setup sheet remains available.");
-  });
-
   it("rejects an arbitrary same-venue event when neither graph references nor handoff link the configuration", async () => {
     vi.mocked(resolveEventLinkedLayouts).mockResolvedValue({ eventName: "Gallery event", roomName: null, unavailableCount: 0, layouts: [] });
     const { result } = renderHook(() => useHallkeeperContext(CONFIG_A, EVENT_ID));

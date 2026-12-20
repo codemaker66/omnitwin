@@ -7,7 +7,7 @@ import {
   events,
   hallkeeperProgress,
 } from "../db/schema.js";
-import { assembleSheetDataV2, ApprovedSnapshotUnavailableError, linkedEventIds, servedRequestedEvent, type SheetDataV2Internal } from "../services/hallkeeper-sheet-v2-data.js";
+import { assembleSheetDataV2, ApprovedSnapshotUnavailableError, linkedEventIds, type SheetDataV2Internal } from "../services/hallkeeper-sheet-v2-data.js";
 import { generateSheetPdfV2 } from "../services/hallkeeper-pdf-v2.js";
 import { authenticate } from "../middleware/auth.js";
 import type { JwtUser } from "../middleware/auth.js";
@@ -118,15 +118,8 @@ async function progressEventOf(
   query: unknown,
 ): Promise<{ readonly eventId: string | null; readonly linkedEvents: number }> {
   const linked = await linkedEventIds(db, configId);
-  // A cancelled or lost event is read as one the layout does not serve, as
-  // the sheet's times read it (servedRequestedEvent). With that event the
-  // layout's only one, the ticks stay on it and the times are what its own
-  // bookings give (none once they are released); with other events beside
-  // it, the times are the live booking's and the ticks count for no event,
-  // which the sheet says in its notice for eventless ticks.
-  const requested = await servedRequestedEvent(db, linked, requestedEventId(query));
   return {
-    eventId: progressEventFor({ linkedEventIds: linked, requestedEventId: requested }),
+    eventId: progressEventFor({ linkedEventIds: linked, requestedEventId: requestedEventId(query) }),
     linkedEvents: linked.length,
   };
 }

@@ -1,4 +1,4 @@
-import Fastify, { type FastifyInstance } from "fastify";
+import Fastify, { type FastifyInstance, type LightMyRequestResponse } from "fastify";
 import { randomUUID } from "node:crypto";
 import { Pool } from "pg";
 import { drizzle } from "drizzle-orm/node-postgres";
@@ -674,5 +674,229 @@ describe.skipIf(testUrl === undefined)("the competitor watch on isolated Postgre
       delete process.env["COMPETITOR_WATCH_CRON_TOKEN"];
       delete process.env["DIARY_CRON_TOKEN"];
     }
+  });
+
+  // -------------------------------------------------------------------------
+  // A colleague's change to a venue in the set is kept: a change writes only
+  // the fields it names, over the venue as it stands under its row lock, and
+  // one that says what the person saw is refused, naming the fields, when
+  // someone else has changed one of them since.
+  // -------------------------------------------------------------------------
+
+  interface CompetitorRow { readonly name: string; readonly price_page_url: string | null; readonly reason: string; readonly tier: string; readonly checks_allowed_at: Date | null }
+
+  async function storedVenue(id: string): Promise<CompetitorRow> {
+    const result = await pool.query<CompetitorRow>("SELECT name, price_page_url, reason, tier, checks_allowed_at FROM competitor_venues WHERE id = $1", [id]);
+    const row = result.rows[0];
+    if (row === undefined) throw new Error("the venue is gone");
+    return row;
+  }
+
+  function changeVenue(id: string, payload: Record<string, unknown>, as = asManager): Promise<LightMyRequestResponse> {
+    return server.inject({ method: "PATCH", url: `/venues/${VENUE}/competitor-watch/${id}`, headers: as, payload });
+  }
+
+  /** Waits until a request of this suite is waiting for a row lock. */
+  async function waitingForLock(): Promise<void> {
+    for (let attempt = 0; attempt < 200; attempt += 1) {
+      const waiting = await pool.query<{ count: number }>(
+        "SELECT count(*)::int AS count FROM pg_stat_activity WHERE application_name = $1 AND wait_event_type = 'Lock'", [fixtureSchema],
+      );
+      if ((waiting.rows[0]?.count ?? 0) > 0) return;
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    throw new Error("the change never waited for the venue's lock");
+  }
+
+  const NEW_PAGE = "https://grandcentral.vocohotels.com/weddings/";
+
+  it("keeps a colleague's price page and the weekly check they allowed when a manager changes only the reason", async () => {
+    const set = await startSet();
+    const voco = idOf(set, VOCO);
+    const opened = set.competitors.find((entry) => entry.id === voco);
+    if (opened === undefined) throw new Error("voco is not in the set");
+    // The colleague moves the price page and allows the check.
+    expect((await changeVenue(voco, { pricePageUrl: NEW_PAGE, seen: { pricePageUrl: opened.pricePageUrl } }, asAdmin)).statusCode).toBe(200);
+    expect((await server.inject({ method: "PUT", url: `/venues/${VENUE}/competitor-watch/${voco}/page-check`, headers: asAdmin, payload: { termsRead: true, robotsRead: true } })).statusCode).toBe(200);
+    // The manager, whose form still holds the old page, changes the reason.
+    const saved = await changeVenue(voco, { reason: "Large hotel weddings, 150 and more.", seen: { reason: opened.reason } });
+    expect(saved.statusCode).toBe(200);
+    expect(saved.json<{ data: { checkReset: boolean } }>().data.checkReset).toBe(false);
+    const now = await storedVenue(voco);
+    expect(now.price_page_url).toBe(NEW_PAGE);
+    expect(now.checks_allowed_at).not.toBeNull();
+    expect(now.reason).toBe("Large hotel weddings, 150 and more.");
+  });
+
+  it("refuses, naming it, a change to a field a colleague changed since, in either order, and keeps the colleague's", async () => {
+    const voco = idOf(await startSet(), VOCO);
+    for (const [first, second] of [[asAdmin, asManager], [asManager, asAdmin]] as const) {
+      await pool.query("UPDATE competitor_venues SET reason = 'Seen reason' WHERE id = $1", [voco]);
+      const landed = await changeVenue(voco, { reason: "First reason", seen: { reason: "Seen reason" } }, first);
+      expect(landed.statusCode).toBe(200);
+      const refused = await changeVenue(voco, { reason: "Second reason", seen: { reason: "Seen reason" } }, second);
+      expect(refused.statusCode).toBe(409);
+      const body = refused.json<{ code: string; error: string; details: { fields: string[]; changedAt: string; watch: unknown } }>();
+      expect(body.code).toBe("COMPETITOR_CHANGED_SINCE_SEEN");
+      expect(body.error).toBe("This venue was changed elsewhere after it was opened here, so nothing was saved.");
+      expect(body.details.fields).toEqual(["reason"]);
+      expect(Number.isNaN(Date.parse(body.details.changedAt))).toBe(false);
+      expect(CompetitorWatchSchema.parse(body.details.watch).competitors.find((entry) => entry.id === voco)?.reason).toBe("First reason");
+      expect((await storedVenue(voco)).reason).toBe("First reason");
+    }
+  });
+
+  it("saves two people's changes to two different fields of one venue", async () => {
+    const set = await startSet();
+    const voco = idOf(set, VOCO);
+    const opened = set.competitors.find((entry) => entry.id === voco);
+    if (opened === undefined) throw new Error("voco is not in the set");
+    expect((await changeVenue(voco, { tier: "secondary", seen: { tier: opened.tier } }, asAdmin)).statusCode).toBe(200);
+    expect((await changeVenue(voco, { reason: "Large hotel weddings.", seen: { reason: opened.reason } })).statusCode).toBe(200);
+    const now = await storedVenue(voco);
+    expect(now.tier).toBe("secondary");
+    expect(now.reason).toBe("Large hotel weddings.");
+  });
+
+  it("never puts back an address a colleague saved while a change that does not name it waited", async () => {
+    const voco = idOf(await startSet(), VOCO);
+    const colleague = await pool.connect();
+    try {
+      await colleague.query("BEGIN");
+      await colleague.query("SELECT 1 FROM competitor_venues WHERE id = $1 FOR UPDATE", [voco]);
+      // A page that says nothing of what it saw, naming only the reason.
+      const waiting = changeVenue(voco, { reason: "Large hotel weddings." });
+      await waitingForLock();
+      await colleague.query("UPDATE competitor_venues SET price_page_url = $2, checks_allowed_at = now(), checks_allowed_by = $3 WHERE id = $1",
+        [voco, NEW_PAGE, ADMIN]);
+      await colleague.query("COMMIT");
+      const saved = await waiting;
+      expect(saved.statusCode).toBe(200);
+      expect(saved.json<{ data: { checkReset: boolean } }>().data.checkReset).toBe(false);
+    } finally {
+      colleague.release();
+    }
+    const now = await storedVenue(voco);
+    expect(now.price_page_url).toBe(NEW_PAGE);
+    expect(now.checks_allowed_at).not.toBeNull();
+    expect(now.reason).toBe("Large hotel weddings.");
+  });
+
+  it("judges what a change saw under the venue's lock, so a colleague's reason that lands while it waits is kept", async () => {
+    const set = await startSet();
+    const voco = idOf(set, VOCO);
+    const opened = set.competitors.find((entry) => entry.id === voco);
+    if (opened === undefined) throw new Error("voco is not in the set");
+    const colleague = await pool.connect();
+    try {
+      await colleague.query("BEGIN");
+      await colleague.query("SELECT 1 FROM competitor_venues WHERE id = $1 FOR UPDATE", [voco]);
+      const waiting = changeVenue(voco, { reason: "Large hotel weddings.", seen: { reason: opened.reason } });
+      await waitingForLock();
+      await colleague.query("UPDATE competitor_venues SET reason = 'The colleague''s reason', updated_at = now() WHERE id = $1", [voco]);
+      await colleague.query("COMMIT");
+      const refused = await waiting;
+      expect(refused.statusCode).toBe(409);
+      expect(refused.json<{ details: { fields: string[] } }>().details.fields).toEqual(["reason"]);
+    } finally {
+      colleague.release();
+    }
+    expect((await storedVenue(voco)).reason).toBe("The colleague's reason");
+  });
+
+  function allowCheck(id: string, as = asManager): Promise<LightMyRequestResponse> {
+    return server.inject({ method: "PUT", url: `/venues/${VENUE}/competitor-watch/${id}/page-check`, headers: as, payload: { termsRead: true, robotsRead: true } });
+  }
+
+  it("never leaves the weekly check on for a page cleared by a colleague, in either order", async () => {
+    const voco = idOf(await startSet(), VOCO);
+    // The check allowed first, then the page cleared: the change turns it off.
+    expect((await allowCheck(voco)).statusCode).toBe(200);
+    expect((await changeVenue(voco, { pricePageUrl: null }, asAdmin)).statusCode).toBe(200);
+    expect((await storedVenue(voco)).checks_allowed_at).toBeNull();
+    // The page cleared first, then the check asked for: refused, and left off.
+    await pool.query("UPDATE competitor_venues SET price_page_url = $2 WHERE id = $1", [voco, NEW_PAGE]);
+    expect((await changeVenue(voco, { pricePageUrl: null }, asAdmin)).statusCode).toBe(200);
+    const refused = await allowCheck(voco);
+    expect(refused.statusCode).toBe(409);
+    expect(refused.json<{ code: string }>().code).toBe("NO_PAGE");
+    expect((await storedVenue(voco)).checks_allowed_at).toBeNull();
+  });
+
+  it("judges the weekly check under the venue's lock, so a page a colleague clears while it waits is never checked", async () => {
+    const voco = idOf(await startSet(), VOCO);
+    const colleague = await pool.connect();
+    try {
+      await colleague.query("BEGIN");
+      await colleague.query("SELECT 1 FROM competitor_venues WHERE id = $1 FOR UPDATE", [voco]);
+      const waiting = allowCheck(voco);
+      await waitingForLock();
+      await colleague.query("UPDATE competitor_venues SET price_page_url = NULL, updated_at = now() WHERE id = $1", [voco]);
+      await colleague.query("COMMIT");
+      const refused = await waiting;
+      expect(refused.statusCode).toBe(409);
+      expect(refused.json<{ code: string }>().code).toBe("NO_PAGE");
+    } finally {
+      colleague.release();
+    }
+    const now = await storedVenue(voco);
+    expect(now.price_page_url).toBeNull();
+    expect(now.checks_allowed_at).toBeNull();
+  });
+
+  const OTHER_SITE = { website: "https://www.glasgowartclub.co.uk", pricePageUrl: "https://www.glasgowartclub.co.uk/weddings/" };
+
+  function allowSeen(id: string, seen: { website: string | null; pricePageUrl: string | null }): Promise<LightMyRequestResponse> {
+    return server.inject({
+      method: "PUT", url: `/venues/${VENUE}/competitor-watch/${id}/page-check`, headers: asManager,
+      payload: { termsRead: true, robotsRead: true, seen },
+    });
+  }
+
+  it("never allows the weekly check for a site a colleague put in after the person read the old one's terms, in either order", async () => {
+    const set = await startSet();
+    const voco = idOf(set, VOCO);
+    const opened = set.competitors.find((entry) => entry.id === voco);
+    if (opened === undefined) throw new Error("voco is not in the set");
+    const shown = { website: opened.website, pricePageUrl: opened.pricePageUrl };
+    // The colleague moves it to another valid site first: the allow names the old one, and is refused.
+    expect((await changeVenue(voco, OTHER_SITE, asAdmin)).statusCode).toBe(200);
+    const refused = await allowSeen(voco, shown);
+    expect(refused.statusCode).toBe(409);
+    const body = refused.json<{ code: string; details: { fields: string[]; watch: unknown } }>();
+    expect(body.code).toBe("COMPETITOR_CHANGED_SINCE_SEEN");
+    expect(body.details.fields).toEqual(["website", "pricePageUrl"]);
+    expect(CompetitorWatchSchema.parse(body.details.watch).competitors.find((entry) => entry.id === voco)?.pricePageUrl).toBe(OTHER_SITE.pricePageUrl);
+    expect((await storedVenue(voco)).checks_allowed_at).toBeNull();
+    // The other order: allowed for the site shown, then moved by the colleague, which turns it off.
+    expect((await allowSeen(voco, OTHER_SITE)).statusCode).toBe(200);
+    expect((await storedVenue(voco)).checks_allowed_at).not.toBeNull();
+    expect((await changeVenue(voco, { website: shown.website, pricePageUrl: shown.pricePageUrl }, asAdmin)).statusCode).toBe(200);
+    expect((await storedVenue(voco)).checks_allowed_at).toBeNull();
+  });
+
+  it("judges the site an allow names under the venue's lock, so a move to another site while it waits is refused", async () => {
+    const set = await startSet();
+    const voco = idOf(set, VOCO);
+    const opened = set.competitors.find((entry) => entry.id === voco);
+    if (opened === undefined) throw new Error("voco is not in the set");
+    const colleague = await pool.connect();
+    try {
+      await colleague.query("BEGIN");
+      await colleague.query("SELECT 1 FROM competitor_venues WHERE id = $1 FOR UPDATE", [voco]);
+      const waiting = allowSeen(voco, { website: opened.website, pricePageUrl: opened.pricePageUrl });
+      await waitingForLock();
+      await colleague.query("UPDATE competitor_venues SET website = $2, price_page_url = $3, updated_at = now() WHERE id = $1",
+        [voco, OTHER_SITE.website, OTHER_SITE.pricePageUrl]);
+      await colleague.query("COMMIT");
+      const refused = await waiting;
+      expect(refused.statusCode).toBe(409);
+      expect(refused.json<{ code: string }>().code).toBe("COMPETITOR_CHANGED_SINCE_SEEN");
+    } finally {
+      colleague.release();
+    }
+    const now = await storedVenue(voco);
+    expect(now.price_page_url).toBe(OTHER_SITE.pricePageUrl);
+    expect(now.checks_allowed_at).toBeNull();
   });
 });
