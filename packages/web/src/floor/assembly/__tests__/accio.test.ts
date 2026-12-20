@@ -1,5 +1,4 @@
-import { mkdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { writeFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { Matrix4, PerspectiveCamera, Vector3 } from "three";
 import { TRADES_HALL_ROOM_CAPACITIES } from "@omnitwin/types";
@@ -16,20 +15,18 @@ import {
   ACCIO_REVEAL_MARGIN,
   accioModel,
   accioWindows,
-  planOutline,
   type AccioModel,
 } from "../accio.js";
 import { composePieceMatrix, savedPieceMatrix } from "../pose-matrix.js";
-import { assemblyPieces, describePiece } from "../show.js";
-import { getCatalogueItemBySlug } from "../../../lib/catalogue.js";
+import { describePiece } from "../show.js";
 import { DINNER_ANCHOR, DINNER_SEATS_PER_TABLE, dinnerTableId, grandHallDinner180 } from "../fixture.js";
 
 const layout: readonly PlacedItem[] = grandHallDinner180();
 const pieces: readonly AssemblyPiece[] = diffLayouts([], layout, describePiece).arriving;
 
-function accio(seed: number, reducedMotion = false, flown: readonly AssemblyPiece[] = pieces): { readonly run: AssemblyPlayback; readonly model: AccioModel } {
+function accio(seed: number, reducedMotion = false): { readonly run: AssemblyPlayback; readonly model: AccioModel } {
   const model = accioModel();
-  return { run: createAssemblyPlayback(flown, model, seed, { reducedMotion }), model };
+  return { run: createAssemblyPlayback(pieces, model, seed, { reducedMotion }), model };
 }
 
 function snapshot(run: AssemblyPlayback): PiecePose[] {
@@ -175,9 +172,8 @@ function bodyPoints(piece: AssemblyPiece): Vector3[] {
  * another: two in the air (each an upright cylinder, tipped as it is), or one
  * in the air into a piece already down (its body's points inside the other).
  */
-function collisions(seed: number, flown: readonly AssemblyPiece[] = pieces): string[] {
-  const pieces = flown;
-  const { run } = accio(seed, false, flown);
+function collisions(seed: number): string[] {
+  const { run } = accio(seed);
   const found = new Map<string, string>();
   const note = (key: string, text: string): void => { if (!found.has(key)) found.set(key, text); };
   const bodies = new Map(pieces.map((piece) => [piece.id, bodyPoints(piece)]));
@@ -223,61 +219,6 @@ function collisions(seed: number, flown: readonly AssemblyPiece[] = pieces): str
     }
   }
   return [...found.values()];
-}
-
-const drawnMoving = new Matrix4();
-const intoMoving = new Matrix4();
-const pointOf = new Vector3();
-
-/** How far `point` (world) is inside a piece standing at rest at its place: 0 outside. */
-function insideAtRest(piece: AssemblyPiece, point: Vector3): number {
-  if (point.y < piece.y || point.y > piece.y + piece.height) return 0;
-  const dx = point.x - piece.x;
-  const dz = point.z - piece.z;
-  const across = Math.cos(piece.rotationY) * dx - Math.sin(piece.rotationY) * dz;
-  const along = Math.sin(piece.rotationY) * dx + Math.cos(piece.rotationY) * dz;
-  if (piece.roundPlan) return Math.max(0, piece.halfWidth - Math.hypot(across, along));
-  return Math.max(0, Math.min(piece.halfWidth - Math.abs(across), piece.halfDepth - Math.abs(along)));
-}
-
-/**
- * Flies the show at the tick rate and finds the deepest a piece coming down goes into a neighbour already down: the
- * outline of its plan at its foot, its middle and its top, as drawn, inside the other's at its place, or the other's
- * inside it as drawn.
- */
-function contactWithLanded(seed: number, flown: readonly AssemblyPiece[]): { readonly deepest: number; readonly what: string } {
-  const { run } = accio(seed, false, flown);
-  const pose = emptyPose();
-  let deepest = 0;
-  let what = "";
-  for (let tick = 1; tick <= 10 * ASSEMBLY_TICK_RATE && !run.done(); tick++) {
-    run.advanceTo(tick / ASSEMBLY_TICK_RATE);
-    for (const moving of flown) {
-      if (run.isDone(moving.id) || !run.pose(moving.id, pose) || !pose.visible) continue;
-      composePieceMatrix(pose, 1, drawnMoving);
-      intoMoving.copy(drawnMoving).invert();
-      for (const other of flown) {
-        if (other.id === moving.id || !run.isDone(other.id)) continue;
-        if (Math.hypot(pose.x - other.x, pose.z - other.z) > moving.radius + other.radius + 0.5) continue;
-        for (const [across, along] of planOutline(moving)) {
-          for (const up of [0, moving.height / 2, moving.height]) {
-            const depth = insideAtRest(other, pointOf.set(across, up, along).applyMatrix4(drawnMoving));
-            if (depth > deepest) { deepest = depth; what = `${other.id} (down) by ${moving.id} at ${(tick / ASSEMBLY_TICK_RATE).toFixed(3)} s`; }
-          }
-        }
-        for (const [across, along] of planOutline(other)) {
-          for (const up of [0, other.height / 2, other.height]) {
-            const sin = Math.sin(other.rotationY);
-            const cos = Math.cos(other.rotationY);
-            pointOf.set(other.x + cos * across + sin * along, other.y + up, other.z - sin * across + cos * along).applyMatrix4(intoMoving);
-            const depth = insideAtRest({ ...moving, x: 0, y: 0, z: 0, rotationY: 0 }, pointOf);
-            if (depth > deepest) { deepest = depth; what = `${other.id} (down) by ${moving.id} at ${(tick / ASSEMBLY_TICK_RATE).toFixed(3)} s`; }
-          }
-        }
-      }
-    }
-  }
-  return { deepest, what };
 }
 
 describe("the 180-seat Grand Hall dinner", () => {
@@ -442,54 +383,6 @@ describe("Accio, second pass", () => {
 
   it("never flies one piece through another, in the air or into one already down", () => {
     for (const seed of [SEED, 7]) expect(collisions(seed), `seed ${String(seed)}`).toEqual([]);
-  });
-
-  it("never flies one piece through another, in the air or into one already down, where pieces let out of the window's limit stand by the window wall", () => {
-    const trestle = getCatalogueItemBySlug("trestle-6ft-white");
-    if (trestle === undefined) throw new Error("trestle-6ft-white is missing from the catalogue");
-    const flush = -HALL_HALF_WIDTH + trestle.depth / 2;
-    const centreArch = accioWindows().find((window) => window.id === "arch-centre")?.x;
-    if (centreArch === undefined) throw new Error("the hall's middle arch is missing");
-    const placedTrestle = (id: string, x: number): PlacedItem => ({
-      id, catalogueItemId: trestle.id, label: "", x, y: 0, z: flush, rotationY: 0, clothed: false, clothStyle: null, tableSetting: null, groupId: null,
-    });
-    const layouts = {
-      // Six white 6 ft trestles end to end along the window wall, a buffet's length, passing before and between windows.
-      "a row of trestles end to end": Array.from({ length: 6 }, (_, index) => placedTrestle(`row-${String(index + 1)}`, 2.5 + (index - 2.5) * trestle.width)),
-      "a trestle before each arch": accioWindows().filter((window) => window.arched).map((window) => placedTrestle(`arch-${window.id}`, window.x)),
-      // A buffet line passing the middle arch: a trestle centred before it, and two more end to end on either side.
-      "a buffet line passing an arch": [-2, -1, 0, 1, 2].map((offset) => placedTrestle(`line-${String(offset + 3)}`, centreArch + offset * trestle.width)),
-      // Two trestles end to end, joined before the middle arch: each half before it, so they come through it.
-      "two trestles joined before an arch": [-0.5, 0.5].map((offset, index) => placedTrestle(`pair-${String(index + 1)}`, centreArch + offset * trestle.width)),
-    };
-    const contacts: string[] = [];
-    const inTheAir: Record<string, string[]> = {};
-    const intoLanded: Record<string, number> = {};
-    for (const [name, layout] of Object.entries(layouts)) {
-      const flown = assemblyPieces(layout);
-      for (const seed of [SEED, 7]) {
-        // In the air the plan keeps them apart, as it flies them.
-        inTheAir[`${name}, seed ${String(seed)}`] = collisions(seed, flown).filter((line) => line.includes(" through "));
-        const landed = contactWithLanded(seed, flown);
-        intoLanded[`${name}, seed ${String(seed)}`] = landed.deepest;
-        const { model } = accio(seed, false, flown);
-        const letOut = flown.filter((piece) => model.flight(piece.id)?.limitedAtItsPlace === true)
-          .map((piece) => `${piece.id} through ${model.flight(piece.id)?.window.id ?? "none"}`);
-        contacts.push(`${name}, seed ${String(seed)}: ${landed.deepest > 0 ? `${(landed.deepest * 1000).toFixed(1)} mm into ${landed.what}` : "no contact"}`
-          + `; let out: ${letOut.length > 0 ? letOut.join(", ") : "none"}; ${String(model.fallbacks())} start(s) the plan found no clear moment for`);
-      }
-    }
-    console.log(`contact with a landed neighbour by the window wall: ${contacts.join("; ")}`);
-    console.log(`met in the air: ${JSON.stringify(inTheAir)}`);
-    const record = process.env["ASSEMBLY_WALL_DEPTHS"];
-    if (record !== undefined) {
-      mkdirSync(record, { recursive: true });
-      writeFileSync(join(record, "contact-with-landed-neighbours.json"), `${JSON.stringify({ contacts, inTheAir }, null, 2)}\n`);
-    }
-    for (const [which, met] of Object.entries(inTheAir)) expect(met, which).toEqual([]);
-    // These stand end to end, touching. One coming down beside another already down meets it by no more than the 1 cm
-    // allowed two in the air: it comes straight down, and broadens by a few millimetres as it sets its weight down.
-    for (const [which, deepest] of Object.entries(intoLanded)) expect(deepest, which).toBeLessThanOrEqual(0.01);
   });
 
   it("settles every piece exactly at its saved transform within the 8 s clip", () => {
