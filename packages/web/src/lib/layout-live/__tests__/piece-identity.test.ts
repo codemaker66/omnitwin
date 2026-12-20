@@ -1001,6 +1001,41 @@ describe("a table someone put back after it was taken away", () => {
     expect(depthsAt(server, 3)).toEqual([2]);
   });
 
+  // A planner page opened before the marks existed, still open, writes every row's details without them.
+
+  it("stays as the colleague kept it, with their work, when a page of the previous release saved since without its mark and the person's removal went unheard", async () => {
+    const server = new StandInServer();
+    const { here, there } = await apart(server);
+    const OLD_PAGE = "planner-on-the-previous-release";
+    // The person's first save is stored and its answer lost; a save of someone offline never arrives.
+    let lost = false;
+    server.fate = (person) => {
+      if (offline.has(person)) return "dropped-before-commit";
+      if (person !== ME.userId || lost) return "answered";
+      lost = true;
+      return "dropped-after-commit";
+    };
+    offline.add(COLLEAGUE);
+    takeTableAway(here);
+    workOnTable(there);
+    // The person's room drops before that removal goes (3 s): their page hears nothing more until it is back.
+    await until(startMs, 2_900);
+    server.dropRoom(ME.userId);
+    await until(startMs, 3_500);
+    expect({ stored: tableStored(server), read: here.state.configRevision }).toEqual({ stored: [], read: START_REVISION });
+    await colleagueKeepsTheirs(there, 4_000);
+    expect({ stored: tableStored(server), marked: tableMarked(server) }).toEqual({ stored: [WORKED_ON], marked: [expect.any(String)] });
+    // The old page saves: every row as it read them, the mark left out.
+    await until(startMs, 6_000);
+    server.commitAs(OLD_PAGE, (rows) => rows.map((row) => ({
+      ...row, metadata: row.metadata === null || row.metadata === undefined ? null : { ...row.metadata, putBackAs: undefined },
+    })));
+    expect({ stored: tableStored(server), marked: tableMarked(server) }).toEqual({ stored: [WORKED_ON], marked: [null] });
+    // The person's page reads that copy as it comes back to the room, three revisions on from the one its removal went on.
+    await backInTheRoom(server);
+    expectTable(here, there, server, WORKED_ON);
+  });
+
   // A put-back not saved yet, which its person has worked on, when a colleague who had put it back first takes it away.
 
   /** The second table as this page's screen shows it, the room's live drawing on top. */
