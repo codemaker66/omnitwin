@@ -34,6 +34,7 @@ import {
   venues,
 } from "../db/schema.js";
 import type { Database } from "../db/client.js";
+import { oneAfterAnother } from "../db/one-after-another.js";
 import { TRADES_HALL_VENUE_SLUG } from "../lib/venue-site.js";
 import { userDisplayName } from "../utils/user-display-name.js";
 import { PG_UNIQUE_VIOLATION, pgErrorCode } from "./booking-mutations.js";
@@ -50,7 +51,7 @@ import { checkPage, nextCheckAfter, type PageFetcher } from "./page-check.js";
 // ---------------------------------------------------------------------------
 
 type Transaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
-type Executor = Database | Transaction;
+export type Executor = Database | Transaction;
 
 export interface WatchRefusal {
   readonly ok: false;
@@ -159,7 +160,7 @@ const LOSSES_LISTED = 3;
 // ---------------------------------------------------------------------------
 
 /** The venue's watch, or null when the venue is not there. */
-export async function loadCompetitorWatch(db: Database, venueId: string, now: Date): Promise<CompetitorWatch | null> {
+export async function loadCompetitorWatch(db: Executor, venueId: string, now: Date): Promise<CompetitorWatch | null> {
   const venue = await liveVenue(db, venueId);
   if (venue === null) return null;
   const today = venueToday(now, venue.timezone);
@@ -168,7 +169,8 @@ export async function loadCompetitorWatch(db: Database, venueId: string, now: Da
     .where(and(eq(competitorVenues.venueId, venueId), isNull(competitorVenues.removedAt))));
   const ids = set.map((row) => row.id);
 
-  const [captures, losses] = ids.length === 0 ? [[], []] : await Promise.all([
+  // One after another: `db` may be a transaction, one client (oneAfterAnother).
+  const [captures, losses] = ids.length === 0 ? [[], []] : await oneAfterAnother([
     db.select().from(competitorPriceCaptures)
       .where(and(eq(competitorPriceCaptures.venueId, venueId), inArray(competitorPriceCaptures.competitorId, ids)))
       .orderBy(desc(competitorPriceCaptures.capturedAt), desc(competitorPriceCaptures.id)),
@@ -349,7 +351,7 @@ async function liveCount(tx: Transaction, venueId: string): Promise<number> {
   return counted?.live ?? 0;
 }
 
-export async function createCompetitor(db: Database, venueId: string, actorId: string, input: CompetitorCreate, now: Date): Promise<WatchWrite<{ readonly id: string }>> {
+export async function createCompetitor(db: Executor, venueId: string, actorId: string, input: CompetitorCreate, now: Date): Promise<WatchWrite<{ readonly id: string }>> {
   const website = blankToNull(input.website);
   const pricePageUrl = blankToNull(input.pricePageUrl);
   const refused = addressRefusal(website, pricePageUrl);
@@ -376,7 +378,7 @@ export async function createCompetitor(db: Database, venueId: string, actorId: s
 
 /** Loads the approved set, with each reason, into an empty set. Offered to
  *  Trades Hall only: the set is Glasgow's. */
-export async function loadSuggestedSet(db: Database, venueId: string, actorId: string, now: Date): Promise<WatchWrite<{ readonly added: number }>> {
+export async function loadSuggestedSet(db: Executor, venueId: string, actorId: string, now: Date): Promise<WatchWrite<{ readonly added: number }>> {
   const venue = await liveVenue(db, venueId);
   if (venue === null) return refusal(404, "NOT_FOUND", "Venue not found");
   if (venue.slug !== TRADES_HALL_VENUE_SLUG) {
@@ -412,7 +414,7 @@ async function liveCompetitor(db: Executor, venueId: string, competitorId: strin
   return row ?? null;
 }
 
-export async function updateCompetitor(db: Database, venueId: string, competitorId: string, actorId: string, input: CompetitorUpdate, now: Date): Promise<WatchWrite<{ readonly checkReset: boolean }>> {
+export async function updateCompetitor(db: Executor, venueId: string, competitorId: string, actorId: string, input: CompetitorUpdate, now: Date): Promise<WatchWrite<{ readonly checkReset: boolean }>> {
   const current = await liveCompetitor(db, venueId, competitorId);
   if (current === null) return NOT_IN_SET;
   const website = input.website === undefined ? current.website : blankToNull(input.website);
@@ -422,7 +424,8 @@ export async function updateCompetitor(db: Database, venueId: string, competitor
   // A new address is a new site to read: the permission was for the old one.
   const checkReset = website !== current.website || pricePageUrl !== current.pricePageUrl;
   try {
-    const [row] = await db.update(competitorVenues).set({
+    // A step of its own, so that a name already taken undoes this alone.
+    const [row] = await db.transaction(async (tx) => tx.update(competitorVenues).set({
       ...(input.name === undefined ? {} : { name: input.name }),
       ...(input.tier === undefined ? {} : { tier: input.tier }),
       ...(input.reason === undefined ? {} : { reason: input.reason }),
@@ -436,7 +439,7 @@ export async function updateCompetitor(db: Database, venueId: string, competitor
       updatedAt: now,
     })
       .where(and(eq(competitorVenues.id, competitorId), eq(competitorVenues.venueId, venueId), isNull(competitorVenues.removedAt)))
-      .returning({ id: competitorVenues.id });
+      .returning({ id: competitorVenues.id }));
     if (row === undefined) return NOT_IN_SET;
     return { ok: true, checkReset };
   } catch (error) {
@@ -446,14 +449,14 @@ export async function updateCompetitor(db: Database, venueId: string, competitor
 }
 
 /** One of the set's small writes, on a live competitor of this venue. */
-async function touchCompetitor(db: Database, venueId: string, competitorId: string, values: Partial<typeof competitorVenues.$inferInsert>): Promise<boolean> {
+async function touchCompetitor(db: Executor, venueId: string, competitorId: string, values: Partial<typeof competitorVenues.$inferInsert>): Promise<boolean> {
   const [row] = await db.update(competitorVenues).set(values)
     .where(and(eq(competitorVenues.id, competitorId), eq(competitorVenues.venueId, venueId), isNull(competitorVenues.removedAt)))
     .returning({ id: competitorVenues.id });
   return row !== undefined;
 }
 
-export async function markReviewed(db: Database, venueId: string, competitorId: string, actorId: string, now: Date): Promise<WatchWrite<{ readonly reviewDueOn: string }>> {
+export async function markReviewed(db: Executor, venueId: string, competitorId: string, actorId: string, now: Date): Promise<WatchWrite<{ readonly reviewDueOn: string }>> {
   const venue = await liveVenue(db, venueId);
   if (venue === null) return NOT_IN_SET;
   const reviewDueOn = reviewDueFrom(venueToday(now, venue.timezone));
@@ -461,12 +464,12 @@ export async function markReviewed(db: Database, venueId: string, competitorId: 
   return done ? { ok: true, reviewDueOn } : NOT_IN_SET;
 }
 
-export async function removeCompetitor(db: Database, venueId: string, competitorId: string, actorId: string, now: Date): Promise<WatchWrite<object>> {
+export async function removeCompetitor(db: Executor, venueId: string, competitorId: string, actorId: string, now: Date): Promise<WatchWrite<object>> {
   const done = await touchCompetitor(db, venueId, competitorId, { removedAt: now, removedBy: actorId, updatedAt: now, updatedBy: actorId });
   return done ? { ok: true } : NOT_IN_SET;
 }
 
-export async function allowPageCheck(db: Database, venueId: string, competitorId: string, actorId: string, now: Date): Promise<WatchWrite<object>> {
+export async function allowPageCheck(db: Executor, venueId: string, competitorId: string, actorId: string, now: Date): Promise<WatchWrite<object>> {
   const current = await liveCompetitor(db, venueId, competitorId);
   if (current === null) return NOT_IN_SET;
   if (current.pricePageUrl === null) return refusal(409, "NO_PAGE", "Record the page to check first, on the venue's own website.");
@@ -478,14 +481,14 @@ export async function allowPageCheck(db: Database, venueId: string, competitorId
   return done ? { ok: true } : NOT_IN_SET;
 }
 
-export async function withdrawPageCheck(db: Database, venueId: string, competitorId: string, actorId: string, now: Date): Promise<WatchWrite<object>> {
+export async function withdrawPageCheck(db: Executor, venueId: string, competitorId: string, actorId: string, now: Date): Promise<WatchWrite<object>> {
   const done = await touchCompetitor(db, venueId, competitorId, {
     checksAllowedAt: null, checksAllowedBy: null, nextCheckAfter: null, updatedAt: now, updatedBy: actorId,
   });
   return done ? { ok: true } : NOT_IN_SET;
 }
 
-export async function dismissPageChange(db: Database, venueId: string, competitorId: string, actorId: string, now: Date): Promise<WatchWrite<object>> {
+export async function dismissPageChange(db: Executor, venueId: string, competitorId: string, actorId: string, now: Date): Promise<WatchWrite<object>> {
   const done = await touchCompetitor(db, venueId, competitorId, { pageChangeDismissedAt: now, pageChangeDismissedBy: actorId });
   return done ? { ok: true } : NOT_IN_SET;
 }
@@ -494,7 +497,7 @@ export async function dismissPageChange(db: Database, venueId: string, competito
 // Captures: append-only
 // ---------------------------------------------------------------------------
 
-export async function createCapture(db: Database, venueId: string, competitorId: string, actorId: string, input: CaptureCreate, now: Date): Promise<WatchWrite<{ readonly id: string }>> {
+export async function createCapture(db: Executor, venueId: string, competitorId: string, actorId: string, input: CaptureCreate, now: Date): Promise<WatchWrite<{ readonly id: string }>> {
   const venue = await liveVenue(db, venueId);
   const competitor = await liveCompetitor(db, venueId, competitorId);
   if (venue === null || competitor === null) return NOT_IN_SET;
@@ -520,7 +523,8 @@ export async function createCapture(db: Database, venueId: string, competitorId:
   }
 
   try {
-    const [row] = await db.insert(competitorPriceCaptures).values({
+    // A step of its own, so that a figure already replaced undoes this alone.
+    const [row] = await db.transaction(async (tx) => tx.insert(competitorPriceCaptures).values({
       venueId,
       competitorId,
       sourceUrl: input.sourceUrl,
@@ -540,7 +544,7 @@ export async function createCapture(db: Database, venueId: string, competitorId:
       evidenceFileId: input.evidenceFileId,
       note: input.note === null || input.note === "" ? null : input.note,
       supersedesId: input.supersedesId,
-    }).returning({ id: competitorPriceCaptures.id });
+    }).returning({ id: competitorPriceCaptures.id }));
     if (row === undefined) throw new Error("capture insert returned nothing");
     return { ok: true, id: row.id };
   } catch (error) {
@@ -551,7 +555,7 @@ export async function createCapture(db: Database, venueId: string, competitorId:
   }
 }
 
-export async function markSourceGone(db: Database, venueId: string, competitorId: string, captureId: string, actorId: string, now: Date): Promise<WatchWrite<object>> {
+export async function markSourceGone(db: Executor, venueId: string, competitorId: string, captureId: string, actorId: string, now: Date): Promise<WatchWrite<object>> {
   const competitor = await liveCompetitor(db, venueId, competitorId);
   if (competitor === null) return NOT_IN_SET;
   const [row] = await db.update(competitorPriceCaptures).set({ sourceGoneAt: now, sourceGoneBy: actorId })
