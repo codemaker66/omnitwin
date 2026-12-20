@@ -2,26 +2,106 @@
   "parts": {
     "1": {
       "steps": [
-        { "name": "new-cases-on-old-code", "tests": "new.txt", "pkg": "web", "old": { "commit": "c5794143a110bfb3ccee8bed64f68f1dbac53f22", "paths": ["packages/web/src/components/editor/GuestEnquiryModal.tsx"] }, "expect": "fail" },
-        { "name": "new-cases", "tests": "new.txt", "pkg": "web" },
-        { "name": "lint", "dir": "packages/web", "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/components/editor/GuestEnquiryModal.tsx src/components/editor/__tests__/GuestEnquiryModal.test.tsx src/components/editor/__tests__/GuestEnquiryModal.sending.test.tsx" }
+        {
+          "name": "new-cases-on-old-code",
+          "tests": "new.txt",
+          "pkg": "web",
+          "old": {
+            "commit": "c5794143a110bfb3ccee8bed64f68f1dbac53f22",
+            "paths": [
+              "packages/web/src/components/editor/GuestEnquiryModal.tsx"
+            ]
+          },
+          "expect": "fail"
+        },
+        {
+          "name": "new-cases",
+          "tests": "new.txt",
+          "pkg": "web"
+        },
+        {
+          "name": "lint",
+          "dir": "packages/web",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/components/editor/GuestEnquiryModal.tsx src/components/editor/__tests__/GuestEnquiryModal.test.tsx src/components/editor/__tests__/GuestEnquiryModal.sending.test.tsx"
+        }
       ],
-      "faults": { "against": "new.txt", "pkg": "web", "names": ["count-read-by-its-first-digits", "count-past-the-limit-sent", "receipt-prints-the-live-field", "fields-free-while-sending"] }
+      "faults": {
+        "against": "new.txt",
+        "pkg": "web",
+        "names": [
+          "count-read-by-its-first-digits",
+          "count-past-the-limit-sent",
+          "receipt-prints-the-live-field",
+          "fields-free-while-sending"
+        ]
+      }
     },
     "2": {
-      "steps": [ { "name": "importers", "tests": "importers.txt", "pkg": "web", "workers": 4 } ],
-      "faults": { "against": "new.txt", "pkg": "web", "names": ["contact-kept-for-every-plan", "no-time-limit", "late-answer-dropped", "silent-after-the-limit"] }
+      "steps": [
+        {
+          "name": "importers",
+          "tests": "importers.txt",
+          "pkg": "web",
+          "workers": 4
+        }
+      ],
+      "faults": {
+        "against": "new.txt",
+        "pkg": "web",
+        "names": [
+          "contact-kept-for-every-plan",
+          "no-time-limit",
+          "late-answer-dropped",
+          "silent-after-the-limit"
+        ]
+      }
     },
     "3": {
       "steps": [
-        { "name": "typecheck-web-src", "dir": "packages/web", "run": "node ./node_modules/typescript/bin/tsc --noEmit" },
-        { "name": "typecheck-web-e2e", "dir": "packages/web", "run": "node ./node_modules/typescript/bin/tsc -p e2e --noEmit" }
+        {
+          "name": "typecheck-web-src",
+          "dir": "packages/web",
+          "run": "node ./node_modules/typescript/bin/tsc --noEmit"
+        },
+        {
+          "name": "typecheck-web-e2e",
+          "dir": "packages/web",
+          "run": "node ./node_modules/typescript/bin/tsc -p e2e --noEmit"
+        }
       ],
-      "faults": { "against": "new.txt", "pkg": "web", "names": ["dropped-connection-read-as-a-refusal", "first-send-forgotten-on-opening", "send-button-reads-as-a-first-send", "sent-screen-reads-the-room-now", "type-not-filled-from-the-planner"] }
+      "faults": {
+        "against": "new.txt",
+        "pkg": "web",
+        "names": [
+          "dropped-connection-read-as-a-refusal",
+          "first-send-forgotten-on-opening",
+          "send-button-reads-as-a-first-send",
+          "sent-screen-reads-the-room-now",
+          "type-not-filled-from-the-planner"
+        ]
+      }
     },
     "4": {
-      "steps": [ { "name": "under-load", "tests": "new.txt", "pkg": "web", "times": 10, "busy": 3 } ],
-      "faults": { "against": "new.txt", "pkg": "web", "names": ["closes-while-sending", "small-words-faint-again", "no-word-on-changing-it", "who-is-emailed-unsaid"] }
+      "steps": [
+        {
+          "name": "under-load",
+          "tests": "new.txt",
+          "pkg": "web",
+          "times": 10,
+          "busy": 3
+        }
+      ],
+      "faults": {
+        "against": "new.txt",
+        "pkg": "web",
+        "names": [
+          "closes-while-sending",
+          "small-words-faint-again",
+          "no-word-on-changing-it",
+          "who-is-emailed-unsaid",
+          "send-scrolls-away"
+        ]
+      }
     }
   }
 }
