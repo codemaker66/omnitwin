@@ -87,13 +87,28 @@
      "run": "bash .checks-lab/install-browser.sh"
     },
     {
-     "name": "fault-row-size-removed",
-     "run": "node .checks-lab/plant.mjs row-size-removed || exit 0; PART=4 bash .checks-lab/e2e.sh fault-row-size-removed; s=$?; git checkout -- packages/web/src/pages/BlueprintPage.css; exit $s",
+     "name": "fault-panes-scroll-removed",
+     "run": "node .checks-lab/plant.mjs panes-scroll-removed || exit 0; PART=4 bash .checks-lab/e2e.sh fault-panes-scroll-removed; s=$?; git checkout -- packages/web/src/pages/BlueprintPage.css; exit $s",
      "expect": "fail"
     },
     {
-     "name": "fault-pane-scroll-removed",
-     "run": "node .checks-lab/plant.mjs pane-scroll-removed || exit 0; PART=4 bash .checks-lab/e2e.sh fault-pane-scroll-removed; s=$?; git checkout -- packages/web/src/pages/BlueprintPage.css; exit $s",
+     "name": "fault-left-pane-scroll-removed",
+     "run": "node .checks-lab/plant.mjs left-pane-scroll-removed || exit 0; PART=4 bash .checks-lab/e2e.sh fault-left-pane-scroll-removed; s=$?; git checkout -- packages/web/src/pages/BlueprintPage.css; exit $s",
+     "expect": "fail"
+    },
+    {
+     "name": "fault-right-pane-scroll-removed",
+     "run": "node .checks-lab/plant.mjs right-pane-scroll-removed || exit 0; PART=4 bash .checks-lab/e2e.sh fault-right-pane-scroll-removed; s=$?; git checkout -- packages/web/src/pages/BlueprintPage.css; exit $s",
+     "expect": "fail"
+    },
+    {
+     "name": "fault-only-from-1100-wide",
+     "run": "node .checks-lab/plant.mjs only-from-1100-wide || exit 0; PART=4 bash .checks-lab/e2e.sh fault-only-from-1100-wide; s=$?; git checkout -- packages/web/src/pages/BlueprintPage.css; exit $s",
+     "expect": "fail"
+    },
+    {
+     "name": "fault-row-sized-panes-unscrolled",
+     "run": "node .checks-lab/plant.mjs row-sized-panes-unscrolled || exit 0; PART=4 bash .checks-lab/e2e.sh fault-row-sized-panes-unscrolled; s=$?; git checkout -- packages/web/src/pages/BlueprintPage.css; exit $s",
      "expect": "fail"
     }
    ]

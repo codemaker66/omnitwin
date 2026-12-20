@@ -3,15 +3,16 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 // ---------------------------------------------------------------------------
 // The 2D room page's status bar (T-962). The bar at the foot of /blueprint
 // says whether the room's escape routes and maximum are on record. On a
-// laptop the drawing of the room was painted over the middle of it: the page
-// body's one grid row had no size, so it grew past the foot of the body, and
-// the canvas, which is positioned, is painted above the bar that follows it.
-// Rows, a window's height and what is painted on top decide this, which no
-// component case has a layout to show, so it is held here: at three laptop
-// windows every word of the bar is the bar's own at its centre, and each side
-// pane's last control scrolls into view above the bar and takes a press,
-// while the page itself never scrolls. The tablet and phone widths, whose
-// own rules were left as they were, are read the same way.
+// laptop the drawing of the room was painted over the middle of it: the left
+// pane did not scroll, so its controls set the height of the body's one grid
+// row, the row ran past the foot of the body, and the canvas, stretched to
+// the row and positioned, is painted above the bar that follows it. A
+// stylesheet, a window's height and what is painted on top decide this, which
+// no component case has a layout to show, so it is held here: in desk windows
+// every word of the bar is the bar's own at its centre, and each side pane's
+// last control scrolls into view above the bar and takes a press, while the
+// page itself never scrolls. Windows where the page was already whole, the
+// tablet's and the phone's among them, are read the same way.
 // ---------------------------------------------------------------------------
 
 interface Viewport {
@@ -19,16 +20,18 @@ interface Viewport {
   readonly height: number;
 }
 
+/** Three laptops' windows, and the narrowest desk window, where the drawing covered the bar. */
 const LAPTOPS: readonly Viewport[] = [
   { width: 1024, height: 768 },
   { width: 1366, height: 650 },
   { width: 1440, height: 780 },
+  { width: 900, height: 700 },
 ];
 
+/** Where the page was whole already: a tall desk window, a tablet upright and a phone. */
 const NARROWER: readonly Viewport[] = [
   { width: 900, height: 1024 },
   { width: 768, height: 1024 },
-  { width: 640, height: 960 },
   { width: 390, height: 844 },
 ];
 

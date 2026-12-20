@@ -1,12 +1,27 @@
 {
- "row-size-removed": {
+ "panes-scroll-removed": {
   "file": "packages/web/src/pages/BlueprintPage.css",
-  "from": "  .bp-body {\n    grid-template-rows: minmax(0, 1fr);\n  }\n  .bp-left,",
-  "to": "  .bp-left,"
+  "from": "@media not all and (max-width: 899px) {\n  .bp-left,\n  .bp-right {\n    overflow-y: auto;\n  }\n}\n",
+  "to": ""
  },
- "pane-scroll-removed": {
+ "left-pane-scroll-removed": {
   "file": "packages/web/src/pages/BlueprintPage.css",
-  "from": "  .bp-left,\n  .bp-right {\n    overflow-y: auto;\n  }\n}\n\n@media (max-width: 899px)",
-  "to": "}\n\n@media (max-width: 899px)"
+  "from": "  .bp-left,\n  .bp-right {\n    overflow-y: auto;",
+  "to": "  .bp-right {\n    overflow-y: auto;"
+ },
+ "right-pane-scroll-removed": {
+  "file": "packages/web/src/pages/BlueprintPage.css",
+  "from": "  .bp-left,\n  .bp-right {\n    overflow-y: auto;",
+  "to": "  .bp-left {\n    overflow-y: auto;"
+ },
+ "only-from-1100-wide": {
+  "file": "packages/web/src/pages/BlueprintPage.css",
+  "from": "@media not all and (max-width: 899px) {",
+  "to": "@media (min-width: 1100px) {"
+ },
+ "row-sized-panes-unscrolled": {
+  "file": "packages/web/src/pages/BlueprintPage.css",
+  "from": "  .bp-left,\n  .bp-right {\n    overflow-y: auto;\n  }",
+  "to": "  .bp-body {\n    grid-template-rows: minmax(0, 1fr);\n  }"
  }
 }
