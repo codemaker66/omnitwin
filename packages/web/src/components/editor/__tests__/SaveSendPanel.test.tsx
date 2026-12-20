@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SaveSendPanel } from "../SaveSendPanel.js";
@@ -222,5 +224,13 @@ describe("SaveSendPanel", () => {
     useEditorStore.setState({ objects: [] });
     render(<SaveSendPanel embedded />);
     expect(screen.queryByRole("button", { name: "Send to Events Team" })).toBeNull();
+  });
+
+  // A button that is busy is no longer switched off, so the planner's press spring (a small shrink under the finger)
+  // would answer a press that does nothing: the rule leaves out what says it cannot be pressed.
+  it("leaves a button that says it cannot be pressed out of the planner's press spring", () => {
+    const css = readFileSync(fileURLToPath(new URL("../../../App.css", import.meta.url)), "utf8").replace(/\r\n/gu, "\n");
+    expect(css).toContain('.venviewer-planner-shell button:not(:disabled):not([aria-disabled="true"]):active {');
+    expect(css).toContain('.venviewer-planner-shell button:not(:disabled):not([aria-disabled="true"]),');
   });
 });
