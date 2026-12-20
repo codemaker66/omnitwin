@@ -6,6 +6,7 @@ import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { ConversationCommand } from "@omnitwin/types";
+import { ConnectionWaitRefusal } from "../db/connection-wait.js";
 import * as schema from "../db/schema.js";
 import { executeConversationCommand } from "../services/conversation-commands.js";
 import { installEscalationScheduler } from "../services/escalation-wake.js";
@@ -130,6 +131,38 @@ describe.skipIf(target === undefined)("conversation commands on migrated Postgre
     expect(ledger).toHaveLength(1);
     expect(ledger[0]?.kind).toBe("message.send");
     expect(ledger[0]?.venueId).toBe(f.venueId);
+  });
+
+  it("announces a message once when its ledger row finds no connection after the message is stored; sent again, it is a replay announced by nobody", async () => {
+    const f = await fixture();
+    const command = send(f.threadId, "Doors at seven");
+    // The ledger row is a write of its own after the message commits: here no connection comes for it, once.
+    const refuseLedger = { once: true };
+    const flaky = new Proxy(db, {
+      get(target, prop, receiver) {
+        const value: unknown = Reflect.get(target, prop, receiver);
+        if (typeof value !== "function") return value;
+        return (...args: unknown[]): unknown => {
+          // The ledger's own insert, once; every other call goes on as it is.
+          if (prop === "insert" && args[0] === schema.diaryCommands && refuseLedger.once) {
+            refuseLedger.once = false;
+            throw new ConnectionWaitRefusal("DB_POOL_FULL", 60_000);
+          }
+          return Reflect.apply(value, target, args);
+        };
+      },
+    });
+    const first = await executeConversationCommand(flaky, f.staff, f.venueId, command);
+    expect({ outcome: first.ack.outcome, replay: first.ack.replay, announced: first.changed?.kind, refused: !refuseLedger.once })
+      .toEqual({ outcome: "applied", replay: false, announced: "message.sent", refused: true });
+
+    const again = await executeConversationCommand(db, f.staff, f.venueId, command);
+    expect({ outcome: again.ack.outcome, replay: again.ack.replay, announced: again.changed, message: again.ack.message?.id })
+      .toEqual({ outcome: "applied", replay: true, announced: null, message: first.ack.message?.id });
+    const rows = await db.select().from(schema.messages).where(eq(schema.messages.threadId, f.threadId));
+    expect(rows).toHaveLength(1);
+    const ledger = await db.select().from(schema.diaryCommands).where(eq(schema.diaryCommands.commandId, command.commandId));
+    expect(ledger).toHaveLength(1);
   });
 
   it("refuses to replay a command to somebody the recorded venue and audience do not admit", async () => {

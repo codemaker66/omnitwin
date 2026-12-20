@@ -11,6 +11,7 @@ import {
 } from "@omnitwin/types";
 import { requests, users } from "../db/schema.js";
 import type { Database } from "../db/client.js";
+import { keptUntilClosed, unattended } from "../db/connection-wait.js";
 import { clientHoldsEventLink } from "./conversations.js";
 import { sendPush, type PushDeps, type PushSendRecord } from "./push.js";
 
@@ -22,7 +23,10 @@ import { sendPush, type PushDeps, type PushSendRecord } from "./push.js";
 //   a reply to your request       the person who raised the request, when
 //                                 someone else wrote
 // Each is fire-and-forget at its call site: `tell(...)`. Nothing here
-// changes a request, a message or a time; it only tells people.
+// changes a request, a message or a time; it only tells people. Nobody waits
+// for it, so its waits for a database connection take the pool's own limit,
+// not the request's that set it off (db/connection-wait.ts): a busy minute
+// delays a push instead of dropping it, and a closing pool waits for it.
 // ---------------------------------------------------------------------------
 
 const DAY_BOARD_PATH = "/hallkeeper/today";
@@ -31,11 +35,15 @@ function roomWords(request: VenueRequest): string {
   return request.roomName ?? "a room";
 }
 
-export async function pushForRequestLanded(
+export function pushForRequestLanded(
   db: Database,
   request: VenueRequest,
   deps: PushDeps = {},
 ): Promise<readonly PushSendRecord[]> {
+  return keptUntilClosed(unattended(() => requestLanded(db, request, deps)));
+}
+
+async function requestLanded(db: Database, request: VenueRequest, deps: PushDeps): Promise<readonly PushSendRecord[]> {
   const audience = await db
     .select({ id: users.id })
     .from(users)
@@ -57,11 +65,20 @@ export async function pushForRequestLanded(
 /** An escalation tells its duty admins once per escalation: a request can
  *  escalate unowned and later again, handed to a relief who never took it,
  *  so the claim instant is part of the key. A handover names the relief. */
-export async function pushForRequestEscalated(
+export function pushForRequestEscalated(
   db: Database,
   request: VenueRequest,
   recipientUserIds: readonly string[],
   deps: PushDeps = {},
+): Promise<readonly PushSendRecord[]> {
+  return keptUntilClosed(unattended(() => requestEscalated(db, request, recipientUserIds, deps)));
+}
+
+async function requestEscalated(
+  db: Database,
+  request: VenueRequest,
+  recipientUserIds: readonly string[],
+  deps: PushDeps,
 ): Promise<readonly PushSendRecord[]> {
   const claimedAt = request.escalatedAt === null ? "unclaimed" : String(Date.parse(request.escalatedAt));
   const body = request.state === "handed-over"
@@ -117,11 +134,15 @@ async function threadAdmitsNow(db: Database, userId: string, thread: ReplyContex
 /** A reply on a request's thread tells the person who raised it, when
  *  someone else wrote and the thread still admits them. The author is never
  *  told of their own words. */
-export async function pushForReply(
+export function pushForReply(
   db: Database,
   reply: ReplyContext,
   deps: PushDeps = {},
 ): Promise<readonly PushSendRecord[]> {
+  return keptUntilClosed(unattended(() => replied(db, reply, deps)));
+}
+
+async function replied(db: Database, reply: ReplyContext, deps: PushDeps): Promise<readonly PushSendRecord[]> {
   const [request] = await db
     .select({ venueId: requests.venueId, requestedByUserId: requests.requestedByUserId, eventId: requests.eventId })
     .from(requests)
