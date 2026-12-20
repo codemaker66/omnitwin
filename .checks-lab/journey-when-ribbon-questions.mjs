@@ -282,8 +282,21 @@ await photograph(async (session) => {
     }
   });
 
-  // Not a question: a provisional booking let go is moved at once. Recorded, never judged.
-  await open({ name: "a-drop-that-asks-nothing", answers: forStaff({ kind: "hold", moved }) }, async (_shot, r, _must, say) => {
+  await open({ name: "a-window-made-narrower", answers: forStaff({}) }, async (shot, r, must, say) => {
+    const { page, strip } = r;
+    await askByHand(r, must, say, "pulled 3 hours along, the window then to be made narrower", 3);
+    await page.setViewportSize({ width: 1280, height: 641 });
+    await page.waitForTimeout(500);
+    await atRest(page);
+    const stands = await standing(strip);
+    const wanted = round(16 * stands.stripWidth / 24);
+    say("the window made 1280 wide with the question open", { ...stands, askedHoursStandAt: wanted });
+    must("the bar stands at the asked hours on the new scale", near(stands.left, wanted) && stands.offset === 0);
+    await shot.page.setViewportSize({ width: 1366, height: 641 });
+  });
+
+  // No question: a provisional booking let go is moved at once.
+  await open({ name: "a-drop-that-asks-nothing", answers: forStaff({ kind: "hold", moved }) }, async (_shot, r, must, say) => {
     const { page, ribbon, strip, bar } = r;
     const rest = await standing(strip);
     const hour = rest.stripWidth / 24;
@@ -293,7 +306,11 @@ await photograph(async (session) => {
     await page.mouse.up();
     await ribbon.getByText("Moved to 16:00 – 20:00.", { exact: false }).waitFor({ state: "visible", timeout: 30000 });
     await atRest(page);
-    say("a provisional booking pulled 3 hours along and let go", { atRest: rest.left, inTheHand: held.left, standsAt: (await standing(strip)).left, ...await pathSince(page, from) });
+    const stands = await standing(strip);
+    const way = await pathSince(page, from);
+    say("a provisional booking pulled 3 hours along and let go", { atRest: rest.left, inTheHand: held.left, standsAt: stands.left, ...way });
+    must("it stands at its new hours", near(stands.left, rest.left + 3 * hour) && stands.offset === 0);
+    must("it went there from the hand, never by way of where it began", way.leftmost >= held.left - 12);
   });
 
   await open({ name: "undo-from-the-keys", answers: forStaff({ kind: "hold", moved: later(AFTERNOON, 1), thenKind: "ink" }) }, async (shot, r, must, say) => {
@@ -314,6 +331,7 @@ await photograph(async (session) => {
     must("the question is said once, with its choices", JSON.stringify(asked.liveRegion) === JSON.stringify(["Move the confirmed booking to 13:00 – 17:00? Move it, or Leave it."]));
     must("the keys are on \"Move it\"", asked.focusOn === "button \"Move it\"");
     await shot.take("undo-asks", { panel: ribbon, facts: { ...asked } });
+    if (asked.focusOn !== "button \"Move it\"") return; // the keys are not in the question: nothing to walk through
     await page.keyboard.press("Tab");
     say("Tab", await heard(page));
     await page.keyboard.press("Enter");

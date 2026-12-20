@@ -243,6 +243,9 @@ interface PendingCommit {
   readonly warning: string | null;
   /** What a typed entry had to assume, echoed beside the question. */
   readonly assumptions: readonly string[];
+  /** The pointer carried the whole bar there: answered no, it slides home from
+   *  there. A time from the keys, a typed one or an Undo is put back at once. */
+  readonly carried?: boolean;
 }
 
 /** What Undo puts back: the booking that was moved, the room it is in, the
@@ -798,6 +801,9 @@ function RibbonBody({
     target: 0,
     raf: null,
   });
+  // A move has put the booking's hours where the offset had carried the bar:
+  // the offset goes in the commit that draws those hours (the effect below).
+  const offsetSpentRef = useRef(false);
   // The office's phase handles: the phases as the server holds them, the
   // marker under the hand, and the write in flight.
   const officePhases = office?.phases ?? EMPTY_PHASES;
@@ -1116,7 +1122,10 @@ function RibbonBody({
       && (!about.whileProvisional || self.kind === "hold")));
     if (!stillTrue) setNotice((current) => (current === notice ? null : current));
   }, [notice, noticeKey, readOwed]);
-  const pxPerHour = stripWidth / 24;
+  // The strip is as long as its day really is: 25 hours when the clocks go
+  // back, 23 when they go forward, 24 on every other day. All that is drawn on
+  // it, and all that a drag works out, goes by this one scale.
+  const pxPerHour = stripWidth / (day === null ? 24 : (day.range.toMs - day.range.fromMs) / HOUR_MS);
   const msToPx = useCallback(
     (ms: number) => (ms / HOUR_MS) * pxPerHour,
     [pxPerHour],
@@ -1131,7 +1140,10 @@ function RibbonBody({
     setTickOn(next);
     writeTickPreference(next);
   }, [tickOn]);
+  // The offset is one number, drawn here and held by the spring, so a bar let
+  // go moves on from where the hand had it, and not from home.
   const setOffsetPx = useCallback((px: number) => {
+    springRef.current.state.value = px;
     const ingot = ingotRef.current;
     if (ingot !== null) ingot.style.transform = px === 0 ? "" : `translateX(${String(px)}px)`;
   }, []);
@@ -1182,6 +1194,19 @@ function RibbonBody({
     (drop: Extract<RibbonDrop, { effect: "commit" }>) => variant.kind === "client" || drop.needsInkConfirm || countsConfirmed,
     [countsConfirmed, variant.kind],
   );
+  /** Opens the question about a move. `opened` says from where: by the
+   *  pointer, it is neither said nor given the keys; from the keys, it is said
+   *  with its choices and takes them (the office's on "Move it", the client's
+   *  proposal, which has no Undo, on "Leave it"); from the time field, it is
+   *  said, and the keys stay in the field. */
+  const askMove = useCallback((asked: PendingCommit, opened: "pointer" | "keys" | "time field") => {
+    if (opened !== "pointer") {
+      const ask = moveQuestionCopy(variant.kind);
+      setAnnouncement(RIBBON_COPY.askAloud(ask.question(rangeLabel(Date.parse(asked.startsAt), Date.parse(asked.endsAt), timeZone)), ask.yes, ask.no));
+    }
+    if (opened === "keys") focusQuestionRef.current = variant.kind === "client" ? "propose" : "move";
+    setPending(asked);
+  }, [timeZone, variant.kind]);
   const commitSpan = useCallback(
     (startsAt: string, endsAt: string, warning: string | null, assumptions: readonly string[] = []) => {
       if (day === null || self === null) return;
@@ -1212,8 +1237,6 @@ function RibbonBody({
       const echo = assumptions.length === 0 ? "" : ` ${assumptions.join(" · ")}.`;
       if (variant.kind === "client") {
         setOverride(asked);
-        setOffsetPx(0);
-        springRef.current.state = { value: 0, velocity: 0 };
         setPending(null);
         setNotice(warning === null ? null : { kind: "warning", text: warning });
         setPendingRequests((count) => count + 1);
@@ -1266,8 +1289,7 @@ function RibbonBody({
       void (async () => {
         try {
           setOverride(asked);
-          setOffsetPx(0);
-          springRef.current.state = { value: 0, velocity: 0 };
+          offsetSpentRef.current = true;
           setPending(null);
           setNotice(warning === null ? null : { kind: "warning", text: warning });
           setPendingRequests((count) => count + 1);
@@ -1309,21 +1331,21 @@ function RibbonBody({
         }
       })();
     },
-    [afterFailedMove, animateOffsetTo, beginWork, bookingMoved, countsConfirmed, day, endWork, moveOwnBooking, readAgain, refetch, self, setOffsetPx, shiftWork, timeZone, variant],
+    [afterFailedMove, animateOffsetTo, beginWork, bookingMoved, countsConfirmed, day, endWork, moveOwnBooking, readAgain, refetch, self, shiftWork, timeZone, variant],
   );
   // Undo sends the booking back to where this planner's bar stood. The
   // ribbon's booking move sends no record of what this planner saw (the
   // Diary's writes can carry one, and are then refused when the booking has
   // changed since; sending it from here is a change of its own), so the last
   // write wins: over a colleague's move not yet read here, Undo's goes last.
-  const undoMove = useCallback((undo: UndoState) => {
+  const undoMove = useCallback((undo: UndoState, fromKeys: boolean) => {
     if (day === null || self === null || variant.kind !== "office") return;
     // A time moved while provisional and confirmed since (by a colleague, or
     // here) is a confirmed time now: putting it back asks first, as every
     // move of a confirmed time does, with the old time in the question. The
     // Undo stays offered behind the question.
     if (undo.provisional && (day.self.kind === "ink" || countsConfirmed)) {
-      setPending({ startsAt: undo.back.startsAt, endsAt: undo.back.endsAt, warning: null, assumptions: [] });
+      askMove({ startsAt: undo.back.startsAt, endsAt: undo.back.endsAt, warning: null, assumptions: [] }, fromKeys ? "keys" : "pointer");
       return;
     }
     if (!beginWork("moving")) return;
@@ -1365,7 +1387,7 @@ function RibbonBody({
         endWork();
       }
     })();
-  }, [afterFailedMove, beginWork, bookingMoved, countsConfirmed, day, endWork, moveOwnBooking, readAgain, refetch, self, shiftWork, variant.kind]);
+  }, [afterFailedMove, askMove, beginWork, bookingMoved, countsConfirmed, day, endWork, moveOwnBooking, readAgain, refetch, self, shiftWork, variant.kind]);
   // The office confirms a provisional time: the hold becomes the booking, the
   // Diary and the client's schedule follow through the live channel. It is
   // offered only while no booking write is out or untold, and the request
@@ -1418,7 +1440,7 @@ function RibbonBody({
       }
       const land = (): void => {
         if (needsConfirm(drop)) {
-          setPending({ startsAt: drop.startsAt, endsAt: drop.endsAt, warning: drop.warning, assumptions: [] });
+          askMove({ startsAt: drop.startsAt, endsAt: drop.endsAt, warning: drop.warning, assumptions: [], carried: finalDrag.mode === "move" }, "pointer");
         } else {
           commitSpan(drop.startsAt, drop.endsAt, drop.warning);
         }
@@ -1441,7 +1463,7 @@ function RibbonBody({
         land();
       }
     },
-    [animateOffsetTo, commitSpan, day, msToPx, needsConfirm, self],
+    [animateOffsetTo, askMove, commitSpan, day, msToPx, needsConfirm, self],
   );
   const beginPointerDrag = useCallback(
     (mode: RibbonDragMode) =>
@@ -1575,14 +1597,8 @@ function RibbonBody({
         if (drop.effect === "commit") {
           // Keyboard commits are never animated — they repeat all day.
           if (needsConfirm(drop)) {
-            // Opened from the keys, the question takes them (this Enter's own
-            // press is prevented above, so it answers nothing), and it is
-            // spoken with its choices: the office's on "Move it", the client's
-            // proposal, which has no Undo, on "Leave it".
-            const ask = moveQuestionCopy(variant.kind);
-            focusQuestionRef.current = variant.kind === "client" ? "propose" : "move";
-            setAnnouncement(RIBBON_COPY.askAloud(ask.question(rangeLabel(Date.parse(drop.startsAt), Date.parse(drop.endsAt), timeZone)), ask.yes, ask.no));
-            setPending({ startsAt: drop.startsAt, endsAt: drop.endsAt, warning: drop.warning, assumptions: [] });
+            // This Enter's own press is prevented above, so it answers nothing.
+            askMove({ startsAt: drop.startsAt, endsAt: drop.endsAt, warning: drop.warning, assumptions: [] }, "keys");
           } else {
             commitSpan(drop.startsAt, drop.endsAt, drop.warning);
           }
@@ -1590,7 +1606,7 @@ function RibbonBody({
         return;
       }
     },
-    [commitSpan, day, keyboardDrag, needsConfirm, override, pending, tick, timeZone, variant.kind, writable],
+    [askMove, commitSpan, day, keyboardDrag, needsConfirm, override, pending, tick, timeZone, writable],
   );
   // An hour held from the keyboard is an operation in progress: Escape puts
   // it back where it was before it steps back anything else.
@@ -1606,6 +1622,7 @@ function RibbonBody({
   });
   // Typed entry lands on the same drop path as a drag: exact, refused on a
   // wall, warned inside a guideline, questioned where a drag would be.
+  const setButtonRef = useRef<HTMLButtonElement | null>(null);
   const enterTyped = useCallback(
     (text: string) => {
       if (day === null || self === null || !writable) return;
@@ -1633,12 +1650,16 @@ function RibbonBody({
         return;
       }
       if (needsConfirm(drop)) {
-        setPending({ startsAt: drop.startsAt, endsAt: drop.endsAt, warning: drop.warning, assumptions: parsed.assumptions });
+        // Sent with "Set" from the keys, the question takes them: the button
+        // that has them is disabled as the field empties. Otherwise they stay
+        // in the field, or wherever the person went while an Enter was kept.
+        const onSet = lastInputWasKeys() && document.activeElement === setButtonRef.current;
+        askMove({ startsAt: drop.startsAt, endsAt: drop.endsAt, warning: drop.warning, assumptions: parsed.assumptions }, onSet ? "keys" : "time field");
       } else {
         commitSpan(drop.startsAt, drop.endsAt, drop.warning, parsed.assumptions);
       }
     },
-    [commitSpan, day, needsConfirm, self, timeZone, writable],
+    [askMove, commitSpan, day, needsConfirm, self, timeZone, writable],
   );
   // Enter in the time field, which takes every key whatever is out. While
   // another write holds the lock the entry is kept, and done once the lock is
@@ -1651,12 +1672,9 @@ function RibbonBody({
   // time is a time of that day, and goes from where the booking then stands.
   const typedBooking = self === null || day === null ? null : `${self.id}|${day.spaceId}|${String(day.range.fromMs)}`;
   const enterTypedNow = useCallback((text: string) => {
-    if (pendingRef.current !== null) {
-      setPending(null);
-      animateOffsetTo(0, INGOT_SETTLE);
-    }
+    if (pendingRef.current !== null) setPending(null);
     enterTyped(text);
-  }, [animateOffsetTo, enterTyped]);
+  }, [enterTyped]);
   const submitTyped = useCallback(
     (event: React.FormEvent<HTMLFormElement>) => {
       event.preventDefault();
@@ -1687,6 +1705,33 @@ function RibbonBody({
     handleDraftRef.current = next;
     setHandleDraft(next);
   }, []);
+  // The bar is drawn at the hours shown (its `left`) plus the spring's offset
+  // from there. When the hours shown become the ones the bar was carried to (a
+  // question opens, which shows the hours it asks about, or a move goes out),
+  // the offset goes. When a question closes with the booking where it was, a
+  // bar the pointer had carried takes its offset back and springs home from
+  // where it stands. Each in the commit that changes the hours shown, so no
+  // frame is painted with the one and not the other: the bar stands once as
+  // far along as it was pulled, not twice, and never jumps. A drop still
+  // settling when a time typed meanwhile asks or moves is set aside: the last
+  // thing the person did stands.
+  const questionDrawnRef = useRef<PendingCommit | null>(null);
+  useLayoutEffect(() => {
+    const before = questionDrawnRef.current;
+    questionDrawnRef.current = pending;
+    // Its spoken words go with it, so the same question asked again is heard again.
+    if (pending === null && before !== null) setAnnouncement("");
+    const spent = offsetSpentRef.current || pending !== null;
+    offsetSpentRef.current = false;
+    if (!spent && (before?.carried !== true || self === null)) return;
+    const offsetPx = spent || before === null || self === null ? 0 : msToPx(Date.parse(before.startsAt) - self.startMs);
+    stopSpring();
+    landingRef.current = null;
+    setSettling(false);
+    springRef.current.state = { value: offsetPx, velocity: 0 };
+    setOffsetPx(offsetPx);
+    if (offsetPx !== 0) animateOffsetTo(0, INGOT_SETTLE);
+  }, [override, pending]);
   // A marker draft dies when the booking on the bar changes (which booking,
   // its start, end or room), whoever changed it: its times were read against
   // the booking as it was. So do the bar's own keyboard hold and pointer drag,
@@ -1718,6 +1763,7 @@ function RibbonBody({
     }
     if (pendingRef.current !== null || landingRef.current !== null) {
       pendingRef.current = null;
+      questionDrawnRef.current = null;
       landingRef.current = null;
       setPending(null);
       setSettling(false);
@@ -2161,8 +2207,6 @@ function RibbonBody({
     onEscape: () => {
       releaseSayHold();
       setPending(null);
-      setAnnouncement("");
-      animateOffsetTo(0, INGOT_SETTLE);
     },
     returnFocusTo: ingotRef,
   });
@@ -2300,7 +2344,9 @@ function RibbonBody({
   }
   if (self === null) return null;
   const active = drag ?? keyboardDrag;
-  const ticks = hourTicks(day.range, timeZone).filter((_, index) => index % 3 === 0);
+  // Every third hour of the venue's own clock (a count of ticks would slip by
+  // an hour once the clocks have changed).
+  const ticks = hourTicks(day.range, timeZone).filter((tick) => Number(tick.label.slice(0, 2)) % 3 === 0);
   const nowMs = Date.now();
   const showNow = nowMs >= day.range.fromMs && nowMs < day.range.toMs;
   const shadowDrag =
@@ -2380,9 +2426,7 @@ function RibbonBody({
                 type="button"
                 className="when-ribbon__button"
                 onClick={(event) => {
-                  if (pressOnLine(event) === null) return;
-                  setPending(null);
-                  animateOffsetTo(0, INGOT_SETTLE);
+                  if (pressOnLine(event) !== null) setPending(null);
                 }}
               >
                 {confirmCopy.no}
@@ -2444,7 +2488,7 @@ function RibbonBody({
             >
               {notice.text}
               {offeredUndo !== null ? (
-                <button type="button" className="when-ribbon__button" disabled={work !== null || held} onClick={(event) => { if (pressOnLine(event) !== null) undoMove(offeredUndo); }}>
+                <button type="button" className="when-ribbon__button" disabled={work !== null || held} onClick={(event) => { const keys = pressOnLine(event); if (keys !== null) undoMove(offeredUndo, keys); }}>
                   {RIBBON_COPY.undo}
                 </button>
               ) : null}
@@ -2482,7 +2526,7 @@ function RibbonBody({
                 setTyped(event.target.value);
               }}
             />
-            <button type="submit" className="when-ribbon__button" disabled={typed.trim() === ""}>
+            <button ref={setButtonRef} type="submit" className="when-ribbon__button" disabled={typed.trim() === ""}>
               {RIBBON_COPY.typedSet}
             </button>
           </form>
