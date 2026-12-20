@@ -284,6 +284,10 @@ describe.each([
     await act(async () => { fireEvent.click(itsUndo()); await Promise.resolve(); });
     expect(document.activeElement).toBe(document.body);
 
+    // Another key let go while Enter is still down does not give it up.
+    await act(async () => { fireEvent.keyUp(document.body, { key: "Shift" }); await Promise.resolve(); });
+    expect(document.activeElement).toBe(document.body);
+
     await act(async () => { fireEvent.keyUp(document.body, { key: "Enter" }); await Promise.resolve(); });
     expect(document.activeElement).toBe(screen.getByTestId("planner-command-action-undo"));
   });
@@ -300,7 +304,7 @@ describe.each([
     await act(async () => { fireEvent.click(itsUndo()); await Promise.resolve(); });
     expect(document.activeElement).toBe(document.body);
 
-    await act(async () => { await vi.advanceTimersByTimeAsync(1600); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(10_100); });
 
     expect(document.activeElement).toBe(screen.getByTestId("planner-command-action-undo"));
   });
@@ -768,6 +772,14 @@ describe("PlacementNotice on a desk, over the foot of the room", () => {
     render(<PlacementNotice />);
     changeWithItsReceipt("a1");
     expect(region().style.marginBottom).toBe("166px");
+  });
+
+  // With the bottom dock open the ribbon stands higher, its foot 311 px above the foot of the window.
+  it("stands above the booking-time ribbon with the dock open, where it stands higher on the window", () => {
+    laidOut({ "planner-command-deck": [520, 44], "reference-when-ribbon": [190, 141] });
+    render(<PlacementNotice />);
+    changeWithItsReceipt("a1");
+    expect(region().style.marginBottom).toBe("376px");
   });
 
   it("is not lifted for a booking-time ribbon that hangs from the top of the room", () => {
