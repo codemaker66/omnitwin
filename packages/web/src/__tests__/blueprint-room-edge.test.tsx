@@ -19,7 +19,7 @@ import { useCockpitStore } from "../stores/cockpit-store.js";
 // as the pointer's move at the plan's scale.
 // ---------------------------------------------------------------------------
 
-vi.mock("../hooks/use-trades-hall-venue.js", () => ({ useTradesHallVenue: () => true }));
+vi.mock("../hooks/use-trades-hall-venue.js", () => ({ useTradesHallVenue: () => true, useTradesHallVenueStatus: () => "trades-hall" }));
 
 /** The Grand Hall as its row stores it: 21.14 x 10.59 m, centred. */
 const GRAND_HALL: Space = {
