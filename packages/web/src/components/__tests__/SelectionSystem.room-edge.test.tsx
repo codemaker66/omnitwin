@@ -225,7 +225,7 @@ describe("a piece in the hand stays under the pointer where it was grabbed", () 
         pointer("pointerMove", pointerType, goal, t0 + 32);
         const under = rayAt(goal, hand.top);
         const carried = placedNow(piece.id);
-        expect({ x: carried.x + grab.x, z: carried.z + grab.z, case: index }).toEqual({ x: expect.closeTo(under.x, 6), z: expect.closeTo(under.z, 6), case: index });
+        expect({ x: carried.x + grab.x, z: carried.z + grab.z, case: index }).toEqual({ x: expect.closeTo(under.x, 6) as number, z: expect.closeTo(under.z, 6) as number, case: index });
         pointer("pointerUp", pointerType, goal, t0 + 48);
         // Let go where it was carried: the snap is off, and nothing here is near a wall.
         expect(placedNow(piece.id).x).toBeCloseTo(under.x - grab.x, 6);
@@ -263,7 +263,7 @@ describe("a piece in the hand stays under the pointer where it was grabbed", () 
       pointer("pointerMove", "touch", finger, t0 + 600);
       const under = rayAt(goal, hand.top);
       const carried = placedNow(piece.id);
-      expect({ x: carried.x + grab.x, z: carried.z + grab.z, case: index }).toEqual({ x: expect.closeTo(under.x, 6), z: expect.closeTo(under.z, 6), case: index });
+      expect({ x: carried.x + grab.x, z: carried.z + grab.z, case: index }).toEqual({ x: expect.closeTo(under.x, 6) as number, z: expect.closeTo(under.z, 6) as number, case: index });
       pointer("pointerUp", "touch", finger, t0 + 700);
       checked += 1;
     }
@@ -344,7 +344,7 @@ describe("a piece grabbed near or above the camera's height", () => {
         pointer("pointerMove", "mouse", at, 2_016 + index * 16);
         const carried = placedNow(piece.id);
         const expected = expectedFor(at, hold);
-        expect({ way, x: carried.x, z: carried.z }).toEqual({ way, x: expect.closeTo(expected.x, 6), z: expect.closeTo(expected.z, 6) });
+        expect({ way, x: carried.x, z: carried.z }).toEqual({ way, x: expect.closeTo(expected.x, 6) as number, z: expect.closeTo(expected.z, 6) as number });
         const travel = Math.hypot(carried.x - piece.x, carried.z - piece.z);
         expect(travel, `${way}: the piece moves`).toBeGreaterThan(0.05);
         expect(travel, `${way}: by no more than ${String(most)} m`).toBeLessThan(most);
@@ -381,7 +381,7 @@ describe("a piece grabbed near or above the camera's height", () => {
     const under = rayAt(at, grab.y);
     const carried = placedNow(piece.id);
     // Held at the height it was grabbed: the grabbed point is under the pointer, and the piece moved.
-    expect({ x: carried.x + held.x - piece.x, z: carried.z + held.z - piece.z }).toEqual({ x: expect.closeTo(under.x, 6), z: expect.closeTo(under.z, 6) });
+    expect({ x: carried.x + held.x - piece.x, z: carried.z + held.z - piece.z }).toEqual({ x: expect.closeTo(under.x, 6) as number, z: expect.closeTo(under.z, 6) as number });
     expect(Math.hypot(carried.x - piece.x, carried.z - piece.z)).toBeGreaterThan(0.01);
     pointer("pointerUp", "mouse", at, 2_100);
   });
@@ -398,7 +398,7 @@ describe("a piece grabbed near or above the camera's height", () => {
     pointer("pointerMove", "touch", { x: at.x, y: at.y + raise }, 2_600);
     const carried = placedNow(piece.id);
     const expected = expectedFor(at, hold);
-    expect({ x: carried.x, z: carried.z }).toEqual({ x: expect.closeTo(expected.x, 6), z: expect.closeTo(expected.z, 6) });
+    expect({ x: carried.x, z: carried.z }).toEqual({ x: expect.closeTo(expected.x, 6) as number, z: expect.closeTo(expected.z, 6) as number });
     expect(fromEye(carried)).toBeLessThan(start);
     pointer("pointerUp", "touch", { x: at.x, y: at.y + raise }, 2_700);
   });
