@@ -192,7 +192,11 @@ await photograph(async (session) => {
     const held = await standing(strip);
     const from = await now(page);
     await page.mouse.up();
-    await question.waitFor({ state: "visible", timeout: 30000 });
+    // Should no question come, where the bar stands and what the live region said are printed before the screen fails.
+    await question.waitFor({ state: "visible", timeout: 30000 }).catch(async (error) => {
+      say(`${what}: no question came`, { atRest: rest.left, inTheHand: held.left, now: await standing(strip), words: await page.evaluate(() => window.__ribbon.words.slice(-6)), path: await pathSince(page, from) });
+      throw error;
+    });
     await atRest(page);
     const asked = await standing(strip);
     const way = await pathSince(page, from);
@@ -422,6 +426,7 @@ await photograph(async (session) => {
     await page.mouse.move(683, 20);
     await page.keyboard.press("Escape");
     await question.waitFor({ state: "detached", timeout: 20000 });
+    await page.waitForTimeout(300); // frames painted since Escape, so the bar is seen setting off
     await atRest(page);
     const after = await heard(page);
     const stands = await standing(strip);
