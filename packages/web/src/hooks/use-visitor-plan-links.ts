@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { PlanViewLink } from "@omnitwin/types";
+import type { IssuedPlanViewLink, PlanViewLink } from "@omnitwin/types";
 import { ApiError } from "../api/client.js";
 import {
   createPlanViewLink,
@@ -23,6 +23,10 @@ import { captureEditorSession, isCurrentEditorSession } from "../stores/editor-s
 //
 // The link reads the SAVED plan, live: whoever opens it later sees later
 // changes too, never prices, and can never change anything.
+//
+// The last day is read in the venue's clock, as the recipient's page reads it,
+// so the two people never see different days. An API from before the link
+// named its venue's clock leaves it out, and then the browser's own is used.
 // ---------------------------------------------------------------------------
 
 export type PlanLinkState =
@@ -33,8 +37,12 @@ export type PlanLinkState =
     readonly linkId: string;
     readonly url: string;
     readonly expiresAt: string;
+    /** The venue's IANA zone, when the API names it. */
+    readonly timezone: string | undefined;
     /** Whether the link reached the clipboard; when not, it is shown to copy by hand. */
     readonly copied: boolean;
+    /** Copies the browser has refused so far: each one is a fresh press to answer. */
+    readonly copyRefusals: number;
   }
   | { readonly phase: "error"; readonly message: string };
 
@@ -61,6 +69,9 @@ export const PLAN_LINK_UNSAVED_MESSAGE =
 export const PLAN_LINK_PREVIEW_MESSAGE = "Exit the room timeline preview, then make the link.";
 export const PLAN_LINK_STOPPED_NOTE = "Stopped. Anyone holding that link now sees that it no longer works.";
 export const PLAN_LINK_STOP_FAILED_NOTE = "That link couldn't be stopped. Check the connection and try again.";
+/** A make whose answer never came: the link may have been made all the same. */
+export const PLAN_LINK_NO_ANSWER_MESSAGE =
+  "No link came back. If one was made, it is now among your working links, where you can stop it. Check the connection and try again.";
 
 export function planLinkErrorMessage(error: unknown): string {
   if (error instanceof ApiError) {
@@ -71,28 +82,69 @@ export function planLinkErrorMessage(error: unknown): string {
       return "This plan already has five working links. Stop one below to make another.";
     }
     if (error.status === 429) {
-      return "Several links have been made from this connection in the last hour. Try again in an hour, or send the PDF instead.";
+      return "Several links have been made from this connection in the last hour. Try again in an hour, or share the plan as a PDF.";
+    }
+    // Any other refusal: the server said no, so nothing was made.
+    if (error.status >= 400 && error.status < 500) {
+      return "The link couldn't be made. Check the connection and try again, or share the plan as a PDF.";
     }
   }
-  return "The link couldn't be made. Check the connection and try again, or send the PDF instead.";
+  // No answer, a failure on the server's side, or an answer nobody can read:
+  // the link may have been made before the answer was lost.
+  return PLAN_LINK_NO_ANSWER_MESSAGE;
 }
 
-/** "17 Oct, 14:02" in the organiser's own clock. */
-export function formatLinkMade(iso: string): string {
+/** "17 Oct, 14:02" in the organiser's own clock; "17 Oct, 14:02:41" with the seconds. */
+export function formatLinkMade(iso: string, withSeconds = false): string {
   const at = new Date(iso);
   const day = at.toLocaleDateString("en-GB", { day: "numeric", month: "short" });
-  const time = at.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+  const time = at.toLocaleTimeString("en-GB", {
+    hour: "2-digit", minute: "2-digit", ...(withSeconds ? { second: "2-digit" } : {}), hourCycle: "h23",
+  });
   return `${day}, ${time}`;
 }
 
-/** "16 November" (with the year when it is not this one). */
-export function formatLinkUntil(iso: string, now: Date = new Date()): string {
-  const at = new Date(iso);
-  return at.toLocaleDateString("en-GB", {
-    day: "numeric",
-    month: "long",
-    ...(at.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }),
-  });
+/**
+ * When each link was made, as its row says it: to the minute, and to the
+ * second for links that share a minute, so the one to stop can be told apart.
+ */
+export function linkMadeLabels(links: readonly PlanViewLink[]): ReadonlyMap<string, string> {
+  const minutes = new Map<string, number>();
+  for (const link of links) {
+    const minute = formatLinkMade(link.createdAt);
+    minutes.set(minute, (minutes.get(minute) ?? 0) + 1);
+  }
+  return new Map(links.map((link) => {
+    const minute = formatLinkMade(link.createdAt);
+    return [link.id, (minutes.get(minute) ?? 0) > 1 ? formatLinkMade(link.createdAt, true) : minute];
+  }));
+}
+
+/** The day, month and year of an instant in a clock; UTC when the zone is not one this browser knows. */
+function dayInClock(at: Date, timeZone: string | undefined): { readonly day: string; readonly month: string; readonly year: string } {
+  const read = (zone: string | undefined): Intl.DateTimeFormatPart[] => new Intl.DateTimeFormat("en-GB", {
+    day: "numeric", month: "long", year: "numeric", ...(zone === undefined ? {} : { timeZone: zone }),
+  }).formatToParts(at);
+  let parts: Intl.DateTimeFormatPart[];
+  try {
+    parts = read(timeZone);
+  } catch {
+    // The recipient's page does the same (lib/plan-view-drawing formatDateInVenueClock).
+    parts = read("UTC");
+  }
+  const part = (type: Intl.DateTimeFormatPartTypes): string => parts.find((p) => p.type === type)?.value ?? "";
+  return { day: part("day"), month: part("month"), year: part("year") };
+}
+
+/**
+ * "16 November" (with the year when it is not this one), in the venue's clock
+ * when the link names it: the day the recipient's page gives. Without a zone,
+ * the browser's own, as an API from before the zone was sent is read.
+ */
+export function formatLinkUntil(iso: string, timeZone?: string, now: Date = new Date()): string {
+  const until = dayInClock(new Date(iso), timeZone);
+  const sameYear = until.year === dayInClock(now, timeZone).year;
+  return `${until.day} ${until.month}${sameYear ? "" : ` ${until.year}`}`;
 }
 
 async function copyText(text: string): Promise<boolean> {
@@ -169,12 +221,26 @@ export function useVisitorPlanLinks(configId: string | null): VisitorPlanLinks {
           setOwned({ configId: planId, phase: "error", message: PLAN_LINK_UNSAVED_MESSAGE });
           return;
         }
-        const link = await createPlanViewLink(planId);
+        let link: IssuedPlanViewLink;
+        try {
+          link = await createPlanViewLink(planId);
+        } catch (error) {
+          if (!isCurrent()) return;
+          setOwned({ configId: planId, phase: "error", message: planLinkErrorMessage(error) });
+          // Whatever went wrong, the working links are read again: a link made
+          // before its answer was lost, or the five that refused this one,
+          // are then listed with their Stop.
+          setListVersion((version) => version + 1);
+          return;
+        }
         if (!isCurrent()) return;
         const url = planViewPageUrl(link.token);
         const copied = await copyText(url);
         if (!isCurrent()) return;
-        setOwned({ configId: planId, phase: "made", linkId: link.id, url, expiresAt: link.expiresAt, copied });
+        setOwned({
+          configId: planId, phase: "made", linkId: link.id, url, expiresAt: link.expiresAt, timezone: link.timezone,
+          copied, copyRefusals: copied ? 0 : 1,
+        });
         setListVersion((version) => version + 1);
       } catch (error) {
         if (!isCurrent()) return;
@@ -189,7 +255,7 @@ export function useVisitorPlanLinks(configId: string | null): VisitorPlanLinks {
     const planId: string = configId;
     void copyText(madeUrl).then((copied) => {
       setOwned((current) => current.configId === planId && current.phase === "made" && current.url === madeUrl
-        ? { ...current, copied }
+        ? { ...current, copied, copyRefusals: copied ? current.copyRefusals : current.copyRefusals + 1 }
         : current);
     });
   }, [configId, madeUrl]);

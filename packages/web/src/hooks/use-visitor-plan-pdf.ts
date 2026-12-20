@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ApiError } from "../api/client.js";
 import { fetchVisitorPlanPdf } from "../api/visitor-plan.js";
-import { flushAutoSave } from "../components/editor/EditorBridge.js";
 import { isLayoutTimelineMutationLocked } from "../lib/layout-timeline-preview-lock.js";
+import { savedAsDrawn } from "../lib/saved-as-drawn.js";
 import {
   captureEditorSession,
   isCurrentEditorSession,
@@ -18,9 +18,11 @@ import {
 // a file. Nothing is emailed and nothing is published; the organiser decides
 // who receives it (the phone's share sheet, or a download to attach).
 //
-// The PDF is drawn from the SAVED plan, so the autosave is flushed first. If
-// the plan changes after the PDF was made, the result says so instead of
-// offering an out-of-date file.
+// The PDF is drawn from the SAVED plan, so the plan is saved first, and again
+// if it changed on the way, until what is saved is what is on screen
+// (lib/saved-as-drawn). If the plan changes after the PDF was made, the result
+// says so instead of offering an out-of-date file. The person can stop waiting
+// at any moment: nothing is kept, and the save goes on as it would have.
 // ---------------------------------------------------------------------------
 
 export type VisitorPlanPdfState =
@@ -31,8 +33,10 @@ export type VisitorPlanPdfState =
     readonly file: File;
     readonly url: string;
     readonly preparedAt: Date;
-    /** What the PDF drew (see planDrawingSignature); a later edit makes it stale. */
-    readonly drawnSignature: string;
+    /** What the PDF drew (see planDrawingSignature); a later edit makes it
+     *  stale. Null when other furniture was saved while it was being drawn:
+     *  nobody can say which of the two it shows, so it is never offered. */
+    readonly drawnSignature: string | null;
   }
   | { readonly phase: "error"; readonly message: string };
 
@@ -49,6 +53,8 @@ export interface VisitorPlanPdf {
   /** A short line after a share attempt that did not go through, else null. */
   readonly shareNote: string | null;
   readonly prepare: () => void;
+  /** Stop waiting for a PDF being prepared; the plan is as it was. */
+  readonly cancel: () => void;
   readonly share: () => void;
 }
 
@@ -160,19 +166,25 @@ export function useVisitorPlanPdf(configId: string | null, roomName: string): Vi
 
     void (async () => {
       try {
-        const saved = await flushAutoSave();
+        const saved = await savedAsDrawn();
         if (!isCurrent()) return;
         if (!saved) {
           setOwned({ configId: planId, phase: "error", message: VISITOR_PDF_UNSAVED_MESSAGE });
           return;
         }
-        const drawnSignature = planDrawingSignature(useEditorStore.getState().objects);
+        // Nothing is unsaved at this moment, so this is also what is saved.
+        const asked = useEditorStore.getState();
+        const drawnSignature = planDrawingSignature(asked.objects);
         const blob = await fetchVisitorPlanPdf(planId, controller.signal);
         if (!isCurrent()) return;
+        const sameAsSaved = planDrawingSignature(useEditorStore.getState().baseObjects) === planDrawingSignature(asked.baseObjects);
         const file = new File([blob], visitorPlanFilename(roomName), { type: "application/pdf" });
         const url = URL.createObjectURL(file);
         urlRef.current = url;
-        setOwned({ configId: planId, phase: "ready", file, url, preparedAt: new Date(), drawnSignature });
+        setOwned({
+          configId: planId, phase: "ready", file, url, preparedAt: new Date(),
+          drawnSignature: sameAsSaved ? drawnSignature : null,
+        });
       } catch (error) {
         if (!isCurrent()) return;
         setOwned({ configId: planId, phase: "error", message: visitorPlanPdfErrorMessage(error) });
@@ -181,6 +193,14 @@ export function useVisitorPlanPdf(configId: string | null, roomName: string): Vi
       }
     })();
   }, [configId, preparing, releaseUrl, roomName]);
+
+  const cancel = useCallback((): void => {
+    if (!preparing) return;
+    operationRef.current += 1;
+    abortRef.current?.abort();
+    abortRef.current = null;
+    setOwned({ configId, ...IDLE });
+  }, [configId, preparing]);
 
   const readyFile = state.phase === "ready" ? state.file : null;
   const canShareFile = useMemo(
@@ -211,6 +231,7 @@ export function useVisitorPlanPdf(configId: string | null, roomName: string): Vi
     canShareFile,
     shareNote,
     prepare,
+    cancel,
     share,
   };
 }
