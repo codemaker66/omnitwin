@@ -82,6 +82,7 @@
   Plan / Room / Walk switch; while a move is asked, the markers under the strip still show the old times; after Undo
   nothing says the booking went back; while the Diary is read again, "Refreshing event times…" wraps onto two lines and
   squeezes the day, the hint and the field's placeholder; the note that takes the bar's place is not announced when the
-  bar goes.
+  bar goes. A refusal that runs to two lines can leave its last word alone on the second (seen here on the new sentences;
+  the line-breaking rule tried for it had no effect in the browser and was taken out).
 - Seen in a browser against a stand-in Diary only: not yet against the real API, with a screen reader, or on the live
   site.

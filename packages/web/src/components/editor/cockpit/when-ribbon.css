@@ -304,7 +304,6 @@
   max-width: 100%;
   min-width: 0;
   font-size: 0.7rem;
-  text-wrap: pretty;
 }
 
 /* What is said of a time typed in the field stands on a line of its own,
