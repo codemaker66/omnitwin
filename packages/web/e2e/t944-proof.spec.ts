@@ -52,7 +52,7 @@ async function recordFirstCanvasShown(page: import("@playwright/test").Page): Pr
     };
     // Mutations catch the canvas as it is added; frames and a timer catch a canvas sized or shown by style alone.
     const observer = new MutationObserver(() => { check(); if (window.__firstCanvasShownAt !== null) observer.disconnect(); });
-    observer.observe(document, { subtree: true, childList: true, attributes: true });
+    observer.observe(document, { subtree: true, childList: true });
     const frame = (): void => { check(); if (window.__firstCanvasShownAt === null) window.requestAnimationFrame(frame); };
     window.requestAnimationFrame(frame);
     const timer = window.setInterval(() => { check(); if (window.__firstCanvasShownAt !== null) window.clearInterval(timer); }, 100);
