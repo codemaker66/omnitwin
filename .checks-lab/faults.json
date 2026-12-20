@@ -1,0 +1,237 @@
+{
+ "holds-nothing": {
+  "file": "packages/web/src/components/editor/EventDetailsLeavingGuard.tsx",
+  "from": "    holds && historyAction !== \"REPLACE\" && currentLocation.pathname !== nextLocation.pathname, [holds]);",
+  "to": "    holds && historyAction === \"REPLACE\" && currentLocation.pathname !== nextLocation.pathname, [holds]);"
+ },
+ "holds-the-planners-own-replace": {
+  "file": "packages/web/src/components/editor/EventDetailsLeavingGuard.tsx",
+  "from": "    holds && historyAction !== \"REPLACE\" && currentLocation.pathname !== nextLocation.pathname, [holds]);",
+  "to": "    holds && currentLocation.pathname !== nextLocation.pathname, [holds]);"
+ },
+ "holds-a-change-of-view": {
+  "file": "packages/web/src/components/editor/EventDetailsLeavingGuard.tsx",
+  "from": "    holds && historyAction !== \"REPLACE\" && currentLocation.pathname !== nextLocation.pathname, [holds]);",
+  "to": "    holds && historyAction !== \"REPLACE\", [holds]);"
+ },
+ "holds-only-a-change-of-view": {
+  "file": "packages/web/src/components/editor/EventDetailsLeavingGuard.tsx",
+  "from": "    holds && historyAction !== \"REPLACE\" && currentLocation.pathname !== nextLocation.pathname, [holds]);",
+  "to": "    holds && historyAction !== \"REPLACE\" && currentLocation.pathname === nextLocation.pathname, [holds]);"
+ },
+ "does-not-ask": {
+  "file": "packages/web/src/components/editor/EventDetailsLeavingGuard.tsx",
+  "from": "      askedFor.current = blocker;\n      onAsk();\n",
+  "to": "      askedFor.current = blocker;\n"
+ },
+ "goes-with-the-question-unanswered": {
+  "file": "packages/web/src/components/editor/EventDetailsLeavingGuard.tsx",
+  "from": "      onAsk();\n",
+  "to": "      onAsk();\n      letGo();\n"
+ },
+ "kept-editing-but-still-held": {
+  "file": "packages/web/src/components/editor/EventDetailsLeavingGuard.tsx",
+  "from": "    if (!asking) callOff();",
+  "to": "    if (!asking) answeredFor.current = blocker;"
+ },
+ "kept-editing-leaves-anyway": {
+  "file": "packages/web/src/components/editor/EventDetailsLeavingGuard.tsx",
+  "from": "    if (!asking) callOff();",
+  "to": "    if (!asking) letGo();"
+ },
+ "goes-when-nothing-is-left-to-lose": {
+  "file": "packages/web/src/components/editor/EventDetailsLeavingGuard.tsx",
+  "from": "    if (closed) { letGo(); return; }",
+  "to": "    if (closed || !holds) { letGo(); return; }"
+ },
+ "nothing-left-at-the-hold-stays": {
+  "file": "packages/web/src/components/editor/EventDetailsLeavingGuard.tsx",
+  "from": "      if (!holds) { letGo(); return; }",
+  "to": "      if (!holds) { callOff(); return; }"
+ },
+ "closed-sheet-keeps-the-move": {
+  "file": "packages/web/src/components/editor/EventDetailsLeavingGuard.tsx",
+  "from": "    if (closed) { letGo(); return; }\n",
+  "to": ""
+ },
+ "hold-let-go-by-another-not-said": {
+  "file": "packages/web/src/components/editor/EventDetailsLeavingGuard.tsx",
+  "from": "      if (askedFor.current !== null && answeredFor.current !== askedFor.current) onHoldGone();\n",
+  "to": ""
+ },
+ "hold-let-go-by-another-said-for-every-move": {
+  "file": "packages/web/src/components/editor/EventDetailsLeavingGuard.tsx",
+  "from": "      if (askedFor.current !== null && answeredFor.current !== askedFor.current) onHoldGone();",
+  "to": "      onHoldGone();"
+ },
+ "answer-forgotten-with-the-hold": {
+  "file": "packages/web/src/components/editor/EventDetailsLeavingGuard.tsx",
+  "from": "    if (answeredFor.current === blocker) return;\n    // The router refuses",
+  "to": "    // The router refuses"
+ },
+ "guard-under-any-router": {
+  "file": "packages/web/src/components/editor/EventDetailsLeavingGuard.tsx",
+  "from": "  return dataRouter === null ? <>{props.children}</> : <DataRouterLeavingGuard {...props} />;",
+  "to": "  return <DataRouterLeavingGuard {...props} />;"
+ },
+ "guard-under-no-router": {
+  "file": "packages/web/src/components/editor/EventDetailsLeavingGuard.tsx",
+  "from": "  return dataRouter === null ? <>{props.children}</> : <DataRouterLeavingGuard {...props} />;",
+  "to": "  return <>{props.children}</>;"
+ },
+ "sheet-not-drawn-under-the-guard": {
+  "file": "packages/web/src/components/editor/EventDetailsLeavingGuard.tsx",
+  "from": "  return <>{children}</>;",
+  "to": "  return null;"
+ },
+ "guard-never-holds": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "    holds: open && state !== null && ((unsaved && !onlyFilledIn) || saving),",
+  "to": "    holds: false,"
+ },
+ "self-filled-note-asked-about": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "    holds: open && state !== null && ((unsaved && !onlyFilledIn) || saving),",
+  "to": "    holds: open && state !== null && (unsaved || saving),"
+ },
+ "save-in-flight-not-held": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "    holds: open && state !== null && ((unsaved && !onlyFilledIn) || saving),",
+  "to": "    holds: open && state !== null && (unsaved && !onlyFilledIn),"
+ },
+ "closed-never-told": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "    closed: !open,",
+  "to": "    closed: false,"
+ },
+ "guard-not-told-the-question-stands": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "    asking: closing !== null,",
+  "to": "    asking: false,"
+ },
+ "guard-told-the-question-always-stands": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "    asking: closing !== null,",
+  "to": "    asking: true,"
+ },
+ "leaving-asked-as-closing": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "    onAsk: (): void => { askToClose(saving ? \"saving\" : \"asking\", true); },",
+  "to": "    onAsk: (): void => { askToClose(saving ? \"saving\" : \"asking\", false); },"
+ },
+ "back-mid-save-asks-over-the-save": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "    onAsk: (): void => { askToClose(saving ? \"saving\" : \"asking\", true); },",
+  "to": "    onAsk: (): void => { askToClose(\"asking\", true); },"
+ },
+ "back-always-waits-for-a-save": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "    onAsk: (): void => { askToClose(saving ? \"saving\" : \"asking\", true); },",
+  "to": "    onAsk: (): void => { askToClose(\"saving\", true); },"
+ },
+ "hold-let-go-never-turns-the-question-to-closing": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "    onHoldGone: (): void => { setCloseAsked((asked) => (asked !== null && asked.leaving ? { ...asked, leaving: false } : asked)); },",
+  "to": "    onHoldGone: (): void => undefined,"
+ },
+ "preview-hides-the-question-too": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "  const hidden = !open || (timelinePreviewActive && !leavingAsked);",
+  "to": "  const hidden = !open || timelinePreviewActive;"
+ },
+ "hidden-sheet-takes-the-guard-away": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "  if (hidden) return <EventDetailsLeavingGuard {...guard} />;",
+  "to": "  if (hidden) return null;"
+ },
+ "leaving-never-kept": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "  const leavingAsked = closing !== null && closeAsked?.leaving === true;",
+  "to": "  const leavingAsked = false;"
+ },
+ "close-over-a-leaving-wait-forgets-it": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "    else if (saving) askToClose(\"saving\", leavingAsked);",
+  "to": "    else if (saving) askToClose(\"saving\");"
+ },
+ "escape-over-a-leaving-wait-relabels": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "    if (closing === \"asking\" || leavingAsked) setCloseAsked(null);",
+  "to": "    if (closing === \"asking\") setCloseAsked(null);"
+ },
+ "escape-not-heard-while-the-sheet-shows-under-a-preview": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "  }, !hidden);",
+  "to": "  }, open && !timelinePreviewActive);"
+ },
+ "save-and-leave-forgets-the-leaving": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "onSave={() => { askToClose(\"saving\", leavingAsked); void handleSave(); }}",
+  "to": "onSave={() => { askToClose(\"saving\"); void handleSave(); }}"
+ },
+ "question-not-told-of-the-leaving": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "              leaving={leavingAsked}\n",
+  "to": "              leaving={false}\n"
+ },
+ "waiting-always-said-as-closing": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "  const waitingWords = leavingAsked ? LEAVING_ONCE_SAVED : CLOSING_ONCE_SAVED;",
+  "to": "  const waitingWords = CLOSING_ONCE_SAVED;"
+ },
+ "waiting-always-said-as-leaving": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "  const waitingWords = leavingAsked ? LEAVING_ONCE_SAVED : CLOSING_ONCE_SAVED;",
+  "to": "  const waitingWords = LEAVING_ONCE_SAVED;"
+ },
+ "leaving-not-stored-with-the-question": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "setCloseAsked({ how, draft: state, leaving }); };",
+  "to": "setCloseAsked({ how, draft: state, leaving: false }); };"
+ },
+ "closing-asked-as-leaving": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "const askToClose = (how: CloseAsked[\"how\"], leaving = false): void => {",
+  "to": "const askToClose = (how: CloseAsked[\"how\"], leaving = true): void => {"
+ },
+ "preview-question-offers-a-save-that-cannot-be-made": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": " : savingLocked ? NO_SAVING_IN_A_PREVIEW : null}",
+  "to": " : null}"
+ },
+ "focus-trap-kept-for-a-sheet-that-is-gone": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "useFocusTrap<HTMLDivElement>(!hidden)",
+  "to": "useFocusTrap<HTMLDivElement>(open)"
+ },
+ "escape-ignored-over-the-question-under-a-preview": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "  }, !hidden);\n",
+  "to": "  }, open && !timelinePreviewActive);\n"
+ },
+ "preview-lock-not-read": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "const savingLocked = timelinePreviewActive || isLayoutTimelineMutationLocked();",
+  "to": "const savingLocked = false;"
+ },
+ "save-heading-in-closing-words": {
+  "file": "packages/web/src/components/editor/EventDetailsCloseQuestion.tsx",
+  "from": "leaving ? \"Save before leaving?\" : \"Save before closing?\"",
+  "to": "\"Save before closing?\""
+ },
+ "no-save-heading-in-closing-words": {
+  "file": "packages/web/src/components/editor/EventDetailsCloseQuestion.tsx",
+  "from": "leaving ? \"Leave without saving?\" : \"Close without saving?\"",
+  "to": "\"Close without saving?\""
+ },
+ "save-answer-in-closing-words": {
+  "file": "packages/web/src/components/editor/EventDetailsCloseQuestion.tsx",
+  "from": "{leaving ? \"Save and leave\" : \"Save and close\"}",
+  "to": "{\"Save and close\"}"
+ },
+ "closing-in-leaving-words": {
+  "file": "packages/web/src/components/editor/EventDetailsCloseQuestion.tsx",
+  "from": "leaving = false, onSave",
+  "to": "leaving = true, onSave"
+ }
+}

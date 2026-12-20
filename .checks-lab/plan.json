@@ -1,0 +1,144 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "red",
+     "tests": "red.txt",
+     "workers": 4,
+     "old": {
+      "commit": "e8c6dd0034667c223b6c082529c3b3bff99a0986",
+      "paths": [
+       "packages/web/src/components/editor/EventDetailsCloseQuestion.tsx",
+       "packages/web/src/components/editor/EventDetailsPanel.tsx"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "near",
+     "tests": "near.txt",
+     "workers": 4
+    },
+    {
+     "name": "eslint",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/components/editor/EventDetailsCloseQuestion.tsx src/components/editor/EventDetailsLeavingGuard.tsx src/components/editor/EventDetailsPanel.tsx src/components/editor/__tests__/EventDetailsPanel.leaving.test.tsx"
+    },
+    {
+     "name": "web-typecheck",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/web typecheck"
+    }
+   ],
+   "faults": {
+    "against": "own.txt",
+    "workers": 4,
+    "names": [
+     "holds-nothing",
+     "holds-only-a-change-of-view",
+     "kept-editing-but-still-held",
+     "nothing-left-at-the-hold-stays",
+     "hold-let-go-by-another-said-for-every-move",
+     "guard-under-no-router",
+     "self-filled-note-asked-about",
+     "guard-not-told-the-question-stands",
+     "back-mid-save-asks-over-the-save",
+     "preview-hides-the-question-too",
+     "close-over-a-leaving-wait-forgets-it",
+     "save-and-leave-forgets-the-leaving",
+     "waiting-always-said-as-leaving",
+     "preview-question-offers-a-save-that-cannot-be-made",
+     "preview-lock-not-read",
+     "save-answer-in-closing-words"
+    ]
+   }
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "wide",
+     "tests": "wide.txt",
+     "workers": 4
+    }
+   ],
+   "faults": {
+    "against": "own.txt",
+    "workers": 4,
+    "names": [
+     "holds-the-planners-own-replace",
+     "does-not-ask",
+     "kept-editing-leaves-anyway",
+     "closed-sheet-keeps-the-move",
+     "answer-forgotten-with-the-hold",
+     "sheet-not-drawn-under-the-guard",
+     "save-in-flight-not-held",
+     "guard-told-the-question-always-stands",
+     "back-always-waits-for-a-save",
+     "hidden-sheet-takes-the-guard-away",
+     "escape-over-a-leaving-wait-relabels",
+     "question-not-told-of-the-leaving",
+     "leaving-not-stored-with-the-question",
+     "focus-trap-kept-for-a-sheet-that-is-gone",
+     "save-heading-in-closing-words",
+     "closing-in-leaving-words"
+    ]
+   }
+  },
+  "3": {
+   "steps": [
+    {
+     "name": "repeat",
+     "tests": "red.txt",
+     "workers": 4,
+     "times": 20,
+     "busy": 4
+    }
+   ],
+   "faults": {
+    "against": "own.txt",
+    "workers": 4,
+    "names": [
+     "holds-a-change-of-view",
+     "goes-with-the-question-unanswered",
+     "goes-when-nothing-is-left-to-lose",
+     "hold-let-go-by-another-not-said",
+     "guard-under-any-router",
+     "guard-never-holds",
+     "closed-never-told",
+     "leaving-asked-as-closing",
+     "hold-let-go-never-turns-the-question-to-closing",
+     "leaving-never-kept",
+     "escape-not-heard-while-the-sheet-shows-under-a-preview",
+     "waiting-always-said-as-closing",
+     "closing-asked-as-leaving",
+     "escape-ignored-over-the-question-under-a-preview",
+     "no-save-heading-in-closing-words"
+    ]
+   }
+  },
+  "4": {
+   "steps": [
+    {
+     "name": "browser",
+     "run": "bash .checks-lab/install-browser.sh"
+    },
+    {
+     "name": "journeys-after",
+     "run": "bash .checks-lab/with-dev-server.sh after 'QOL_SOFTWARE=1 node .checks-lab/event-details-back.mjs --base http://127.0.0.1:5199 --device lap-1366 --label after-lap-1366 --out \"$LAB_OUT/event-details-back\" ; QOL_SOFTWARE=1 node .checks-lab/event-details-back.mjs --base http://127.0.0.1:5199 --device phone --label after-phone --out \"$LAB_OUT/event-details-back\" ; QOL_SOFTWARE=1 node .checks-lab/event-details-back.mjs --base http://127.0.0.1:5199 --device phone-320 --label after-phone-320 --out \"$LAB_OUT/event-details-back\"'"
+    },
+    {
+     "name": "journeys-before",
+     "old": {
+      "commit": "e8c6dd0034667c223b6c082529c3b3bff99a0986",
+      "paths": [
+       "packages/web/src/components/editor/EventDetailsCloseQuestion.tsx",
+       "packages/web/src/components/editor/EventDetailsPanel.tsx"
+      ]
+     },
+     "run": "bash .checks-lab/with-dev-server.sh before 'QOL_SOFTWARE=1 node .checks-lab/event-details-back.mjs --base http://127.0.0.1:5199 --device lap-1366 --label before-lap-1366 --out \"$LAB_OUT/event-details-back\" ; QOL_SOFTWARE=1 node .checks-lab/event-details-back.mjs --base http://127.0.0.1:5199 --device phone --label before-phone --out \"$LAB_OUT/event-details-back\"'"
+    }
+   ]
+  }
+ }
+}

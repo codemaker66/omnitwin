@@ -1,0 +1,3 @@
+src/components/editor/__tests__/EventDetailsPanel.leaving.test.tsx
+src/components/editor/__tests__/EventDetailsPanel.closing.test.tsx
+src/components/editor/__tests__/EventDetailsPanel.remember.test.tsx
