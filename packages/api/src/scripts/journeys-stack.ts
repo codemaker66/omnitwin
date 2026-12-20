@@ -33,7 +33,9 @@ import {
 //   5. a stand-in mail provider on this machine, which keeps what it is sent
 //      and sends nothing, and which also hands the journeys the seed's
 //      manifest;
-//   6. the API, in test mode, listening on this machine only.
+//   6. the API, in test mode, listening on this machine only. The stack says
+//      it is ready only once the API's own readiness check answers that its
+//      database is reached and migrated, and says why when it does not.
 //
 // --check then reads each seeded record back through the routes the journeys
 // end on, as the people they sign in as, and does the server's half of the two
@@ -148,6 +150,32 @@ function startControl(manifest: JourneysManifest): Promise<Control> {
   });
 }
 
+/** How long the API has, once it listens, to answer that it is ready. */
+const READY_WITHIN_MS = 60_000;
+
+/**
+ * Asks the API's own readiness check until it answers 200: its database
+ * reached and every migration of this checkout applied. Each answer that is
+ * not yet ready is said in the API's own words. Returns null once ready, or
+ * the last answer if it never was.
+ */
+async function untilReady(): Promise<string | null> {
+  const deadline = Date.now() + READY_WITHIN_MS;
+  for (;;) {
+    let said: string;
+    try {
+      const response = await fetch(`${JOURNEYS_API_ORIGIN}/health/ready`);
+      if (response.status === 200) return null;
+      said = `${String(response.status)} ${(await response.text()).slice(0, 300)}`;
+    } catch (error) {
+      said = error instanceof Error ? error.message : "no answer";
+    }
+    say(`  The API is not ready yet: ${said}`);
+    if (Date.now() >= deadline) return said;
+    await new Promise<void>((waited) => { setTimeout(waited, 1_000); });
+  }
+}
+
 // --- The stack's own check -------------------------------------------------
 
 interface Answer { readonly status: number; readonly body: unknown }
@@ -202,7 +230,8 @@ async function checkStack(manifest: JourneysManifest, control: Control): Promise
   const around = (startsAt: string, endsAt: string): { readonly from: string; readonly to: string } =>
     ({ from: new Date(Date.parse(startsAt) - 12 * 3_600_000).toISOString(), to: new Date(Date.parse(endsAt) + 12 * 3_600_000).toISOString() });
 
-  hold("the API answers that it can reach its database", (await ask(null, "GET", "/health/ready")).status === 200);
+  const health = await ask(null, "GET", "/health/ready");
+  hold("the API answers that its database is reached and migrated", health.status === 200, health);
   hold("a request with no identity is refused", (await ask(null, "GET", calendar("2031-06-13T23:00:00.000Z", "2031-06-14T23:00:00.000Z"))).status === 401);
 
   // Job 3: one day across the rooms, as the venue's admin reads it back and as sales asks it.
@@ -305,6 +334,11 @@ export async function runJourneysStack(argv: readonly string[]): Promise<number>
   } catch (error) {
     await stop();
     throw error;
+  }
+  const notReady = await untilReady();
+  if (notReady !== null) {
+    await stop();
+    throw new Error(`The journeys' API did not answer that it is ready within ${String(READY_WITHIN_MS / 1000)} s: ${notReady}`);
   }
   control.ready = true;
   say(`The journeys' stack is ready on this machine: API ${JOURNEYS_API_ORIGIN}, mail stand-in and manifest ${JOURNEYS_CONTROL_ORIGIN}, for the web app at ${JOURNEYS_WEB_ORIGIN}.`);
