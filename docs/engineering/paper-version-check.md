@@ -15,9 +15,15 @@ upgrade brief (`final__judge.json`,
   sheet is usually issued days before the morning it is printed. One function
   writes it: `describeSheetCopy` in `packages/types/src/sheet-paper-check.ts`.
 - QR code: an approved copy encodes `/sheet-check?s=<snapshot id>&v=<version>&h=<16 hex of the source hash>&p=<printed minute>`;
-  a draft copy encodes `/sheet-check?c=<configuration id>&p=…`. The PDF adds
+  a draft copy encodes `/sheet-check?c=<working-copy handle>&p=…`. The PDF adds
   its own printed minute; the browser print's QR comes from the payload
   (`paperCheck.qr`, a module matrix) and carries no printed minute.
+- A draft copy never carries the configuration id: a guest's preview layout is
+  read and saved by whoever holds its id, and paper leaves the building. The
+  handle is a one-way SHA-256 digest of the id, shaped as a version-8 UUID
+  (`workingCopyHandle` in `services/sheet-paper-check.ts`); only the check
+  resolves it, by working out each layout's handle in PostgreSQL. Draft copies
+  printed before the handle carry `c=<configuration id>` and are still answered.
 - On the PDF the line sits in the header under the event's name, as
   `Approved by <name> · v7, issued 16 Oct 14:02, printed 17 Oct 06:02` (a draft
   reads `Draft, printed 17 Oct 06:02 · not yet approved. Check with the duty
