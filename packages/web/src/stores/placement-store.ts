@@ -71,19 +71,6 @@ import { doorsBlockedBy } from "../lib/keep-doors-clear.js";
 import type { LayoutRect } from "../lib/auto-layout.js";
 import { useDoorClearSpaceStore } from "./door-clear-space-store.js";
 import { piecesLabel } from "../lib/pieces-label.js";
-import { keepInRoom, roomEdgeOf, type RoomEdge, type RoomMove } from "../lib/room-edge.js";
-import { useEditorStore } from "./editor-store.js";
-
-/**
- * The open room's edge (lib/room-edge): the floor the room store holds, and
- * the outline the open space's saves are judged on.
- */
-export function currentRoomEdge(): RoomEdge {
-  return roomEdgeOf(useRoomDimensionsStore.getState().dimensions, useEditorStore.getState().space?.floorPlanOutline ?? null);
-}
-
-/** No move, nothing held: a move that cannot be made now (the layout held still, nothing chosen). */
-const NO_MOVE: RoomMove = { dx: 0, dz: 0, held: false };
 
 // ---------------------------------------------------------------------------
 // Placement store — manages placed furniture and ghost state. Undo/redo for
@@ -251,15 +238,6 @@ export interface PlacementState {
   readonly moveGroup: (itemId: string, dx: number, dz: number) => void;
   /** Move a set of items by a uniform delta (no per-item snapping). Recomputes surface height. */
   readonly moveItemsByDelta: (ids: ReadonlySet<string>, dx: number, dz: number) => void;
-  /**
-   * A person's move of a set of items by a uniform delta, held to the room's
-   * edge (lib/room-edge keepInRoom): the delta nearest the one asked for at
-   * which every piece is still in the room, stopped at the edge and slid along
-   * it. The move made, or null when a piece already stands where a save
-   * would refuse it and this move does not bring every piece back, in which
-   * case nothing moves.
-   */
-  readonly moveItemsInRoom: (ids: ReadonlySet<string>, dx: number, dz: number) => RoomMove | null;
   /** Group selected items and any existing group members under a new shared groupId. */
   readonly groupItems: (ids: ReadonlySet<string>) => void;
   /** Ungroup selected item groups as whole sets (set groupId to null). */
@@ -1281,14 +1259,6 @@ export const usePlacementStore = create<PlacementState>()((set, get) => ({
         return { ...item, x: newX, z: newZ, y: surfaceY };
       }), ids),
     });
-  },
-
-  moveItemsInRoom: (ids: ReadonlySet<string>, dx: number, dz: number) => {
-    if (isLayoutTimelineMutationLocked() || ids.size === 0) return NO_MOVE;
-    const moving = get().placedItems.filter((item) => ids.has(item.id));
-    const move = keepInRoom(currentRoomEdge(), moving, dx, dz);
-    if (move !== null && (move.dx !== 0 || move.dz !== 0)) get().moveItemsByDelta(ids, move.dx, move.dz);
-    return move;
   },
 
   groupItems: (ids: ReadonlySet<string>) => {

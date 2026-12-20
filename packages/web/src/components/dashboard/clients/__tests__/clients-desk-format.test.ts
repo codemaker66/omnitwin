@@ -80,7 +80,7 @@ describe("a contact's timeline", () => {
 });
 
 describe("a contact's lifetime", () => {
-  function profile(deals: { stage: string; value: number; currency?: string }[]): ContactProfile {
+  function profile(deals: { stage: string; value: number; currency?: string; won?: boolean }[]): ContactProfile {
     return {
       contact: {
         id: ID, venueId: "venue", name: "Ailsa Henderson", email: "ailsa@example.test", phone: null, roleLabel: null,
@@ -89,6 +89,7 @@ describe("a contact's lifetime", () => {
       deals: deals.map((deal, index) => ({
         id: `deal-${String(index)}`, title: `Deal ${String(index)}`, stage: deal.stage, preferredDate: null, guestCount: null,
         estimatedValueMinor: deal.value, currency: deal.currency ?? "GBP", updatedAt: "2026-01-02T00:00:00.000Z",
+        ...(deal.won === undefined ? {} : { won: deal.won }),
       })),
       proposals: [],
     };
@@ -101,6 +102,19 @@ describe("a contact's lifetime", () => {
         { value: "0", label: "proposals" },
         { value: "£12,500.00", label: "won" },
       ]);
+  });
+
+  it("keeps a won deal in the won figure once it is archived, and leaves out an archived deal that was not won", () => {
+    // The API says which deals were won, archived or not.
+    expect(contactFacts(profile([
+      { stage: "archived", value: 400_000, won: true },
+      { stage: "archived", value: 50_000, won: false },
+      { stage: "won", value: 100_000, won: true },
+    ]))[2]).toEqual({ value: "£5,000.00", label: "won" });
+    expect(contactFacts(profile([{ stage: "archived", value: 400_000, won: true }]))[2]).toEqual({ value: "£4,000.00", label: "won" });
+    // An API from before it says only the stage.
+    expect(contactFacts(profile([{ stage: "archived", value: 400_000 }, { stage: "won", value: 100_000 }]))[2])
+      .toEqual({ value: "£1,000.00", label: "won" });
   });
 
   it("says none yet rather than £0, and never adds two currencies together", () => {
