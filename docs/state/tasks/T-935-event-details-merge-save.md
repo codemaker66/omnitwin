@@ -22,24 +22,53 @@ venue's staff had saved meanwhile.
   person, the day-of contact or the duty lead, where the two name different people: neither's phone or email is put
   under the other's name.
 - A field changed on the sheet and elsewhere, to different values, is a collision, and nothing is saved. The sheet
-  keeps what was typed and says, in its footer, in the sheet's gold notice: "These event details were changed
-  elsewhere after you opened them, in Special instructions and Dietary. Your changes are not saved yet, and are still
-  here." (naming the sections that collided), with two choices. "Save mine instead" saves the person's values over the
-  collided values only, and every other change made elsewhere stays; while it saves, the button shows the shared
-  working indicator and reads "Saving…". "Discard mine and reload" opens the sheet again on what the layout holds. A
-  close asked for over a save that collides leaves the sheet open with the choice.
-- "Save mine instead" goes over what the person was told of, and nothing else. The refusal says which values collided
+  keeps what was typed and says, in its footer: "These details changed after you opened them, and what you typed is
+  safe but not saved." Under "Saved now" it shows what the layout holds in each field that collided, by the
+  field's own title and in the sheet's order, so nobody replaces words they have not seen. It does not say who made
+  the change: the API does not, and it may have been the same person in another tab.
+- The saved values are in the sheet's own words, never a key or JSON: text as it was written, long text cut to its
+  first lines with "Show all"; a contact or a duty lead on one line; each deadline and each door on a line, with its
+  times as the sheet's own time fields show them; a box as Yes or No; a Martyn's Law answer as Briefed, Not briefed or
+  Not checked; "Now empty" where the value was removed. A value this page cannot read says "Saved, but it can't be
+  shown here." Over a whole list, contact or section the notice adds "Either answer replaces the whole list. The two
+  are not combined.", and where the person's own is empty, that replacing clears what is there.
+- Two answers of equal weight. "Replace with mine" saves the person's values over the collided values only, and every
+  other change made elsewhere stays; while it saves, the button shows the shared working indicator and reads
+  "Saving…". "Use what is saved" sends nothing. It puts the saved values in those fields and leaves everything else the
+  person typed as it was, still to be saved, and the footer says so: "Now showing what is saved in Special
+  instructions. Your other changes are not saved yet." Where a saved value does not read, the second answer is "Reload
+  the sheet", which says that it drops everything typed.
+- While the choice stands it has the footer to itself. The sheet's Save is not offered, because it could only be refused
+  again, and Close asks one question in the notice's place: "Close without saving?", with "Keep editing", which goes
+  back to the notice, and "Discard changes". A field the person puts back to how it opened, or types the saved words
+  into, drops out of the notice; with none left the notice goes and Save is back.
+- The keyboard goes to the notice when the save is refused, which is how a screen reader comes to read it, once, and the
+  first field it is about scrolls into view above it. Somebody who has gone back to typing is left where they are, and
+  the same sentence is said by the footer's status line instead. Once answered, the keyboard goes to Save, or to Close
+  when nothing is left to save.
+- "Replace with mine" goes over what the person was told of, and nothing else. The refusal says which values collided
   and what the layout holds at each, and the sheet sends those back with the same save. The API writes the person's
   value there while the layout still holds what they were told. If it was changed again, or the person has since
-  changed another value that collides, the save is refused again and the notice names every section. The copy the sheet
+  changed another value that collides, the save is refused again, and the notice shows the newer values and begins
+  "These details changed again in the meantime". The copy the sheet
   opened with stays what the save is merged from until a save lands, so a save that fails leaves nothing behind it: a
   field put back to how it opened is nobody's change, and the colleague's value stays.
 - A save over a collision that fails for another reason keeps the notice and its choices. It waits for the day-of
-  contact's name, as Save does. Pressed while the sheet is asking whether to save before closing, it answers that
-  question. The notice goes once the person has put their own change back and nothing is unsaved.
+  contact's name, as Save does, and the button says so.
 - Once a save lands, the sheet shows what the layout now holds, a change made elsewhere to a field it left alone
-  included, so it never shows an older allergy note beside "Saved at". Anything typed while the save was on its way
-  stays as typed, and a close asked for over that save still closes.
+  included, so it does not show an older allergy note beside "Saved at". The exception is a sheet typed in while the
+  save was on its way: what was typed stays as typed, so the sheet keeps its own copy (see Open). A close asked for over
+  that save still closes. An answer that does not read as event details leaves the sheet as it is.
+- A save that ended with no answer (the connection dropped, or the sheet's fifteen seconds ran out) may be on the
+  layout all the same. Until that is known the footer says "Unsaved changes", Close asks first, and nothing is called
+  saved. Before the next save, "Save and close" included, the sheet reads the layout again. Each field that save
+  changed then goes by what the layout holds: the words sent if they are there, the opening ones if not. So words the
+  person has since taken back out are sent as their change and come off the layout. Where somebody has changed one of
+  those fields since, the sheet sends whichever of its two values it shows as the person's change, and the notice asks.
+  Nothing typed is touched by that read. If it fails, or what comes back does not read, nothing is sent and the footer
+  says: "Your last save had no answer, and the layout couldn't be read to check it. What you typed is still here and may
+  not be saved: check your connection, then save again." Found stored with nothing left to add, the save is called
+  saved, and recorded once in the planner's action log. A save the server answered with a refusal is not read again.
 - The write is a conditional update. It lands only while the layout still holds exactly the instructions the save was
   merged onto. If they changed in between (another sheet's save, the allergy note's retention date, a person's
   erasure), the save reads them again and merges again, up to four times. No migration and no new lock.
@@ -64,11 +93,21 @@ venue's staff had saved meanwhile.
   change would otherwise go on reverting colleagues' notes until it is reloaded. The cost, during a deploy: a page
   opened before it must be reloaded to save Event details, and if the API restarts before the new web build is live,
   Event details saves from every page are refused (nothing lost, the words kept) until it is.
-- The collision is told in the sheet's gold notice, not the red of a failure: nothing went wrong on the person's side.
+- The collision is told in the sheet's gold, not the red of a failure: nothing went wrong on the person's side.
+- Using what is saved no longer drops everything typed and loads the sheet again, because losing typing that did not
+  collide is a harm of its own. Each saved value goes into two copies: the draft, and the copy the sheet opened with,
+  which the next save is merged from. The two then agree in that field, so the next save changes nothing there,
+  whatever the layout holds by then, and cannot collide over it again. Everything else typed still differs from the
+  opening copy, and is saved as the person's change. It sends nothing by itself, so the person sees the saved words in
+  their fields, and can add to them, before saving the rest.
+- After a client uses the venue's allergy note in place of one filled in from memory, the "remember" box stands as it
+  would had the sheet opened on that note: unticked, so the venue's words are not remembered as the client's.
+- The notice cannot say who made the change, or when. The refusal carries neither, and saying either would need the API
+  to send it.
 - The refusal names the collided values rather than sending a new copy to save from. A copy that replaces the sheet's
   own opening copy turns the sheet's untouched text into a change as soon as that save does not land.
-- Over a list (phase deadlines, doors), "Save mine instead" puts the person's whole list in place of the stored one, an
-  entry a colleague added to it included. The notice names the section and not the entry.
+- Over a list (phase deadlines, doors), "Replace with mine" puts the person's whole list in place of the stored one, an
+  entry a colleague added to it included. The notice shows the stored list and says that the whole of it is replaced.
 - Rolling back: once this API is live the web is not rolled back past this change unless the API is rolled back first.
   The rule and its reason are in docs/operations/deploy-flow-current.md.
 - `metadata: null`, which clears every key, is unchanged. No page sends it.
@@ -90,9 +129,9 @@ On GitHub's hosted Linux runners, from instrument branches that are never merged
   as they were.
 - `event-instructions-merge.test.ts` (15 cases): the merge alone, with blocks both people added, two people in one
   contact, Martyn's Law readiness, and what a save over a collision may and may not replace.
-- `EventDetailsPanel.concurrent-save.test.tsx` (15 cases). 13 fail on the sheet as it was before; the 2 that pass there
-  hold that typing done during a save is kept and that a close asked for over a save still closes. They include a save
-  over a collision that fails, and one that collides again.
+- `EventDetailsPanel.concurrent-save.test.tsx` (15 cases at 2b4e74c4a). 13 fail on the sheet as it was before; the 2
+  that pass there are "opens again without a notice from before" and "closes when a save asked for on closing lands
+  with changes made elsewhere". They include a save over a collision that fails, and one that collides again.
 - The PostgreSQL file is on the list CI must run in full. `required-postgres-suites-check.test.ts` now fails for any
   test file that names a test database, skips without it, and is on no list; it failed until this one was added.
 - Every API test file that imports the route or sends it a PATCH, with the list's own (11 files, 239 cases), the platform
@@ -110,7 +149,7 @@ On GitHub's hosted Linux runners, from instrument branches that are never merged
 ## Open
 
 - Merge, deploy and a live check.
-- A save that was stored but never answered, typed on in the same field and saved again, is told "changed elsewhere",
-  though the change is the person's own. Nothing is lost; saving the same words again goes through.
-- A second collision in the same section shows the same words, so the press can look as if it did nothing.
+- "Saved at" can stand beside an older allergy note: a colleague changes the note while this person saves another
+  field, and this person types one letter while that save is on its way and then deletes it. The layout is right; the
+  sheet shows its own copy of the note until it is opened again.
 - The remember step's "Reopen the details to see it." can show when the sheet already shows the newer note.

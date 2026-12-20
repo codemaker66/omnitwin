@@ -141,6 +141,9 @@ describe("a long saved value (T-935)", () => {
     expect(firstFewLines("Word ".repeat(39).trim())).toBe("Word ".repeat(39).trim());
     expect(firstFewLines("One\nTwo\nThree\nFour")).toBe("One\nTwo\nThree\nFour");
     expect(firstFewLines("One\nTwo\nThree\nFour\nFive")).toBe("One\nTwo\nThree…");
+    // The line a cut falls in goes too, when only a word or two of it would be left.
+    expect(firstFewLines(`${"The board arrives by the side door. ".repeat(4).trim()}\nThe piper plays from the first landing as they come up.\nLast.`))
+      .toBe(`${"The board arrives by the side door. ".repeat(4).trim()} …`);
     // A cut never leaves half a character, nor nothing at all of one long word.
     expect(firstFewLines(`${"x".repeat(159)}${"\u{1F3F0}".repeat(40)}`)).toBe(`${"x".repeat(159)}…`);
   });

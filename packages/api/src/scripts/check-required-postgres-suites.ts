@@ -109,6 +109,7 @@ export const REQUIRED_POSTGRES_TEST_FILES = [
   "src/__tests__/contract-signatures-postgres.test.ts",
   "src/__tests__/deposits-postgres.test.ts",
   "src/__tests__/one-event-pain-points-postgres.test.ts",
+  "src/__tests__/proposal-archive-due-postgres.test.ts",
   "src/__tests__/stripe-test-mode-lock.test.ts",
   "src/__tests__/stripe-webhook-postgres.test.ts",
   // VENVIEWER_PRICING_GUARD_TEST_DATABASE_URL (venviewer_pricing_guard_test)

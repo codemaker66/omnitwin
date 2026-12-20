@@ -31,8 +31,8 @@
  },
  "stored-copy-not-shown": {
   "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
-  "from": "const held = saved ?? null;",
-  "to": "const held = null;"
+  "from": "standOn(saved ?? null);",
+  "to": "standOn(null);"
  },
  "typing-replaced-by-stored-copy": {
   "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
@@ -81,8 +81,8 @@
  },
  "notice-outlives-a-reopening": {
   "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
-  "from": "    setConflict(null);\n    setTaken(null);\n    setSavedAt(null);",
-  "to": "    setTaken(null);\n    setSavedAt(null);"
+  "from": "    setConflict(null);\n    setUnanswered(null);",
+  "to": "    setUnanswered(null);"
  },
  "base-moved-to-a-copy-never-shown": {
   "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
@@ -266,7 +266,7 @@
  },
  "keyboard-not-moved": {
   "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
-  "from": "    noticeRef.current?.focus({ preventScroll: true });\n",
+  "from": "    noticeRef.current?.focus();\n",
   "to": ""
  },
  "keyboard-taken-from-the-fields": {
@@ -298,6 +298,116 @@
   "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
   "from": "if (choseRef.current && !choosing && ",
   "to": "if (!choseRef.current && !choosing && "
+ },
+ "whole-value-not-focused": {
+  "file": "packages/web/src/components/editor/EventDetailsConflictNotice.tsx",
+  "from": "    row.focus({ preventScroll: true });\n",
+  "to": ""
+ },
+ "unanswered-not-kept": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "      if (saveMayBeStored(err)) setUnanswered(payload);\n",
+  "to": ""
+ },
+ "refusal-taken-as-unanswered": {
+  "file": "packages/web/src/lib/event-details-unanswered-save.ts",
+  "from": "return !(error instanceof ApiError) || error.status < 400 || error.status >= 500;",
+  "to": "return error !== ApiError;"
+ },
+ "gateway-taken-as-refusal": {
+  "file": "packages/web/src/lib/event-details-unanswered-save.ts",
+  "from": " || error.status >= 500;",
+  "to": ";"
+ },
+ "no-read-before-save": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "      if (unanswered !== null) {\n",
+  "to": "      if (unanswered !== null && configId === \"never\") {\n"
+ },
+ "unread-layout-saved-anyway": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "  } catch {\n    return null;\n  }\n}",
+  "to": "  } catch {\n    return { opened, stored: false, held: opened };\n  }\n}"
+ },
+ "unreadable-layout-saved-anyway": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "return held === null || checked === null ? null : { ...checked, held };",
+  "to": "return checked === null ? (held === null ? { opened, stored: false, held: opened } : null) : { ...checked, held };"
+ },
+ "read-not-saved-against": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "        before = checked.opened;\n",
+  "to": "        before = opened;\n"
+ },
+ "unanswered-called-saved": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "      || unanswered !== null);",
+  "to": ");"
+ },
+ "found-stored-not-called-saved": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "(memoryStep !== \"none\" || foundStored)",
+  "to": "(memoryStep !== \"none\")"
+ },
+ "found-stored-not-logged": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "payload: redactAllergyNote({ instructions: unanswered }),",
+  "to": "payload: redactAllergyNote({ instructions: opened }),"
+ },
+ "found-stored-not-shown": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "        if (!changed) standOn(checked.held);\n",
+  "to": ""
+ },
+ "unanswered-outlives-reopening": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "    setUnanswered(null);\n    setTaken(null);",
+  "to": "    setTaken(null);"
+ },
+ "read-takes-no-time-limit": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "checkUnansweredSave(inTime(getConfig(configId)),",
+  "to": "checkUnansweredSave(getConfig(configId),"
+ },
+ "unanswered-sections-not-looked-into": {
+  "file": "packages/web/src/lib/event-details-unanswered-save.ts",
+  "from": "if (isBlock(from) && isBlock(mine) && isBlock(now) && mine?.[\"name\"] === now?.[\"name\"]) {",
+  "to": "if (from === \"never\") {"
+ },
+ "unanswered-shown-value-ignored": {
+  "file": "packages/web/src/lib/event-details-unanswered-save.ts",
+  "from": "    return sameValue(shown, was) ? mine : was;",
+  "to": "    return was;"
+ },
+ "unanswered-stored-not-seen": {
+  "file": "packages/web/src/lib/event-details-unanswered-save.ts",
+  "from": "      stored = true;\n",
+  "to": ""
+ },
+ "unanswered-added-then-removed": {
+  "file": "packages/web/src/lib/event-details-unanswered-save.ts",
+  "from": ": was === null && isRecord(from) ? from : {};",
+  "to": ": {};"
+ },
+ "unanswered-added-block-kept-blank": {
+  "file": "packages/web/src/lib/event-details-unanswered-save.ts",
+  "from": "return was === null && sameValue(out, from) ? null : out;",
+  "to": "return out;"
+ },
+ "section-title-wrong": {
+  "file": "packages/web/src/lib/event-details-saved-values.ts",
+  "from": "  dayOfContact: \"Day-of contact\",",
+  "to": "  dayOfContact: \"Accessibility\","
+ },
+ "collision-put-on-another-sheet": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "      if (!stillThisSheet()) return;\n      if (saveMayBeStored(err))",
+  "to": "      if (!stillThisSheet() && refusal === null) return;\n      if (saveMayBeStored(err))"
+ },
+ "unreadable-answer-taken-as-empty": {
+  "file": "packages/web/src/lib/event-details-conflict.ts",
+  "from": "  if (!parsed.success) return null;\n  const saved = parsed.data?.instructions;",
+  "to": "  if (!parsed.success) return emptyEventInstructions();\n  const saved = parsed.data?.instructions;"
  },
  "keyboard-never-to-save": {
   "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",

@@ -217,11 +217,12 @@ export function sectionTitlesOf(fields: readonly SavedField[]): readonly string[
   return [...new Set(fields.map(({ title }) => title))];
 }
 
-// A long value is cut to its first lines, but not for the sake of a word or two.
+// A long value is cut to its first lines, but not for the sake of a word or two, nor to leave one on a line of its own.
 const LONG_TEXT = 200;
 const LONG_LINES = 4;
 const SHORT_TEXT = 160;
 const SHORT_LINES = 3;
+const WORD_OR_TWO = /\n[^\n]{0,24}$/u;
 
 /** The first few lines of a long value, ending in "…"; the whole of one that is not long. */
 export function firstFewLines(text: string): string {
@@ -229,7 +230,8 @@ export function firstFewLines(text: string): string {
   if (text.length <= LONG_TEXT && all.length <= LONG_LINES) return text;
   const first = all.slice(0, SHORT_LINES).join("\n");
   const cut = cutToLength(first, SHORT_TEXT);
-  return `${(cut === first ? first : cut.replace(/\s+\S*$/u, "")).trimEnd()}…`;
+  const kept = (cut === first ? first : cut.replace(/\s+\S*$/u, "").replace(WORD_OR_TWO, "")).trimEnd();
+  return /[.!?]$/u.test(kept) ? `${kept} …` : `${kept}…`;
 }
 
 // ---------------------------------------------------------------------------
@@ -238,12 +240,12 @@ export function firstFewLines(text: string): string {
 
 type Fields = Readonly<Record<string, unknown>>;
 
-function isRecord(value: unknown): value is Fields {
+export function isRecord(value: unknown): value is Fields {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 /** Equal as JSON values, whatever the order of an object's keys: an absent key and one holding undefined are the same. */
-function sameValue(a: unknown, b: unknown): boolean {
+export function sameValue(a: unknown, b: unknown): boolean {
   if (a === b) return true;
   if (Array.isArray(a)) return Array.isArray(b) && a.length === b.length && a.every((item, i) => sameValue(item, b[i]));
   if (!isRecord(a) || !isRecord(b)) return false;
@@ -251,7 +253,7 @@ function sameValue(a: unknown, b: unknown): boolean {
 }
 
 /** Each block that is null until it is added, as the API takes it to have opened when it was added on two sheets at once. */
-const AS_FIRST_ADDED: Fields = {
+export const AS_FIRST_ADDED: Fields = {
   dayOfContact: { name: "", role: "", phone: "", email: "" },
   accessibility: emptyAccessibilityRequirements(),
   dietary: emptyDietarySummary(),

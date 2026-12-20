@@ -1,4 +1,4 @@
-import { useId, useState, type ReactElement, type ReactNode, type RefObject } from "react";
+import { useId, useLayoutEffect, useRef, useState, type ReactElement, type ReactNode, type RefObject } from "react";
 import { ActivityIndicator } from "../shared/Activity.js";
 import { firstFewLines, type SavedField } from "../../lib/event-details-saved-values.js";
 import { GOLD, TEXT_SEC } from "../../constants/ui-palette.js";
@@ -59,12 +59,27 @@ function Answer({ name, effect, working = false, disabled, onClick }: {
   );
 }
 
-function SavedValue({ field, whole, onWhole }: { readonly field: SavedField; readonly whole: boolean; readonly onWhole: (whole: boolean) => void }): ReactElement {
+function SavedValue({ field, whole, onWhole, values }: {
+  readonly field: SavedField; readonly whole: boolean; readonly onWhole: (whole: boolean) => void; readonly values: RefObject<HTMLDivElement>;
+}): ReactElement {
+  const rowRef = useRef<HTMLDivElement>(null);
+  const wasWhole = useRef(whole);
+  // Shown whole, the value takes the keyboard and is read from its first line, its title at the top of what shows. Left on
+  // "Show less", at its foot, the keyboard would scroll the beginning out of sight.
+  useLayoutEffect(() => {
+    const opened = whole && !wasWhole.current;
+    wasWhole.current = whole;
+    const row = rowRef.current;
+    const box = values.current;
+    if (!opened || row === null || box === null) return;
+    box.scrollTop += row.getBoundingClientRect().top - box.getBoundingClientRect().top;
+    row.focus({ preventScroll: true });
+  }, [whole, values]);
   const short = firstFewLines(field.words);
   const name = field.label === null ? field.title : `${field.title}, ${field.label}`;
   const line = (words: ReactNode): ReactElement => <div style={{ fontSize: 12, lineHeight: 1.45, color: TEXT_SEC }}>{words}</div>;
   return (
-    <div style={{ display: "flex", flexWrap: "wrap", columnGap: 10, rowGap: 2, alignItems: "baseline" }}>
+    <div ref={rowRef} tabIndex={-1} style={{ display: "flex", flexWrap: "wrap", columnGap: 10, rowGap: 2, alignItems: "baseline", outlineOffset: 2 }}>
       <dt style={capitals}>
         <span style={{ fontWeight: 700, color: "#fff" }}>{field.title}</span>
         {field.label !== null && <span style={{ color: TEXT_SEC }}>{" "}{field.label}</span>}
@@ -94,33 +109,35 @@ export function EventDetailsConflictNotice({
   const wordsId = useId();
   const savedId = useId();
   const [whole, setWhole] = useState<readonly string[]>([]);
+  const valuesRef = useRef<HTMLDivElement>(null);
   return (
     <div
       ref={noticeRef} tabIndex={-1} role="group" aria-labelledby={wordsId}
       style={{
-        display: hidden ? "none" : "flex", flexDirection: "column", gap: 10,
+        display: hidden ? "none" : "flex", flexDirection: "column", gap: 10, flex: "0 1 auto", minHeight: 0,
         padding: 12, borderRadius: 6, background: "rgba(201, 138, 91,0.08)", border: "1px solid rgba(201, 138, 91,0.2)",
       }}
     >
-      <p id={wordsId} style={{ margin: 0, fontSize: 13, lineHeight: 1.45, fontWeight: 600, color: "#fff" }}>{words}</p>
-      <div>
-        <div id={savedId} style={{ fontSize: 12, color: GOLD, marginBottom: 4 }}>Saved now</div>
-        {/* A place for the keyboard to stop, so that it can scroll what does not fit. */}
+      <p id={wordsId} style={{ margin: 0, flexShrink: 0, fontSize: 13, lineHeight: 1.45, fontWeight: 600, color: "#fff" }}>{words}</p>
+      <div style={{ display: "flex", flexDirection: "column", flex: "0 1 auto", minHeight: 0 }}>
+        <div id={savedId} style={{ flexShrink: 0, fontSize: 12, color: GOLD, marginBottom: 4 }}>Saved now</div>
+        {/* It leaves the person's own words some of the sheet above it, and shrinks before anything else in the footer. A
+            place for the keyboard to stop, so that it can scroll what does not fit. */}
         <div
-          role="group" aria-labelledby={savedId} tabIndex={0}
-          style={{ overflowY: "auto", overscrollBehavior: "contain", maxHeight: whole.length > 0 ? "clamp(120px, 34dvh, 420px)" : "clamp(84px, 18dvh, 220px)" }}
+          ref={valuesRef} role="group" aria-labelledby={savedId} tabIndex={0}
+          style={{ flex: "0 1 auto", minHeight: 0, maxHeight: whole.length > 0 ? "max(34dvh, 120px)" : "max(18dvh, 84px)", overflowY: "auto", overscrollBehavior: "contain" }}
         >
           <dl style={{ margin: 0, display: "flex", flexDirection: "column", gap: 10 }}>
             {fields.map((field) => (
               <SavedValue
-                key={field.at} field={field} whole={whole.includes(field.at)}
+                key={field.at} field={field} whole={whole.includes(field.at)} values={valuesRef}
                 onWhole={(open) => { setWhole((held) => open ? [...held, field.at] : held.filter((at) => at !== field.at)); }}
               />
             ))}
           </dl>
         </div>
       </div>
-      <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+      <div style={{ flexShrink: 0, display: "flex", flexWrap: "wrap", gap: 8 }}>
         <Answer
           name={saving ? "Saving…" : "Replace with mine"} effect={replaceWaitsFor ?? "Saves yours over what is shown."}
           working={saving} disabled={!canReplace} onClick={onReplace}

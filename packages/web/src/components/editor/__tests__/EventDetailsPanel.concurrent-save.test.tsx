@@ -71,7 +71,7 @@ const sent = (n: number): { readonly mine: EventInstructions | undefined; readon
   return { mine: body?.instructions, base: options?.instructionsBase, over: options?.instructionsToReplace };
 };
 
-const NOTICE = "These details changed after you opened them, and what you typed is safe but not saved yet.";
+const NOTICE = "These details changed after you opened them, and what you typed is safe but not saved.";
 const BOTH: readonly Collision[] = [...THEIRS, { at: "dietary.otherAllergies", stored: "Two guests: sesame, severe." }];
 
 beforeEach(() => {
@@ -318,6 +318,37 @@ describe("Event details saved while it was changed elsewhere (T-935)", () => {
     fireEvent.click(within(within(footer()).getByRole("alertdialog")).getByRole("button", { name: "Save and close" }));
 
     await waitFor(() => { expect(onClose).toHaveBeenCalledTimes(1); });
+  });
+
+  it("leaves the sheet as it is when the save's answer does not read as event details", async () => {
+    patchMock.mockResolvedValueOnce({ id: "cfg-evt", metadata: { instructions: { ...OPENED, specialInstructions: 5 } } });
+    const text = await openAndType();
+    fireEvent.click(within(footer()).getByRole("button", { name: "Save" }));
+
+    await within(footer()).findByText(/^Saved at /u);
+    expect(text).toHaveProperty("value", "Piper arrives at 18:40");
+    expect(screen.getByLabelText("Other allergies / notes")).toHaveProperty("value", "One guest: shellfish.");
+    expect(within(footer()).queryByText("Unsaved changes")).toBeNull();
+  });
+
+  it("puts a collision that comes back late on the sheet it was saved from, and not on the one filled afresh since", async () => {
+    let refuse: () => void = () => undefined;
+    patchMock.mockImplementationOnce(() => new Promise<object>((_resolve, reject) => { refuse = () => { reject(collision(["specialInstructions"])); }; }));
+    const sheet = render(<EventDetailsPanel open onClose={() => undefined} />);
+    fireEvent.change(await screen.findByDisplayValue("Old text"), { target: { value: "Piper arrives at 18:40" } });
+    fireEvent.click(within(footer()).getByRole("button", { name: "Save" }));
+    await waitFor(() => { expect(patchMock).toHaveBeenCalledTimes(1); });
+    // Put away by the planner and shown again, the sheet reads the layout afresh, and the person types in the same field.
+    sheet.rerender(<EventDetailsPanel open={false} onClose={() => undefined} />);
+    sheet.rerender(<EventDetailsPanel open onClose={() => undefined} />);
+    const text = await screen.findByDisplayValue("Old text");
+    fireEvent.change(text, { target: { value: "Speeches at 20:00" } });
+
+    await act(async () => { refuse(); await Promise.resolve(); });
+
+    await waitFor(() => { expect(within(footer()).getByRole("button", { name: "Save" })).toHaveProperty("disabled", false); });
+    expect(queryNotice()).toBeNull();
+    expect(text).toHaveProperty("value", "Speeches at 20:00");
   });
 
   it("does not remember a note the save left as it was stored, when the layout now holds another", async () => {

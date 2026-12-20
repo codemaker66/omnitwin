@@ -27,8 +27,10 @@ src/__tests__/pricing-dead-end.test.tsx
 src/__tests__/replace-notes-undo.test.tsx
 src/__tests__/save-error-toast-timeline.test.tsx
 src/__tests__/save-send-panel.test.ts
+src/__tests__/send-after-a-clash.test.tsx
 src/__tests__/sspp-performance-budget.test.ts
 src/__tests__/timeline-preview-action-isolation.test.tsx
+src/components/__tests__/CameraReferenceComposer.test.tsx
 src/components/__tests__/SelectionSystem.history.test.tsx
 src/components/__tests__/SelectionSystem.touch.test.tsx
 src/components/auth/__tests__/GuardedPagePreload.test.tsx
@@ -44,8 +46,10 @@ src/components/editor/__tests__/EventDetailsPanel.load-failure.test.tsx
 src/components/editor/__tests__/EventDetailsPanel.protected-premises.test.tsx
 src/components/editor/__tests__/EventDetailsPanel.remember.test.tsx
 src/components/editor/__tests__/EventDetailsPanel.test.ts
+src/components/editor/__tests__/EventDetailsPanel.unanswered-save.test.tsx
 src/components/editor/__tests__/EventDetailsPanel.whole-characters.test.tsx
 src/components/editor/__tests__/GuestEnquiryModal.test.tsx
+src/components/editor/__tests__/ObjectNotePanel.leaving.test.tsx
 src/components/editor/__tests__/ObjectNotePanel.test.tsx
 src/components/editor/__tests__/VerticalToolbox.test.tsx
 src/components/editor/__tests__/restored-work-autosave.test.tsx
@@ -56,6 +60,7 @@ src/components/meshes/crafted/__tests__/crafted-turn.test.ts
 src/components/planner-chrome/__tests__/placement-line.test.tsx
 src/components/planner-chrome/__tests__/slate-refused-clear.test.tsx
 src/lib/__tests__/event-details-saved-values.test.ts
+src/lib/__tests__/event-details-unanswered-save.test.ts
 src/lib/__tests__/event-linked-layouts.test.ts
 src/lib/__tests__/home-route-preload-plugin.test.ts
 src/lib/guest-list/__tests__/no-names-leave.test.ts
