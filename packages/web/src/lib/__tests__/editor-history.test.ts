@@ -603,6 +603,26 @@ describe("healing on re-insertion", () => {
     const undoneAgain = performUndo(redone.history, redone.objects, ids)!;
     expect(undoneAgain.objects).toEqual([]);
   });
+
+  /** One step from a row as it was to a copy of it under a local id, which a save then answered with the row's id. */
+  function oneIdOnBothSides(): EditorHistory<Obj> {
+    const history = recordChange(emptyHistory<Obj>(), change([obj("srv-1", { x: 0 })], [obj("local-a", { x: 5 })], { label: "Restore" }));
+    return remapHistoryIds(history, new Map([["local-a", "srv-1"]]));
+  }
+
+  it("takes the row off and brings back its healed copy when undoing an entry that names one id on both sides", () => {
+    const undone = performUndo(oneIdOnBothSides(), [obj("srv-1", { x: 5 })], sequentialIds())!;
+    expect(undone.objects).toEqual([obj("local-h1", { x: 0 })]);
+  });
+
+  it("takes the row off and brings back its healed copy when redoing an entry that names one id on both sides", () => {
+    const ids = sequentialIds();
+    const stored: HistoryIdAdapter = { ...ids, isStored: () => true };
+    const undone = performUndo(oneIdOnBothSides(), [obj("srv-1", { x: 5 })], stored)!;
+    expect(undone.objects).toEqual([obj("srv-1", { x: 0 })]);
+    const redone = performRedo(undone.history, undone.objects, ids)!;
+    expect(redone.objects).toEqual([obj("local-h1", { x: 5 })]);
+  });
 });
 
 // ---------------------------------------------------------------------------
