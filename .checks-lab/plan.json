@@ -13,7 +13,7 @@
      "pkg": "api",
      "workers": 1,
      "old": {
-      "commit": "eb49e913889f8d4b1e34540b22a5a287226099c3",
+      "commit": "b500e6783264e5d8c8be2b331acd854b01232bb7",
       "paths": [
        "packages/api/src/index.ts",
        "packages/api/src/routes/layouts.ts"
@@ -24,6 +24,12 @@
     {
      "name": "api-new",
      "tests": "api-new.txt",
+     "pkg": "api",
+     "workers": 1
+    },
+    {
+     "name": "api-postgres-a",
+     "tests": "api-postgres-a.txt",
      "pkg": "api",
      "workers": 1
     }
@@ -65,7 +71,7 @@
      "tests": "types-redaction.txt",
      "pkg": "types",
      "old": {
-      "commit": "eb49e913889f8d4b1e34540b22a5a287226099c3",
+      "commit": "b500e6783264e5d8c8be2b331acd854b01232bb7",
       "paths": [
        "packages/types/src/capability-paths.ts"
       ]
@@ -97,6 +103,12 @@
      "name": "web-typecheck",
      "dir": "packages/web",
      "run": "node --max-old-space-size=8192 ./node_modules/typescript/bin/tsc --noEmit"
+    },
+    {
+     "name": "api-postgres-b",
+     "tests": "api-postgres-b.txt",
+     "pkg": "api",
+     "workers": 1
     }
    ],
    "faults": {

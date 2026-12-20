@@ -251,11 +251,12 @@ describe.skipIf(target === undefined)("opening a plan with one read, on the migr
   interface NewPlan {
     readonly rows?: readonly PlanRow[]; readonly ownerId?: string | null; readonly preview?: boolean; readonly name?: string;
     readonly review?: ConfigurationReviewStatus; readonly spaceId?: string; readonly deleted?: boolean; readonly guestCount?: number;
+    readonly code?: string;
   }
 
   async function insertPlan(plan: NewPlan): Promise<{ id: string; code: string; savedAt: string }> {
     const id = randomUUID();
-    const code = nextCode();
+    const code = plan.code ?? nextCode();
     const savedAt = new Date(NOON - 3 * MINUTE_MS);
     await db.insert(schema.configurations).values({
       id, shortCode: code, venueId, spaceId: plan.spaceId ?? hallId, userId: plan.ownerId ?? null, name: plan.name ?? "TEST ONLY plan",
@@ -499,6 +500,23 @@ describe.skipIf(target === undefined)("opening a plan with one read, on the migr
       expect((await open(id, { ...headersFor({ user: STRANGER }), ...maker })).status).toBe(403);
     });
 
+    it("takes a person who is two things to a plan as the first that fits, and holds each to that", async () => {
+      const both = { ...STAFF, platformRole: "admin" } as const;
+      const cases: readonly (readonly [string, TestUser, PlanReader, PlanViewReason])[] = [
+        ["staff of the venue, whose own plan it is", STAFF, "venue", "sent"],
+        ["staff of the venue and a platform administrator", both, "venue", "saving-not-open"],
+        ["a platform administrator, whose own plan it is", PLATFORM, "platform", "saving-not-open"],
+        // Elsewhere an admin, here the plan's owner: the venue's review holds them.
+        ["another venue's admin, whose own plan it is", OTHER_ADMIN, "owner", "sent"],
+      ];
+      for (const [who, owner, as, viewReason] of cases) {
+        const { id } = await insertPlan({ ownerId: owner.id, review: "submitted" });
+        const { access, review } = envelopeOf(await open(id, headersFor({ user: owner, secret: SECRET })));
+        expect({ who, as: access.as, viewReason: access.viewReason, withdraw: access.can.withdraw, note: review.note })
+          .toEqual({ who, as, viewReason, withdraw: await mayWithdrawToday(id, { user: owner }), note: REVIEW_NOTE });
+      }
+    });
+
     it("opens a plan whose room has since been taken out of use", async () => {
       const { id } = await insertPlan({ ownerId: OWNER.id, spaceId: closedRoomId });
       expect(envelopeOf(await open(id, headersFor({ user: OWNER })))).toMatchObject({
@@ -537,6 +555,13 @@ describe.skipIf(target === undefined)("opening a plan with one read, on the migr
         expect(found.json<{ configId: string }>().configId).toBe(id);
         expect(envelopeOf(await open(code, headersFor({ user: ADMIN }))).plan.id).toBe(id);
       }
+    });
+
+    it("is the live plan's, where a deleted plan once had the same code", async () => {
+      const old = await insertPlan({ preview: true, deleted: true });
+      const live = await insertPlan({ preview: true, code: old.code });
+      expect(envelopeOf(await open(old.code)).plan.id).toBe(live.id);
+      expect((await open(old.id)).status).toBe(404);
     });
 
     it("is never answered with the plan as it stands when a frozen version was asked for", async () => {
