@@ -1,5 +1,8 @@
 import {
+  addRotaDays,
   bookingHoldsPhase,
+  rotaInstant,
+  rotaLocalDate,
   type BookingKind,
   type BookingSpan,
   type CalendarBookingEntry,
@@ -7,7 +10,7 @@ import {
   type CalendarResponse,
   type RoomDaySpan,
 } from "@omnitwin/types";
-import { boardRange, snapMs, type BoardRange } from "../../../pages/diary/lib/board-time.js";
+import { boardRange, formatInlineDay, formatWallTime, snapMs, type BoardRange } from "../../../pages/diary/lib/board-time.js";
 import { RIBBON_COPY } from "./when-ribbon-copy.js";
 import {
   resolveTurnaroundGuideline,
@@ -84,11 +87,28 @@ export interface RibbonDay {
   /** The event's other live bookings, in every room: a phase one of them
    *  holds is that booking's, never written from this one. */
   readonly otherBookings: readonly BookingSpan[];
+  /** The room's other live bookings in the whole read, in order of start, not
+   *  only those on the bar's own day: an evening that runs past midnight is
+   *  judged by the next morning's, and a bar pulled back over midnight by the
+   *  evening before's. The shell draws those that stand on its strip. */
   readonly ghosts: readonly RibbonGhost[];
   readonly buffers: readonly RibbonBuffer[];
   /** False when the server did not send turnaround rules (older API) — the
    *  ribbon then draws no buffers rather than guessing. */
   readonly guidelinesAvailable: boolean;
+  /** The hours after the bar's own that could not be read (the client's next
+   *  venue day), or null when all that was asked for was. */
+  readonly unread: RibbonUnread | null;
+}
+
+/** Hours of the room the ribbon could not read: nothing in them is shown or
+ *  judged as free. */
+export interface RibbonUnread {
+  /** A window that ends after this may meet a booking in those hours, or the
+   *  turnaround before one. */
+  readonly afterMs: number;
+  /** The sentence that says so. */
+  readonly text: string;
 }
 
 function isBookingEntry(entry: CalendarResponse["entries"][number]): entry is CalendarBookingEntry {
@@ -155,17 +175,22 @@ function toSlot(
   };
 }
 
-/** One calendar response + the plan's eventId → the ribbon's whole world,
- *  or null when no active booking carries that eventId (the honest
- *  "not in the Diary yet" state). The bar keeps the booking it shows: the
- *  booking `keep` names while it is live on this event, else the event's first
- *  live booking. */
-export function buildRibbonDay(response: CalendarResponse, eventId: string, keep: string | null = null): RibbonDay | null {
+/** One calendar response + the plan's eventId and room → the ribbon's whole
+ *  world, or null when no active booking of that event stands in that room
+ *  (the honest "not in the Diary yet" state, or "booked in another room" when
+ *  eventBookedInOtherRoom says so). A plan is laid out in one room, and the
+ *  bar is that room's booking only: an event's booking in another room, even
+ *  one that starts first, is never on it, so a move made on one room's plan
+ *  never lands on another room's booking. The bar keeps the booking it shows:
+ *  the booking `keep` names while it is live on this event in this room, else
+ *  the event's first live booking in this room. */
+export function buildRibbonDay(response: CalendarResponse, eventId: string, roomId: string, keep: string | null = null): RibbonDay | null {
   const bookingsInResponse = response.entries.filter(isBookingEntry);
   const phases = response.entries.filter(isPhaseEntry);
 
   const live = bookingsInResponse.filter((entry) => entry.eventId === eventId && entry.status === "active");
-  const selfEntry = live.find((entry) => entry.id === keep) ?? live[0];
+  const here = live.filter((entry) => entry.spaceId === roomId);
+  const selfEntry = here.find((entry) => entry.id === keep) ?? here[0];
   if (selfEntry === undefined) return null;
 
   const self = toSlot(selfEntry, phases);
@@ -188,7 +213,6 @@ export function buildRibbonDay(response: CalendarResponse, eventId: string, keep
         entry.kind === "ink" ? (selfIsInk ? "hard" : "warning") : "none";
       return { ...slot, exclusion };
     })
-    .filter((ghost) => overlapsHalfOpen(ghost.occStartMs, ghost.occEndMs, range.fromMs, range.toMs))
     .sort((a, b) => a.occStartMs - b.occStartMs || (a.id < b.id ? -1 : 1));
 
   // Buffers only where the engine would measure a changeover: ink self,
@@ -233,6 +257,50 @@ export function buildRibbonDay(response: CalendarResponse, eventId: string, keep
     ghosts,
     buffers,
     guidelinesAvailable,
+    unread: null,
+  };
+}
+
+/** Whether the event holds a live booking in a room other than the plan's:
+ *  with none in the plan's own room, the ribbon then says the event is booked
+ *  in another room rather than that it is not in the Diary. */
+export function eventBookedInOtherRoom(response: CalendarResponse, eventId: string, roomId: string): boolean {
+  return response.entries.some((entry) => isBookingEntry(entry)
+    && entry.eventId === eventId && entry.status === "active" && entry.spaceId !== roomId);
+}
+
+// --- how far the strip runs ------------------------------------------------
+
+/** Where the venue's day ends on its own clock, 04:00, as the API counts it. */
+const NIGHT_END_MINUTE = 4 * 60;
+
+/** The stretch of time the strip shows: the day the bar starts on, and on to
+ *  04:00 the next morning, where the venue's day ends, when the bar passes
+ *  midnight or something in the room (a booking, or the set-up before one)
+ *  begins between midnight and 04:00, so a person sees it before pulling the
+ *  bar into it. Never further: a bar that ends later is cut there, and judged
+ *  whole. A neighbour that began the same evening does not stretch the strip
+ *  by itself. On every other day it is the day, unchanged. */
+export function ribbonStrip(day: RibbonDay, barEndMs: number, timeZone: string): BoardRange {
+  const midnightMs = day.range.toMs;
+  const nextDate = addRotaDays(rotaLocalDate(day.range.fromMs + 12 * 60 * MINUTE_MS, timeZone), 1);
+  const nightEndMs = rotaInstant(nextDate, NIGHT_END_MINUTE, timeZone);
+  const inSmallHours = (ms: number): boolean => ms >= midnightMs && ms < nightEndMs;
+  const runsOn = barEndMs > midnightMs
+    || day.ghosts.some((ghost) => inSmallHours(ghost.startMs) || inSmallHours(ghost.occStartMs));
+  return runsOn ? { ...day.range, toMs: nightEndMs } : day.range;
+}
+
+/** What of the room's other bookings the strip shows: those that stand on it,
+ *  and their turnaround where it does. A gap whose booking is not on the strip
+ *  is not hatched (an ordinary morning after a party that ended at midnight
+ *  looks as it did); a bar put in one is still told of it. */
+export function ribbonDrawn(day: RibbonDay, strip: BoardRange): Pick<RibbonDay, "ghosts" | "buffers"> {
+  const ghosts = day.ghosts.filter((ghost) => overlapsHalfOpen(ghost.occStartMs, ghost.occEndMs, strip.fromMs, strip.toMs));
+  const drawn = new Set(ghosts.map((ghost) => ghost.id));
+  return {
+    ghosts,
+    buffers: day.buffers.filter((buffer) => drawn.has(buffer.ghostId) && overlapsHalfOpen(buffer.startMs, buffer.endMs, strip.fromMs, strip.toMs)),
   };
 }
 
@@ -249,10 +317,14 @@ export interface RibbonDrag {
   /** Signed ms the pointer pushed past a hard clamp — the rubber-band's
    *  input. Zero when nothing clamped. */
   readonly overshootMs: number;
+  /** The confirmed booking a whole move stopped at, or null when it did not. */
+  readonly wallTitle: string | null;
   /** The first guideline buffer the proposal sits inside, if any. */
   readonly bufferHit: RibbonBuffer | null;
   /** For a pencil self: the title of the ink it would land under. */
   readonly coveredInkTitle: string | null;
+  /** The proposal runs into hours of the room that could not be read. */
+  readonly intoUnread: boolean;
 }
 
 export function beginRibbonDrag(mode: RibbonDragMode, self: RibbonSlot): RibbonDrag {
@@ -263,39 +335,52 @@ export function beginRibbonDrag(mode: RibbonDragMode, self: RibbonSlot): RibbonD
     proposedStartMs: self.startMs,
     proposedEndMs: self.endMs,
     overshootMs: 0,
+    wallTitle: null,
     bufferHit: null,
     coveredInkTitle: null,
+    intoUnread: false,
   };
 }
 
-function hardSpans(day: RibbonDay): readonly { startMs: number; endMs: number }[] {
+interface HardSpan {
+  readonly title: string;
+  readonly startMs: number;
+  readonly endMs: number;
+}
+
+function hardSpans(day: RibbonDay): readonly HardSpan[] {
   return day.ghosts
     .filter((ghost) => ghost.exclusion === "hard")
-    .map((ghost) => ({ startMs: ghost.occStartMs, endMs: ghost.occEndMs }));
+    .map((ghost) => ({ title: ghost.title, startMs: ghost.occStartMs, endMs: ghost.occEndMs }));
 }
 
 /** Slide a proposed span back toward its origin until it clears every hard
- *  span (touching edges are legal — half-open). Few ghosts, so a small
- *  fixed-point loop is plenty; if the origin itself is somehow inside a
- *  hard span (data raced under us), fall back to the origin unchanged. */
+ *  span (touching edges are legal — half-open), and say which one it came to
+ *  rest against. Every pass clears one span for good (the slide only ever goes
+ *  one way), so as many passes as there are spans, and one to find it clear,
+ *  always settle it; if the origin itself is somehow inside a hard span (data
+ *  raced under us, or a neighbour's set-up), fall back to the origin
+ *  unchanged. */
 function clampMove(
   originStartMs: number,
   durationMs: number,
   proposedStartMs: number,
-  blocks: readonly { startMs: number; endMs: number }[],
-): number {
+  blocks: readonly HardSpan[],
+): { readonly startMs: number; readonly wallTitle: string | null } {
   const movingRight = proposedStartMs > originStartMs;
   let start = proposedStartMs;
-  for (let iteration = 0; iteration < 8; iteration += 1) {
+  let wallTitle: string | null = null;
+  for (let pass = 0; pass <= blocks.length; pass += 1) {
     const violating = blocks.find((block) =>
       overlapsHalfOpen(start, start + durationMs, block.startMs, block.endMs),
     );
-    if (violating === undefined) return start;
+    if (violating === undefined) return { startMs: start, wallTitle };
+    wallTitle = violating.title;
     start = movingRight ? violating.startMs - durationMs : violating.endMs;
     // A clamp can never push past the origin — the origin position was legal.
-    if (movingRight ? start < originStartMs : start > originStartMs) return originStartMs;
+    if (movingRight ? start < originStartMs : start > originStartMs) break;
   }
-  return originStartMs;
+  return { startMs: originStartMs, wallTitle };
 }
 
 export function moveRibbonDrag(
@@ -311,18 +396,24 @@ export function moveRibbonDrag(
   let proposedStartMs = drag.originStartMs;
   let proposedEndMs = drag.originEndMs;
   let overshootMs = 0;
+  let wallTitle: string | null = null;
 
+  // An edge pulled meets only what it can clear: a neighbour that already runs
+  // in over the bar's other edge (its set-up or clear-down) is no wall to this
+  // one, which would otherwise fall in on the edge that stays.
   if (drag.mode === "move") {
     const wanted = snapMs(drag.originStartMs + rawDeltaMs, step);
-    proposedStartMs = clampMove(drag.originStartMs, duration, wanted, blocks);
+    const clamped = clampMove(drag.originStartMs, duration, wanted, blocks);
+    proposedStartMs = clamped.startMs;
     proposedEndMs = proposedStartMs + duration;
     overshootMs = wanted - proposedStartMs;
+    if (overshootMs !== 0) wallTitle = clamped.wallTitle;
   } else if (drag.mode === "resize-end") {
     let wanted = snapMs(drag.originEndMs + rawDeltaMs, step);
     wanted = Math.max(wanted, drag.originStartMs + MIN_INGOT_DURATION_MS);
     let end = wanted;
     for (const block of blocks) {
-      if (overlapsHalfOpen(drag.originStartMs, end, block.startMs, block.endMs)) {
+      if (block.startMs > drag.originStartMs && overlapsHalfOpen(drag.originStartMs, end, block.startMs, block.endMs)) {
         end = Math.max(block.startMs, drag.originStartMs + MIN_INGOT_DURATION_MS);
       }
     }
@@ -333,7 +424,7 @@ export function moveRibbonDrag(
     wanted = Math.min(wanted, drag.originEndMs - MIN_INGOT_DURATION_MS);
     let start = wanted;
     for (const block of blocks) {
-      if (overlapsHalfOpen(start, drag.originEndMs, block.startMs, block.endMs)) {
+      if (block.endMs < drag.originEndMs && overlapsHalfOpen(start, drag.originEndMs, block.startMs, block.endMs)) {
         start = Math.min(block.endMs, drag.originEndMs - MIN_INGOT_DURATION_MS);
       }
     }
@@ -347,22 +438,24 @@ export function moveRibbonDrag(
     proposedStartMs,
     proposedEndMs,
     overshootMs,
+    wallTitle,
     ...annotateProposal(day, proposedStartMs, proposedEndMs),
   };
 }
 /** What a proposed span sits on: the first guideline buffer it overlaps and,
- *  for a provisional self, the confirmed booking it would land under. */
+ *  for a provisional self, the confirmed booking it would land under; and
+ *  whether it runs into hours that could not be read. */
 function annotateProposal(
   day: RibbonDay,
   startMs: number,
   endMs: number,
-): Pick<RibbonDrag, "bufferHit" | "coveredInkTitle"> {
+): Pick<RibbonDrag, "bufferHit" | "coveredInkTitle" | "intoUnread"> {
   const bufferHit =
     day.buffers.find((buffer) => overlapsHalfOpen(startMs, endMs, buffer.startMs, buffer.endMs)) ?? null;
   const coveredInk = day.ghosts.find(
     (ghost) => ghost.exclusion === "warning" && overlapsHalfOpen(startMs, endMs, ghost.occStartMs, ghost.occEndMs),
   );
-  return { bufferHit, coveredInkTitle: coveredInk?.title ?? null };
+  return { bufferHit, coveredInkTitle: coveredInk?.title ?? null, intoUnread: day.unread !== null && endMs > day.unread.afterMs };
 }
 
 export type TypedRibbonDrag =
@@ -405,12 +498,11 @@ export function dropRibbonDrag(drag: RibbonDrag, day: RibbonDay): RibbonDrop {
   ) {
     return { effect: "noop" };
   }
-  const warning =
-    drag.coveredInkTitle !== null
-      ? RIBBON_COPY.pencilUnderInk(drag.coveredInkTitle)
-      : drag.bufferHit !== null
-        ? RIBBON_COPY.bufferWarning(drag.bufferHit.minutes, drag.bufferHit.ruleName)
-        : null;
+  const warnings: string[] = [];
+  if (drag.coveredInkTitle !== null) warnings.push(RIBBON_COPY.pencilUnderInk(drag.coveredInkTitle));
+  else if (drag.bufferHit !== null) warnings.push(RIBBON_COPY.bufferWarning(drag.bufferHit.minutes, drag.bufferHit.ruleName));
+  if (drag.intoUnread && day.unread !== null) warnings.push(day.unread.text);
+  const warning = warnings.length === 0 ? null : warnings.join(" ");
   return {
     effect: "commit",
     startsAt: new Date(drag.proposedStartMs).toISOString(),
@@ -951,6 +1043,9 @@ export interface ClientRibbonDayInput {
   readonly own: ClientOwnSlot | null;
   /** Where the bar rests before any proposal: the event's planned window. */
   readonly draft: { readonly startMs: number; readonly endMs: number; readonly title: string } | null;
+  /** From when the room could not be read (the venue day after the bar's),
+   *  or null when every day asked for was. */
+  readonly unreadFromMs: number | null;
 }
 
 /** The id the ribbon gives a window that is not yet proposed. */
@@ -961,7 +1056,9 @@ function slotOf(id: string, title: string, kind: BookingKind, startMs: number, e
 }
 
 /** The room-day spans + the client's own slot (or the draft) → the ribbon's
- *  world, or null when there is nothing to place yet. */
+ *  world, or null when there is nothing to place yet. Every span read judges
+ *  a proposal, as on the office's side; each is a busy or held time and no
+ *  more, whichever day it is on. */
 export function buildClientRibbonDay(input: ClientRibbonDayInput): RibbonDay | null {
   const own = input.own;
   const named = (title: string): string =>
@@ -978,7 +1075,6 @@ export function buildClientRibbonDay(input: ClientRibbonDayInput): RibbonDay | n
     const startMs = Date.parse(span.startsAt);
     const endMs = Date.parse(span.endsAt);
     if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs <= startMs) return;
-    if (!overlapsHalfOpen(startMs, endMs, range.fromMs, range.toMs)) return;
     if (span.kind === "yours") {
       if (own !== null && span.bookingId === own.bookingId) return;
       ghosts.push({ ...slotOf(span.bookingId, named(span.title), "hold", startMs, endMs), exclusion: "none" });
@@ -1002,5 +1098,12 @@ export function buildClientRibbonDay(input: ClientRibbonDayInput): RibbonDay | n
       );
     }
   }
-  return { range, spaceId: input.space.id, self, otherBookings: [], ghosts, buffers, guidelinesAvailable: minutes > 0 };
+  // A window that ends before the unread hours can still fall inside the
+  // turnaround of a booking that starts in them.
+  const unreadFromMs = input.unreadFromMs;
+  const unread: RibbonUnread | null = unreadFromMs === null ? null : {
+    afterMs: unreadFromMs - minutes * MINUTE_MS,
+    text: RIBBON_COPY.laterUnread(`${formatWallTime(unreadFromMs, input.timeZone)} on ${formatInlineDay(unreadFromMs, self.startMs, input.timeZone)}`),
+  };
+  return { range, spaceId: input.space.id, self, otherBookings: [], ghosts, buffers, guidelinesAvailable: minutes > 0, unread };
 }

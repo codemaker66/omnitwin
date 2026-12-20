@@ -1,0 +1,1 @@
+if (new Date(Date.UTC(2026, 11, 19, 12)).getHours() !== 7) throw new Error("this computer is not on New York's clock");

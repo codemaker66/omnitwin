@@ -1,0 +1,252 @@
+{
+  "office-judged-by-the-bars-day-again": {
+    "file": "packages/web/src/components/editor/cockpit/when-ribbon-model.ts",
+    "from": "      return { ...slot, exclusion };\n    })\n    .sort(",
+    "to": "      return { ...slot, exclusion };\n    })\n    .filter((ghost) => overlapsHalfOpen(ghost.occStartMs, ghost.occEndMs, range.fromMs, range.toMs))\n    .sort("
+  },
+  "client-judged-by-the-bars-day-again": {
+    "file": "packages/web/src/components/editor/cockpit/when-ribbon-model.ts",
+    "from": "endMs <= startMs) return;\n    if (span.kind",
+    "to": "endMs <= startMs) return;\n    if (!overlapsHalfOpen(startMs, endMs, range.fromMs, range.toMs)) return;\n    if (span.kind"
+  },
+  "the-evening-before-forgotten": {
+    "file": "packages/web/src/components/editor/cockpit/when-ribbon-model.ts",
+    "from": "      return { ...slot, exclusion };\n    })\n    .sort(",
+    "to": "      return { ...slot, exclusion };\n    })\n    .filter((ghost) => ghost.occEndMs > range.fromMs)\n    .sort("
+  },
+  "touching-counts-as-a-clash": {
+    "file": "packages/web/src/components/editor/cockpit/when-ribbon-model.ts",
+    "from": "return aStart < bEnd && bStart < aEnd;",
+    "to": "return aStart <= bEnd && bStart <= aEnd;"
+  },
+  "strip-does-not-follow-the-bar": {
+    "file": "packages/web/src/components/editor/cockpit/when-ribbon-model.ts",
+    "from": "barEndMs > midnightMs\n    || day.ghosts.some(",
+    "to": "day.ghosts.some("
+  },
+  "strip-runs-on-at-midnight-exactly": {
+    "file": "packages/web/src/components/editor/cockpit/when-ribbon-model.ts",
+    "from": "barEndMs > midnightMs\n    || day.ghosts.some(",
+    "to": "barEndMs >= midnightMs\n    || day.ghosts.some("
+  },
+  "strip-does-not-follow-a-neighbour": {
+    "file": "packages/web/src/components/editor/cockpit/when-ribbon-model.ts",
+    "from": "inSmallHours(ghost.startMs) || inSmallHours(ghost.occStartMs))",
+    "to": "false)"
+  },
+  "strip-runs-on-for-one-that-began-that-evening": {
+    "file": "packages/web/src/components/editor/cockpit/when-ribbon-model.ts",
+    "from": "inSmallHours(ghost.startMs) || inSmallHours(ghost.occStartMs)",
+    "to": "ghost.occEndMs > midnightMs"
+  },
+  "strip-goes-by-the-booking-without-its-set-up": {
+    "file": "packages/web/src/components/editor/cockpit/when-ribbon-model.ts",
+    "from": "inSmallHours(ghost.startMs) || inSmallHours(ghost.occStartMs)",
+    "to": "inSmallHours(ghost.startMs)"
+  },
+  "strip-goes-by-the-set-up-without-its-booking": {
+    "file": "packages/web/src/components/editor/cockpit/when-ribbon-model.ts",
+    "from": "inSmallHours(ghost.startMs) || inSmallHours(ghost.occStartMs)",
+    "to": "inSmallHours(ghost.occStartMs)"
+  },
+  "strip-ends-four-hours-after-midnight": {
+    "file": "packages/web/src/components/editor/cockpit/when-ribbon-model.ts",
+    "from": "const nightEndMs = rotaInstant(nextDate, NIGHT_END_MINUTE, timeZone);",
+    "to": "const nightEndMs = midnightMs + NIGHT_END_MINUTE * MINUTE_MS;"
+  },
+  "strip-ends-by-londons-clock": {
+    "file": "packages/web/src/components/editor/cockpit/when-ribbon-model.ts",
+    "from": "const nightEndMs = rotaInstant(nextDate, NIGHT_END_MINUTE, timeZone);",
+    "to": "const nightEndMs = rotaInstant(nextDate, NIGHT_END_MINUTE, \"Europe/London\");"
+  },
+  "strip-runs-to-the-bars-own-end": {
+    "file": "packages/web/src/components/editor/cockpit/when-ribbon-model.ts",
+    "from": "{ ...day.range, toMs: nightEndMs }",
+    "to": "{ ...day.range, toMs: Math.max(nightEndMs, barEndMs) }"
+  },
+  "every-booking-drawn": {
+    "file": "packages/web/src/components/editor/cockpit/when-ribbon-model.ts",
+    "from": "const ghosts = day.ghosts.filter((ghost) => overlapsHalfOpen(ghost.occStartMs, ghost.occEndMs, strip.fromMs, strip.toMs));",
+    "to": "const ghosts = day.ghosts;"
+  },
+  "a-gap-hatched-without-its-booking": {
+    "file": "packages/web/src/components/editor/cockpit/when-ribbon-model.ts",
+    "from": "drawn.has(buffer.ghostId) && overlaps",
+    "to": "overlaps"
+  },
+  "neighbour-cut-at-midnight": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "Math.min(ghost.occEndMs, strip.toMs)",
+    "to": "Math.min(ghost.occEndMs, day.range.toMs)"
+  },
+  "turnaround-cut-at-midnight": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "Math.min(buffer.endMs, strip.toMs)",
+    "to": "Math.min(buffer.endMs, day.range.toMs)"
+  },
+  "labels-stop-at-midnight": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "hourTicks(strip, timeZone)",
+    "to": "hourTicks(day.range, timeZone)"
+  },
+  "midnight-labelled-as-a-second-00-00": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "(tick.ms === day.range.toMs ? {",
+    "to": "(tick.ms === strip.toMs ? {"
+  },
+  "now-stops-at-midnight": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "nowMs < strip.toMs;",
+    "to": "nowMs < day.range.toMs;"
+  },
+  "a-slide-of-eight-steps-at-most": {
+    "file": "packages/web/src/components/editor/cockpit/when-ribbon-model.ts",
+    "from": "pass <= blocks.length;",
+    "to": "pass < 8;"
+  },
+  "the-first-wall-met-is-named": {
+    "file": "packages/web/src/components/editor/cockpit/when-ribbon-model.ts",
+    "from": "    wallTitle = violating.title;",
+    "to": "    wallTitle ??= violating.title;"
+  },
+  "a-wall-named-though-nothing-stopped-the-bar": {
+    "file": "packages/web/src/components/editor/cockpit/when-ribbon-model.ts",
+    "from": "if (overshootMs !== 0) wallTitle = clamped.wallTitle;",
+    "to": "wallTitle = clamped.wallTitle;"
+  },
+  "the-start-falls-in-on-the-end": {
+    "file": "packages/web/src/components/editor/cockpit/when-ribbon-model.ts",
+    "from": "if (block.endMs < drag.originEndMs && overlaps",
+    "to": "if (overlaps"
+  },
+  "the-end-falls-in-on-the-start": {
+    "file": "packages/web/src/components/editor/cockpit/when-ribbon-model.ts",
+    "from": "if (block.startMs > drag.originStartMs && overlaps",
+    "to": "if (overlaps"
+  },
+  "scale-changes-under-the-bar": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "const inHand = drag !== null || settling || markerHeld;",
+    "to": "const inHand = settling || markerHeld;"
+  },
+  "scale-changes-under-a-marker": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "const inHand = drag !== null || settling || markerHeld;",
+    "to": "const inHand = drag !== null || settling;"
+  },
+  "scale-changes-while-the-bar-settles": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "const inHand = drag !== null || settling || markerHeld;",
+    "to": "const inHand = drag !== null || markerHeld;"
+  },
+  "a-marker-let-go-still-holds-the-strip": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "      handleSessionRef.current = null;\n      setMarkerHeld(false);\n      // Let go within",
+    "to": "      handleSessionRef.current = null;\n      // Let go within"
+  },
+  "a-moved-booking-leaves-the-strip-held": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "    handleSessionRef.current = null;\n    setMarkerHeld(false);\n    setHandleDraftBoth(null);\n    setKeyboardDrag(null);",
+    "to": "    handleSessionRef.current = null;\n    setHandleDraftBoth(null);\n    setKeyboardDrag(null);"
+  },
+  "new-phases-leave-the-strip-held": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "    handleSessionRef.current = null;\n    setMarkerHeld(false);\n    setHandleDraftBoth(null);\n  }, [phasesKey",
+    "to": "    handleSessionRef.current = null;\n    setHandleDraftBoth(null);\n  }, [phasesKey"
+  },
+  "the-offset-stays-under-the-question": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "    if (pending === null) return;\n    stopSpring();",
+    "to": "    return;\n    stopSpring();"
+  },
+  "no-slide-back": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "if (asked?.pulled === true && day !== null",
+    "to": "if (asked?.pulled === null && day !== null"
+  },
+  "slides-back-by-the-questions-scale": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "hourPxOn(ribbonStrip(day, self.endMs, timeZone))",
+    "to": "pxPerHour"
+  },
+  "an-edge-slides-the-whole-bar": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "pulled: finalDrag.mode === \"move\"",
+    "to": "pulled: true"
+  },
+  "the-week-without-the-day-after": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "Math.max(day.range.toMs, day.self.endMs) + DAY_MS <=",
+    "to": "Math.max(day.range.toMs, day.self.endMs) <="
+  },
+  "the-week-without-the-day-before": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "day.range.fromMs - DAY_MS >=",
+    "to": "day.range.fromMs >="
+  },
+  "the-week-without-the-bars-own-end": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "Math.max(day.range.toMs, day.self.endMs) + DAY_MS",
+    "to": "day.range.toMs + DAY_MS"
+  },
+  "the-search-swings": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "if (weekHolds(day, anchorMs)) setWidth",
+    "to": "if (day.self.startMs >= anchorMs - 7 * DAY_MS && day.self.endMs <= anchorMs + 7 * DAY_MS) setWidth"
+  },
+  "the-day-after-not-read": {
+    "file": "packages/web/src/hooks/use-room-day.ts",
+    "from": "lastDate : date, 1);",
+    "to": "lastDate : date, 0);"
+  },
+  "a-failed-day-taken-as-free": {
+    "file": "packages/web/src/hooks/use-room-day.ts",
+    "from": "unreadFromMs: gap === -1 && after.length === later.length ? null : Date.parse(lastKnown.range.endsAt),",
+    "to": "unreadFromMs: null,"
+  },
+  "one-failed-day-rests-the-ribbon": {
+    "file": "packages/web/src/hooks/use-room-day.ts",
+    "from": "read(day).catch(() => null)",
+    "to": "read(day)"
+  },
+  "known-past-the-gap": {
+    "file": "packages/web/src/hooks/use-room-day.ts",
+    "from": "after[gap - 1]) ?? shown",
+    "to": "after.at(-1)) ?? shown"
+  },
+  "a-month-of-reads": {
+    "file": "packages/web/src/hooks/use-room-day.ts",
+    "from": "later.slice(0, LATER_DAYS_AT_MOST)",
+    "to": "later"
+  },
+  "a-long-hire-read-for-its-first-day": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "room?.id ?? null, date, lastDate);",
+    "to": "room?.id ?? null, date);"
+  },
+  "a-night-counted-as-the-next-venue-day": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "rotaLocalDate(bar.endMs - NIGHT_MS, timeZone)",
+    "to": "rotaLocalDate(bar.endMs, timeZone)"
+  },
+  "unread-hours-not-said-at-rest": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "const unread = writable ? day?.unread ?? null : null;",
+    "to": "const unread = null;"
+  },
+  "unread-hours-not-said-in-the-question": {
+    "file": "packages/web/src/components/editor/cockpit/when-ribbon-model.ts",
+    "from": "intoUnread: day.unread !== null && endMs > day.unread.afterMs",
+    "to": "intoUnread: false"
+  },
+  "unread-hours-hidden-by-another-warning": {
+    "file": "packages/web/src/components/editor/cockpit/when-ribbon-model.ts",
+    "from": "if (drag.intoUnread && day.unread !== null)",
+    "to": "if (drag.intoUnread && day.unread !== null && warnings.length === 0)"
+  },
+  "unread-turnaround-not-counted": {
+    "file": "packages/web/src/components/editor/cockpit/when-ribbon-model.ts",
+    "from": "afterMs: unreadFromMs - minutes * MINUTE_MS,",
+    "to": "afterMs: unreadFromMs,"
+  }
+}

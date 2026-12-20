@@ -1,0 +1,80 @@
+{
+  "parts": {
+    "1": {
+      "steps": [
+        {
+          "name": "new-cases-on-old-code",
+          "tests": "new.txt",
+          "pkg": "web",
+          "old": {
+            "commit": "7ac0b6ef4d99e0b20eb4ca1d0f1e17a701865c5d",
+            "paths": [
+              "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+              "packages/web/src/components/editor/cockpit/when-ribbon-model.ts",
+              "packages/web/src/components/editor/cockpit/when-ribbon-phases.ts",
+              "packages/web/src/components/editor/cockpit/when-ribbon-copy.ts",
+              "packages/web/src/api/diary.ts",
+              "packages/web/src/hooks/use-room-day.ts"
+            ]
+          },
+          "expect": "fail"
+        },
+        {
+          "name": "new-cases",
+          "tests": "new.txt",
+          "pkg": "web"
+        },
+        {
+          "name": "new-cases-in-new-york",
+          "dir": "packages/web",
+          "run": "cp ../../.checks-lab/new-york.config.txt new-york.config.ts && cp ../../.checks-lab/zone-check.txt zone-check.ts && node node_modules/vitest/vitest.mjs run src/components/editor/cockpit/__tests__/when-ribbon-past-midnight.test.ts src/components/editor/cockpit/__tests__/WhenRibbon.past-midnight.test.tsx src/hooks/__tests__/use-room-day.test.tsx --config new-york.config.ts --reporter=verbose; s=$?; rm -f new-york.config.ts zone-check.ts; exit $s"
+        },
+        {
+          "name": "all-ribbon-cases-in-new-york",
+          "dir": "packages/web",
+          "run": "cp ../../.checks-lab/new-york.config.txt new-york.config.ts && cp ../../.checks-lab/zone-check.txt zone-check.ts && node node_modules/vitest/vitest.mjs run src/components/editor/cockpit/__tests__/WhenRibbon.past-midnight.test.tsx src/components/editor/cockpit/__tests__/WhenRibbon.clock-change.test.tsx src/components/editor/cockpit/__tests__/WhenRibbon.test.tsx src/components/editor/cockpit/__tests__/WhenRibbon.client.test.tsx src/components/editor/cockpit/__tests__/WhenRibbon.room-and-seen.test.tsx --config new-york.config.ts --reporter=verbose; s=$?; rm -f new-york.config.ts zone-check.ts; exit $s"
+        },
+        {
+          "name": "lint",
+          "dir": "packages/web",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/components/editor/cockpit/WhenRibbon.tsx src/components/editor/cockpit/__tests__/WhenRibbon.past-midnight.test.tsx src/components/editor/cockpit/__tests__/WhenRibbon.test.tsx src/components/editor/cockpit/__tests__/when-ribbon-copy.test.ts src/components/editor/cockpit/__tests__/when-ribbon-model.test.ts src/components/editor/cockpit/__tests__/when-ribbon-past-midnight.test.ts src/components/editor/cockpit/when-ribbon-copy.ts src/components/editor/cockpit/when-ribbon-model.ts src/hooks/__tests__/use-room-day.test.tsx src/hooks/use-room-day.ts"
+        }
+      ]
+    },
+    "2": {
+      "steps": [
+        {
+          "name": "importers",
+          "tests": "importers.txt",
+          "pkg": "web",
+          "workers": 4
+        }
+      ]
+    },
+    "3": {
+      "steps": [
+        {
+          "name": "typecheck-web-src",
+          "dir": "packages/web",
+          "run": "node ./node_modules/typescript/bin/tsc --noEmit"
+        },
+        {
+          "name": "typecheck-web-e2e",
+          "dir": "packages/web",
+          "run": "node ./node_modules/typescript/bin/tsc -p e2e --noEmit"
+        }
+      ]
+    },
+    "4": {
+      "steps": [
+        {
+          "name": "under-load",
+          "tests": "new.txt",
+          "pkg": "web",
+          "times": 10,
+          "busy": 3
+        }
+      ]
+    }
+  }
+}
