@@ -16,7 +16,7 @@ const EVENING = [at(16, "18:00"), at(16, "23:00")];
 const SEVEN_TO_TWO = [at(16, "19:00"), at(17, "02:00")];
 const BREAKFAST = { title: "Craft breakfast", from: at(16, "08:00"), to: at(16, "11:00") };
 const LATE = { title: "Ceilidh after-party", from: at(17, "00:30"), to: at(17, "03:30") };
-const MARKET = { title: "Sunday market set-up", from: at(17, "03:00"), to: at(17, "09:00") };
+const MARKET = { title: "Farmers' market set-up", from: at(17, "03:00"), to: at(17, "09:00") };
 
 const entry = (id, title, kind, startsAt, endsAt, eventId) => ({
   entryType: "booking", id, spaceId: GRAND_HALL.id, kind, status: "active", state: kind, title, eventType: "dinner", startsAt, endsAt,
@@ -159,6 +159,13 @@ await photograph(async (session) => {
     const moved = await take(shot, "night-typed-7pm-to-2am", ribbon, strip);
     must("the bar stands whole on the strip", near(moved.bar[0], 19 * hour) && near(moved.bar[1], 26 * hour));
     must("the warning is given", moved.says.includes("Lands under \"Ceilidh after-party\""));
+  });
+
+  // A wide window, where the strip has room for the label of 03:00.
+  await session.open({ ...screen, viewport: [1920, 953], name: "night-wide", answers: forStaff({ span: SEVEN_TO_TWO, others: [LATE] }) }, async (shot) => {
+    const { ribbon, strip } = await ribbonOf(shot);
+    const rest = await take(shot, "night-at-1920", ribbon, strip);
+    must("03:00 is labelled", rest.labels.includes(", 03:00 ") && rest.labels.lastIndexOf("03:00") > rest.labels.indexOf("Sun"));
   });
 
   await session.open({ ...screen, name: "night-confirmed", answers: forStaff({ kind: "ink", others: [LATE] }) }, async (shot) => {

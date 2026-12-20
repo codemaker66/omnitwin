@@ -1949,13 +1949,13 @@ describe("WhenRibbon phase markers on an event the product made", () => {
     getPhaseGraphMock.mockImplementation(() => read.promise);
     renderEvening(before, bookingAt(0, 300, "ink"));
     const ingot = await screen.findByTestId("when-ribbon-ingot");
-    const restsAt = Number.parseFloat(ingot.style.left);
     fireEvent.pointerDown(ingot, { pointerId: 9, clientX: 400 });
     fireEvent.pointerMove(ingot, { pointerId: 9, clientX: 440 });
     fireEvent.pointerUp(ingot, { pointerId: 9, clientX: 440 });
     await screen.findByTestId("when-ribbon-confirm", {}, { timeout: 10_000 });
-    // While it asks, the bar stands where it was let go: an hour along, and nothing carried on top of that.
-    expect(Number.parseFloat(screen.getByTestId("when-ribbon-ingot").style.left) - restsAt).toBeCloseTo(40, 3);
+    // While it asks, the bar stands where it was let go, at 19:30, and nothing is carried on top of that. It ends at
+    // 00:30 there, so the strip runs on to 04:00: 28 hours over its 960 px.
+    expect(Number.parseFloat(screen.getByTestId("when-ribbon-ingot").style.left)).toBeCloseTo(19.5 * (960 / 28), 3);
     expect(screen.getByTestId("when-ribbon-ingot").style.transform).toBe("");
 
     colleagueMovesBooking(server, 60);
@@ -2167,13 +2167,15 @@ describe("WhenRibbon phase markers on an event the product made", () => {
       await waitFor(() => { expect(getPhaseGraphMock).toHaveBeenCalledTimes(1); });
       await settle();
       const ingot = screen.getByTestId("when-ribbon-ingot");
+      // The bar runs to 00:30 now, so its strip runs on to 04:00: an hour of it is 960 / 28 px.
+      const anHourOn = 400 + 960 / 28;
       fireEvent.pointerDown(ingot, { pointerId: 9, clientX: 400 });
-      fireEvent.pointerMove(ingot, { pointerId: 9, clientX: 440 });
+      fireEvent.pointerMove(ingot, { pointerId: 9, clientX: anHourOn });
       // Held past the time of the next read: none sets out.
       fail = false;
       await advance(PHASE_REREAD_MS + 100);
       expect(getPhaseGraphMock).toHaveBeenCalledTimes(1);
-      fireEvent.pointerUp(screen.getByTestId("when-ribbon-ingot"), { pointerId: 9, clientX: 440 });
+      fireEvent.pointerUp(screen.getByTestId("when-ribbon-ingot"), { pointerId: 9, clientX: anHourOn });
       await waitFor(() => { expect(moveBookingMock).toHaveBeenCalledTimes(1); });
       expect(moveBookingMock.mock.calls[0]?.[1]).toEqual({ startsAt: atEvening(120), endsAt: atEvening(420), seen: seenAt(60, 360) });
       await waitFor(() => { expect(getPhaseGraphMock.mock.calls.length).toBeGreaterThan(1); });

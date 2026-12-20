@@ -224,6 +224,13 @@ describe("a neighbour whose set-up already runs into a confirmed bar", () => {
     expect(landsAt(pulled(overlapped(), "resize-start", -60))).toEqual(["2026-12-19T18:00", "2026-12-20T02:00"]);
   });
 
+  it("nor within a day, where the next booking's set-up begins before the bar's end", () => {
+    const day = officeDay(["2026-12-19T12:00Z", "2026-12-19T16:00Z"], "ink", [
+      { title: "Market", at: ["2026-12-19T17:00Z", "2026-12-19T21:00Z"], phase: ["2026-12-19T15:30Z", "2026-12-19T17:00Z"] },
+    ]);
+    expect(landsAt(pulled(day, "resize-start", -60))).toEqual(["2026-12-19T11:00", "2026-12-19T16:00"]);
+  });
+
   it("the end pulled goes to where that set-up starts", () => {
     expect(landsAt(pulled(overlapped(), "resize-end", 15))).toEqual(["2026-12-19T19:00", "2026-12-20T01:30"]);
   });
