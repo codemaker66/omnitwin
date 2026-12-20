@@ -59,7 +59,7 @@ describe.skipIf(target === undefined)("compiling an event's handoff pack again, 
     server = Fastify({ logger: { level: "warn", stream: { write: (line: string) => { logLines.push(line); } } } });
     await server.register(opsHandoffRoutes, { db, prefix: "/ops" });
     await server.ready();
-  });
+  }, 120000);
   afterAll(async () => { await server?.close(); await pool?.end(); await observer?.end(); });
 
   /** Catering, access and special notes, as the planner stores them on a layout. */
@@ -119,6 +119,57 @@ describe.skipIf(target === undefined)("compiling an event's handoff pack again, 
 
   async function packsOf(configId: string): Promise<readonly { id: string }[]> {
     return db.select({ id: schema.handoffPacks.id }).from(schema.handoffPacks).where(eq(schema.handoffPacks.configId, configId));
+  }
+
+  interface TaskLine { readonly id: string; readonly kind: string; readonly title: string; readonly detail: string; readonly status: string; readonly updatedAt: string }
+  interface TaskMove { readonly actor: string | null; readonly from: string; readonly to: string; readonly note: string | null; readonly at: string }
+
+  /** A pack's tasks in the board's order, each with the moment it was last changed as PostgreSQL holds it. */
+  async function tasksOf(packId: string): Promise<readonly TaskLine[]> {
+    return (await pool.query<TaskLine>(
+      `SELECT id, kind, title, detail, status, updated_at::text AS "updatedAt"
+         FROM ops_tasks WHERE handoff_pack_id = $1 ORDER BY sort_order, id`, [packId])).rows;
+  }
+
+  /** Who moved a task, from what to what, with what note and when; oldest first. */
+  async function movesOf(taskId: string): Promise<readonly TaskMove[]> {
+    return (await pool.query<TaskMove>(
+      `SELECT actor_user_id AS actor, from_status AS "from", to_status AS "to", note, created_at::text AS at
+         FROM task_completion_events WHERE ops_task_id = $1 ORDER BY created_at, id`, [taskId])).rows;
+  }
+
+  /** What a line asks for, in its own words. */
+  function words(task: TaskLine): string {
+    return `${task.kind}: ${task.title} / ${task.detail}`;
+  }
+
+  /** Each task the floor has touched: its words, its state, when it was last changed and every move made on it. */
+  async function marksOf(packId: string) {
+    const tasks = await tasksOf(packId);
+    const moves = await Promise.all(tasks.map((task) => movesOf(task.id)));
+    return tasks.flatMap((task, index) => {
+      const made = moves[index] ?? [];
+      return made.length === 0 ? [] : [{ words: words(task), status: task.status, updatedAt: task.updatedAt, moves: made }];
+    });
+  }
+
+  function taskOf(tasks: readonly TaskLine[], matches: (task: TaskLine) => boolean, what: string): TaskLine {
+    const found = tasks.find(matches);
+    if (found === undefined) throw new Error(`The pack has no ${what}`);
+    return found;
+  }
+
+  async function hallkeeperOf(venueId: string): Promise<string> {
+    const id = randomUUID();
+    await db.insert(schema.users).values({ id, venueId, email: `${id}@recompile.invalid`, name: "TEST ONLY hallkeeper", role: "hallkeeper" });
+    return id;
+  }
+
+  /** What the new pack's audit row says became of the floor's marks. */
+  async function progressRecorded(packId: string): Promise<unknown> {
+    const [audit] = await db.select({ metadata: schema.generalAuditLog.metadata }).from(schema.generalAuditLog)
+      .where(and(eq(schema.generalAuditLog.action, "ops_handoff.compiled"), eq(schema.generalAuditLog.targetId, packId)));
+    return audit?.metadata?.["taskProgress"];
   }
 
   it("returns the event's pack again for the same approved plan, and the floor keeps what it has done", async () => {
@@ -363,5 +414,227 @@ describe.skipIf(target === undefined)("compiling an event's handoff pack again, 
     const shown = (await board(f)).handoffPack?.pack.id;
     expect(shown).toBe(first.json<PackBody>().data.pack.id);
     expect((await loadProposalEventContext(db, proposal))?.handoffPackId).toBe(shown);
+  });
+
+  // A compile that does make a new pack (the event's own plan changed, a new
+  // plan was approved) puts new tasks on the Event Day board. A line the new
+  // pack still asks for keeps what the floor did on it; one that changed
+  // starts again, and its mark stays on the pack it was made on.
+  it("keeps what the floor has marked, who marked it and when, on a new pack made after the event's own plan changed", async () => {
+    const f = await fixture();
+    const hallkeeperId = await hallkeeperOf(f.venueId);
+    const first = await f.compile();
+    expect(first.statusCode, first.body).toBe(201);
+    const firstPack = first.json<PackBody>().data.pack;
+    const lines = await tasksOf(firstPack.id);
+    const setTable = taskOf(lines, (task) => task.kind === "setup", "set-up task");
+    const supplier = taskOf(lines, (task) => task.kind === "supplier", "supplier task");
+    const breakdown = taskOf(lines, (task) => task.kind === "breakdown", "breakdown task");
+
+    // The floor: one task done, one blocked with a note, one ticked by mistake and unticked by the manager.
+    await updateOpsTaskStatus(db, { opsTaskId: setTable.id, status: "done", actorUserId: hallkeeperId });
+    await updateOpsTaskStatus(db, { opsTaskId: supplier.id, status: "blocked", actorUserId: hallkeeperId, note: "TEST ONLY waiting on the caterer" });
+    await updateOpsTaskStatus(db, { opsTaskId: breakdown.id, status: "done", actorUserId: hallkeeperId });
+    await updateOpsTaskStatus(db, { opsTaskId: breakdown.id, status: "todo", actorUserId: f.userId });
+    const marked = await tasksOf(firstPack.id);
+    const marks = await marksOf(firstPack.id);
+    expect(marks.map((mark) => [mark.status, mark.moves.length])).toEqual([["done", 1], ["blocked", 1], ["todo", 2]]);
+
+    // The office confirms the event. The pack's BEO names the event's status, so this compile makes a new pack.
+    await db.update(schema.events).set({ status: "confirmed" }).where(eq(schema.events.id, f.eventId));
+    const second = await f.compile();
+    expect(second.statusCode, second.body).toBe(201);
+    const secondPack = second.json<PackBody>().data.pack;
+    expect(secondPack.id).not.toBe(firstPack.id);
+
+    // The board shows the new pack, with the floor's work on it.
+    const shown = await board(f);
+    expect(shown.handoffPack?.pack.id).toBe(secondPack.id);
+    expect(shown.setupProgress).toMatchObject({ totalTasks: lines.length, doneTasks: 1, blockedTasks: 1 });
+    const carried = await tasksOf(secondPack.id);
+    expect(carried.map((task) => [words(task), task.status])).toEqual(marked.map((task) => [words(task), task.status]));
+    // The moment each was last changed and every move made on it: the same
+    // people at the same instants, not the person who compiled, now.
+    expect(await marksOf(secondPack.id)).toEqual(marks);
+    expect(marks.flatMap((mark) => mark.moves.map((move) => move.actor))).toEqual([hallkeeperId, hallkeeperId, hallkeeperId, f.userId]);
+
+    // The pack the marks were made on keeps its own record of them.
+    expect(await tasksOf(firstPack.id)).toEqual(marked);
+    expect(await marksOf(firstPack.id)).toEqual(marks);
+    expect(await progressRecorded(secondPack.id)).toEqual({ fromPackId: firstPack.id, kept: 2, leftOnEarlierPack: 0 });
+  });
+
+  it("starts a line again when where its pieces stand has changed, and leaves its mark on the pack it was made on", async () => {
+    const f = await fixture();
+    const first = await f.compile();
+    expect(first.statusCode, first.body).toBe(201);
+    const firstPack = first.json<PackBody>().data.pack;
+    const lines = await tasksOf(firstPack.id);
+    const setTable = taskOf(lines, (task) => task.kind === "setup", "set-up task");
+    const chairsAway = taskOf(lines, (task) => task.title === "Break down TEST ONLY chair", "breakdown task for the chairs");
+    await updateOpsTaskStatus(db, { opsTaskId: setTable.id, status: "done", actorUserId: f.userId });
+    await updateOpsTaskStatus(db, { opsTaskId: chairsAway.id, status: "done", actorUserId: f.userId });
+    const marked = await tasksOf(firstPack.id);
+    const marks = await marksOf(firstPack.id);
+
+    // The venue sends the plan back, the planner moves the table half a metre,
+    // and the venue approves the new plan. (An approved layout's sheet is
+    // frozen; only one sent back is read from the floor again.)
+    await db.update(schema.configurations).set({ reviewStatus: "changes_requested" }).where(eq(schema.configurations.id, f.configId));
+    await db.update(schema.placedObjects).set({ positionX: "1.5", coordinateWriteToken: randomUUID() })
+      .where(eq(schema.placedObjects.id, f.tableId));
+    const changed = await createSnapshot(db, { configId: f.configId, createdBy: f.userId, baseUrl: "http://localhost:3009" });
+    expect(changed.created).toBe(true);
+    await approveSnapshot(db, changed.snapshot.id, f.userId);
+    const second = await f.compile();
+    expect(second.statusCode, second.body).toBe(201);
+    const secondPack = second.json<PackBody>().data.pack;
+
+    // The new pack asks for the same lines in the same words. The chairs are
+    // where they were, so taking them away is still done; the table now stands
+    // somewhere else, so setting it is to do again.
+    const after = await tasksOf(secondPack.id);
+    expect(after.map(words)).toEqual(lines.map(words));
+    expect(after.map((task) => [task.title, task.status])).toEqual(
+      lines.map((task) => [task.title, task.id === chairsAway.id ? "done" : "todo"]),
+    );
+    expect((await board(f)).setupProgress.doneTasks).toBe(1);
+
+    // The table's mark is not lost: it stays, with who made it and when, on
+    // the pack it was made on, and the new pack's audit row counts it.
+    expect(await tasksOf(firstPack.id)).toEqual(marked);
+    expect(await marksOf(firstPack.id)).toEqual(marks);
+    expect(await progressRecorded(secondPack.id)).toEqual({ fromPackId: firstPack.id, kept: 1, leftOnEarlierPack: 1 });
+  });
+
+  it("keeps the floor's marks on a newly approved plan that leaves the pieces where they stood", async () => {
+    const f = await fixture();
+    const first = await f.compile();
+    expect(first.statusCode, first.body).toBe(201);
+    const firstPack = first.json<PackBody>().data.pack;
+    const lines = await tasksOf(firstPack.id);
+    const setTable = taskOf(lines, (task) => task.kind === "setup", "set-up task");
+    const chairsAway = taskOf(lines, (task) => task.title === "Break down TEST ONLY chair", "breakdown task for the chairs");
+    await updateOpsTaskStatus(db, { opsTaskId: setTable.id, status: "done", actorUserId: f.userId });
+    await updateOpsTaskStatus(db, { opsTaskId: chairsAway.id, status: "done", actorUserId: f.userId });
+    const marked = await tasksOf(firstPack.id);
+    const marks = await marksOf(firstPack.id);
+
+    // The venue sends the plan back, the planner renames it and moves
+    // nothing, and the venue approves it again: a new approved sheet.
+    await db.update(schema.configurations).set({ reviewStatus: "changes_requested", name: "TEST ONLY dinner, renamed" })
+      .where(eq(schema.configurations.id, f.configId));
+    const renamed = await createSnapshot(db, { configId: f.configId, createdBy: f.userId, baseUrl: "http://localhost:3009" });
+    expect(renamed.created).toBe(true);
+    await approveSnapshot(db, renamed.snapshot.id, f.userId);
+    const second = await f.compile();
+    expect(second.statusCode, second.body).toBe(201);
+    const secondPack = second.json<PackBody>().data.pack;
+    expect(secondPack.id).not.toBe(firstPack.id);
+
+    // Every line is asked for again, the table at the place it stood, and
+    // keeps what was done on it, by whom and when.
+    const after = await tasksOf(secondPack.id);
+    expect(after.map((task) => [words(task), task.status])).toEqual(marked.map((task) => [words(task), task.status]));
+    expect(await marksOf(secondPack.id)).toEqual(marks);
+    expect(await progressRecorded(secondPack.id)).toEqual({ fromPackId: firstPack.id, kept: 2, leftOnEarlierPack: 0 });
+  });
+
+  // Two lines of a pack that read alike: each is paired with one line of the
+  // new pack at most, in the board's order, and the other keeps its mark on
+  // the pack it was made on.
+  it("pairs lines that read alike one to one, in the board's order", async () => {
+    const f = await fixture();
+    const hallkeeperId = await hallkeeperOf(f.venueId);
+    const first = await f.compile();
+    expect(first.statusCode, first.body).toBe(201);
+    const firstPack = first.json<PackBody>().data.pack;
+    const setTable = taskOf(await tasksOf(firstPack.id), (task) => task.kind === "setup", "set-up task");
+    const twinId = randomUUID();
+    await pool.query(
+      `INSERT INTO ops_tasks (id, handoff_pack_id, task_group_id, phase_id, kind, title, detail, status, sort_order, due_label, source_ref, spatial_anchors)
+       SELECT $2, handoff_pack_id, task_group_id, phase_id, kind, title, detail, 'todo', 1000, due_label, source_ref, spatial_anchors
+         FROM ops_tasks WHERE id = $1`, [setTable.id, twinId]);
+    await updateOpsTaskStatus(db, { opsTaskId: setTable.id, status: "done", actorUserId: f.userId });
+    await updateOpsTaskStatus(db, { opsTaskId: twinId, status: "blocked", actorUserId: hallkeeperId, note: "TEST ONLY no cloth" });
+    const firstMoves = await movesOf(setTable.id);
+
+    await db.update(schema.events).set({ status: "confirmed" }).where(eq(schema.events.id, f.eventId));
+    const second = await f.compile();
+    expect(second.statusCode, second.body).toBe(201);
+    const secondPack = second.json<PackBody>().data.pack;
+    const kept = taskOf(await tasksOf(secondPack.id), (task) => task.kind === "setup", "set-up task");
+    expect(kept.status).toBe("done");
+    expect(await movesOf(kept.id)).toEqual(firstMoves);
+    expect(await movesOf(twinId)).toHaveLength(1);
+    expect(await progressRecorded(secondPack.id)).toEqual({ fromPackId: firstPack.id, kept: 1, leftOnEarlierPack: 1 });
+  });
+
+  it("does not give a layout's lines the marks made on another layout's, though they read the same", async () => {
+    const f = await fixture();
+    const other = await layout({ venueId: f.venueId, roomId: f.roomId, userId: f.userId, eventId: f.eventId, headers: f.headers });
+    const firstA = await f.compile();
+    expect(firstA.statusCode, firstA.body).toBe(201);
+    const firstB = await other.compile();
+    expect(firstB.statusCode, firstB.body).toBe(201);
+    // The other layout's pack stands for the event, and the floor finishes all of it.
+    const otherLines = await tasksOf(firstB.json<PackBody>().data.pack.id);
+    for (const task of otherLines) await updateOpsTaskStatus(db, { opsTaskId: task.id, status: "done", actorUserId: f.userId });
+
+    const againA = await f.compile();
+    expect(againA.statusCode, againA.body).toBe(201);
+    const packA = againA.json<PackBody>().data.pack;
+    const ownLines = await tasksOf(packA.id);
+    // Both layouts hold the same furniture, so lines of the two packs read alike.
+    const alike = ownLines.filter((task) => otherLines.some((otherTask) => words(otherTask) === words(task)));
+    expect(alike.length).toBeGreaterThan(0);
+    expect(ownLines.map((task) => task.status)).toEqual(ownLines.map(() => "todo"));
+    expect(await progressRecorded(packA.id)).toBeUndefined();
+  });
+
+  it("waits for a mark still being written when the compile reaches its task, and keeps it", async () => {
+    const f = await fixture();
+    const first = await f.compile();
+    expect(first.statusCode, first.body).toBe(201);
+    const firstPack = first.json<PackBody>().data.pack;
+    const setTable = taskOf(await tasksOf(firstPack.id), (task) => task.kind === "setup", "set-up task");
+    // So that the compile below makes a new pack.
+    await db.update(schema.events).set({ status: "confirmed" }).where(eq(schema.events.id, f.eventId));
+
+    // A status write as the board makes it, not yet committed: the event is
+    // held for its key, then the task's row for the write.
+    const writer = await observer.connect();
+    let compiling: Promise<Awaited<ReturnType<typeof f.compile>>> | undefined;
+    try {
+      await writer.query("BEGIN");
+      await writer.query("SELECT id FROM events WHERE id = $1 FOR KEY SHARE", [f.eventId]);
+      await writer.query("UPDATE ops_tasks SET status = 'done', updated_at = clock_timestamp() WHERE id = $1", [setTable.id]);
+      await writer.query(
+        `INSERT INTO task_completion_events (ops_task_id, event_id, actor_user_id, from_status, to_status, created_at)
+         VALUES ($1, $2, $3, 'todo', 'done', clock_timestamp())`, [setTable.id, f.eventId, f.userId]);
+      compiling = f.compile();
+      await expect.poll(async () => {
+        await writer.query("SELECT pg_stat_clear_snapshot()");
+        const waiting = await writer.query<{ waiting: number }>(
+          "SELECT count(*)::int AS waiting FROM pg_stat_activity WHERE application_name = $1 AND wait_event_type = 'Lock'",
+          [applicationName],
+        );
+        return waiting.rows[0]?.waiting;
+      }, { timeout: 5000 }).toBe(1);
+      await writer.query("COMMIT");
+    } finally {
+      // Nothing to undo once committed.
+      await writer.query("ROLLBACK");
+      writer.release();
+    }
+    if (compiling === undefined) throw new Error("The compile never started");
+    const second = await compiling;
+    expect(second.statusCode, second.body).toBe(201);
+    const secondPack = second.json<PackBody>().data.pack;
+    expect(secondPack.id).not.toBe(firstPack.id);
+    const kept = taskOf(await tasksOf(secondPack.id), (task) => task.kind === "setup", "set-up task");
+    expect(kept.status).toBe("done");
+    expect(await movesOf(kept.id)).toEqual(await movesOf(setTable.id));
+    expect((await board(f)).setupProgress.doneTasks).toBe(1);
   });
 });

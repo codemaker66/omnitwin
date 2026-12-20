@@ -66,6 +66,7 @@ import {
   roomFlipPlans,
   snapshotDiffs,
   supplierInstructions,
+  taskCompletionEvents,
   taskGroups,
   venues,
 } from "../db/schema.js";
@@ -1216,6 +1217,116 @@ export interface OpsHandoffCompileResult {
   readonly created: boolean;
 }
 
+type CompileTransaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
+
+/**
+ * What a task asks the floor to do: its words, the phase it belongs to and
+ * where its pieces stand. Two tasks with the same line ask for the same
+ * work. Not the task's place in the pack's order, and not the snapshot its
+ * anchors were read from: a newly approved plan that leaves a row's pieces
+ * where they stood asks for that row again in the same words, at the same
+ * places.
+ */
+function taskLine(task: {
+  readonly kind: string;
+  readonly phaseId: string | null;
+  readonly title: string;
+  readonly detail: string;
+  readonly dueLabel: string | null;
+  readonly sourceRef: string | null;
+  readonly spatialAnchors: readonly EventMissionSpatialAnchor[];
+}): string {
+  const places = task.spatialAnchors
+    .map((anchor) => JSON.stringify([anchor.objectId, anchor.xM, anchor.zM, anchor.floorLabel, anchor.label]))
+    .sort();
+  return JSON.stringify([task.kind, task.phaseId, task.title, task.detail, task.dueLabel, task.sourceRef, places]);
+}
+
+/** What became of the floor's marks when a new pack took a pack's place. */
+interface CarriedTaskProgress {
+  /** Marked tasks (any state but "todo") whose line the new pack asks for again. */
+  readonly kept: number;
+  /** Marked tasks whose line the new pack no longer asks for. */
+  readonly leftOnEarlierPack: number;
+}
+
+/**
+ * A new pack is taking the place of this layout's own standing pack on the
+ * Event Day board. Each new task that asks for the same work as a task of
+ * that pack (taskLine) takes that task's state, the moment it was last
+ * changed and its completion history: who moved it, from what to what, with
+ * what note and when. Lines that read alike are paired in the board's order.
+ * The history is copied without its idempotency keys: a key names a press
+ * made on the earlier task, and answers only for that task.
+ *
+ * A marked task whose line the new pack no longer asks for (its words, or
+ * where its pieces stand, changed) is not carried: the new line starts at
+ * "todo", and the mark stays, with its history, on the pack it was made on.
+ * No pack is ever deleted by a compile.
+ *
+ * The earlier tasks are read FOR SHARE. A status write holds its task's row
+ * until it commits (event-day-ops.ts), so a write still in flight is waited
+ * for and the task is copied as that write left it. Taken after the event,
+ * the layout and the sheet: the order every writer of a task keeps.
+ */
+async function carryTaskProgress(
+  tx: CompileTransaction,
+  earlierPackId: string,
+  fresh: readonly { readonly id: string; readonly line: string }[],
+): Promise<CarriedTaskProgress> {
+  const earlier = await tx.select({
+    id: opsTasks.id,
+    kind: opsTasks.kind,
+    phaseId: opsTasks.phaseId,
+    title: opsTasks.title,
+    detail: opsTasks.detail,
+    dueLabel: opsTasks.dueLabel,
+    sourceRef: opsTasks.sourceRef,
+    spatialAnchors: opsTasks.spatialAnchors,
+    status: opsTasks.status,
+  })
+    .from(opsTasks)
+    .where(eq(opsTasks.handoffPackId, earlierPackId))
+    .orderBy(opsTasks.sortOrder, opsTasks.id)
+    .for("share");
+
+  const unclaimed = new Map<string, string[]>();
+  for (const task of fresh) {
+    const ids = unclaimed.get(task.line);
+    if (ids === undefined) unclaimed.set(task.line, [task.id]);
+    else ids.push(task.id);
+  }
+  const pairs: { readonly earlierId: string; readonly freshId: string }[] = [];
+  let kept = 0;
+  let leftOnEarlierPack = 0;
+  for (const task of earlier) {
+    const freshId = unclaimed.get(taskLine(task))?.shift();
+    if (freshId !== undefined) pairs.push({ earlierId: task.id, freshId });
+    if (task.status === "todo") continue;
+    if (freshId === undefined) leftOnEarlierPack += 1;
+    else kept += 1;
+  }
+  if (pairs.length === 0) return { kept, leftOnEarlierPack };
+
+  // Copied inside PostgreSQL, so every instant is kept to the microsecond it
+  // was stamped with; through the API's Date the completion history of one
+  // task could come back in another order.
+  const paired = sql.join(pairs.map((pair) => sql`(${pair.earlierId}::uuid, ${pair.freshId}::uuid)`), sql`, `);
+  await tx.execute(sql`
+    update ${opsTasks} as fresh
+       set status = earlier.status, updated_at = earlier.updated_at
+      from ${opsTasks} as earlier, (values ${paired}) as pair (earlier_id, fresh_id)
+     where fresh.id = pair.fresh_id and earlier.id = pair.earlier_id
+       and (earlier.status <> 'todo'
+         or exists (select 1 from ${taskCompletionEvents} as moved where moved.ops_task_id = earlier.id))`);
+  await tx.execute(sql`
+    insert into ${taskCompletionEvents} (ops_task_id, event_id, actor_user_id, from_status, to_status, note, created_at)
+    select pair.fresh_id, moved.event_id, moved.actor_user_id, moved.from_status, moved.to_status, moved.note, moved.created_at
+      from ${taskCompletionEvents} as moved
+      join (values ${paired}) as pair (earlier_id, fresh_id) on moved.ops_task_id = pair.earlier_id`);
+  return { kept, leftOnEarlierPack };
+}
+
 /**
  * Compile the configuration's approved snapshot into the event's handoff
  * pack. When the pack that stands for the event (newest-handoff-pack.ts) is
@@ -1224,7 +1335,10 @@ export interface OpsHandoffCompileResult {
  * floor has marked, and no supplier pass is told the plan changed. Otherwise
  * a new pack is made and becomes the event's: a new snapshot, a change to the
  * event's own plan (its room flips, its name or status, the notes given), or
- * another layout's pack standing for the event since.
+ * another layout's pack standing for the event since. A new pack that takes
+ * the place of this layout's own standing pack keeps the floor's marks on
+ * every line it still asks for (carryTaskProgress); another layout's pack is
+ * another plan, and none of its marks are taken.
  */
 export async function compileOpsHandoffPackFromConfiguration(
   db: Database,
@@ -1370,20 +1484,32 @@ export async function compileOpsHandoffPackFromConfiguration(
       if (row !== undefined) groupByKey.set(group.key, row.id);
     });
 
-    if (draft.opsTasks.length > 0) {
-      await tx.insert(opsTasks).values(draft.opsTasks.map((task) => ({
-        handoffPackId: pack.id,
-        taskGroupId: groupByKey.get(task.groupKey) ?? null,
-        phaseId: task.phaseId,
-        kind: task.kind,
-        title: task.title,
-        detail: task.detail,
-        status: "todo",
-        sortOrder: task.sortOrder,
-        dueLabel: task.dueLabel,
-        sourceRef: task.sourceRef,
-        spatialAnchors: [...task.spatialAnchors],
-      })));
+    const taskRows = draft.opsTasks.length === 0 ? [] : await tx.insert(opsTasks).values(draft.opsTasks.map((task) => ({
+      handoffPackId: pack.id,
+      taskGroupId: groupByKey.get(task.groupKey) ?? null,
+      phaseId: task.phaseId,
+      kind: task.kind,
+      title: task.title,
+      detail: task.detail,
+      status: "todo",
+      sortOrder: task.sortOrder,
+      dueLabel: task.dueLabel,
+      sourceRef: task.sourceRef,
+      spatialAnchors: [...task.spatialAnchors],
+    }))).returning({ id: opsTasks.id, sortOrder: opsTasks.sortOrder });
+
+    // The pack this one replaces on the board, when it is this layout's own:
+    // what the floor marked there travels to the lines this pack still asks
+    // for. A task's place in the order is its own in a pack, so it names the
+    // row each draft task became.
+    let taskProgress: (CarriedTaskProgress & { readonly fromPackId: string }) | null = null;
+    if (standing !== null && standing.configId === input.configId) {
+      const rowBySortOrder = new Map(taskRows.map((row) => [row.sortOrder, row.id]));
+      const fresh = draft.opsTasks.flatMap((task) => {
+        const id = rowBySortOrder.get(task.sortOrder);
+        return id === undefined ? [] : [{ id, line: taskLine(task) }];
+      });
+      taskProgress = { fromPackId: standing.id, ...await carryTaskProgress(tx, standing.id, fresh) };
     }
 
     const [pickList] = await tx.insert(furniturePickLists).values({
@@ -1477,6 +1603,8 @@ export async function compileOpsHandoffPackFromConfiguration(
         snapshotId: snapshot.id,
         digest: draft.digest,
         ...(replaced === null ? {} : { replacedUnreadablePackId: replaced.packId, unreadableIssuePaths: replaced.issuePaths }),
+        // Counts and the earlier pack's id, never a task's words.
+        ...(taskProgress === null ? {} : { taskProgress }),
       },
     });
 
