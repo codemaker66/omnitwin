@@ -132,6 +132,19 @@ describe("composeEnquiry", () => {
     expect(composed.subject).toBe("Enquiry — Dinner for 40");
     expect(composed.body).toContain("date still open");
   });
+
+  it.each([
+    ["grand-hall", "the Grand Hall"],
+    ["saloon", "the Saloon"],
+    ["robert-adam-room", "the Robert Adam Room"],
+    ["reception-room", "the Reception Room"],
+    ["north-gallery", "the North Gallery"],
+    ["south-gallery", "the South Gallery"],
+  ] as const)("names %s, the room of a plan they were sent, in place of a suggestion", (planRoom, named) => {
+    const composed = composeEnquiry({ eventKey: "wedding", guests: 400, dateISO: "", planRoom });
+    expect(composed.body).toContain(`This is about a plan of ${named} we were sent.`);
+    expect(composed.body).not.toMatch(/looks the right scale|beyond a single room/u);
+  });
 });
 
 describe("claim safety", () => {

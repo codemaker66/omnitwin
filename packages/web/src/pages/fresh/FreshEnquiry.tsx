@@ -57,6 +57,7 @@ import {
   weddingScopeNote,
   type EnquiryEventKey,
 } from "./enquiry-fit.js";
+import { roomFromQuery } from "./enquiry-room.js";
 
 // -----------------------------------------------------------------------------
 // FreshEnquiry — the Enquiry Composer, the one real form on the public site.
@@ -211,6 +212,11 @@ export function FreshEnquiry(): ReactElement {
   const [craft] = useState<string | null>(() => craftFromQuery(window.location.search));
   const craftNote = craft === null ? null : `${FRESH_ENQUIRY_CRAFT_PREFIX} ${craft}.`;
 
+  /** The room of the view-only plan they were sent, arriving as `?room=`: the
+   *  letter names it, and the enquiry is filed under it. Read once, as the
+   *  Craft is; roomFromQuery decides what counts as a room. */
+  const [planRoom] = useState(() => roomFromQuery(window.location.search));
+
   const guestsParsed = Number.parseInt(guestsText, 10);
   const guests =
     Number.isFinite(guestsParsed) && guestsParsed >= 2 && guestsParsed <= 999
@@ -225,8 +231,8 @@ export function FreshEnquiry(): ReactElement {
     () =>
       guests === null
         ? null
-        : composeEnquiry({ eventKey, guests, dateISO }),
-    [eventKey, guests, dateISO],
+        : composeEnquiry({ eventKey, guests, dateISO, planRoom }),
+    [eventKey, guests, dateISO, planRoom],
   );
   const also = report === null ? "" : alsoFitsSentence(report);
   const rateLine =
@@ -296,6 +302,7 @@ export function FreshEnquiry(): ReactElement {
         eventDate: dateISO !== "" ? dateISO : undefined,
         eventType: eventKey,
         guestCount: guests,
+        roomSlug: planRoom ?? undefined,
         message: craftNote === null ? composed.body : `${composed.body}\n\n${craftNote}`,
         ...readHiddenTrap(),
       })
@@ -306,7 +313,7 @@ export function FreshEnquiry(): ReactElement {
           setSendState("error");
         });
     },
-    [composed, guests, emailProblem, emailTrimmed, name, phone, dateISO, eventKey, craftNote, readHiddenTrap],
+    [composed, guests, emailProblem, emailTrimmed, name, phone, dateISO, eventKey, planRoom, craftNote, readHiddenTrap],
   );
 
   const copyEnquiry = useCallback(() => {

@@ -8,7 +8,7 @@ import { usePlannerTruth } from "../../hooks/use-planner-truth.js";
 import { AUTO_FILL_STYLES, type AutoFillStyle } from "../../lib/auto-fill.js";
 import { CATALOGUE_CATEGORIES, categoryLabel, getCatalogueByCategory, getCatalogueItem, type CatalogueItem } from "../../lib/catalogue.js";
 import { canApplyTableLinenToItem, isDiningTableItem } from "../../lib/furniture-semantics.js";
-import { MAX_GUEST_FLOW_AGENTS } from "../../lib/guest-flow-layout-input.js";
+import { MAX_PLANNED_GUESTS } from "../../lib/planned-guests.js";
 import { JOURNEY_LABELS } from "../../lib/hud/journey.js";
 import { asOneUndoStep } from "../../lib/planner-keymap.js";
 import { useEscapeLayer } from "../../lib/planner-keys.js";
@@ -118,7 +118,7 @@ function EventSheet(): ReactElement {
   const unsaved = useEventAnswerUnsaved();
   const guests = useCockpitStore((state) => state.plannedGuestCount);
   const setGuests = (next: number | null): void => {
-    useCockpitStore.getState().setPlannedGuestCount(next === null ? null : Math.min(MAX_GUEST_FLOW_AGENTS, Math.max(1, Math.round(next))));
+    useCockpitStore.getState().setPlannedGuestCount(next === null ? null : Math.min(MAX_PLANNED_GUESTS, Math.max(1, Math.round(next))));
   };
   return (
     <>
@@ -164,7 +164,7 @@ function EventSheet(): ReactElement {
             type="number"
             inputMode="numeric"
             min={1}
-            max={MAX_GUEST_FLOW_AGENTS}
+            max={MAX_PLANNED_GUESTS}
             step={1}
             aria-label="Guests"
             value={guests === null ? "" : String(guests)}

@@ -147,6 +147,8 @@ export interface EnquiryDraft {
   readonly guests: number;
   /** ISO date (yyyy-mm-dd) from the date input, or empty when undecided. */
   readonly dateISO: string;
+  /** The room of the plan they were sent, when they came from one. */
+  readonly planRoom?: PublishedRoomSlug | null;
 }
 
 export function prettyEnquiryDate(dateISO: string): string | null {
@@ -179,10 +181,13 @@ export function composeEnquiry(draft: EnquiryDraft): ComposedEnquiry {
   const subject = `Enquiry — ${report.eventType.label} for ${String(report.guests)}${
     when === null ? "" : `, ${when}`
   }`;
+  // A letter about a room they have been shown names that room and no other.
   const roomLine =
-    report.suggestion === null
-      ? "We know we're beyond a single room's published capacity and would value your advice."
-      : `${report.suggestion.name} looks the right scale for our numbers.`;
+    draft.planRoom !== undefined && draft.planRoom !== null
+      ? `This is about a plan of ${ENQUIRY_ROOM_NAMES[draft.planRoom].replace(/^The /u, "the ")} we were sent.`
+      : report.suggestion === null
+        ? "We know we're beyond a single room's published capacity and would value your advice."
+        : `${report.suggestion.name} looks the right scale for our numbers.`;
   const body = [
     "Hello,",
     "",
@@ -213,6 +218,9 @@ export function allEnquiryFitCopy(): readonly string[] {
   const rateLines = [2026, 2027, 2028]
     .map((year) => weddingRateLine(year))
     .filter((line): line is string => line !== null);
+  for (const planRoom of ROOM_ORDER) {
+    samples.push(composeEnquiry({ eventKey: "dinner", guests: 40, dateISO: "", planRoom }).body);
+  }
   const scopeNote = weddingScopeNote(200);
   return [
     ...Object.values(ENQUIRY_ROOM_NAMES),

@@ -75,6 +75,36 @@ describe("FreshEnquiry — the enquiry it posts", () => {
     expect(mocks.submitGuestEnquiry.mock.calls[0]?.[0]).toMatchObject({ message: draft });
   });
 
+  it("names the room of the plan they were sent, and files the enquiry under it", async () => {
+    window.history.replaceState({}, "", "/?room=robert-adam-room#enquire");
+    mocks.submitGuestEnquiry.mockResolvedValueOnce({ enquiryId: "enq-room" });
+    render(<FreshEnquiry />);
+    const draft = document.querySelector(".fr-enq-body")?.textContent ?? "";
+    expect(draft).toContain("This is about a plan of the Robert Adam Room we were sent.");
+    expect(draft).not.toContain("looks the right scale for our numbers");
+    send();
+    expect(await screen.findByText("Enquiry sent")).toBeTruthy();
+    expect(mocks.submitGuestEnquiry.mock.calls[0]?.[0]).toMatchObject({ roomSlug: "robert-adam-room", message: draft });
+  });
+
+  it.each([
+    "/?room=Grand%20Hall%20(our%20own%20words)#enquire",
+    "/?room=11111111-2222-4333-8444-555555555555#enquire",
+    "/?room=grand-hall%0ADear%20team#enquire",
+  ])("takes no room, and writes none, from an address that names none the venue publishes (%s)", async (address) => {
+    window.history.replaceState({}, "", address);
+    mocks.submitGuestEnquiry.mockResolvedValueOnce({ enquiryId: "enq-no-room" });
+    render(<FreshEnquiry />);
+    const draft = document.querySelector(".fr-enq-body")?.textContent ?? "";
+    expect(draft).not.toContain("a plan of");
+    expect(draft).not.toMatch(/our own words|11111111|Dear team/u);
+    send();
+    expect(await screen.findByText("Enquiry sent")).toBeTruthy();
+    const posted = mocks.submitGuestEnquiry.mock.calls[0]?.[0] as Record<string, unknown>;
+    expect(posted.roomSlug).toBeUndefined();
+    expect(posted.message).toBe(draft);
+  });
+
   it("asks for an email before posting anything", () => {
     render(<FreshEnquiry />);
     fireEvent.click(screen.getByRole("button", { name: "Send enquiry" }));

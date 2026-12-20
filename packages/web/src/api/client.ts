@@ -13,14 +13,18 @@ export class ApiError extends Error {
   /** The error answer's parsed body, untrusted, for a caller that reads a
    *  field this class does not lift out (the action log's stated limits). */
   readonly body: unknown;
+  /** The request whose answer could not be read ("GET /calendar"), for whoever
+   *  looks into it. The message is read by people, so it never names one. */
+  readonly request: string | undefined;
 
-  constructor(status: number, message: string, code: string, details?: unknown, body?: unknown) {
+  constructor(status: number, message: string, code: string, details?: unknown, body?: unknown, request?: string) {
     super(message);
     this.name = "ApiError";
     this.status = status;
     this.code = code;
     this.details = details;
     this.body = body;
+    this.request = request;
   }
 }
 
@@ -105,13 +109,19 @@ function readableString(value: unknown): string | undefined {
   return typeof value === "string" && value.trim().length > 0 ? value : undefined;
 }
 
+// What a person reads when a failure brings no words of its own: every desk
+// shows an error's message as it comes, so it is never the request's own text.
+
+/** An answer from the API that this page cannot read. */
+const UNREADABLE_ANSWER = "Something went wrong at our end. Try again in a moment.";
+
 /** Error bodies are untrusted too; never coerce an object into visible copy. */
 function responseError(status: number, body: unknown): ApiError {
   const error = objectField(body, "error");
   const message = readableString(error)
     ?? readableString(objectField(error, "message"))
     ?? readableString(objectField(body, "message"))
-    ?? `Request failed (HTTP ${String(status)}).`;
+    ?? `That did not work (error ${String(status)}). Try again in a moment.`;
   const code = readableString(objectField(body, "code"))
     ?? readableString(objectField(error, "code"))
     ?? "UNKNOWN";
@@ -190,9 +200,11 @@ async function request<T>(opts: RequestOptions, schema?: ResponseSchema<T>): Pro
     if (!result.success) {
       throw new ApiError(
         0,
-        `Server returned an unexpected response shape for ${opts.method} ${opts.path}`,
+        UNREADABLE_ANSWER,
         "RESPONSE_VALIDATION_ERROR",
         result.error.issues,
+        undefined,
+        `${opts.method} ${opts.path}`,
       );
     }
     return result.data;

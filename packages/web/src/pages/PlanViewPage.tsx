@@ -4,6 +4,7 @@ import { PLAN_VIEW_LINK_DAYS, PlanViewTokenSchema, type PlanView } from "@omnitw
 import { ApiError } from "../api/client.js";
 import { fetchPlanView, planViewPdfUrl } from "../api/plan-view.js";
 import { ActivityStatus } from "../components/shared/Activity.js";
+import { usePrivatePageHead } from "../lib/guest-list/use-private-page-head.js";
 import {
   describePlanItems,
   drawPlanView,
@@ -12,6 +13,7 @@ import {
   pointsAttribute,
   type PlanViewDrawing,
 } from "../lib/plan-view-drawing.js";
+import { enquiryHrefForRoom } from "./fresh/enquiry-room.js";
 import "./PlanViewPage.css";
 
 // ---------------------------------------------------------------------------
@@ -34,23 +36,6 @@ type LoadState =
   | { readonly phase: "error" };
 
 const PAGE_TITLE = "View-only plan";
-
-/** A private page: never indexed, and its address never sent on as a referrer. */
-function usePrivatePageHead(title: string): void {
-  useEffect(() => {
-    document.title = title;
-  }, [title]);
-  useEffect(() => {
-    const robots = document.createElement("meta");
-    robots.name = "robots";
-    robots.content = "noindex, nofollow";
-    const referrer = document.createElement("meta");
-    referrer.name = "referrer";
-    referrer.content = "no-referrer";
-    document.head.append(robots, referrer);
-    return () => { robots.remove(); referrer.remove(); };
-  }, []);
-}
 
 export function PlanViewPage(): ReactElement {
   const { token = "" } = useParams<{ token: string }>();
@@ -178,7 +163,7 @@ function PlanSheet({ view, token }: { readonly view: PlanView; readonly token: s
           Prices, availability and what the room can hold are confirmed by the {view.venueName} events team
           when an enquiry is made.
         </p>
-        <Link className="plan-view__button plan-view__button--quiet" to="/#enquire">Ask about a date</Link>
+        <Link className="plan-view__button plan-view__button--quiet" to={enquiryHrefForRoom(view.venueName, view.roomName)}>Ask about a date</Link>
       </section>
 
       <footer className="plan-view__foot" data-testid="plan-view-expiry">
