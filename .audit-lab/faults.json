@@ -1,91 +1,221 @@
 {
-  "pack-bundle-read-after-its-commit": {
-    "what": "the supplier pack's bundle read on the pool after the pack has committed, as before this change",
+  "grabbed-on-the-floor": {
+    "what": "the drag measures the pointer on the floor again, not at the height the piece was grabbed",
     "edits": [
       {
-        "file": "packages/api/src/routes/supplier-coordination.ts",
-        "from": "      const bundle = await getSupplierCoordinationPackBundle(tx, pack.id);\n      if (bundle === null) throw new Error(\"created supplier coordination pack could not be reloaded\");\n      return bundle;\n    });\n\n    return reply.status(201).send({ data: created });\n",
-        "to": "      return pack;\n    });\n\n    const bundle = await getSupplierCoordinationPackBundle(db, created.id);\n    if (bundle === null) throw new Error(\"created supplier coordination pack could not be reloaded\");\n    return reply.status(201).send({ data: bundle });\n"
+        "file": "packages/web/src/components/SelectionSystem.tsx",
+        "from": "      const grabHit = screenToFloor(clientX + hold.shiftX, clientY + hold.shiftY, cachedRect, camera, raycaster, hold.height);",
+        "to": "      const grabHit = screenToFloor(clientX, clientY, cachedRect, camera, raycaster);"
       }
     ]
   },
-  "pack-bundle-reads-at-once-on-its-transaction": {
-    "what": "the bundle's three reads sent at once (Promise.all), on the pack's transaction",
+  "hand-passes-the-wall": {
+    "what": "the drag moves the pieces wherever the hand goes, through the room's walls",
     "edits": [
       {
-        "file": "packages/api/src/routes/supplier-coordination.ts",
-        "from": "  const [itemRows, shareTokenRows, acknowledgementRows] = await oneAfterAnother([\n",
-        "to": "  const [itemRows, shareTokenRows, acknowledgementRows] = await Promise.all([\n"
+        "file": "packages/web/src/components/SelectionSystem.tsx",
+        "from": "      const move = placement.moveItemsInRoom(allMovingIds, frame.dx, frame.dz);\n      if (move === null) placement.moveItemsByDelta(allMovingIds, frame.dx, frame.dz);",
+        "to": "      placement.moveItemsByDelta(allMovingIds, frame.dx, frame.dz);\n      const move = { dx: frame.dx, dz: frame.dz, held: false };\n      if (move.dx !== move.dx) placement.moveItemsByDelta(allMovingIds, 0, 0);"
       }
     ]
   },
-  "project-audit-row-outside-its-transaction": {
-    "what": "a project change's audit row written on the pool inside the change's transaction, not on the transaction",
+  "grid-snaps-through-the-wall": {
+    "what": "letting go, the grid takes the pieces whether or not that keeps them in the room",
     "edits": [
       {
-        "file": "packages/api/src/routes/onboarding.ts",
-        "from": "      await tx.insert(onboardingAuditEvents).values({\n        workspaceId: project.workspaceId,\n",
-        "to": "      await db.insert(onboardingAuditEvents).values({\n        workspaceId: project.workspaceId,\n"
+        "file": "packages/web/src/components/SelectionSystem.tsx",
+        "from": "          const fits = (dx: number, dz: number): boolean => keepInRoom(edge, moving, dx, dz)?.held === false;",
+        "to": "          const fits = (_dx: number, _dz: number): boolean => true;"
       }
     ]
   },
-  "entitlement-audit-row-outside-its-transaction": {
-    "what": "an entitlement change's audit row written on the pool inside the change's transaction, not on the transaction",
+  "let-go-outside-stays-outside": {
+    "what": "a piece taken up outside the room and let go, or cut off, still outside stays there",
     "edits": [
       {
-        "file": "packages/api/src/routes/onboarding.ts",
-        "from": "      await tx.insert(onboardingAuditEvents).values({\n        workspaceId: entitlement.workspaceId,\n",
-        "to": "      await db.insert(onboardingAuditEvents).values({\n        workspaceId: entitlement.workspaceId,\n"
+        "file": "packages/web/src/components/SelectionSystem.tsx",
+        "from": "      if (saveKeepsAll(currentRoomEdge(), moving)) return false;",
+        "to": "      if (moving.length > 0 || saveKeepsAll(currentRoomEdge(), moving)) return false;"
       }
     ]
   },
-  "gate-audit-row-outside-its-transaction": {
-    "what": "a review gate decision's audit row written on the pool inside the decision's transaction, not on the transaction",
+  "nudge-passes-the-wall": {
+    "what": "the arrow keys move the selection through the room's walls",
     "edits": [
       {
-        "file": "packages/api/src/services/evidence-runtime.ts",
-        "from": "    await tx.insert(generalAuditLog).values({\n      actorUserId: input.actorUserId,\n      action: \"review_gate.decision\",\n",
-        "to": "    await db.insert(generalAuditLog).values({\n      actorUserId: input.actorUserId,\n      action: \"review_gate.decision\",\n"
+        "file": "packages/web/src/lib/planner-keymap.ts",
+        "from": "    nudged.move = usePlacementStore.getState().moveItemsInRoom(moving, toRenderSpace(direction.x * metres), toRenderSpace(direction.z * metres));",
+        "to": "    usePlacementStore.getState().moveItemsByDelta(moving, toRenderSpace(direction.x * metres), toRenderSpace(direction.z * metres));"
       }
     ]
   },
-  "list-keeps-the-pack-entry": {
-    "what": "the supplier pack's entry put back in the list of pool work after a commit",
+  "turn-swings-a-chair-out": {
+    "what": "a turn of a table with its chairs is made even when it swings a chair out of the room",
     "edits": [
       {
-        "file": "packages/api/src/__tests__/pool-work-after-a-commit.test.ts",
-        "from": "  // --- A person may be told 503 for a write that stood ---\n",
-        "to": "  // --- A person may be told 503 for a write that stood ---\n  { file: \"routes/supplier-coordination.ts\", where: \"POST /packs\", then: [\"getSupplierCoordinationPackBundle\"], why: \"The pack stands; sending it again makes a second draft pack, in the list until removed. To be read on its transaction in a task of its own.\" },\n"
+        "file": "packages/web/src/lib/planner-keymap.ts",
+        "from": "  if (leavesRoom) {",
+        "to": "  if (leavesRoom && Number.isNaN(delta)) {"
       }
     ]
   },
-  "list-keeps-the-project-entry": {
-    "what": "the project change's entry put back in the list of pool work after a commit",
+  "typed-position-passes-the-wall": {
+    "what": "a position typed in the inspector is taken as typed, past the room's walls",
     "edits": [
       {
-        "file": "packages/api/src/__tests__/pool-work-after-a-commit.test.ts",
-        "from": "  // --- A person may be told 503 for a write that stood ---\n",
-        "to": "  // --- A person may be told 503 for a write that stood ---\n  { file: \"routes/onboarding.ts\", where: \"PATCH /projects/:projectId\", then: [\"insert(onboardingAuditEvents)\"], why: \"A platform administrator's change stands without its audit row; sending it again applies it again and writes the row.\" },\n"
+        "file": "packages/web/src/components/editor/cockpit/SelectedFurnitureInspector.tsx",
+        "from": "moved.move = usePlacementStore.getState().moveItemsInRoom(ids, ",
+        "to": "usePlacementStore.getState().moveItemsByDelta(ids, "
       }
     ]
   },
-  "list-keeps-the-entitlement-entry": {
-    "what": "the entitlement change's entry put back in the list of pool work after a commit",
+  "page-judges-a-millimetre-off": {
+    "what": "the page judges a save's pieces a tenth of a millimetre per metre off the API's outline",
     "edits": [
       {
-        "file": "packages/api/src/__tests__/pool-work-after-a-commit.test.ts",
-        "from": "  // --- A person may be told 503 for a write that stood ---\n",
-        "to": "  // --- A person may be told 503 for a write that stood ---\n  { file: \"routes/onboarding.ts\", where: \"PATCH /entitlements/:entitlementId/provider-verification\", then: [\"insert(onboardingAuditEvents)\"], why: \"As the project's change above.\" },\n"
+        "file": "packages/web/src/lib/room-edge.ts",
+        "from": "  const placements = objects.map((object) => ({ positionX: toRealWorld(object.positionX), positionZ: toRealWorld(object.positionZ) }));",
+        "to": "  const placements = objects.map((object) => ({ positionX: toRealWorld(object.positionX) * 1.0001, positionZ: toRealWorld(object.positionZ) * 1.0001 }));"
       }
     ]
   },
-  "list-keeps-the-gate-entry": {
-    "what": "the gate decision's entry put back in the list of pool work after a commit",
+  "banner-names-no-piece": {
+    "what": "a save refused for a piece outside the room says why, and not which piece",
     "edits": [
       {
-        "file": "packages/api/src/__tests__/pool-work-after-a-commit.test.ts",
-        "from": "  // --- A person may be told 503 for a write that stood ---\n",
-        "to": "  // --- A person may be told 503 for a write that stood ---\n  { file: \"services/evidence-runtime.ts\", where: \"applyReviewGateDecision\", then: [\"insert(generalAuditLog)\"], why: \"The gate's decision stands without its audit row; deciding it again applies it again and writes the row.\" },\n"
+        "file": "packages/web/src/lib/outside-room-refusal.ts",
+        "from": "  if (pieces.length === 0) return null;",
+        "to": "  if (pieces.length >= 0) return null;"
+      }
+    ]
+  },
+  "full-stop-twice": {
+    "what": "the banner ends the API's own sentence with a second full stop",
+    "edits": [
+      {
+        "file": "packages/web/src/lib/outside-room-refusal.ts",
+        "from": "  return /[.!?]$/.test(trimmed) ? trimmed : `${trimmed}.`;",
+        "to": "  return `${trimmed}.`;"
+      }
+    ]
+  },
+  "grab-plane-unbounded": {
+    "what": "a piece is held at the height it was grabbed however near the camera's own height, or above it",
+    "edits": [
+      {
+        "file": "packages/web/src/lib/furniture-drag.ts",
+        "from": "  return Math.min(Math.max(0, grabY), Math.max(0, HOLD_SHARE_OF_CAMERA_HEIGHT * cameraY));",
+        "to": "  return Math.max(0, grabY);"
+      }
+    ]
+  },
+  "plan-drag-passes-the-wall": {
+    "what": "a drag in the 2D plan moves a table wherever the pointer goes, through the room's walls",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/BlueprintPage.tsx",
+        "from": "    const edge = spaceRoomEdge(space, tradesHallVenue);",
+        "to": "    const edge = Number.isNaN(0) ? spaceRoomEdge(space, tradesHallVenue) : null;"
+      }
+    ]
+  },
+  "door-move-passes-the-wall": {
+    "what": "\"Move it clear\" takes a piece as far as the door's slide asks, out of the room",
+    "edits": [
+      {
+        "file": "packages/web/src/lib/door-clear-actions.ts",
+        "from": "      const move = keepInRoom(currentRoomEdge(), pieces, toRenderSpace(slide.dx), toRenderSpace(slide.dz));",
+        "to": "      const move = { dx: toRenderSpace(slide.dx), dz: toRenderSpace(slide.dz), held: false };"
+      }
+    ]
+  },
+  "held-point-behind-the-eye": {
+    "what": "a piece is held by the point below the one grabbed even where that point stands beside or behind the eye",
+    "edits": [
+      {
+        "file": "packages/web/src/components/SelectionSystem.tsx",
+        "from": "      if (!(heldDepth >= HELD_POINT_MIN_DEPTH_SHARE * grabDepth) || !(grabDepth > 0)) return exact;",
+        "to": "      if (Number.isNaN(heldDepth) && HELD_POINT_MIN_DEPTH_SHARE > 1 && grabDepth < 0) return exact;"
+      }
+    ]
+  },
+  "press-off-the-floor-drops-the-hold": {
+    "what": "a mouse or pen press whose ray never comes down to the floor leaves the piece held on the floor, with no grab and no origin",
+    "edits": [
+      {
+        "file": "packages/web/src/components/SelectionSystem.tsx",
+        "from": "        if (grabPos !== null && item !== undefined) {",
+        "to": "        if (floorPos !== null && grabPos !== null && item !== undefined) {"
+      }
+    ]
+  },
+  "cut-off-drag-leaves-it-outside": {
+    "what": "a carry cut off (Esc, the window losing focus, the pointer cancelled) leaves a piece taken up outside at a new place outside",
+    "edits": [
+      {
+        "file": "packages/web/src/components/SelectionSystem.tsx",
+        "from": "      if (setBackIfOutside()) invalidateRef.current();",
+        "to": "      if (Number.isNaN(0) && setBackIfOutside()) invalidateRef.current();"
+      }
+    ]
+  },
+  "typed-field-keeps-the-typed-number": {
+    "what": "a typed X or Z the piece did not take stays in the field",
+    "edits": [
+      {
+        "file": "packages/web/src/components/editor/cockpit/SelectedFurnitureInspector.tsx",
+        "from": "        // afresh (its key); one the piece did not take (stopped at a wall, refused) leaves this, the value it has.\n        event.currentTarget.value = String(value);",
+        "to": "        // afresh (its key); one the piece did not take (stopped at a wall, refused) leaves this, the value it has.\n        if (Number.isNaN(value)) event.currentTarget.value = String(value);"
+      }
+    ]
+  },
+  "typed-change-unsaid": {
+    "what": "a typed X or Z stopped at the wall changes the number without a word",
+    "edits": [
+      {
+        "file": "packages/web/src/components/editor/cockpit/SelectedFurnitureInspector.tsx",
+        "from": "    if (Math.abs(stands - metres) > 0.0005) postPlacementNotice(stoppedAtWallLine(axis, stands));",
+        "to": "    if (Math.abs(stands - metres) > 1e9) postPlacementNotice(stoppedAtWallLine(axis, stands));"
+      }
+    ]
+  },
+  "door-held-short-counts-as-clear": {
+    "what": "\"Move it clear\" counts a door as kept clear though the walls stopped the piece still in front of it",
+    "edits": [
+      {
+        "file": "packages/web/src/lib/door-clear-actions.ts",
+        "from": "      const cleared = slide.doors.filter((door) => !stillIn.has(door));",
+        "to": "      const cleared = slide.doors.filter((door) => door === door || !stillIn.has(door));"
+      }
+    ]
+  },
+  "hand-stops-on-the-wall-line": {
+    "what": "the hand stops a piece exactly on the wall's line, where the save's rounded answer can put it through",
+    "edits": [
+      {
+        "file": "packages/web/src/lib/room-edge.ts",
+        "from": "export const HAND_CLEARANCE = 0.001;",
+        "to": "export const HAND_CLEARANCE = 0;"
+      }
+    ]
+  },
+  "banner-says-outside-after-it-is-back": {
+    "what": "once every piece is back inside, the banner still gives the refusal's words that something stands outside",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/EditorPage.tsx",
+        "from": "  const backInside = outsideRoom && space !== null && space.floorPlanOutline.length >= 3 && piecesOutside.length === 0;",
+        "to": "  const backInside = outsideRoom && space === null && piecesOutside.length === 0;"
+      }
+    ]
+  },
+  "drawn-floor-wider-than-stored": {
+    "what": "the Grand Hall is drawn a centimetre past the outline its saves are judged on",
+    "edits": [
+      {
+        "file": "packages/web/src/data/room-geometries.ts",
+        "from": "const GRAND_HALL_HW = 10.5675; // half the x extent = 21.135 m / 2",
+        "to": "const GRAND_HALL_HW = 10.58; // half the x extent = 21.135 m / 2"
       }
     ]
   }
