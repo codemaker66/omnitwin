@@ -56,6 +56,8 @@ jobs:
         working-directory: packages/web
         env:
           CI: "true"
+          # vite preview reads the same production config as the build, which asks for this build-check fixture.
+          VITE_CLERK_PUBLISHABLE_KEY: pk_live_localbuildcheck
         run: |
           dev() { E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/t944-probe.spec.ts --repeat-each=16 --workers=1 --retries=0 --reporter=list > dev.txt 2>&1 || true; }
           built() { E2E_WEB_SERVER=preview xvfb-run --auto-servernum pnpm exec playwright test e2e/t944-probe.spec.ts --repeat-each=16 --workers=1 --retries=0 --reporter=list > built.txt 2>&1 || true; }
@@ -65,5 +67,5 @@ jobs:
             echo "=== $f: $(grep -a -c '^T944 ' $f) loads, $(grep -a -c 'T944 .* SLOW ' $f) slow"
             grep -a -E '^T944 |Warmed the development|passed|failed' $f | cut -c1-300
             grep -a '\[WebServer\]' $f | grep -a -v -i -E 'ready in|Local:|Network:|^\s*$|> @omnitwin|> vite' | sort | uniq -c | head -12
-            grep -a -E '^T944-(PAGE|WIRE)' $f | cut -c1-5000
+            grep -a -E '^T944-(PAGE|WIRE|PROFILE)' $f | cut -c1-6000
           done
