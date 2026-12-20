@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import type { ClientEventSchedule, ClientHome, EventPhaseGraph } from "@omnitwin/types";
@@ -205,6 +205,10 @@ describe("starting a layout", () => {
     fireEvent.click(button);
     expect((await screen.findByRole("alert")).textContent).toBe("This account cannot start a layout for this event.");
     expect(mocks.post).not.toHaveBeenCalled();
+    // Nothing offers it again, and the screen no longer says one can be started here.
+    expect(screen.queryByRole("button", { name: /^(Try again|Start a layout for this event)$/u })).toBeNull();
+    expect(screen.queryByText(/A layout started here/u)).toBeNull();
+    expect(screen.getByRole("button", { name: "Check again" })).toBeTruthy();
   });
 
   it("says nothing was made when the layout is refused, and starts clean next time", async () => {
@@ -228,6 +232,8 @@ describe("a lost answer never makes a second layout", () => {
     fireEvent.click(await startButton());
     expect((await screen.findByRole("alert")).textContent)
       .toBe("No answer came back, so the layout may have been made. Try again opens it rather than making a second.");
+    // One next step: Try again looks for a linked layout first, so Check again would only repeat part of it.
+    expect(screen.queryByRole("button", { name: "Check again" })).toBeNull();
     // What the press asked for is kept on this device until it is settled.
     expect(JSON.parse(window.localStorage.getItem(KEY) ?? "null")).toMatchObject({ name: "Duncan wedding", before: [PREVIOUS, OLDER], configurationId: null });
     // It was made: the person's own plans now hold a new one in this room under that name.

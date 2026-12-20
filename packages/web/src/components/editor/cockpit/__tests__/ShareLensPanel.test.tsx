@@ -209,7 +209,7 @@ describe("ShareLensPanel", () => {
     fireEvent.click(screen.getByTestId("share-create"));
 
     await waitFor(() => { expect(screen.getByTestId("share-url")).toBeTruthy(); });
-    expect(screen.getByTestId("share-url").textContent).toContain("/proposal-share/tok");
+    expect(screen.getByTestId<HTMLInputElement>("share-url").value).toContain("/proposal-share/tok");
     expect(mocks.createProposal).toHaveBeenCalledWith({ venueId: "v1", title: "Event plan", configurationId: CONFIG_ID });
     expect(mocks.createProposalVersion).toHaveBeenCalledTimes(1);
     expect(mocks.transitionProposal).toHaveBeenCalledWith("p1", "sent");
@@ -419,7 +419,7 @@ describe("share state belongs to the layout it was made in", () => {
       useShareStore.getState().setClientMessage("Dear Mrs Duncan, here is your plan.");
       useShareStore.getState().setLastShareUrl("https://venue.test/proposal-share/a", "p-a");
     });
-    expect(screen.getByTestId("share-url").textContent).toBe("https://venue.test/proposal-share/a");
+    expect(screen.getByTestId<HTMLInputElement>("share-url").value).toBe("https://venue.test/proposal-share/a");
 
     act(() => { useEditorStore.setState({ configId: OTHER_ID }); });
     expect(screen.queryByTestId("share-url")).toBeNull();
@@ -450,7 +450,7 @@ describe("share state belongs to the layout it was made in", () => {
       act(apply);
       expect(screen.getByTestId<HTMLInputElement>("share-title").value, change).toBe("Duncan wedding");
       expect(screen.getByTestId<HTMLTextAreaElement>("share-message").value, change).toBe("Dear Mrs Duncan, here is your plan.");
-      expect(screen.queryByTestId("share-url")?.textContent, change).toBe("https://venue.test/proposal-share/a");
+      expect(screen.queryByTestId<HTMLInputElement>("share-url")?.value, change).toBe("https://venue.test/proposal-share/a");
     }
     expect(useEditorStore.getState()).toMatchObject({ configId: CONFIG_ID, configRevision: 2, isDirty: true, isSaving: true });
     expect(useEditorStore.getState().objects).toHaveLength(1);
@@ -499,7 +499,7 @@ describe("share state belongs to the layout it was made in", () => {
       await Promise.resolve();
     });
     // It is this layout's own proposal, offered where it was made.
-    expect(screen.getByTestId("share-url").textContent).toContain("/proposal-share/tok-a");
+    expect(screen.getByTestId<HTMLInputElement>("share-url").value).toContain("/proposal-share/tok-a");
     expect(useShareStore.getState().lastShareProposalId).toBe("p-a");
   });
 

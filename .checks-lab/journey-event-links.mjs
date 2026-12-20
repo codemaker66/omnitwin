@@ -85,13 +85,16 @@ await photograph(async (session) => {
 
     if (!after) continue;
 
-    // Starting one: the work under way, then the new layout open in the planner with the event carried.
+    // Starting one: the work under way, then (on the phone) the new layout open in the planner with the event carried.
+    // The desk's planner opens the Diary's live socket for an event, which the stand-in cannot answer, so the desk
+    // stops at the work under way.
+    const opens = size !== "desk";
     await session.open({ name: `starting-${size}`, as: "staff", ...window, path: LINK, ready: eventScreen,
       answers: {
         "GET /events/*/phase-graph": { json: GRAPH },
         "GET /client-home": { json: HOME },
         "POST /configurations": { status: 201, delayMs: 40000, json: MADE_ROW },
-        "POST /events/*/configuration-links": { status: 201, json: LINK_ROW },
+        ...(opens ? { "POST /events/*/configuration-links": { status: 201, json: LINK_ROW } } : {}),
       } }, async (shot) => {
       const { page, api } = shot;
       api.seed({ id: MADE, name: EVENT_NAME, space: GRAND_HALL });
@@ -100,6 +103,7 @@ await photograph(async (session) => {
       await page.getByRole("button", { name: "Start a layout for this event" }).click();
       await page.getByRole("button", { name: "Starting the layout…" }).waitFor({ state: "visible", timeout: 20000 });
       await shot.take(`starting-${size}-working`, { panel, facts: await said(panel) });
+      if (!opens) return;
       await page.getByTestId(shot.run.touch ? "mobile-planner-topbar" : "cockpit-shell").waitFor({ state: "visible", timeout: 120000 });
       await page.waitForFunction(() => document.querySelector("[data-testid=planner-threshold]") === null
         && !(document.querySelector("[data-testid=planner-behind-threshold]")?.hasAttribute("inert") ?? false), null, { timeout: 120000, polling: 250 });
@@ -144,10 +148,11 @@ await photograph(async (session) => {
       await shot.take(`share-staff-${size}`, { panel, facts: { words } });
     });
   }
-  await session.open({ name: "share-hallkeeper-1366x641", as: "hallkeeper", objects: roundsOfTen(12, PLAN) }, async (shot) => {
+  // Someone the API would refuse: a planner signed in on their own saved plan (a hallkeeper's rail has no Share lens).
+  await session.open({ name: "share-planner-1366x641", as: "planner", objects: roundsOfTen(12, PLAN) }, async (shot) => {
     const panel = await shareLens(shot);
     const words = await section(panel);
-    await shot.take("share-hallkeeper-1366x641", { panel, facts: { words, offered: await panel.getByTestId("share-create").count() } });
+    await shot.take("share-planner-1366x641", { panel, facts: { words, offered: await panel.getByTestId("share-create").count() } });
   });
   // A link made, and the browser refusing the copy.
   await session.open({ name: "share-copy-refused-1366x641", as: "staff", objects: roundsOfTen(12, PLAN), answers: CHAIN }, async (shot) => {
@@ -161,7 +166,11 @@ await photograph(async (session) => {
     if (after) await panel.getByTestId("share-copy-refused").waitFor({ state: "visible", timeout: 10000 });
     else await shot.page.waitForTimeout(1500);
     await panel.getByTestId("share-result").evaluate((node) => { node.scrollIntoView({ block: "end" }); });
-    const selected = await shot.page.evaluate(() => String(window.getSelection() ?? ""));
+    const selected = await shot.page.evaluate(() => {
+      const at = document.activeElement;
+      if (at instanceof HTMLInputElement) return `field: ${at.value.slice(at.selectionStart ?? 0, at.selectionEnd ?? 0)}`;
+      return `page: ${String(window.getSelection() ?? "")}`;
+    });
     await shot.take("share-copy-refused-1366x641", { panel, facts: { words: await section(panel), selected } });
   });
   // The link stopped at its last step: the proposal is sent, its link is not made.

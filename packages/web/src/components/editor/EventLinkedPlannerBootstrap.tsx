@@ -277,10 +277,14 @@ export function EventLinkedPlannerBootstrap({ eventId, venueSlug, spaceSlug, car
   const startHere = start?.key === requestKey ? start : null;
   const stoppedWhy = startHere === null ? null : startHere.stopped;
   const working = startHere?.working === true;
+  // Refused, the start is not offered again here; stopped otherwise, Try again checks for a linked layout first.
+  const startOffered = offersStart && stoppedWhy !== "refused";
+  // With a start offered it leads on a row of its own, and the other actions share the row below it.
+  const shared = startOffered ? { flex: "1 1 auto" } : undefined;
 
   const startLayout = (): void => {
     const user = useAuthStore.getState().user;
-    if (starting.current || !offersStart || spaceSlug === null || user === null || data === null || data.layouts.length > 0) return;
+    if (starting.current || !offersStart || user === null || data === null || data.layouts.length > 0) return;
     starting.current = true;
     const pressKey = requestKey;
     const samePerson = (): boolean => authKey(useAuthStore.getState()) === authorizationKey;
@@ -330,7 +334,7 @@ export function EventLinkedPlannerBootstrap({ eventId, venueSlug, spaceSlug, car
       </> : <>
         <h1 id="event-layout-heading">{data.layouts.length === 0 ? "No linked layout for this room" : "Choose a saved layout"}</h1>
         <p>{data.eventName}{data.roomName === null ? "" : ` · ${data.roomName}`}</p>
-        {data.layouts.length === 0 ? <p>No accessible saved layout is linked to this event{data.roomName === null ? "" : " in this room"}. {customer ? "You can view your event schedule or ask your venue team to connect a saved layout." : offersStart ? "A layout started here belongs to this event and opens in the planner." : "Review the event operations or ask a venue planner to link a saved layout."}</p> : <>
+        {data.layouts.length === 0 ? <p>No accessible saved layout is linked to this event{data.roomName === null ? "" : " in this room"}. {customer ? "You can view your event schedule or ask your venue team to connect a saved layout." : startOffered ? "A layout started here belongs to this event and opens in the planner." : "Review the event operations or ask a venue planner to link a saved layout."}</p> : <>
           <p>This event has several saved layouts. Choose the one you want to open.</p>
           <ul style={{ listStyle: "none", padding: 0, display: "grid", gap: 12 }}>
             {data.layouts.map((layout) => <li key={layout.configurationId}>
@@ -344,13 +348,14 @@ export function EventLinkedPlannerBootstrap({ eventId, venueSlug, spaceSlug, car
         {data.unavailableCount > 0 && <p>Some linked layouts are unavailable to this account.</p>}
         {data.layouts.length === 0 && offersStart && stoppedWhy !== null && <p role="alert">{STOP_WORDS[stoppedWhy]}</p>}
         <div className="vv-state-actions">
-          {data.layouts.length === 0 && offersStart && <button className="vv-button primary" type="button" onClick={startLayout}
-            disabled={working} aria-busy={working} style={{ gap: 8 }}>
+          {data.layouts.length === 0 && startOffered && <button className="vv-button primary" type="button" onClick={startLayout}
+            disabled={working} aria-busy={working} style={{ gap: 8, flex: "1 1 100%" }}>
             {working && <ActivityIndicator size={18} />}
             {working ? "Starting the layout…" : stoppedWhy !== null ? "Try again" : "Start a layout for this event"}
           </button>}
-          <Link className="vv-button" to={opsPath}>{customer ? "View event schedule" : "Open event operations"}</Link>
-          <button className="vv-button" type="button" disabled={working} onClick={() => { setRetry((value) => value + 1); }}>Check again</button>
+          <Link className="vv-button" to={opsPath} style={shared}>{customer ? "View event schedule" : "Open event operations"}</Link>
+          {(!startOffered || stoppedWhy === null) && <button className="vv-button" type="button" disabled={working} style={shared}
+            onClick={() => { setRetry((value) => value + 1); }}>Check again</button>}
         </div>
       </>}
     </section>
