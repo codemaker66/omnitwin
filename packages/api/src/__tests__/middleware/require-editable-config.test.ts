@@ -1,4 +1,5 @@
 import { describe, it, expect } from "vitest";
+import { ConnectionWaitRefusal } from "../../db/connection-wait.js";
 import {
   checkConfigEditable,
   type ConfigReviewStatusReader,
@@ -26,10 +27,11 @@ import {
  * an array. The shape is cast via `unknown` — we don't teach
  * TypeScript the full Drizzle query builder for a test stub.
  */
-function fakeDb(behavior: "error" | "not-found" | { reviewStatus: string }): ConfigReviewStatusReader {
+function fakeDb(behavior: "error" | "refused" | "not-found" | { reviewStatus: string }): ConfigReviewStatusReader {
   // eslint-disable-next-line @typescript-eslint/require-await -- thenable shape required by Drizzle query chain
   const limit = async (): Promise<{ reviewStatus: string; venueId: string }[]> => {
     if (behavior === "error") throw new Error("simulated DB outage");
+    if (behavior === "refused") throw new ConnectionWaitRefusal("DB_POOL_FULL", 10_000);
     if (behavior === "not-found") return [];
     return [{ ...behavior, venueId: VENUE_ID }];
   };
@@ -58,6 +60,10 @@ describe("checkConfigEditable — fail-closed gate", () => {
   it("reads the layout's venue before a venue admin bypasses", async () => {
     const result = await checkConfigEditable(fakeDb("error"), CONFIG_ID, VENUE_ADMIN);
     expect(result).toMatchObject({ ok: false, status: 503 });
+  });
+
+  it("passes a refused connection on, to be answered as every refusal is", async () => {
+    await expect(checkConfigEditable(fakeDb("refused"), CONFIG_ID, PLANNER)).rejects.toBeInstanceOf(ConnectionWaitRefusal);
   });
 
   it("returns 503 CONFIG_LOCK_UNAVAILABLE on DB error (non-admin)", async () => {
