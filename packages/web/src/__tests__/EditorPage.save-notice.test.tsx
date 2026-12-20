@@ -109,9 +109,13 @@ it("listens for removals in today's planner: one made through the store is said,
   );
   await waitFor(() => { expect(screen.getByTestId("planner-cockpit")).toBeTruthy(); });
   try {
+    const group = createTableGroup(ROUND, 0, 0, 0, 10);
     act(() => {
-      usePlacementStore.setState({ placedItems: createTableGroup(ROUND, 0, 0, 0, 10) });
-      usePlacementStore.getState().removeItems(new Set(usePlacementStore.getState().placedItems.map((piece) => piece.id)));
+      usePlacementStore.setState({ placedItems: group });
+      // The scene's bridge is not mounted here. The words are those of the step it records for a removal, so the step
+      // is put where it records it, and the page's own hook is what is under test.
+      useEditorStore.setState({ history: { past: [{ label: "Remove", epoch: 1, seq: 1, added: [], updated: [], removed: group.map((piece, index) => ({ object: { id: piece.id } as EditorObject, index })), selectionBefore: [], selectionAfter: [] }], future: [] } });
+      usePlacementStore.getState().removeItems(new Set(group.map((piece) => piece.id)));
     });
     expect(usePlacementNoticeStore.getState().notice).toMatchObject({ text: "Removed 1 round table and 10 chairs", undo: true });
   } finally {

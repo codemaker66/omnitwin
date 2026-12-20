@@ -183,8 +183,14 @@ try {
       api.failSaves = 99;
       api.failStatus = 503;
       const size = page.viewportSize();
-      await page.touchscreen.tap(Math.round(size.width * row.chosenAt[0]), Math.round(size.height * row.chosenAt[1]));
-      await page.getByTestId("mobile-object-sheet").waitFor({ state: "visible", timeout: 5000 });
+      const card = page.getByTestId("mobile-object-sheet");
+      let chosenAgain = false;
+      // The table where it was chosen the first time, then the other places a finger found it: the view has moved a little.
+      for (const [x, y] of [row.chosenAt, [0.28, 0.63], [0.3, 0.62], [0.25, 0.64], [0.35, 0.62], [0.4, 0.6], [0.5, 0.6], [0.2, 0.62]]) {
+        await page.touchscreen.tap(Math.round(size.width * x), Math.round(size.height * y));
+        if (await card.waitFor({ state: "visible", timeout: 900 }).then(() => true, () => false)) { chosenAgain = true; break; }
+      }
+      if (!chosenAgain) throw new Error("no tap chose the table again");
       await page.waitForTimeout(400);
       await page.getByTestId("planner-toolbar").getByRole("button", { name: "Delete", exact: true }).tap();
       const both = () => page.evaluate(() => {

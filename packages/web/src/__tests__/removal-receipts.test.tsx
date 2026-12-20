@@ -17,7 +17,7 @@ import { createPlacedItem, type PlacedItem } from "../lib/placement.js";
 import { selectionKeyBindings } from "../lib/planner-keymap.js";
 import { registerKeyBindings } from "../lib/planner-keys.js";
 import { createTableGroup } from "../lib/table-group.js";
-import { placedObjectToEditor, useEditorStore } from "../stores/editor-store.js";
+import { placedObjectToEditor, useEditorStore, type EditorObject } from "../stores/editor-store.js";
 import { useLayoutLiveStore } from "../stores/layout-live-store.js";
 import type { RemoteEntry } from "../lib/layout-live/live-document.js";
 import { usePlacementNoticeStore } from "../stores/placement-notice-store.js";
@@ -362,6 +362,8 @@ describe("removing furniture", () => {
     render(<Planner />);
     const unknown = createPlacedItem("0f0f0f0f-0000-4000-8000-0000000000ee", 0, 0);
     act(() => { usePlacementStore.setState({ placedItems: [unknown] }); });
+    // The step the bridge records for it, so that the missing name is the only reason for no line.
+    act(() => { useEditorStore.setState({ history: { past: [{ label: "Remove", epoch: 1, seq: 1, added: [], updated: [], removed: [{ object: { id: unknown.id } as EditorObject, index: 0 }], selectionBefore: [], selectionAfter: [] }], future: [] } }); });
     act(() => { usePlacementStore.getState().removeItems(new Set([unknown.id])); });
     expect(placed()).toEqual([]);
     expect(usePlacementNoticeStore.getState().notice).toBeNull();
@@ -370,7 +372,10 @@ describe("removing furniture", () => {
   it("is quiet once the planner that mounted it has gone", async () => {
     const view = render(<Planner />);
     const [first] = await openPlan(1);
+    // The planner has gone, and with it the bridge: the step is put where the bridge would, so that the hook's being
+    // gone is the only reason for no line.
     view.unmount();
+    act(() => { useEditorStore.setState({ history: { past: [{ label: "Remove", epoch: 1, seq: 1, added: [], updated: [], removed: (first ?? []).map((piece, index) => ({ object: { id: piece.id } as EditorObject, index })), selectionBefore: [], selectionAfter: [] }], future: [] } }); });
     act(() => { usePlacementStore.getState().removeItems(new Set([first?.[0]?.id ?? ""])); });
     expect(usePlacementNoticeStore.getState().notice).toBeNull();
   });

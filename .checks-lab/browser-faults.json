@@ -55,7 +55,7 @@
  },
  "keyboard-left-on-the-bare-page-in-a-browser": {
   "file": "packages/web/src/components/editor/PlacementNotice.tsx",
-  "from": "if (leaving !== null && leaving === document.activeElement && how.current.keyboardInUse) handKeyboardOn(() => afterTheReceipt(mobile));",
+  "from": "if (leaving !== null && leaving === document.activeElement && how.current.keyboardInUse) whenNoKeyIsHeld(how.current.keyHeld, () => { handKeyboardOn(() => afterTheReceipt(mobile)); });",
   "to": "void leaving;",
   "grep": "a table removed on a desk is told of clear of the planner"
  }
