@@ -89,10 +89,17 @@ describe.skipIf(testUrl === undefined)("Event details saves at once on isolated 
 
   interface Answer { readonly statusCode: number; json(): unknown }
 
-  function save(who: "staff" | "client", base: EventInstructions | undefined, mine: EventInstructions): Promise<Answer> {
+  interface Refusal { readonly code: string; readonly details: { readonly sections: string[]; readonly collisions: { readonly at: string; readonly stored?: unknown }[] } }
+
+  /** A save from a sheet; `over` sends back the refusal whose collisions the person chose theirs over. */
+  function save(who: "staff" | "client", base: EventInstructions | undefined, mine: EventInstructions, over?: Refusal): Promise<Answer> {
     return server.inject({
       method: "PATCH", url: `/configurations/${CONFIG}`, headers: as(who),
-      payload: { metadata: { instructions: mine }, ...(base === undefined ? {} : { instructionsBase: base }) },
+      payload: {
+        metadata: { instructions: mine },
+        ...(base === undefined ? {} : { instructionsBase: base }),
+        ...(over === undefined ? {} : { instructionsToReplace: over.details.collisions }),
+      },
     }).then((r) => r);
   }
 
@@ -154,7 +161,7 @@ describe.skipIf(testUrl === undefined)("Event details saves at once on isolated 
     expect(responses.map((r) => r.statusCode).sort()).toEqual([200, 409]);
     const won = responses[0]?.statusCode === 200 ? first : second;
     const lost = won === first ? second : first;
-    const refusal = responses.find((r) => r.statusCode === 409)?.json() as { code: string; details: { sections: string[]; baseToOverwrite: EventInstructions } } | undefined;
+    const refusal = responses.find((r) => r.statusCode === 409)?.json() as Refusal | undefined;
     expect(refusal?.code).toBe("INSTRUCTIONS_CHANGED");
     expect(refusal?.details.sections).toEqual(["dietary"]);
     // Only the save that went through is stored: the refused one wrote nothing at all.
@@ -162,9 +169,32 @@ describe.skipIf(testUrl === undefined)("Event details saves at once on isolated 
 
     // Told, the person chooses to save theirs over the collided field: their
     // note goes there, and the other person's note for the hallkeeper stays.
-    const overwrite = await save(lost === first ? "staff" : "client", refusal?.details.baseToOverwrite, lost);
+    const overwrite = await save(lost === first ? "staff" : "client", OPENED, lost, refusal);
     expect(overwrite.statusCode).toBe(200);
     expect((await stored()).instructions).toMatchObject({ specialInstructions: first.specialInstructions, dietary: { vegetarian: 4, otherAllergies: lost.dietary?.otherAllergies } });
+  });
+
+  it("saves over a collision only what the person changed and was told of, not a value changed again since", async () => {
+    // Nothing saved yet. The venue's staff add dietary counts and an allergy
+    // note while the client's sheet stands filled in with their remembered note.
+    await pool.query("UPDATE configurations SET metadata = NULL WHERE id = $1", [CONFIG]);
+    const empty = emptyEventInstructions();
+    const staffs: EventInstructions = { ...empty, dietary: { ...emptyDietarySummary(), vegetarian: 12, otherAllergies: "TEST ONLY: one guest, peanuts." } };
+    const prefilled: EventInstructions = { ...empty, dietary: { ...emptyDietarySummary(), otherAllergies: "TEST ONLY: two guests, sesame, severe." } };
+    expect((await save("staff", empty, staffs)).statusCode).toBe(200);
+    const refusal = (await save("client", empty, prefilled)).json() as Refusal;
+    expect(refusal.details.collisions).toEqual([{ at: "dietary.otherAllergies", stored: "TEST ONLY: one guest, peanuts." }]);
+
+    // The client chooses theirs; staff change the note again between that save's read and its write.
+    const overtaken = await holdingTheRow(() => Promise.all([save("client", empty, prefilled, refusal)]), 1, async (client) => {
+      await client.query(`UPDATE configurations SET metadata = jsonb_set(metadata, '{instructions,dietary,otherAllergies}', '"TEST ONLY: one guest, peanuts, carries adrenaline."') WHERE id = $1`, [CONFIG]);
+    });
+    expect(overtaken.map((r) => r.statusCode)).toEqual([409]);
+    expect((await stored()).instructions).toMatchObject({ dietary: { vegetarian: 12, otherAllergies: "TEST ONLY: one guest, peanuts, carries adrenaline." } });
+
+    // Told of that one, they choose theirs again: the note is theirs, and the counts they never touched stay.
+    expect((await save("client", empty, prefilled, overtaken[0]?.json() as Refusal)).statusCode).toBe(200);
+    expect((await stored()).instructions?.dietary).toEqual({ ...emptyDietarySummary(), vegetarian: 12, otherAllergies: prefilled.dietary?.otherAllergies });
   });
 
   it("does not let a sheet filled in from a remembered note put back a staff note saved meanwhile", async () => {

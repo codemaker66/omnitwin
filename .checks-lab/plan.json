@@ -3,9 +3,19 @@
   "1": {
    "steps": [
     {
-     "name": "probe-web-2",
+     "name": "walks",
      "dir": "packages/web",
-     "run": "cp ../../.checks-lab/probe-web-2.test.tsx src/components/editor/__tests__/zz-probe.test.tsx && node node_modules/vitest/vitest.mjs run src/components/editor/__tests__/zz-probe.test.tsx --reporter=default; s=$?; rm -f src/components/editor/__tests__/zz-probe.test.tsx; exit $s"
+     "run": "cp ../../.checks-lab/probe-walk.test.tsx src/components/editor/__tests__/zz-probe-walk.test.tsx && node node_modules/vitest/vitest.mjs run src/components/editor/__tests__/zz-probe-walk.test.tsx --reporter=default --reporter=json --outputFile.json=\"$LAB_OUT/walks.json\"; s=$?; rm -f src/components/editor/__tests__/zz-probe-walk.test.tsx; exit $s"
+    }
+   ]
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "walks-with-a-fault-planted",
+     "dir": "packages/web",
+     "run": "node -e \"const fs=require(\\\"fs\\\"),f=\\\"src/components/editor/EventDetailsPanel.tsx\\\";const s=fs.readFileSync(f,\\\"utf8\\\"),t=s.replace(\\\"serverStateRef.current = adopted ?? payload;\\\",\\\"serverStateRef.current = held ?? payload;\\\");if(s===t)process.exit(9);fs.writeFileSync(f,t)\" && cp ../../.checks-lab/probe-walk.test.tsx src/components/editor/__tests__/zz-probe-walk.test.tsx && node node_modules/vitest/vitest.mjs run src/components/editor/__tests__/zz-probe-walk.test.tsx --reporter=default --reporter=json --outputFile.json=\"$LAB_OUT/walks-fault.json\"; s=$?; rm -f src/components/editor/__tests__/zz-probe-walk.test.tsx; exit $s",
+     "expect": "fail"
     }
    ]
   }

@@ -21,9 +21,11 @@ import { ApiError } from "../../../api/client.js";
 // sheet opened, nothing is saved: the person keeps what they typed, is told
 // where, and chooses to save theirs over those fields or to reload.
 
+interface Collision { readonly at: string; readonly stored?: unknown }
+
 const { getConfigMock, patchMock, listMock, rememberMock } = vi.hoisted(() => ({
   getConfigMock: vi.fn(),
-  patchMock: vi.fn((_configId: string, _body: { readonly instructions: EventInstructions }, _signal?: AbortSignal, _options?: { readonly instructionsBase?: EventInstructions }) =>
+  patchMock: vi.fn((_configId: string, _body: { readonly instructions: EventInstructions }, _signal?: AbortSignal, _options?: { readonly instructionsBase?: EventInstructions; readonly instructionsToReplace?: readonly Collision[] }) =>
     Promise.resolve<object>({})),
   listMock: vi.fn(),
   rememberMock: vi.fn(),
@@ -52,14 +54,21 @@ const holding = (instructions: EventInstructions, userId: string | null = null):
 });
 
 /** The API's answer to a save that collided with a change made elsewhere. */
-function collision(sections: readonly string[], baseToOverwrite: EventInstructions): ApiError {
+function collision(sections: readonly string[], collisions: readonly Collision[] = THEIRS): ApiError {
   return new ApiError(
     409,
     "These event details were changed elsewhere after they were opened, in a part this save changes too. Nothing was saved.",
     "INSTRUCTIONS_CHANGED",
-    { sections, baseToOverwrite },
+    { sections, collisions },
   );
 }
+
+const THEIRS: readonly Collision[] = [{ at: "specialInstructions", stored: "Their text" }];
+/** What the sheet sent with its nth save, from the first. */
+const sent = (n: number): { readonly mine: EventInstructions | undefined; readonly base: EventInstructions | undefined; readonly over: readonly Collision[] | undefined } => {
+  const [, body, , options] = patchMock.mock.calls[n - 1] ?? [];
+  return { mine: body?.instructions, base: options?.instructionsBase, over: options?.instructionsToReplace };
+};
 
 const NOTICE = "These event details were changed elsewhere after you opened them, in Special instructions and Dietary. Your changes are not saved yet, and are still here.";
 
@@ -105,7 +114,7 @@ describe("Event details saved while it was changed elsewhere (T-935)", () => {
   });
 
   it("keeps what was typed when the save collides, says where, and calls nothing saved", async () => {
-    patchMock.mockRejectedValueOnce(collision(["specialInstructions", "dietary"], { ...OPENED, specialInstructions: "Their text" }));
+    patchMock.mockRejectedValueOnce(collision(["specialInstructions", "dietary"]));
     const text = await openAndType();
     fireEvent.click(within(footer()).getByRole("button", { name: "Save" }));
 
@@ -118,9 +127,8 @@ describe("Event details saved while it was changed elsewhere (T-935)", () => {
     expect(screen.queryByText(/Nothing was saved\./u)).toBeNull();
   });
 
-  it("saves the person's values over the collided fields only, from the copy the API sent back", async () => {
-    const overwrite: EventInstructions = { ...OPENED, specialInstructions: "Their text" };
-    patchMock.mockRejectedValueOnce(collision(["specialInstructions"], overwrite));
+  it("saves the person's values over the collisions they were told of, from the copy the sheet opened with", async () => {
+    patchMock.mockRejectedValueOnce(collision(["specialInstructions"]));
     let land: () => void = () => undefined;
     patchMock.mockImplementationOnce(() => new Promise<object>((resolve) => { land = () => { resolve({}); }; }));
     await openAndType();
@@ -129,20 +137,131 @@ describe("Event details saved while it was changed elsewhere (T-935)", () => {
 
     fireEvent.click(within(notice).getByRole("button", { name: "Save mine instead" }));
     await waitFor(() => { expect(patchMock).toHaveBeenCalledTimes(2); });
-    const [, body, , options] = patchMock.mock.calls[1] ?? [];
-    expect(body?.instructions.specialInstructions).toBe("Piper arrives at 18:40");
-    expect(options?.instructionsBase).toEqual(overwrite);
-    // Working where it was asked for, and still there to be read until the answer comes.
+    expect(sent(1).over).toBeUndefined();
+    expect(sent(2).mine?.specialInstructions).toBe("Piper arrives at 18:40");
+    expect(sent(2).base).toEqual(OPENED);
+    expect(sent(2).over).toEqual(THEIRS);
+    // Working where it was asked for, and still there to be read until the answer comes, with nothing to press twice.
     const working = within(footer()).getByRole("alert");
     expect(within(working).getByRole("button", { name: "Saving…" }).getAttribute("aria-busy")).toBe("true");
+    expect(within(working).getAllByRole("button").map((button) => button.hasAttribute("disabled"))).toEqual([true, true]);
 
     await act(async () => { land(); await Promise.resolve(); });
     await waitFor(() => { expect(within(footer()).queryByRole("alert")).toBeNull(); });
     await within(footer()).findByText(/^Saved at /u);
   });
 
+  it("keeps the choice when saving over the collision fails, and never sends the text it opened with as a change", async () => {
+    patchMock.mockRejectedValueOnce(collision(["specialInstructions"]))
+      .mockRejectedValueOnce(new ApiError(0, "Network error: check your connection", "NETWORK_ERROR"));
+    const text = await openAndType();
+    fireEvent.click(within(footer()).getByRole("button", { name: "Save" }));
+    fireEvent.click(await within(footer()).findByRole("button", { name: "Save mine instead" }));
+
+    await within(footer()).findByText("Network error: check your connection");
+    expect(within(footer()).getByRole("button", { name: "Save mine instead" })).toHaveProperty("disabled", false);
+
+    // The person gives their change up, puts back what the sheet opened with, and saves something else.
+    // Merged from that copy, the colleague's text stays: the opening text is nobody's change.
+    fireEvent.change(text, { target: { value: "Old text" } });
+    fireEvent.change(screen.getByPlaceholderText(/^Service entrance/u), { target: { value: "South door" } });
+    fireEvent.click(within(footer()).getByRole("button", { name: "Save" }));
+    await waitFor(() => { expect(patchMock).toHaveBeenCalledTimes(3); });
+    expect(sent(3)).toEqual({ mine: { ...OPENED, accessNotes: "South door" }, base: OPENED, over: undefined });
+    await within(footer()).findByText(/^Saved at /u);
+    expect(within(footer()).queryByRole("alert")).toBeNull();
+  });
+
+  it("saves over what the layout holds by the latest refusal, and only when asked to", async () => {
+    const second: readonly Collision[] = [{ at: "specialInstructions", stored: "Their second text" }];
+    patchMock.mockRejectedValueOnce(collision(["specialInstructions"]))
+      .mockRejectedValueOnce(collision(["specialInstructions"]))
+      .mockRejectedValueOnce(collision(["specialInstructions"], second));
+    const text = await openAndType();
+    const press = async (name: string, saves: number): Promise<void> => {
+      fireEvent.click(within(footer()).getByRole("button", { name }));
+      await waitFor(() => { expect(patchMock).toHaveBeenCalledTimes(saves); });
+      await waitFor(() => { expect(within(footer()).queryAllByRole("button", { name: "Saving…" })).toEqual([]); });
+    };
+
+    await press("Save", 1);
+    // The sheet's own Save goes over nothing, whatever the notice says.
+    await press("Save", 2);
+    expect(sent(2).over).toBeUndefined();
+    await press("Save mine instead", 3);
+    expect(sent(3).over).toEqual(THEIRS);
+    // Changed again before that save landed: told again, and the next press goes over the newer words.
+    await press("Save mine instead", 4);
+    expect(sent(4).over).toEqual(second);
+    expect(sent(4).base).toEqual(OPENED);
+    await within(footer()).findByText(/^Saved at /u);
+    // Settled: typing on does not bring the notice back.
+    fireEvent.change(text, { target: { value: "Piper arrives at 18:40, then speeches" } });
+    expect(within(footer()).getByText("Unsaved changes")).toBeTruthy();
+    expect(within(footer()).queryByRole("alert")).toBeNull();
+  });
+
+  it("holds saving over the collision, as it holds Save, while the day-of contact has no name", async () => {
+    patchMock.mockRejectedValueOnce(collision(["specialInstructions"]));
+    await openAndType();
+    fireEvent.click(within(footer()).getByRole("button", { name: "Save" }));
+    await within(footer()).findByRole("button", { name: "Save mine instead" });
+    const held = (): boolean[] => ["Save", "Save mine instead"].map((name) => within(footer()).getByRole("button", { name }).hasAttribute("disabled"));
+    expect(held()).toEqual([false, false]);
+
+    fireEvent.click(screen.getByRole("button", { name: "+ Add day-of contact" }));
+    fireEvent.change(screen.getByLabelText("Phone"), { target: { value: "+44 7700 900999" } });
+    expect(held()).toEqual([true, true]);
+    fireEvent.change(screen.getByLabelText(/^Name/u), { target: { value: "Tom" } });
+    expect(held()).toEqual([false, false]);
+  });
+
+  it("stops asking whether to save before closing once the person saves theirs over the collision", async () => {
+    patchMock.mockRejectedValueOnce(collision(["specialInstructions"]));
+    const onClose = vi.fn();
+    await openAndType("Piper arrives at 18:40", onClose);
+    fireEvent.click(within(footer()).getByRole("button", { name: "Save" }));
+    await within(footer()).findByRole("button", { name: "Save mine instead" });
+    fireEvent.click(within(footer()).getByRole("button", { name: "Close" }));
+    expect(within(footer()).getByRole("alertdialog")).toBeTruthy();
+
+    fireEvent.click(within(footer()).getByRole("button", { name: "Save mine instead" }));
+
+    await within(footer()).findByText(/^Saved at /u);
+    expect(within(footer()).queryByRole("alertdialog")).toBeNull();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("does not say a change is unsaved once the person has put it back", async () => {
+    patchMock.mockRejectedValueOnce(collision(["specialInstructions"]));
+    const text = await openAndType();
+    fireEvent.click(within(footer()).getByRole("button", { name: "Save" }));
+    await within(footer()).findByRole("alert");
+
+    fireEvent.change(text, { target: { value: "Old text" } });
+
+    expect(within(footer()).queryByRole("alert")).toBeNull();
+    expect(within(footer()).getByText("No unsaved changes")).toBeTruthy();
+  });
+
+  it("opens again without a notice from before", async () => {
+    patchMock.mockRejectedValueOnce(collision(["specialInstructions"]));
+    const sheet = render(<EventDetailsPanel open onClose={() => undefined} />);
+    fireEvent.change(await screen.findByDisplayValue("Old text"), { target: { value: "Piper arrives at 18:40" } });
+    fireEvent.click(within(footer()).getByRole("button", { name: "Save" }));
+    await within(footer()).findByRole("alert");
+
+    sheet.rerender(<EventDetailsPanel open={false} onClose={() => undefined} />);
+    getConfigMock.mockResolvedValue(holding({ ...OPENED, specialInstructions: "Their text" }));
+    sheet.rerender(<EventDetailsPanel open onClose={() => undefined} />);
+    fireEvent.change(await screen.findByDisplayValue("Their text"), { target: { value: "Their text, and the piper at 18:40" } });
+
+    expect(within(footer()).getByText("Unsaved changes")).toBeTruthy();
+    expect(within(footer()).queryByRole("alert")).toBeNull();
+  });
+
   it("reloads the sheet from the layout when the person discards theirs", async () => {
-    patchMock.mockRejectedValueOnce(collision(["specialInstructions"], { ...OPENED, specialInstructions: "Their text" }));
+    patchMock.mockRejectedValueOnce(collision(["specialInstructions"]));
     await openAndType();
     fireEvent.click(within(footer()).getByRole("button", { name: "Save" }));
     const notice = await within(footer()).findByRole("alert");
@@ -156,7 +275,7 @@ describe("Event details saved while it was changed elsewhere (T-935)", () => {
   });
 
   it("stays open with the choice when a save asked for on closing collides", async () => {
-    patchMock.mockRejectedValueOnce(collision(["specialInstructions", "dietary"], { ...OPENED, specialInstructions: "Their text" }));
+    patchMock.mockRejectedValueOnce(collision(["specialInstructions", "dietary"]));
     const onClose = vi.fn();
     const text = await openAndType("Piper arrives at 18:40", onClose);
     fireEvent.click(within(footer()).getByRole("button", { name: "Close" }));
@@ -201,6 +320,13 @@ describe("Event details saved while it was changed elsewhere (T-935)", () => {
     expect(text).toHaveProperty("value", "Piper arrives at 18:40, then speeches");
     expect(screen.queryByDisplayValue("Their access note")).toBeNull();
     expect(within(footer()).getByText("Unsaved changes")).toBeTruthy();
+
+    // The next save stands on what this one sent, not on the layout's copy, which the sheet never
+    // showed: standing on that, the empty access note would pass for the person's own change.
+    fireEvent.click(within(footer()).getByRole("button", { name: "Save" }));
+    await waitFor(() => { expect(patchMock).toHaveBeenCalledTimes(2); });
+    expect(sent(2).base).toEqual({ ...OPENED, specialInstructions: "Piper arrives at 18:40" });
+    await within(footer()).findByText(/^Saved at /u);
   });
 
   it("closes when a save asked for on closing lands with changes made elsewhere", async () => {
