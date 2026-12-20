@@ -1,4 +1,4 @@
-import { type ReactElement } from "react";
+import { useState, type ReactElement } from "react";
 import { App as Editor3D } from "../../../App.js";
 import { CockpitNavRail } from "./CockpitNavRail.js";
 import { CockpitRightDock } from "./CockpitRightDock.js";
@@ -98,6 +98,24 @@ function PreviewLockPanel(): ReactElement {
 }
 
 /**
+ * The When ribbon's fold. The ribbon reads the Diary and holds its socket, so
+ * it starts only when the fold is first opened; from then on it stays, folded
+ * or not, so a time typed and not yet sent is still there when it unfolds.
+ */
+function BookingTimeFold({ label }: { readonly label: string }): ReactElement {
+  const [opened, setOpened] = useState(false);
+  return (
+    <details
+      className="reference-when-ribbon"
+      onToggle={(event) => { if (event.currentTarget.open) setOpened(true); }}
+    >
+      <summary>{label}</summary>
+      {opened ? <WhenRibbon /> : null}
+    </details>
+  );
+}
+
+/**
  * Frames the live editor with the desktop room/layers dock, inspector and
  * actual room timeline. Narrow mobile layouts retain their existing controls.
  *
@@ -171,7 +189,7 @@ export function PlannerCockpit({ mobile = false, hasLinkedEvent = false }: { rea
       {mobile || timelinePreviewActive ? null : <ChromeFoldControls key="right-fold" unit="right" />}
       {/* The When ribbon (S2) shares the transport's clock and booking; it
           rests while a phase preview holds the stage. */}
-      {mobile || timelinePreviewActive || !hasLinkedEvent || !(canViewBookingTime || clientSide) ? null : <details className="reference-when-ribbon"><summary>{clientSide ? "Your time" : "Booking time"}</summary><WhenRibbon /></details>}
+      {mobile || timelinePreviewActive || !hasLinkedEvent || !(canViewBookingTime || clientSide) ? null : <BookingTimeFold label={clientSide ? "Your time" : "Booking time"} />}
       <CockpitBottom key="room-layout-timeline" initiallyCollapsed={!mobile} />
       {/* Phones and tablets have no right dock: a chosen lens rises as a
           bottom sheet instead (it portals itself above the planner chrome). */}

@@ -32,8 +32,9 @@ vi.mock("../CockpitBottom.js", () => ({ CockpitBottom: () => <footer data-testid
 // it is mounted matters.
 vi.mock("../LensSheet.js", () => ({ LensSheet: () => <div data-testid="lens-sheet-mock" /> }));
 // The When ribbon reads router search params (its ?eventId corridor) and
-// fetches the calendar — out of scope for a structural shell test.
-vi.mock("../WhenRibbon.js", () => ({ WhenRibbon: () => <aside data-testid="when-ribbon-mock" /> }));
+// fetches the calendar — out of scope for a structural shell test. Its stand-in
+// holds a field, so a time typed in it shows whether the ribbon stayed mounted.
+vi.mock("../WhenRibbon.js", () => ({ WhenRibbon: () => <aside data-testid="when-ribbon-mock"><input aria-label="Typed time" /></aside> }));
 
 const { PlannerCockpit } = await import("../PlannerCockpit.js");
 
@@ -74,7 +75,7 @@ describe("PlannerCockpit", () => {
   it.each(["client", "planner"])("gives the client's side its own time disclosure, never the office's, for %s (goal 19 S6)", (role) => {
     seedUser(role);
     render(<PlannerCockpit hasLinkedEvent />);
-    expect(screen.getByText("Your time")).toBeTruthy();
+    fireEvent.click(screen.getByText("Your time"));
     expect(screen.queryByText("Booking time")).toBeNull();
     expect(screen.getByTestId("when-ribbon-mock")).toBeTruthy();
   });
@@ -88,7 +89,7 @@ describe("PlannerCockpit", () => {
   it.each(["staff", "admin", "hallkeeper"])("keeps the booking disclosure for an authenticated %s", (role) => {
     seedUser(role);
     render(<PlannerCockpit hasLinkedEvent />);
-    expect(screen.getByText("Booking time")).toBeTruthy();
+    fireEvent.click(screen.getByText("Booking time"));
     expect(screen.getByTestId("when-ribbon-mock")).toBeTruthy();
   });
 
@@ -100,6 +101,8 @@ describe("PlannerCockpit", () => {
 
   it.each(["checking", "signed out"])("removes the booking disclosure while %s", (state) => {
     render(<PlannerCockpit hasLinkedEvent />);
+    fireEvent.click(screen.getByText("Booking time"));
+    expect(screen.getByTestId("when-ribbon-mock")).toBeTruthy();
     act(() => {
       if (state === "checking") useAuthStore.getState().setLoading(true);
       else useAuthStore.getState().logout();
@@ -157,11 +160,37 @@ describe("PlannerCockpit", () => {
     const { container, rerender } = render(<PlannerCockpit hasLinkedEvent />);
     const disclosure = screen.getByText("Booking time").closest("details");
     expect(disclosure).not.toBeNull();
+    fireEvent.click(screen.getByText("Booking time"));
     expect(disclosure?.querySelector('[data-testid="when-ribbon-mock"]')).not.toBeNull();
     expect(container.querySelector(".reference-when-ribbon")?.parentElement).toBe(screen.getByTestId("cockpit-shell"));
     rerender(<PlannerCockpit hasLinkedEvent={false} />);
     expect(screen.queryByText("Booking time")).toBeNull();
   });
+  // The ribbon reads the Diary and holds its socket. A fold never opened
+  // reads nothing; once opened it stays, so a time typed and not yet sent
+  // is still there after folding it away and back.
+  it("starts the ribbon at the fold's first opening and keeps a typed time through folding", () => {
+    render(<PlannerCockpit hasLinkedEvent />);
+    const fold = screen.getByText("Booking time");
+    const disclosure = fold.closest("details");
+    if (disclosure === null) throw new Error("the booking time sits in a fold");
+    expect(screen.queryByTestId("when-ribbon-mock")).toBeNull();
+
+    fireEvent.click(fold);
+    expect(disclosure.open).toBe(true);
+    const typed = within(screen.getByTestId("when-ribbon-mock")).getByLabelText("Typed time");
+    if (!(typed instanceof HTMLInputElement)) throw new Error("the stand-in's field is an input");
+    fireEvent.change(typed, { target: { value: "19:30" } });
+
+    fireEvent.click(fold);
+    expect(disclosure.open).toBe(false);
+    fireEvent.click(fold);
+    expect(disclosure.open).toBe(true);
+    const again = within(screen.getByTestId("when-ribbon-mock")).getByLabelText("Typed time");
+    expect(again).toBe(typed);
+    expect(again instanceof HTMLInputElement ? again.value : null).toBe("19:30");
+  });
+
   it("gives phones and tablets the lens sheet in place of the right dock", () => {
     render(<PlannerCockpit mobile />);
     expect(screen.getByTestId("lens-sheet-mock")).toBeTruthy();
