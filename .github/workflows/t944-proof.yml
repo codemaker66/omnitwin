@@ -71,3 +71,6 @@ jobs:
           xvfb-run --auto-servernum pnpm exec playwright test e2e/performance.spec.ts -g "page loads within 10 seconds" --repeat-each=24 --workers=1 --retries=0 --reporter=list > case.txt 2>&1 || true
           sed -i 's/\x1b\[[0-9;]*[A-Za-z]//g' case.txt
           echo "CASE $(grep -a -E '^ +[0-9]+ (passed|failed|flaky)' case.txt | tr -s ' ' | tr '\n' ';')"; grep -a -E '^\s+Error:|Expected|Received' case.txt | sort | uniq -c | head -6 || true
+          xvfb-run --auto-servernum pnpm exec playwright test e2e/t944-fault.spec.ts --repeat-each=3 --workers=1 --retries=0 --reporter=list > fault.txt 2>&1 || true
+          sed -i 's/\x1b\[[0-9;]*[A-Za-z]//g' fault.txt
+          echo "FAULT $(grep -a -E '^ +[0-9]+ (passed|failed|flaky)' fault.txt | tr -s ' ' | tr '\n' ';')"; grep -a -E '^\s+Error:|Expected:|Received:' fault.txt | sort | uniq -c | head -6 || true
