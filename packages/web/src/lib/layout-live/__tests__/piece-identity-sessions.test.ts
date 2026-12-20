@@ -32,7 +32,9 @@ import {
 // no act, while a removal their page gave up and they then make again is one,
 // and so is a step back of an act that a save of theirs still out, or never
 // answered, carried and has not stored: their page cannot tell that save will
-// not store it. An act already stored explains no later save. A table changed
+// not store it. Until that save is refused: their page can tell then, and the
+// step back is no act again, unless another save of theirs that carried the act
+// may still store it. An act already stored explains no later save. A table changed
 // by a save no act of its person's explains is wrong, whoever agrees with the
 // ending.
 //
@@ -55,7 +57,8 @@ import {
 // the put-backs a save took away though the person who took the table away had
 // not read them, the tables written over by a put-back whose person had done
 // nothing else to them (nor brought them back with work of theirs that no save
-// had stored, done before they took them away), the tables written over by a
+// had stored, done before they took them away, unless a revision from then on
+// stored the table as it came back), the tables written over by a
 // step back or forward that came to put back one standing there already, the
 // tables ever stored twice, and, among the last acts no save stored, the
 // removals given up to the mark a put-back left on its table (none from a
@@ -454,6 +457,7 @@ class ActsJudge {
       const last = this.#server.commits.at(-1);
       const sentTwice = answer.status === 409 && last?.by === token && last.revision === revision + 1;
       if (answer.status >= 500 || sentTwice) unanswered();
+      else if (answer.status >= 400) this.#withdrawStepBacks(person, carried);
     }, () => {
       this.#out.delete(out);
       unanswered();
@@ -651,9 +655,12 @@ class ActsJudge {
     const mayBeGone = held.isSaving || this.#tablesAt.get(heldRevision)?.has(name) !== true
       || this.#unanswered[person]?.some((save) => save.revision === heldRevision && !save.tables.has(name)) === true;
     if (!mayBeGone) return;
-    // As the revision their page held when they took it away stored it: anything else on it is work of theirs no save stored.
+    // As the revision their page held when they took it away stored it: anything else on it is work of theirs no save stored,
+    // unless some revision from that one on stored the table as it came back (a save of theirs whose answer was lost).
     const storedThen = tookAwayOn === undefined ? undefined : single(this.#statesAt.get(tookAwayOn)?.get(name));
-    const withOwnWork = storedThen !== undefined && storedThen !== null && !sameSeen(seen, storedThen);
+    const storedAsItCame = (): boolean => [...this.#statesAt].some(([revision, states]) => revision >= (tookAwayOn ?? -1)
+      && sameSeen(single(states.get(name)) ?? null, seen));
+    const withOwnWork = storedThen !== undefined && storedThen !== null && !sameSeen(seen, storedThen) && !storedAsItCame();
     const back: BroughtBack = { atMs: Date.now(), seen, heldRevision, withOwnWork };
     broughtBack.set(name, back);
     this.#lastPutBack[person]?.set(name, back);
@@ -680,6 +687,19 @@ class ActsJudge {
     }
     unsent.set(name, { seen, atMs: Date.now(), firstAtMs: unsent.get(name)?.firstAtMs ?? Date.now(), heldRevision });
     return true;
+  }
+
+  /**
+   * A save of this person's was refused: nothing it carried was stored, and their page can tell. A step back made while
+   * it was out, which leaves a table it carried as their own reference has it, was counted as an act because that save
+   * might yet have stored what the step takes back; it is no act now, unless another save of theirs that carried the act
+   * may still store it. Their next save changing that table is then one no act of theirs explains.
+   */
+  #withdrawStepBacks(person: number, carried: Carried): void {
+    for (const [name, act] of [...this.#unsent[person] ?? []]) {
+      if (!carried.unsent.has(name) || !sameSeen(act.seen, this.#reference[person]?.get(name) ?? null)) continue;
+      if (!this.#carriedMayBeStored(person, name, act.heldRevision)) this.#unsent[person]?.delete(name);
+    }
   }
 
   /**
