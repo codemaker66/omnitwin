@@ -460,6 +460,8 @@ describe("the keyboard and the closing question while the notice stands (T-935)"
     press("Save");
     const notice = await findNotice();
     press("Show all of Special instructions");
+    const reading = document.activeElement;
+    expect(reading !== null && notice.contains(reading)).toBe(true);
 
     fireEvent.keyDown(notice, { key: "Escape" });
 
@@ -467,7 +469,8 @@ describe("the keyboard and the closing question while the notice stands (T-935)"
     expect(question.textContent).toContain("Close without saving?What you typed is not saved. Keep editing to choose between yours and what is saved now.");
     expect(within(footer()).getAllByRole("button").map((one) => one.textContent)).toEqual(["Keep editing", "Discard changes"]);
     press("Keep editing");
-    expect(document.activeElement).toBe(queryNotice());
+    // Back on the whole value the person was reading, still shown whole.
+    expect(document.activeElement).toBe(reading);
     expect(queryNotice()?.textContent).toContain("Last words.");
     expect(onClose).not.toHaveBeenCalled();
 
@@ -475,6 +478,21 @@ describe("the keyboard and the closing question while the notice stands (T-935)"
     press("Discard changes");
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(patchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("gives the keyboard back to the notice when a press of its answer fails, where the button let it drop", async () => {
+    await refused();
+    let fail: () => void = () => undefined;
+    patchMock.mockImplementationOnce(() => new Promise<object>((_resolve, reject) => { fail = () => { reject(new Error("The server is busy. Please try again.")); }; }));
+    press("Replace with mine");
+    // A button disabled while it works lets the keyboard drop, as the browser does.
+    (document.activeElement as HTMLElement | null)?.blur();
+    expect(document.activeElement).toBe(document.body);
+
+    await act(async () => { fail(); await Promise.resolve(); });
+
+    expect((await within(footer()).findByRole("alert")).textContent).toBe("The server is busy. Please try again.");
+    expect(document.activeElement).toBe(queryNotice());
   });
 
   it("puts the keyboard on Close once the person's own is saved", async () => {
