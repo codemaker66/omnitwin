@@ -37,6 +37,7 @@ import {
   msToX,
   widthPx,
   type BoardRange,
+  type HourTick,
 } from "../../../pages/diary/lib/board-time.js";
 import { prefersReducedMotion } from "../../../lib/reduced-motion.js";
 import { lastInputWasKeys, useEscapeLayer } from "../../../lib/planner-keys.js";
@@ -118,6 +119,8 @@ const NIGHT_MS = 4 * HOUR_MS;
 /** Where a client's bar rests before any proposal, when the event has no planned window yet. */
 const DEFAULT_WINDOW_MS = 5 * HOUR_MS;
 const DEFAULT_EVENING_MINUTE = 18 * 60;
+/** The room an hour's label takes from its line on ("03:00", when-ribbon.css). */
+const HOUR_LABEL_PX = 36;
 /** How long the window must rest before the venue is asked for a price. */
 const PRICE_DEBOUNCE_MS = 350;
 /** How long a line that has just opened takes no pointer's press, and how long
@@ -2497,10 +2500,16 @@ function RibbonBody({
   const active = drag ?? keyboardDrag;
   // Every third hour of the venue's own clock (a count of ticks would slip by
   // an hour once the clocks have changed). Midnight on a strip that runs on is
-  // named by the day it begins, "Sun", not as a second 00:00.
-  const ticks = hourTicks(strip, timeZone)
-    .filter((tick) => Number(tick.label.slice(0, 2)) % 3 === 0)
-    .map((tick) => (tick.ms === day.range.toMs ? { ...tick, label: formatWallDay(tick.ms, timeZone).slice(0, 3) } : tick));
+  // named by the day it begins, "Sun", not as a second 00:00; an hour after it
+  // too near the strip's end for its label to be read whole keeps its line only.
+  const ticks = hourTicks(strip, timeZone).filter((tick) => Number(tick.label.slice(0, 2)) % 3 === 0);
+  const hourMark = (tick: HourTick): ReactElement => (
+    <span key={tick.ms} className="when-ribbon__tick" style={{ left: `${String(msToX(tick.ms, strip, pxPerHour))}px` }}>
+      {tick.ms === day.range.toMs
+        ? formatWallDay(tick.ms, timeZone).slice(0, 3)
+        : tick.ms > day.range.toMs && msToPx(strip.toMs - tick.ms) < HOUR_LABEL_PX ? "" : tick.label}
+    </span>
+  );
   const drawn = ribbonDrawn(day, strip);
   const nowMs = Date.now();
   const showNow = nowMs >= strip.fromMs && nowMs < strip.toMs;
@@ -2696,11 +2705,7 @@ function RibbonBody({
         ) : null}
       </div>
       <div className="when-ribbon__strip" ref={stripRef} data-testid="when-ribbon-strip">
-        {ticks.map((tick) => (
-          <span key={tick.ms} className="when-ribbon__tick" style={{ left: `${String(msToX(tick.ms, strip, pxPerHour))}px` }}>
-            {tick.label}
-          </span>
-        ))}
+        {ticks.filter((tick) => tick.ms !== day.range.toMs).map(hourMark)}
         {showNow ? (
           <span className="when-ribbon__now" style={{ left: `${String(msToX(nowMs, strip, pxPerHour))}px` }} aria-hidden="true" />
         ) : null}
@@ -2730,6 +2735,9 @@ function RibbonBody({
             {ghost.title}
           </span>
         ))}
+        {/* The next day's name stands over a booking that begins soon after
+            midnight, which would hide it. */}
+        {ticks.filter((tick) => tick.ms === day.range.toMs).map(hourMark)}
         {shadowDrag !== null ? (
           <span
             className="when-ribbon__shadow"

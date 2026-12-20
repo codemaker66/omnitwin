@@ -91,8 +91,18 @@
   },
   "midnight-labelled-as-a-second-00-00": {
     "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
-    "from": "(tick.ms === day.range.toMs ? {",
-    "to": "(tick.ms === strip.toMs ? {"
+    "from": "      {tick.ms === day.range.toMs\n",
+    "to": "      {tick.ms === strip.toMs\n"
+  },
+  "a-label-cut-at-the-edge": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "< HOUR_LABEL_PX ? \"\"",
+    "to": "< 0 ? \"\""
+  },
+  "no-label-past-midnight": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "tick.ms > day.range.toMs && msToPx(strip.toMs - tick.ms) < HOUR_LABEL_PX ?",
+    "to": "tick.ms > day.range.toMs ?"
   },
   "now-stops-at-midnight": {
     "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
@@ -167,7 +177,7 @@
   "slides-back-by-the-questions-scale": {
     "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
     "from": "hourPxOn(ribbonStrip(day, self.endMs, timeZone))",
-    "to": "pxPerHour"
+    "to": "hourPxOn(ribbonStrip(day, Date.parse(asked.endsAt), timeZone))"
   },
   "an-edge-slides-the-whole-bar": {
     "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",

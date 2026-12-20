@@ -210,13 +210,15 @@ const widthOf = (element: HTMLElement): number => Number.parseFloat(element.styl
 const carriedPx = (element: HTMLElement): number => (element.style.transform === "" ? 0 : Number.parseFloat(element.style.transform.replace("translateX(", "")));
 const ghosts = (): HTMLElement[] => screen.queryAllByTestId("when-ribbon-ghost");
 const hatching = (): HTMLElement[] => screen.queryAllByTestId("when-ribbon-buffer");
-const labels = (): (readonly [string | null, number])[] => [...document.querySelectorAll<HTMLElement>(".when-ribbon__tick")].map((label) => [label.textContent, Math.round(leftOf(label) * 1000) / 1000]);
+/** The hour labels from left to right. */
+const labels = (): (readonly [string | null, number])[] => [...document.querySelectorAll<HTMLElement>(".when-ribbon__tick")]
+  .map((label) => [label.textContent, Math.round(leftOf(label) * 1000) / 1000] as const).sort((a, b) => a[1] - b[1]);
 const spoken = (): string => document.querySelector(".when-ribbon__sr")?.textContent ?? "";
 /** How many hours the strip shows, by the width of a bar of known length. */
 const stripHours = (span: Span): number => (hoursOf(span) * 960) / widthOf(bar());
 const ORDINARY_LABELS = [["00:00", 0], ["03:00", 120], ["06:00", 240], ["09:00", 360], ["12:00", 480], ["15:00", 600], ["18:00", 720], ["21:00", 840]];
-/** The same hours at 34.286 px each, then midnight by the next day's name, then 03:00. */
-const NIGHT_LABELS = [["00:00", 0], ["03:00", 102.857], ["06:00", 205.714], ["09:00", 308.571], ["12:00", 411.429], ["15:00", 514.286], ["18:00", 617.143], ["21:00", 720], ["Sun", 822.857], ["03:00", 925.714]];
+/** The same hours at 34.286 px each, then midnight by the next day's name, then the line of 03:00, too near the end for its label. */
+const NIGHT_LABELS = [["00:00", 0], ["03:00", 102.857], ["06:00", 205.714], ["09:00", 308.571], ["12:00", 411.429], ["15:00", 514.286], ["18:00", 617.143], ["21:00", 720], ["Sun", 822.857], ["", 925.714]];
 
 function expectPlace(element: HTMLElement | undefined, left: number, width: number): void {
   if (element === undefined) throw new Error("nothing stands there");
@@ -306,6 +308,20 @@ describe("what staff see of a night that runs on", () => {
     expectPlace(ingot, 617.143, 171.429);
     // The ribbon's day is still the one the bar starts on.
     expect(document.querySelector(".when-ribbon__day")?.textContent).toContain("19 Dec");
+  });
+
+  it("the next day's name stands over a booking that begins soon after midnight, and under the bar", async () => {
+    await openAsStaff(EVENING, "hold", [LATE]);
+    const name = screen.getByText("Sun");
+    expect((ghosts()[0]?.compareDocumentPosition(name) ?? 0) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
+    expect(name.compareDocumentPosition(bar()) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
+  });
+
+  it("on a wider strip the label of 03:00 has the room to be read, and is there", async () => {
+    // A window of 1920 px gives the strip about this width: 46.9 px an hour.
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(1312);
+    await openAsStaff(SEVEN_TO_TWO, "hold");
+    expect(labels().slice(-2)).toEqual([["Sun", 1124.571], ["03:00", 1265.143]]);
   });
 
   it("the turnaround round that booking is hatched, cut where the strip ends", async () => {
@@ -597,6 +613,27 @@ describe("how far the Diary is searched", () => {
     expect(asked()).toEqual([14, 180]);
   });
 
+  it("while that wider read cannot be had, a typed time waits, unsent, and is judged by it once it lands", async () => {
+    linked.startsAt = full(EVENT_DATE);
+    linked.phases = apiDefaultPhases(EVENT);
+    diaryHolds(["2026-12-25T19:00Z", "2026-12-25T23:00Z"], "hold", [{ title: "Boxing Day party", at: ["2026-12-26T13:00Z", "2026-12-26T18:00Z"] }]);
+    const answers = getCalendarMock.getMockImplementation() ?? (() => Promise.reject(new Error("no Diary")));
+    let widerFails = true;
+    getCalendarMock.mockImplementation((venue: string, from: string, to: string) =>
+      (widerFails && Date.parse(to) - Date.parse(from) > 14 * DAY_MS ? Promise.reject(new ApiError(503, "The stand-in cannot be read.", "UNAVAILABLE")) : answers(venue, from, to)));
+    await openRibbon();
+    await waitFor(() => { expect(asked()).toEqual([14, 180]); });
+    await settled();
+    type("7pm-2pm");
+    await settled();
+    expect(screen.getByText("Refreshing event times…")).toBeTruthy();
+    expect(bookingWriteMock).not.toHaveBeenCalled();
+    widerFails = false;
+    act(() => { live.refetch?.(); });
+    expect(await bookingAsked()).toEqual(["2026-12-25T19:00:00.000Z", "2026-12-26T14:00:00.000Z"]);
+    expect(screen.getByTestId("when-ribbon-say").textContent).toContain("Lands under \"Boxing Day party\"");
+  });
+
   it("so is one whose day before is past the other edge", async () => {
     await openAsStaff(["2026-12-13T10:00Z", "2026-12-13T15:00Z"], "hold", [], EVENT_DATE);
     await waitFor(() => { expect(asked()).toEqual([14, 180]); });
@@ -684,7 +721,7 @@ describe("the client's ribbon of such a night", () => {
     await openAsClient(own, [busyAt("2026-11-01T04:30Z", "2026-11-01T06:30Z")], "America/New_York");
     expect(stripHours(own)).toBeCloseTo(29, 6);
     expectPlace(ghosts()[0], 24.5 * (960 / 29), 2 * (960 / 29));
-    expect(labels().map(([label]) => label)).toEqual(["00:00", "03:00", "06:00", "09:00", "12:00", "15:00", "18:00", "21:00", "Sun", "03:00"]);
+    expect(labels().map(([label]) => label)).toEqual(["00:00", "03:00", "06:00", "09:00", "12:00", "15:00", "18:00", "21:00", "Sun", ""]);
   });
 
   describe("when the next day could not be read", () => {

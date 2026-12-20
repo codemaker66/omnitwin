@@ -49,14 +49,14 @@
           "strip-goes-by-the-booking-without-its-set-up",
           "strip-runs-to-the-bars-own-end",
           "turnaround-cut-at-midnight",
-          "a-slide-of-eight-steps-at-most",
-          "the-end-falls-in-on-the-start",
-          "a-marker-let-go-still-holds-the-strip",
-          "no-slide-back",
-          "the-week-without-the-day-before",
-          "a-failed-day-taken-as-free",
-          "a-long-hire-read-for-its-first-day",
-          "unread-hours-hidden-by-another-warning"
+          "no-label-past-midnight",
+          "a-wall-named-though-nothing-stopped-the-bar",
+          "scale-changes-under-a-marker",
+          "new-phases-leave-the-strip-held",
+          "an-edge-slides-the-whole-bar",
+          "the-search-swings",
+          "known-past-the-gap",
+          "unread-hours-not-said-at-rest"
         ]
       }
     },
@@ -78,14 +78,14 @@
           "strip-goes-by-the-set-up-without-its-booking",
           "every-booking-drawn",
           "labels-stop-at-midnight",
-          "the-first-wall-met-is-named",
-          "scale-changes-under-the-bar",
-          "a-moved-booking-leaves-the-strip-held",
-          "slides-back-by-the-questions-scale",
-          "the-week-without-the-bars-own-end",
-          "one-failed-day-rests-the-ribbon",
-          "a-night-counted-as-the-next-venue-day",
-          "unread-turnaround-not-counted"
+          "now-stops-at-midnight",
+          "the-start-falls-in-on-the-end",
+          "scale-changes-while-the-bar-settles",
+          "the-offset-stays-under-the-question",
+          "the-week-without-the-day-after",
+          "the-day-after-not-read",
+          "a-month-of-reads",
+          "unread-hours-not-said-in-the-question"
         ]
       }
     },
@@ -111,13 +111,14 @@
           "strip-ends-four-hours-after-midnight",
           "a-gap-hatched-without-its-booking",
           "midnight-labelled-as-a-second-00-00",
-          "a-wall-named-though-nothing-stopped-the-bar",
-          "scale-changes-under-a-marker",
-          "new-phases-leave-the-strip-held",
-          "an-edge-slides-the-whole-bar",
-          "the-search-swings",
-          "known-past-the-gap",
-          "unread-hours-not-said-at-rest"
+          "a-slide-of-eight-steps-at-most",
+          "the-end-falls-in-on-the-start",
+          "a-marker-let-go-still-holds-the-strip",
+          "no-slide-back",
+          "the-week-without-the-day-before",
+          "a-failed-day-taken-as-free",
+          "a-long-hire-read-for-its-first-day",
+          "unread-hours-hidden-by-another-warning"
         ]
       }
     },
@@ -139,14 +140,15 @@
           "strip-runs-on-for-one-that-began-that-evening",
           "strip-ends-by-londons-clock",
           "neighbour-cut-at-midnight",
-          "now-stops-at-midnight",
-          "the-start-falls-in-on-the-end",
-          "scale-changes-while-the-bar-settles",
-          "the-offset-stays-under-the-question",
-          "the-week-without-the-day-after",
-          "the-day-after-not-read",
-          "a-month-of-reads",
-          "unread-hours-not-said-in-the-question"
+          "a-label-cut-at-the-edge",
+          "the-first-wall-met-is-named",
+          "scale-changes-under-the-bar",
+          "a-moved-booking-leaves-the-strip-held",
+          "slides-back-by-the-questions-scale",
+          "the-week-without-the-bars-own-end",
+          "one-failed-day-rests-the-ribbon",
+          "a-night-counted-as-the-next-venue-day",
+          "unread-turnaround-not-counted"
         ]
       }
     }
