@@ -516,6 +516,21 @@ class ActsJudge {
     });
   }
 
+  /**
+   * Whether this person's last act on the table, a removal no save stored, was given up to a change made since: it went
+   * in a save never answered, on the revision their page held, and someone else's save stored the table otherwise than
+   * that revision had it, the layout coming to two or more revisions past it.
+   */
+  givenUpToAChange(person: number, name: string): boolean {
+    const held = this.#tookAway[person]?.get(name);
+    if (held === undefined || this.#server.revision < held + 2) return false;
+    if (this.#unanswered[person]?.some((save) => save.revision === held && !save.tables.has(name)) !== true) return false;
+    const then = single(this.#statesAt.get(held)?.get(name));
+    if (then === undefined || then === null) return false;
+    return this.#server.commits.some((commit) => commit.revision > held && commit.by !== this.#people[person]?.userId
+      && !sameSeen(single(storedByName(commit.rows).get(name)) ?? null, then));
+  }
+
   /** Whether this person's last act on the table put it back, and left it so: nothing else of theirs was done to it since. */
   lastPutBackSo(person: number, name: string, state: Seen | null): boolean {
     const back = this.#lastPutBack[person]?.get(name);
@@ -869,7 +884,10 @@ interface Outcome {
   readonly shared: readonly string[];
   /** Of those, the ones that ended as neither of them had left it. */
   readonly nobodys: readonly string[];
-  /** Of those, the ones whose last act no save stored after it was made; a removal given up to a put-back's mark says so, and so does a put-back that left the table as a colleague had it. */
+  /**
+   * Of those, the ones whose last act no save stored after it was made; a removal given up to a put-back's mark says so,
+   * so does one given up to a change somebody made since, and so does a put-back that left the table as a colleague had it.
+   */
   readonly neverSaved: readonly string[];
   /** Tables that changed on the screen of a person who was being asked which version to keep. */
   readonly changedWhileAsked: readonly string[];
@@ -1289,8 +1307,11 @@ async function session(
     if (![...expected.lefts.values()].some((left) => sameSeen(rows[0] ?? null, left.state))) nobodys.push(`${failure} ${name}`);
     if (!storedSo(name, expected.state, expected.atMs)) {
       const givenUp = expected.state === null && judge.givenUpToAMark(expected.last, name);
+      const changedSince = expected.state === null && !givenUp && judge.givenUpToAChange(expected.last, name);
       const gaveWay = failure === "elsewhere" && judge.lastPutBackSo(expected.last, name, expected.state);
-      neverSaved.push(`${failure} ${name}${givenUp ? " (given up to a put-back's mark)" : gaveWay ? " (a put-back that left it as it stood)" : ""}`);
+      const tag = givenUp ? " (given up to a put-back's mark)" : changedSince ? " (given up to a change since)"
+        : gaveWay ? " (a put-back that left it as it stood)" : "";
+      neverSaved.push(`${failure} ${name}${tag}`);
     }
   }
   if (strays > 0) own.push(`stray x${String(strays)}`);
@@ -1454,8 +1475,11 @@ for (const { name, variant, outside, seeds } of FAMILIES) describe(name, () => {
       sessionsEndingAsNobodyLeftIt: count((one) => one.nobodys.length > 0),
       ownByKind: kinds((one) => one.own), sharedByKind: kinds((one) => one.shared), nobodysByKind: kinds((one) => one.nobodys),
       sessionsWithAnActNeverSaved: count((one) => one.neverSaved.length > 0), neverSavedByKind: tagged((one) => one.neverSaved),
-      sessionsWithAnActNeverSavedNorGivenUpToAMark: count((one) => one.neverSaved.some((line) => !line.includes("given up"))).count,
-      sessionsWithAnActNeverSavedNorGivenWay: count((one) => one.neverSaved.some((line) => !line.includes("given up") && !line.includes("left it as it stood"))).count,
+      sessionsWithAnActNeverSavedNorGivenUpToAMark: count((one) => one.neverSaved.some((line) => !line.includes("given up to a put-back's mark"))).count,
+      sessionsWithAnActNeverSavedNorGivenWay: count((one) => one.neverSaved.some((line) => !line.includes("given up to a put-back's mark")
+        && !line.includes("left it as it stood"))).count,
+      sessionsWithAnActNeverSavedNorGivenUpNorGivenWay: count((one) => one.neverSaved.some((line) => !line.includes("given up")
+        && !line.includes("left it as it stood"))).count,
       sessionsChangedWhileAsked: count((one) => one.changedWhileAsked.length > 0),
       sessionsWithASceneMove: count((one) => one.sceneMoves > 0).count,
       unsettled: count((one) => one.unsettled).count,
