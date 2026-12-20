@@ -230,7 +230,7 @@ describe("SaveSendPanel", () => {
   // would answer a press that does nothing: the rule leaves out what says it cannot be pressed.
   it("leaves a button that says it cannot be pressed out of the planner's press spring", () => {
     const css = readFileSync(fileURLToPath(new URL("../../../App.css", import.meta.url)), "utf8").replace(/\r\n/gu, "\n");
-    expect(css).toContain('.venviewer-planner-shell button:not(:disabled):not([aria-disabled="true"]):active {');
+    expect(css).toContain('.venviewer-planner-shell button:not(:disabled):not([aria-disabled="true"]):active,');
     expect(css).toContain('.venviewer-planner-shell button:not(:disabled):not([aria-disabled="true"]),');
   });
 });
