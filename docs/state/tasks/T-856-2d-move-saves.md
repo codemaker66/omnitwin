@@ -34,7 +34,7 @@ Three things change, in two files of the app (`stores/editor-store.ts` and `comp
 
 ## 19 December 2026: merged, and checked live
 
-- Live on production, 19 December 2026, 15:41 UTC, read-only. The check ran in Playwright's Chromium on a GitHub-hosted runner, drawing in software, at 1366 by 641 with a mouse, from an instrument branch that is never merged. The draft the planner makes on opening was answered inside the browser by a stand-in, and so was everything the planner then read or saved of that draft. Any other write would have been refused there.
+- Live on production, 19 December 2026, 15:41 UTC, read-only. The check ran in Playwright's Chromium on a GitHub-hosted runner, drawing in software, at 1366 by 641 with a mouse, from an instrument branch that is never merged. The draft the planner makes on opening was answered inside the browser by a stand-in, and so was everything the planner then read or saved of that draft. Any other write to the API would have been refused there.
 - A draft just made opens empty, so once the planner had made its draft the stand-in was given one round table and the planner was opened on it again. In the 2D plan the table was dragged 107 pixels with the mouse, and nothing else was touched.
 - The save went 2,963 ms after the mouse was let go (the planner saves three seconds after a change), and what it held was that one table at its new place. The stand-in answered it, so production was not asked. Six checks of six.
 - The control: against a build of master from before the fix (6a6eab0d5, 14 December) no save went in the 12 seconds the check waits, so it fails there, as it must. Against a build of the deployed commit it passes.

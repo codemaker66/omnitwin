@@ -11,7 +11,8 @@ This checklist records what production monitoring must show before a release is 
 | Probe | Purpose | Expected result |
 |---|---|---|
 | `GET /health/live` | Process liveness. | `200` with `status: ok`. |
-| `GET /health/ready` | Database readiness. | `200` when DB is reachable, `503 DB_UNREACHABLE` when not. |
+| `GET /health/ready` | Database readiness. | `200` when DB is reachable and migrated; `503 DB_UNREACHABLE` when no connection is made within 5 s or `SELECT 1` does not answer (it is given at least 1 s, so the whole answer comes within 6 s); `503 DB_POOL_FULL` when every connection is in use and none comes free within 5 s; `503 MIGRATIONS_PENDING` while the image is ahead of the database. |
+| `GET /health/db` | Database reachability. | As `/health/ready` without the migrations. Asked however often while the pool is full, it adds at most one waiter to the pool's queue: once one check has been refused, the next are answered at once with what it found (`503 DB_POOL_FULL` or `503 DB_UNREACHABLE`) until a connection comes for it. An outside check on this path notices a full pool or an unreachable database by its code; how often it asks is the owner's to set (a database check asked often keeps the database from sleeping: see disaster-recovery.md). |
 | `GET /health/version` | Release provenance. | Version, git SHA, build timestamp, environment. |
 | `GET /health/observability` | Monitoring env visibility. | Public-safe Sentry and metrics configured/missing status. |
 | `GET /metrics` | Prometheus scrape. | `404` unless `METRICS_TOKEN` is configured and provided. |

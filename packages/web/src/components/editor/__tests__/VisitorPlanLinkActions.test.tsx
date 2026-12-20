@@ -151,7 +151,7 @@ describe("view-only link", () => {
 
   describe("when the browser refuses to copy", () => {
     const refused = (): void => { mocks.write.mockRejectedValue(new DOMException("Not allowed", "NotAllowedError")); };
-    const field = (): HTMLInputElement => screen.getByTestId("visitor-link-url") as HTMLInputElement;
+    const field = (): HTMLInputElement => screen.getByTestId<HTMLInputElement>("visitor-link-url");
     const isSelected = (): boolean => document.activeElement === field()
       && field().selectionStart === 0 && field().selectionEnd === field().value.length;
 

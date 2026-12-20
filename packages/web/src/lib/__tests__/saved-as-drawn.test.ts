@@ -3,7 +3,7 @@ import { ApiError } from "../../api/client.js";
 import * as configApi from "../../api/configurations.js";
 import { useEditorStore } from "../../stores/editor-store.js";
 import { drawnFrom, servePlanSaves, type PlanOnServer } from "../../test/saved-plan-api.js";
-import { SAVED_AS_DRAWN_LIMIT_MS, SAVES_AT_MOST, savedAsDrawn } from "../saved-as-drawn.js";
+import { savedAsDrawn } from "../saved-as-drawn.js";
 
 // ---------------------------------------------------------------------------
 // "Saved" must mean that the plan on screen is the plan the server holds. A
@@ -17,6 +17,17 @@ vi.mock("../../api/configurations.js", async (importOriginal) => ({
   ...await importOriginal<typeof import("../../api/configurations.js")>(),
   publicBatchSave: vi.fn(),
 }));
+
+// The bridge's own flush, unless a case answers in its place.
+const bridge = vi.hoisted((): { flush: (() => Promise<boolean>) | null } => ({ flush: null }));
+vi.mock("../../components/editor/EditorBridge.js", async (importOriginal) => {
+  const real = await importOriginal<typeof import("../../components/editor/EditorBridge.js")>();
+  return { ...real, flushAutoSave: () => (bridge.flush ?? real.flushAutoSave)() };
+});
+
+/** The bound a person can count on: five saves, and no longer than 30 seconds. */
+const SAVES = 5;
+const LIMIT_MS = 30_000;
 
 const CONFIG_ID = "11111111-1111-4111-8111-111111111111";
 let plan: PlanOnServer;
@@ -34,6 +45,7 @@ function moveChair(x: number): void {
 const settle = (): Promise<unknown> => vi.advanceTimersByTimeAsync(0);
 
 beforeEach(() => {
+  bridge.flush = null;
   vi.useFakeTimers();
   plan = servePlanSaves();
   store().reset();
@@ -80,13 +92,13 @@ describe("savedAsDrawn", () => {
   it("gives up, and says so, when the plan keeps changing under every save", async () => {
     plan.holding = true;
     const asked = savedAsDrawn();
-    for (let save = 1; save <= SAVES_AT_MOST; save += 1) {
+    for (let save = 1; save <= SAVES; save += 1) {
       await settle();
       moveChair(10 + save);
       plan.held.shift()?.();
     }
     await expect(asked).resolves.toBe(false);
-    expect(plan.asked).toBe(SAVES_AT_MOST);
+    expect(plan.asked).toBe(SAVES);
     expect(store().isDirty).toBe(true);
   });
 
@@ -126,7 +138,7 @@ describe("savedAsDrawn", () => {
     plan.holding = true;
     const answer = vi.fn();
     void savedAsDrawn().then(answer);
-    await vi.advanceTimersByTimeAsync(SAVED_AS_DRAWN_LIMIT_MS - 1);
+    await vi.advanceTimersByTimeAsync(LIMIT_MS - 1);
     expect(answer).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(1);
     expect(answer).toHaveBeenCalledWith(false);
@@ -136,6 +148,14 @@ describe("savedAsDrawn", () => {
     plan.held.shift()?.();
     await settle();
     expect(plan.asked).toBe(1);
+  });
+
+  it("answers false for a plan opened while its save was on the way, whatever that save answered", async () => {
+    bridge.flush = () => {
+      useEditorStore.setState({ configId: "22222222-2222-4222-8222-222222222222", isDirty: false, isSaving: false });
+      return Promise.resolve(true);
+    };
+    await expect(savedAsDrawn()).resolves.toBe(false);
   });
 
   it("answers false when another plan is opened meanwhile", async () => {

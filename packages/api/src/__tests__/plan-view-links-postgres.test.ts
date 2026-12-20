@@ -264,7 +264,9 @@ describe.skipIf(testUrl === undefined)("view-only links on isolated PostgreSQL",
   it("opens a link to a room recorded with thousands of points: the page, the drawing and the PDF", async () => {
     const outline = Array.from({ length: 4000 }, (_, index) => {
       const angle = (index / 4000) * Math.PI * 2;
-      return { x: Number((10.5 * Math.cos(angle)).toFixed(4)), y: Number((5 * Math.sin(angle)).toFixed(4)) };
+      // A rounded -0 would come back from JSON as 0: the outline is stored as JSON, so it is made as JSON has it.
+      const metres = (value: number): number => Number(value.toFixed(4)) + 0;
+      return { x: metres(10.5 * Math.cos(angle)), y: metres(5 * Math.sin(angle)) };
     });
     await pool.query("UPDATE spaces SET floor_plan_outline = $2::jsonb WHERE id = $1", [GRAND_HALL, JSON.stringify(outline)]);
     const link = await issue(PLAN);
