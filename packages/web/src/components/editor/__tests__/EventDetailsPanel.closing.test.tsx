@@ -349,14 +349,17 @@ describe("closing Event details with changes not saved (T-881)", () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 
-  it("gives up on a save with no answer after fifteen seconds, says so, and can be closed again", async () => {
+  // The API holds a person's request for a database connection until 20 s after it came, and closes a socket that
+  // has said nothing for 30 s: until then it may still store the save and answer. The sheet waits past both.
+  it("gives up on a save with no answer only once the API could no longer answer, says so, and can be closed again", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     holdTheSave();
     const { onClose } = await openAndType();
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     pressClose();
-    await act(async () => { await vi.advanceTimersByTimeAsync(14_000); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(31_000); });
     expect(within(footer()).getByRole("status").textContent).toBe("Closing once this is saved.");
+    expect(within(footer()).queryByRole("alert")).toBeNull();
     const sent = patchMock.mock.calls[0]?.[2];
     expect(sent?.aborted).toBe(false);
 
@@ -380,7 +383,7 @@ describe("closing Event details with changes not saved (T-881)", () => {
     // Back, a link or another layout: the planner's page takes the sheet down, and the request goes on.
     cleanup();
 
-    await act(async () => { await vi.advanceTimersByTimeAsync(20_000); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(40_000); });
 
     expect(patchMock.mock.calls[0]?.[2]?.aborted).toBe(false);
     await save.land();
@@ -392,7 +395,7 @@ describe("closing Event details with changes not saved (T-881)", () => {
     holdTheSave();
     await openAndType();
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
-    await act(async () => { await vi.advanceTimersByTimeAsync(15_500); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(32_500); });
     expect(within(footer()).getByRole("alert")).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
@@ -405,6 +408,32 @@ describe("closing Event details with changes not saved (T-881)", () => {
     const entries = useActionLogStore.getState().entries;
     expect(entries.map((entry) => entry.intent)).toEqual(["event.details.update"]);
     expect(entries[0]?.inverse).toMatchObject({ instructions: { specialInstructions: "Old text" } });
+  });
+
+  // A switched-off button that has the keyboard drops it to the page. While a save works, Save only says it takes no
+  // press; the test page does not drop focus as a browser does, so what tells this from a switched-off Save here is
+  // aria-disabled present and disabled absent.
+  it("says Save is busy while it works, keeps it a button that has the keyboard, and saves once however often it is pressed", async () => {
+    const save = holdTheSave();
+    await openAndType();
+    const button = screen.getByRole("button", { name: "Save" });
+    act(() => { button.focus(); });
+    fireEvent.click(button);
+    await waitFor(() => { expect(patchMock).toHaveBeenCalledTimes(1); });
+    expect(button.textContent).toBe("Saving…");
+    expect(button.getAttribute("aria-disabled")).toBe("true");
+    expect(button.getAttribute("aria-busy")).toBe("true");
+    expect(button.hasAttribute("disabled")).toBe(false);
+    expect(document.activeElement).toBe(button);
+    fireEvent.click(button);
+    fireEvent.click(button);
+    expect(patchMock).toHaveBeenCalledTimes(1);
+
+    await save.refuse("That did not work (error 502). Try again in a moment.");
+    expect(within(footer()).getByRole("alert").textContent).toBe("That did not work (error 502). Try again in a moment.");
+    expect(button.getAttribute("aria-disabled")).toBeNull();
+    expect(button.getAttribute("aria-busy")).toBe("false");
+    expect(document.activeElement).toBe(button);
   });
 
   it("puts a save's late failure on the sheet it began on, not on the sheet opened since", async () => {

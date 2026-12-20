@@ -42,7 +42,7 @@ import { isLayoutTimelineMutationLocked } from "../../lib/layout-timeline-previe
 import { cutToLength } from "../../lib/whole-characters.js";
 import { logPlannerAction } from "../../stores/planner-action-log.js";
 import { patchConfigMetadata, getConfig } from "../../api/configurations.js";
-import { ApiError } from "../../api/client.js";
+import { ApiError, plainFailureWords, reachedButUnread, withoutAnotherGo } from "../../api/client.js";
 import {
   listRememberedDietaryNotes,
   rememberDietaryNote,
@@ -114,6 +114,8 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
   const [state, setState] = useState<EventInstructions | null>(null);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
+  /** One save at a time, whatever Save shows: it is never switched off while it works. */
+  const savingRef = useRef(false);
   const [error, setError] = useState<string | null>(null);
   // A load that failed keeps `state` null, so the form stays hidden and Save
   // stays blocked: the PATCH replaces the whole blob, and a blank form saved
@@ -368,8 +370,16 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
       }
       return null;
     } catch (err) {
-      const reason = err instanceof Error ? err.message : "";
-      const retry = !(err instanceof ApiError) || err.status === 0 || err.status >= 500;
+      // Answered 2xx, so the note's change went through, though its answer
+      // could not be read: said in the client's words alone, which say to look
+      // before trying again, never "was not" nor "Save again".
+      if (reachedButUnread(err)) return unwrittenNote !== null ? err.message : `Your layout is saved. ${err.message}`;
+      // The API's catch-alls are said in plain words. Where the client's own
+      // words ask for another go ("Try again in a moment."), "Save again" below
+      // says it instead, once.
+      const plain = plainFailureWords(err);
+      const reason = withoutAnotherGo(plain);
+      const retry = reason !== plain || !(err instanceof ApiError) || err.status === 0 || err.status >= 500;
       const next = retry ? " Save again to try once more." : "";
       // With no answer, it may have gone through all the same.
       const was = reason === NO_ANSWER ? "may not have been" : "was not";
@@ -383,7 +393,7 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
   };
 
   const handleSave = async (): Promise<void> => {
-    if (configId === null || state === null || isLayoutTimelineMutationLocked()) return;
+    if (savingRef.current || configId === null || state === null || isLayoutTimelineMutationLocked()) return;
     // What the server held when this save began: the action log's inverse.
     // Read now, not after the PATCH, because closing and reopening the sheet
     // while the PATCH is in flight starts a fresh load.
@@ -407,6 +417,7 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
     // it wrote. Filled afresh meanwhile (opened again, or for another layout),
     // it is not this save's to call saved, nor to put its failure on.
     const stillThisSheet = (): boolean => serverStateRef.current === before || serverStateRef.current === payload;
+    savingRef.current = true;
     setSaving(true);
     setError(null);
     // The sheet does not close over a save that has no answer, and no request
@@ -466,10 +477,11 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
       // the sheet it was saved from.
       } else if (!changed && serverStateRef.current === before) setSavedAt(new Date());
     } catch (err) {
-      const reason = err instanceof Error ? err.message : "Failed to save";
+      const reason = err instanceof Error ? plainFailureWords(err) : "Failed to save";
       if (stillThisSheet()) setError(reason === NO_ANSWER ? `${NO_ANSWER} This may not be saved: check your connection, then save again.` : reason);
     } finally {
       clearTimeout(timer);
+      savingRef.current = false;
       setSaving(false);
     }
   };
@@ -1032,7 +1044,12 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
                   <button
                     type="button"
                     onClick={() => { void handleSave(); }}
-                    disabled={saveBlocked}
+                    // Switched off only while there is nothing it could save. While a save works it
+                    // says it is busy and takes no press, and keeps the keyboard: a switched-off
+                    // button that has the keyboard drops it to the page.
+                    disabled={saveBlocked && !saving}
+                    aria-disabled={saving || undefined}
+                    aria-busy={saving}
                     style={{
                       ...primaryBtnStyle,
                       opacity: saveBlocked ? 0.6 : 1,
@@ -1060,8 +1077,12 @@ const NO_SAVING_IN_A_PREVIEW = "A room timeline preview is showing, and nothing 
 const CLOSING_ONCE_SAVED = "Closing once this is saved.";
 const LEAVING_ONCE_SAVED = "Leaving once this is saved.";
 
-/** How long a save is waited for before the sheet says it has had no answer. */
-const SAVE_ANSWER_MS = 15_000;
+/** How long a save is waited for before the sheet says it has had no answer:
+ *  past the API's own 30 s socket timeout (SOCKET_IDLE_TIMEOUT_MS in the API's
+ *  index.ts), which bounds its 20 s deadline for a person's request
+ *  (db/connection-wait.ts), so the sheet never stops waiting while the API may
+ *  still answer. */
+export const SAVE_ANSWER_MS = 32_000;
 const NO_ANSWER = "The server did not answer in time.";
 /** A request of a save, waited for no longer than the save itself. */
 type InTime = <T>(request: Promise<T>) => Promise<T>;

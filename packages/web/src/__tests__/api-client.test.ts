@@ -13,7 +13,7 @@ const NameSchema = z.object({ name: z.string() });
 const OkSchema = z.object({ ok: z.boolean() });
 
 // Must import AFTER stubbing fetch
-const { api, ApiError } = await import("../api/client.js");
+const { api, ApiError, plainFailureWords, reachedButUnread, withoutAnotherGo } = await import("../api/client.js");
 const { setTokenGetter, _resetTokenGetterForTests } = await import("../api/auth-bridge.js");
 
 function jsonResponse(data: unknown, status = 200): Response {
@@ -162,7 +162,7 @@ describe("error handling", () => {
 
   it.each([null, [], 42, { error: {}, code: {} }, { error: "  ", code: ["INVALID"] }])("handles malformed failure JSON without coercion: %j", async (body) => {
     fetchMock.mockResolvedValue(jsonResponse(body, 502));
-    await expect(api.get("/test")).rejects.toMatchObject({ status: 502, message: "Request failed (HTTP 502).", code: "UNKNOWN" });
+    await expect(api.get("/test")).rejects.toMatchObject({ status: 502, message: "That did not work (error 502). Try again in a moment.", code: "UNKNOWN" });
   });
 
   it("uses a readable top-level message when a proxy supplies no string error", async () => {
@@ -172,7 +172,7 @@ describe("error handling", () => {
 
   it("reports the HTTP failure when its response body is not JSON", async () => {
     fetchMock.mockResolvedValue({ ok: false, status: 502, json: () => Promise.reject(new SyntaxError("Unexpected '<'")), headers: new Headers() } as Response);
-    await expect(api.get("/test")).rejects.toMatchObject({ status: 502, message: "Request failed (HTTP 502).", code: "UNKNOWN" });
+    await expect(api.get("/test")).rejects.toMatchObject({ status: 502, message: "That did not work (error 502). Try again in a moment.", code: "UNKNOWN" });
   });
 
   it("throws ApiError on 400", async () => {
@@ -207,6 +207,151 @@ describe("error handling", () => {
       expect(apiErr.status).toBe(0);
       expect(apiErr.code).toBe("NETWORK_ERROR");
     }
+  });
+});
+
+// Every desk shows an error's message as it comes, so a failure that brings
+// no words of its own is said in plain words, and asks for another go only
+// where another go can help. What code goes by (the status, the code and the
+// details) stays as it was, and the request is kept beside them, out of the
+// sentence.
+describe("a failure in plain words", () => {
+  const CONFIG = "11111111-2222-4333-8444-555555555555";
+  const UNREADABLE = "Something went wrong at our end. Try again in a moment.";
+  const UNREADABLE_CHANGE = "It reached us, but the answer could not be read. Reload to see where it stands before you try again.";
+
+  async function failureOf(call: Promise<unknown>): Promise<InstanceType<typeof ApiError>> {
+    const failure: unknown = await call.then(() => null, (error: unknown) => error);
+    if (!(failure instanceof ApiError)) throw new Error("the call did not fail with an ApiError");
+    return failure;
+  }
+
+  it("says an answer it cannot read in plain words, with the request beside the sentence and the issues as its details", async () => {
+    fetchMock.mockResolvedValue(jsonResponse({ data: { id: "seven" } }));
+    const failure = await failureOf(api.get(`/calendar?venueId=${CONFIG}`, IdSchema));
+    expect(failure.message).toBe(UNREADABLE);
+    expect(failure).toMatchObject({ status: 0, code: "RESPONSE_VALIDATION_ERROR", request: `GET /calendar?venueId=${CONFIG}`, body: undefined });
+    expect(failure.details).toMatchObject([{ code: "invalid_type", path: ["id"] }]);
+  });
+
+  it.each([
+    ["POST", () => api.post(`/public/configurations/${CONFIG}/objects/batch`, {}, true, OkSchema)],
+    ["PUT", () => api.put(`/configurations/${CONFIG}`, {}, OkSchema)],
+    ["PATCH", () => api.patch(`/configurations/${CONFIG}`, {}, OkSchema)],
+    ["DELETE", () => api.delete(`/configurations/${CONFIG}`, OkSchema)],
+  ])("tells someone whose %s went through to look before sending it again, never naming its address", async (method, call) => {
+    // The API answered 2xx, so it has the change: the words never ask for it again blind.
+    fetchMock.mockResolvedValue(jsonResponse({ data: { ok: "yes" } }));
+    const failure = await failureOf(call());
+    expect(failure.message).toBe(UNREADABLE_CHANGE);
+    expect(failure.message).not.toMatch(/try again in a moment/iu);
+    expect(failure.message).not.toContain(CONFIG);
+    expect(failure).toMatchObject({ status: 0, code: "RESPONSE_VALIDATION_ERROR" });
+    expect(failure.request?.startsWith(`${method} /`)).toBe(true);
+  });
+
+  it.each([408, 425, 429, 500, 503])("gives the number of a failure that came with no words, and another go after a moment (%i)", async (status) => {
+    fetchMock.mockResolvedValue(jsonResponse({ code: "LIMITED", details: { id: 7 } }, status));
+    expect(await failureOf(api.get("/test"))).toMatchObject({
+      message: `That did not work (error ${String(status)}). Try again in a moment.`, status, code: "LIMITED", details: { id: 7 }, request: undefined,
+    });
+  });
+
+  it.each([400, 403, 404, 409, 413, 422])("gives the number of a refusal that came with no words, and no other go that would meet the same refusal (%i)", async (status) => {
+    fetchMock.mockResolvedValue(jsonResponse({ code: "REFUSED", details: { id: 7 } }, status));
+    expect(await failureOf(api.post("/test", {}))).toMatchObject({
+      message: `That did not work (error ${String(status)}).`, status, code: "REFUSED", details: { id: 7 }, request: undefined,
+    });
+  });
+
+  it.each([
+    [429, "Too many requests - please slow down."],
+    [500, "Internal server error."],
+    [409, "Layout changed on the server. Reload before saving again."],
+  ])("leaves the API's own sentence as it came (%i)", async (status, error) => {
+    fetchMock.mockResolvedValue(jsonResponse({ error, code: "TOLD" }, status));
+    expect(await failureOf(api.get("/test"))).toMatchObject({ message: error, status, code: "TOLD" });
+  });
+});
+
+// A screen that puts these words inside its own sentence reads two things off
+// the error: whether the API took the change, so the screen never says it
+// failed, and the words without their own ask for another go, so a screen that
+// says its own next step after them does not ask twice.
+describe("the words inside a screen's own sentence", () => {
+  async function failureOf(call: Promise<unknown>): Promise<unknown> {
+    return call.then(() => null, (error: unknown) => error);
+  }
+
+  it.each([
+    ["POST", () => api.post("/test", {}, false, OkSchema)],
+    ["PUT", () => api.put("/test", {}, OkSchema)],
+    ["PATCH", () => api.patch("/test", {}, OkSchema)],
+    ["DELETE", () => api.delete("/test", OkSchema)],
+  ])("knows a %s the API took whose answer could not be read", async (_method, call) => {
+    fetchMock.mockResolvedValue(jsonResponse({ data: { ok: "yes" } }));
+    expect(reachedButUnread(await failureOf(call()))).toBe(true);
+  });
+
+  it.each([
+    ["a read whose answer could not be read", () => { fetchMock.mockResolvedValue(jsonResponse({ data: { ok: "yes" } })); return api.get("/test", OkSchema); }],
+    ["a bare 502 to a change", () => { fetchMock.mockResolvedValue(jsonResponse(null, 502)); return api.post("/test", {}, false, OkSchema); }],
+    ["the API's own refusal of a change", () => { fetchMock.mockResolvedValue(jsonResponse({ error: "Layout changed on the server.", code: "STALE" }, 409)); return api.post("/test", {}, false, OkSchema); }],
+    ["no answer at all", () => { fetchMock.mockRejectedValue(new TypeError("Failed to fetch")); return api.post("/test", {}, false, OkSchema); }],
+  ])("never takes %s for a change the API took", async (_case, call) => {
+    expect(reachedButUnread(await failureOf(call()))).toBe(false);
+  });
+
+  it("never takes a test's own error of the same code for one", () => {
+    expect(reachedButUnread(new ApiError(0, "Server returned an unexpected response shape", "RESPONSE_VALIDATION_ERROR"))).toBe(false);
+    expect(reachedButUnread(new Error("It reached us, but the answer could not be read. Reload to see where it stands before you try again."))).toBe(false);
+  });
+
+  it.each([
+    ["That did not work (error 502). Try again in a moment.", "That did not work (error 502)."],
+    ["That did not work (error 429). Try again in a moment.", "That did not work (error 429)."],
+    ["Something went wrong at our end. Try again in a moment.", "Something went wrong at our end."],
+    ["That did not work (error 403).", "That did not work (error 403)."],
+    ["It reached us, but the answer could not be read. Reload to see where it stands before you try again.", "It reached us, but the answer could not be read. Reload to see where it stands before you try again."],
+    ["Someone else changed this at the same moment. Please try again.", "Someone else changed this at the same moment. Please try again."],
+    ["Try again in a moment.", "Try again in a moment."],
+  ])("leaves its own ask off %j for a screen that says its own next step", (words, left) => {
+    expect(withoutAnotherGo(words)).toBe(left);
+  });
+});
+
+// A screen that guests read says the API's catch-alls (its own failure, its limit on requests) in plain words, from
+// their codes, and every other failure in its own words.
+describe("a failure's words for guests", () => {
+  async function failureOf(call: Promise<unknown>): Promise<unknown> {
+    return call.then(() => null, (error: unknown) => error);
+  }
+
+  it.each([
+    ["the API's own failure", { error: "Internal server error.", code: "INTERNAL_ERROR" }, 500, "That did not work (error 500). Try again in a moment."],
+    ["a route's own failure", { error: "Failed to create enquiry", code: "INTERNAL_ERROR" }, 500, "That did not work (error 500). Try again in a moment."],
+    ["the API's limit on requests", { error: "Too many requests — please slow down.", code: "RATE_LIMITED", details: { retryAfterSeconds: 42 } }, 429, "That did not work (error 429). Try again in a moment."],
+  ])("says %s in plain words", async (_case, body, status, said) => {
+    fetchMock.mockResolvedValue(jsonResponse(body, status));
+    expect(plainFailureWords(await failureOf(api.delete("/test")))).toBe(said);
+  });
+
+  it.each([
+    ["a route's sentence that says what to do", { error: "That note is not remembered with your account.", code: "NOT_FOUND" }, 404, "That note is not remembered with your account."],
+    ["no database connection in time", { error: "Venviewer is too busy to do this just now. Try again in a moment.", code: "DB_POOL_FULL" }, 503, "Venviewer is too busy to do this just now. Try again in a moment."],
+    ["a bare 502", null, 502, "That did not work (error 502). Try again in a moment."],
+  ])("leaves %s as it came", async (_case, body, status, said) => {
+    fetchMock.mockResolvedValue(jsonResponse(body, status));
+    expect(plainFailureWords(await failureOf(api.delete("/test")))).toBe(said);
+  });
+
+  it("leaves no answer and an answer it could not read in the client's own words, and has none for what is not an error", async () => {
+    fetchMock.mockRejectedValue(new TypeError("Failed to fetch"));
+    expect(plainFailureWords(await failureOf(api.delete("/test")))).toBe("Network error — check your connection");
+    fetchMock.mockResolvedValue(jsonResponse({ data: { ok: "yes" } }));
+    expect(plainFailureWords(await failureOf(api.delete("/test", OkSchema))))
+      .toBe("It reached us, but the answer could not be read. Reload to see where it stands before you try again.");
+    expect(plainFailureWords("offline")).toBe("");
   });
 });
 

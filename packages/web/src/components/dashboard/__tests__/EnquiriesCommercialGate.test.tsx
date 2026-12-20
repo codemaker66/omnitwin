@@ -4,6 +4,7 @@ import type { AIAssistantStatus } from "@omnitwin/types";
 import type { Enquiry, EnquiryPage, EnquiryStageCounts } from "../../../api/enquiries.js";
 import type { VenueDetail } from "../../../api/spaces.js";
 import { EnquiriesView } from "../EnquiriesView.js";
+import { clientFailure, unreadableAnswer } from "../../../test/client-failure.js";
 import { canOpenDashboardView } from "../../../pages/DashboardPage.js";
 
 // ---------------------------------------------------------------------------
@@ -190,6 +191,16 @@ describe("Create opportunity lands on the deal", () => {
     fireEvent.click(screen.getByTestId("create-opportunity-from-enquiry"));
     expect((await screen.findByRole("alert")).textContent).toBe("The opportunity could not be created. Nothing was changed; try again.");
     expect(onOpenOpportunity).not.toHaveBeenCalled();
+    expect(mocks.addToast).not.toHaveBeenCalled();
+  });
+
+  // Answered 2xx, though in a shape this page cannot read: the deal is made. It is never told that nothing changed.
+  it("never says nothing changed when the API made the deal and only its answer could not be read", async () => {
+    mocks.createOpportunityFromEnquiry.mockRejectedValueOnce(await clientFailure(unreadableAnswer(201), "POST"));
+    await openAlice("under_review", { canCreateOpportunity: true, onOpenOpportunity: vi.fn() });
+    fireEvent.click(screen.getByTestId("create-opportunity-from-enquiry"));
+    expect((await screen.findByRole("alert")).textContent)
+      .toBe("It reached us, but the answer could not be read. Reload to see where it stands before you try again.");
     expect(mocks.addToast).not.toHaveBeenCalled();
   });
 });

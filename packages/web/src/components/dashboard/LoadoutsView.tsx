@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import * as spacesApi from "../../api/spaces.js";
 import * as loadoutsApi from "../../api/loadouts.js";
+import { reachedButUnread } from "../../api/client.js";
 import type { Space } from "../../api/spaces.js";
 import type { Loadout } from "../../api/loadouts.js";
 import { LoadoutDetail } from "./LoadoutDetail.js";
@@ -172,9 +173,14 @@ export function LoadoutsView(): React.ReactElement {
     try {
       await loadoutsApi.createLoadout(venueId, selectedSpaceId, createName.trim(), createDesc.trim() !== "" ? createDesc.trim() : undefined);
     } catch (error: unknown) {
-      setCreateError(error instanceof Error ? error.message : "Could not create this loadout.");
-      addToast("Failed to create loadout", "error");
-      return;
+      // Answered 2xx, so it was made, though its answer could not be read: it
+      // goes on as made below (the list, read again, shows it), never as a
+      // failure over a filled form that a second press would make twice.
+      if (!reachedButUnread(error)) {
+        setCreateError(error instanceof Error ? error.message : "Could not create this loadout.");
+        addToast("Failed to create loadout", "error");
+        return;
+      }
     } finally {
       setCreateBusy(false);
     }

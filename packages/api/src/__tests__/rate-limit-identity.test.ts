@@ -156,8 +156,10 @@ describe("API rate limiting by verified identity", () => {
     await statuses(GLOBAL_MAX, () => me("192.0.2.65"));
     const limited = await me("192.0.2.65");
     expect(limited.statusCode).toBe(429);
-    expect(limited.json()).toEqual({ error: "Too many requests — please slow down.", code: "RATE_LIMITED" });
-    expect(Number(limited.headers["retry-after"])).toBeGreaterThan(0);
+    const wait = Number(limited.headers["retry-after"]);
+    expect(wait).toBeGreaterThan(0);
+    // The wait is in the body too: a page on another origin is not shown the header.
+    expect(limited.json()).toEqual({ error: "Too many requests — please slow down.", code: "RATE_LIMITED", details: { retryAfterSeconds: wait } });
     expect(limited.headers["x-ratelimit-remaining"]).toBe("0");
   });
 
@@ -166,7 +168,12 @@ describe("API rate limiting by verified identity", () => {
       method: "POST", url: "/public/enquiries", headers: { "x-forwarded-for": ip }, payload: {},
     });
     expect(await statuses(10, () => submit("192.0.2.70"))).toEqual(Array(10).fill(400));
-    expect((await submit("192.0.2.70")).statusCode).toBe(429);
+    const eleventh = await submit("192.0.2.70");
+    expect(eleventh.statusCode).toBe(429);
+    // The front door says when the next will be taken from the body: the route's hour, counted down.
+    const wait = Number(eleventh.headers["retry-after"]);
+    expect(wait > 3_500 && wait <= 3_600).toBe(true);
+    expect(eleventh.json()).toEqual({ error: "Too many requests — please slow down.", code: "RATE_LIMITED", details: { retryAfterSeconds: wait } });
     expect((await submit("192.0.2.71")).statusCode).toBe(400);
   });
 

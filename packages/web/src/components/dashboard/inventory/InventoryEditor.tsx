@@ -7,7 +7,7 @@ import { ApiError } from "../../../api/client.js";
 import { recentVenueInventoryHistory, writeVenueInventory, type VenueInventoryItem,
   type VenueInventoryResult } from "../../../api/venue-inventory.js";
 import { useFocusTrap } from "../../../lib/use-focus-trap.js";
-import { inventoryDraft, inventoryErrorMessage, inventoryWriteInput, rebaseInventoryDraft, type InventoryDraft } from "./inventory-form.js";
+import { afterOwnStep, inventoryDraft, inventoryErrorMessage, inventoryWriteInput, rebaseInventoryDraft, type InventoryDraft } from "./inventory-form.js";
 import { InventoryReceipt } from "./InventoryReceipt.js";
 import { inventoryPendingKey, readInventoryPending, writeInventoryPending } from "./inventory-pending.js";
 import { ActivityIndicator, ActivityStatus } from "../../shared/Activity.js";
@@ -28,10 +28,12 @@ export interface InventoryEditorHandle {
 }
 const ConflictSchema = z.object({ currentStock: InventoryStockSchema.nullable() });
 
-function QuantityField({ label, value, disabled, onChange }: { readonly label: string; readonly value: string;
-  readonly disabled: boolean; readonly onChange: (value: string) => void }): ReactElement {
+/** A count. While a save works or waits to be confirmed it is read-only, never switched off: Enter in it sends the
+ *  form, and a switched-off field that has the keyboard drops it to the page. */
+function QuantityField({ label, value, locked, onChange }: { readonly label: string; readonly value: string;
+  readonly locked: boolean; readonly onChange: (value: string) => void }): ReactElement {
   return <label className="inventory-field inventory-field--quantity"><span>{label}</span>
-    <input type="text" inputMode="numeric" autoComplete="off" value={value} disabled={disabled}
+    <input type="text" inputMode="numeric" autoComplete="off" value={value} readOnly={locked}
       onChange={(event) => { onChange(event.target.value); }} />
   </label>;
 }
@@ -143,7 +145,7 @@ export const InventoryEditor = forwardRef<InventoryEditorHandle, EditorProps>(fu
       } else if (failure instanceof ApiError && failure.status >= 400 && failure.status < 500) {
         setPending(null); writeInventoryPending(pendingKey, null); setError(inventoryErrorMessage(failure));
       } else {
-        setError(`The result is not confirmed. Retry this save before making another change. ${inventoryErrorMessage(failure)}`);
+        setError(`The result is not confirmed. Retry this save before making another change.${afterOwnStep(failure)}`);
       }
     } finally { busyRef.current = false; setBusy(false); }
   };
@@ -165,7 +167,7 @@ export const InventoryEditor = forwardRef<InventoryEditorHandle, EditorProps>(fu
         ? base === null ? "Record stock" : "Correct stock" : item.catalogue.name}</h2>
         <p>{presentation === "inline" ? `${item.catalogue.name} · ${inlineState}`
           : base === null ? "Record physical stock" : "Adjust physical stock"}</p></div>
-        <button type="button" className="inventory-icon-button" aria-label="Close inventory adjustment" disabled={busy}
+        <button type="button" className="inventory-icon-button" aria-label="Close inventory adjustment" aria-disabled={busy || undefined}
           onClick={close}><X size={22} strokeWidth={1.5} /></button></header>
       {confirmClose ? <section className="inventory-notice" role="alert"><h3>Keep these changes?</h3>
         <p>Your unsaved counts and reason will be lost if you close.</p><div className="inventory-actions">
@@ -180,13 +182,13 @@ export const InventoryEditor = forwardRef<InventoryEditorHandle, EditorProps>(fu
         <InventoryReceipt receipt={saved.receipt} /></section> : null}
       <form id={formId} onSubmit={(event) => { event.preventDefault(); void submit(); }} noValidate>
         <div className="inventory-count-fields">
-          <QuantityField label="Owned" value={draft.ownedQuantity} disabled={locked} onChange={(value) => { change("ownedQuantity", value); }} />
-          <QuantityField label="Damaged" value={draft.damagedQuantity} disabled={locked} onChange={(value) => { change("damagedQuantity", value); }} />
-          <QuantityField label="Other unavailable" value={draft.unavailableQuantity} disabled={locked} onChange={(value) => { change("unavailableQuantity", value); }} />
+          <QuantityField label="Owned" value={draft.ownedQuantity} locked={locked} onChange={(value) => { change("ownedQuantity", value); }} />
+          <QuantityField label="Damaged" value={draft.damagedQuantity} locked={locked} onChange={(value) => { change("damagedQuantity", value); }} />
+          <QuantityField label="Other unavailable" value={draft.unavailableQuantity} locked={locked} onChange={(value) => { change("unavailableQuantity", value); }} />
         </div>
         {presentation === "dialog" ? <p className="inventory-field-help">Damaged and other unavailable counts are separate parts of owned stock.</p> : null}
         <label className="inventory-field"><span>Storage location</span><input value={draft.storageLocation} maxLength={240}
-          disabled={locked} onChange={(event) => { change("storageLocation", event.target.value); }} /></label>
+          readOnly={locked} onChange={(event) => { change("storageLocation", event.target.value); }} /></label>
         {presentation === "dialog" ? stockDetails : null}
         <label className="inventory-field"><span>Reason</span><textarea rows={presentation === "inline" ? 2 : 3} value={draft.reason} maxLength={1000}
           disabled={locked} onChange={(event) => { change("reason", event.target.value); }} /></label>
@@ -209,10 +211,13 @@ export const InventoryEditor = forwardRef<InventoryEditorHandle, EditorProps>(fu
         <RecentHistory venueId={venueId} assetId={item.catalogue.id} refresh={saved?.receipt.command.commandId ?? null} />
       </div> : null}
       {remedies !== undefined && remedies !== null ? <div className="inventory-editor-remedies">{remedies}</div> : null}
+        {/* Neither button is switched off while a save works, nor Save when the record has changed under it: a
+            switched-off button that has the keyboard drops it to the page. Each says when it takes no press
+            (aria-disabled), and its handler takes none then. */}
         <footer className="inventory-editor-actions"><button type="submit" form={formId} className="inventory-button inventory-button--primary"
-          disabled={busy || conflict !== null} aria-busy={busy}>{busy ? <ActivityIndicator size={18} /> : null}{busy ? "Saving…" : pending !== null ? "Retry this save" :
+          aria-disabled={busy || conflict !== null || undefined} aria-busy={busy}>{busy ? <ActivityIndicator size={18} /> : null}{busy ? "Saving…" : pending !== null ? "Retry this save" :
             base === null ? "Save stock record" : presentation === "inline" ? "Save stock correction" : "Save adjustment"}</button>
-          <button type="button" className="inventory-button" onClick={close} disabled={busy}>{pending !== null ? "Close and check later" : saved === null ? "Cancel" : "Done"}</button></footer>
+          <button type="button" className="inventory-button" onClick={close} aria-disabled={busy || undefined}>{pending !== null ? "Close and check later" : saved === null ? "Cancel" : "Done"}</button></footer>
       {presentation === "dialog" ? <RecentHistory venueId={venueId} assetId={item.catalogue.id} refresh={saved?.receipt.command.commandId ?? null} /> : null}
     </div>;
   return presentation === "inline" ? editor : createPortal(<div className="inventory-overlay">{editor}</div>, document.body);

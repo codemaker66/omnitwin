@@ -1,8 +1,11 @@
+import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { GUEST_ENQUIRY_LATEST_EVENT_DATE, GUEST_ENQUIRY_LIMITS, TRADES_HALL_ENQUIRY_VENUE_SLUG } from "@omnitwin/types";
 import { pressEnterIn } from "../../../test/implicit-submit.js";
 import { expectOutOfReach, hiddenTrapIn } from "../../../test/enquiry-trap.js";
+import type * as Configurations from "../../../api/configurations.js";
+import { ApiError } from "../../../api/client.js";
 
 const mocks = vi.hoisted(() => ({
   submitGuestEnquiry: vi.fn<(input: unknown) => Promise<unknown>>(),
@@ -18,8 +21,10 @@ const {
   FRESH_ENQUIRY_DATE_NOT_A_DATE,
   FRESH_ENQUIRY_EMAIL_INVALID,
   FRESH_ENQUIRY_EMAIL_REQUIRED,
+  FRESH_ENQUIRY_SENDING,
   FRESH_ENQUIRY_SENT_LINE,
   FRESH_ENQUIRY_SENT_TITLE,
+  FRESH_ENQUIRY_UNANSWERED,
 } = await import("../fresh-copy.js");
 
 // ---------------------------------------------------------------------------
@@ -75,6 +80,54 @@ describe("FreshEnquiry — the enquiry it posts", () => {
     expect(mocks.submitGuestEnquiry.mock.calls[0]?.[0]).toMatchObject({ message: draft });
   });
 
+  it("answers for the room of the plan they were sent, on screen and in the letter, and files the enquiry under it", async () => {
+    window.history.replaceState({}, "", "/?room=robert-adam-room#enquire");
+    mocks.submitGuestEnquiry.mockResolvedValueOnce({ enquiryId: "enq-room" });
+    render(<FreshEnquiry />);
+    // At the form's own 100 for a wedding the plan's room is too small: said
+    // above the letter and in it, and no other room is called theirs.
+    const answer = document.querySelector(".fr-enq-answer");
+    expect(answer?.querySelector(".fr-enq-fit")?.textContent).toBe("For 100 seated for the wedding breakfast, the Robert Adam Room is published for 60, fewer than your number.");
+    expect(answer?.textContent).toContain("The Grand Hall (180) would hold you.");
+    expect(answer?.textContent).not.toMatch(/right scale|would also hold you/u);
+    const draft = document.querySelector(".fr-enq-body")?.textContent ?? "";
+    expect(draft).toContain("We've been looking at a plan of the Robert Adam Room. We know we're beyond its published capacity and would value your advice.");
+    expect(draft).not.toMatch(/Grand Hall|looks the right scale for our numbers/u);
+    send();
+    expect(await screen.findByText("Enquiry sent")).toBeTruthy();
+    expect(mocks.submitGuestEnquiry.mock.calls[0]?.[0]).toMatchObject({ roomSlug: "robert-adam-room", message: draft });
+  });
+
+  it("says the plan's room holds them when it does, and the others that would as well", () => {
+    window.history.replaceState({}, "", "/?room=robert-adam-room#enquire");
+    render(<FreshEnquiry />);
+    fireEvent.change(screen.getByRole("spinbutton", { name: "Guests" }), { target: { value: "40" } });
+    const answer = document.querySelector(".fr-enq-answer");
+    expect(answer?.querySelector(".fr-enq-fit")?.textContent).toBe("For 40 seated for the wedding breakfast, the Robert Adam Room holds your number — published capacity 60.");
+    expect(answer?.textContent).toContain("The North Gallery (40), The South Gallery (40), The Saloon (60), The Reception Room (60) and The Grand Hall (180) would also hold you.");
+    const draft = document.querySelector(".fr-enq-body")?.textContent ?? "";
+    expect(draft).toContain("We've been looking at a plan of the Robert Adam Room.\n");
+    expect(draft).not.toContain("beyond its published capacity");
+  });
+
+  it.each([
+    "/?room=Grand%20Hall%20(our%20own%20words)#enquire",
+    "/?room=11111111-2222-4333-8444-555555555555#enquire",
+    "/?room=grand-hall%0ADear%20team#enquire",
+  ])("takes no room, and writes none, from an address that names none the venue publishes (%s)", async (address) => {
+    window.history.replaceState({}, "", address);
+    mocks.submitGuestEnquiry.mockResolvedValueOnce({ enquiryId: "enq-no-room" });
+    render(<FreshEnquiry />);
+    const draft = document.querySelector(".fr-enq-body")?.textContent ?? "";
+    expect(draft).not.toContain("a plan of");
+    expect(draft).not.toMatch(/our own words|11111111|Dear team/u);
+    send();
+    expect(await screen.findByText("Enquiry sent")).toBeTruthy();
+    const posted = mocks.submitGuestEnquiry.mock.calls[0]?.[0] as Record<string, unknown>;
+    expect(posted.roomSlug).toBeUndefined();
+    expect(posted.message).toBe(draft);
+  });
+
   it("asks for an email before posting anything", () => {
     render(<FreshEnquiry />);
     fireEvent.click(screen.getByRole("button", { name: "Send enquiry" }));
@@ -121,10 +174,170 @@ describe("FreshEnquiry — the enquiry it posts", () => {
     mocks.submitGuestEnquiry.mockRejectedValueOnce(new Error("offline"));
     render(<FreshEnquiry />);
     send();
-    expect((await screen.findByRole("alert")).textContent).toBe("Enquiry not sent. Try again, or call the hall.");
+    // Not an answer of the API's: the enquiry may have reached the hall.
+    expect((await screen.findByRole("alert")).textContent).toBe(FRESH_ENQUIRY_UNANSWERED);
     expect(screen.getByRole("button", { name: "Send enquiry" })).toBeTruthy();
     expect(document.querySelector('a[href^="tel:"]')).toBeTruthy();
     expect(document.querySelector('a[href^="mailto:"]')).toBeNull();
+  });
+});
+
+// What a guest is told when Send does not go, or goes and its answer cannot be
+// read. Each answer is the one the API's enquiry route, or a proxy in front of
+// it, sends, taken by the real client and the real enquiry call; only the
+// network is stood in for.
+describe("FreshEnquiry — what a Send that did not plainly go is told", () => {
+  /** The real enquiry call, answered once with `answer`. */
+  async function answeredWith(answer: Response): Promise<void> {
+    const real = await vi.importActual<typeof Configurations>("../../../api/configurations.js");
+    mocks.submitGuestEnquiry.mockImplementationOnce(async (input) => {
+      const before = globalThis.fetch;
+      globalThis.fetch = () => Promise.resolve(answer);
+      try {
+        return await real.submitGuestEnquiry(input as Configurations.GuestEnquiryInput);
+      } finally {
+        globalThis.fetch = before;
+      }
+    });
+  }
+
+  function json(body: unknown, status: number): Response {
+    return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+  }
+
+  /** The real enquiry call, whose request never gets an answer: the connection drops. */
+  async function neverAnswered(): Promise<void> {
+    const real = await vi.importActual<typeof Configurations>("../../../api/configurations.js");
+    mocks.submitGuestEnquiry.mockImplementationOnce(async (input) => {
+      const before = globalThis.fetch;
+      globalThis.fetch = () => Promise.reject(new TypeError("Failed to fetch"));
+      try {
+        return await real.submitGuestEnquiry(input as Configurations.GuestEnquiryInput);
+      } finally {
+        globalThis.fetch = before;
+      }
+    });
+  }
+
+  it("tells a guest whose enquiry the API stored that it is sent, though its answer could not be read, and never asks for it again", async () => {
+    // A 201 the API sends only once the enquiry is stored, in a shape this page does not know.
+    await answeredWith(json({ data: { enquiryId: "00000000-0000-4000-8000-0000000000e7" } }, 201));
+    render(<FreshEnquiry />);
+    send();
+    const confirmation = await screen.findByRole("status", { name: FRESH_ENQUIRY_SENT_TITLE });
+    expect(confirmation.textContent).toContain(FRESH_ENQUIRY_SENT_LINE);
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Send enquiry" })).toBeNull();
+    await waitFor(() => { expect(document.activeElement).toBe(confirmation); });
+    expect(mocks.submitGuestEnquiry).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["what it was sent (400)", json({ error: "Validation failed", code: "VALIDATION_ERROR", details: [{ code: "too_big", maximum: 255, path: ["email"], message: "Too big" }] }, 400)],
+    ["the venue it names (404)", json({ error: "Venue not found", code: "NOT_FOUND" }, 404)],
+  ])("points to the telephone, without asking for another Send, when the API refuses %s", async (_what, answer) => {
+    await answeredWith(answer);
+    render(<FreshEnquiry />);
+    send();
+    expect((await screen.findByRole("alert")).textContent).toBe("Enquiry not sent. Please call the hall.");
+    expect(document.querySelector('a[href^="tel:"]')).toBeTruthy();
+  });
+
+  it.each([
+    [720, "in 12 minutes"],
+    [59, "in 1 minute"],
+    [61, "in 2 minutes"],
+  ])("says when the next enquiry will be taken once the hour's are used (%i seconds)", async (seconds, when) => {
+    // The limiter's answer as the API sends it: the wait in its details (rate-limit-identity.test.ts in the API).
+    await answeredWith(json({ error: "Too many requests — please slow down.", code: "RATE_LIMITED", details: { retryAfterSeconds: seconds } }, 429));
+    render(<FreshEnquiry />);
+    send();
+    expect((await screen.findByRole("alert")).textContent)
+      .toBe(`Enquiry not sent: too many enquiries have come from here in the last hour. Send it again ${when}, or call the hall.`);
+  });
+
+  it("says an hour at most when the limit's answer gives no time", async () => {
+    // As the API answered before it gave the wait in the body.
+    await answeredWith(json({ error: "Too many requests — please slow down.", code: "RATE_LIMITED" }, 429));
+    render(<FreshEnquiry />);
+    send();
+    expect((await screen.findByRole("alert")).textContent)
+      .toBe("Enquiry not sent: too many enquiries have come from here in the last hour. Send it again in an hour, or call the hall.");
+  });
+
+  // The API's own failures come before the enquiry is stored, or undo it: its transaction refused, a throw inside it,
+  // or no database connection in time (the statement never ran).
+  it.each([
+    ["the route's own failure (500)", () => json({ error: "Failed to create enquiry", code: "INTERNAL_ERROR" }, 500)],
+    ["the API's own failure (500)", () => json({ error: "Internal server error.", code: "INTERNAL_ERROR" }, 500)],
+    ["no database connection in time (503)", () => json({ error: "Venviewer is too busy to do this just now. Try again in a moment.", code: "DB_POOL_FULL" }, 503)],
+    ["no database at all in time (503)", () => json({ error: "Venviewer is too busy to do this just now. Try again in a moment.", code: "DB_UNREACHABLE" }, 503)],
+    ["a timeout (408)", () => new Response(null, { status: 408 })],
+  ])("offers another go, or the telephone, after %s", async (_what, answer) => {
+    await answeredWith(answer());
+    render(<FreshEnquiry />);
+    send();
+    expect((await screen.findByRole("alert")).textContent).toBe("Enquiry not sent. Try again, or call the hall.");
+  });
+
+  // No answer from the API itself: the API answers 201 only once it has stored the enquiry, so it may have.
+  it.each([
+    ["a bare 502 from the proxy in front of it", () => new Response(null, { status: 502 })],
+    ["a bare 504 from the proxy in front of it", () => new Response(null, { status: 504 })],
+    ["a 200 that is a page, not the API's answer", () => new Response("<!doctype html><title>Gateway</title>", { status: 200, headers: { "content-type": "text/html" } })],
+  ])("says no answer came to say whether the enquiry reached the hall, and to call before sending again, after %s", async (_what, answer) => {
+    await answeredWith(answer());
+    render(<FreshEnquiry />);
+    send();
+    expect((await screen.findByRole("alert")).textContent).toBe(FRESH_ENQUIRY_UNANSWERED);
+    expect(FRESH_ENQUIRY_UNANSWERED).toBe("No answer came back to say whether this enquiry reached the hall. Please call before you send it again.");
+    expect(document.querySelector('a[href^="tel:"]')).toBeTruthy();
+  });
+
+  it("says no answer came to say whether the enquiry reached the hall when the connection drops", async () => {
+    await neverAnswered();
+    render(<FreshEnquiry />);
+    send();
+    expect((await screen.findByRole("alert")).textContent).toBe(FRESH_ENQUIRY_UNANSWERED);
+  });
+
+  it("says Send is busy while it works, leaves it a button that keeps the keyboard, and sends once however often it is pressed", async () => {
+    let refuse: (error: Error) => void = () => undefined;
+    mocks.submitGuestEnquiry.mockImplementationOnce(() => new Promise((_resolve, reject: (error: Error) => void) => { refuse = reject; }));
+    render(<FreshEnquiry />);
+    fireEvent.change(screen.getByLabelText("Your email"), { target: { value: "couple@example.test" } });
+    const sendButton = screen.getByRole("button", { name: "Send enquiry" });
+    sendButton.focus();
+    fireEvent.click(sendButton);
+    await screen.findByText(FRESH_ENQUIRY_SENDING);
+    expect(sendButton.hasAttribute("disabled")).toBe(false);
+    expect(sendButton.getAttribute("aria-disabled")).toBe("true");
+    expect(sendButton.getAttribute("aria-busy")).toBe("true");
+    expect(document.activeElement).toBe(sendButton);
+    // Pressed again, and Enter in a field, while it works.
+    fireEvent.click(sendButton);
+    const form = sendButton.closest("form");
+    if (form === null) throw new Error("Send stands outside its form");
+    fireEvent.submit(form);
+    expect(mocks.submitGuestEnquiry).toHaveBeenCalledTimes(1);
+    // It does not go: Send takes a press again, and the keyboard is still on it.
+    refuse(new ApiError(500, "Internal server error.", "INTERNAL_ERROR"));
+    expect((await screen.findByRole("alert")).textContent).toBe("Enquiry not sent. Try again, or call the hall.");
+    expect(sendButton.getAttribute("aria-disabled")).toBeNull();
+    expect(sendButton.getAttribute("aria-busy")).toBe("false");
+    expect(document.activeElement).toBe(sendButton);
+    mocks.submitGuestEnquiry.mockResolvedValueOnce({ enquiryId: "enq-again", message: "Your enquiry has been sent to the events team" });
+    fireEvent.click(sendButton);
+    expect(await screen.findByRole("status", { name: FRESH_ENQUIRY_SENT_TITLE })).toBeTruthy();
+    expect(mocks.submitGuestEnquiry).toHaveBeenCalledTimes(2);
+  });
+
+  it("draws no press, and no hover, on a busy Send, which takes none", () => {
+    const css = readFileSync("src/pages/fresh/fresh.css", "utf8");
+    expect(css).toMatch(/\.fr-cta:active:not\(\[aria-disabled="true"\]\)\s*\{\s*transform: scale\(0\.97\);/u);
+    expect(css).not.toMatch(/\.fr-cta:active\s*\{/u);
+    expect(css).toMatch(/\.fr-cta:hover:not\(\[aria-disabled="true"\]\)\s*\{\s*background:/u);
+    expect(css).not.toMatch(/\.fr-cta:hover\s*\{/u);
   });
 });
 

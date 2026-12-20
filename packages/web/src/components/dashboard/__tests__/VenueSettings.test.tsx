@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { Venue, VenueDetail } from "../../../api/spaces.js";
 import { ApiError } from "../../../api/client.js";
+import { clientFailure, jsonAnswer, unreadableAnswer } from "../../../test/client-failure.js";
 import { VenueSettings } from "../VenueSettings.js";
 
 const VENUE_ID = "00000000-0000-4000-8000-000000005001";
@@ -133,13 +134,17 @@ describe("VenueSettings", () => {
 
     expect(await screen.findByRole("heading", { name: "Venue settings" })).toBeTruthy();
     const save = screen.getByRole("button", { name: "Save changes" });
-    expect(save.hasAttribute("disabled")).toBe(true);
+    // With nothing to save it takes no press, and says so; it is never switched off (it would drop the keyboard).
+    expect(save.getAttribute("aria-disabled")).toBe("true");
+    expect(save.hasAttribute("disabled")).toBe(false);
+    fireEvent.click(save);
+    expect(mocks.updateVenue).not.toHaveBeenCalled();
 
     fireEvent.change(screen.getByLabelText("Venue name"), { target: { value: "  Trades Hall Updated  " } });
     fireEvent.change(screen.getByLabelText("Address"), { target: { value: "85 Glassford Street" } });
     fireEvent.change(screen.getByLabelText("Brand colour"), { target: { value: "#68d8d2" } });
     fireEvent.change(screen.getByLabelText("Logo link"), { target: { value: "https://assets.example/trades-hall.svg" } });
-    expect(save.hasAttribute("disabled")).toBe(false);
+    expect(save.getAttribute("aria-disabled")).toBeNull();
 
     fireEvent.click(save);
 
@@ -164,7 +169,8 @@ describe("VenueSettings", () => {
 
     expect(screen.getByText(/six-digit colour code/u)).toBeTruthy();
     expect(screen.getByText(/full link, starting https/u)).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Save changes" }).hasAttribute("disabled")).toBe(true);
+    expect(screen.getByRole("button", { name: "Save changes" }).getAttribute("aria-disabled")).toBe("true");
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
     expect(mocks.updateVenue).not.toHaveBeenCalled();
   });
 
@@ -199,6 +205,60 @@ describe("VenueSettings", () => {
     fireEvent.change(await screen.findByLabelText("Venue name"), { target: { value: "Trades Hall" } });
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
     expect((await screen.findByRole("alert")).textContent).toBe("The venue's administrators, managers and office staff set these details. Nothing has changed.");
+  });
+
+  // A switched-off button that has the keyboard drops it to the page: Save did so while it worked, and again once its
+  // save had gone through and nothing was left to save. The test page does not drop focus as a browser does, so what
+  // tells this from a switched-off Save here is aria-disabled present and disabled absent.
+  it("says Save is busy while it works, keeps it a button that has the keyboard, and saves once however often it is pressed", async () => {
+    let answer: (venue: VenueDetail) => void = () => undefined;
+    mocks.updateVenue.mockImplementationOnce(() => new Promise<VenueDetail>((resolve) => { answer = resolve; }));
+    render(<VenueSettings />);
+    fireEvent.change(await screen.findByLabelText("Venue name"), { target: { value: "Trades Hall" } });
+    const save = screen.getByRole("button", { name: "Save changes" });
+    const undo = screen.getByRole("button", { name: "Undo changes" });
+    act(() => { save.focus(); });
+    fireEvent.click(save);
+    const busy = await screen.findByRole("button", { name: "Saving" });
+    expect(busy).toBe(save);
+    expect(save.getAttribute("aria-disabled")).toBe("true");
+    expect(save.getAttribute("aria-busy")).toBe("true");
+    expect(save.hasAttribute("disabled")).toBe(false);
+    expect(undo.getAttribute("aria-disabled")).toBe("true");
+    expect(undo.hasAttribute("disabled")).toBe(false);
+    expect(document.activeElement).toBe(save);
+    fireEvent.click(save);
+    fireEvent.click(undo);
+    expect(mocks.updateVenue).toHaveBeenCalledTimes(1);
+    expect((screen.getByLabelText("Venue name") as HTMLInputElement).value).toBe("Trades Hall");
+
+    const saved: VenueDetail = { ...venueFixture(), name: "Trades Hall" };
+    await act(async () => { answer(saved); await Promise.resolve(); });
+    await screen.findByText("Saved");
+    // Nothing left to save: it says it takes no press, and still has the keyboard.
+    expect(save.getAttribute("aria-disabled")).toBe("true");
+    expect(save.hasAttribute("disabled")).toBe(false);
+    expect(document.activeElement).toBe(save);
+  });
+
+  // The alert says it once: a toast beside it would say the same refusal again.
+  it("says a refused save once, in the alert above Save", async () => {
+    mocks.updateVenue.mockRejectedValue(await clientFailure(jsonAnswer({ error: "Venviewer is too busy to do this just now. Try again in a moment.", code: "DB_POOL_FULL" }, 503), "PATCH"));
+    render(<VenueSettings />);
+    fireEvent.change(await screen.findByLabelText("Venue name"), { target: { value: "Trades Hall" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("Venviewer is too busy to do this just now. Try again in a moment.");
+    expect(mocks.addToast).not.toHaveBeenCalled();
+  });
+
+  it("never says the save failed when the API took it and only its answer could not be read", async () => {
+    mocks.updateVenue.mockRejectedValue(await clientFailure(unreadableAnswer(), "PATCH"));
+    render(<VenueSettings />);
+    fireEvent.change(await screen.findByLabelText("Venue name"), { target: { value: "Trades Hall" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    expect((await screen.findByRole("alert")).textContent)
+      .toBe("It reached us, but the answer could not be read. Reload to see where it stands before you try again.");
+    expect(mocks.addToast).not.toHaveBeenCalled();
   });
 
   it("surfaces load failures with a retry action", async () => {

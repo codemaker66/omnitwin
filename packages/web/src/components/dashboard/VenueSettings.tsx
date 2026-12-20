@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useMemo, useState, type ReactElement } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from "react";
 import { AI_USAGE_READ_ROLES, FORWARD_BOOK_RECORD_ROLES } from "@omnitwin/types";
 import * as spacesApi from "../../api/spaces.js";
 import type { VenueDetail } from "../../api/spaces.js";
-import { ApiError } from "../../api/client.js";
+import { ApiError, reachedButUnread } from "../../api/client.js";
 import { administersVenue, diaryVenueOf, hasRole } from "../../lib/role-capabilities.js";
 import { useAuthStore } from "../../stores/auth-store.js";
 import { useToastStore } from "../../stores/toast-store.js";
@@ -71,6 +71,12 @@ export function VenueSettings(): ReactElement {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  /** Whether this desk is still on the page to say a save's failure itself. */
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => { mountedRef.current = false; };
+  }, []);
 
   const [name, setName] = useState("");
   const [address, setAddress] = useState("");
@@ -131,7 +137,7 @@ export function VenueSettings(): ReactElement {
   const markColour = brandColourIsValid && brandColour.trim().length > 0 ? brandColour.trim() : DEFAULT_BRAND_COLOUR;
 
   const handleReset = (): void => {
-    if (venue === null) return;
+    if (venue === null || saving || !isDirty) return;
     hydrateForm(venue);
     setSaveError(null);
   };
@@ -172,7 +178,10 @@ export function VenueSettings(): ReactElement {
         ? `${VENUE_DETAILS_SETTERS} Nothing has changed.`
         : error instanceof Error ? error.message : "Venue settings could not be saved.";
       setSaveError(message);
-      addToast("Failed to save venue settings", "error");
+      // The alert above Save says it, once. Only someone who has left the desk
+      // meanwhile is told by a toast, and never that a save failed when the
+      // API answered 2xx and only its answer could not be read.
+      if (!mountedRef.current && !reachedButUnread(error)) addToast("Failed to save venue settings", "error");
     } finally {
       setSaving(false);
     }
@@ -333,15 +342,18 @@ export function VenueSettings(): ReactElement {
             {saveError !== null ? <p className="venue-settings__alert" role="alert">{saveError}</p> : null}
 
             <div className="venue-settings__actions">
+              {/* Neither is ever switched off: a switched-off button that has the keyboard drops
+                  it to the page, as Save did once its save had gone through. Each says when it
+                  takes no press (aria-disabled), and its handler takes none then. */}
               <button
                 type="button"
                 className="venue-settings__quiet"
-                disabled={!isDirty || saving}
+                aria-disabled={!isDirty || saving || undefined}
                 onClick={handleReset}
               >
                 Undo changes
               </button>
-              <button type="submit" className="venue-settings__primary" disabled={!canSave}>
+              <button type="submit" className="venue-settings__primary" aria-disabled={!canSave || undefined} aria-busy={saving}>
                 {saving ? <ActivityIndicator size={16} /> : null}
                 {saving ? "Saving" : "Save changes"}
               </button>

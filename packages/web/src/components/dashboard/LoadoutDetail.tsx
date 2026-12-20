@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import * as loadoutsApi from "../../api/loadouts.js";
 import type { LoadoutDetail as LoadoutDetailData } from "../../api/loadouts.js";
+import { reachedButUnread } from "../../api/client.js";
 import { FileUploader } from "../shared/FileUploader.js";
 import { ConfirmModal } from "../shared/ConfirmModal.js";
 import { ActivityIndicator, ActivityStatus } from "../shared/Activity.js";
@@ -173,13 +174,19 @@ export function LoadoutDetail({ venueId, spaceId, loadoutId, onBack, onDeleted }
     if (nameValue.trim() === "" || loadout === null || busyAction !== null) return;
     setBusyAction("name");
     setActionError(null);
+    const done = (): void => { setEditingName(false); refresh(); };
     try {
       await loadoutsApi.updateLoadout(venueId, spaceId, loadoutId, { name: nameValue.trim() });
-      setEditingName(false);
-      refresh();
+      done();
     } catch (error: unknown) {
-      setActionError(error instanceof Error ? error.message : "Could not update this loadout name.");
-      addToast("Failed to update name", "error");
+      // Each change below that the API answered 2xx went through, though its
+      // answer could not be read: it goes on as done, and the loadout read
+      // again shows it, never told as failed.
+      if (reachedButUnread(error)) done();
+      else {
+        setActionError(error instanceof Error ? error.message : "Could not update this loadout name.");
+        addToast("Failed to update name", "error");
+      }
     } finally {
       setBusyAction(null);
     }
@@ -189,13 +196,16 @@ export function LoadoutDetail({ venueId, spaceId, loadoutId, onBack, onDeleted }
     if (busyAction !== null) return;
     setBusyAction("photo-link");
     setActionError(null);
+    const done = (): void => { addToast("Photo added", "success"); refresh(); };
     try {
       await loadoutsApi.addPhoto(loadoutId, fileId);
-      addToast("Photo added", "success");
-      refresh();
+      done();
     } catch (error: unknown) {
-      setActionError(error instanceof Error ? error.message : "Uploaded file could not be linked to this loadout.");
-      addToast("Failed to link photo", "error");
+      if (reachedButUnread(error)) done();
+      else {
+        setActionError(error instanceof Error ? error.message : "Uploaded file could not be linked to this loadout.");
+        addToast("Failed to link photo", "error");
+      }
     } finally {
       setBusyAction(null);
     }
@@ -205,13 +215,16 @@ export function LoadoutDetail({ venueId, spaceId, loadoutId, onBack, onDeleted }
     if (busyAction !== null) return;
     setBusyAction(`caption:${photoId}`);
     setActionError(null);
+    const done = (): void => { setEditingCaption(null); refresh(); };
     try {
       await loadoutsApi.updatePhoto(loadoutId, photoId, { caption: captionValue });
-      setEditingCaption(null);
-      refresh();
+      done();
     } catch (error: unknown) {
-      setActionError(error instanceof Error ? error.message : "Could not update this photo caption.");
-      addToast("Failed to update caption", "error");
+      if (reachedButUnread(error)) done();
+      else {
+        setActionError(error instanceof Error ? error.message : "Could not update this photo caption.");
+        addToast("Failed to update caption", "error");
+      }
     } finally {
       setBusyAction(null);
     }
@@ -250,6 +263,22 @@ export function LoadoutDetail({ venueId, spaceId, loadoutId, onBack, onDeleted }
     }
   };
 
+  /** Sends the photos' new order. An order the API answered 2xx is saved, though its answer could not be read. */
+  const saveOrder = async (orderedIds: readonly string[]): Promise<void> => {
+    try {
+      await loadoutsApi.reorderPhotos(loadoutId, orderedIds);
+      refresh();
+    } catch (error: unknown) {
+      if (reachedButUnread(error)) refresh();
+      else {
+        setActionError(error instanceof Error ? error.message : "Could not save the new photo order.");
+        addToast("Failed to reorder", "error");
+      }
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
   // Punch list #26: native HTML5 drag-and-drop reorder. Dragging a photo card
   // onto another card swaps their positions and persists via reorderPhotos API.
   const handleDrop = (targetId: string): void => {
@@ -268,13 +297,7 @@ export function LoadoutDetail({ venueId, spaceId, loadoutId, onBack, onDeleted }
     const orderedIds = photos.map((p) => p.id);
     setBusyAction("reorder");
     setActionError(null);
-    void loadoutsApi.reorderPhotos(loadoutId, orderedIds)
-      .then(() => { refresh(); })
-      .catch((error: unknown) => {
-        setActionError(error instanceof Error ? error.message : "Could not save the new photo order.");
-        addToast("Failed to reorder", "error");
-      })
-      .finally(() => { setBusyAction(null); });
+    void saveOrder(orderedIds);
     setDragId(null);
     setDragOverId(null);
   };
@@ -296,13 +319,7 @@ export function LoadoutDetail({ venueId, spaceId, loadoutId, onBack, onDeleted }
     const orderedIds = photos.map((p) => p.id);
     setBusyAction("reorder");
     setActionError(null);
-    void loadoutsApi.reorderPhotos(loadoutId, orderedIds)
-      .then(() => { refresh(); })
-      .catch((error: unknown) => {
-        setActionError(error instanceof Error ? error.message : "Could not save the new photo order.");
-        addToast("Failed to reorder", "error");
-      })
-      .finally(() => { setBusyAction(null); });
+    void saveOrder(orderedIds);
   };
 
   if (loadState === "error") {

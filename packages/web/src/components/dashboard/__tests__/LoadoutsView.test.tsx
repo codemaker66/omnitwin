@@ -4,6 +4,7 @@ import type { Loadout, LoadoutDetail as LoadoutDetailData, LoadoutDetailPhoto, L
 import type { Space } from "../../../api/spaces.js";
 import { LoadoutDetail } from "../LoadoutDetail.js";
 import { LoadoutsView } from "../LoadoutsView.js";
+import { clientFailure, unreadableAnswer } from "../../../test/client-failure.js";
 
 const VENUE_ID = "00000000-0000-4000-8000-000000008001";
 const SPACE_ID = "00000000-0000-4000-8000-000000008002";
@@ -258,6 +259,22 @@ describe("LoadoutsView", () => {
     expect(screen.getByRole("button", { name: "Open reference loadout Saloon drinks" })).toBeTruthy();
   });
 
+  // Answered 2xx, though in a shape this page cannot read: the loadout is made. It is never told as failed over a
+  // filled form that a second press would make twice.
+  it("says a loadout the API made is made, and closes its form, though the answer could not be read", async () => {
+    mocks.createLoadout.mockRejectedValueOnce(await clientFailure(unreadableAnswer(201), "POST"));
+    render(<LoadoutsView />);
+    fireEvent.click(await screen.findByRole("button", { name: "New loadout" }));
+    fireEvent.change(screen.getByLabelText("Name *"), { target: { value: "Wedding reset" } });
+    fireEvent.click(screen.getByRole("button", { name: "Create" }));
+
+    await waitFor(() => { expect(screen.queryByRole("dialog", { name: "New reference loadout" })).toBeNull(); });
+    expect(mocks.createLoadout).toHaveBeenCalledTimes(1);
+    expect(mocks.addToast.mock.calls).toEqual([["Loadout created", "success"]]);
+    expect(screen.queryByTestId("loadout-create-error")).toBeNull();
+    await waitFor(() => { expect(mocks.listLoadouts).toHaveBeenCalledTimes(2); });
+  });
+
   it("keeps create-loadout failures inside the modal", async () => {
     mocks.createLoadout.mockRejectedValueOnce(new Error("create rejected"));
 
@@ -322,6 +339,41 @@ describe("LoadoutDetail", () => {
     // Said once the refusal has been drawn.
     const error = await screen.findByTestId("loadout-action-error");
     expect(error.textContent).toContain("caption write rejected");
+  });
+});
+
+// Each change to a loadout that the API answered 2xx went through, though in a shape this page cannot read: it goes on
+// as done and the loadout is read again. Never "Failed to…", nor the client's words beside it.
+describe("LoadoutDetail never tells a change the API took as failed", () => {
+  const SIDE_ID = "00000000-0000-4000-8000-000000008014";
+  it.each([
+    ["a new name", "updateLoadout", "PATCH", async () => {
+      fireEvent.click(await screen.findByRole("button", { name: "Edit name" }));
+      fireEvent.change(screen.getByLabelText("Loadout name"), { target: { value: "Wedding reset" } });
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    }],
+    ["a caption", "updatePhoto", "PATCH", async () => {
+      fireEvent.click(await screen.findByRole("button", { name: "Main entrance" }));
+      fireEvent.change(screen.getByLabelText("Caption for main.jpg"), { target: { value: "Keep main route clear" } });
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    }],
+    ["a photo linked", "addPhoto", "POST", async () => {
+      fireEvent.click(await screen.findByRole("button", { name: "Mock upload" }));
+    }],
+    ["a new order", "reorderPhotos", "POST", async () => {
+      fireEvent.click(await screen.findByRole("button", { name: "Move main.jpg down" }));
+    }],
+  ] as const)("goes on with %s as done", async (_change, call, method, change) => {
+    mocks.getLoadout.mockResolvedValue(detailFixture({
+      photos: [detailPhotoFixture(), detailPhotoFixture({ id: SIDE_ID, filename: "side.jpg", caption: "Side door", sortOrder: 1 })],
+    }));
+    mocks[call].mockRejectedValueOnce(await clientFailure(unreadableAnswer(), method));
+    render(<LoadoutDetail venueId={VENUE_ID} spaceId={SPACE_ID} loadoutId={LOADOUT_ID} onBack={() => undefined} onDeleted={() => undefined} />);
+    await change();
+    await waitFor(() => { expect(mocks.getLoadout).toHaveBeenCalledTimes(2); });
+    expect(mocks[call]).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId("loadout-action-error")).toBeNull();
+    expect(mocks.addToast.mock.calls.filter(([, kind]) => kind === "error")).toEqual([]);
   });
 });
 

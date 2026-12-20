@@ -22,9 +22,11 @@
 .inventory-button, .inventory-icon-button { display: inline-flex; justify-content: center; align-items: center; gap: 9px; min-height: 46px; padding: 10px 17px; border: 1px solid var(--inventory-rule); border-radius: 4px; color: var(--inventory-text); background: transparent; font: inherit; font-size: 14px; cursor: pointer; transition: background 160ms ease, border-color 160ms ease; }
 .inventory-button--primary { background: var(--inventory-accent); border-color: var(--inventory-accent); color: #192117; font-weight: 550; }
 .inventory-button--quiet { border-color: transparent; padding-inline: 10px; }
-.inventory-button:hover:not(:disabled), .inventory-icon-button:hover:not(:disabled) { background: #363e31; border-color: var(--inventory-accent); }
-.inventory-button--primary:hover:not(:disabled) { background: #c4d3b3; color: #192117; }
-.inventory-button:disabled, .inventory-icon-button:disabled { opacity: .55; cursor: default; }
+.inventory-button:hover:not(:disabled):not([aria-disabled="true"]), .inventory-icon-button:hover:not(:disabled):not([aria-disabled="true"]) { background: #363e31; border-color: var(--inventory-accent); }
+.inventory-button--primary:hover:not(:disabled):not([aria-disabled="true"]) { background: #c4d3b3; color: #192117; }
+/* Said to take no press (aria-disabled) while it works, never switched off: it looks as a switched-off one does. */
+.inventory-button:disabled, .inventory-icon-button:disabled,
+.inventory-button[aria-disabled="true"], .inventory-icon-button[aria-disabled="true"] { opacity: .55; cursor: default; }
 .inventory-icon-button { width: 46px; padding: 10px; flex-shrink: 0; border-color: transparent; }
 .inventory-panel :focus-visible, .inventory-editor :focus-visible { outline: var(--vv-focus-ring); outline-offset: var(--vv-focus-ring-offset); }
 .inventory-tools { display: flex; align-items: center; gap: 15px; margin-bottom: 24px; }
@@ -60,7 +62,8 @@
 .inventory-field input, .inventory-field select, .inventory-field textarea { width: 100%; min-height: 47px; border: 1px solid var(--inventory-rule); border-radius: 4px; background: #222620; color: var(--inventory-text); padding: 10px 13px; font: inherit; font-size: 16px; }
 .inventory-field textarea { resize: vertical; min-height: 88px; }
 .inventory-field--quantity input { font: 400 30px/1.1 var(--house-serif); font-variant-numeric: tabular-nums; min-height: 56px; }
-.inventory-field input:disabled, .inventory-field textarea:disabled, .inventory-field select:disabled { opacity: .7; }
+.inventory-field input:disabled, .inventory-field textarea:disabled, .inventory-field select:disabled,
+.inventory-field input[readonly] { opacity: .7; }
 .inventory-field-help { margin: -6px 0 23px; color: var(--inventory-muted); font-size: 12px; }
 .inventory-serviceable { border-top: 1px solid var(--inventory-rule); padding-top: 16px; margin: 25px 0 22px; }
 .inventory-serviceable p { margin: 0 0 4px; }

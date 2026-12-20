@@ -12,6 +12,7 @@ function find(predicate: (item: CatalogueItem) => boolean, label: string): Catal
 }
 const roundTable = (): CatalogueItem => find((c) => c.category === "table" && c.tableShape === "round", "round table");
 const chair = (): CatalogueItem => find((c) => c.category === "chair", "chair");
+const poseur = (): CatalogueItem => find((c) => c.slug.startsWith("poseur-table"), "poseur table");
 
 function place(item: CatalogueItem, n: number): PlacedItem[] {
   return Array.from({ length: n }, (_unused, index) => ({
@@ -51,6 +52,13 @@ describe("buildEvidencePack — no pass, only what is recorded", () => {
     const short = byId(buildEvidencePack({ ...ROOM, placedItems: withChairs(80), guestCount: 120 }).checks, "seating");
     expect(short.status).toBe("review");
     expect(short.detail).toMatch(/Short 40 seats/);
+  });
+
+  it("notes a standing reception, and puts nothing up for review for having no seats", () => {
+    const pack = buildEvidencePack({ ...ROOM, placedItems: place(poseur(), 20), guestCount: 200 });
+    expect(byId(pack.checks, "seating")).toMatchObject({ status: "noted", detail: "Standing reception for 200 guests, with no seats placed." });
+    expect(byId(pack.checks, "capacity").detail).toBe("Published 250 for reception.");
+    expect(pack.reviewCount).toBe(0);
   });
 
   it("reads the guest count against the published dinner figure, with its source", () => {

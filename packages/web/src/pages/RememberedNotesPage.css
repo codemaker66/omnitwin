@@ -148,19 +148,26 @@
   cursor: pointer;
 }
 
-.rn-button:hover {
+.rn-button:hover:not([aria-disabled="true"]) {
   background: var(--vv-ivory-2);
 }
 
-.rn-button:disabled {
+.rn-button:disabled,
+.rn-button[aria-disabled="true"] {
   cursor: default;
 }
 
 .rn-button:focus-visible,
 .rn-back:focus-visible,
-.rn-agreed summary:focus-visible {
+.rn-agreed summary:focus-visible,
+.rn-sheet h1[tabindex="-1"]:focus-visible {
   outline: var(--vv-focus-ring);
   outline-offset: var(--vv-focus-ring-offset);
+}
+
+/* The heading takes the keyboard when a removed note's card leaves; a pointer's press shows no ring there. */
+.rn-sheet h1[tabindex="-1"]:focus:not(:focus-visible) {
+  outline: none;
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -168,7 +175,7 @@
     transition: background-color 140ms ease, transform 90ms ease;
   }
 
-  .rn-button:active:not(:disabled) {
+  .rn-button:active:not(:disabled):not([aria-disabled="true"]) {
     transform: translateY(1px);
   }
 }

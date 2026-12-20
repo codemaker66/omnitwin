@@ -132,6 +132,59 @@ describe("composeEnquiry", () => {
     expect(composed.subject).toBe("Enquiry — Dinner for 40");
     expect(composed.body).toContain("date still open");
   });
+
+  it.each([
+    ["grand-hall", "the Grand Hall"],
+    ["saloon", "the Saloon"],
+    ["robert-adam-room", "the Robert Adam Room"],
+    ["reception-room", "the Reception Room"],
+    ["north-gallery", "the North Gallery"],
+    ["south-gallery", "the South Gallery"],
+  ] as const)("names %s, the room of a plan they were sent, in place of a suggestion, and says when they are beyond it", (planRoom, named) => {
+    const beyond = composeEnquiry({ eventKey: "wedding", guests: 400, dateISO: "", planRoom });
+    expect(beyond.body).toContain(`We've been looking at a plan of ${named}. We know we're beyond its published capacity and would value your advice.\n`);
+    expect(beyond.body).not.toMatch(/looks the right scale|beyond a single room/u);
+    const within = composeEnquiry({ eventKey: "wedding", guests: 40, dateISO: "", planRoom });
+    expect(within.body).toContain(`We've been looking at a plan of ${named}.\n`);
+    expect(within.body).not.toMatch(/beyond|looks the right scale/u);
+  });
+
+  it("names no room from a plan when none is given, as before", () => {
+    expect(composeEnquiry({ eventKey: "dinner", guests: 40, dateISO: "", planRoom: null }).body).toBe(composeEnquiry({ eventKey: "dinner", guests: 40, dateISO: "" }).body);
+  });
+});
+
+describe("the answer for the room of a plan they were sent", () => {
+  it("answers for that room when it holds them, and names the others that would as well", () => {
+    const exactly = fitReport("dinner", 60);
+    expect(fitSentence(exactly, "robert-adam-room")).toBe("For 60 seated for dinner, the Robert Adam Room holds exactly your number — published capacity 60.");
+    expect(alsoFitsSentence(exactly, "robert-adam-room")).toBe("The Saloon (60), The Reception Room (60) and The Grand Hall (180) would also hold you.");
+    const holds = fitReport("reception", 120);
+    expect(fitSentence(holds, "robert-adam-room")).toBe("For 120 standing with drinks, the Robert Adam Room holds your number — published capacity 150.");
+    expect(alsoFitsSentence(holds, "robert-adam-room")).toBe("The Grand Hall (250) would also hold you.");
+    expect(alsoFitsSentence(fitReport("dinner", 100), "grand-hall")).toBe("");
+  });
+
+  it("says plainly when that room is too small, and which rooms would hold them", () => {
+    const report = fitReport("wedding", 100);
+    expect(fitSentence(report, "robert-adam-room")).toBe("For 100 seated for the wedding breakfast, the Robert Adam Room is published for 60, fewer than your number.");
+    expect(alsoFitsSentence(report, "robert-adam-room")).toBe("The Grand Hall (180) would hold you.");
+  });
+
+  it("says when no room holds them, without naming the plan's room twice", () => {
+    const report = fitReport("reception", 300);
+    expect(fitSentence(report, "north-gallery")).toBe("For 300 standing with drinks, the North Gallery is published for 40, fewer than your number.");
+    expect(alsoFitsSentence(report, "north-gallery")).toBe("No single room reaches that number — the Grand Hall is the largest published at 250. Speak with the team about larger evenings.");
+    expect(fitSentence(report, "grand-hall")).toBe("For 300 standing with drinks, the Grand Hall is published for 250, fewer than your number.");
+    expect(alsoFitsSentence(report, "grand-hall")).toBe("No room is published for more. Speak with the team about larger evenings.");
+  });
+
+  it("answers as before when they came from no plan", () => {
+    const report = fitReport("wedding", 100);
+    expect(fitSentence(report, null)).toBe(fitSentence(report));
+    expect(fitSentence(report)).toBe("For 100 seated for the wedding breakfast, The Grand Hall is the right scale — published capacity 180.");
+    expect(alsoFitsSentence(fitReport("dinner", 60), null)).toBe(alsoFitsSentence(fitReport("dinner", 60)));
+  });
 });
 
 describe("claim safety", () => {

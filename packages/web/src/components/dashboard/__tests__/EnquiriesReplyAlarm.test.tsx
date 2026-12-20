@@ -4,6 +4,7 @@ import type { RecordFirstResponseResult, ReplyAlarm } from "@omnitwin/types";
 import type { Enquiry, EnquiryPage, EnquiryStageCounts } from "../../../api/enquiries.js";
 import type { VenueDetail } from "../../../api/spaces.js";
 import { ApiError } from "../../../api/client.js";
+import { clientFailure, unreadableAnswer } from "../../../test/client-failure.js";
 import { EnquiriesView } from "../EnquiriesView.js";
 
 // ---------------------------------------------------------------------------
@@ -459,15 +460,61 @@ describe("recording a reply made outside Venviewer", () => {
     return { reply, form };
   }
 
-  /** Whether the form's questions, Record reply and Cancel are all held while the reply is recorded. */
+  /** Whether the form's questions, Record reply and Cancel are all held while the reply is recorded: the questions
+   *  switched off (the keyboard cannot be in them then, as only Record reply starts it), and the two buttons said to
+   *  take no press but never switched off, as a switched-off button that has the keyboard drops it to the page. */
   function heldWhileRecording(form: HTMLElement): boolean[] {
+    const held = (button: HTMLButtonElement): boolean => button.getAttribute("aria-disabled") === "true" && !button.disabled;
     return [
       within(form).getByRole<HTMLFieldSetElement>("group", { name: "How did you reply?" }).disabled,
       within(form).getByRole<HTMLFieldSetElement>("group", { name: "When?" }).disabled,
-      within(form).getByRole<HTMLButtonElement>("button", { name: /^(Record reply|Recording…)$/u }).disabled,
-      within(form).getByRole<HTMLButtonElement>("button", { name: "Cancel" }).disabled,
+      held(within(form).getByRole<HTMLButtonElement>("button", { name: /^(Record reply|Recording…)$/u })),
+      held(within(form).getByRole<HTMLButtonElement>("button", { name: "Cancel" })),
     ];
   }
+
+  it("keeps the keyboard on Record reply while it works, and takes no second press nor a Cancel", async () => {
+    const saving = deferred<RecordFirstResponseResult>();
+    mocks.recordFirstResponse.mockReturnValue(saving.promise);
+    render(<EnquiriesView replyVenueId="venue-1" />);
+    const reply = await openClient(3);
+    fireEvent.click(within(reply).getByRole("button", { name: "Record a reply" }));
+    const form = within(reply).getByRole("group", { name: "Record a reply" });
+    fireEvent.click(within(form).getByRole("radio", { name: "Phone call" }));
+    const record = within(form).getByRole("button", { name: "Record reply" });
+    act(() => { record.focus(); });
+    fireEvent.click(record);
+    expect(await within(form).findByRole("button", { name: "Recording…" })).toBe(record);
+    expect(document.activeElement).toBe(record);
+    fireEvent.click(record);
+    fireEvent.click(within(form).getByRole("button", { name: "Cancel" }));
+    expect(mocks.recordFirstResponse).toHaveBeenCalledTimes(1);
+    expect(within(reply).getByRole("group", { name: "Record a reply" })).toBe(form);
+  });
+
+  // Answered 2xx, though in a shape this page cannot read: the reply is recorded. It is never told as not recorded.
+  it("never says a reply the API took was not recorded, nor that nothing changed, when only its answer could not be read", async () => {
+    mocks.recordFirstResponse.mockRejectedValue(await clientFailure(unreadableAnswer(), "POST"));
+    const { form } = await recordACall();
+    expect((await within(form).findByRole("alert")).textContent)
+      .toBe("It reached us, but the answer could not be read. Reload to see where it stands before you try again.");
+    expect(mocks.addToast).not.toHaveBeenCalled();
+  });
+
+  it("tells nobody a reply the API took was not recorded after the desk has moved on", async () => {
+    const saving = deferred<RecordFirstResponseResult>();
+    mocks.recordFirstResponse.mockReturnValue(saving.promise);
+    render(<EnquiriesView replyVenueId="venue-1" />);
+    const reply = await openClient(3);
+    fireEvent.click(within(reply).getByRole("button", { name: "Record a reply" }));
+    fireEvent.click(within(reply).getByRole("radio", { name: "Email" }));
+    fireEvent.click(within(reply).getByRole("button", { name: "Record reply" }));
+    fireEvent.click(row("Client 1"));
+    await screen.findByRole("heading", { name: "Client 1", level: 2 });
+    const unread = await clientFailure(unreadableAnswer(), "POST");
+    await act(async () => { saving.reject(unread); await saving.promise.catch(() => undefined); });
+    expect(mocks.addToast).not.toHaveBeenCalled();
+  });
 
   it("shows the reply being recorded, then what was recorded", async () => {
     const saving = deferred<RecordFirstResponseResult>();

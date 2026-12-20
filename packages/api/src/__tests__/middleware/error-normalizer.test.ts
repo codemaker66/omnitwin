@@ -56,6 +56,19 @@ async function buildMinimal(
     throw err;
   });
 
+  // What the rate limiter throws (its errorResponseBuilder in index.ts): the
+  // envelope's two fields, its status and how long to wait. `as` is the code it
+  // names, `wait` the wait, read as JSON so that any value can be sent.
+  server.get<{ Querystring: { as?: string; wait?: string } }>("/throw/limited", (request) => {
+    const wait: unknown = JSON.parse(request.query.wait ?? "null");
+    throw Object.assign(new Error("Too many requests — please slow down."), {
+      statusCode: 429,
+      error: "Too many requests — please slow down.",
+      code: request.query.as ?? "RATE_LIMITED",
+      retryAfterSeconds: wait,
+    });
+  });
+
   server.post("/validated", {
     schema: {
       body: {
@@ -111,6 +124,36 @@ describe("error-normalizer — envelope shape", () => {
     expect(res.statusCode).toBe(429);
     const body = JSON.parse(res.body) as { error: string; code: string };
     expect(body.code).toBe("RATE_LIMITED");
+  });
+
+  // A page on another origin is not shown the Retry-After header, so the wait
+  // travels in the body too, where the envelope keeps retry facts.
+  it("carries the rate limiter's wait into details, as whole seconds", async () => {
+    const res = await server.inject({ method: "GET", url: "/throw/limited?wait=720" });
+    expect(res.statusCode).toBe(429);
+    expect(JSON.parse(res.body)).toEqual({
+      error: "Too many requests — please slow down.",
+      code: "RATE_LIMITED",
+      details: { retryAfterSeconds: 720 },
+    });
+  });
+
+  it.each([
+    ["no wait at all", "/throw/limited"],
+    ["a wait of nothing", "/throw/limited?wait=0"],
+    ["a wait below nothing", "/throw/limited?wait=-5"],
+    ["a part of a second", "/throw/limited?wait=1.5"],
+    ["a wait in words", "/throw/limited?wait=%22720%22"],
+  ])("says no wait for %s", async (_case, url) => {
+    const res = await server.inject({ method: "GET", url });
+    expect(res.statusCode).toBe(429);
+    expect(JSON.parse(res.body)).toEqual({ error: "Too many requests — please slow down.", code: "RATE_LIMITED" });
+  });
+
+  it("gives a wait only with RATE_LIMITED", async () => {
+    const res = await server.inject({ method: "GET", url: "/throw/limited?as=CONFLICT&wait=720" });
+    expect(res.statusCode).toBe(429);
+    expect(JSON.parse(res.body)).toEqual({ error: "Too many requests — please slow down.", code: "CONFLICT" });
   });
 
   it("maps a bubbled ZodError to VALIDATION_ERROR with issues in details", async () => {

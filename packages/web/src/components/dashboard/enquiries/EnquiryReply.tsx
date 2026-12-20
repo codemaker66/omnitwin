@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactElement } from "react";
 import type { RecordFirstResponseResult, ReportedResponseChannel } from "@omnitwin/types";
 import { recordFirstResponse, type Enquiry } from "../../../api/enquiries.js";
-import { ApiError } from "../../../api/client.js";
+import { ApiError, reachedButUnread } from "../../../api/client.js";
 import { ActivityIndicator } from "../../shared/Activity.js";
 import { useToastStore } from "../../../stores/toast-store.js";
 import { msToWallInput, wallInputToMs } from "../../../pages/diary/lib/board-time.js";
@@ -169,12 +169,15 @@ function ReplyForm({ enquiry, recordedAt, onDone }: {
       const result = await recordFirstResponse(enquiry.id, respondedAt === undefined ? { channel } : { channel, respondedAt });
       onDone(result);
     } catch (error) {
+      // Answered 2xx, so the reply was recorded, though its answer could not
+      // be read: never told as failed, nor that nothing was changed. The
+      // client's own words say to reload before recording it again.
       if (!mounted.current) {
-        addToast(`The reply to ${enquiryName(enquiry)} could not be recorded`, "error");
+        if (!reachedButUnread(error)) addToast(`The reply to ${enquiryName(enquiry)} could not be recorded`, "error");
         return;
       }
       setSaving(false);
-      setFailure(error instanceof ApiError && SAID_AS_IS.has(error.code)
+      setFailure(reachedButUnread(error) || (error instanceof ApiError && SAID_AS_IS.has(error.code))
         ? error.message
         : "The reply could not be recorded. Nothing was changed; try again.");
     }
@@ -226,12 +229,15 @@ function ReplyForm({ enquiry, recordedAt, onDone }: {
           </label>
         )}
       </fieldset>
+      {/* The choices above are switched off while a reply is recorded: the keyboard cannot be in them then, as
+          only Record reply starts it. Record reply and Cancel are never switched off: a switched-off button that
+          has the keyboard drops it to the page. Each says when it takes no press, and takes none then. */}
       <div className="enq-actions">
-        <button type="button" className="enq-cta" onClick={() => { void save(); }} disabled={saving} aria-busy={saving}>
+        <button type="button" className="enq-cta" onClick={() => { void save(); }} aria-disabled={saving || undefined} aria-busy={saving}>
           {saving && <ActivityIndicator size={18} />}
           {saving ? "Recording…" : "Record reply"}
         </button>
-        <button type="button" className="enq-quiet" onClick={() => { onDone(null); }} disabled={saving}>Cancel</button>
+        <button type="button" className="enq-quiet" onClick={() => { if (!saving) onDone(null); }} aria-disabled={saving || undefined}>Cancel</button>
       </div>
       {failure !== null && <p className="enq-confirm__error" id={errorId} role="alert">{failure}</p>}
     </div>

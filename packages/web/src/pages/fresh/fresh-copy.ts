@@ -240,6 +240,26 @@ export const FRESH_ENQUIRY_SENT_LINE =
  *  the fallback that actually reaches a person. */
 export const FRESH_ENQUIRY_ERROR =
   "Enquiry not sent. Try again, or call the hall.";
+/** Said when the API refused the enquiry in a way another Send would meet
+ *  again (what it was sent, or the venue it names): another go cannot help,
+ *  and the phone number beside it reaches a person. */
+export const FRESH_ENQUIRY_REFUSED = "Enquiry not sent. Please call the hall.";
+/** Said when no answer came from the API itself to say how the enquiry went
+ *  (the connection dropped, what stands in front of the API answered for it
+ *  while it restarted, or a page came back that is not the API's): the API
+ *  stores an enquiry before it answers, so this one may have reached the hall,
+ *  and a second Send could make it twice. */
+export const FRESH_ENQUIRY_UNANSWERED =
+  "No answer came back to say whether this enquiry reached the hall. Please call before you send it again.";
+/** Said when the form has taken all the enquiries it takes from one place in
+ *  an hour: when the next will be taken, from the API's own count of seconds
+ *  (its refusal's details), rounded up to the minute; "in an hour", which is
+ *  never too soon, when it gave none. */
+export function freshEnquiryTooMany(retryAfterSeconds: number | null): string {
+  const minutes = retryAfterSeconds === null ? null : Math.max(1, Math.ceil(retryAfterSeconds / 60));
+  const when = minutes === null ? "in an hour" : `in ${String(minutes)} ${minutes === 1 ? "minute" : "minutes"}`;
+  return `Enquiry not sent: too many enquiries have come from here in the last hour. Send it again ${when}, or call the hall.`;
+}
 
 /** Prefix for the Craft the Discover Your Craft quiz drew, carried into the
  *  message so an introduction request does not reach the team looking like an
@@ -361,6 +381,10 @@ export function allFreshCopy(): readonly string[] {
     FRESH_ENQUIRY_SENT_TITLE,
     FRESH_ENQUIRY_SENT_LINE,
     FRESH_ENQUIRY_ERROR,
+    FRESH_ENQUIRY_REFUSED,
+    FRESH_ENQUIRY_UNANSWERED,
+    freshEnquiryTooMany(720),
+    freshEnquiryTooMany(null),
     FRESH_ENQUIRY_CRAFT_PREFIX,
     FRESH_ENQUIRY_PRIVACY_NOTE,
     FRESH_ENQUIRY_PRIVACY_LINK,

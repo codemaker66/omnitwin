@@ -11,7 +11,8 @@ import { countLabel } from "./count-label.js";
 //
 //   1. Seat sufficiency — is there a placed seat for every intended guest?
 //      (placed chairs against the planner's own guest count: arithmetic on the
-//      planner's inputs, not an occupancy question)
+//      planner's inputs, not an occupancy question). A standing reception asks
+//      for no seat a guest, as the Share lens has it, so it is never short.
 //   2. Which of the venue's published formats the layout on the floor is read
 //      against (standing reception for "cocktail", dinner for both dinner
 //      styles), so the lens can lead with the venue's own figure.
@@ -23,14 +24,15 @@ import { countLabel } from "./count-label.js";
 // (redteam fix-first 1).
 // ---------------------------------------------------------------------------
 
-export type SeatStatus = "unset" | "short" | "exact" | "spare";
+export type SeatStatus = "unset" | "short" | "exact" | "spare" | "standing";
 
 export interface GuestsCapacityModel {
   /** The planner's intended headcount, or null when not set. */
   readonly guestCount: number | null;
   /** Physical seats on the floor (placed chairs). */
   readonly seatsProvided: number;
-  /** seatsProvided − guestCount; null when no guest count is set. */
+  /** seatsProvided − guestCount; null when no guest count is set, and for a
+   *  standing reception, which asks for no seats. */
   readonly seatBalance: number | null;
   readonly seatStatus: SeatStatus;
   /** The style read from what is on the floor. */
@@ -55,8 +57,9 @@ export interface GuestsModelInput {
   readonly guestCount: number | null;
 }
 
-function seatStatusFor(guestCount: number | null, seatBalance: number | null): SeatStatus {
-  if (guestCount === null || seatBalance === null) return "unset";
+function seatStatusFor(standing: boolean, seatBalance: number | null): SeatStatus {
+  if (standing) return "standing";
+  if (seatBalance === null) return "unset";
   if (seatBalance < 0) return "short";
   if (seatBalance === 0) return "exact";
   return "spare";
@@ -74,13 +77,14 @@ export function buildGuestsCapacityModel(input: GuestsModelInput): GuestsCapacit
   const guestCount = input.guestCount !== null && Number.isFinite(input.guestCount) && input.guestCount > 0
     ? Math.floor(input.guestCount)
     : null;
-  const seatBalance = guestCount !== null ? seatsProvided - guestCount : null;
+  const standing = layoutStyle === "cocktail";
+  const seatBalance = guestCount !== null && !standing ? seatsProvided - guestCount : null;
 
   return {
     guestCount,
     seatsProvided,
     seatBalance,
-    seatStatus: seatStatusFor(guestCount, seatBalance),
+    seatStatus: seatStatusFor(standing, seatBalance),
     layoutStyle,
     styleLabel: CAPACITY_STYLE_LABELS[layoutStyle],
     publishedFormat: publishedFormatForStyle(layoutStyle),
@@ -91,6 +95,10 @@ export function buildGuestsCapacityModel(input: GuestsModelInput): GuestsCapacit
 
 /** Short sentence describing seat sufficiency for the panel. */
 export function seatSufficiencyLabel(model: GuestsCapacityModel): string {
+  if (model.seatStatus === "standing") {
+    const reception = model.guestCount === null ? "Standing reception" : `Standing reception for ${countLabel(model.guestCount, "guest")}`;
+    return `${reception}, with ${model.seatsProvided === 0 ? "no seats" : countLabel(model.seatsProvided, "seat")} placed.`;
+  }
   if (model.seatStatus === "unset") {
     return `${countLabel(model.seatsProvided, "seat")} placed. Set a guest count to check every guest has a seat.`;
   }

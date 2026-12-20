@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { VenueInventoryWriteInputSchema, type InventoryStock, type VenueInventoryWriteInput } from "@omnitwin/types";
 import { ApiError } from "../../../../api/client.js";
+import { bareAnswer, clientFailure, unreadableAnswer } from "../../../../test/client-failure.js";
 import type { VenueInventoryItem, VenueInventoryResult } from "../../../../api/venue-inventory.js";
 import { InventoryEditor, type InventoryEditorHandle } from "../InventoryEditor.js";
 import { inventoryPendingKey, readInventoryPending, writeInventoryPending } from "../inventory-pending.js";
@@ -144,7 +145,7 @@ describe("InventoryEditor presentations and requested navigation", () => {
     act(() => { ref.current?.requestClose(target); });
     expect(target).not.toHaveBeenCalled();
     expect(screen.queryByText("Keep these changes?")).toBeNull();
-    expect(screen.getByRole("button", { name: "Close inventory adjustment" }).hasAttribute("disabled")).toBe(true);
+    expect(screen.getByRole("button", { name: "Close inventory adjustment" }).getAttribute("aria-disabled")).toBe("true");
     const command = VenueInventoryWriteInputSchema.parse(mocks.write.mock.calls[0]?.[2]);
     act(() => { resolveWrite?.(success(command)); });
     await screen.findByText("Stock saved");
@@ -164,6 +165,62 @@ describe("InventoryEditor presentations and requested navigation", () => {
     expect(target).not.toHaveBeenCalled();
   });
 
+  // A switched-off control that has the keyboard drops it to the page. While a save works the stock editor's buttons
+  // only say they take no press, and a count that sent the form with Enter turns read-only, never switched off. The
+  // test page does not drop focus as a browser does, so what tells this from the switched-off ones here is aria-disabled
+  // (or readonly) present and disabled absent.
+  it.each([
+    ["Save, pressed", (save: HTMLElement) => { act(() => { save.focus(); }); fireEvent.click(save); }, () => screen.getByRole("button", { name: "Saving…" })],
+    ["Enter in a count", (_save: HTMLElement) => {
+      const owned = screen.getByLabelText("Owned");
+      act(() => { owned.focus(); });
+      const form = owned.closest("form");
+      if (form === null) throw new Error("the count stands outside its form");
+      fireEvent.submit(form);
+    }, () => screen.getByLabelText("Owned")],
+  ])("keeps the keyboard where it is while a save works: %s", async (_how, start, holder) => {
+    let resolveWrite: ((value: VenueInventoryResult) => void) | undefined;
+    mocks.write.mockImplementation(() => new Promise<VenueInventoryResult>((resolve) => { resolveWrite = resolve; }));
+    const onClose = vi.fn();
+    render(<InventoryEditor actorId={actorId} venueId={venueId} item={item} presentation="inline" onClose={onClose} onSaved={vi.fn()} />);
+    fireEvent.change(screen.getByLabelText("Reason"), { target: { value: "Stocktake" } });
+    start(screen.getByRole("button", { name: "Save stock correction" }));
+    const save = await screen.findByRole("button", { name: "Saving…" });
+    expect(document.activeElement).toBe(holder());
+    expect(save.getAttribute("aria-disabled")).toBe("true");
+    expect(save.getAttribute("aria-busy")).toBe("true");
+    for (const name of ["Close inventory adjustment", "Close and check later"]) {
+      const button = screen.getByRole("button", { name });
+      expect(button.getAttribute("aria-disabled")).toBe("true");
+      expect(button.hasAttribute("disabled")).toBe(false);
+      fireEvent.click(button);
+    }
+    for (const label of ["Owned", "Damaged", "Other unavailable", "Storage location"]) {
+      expect(screen.getByLabelText(label).hasAttribute("disabled")).toBe(false);
+      expect(screen.getByLabelText(label).hasAttribute("readonly")).toBe(true);
+    }
+    expect(save.hasAttribute("disabled")).toBe(false);
+    fireEvent.click(save);
+    expect(mocks.write).toHaveBeenCalledTimes(1);
+    expect(onClose).not.toHaveBeenCalled();
+
+    const command = VenueInventoryWriteInputSchema.parse(mocks.write.mock.calls[0]?.[2]);
+    act(() => { resolveWrite?.(success(command)); });
+    await screen.findByText("Stock saved");
+    expect(screen.getByRole("button", { name: "Save stock correction" }).getAttribute("aria-disabled")).toBeNull();
+  });
+
+  it.each([
+    ["the API took it and only its answer could not be read", () => clientFailure(unreadableAnswer(), "PUT"), "The result is not confirmed. Retry this save before making another change."],
+    ["a bare 502", () => clientFailure(bareAnswer(502), "PUT"), "The result is not confirmed. Retry this save before making another change. That did not work (error 502)."],
+  ])("gives its own safe step alone when %s", async (_case, failure, said) => {
+    mocks.write.mockRejectedValueOnce(await failure());
+    render(<InventoryEditor actorId={actorId} venueId={venueId} item={item} presentation="inline" onClose={vi.fn()} onSaved={vi.fn()} />);
+    fireEvent.change(screen.getByLabelText("Reason"), { target: { value: "Stocktake" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save stock correction" }));
+    expect((await screen.findByText(/The result is not confirmed/u)).textContent).toBe(said);
+  });
+
   it("retains an uncertain command when switching away and retries the same write after reopening", async () => {
     mocks.write.mockRejectedValueOnce(new ApiError(0, "Connection lost", "NETWORK_ERROR"));
     const ref = createRef<InventoryEditorHandle>(); const target = vi.fn();
@@ -178,7 +235,7 @@ describe("InventoryEditor presentations and requested navigation", () => {
     first.unmount();
     render(<InventoryEditor actorId={actorId} venueId={venueId} item={item} presentation="inline" onClose={vi.fn()} onSaved={vi.fn()} />);
     expect(screen.getByText("Chiavari chair · Save not confirmed")).toBeTruthy();
-    expect(screen.getByLabelText("Owned").hasAttribute("disabled")).toBe(true);
+    expect(screen.getByLabelText("Owned").hasAttribute("readonly")).toBe(true);
     fireEvent.click(screen.getByRole("button", { name: "Retry this save" }));
     await screen.findByText("Stock saved");
     expect(mocks.write.mock.calls[1]?.[2]).toEqual(command);
@@ -212,7 +269,10 @@ describe("InventoryEditor presentations and requested navigation", () => {
     fireEvent.change(screen.getByLabelText("Reason"), { target: { value: "Stocktake" } });
     fireEvent.click(screen.getByRole("button", { name: "Save stock correction" }));
     await screen.findByText("This stock record changed");
-    expect(screen.getByRole("button", { name: "Save stock correction" }).hasAttribute("disabled")).toBe(true);
+    // It takes no press until the latest record is reviewed, and says so; never switched off, it keeps the keyboard.
+    expect(screen.getByRole("button", { name: "Save stock correction" }).getAttribute("aria-disabled")).toBe("true");
+    fireEvent.click(screen.getByRole("button", { name: "Save stock correction" }));
+    expect(mocks.write).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByRole("button", { name: "Keep my edits against latest record" }));
     expect(screen.getByLabelText<HTMLInputElement>("Storage location").value).toBe("West store");
     expect(screen.getByLabelText<HTMLInputElement>("Other unavailable").value).toBe("5");

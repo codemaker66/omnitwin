@@ -400,11 +400,13 @@
   text-decoration: none;
   transition: transform 140ms var(--fr-ease), background-color 180ms var(--fr-ease);
 }
-.fr-cta:active {
+/* Not while Send is busy: it keeps the keyboard then, only said to take no
+   press (aria-disabled), and a press it does not take is not drawn. */
+.fr-cta:active:not([aria-disabled="true"]) {
   transform: scale(0.97);
 }
 @media (hover: hover) and (pointer: fine) {
-  .fr-cta:hover {
+  .fr-cta:hover:not([aria-disabled="true"]) {
     background: color-mix(in srgb, var(--fr-green) 86%, var(--fr-ink) 14%);
   }
 }

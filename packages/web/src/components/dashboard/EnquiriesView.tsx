@@ -4,7 +4,7 @@ import * as enquiriesApi from "../../api/enquiries.js";
 import type {
   Enquiry, EnquiryListOrder, EnquiryListQuery, EnquiryStageCounts, StatusHistoryEntry,
 } from "../../api/enquiries.js";
-import { ApiError } from "../../api/client.js";
+import { ApiError, reachedButUnread } from "../../api/client.js";
 import { createOpportunityFromEnquiry } from "../../api/crm.js";
 import { useMediaQuery } from "../../hooks/use-media-query.js";
 import { useAuthStore } from "../../stores/auth-store.js";
@@ -565,6 +565,31 @@ export function EnquiriesView({
         panelHeadingRef.current?.focus();
       }
     } catch (error) {
+      if (reachedButUnread(error)) {
+        // Answered 2xx, so the status changed, though its answer could not be
+        // read: never told as failed. The enquiry is read again and shown where
+        // it is now; should that read fail too, the client's own words say to
+        // reload before trying again.
+        setCountsVersion((version) => version + 1);
+        setHistoryVersion((version) => version + 1);
+        setAlarmVersion((version) => version + 1);
+        try {
+          const current = await enquiriesApi.getEnquiry(enquiry.id);
+          applyUpdated(current);
+          if (current.state !== from) {
+            setStamp((previous) => ({ id: current.id, key: (previous?.key ?? 0) + 1 }));
+            setMoved((count) => count + 1);
+          }
+          if (stillOpen()) {
+            setConfirming(null);
+            setAnnouncement(ANNOUNCEMENTS[current.state] ?? `${stageLabel(current.state)}.`);
+            panelHeadingRef.current?.focus();
+          }
+        } catch {
+          if (stillOpen()) setFailure(error.message);
+        }
+        return;
+      }
       if (error instanceof ApiError && (error.code === "INVALID_TRANSITION" || error.code === "ENQUIRY_STATUS_CHANGED"
         || error.code === "NOT_A_BOOKING")) {
         // Someone else moved it on first (before this was sent, or while it
@@ -674,8 +699,12 @@ export function EnquiriesView({
       // lands on it, selected in the pipeline.
       if (onOpenOpportunity !== undefined) onOpenOpportunity(result.opportunity.id);
       else addToast(result.created ? "Opportunity created. It is in the pipeline." : "This enquiry's opportunity is already in the pipeline.", "success");
-    } catch {
-      setOpportunityFailure({ enquiryId: enquiry.id, message: "The opportunity could not be created. Nothing was changed; try again." });
+    } catch (error) {
+      // Answered 2xx, though its answer could not be read: the deal is made,
+      // so never "Nothing was changed"; the client's words say to look first.
+      setOpportunityFailure({ enquiryId: enquiry.id, message: reachedButUnread(error)
+        ? error.message
+        : "The opportunity could not be created. Nothing was changed; try again." });
     } finally {
       setCreatingOpportunity(false);
     }

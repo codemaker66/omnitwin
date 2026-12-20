@@ -13,14 +13,19 @@ export class ApiError extends Error {
   /** The error answer's parsed body, untrusted, for a caller that reads a
    *  field this class does not lift out (the action log's stated limits). */
   readonly body: unknown;
+  /** The request whose answer could not be read ("GET /calendar"). No screen
+   *  shows it: the message is read by people and never names a request, so it
+   *  is kept here, beside the status, code and details, for a debugger or a test. */
+  readonly request: string | undefined;
 
-  constructor(status: number, message: string, code: string, details?: unknown, body?: unknown) {
+  constructor(status: number, message: string, code: string, details?: unknown, body?: unknown, request?: string) {
     super(message);
     this.name = "ApiError";
     this.status = status;
     this.code = code;
     this.details = details;
     this.body = body;
+    this.request = request;
   }
 }
 
@@ -105,13 +110,80 @@ function readableString(value: unknown): string | undefined {
   return typeof value === "string" && value.trim().length > 0 ? value : undefined;
 }
 
+// What a person reads when a failure brings no words of its own: every desk
+// shows an error's message as it comes, so it is never the request's own text,
+// and it asks for another go only where another go can help.
+
+/** How these words ask for another go, where waiting can mend the failure. */
+const ANOTHER_GO = "Try again in a moment.";
+
+/** An answer to a read that this page cannot read: nothing changed, so asking
+ *  again is safe. */
+const UNREADABLE_ANSWER = `Something went wrong at our end. ${ANOTHER_GO}`;
+
+/** An answer that this page cannot read to a change the API took (it answered
+ *  2xx): the API has it, so sending it again could make it twice. */
+const UNREADABLE_CHANGE = "It reached us, but the answer could not be read. Reload to see where it stands before you try again.";
+
+/** The methods that only read. Any other one asks the API to change something. */
+const READ_METHODS: ReadonlySet<string> = new Set(["GET", "HEAD"]);
+
+/** A failure that waiting can mend: a timeout, too early, too many at once, or
+ *  the server's own failure. A refusal (403, 404, 413 and the like) stays one. */
+function waitingMayMend(status: number): boolean {
+  return status === 408 || status === 425 || status === 429 || status >= 500;
+}
+
+/** The words for a failure that came with nothing but its status. */
+function bareStatusWords(status: number): string {
+  const failed = `That did not work (error ${String(status)}).`;
+  return waitingMayMend(status) ? `${failed} ${ANOTHER_GO}` : failed;
+}
+
+/**
+ * Whether the API took a change (it answered 2xx) and only its answer could
+ * not be read. A screen then shows the error's own words alone: never its own
+ * "Couldn't…" or "was not…" before them, and never its own next step after
+ * them, as the change may well have gone through.
+ */
+export function reachedButUnread(error: unknown): error is ApiError {
+  return error instanceof ApiError && error.code === "RESPONSE_VALIDATION_ERROR" && error.message === UNREADABLE_CHANGE;
+}
+
+/**
+ * A failure's words for a screen that says its own next step after them
+ * ("Save again to try once more"): without these words' own "Try again in a
+ * moment.", so that nobody is asked twice. Any other words come back as they
+ * are.
+ */
+export function withoutAnotherGo(words: string): string {
+  return words.endsWith(` ${ANOTHER_GO}`) ? words.slice(0, words.length - ANOTHER_GO.length - 1) : words;
+}
+
+/** The codes of the API's catch-alls: its own failure, and its limit on how
+ *  many requests come at once. Their words ("Internal server error.", "Too
+ *  many requests — please slow down.") are a developer's, and say nothing a
+ *  guest can act on. */
+const CATCH_ALL_CODES: ReadonlySet<string> = new Set(["INTERNAL_ERROR", "RATE_LIMITED"]);
+
+/**
+ * A failure's words for a screen that guests read: the client's own plain
+ * words for the status where the API answered with one of its catch-alls, and
+ * the error's own words otherwise (a route's sentence that says what to do,
+ * the client's for no answer or an answer it could not read).
+ */
+export function plainFailureWords(error: unknown): string {
+  if (error instanceof ApiError && error.status > 0 && CATCH_ALL_CODES.has(error.code)) return bareStatusWords(error.status);
+  return error instanceof Error ? error.message : "";
+}
+
 /** Error bodies are untrusted too; never coerce an object into visible copy. */
 function responseError(status: number, body: unknown): ApiError {
   const error = objectField(body, "error");
   const message = readableString(error)
     ?? readableString(objectField(error, "message"))
     ?? readableString(objectField(body, "message"))
-    ?? `Request failed (HTTP ${String(status)}).`;
+    ?? bareStatusWords(status);
   const code = readableString(objectField(body, "code"))
     ?? readableString(objectField(error, "code"))
     ?? "UNKNOWN";
@@ -190,9 +262,11 @@ async function request<T>(opts: RequestOptions, schema?: ResponseSchema<T>): Pro
     if (!result.success) {
       throw new ApiError(
         0,
-        `Server returned an unexpected response shape for ${opts.method} ${opts.path}`,
+        READ_METHODS.has(opts.method) ? UNREADABLE_ANSWER : UNREADABLE_CHANGE,
         "RESPONSE_VALIDATION_ERROR",
         result.error.issues,
+        undefined,
+        `${opts.method} ${opts.path}`,
       );
     }
     return result.data;

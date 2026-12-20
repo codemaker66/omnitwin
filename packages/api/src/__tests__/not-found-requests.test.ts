@@ -46,8 +46,9 @@ describe("requests for a path no route matches", () => {
 
     const refused = await get(`/wp-admin/probe-${randomUUID()}.php`, client);
     expect(refused.statusCode).toBe(429);
-    expect(refused.json()).toEqual({ error: "Too many requests — please slow down.", code: "RATE_LIMITED" });
-    expect(Number(refused.headers["retry-after"])).toBeGreaterThan(0);
+    const wait = Number(refused.headers["retry-after"]);
+    expect(wait).toBeGreaterThan(0);
+    expect(refused.json()).toEqual({ error: "Too many requests — please slow down.", code: "RATE_LIMITED", details: { retryAfterSeconds: wait } });
 
     // Refused before the body is parsed: a malformed body would otherwise be answered 400.
     const posted = await server.inject({

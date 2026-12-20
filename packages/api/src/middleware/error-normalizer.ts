@@ -86,6 +86,20 @@ function objectProperty(value: unknown, key: string): unknown {
 }
 
 /**
+ * How long a limited request is told to wait, from the rate limiter's own
+ * object (its `errorResponseBuilder` in index.ts gives `retryAfterSeconds`
+ * beside `error` and `code`), as the envelope's `details`, where it keeps
+ * retry facts. The Retry-After header says the same, but a page on another
+ * origin is not shown that header, so without this a screen could only guess
+ * when to send again. Whole seconds above nothing, or nothing at all.
+ */
+function limiterWait(code: ApiErrorCode, err: unknown): { readonly retryAfterSeconds: number } | undefined {
+  if (code !== "RATE_LIMITED") return undefined;
+  const seconds = objectProperty(err, "retryAfterSeconds");
+  return typeof seconds === "number" && Number.isInteger(seconds) && seconds > 0 ? { retryAfterSeconds: seconds } : undefined;
+}
+
+/**
  * Determine the HTTP status a thrown error will ultimately produce.
  *
  * Priority:
@@ -171,9 +185,10 @@ export function registerErrorNormalizer(
     // re-shape it as `{ statusCode, error, message }`, undoing our work.
     if (isEnvelopeShaped(err)) {
       const v = err as ApiErrorBody;
-      const passThrough: ApiErrorBody = v.details === undefined
+      const details = v.details ?? limiterWait(v.code, err);
+      const passThrough: ApiErrorBody = details === undefined
         ? { error: v.error, code: v.code }
-        : { error: v.error, code: v.code, details: v.details };
+        : { error: v.error, code: v.code, details };
       void reply.status(status).send(passThrough);
       return;
     }

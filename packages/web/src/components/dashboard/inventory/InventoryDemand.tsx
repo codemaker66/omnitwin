@@ -5,7 +5,7 @@ import { ActivityStatus } from "../../shared/Activity.js";
 import { assessVenueInventory, getInventoryRemedy } from "../../../api/venue-inventory-demand.js";
 import { InventoryWindowForm } from "./InventoryWindowForm.js";
 import { defaultInventoryWindow, inventoryClockLabel, inventoryWindowInput, localInventoryInstant } from "./inventory-window.js";
-import { inventoryErrorMessage } from "./inventory-form.js";
+import { afterOwnStep, inventoryErrorMessage } from "./inventory-form.js";
 import { InventoryDemandEvidence } from "./InventoryDemandEvidence.js";
 import { InventoryActionDialog } from "./InventoryActionDialog.js";
 import { InventoryReservationReview, ReservationReceipt } from "./InventoryReservationReview.js";
@@ -138,7 +138,7 @@ export function InventoryDemand({ actorId, venueId, refreshKey, children }: {
           setNotice("Facts changed. Review a fresh assessment before choosing an action.");
           setRetry((value) => value + 1);
         } else setNotice(inventoryErrorMessage(failure));
-      } else setError(`The result is not confirmed. ${inventoryErrorMessage(failure)}`);
+      } else setError(`The result is not confirmed.${afterOwnStep(failure)}`);
     } finally {
       busyRef.current = false; if (mounted.current) setBusy(false);
     }
@@ -198,13 +198,15 @@ export function InventoryDemand({ actorId, venueId, refreshKey, children }: {
         <p className="inventory-muted">{identityConflict ? "Dismissal removes this retained attempt only. Check venue records before preparing another action. " : "Retry checks the same command. "}Closing this review does not cancel an action the server may have recorded.</p>
         <details className="inventory-evidence"><summary>Retained attempt</summary><p>{pending.title}</p>
           <code>{pending.input.commandId}</code>{"reason" in pending.input ? <p>{pending.input.reason}</p> : null}</details>
-        <div className="inventory-actions">{!identityConflict ? <button type="button" className="inventory-button inventory-button--primary" disabled={busy}
-          onClick={() => { void perform(pending); }}>Check recorded result</button> : <button type="button" className="inventory-button" onClick={() => {
+        {/* Neither is switched off while the same command is checked again: a switched-off button that has the
+            keyboard drops it to the page. Each says it takes no press, and perform() and close() take none then. */}
+        <div className="inventory-actions">{!identityConflict ? <button type="button" className="inventory-button inventory-button--primary"
+          aria-disabled={busy || undefined} aria-busy={busy} onClick={() => { void perform(pending); }}>Check recorded result</button> : <button type="button" className="inventory-button" onClick={() => {
             writeInventoryAction(key, null); setPending(null); setIdentityConflict(false); setError(null); setView(null);
             setNotice("The retained attempt was dismissed. This does not cancel any recorded action. Review the refreshed records before proceeding.");
             setRetry((value) => value + 1);
           }}>Dismiss retained attempt</button>}
-          <button type="button" className="inventory-button" disabled={busy} onClick={close}>Close and check later</button></div></section> : null}
+          <button type="button" className="inventory-button" aria-disabled={busy || undefined} onClick={close}>Close and check later</button></div></section> : null}
       {view.kind === "receipt" ? <><h3>{view.release.action === "approved" ? "Reservation approved" : "Reservation revoked"}</h3>
         <p className="inventory-muted">{view.replayed ? "This is the earlier recorded decision. " : ""}This receipt records demand allocation; it does not confirm equipment supply. Current availability is assessed separately.</p>
         <ReservationReceipt release={view.release} actorId={actorId} timeZone={view.timeZone} />

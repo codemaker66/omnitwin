@@ -334,9 +334,15 @@ export function buildGuestFlowReplayInputFromLayout(
       ? "partially surveyed — some door positions assumed mid-wall"
       : "assumed mid-wall — replace with surveyed door positions";
 
+  // The event's own count, and how many of them the simulation walks when it
+  // takes fewer than the event has: never its own limit given as the event's.
+  const guestCountValue = plannedGuestCount !== null && Number.isFinite(plannedGuestCount) && agentCount < Math.round(plannedGuestCount)
+    ? `${Math.round(plannedGuestCount).toLocaleString("en-GB")} (${String(agentCount)} simulated, the simulation's limit)`
+    : agentCount;
+
   const assumptions = [
     { key: "door_positions", label: "Door positions", value: doorProvenance, source: (entrancesProvided || exitsProvided) ? "caller-provided" : "planning assumption" },
-    { key: "guest_count", label: "Guest count", value: agentCount, source: guestProvided ? "event guest count" : "planning assumption (default)" },
+    { key: "guest_count", label: "Guest count", value: guestCountValue, source: guestProvided ? "event guest count" : "planning assumption (default)" },
     { key: "walking_speed_model", label: "Walking speed model", value: "deterministic v0 (~1.15 m/s nominal)", source: "Venviewer guest-flow v0" },
     { key: "arrival_window_minutes", label: "Arrival window (minutes)", value: phase.durationMinutes, source: "event phase duration" },
   ];

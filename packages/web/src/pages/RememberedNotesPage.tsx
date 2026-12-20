@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { DIETARY_MEMORY_CONSENT, DIETARY_NOTE_RETENTION, type RememberedDietaryNote } from "@omnitwin/types";
 import { ActivityIndicator, ActivityStatus } from "../components/shared/Activity.js";
+import { ApiError, plainFailureWords, withoutAnotherGo } from "../api/client.js";
 import { listRememberedDietaryNotes, removeRememberedDietaryNote } from "../api/dietary-memory.js";
 import { longDate } from "../lib/dietary-memory.js";
 import "./RememberedNotesPage.css";
@@ -18,12 +19,25 @@ type LoadState =
   | { readonly kind: "error"; readonly message: string }
   | { readonly kind: "ready"; readonly notes: readonly RememberedDietaryNote[] };
 
-interface Removed { readonly id: string; readonly venueName: string; readonly on: string }
+/** A note taken off the account: on the day this page removed it, or (`on` null) found already gone when it asked. */
+interface Removed { readonly id: string; readonly venueName: string; readonly on: string | null }
+
+/** How a removal ended for the note's own card. */
+interface RemovalEnd {
+  /** The API said the note is not on the account: it was gone before this removal reached it. */
+  readonly alreadyGone: boolean;
+  /** The card had the keyboard, which goes to the page's heading when the card leaves. */
+  readonly hadKeyboard: boolean;
+}
 
 export function RememberedNotesPage(): React.ReactElement {
   const [load, setLoad] = useState<LoadState>({ kind: "loading" });
   const [attempt, setAttempt] = useState(0);
   const [removed, setRemoved] = useState<readonly Removed[]>([]);
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  /** Asks for the keyboard to go to the heading once the card that had it has left. */
+  const [headingAsks, setHeadingAsks] = useState(0);
+  useEffect(() => { if (headingAsks > 0) headingRef.current?.focus(); }, [headingAsks]);
 
   useEffect(() => {
     const previous = document.title;
@@ -38,17 +52,22 @@ export function RememberedNotesPage(): React.ReactElement {
       (notes) => { if (!controller.signal.aborted) setLoad({ kind: "ready", notes }); },
       (error: unknown) => {
         if (controller.signal.aborted) return;
-        setLoad({ kind: "error", message: error instanceof Error ? error.message : "The request did not finish." });
+        const words = plainFailureWords(error).trim();
+        setLoad({ kind: "error", message: words === "" ? "The request did not finish." : words });
       },
     );
     return () => { controller.abort(); };
   }, [attempt]);
 
-  const onRemoved = useCallback((note: RememberedDietaryNote) => {
+  const onRemoved = useCallback((note: RememberedDietaryNote, end: RemovalEnd) => {
     setLoad((current) => current.kind === "ready"
       ? { kind: "ready", notes: current.notes.filter((candidate) => candidate.id !== note.id) }
       : current);
-    setRemoved((current) => [...current, { id: note.id, venueName: note.venueName, on: longDate(new Date().toISOString()) }]);
+    setRemoved((current) => [...current, { id: note.id, venueName: note.venueName, on: end.alreadyGone ? null : longDate(new Date().toISOString()) }]);
+    // The card and its button leave the page: whoever pressed it from the keyboard
+    // is put at the top of the page, not on nothing. The line below says what
+    // happened, once.
+    if (end.hadKeyboard) setHeadingAsks((count) => count + 1);
   }, []);
 
   return (
@@ -56,7 +75,7 @@ export function RememberedNotesPage(): React.ReactElement {
       <section className="rn-sheet" aria-labelledby="rn-title">
         <Link to="/" className="rn-back">Venviewer home</Link>
         <p className="rn-kicker">Your account</p>
-        <h1 id="rn-title">Remembered allergy notes</h1>
+        <h1 id="rn-title" ref={headingRef} tabIndex={-1}>Remembered allergy notes</h1>
         <p className="rn-lede">
           Notes you asked us to keep for your next event, by ticking &ldquo;{DIETARY_MEMORY_CONSENT.question}&rdquo; beside them.
           Each one fills in your next layout at that venue. They are shown to you alone.
@@ -64,7 +83,8 @@ export function RememberedNotesPage(): React.ReactElement {
 
         {removed.map((entry) => (
           <p key={entry.id} className="rn-removed" role="status">
-            Removed from your account on {entry.on}. Your next layout at {entry.venueName} will not be filled in.
+            {entry.on === null ? "No longer remembered with your account." : `Removed from your account on ${entry.on}.`}
+            {" "}Your next layout at {entry.venueName} will not be filled in.
           </p>
         ))}
 
@@ -98,28 +118,61 @@ export function RememberedNotesPage(): React.ReactElement {
   );
 }
 
+/** The page's own next step after a removal that did not go. */
+const REMOVE_AGAIN = "Try again, or ask the venue's events team to remove it.";
+
+/** What a removal that did not go is told, after "The note was not removed.":
+ *  why, as a sentence of its own, in plain words where the API gave only its
+ *  catch-all and closed with a full stop where the words brought none, then
+ *  one next step. The page's own, without the client's "Try again in a
+ *  moment." before it; or, when the sign-in has run out, the client's own
+ *  "please sign in again" alone, as another go would meet the same. */
+function whyNotRemoved(error: unknown): string {
+  const signInAgain = error instanceof ApiError && error.status === 401;
+  const words = withoutAnotherGo(plainFailureWords(error).trim());
+  const why = words === "" ? "The request did not finish." : /[.!?]$/u.test(words) ? words : `${words}.`;
+  return signInAgain ? why : `${why} ${REMOVE_AGAIN}`;
+}
+
 function NoteCard({ note, onRemoved }: {
   readonly note: RememberedDietaryNote;
-  readonly onRemoved: (note: RememberedDietaryNote) => void;
+  readonly onRemoved: (note: RememberedDietaryNote, end: RemovalEnd) => void;
 }): React.ReactElement {
   const [removing, setRemoving] = useState(false);
+  /** One removal at a time, whatever the button shows: it is never switched off while it works. */
+  const removingRef = useRef(false);
+  const cardRef = useRef<HTMLLIElement>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const consequenceId = `rn-consequence-${note.id}`;
 
   const remove = async (): Promise<void> => {
+    if (removingRef.current) return;
+    removingRef.current = true;
     setRemoving(true);
     setProblem(null);
+    const leave = (alreadyGone: boolean): void => {
+      const at = document.activeElement;
+      onRemoved(note, { alreadyGone, hadKeyboard: at === null || at === document.body || cardRef.current?.contains(at) === true });
+    };
     try {
       await removeRememberedDietaryNote(note.id);
-      onRemoved(note);
+      leave(false);
     } catch (error) {
-      setProblem(error instanceof Error ? error.message : "The request did not finish.");
+      // The API's own answer that the note is not on the account: what the
+      // guest asked for is so, whether a removal before this one went through
+      // unanswered or the events team took it off.
+      if (error instanceof ApiError && error.status === 404 && error.code === "NOT_FOUND") {
+        leave(true);
+        return;
+      }
+      removingRef.current = false;
+      setProblem(whyNotRemoved(error));
       setRemoving(false);
     }
   };
 
   return (
-    <li className="rn-note">
+    <li className="rn-note" ref={cardRef}>
       <p className="rn-venue">{note.venueName}</p>
       <blockquote className="rn-text">{note.otherAllergies}</blockquote>
       <p className="rn-meta">
@@ -136,7 +189,7 @@ function NoteCard({ note, onRemoved }: {
         <button
           type="button"
           className="rn-button"
-          disabled={removing}
+          aria-disabled={removing || undefined}
           aria-busy={removing}
           aria-describedby={consequenceId}
           onClick={() => { void remove(); }}
@@ -150,7 +203,7 @@ function NoteCard({ note, onRemoved }: {
         </p>
       </div>
       {problem !== null && (
-        <p className="rn-problem" role="alert">The note was not removed. {problem} Try again, or ask the venue&apos;s events team to remove it.</p>
+        <p className="rn-problem" role="alert">The note was not removed. {problem}</p>
       )}
     </li>
   );

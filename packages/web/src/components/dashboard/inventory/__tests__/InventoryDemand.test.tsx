@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { InventoryDemand } from "../InventoryDemand.js";
 import { ApiError } from "../../../../api/client.js";
+import { bareAnswer, clientFailure, unreadableAnswer } from "../../../../test/client-failure.js";
 import { inventoryActionKey, writeInventoryAction } from "../inventory-action-pending.js";
 import { demandAssessment, demandRelease, demandRemedy, demandIds } from "./inventory-demand-fixtures.js";
 
@@ -166,6 +167,37 @@ describe("InventoryDemand", () => {
     expect(mocks.reserve).toHaveBeenCalledTimes(1);
   });
 
+  // A switched-off button that has the keyboard drops it to the page. While the same command is checked again, the
+  // review's two buttons only say they take no press; the test page does not drop focus as a browser does, so what
+  // tells this from the switched-off buttons here is aria-disabled present and disabled absent.
+  it("keeps the keyboard on Check recorded result while it works, and takes no second press nor a close", async () => {
+    mocks.assess.mockResolvedValue(demandAssessment);
+    mocks.reserve.mockRejectedValueOnce(new ApiError(0, "Connection lost", "NETWORK_ERROR"));
+    render(<InventoryDemand actorId={actorId} venueId={venueId} refreshKey={0} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Review reservation · McLaren wedding · Grand Hall" }));
+    fireEvent.change(screen.getByLabelText("Reason for reservation decision"), { target: { value: "Reviewed" } });
+    fireEvent.click(screen.getByLabelText(/recorded times cover equipment setup through return/u));
+    fireEvent.click(screen.getByRole("button", { name: "Approve reservation" }));
+    await screen.findByText("Result not confirmed");
+    mocks.reserve.mockImplementationOnce(() => new Promise(() => undefined));
+    const check = screen.getByRole("button", { name: "Check recorded result" });
+    act(() => { check.focus(); });
+    fireEvent.click(check);
+    await screen.findByText("Recording your action…");
+    expect(check.isConnected).toBe(true);
+    expect(check.getAttribute("aria-disabled")).toBe("true");
+    expect(check.getAttribute("aria-busy")).toBe("true");
+    expect(check.hasAttribute("disabled")).toBe(false);
+    expect(document.activeElement).toBe(check);
+    const later = screen.getByRole("button", { name: "Close and check later" });
+    expect(later.getAttribute("aria-disabled")).toBe("true");
+    expect(later.hasAttribute("disabled")).toBe(false);
+    fireEvent.click(check);
+    fireEvent.click(later);
+    expect(mocks.reserve).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole("dialog")).toBeTruthy();
+  });
+
   it("retries an uncertain reservation with the same command after closing its review", async () => {
     mocks.assess.mockResolvedValue(demandAssessment);
     mocks.reserve.mockRejectedValueOnce(new ApiError(0, "Connection lost", "NETWORK_ERROR"));
@@ -174,9 +206,9 @@ describe("InventoryDemand", () => {
     fireEvent.change(screen.getByLabelText("Reason for reservation decision"), { target: { value: "Reviewed" } });
     fireEvent.click(screen.getByLabelText(/recorded times cover equipment setup through return/u));
     fireEvent.click(screen.getByRole("button", { name: "Approve reservation" }));
-    // Close stays disabled until the uncertain save has finished, and a click
-    // on a disabled button does nothing.
-    await waitFor(() => { expect(screen.getByRole("button", { name: "Close and check later" })).toHaveProperty("disabled", false); });
+    // Close takes no press until the uncertain save has finished, and says so;
+    // it is never switched off, so it never drops the keyboard.
+    await waitFor(() => { expect(screen.getByRole("button", { name: "Close and check later" }).getAttribute("aria-disabled")).toBeNull(); });
     fireEvent.click(screen.getByRole("button", { name: "Close and check later" }));
     await waitFor(() => { expect(screen.queryByRole("dialog")).toBeNull(); });
     fireEvent.click(await screen.findByRole("button", { name: "Check recorded result" }));
@@ -227,6 +259,22 @@ describe("InventoryDemand", () => {
     expect(await screen.findByText("Facts changed. Prepare a fresh request before approval.")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Approve internal request" })).toBeNull();
     expect(mocks.approve).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["the API took it and only its answer could not be read", () => clientFailure(unreadableAnswer(), "POST"), "The result is not confirmed."],
+    ["a bare 502", () => clientFailure(bareAnswer(502), "POST"), "The result is not confirmed. That did not work (error 502)."],
+  ])("leaves the next step to its own Check recorded result when %s", async (_case, failure, said) => {
+    mocks.assess.mockResolvedValue(demandAssessment);
+    mocks.reserve.mockRejectedValueOnce(await failure());
+    render(<InventoryDemand actorId={actorId} venueId={venueId} refreshKey={0} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Review reservation · McLaren wedding · Grand Hall" }));
+    fireEvent.change(screen.getByLabelText("Reason for reservation decision"), { target: { value: "Reviewed" } });
+    fireEvent.click(screen.getByLabelText(/recorded times cover equipment setup through return/u));
+    fireEvent.click(screen.getByRole("button", { name: "Approve reservation" }));
+    await screen.findByText("Result not confirmed");
+    expect(screen.getByRole("alert").textContent).toBe(said);
+    expect(screen.getByRole("button", { name: "Check recorded result" })).toBeTruthy();
   });
 
   it("restores a pending action and its observation window after leaving inventory", async () => {

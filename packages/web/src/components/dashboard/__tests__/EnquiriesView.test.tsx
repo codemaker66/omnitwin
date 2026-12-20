@@ -5,6 +5,7 @@ import type { Booking, CalendarBookingEntry, CalendarResponse } from "@omnitwin/
 import type { Enquiry, EnquiryListQuery, EnquiryPage, EnquiryStageCounts } from "../../../api/enquiries.js";
 import type { Space, VenueDetail } from "../../../api/spaces.js";
 import { ApiError, api } from "../../../api/client.js";
+import { clientFailure, unreadableAnswer } from "../../../test/client-failure.js";
 import { EnquiriesView } from "../EnquiriesView.js";
 
 // ---------------------------------------------------------------------------
@@ -836,6 +837,37 @@ describe("EnquiriesView decisions", () => {
     expect((await screen.findByRole("alert")).textContent).toBe("This enquiry had already moved on. It is approved now.");
     expect(document.querySelector(".enq-panel .enq-chip")?.textContent).toBe("Approved");
     expect(screen.queryByRole("button", { name: "Decline…" })).toBeNull();
+    expect(mocks.addToast).not.toHaveBeenCalled();
+  });
+
+  // Answered 2xx, though in a shape this page cannot read: the status changed. It is never told as failed.
+  it("shows a status change the API took though its answer could not be read, as it now stands, and never as failed", async () => {
+    mocks.listEnquiryPage.mockResolvedValue(page([enquiry(3)], {}));
+    mocks.transitionEnquiry.mockRejectedValue(await clientFailure(unreadableAnswer(), "POST"));
+    mocks.getEnquiry.mockResolvedValue({ ...enquiry(3), state: "under_review" });
+    render(<EnquiriesView />);
+
+    fireEvent.click(await screen.findByRole("button", { name: /^Client 3,/u }));
+    fireEvent.click(screen.getByRole("button", { name: "Start review" }));
+
+    expect(await screen.findByRole("button", { name: "Approve…" })).toBeDefined();
+    expect(mocks.getEnquiry).toHaveBeenCalledWith("enquiry-3");
+    expect(document.querySelector(".enq-panel .enq-chip")?.textContent).toBe("In review");
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(mocks.addToast).not.toHaveBeenCalled();
+  });
+
+  it("says the client's words to look before trying again when that change's enquiry cannot be read again either", async () => {
+    mocks.listEnquiryPage.mockResolvedValue(page([enquiry(3)], {}));
+    mocks.transitionEnquiry.mockRejectedValue(await clientFailure(unreadableAnswer(), "POST"));
+    mocks.getEnquiry.mockRejectedValue(new ApiError(0, "Network error — check your connection", "NETWORK_ERROR"));
+    render(<EnquiriesView />);
+
+    fireEvent.click(await screen.findByRole("button", { name: /^Client 3,/u }));
+    fireEvent.click(screen.getByRole("button", { name: "Start review" }));
+
+    expect((await screen.findByRole("alert")).textContent)
+      .toBe("It reached us, but the answer could not be read. Reload to see where it stands before you try again.");
     expect(mocks.addToast).not.toHaveBeenCalled();
   });
 
