@@ -240,7 +240,7 @@ export function VisitorPlanLinkActions({ links, tone, unavailableReason }: Visit
                       aria-labelledby={askedId}
                       onKeyDown={(event) => { if (event.key === "Escape") keep(link.id); }}
                     >
-                      <p className={c.note} id={askedId}>{PLAN_LINK_STOP_QUESTION}</p>
+                      <p className="visitor-link__question" id={askedId}>{PLAN_LINK_STOP_QUESTION}</p>
                       <div className={c.actions}>
                         <button
                           type="button"
@@ -280,7 +280,6 @@ export function VisitorPlanLinkActions({ links, tone, unavailableReason }: Visit
               );
             })}
           </ul>
-          <p className={c.hint}>Stopping a link is immediate: whoever holds it sees that it no longer works.</p>
         </div>
       )}
 

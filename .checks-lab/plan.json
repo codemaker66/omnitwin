@@ -2,9 +2,9 @@
  "parts": {
   "1": {
    "steps": [
-    { "name": "links-new-cases-on-old-code", "tests": "web-links.txt", "pkg": "web", "old": { "commit": "c5794143a110bfb3ccee8bed64f68f1dbac53f22", "paths": ["packages/web/src/hooks/use-visitor-plan-links.ts", "packages/web/src/components/editor/VisitorPlanLinkActions.tsx"] }, "expect": "fail" },
-    { "name": "pdf-new-cases-on-old-code", "tests": "web-pdf.txt", "pkg": "web", "old": { "commit": "c5794143a110bfb3ccee8bed64f68f1dbac53f22", "paths": ["packages/web/src/hooks/use-visitor-plan-pdf.ts", "packages/web/src/components/editor/VisitorPlanPdfActions.tsx"] }, "expect": "fail" },
-    { "name": "as-drawn-new-cases-on-old-code", "tests": "web-as-drawn.txt", "pkg": "web", "old": { "commit": "c5794143a110bfb3ccee8bed64f68f1dbac53f22", "paths": ["packages/web/src/hooks/use-visitor-plan-pdf.ts", "packages/web/src/components/editor/VisitorPlanPdfActions.tsx"] }, "expect": "fail" },
+    { "name": "links-new-cases-on-old-code", "tests": "web-links.txt", "pkg": "web", "old": { "commit": "7b07ca0354fac67b3a1b54f87016b9eac00b9d67", "paths": ["packages/web/src/hooks/use-visitor-plan-links.ts", "packages/web/src/components/editor/VisitorPlanLinkActions.tsx"] }, "expect": "fail" },
+    { "name": "pdf-new-cases-on-old-code", "tests": "web-pdf.txt", "pkg": "web", "old": { "commit": "7b07ca0354fac67b3a1b54f87016b9eac00b9d67", "paths": ["packages/web/src/hooks/use-visitor-plan-pdf.ts", "packages/web/src/components/editor/VisitorPlanPdfActions.tsx"] }, "expect": "fail" },
+    { "name": "as-drawn-new-cases-on-old-code", "tests": "web-as-drawn.txt", "pkg": "web", "old": { "commit": "7b07ca0354fac67b3a1b54f87016b9eac00b9d67", "paths": ["packages/web/src/hooks/use-visitor-plan-pdf.ts", "packages/web/src/components/editor/VisitorPlanPdfActions.tsx"] }, "expect": "fail" },
     { "name": "web-new-cases", "tests": "web-new.txt", "pkg": "web" },
     { "name": "web-lint", "dir": "packages/web", "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/hooks/use-visitor-plan-links.ts src/hooks/use-visitor-plan-pdf.ts src/lib/saved-as-drawn.ts src/test/saved-plan-api.ts src/components/editor/VisitorPlanLinkActions.tsx src/components/editor/VisitorPlanPdfActions.tsx src/components/editor/__tests__/VisitorPlanLinkActions.test.tsx src/components/editor/__tests__/VisitorPlanPdfActions.test.tsx src/components/editor/__tests__/visitor-plan-pdf-as-drawn.test.tsx src/lib/__tests__/saved-as-drawn.test.ts src/components/editor/cockpit/__tests__/ShareLensPanel.test.tsx" }
    ],
@@ -45,6 +45,7 @@
      "pdf-no-cancel-shown",
      "helper-one-save-is-enough",
      "helper-has-no-bound",
+     "helper-saves-fifty-times",
      "helper-has-no-time-limit",
      "helper-says-yes-to-a-refusal",
      "helper-says-yes-at-its-limit",
@@ -55,12 +56,12 @@
   },
   "3": {
    "steps": [
-    { "name": "types-new-cases-on-old-code", "tests": "types-new.txt", "pkg": "types", "old": { "commit": "c5794143a110bfb3ccee8bed64f68f1dbac53f22", "paths": ["packages/types/src/plan-view.ts"] }, "expect": "fail" },
+    { "name": "types-new-cases-on-old-code", "tests": "types-new.txt", "pkg": "types", "old": { "commit": "7b07ca0354fac67b3a1b54f87016b9eac00b9d67", "paths": ["packages/types/src/plan-view.ts"] }, "expect": "fail" },
     { "name": "types-new-cases", "tests": "types-new.txt", "pkg": "types" },
     { "name": "types-all", "dir": "packages/types", "run": "node node_modules/vitest/vitest.mjs run" },
     { "name": "types-lint", "dir": "packages/types", "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/plan-view.ts src/__tests__/plan-view.test.ts" },
     { "name": "types-typecheck", "dir": "packages/types", "run": "node ./node_modules/typescript/bin/tsc --noEmit" },
-    { "name": "api-new-cases-on-old-code-and-old-types", "dir": "packages/api", "old": { "commit": "c5794143a110bfb3ccee8bed64f68f1dbac53f22", "paths": ["packages/api/src/services/plan-view-links.ts", "packages/types/src/plan-view.ts"] }, "run": "(cd ../types && node ./node_modules/typescript/bin/tsc --project tsconfig.build.json) && node node_modules/vitest/vitest.mjs run src/__tests__/plan-view-links-postgres.test.ts --reporter=verbose", "expect": "fail" },
+    { "name": "api-new-cases-on-old-code-and-old-types", "dir": "packages/api", "old": { "commit": "7b07ca0354fac67b3a1b54f87016b9eac00b9d67", "paths": ["packages/api/src/services/plan-view-links.ts", "packages/types/src/plan-view.ts"] }, "run": "(cd ../types && node ./node_modules/typescript/bin/tsc --project tsconfig.build.json) && node node_modules/vitest/vitest.mjs run src/__tests__/plan-view-links-postgres.test.ts --reporter=verbose", "expect": "fail" },
     { "name": "types-built-again-from-the-candidate", "dir": "packages/types", "run": "node ./node_modules/typescript/bin/tsc --project tsconfig.build.json" },
     { "name": "api-new-cases", "tests": "api-new.txt", "pkg": "api", "workers": 1 },
     { "name": "api-importers", "tests": "api-importers.txt", "pkg": "api", "workers": 1 },

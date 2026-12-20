@@ -3,7 +3,9 @@ import { resolve } from "node:path";
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import Fastify, { type FastifyInstance } from "fastify";
 import { drizzle } from "drizzle-orm/neon-serverless";
+import { ConnectionWaitRefusal } from "../db/connection-wait.js";
 import * as schema from "../db/schema.js";
+import { registerErrorNormalizer } from "../middleware/error-normalizer.js";
 import type { Env } from "../env.js";
 import { aiAssistantRoutes } from "../routes/ai-assistant.js";
 import type { AIGenerationAdapter, AIGenerationInput } from "../services/ai-assistant.js";
@@ -356,5 +358,30 @@ describe("what a draft may not say (L6)", () => {
     // The bare answer goes with the claim it answered (release review, fourth round).
     expect(draft.body).toBe("Dear Elaine,\n\nOur events team will confirm the details with you, and we look forward to helping you plan the day.\n\nThe Events Team");
     expect(draft.withheldCommitments).toEqual(["price", "availability"]);
+  });
+});
+
+// A draft holds its venue's allowance in the database. When no connection can be had for it, the person is told
+// what every refused request is told (503, the API's words), never "AI draft generation failed" with a line logged
+// for each refused request.
+describe("an AI draft refused a database connection", () => {
+  it("is answered 503 as the pool's refusal, not as a failed draft", async () => {
+    const adapter: AIGenerationAdapter = {
+      status: { configured: true, provider: "capture", model: "capture-model", disabledReason: null },
+      generateText: () => Promise.reject(new ConnectionWaitRefusal("DB_POOL_FULL", 10_000)),
+    };
+    const app = Fastify();
+    registerErrorNormalizer(app);
+    await app.register(aiAssistantRoutes, { env: {} as Env, db: drizzle.mock({ schema }), adapter, prefix: "/ai" });
+    await app.ready();
+    try {
+      const res = await app.inject({
+        method: "POST", url: "/ai/drafts", headers: { authorization: `Bearer ${staffToken()}` },
+        payload: { useCase: "beo_supplier_instruction_draft", context: { guestCount: 90 } },
+      });
+      expect({ status: res.statusCode, code: res.json<{ code?: string }>().code }).toEqual({ status: 503, code: "DB_POOL_FULL" });
+    } finally {
+      await app.close();
+    }
   });
 });

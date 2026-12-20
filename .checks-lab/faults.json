@@ -34,6 +34,11 @@
   "from": "for (let saves = 0; saves < SAVES_AT_MOST; saves += 1) {",
   "to": "for (let saves = 0; ; saves += 1) {"
  },
+ "helper-saves-fifty-times": {
+  "file": "packages/web/src/lib/saved-as-drawn.ts",
+  "from": "export const SAVES_AT_MOST = 5;",
+  "to": "export const SAVES_AT_MOST = 50;"
+ },
  "helper-has-no-time-limit": {
   "file": "packages/web/src/lib/saved-as-drawn.ts",
   "from": "export const SAVED_AS_DRAWN_LIMIT_MS = 30_000;",

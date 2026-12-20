@@ -45,8 +45,12 @@
 .visitor-link__stop { min-width: 76px; justify-content: center; gap: 6px; }
 .visitor-link__stop:disabled { cursor: default; opacity: 0.6; }
 
-/* Stopping asks first, under the link it is about, across the whole row. */
+/* Stopping asks first, under the link it is about, across the whole row, in
+   the row's own words' colour: it is the question on screen, not a hint. */
 .visitor-link__ask { grid-column: 1 / -1; display: grid; gap: 8px; }
+.visitor-link__question { margin: 0; font-size: 14px; line-height: 1.4; }
+.visitor-link--dock .visitor-link__question { color: var(--house-text-1); }
+.visitor-link--sheet .visitor-link__question { color: var(--vv-forest); }
 
 /* On the ivory sheet the PDF is the filled action; the link sits beside it
    as its quiet, outlined equal. */
