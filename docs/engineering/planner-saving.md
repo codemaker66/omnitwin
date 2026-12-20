@@ -119,9 +119,14 @@ frozen as it hides). Nothing then guesses which stored piece is whose:
   person's older place and note over it. The row stays as it stands, marked as
   put back by them too (below), and every step forgets its part in the piece.
   So does any step back or forward that returns a piece where one already
-  stands on the screen: under the row it was healed from, under its identity,
-  or under its own id, as the row itself beside one a copy has put there since.
-  No id stands twice on the screen, and no save names a row twice.
+  stands on the screen: under the row it was healed from, where a copy has put
+  that row there since, under its identity, or under its own id, as the row
+  itself beside one a copy has put there since. No id stands twice on the
+  screen, and no save names a row twice. A step takes pieces off by the ids
+  its record names before it heals any: a step that names one row on both
+  sides (work kept on this device, restored as one step and stored by "Keep
+  mine") takes the row off and brings its copy back, with the work, as new
+  under the row's id.
 - A removal whose save's answer was lost goes again, however many saves came
   since, where a copy still holds the table under the mark the page knew, or
   with none as before: whoever puts a table back stores it under a new mark
