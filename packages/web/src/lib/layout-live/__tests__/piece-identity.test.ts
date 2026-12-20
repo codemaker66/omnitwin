@@ -1193,8 +1193,12 @@ describe("a table someone put back after it was taken away", () => {
     expectTable(here, there, server, WORKED_ON);
   });
 
-  it("stands once, as the colleague kept it, when the person's step back returns it as itself where a copy has already put the colleague's row", async () => {
-    const server = new StandInServer();
+  /**
+   * Two pages: a colleague keeps their version with the table the person took away; the person, not knowing, puts it
+   * back with Undo, moves another table and takes it away again before a save; their refused save takes the colleague's
+   * row in and goes again, stored unheard; their page reads that copy as it comes back to the room (35 s).
+   */
+  async function putBackAndTakenAwayAgainOverTheColleaguesKept(server: StandInServer): Promise<{ readonly here: Planner; readonly there: Planner }> {
     const { here, there } = await apart(server);
     // The person's third save is stored and its answer lost; a save of someone offline never arrives.
     let mine = 0;
@@ -1226,12 +1230,30 @@ describe("a table someone put back after it was taken away", () => {
     server.restoreRoom(ME.userId);
     await until(startMs, 35_000);
     expect({ read: here.state.configRevision, here: tableOn(here) }).toEqual({ read: server.revision, here: [WORKED_ON] });
+    return { here, there };
+  }
+
+  /**
+   * The colleague's page, out of the room since 4 s, tries the room again 1, 2, 4, 8, 16 and then 30 s apart: the room
+   * back at 40 s or later, it next tries at about 65 s. Both are back in the room from `atMs`, and the layout is left
+   * alone until that try has come and everything has settled.
+   */
+  async function backInTheRoomLate(server: StandInServer, atMs: number): Promise<void> {
+    await until(startMs, atMs);
+    server.restoreRoom(ME.userId);
+    server.restoreRoom(COLLEAGUE);
+    await until(startMs, 100_000);
+  }
+
+  it("stands once, as the colleague kept it, when the person's step back returns it as itself where a copy has already put the colleague's row", async () => {
+    const server = new StandInServer();
+    const { here, there } = await putBackAndTakenAwayAgainOverTheColleaguesKept(server);
     // The step back returns the table the person took away last, as the row itself: there is one, as the colleague kept it.
     here.state.undo();
     expect(tableOn(here)).toEqual([WORKED_ON]);
     await until(startMs, 40_000);
     expect({ namedTwice: server.namedTwice, stored: tableStored(server) }).toEqual({ namedTwice: [], stored: [WORKED_ON] });
-    await backInTheRoom(server);
+    await backInTheRoomLate(server, 40_000);
     expectTable(here, there, server, WORKED_ON);
   });
 
