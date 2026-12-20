@@ -10,9 +10,10 @@ import {
 // Event-day text that PostgreSQL cannot store is refused on the way in.
 //
 // A NUL character, or half of a surrogate pair (an emoji cut in two), passes
-// a length check. Taken in, it reached the database, which refused the write;
-// the API answered with a server error, and a report queued on a tablet was
-// sent again at every sync, for ever. The inputs now refuse it, as a format:
+// a length check. Taken in, a NUL reached the database, which refused the
+// write; the API answered with a server error, and a report queued on a tablet
+// was sent again at every sync, for ever. Half of an emoji was stored as the
+// replacement character. The inputs now refuse both, as a format:
 // the event-day board reads a custom refusal of a detail or a note as the
 // public-wording rule of an older API and keeps the change waiting.
 // ---------------------------------------------------------------------------

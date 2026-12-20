@@ -299,11 +299,12 @@ type QueuedIssue = Extract<QueuedEventDayOp, { readonly kind: "issue_create" }>;
  *  (`ack`); a row that could not be set aside stays queued. */
 type SetAside = (op: QueuedTaskStatus | QueuedIssue, err: unknown, ack: () => Promise<unknown>) => Promise<void>;
 
-/** Whether a queued change holds text no API will store (a NUL character,
- *  half of a split emoji: unstorableCharacter). Sent, it is refused for good:
- *  by this page's own schema before it goes, which would keep it waiting for
- *  ever, or by the database behind an API from before that check. It is
- *  never sent; it is set aside and named. */
+/** Whether a queued change holds text no API will store as written (a NUL
+ *  character, half of a split emoji: unstorableCharacter). This page's own
+ *  schema refuses it before it goes, which would keep it waiting for ever;
+ *  an API from before that check fails on a NUL at the database, an answer
+ *  worth trying again, and stores half an emoji altered. It is never sent;
+ *  it is set aside and named. */
 function holdsUnstorableText(op: QueuedTaskStatus | QueuedIssue): boolean {
   const texts = op.kind === "issue_create"
     ? [op.input.title, op.input.detail, op.input.escalationNote ?? ""]

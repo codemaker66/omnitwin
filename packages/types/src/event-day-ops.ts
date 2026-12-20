@@ -71,11 +71,13 @@ export type EventDaySafeText = z.infer<typeof EventDaySafeTextSchema>;
 export const EventDayStaffTextSchema = z.string().trim().min(1).max(4000);
 
 /**
- * The first thing in a text that PostgreSQL cannot store, or null: a NUL
- * character, which its text columns refuse, or half of a surrogate pair (an
- * emoji cut in two), which has no UTF-8 form. Either passes a length check,
- * so without this an issue or a note holding one was refused only by the
- * database, and a report queued on a tablet with it was sent again for ever.
+ * The first thing in a text that PostgreSQL cannot store as written, or null:
+ * a NUL character, which its text columns refuse, or half of a surrogate pair
+ * (an emoji cut in two), which has no UTF-8 form. Either passes a length
+ * check. Without this, an issue holding a NUL failed at the insert with a
+ * server error, so a report queued on a tablet with it was sent again for
+ * ever; half of an emoji was stored as the replacement character, so the
+ * words kept were not the words written.
  */
 export function unstorableCharacter(text: string): "a NUL character" | "half of a surrogate pair" | null {
   for (let index = 0; index < text.length; index += 1) {
