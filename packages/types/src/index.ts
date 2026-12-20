@@ -429,6 +429,7 @@ export {
   OpsStatusUpdateKindSchema,
   EventDaySafeTextSchema,
   EventDayStaffTextSchema,
+  unstorableCharacter,
   STAFF_WORDS_HEADER,
   STAFF_WORDS_AS_WRITTEN,
   EventDayIssueSchema,

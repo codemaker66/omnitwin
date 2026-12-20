@@ -5,6 +5,7 @@ import {
   eventDisplayName,
   MAX_EARLIER_PRESS_KEYS,
   UpdateOpsTaskStatusConflictSchema,
+  unstorableCharacter,
   type ChangeFeedItem, type CreateEventDayIssueInput, type EventDayIssue, type EventDayIssueSeverity, type EventDayIssueStatus,
   type EventDayOpsBoard, type OpsTask, type OpsTaskStatus, type SupplierInstruction, type UpdateOpsTaskStatusInput,
 } from "@omnitwin/types";
@@ -298,11 +299,30 @@ type QueuedIssue = Extract<QueuedEventDayOp, { readonly kind: "issue_create" }>;
  *  (`ack`); a row that could not be set aside stays queued. */
 type SetAside = (op: QueuedTaskStatus | QueuedIssue, err: unknown, ack: () => Promise<unknown>) => Promise<void>;
 
+/** Whether a queued change holds text no API will store (a NUL character,
+ *  half of a split emoji: unstorableCharacter). Sent, it is refused for good:
+ *  by this page's own schema before it goes, which would keep it waiting for
+ *  ever, or by the database behind an API from before that check. It is
+ *  never sent; it is set aside and named. */
+function holdsUnstorableText(op: QueuedTaskStatus | QueuedIssue): boolean {
+  const texts = op.kind === "issue_create"
+    ? [op.input.title, op.input.detail, op.input.escalationNote ?? ""]
+    : [op.input.note ?? ""];
+  return texts.some((text) => unstorableCharacter(text) !== null);
+}
+
+/** Words as Copy gives them, without the NUL characters no field takes. */
+function copyable(text: string): string {
+  return text.split("\u0000").join("");
+}
+
 /** A refused change, as its line names it. */
 function refusedChangeLine(row: RefusedWork<RefusedChange>, board: EventDayOpsBoard | null): RefusedLine {
   const { op } = row.work;
+  const why = holdsUnstorableText(op) ? { why: "holds a character that cannot be stored" } : {};
   if (op.kind === "issue_create") {
-    return { key: row.key, item: `Issue “${op.input.title}”`, notDone: "logged", words: `${op.input.title}\n${op.input.detail}` };
+    const title = copyable(op.input.title);
+    return { key: row.key, item: `Issue “${title}”`, notDone: "logged", words: `${title}\n${copyable(op.input.detail)}`, ...why };
   }
   const title = row.work.taskTitle ?? board?.handoffPack?.opsTasks.find((task) => task.id === op.opsTaskId)?.title ?? "A task";
   const status = statusLabel(op.input.status);
@@ -310,7 +330,8 @@ function refusedChangeLine(row: RefusedWork<RefusedChange>, board: EventDayOpsBo
     key: row.key,
     item: `“${title}” set to ${status}`,
     notDone: "saved",
-    words: `${title}: ${status}${op.input.note === undefined || op.input.note === null ? "" : `\n${op.input.note}`}`,
+    words: `${title}: ${status}${op.input.note === undefined || op.input.note === null ? "" : `\n${copyable(op.input.note)}`}`,
+    ...why,
   };
 }
 
@@ -1003,6 +1024,15 @@ export function EventDayOpsPage(): ReactElement {
         if (op.kind !== "task_status" && op.kind !== "issue_create") continue;
         // A report this page is sending now is its send's to settle.
         if (op.kind === "issue_create" && issuesSending.current.has(op.queueKey)) continue;
+        // Text no API will store is never sent: refused for good before it
+        // goes, set aside and named (or kept for its author).
+        if (holdsUnstorableText(op)) {
+          if (!waitsForItsAuthor(op.authorUserId)) {
+            const key = op.kind === "task_status" ? op.input.idempotencyKey : undefined;
+            await setAsideRefused(op, null, () => (key === undefined ? ackEventDayOp(op.queueKey) : ackEventDayOpIf(op.queueKey, key)));
+          }
+          continue;
+        }
         const byItsAuthor = sentByItsAuthor(op.authorUserId);
         try {
           if (op.kind === "task_status") {

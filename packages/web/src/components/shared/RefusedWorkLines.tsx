@@ -21,6 +21,9 @@ export interface RefusedLine {
   readonly item: string;
   /** What did not happen to it: "logged", "saved". */
   readonly notDone: string;
+  /** Why, when it is known that no server would take it; otherwise the line
+   *  says it was not accepted by the server. */
+  readonly why?: string;
   /** Its words, as Copy gives them. */
   readonly words: string;
 }
@@ -55,7 +58,7 @@ export function RefusedWorkLines({ lines, onDiscard, lineClassName, buttonClassN
     {lines.map((line) => {
       const answer = copied?.key === line.key ? copied : null;
       return <div key={line.key} role="group" aria-label={`${line.item} was not accepted`} className={`${lineClassName} vv-refused-work`}>
-        <p className="vv-refused-work-words">{line.item} was not accepted by the server. It is not {line.notDone}, and stays on this device until it is discarded.</p>
+        <p className="vv-refused-work-words">{line.item} {line.why ?? "was not accepted by the server"}. It is not {line.notDone}, and stays on this device until it is discarded.</p>
         <div className="vv-refused-work-actions">
           <button type="button" className={buttonClassName} aria-label={`Copy: ${line.item}`} onClick={() => { copy(line); }}>Copy</button>
           <button type="button" className={buttonClassName} aria-label={`Discard: ${line.item}`} onClick={() => { onDiscard(line.key); }}>Discard</button>

@@ -526,3 +526,33 @@ describe("a newer task status from another tab survives the device's clock stepp
     expect((await listPendingEventDayOps()).map((op) => (op.kind === "task_status" ? op.input.status : op.kind))).toEqual(["done"]);
   });
 });
+
+// A character no database stores (a NUL, half of an emoji) is refused for
+// good wherever it is sent. A change already queued holding one is never
+// sent again: it is set aside and named, with Copy and Discard.
+describe("a queued change holding text that cannot be stored is named, never sent again", () => {
+  it("names a queued issue whose detail holds a NUL character, sends nothing, and copies its words without it", async () => {
+    await enqueueEventDayIssueCreate(EVENT_ID, { title: "Lift unavailable", detail: "Use the north\u0000 stair.", severity: "urgent" }, null);
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    giveClipboard({ writeText });
+    renderPage();
+
+    const line = await screen.findByRole("group", { name: "Issue “Lift unavailable” was not accepted" });
+    expect(within(line).getByText("Issue “Lift unavailable” holds a character that cannot be stored. It is not logged, and stays on this device until it is discarded.")).toBeTruthy();
+    await waitFor(async () => { expect(await listPendingEventDayOps()).toEqual([]); });
+    expect(api.createEventDayIssue).not.toHaveBeenCalled();
+    fireEvent.click(within(line).getByRole("button", { name: /^Copy/u }));
+    expect(await within(line).findByText("Copied.")).toBeTruthy();
+    expect(writeText).toHaveBeenCalledWith("Lift unavailable\nUse the north stair.");
+  });
+
+  it("names a queued task status whose note holds half of an emoji, and sends nothing", async () => {
+    await enqueueEventDayTaskStatus(TASK_ID, { status: "blocked", idempotencyKey: "blocked-with-half-an-emoji", note: "Waiting on the supplier \ud83d" }, null);
+    renderPage();
+
+    expect(await screen.findByRole("group", { name: "“Set 12 x Round Table” set to Blocked was not accepted" })).toBeTruthy();
+    await waitFor(async () => { expect(await listPendingEventDayOps()).toEqual([]); });
+    expect(api.updateOpsTaskStatus).not.toHaveBeenCalled();
+    expect(await deviceStoreRows(REFUSED_STORE)).toHaveLength(1);
+  });
+});
