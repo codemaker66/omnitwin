@@ -966,6 +966,45 @@ describe.skipIf(target === undefined)("API hot paths through real routes and Pos
       expect(sentTo).not.toContain(`${demoted.id}@hot-paths.invalid`);
     });
 
+    // A pass sends one reminder after another, and each send takes time. The
+    // owner is read again just before their reminder goes, by the same rule.
+    it("tells no owner removed from the venue while the pass was sending earlier reminders", async () => {
+      const a = await venue("reminder owner removed mid-pass");
+      const now = Date.now();
+      const stays = await a.actor("staff");
+      const removed = await a.actor("staff");
+      // The first decides half a minute sooner, so its reminder goes first.
+      const hold = (ownerUserId: string, title: string, laterMs: number): typeof schema.bookings.$inferInsert => ({
+        venueId: a.venueId, spaceId: a.rooms[0] ?? "", kind: "hold", title, rank: 1, ownerUserId,
+        decisionAt: new Date(now + 3 * DAY + laterMs), startsAt: new Date(now + 10 * DAY + laterMs), endsAt: new Date(now + 10 * DAY + laterMs + 4 * HOUR),
+      });
+      const rows = await insertBoundBookings(db, [hold(stays.id, "Reminder sent first", 0), hold(removed.id, "Owner removed meanwhile", 30_000)]);
+
+      const sentTo: string[] = [];
+      const summary = await runHoldReminderPass({
+        db, dryRun: false, now: new Date(now + 60_000),
+        send: async (payload) => {
+          sentTo.push(payload.to);
+          // While the first reminder is on its way, the second hold's owner is
+          // removed from the venue, as removal from its team leaves them.
+          if (payload.to === `${stays.id}@hot-paths.invalid`) {
+            await db.update(schema.users).set({ role: "client", venueId: null }).where(eq(schema.users.id, removed.id));
+          }
+          return true;
+        },
+      });
+      const mine = summary.reminders.filter((row) => rows.some((booking) => booking.id === row.bookingId));
+      expect(Object.fromEntries(mine.map((row) => [row.holdTitle, [row.outcome, row.ownerName]]))).toEqual({
+        "Reminder sent first": ["sent", "Fixture"],
+        "Owner removed meanwhile": ["no_owner", null],
+      });
+      expect(sentTo).toContain(`${stays.id}@hot-paths.invalid`);
+      expect(sentTo).not.toContain(`${removed.id}@hot-paths.invalid`);
+      // The summary's counts agree with its lines.
+      expect(summary.sent + summary.failed).toBe(summary.due);
+      expect(summary.noOwner).toBe(summary.reminders.filter((row) => row.outcome === "no_owner").length);
+    });
+
     it("lets one replay retry a failed reminder send, dedupes the others, and never reclaims a sent one", async () => {
       // No provider in this gate: a reclaimed send ends as dev_mode, which is
       // how the test sees that the provider step was reached again.

@@ -125,6 +125,16 @@ export interface HoldReminderPassSummary {
  *  sendEmail — tests inject a recorder). */
 export type ReminderSend = (payload: EmailPayload, options: SendOptions) => Promise<boolean>;
 
+/** Who a hold's reminder goes to, read again just before it is sent. */
+export interface ReminderOwner {
+  readonly email: string;
+  readonly name: string | null;
+}
+
+/** Reads a hold's owner as they stand now: null when nobody at the hold's
+ *  venue owns it any more. */
+export type ReminderOwnerNow = (holdId: string) => Promise<ReminderOwner | null>;
+
 export interface HoldReminderPassOptions {
   readonly db: Database;
   readonly now?: Date;
@@ -198,6 +208,10 @@ export function formatVenueDay(instant: Date): string {
 export async function runHoldReminderPassOnHolds(
   holds: readonly ReminderHold[],
   options: HoldReminderPassOptions,
+  /** The owner as they stand just before each real send. A pass sends one
+   *  reminder after another, so the owners read at its start may have
+   *  changed by then. Without it, the owner as read is told. */
+  ownerNow?: ReminderOwnerNow,
 ): Promise<HoldReminderPassSummary> {
   const { db, logger } = options;
   const now = options.now ?? new Date();
@@ -210,15 +224,22 @@ export async function runHoldReminderPassOnHolds(
   const reminders: ReminderRecord[] = [];
   let sent = 0;
   let failed = 0;
+  // Due when the pass began, nobody's by the time theirs was to go.
+  let noOwnerSince = 0;
 
-  const record = (reminder: DueHoldReminder, idempotencyKey: string, outcome: ReminderOutcome): ReminderRecord => ({
+  const record = (
+    reminder: DueHoldReminder,
+    idempotencyKey: string,
+    outcome: ReminderOutcome,
+    ownerName: string | null = reminder.hold.ownerName,
+  ): ReminderRecord => ({
     bookingId: reminder.hold.id,
     holdTitle: reminder.hold.title,
     spaceName: reminder.hold.spaceName,
     holdDate: formatVenueDay(reminder.hold.startsAt),
     decisionDate: formatVenueDay(reminder.hold.decisionAt),
     daysBefore: reminder.daysBefore,
-    ownerName: reminder.hold.ownerName,
+    ownerName,
     idempotencyKey,
     outcome,
   });
@@ -240,6 +261,7 @@ export async function runHoldReminderPassOnHolds(
     // one try: a single bad reminder must never starve the rest of the pass.
     let idempotencyKey = `hold-reminder:${reminder.hold.id}:unkeyed`;
     let outcome: ReminderOutcome = "failed";
+    let ownerName = reminder.hold.ownerName;
     try {
       idempotencyKey = reminderIdempotencyKey(
         reminder.hold.id,
@@ -252,10 +274,21 @@ export async function runHoldReminderPassOnHolds(
         continue;
       }
 
+      // Read again just before it goes: an owner removed from the venue
+      // while earlier reminders were being sent is not told, and the hold
+      // reads as nobody's, as the pass's own read would say now.
+      const owner = ownerNow === undefined ? { email: to, name: ownerName } : await ownerNow(reminder.hold.id);
+      if (owner === null) {
+        noOwnerSince += 1;
+        reminders.push(record(reminder, idempotencyKey, "no_owner", null));
+        continue;
+      }
+      ownerName = owner.name;
+
       const { subject, html } = await holdDecisionReminder({
         holdTitle: reminder.hold.title,
         spaceName: reminder.hold.spaceName,
-        ownerName: reminder.hold.ownerName,
+        ownerName,
         holdDate: formatVenueDay(reminder.hold.startsAt),
         decisionDate: formatVenueDay(reminder.hold.decisionAt),
         daysUntilDecision: daysUntilDecision(now, reminder.hold.decisionAt),
@@ -264,7 +297,7 @@ export async function runHoldReminderPassOnHolds(
         // The week the hold sits in, so the link opens where the booking is.
         diaryUrl: `${frontendUrl}/diary?view=week&date=${londonDay(reminder.hold.startsAt)}`,
       });
-      const ok = await send({ to, subject, html }, { db, idempotencyKey, logger });
+      const ok = await send({ to: owner.email, subject, html }, { db, idempotencyKey, logger });
       outcome = ok ? "sent" : "failed";
     } catch (err) {
       logger?.error(
@@ -278,7 +311,7 @@ export async function runHoldReminderPassOnHolds(
 
     if (outcome === "sent") sent += 1;
     else failed += 1;
-    reminders.push(record(reminder, idempotencyKey, outcome));
+    reminders.push(record(reminder, idempotencyKey, outcome, ownerName));
   }
 
   // Nobody owns these holds, so nobody is told — and the client is never the
@@ -292,7 +325,37 @@ export async function runHoldReminderPassOnHolds(
     ));
   }
 
-  return { scanned: holds.length, due: due.length, sent, failed, noOwner: ownerless.length, dryRun, reminders };
+  return {
+    scanned: holds.length,
+    due: due.length - noOwnerSince,
+    sent,
+    failed,
+    noOwner: ownerless.length + noOwnerSince,
+    dryRun,
+    reminders,
+  };
+}
+
+/** The owner counts only while they still hold a hold-owner role at the
+ *  booking's venue, the rule that admitted them as owner
+ *  (booking-mutations.ts ownerWorksAtVenue). */
+function ownerAtTheVenue() {
+  return and(
+    eq(bookings.ownerUserId, users.id),
+    eq(users.venueId, bookings.venueId),
+    inArray(users.role, [...HOLD_OWNER_ROLES]),
+  );
+}
+
+/** A hold's owner as they stand now, by that same rule. */
+async function readOwnerNow(db: Database, holdId: string): Promise<ReminderOwner | null> {
+  const [row] = await db
+    .select({ email: users.email, name: userDisplayName })
+    .from(bookings)
+    .innerJoin(users, ownerAtTheVenue())
+    .where(eq(bookings.id, holdId))
+    .limit(1);
+  return row ?? null;
 }
 
 /** Fetch every active hold with a decision date, then run the delivery pass
@@ -324,11 +387,7 @@ export async function runHoldReminderPass(
     // that admitted them as owner (booking-mutations.ts ownerWorksAtVenue): one
     // who has moved venue or role is no longer told, and the hold reads as
     // nobody's until someone takes it on (T-695 api-diary-bookings-5).
-    .leftJoin(users, and(
-      eq(bookings.ownerUserId, users.id),
-      eq(users.venueId, bookings.venueId),
-      inArray(users.role, [...HOLD_OWNER_ROLES]),
-    ))
+    .leftJoin(users, ownerAtTheVenue())
     .where(
       and(
         eq(bookings.kind, "hold"),
@@ -353,5 +412,5 @@ export async function runHoldReminderPass(
       decisionAt: row.decisionAt,
     }));
 
-  return runHoldReminderPassOnHolds(holds, options);
+  return runHoldReminderPassOnHolds(holds, options, (holdId) => readOwnerNow(options.db, holdId));
 }
