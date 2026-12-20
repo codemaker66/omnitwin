@@ -3251,6 +3251,12 @@ function takeOwnPieces(revision: number, copy: readonly EditorObject[], merging 
     if (mayBeStored && (!rows.has(identity) || (waiting !== undefined && rows.get(identity) !== waiting.mark))) markPutBack(localId, waiting?.untouched);
   }
   if (!own.changed) return;
+  // A piece renamed onto a row while it is off the person's document hands no waiting mark on: they took that put-back
+  // away again, and the row stands by someone else's doing. Read with the copy, the mark is known; where it was stored,
+  // the confirmed document keeps it. A later step that lands on the row marks it afresh, at the press.
+  for (const from of own.renames.keys()) {
+    if (!s.objects.some((piece) => piece.id === from)) putBackMarks.delete(from);
+  }
   followRenames(own.renames, revision);
   // Standing again by someone else's doing: a put-back of the person's own, taken away since, is not what it stands by.
   for (const id of own.givenUp) putBackMarks.delete(id);

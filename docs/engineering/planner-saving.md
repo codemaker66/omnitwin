@@ -148,8 +148,11 @@ frozen as it hides). Nothing then guesses which stored piece is whose:
   somebody who read it taken the piece away. It is made at the press, waits with the piece until a save that
   carries it is accepted (through a refusal, a newer copy, a live change and a
   reload: the device copy keeps it), and is unsaved work until then. Taken
-  away again, the piece takes it along. Every other save hands back the mark
-  its confirmed copy has, so every page knows which put-back a table stands by.
+  away again, the piece takes it along, but not onto a row a copy says it
+  stands for while it is off the screen: that row stands by someone else's
+  doing, and a mark the person no longer stands by would make a removal of
+  it give way. Every other save hands back the mark its confirmed copy has,
+  so every page knows which put-back a table stands by.
 - When a page takes a copy in with nobody asked, a removal still waiting there
   of a table the copy holds under a mark the page neither confirmed nor made
   is given up: the table stands as the copy has it, as it would have stood
