@@ -24,6 +24,8 @@ export const PLATFORM_POSTGRES_TEST_FILES = [
   "src/__tests__/booking-mutations-postgres.test.ts",
   // A Diary move reaches its event: dates, phases, sheet times and retention (release audit batch A).
   "src/__tests__/diary-move-reaches-event-postgres.test.ts",
+  // A When ribbon marker move is saved whole or not at all: a colleague's save or a Diary move in between refuses it.
+  "src/__tests__/event-phase-moves-postgres.test.ts",
   "src/__tests__/hold-promotion-postgres.test.ts",
   // The bind (migration 0090): zero holds or inks without an event.
   "src/__tests__/booking-event-bind-postgres.test.ts",
@@ -60,6 +62,8 @@ export const PLATFORM_POSTGRES_TEST_FILES = [
   "src/__tests__/configuration-review-loop-postgres.test.ts",
   // ...and a review email that cannot be rendered: the move stands as answered, the failure is logged, the process lives.
   "src/__tests__/configuration-review-email-failure-postgres.test.ts",
+  // ...and a move's notices while every database connection is in use: answered by the request's deadline, noticed after.
+  "src/__tests__/notices-after-a-move-postgres.test.ts",
   // A signed-in person's new plan: refused unclaimed, theirs once claimed (batch C).
   "src/__tests__/claim-new-draft-postgres.test.ts",
   // An anonymous save: what one piece, one save and one address may store.

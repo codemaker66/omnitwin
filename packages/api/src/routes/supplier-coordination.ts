@@ -29,6 +29,7 @@ import {
   type EventPlanAudienceRole,
 } from "@omnitwin/types";
 import type { Database } from "../db/client.js";
+import { besideTheRequest } from "../db/connection-wait.js";
 import {
   configurations,
   events,
@@ -951,7 +952,9 @@ export async function supplierShareRoutes(
     });
 
     // The response is saved whatever happens here: a notification that
-    // cannot be written is logged, never turned into a failed response.
+    // cannot be written is logged, never turned into a failed response. A
+    // busy minute delays it rather than dropping it, and it never holds the
+    // answer past the request's own time (db/connection-wait.ts).
     // The name is whatever the holder of the link typed, so it is reported as
     // given, never as a verified identity.
     const supplier = resolved.supplierName ?? resolved.pack.title;
@@ -960,20 +963,22 @@ export async function supplierShareRoutes(
       parsed.data.acknowledgedByEmail ?? null,
     ].filter((part): part is string => part !== null && part.length > 0).join(", ");
     const note = parsed.data.note ?? null;
-    try {
-      await notifyVenueRoles(db, {
-        venueId: resolved.pack.venueId,
-        audienceRoles: SUPPLIER_RESPONSE_AUDIENCE,
-        title: parsed.data.status === "needs_clarification"
-          ? `${supplier} has a question`
-          : `${supplier} has read their brief`,
-        body: `${resolved.pack.title}. ${who.length > 0 ? `Name given on the link: ${who}. ` : ""}${note === null ? "No note." : `"${note}"`}`,
-        severity: parsed.data.status === "needs_clarification" ? "attention" : "info",
-        actionPath: resolved.pack.eventId === null ? null : `/ops/events/${resolved.pack.eventId}`,
-      });
-    } catch (error: unknown) {
-      request.log.warn({ err: error, packId: resolved.pack.id }, "supplier response notification failed");
-    }
+    await besideTheRequest(async () => {
+      try {
+        await notifyVenueRoles(db, {
+          venueId: resolved.pack.venueId,
+          audienceRoles: SUPPLIER_RESPONSE_AUDIENCE,
+          title: parsed.data.status === "needs_clarification"
+            ? `${supplier} has a question`
+            : `${supplier} has read their brief`,
+          body: `${resolved.pack.title}. ${who.length > 0 ? `Name given on the link: ${who}. ` : ""}${note === null ? "No note." : `"${note}"`}`,
+          severity: parsed.data.status === "needs_clarification" ? "attention" : "info",
+          actionPath: resolved.pack.eventId === null ? null : `/ops/events/${resolved.pack.eventId}`,
+        });
+      } catch (error: unknown) {
+        request.log.warn({ err: error, packId: resolved.pack.id }, "supplier response notification failed");
+      }
+    });
 
     return reply.status(201).send({ data: serializeAcknowledgement(result) });
   });
