@@ -1,5 +1,5 @@
-import { useState, type ReactElement } from "react";
-import { retryPlannerClaim, usePlannerClaimTrouble } from "../../hooks/use-planner-draft-claim.js";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactElement } from "react";
+import { retryPlannerClaim, usePlannerClaimTrouble, type ClaimProblem } from "../../hooks/use-planner-draft-claim.js";
 import { isThresholdCovering, usePlannerArrivalStore } from "../../stores/planner-arrival-store.js";
 import { ActivityStatus } from "../shared/Activity.js";
 
@@ -11,8 +11,14 @@ import { ActivityStatus } from "../shared/Activity.js";
 // In the dialog's own words, with its "Try again" where trying again can
 // help, said as an alert so a screen reader hears it as it arrives. While a
 // claim is on its way, or waits for the page to allow it (a save under way),
-// its working state. Put away, it stays away for that plan and person; a
-// claim asked again by itself goes on.
+// its working state. Put away, it stays away for that plan, person and
+// problem; a claim asked again by itself goes on, and a different problem it
+// meets (the plan now on another account) is said.
+//
+// Focus stays with it: Try again gives way to the working line, so the notice
+// itself holds focus meanwhile, and hands it to Try again if the claim fails
+// again. When it goes, the plan added or the notice put away, focus goes back
+// to where the person was before they came into it.
 //
 // The planner page mounts it beside the arrival's curtain, not behind it: the
 // planner is inert while the curtain covers, and an alert put there is not
@@ -57,19 +63,65 @@ export function PlannerClaimNotice(): ReactElement | null {
   const [putAwayFor, setPutAwayFor] = useState<string | null>(null);
   const covered = usePlannerArrivalStore((state) => isThresholdCovering(state.phase));
   if (trouble === null || covered) return null;
-  const whose = JSON.stringify([trouble.configId, trouble.userId]);
-  if (putAwayFor === whose) return null;
+  // The problem put away, for its plan and person: a different one is said.
+  const which = JSON.stringify([trouble.configId, trouble.userId, trouble.problem.message]);
+  if (putAwayFor === which) return null;
+  return <ClaimNoticeBox problem={trouble.problem} working={working} onPutAway={() => { setPutAwayFor(which); }} />;
+}
+
+function ClaimNoticeBox({ problem, working, onPutAway }: {
+  readonly problem: ClaimProblem;
+  readonly working: boolean;
+  readonly onPutAway: () => void;
+}): ReactElement {
+  const box = useRef<HTMLDivElement>(null);
+  // Where focus was before it came into the notice, to give it back there.
+  const cameFrom = useRef<HTMLElement | null>(null);
+
+  // A claim that failed again while the notice held focus: on to its first
+  // control, Try again where there is one, else Dismiss.
+  useEffect(() => {
+    const node = box.current;
+    if (!working && node !== null && document.activeElement === node) node.querySelector("button")?.focus();
+  }, [working]);
+
+  // The notice going (the plan added, or the notice put away) with focus in
+  // it: focus goes back to where the person was. A layout effect's clean-up
+  // runs while the notice is still on the page, before focus could fall to it.
+  useLayoutEffect(() => {
+    const node = box.current;
+    return () => {
+      const back = cameFrom.current;
+      if (node !== null && node.contains(document.activeElement) && back !== null && back.isConnected) back.focus();
+    };
+  }, []);
+
   return (
-    <div data-testid="planner-claim-notice" style={noticeStyle}>
+    <div
+      ref={box}
+      data-testid="planner-claim-notice"
+      style={noticeStyle}
+      tabIndex={-1}
+      onFocus={(event) => {
+        const from = event.relatedTarget;
+        if (from instanceof HTMLElement && !event.currentTarget.contains(from)) cameFrom.current = from;
+      }}
+    >
       {working ? (
         <ActivityStatus>Adding this layout to your account…</ActivityStatus>
       ) : (
         <>
-          <p role="alert" style={{ margin: 0, flex: 1 }}>{trouble.problem.message}</p>
-          {trouble.problem.retryable && (
-            <button type="button" style={actionStyle} onClick={() => { retryPlannerClaim(false); }}>Try again</button>
+          <p role="alert" style={{ margin: 0, flex: 1 }}>{problem.message}</p>
+          {problem.retryable && (
+            <button type="button" style={actionStyle} onClick={() => {
+              // Try again gives way to the working line: the notice keeps the
+              // focus its button had, rather than letting it fall to the page.
+              const node = box.current;
+              if (node !== null && node.contains(document.activeElement)) node.focus();
+              retryPlannerClaim(false);
+            }}>Try again</button>
           )}
-          <button type="button" aria-label="Dismiss" style={dismissStyle} onClick={() => { setPutAwayFor(whose); }}>✕</button>
+          <button type="button" aria-label="Dismiss" style={dismissStyle} onClick={onPutAway}>✕</button>
         </>
       )}
     </div>
