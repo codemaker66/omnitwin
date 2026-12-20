@@ -1,11 +1,10 @@
 # A measurement on a throwaway branch, never to be merged. It gates nothing.
 # The reduced-motion room-resolve case waits seconds for its first frame on a
-# machine's first run only. Emptying the page cache did not bring the wait back,
-# nor did deleting Mesa's shader cache. What is left is that a fresh machine's
-# disk is slow the first time each file is read. This round reads the disk at a
-# throttled 4 MB/s, with only the capture browser's graphics files out of
-# memory, to see whether that brings the wait back, and whether one launch
-# beforehand (the candidate fix) or SwiftShader kept out takes it away.
+# machine's first run only. This round measures that on nine fresh machines,
+# with each one's cloud: on three, the graphics libraries are read once before
+# anything else (a slow first read and a quick re-read would show a disk filled
+# from its image on first access); on three, one browser launch warms them
+# before the cases; three run as CI does. Each fix's own cost is timed.
 name: Reduced-motion first-frame probe
 
 on:
@@ -19,16 +18,19 @@ jobs:
   probe:
     name: First frame (sample ${{ matrix.sample }})
     runs-on: ubuntu-24.04
-    timeout-minutes: 70
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        sample: [1, 2, 3, 4, 5, 6]
+        sample: [1, 2, 3, 4, 5, 6, 7, 8, 9]
     env:
       E2E_CAPTURE_CACHE_DIR: /tmp/venviewer-e2e-captures-v1
     steps:
       - name: Checkout
         uses: actions/checkout@v5
+
+      - name: Before anything else, the graphics libraries' first read (one machine in three)
+        run: bash packages/web/e2e/rm-probe/first-read.sh "$RUNNER_TEMP/gfx-list.txt" ${{ matrix.sample % 3 == 1 && 'read' || 'record' }}
 
       - name: Install pnpm
         uses: pnpm/action-setup@v4.4.0
@@ -66,50 +68,26 @@ jobs:
           lscpu | grep -E 'Model name|^CPU\(s\)' || true
           free -m | head -2
 
-      - name: A slow disk, the graphics files out of memory, with and without the fix
+      - name: The machine's first run of the case, after the read, after the launch, or as CI does
         working-directory: packages/web
         env:
           E2E_WARM_UP: "1"
+          GROUP: ${{ matrix.sample % 3 == 1 && 'read-first' || (matrix.sample % 3 == 2 && 'launch-first' || 'as-ci') }}
         run: |
-          : > gpu-files.txt
-          drop_all() { sync; echo 3 | sudo tee /proc/sys/vm/drop_caches > /dev/null; }
-          evict_gpu() { xargs -a gpu-files.txt sudo python3 e2e/rm-probe/evict.py > /dev/null || true; }
-          # The whole disk that holds /, and a throttled scope on it. Reads only: what is in memory is not slowed.
-          MM=$(mountpoint -d /); P=$(readlink -f /sys/dev/block/$MM); if [ -f "$P/partition" ]; then P=$(dirname "$P"); fi; DEV=/dev/$(basename "$P")
-          echo "the disk that holds /: $DEV ($MM)"
-          SLOW=(sudo -E systemd-run --scope --quiet -p "IOReadBandwidthMax=$DEV 4M" --uid="$(id -u)" --gid="$(id -g)" -- env "PATH=$PATH" "HOME=$HOME")
-          one() { # arm, say, slow|fast, pre
-            rm -rf node_modules/.vite test-results
-            rc=0
-            python3 e2e/rm-probe/watch-gpu.py watch.log & watcher=$!
-            if [ "$3" = slow ]; then "${SLOW[@]}" xvfb-run --auto-servernum bash e2e/rm-probe/run-cases.sh "$4" > it.txt 2>&1 || rc=$?
-            else xvfb-run --auto-servernum bash e2e/rm-probe/run-cases.sh "$4" > it.txt 2>&1 || rc=$?; fi
-            sed -i 's/\x1b\[[0-9;]*[A-Za-z]//g' it.txt
-            kill $watcher 2>/dev/null || true; wait $watcher 2>/dev/null || true
-            python3 e2e/rm-probe/swiftshader-when.py watch.log it.txt "$1" || true
-            echo "ARM $1 $(date -u +%H:%M:%S) rc=$rc gpuReadMB=$(grep -a -o 'readMB=[0-9.]*' watch.log | tail -1 | cut -d= -f2) $(grep -a -o 'WARMSHADERS.*' it.txt) | $(grep -a -m1 'RMPROBE ' it.txt)"
-            if [ $rc -ne 0 ]; then grep -a -E 'Error|Timeout' it.txt | cut -c1-400 | head -6; fi
-            if [ "$2" = say ]; then grep -a -o -E 'HELD THE THREAD for [0-9]+ ms|the main thread was held for [0-9]+ ms' it.txt | head -2 | tr '\n' ' '; echo; fi
-          }
-          one first-time say fast
-          one warm say fast
-          xvfb-run --auto-servernum node --no-warnings e2e/rm-probe/gpu-files.mjs gpu-files.txt
-          grep -v mesa_shader_cache gpu-files.txt > kept.txt; mv kept.txt gpu-files.txt
-          LLVM=$(grep -m1 libLLVM gpu-files.txt)
-          echo "--- the throttle, checked inside its own scope:"
-          sudo python3 e2e/rm-probe/evict.py "$LLVM" > /dev/null
-          "${SLOW[@]}" bash -c 'echo "cgroup: $(cut -d: -f3 /proc/self/cgroup)"; echo "io.max: $(cat /sys/fs/cgroup$(cut -d: -f3 /proc/self/cgroup)/io.max 2>&1)"; dd if="$1" of=/dev/null bs=1M count=16 2>&1 | tail -1' _ "$LLVM" || echo "THROTTLE FAILED TO START"
-          sudo python3 e2e/rm-probe/evict.py "$LLVM" > /dev/null
-          echo "--- the same read without it:"; dd if="$LLVM" of=/dev/null bs=1M count=16 2>&1 | tail -1
-          end=$(( $(date +%s) + 1800 ))
-          i=0
-          while [ $(date +%s) -lt $end ]; do
-            i=$((i+1))
-            say=$([ $i -le 3 ] && echo say || echo quiet)
-            evict_gpu; one slow-evicted $say slow
-            evict_gpu; one slow-evicted-then-warm-shaders $say slow warm-shaders
-            evict_gpu; export RM_LAUNCH=no-swiftshader; one slow-evicted-no-swiftshader $say slow; unset RM_LAUNCH
-            one slow-not-evicted quiet slow
-            evict_gpu; one fast-evicted quiet fast
-          done
-          echo "ROUNDS $i"
+          echo "AFTERINSTALL libLLVM mtime $(stat -c %y "$(grep -m1 libLLVM "$RUNNER_TEMP/gfx-list.txt")" 2>/dev/null | cut -c1-19); resident now: $(sudo python3 e2e/rm-probe/resident.py "$RUNNER_TEMP/gfx-list.txt" list 2>&1 | sed 's/^RESIDENT list: //')"
+          rc=0
+          python3 e2e/rm-probe/watch-gpu.py watch.log & watcher=$!
+          pre=""; [ "$GROUP" = launch-first ] && pre=warm-shaders
+          xvfb-run --auto-servernum bash e2e/rm-probe/run-cases.sh "$pre" > it.txt 2>&1 || rc=$?
+          sed -i 's/\x1b\[[0-9;]*[A-Za-z]//g' it.txt
+          kill $watcher 2>/dev/null || true; wait $watcher 2>/dev/null || true
+          echo "FIRSTRUN $GROUP rc=$rc gpuReadMB=$(grep -a -o 'readMB=[0-9.]*' watch.log | tail -1 | cut -d= -f2) $(grep -a -o 'WARMSHADERS.*' it.txt) | $(grep -a -m1 'RMPROBE ' it.txt | cut -c1-120) | $(grep -a -o -E 'HELD THE THREAD for [0-9]+ ms' it.txt | head -1)"
+          if [ $rc -ne 0 ]; then grep -a -E 'Error|Timeout' it.txt | cut -c1-400 | head -6; fi
+          # Which files the browser really mapped, against the list read first.
+          xvfb-run --auto-servernum node --no-warnings e2e/rm-probe/gpu-files.mjs gpu-files.txt > /dev/null
+          grep -v mesa_shader_cache gpu-files.txt | xargs -r readlink -f | sort -u > mapped.txt
+          echo "COVER of $(wc -l < mapped.txt) files mapped only with the capture options ($(xargs -a mapped.txt du -cb | tail -1 | cut -f1 | awk '{printf "%.1f MB", $1/1e6}')), the first-read list holds $(comm -12 mapped.txt "$RUNNER_TEMP/gfx-list.txt" | wc -l) ($(comm -12 mapped.txt "$RUNNER_TEMP/gfx-list.txt" | xargs -r du -cb | tail -1 | cut -f1 | awk '{printf "%.1f MB", $1/1e6}')); not in it: $(comm -23 mapped.txt "$RUNNER_TEMP/gfx-list.txt" | xargs -r -n1 basename | tr '\n' ' ' | cut -c1-300)"
+          # A second run, for the machine's warm time.
+          xvfb-run --auto-servernum bash e2e/rm-probe/run-cases.sh "" > it2.txt 2>&1 || true
+          sed -i 's/\x1b\[[0-9;]*[A-Za-z]//g' it2.txt
+          echo "SECONDRUN $GROUP $(grep -a -m1 'RMPROBE ' it2.txt | cut -c1-120)"
