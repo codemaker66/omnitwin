@@ -106,12 +106,10 @@ src/lib/__tests__/event-chair.test.ts
 src/lib/__tests__/event-kind-record.test.ts
 src/lib/__tests__/event-linked-layouts.test.ts
 src/lib/__tests__/fill-consequence.test.ts
-src/lib/__tests__/gangway-against-walls.ts
 src/lib/__tests__/gangway-floor.test.ts
 src/lib/__tests__/gangway-review.against-walls.test.ts
 src/lib/__tests__/gangway-review.room-floor.test.ts
 src/lib/__tests__/gangway-review.test.ts
-src/lib/__tests__/grand-hall-baseline.ts
 src/lib/__tests__/guest-flow-layout-input.test.ts
 src/lib/__tests__/live-aisles.test.ts
 src/lib/__tests__/planned-guests.test.ts

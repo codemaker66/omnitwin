@@ -7,7 +7,7 @@
      "tests": "old-words.txt",
      "pkg": "web",
      "old": {
-      "commit": "64547b5df34212b61b0bbe6150545bacd3a0dc50",
+      "commit": "7b07ca0354fac67b3a1b54f87016b9eac00b9d67",
       "paths": [
        "packages/web/src/api/client.ts"
       ]
@@ -19,7 +19,7 @@
      "tests": "old-guests.txt",
      "pkg": "web",
      "old": {
-      "commit": "64547b5df34212b61b0bbe6150545bacd3a0dc50",
+      "commit": "7b07ca0354fac67b3a1b54f87016b9eac00b9d67",
       "paths": [
        "packages/web/src/components/editor/cockpit/GuestsLensPanel.tsx",
        "packages/web/src/components/editor/cockpit/FlowLensPanel.tsx",
@@ -34,7 +34,7 @@
      "tests": "old-standing.txt",
      "pkg": "web",
      "old": {
-      "commit": "64547b5df34212b61b0bbe6150545bacd3a0dc50",
+      "commit": "7b07ca0354fac67b3a1b54f87016b9eac00b9d67",
       "paths": [
        "packages/web/src/lib/cockpit-guests-model.ts",
        "packages/web/src/components/editor/cockpit/GuestsLensPanel.tsx"
@@ -47,7 +47,7 @@
      "tests": "old-chairs.txt",
      "pkg": "web",
      "old": {
-      "commit": "64547b5df34212b61b0bbe6150545bacd3a0dc50",
+      "commit": "7b07ca0354fac67b3a1b54f87016b9eac00b9d67",
       "paths": [
        "packages/web/src/lib/auto-fill.ts",
        "packages/web/src/components/editor/cockpit/AutoFillPrompt.tsx"
@@ -60,7 +60,7 @@
      "tests": "old-room.txt",
      "pkg": "web",
      "old": {
-      "commit": "64547b5df34212b61b0bbe6150545bacd3a0dc50",
+      "commit": "7b07ca0354fac67b3a1b54f87016b9eac00b9d67",
       "paths": [
        "packages/web/src/pages/PlanViewPage.tsx",
        "packages/web/src/pages/fresh/FreshEnquiry.tsx",
