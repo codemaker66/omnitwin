@@ -2,7 +2,9 @@ omnitwin_timeline_0060_ci
 venviewer_db_client_test
 venviewer_enquiry_funnel_migration_test
 venviewer_enquiry_funnel_test
+venviewer_event_access_test
 venviewer_forward_book_test
+venviewer_integration_test
 venviewer_internal_demo_review_test
 venviewer_inventory_ci
 venviewer_jobs_test

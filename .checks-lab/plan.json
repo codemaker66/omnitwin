@@ -13,7 +13,7 @@
      "pkg": "api",
      "workers": 1,
      "old": {
-      "commit": "c5794143a110bfb3ccee8bed64f68f1dbac53f22",
+      "commit": "7b07ca0354fac67b3a1b54f87016b9eac00b9d67",
       "paths": [
        "packages/api/src/index.ts",
        "packages/api/src/routes/layouts.ts"
@@ -32,6 +32,16 @@
      "tests": "api-postgres-a.txt",
      "pkg": "api",
      "workers": 1
+    },
+    {
+     "name": "event-access-gate",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/db-gate.mjs src/scripts/run-event-access-postgres-tests.ts venviewer_event_access_test VENVIEWER_EVENT_ACCESS_TEST_DATABASE_URL"
+    },
+    {
+     "name": "integration-gate",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/db-gate.mjs src/scripts/run-integration-postgres-tests.ts venviewer_integration_test VENVIEWER_INTEGRATION_TEST_DATABASE_URL"
     }
    ],
    "faults": {
@@ -78,7 +88,7 @@
      "tests": "types-redaction.txt",
      "pkg": "types",
      "old": {
-      "commit": "c5794143a110bfb3ccee8bed64f68f1dbac53f22",
+      "commit": "7b07ca0354fac67b3a1b54f87016b9eac00b9d67",
       "paths": [
        "packages/types/src/capability-paths.ts"
       ]
@@ -153,8 +163,8 @@
      "run": "node ../../.checks-lab/platform-gate.mjs"
     },
     {
-     "name": "api-importers",
-     "tests": "api-importers.txt",
+     "name": "api-unit-all",
+     "tests": "api-unit-all.txt",
      "pkg": "api",
      "workers": 1
     }
