@@ -5,7 +5,7 @@ native r186 baseline. This decision supersedes the renderer choice in D-001/D-00
 historical evidence and source captures remain unchanged. The native renderer is
 deployed at `da944981`; [release evidence](../reports/native-splat-baseline-2026-09-18.md#production-delivery)
 records complete CI and live checks. Blake accepted the inspected native result
-on 18 September: “go ahead and cut out spark, i am satisfied with the results :)”.
+on 18 September, saying to go ahead and cut out Spark as he was satisfied with the results.
 This accepts the renderer migration; broader physical-device qualification remains
 separate.
 

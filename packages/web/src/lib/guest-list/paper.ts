@@ -10,9 +10,10 @@
  * the value it returns.
  */
 
-import type { Guest, GuestList, KitTable } from "./model.js";
+import { effectiveTableShape, type Guest, type GuestList, type KitTable, type TableShape } from "./model.js";
+import { guestInitials } from "./table-ring-layout.js";
 
-export type Sheet = "table-plan" | "by-table" | "place-cards" | "covers";
+export type Sheet = "table-plan" | "by-table" | "place-cards" | "covers" | "host-guide";
 
 type SortBy = GuestList["sortBy"];
 
@@ -193,6 +194,53 @@ export function byTable(list: GuestList): readonly {
   return [...list.tables].sort(byTableNumber).map((table) => ({
     number: table.number,
     name: table.name,
+    seats: table.seats,
+    guests: [...(seatedAt.get(table.id) ?? [])].sort((a, b) => a.seat - b.seat),
+  }));
+}
+
+export interface HostGuideGuest {
+  readonly id: string;
+  readonly seat: number;
+  readonly name: string;
+  readonly initials: string;
+  readonly party: string;
+  readonly photoId: string | null;
+}
+
+export interface HostGuideTable {
+  readonly id: string;
+  readonly number: number;
+  readonly name: string;
+  readonly shape: TableShape;
+  readonly seats: number;
+  readonly guests: readonly HostGuideGuest[];
+}
+
+/**
+ * Private host and front-of-house table guide: each table's shape, seat count,
+ * and seated guests with their initials, party and optional local portrait id.
+ * Never exposed on caterer or public sheets.
+ */
+export function hostGuide(list: GuestList): readonly HostGuideTable[] {
+  const seatedAt = new Map<string, HostGuideGuest[]>();
+  for (const { guest, table, seat } of seatedGuests(list)) {
+    const at = seatedAt.get(table.id) ?? [];
+    at.push({
+      id: guest.id,
+      seat,
+      name: guest.name,
+      initials: guestInitials(guest.name),
+      party: guest.party,
+      photoId: guest.photoId ?? null,
+    });
+    seatedAt.set(table.id, at);
+  }
+  return [...list.tables].sort(byTableNumber).map((table) => ({
+    id: table.id,
+    number: table.number,
+    name: table.name,
+    shape: effectiveTableShape(table),
     seats: table.seats,
     guests: [...(seatedAt.get(table.id) ?? [])].sort((a, b) => a.seat - b.seat),
   }));

@@ -2,6 +2,13 @@ import { useCallback, useState, type ReactElement } from "react";
 import { createPortal } from "react-dom";
 import { ConfirmModal } from "../shared/ConfirmModal.js";
 import { countPlannerDraftsOf, purgePlannerDraftsOf } from "../../lib/planner-draft-storage.js";
+import { useActionLogStore } from "../../stores/action-log-store.js";
+
+/** The change record's entries set aside this session hold whole actions,
+ *  which can hold a note this person wrote: they go with the person. */
+function forgetRecordedWork(): void {
+  useActionLogStore.getState().forgetSetAside();
+}
 
 // ---------------------------------------------------------------------------
 // Signing out of a browser someone else may use next takes this person's
@@ -40,6 +47,7 @@ export function useSignOutLayouts(person: string | null, onStay: () => void): {
     const layouts = countPlannerDraftsOf(person);
     if (layouts === 0) {
       purgePlannerDraftsOf(person);
+      forgetRecordedWork();
       signOut();
     } else {
       setAsking({ person, signOut, layouts });
@@ -56,7 +64,7 @@ export function useSignOutLayouts(person: string | null, onStay: () => void): {
   const question = asking === null ? null : createPortal(
     <ConfirmModal title="Sign out with layout changes not saved?" message={unsavedLayouts(asking.layouts)} confirmLabel="Discard and sign out"
       onCancel={stay}
-      onConfirm={() => { setAsking(null); purgePlannerDraftsOf(asking.person); asking.signOut(); }} />,
+      onConfirm={() => { setAsking(null); purgePlannerDraftsOf(asking.person); forgetRecordedWork(); asking.signOut(); }} />,
     document.body,
   );
   return { askFirst, question };
