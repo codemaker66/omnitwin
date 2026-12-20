@@ -460,6 +460,8 @@ describe("the keyboard and the closing question while the notice stands (T-935)"
     press("Save");
     const notice = await findNotice();
     press("Show all of Special instructions");
+    const reading = document.activeElement;
+    expect(reading !== null && notice.contains(reading)).toBe(true);
 
     fireEvent.keyDown(notice, { key: "Escape" });
 
@@ -467,7 +469,8 @@ describe("the keyboard and the closing question while the notice stands (T-935)"
     expect(question.textContent).toContain("Close without saving?What you typed is not saved. Keep editing to choose between yours and what is saved now.");
     expect(within(footer()).getAllByRole("button").map((one) => one.textContent)).toEqual(["Keep editing", "Discard changes"]);
     press("Keep editing");
-    expect(document.activeElement).toBe(queryNotice());
+    // Back on the whole value the person was reading, still shown whole.
+    expect(document.activeElement).toBe(reading);
     expect(queryNotice()?.textContent).toContain("Last words.");
     expect(onClose).not.toHaveBeenCalled();
 
