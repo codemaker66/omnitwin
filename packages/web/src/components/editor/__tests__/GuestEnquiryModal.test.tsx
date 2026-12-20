@@ -22,6 +22,7 @@ vi.mock("../EditorBridge.js", async (importOriginal) => ({
 }));
 
 const { GuestEnquiryModal } = await import("../GuestEnquiryModal.js");
+import { ApiError } from "../../../api/client.js";
 import { pressEnterIn } from "../../../test/implicit-submit.js";
 import { expectOutOfReach, hiddenTrapIn } from "../../../test/enquiry-trap.js";
 import { useEditorStore } from "../../../stores/editor-store.js";
@@ -711,10 +712,10 @@ describe("GuestEnquiryModal keeps the guest's work", () => {
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(onSubmitted).not.toHaveBeenCalled();
 
-    mocks.submit.mockRejectedValueOnce(new Error("The events team could not be reached"));
+    mocks.submit.mockRejectedValueOnce(new ApiError(429, "Too many enquiries. Try again in an hour.", "RATE_LIMITED"));
     fireEvent.change(screen.getByLabelText(/email/iu), { target: { value: "guest@example.test" } });
     fireEvent.click(screen.getByRole("button", { name: "Send to Events Team" }));
-    expect((await screen.findByRole("alert")).textContent).toBe("The events team could not be reached");
+    expect((await screen.findByRole("alert")).textContent).toBe("Too many enquiries. Try again in an hour.");
     expect(onSubmitted).not.toHaveBeenCalled();
 
     mocks.submit.mockResolvedValueOnce({});
@@ -931,10 +932,10 @@ describe("GuestEnquiryModal's Send while the enquiry is on its way", () => {
     expect(sendingAnnouncements()).toHaveLength(0);
   });
 
-  it("leaves no working state when the send fails, and Send is ready again", async () => {
+  it("leaves no working state when the venue refuses the send, and Send is ready again", async () => {
     const { settle } = await sendHeld();
-    settle.reject(new Error("The events team could not be reached"));
-    expect((await screen.findByRole("alert")).textContent).toBe("The events team could not be reached");
+    settle.reject(new ApiError(429, "Too many enquiries. Try again in an hour.", "RATE_LIMITED"));
+    expect((await screen.findByRole("alert")).textContent).toBe("Too many enquiries. Try again in an hour.");
     const button = screen.getByRole("button", { name: "Send to Events Team" });
     expect(button.getAttribute("aria-busy")).not.toBe("true");
     expect(document.querySelector('[data-activity-indicator="particles"]')).toBeNull();

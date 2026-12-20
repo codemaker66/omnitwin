@@ -7,7 +7,7 @@
           "tests": "new.txt",
           "pkg": "web",
           "old": {
-            "commit": "c5794143a110bfb3ccee8bed64f68f1dbac53f22",
+            "commit": "e8c6dd0034667c223b6c082529c3b3bff99a0986",
             "paths": [
               "packages/web/src/components/editor/GuestEnquiryModal.tsx"
             ]
@@ -32,7 +32,10 @@
           "count-read-by-its-first-digits",
           "count-past-the-limit-sent",
           "receipt-prints-the-live-field",
-          "fields-free-while-sending"
+          "fields-free-while-sending",
+          "contact-kept-for-every-plan",
+          "no-time-limit",
+          "late-answer-dropped"
         ]
       }
     },
@@ -49,10 +52,13 @@
         "against": "new.txt",
         "pkg": "web",
         "names": [
-          "contact-kept-for-every-plan",
-          "no-time-limit",
-          "late-answer-dropped",
-          "silent-after-the-limit"
+          "silent-after-the-limit",
+          "dropped-connection-read-as-a-refusal",
+          "first-send-forgotten-on-opening",
+          "send-button-reads-as-a-first-send",
+          "sent-screen-reads-the-room-now",
+          "type-not-filled-from-the-planner",
+          "closes-while-sending"
         ]
       }
     },
@@ -73,11 +79,15 @@
         "against": "new.txt",
         "pkg": "web",
         "names": [
-          "dropped-connection-read-as-a-refusal",
-          "first-send-forgotten-on-opening",
-          "send-button-reads-as-a-first-send",
-          "sent-screen-reads-the-room-now",
-          "type-not-filled-from-the-planner"
+          "small-words-faint-again",
+          "no-word-on-changing-it",
+          "who-is-emailed-unsaid",
+          "send-scrolls-away",
+          "unlisted-error-read-as-a-refusal",
+          "late-refusal-not-told-to-the-open-form",
+          "late-refusal-forgotten-while-put-away",
+          "no-number-to-ring",
+          "earlier-contact-key-kept"
         ]
       }
     },
@@ -95,11 +105,13 @@
         "against": "new.txt",
         "pkg": "web",
         "names": [
-          "closes-while-sending",
-          "small-words-faint-again",
-          "no-word-on-changing-it",
-          "who-is-emailed-unsaid",
-          "send-scrolls-away"
+          "guest-sentence-left-out-of-view",
+          "guest-sentence-said-twice",
+          "guest-sentence-unsaid-when-focus-stays",
+          "outcome-said-twice",
+          "outcome-unsaid-when-focus-stays",
+          "notice-unheard-as-the-form-opens",
+          "send-undescribed-by-the-notice"
         ]
       }
     }

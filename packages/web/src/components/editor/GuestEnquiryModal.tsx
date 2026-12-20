@@ -1,6 +1,6 @@
-import { useState, useCallback, useEffect, useMemo, useRef } from "react";
+import { Fragment, useState, useCallback, useEffect, useMemo, useRef } from "react";
 import { X } from "lucide-react";
-import { GUEST_ENQUIRY_LATEST_EVENT_DATE, GUEST_ENQUIRY_LIMITS } from "@omnitwin/types";
+import { GUEST_ENQUIRY_LATEST_EVENT_DATE, GUEST_ENQUIRY_LIMITS, TRADES_HALL_PUBLIC_PROFILE } from "@omnitwin/types";
 import { ActivityIndicator } from "../shared/Activity.js";
 import { EnquiryTrapField, useEnquiryTrap } from "../shared/EnquiryTrap.js";
 import { ApiError } from "../../api/client.js";
@@ -9,6 +9,7 @@ import { usePlacementStore } from "../../stores/placement-store.js";
 import { useEditorStore } from "../../stores/editor-store.js";
 import { usePlannerVenueIdentity } from "../../hooks/use-planner-venue-identity.js";
 import { usePlannerTruth } from "../../hooks/use-planner-truth.js";
+import { useTradesHallVenueStatus } from "../../hooks/use-trades-hall-venue.js";
 import { useVisitorPlanLinks } from "../../hooks/use-visitor-plan-links.js";
 import { CATALOGUE_ITEMS } from "../../lib/catalogue.js";
 import { useEventKindQuestion } from "../../lib/event-kind-record.js";
@@ -91,6 +92,16 @@ if (typeof document !== "undefined" && document.getElementById(STYLE_ID) === nul
       box-shadow: 0 0 0 3px rgba(201, 138, 91,0.08);
     }
     .omni-enq-input:hover:not(:focus, :disabled) { border-color: rgba(255,255,255,0.18); }
+    /* A field Send held: its edge says so too, beside the sentence that says why. */
+    .omni-enq-input[aria-invalid="true"] { border-color: rgba(248,113,113,0.45); }
+    /* An address is drawn exactly as typed: Inter's alternates draw a digit, x and a digit as a times sign. */
+    .omni-enq-exact { font-feature-settings: "calt" 0; }
+    /* The venue's number, inside a sentence: the padding makes it a 44 px target without moving the lines. */
+    .omni-enq-phone {
+      display: inline-block; padding: 13px 4px; margin: -13px -4px; border-radius: 8px;
+      color: ${GOLD_LIGHT}; text-decoration: underline; text-underline-offset: 2px; white-space: nowrap;
+    }
+    .omni-enq-phone:focus-visible { outline: 2px solid ${GOLD_LIGHT}; outline-offset: -6px; }
     /* Held while the enquiry is on its way: what was typed stays readable (a phone's own style fades it). */
     .omni-enq-input:disabled { opacity: 1; color: rgba(255,255,255,0.72); -webkit-text-fill-color: rgba(255,255,255,0.72); cursor: default; }
     .omni-enq-select { cursor: pointer; appearance: none;
@@ -165,6 +176,8 @@ const EMPTY_DRAFT: EnquiryDraft = { email: "", phone: "", name: "", eventDate: "
 const DRAFT_KEY_PREFIX = "venviewer.enquiry-draft.";
 const CONTACT_KEY_PREFIX = "venviewer.enquiry-contact.";
 const SENDS_KEY_PREFIX = "venviewer.enquiry-sends.";
+/** Where an earlier build kept the last sender's details for every plan in the tab. Nothing reads it now. */
+const LEGACY_CONTACT_KEY = "venviewer.enquiry-contact";
 
 function storedText(key: string): string | null {
   try {
@@ -206,6 +219,7 @@ function storeJson(key: string, value: object | null): void {
 
 /** The draft for this plan, over the contact details of its last send. */
 function initialDraft(configId: string): EnquiryDraft {
+  storeJson(LEGACY_CONTACT_KEY, null);
   const contact = readStored(CONTACT_KEY_PREFIX + configId);
   return { ...EMPTY_DRAFT, email: contact.email ?? "", phone: contact.phone ?? "", name: contact.name ?? "", ...readStored(DRAFT_KEY_PREFIX + configId) };
 }
@@ -236,29 +250,66 @@ interface PlanSends {
   readonly unanswered: number;
   /** The address given with an enquiry that arrived while the form was put away, until another is sent. */
   readonly arrivedFor: string | null;
+  /** Why the venue refused a Send while the form was put away, until another is sent. */
+  readonly refusedWith: string | null;
 }
 
 function readSends(configId: string): PlanSends {
-  const { unanswered, arrivedFor } = storedFields(SENDS_KEY_PREFIX + configId);
+  const { unanswered, arrivedFor, refusedWith } = storedFields(SENDS_KEY_PREFIX + configId);
   return {
     unanswered: typeof unanswered === "number" ? unanswered : 0,
     arrivedFor: typeof arrivedFor === "string" ? arrivedFor : null,
+    refusedWith: typeof refusedWith === "string" ? refusedWith : null,
   };
 }
 
-/** The forms open now. An answer can outlive the form that asked for it, so it goes to whichever form is open on that plan. */
-const openForms = new Set<{ readonly configId: string; readonly show: (sent: SentEnquiry) => void }>();
+function writeSends(configId: string, sends: PlanSends): void {
+  const nothing = sends.unanswered === 0 && sends.arrivedFor === null && sends.refusedWith === null;
+  storeJson(SENDS_KEY_PREFIX + configId, nothing ? null : sends);
+}
+
+/** A form open now. An answer can outlive the form that asked for it, so it goes to whichever form is open on that plan. */
+interface OpenForm {
+  readonly configId: string;
+  /** An enquiry from this plan arrived. */
+  readonly show: (sent: SentEnquiry) => void;
+  /** A Send from this plan was refused, for this reason, so it never reached the venue. */
+  readonly refuse: (reason: string) => void;
+}
+const openForms = new Set<OpenForm>();
 
 /** An enquiry has arrived: the form open on its plan shows it, or the next one to open says so. */
 function tellArrived(configId: string, sent: SentEnquiry): void {
   const open = [...openForms].filter((form) => form.configId === configId);
-  storeJson(SENDS_KEY_PREFIX + configId, open.length > 0 ? null : { arrivedFor: sent.email });
+  writeSends(configId, { unanswered: 0, arrivedFor: open.length > 0 ? null : sent.email, refusedWith: null });
   for (const form of open) form.show(sent);
 }
 
-/** Whether a Send that failed may have reached the venue all the same: it got no answer, or one that says nothing of the enquiry. */
-function mayHaveArrived(error: unknown): boolean {
-  return error instanceof SyntaxError || (error instanceof ApiError && (error.status === 0 || error.status >= 500));
+/**
+ * A Send was refused, so it never reached the venue, and one fewer may have
+ * arrived. Every form open on its plan says why, except the one that sent it,
+ * which says so beside its own Send; with none open, the next one to open does.
+ */
+function tellRefused(configId: string, reason: string, sender: OpenForm | null): void {
+  const sends = readSends(configId);
+  const open = [...openForms].filter((form) => form.configId === configId);
+  writeSends(configId, { ...sends, unanswered: Math.max(0, sends.unanswered - 1), refusedWith: open.length > 0 ? sends.refusedWith : reason });
+  for (const form of open) if (form !== sender) form.refuse(reason);
+}
+
+/**
+ * The venue's reason, when it refused a Send: an answer in the 400s, which the
+ * API gives before it stores anything. Anything else may have reached the
+ * venue all the same, and is not a refusal: no answer, an answer cut off part
+ * way, or one that says nothing of the enquiry.
+ */
+function refusalOf(error: unknown): string | null {
+  return error instanceof ApiError && error.status >= 400 && error.status < 500 ? error.message : null;
+}
+
+/** What a form says of a refusal that came for a Send made before it was opened. */
+function refusedBefore(reason: string): string {
+  return `The layout you sent before did not reach the venue: ${reason}`;
 }
 
 // ---------------------------------------------------------------------------
@@ -315,7 +366,24 @@ const SIDE = "clamp(20px, 5vw, 36px)";
 
 /** What is said of a Send with no answer. Pressing again can send a second enquiry, so it says that too. */
 const UNANSWERED_WORDS = "We have not heard back, so your layout may or may not have arrived. Nothing you typed is lost. "
-  + "Check your connection and send it again, and the team may then get it twice. Or ring the venue.";
+  + "Check your connection and send it again, and the team may then get it twice. Or ring the venue";
+
+/** The venue's telephone as it publishes it, and the same number to dial. */
+interface VenuePhone {
+  readonly shown: string;
+  readonly dial: string;
+}
+
+/** The words for a Send with no answer, with the venue's number where it publishes one. */
+function Unanswered({ phone }: { readonly phone: VenuePhone | null }): React.ReactElement {
+  return (
+    <>
+      {UNANSWERED_WORDS}
+      {phone !== null && <>{" on "}<a href={phone.dial} className="omni-enq-phone">{phone.shown}</a></>}
+      {"."}
+    </>
+  );
+}
 
 /**
  * The sent screen's view-only links, by the part the Share lens and the
@@ -365,8 +433,11 @@ export function GuestEnquiryModal({ configId, onClose, onSubmitted }: GuestEnqui
   /** The venue's refusal of the last Send, in the API's words. */
   const [refusal, setRefusal] = useState<string | null>(null);
   const [unanswered, setUnanswered] = useState(opened.unanswered);
-  /** Counts the Sends from this form that ended without the sent screen: what became of each is said beside Send. */
+  /** Counts what became of Sends without the sent screen: each is said beside Send. */
   const [outcomes, setOutcomes] = useState(0);
+  /** Whether what a Send came to takes the focus: only when holding the fields dropped it. Focus then reads the words;
+   *  otherwise they are an alert. Either way they are said once. */
+  const [outcomeTakesFocus, setOutcomeTakesFocus] = useState(false);
   const latestSendRef = useRef(0);
   const [emailTouched, setEmailTouched] = useState(false);
   /** Counts Sends; the alert below is a new one each Send (review of #405, F1). */
@@ -381,6 +452,10 @@ export function GuestEnquiryModal({ configId, onClose, onSubmitted }: GuestEnqui
   /** The same two counts for the guest count's sentence. */
   const [guestsChecked, setGuestsChecked] = useState(false);
   const [guestHolds, setGuestHolds] = useState(0);
+  /** Whether the guest count's sentence is an alert: when Send was pressed from the field itself, focus stays where it
+   *  is and its description is not read again. Otherwise moving focus to the field reads it. */
+  const [guestAlert, setGuestAlert] = useState(false);
+  const guestsProblemRef = useRef<HTMLParagraphElement>(null);
   // A view-only link, never the planner address (planner-qol E-10): /plan/<id>
   // is an anonymous plan's edit capability, so whoever was sent it could
   // change the layout the venue is reading.
@@ -392,6 +467,19 @@ export function GuestEnquiryModal({ configId, onClose, onSubmitted }: GuestEnqui
   const outcomeRef = useRef<HTMLDivElement>(null);
   const successHeadingRef = useRef<HTMLHeadingElement>(null);
   const trapRef = useFocusTrap<HTMLDivElement>();
+  const thisForm = useRef<OpenForm | null>(null);
+  // The venue's own telephone, where it publishes one, for the person told
+  // that a Send may not have arrived.
+  const tradesHall = useTradesHallVenueStatus(venueId) === "trades-hall";
+  const venuePhone: VenuePhone | null = tradesHall
+    ? { shown: TRADES_HALL_PUBLIC_PROFILE.telephone, dial: `tel:${TRADES_HALL_PUBLIC_PROFILE.telephone.replace(/[^\d+]/gu, "")}` }
+    : null;
+
+  /** Says what a Send came to, beside Send. */
+  const tellOutcome = useCallback((): void => {
+    setOutcomeTakesFocus(trapRef.current?.contains(document.activeElement) !== true);
+    setOutcomes((count) => count + 1);
+  }, [trapRef]);
 
   // Every keystroke is kept for this plan until the enquiry is sent.
   useEffect(() => {
@@ -400,12 +488,21 @@ export function GuestEnquiryModal({ configId, onClose, onSubmitted }: GuestEnqui
   }, [configId, submitted, email, phone, name, eventDate, chosenType, guestCount, message]);
 
   // An answer can come after the form that asked for it was put away and
-  // opened again (tellArrived).
+  // opened again (tellArrived, tellRefused).
   useEffect(() => {
-    const form = { configId, show: setSent };
+    const form: OpenForm = {
+      configId,
+      show: setSent,
+      refuse: (reason) => {
+        setUnanswered((count) => Math.max(0, count - 1));
+        setRefusal(refusedBefore(reason));
+        tellOutcome();
+      },
+    };
     openForms.add(form);
+    thisForm.current = form;
     return () => { openForms.delete(form); };
-  }, [configId]);
+  }, [configId, tellOutcome]);
 
   // Sent: the reader is taken to the answer (planner-qol E-X6), which the
   // status region below also announces.
@@ -417,18 +514,22 @@ export function GuestEnquiryModal({ configId, onClose, onSubmitted }: GuestEnqui
   // control, which is Close.
   useEffect(() => { emailRef.current?.focus(); }, []);
 
+  // A held count: focus goes to the field, and the sentence under it is
+  // brought into view, which on a short window sits below what scrolls.
   useEffect(() => {
-    if (guestHolds > 0) guestsRef.current?.focus();
+    if (guestHolds === 0) return;
+    guestsRef.current?.focus();
+    guestsProblemRef.current?.scrollIntoView({ block: "nearest" });
   }, [guestHolds]);
 
   // Holding the fields while the enquiry is on its way drops the focus. What
   // became of it is brought into view, and takes the focus unless the person
-  // has put it somewhere since.
+  // had put it somewhere since.
   useEffect(() => {
     if (outcomes === 0) return;
     outcomeRef.current?.scrollIntoView({ block: "nearest" });
-    if (trapRef.current?.contains(document.activeElement) !== true) outcomeRef.current?.focus({ preventScroll: true });
-  }, [outcomes, trapRef]);
+    if (outcomeTakesFocus) outcomeRef.current?.focus({ preventScroll: true });
+  }, [outcomes, outcomeTakesFocus]);
 
   // A held message: focus goes to it once its sentence is drawn beside it,
   // and the sentence is brought into view with it (review of #405, Q1).
@@ -469,12 +570,6 @@ export function GuestEnquiryModal({ configId, onClose, onSubmitted }: GuestEnqui
   const planned = useEventKindQuestion((state) => state.configId === configId ? state.answer : undefined);
   const eventType = chosenType ?? (planned === "wedding" || planned === "corporate" ? planned : "");
 
-  const countUnanswered = (by: 1 | -1): void => {
-    const now = Math.max(0, readSends(configId).unanswered + by);
-    storeJson(SENDS_KEY_PREFIX + configId, now === 0 ? null : { unanswered: now });
-    setUnanswered((count) => Math.max(0, count + by));
-  };
-
   /** Posts the enquiry. The form is held until the answer, or for ANSWER_LIMIT_MS; the answer is shown whenever it comes. */
   const send = async (): Promise<void> => {
     latestSendRef.current += 1;
@@ -487,11 +582,13 @@ export function GuestEnquiryModal({ configId, onClose, onSubmitted }: GuestEnqui
       held.now = false;
       if (latestSendRef.current !== thisSend) return;
       setIsSubmitting(false);
-      setOutcomes((count) => count + 1);
+      tellOutcome();
     };
     setIsSubmitting(true);
-    // Before the answer: a page reloaded now knows no more than that it may have arrived.
-    countUnanswered(1);
+    // Before the answer: a page reloaded now knows no more than that it may
+    // have arrived. What was known of earlier Sends is said no more.
+    writeSends(configId, { unanswered: readSends(configId).unanswered + 1, arrivedFor: null, refusedWith: null });
+    setUnanswered((count) => count + 1);
     const limit = setTimeout(stopWaiting, ANSWER_LIMIT_MS);
     try {
       await submitGuestEnquiry({
@@ -507,13 +604,17 @@ export function GuestEnquiryModal({ configId, onClose, onSubmitted }: GuestEnqui
       });
     } catch (err) {
       clearTimeout(limit);
-      if (mayHaveArrived(err)) {
-        // Nothing new once the form has stopped waiting: it has said so.
+      const reason = refusalOf(err);
+      if (reason === null) {
+        // It may have arrived. Nothing new once the form has stopped waiting: it has said so.
         if (held.now) stopWaiting();
         return;
       }
-      countUnanswered(-1);
-      if (latestSendRef.current === thisSend) setRefusal(err instanceof Error ? err.message : "Something went wrong — please try again");
+      // Refused: told to the form open on this plan now, which may be another
+      // one, or kept for the next to open.
+      tellRefused(configId, reason, thisForm.current);
+      setUnanswered((count) => Math.max(0, count - 1));
+      if (latestSendRef.current === thisSend) setRefusal(reason);
       stopWaiting();
       return;
     }
@@ -543,6 +644,7 @@ export function GuestEnquiryModal({ configId, onClose, onSubmitted }: GuestEnqui
     // never sent as whatever number it starts with.
     if (guests.problem !== null) {
       setGuestsChecked(true);
+      setGuestAlert(document.activeElement === guestsRef.current);
       setGuestHolds((count) => count + 1);
       return;
     }
@@ -616,7 +718,7 @@ export function GuestEnquiryModal({ configId, onClose, onSubmitted }: GuestEnqui
             <p style={{ fontSize: 14, color: QUIET, lineHeight: 1.6, margin: "0 0 4px" }}>
               {venueName === null ? "The venue's events team will reply to" : `${venueName} will reply to`}
             </p>
-            <p style={{ fontSize: 15, fontWeight: 600, color: GOLD, margin: "0 0 16px", overflowWrap: "anywhere" }}>
+            <p className="omni-enq-exact" style={{ fontSize: 15, fontWeight: 600, color: GOLD, margin: "0 0 16px", overflowWrap: "anywhere" }}>
               {sent.email}
             </p>
 
@@ -667,9 +769,18 @@ export function GuestEnquiryModal({ configId, onClose, onSubmitted }: GuestEnqui
   // -----------------------------------------------------------------------
 
   /** What this plan's earlier Sends came to, known before this form was opened. */
-  const before = opened.arrivedFor !== null
-    ? `The enquiry you sent before has arrived, and ${venueName ?? "the venue's events team"} will reply to ${opened.arrivedFor}. Sending now sends another.`
-    : opened.unanswered > 0 ? UNANSWERED_WORDS : null;
+  const before: { readonly key: string; readonly words: React.ReactNode }[] = [];
+  if (opened.refusedWith !== null) before.push({ key: "refused", words: refusedBefore(opened.refusedWith) });
+  if (opened.arrivedFor !== null) {
+    before.push({ key: "arrived", words: `The enquiry you sent before has arrived, and ${venueName ?? "the venue's events team"} will reply to ${opened.arrivedFor}. Sending now sends another.` });
+  }
+  if (opened.unanswered > 0) before.push({ key: "unanswered", words: <Unanswered phone={venuePhone} /> });
+  const beforeShown = before.length > 0 && outcomes === 0;
+  const cameShown = outcomes > 0 && !isSubmitting && (refusal !== null || unanswered > 0);
+  const cameIds = [refusal !== null ? "enquiry-refusal" : "", unanswered > 0 ? "enquiry-unanswered-words" : ""].filter((id) => id !== "").join(" ");
+  // Send is described by whatever says a Send may already have gone, so a
+  // person who reaches it by keyboard hears that before pressing it.
+  const sendWarnings = [beforeShown ? "enquiry-before" : "", cameShown ? cameIds : ""].filter((ids) => ids !== "").join(" ");
 
   return (
     <div
@@ -678,6 +789,7 @@ export function GuestEnquiryModal({ configId, onClose, onSubmitted }: GuestEnqui
       role="dialog"
       aria-modal="true"
       aria-labelledby="enquiry-form-title"
+      aria-describedby={beforeShown ? "enquiry-before" : undefined}
       tabIndex={-1}
     >
       <div
@@ -743,8 +855,14 @@ export function GuestEnquiryModal({ configId, onClose, onSubmitted }: GuestEnqui
               {layoutSummary}
             </div>
 
-            {/* Above the fields, where it is read before Send or Enter can be pressed. */}
-            {before !== null && outcomes === 0 && <p style={NOTICE} data-testid="enquiry-before">{before}</p>}
+            {/* Above the fields, where it is read before Send or Enter can be
+                pressed. It describes the dialog, so it is heard as the form
+                opens, and Send, so it is heard there too. */}
+            {beforeShown && (
+              <p id="enquiry-before" style={NOTICE} data-testid="enquiry-before">
+                {before.map((part, index) => <Fragment key={part.key}>{index > 0 ? " " : null}{part.words}</Fragment>)}
+              </p>
+            )}
 
             {/* What Send found, spoken even when focus does not move (Enter in
                 the email field). A new alert each Send, so the same problem
@@ -769,7 +887,7 @@ export function GuestEnquiryModal({ configId, onClose, onSubmitted }: GuestEnqui
                   ref={emailRef}
                   id="ge-email"
                   type="email"
-                  className="omni-enq-input"
+                  className="omni-enq-input omni-enq-exact"
                   value={email}
                   onChange={(e) => { setEmail(e.target.value); if (!emailTouched) setEmailTouched(true); }}
                   onBlur={() => { setEmailTouched(true); }}
@@ -871,10 +989,13 @@ export function GuestEnquiryModal({ configId, onClose, onSubmitted }: GuestEnqui
                     onChange={(e) => { setGuestCount(e.target.value); setGuestHolds(0); }}
                     placeholder="e.g. 120"
                   />
-                  {/* Beside the field: an alert at each Send that holds it, a plain line once the guest edits. */}
+                  {/* Beside the field, and its description: focus on the field
+                      reads it at each Send that holds it. An alert only when
+                      focus was in the field already; a plain line once the
+                      guest edits. */}
                   {guestsProblem !== null && (
-                    <p key={guestHolds} id="ge-guests-problem" role={guestHolds > 0 ? "alert" : undefined}
-                      style={{ fontSize: 13, color: "#f87171", lineHeight: 1.4, margin: "6px 0 0" }}>
+                    <p key={guestHolds} ref={guestsProblemRef} id="ge-guests-problem" role={guestHolds > 0 && guestAlert ? "alert" : undefined}
+                      style={{ fontSize: 13, color: "#f87171", lineHeight: 1.4, margin: "6px 0 0", scrollMarginBottom: 12 }}>
                       {guestsProblem}
                     </p>
                   )}
@@ -966,11 +1087,24 @@ export function GuestEnquiryModal({ configId, onClose, onSubmitted }: GuestEnqui
 
             <EnquiryTrapField inputRef={hiddenFieldRef} />
 
-            {/* What became of the last Send, just above the button that was pressed. */}
-            {outcomes > 0 && !isSubmitting && (refusal !== null || unanswered > 0) && (
-              <div key={outcomes} ref={outcomeRef} role="alert" tabIndex={-1} style={{ outline: "none", marginBottom: 14, scrollMarginBottom: 14 }}>
-                {refusal !== null && <p style={{ ...PROBLEM, margin: 0 }}>{refusal}</p>}
-                {unanswered > 0 && <p style={{ ...NOTICE, margin: refusal === null ? 0 : "8px 0 0" }} data-testid="enquiry-unanswered">{UNANSWERED_WORDS}</p>}
+            {/* What became of the last Send, just above the button that was
+                pressed. Said once: by focus, named by its words, when it takes
+                the focus; as an alert when focus stays where the person put it. */}
+            {cameShown && (
+              <div
+                key={outcomes}
+                ref={outcomeRef}
+                role={outcomeTakesFocus ? "group" : "alert"}
+                aria-labelledby={outcomeTakesFocus ? cameIds : undefined}
+                tabIndex={-1}
+                style={{ outline: "none", marginBottom: 14, scrollMarginBottom: 14 }}
+              >
+                {refusal !== null && <p id="enquiry-refusal" style={{ ...PROBLEM, margin: 0 }}>{refusal}</p>}
+                {unanswered > 0 && (
+                  <p id="enquiry-unanswered-words" style={{ ...NOTICE, margin: refusal === null ? 0 : "8px 0 0" }} data-testid="enquiry-unanswered">
+                    <Unanswered phone={venuePhone} />
+                  </p>
+                )}
               </div>
             )}
           </div>
@@ -1001,6 +1135,7 @@ export function GuestEnquiryModal({ configId, onClose, onSubmitted }: GuestEnqui
                 if (dateRef.current !== null) dateRef.current.min = guestToday();
               }}
               aria-busy={isSubmitting}
+              aria-describedby={sendWarnings === "" ? undefined : sendWarnings}
               style={{
                 width: "100%", padding: "14px 20px", fontSize: 15, fontWeight: 700,
                 display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 8,

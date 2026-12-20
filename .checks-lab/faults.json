@@ -11,8 +11,8 @@
   },
   "receipt-prints-the-live-field": {
     "file": "packages/web/src/components/editor/GuestEnquiryModal.tsx",
-    "from": "const form = { configId, show: setSent };",
-    "to": "const form = { configId, show: (one: SentEnquiry) => { setSent({ ...one, email: emailRef.current?.value ?? one.email }); } };"
+    "from": "      show: setSent,",
+    "to": "      show: (one: SentEnquiry) => { setSent({ ...one, email: emailRef.current?.value ?? one.email }); },"
   },
   "fields-free-while-sending": {
     "file": "packages/web/src/components/editor/GuestEnquiryModal.tsx",
@@ -36,18 +36,18 @@
   },
   "silent-after-the-limit": {
     "file": "packages/web/src/components/editor/GuestEnquiryModal.tsx",
-    "from": "{unanswered > 0 && <p style={{ ...NOTICE,",
-    "to": "{unanswered < 0 && <p style={{ ...NOTICE,"
+    "from": "const cameShown = outcomes > 0 && !isSubmitting && (refusal !== null || unanswered > 0);",
+    "to": "const cameShown = outcomes > 0 && !isSubmitting && refusal !== null;"
   },
   "dropped-connection-read-as-a-refusal": {
     "file": "packages/web/src/components/editor/GuestEnquiryModal.tsx",
-    "from": "return error instanceof SyntaxError || (error instanceof ApiError && (error.status === 0 || error.status >= 500));",
-    "to": "return error instanceof SyntaxError && error instanceof ApiError;"
+    "from": "return error instanceof ApiError && error.status >= 400 && error.status < 500 ? error.message : null;",
+    "to": "return error instanceof ApiError && (error.status === 0 || (error.status >= 400 && error.status < 500)) ? error.message : null;"
   },
   "first-send-forgotten-on-opening": {
     "file": "packages/web/src/components/editor/GuestEnquiryModal.tsx",
-    "from": "{before !== null && outcomes === 0 &&",
-    "to": "{before === \"never\" && outcomes === 0 &&"
+    "from": "const beforeShown = before.length > 0 && outcomes === 0;",
+    "to": "const beforeShown = before.length < 0 && outcomes === 0;"
   },
   "send-button-reads-as-a-first-send": {
     "file": "packages/web/src/components/editor/GuestEnquiryModal.tsx",
@@ -88,5 +88,65 @@
     "file": "packages/web/src/components/editor/GuestEnquiryModal.tsx",
     "from": "<div style={{ flex: \"none\", padding: `12px ${SIDE} 22px`, borderTop:",
     "to": "<div style={{ flex: \"none\", overflowY: \"auto\", padding: `12px ${SIDE} 22px`, borderTop:"
+  },
+  "unlisted-error-read-as-a-refusal": {
+    "file": "packages/web/src/components/editor/GuestEnquiryModal.tsx",
+    "from": "return error instanceof ApiError && error.status >= 400 && error.status < 500 ? error.message : null;",
+    "to": "return error instanceof ApiError ? (error.status >= 400 && error.status < 500 ? error.message : null) : error instanceof Error && !(error instanceof SyntaxError) ? error.message : null;"
+  },
+  "late-refusal-not-told-to-the-open-form": {
+    "file": "packages/web/src/components/editor/GuestEnquiryModal.tsx",
+    "from": "for (const form of open) if (form !== sender) form.refuse(reason);",
+    "to": "for (const form of open) if (form === sender) continue;"
+  },
+  "late-refusal-forgotten-while-put-away": {
+    "file": "packages/web/src/components/editor/GuestEnquiryModal.tsx",
+    "from": "refusedWith: open.length > 0 ? sends.refusedWith : reason });",
+    "to": "refusedWith: sends.refusedWith });"
+  },
+  "guest-sentence-left-out-of-view": {
+    "file": "packages/web/src/components/editor/GuestEnquiryModal.tsx",
+    "from": "guestsProblemRef.current?.scrollIntoView({ block: \"nearest\" });",
+    "to": "void guestsProblemRef;"
+  },
+  "guest-sentence-said-twice": {
+    "file": "packages/web/src/components/editor/GuestEnquiryModal.tsx",
+    "from": "role={guestHolds > 0 && guestAlert ? \"alert\" : undefined}",
+    "to": "role={guestHolds > 0 ? \"alert\" : undefined}"
+  },
+  "guest-sentence-unsaid-when-focus-stays": {
+    "file": "packages/web/src/components/editor/GuestEnquiryModal.tsx",
+    "from": "setGuestAlert(document.activeElement === guestsRef.current);",
+    "to": "setGuestAlert(false);"
+  },
+  "outcome-said-twice": {
+    "file": "packages/web/src/components/editor/GuestEnquiryModal.tsx",
+    "from": "role={outcomeTakesFocus ? \"group\" : \"alert\"}",
+    "to": "role=\"alert\""
+  },
+  "outcome-unsaid-when-focus-stays": {
+    "file": "packages/web/src/components/editor/GuestEnquiryModal.tsx",
+    "from": "role={outcomeTakesFocus ? \"group\" : \"alert\"}",
+    "to": "role=\"group\""
+  },
+  "notice-unheard-as-the-form-opens": {
+    "file": "packages/web/src/components/editor/GuestEnquiryModal.tsx",
+    "from": "aria-describedby={beforeShown ? \"enquiry-before\" : undefined}",
+    "to": "aria-describedby={undefined}"
+  },
+  "send-undescribed-by-the-notice": {
+    "file": "packages/web/src/components/editor/GuestEnquiryModal.tsx",
+    "from": "aria-describedby={sendWarnings === \"\" ? undefined : sendWarnings}",
+    "to": "aria-describedby={undefined}"
+  },
+  "no-number-to-ring": {
+    "file": "packages/web/src/components/editor/GuestEnquiryModal.tsx",
+    "from": "{phone !== null && <>{\" on \"}",
+    "to": "{phone !== null && false && <>{\" on \"}"
+  },
+  "earlier-contact-key-kept": {
+    "file": "packages/web/src/components/editor/GuestEnquiryModal.tsx",
+    "from": "storeJson(LEGACY_CONTACT_KEY, null);",
+    "to": "void LEGACY_CONTACT_KEY;"
   }
 }

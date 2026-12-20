@@ -54,8 +54,8 @@
 ## Checked
 
 - On GitHub's hosted runners: 91 cases in the form's two test files; 40 of them fail on the code before this change
-  and all pass after it. Every test file that imports the form or a screen that opens it (36 files), lint, and the web
-  typecheck of `src` and `e2e` pass. The new cases ran ten times beside three busy processes without a failure.
+  and all pass after it. 36 more test files pass: those that import the form or a screen that opens it, and the
+  guards that read the whole web source. Lint and the web typecheck of `src` and `e2e` pass. The new cases ran ten times beside three busy processes without a failure.
   Eighteen planted faults (the count read by its first digits, the thank-you reading the live field, the fields free
   while sending, the contact kept for every plan, no time limit, a late answer dropped, silence after the limit, a
   dropped connection read as a refusal, Send able to scroll away, and others) were each caught.
@@ -66,6 +66,9 @@
 
 ## Open
 
+- On master since #665 the enquiry route answers a full database pool with 503 `DB_POOL_FULL` or `DB_UNREACHABLE`
+  before anything is stored. The form reads every 5xx as "may or may not have arrived": true, but more cautious than
+  it need be for those two codes.
 - The view-only link actions, shared with the Share lens, still offer "Try again" at the limit of five, and their
   sentences after an hourly limit mention a PDF this screen does not offer (sharing batch).
 - The browser suites (`e2e`) were typechecked, not run, on this branch; the pull request's own checks run them.
