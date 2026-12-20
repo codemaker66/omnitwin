@@ -102,6 +102,13 @@ export const OTHER_TAB = "This list was also changed in another tab. This tab's 
 export const REMOVED_ELSEWHERE =
   "This list is no longer kept in this browser. It was deleted in another tab, or this browser's stored data was cleared.";
 
+/**
+ * A save here found the list it held deleted in another tab, and a list started there since: that
+ * list was taken up in place of the deleted one, and the change this save carried was not kept.
+ */
+export const REPLACED_ELSEWHERE =
+  "This list was deleted in another tab, and the list started there since is shown here instead. Your last change here was not kept.";
+
 /** The list was deleted in this tab, and a list another tab stored afterwards has been taken up. */
 export const ADDED_AFTER_DELETE = "This list was changed in another tab after it was deleted here. It is kept in this browser again.";
 
@@ -171,6 +178,8 @@ export function noticeWords(notice: Exclude<KitNotice, null>): string {
       return OTHER_TAB;
     case "removed-elsewhere":
       return REMOVED_ELSEWHERE;
+    case "replaced-elsewhere":
+      return REPLACED_ELSEWHERE;
     case "added-after-delete":
       return ADDED_AFTER_DELETE;
     case "removed-by-rule":

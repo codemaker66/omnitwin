@@ -1,10 +1,12 @@
 import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
 import { memoryBackend, withBackend, type CacheBackend } from "../../lib/idb-cache.js";
-import { emptyGuestList, printedFromOlderCopy, type Guest, type GuestList } from "../../lib/guest-list/model.js";
+import { emptyGuestList, LIST_VERSION, printedFromOlderCopy, type Guest, type GuestList } from "../../lib/guest-list/model.js";
 import { markPrinted } from "../../lib/guest-list/paper.js";
 import {
   createGuestListStore,
+  createGuestPhotoStore,
   stampOf,
+  type Exclusive,
   type GuestListStore,
   type Opened,
   type Saved,
@@ -806,6 +808,8 @@ describe("guest list page state: a list the device could not read is never overw
       erase: () => Promise.resolve(),
       eraseUnreadable: () => Promise.resolve(),
       sweep: () => Promise.resolve([]),
+      adoptView: () => undefined,
+      forgetPortraits: () => Promise.resolve(),
     };
     await state().open(PLAN_A, noStorage, clock());
     expect(state().phase).toBe("ready");
@@ -1769,7 +1773,15 @@ describe("guest list page state: nothing rejects and no name escapes", () => {
   it("resolves every action when every store call rejects, and logs nothing", async () => {
     const reject = (): Promise<never> => Promise.reject(new Error(`refused ${CANARY}`));
     const save = (_list: GuestList, _loaded: Stamp | null): Promise<Saved> => reject();
-    const store: GuestListStore = { open: reject, save, erase: reject, eraseUnreadable: reject, sweep: reject };
+    const store: GuestListStore = {
+      open: reject,
+      save,
+      erase: reject,
+      eraseUnreadable: reject,
+      sweep: reject,
+      adoptView: () => { throw new Error(`refused ${CANARY}`); },
+      forgetPortraits: reject,
+    };
     const logs = [
       vi.spyOn(console, "log"),
       vi.spyOn(console, "warn"),
@@ -2963,7 +2975,7 @@ describe("guest list page state: a list kept by a later version of the kit", () 
   function keptByALaterKit(): { readonly storedAt: string; readonly value: Record<string, unknown> } {
     return {
       storedAt: "2026-11-14T09:00:00.000Z",
-      value: { ...emptyGuestList(PLAN_A, "2026-11-14T09:00:00.000Z"), version: 2, revision: 9, guests: [guest(1), guest(2)], courses: ["soup"] },
+      value: { ...emptyGuestList(PLAN_A, "2026-11-14T09:00:00.000Z"), version: LIST_VERSION + 1, revision: 9, guests: [guest(1), guest(2)], courses: ["soup"] },
     };
   }
 
@@ -4279,5 +4291,296 @@ describe("guest list page state: a press of the Print button", () => {
     expect(state().notice).toBeNull();
     const stored = await reopened(backend, PLAN_A);
     expect(stored.kind === "ready" ? stored.list.paperVersion : null).toBe(0);
+  });
+});
+
+describe("guest list page state: the view of where the list stands moves only with a list the page takes up", () => {
+  const PORTRAIT = { bytes: new Uint8Array([1, 2, 3]), contentType: "image/webp" } as const;
+
+  async function planRows(backend: CacheBackend): Promise<readonly string[]> {
+    return (await backend.list()).map((row) => row.key).filter((key) => key.startsWith(`${PLAN_A}:`));
+  }
+
+  /** A backend that passes everything to `inner`, but for what `over` gives. */
+  function through(inner: CacheBackend, over: Partial<CacheBackend>): CacheBackend {
+    return {
+      get: (key) => inner.get(key),
+      put: (key, value) => inner.put(key, value),
+      delete: (key) => inner.delete(key),
+      deleteIf: (key, matches) => inner.deleteIf(key, matches),
+      upsert: (key, compute) => inner.upsert(key, compute),
+      list: () => inner.list(),
+      deletePrefix: (prefix, mark) => inner.deletePrefix?.(prefix, mark) ?? Promise.resolve(),
+      putUnless: (key, value, guardKey, refuse) => inner.putUnless?.(key, value, guardKey, refuse) ?? Promise.resolve(false),
+      ...over,
+    };
+  }
+
+  it("a refresh given way to a change made while it read, after another tab's Delete, takes no view: the next portrait is refused, and nothing is stored", async () => {
+    const listBackend = memoryBackend();
+    const photoBackend = memoryBackend();
+    const photosB = createGuestPhotoStore(withBackend<unknown>(photoBackend));
+    // Tab B's next read of the list waits while the planner changes something on B's page.
+    const gate = deferred<undefined>();
+    let holding = false;
+    let held = false;
+    const tabB = createGuestListStore(withBackend<unknown>(through(listBackend, {
+      get: async (key) => {
+        if (holding) {
+          holding = false;
+          held = true;
+          await gate.promise;
+        }
+        return listBackend.get(key);
+      },
+    })), undefined, photosB);
+    const tabA = createGuestListStore(withBackend<unknown>(listBackend), undefined, createGuestPhotoStore(withBackend<unknown>(photoBackend)));
+    expect((await tabA.save({ ...emptyGuestList(PLAN_A, START), guests: [guest(1)] }, null)).kind).toBe("saved");
+    await state().open(PLAN_A, tabB, clock());
+    expect(state().phase).toBe("ready");
+    const before = photosB.viewOf(PLAN_A);
+    expect(before).toBeNull();
+
+    await tabA.erase(PLAN_A);
+    holding = true;
+    const refreshing = state().refresh();
+    await vi.waitFor(() => { expect(held).toBe(true); });
+    state().apply(titled("Changed while the device was read"));
+    gate.resolve(undefined);
+    await refreshing;
+
+    // The refresh gave way: the page still shows its list, and its view is still that list's.
+    expect(state().list?.title).toBe("Changed while the device was read");
+    expect(photosB.viewOf(PLAN_A)).toBe(before);
+    // A portrait begun now is for that list, which the Delete took: the store refuses it.
+    expect(await photosB.putForList(PLAN_A, uuid(91), PORTRAIT, photosB.viewOf(PLAN_A))).toBe("erased");
+    expect(await planRows(photoBackend)).toEqual([]);
+  });
+
+  it("a removal taken up removes the removed list's portraits from the device, not after a grace, one only its Undo names too", async () => {
+    // Another tab's Delete could leave no mark (storage full), so this tab is not refused; a portrait it
+    // puts on its list meanwhile goes as soon as its next save finds the list removed.
+    const listBackend = memoryBackend();
+    const photoBackend = memoryBackend();
+    const photosB = createGuestPhotoStore(withBackend<unknown>(photoBackend));
+    const tabB = createGuestListStore(withBackend<unknown>(listBackend), undefined, photosB);
+    const fullForMarks = through(photoBackend, {
+      deletePrefix: (prefix, mark) => (mark === undefined ? photoBackend.deletePrefix?.(prefix) ?? Promise.resolve() : Promise.reject(new Error("quota"))),
+    });
+    const tabA = createGuestListStore(withBackend<unknown>(listBackend), undefined, createGuestPhotoStore(withBackend<unknown>(fullForMarks)));
+    expect((await tabA.save({ ...emptyGuestList(PLAN_A, START), guests: [guest(1)] }, null)).kind).toBe("saved");
+    await state().open(PLAN_A, tabB, clock());
+
+    await tabA.erase(PLAN_A);
+    expect(await photosB.putForList(PLAN_A, uuid(92), PORTRAIT, photosB.viewOf(PLAN_A))).toBe("kept");
+    expect(await photosB.putForList(PLAN_A, uuid(93), PORTRAIT, photosB.viewOf(PLAN_A))).toBe("kept");
+    // The guest takes one portrait, then the other in its place: the first is named only by the page's Undo.
+    state().apply((list) => ({ ...list, guests: list.guests.map((one) => ({ ...one, photoId: uuid(93) })) }));
+    state().apply((list) => ({ ...list, guests: list.guests.map((one) => ({ ...one, photoId: uuid(92) })) }));
+    expect([...(await planRows(photoBackend))].sort()).toEqual([`${PLAN_A}:${uuid(92)}`, `${PLAN_A}:${uuid(93)}`]);
+    await state().flush();
+
+    expect(state().notice).toEqual({ kind: "removed-elsewhere" });
+    expect(state().list?.guests).toEqual([]);
+    await vi.waitFor(async () => { expect(await planRows(photoBackend)).toEqual([]); });
+  });
+
+  /**
+   * Tab B's lock as a phone gives it: a save asked for while the page is hidden waits (the browser
+   * dropped its request) until the page is shown again, and then runs holding the lock.
+   */
+  function heldWhileHidden(): { readonly lock: Exclusive; readonly hide: () => void; readonly show: () => void; readonly waiting: () => boolean } {
+    let shown: () => void = () => undefined;
+    const shownAgain = new Promise<void>((resolve) => { shown = resolve; });
+    let hidden = false;
+    let waits = false;
+    const lock: Exclusive = async (work) => {
+      if (hidden) {
+        waits = true;
+        await shownAgain;
+        hidden = false;
+        waits = false;
+      }
+      return { ran: true, value: await work(true) };
+    };
+    return { lock, hide: () => { hidden = true; }, show: () => { shown(); }, waiting: () => waits };
+  }
+
+  for (const markWritten of [true, false]) {
+    it(`a save held while the page was hidden, across another tab's Delete and that tab's new list, writes the deleted list nowhere (${markWritten ? "the Delete's mark written" : "storage full for the mark"})`, async () => {
+      const listBackend = memoryBackend();
+      const photoBackend = memoryBackend();
+      const photosB = createGuestPhotoStore(withBackend<unknown>(photoBackend));
+      const phone = heldWhileHidden();
+      const tabB = createGuestListStore(withBackend<unknown>(listBackend), phone.lock, photosB);
+      const photosA = markWritten ? photoBackend : through(photoBackend, {
+        deletePrefix: (prefix, mark) => (mark === undefined ? photoBackend.deletePrefix?.(prefix) ?? Promise.resolve() : Promise.reject(new Error("quota"))),
+      });
+      const tabA = createGuestListStore(withBackend<unknown>(listBackend), undefined, createGuestPhotoStore(withBackend<unknown>(photosA)));
+      expect((await tabA.save({ ...emptyGuestList(PLAN_A, START), guests: [guest(1)] }, null)).kind).toBe("saved");
+      await state().open(PLAN_A, tabB, clock());
+
+      // B is hidden with a change waiting: its save waits for the page to be shown again.
+      phone.hide();
+      state().apply(titled("Typed in B before it was hidden"));
+      const saving = state().flush();
+      await vi.waitFor(() => { expect(phone.waiting()).toBe(true); });
+      // Meanwhile A deletes the list and starts a new one, with a guest of its own.
+      await tabA.erase(PLAN_A);
+      const theirs = { ...emptyGuestList(PLAN_A, "2026-11-13T11:00:00.000Z"), guests: [{ ...guest(7), name: "A new guest" }] };
+      const first = await tabA.save(theirs, null);
+      if (first.kind !== "saved") throw new Error(first.kind);
+      // With the mark written, A saves its new list once more: it then counts higher than B's copy, so
+      // only the mark can show B that its list was removed.
+      if (markWritten) expect((await tabA.save({ ...theirs, updatedAt: "2026-11-13T11:05:00.000Z" }, first.stamp)).kind).toBe("saved");
+      phone.show();
+      await saving;
+
+      // Nothing of the deleted list was written back: A's new list stands, with its guest.
+      const stored = await createGuestListStore(withBackend<unknown>(listBackend)).open(PLAN_A);
+      expect(stored.kind === "ready" ? stored.list.guests.map((one) => one.name) : null).toEqual(["A new guest"]);
+      expect(stored.kind === "ready" ? stored.list.title : null).toBe("");
+      // B took the removal up: its page holds no guest of the deleted list, but the list started in A,
+      // and says why.
+      expect(state().notice).toEqual({ kind: "replaced-elsewhere" });
+      expect(state().list?.guests.map((one) => one.name)).toEqual(["A new guest"]);
+      expect(state().list?.title).toBe("");
+      expect(await planRows(photoBackend)).toEqual([]);
+    });
+  }
+
+  it("after its held save finds the list deleted and another started, the page holds that list, and its next change is saved over it, keeping the other tab's guest", async () => {
+    const listBackend = memoryBackend();
+    const photoBackend = memoryBackend();
+    const photosB = createGuestPhotoStore(withBackend<unknown>(photoBackend));
+    const phone = heldWhileHidden();
+    const tabB = createGuestListStore(withBackend<unknown>(listBackend), phone.lock, photosB);
+    const tabA = createGuestListStore(withBackend<unknown>(listBackend), undefined, createGuestPhotoStore(withBackend<unknown>(photoBackend)));
+    expect((await tabA.save({ ...emptyGuestList(PLAN_A, START), guests: [guest(1)] }, null)).kind).toBe("saved");
+    await state().open(PLAN_A, tabB, clock());
+    phone.hide();
+    state().apply(titled("Typed in B before it was hidden"));
+    const saving = state().flush();
+    await vi.waitFor(() => { expect(phone.waiting()).toBe(true); });
+    await tabA.erase(PLAN_A);
+    const theirs = { ...emptyGuestList(PLAN_A, "2026-11-13T11:00:00.000Z"), guests: [{ ...guest(7), name: "A new guest" }] };
+    expect((await tabA.save(theirs, null)).kind).toBe("saved");
+    phone.show();
+    await saving;
+    expect(state().notice).toEqual({ kind: "replaced-elsewhere" });
+
+    // A guest added in B now joins the list started in A: its save goes over that list as the copy B loaded.
+    state().apply((list) => ({ ...list, guests: [...list.guests, { ...guest(8), name: "Added in B" }] }));
+    await state().flush();
+    const stored = await createGuestListStore(withBackend<unknown>(listBackend)).open(PLAN_A);
+    expect(stored.kind === "ready" ? stored.list.guests.map((one) => one.name) : null).toEqual(["A new guest", "Added in B"]);
+    expect(state().notice?.kind).not.toBe("other-tab");
+  });
+
+  it("a sweep thirty-one days after a Delete keeps the mark of the list started since: a held save meets the other tab's later copy as before, and the page's portrait stays", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const start = Date.parse(START);
+      vi.setSystemTime(start);
+      const listBackend = memoryBackend();
+      const photoBackend = memoryBackend();
+      const photosB = createGuestPhotoStore(withBackend<unknown>(photoBackend));
+      const phone = heldWhileHidden();
+      const tabB = createGuestListStore(withBackend<unknown>(listBackend), phone.lock, photosB);
+      const tabA = createGuestListStore(withBackend<unknown>(listBackend), undefined, createGuestPhotoStore(withBackend<unknown>(photoBackend)));
+      // A list is deleted, and a new one started in A; B opens the new one.
+      expect((await tabA.save({ ...emptyGuestList(PLAN_A, START), guests: [guest(1)] }, null)).kind).toBe("saved");
+      await tabA.erase(PLAN_A);
+      expect((await tabA.save({ ...emptyGuestList(PLAN_A, START), guests: [{ ...guest(7), name: "A new guest" }] }, null)).kind).toBe("saved");
+      await state().open(PLAN_A, tabB, clock());
+      // B gives the guest a portrait, kept on the device, and saves.
+      expect(await photosB.putForList(PLAN_A, uuid(94), PORTRAIT, photosB.viewOf(PLAN_A))).toBe("kept");
+      state().apply((list) => ({ ...list, guests: list.guests.map((one) => ({ ...one, photoId: uuid(94) })) }));
+      await state().flush();
+      // B is hidden with a change waiting.
+      phone.hide();
+      state().apply(titled("Typed in B before it was hidden"));
+      const saving = state().flush();
+      await vi.waitFor(() => { expect(phone.waiting()).toBe(true); });
+      // Thirty-one days on, a page's sweep runs in A, and A saves a change of its own.
+      vi.setSystemTime(start + 31 * 24 * 60 * 60 * 1000);
+      expect(await tabA.sweep(Date.now())).toEqual([]);
+      const inA = await tabA.open(PLAN_A);
+      if (inA.kind !== "ready") throw new Error(inA.kind);
+      expect((await tabA.save({ ...inA.list, guests: [...inA.list.guests, { ...guest(8), name: "Added in A" }] }, stampOf(inA.list))).kind).toBe("saved");
+      phone.show();
+      await saving;
+      // B's save met a later copy of the very list it loaded: it went over it, as any save over another
+      // tab's copy does, and said so. It was not taken for a removal.
+      expect(state().notice).toEqual({ kind: "other-tab" });
+      expect(state().list?.title).toBe("Typed in B before it was hidden");
+      const stored = await createGuestListStore(withBackend<unknown>(listBackend)).open(PLAN_A);
+      expect(stored.kind === "ready" ? stored.list.title : null).toBe("Typed in B before it was hidden");
+      // The portrait of B's live list is still on the device.
+      expect(await planRows(photoBackend)).toEqual([`${PLAN_A}:${uuid(94)}`]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("a locked save that the count misleads (another tab's save, made without the lock, landed out of turn) takes the stored list up, and removes none of the portraits that list names", async () => {
+    const listBackend = memoryBackend();
+    const photoBackend = memoryBackend();
+    const photosB = createGuestPhotoStore(withBackend<unknown>(photoBackend));
+    const guardedB: Exclusive = async (work) => ({ ran: true, value: await work(true) });
+    const tabB = createGuestListStore(withBackend<unknown>(listBackend), guardedB, photosB);
+    // The removal of the taken-up list's portraits is watched, so its end can be awaited.
+    const forgetting: Promise<void>[] = [];
+    const watchedB: GuestListStore = {
+      ...tabB,
+      forgetPortraits: (planId, photoIds) => {
+        const work = tabB.forgetPortraits(planId, photoIds);
+        forgetting.push(work);
+        return work;
+      },
+    };
+    // Tab T saves without the lock, and its write can be held after its read.
+    let holdT = false;
+    let heldT = false;
+    let releaseT: () => void = () => undefined;
+    const writeT = new Promise<void>((resolve) => { releaseT = resolve; });
+    const tabT = createGuestListStore(withBackend<unknown>(through(listBackend, {
+      put: async (key, value) => {
+        if (holdT && key === PLAN_A) {
+          holdT = false;
+          heldT = true;
+          await writeT;
+        }
+        return listBackend.put(key, value);
+      },
+    })), async (work) => ({ ran: true, value: await work(false) }), createGuestPhotoStore(withBackend<unknown>(photoBackend)));
+    expect((await tabT.save({ ...emptyGuestList(PLAN_A, START), guests: [guest(1)] }, null)).kind).toBe("saved");
+    await state().open(PLAN_A, watchedB, clock());
+    // B gives the guest a portrait and saves; T reads that list.
+    expect(await photosB.putForList(PLAN_A, uuid(95), PORTRAIT, photosB.viewOf(PLAN_A))).toBe("kept");
+    state().apply((list) => ({ ...list, guests: list.guests.map((one) => ({ ...one, photoId: uuid(95) })) }));
+    await state().flush();
+    const inT = await tabT.open(PLAN_A);
+    if (inT.kind !== "ready") throw new Error(inT.kind);
+    // T's save reads the list and its write waits; B saves meanwhile; then T's write lands, out of turn,
+    // with the same count as B's.
+    holdT = true;
+    const savingT = tabT.save({ ...inT.list, title: "Saved in T", updatedAt: "2026-11-13T12:00:00.000Z" }, stampOf(inT.list));
+    await vi.waitFor(() => { expect(heldT).toBe(true); });
+    state().apply(titled("Saved in B"));
+    await state().flush();
+    releaseT();
+    expect((await savingT).kind).toBe("saved");
+
+    // B's next save, under the lock, finds T's copy counting no higher than its own, and reads the live
+    // list as removed: it takes the stored list up, and its change is not kept.
+    state().apply(titled("Typed in B next"));
+    await state().flush();
+    expect(state().notice).toEqual({ kind: "replaced-elsewhere" });
+    expect(state().list?.title).toBe("Saved in T");
+    // But the portrait T's list names stays on the device.
+    expect(forgetting).toHaveLength(1);
+    await Promise.all(forgetting);
+    expect(await planRows(photoBackend)).toEqual([`${PLAN_A}:${uuid(95)}`]);
   });
 });

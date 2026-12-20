@@ -39,7 +39,7 @@ Fill a column only after a real drill.
 | Field | 25 October 2026 |
 |---|---|
 | Drill date | Sunday 25 October 2026, 10:13–10:16 UTC |
-| Operator | The L1 pilot-gates session, with Blake's approval on 24 October ("Yes, reads and drill") |
+| Operator | The L1 pilot-gates session, with Blake's approval on 24 October to read and drill |
 | Source branch | The production branch of the Neon project (aws-eu-west-2), the branch Railway's API connects to (host compared, credentials never read) |
 | Restore target | A throwaway Neon branch with its own compute, restored from a snapshot of production taken at the restore point. The restore was not finalized, so production kept its own branch and compute throughout. |
 | Backup/PITR timestamp | Restore point 2026-10-25T09:53:00Z, 20 minutes before the drill. Production's last write before it was 09:37:07Z. |

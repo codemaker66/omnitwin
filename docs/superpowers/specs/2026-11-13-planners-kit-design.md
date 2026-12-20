@@ -1,8 +1,8 @@
 # The planner's kit: what an event planner can do alone, and free, at any venue
 
 **Approved by Blake on 13 November 2026**; his four answers are in section 7. Ledger row T-719, lane L4 of the
-2027 build ([the plan](2026-11-13-platform-plan-design.md), section 10 item 5: to "Are event planners a 2027
-goal?" Blake answered "Asap"). **Nothing here is built yet.** The build plan comes next, then the build with
+2027 build ([the plan](2026-11-13-platform-plan-design.md), section 10 item 5: to the question whether event
+planners are a 2027 goal, Blake answered as soon as possible). **Nothing here is built yet.** The build plan comes next, then the build with
 tests first. A mock-up of four screens goes with this design as a private page, kept outside the repository;
 he judged its look the same day. Nobody has yet watched a planner use any of this.
 
@@ -349,14 +349,14 @@ already carries this pass).
 
 ## 7. What Blake decided, and what still waits on him
 
-Decided by Blake on 13 November 2026, by button. His answers are verbatim.
+Decided by Blake on 13 November 2026, by button.
 
 | Question | His answer |
 |---|---|
-| Do you approve the design: a planner owns their own event at any venue (approach B)? | "Approve it (Recommended)" |
-| Is the look of the mock-up's four screens right to build on? | "Yes, build on it (Recommended)" |
-| Is the test in section 8 the right test for the kit being done? | "Yes, that test (Recommended)" |
-| Who gets the kit first, and when may guests' names be kept on Venviewer's servers? | "Five invited planners (Recommended)". They work on their own devices, where no guest's name reaches us. Accounts that keep names, and sign-up for everyone, open after a solicitor has read the terms |
+| Do you approve the design: a planner owns their own event at any venue (approach B)? | Approve it, as recommended |
+| Is the look of the mock-up's four screens right to build on? | Yes, build on it, as recommended |
+| Is the test in section 8 the right test for the kit being done? | Yes, that test, as recommended |
+| Who gets the kit first, and when may guests' names be kept on Venviewer's servers? | Five invited planners, as recommended. They work on their own devices, where no guest's name reaches us. Accounts that keep names, and sign-up for everyone, open after a solicitor has read the terms |
 
 Still his, when they are built: the first version of the planner's terms and of the page for guests, before
 anyone outside sees them; and the words on the venue's page about Venviewer for venues.
