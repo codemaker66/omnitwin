@@ -118,20 +118,22 @@ frozen as it hides). Nothing then guesses which stored piece is whose:
   returns the piece lands on that row: never a second one beside it, nor the
   person's older place and note over it. The row stays as it stands, marked as
   put back by them too (below), and every step forgets its part in the piece.
-- A removal an unanswered save carried goes again only where the page can
-  tell that save did not land. A save lands only on the revision it was sent
-  against, so a copy one revision on that still holds the row is someone
-  else's save: the removal stands. Two or more revisions on, the row may be
-  back because someone put it back after the removal landed (Undo sends it
-  under its own id): the table stays and the person gives the removal up, as
-  work comes back rather than goes.
+- A removal whose save's answer was lost goes again, however many saves came
+  since, where a copy still holds the table under the mark the page knew, or
+  with none as before: whoever puts a table back stores it under a new mark
+  (below), so nobody has, and that save never landed. Under a mark the page
+  does not know, somebody put the table back after the removal landed: it
+  stays, and the person gives the removal up. Someone who is being asked which
+  version to keep gives nothing up until they choose.
 - A table put back keeps its id, so each put-back is marked: the save that
   stores it writes a short random `putBackAs` in the piece's details, new each
   time, wherever a planner that gives returned pieces new ids would have given
   one (Undo and Redo, where the row may be gone; "Keep mine", for a piece
   their version lacks or holds only because somebody put it back; a new piece
   sent again after an unanswered save, once a copy two or more revisions on
-  lacks it). It is made at the press, waits with the piece until a save that
+  lacks it). A piece put back goes under a new mark too where an unanswered
+  save, one from before a reload among them, may have stored the old one and
+  somebody who read it taken the piece away. It is made at the press, waits with the piece until a save that
   carries it is accepted (through a refusal, a newer copy, a live change and a
   reload: the device copy keeps it), and is unsaved work until then. Taken
   away again, the piece takes it along. Every other save hands back the mark
@@ -177,13 +179,24 @@ frozen as it hides). Nothing then guesses which stored piece is whose:
   replacement refused in turn has its own, twice at most in one save; then
   the pieces take random identities, and one more refusal fails the save.
 
-What a mark does not tell: whether a save that went unanswered was stored, two
-or more revisions on. A person puts a table back and works on it, and that save
+Two orders still end with the colleague's table, not the person's, where both
+had put one table back and the person had worked on it.
+
+A mark does not tell whether a save that put a table back was stored, once the
+table stands under somebody else's, two or more revisions on. A person puts a table back and works on it, and that save
 never arrives; a colleague keeps their own version of the table, and something
 else is saved besides. The person's page cannot tell that its save never
 landed, so it reads the table as the colleague's later change to it. The
 colleague's stands, no table goes, and the person is not told. One revision on
 it can be told, and the person's change stands as the later save.
+
+And a colleague's live move of the table is the later change to it, as for any
+table. The person's work, not saved yet, gives way to it on their screen, and
+the room tells them who moved the table. If the colleague then takes it away
+before that is saved, nothing of the person's is left on it, and it goes. The
+room says that too while the person has the table selected, as it is from the
+step that put it back until they select something else; after that they see it
+go and are not told.
 
 The rules and what cannot be told apart are in `lib/unheard-save.ts`; the
 cases in `lib/layout-live/__tests__/piece-identity.test.ts` and

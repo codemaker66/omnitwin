@@ -3224,14 +3224,16 @@ function takeOwnPieces(revision: number, copy: readonly EditorObject[], merging 
   const saves = unheardSaves().heldAt(configurationSession, s.configId, s.configRevision);
   const own = ownPiecesIn(copy, s, identities(), saves, (identity) => pieceIdentities.minted.has(identity),
     (identity) => pieceIdentities.broughtBack.has(identity), revision, putBackMarks, merging);
-  // A table one of those saves carried, which this copy does not hold by it. One revision on, that save never landed.
-  // Later, it may have, and somebody taken the table away since: going again, it is put back, under a mark of its own.
+  // A table an unanswered save of this page's carried, which this copy does not hold by it. One revision on, that save
+  // never landed. Later, it may have, and somebody read the table and taken it away since: going again, it is put back,
+  // under a mark of its own. An identity not made on this page may have been stored by a save from before a reload.
   const rows = new Map(copy.map((row) => [row.id, row.putBackAs]));
-  const carried = new Set(revision > s.configRevision + 1 ? saves.flatMap((save) => save.sent.map((piece) => piece.id)) : []);
+  const carried = new Set(saves.flatMap((save) => save.sent.map((piece) => piece.id)));
   const pieces = new Map([...[...putBackMarks.keys()].map((id): [string, string] => [id, id]), ...identities()]);
-  for (const [localId, identity] of pieces) {
+  for (const [localId, identity] of revision > s.configRevision + 1 ? pieces : []) {
     const waiting = putBackMarks.get(localId);
-    if (carried.has(identity) && (!rows.has(identity) || (waiting !== undefined && rows.get(identity) !== waiting.mark))) markPutBack(localId, waiting?.untouched);
+    const mayBeStored = carried.has(identity) || !pieceIdentities.minted.has(identity);
+    if (mayBeStored && (!rows.has(identity) || (waiting !== undefined && rows.get(identity) !== waiting.mark))) markPutBack(localId, waiting?.untouched);
   }
   if (!own.changed) return;
   followRenames(own.renames, revision);
