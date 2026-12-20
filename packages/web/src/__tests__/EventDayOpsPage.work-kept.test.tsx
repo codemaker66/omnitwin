@@ -6,6 +6,8 @@ import { ApiError } from "../api/client.js";
 import { EventDayOpsPage } from "../pages/EventDayOpsPage.js";
 import {
   enqueueEventDayIssueCreate,
+  enqueueEventDayObservation,
+  enqueueEventDayTaskStatus,
   listPendingEventDayOps,
 } from "../lib/event-day-offline-queue.js";
 import { keepIssueWhileSending } from "../lib/event-day-kept.js";
@@ -354,5 +356,34 @@ describe("an issue is on the device before it is sent", () => {
       ({ ...(stored?.value as { readonly value: Record<string, unknown> }).value, queuedAt: "any" });
     expect(row(after[0])).toEqual(row(before[0]));
     expect(after[0]?.key).toBe(kept?.queueKey);
+  });
+});
+
+describe("the board sends what waits when it opens", () => {
+  it("sends an issue and a task status an earlier visit left queued, with no tap and no reconnect", async () => {
+    await enqueueEventDayIssueCreate(EVENT_ID, { title: "Lift unavailable", detail: "Use the north stair.", severity: "urgent" }, null);
+    await enqueueEventDayTaskStatus(TASK_ID, { status: "done", idempotencyKey: "queued-on-an-earlier-visit" }, null);
+    api.createEventDayIssue.mockResolvedValue(issueFixture("Lift unavailable", "Use the north stair."));
+    api.updateOpsTaskStatus.mockResolvedValue(task("done"));
+    renderPage();
+
+    await waitFor(() => { expect(api.createEventDayIssue).toHaveBeenCalledTimes(1); });
+    await waitFor(() => { expect(api.updateOpsTaskStatus).toHaveBeenCalledTimes(1); });
+    await waitFor(async () => { expect(await listPendingEventDayOps()).toEqual([]); });
+    expect(await screen.findByText("Synced")).toBeTruthy();
+  });
+
+  it("starts no sync when nothing of the board's own waits", async () => {
+    await enqueueEventDayObservation(VENUE_ID, {
+      bookingId: "00000000-0000-4000-8000-00000000b001", kind: "doors-open",
+      observedAt: NOW, idempotencyKey: "00000000-0000-4000-8000-00000000c001",
+    });
+    renderPage();
+    await screen.findByText("Set 12 x Round Table");
+    await settle();
+
+    // One read of the board, for the page itself: a sync would have read it again.
+    expect(api.getEventDayOpsBoard).toHaveBeenCalledTimes(1);
+    expect((await listPendingEventDayOps()).map((op) => op.kind)).toEqual(["observation_record"]);
   });
 });

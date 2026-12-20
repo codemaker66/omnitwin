@@ -26,7 +26,7 @@ import {
   type QueueAuthor,
   type QueuedEventDayOp,
 } from "../lib/event-day-offline-queue.js";
-import { issueOperationId, issueQueueKey, keepIssueWhileSending, letGoKeptIssue } from "../lib/event-day-kept.js";
+import { deviceKeepsEventDayWork, issueOperationId, issueQueueKey, keepIssueWhileSending, letGoKeptIssue } from "../lib/event-day-kept.js";
 import { EventMissionControl } from "../components/mission-control/EventMissionControl.js";
 import "../styles/hallkeeper-register.css";
 import "./EventDayOpsPage.css";
@@ -889,8 +889,8 @@ export function EventDayOpsPage(): ReactElement {
   // which a call made before the next render would not yet see. A drain
   // asked for while one was running, by a press that settled (DQ3) or for a
   // press held back behind that drain's own replay, runs once that one ends,
-  // whether or not the board is still on screen: a board does not sync when
-  // it is opened, so a take-back left queued would wait for a tap. Such a
+  // whether or not the board is still on screen: a take-back left queued
+  // would otherwise wait for the next opening, tap or reconnect. Such a
   // drain is asked for only by a press settling, or while the task's row
   // still holds a press held back here (rowHolds), so they stay bounded.
   const draining = useRef(false);
@@ -1000,6 +1000,22 @@ export function EventDayOpsPage(): ReactElement {
     window.addEventListener("online", flushQueue);
     return () => { window.removeEventListener("online", flushQueue); };
   }, [flushQueue]);
+
+  // Work an earlier visit left on this device (an issue, a task status) is
+  // sent as the board opens, as the hallkeeper sheet sends its ticks: not
+  // only at a tap on Sync or when the browser reports the connection back.
+  // Only on a device that keeps work between visits; nothing is ever left
+  // waiting on one that does not.
+  useEffect(() => {
+    if (eventId === undefined || !deviceKeepsEventDayWork()) return;
+    let open = true;
+    void listPendingEventDayOps()
+      .then((ops) => {
+        if (open && ops.some((op) => op.kind === "task_status" || op.kind === "issue_create")) flushQueueRef.current();
+      })
+      .catch(() => undefined);
+    return () => { open = false; };
+  }, [eventId]);
 
   const board = state.kind === "ready" ? state.board : null;
   const { timeZone, settled: clockSettled } = useVenueClock(board?.event.venueId ?? null);
