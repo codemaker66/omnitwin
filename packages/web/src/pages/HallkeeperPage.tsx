@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { useEffect, useState, useCallback, useRef, useMemo } from "react";
 import {
-  ackProgress,
+  ackProgressIf,
   enqueueProgress,
   inRowOrder,
   isReplayStatusTerminal,
@@ -308,8 +308,14 @@ export function HallkeeperPage(): React.ReactElement {
   // What the queue holds, as the open sheet shows it: its own ticks on the
   // badge, and whether anything on the device still waits. Read through refs,
   // because a write or a drain begun on one sheet can end on another.
-  const showPending = useCallback((pending: readonly QueuedProgressOp[]): void => {
+  // A tap this sheet is sending now is on the device too (handleToggle), but
+  // it is not waiting: it is neither counted on the badge nor a reason to try
+  // the queue again, unless it is still there once its answer is in.
+  const sendingTicksRef = useRef(new Set<QueuedProgressOp>());
+  const showPending = useCallback((all: readonly QueuedProgressOp[]): void => {
     if (!mountedRef.current) return;
+    const sending = [...sendingTicksRef.current];
+    const pending = all.filter((op) => !sending.some((tick) => isSameQueuedTick(op, tick)));
     setQueueWaiting(pending.length > 0);
     const openSheet = activeConfigRef.current;
     if (openSheet === undefined) return;
@@ -548,17 +554,22 @@ export function HallkeeperPage(): React.ReactElement {
 
   // --- Toggle with optimistic UI + offline-resilient server PATCH ---
   //
-  // Three-state behaviour:
-  //   1. PATCH succeeds → UI matches server, and any older tick still
-  //      queued for the row is retired: the server now holds a newer one.
-  //   2. PATCH fails (network / 5xx) → ENQUEUE the desired state in
-  //      IDB and KEEP the optimistic UI. The hallkeeper's checkmark
-  //      stays checked even though the server hasn't heard yet.
-  //      The queue is sent when the server can next be reached (below).
-  //   3. Old behaviour (rollback on any failure) caused users to
-  //      double-tap when WiFi was flaky and lose work — the new
-  //      enqueue path makes the tablet usable in the bad-network
-  //      conditions where it matters most.
+  // The tap is written to the device's queue BEFORE it is sent: a tablet
+  // locked in a dead spot, or a tab closed or discarded while the request is
+  // on its way, leaves the tick on the device, and the next sync sends it.
+  // While it is being sent it is not counted as waiting (`sendingTicksRef`).
+  // Then:
+  //   1. PATCH succeeds → UI matches server; this tick is cleared from the
+  //      device, and so is any older tick that was queued for the row when
+  //      it was tapped, each only while its row still holds it: a newer tick
+  //      written over it meanwhile (a later tap, another tab) stays.
+  //   2. PATCH fails (network / 5xx) → the tick stays on the device and the
+  //      optimistic UI is KEPT. The queue is sent when the server can next
+  //      be reached (below). A device that could not keep the tick (no
+  //      storage that outlasts the page, a write that did not commit) takes
+  //      the check back and says so: it is neither on the server nor here.
+  //   3. The server refuses it, or the session has ended → the check is
+  //      taken back and the tick cleared from the device, as before.
   //
   // A row's writes go out one at a time, in tap order (`inRowOrder`): the
   // server keeps the last one it hears, so two sent side by side, or a
@@ -599,7 +610,17 @@ export function HallkeeperPage(): React.ReactElement {
     };
 
     const finishWrite = beginProgressWrite(configId);
+    // What the device held for the row when it was tapped: older than this
+    // tap, so retired once the server holds it. Listed before the tap is
+    // written, which replaces whatever its own key held.
+    const queuedAtTap = queuedTicks().then((queued) => queued.filter((op) => op.rowKey === rowKey && onSheet(op, configId, writeEventId)));
+    // The tap on the device, or null where the device has not kept it.
+    const kept = enqueueProgress(configId, rowKey, desiredChecked, writeEventId).then((op) => {
+      sendingTicksRef.current.add(op);
+      return op;
+    }, () => null);
     void inRowOrder(configId, rowKey, writeEventId, async () => {
+      const tick = await kept;
       let result: ReplayResult;
       try {
         const token = await getAuthToken();
@@ -616,47 +637,40 @@ export function HallkeeperPage(): React.ReactElement {
       noteAnswer(result.status);
 
       if (result.ok) {
-        // The server holds this tap, the newest word on the row. A tick still
-        // queued for the row is older: left there, the next sync would send
-        // it over this one.
+        // The server holds this tap, the newest word on the row: the tap is
+        // cleared from the device, and so is every tick queued for the row
+        // before it, each only while its row still holds it.
         try {
-          const pending = await listPendingProgress();
-          const older = pending.filter((op) => op.rowKey === rowKey && onSheet(op, configId, writeEventId));
-          if (older.length === 0) return;
-          for (const op of older) await ackProgress(op.configId, op.rowKey, op.eventId ?? null);
-          showPending(await listPendingProgress());
+          for (const op of [...await queuedAtTap, ...(tick === null ? [] : [tick])]) await ackProgressIf(op);
         } catch {
-          // The queue cannot be read, so there is nothing in it to retire.
+          // Left queued: the next sync finds the server already holds it.
         }
         return;
       }
 
       // The server actively REJECTED the toggle (revoked access, deleted
-      // row, bad payload). Replaying it could never succeed, so don't
-      // queue a poison op — revert the optimistic flip so the UI stays
-      // honest about what the server actually holds. A 401 (the session
-      // has ended) is reverted too, not queued: the hallkeeper is told at
-      // once, as the Day Board tells them. A tick already queued that meets
-      // a 401 on replay is kept (resolveReplayDisposition), and while any
-      // waits the badge asks for a sign-in (sessionEnded).
+      // row, bad payload). Replaying it could never succeed, so it is not
+      // left waiting — revert the optimistic flip so the UI stays honest
+      // about what the server actually holds. A 401 (the session has ended)
+      // is reverted too, not queued: the hallkeeper is told at once, as the
+      // Day Board tells them. A tick already queued that meets a 401 on
+      // replay is kept (resolveReplayDisposition), and while any waits the
+      // badge asks for a sign-in (sessionEnded).
       if (result.status === 401 || (result.status !== null && isReplayStatusTerminal(result.status))) {
         rollback();
+        if (tick !== null) await ackProgressIf(tick).catch(() => false);
         return;
       }
 
-      // Retriable failure (offline / 5xx / 408 / 429) — KEEP the
-      // optimistic UI and queue the intent for replay.
-      try {
-        // A newer tap on the row is already waiting its turn and will speak for it.
-        if (operationVersions.current.get(operationKey) !== operationVersion) return;
-        await enqueueProgress(configId, rowKey, desiredChecked, writeEventId);
-        showPending(await listPendingProgress());
-      } catch {
-        // IDB unreachable — last-resort rollback so the UI doesn't
-        // show a check that's neither on the server nor in IDB.
-        rollback();
-      }
+      // Retriable failure (offline / 5xx / 408 / 429) — the tick waits on
+      // the device and the optimistic UI is KEPT. A device that did not keep
+      // it takes the check back: it is neither on the server nor here.
+      if (tick === null) rollback();
     }).finally(() => {
+      void kept.then((tick) => {
+        if (tick !== null) sendingTicksRef.current.delete(tick);
+        return queuedTicks();
+      }).then(showPending);
       settleRow();
       finishWrite();
     });
@@ -736,9 +750,7 @@ export function HallkeeperPage(): React.ReactElement {
 
         // Server already satisfies these — safe to drop, no network.
         for (const op of converged) {
-          await inRowOrder(op.configId, op.rowKey, scopeEventId, async () => {
-            if (await stillQueued(op)) await ackProgress(op.configId, op.rowKey, op.eventId ?? null);
-          });
+          await inRowOrder(op.configId, op.rowKey, scopeEventId, async () => { await ackProgressIf(op); });
         }
 
         // Server still differs — replay each desired checked state.
@@ -759,7 +771,9 @@ export function HallkeeperPage(): React.ReactElement {
             noteAnswer(result.status);
             if (result.status === 403) person.refused = true;
             if (resolveReplayDisposition(result) === "ack") {
-              await ackProgress(op.configId, op.rowKey, op.eventId ?? null);
+              // Cleared only while the row still holds this tick: a newer one
+              // written over it while it was on its way is sent next.
+              await ackProgressIf(op);
               replays.answered = true;
             }
           });

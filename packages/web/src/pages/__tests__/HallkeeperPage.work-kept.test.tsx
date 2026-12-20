@@ -4,7 +4,7 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { HallkeeperSheetV2Schema, type HallkeeperSheetV2 } from "@omnitwin/types";
 import { HallkeeperPage } from "../HallkeeperPage.js";
 import { getAuthToken } from "../../api/client.js";
-import { listPendingProgress } from "../../lib/progress-sync-queue.js";
+import { enqueueProgress, listPendingProgress } from "../../lib/progress-sync-queue.js";
 import { emptyDeviceStores, failDeviceWrites, setDeviceKeepsWork } from "../../test/device-store.js";
 
 // ---------------------------------------------------------------------------
@@ -72,6 +72,30 @@ function unavailable(): Response {
   return new Response(null, { status: 503 });
 }
 
+/** Requests a case left out: each is failed at the end of the case, so a
+ *  row's turn it holds (one at a time, for the whole module) never holds up
+ *  the next case's. */
+const leftOut: ((reason: Error) => void)[] = [];
+
+function deferred<T>(): { readonly promise: Promise<T>; readonly resolve: (value: T) => void; readonly reject: (reason: Error) => void } {
+  let resolvePromise: (value: T) => void = () => { throw new Error("Promise not initialized"); };
+  let rejectPromise: (reason: Error) => void = () => { throw new Error("Promise not initialized"); };
+  const promise = new Promise<T>((resolve, reject) => { resolvePromise = resolve; rejectPromise = reject; });
+  leftOut.push(rejectPromise);
+  return { promise, resolve: resolvePromise, reject: rejectPromise };
+}
+
+/** What becomes of a request still out when its page goes: it dies with the
+ *  page, and nothing that page would have done after its answer happens. A
+ *  stand-in page cannot die, so the request is failed once the sheet is
+ *  closed and the device has been read. */
+function failsWithThePage(out: { readonly reject: (reason: Error) => void }): Promise<void> {
+  return act(async () => {
+    out.reject(new TypeError("Failed to fetch"));
+    await new Promise((resolve) => { setTimeout(resolve, 40); });
+  });
+}
+
 /** The API, as far as one sheet's ticks go. A write the server takes sets the
  *  row and answers 200; `onWrite` may answer otherwise for the nth write. */
 function serve(onWrite?: (write: Write, nth: number) => Answer | Promise<Answer>): VenueServer {
@@ -116,6 +140,8 @@ async function settle(): Promise<void> {
 
 afterEach(async () => {
   cleanup();
+  for (const fail of leftOut.splice(0)) fail(new TypeError("Failed to fetch"));
+  await new Promise((resolve) => { setTimeout(resolve, 40); });
   vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.mocked(getAuthToken).mockResolvedValue(null);
@@ -170,5 +196,122 @@ describe("a tick is called waiting only once the device has kept it", () => {
     expect(await listPendingProgress()).toEqual([
       expect.objectContaining({ configId: CONFIG_A, rowKey: ROW_KEY, desiredChecked: true }),
     ]);
+  });
+});
+
+// A tablet locked in a dead spot, a tab closed or discarded by the system
+// while a tick is still on its way: the request dies with the page. The tick
+// is on the device before it is sent, so the next sheet opened sends it.
+describe("a tick is on the device before it is sent", () => {
+  it("keeps a tick whose request never answers when the sheet is closed, and the next sheet opened sends it", async () => {
+    const out = deferred<Answer>();
+    const first = serve(() => out.promise);
+    mount();
+    fireEvent.click(await row(false));
+    await waitFor(() => { expect(first.writes).toHaveLength(1); });
+    cleanup();
+
+    expect(await listPendingProgress()).toEqual([
+      expect.objectContaining({ configId: CONFIG_A, rowKey: ROW_KEY, desiredChecked: true }),
+    ]);
+    await failsWithThePage(out);
+
+    const next = serve();
+    mount();
+    await waitFor(() => { expect(next.ticked()).toBe(true); });
+    await waitFor(async () => { expect(await listPendingProgress()).toEqual([]); });
+    expect((await row(true)).getAttribute("aria-checked")).toBe("true");
+  });
+
+  it("keeps the latest of two taps when the first one's request never answers and the sheet is closed", async () => {
+    const out = deferred<Answer>();
+    const server = serve(() => out.promise);
+    mount();
+    fireEvent.click(await row(false));
+    await waitFor(() => { expect(server.writes).toHaveLength(1); });
+    // Tapped again, to clear it, while the first request is still out.
+    fireEvent.click(await row(true));
+    await settle();
+    cleanup();
+
+    expect(await listPendingProgress()).toEqual([
+      expect.objectContaining({ configId: CONFIG_A, rowKey: ROW_KEY, desiredChecked: false }),
+    ]);
+    await failsWithThePage(out);
+    expect(await listPendingProgress()).toEqual([
+      expect.objectContaining({ configId: CONFIG_A, rowKey: ROW_KEY, desiredChecked: false }),
+    ]);
+  });
+
+  it("does not say a tick waits while it is still being sent, and leaves nothing on the device once the server has it", async () => {
+    const held = deferred<Answer>();
+    const server = serve(() => held.promise);
+    mount();
+    fireEvent.click(await row(false));
+    await waitFor(() => { expect(server.writes).toHaveLength(1); });
+    // The sheet is shown again while the request is out: the queue is looked at.
+    act(() => { document.dispatchEvent(new Event("visibilitychange")); });
+    await settle();
+    expect(screen.queryByRole("status", { name: ONE_PENDING })).toBeNull();
+    expect(screen.getByText("Saving shared checks…")).toBeTruthy();
+
+    await act(async () => { held.resolve("take"); await Promise.resolve(); });
+    await waitFor(async () => { expect(await listPendingProgress()).toEqual([]); });
+    expect(server.ticked()).toBe(true);
+    // Sent once: the sync that looked at the queue did not send it beside itself.
+    expect(server.writes).toHaveLength(1);
+    expect(screen.queryByRole("status", { name: ONE_PENDING })).toBeNull();
+  });
+
+  it("leaves nothing waiting when the server refuses the tap, and says the check was put back", async () => {
+    serve(() => new Response(null, { status: 404 }));
+    mount();
+    fireEvent.click(await row(false));
+
+    expect(await screen.findByText(NOT_SAVED)).toBeTruthy();
+    await waitFor(async () => { expect(await listPendingProgress()).toEqual([]); });
+    expect((await row(false)).getAttribute("aria-checked")).toBe("false");
+  });
+});
+
+// The same sheet open in two tabs of one tablet shares one queue, with one
+// entry per row. Clearing an entry must clear the tick that was sent, never
+// a newer one the other tab has written over it meanwhile.
+describe("clearing a tick from the device never clears a newer one", () => {
+  it("keeps a newer tick another tab queued for the row while this sheet's tap was on its way", async () => {
+    const held = deferred<Answer>();
+    const server = serve((_write, nth) => (nth === 1 ? held.promise : unavailable()));
+    mount();
+    fireEvent.click(await row(false));
+    await waitFor(() => { expect(server.writes).toHaveLength(1); });
+    // In the other tab the row is cleared again, and that cannot be sent.
+    await enqueueProgress(CONFIG_A, ROW_KEY, false, null);
+
+    await act(async () => { held.resolve("take"); await Promise.resolve(); });
+    await settle();
+    expect(await listPendingProgress()).toEqual([
+      expect.objectContaining({ configId: CONFIG_A, rowKey: ROW_KEY, desiredChecked: false }),
+    ]);
+  });
+
+  it("keeps a newer tick another tab queued while this sheet's replay of the older one was on its way, and sends it next", async () => {
+    // Ticked on an earlier visit, with no signal.
+    await enqueueProgress(CONFIG_A, ROW_KEY, true, null);
+    const held = deferred<Answer>();
+    const server = serve((_write, nth) => (nth === 1 ? held.promise : "take"));
+    mount();
+    await waitFor(() => { expect(server.writes).toHaveLength(1); });
+    await enqueueProgress(CONFIG_A, ROW_KEY, false, null);
+
+    await act(async () => { held.resolve("take"); await Promise.resolve(); });
+    await settle();
+    expect(await listPendingProgress()).toEqual([
+      expect.objectContaining({ configId: CONFIG_A, rowKey: ROW_KEY, desiredChecked: false }),
+    ]);
+
+    act(() => { window.dispatchEvent(new Event("online")); });
+    await waitFor(() => { expect(server.writes).toEqual([{ rowKey: ROW_KEY, checked: true }, { rowKey: ROW_KEY, checked: false }]); });
+    await waitFor(async () => { expect(await listPendingProgress()).toEqual([]); });
+    expect(server.ticked()).toBe(false);
   });
 });

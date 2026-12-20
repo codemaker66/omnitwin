@@ -95,23 +95,27 @@ function queueCache(): CacheHandle<QueuedProgressOp> {
  *  never says the tick waits. */
 export const DEVICE_KEEPS_NOTHING = "This device has no storage that outlasts the page, so nothing can wait here to be sent.";
 
-/** Enqueue a progress toggle for later replay. Settles once the device has
- *  kept it (the store's write has committed); rejects when it has not, or
- *  when the device cannot keep work at all. */
+/** Keep a progress toggle on the device for sending, or sending again.
+ *  Settles with the tick as kept once the device has kept it (the store's
+ *  write has committed); rejects when it has not, or when the device cannot
+ *  keep work at all. The sheet writes a tap here BEFORE it sends it, so a
+ *  page closed while the tap is on its way leaves it for the next sync. */
 export async function enqueueProgress(
   configId: string,
   rowKey: string,
   desiredChecked: boolean,
   eventId: string | null = null,
-): Promise<void> {
+): Promise<QueuedProgressOp> {
   if (!queueCache().durable) throw new Error(DEVICE_KEEPS_NOTHING);
-  await queueCache().put(keyFor(configId, rowKey, eventId), {
+  const op: QueuedProgressOp = {
     configId,
     eventId,
     rowKey,
     desiredChecked,
     queuedAt: new Date().toISOString(),
-  });
+  };
+  await queueCache().put(keyFor(configId, rowKey, eventId), op);
+  return op;
 }
 
 /** List everything currently queued. Primarily for the flush loop + debug UI. */
@@ -120,9 +124,17 @@ export async function listPendingProgress(): Promise<readonly QueuedProgressOp[]
   return rows.map((r) => r.stored.value);
 }
 
-/** Remove a queued entry after a successful replay. */
+/** Remove a row's queued entry, whatever tick it holds. */
 export async function ackProgress(configId: string, rowKey: string, eventId: string | null = null): Promise<void> {
   await queueCache().delete(keyFor(configId, rowKey, eventId));
+}
+
+/** Clear this very tick from the device: only while its row still holds it,
+ *  compared and deleted in one step of the store. A newer tick written over
+ *  it meanwhile (a later tap, another tab of the sheet) stays queued.
+ *  Resolves whether it was cleared; a row already gone is no error. */
+export function ackProgressIf(op: QueuedProgressOp): Promise<boolean> {
+  return queueCache().deleteIf(keyFor(op.configId, op.rowKey, op.eventId), (stored) => isSameQueuedTick(stored.value, op));
 }
 
 /**
