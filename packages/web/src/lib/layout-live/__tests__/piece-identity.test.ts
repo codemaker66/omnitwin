@@ -542,7 +542,26 @@ describe("a table the person took away, the save's answer lost, that a newer cop
     expect(depthsAt(server, 3)).toEqual([5]);
   });
 
-  it("stays on the person's page when two or more saves came since: whether the removal landed cannot be told", async () => {
+  it("stays when the colleague put it back after the removal was stored unheard, and saved something else since", async () => {
+    const server = new StandInServer();
+    const { here, there } = await personAway(server, ["dropped-after-commit"], ["dropped-before-commit"]);
+    there.takeAway(SECOND);
+    await until(startMs, 4_000);
+    here.takeAway(SECOND);
+    await until(startMs, 9_000);
+    expect(server.storedAt(2)).toEqual([]);
+    there.state.undo();
+    await until(startMs, 15_000);
+    there.move(THIRD, 5);
+    await until(startMs, 20_000);
+    expect({ second: server.storedAt(2).map((row) => row.id), third: depthsAt(server, 3) }).toEqual({ second: [SECOND], third: [5] });
+    await back(here, there, server, 20_000);
+    expect({ stored: server.storedAt(2).length, here: here.piecesAt(2).length, there: there.piecesAt(2).length })
+      .toEqual({ stored: 1, here: 1, there: 1 });
+    expect(depthsAt(server, 3)).toEqual([5]);
+  });
+
+  it("is taken away again when two or more other saves came since and nobody had put it back: the page can tell", async () => {
     const server = new StandInServer();
     const { here, there } = await personAway(server, ["dropped-before-commit"]);
     here.takeAway(SECOND);
@@ -553,8 +572,7 @@ describe("a table the person took away, the save's answer lost, that a newer cop
     await until(startMs, 15_000);
     expect({ revision: server.revision, second: server.storedAt(2).length }).toEqual({ revision: START_REVISION + 2, second: 1 });
     await back(here, there, server, 15_000);
-    expect({ stored: server.storedAt(2).length, here: here.piecesAt(2).length, there: there.piecesAt(2).length })
-      .toEqual({ stored: 1, here: 1, there: 1 });
+    expect({ stored: server.storedAt(2), here: here.piecesAt(2), there: there.piecesAt(2) }).toEqual({ stored: [], here: [], there: [] });
     expect({ first: depthsAt(server, 1), third: depthsAt(server, 3) }).toEqual({ first: [4], third: [5] });
   });
 });
@@ -1267,6 +1285,55 @@ describe("a table someone put back after it was taken away", () => {
     expectTable(here, there, server, WORKED_ON);
   });
 
+  /** The person's first save, and this one of the colleague's, are stored and their answers lost; every other save is answered. */
+  function losesTheAnswersOf(server: StandInServer, theirs: number): void {
+    const sent = new Map<string, number>();
+    server.fate = (who) => {
+      const nth = (sent.get(who) ?? 0) + 1;
+      sent.set(who, nth);
+      return nth === (who === ME.userId ? 1 : theirs) ? "dropped-after-commit" : "answered";
+    };
+  }
+
+  it("stands when the save that put it back went unheard, a person who read it took it away unheard too, and the page reloaded and kept it", async () => {
+    const server = new StandInServer();
+    const { here, there } = await apart(server);
+    losesTheAnswersOf(server, 2);
+    takeTableAway(there);
+    await until(startMs, 3_500);
+    there.state.undo();
+    await until(startMs, 8_000);
+    expect({ stored: tableStored(server), here: tableOn(here) }).toEqual({ stored: [AS_OPENED], here: [AS_OPENED] });
+    server.dropRoom(ME.userId);
+    takeTableAway(here);
+    await until(startMs, 11_500);
+    expect(tableStored(server)).toEqual([]);
+    // The colleague's page, which heard nothing of its put-back, reloads, and they keep their version with the table.
+    await colleagueKeepsTheirs(there, 12_000);
+    expect(tableStored(server)).toEqual([AS_OPENED]);
+    await backInTheRoom(server);
+    expectTable(here, there, server, AS_OPENED);
+  });
+
+  it("stands when it was a new table placed unheard, a person who read it took it away unheard too, and the page reloaded and kept it", async () => {
+    const server = new StandInServer();
+    const { here, there } = await apart(server);
+    losesTheAnswersOf(server, 1);
+    there.place(ROUND_TABLE, 6);
+    await until(startMs, 5_000);
+    expect(here.piecesAt(6)).toHaveLength(1);
+    server.dropRoom(ME.userId);
+    here.takeAway(here.piecesAt(6)[0]?.id ?? "");
+    await until(startMs, 8_500);
+    expect(server.storedAt(6)).toEqual([]);
+    await colleagueKeepsTheirs(there, 9_000);
+    expect(server.storedAt(6)).toHaveLength(1);
+    await backInTheRoom(server);
+    expect({ stored: server.storedAt(6).length, here: here.piecesAt(6).length, there: there.piecesAt(6).length }).toEqual({ stored: 1, here: 1, there: 1 });
+    expectSettled(here, server);
+    expectSettled(there, server);
+  });
+
   it("stands when the page took the colleague's table in place of its own put-back and reloads before it saves, and the colleague takes theirs away again", async () => {
     const server = new StandInServer();
     const { here, there } = await apart(server);
@@ -1367,14 +1434,16 @@ describe("a table someone put back after it was taken away", () => {
     });
   }
 
-  it("stands once when the person's own removal of it was given up and they then press Undo", async () => {
+  it("stands once when the person's own removal of it was given up, somebody having put it back, and they then press Undo", async () => {
     const server = new StandInServer();
-    const here = await open(server, ["dropped-before-commit"]);
+    const here = await open(server, ["dropped-after-commit"]);
     takeTableAway(here);
     await until(startMs, 2_000);
     server.dropRoom(ME.userId);
-    // That save (3 s) never arrives, and two others are stored: whether it landed cannot be told, and the table stays.
+    // That save (3 s) is stored and its answer lost. A colleague puts the table back, and two more saves are stored.
     await until(startMs, 5_000);
+    expect(tableStored(server)).toEqual([]);
+    server.commitAs(COLLEAGUE, (rows) => [...rows, { ...storedTable(SECOND, 2), metadata: { putBackAs: "0f3a9c21" } }]);
     server.colleagueMoves(COLLEAGUE, THIRD, 5);
     server.colleagueMoves(COLLEAGUE, FIRST, 4);
     server.restoreRoom(ME.userId);
