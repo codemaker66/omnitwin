@@ -120,9 +120,6 @@ const ContactProfileSchema = z.object({
     estimatedValueMinor: z.number(),
     currency: z.string(),
     updatedAt: z.string(),
-    /** Won, or archived after it was won. Absent from an API from before it,
-     *  which said only the stage. */
-    won: z.boolean().optional(),
   })),
   proposals: z.array(z.object({
     id: z.string(),

@@ -12,17 +12,13 @@ import {
   type Competitor,
   type CompetitorCapture,
   type CompetitorCreate,
-  type CompetitorSeen,
-  type CompetitorSeenField,
   type CompetitorTier,
-  type CompetitorUpdate,
   type CompetitorWatch,
   type PriceBasis,
   type VatStatement,
 } from "@omnitwin/types";
 import { getEvidenceLinks } from "../../../api/competitor-watch.js";
 import { ActivityIndicator, ActivityStatus } from "../../shared/Activity.js";
-import { LEFT_BLANK, savedElsewhereWords } from "../changed-elsewhere.js";
 import { PanelFrame } from "./PricingPanels.js";
 import {
   ATTENTION_WORDS,
@@ -204,9 +200,7 @@ export function CompetitorPanel(props: {
       )}
 
       <FiguresSection competitor={competitor} busy={busy} onRecord={props.onRecord} onSourceGone={props.onSourceGone} />
-      {/* Its ticks are for one site: a website or page changed under them
-          asks for them again. */}
-      <PageCheckSection key={`${competitor.website ?? ""}\n${competitor.pricePageUrl ?? ""}`} competitor={competitor} timeZone={timeZone} busy={busy}
+      <PageCheckSection competitor={competitor} timeZone={timeZone} busy={busy}
         onAllow={props.onAllowCheck} onStop={props.onStopCheck} onDismiss={props.onDismissChange}
         onRecord={() => { props.onRecord(latest); }} />
       <LossesSection competitor={competitor} timeZone={timeZone} />
@@ -498,56 +492,21 @@ export function competitorDraftProblem(draft: CompetitorDraft): string | null {
   return null;
 }
 
-/** A venue's fields as the watch stores them: an address left blank is null. */
-type CompetitorFields = Readonly<Pick<Competitor, CompetitorSeenField>>;
-
-function fieldsOfCompetitor(competitor: CompetitorFields): CompetitorFields {
-  return { name: competitor.name, website: competitor.website, pricePageUrl: competitor.pricePageUrl, tier: competitor.tier, reason: competitor.reason };
-}
-
-function fieldsOfDraft(draft: CompetitorDraft): CompetitorFields {
-  const address = (value: string): string | null => value.trim() === "" ? null : value.trim();
-  return { name: draft.name.trim(), website: address(draft.website), pricePageUrl: address(draft.pricePageUrl), tier: draft.tier, reason: draft.reason.trim() };
-}
-
-const SEEN_FIELDS: readonly CompetitorSeenField[] = ["name", "website", "pricePageUrl", "tier", "reason"];
-
-/** How a change to a venue in the set ended: saved; not saved (said in the
- *  form); or refused because a colleague changed one of its fields since,
- *  with those fields and the venue as it now stands. */
-export type CompetitorChangeOutcome =
-  | { readonly kind: "saved" }
-  | { readonly kind: "failed" }
-  | { readonly kind: "changed"; readonly fields: readonly CompetitorSeenField[]; readonly standing: Competitor };
-
-export function CompetitorForm({ competitor, today, saving, error, headingRef, onCancel, onSave, onChange }: {
+export function CompetitorForm({ competitor, today, saving, error, headingRef, onCancel, onSave }: {
   readonly competitor: Competitor | null;
   readonly today: string;
   readonly saving: boolean;
   readonly error: string | null;
   readonly headingRef: RefObject<HTMLHeadingElement>;
   readonly onCancel: () => void;
-  /** Adds a new venue. */
   readonly onSave: (body: CompetitorCreate) => void;
-  /** Changes the venue open: only the fields the person changed, with what
-   *  they saw of each. */
-  readonly onChange: (body: CompetitorUpdate) => Promise<CompetitorChangeOutcome>;
 }): ReactElement {
   const [draft, setDraft] = useState<CompetitorDraft>(() => draftOfCompetitor(competitor));
-  // The venue as the form was opened on it, or as last shown beside it: what
-  // a change says the person saw. A colleague's change saved since stands
-  // under the person's own words.
-  const [base, setBase] = useState<CompetitorFields | null>(() => competitor === null ? null : fieldsOfCompetitor(competitor));
-  const [elsewhere, setElsewhere] = useState<Readonly<Partial<Record<CompetitorSeenField, string>>>>({});
   const [tried, setTried] = useState(false);
   const problem = competitorDraftProblem(draft);
   const set = <K extends keyof CompetitorDraft>(key: K, value: CompetitorDraft[K]): void => { setDraft((now) => ({ ...now, [key]: value })); };
-  const typed = fieldsOfDraft(draft);
-  const addressChanged = base !== null && (typed.website !== base.website || typed.pricePageUrl !== base.pricePageUrl);
-  const savedElsewhere = (field: CompetitorSeenField): ReactElement | null => {
-    const words = elsewhere[field];
-    return words === undefined ? null : <p className="pdk-quiet pdk-field--wide" data-testid={`competitor-${field}-elsewhere`}>{words}</p>;
-  };
+  const original = draftOfCompetitor(competitor);
+  const addressChanged = competitor !== null && (draft.website.trim() !== original.website || draft.pricePageUrl.trim() !== original.pricePageUrl);
   const consequence = competitor === null
     ? `Adds ${draft.name.trim() === "" ? "the venue" : draft.name.trim()} to the set, to be reviewed again on ${dateWords(reviewDueFrom(today))}. Its page check stays off until you allow it.`
     : addressChanged && competitor.pageCheck.allowedAt !== null
@@ -557,48 +516,12 @@ export function CompetitorForm({ competitor, today, saving, error, headingRef, o
   const save = (): void => {
     setTried(true);
     if (problem !== null || saving) return;
-    if (base === null) {
-      onSave({ name: typed.name, website: typed.website, pricePageUrl: typed.pricePageUrl, tier: typed.tier, reason: typed.reason });
-      return;
-    }
-    // Only what the person changed is sent, with what they saw of it, so a
-    // colleague's address, permission, tier or reason saved meanwhile is
-    // never put back.
-    const changed = SEEN_FIELDS.filter((field) => typed[field] !== base[field]);
-    if (changed.length === 0) {
-      onCancel();
-      return;
-    }
-    const body: CompetitorUpdate = {
-      ...(changed.includes("name") ? { name: draft.name.trim() } : {}),
-      ...(changed.includes("website") ? { website: typed.website } : {}),
-      ...(changed.includes("pricePageUrl") ? { pricePageUrl: typed.pricePageUrl } : {}),
-      ...(changed.includes("tier") ? { tier: draft.tier } : {}),
-      ...(changed.includes("reason") ? { reason: draft.reason.trim() } : {}),
-    };
-    const seen: CompetitorSeen = {
-      ...(changed.includes("name") ? { name: base.name } : {}),
-      ...(changed.includes("website") ? { website: base.website } : {}),
-      ...(changed.includes("pricePageUrl") ? { pricePageUrl: base.pricePageUrl } : {}),
-      ...(changed.includes("tier") ? { tier: base.tier } : {}),
-      ...(changed.includes("reason") ? { reason: base.reason } : {}),
-    };
-    void onChange({ ...body, seen }).then((outcome) => {
-      if (outcome.kind !== "changed") return;
-      const standing = fieldsOfCompetitor(outcome.standing);
-      // What the person changed stays as written, with the colleague's value
-      // under each field both changed; a field they left alone takes the
-      // saved value. What is shown is what the next change says it saw.
-      setElsewhere(Object.fromEntries(outcome.fields.filter((field) => changed.includes(field))
-        .map((field) => [field, savedElsewhereWords(field === "tier" ? tierWords(standing.tier) : standing[field] ?? LEFT_BLANK)])));
-      setDraft((now) => ({
-        name: changed.includes("name") ? now.name : outcome.standing.name,
-        website: changed.includes("website") ? now.website : outcome.standing.website ?? "",
-        pricePageUrl: changed.includes("pricePageUrl") ? now.pricePageUrl : outcome.standing.pricePageUrl ?? "",
-        tier: changed.includes("tier") ? now.tier : outcome.standing.tier,
-        reason: changed.includes("reason") ? now.reason : outcome.standing.reason,
-      }));
-      setBase(standing);
+    onSave({
+      name: draft.name.trim(),
+      website: draft.website.trim() === "" ? null : draft.website.trim(),
+      pricePageUrl: draft.pricePageUrl.trim() === "" ? null : draft.pricePageUrl.trim(),
+      tier: draft.tier,
+      reason: draft.reason.trim(),
     });
   };
 
@@ -611,17 +534,14 @@ export function CompetitorForm({ competitor, today, saving, error, headingRef, o
           <span>Name</span>
           <input value={draft.name} maxLength={160} disabled={saving} onChange={(event) => { set("name", event.target.value); }} />
         </label>
-        {savedElsewhere("name")}
         <label className="pdk-field pdk-field--wide">
           <span>Their website</span>
           <input type="url" inputMode="url" value={draft.website} placeholder="https://" maxLength={2000} disabled={saving} onChange={(event) => { set("website", event.target.value); }} />
         </label>
-        {savedElsewhere("website")}
         <label className="pdk-field pdk-field--wide">
           <span>The page with their prices, on that website (optional)</span>
           <input type="url" inputMode="url" value={draft.pricePageUrl} placeholder="https://" maxLength={2000} disabled={saving} onChange={(event) => { set("pricePageUrl", event.target.value); }} />
         </label>
-        {savedElsewhere("pricePageUrl")}
         <fieldset className="pdk-pair pdk-field--wide">
           <legend>In the set as</legend>
           {(["primary", "secondary"] as const).map((tier) => (
@@ -631,14 +551,12 @@ export function CompetitorForm({ competitor, today, saving, error, headingRef, o
             </label>
           ))}
         </fieldset>
-        {savedElsewhere("tier")}
         <label className="pdk-field pdk-field--wide">
           <span>Why it is in the set</span>
           <textarea className="cw-textarea" rows={3} value={draft.reason} maxLength={400} disabled={saving}
             aria-invalid={tried && draft.reason.trim() === "" ? "true" : undefined}
             onChange={(event) => { set("reason", event.target.value); }} />
         </label>
-        {savedElsewhere("reason")}
       </div>
       {tried && problem !== null && <p className="pdk-problem" role="alert">{problem}</p>}
       {error !== null && <p className="enq-confirm__error" role="alert">{error}</p>}
