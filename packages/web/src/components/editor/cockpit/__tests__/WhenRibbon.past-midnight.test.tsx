@@ -321,7 +321,8 @@ describe("what staff see of a night that runs on", () => {
     // A window of 1920 px gives the strip about this width: 46.9 px an hour.
     vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(1312);
     await openAsStaff(SEVEN_TO_TWO, "hold");
-    expect(labels().slice(-2)).toEqual([["Sun", 1124.571], ["03:00", 1265.143]]);
+    // The strip is measured just after it is first drawn.
+    await waitFor(() => { expect(labels().slice(-2)).toEqual([["Sun", 1124.571], ["03:00", 1265.143]]); });
   });
 
   it("the turnaround round that booking is hatched, cut where the strip ends", async () => {
@@ -617,7 +618,8 @@ describe("how far the Diary is searched", () => {
     linked.startsAt = full(EVENT_DATE);
     linked.phases = apiDefaultPhases(EVENT);
     diaryHolds(["2026-12-25T19:00Z", "2026-12-25T23:00Z"], "hold", [{ title: "Boxing Day party", at: ["2026-12-26T13:00Z", "2026-12-26T18:00Z"] }]);
-    const answers = getCalendarMock.getMockImplementation() ?? (() => Promise.reject(new Error("no Diary")));
+    const answers = getCalendarMock.getMockImplementation() as ((venue: string, from: string, to: string) => Promise<CalendarResponse>) | undefined;
+    if (answers === undefined) throw new Error("the Diary's stand-in is not set");
     let widerFails = true;
     getCalendarMock.mockImplementation((venue: string, from: string, to: string) =>
       (widerFails && Date.parse(to) - Date.parse(from) > 14 * DAY_MS ? Promise.reject(new ApiError(503, "The stand-in cannot be read.", "UNAVAILABLE")) : answers(venue, from, to)));
