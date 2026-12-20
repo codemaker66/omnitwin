@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef } from "react";
 import { useToastStore } from "../../stores/toast-store.js";
-import "./ToastContainer.css";
 
 // ---------------------------------------------------------------------------
 // ToastContainer — renders floating toast notifications
@@ -24,20 +23,6 @@ const TOAST_COLORS: Record<string, ToastTone> = {
   error: { bg: "var(--vv-oxblood-bg)", border: "var(--vv-oxblood)" },
   info: INFO_COLORS,
 };
-
-/** How long a Dismiss button's name for its notice may be. */
-const NOTICE_NAME_LIMIT = 80;
-
-/** A notice in a few words: its first sentence (for a deal, the deal and what
- *  did not land), cut at a word near the limit with an ellipsis. */
-function noticeName(message: string): string {
-  const end = message.indexOf(". ");
-  const first = end < 0 ? message : message.slice(0, end + 1);
-  if (first.length <= NOTICE_NAME_LIMIT) return first;
-  const cut = first.slice(0, NOTICE_NAME_LIMIT - 1);
-  const space = cut.lastIndexOf(" ");
-  return `${(space > NOTICE_NAME_LIMIT / 2 ? cut.slice(0, space) : cut).trimEnd()}…`;
-}
 
 export function ToastContainer(): React.ReactElement {
   const toasts = useToastStore((s) => s.toasts);
@@ -100,8 +85,6 @@ export function ToastContainer(): React.ReactElement {
       aria-live="polite"
       aria-atomic="false"
       aria-label="Notifications"
-      // Its height limit and scroll (ToastContainer.css).
-      className="vv-notices"
       onMouseEnter={() => { pointerOver.current = true; settle(keyboardInside()); }}
       onMouseLeave={() => { pointerOver.current = false; settle(keyboardInside()); }}
       onFocus={(event) => {
@@ -142,9 +125,7 @@ export function ToastContainer(): React.ReactElement {
                 cursor: "pointer", fontSize: 16, lineHeight: 1,
                 color: "var(--vv-forest-soft)", padding: 0,
               }}
-              // Several can sit together: each says which it takes away, in
-              // a few words, since the notice itself has just been heard.
-              aria-label={`Dismiss notification: ${noticeName(t.message)}`}
+              aria-label="Dismiss notification"
             >
               &times;
             </button>
