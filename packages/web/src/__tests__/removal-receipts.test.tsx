@@ -17,7 +17,9 @@ import { createPlacedItem, type PlacedItem } from "../lib/placement.js";
 import { selectionKeyBindings } from "../lib/planner-keymap.js";
 import { registerKeyBindings } from "../lib/planner-keys.js";
 import { createTableGroup } from "../lib/table-group.js";
-import { useEditorStore } from "../stores/editor-store.js";
+import { placedObjectToEditor, useEditorStore } from "../stores/editor-store.js";
+import { useLayoutLiveStore } from "../stores/layout-live-store.js";
+import type { RemoteEntry } from "../lib/layout-live/live-document.js";
 import { usePlacementNoticeStore } from "../stores/placement-notice-store.js";
 import { usePlacementStore } from "../stores/placement-store.js";
 import { useRoomDimensionsStore } from "../stores/room-dimensions-store.js";
@@ -113,6 +115,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   usePlacementNoticeStore.getState().dismiss();
+  useLayoutLiveStore.getState().resetLive();
 });
 
 describe("removing furniture", () => {
@@ -293,30 +296,50 @@ describe("removing furniture", () => {
     });
   });
 
-  // A colleague's piece that is not saved yet is not this person's to take away: the scene drops the removal, and the
-  // piece comes back with the next live change. It is not told of as removed.
+  // A colleague's piece is drawn in the scene from the live overlay, and is not this person's to take away: the scene's
+  // bridge drops the removal, and the piece comes back with the next live change. Nothing is removed, so nothing is
+  // told of, whether the colleague has saved it or not.
   describe("in a shared room", () => {
-    const THEIRS = "remote:conn-7:0a0a0a0a-0000-4000-8000-0000000000c1";
-    const theirTable = (): PlacedItem => ({ ...createPlacedItem(ROUND, 4, 4), id: THEIRS });
+    const UNSAVED = "remote:conn-7:local-0a0a0a0a-0000-4000-8000-0000000000c1";
+    const SAVED_NOT_FETCHED = "0a0a0a0a-0000-4000-8000-0000000000c2";
+    /** A colleague's table, as the live overlay carries it. */
+    const theirTable = (key: string): RemoteEntry => ({
+      key, seq: 1, connectionId: "conn-7", userId: "user-7", name: "A colleague", touchedAtMs: Date.now(),
+      state: { ...placedObjectToEditor(wire({ ...createPlacedItem(ROUND, 4, 4), id: key }, 99)), id: key },
+    });
+    const colleagueArrives = (key: string): void => { act(() => { useLayoutLiveStore.setState({ overlay: new Map([[key, theirTable(key)]]) }); }); };
 
-    it("says nothing when only a colleague's piece that is not saved yet was chosen", async () => {
+    it.each([
+      ["has not saved yet", UNSAVED],
+      ["has saved, and this editor has not fetched yet", SAVED_NOT_FETCHED],
+    ])("says nothing of a piece a colleague %s, which is not removed", async (_what, key) => {
       render(<Planner />);
       await openPlan(1);
-      act(() => { usePlacementStore.setState({ placedItems: [...usePlacementStore.getState().placedItems, theirTable()] }); });
+      colleagueArrives(key);
+      expect(placed()).toContain(key);
+      const steps = useEditorStore.getState().history.past.length;
 
-      act(() => { usePlacementStore.getState().removeItems(new Set([THEIRS])); });
+      act(() => { usePlacementStore.getState().removeItems(new Set([key])); });
 
+      expect(useEditorStore.getState().history.past).toHaveLength(steps);
       expect(usePlacementNoticeStore.getState().notice).toBeNull();
     });
 
-    it("leaves a colleague's piece out of the words when it goes with this person's own", async () => {
+    it.each([
+      ["has not saved yet", UNSAVED],
+      ["has saved, and this editor has not fetched yet", SAVED_NOT_FETCHED],
+    ])("leaves out of the words a piece a colleague %s when it goes with this person's own, and the Undo brings back what the words name", async (_what, key) => {
       render(<Planner />);
       const [first] = await openPlan(1);
-      act(() => { usePlacementStore.setState({ placedItems: [...usePlacementStore.getState().placedItems, theirTable()] }); });
+      colleagueArrives(key);
 
-      act(() => { usePlacementStore.getState().removeItems(new Set([first?.[0]?.id ?? "", THEIRS])); });
+      act(() => { usePlacementStore.getState().removeItems(new Set([first?.[0]?.id ?? "", key])); });
 
       expect(line()).toBe("Removed Table 1 and 10 chairs");
+      expect(useEditorStore.getState().history.past.at(-1)?.removed).toHaveLength(11);
+      pressItsUndo();
+      expect(placed()).toHaveLength(12);
+      expect(placed()).toContain(key);
     });
   });
 

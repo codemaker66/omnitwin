@@ -55,12 +55,12 @@ const SETTLE_FRAMES = 10;
 /**
  * Where the keyboard goes when a receipt leaves with the keyboard in use on its Undo (pressed, or the line cleared).
  * On a desk: to the planner's own Undo, which does the same again; with nothing left to undo, to Redo beside it, which
- * takes the press back; failing both, to More. On a phone or a tablet: to the first button of the bar, which is
- * what the bar then offers (Undo chooses the pieces again, so More is not there). Never to the bare page.
+ * takes the press back; failing both, to More. On a phone or a tablet: to the first button of the bar that can take
+ * it, which is what the bar then offers (Undo chooses the pieces again, so More is not there). Never to the bare page.
  */
 function afterTheReceipt(mobile: boolean): readonly (HTMLElement | null)[] {
   const bar = "[data-testid='planner-toolbar']";
-  if (mobile) return [document.querySelector<HTMLElement>(`${bar} button:not(:disabled)`)];
+  if (mobile) return [...document.querySelectorAll<HTMLElement>(`${bar} button:not(:disabled)`)];
   return [
     document.querySelector<HTMLElement>("[data-testid='planner-command-action-undo']"),
     document.querySelector<HTMLElement>("[data-testid='planner-command-action-redo']"),

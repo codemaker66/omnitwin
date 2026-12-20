@@ -313,6 +313,43 @@ describe.each([
     }
   });
 
+  // The bar may hold a button that cannot take the keyboard (one that is not drawn, or is hidden by the page): the next
+  // one does.
+  it.runIf(mobile)("goes on to the next button of a phone's bar when the first cannot take the keyboard", async () => {
+    render(<PlacementNotice mobile />);
+    changeWithItsReceipt("a1");
+    keyboardOnKey();
+    const bar = document.createElement("div");
+    bar.setAttribute("data-testid", "planner-toolbar");
+    const hidden = document.createElement("button");
+    hidden.focus = (): void => undefined;
+    const second = document.createElement("button");
+    bar.append(hidden, second);
+    document.body.append(bar);
+
+    await act(async () => { fireEvent.click(itsUndo()); await Promise.resolve(); });
+
+    try {
+      expect(document.activeElement).toBe(second);
+    } finally {
+      bar.remove();
+    }
+  });
+
+  it.runIf(mobile)("looks for a phone's bar for ten frames, and then stops", async () => {
+    vi.useFakeTimers();
+    const frames = vi.spyOn(window, "requestAnimationFrame");
+    render(<PlacementNotice mobile />);
+    changeWithItsReceipt("a1");
+    keyboardOnKey();
+    frames.mockClear();
+
+    act(() => { fireEvent.click(itsUndo()); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+
+    expect(frames).toHaveBeenCalledTimes(11);
+  });
+
   it.runIf(mobile)("gives up handing the keyboard on when the bar never comes, and does not take it from where it has gone since", async () => {
     vi.useFakeTimers();
     render(<>
