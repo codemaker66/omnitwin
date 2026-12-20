@@ -59,7 +59,8 @@ function LayoutTimelinePreviewCaption(): ReactElement {
 
 /**
  * Stands in for the right dock while a preview holds the stage. Its button
- * and Escape leave the preview the way the timeline's own Exit preview does.
+ * and Esc leave the preview the way the timeline's own Exit preview does; the
+ * key is named in the words, as only the planner's key owner names it in code.
  */
 function PreviewLockPanel(): ReactElement {
   useEscapeLayer("panel", { open: true, onEscape: () => { exitLayoutTimelinePreview(); } });
@@ -71,11 +72,10 @@ function PreviewLockPanel(): ReactElement {
     >
       <span className="cockpit-preview-lock__title">Phase preview</span>
       <strong>Editing is paused</strong>
-      <p>Your layout is unchanged. Exit the preview to edit it.</p>
+      <p>Your layout is unchanged. Exit the preview, or press Esc, to edit it.</p>
       <button
         type="button"
         className="cockpit-preview-lock__exit"
-        aria-keyshortcuts="Escape"
         onClick={() => { exitLayoutTimelinePreview(); }}
       >
         Exit preview

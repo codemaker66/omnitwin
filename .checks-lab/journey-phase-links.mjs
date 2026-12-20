@@ -57,6 +57,12 @@ const keyframe = (snapshotId, payload) => ({
   proofDigest: "ab".repeat(32), frozenBy: STAFF, supersedesSnapshotId: null, createdAt: "2027-02-01T10:00:00.000Z",
   frozenAt: "2027-02-01T10:00:00.000Z", objectCount: payload.objects.length, guestCount: 120, payload,
 });
+// Seats as the API counts them: the chairs, or with none, the tables' own seats.
+function seated(payload) {
+  const chairs = payload.objects.filter((one) => one.assetDefinition.category === "chair").length;
+  const tableSeats = payload.objects.filter((one) => one.assetDefinition.category === "table").reduce((sum, one) => sum + (one.assetDefinition.seatCount ?? 0), 0);
+  return chairs > 0 ? { value: chairs, basis: "chair_objects" } : { value: tableSeats, basis: "table_seat_counts" };
+}
 const phase = (id, name, sortOrder, startsAt, endsAt, frame) => ({
   id, kind: "phase", eventId: EVENT, eventName: "Mackenzie-Ross wedding", eventType: "wedding", eventStatus: "in_planning",
   eventGuestCount: 120, phaseId: id, phaseName: name, templateKey: null, sortOrder, startsAt, endsAt, guestCount: 120,
@@ -65,7 +71,7 @@ const phase = (id, name, sortOrder, startsAt, endsAt, frame) => ({
   figures: {
     guests: frame.state === "available" ? { value: 120, source: "frozen_snapshot" } : { value: 120, source: "phase" },
     seatedCapacity: frame.state === "available"
-      ? { state: "available", value: frame.payload.objects.filter((one) => one.assetDefinition.category === "chair").length, source: "frozen_snapshot", basis: "chair_objects" }
+      ? { state: "available", ...seated(frame.payload), source: "frozen_snapshot" }
       : { state: "unavailable", reason: "no_valid_frozen_keyframe" },
     staffing: { state: "not_checked", value: null, source: "phase_staff_conflicts", staffConflictsStatus: "not_checked", staffConflictsLabel: "Staffing not yet checked" },
     revenue: { state: "unavailable", reason: frame.state === "available" ? "no_matching_planning_scenario" : "no_valid_frozen_keyframe" },
