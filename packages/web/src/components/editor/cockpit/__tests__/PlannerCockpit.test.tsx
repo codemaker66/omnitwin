@@ -319,6 +319,7 @@ describe("PlannerCockpit", () => {
         render(<PlannerCockpit />);
         const panel = screen.getByTestId("cockpit-preview-lock");
         expect(within(panel).getByText("Editing is paused")).toBeTruthy();
+        expect(within(panel).getByText("Your layout is unchanged. Exit the preview, or press Esc, to edit it.")).toBeTruthy();
 
         fireEvent.click(within(panel).getByRole("button", { name: "Exit preview" }));
         expect(exit).toHaveBeenCalledTimes(1);
