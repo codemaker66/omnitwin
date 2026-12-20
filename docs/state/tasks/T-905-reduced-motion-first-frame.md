@@ -1,6 +1,6 @@
 # T-905: the reduced-motion room-resolve case's first frame on a fresh runner
 
-- Status: in review, in the pull request that adds this file.
+- Status: done. [#687](https://github.com/codemaker66/omnitwin/pull/687) merged on 20 December 2026 (master 22b7a66d6); in the first run on master every browser shard warmed the capture browser's graphics in 1.0 to 5.1 s, drawn by Mesa's llvmpipe, with no warning.
 - Impact: 3. Effort: 1 day. Dependencies: T-876 (the browser shards' warm-up).
 - Source: #618's run 49803047892, attempt 1, shard 8: `packages/web/e2e/plan-room-resolve-reduced-motion.spec.ts:45` waited 21.9 s for the stage to read developing, against its 20 s, and passed on its retry at 1.8 s. The browser release gate refuses a retried case, so each one costs a full re-run. Since the eight shards began on 12 December 2026 it was 1 in 160 runs of shard 8; the file's header records 2 in 198 in November.
 
@@ -19,7 +19,7 @@
 
 ## What has changed
 
-- The pull request that adds this file: beside the planner warm-up, the shards' warm-up launches one browser with the same capture options, draws 2D canvases and a WebGL frame on a page set from a string, and closes it.
+- #687: beside the planner warm-up, the shards' warm-up launches one browser with the same capture options, draws 2D canvases and a WebGL frame on a page set from a string, and closes it.
   - It reaches nothing: every address goes to a proxy where nothing listens, and its context is offline and refuses every request.
   - Its own limit is two minutes. Its line says how long it took and which renderer drew.
   - If it fails, the shard goes on as before: its line says so and the run shows a warning. The planner warm-up still stops the shard when it fails.
@@ -33,4 +33,4 @@
 
 ## Open
 
-- That proof ran on the change's first commit. The renderer in the line, the run warning and the stand-in case's acceptance of either line came after it, and the pull request's own shards show them.
+- That proof ran on the change's first commit. The renderer in the line, the run warning and the stand-in case's acceptance of either line came after it; #687's own shards and master's first run show them.
