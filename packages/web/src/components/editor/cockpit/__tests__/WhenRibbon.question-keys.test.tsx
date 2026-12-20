@@ -137,9 +137,9 @@ const liveRegion = (): HTMLElement => {
  *  so the same words left standing are not heard a second time. */
 async function heard(act_: () => void, until: () => boolean = () => true): Promise<string[]> {
   const words: string[] = [];
-  let was = liveRegion().textContent;
+  let was = liveRegion().textContent ?? "";
   const listener = new MutationObserver(() => {
-    const now = liveRegion().textContent;
+    const now = liveRegion().textContent ?? "";
     if (now !== was) words.push(now);
     was = now;
   });
