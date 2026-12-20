@@ -1021,10 +1021,10 @@ describe("a table someone put back after it was taken away", () => {
   /**
    * Each takes the table away, the person while out of the room, and their removal is stored. Back in the room, each puts
    * it back: the colleague's put-back is stored and read by the person, whose own saves do not arrive. Then the person
-   * does `work`, and at 33 s the colleague takes the table away again: their save goes 0.4 s later. `told` is what the
-   * person's screen says from then on.
+   * does `work`. The table is the one they have selected, as it is for whoever removes one, and so again once a step back
+   * returns it. `told` is what the person's screen says from 33 s on.
    */
-  async function takenAwayAgainInTheRoom(server: StandInServer, work: (desk: Planner) => void): Promise<{ readonly here: Planner; readonly there: Planner; readonly told: readonly string[] }> {
+  async function bothPutBackInTheRoom(server: StandInServer, work: (desk: Planner) => void): Promise<{ readonly here: Planner; readonly there: Planner; readonly told: readonly string[] }> {
     const here = await personOpens(server);
     const there = colleagueOpens(server);
     await until(startMs, 300);
@@ -1033,6 +1033,7 @@ describe("a table someone put back after it was taken away", () => {
     await until(startMs, 500);
     takeTableAway(there);
     await until(startMs, 1_000);
+    here.page.selection.useSelectionStore.getState().select(SECOND);
     takeTableAway(here);
     await until(startMs, 4_500);
     expect(tableStored(server)).toEqual([]);
@@ -1050,10 +1051,16 @@ describe("a table someone put back after it was taken away", () => {
     await until(startMs, 33_000);
     const told: string[] = [];
     here.page.liveStore.useLayoutLiveStore.subscribe((state, previous) => { if (state.notice !== null && state.notice !== previous.notice) told.push(state.notice.text); });
-    takeTableAway(there);
+    return { here, there, told };
+  }
+
+  /** As above, and at 33 s the colleague takes the table away again: their save goes 0.4 s later. */
+  async function takenAwayAgainInTheRoom(server: StandInServer, work: (desk: Planner) => void): ReturnType<typeof bothPutBackInTheRoom> {
+    const room = await bothPutBackInTheRoom(server, work);
+    takeTableAway(room.there);
     await until(startMs, 33_200);
     expect(tableStored(server)).toEqual([AS_OPENED]);
-    return { here, there, told };
+    return room;
   }
 
   it("stays on the person's screen in the live room, with their work and their steps, when the colleague takes it away, and is sent again: nobody is told it was removed", async () => {
@@ -1080,6 +1087,26 @@ describe("a table someone put back after it was taken away", () => {
     const server = new StandInServer();
     const { here, there } = await takenAwayAgainInTheRoom(server, () => undefined);
     expect(tableShown(here)).toEqual([]);
+    await until(startMs, 35_000);
+    expect({ stored: tableStored(server), here: tableOn(here) }).toEqual({ stored: [], here: [] });
+    offline.delete(ME.userId);
+    here.move(THIRD, 2);
+    await until(startMs, 70_000);
+    expectTable(here, there, server, null);
+    expect(depthsAt(server, 3)).toEqual([2]);
+  });
+
+  it("gives way to the colleague's live move, and then goes with their removal, and the person who has it selected is told both times", async () => {
+    const server = new StandInServer();
+    const { here, there, told } = await bothPutBackInTheRoom(server, workOnTable);
+    expect({ shown: tableShown(here), told }).toEqual({ shown: [WORKED_ON], told: [] });
+    // The colleague moves the table and takes it away again before either is saved. Each reaches the person's screen at once.
+    there.move(SECOND, 8);
+    await until(startMs, 33_100);
+    expect({ shown: tableShown(here), told }).toEqual({ shown: [{ depth: 8, note: "" }], told: ["Planner moved this table"] });
+    takeTableAway(there);
+    await until(startMs, 33_200);
+    expect({ shown: tableShown(here), told }).toEqual({ shown: [], told: ["Planner moved this table", "Planner removed this table"] });
     await until(startMs, 35_000);
     expect({ stored: tableStored(server), here: tableOn(here) }).toEqual({ stored: [], here: [] });
     offline.delete(ME.userId);
