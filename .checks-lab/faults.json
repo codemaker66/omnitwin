@@ -1,0 +1,92 @@
+{
+ "write-unguarded": {
+  "file": "packages/api/src/routes/configurations.ts",
+  "from": "merging === null ? undefined : sql`${storedInstructions} is not distinct from ${seen}`,",
+  "to": "undefined,"
+ },
+ "base-taken-as-stored": {
+  "file": "packages/api/src/routes/configurations.ts",
+  "from": "mergeInstructions(merging.base, merging.mine,",
+  "to": "mergeInstructions(settledInstructions(stored), merging.mine,"
+ },
+ "no-merge-again": {
+  "file": "packages/api/src/routes/configurations.ts",
+  "from": "const INSTRUCTIONS_SAVE_ATTEMPTS = 4;",
+  "to": "const INSTRUCTIONS_SAVE_ATTEMPTS = 1;"
+ },
+ "merge-again-on-old-read": {
+  "file": "packages/api/src/routes/configurations.ts",
+  "from": "      seen = now.instructions;",
+  "to": "      void now;"
+ },
+ "old-page-accepted": {
+  "file": "packages/api/src/routes/configurations.ts",
+  "from": "if (sentInstructions !== undefined && instructionsBase === undefined) return reply.status(428).send(INSTRUCTIONS_BASE_REQUIRED_BODY);",
+  "to": "void INSTRUCTIONS_BASE_REQUIRED_BODY;"
+ },
+ "collision-dropped": {
+  "file": "packages/api/src/lib/event-instructions-merge.ts",
+  "from": "  collisions.push({ at: path.join(\".\"), stored: current });\n",
+  "to": ""
+ },
+ "older-record-raw": {
+  "file": "packages/api/src/lib/event-instructions-merge.ts",
+  "from": "return parsed.success ? settle(parsed.data) : emptyEventInstructions();",
+  "to": "return parsed.success ? (value as EventInstructions) : emptyEventInstructions();"
+ },
+ "blocks-not-merged-inside": {
+  "file": "packages/api/src/lib/event-instructions-merge.ts",
+  "from": "if (isBlock(was) && isBlock(mine)",
+  "to": "if (false && isBlock(was) && isBlock(mine)"
+ },
+ "choice-not-read": {
+  "file": "packages/api/src/routes/configurations.ts",
+  "from": "settledInstructions(stored), merging.toReplace);",
+  "to": "settledInstructions(stored));"
+ },
+ "choice-goes-over-newer-words": {
+  "file": "packages/api/src/lib/event-instructions-merge.ts",
+  "from": "toReplace.some((one) => one.at === at && sameValue(one.stored, stored))",
+  "to": "toReplace.some((one) => one.at === at)"
+ },
+ "choice-goes-over-the-untold": {
+  "file": "packages/api/src/lib/event-instructions-merge.ts",
+  "from": "toReplace.some((one) => one.at === at && sameValue(one.stored, stored))",
+  "to": "toReplace.length > 0"
+ },
+ "second-refusal-names-only-the-new": {
+  "file": "packages/api/src/lib/event-instructions-merge.ts",
+  "from": "collided.has(section)), collisions };",
+  "to": "collided.has(section)), collisions: collisions.filter(({ at, stored }) => !toReplace.some((one) => one.at === at && sameValue(one.stored, stored))) };"
+ },
+ "added-block-one-value": {
+  "file": "packages/api/src/lib/event-instructions-merge.ts",
+  "from": "const was = base === null && isRecord(mine) && isRecord(current) ? AS_FIRST_ADDED[path[0] ?? \"\"] : base;",
+  "to": "const was = base;"
+ },
+ "added-contact-one-value": {
+  "file": "packages/api/src/lib/event-instructions-merge.ts",
+  "from": "  dayOfContact: { name: \"\", role: \"\", phone: \"\", email: \"\" },\n",
+  "to": "  dayOfContact: null,\n"
+ },
+ "two-people-blended": {
+  "file": "packages/api/src/lib/event-instructions-merge.ts",
+  "from": " && mine?.[\"name\"] === current?.[\"name\"]",
+  "to": ""
+ },
+ "emptied-record-one-value": {
+  "file": "packages/api/src/lib/event-instructions-merge.ts",
+  "from": "return value === undefined || isRecord(value);",
+  "to": "return isRecord(value);"
+ },
+ "sections-in-found-order": {
+  "file": "packages/api/src/lib/event-instructions-merge.ts",
+  "from": "sections: Object.keys(EventInstructionsSchema.shape).filter((section) => collided.has(section))",
+  "to": "sections: [...collided].flatMap((section) => (section === undefined ? [] : [section]))"
+ },
+ "suite-off-the-list": {
+  "file": "packages/api/src/scripts/check-required-postgres-suites.ts",
+  "from": "  \"src/__tests__/event-details-concurrent-save-postgres.test.ts\",\n",
+  "to": ""
+ }
+}

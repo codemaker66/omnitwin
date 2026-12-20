@@ -1,0 +1,118 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "api-new-cases-on-old-code",
+     "tests": "api-new.txt",
+     "pkg": "api",
+     "workers": 1,
+     "old": {
+      "commit": "120703d46b806cc28994a292d68874dba5f26a59",
+      "paths": [
+       "packages/api/src/routes/configurations.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "api-answers-on-the-code-before-them",
+     "tests": "api-answers.txt",
+     "pkg": "api",
+     "workers": 1,
+     "old": {
+      "commit": "8c5cc06d338c5f08cf6f079d3bfc43f95dcc6600",
+      "paths": [
+       "packages/api/src/lib/event-instructions-merge.ts",
+       "packages/api/src/routes/configurations.ts",
+       "packages/api/src/scripts/check-required-postgres-suites.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "api-new-cases",
+     "tests": "api-answers.txt",
+     "pkg": "api",
+     "workers": 1
+    },
+    {
+     "name": "api-importers",
+     "tests": "api-importers.txt",
+     "pkg": "api",
+     "workers": 1
+    },
+    {
+     "name": "api-lint",
+     "dir": "packages/api",
+     "run": "node --max-old-space-size=8192 ../../node_modules/eslint/bin/eslint.js src/routes/configurations.ts src/lib/event-instructions-merge.ts src/__tests__/event-details-concurrent-save-postgres.test.ts src/__tests__/event-instructions-merge.test.ts src/__tests__/route-atomicity-postgres.test.ts src/__tests__/protected-premises-postgres.test.ts src/__tests__/api-hot-paths-postgres.test.ts src/__tests__/phase-layout-snapshot-postgres.test.ts src/scripts/check-required-postgres-suites.ts src/__tests__/required-postgres-suites-check.test.ts"
+    },
+    {
+     "name": "api-typecheck",
+     "dir": "packages/api",
+     "run": "node --max-old-space-size=8192 node_modules/typescript/bin/tsc --noEmit"
+    },
+    {
+     "name": "required-suites-receipts",
+     "dir": ".",
+     "run": "node --test .github/scripts/api-required-suites.test.mjs"
+    }
+   ]
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "platform-postgres-gate",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/pg-port-55477.mjs & P=$!; sleep 1; VENVIEWER_PLATFORM_TEST_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:55477/venviewer_platform_test pnpm run test:platform-db; s=$?; kill $P; exit $s"
+    }
+   ]
+  },
+  "3": {
+   "steps": [
+    {
+     "name": "integration-postgres-gate",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/pg-port-55477.mjs & P=$!; sleep 1; VENVIEWER_INTEGRATION_TEST_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:55477/venviewer_integration_test pnpm run test:integration-db; s=$?; kill $P; exit $s"
+    }
+   ]
+  },
+  "4": {
+   "steps": [
+    {
+     "name": "api-under-load",
+     "tests": "api-cases.txt",
+     "pkg": "api",
+     "workers": 1,
+     "times": 10,
+     "busy": 3
+    }
+   ],
+   "faults": {
+    "against": "api-answers.txt",
+    "pkg": "api",
+    "workers": 1,
+    "names": [
+     "write-unguarded",
+     "base-taken-as-stored",
+     "no-merge-again",
+     "merge-again-on-old-read",
+     "old-page-accepted",
+     "collision-dropped",
+     "older-record-raw",
+     "blocks-not-merged-inside",
+     "choice-not-read",
+     "choice-goes-over-newer-words",
+     "choice-goes-over-the-untold",
+     "second-refusal-names-only-the-new",
+     "added-block-one-value",
+     "added-contact-one-value",
+     "two-people-blended",
+     "emptied-record-one-value",
+     "sections-in-found-order",
+     "suite-off-the-list"
+    ]
+   }
+  }
+ }
+}

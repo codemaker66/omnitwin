@@ -1,0 +1,11 @@
+src/__tests__/client-home-postgres.test.ts
+src/__tests__/configurations.test.ts
+src/__tests__/event-details-concurrent-save-postgres.test.ts
+src/__tests__/event-instructions-merge.test.ts
+src/__tests__/hallkeeper-long-notes-postgres.test.ts
+src/__tests__/internal-demo-review-postgres.test.ts
+src/__tests__/phase-layout-snapshot-postgres.test.ts
+src/__tests__/placed-objects.test.ts
+src/__tests__/protected-premises-postgres.test.ts
+src/__tests__/route-atomicity-postgres.test.ts
+src/__tests__/required-postgres-suites-check.test.ts
