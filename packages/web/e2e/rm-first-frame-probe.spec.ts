@@ -167,10 +167,16 @@ test.describe("first frame probe", () => {
     console.log(`RMPROBE-PROFILE ${held.join(" || ") || "nothing over 250 ms"}`);
     const timeline = await readStageTimeline(page);
     const origin = await page.evaluate(() => performance.timeOrigin).catch(() => 0);
+    // Which renderer this browser draws WebGL with: Mesa's llvmpipe keeps a shader cache on disk, SwiftShader does not.
+    const renderer = await page.evaluate(() => {
+      const gl = document.createElement("canvas").getContext("webgl2");
+      const info = gl?.getExtension("WEBGL_debug_renderer_info");
+      return gl === null || gl === undefined ? "no context" : String(gl.getParameter(info === null || info === undefined ? gl.RENDERER : info.UNMASKED_RENDERER_WEBGL));
+    }).catch(() => "unknown");
     const marks = await page.evaluate(() => window.__rmMarks ?? []).catch(() => ["the page did not answer"]);
     const slow = developing === null || developing > 9_000;
     // eslint-disable-next-line no-console -- the measurement's output
-    console.log(`RMPROBE ${slow ? "SLOW" : "ok"} developing=${String(developing)} documents=${String(timeline?.documents)} firstPaint=${String(timeline?.firstPaint)} origin=${String(Math.round(origin))}`);
+    console.log(`RMPROBE ${slow ? "SLOW" : "ok"} developing=${String(developing)} documents=${String(timeline?.documents)} firstPaint=${String(timeline?.firstPaint)} origin=${String(Math.round(origin))} renderer="${renderer}"`);
     if (slow) {
       // eslint-disable-next-line no-console -- the measurement's output
       console.log(`RMPROBE-MARKS ${marks.join(" || ")}`);
