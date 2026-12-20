@@ -62,29 +62,21 @@ describe("event-day ops API", () => {
     expect(res.statusCode).not.toBe(401);
   });
 
-  // Staff's own words to each other are not held to the public-wording rule
-  // (the owner's decision of 5 December 2026); in this second step the inputs
-  // take them. This case asserted the refusal. An issue's escalation note
-  // keeps the rule.
-  it("takes an issue's detail and a task's note in staff's own words before database work", async () => {
-    const issue = await server.inject({
+  // Staff's own words are read as written from this step on; the inputs take
+  // them in the next step, once this one is live (packages/types
+  // event-day-ops.ts, EventDayStaffTextSchema).
+  it("rejects unsafe issue wording before database work", async () => {
+    const res = await server.inject({
       method: "POST",
       url: `/events/${EVENT_ID}/issues`,
       headers: { authorization: `Bearer ${hallkeeperToken()}` },
       payload: {
-        title: "Stage drapes",
-        detail: "Supplier says the drapes are certified safe but has no certificate on site.",
+        title: "Unsafe copy",
+        detail: "This is certified safe.",
         severity: "urgent",
       },
     });
-    expect(issue.statusCode).not.toBe(400);
-    const note = await server.inject({
-      method: "PATCH",
-      url: `/ops-tasks/${TASK_ID}/status`,
-      headers: { authorization: `Bearer ${hallkeeperToken()}` },
-      payload: { status: "blocked", idempotencyKey: "tablet-op-2", note: "Not certified safe yet; waiting on the supplier." },
-    });
-    expect(note.statusCode).not.toBe(400);
+    expect(res.statusCode).toBe(400);
   });
 
   it("still refuses public-claim wording in an issue's escalation note before database work", async () => {

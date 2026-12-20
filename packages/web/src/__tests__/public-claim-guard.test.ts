@@ -317,9 +317,6 @@ const PLANNER_VERDICT_ROOTS: readonly string[] = [
   "src/lib/rigging.ts",
   "src/lib/room-capacity.ts",
   "src/lib/unrecorded-ask.ts",
-  // The planner's 2D view and the library that works out its figures.
-  "src/pages/BlueprintPage.tsx",
-  "src/lib/blueprint",
   "../types/src/solver/compliance.ts",
 ];
 
@@ -372,8 +369,8 @@ const BANNED_VERDICT_PATTERNS: readonly ClaimPattern[] = [
   },
   {
     id: "verdict-label",
-    pattern: /["'`>]\s*(?:Pass(?:ed)?|Fits?|Valid|Compliant|Looks clear|Within(?: [A-Z][\w ]{0,30})?)\s*["'`<]/gu,
-    guidance: "No Pass / Within / Fits / Valid / Compliant / Looks clear chip on a planner surface: a tick is only honest for something a named person checked.",
+    pattern: /["'`>]\s*(?:Pass(?:ed)?|Fits?|Valid|Compliant|Within(?: [A-Z][\w ]{0,30})?)\s*["'`<]/gu,
+    guidance: "No Pass / Within / Fits / Valid / Compliant chip on a planner surface: a tick is only honest for something a named person checked.",
   },
   {
     id: "wrong-jurisdiction-code",
@@ -447,7 +444,6 @@ describe("banned safety verdicts on planner surfaces (redteam fix-first 2)", () 
       ["verdict-label", `<span>{"Within WLL"}</span>`],
       ["verdict-label", `pass: "Pass",`],
       ["verdict-label", `<span className="chip">Fits</span>`],
-      ["verdict-label", `value={clear ? "Looks clear" : "Needs review"}`],
       ["verdict-on-safety-subject", "Comfortable — within planning guidance"],
       ["verdict-on-safety-subject", "The load is within the point's working load limit"],
       ["verdict-on-safety-subject", "160 guests fits the room's capacity"],

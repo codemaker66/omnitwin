@@ -3225,9 +3225,8 @@ describe("EventDayOpsPage", () => {
   // server refuses it for a reason that can never change. An expired session
   // is no such reason, nor a refusal of the person signed in now (on a shared
   // tablet the row may be another's), nor this page's own schema refusing a
-  // row that another version of the page may send, nor an API from before
-  // staff's own words refusing them. Pressed live, what this page's schema
-  // refuses is said at once and never queued.
+  // row that another version of the page may send. Pressed live, what this
+  // page's schema refuses is said at once and never queued.
   describe("a queued change is dropped only by a refusal that can never change", () => {
     /** The device's real queue behind the module's mocks, and the store it
      *  keeps its rows in (for a row only another version of the page writes). */
@@ -3542,29 +3541,23 @@ describe("EventDayOpsPage", () => {
       }
     });
 
-    // In this second step the page takes them on the way in too. This case
-    // asserted the refusal.
-    it("logs an issue in staff's own words as written, asking for them so", async () => {
-      const sent = await standInApi((request) => answer(201, { data: loggedIssue(request.body) }));
+    // Until the next step this page still refuses them on the way in.
+    it("says at once that an issue's wording was refused, keeps what was typed, and queues nothing", async () => {
+      const actual = await vi.importActual<typeof import("../api/event-day-ops.js")>("../api/event-day-ops.js");
+      mockCreateEventDayIssue.mockImplementation(actual.createEventDayIssue);
       mockGetEventDayOpsBoard.mockResolvedValue(boardFixture());
-      try {
-        renderPage();
-        await screen.findByText("Issue report");
-        fireEvent.change(screen.getByLabelText("Title"), { target: { value: staffWordsIssue.title } });
-        fireEvent.change(screen.getByLabelText("Detail"), { target: { value: staffWordsIssue.detail } });
-        fireEvent.click(screen.getByRole("button", { name: "Log issue" }));
+      renderPage();
+      await screen.findByText("Issue report");
+      fireEvent.change(screen.getByLabelText("Title"), { target: { value: staffWordsIssue.title } });
+      fireEvent.change(screen.getByLabelText("Detail"), { target: { value: staffWordsIssue.detail } });
+      fireEvent.click(screen.getByRole("button", { name: "Log issue" }));
 
-        expect(await screen.findByText("Issue logged. Staff and hallkeepers are notified.")).toBeTruthy();
-        expect(sent).toEqual([{
-          method: "POST",
-          path: `/events/${EVENT_ID}/issues`,
-          staffWords: STAFF_WORDS_AS_WRITTEN,
-          body: { ...staffWordsIssue, id: AN_ISSUE_ID },
-        }]);
-        expect(mockEnqueueEventDayIssueCreate).not.toHaveBeenCalled();
-      } finally {
-        vi.unstubAllGlobals();
-      }
+      expect(await screen.findByText("Issue could not be logged. Check the wording and try again.")).toBeTruthy();
+      expect(screen.queryByText("Issue saved on this device and will sync when the connection returns.")).toBeNull();
+      expect(mockEnqueueEventDayIssueCreate).not.toHaveBeenCalled();
+      expect(screen.getByLabelText("Title")).toHaveProperty("value", staffWordsIssue.title);
+      expect(screen.getByLabelText("Detail")).toHaveProperty("value", staffWordsIssue.detail);
+      expect(screen.getByText("Synced")).toBeTruthy();
     });
 
     it("says at once that an issue was refused by this page's own rules, keeps what was typed, and queues nothing", async () => {
@@ -3587,45 +3580,25 @@ describe("EventDayOpsPage", () => {
       expect(screen.getByText("Synced")).toBeTruthy();
     });
 
-    // The web can go live minutes before the API that takes staff's own words.
-    it("says at once that the API refused an issue's words, keeps what was typed, and queues nothing", async () => {
-      mockCreateEventDayIssue.mockRejectedValue(new ApiError(400, "Validation failed", "VALIDATION_ERROR", [
-        { code: "custom", path: ["detail"], message: "Unsafe public/client claim phrase \"fire approved\" is not allowed." },
-      ]));
+    it("keeps a queued issue this page's schema refuses on replay, and sends nothing", async () => {
+      // Queued by a page that took the browser's refusal for no signal. The
+      // inputs take staff's own words in the next step, so the row waits for
+      // a page that can send it rather than vanish while the board says
+      // Synced.
+      const queue = await deviceQueue();
+      await queue.enqueueIssueCreate(EVENT_ID, staffWordsIssue);
+      const actual = await vi.importActual<typeof import("../api/event-day-ops.js")>("../api/event-day-ops.js");
+      mockCreateEventDayIssue.mockImplementation(actual.createEventDayIssue);
       mockGetEventDayOpsBoard.mockResolvedValue(boardFixture());
       renderPage();
       await screen.findByText("Issue report");
-      fireEvent.change(screen.getByLabelText("Title"), { target: { value: staffWordsIssue.title } });
-      fireEvent.change(screen.getByLabelText("Detail"), { target: { value: staffWordsIssue.detail } });
-      fireEvent.click(screen.getByRole("button", { name: "Log issue" }));
 
-      expect(await screen.findByText("Issue could not be logged. Check the wording and try again.")).toBeTruthy();
+      await comeBackOnline();
       expect(mockCreateEventDayIssue).toHaveBeenCalledTimes(1);
-      expect(screen.queryByText("Issue saved on this device and will sync when the connection returns.")).toBeNull();
-      expect(mockEnqueueEventDayIssueCreate).not.toHaveBeenCalled();
-      expect(screen.getByLabelText("Title")).toHaveProperty("value", staffWordsIssue.title);
-      expect(screen.getByLabelText("Detail")).toHaveProperty("value", staffWordsIssue.detail);
-    });
-
-    // This case asserted that such a row waits: in this second step it goes.
-    it("sends an issue in staff's own words that an earlier page kept on the device, and acks it", async () => {
-      // Queued by a page that took the browser's own refusal of these words
-      // for no signal, and kept since for a page that can send them.
-      const queue = await deviceQueue();
-      await queue.enqueueIssueCreate(EVENT_ID, staffWordsIssue);
-      const sent = await standInApi((request) => answer(201, { data: loggedIssue(request.body) }));
-      mockGetEventDayOpsBoard.mockResolvedValue(boardFixture());
-      try {
-        renderPage();
-        await screen.findByText("Issue report");
-
-        await comeBackOnline();
-        expect(sent).toEqual([{ method: "POST", path: `/events/${EVENT_ID}/issues`, staffWords: STAFF_WORDS_AS_WRITTEN, body: staffWordsIssue }]);
-        expect(await queue.list()).toEqual([]);
-        await waitFor(() => { expect(screen.getByText("Synced")).toBeTruthy(); });
-      } finally {
-        vi.unstubAllGlobals();
-      }
+      // Refused by the schema in the browser, before any request.
+      await expect(mockCreateEventDayIssue.mock.results[0]?.value).rejects.toBeInstanceOf(ZodError);
+      expect((await queue.list()).map((op) => op.kind)).toEqual(["issue_create"]);
+      expect(screen.getByText("1 pending sync")).toBeTruthy();
     });
 
     it("keeps a queued issue this page's schema refuses on replay (a newer page's field), and sends nothing", async () => {
@@ -3993,108 +3966,10 @@ describe("EventDayOpsPage", () => {
       }
     });
 
-    // The web and the API go live some minutes apart, in either order, and a
-    // step can be rolled back alone. Before the API that takes staff's own
-    // words and an issue's own id is live, the page meets one that refuses
-    // them.
-    describe("an API from before staff's own words and an issue's own id", () => {
-      it("keeps a queued issue in staff's own words that it refuses, and sends it once the API takes them", async () => {
-        const queue = await deviceQueue();
-        await queue.enqueueIssueCreate(EVENT_ID, { ...staffWordsIssue, id: "00000000-0000-4000-8000-000000003060" });
-        let apiIsNew = false;
-        const sent = await standInApi((request) => (apiIsNew ? answer(201, { data: loggedIssue(request.body) }) : olderApi(request.body)));
-        mockGetEventDayOpsBoard.mockResolvedValue(boardFixture());
-        try {
-          renderPage();
-          await screen.findByText("Issue report");
-
-          await comeBackOnline();
-          // Refused for its id, sent once more without it, refused for its words: kept.
-          expect(sent.map((request) => request.body)).toEqual([
-            { ...staffWordsIssue, id: "00000000-0000-4000-8000-000000003060" },
-            staffWordsIssue,
-          ]);
-          expect((await queue.list()).map((op) => op.kind)).toEqual(["issue_create"]);
-          expect(screen.getByText("1 pending sync")).toBeTruthy();
-
-          apiIsNew = true;
-          await comeBackOnline();
-          expect(sent.at(-1)?.body).toEqual({ ...staffWordsIssue, id: "00000000-0000-4000-8000-000000003060" });
-          expect(await queue.list()).toEqual([]);
-        } finally {
-          vi.unstubAllGlobals();
-        }
-      });
-
-      it("keeps a queued issue in staff's own words that the API of the first step refuses, its id taken", async () => {
-        // The first step's API knows the id but still refuses the words: the
-        // second step rolled back alone, or its web live before its API.
-        const queue = await deviceQueue();
-        await queue.enqueueIssueCreate(EVENT_ID, { ...staffWordsIssue, id: "00000000-0000-4000-8000-000000003061" });
-        const FirstStepInput = CreateEventDayIssueInputSchema.extend({ detail: EventDaySafeTextSchema }).strict();
-        const sent = await standInApi((request) => {
-          const parsed = FirstStepInput.safeParse(request.body);
-          return parsed.success
-            ? answer(201, { data: loggedIssue(parsed.data) })
-            : answer(400, { error: "Validation failed", code: "VALIDATION_ERROR", details: parsed.error.issues });
-        });
-        mockGetEventDayOpsBoard.mockResolvedValue(boardFixture());
-        try {
-          renderPage();
-          await screen.findByText("Issue report");
-
-          await comeBackOnline();
-          expect(sent.map((request) => request.body)).toEqual([{ ...staffWordsIssue, id: "00000000-0000-4000-8000-000000003061" }]);
-          expect((await queue.list()).map((op) => op.kind)).toEqual(["issue_create"]);
-          expect(screen.getByText("1 pending sync")).toBeTruthy();
-        } finally {
-          vi.unstubAllGlobals();
-        }
-      });
-
-      // Only the refusal of staff's own words waits: any other refusal can
-      // never change, and kept it would wait on the tablet for good.
-      it.each([
-        ["a detail too long", { code: "too_big", path: ["detail"], message: "Too big: expected string to have <=4000 characters" }],
-        ["an escalation note the public-wording rule refuses", { code: "custom", path: ["escalationNote"], message: "Unsafe public/client claim phrase \"certified safe\" is not allowed." }],
-      ])("lets go of a queued issue the API refuses for good: %s", async (_why, refusal) => {
-        const queue = await deviceQueue();
-        await queue.enqueueIssueCreate(EVENT_ID, queuedIssue);
-        mockCreateEventDayIssue.mockRejectedValue(new ApiError(400, "Validation failed", "VALIDATION_ERROR", [refusal]));
-        mockGetEventDayOpsBoard.mockResolvedValue(boardFixture());
-        renderPage();
-        await screen.findByText("Issue report");
-
-        await comeBackOnline();
-        expect(mockCreateEventDayIssue).toHaveBeenCalledTimes(1);
-        expect(await queue.list()).toEqual([]);
-        expect(screen.queryByText(/pending sync/u)).toBeNull();
-      });
-
-      // A task's note is staff's own words too. No screen sends one yet; a row
-      // that holds one waits as a report does.
-      it("keeps a queued task status whose note in staff's own words the API refuses, and sends it once the API takes it", async () => {
-        const queue = await deviceQueue();
-        const note = "Drapes not fire approved yet; waiting on the supplier.";
-        await queue.enqueueTaskStatus(TASK_ID, { status: "blocked", idempotencyKey: "blocked-with-a-note", note });
-        mockUpdateOpsTaskStatus.mockRejectedValue(new ApiError(400, "Validation failed", "VALIDATION_ERROR", [
-          { code: "custom", path: ["note"], message: "Unsafe public/client claim phrase \"fire approved\" is not allowed." },
-        ]));
-        mockGetEventDayOpsBoard.mockResolvedValue(boardFixture());
-        renderPage();
-        await screen.findByText("Issue report");
-
-        await comeBackOnline();
-        expect(mockUpdateOpsTaskStatus).toHaveBeenCalledTimes(1);
-        expect((await queue.list()).map((op) => op.kind)).toEqual(["task_status"]);
-        expect(screen.getByText("1 pending sync")).toBeTruthy();
-
-        mockUpdateOpsTaskStatus.mockResolvedValue(task("blocked"));
-        await comeBackOnline();
-        expect(mockUpdateOpsTaskStatus).toHaveBeenLastCalledWith(TASK_ID, expect.objectContaining({ note, idempotencyKey: "blocked-with-a-note" }));
-        expect(await queue.list()).toEqual([]);
-      });
-
+    // The web and the API go live some minutes apart, in either order. Before
+    // the API that takes an issue's own id is live, the page meets one that
+    // refuses it.
+    describe("an API from before an issue's own id", () => {
       it("logs an issue pressed live without its id, sent once more as it used to be", async () => {
         const sent = await standInApi((request) => olderApi(request.body));
         mockGetEventDayOpsBoard.mockResolvedValue(boardFixture());
