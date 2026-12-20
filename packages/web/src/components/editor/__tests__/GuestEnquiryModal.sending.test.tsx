@@ -295,6 +295,28 @@ describe("the form can be put away by a control that is always there", () => {
     fireEvent.keyDown(document.body, { key: "Escape" });
     expect(onClose).not.toHaveBeenCalled();
   });
+
+  // On a phone the fields scroll. Send, and the words on who it emails, stay
+  // in reach, and what the last Send came to is brought into view above them.
+  it("keeps Send, and who it tells, outside what scrolls, with what the last Send came to just above them", async () => {
+    await open();
+    type(email(), "guest@example.test");
+    holdTheClock();
+    pressSend();
+    pass(LONG_ENOUGH);
+    const scrolls = (node: HTMLElement): boolean => {
+      for (let up = node.parentElement; up !== null && up.getAttribute("role") !== "dialog"; up = up.parentElement) {
+        if (up.style.overflowY === "auto") return true;
+      }
+      return false;
+    };
+    const send = screen.getByRole("button", { name: "Send it again" });
+    const told = screen.getByText(/They get an email when you send\./u);
+    const came = screen.getByRole("alert");
+    expect([scrolls(send), scrolls(told), scrolls(came)]).toEqual([false, false, true]);
+    expect(came.compareDocumentPosition(told) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(told.compareDocumentPosition(send) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
 });
 
 describe("who is told is said before Send", () => {

@@ -730,30 +730,31 @@ export function GuestEnquiryModal({ configId, onClose, onSubmitted }: GuestEnqui
           </button>
         </div>
 
-        <div style={{ flex: "1 1 auto", minHeight: 0, overflowY: "auto", padding: `18px ${SIDE} 28px` }}>
-          {/* Layout summary */}
-          <div style={{
-            padding: "10px 14px", borderRadius: 10, marginBottom: 20,
-            background: "rgba(201, 138, 91,0.05)", border: "1px solid rgba(201, 138, 91,0.1)",
-            fontSize: 12, color: QUIET, lineHeight: 1.5,
-          }}>
-            <span style={{ color: GOLD, fontWeight: 600, marginRight: 6 }}>Your layout:</span>
-            {layoutSummary}
-          </div>
-
-          {/* Above the fields, where it is read before Send or Enter can be pressed. */}
-          {before !== null && outcomes === 0 && <p style={NOTICE} data-testid="enquiry-before">{before}</p>}
-
-          {/* What Send found, spoken even when focus does not move (Enter in
-              the email field). A new alert each Send, so the same problem
-              found again is heard again (review of #405, F1). */}
-          {error !== null && (
-            <div key={sends} role="alert" style={{ ...PROBLEM, marginBottom: 16 }}>
-              {error}
+        <form onSubmit={handleSubmit} data-testid="guest-enquiry-form" style={{ flex: "1 1 auto", minHeight: 0, display: "flex", flexDirection: "column" }}>
+          {/* The fields: the part that scrolls on a short window. */}
+          <div style={{ flex: "1 1 auto", minHeight: 0, overflowY: "auto", padding: `18px ${SIDE} 8px` }}>
+            {/* Layout summary */}
+            <div style={{
+              padding: "10px 14px", borderRadius: 10, marginBottom: 20,
+              background: "rgba(201, 138, 91,0.05)", border: "1px solid rgba(201, 138, 91,0.1)",
+              fontSize: 12, color: QUIET, lineHeight: 1.5,
+            }}>
+              <span style={{ color: GOLD, fontWeight: 600, marginRight: 6 }}>Your layout:</span>
+              {layoutSummary}
             </div>
-          )}
 
-          <form onSubmit={handleSubmit} data-testid="guest-enquiry-form">
+            {/* Above the fields, where it is read before Send or Enter can be pressed. */}
+            {before !== null && outcomes === 0 && <p style={NOTICE} data-testid="enquiry-before">{before}</p>}
+
+            {/* What Send found, spoken even when focus does not move (Enter in
+                the email field). A new alert each Send, so the same problem
+                found again is heard again (review of #405, F1). */}
+            {error !== null && (
+              <div key={sends} role="alert" style={{ ...PROBLEM, marginBottom: 16 }}>
+                {error}
+              </div>
+            )}
+
             {/* Held while the enquiry is on its way, so the fields go on saying what was sent. */}
             <fieldset className="omni-enq-fields" disabled={isSubmitting}>
               {/* Email — required */}
@@ -787,9 +788,10 @@ export function GuestEnquiryModal({ configId, onClose, onSubmitted }: GuestEnqui
                 )}
               </div>
 
-              {/* Name + Phone side by side */}
-              <div style={{ display: "flex", gap: 12, marginBottom: 16 }}>
-                <div style={{ flex: 1 }}>
+              {/* Name + Phone side by side, one above the other on a narrow
+                  card, where a name would be cut off half way. */}
+              <div style={{ display: "flex", flexWrap: "wrap", gap: "16px 12px", marginBottom: 16 }}>
+                <div style={{ flex: "1 1 180px", minWidth: 0 }}>
                   <label htmlFor="ge-name" style={{
                     display: "block", fontSize: 12, fontWeight: 600,
                     color: "rgba(255,255,255,0.5)", marginBottom: 6, letterSpacing: 0.3,
@@ -802,17 +804,17 @@ export function GuestEnquiryModal({ configId, onClose, onSubmitted }: GuestEnqui
                     className="omni-enq-input"
                     value={name}
                     onChange={(e) => { setName(e.target.value); }}
-                    placeholder="First name or organisation"
+                    placeholder="Name or organisation"
                     autoComplete="name"
                     maxLength={GUEST_ENQUIRY_LIMITS.nameLength}
                   />
                 </div>
-                <div style={{ flex: 1 }}>
+                <div style={{ flex: "1 1 180px", minWidth: 0 }}>
                   <label htmlFor="ge-phone" style={{
                     display: "block", fontSize: 12, fontWeight: 600,
                     color: "rgba(255,255,255,0.5)", marginBottom: 6, letterSpacing: 0.3,
                   }}>
-                    Phone <span style={{ fontSize: 12, color: QUIET, fontWeight: 400 }}>recommended</span>
+                    Phone <span style={{ fontSize: 12, fontWeight: 400 }}>recommended</span>
                   </label>
                   <input
                     id="ge-phone"
@@ -828,8 +830,8 @@ export function GuestEnquiryModal({ configId, onClose, onSubmitted }: GuestEnqui
               </div>
 
               {/* Event date + guest count */}
-              <div style={{ display: "flex", gap: 12, marginBottom: 16 }}>
-                <div style={{ flex: 1 }}>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: "16px 12px", marginBottom: 16 }}>
+                <div style={{ flex: "1 1 130px", minWidth: 0 }}>
                   <label htmlFor="ge-date" style={{
                     display: "block", fontSize: 12, fontWeight: 600,
                     color: "rgba(255,255,255,0.5)", marginBottom: 6, letterSpacing: 0.3,
@@ -849,7 +851,7 @@ export function GuestEnquiryModal({ configId, onClose, onSubmitted }: GuestEnqui
                     onChange={(e) => { setEventDate(e.target.value); }}
                   />
                 </div>
-                <div style={{ flex: 1 }}>
+                <div style={{ flex: "1 1 130px", minWidth: 0 }}>
                   <label htmlFor="ge-guests" style={{
                     display: "block", fontSize: 12, fontWeight: 600,
                     color: "rgba(255,255,255,0.5)", marginBottom: 6, letterSpacing: 0.3,
@@ -964,10 +966,22 @@ export function GuestEnquiryModal({ configId, onClose, onSubmitted }: GuestEnqui
 
             <EnquiryTrapField inputRef={hiddenFieldRef} />
 
+            {/* What became of the last Send, just above the button that was pressed. */}
+            {outcomes > 0 && !isSubmitting && (refusal !== null || unanswered > 0) && (
+              <div key={outcomes} ref={outcomeRef} role="alert" tabIndex={-1} style={{ outline: "none", marginBottom: 14 }}>
+                {refusal !== null && <p style={{ ...PROBLEM, margin: 0 }}>{refusal}</p>}
+                {unanswered > 0 && <p style={{ ...NOTICE, margin: refusal === null ? 0 : "8px 0 0" }} data-testid="enquiry-unanswered">{UNANSWERED_WORDS}</p>}
+              </div>
+            )}
+          </div>
+
+          {/* Send, and who it tells, never scroll away: on a phone the fields
+              scroll and Send stays in reach, beside what Send last came to. */}
+          <div style={{ flex: "none", padding: `12px ${SIDE} 22px`, borderTop: "1px solid rgba(201, 138, 91,0.12)" }}>
             {/* Who is told, before Send: the people ENQUIRY_EMAIL_ROLES names
                 in the API's public-enquiries route, and the sender, who gets
                 one acknowledgement in 24 hours however often they send. */}
-            <p style={{ fontSize: 12, color: QUIET, margin: "0 0 14px", lineHeight: 1.5 }}>
+            <p style={{ fontSize: 12, color: QUIET, margin: "0 0 10px", lineHeight: 1.5 }}>
               <span>
                 {venueName === null
                   ? "Your details are shared only with this venue's events team."
@@ -976,15 +990,6 @@ export function GuestEnquiryModal({ configId, onClose, onSubmitted }: GuestEnqui
               {" "}They get an email when you send. You get one too, to say it arrived, at most once a day.
             </p>
 
-            {/* What became of the last Send, beside the button that was pressed. */}
-            {outcomes > 0 && !isSubmitting && (refusal !== null || unanswered > 0) && (
-              <div key={outcomes} ref={outcomeRef} role="alert" tabIndex={-1} style={{ outline: "none", marginBottom: 14 }}>
-                {refusal !== null && <p style={{ ...PROBLEM, margin: 0 }}>{refusal}</p>}
-                {unanswered > 0 && <p style={{ ...NOTICE, margin: refusal === null ? 0 : "8px 0 0" }} data-testid="enquiry-unanswered">{UNANSWERED_WORDS}</p>}
-              </div>
-            )}
-
-            {/* Submit CTA */}
             <button
               type="submit"
               disabled={isSubmitting}
@@ -1023,8 +1028,8 @@ export function GuestEnquiryModal({ configId, onClose, onSubmitted }: GuestEnqui
             <span role="status" aria-live="polite" aria-atomic="true" style={VISUALLY_HIDDEN}>
               {isSubmitting ? SENDING_WORDS : ""}
             </span>
-          </form>
-        </div>
+          </div>
+        </form>
       </div>
     </div>
   );

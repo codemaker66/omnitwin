@@ -105,6 +105,9 @@ class Visit {
     await this.page.waitForTimeout(900);
     const file = `${LABEL}-${this.size}-${name}.png`;
     await this.page.screenshot({ path: join(OUT, file), timeout: 60000, animations: "disabled" });
+    // Kept still from here: the reading below takes away its own style tag, and an entrance that started again would be
+    // measured part way through its scale.
+    await this.page.addStyleTag({ content: "[role=dialog] *, [role=dialog] *::before, [role=dialog] *::after { animation: none !important; transition: none !important; }" });
     const read = await contrasts(this.page);
     const faint = read.filter((one) => one.ratio < 4.5).sort((a, b) => a.ratio - b.ratio);
     const lowest = [...read].sort((a, b) => a.ratio - b.ratio)[0];
@@ -146,6 +149,15 @@ class Visit {
     await this.page.keyboard.type(words, { delay: 12 });
   }
   value(selector) { return this.page.locator(selector).inputValue(); }
+  /** Whether the whole of what the locator finds is in the window and drawn on top there, at its four corners. */
+  inView(locator) {
+    return locator.first().evaluate((node) => {
+      const box = node.getBoundingClientRect();
+      if (box.width === 0 || box.top < 0 || box.left < 0 || box.bottom > innerHeight || box.right > innerWidth) return false;
+      return [[box.left + 2, box.top + 2], [box.right - 2, box.top + 2], [box.left + 2, box.bottom - 2], [box.right - 2, box.bottom - 2]]
+        .every(([x, y]) => { const top = document.elementFromPoint(x, y); return top !== null && (top === node || node.contains(top)); });
+    }).catch(() => false);
+  }
   said() { return this.page.evaluate(() => [...document.querySelectorAll("[role=dialog] [role=alert]")].map((node) => node.textContent.trim())); }
 }
 
@@ -208,6 +220,9 @@ try {
       await visit.pressSend();
       await visit.take("01-form", { eventType: await visit.value("#ge-type"), focus: await page.evaluate(() => document.activeElement?.id ?? "") });
       check(await visit.value("#ge-type") === (AFTER ? "wedding" : ""), `the event type opens as "${await visit.value("#ge-type")}"`);
+      const sendShown = await visit.inView(visit.dialog().getByRole("button", { name: "Send to Events Team", exact: true }));
+      say(`    Send is ${sendShown ? "" : "not "}wholly in the window as the form opens`);
+      if (AFTER) check(sendShown, "Send is wholly in the window as the form opens");
       await visit.foot();
       await visit.take("02-form-foot");
 
@@ -241,6 +256,10 @@ try {
       const came = await limit.waitFor({ state: "visible", timeout: AFTER ? 25000 : 24000 }).then(() => true, () => false);
       await visit.take("06-no-answer", { said: await visit.said(), emailCanBeChanged: await page.locator("#ge-email").isEditable(), enquiriesTaken: gate.taken });
       check(came === AFTER, `after the wait the form ${came ? "says it has not heard back" : "still says it is sending"}`);
+      if (AFTER) {
+        const both = [await visit.inView(visit.dialog().getByTestId("enquiry-unanswered")), await visit.inView(visit.dialog().getByRole("button", { name: "Send it again", exact: true }))];
+        check(both.every(Boolean), `what became of the Send and the button to send again are both in the window: ${JSON.stringify(both)}`);
+      }
       await page.keyboard.press("Escape");
       await page.waitForTimeout(400);
       const left = await visit.dialog().count() === 0;
