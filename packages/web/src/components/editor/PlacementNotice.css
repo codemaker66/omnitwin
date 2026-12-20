@@ -21,6 +21,12 @@
   pointer-events: none;
 }
 
+/* A line with a key is never left under the planner's columns, the furniture panel among them (49): its words take no
+   pointer, so the panel under them stays usable, and a line that cannot be moved clear of it is still read. */
+.placement-notice:has(> .placement-notice__line.has-undo) {
+  z-index: 50;
+}
+
 /* The 2D plan on a phone, which has no bar at its foot. */
 .placement-notice.is-mobile {
   left: 50%;

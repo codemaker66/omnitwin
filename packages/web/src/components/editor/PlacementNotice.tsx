@@ -17,10 +17,12 @@ import "./PlacementNotice.css";
 // Under reduced motion it simply appears.
 //
 // A receipt that one Undo takes back has that Undo beside it for as long as
-// the change it tells of is the last one made. Once anything else is the last
-// change (another change, or that one taken back some other way) the receipt
-// goes: its words would stand beside a press that takes back something else,
-// or tell of a removal already put back.
+// the change it tells of is the last one made, and whole: the same step, with
+// every piece it names still in it. Once anything else is the last change
+// (another change, that one taken back some other way, or a colleague's save
+// taking a piece out of it) the receipt goes: its words would stand beside a
+// press that takes back something else, or less than they say, or tell of a
+// removal already put back.
 //
 // The new chrome says the same lines in its receipt above the dock
 // (planner-chrome/Receipt.tsx), not here.
@@ -32,60 +34,123 @@ import "./PlacementNotice.css";
  * the page as the line comes. The words of a line without a key take no pointer, and stand where they always have.
  */
 const FOOT_OF_THE_ROOM = ".planner-command-deck, .reference-layer-controls, .room-resolve-caption[data-visible='true']";
-/** The columns at the sides of the desk, drawn over the room: in a narrow window the line stands between them. */
-const SIDES_OF_THE_ROOM = ".reference-left-dock, .reference-inspector-dock, .cockpit-panel, .lens-panel, .cockpit-truth, .reference-view-switch, .reference-handoff-action";
+/**
+ * The columns at the sides of the desk, drawn over the room: in a narrow window the line stands between them. The
+ * furniture panel is one of them while it is open, and the widest: it can cover the room's middle.
+ */
+const SIDES_OF_THE_ROOM = ".reference-left-dock, .reference-inspector-dock, .cockpit-panel, .lens-panel, .cockpit-truth, .reference-view-switch, .reference-handoff-action, [data-testid='furniture-panel']";
 /** What moves the foot of the room while a line stands: the dock opening or folding. */
 const DOCK_AT_THE_FOOT = ".cockpit-bottom";
 /** Between the line and what stands under it, in px. */
 const CLEAR_BY = 6;
+/** The narrowest stand a line is worth moving to, in px: its key, its padding and a word or two. Narrower, it stays where it is, above whatever is there. */
+const NARROWEST_STAND = 160;
+/** How many frames a line that has gone waits for the planner's bar to settle, before it gives up on handing the keyboard on. */
+const SETTLE_FRAMES = 10;
 
 /**
- * Where the keyboard goes when a receipt leaves with the keyboard on its Undo (pressed, or the line cleared): to the
- * planner's own Undo, which does the same again; with nothing left to undo, to Redo beside it, which takes the press
- * back; on a phone, to More, where both are. Never to the bare page.
+ * Whether the last thing done on the page was a key pressed and not a pointer: where the keyboard is on the line's key
+ * as it goes, it is only in use if it is. A pointer that pressed the key left the keyboard on it without using it
+ * (a browser gives a pressed button the keyboard), and handing it on to the planner's Undo or Redo would put a
+ * button under the next Space or Enter. Watched only while a line with a key stands.
  */
-function afterTheReceipt(): readonly (HTMLElement | null)[] {
+let keyboardLast = false;
+let watchers = 0;
+const noteKey = (): void => { keyboardLast = true; };
+const notePointer = (): void => { keyboardLast = false; };
+function watchHowItIsUsed(): () => void {
+  if (watchers === 0) {
+    keyboardLast = false;
+    window.addEventListener("keydown", noteKey, true);
+    window.addEventListener("pointerdown", notePointer, true);
+  }
+  watchers += 1;
+  return () => {
+    watchers -= 1;
+    if (watchers === 0) {
+      window.removeEventListener("keydown", noteKey, true);
+      window.removeEventListener("pointerdown", notePointer, true);
+    }
+  };
+}
+
+/**
+ * Where the keyboard goes when a receipt leaves with the keyboard in use on its Undo (pressed, or the line cleared).
+ * On a desk: to the planner's own Undo, which does the same again; with nothing left to undo, to Redo beside it, which
+ * takes the press back; failing both, to More. On a phone or a tablet: to the first button of the bar, which is
+ * what the bar then offers (Undo chooses the pieces again, so More is not there). Never to the bare page.
+ */
+function afterTheReceipt(mobile: boolean): readonly (HTMLElement | null)[] {
+  const bar = "[data-testid='planner-toolbar']";
+  if (mobile) return [document.querySelector<HTMLElement>(`${bar} button:not(:disabled)`)];
   return [
     document.querySelector<HTMLElement>("[data-testid='planner-command-action-undo']"),
     document.querySelector<HTMLElement>("[data-testid='planner-command-action-redo']"),
-    document.querySelector<HTMLElement>("[data-testid='planner-toolbar'] button[aria-expanded]"),
+    document.querySelector<HTMLElement>(`${bar} button[aria-expanded]`),
   ];
 }
 
 /**
  * Gives the keyboard to the first of those places that can take it, once the page has settled (the deck's Undo may
- * only then be off, with nothing left to undo), and only where the keyboard has been left nowhere. The heads-up
- * chrome has the same in a module of its own, which nothing outside it may import.
+ * only then be off, with nothing left to undo, and the phone's bar changes with what Undo chose), and only where the
+ * keyboard has been left nowhere. The heads-up chrome has the same in a module of its own, which nothing outside it
+ * may import.
  */
 function handKeyboardOn(places: () => readonly (HTMLElement | null)[]): void {
-  queueMicrotask(() => {
+  /** Whether the keyboard is somewhere now. */
+  const attempt = (): boolean => {
     const now = document.activeElement;
-    if (now instanceof HTMLElement && now !== document.body && now.isConnected) return;
+    if (now instanceof HTMLElement && now !== document.body && now.isConnected) return true;
     for (const place of places()) {
       if (place === null || !place.isConnected || (place instanceof HTMLButtonElement && place.disabled)) continue;
       place.focus({ preventScroll: true });
-      if (document.activeElement === place) return;
+      if (document.activeElement === place) return true;
     }
+    return false;
+  };
+  queueMicrotask(() => {
+    if (attempt() || typeof requestAnimationFrame !== "function") return;
+    // The bar may not have settled: look again for a few frames.
+    let frames = 0;
+    const again = (): void => {
+      frames += 1;
+      if (frames > SETTLE_FRAMES || attempt()) return;
+      requestAnimationFrame(again);
+    };
+    requestAnimationFrame(again);
   });
 }
 
 /**
  * The Undo beside a receipt: the one part of the line that takes a pointer. The line stays while a pointer or the
- * keyboard is on it, and has its few seconds again after. A press takes the change back, and the receipt then goes as
- * it does however that change is taken back; an Undo the store refuses says why in a line of its own.
+ * keyboard is on it, and has its few seconds again once neither is. A press takes the change back, and the receipt
+ * then goes as it does however that change is taken back; an Undo the store refuses says why in a line of its own.
  */
-function UndoBeside({ notice, disabled }: { readonly notice: number; readonly disabled: boolean }): ReactElement {
+function UndoBeside({ notice, mobile, disabled }: { readonly notice: number; readonly mobile: boolean; readonly disabled: boolean }): ReactElement {
   const key = useRef<HTMLButtonElement>(null);
-  // Runs as the key leaves the page, while the keyboard is still on it.
+  const on = useRef({ pointer: false, keyboard: false });
+  useEffect(() => watchHowItIsUsed(), []);
+  /** The line waits while either is on the key, and has its few seconds again when neither is. */
+  const settle = (): void => {
+    const store = usePlacementNoticeStore.getState();
+    if (on.current.pointer || on.current.keyboard) store.hold(notice);
+    else store.release(notice);
+  };
+  // Runs as the key leaves the page, while the keyboard may still be on it.
   useLayoutEffect(() => {
     const leaving = key.current;
-    return () => { if (leaving !== null && leaving === document.activeElement) handKeyboardOn(afterTheReceipt); };
-  }, []);
-  const hold = (): void => { usePlacementNoticeStore.getState().hold(notice); };
-  const release = (): void => { usePlacementNoticeStore.getState().release(notice); };
+    return () => {
+      // With a pointer or the keyboard on it as it goes, no leave or blur will come to start the few seconds again.
+      usePlacementNoticeStore.getState().release(notice);
+      if (leaving !== null && leaving === document.activeElement && keyboardLast) handKeyboardOn(() => afterTheReceipt(mobile));
+    };
+  }, [notice, mobile]);
   return (
     <button ref={key} type="button" className="placement-notice__undo" disabled={disabled}
-      onPointerEnter={hold} onPointerLeave={release} onFocus={hold} onBlur={release}
+      onPointerEnter={() => { on.current.pointer = true; settle(); }}
+      onPointerLeave={() => { on.current.pointer = false; settle(); }}
+      onFocus={() => { on.current.keyboard = true; settle(); }}
+      onBlur={() => { on.current.keyboard = false; settle(); }}
       onClick={() => { useEditorStore.getState().undo(); }}>
       Undo
     </button>
@@ -93,13 +158,15 @@ function UndoBeside({ notice, disabled }: { readonly notice: number; readonly di
 }
 
 /**
- * The last change made: the top of the undo timeline, by its number and the epoch it was made in. The number alone
- * comes round again (after an Undo, and when the timeline is replaced whole); the epoch only ever grows. It is the
- * same all through a drag, whose frames join one step.
+ * The last change made: the top of the undo timeline, by its number and the epoch it was made in, and by how many
+ * pieces it added, removed and changed. The number alone comes round again (after an Undo, and when the timeline is
+ * replaced whole); the epoch only ever grows. It is the same all through a drag, whose frames join one step. The
+ * counts only fall when a colleague's save takes a piece out of the step, which leaves the step's number and epoch as
+ * they were: its Undo would then bring back fewer pieces than the receipt names.
  */
-function lastChangeOf(state: { readonly history: { readonly past: readonly { readonly seq: number; readonly epoch: number }[] } }): string | null {
+function lastChangeOf(state: { readonly history: { readonly past: readonly { readonly seq: number; readonly epoch: number; readonly added: readonly unknown[]; readonly removed: readonly unknown[]; readonly updated: readonly unknown[] }[] } }): string | null {
   const top = state.history.past.at(-1);
-  return top === undefined ? null : `${String(top.seq)}:${String(top.epoch)}`;
+  return top === undefined ? null : `${String(top.seq)}:${String(top.epoch)}:${String(top.added.length)}.${String(top.removed.length)}.${String(top.updated.length)}`;
 }
 
 interface ToldOf {
@@ -148,6 +215,7 @@ export function PlacementNotice({ mobile = false }: { readonly mobile?: boolean 
 
   const region = useRef<HTMLDivElement>(null);
   const standsWithAKey = undoable && inPage && !mobile;
+  // Measured again for each line that comes: a longer line after a shorter one is in a different place.
   useLayoutEffect(() => {
     const node = region.current;
     if (!standsWithAKey || node === null) return undefined;
@@ -156,21 +224,38 @@ export function PlacementNotice({ mobile = false }: { readonly mobile?: boolean 
       .filter((box) => box.width > 0 && box.height > 0);
     const place = (): void => {
       node.style.removeProperty("margin-bottom");
+      node.style.removeProperty("margin-left");
       node.style.removeProperty("max-width");
       const own = node.getBoundingClientRect();
       const tops = boxes(FOOT_OF_THE_ROOM).map((box) => box.top);
       const lift = tops.length === 0 ? 0 : Math.max(0, Math.ceil(own.bottom - (Math.min(...tops) - CLEAR_BY)));
       if (lift > 0) node.style.marginBottom = `${String(lift)}px`;
-      // Between the columns that reach the band the line now stands in: its words wrap sooner, its key keeps its size.
+      // The room it may stand in across the band it now stands in: between the columns that reach it, those on the
+      // left of its middle and those on the right.
       const middle = (own.left + own.right) / 2;
-      let room = Infinity;
+      let from = -Infinity;
+      let to = Infinity;
       for (const side of boxes(SIDES_OF_THE_ROOM)) {
         if (side.bottom <= own.top - lift || side.top >= own.bottom - lift) continue;
-        if (side.right <= middle) room = Math.min(room, middle - side.right);
-        else if (side.left >= middle) room = Math.min(room, side.left - middle);
+        if ((side.left + side.right) / 2 <= middle) from = Math.max(from, side.right + CLEAR_BY);
+        else to = Math.min(to, side.left - CLEAR_BY);
       }
-      const width = Math.floor(2 * (room - CLEAR_BY));
-      if (width < own.width) node.style.maxWidth = `${String(Math.max(width, 0))}px`;
+      const spread = Math.min(middle - from, to - middle);
+      if (spread > 0) {
+        // Its middle is clear: it stays there, and its words wrap sooner, its key keeping its size.
+        const width = Math.floor(2 * spread);
+        if (width < own.width) node.style.maxWidth = `${String(width)}px`;
+        return;
+      }
+      // A column covers its middle (the furniture panel, open): it stands beside that column, as near its own
+      // middle as it can, if there is room for it there; if there is none it stays, above whatever is there.
+      from = Math.max(from, CLEAR_BY);
+      to = Math.min(to, window.innerWidth - CLEAR_BY);
+      if (to - from < NARROWEST_STAND) return;
+      const width = Math.min(own.width, to - from);
+      if (width < own.width) node.style.maxWidth = `${String(Math.floor(width))}px`;
+      const centre = Math.min(Math.max(middle, from + width / 2), to - width / 2);
+      if (centre !== middle) node.style.marginLeft = `${String(Math.round(centre - middle))}px`;
     };
     place();
     window.addEventListener("resize", place);
@@ -180,9 +265,10 @@ export function PlacementNotice({ mobile = false }: { readonly mobile?: boolean 
       window.removeEventListener("resize", place);
       observer?.disconnect();
       node.style.removeProperty("margin-bottom");
+      node.style.removeProperty("margin-left");
       node.style.removeProperty("max-width");
     };
-  }, [standsWithAKey]);
+  }, [standsWithAKey, id]);
 
   return (
     <div
@@ -195,7 +281,7 @@ export function PlacementNotice({ mobile = false }: { readonly mobile?: boolean 
       {inPage && notice !== null && !over && (
         <p key={notice.id} className={undoable ? "placement-notice__line has-undo" : "placement-notice__line"} data-testid="placement-notice">
           {undoable ? <span>{notice.text}</span> : notice.text}
-          {undoable && <UndoBeside notice={notice.id} disabled={previewing} />}
+          {undoable && <UndoBeside notice={notice.id} mobile={mobile} disabled={previewing} />}
         </p>
       )}
     </div>

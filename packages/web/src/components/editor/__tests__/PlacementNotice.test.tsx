@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { PlacementNotice } from "../PlacementNotice.js";
@@ -24,6 +26,10 @@ const changeWithItsReceipt = (id: string): void => {
 const words = (): string | null => screen.queryByTestId("placement-notice")?.textContent ?? null;
 const itsUndo = (): HTMLButtonElement => within(screen.getByTestId("placement-notice")).getByRole<HTMLButtonElement>("button", { name: "Undo" });
 const noUndo = (): boolean => screen.queryByTestId("placement-notice")?.querySelector("button") === null;
+/** A key pressed, as a person at the keyboard does before the keyboard is on the line's key. */
+const keyboardInUse = (): void => { fireEvent.keyDown(document.body, { key: "Tab" }); };
+/** A pointer pressed, as a mouse does on the key itself: a browser then gives the pressed button the keyboard. */
+const pointerInUse = (): void => { fireEvent.pointerDown(document.body); };
 
 beforeEach(() => {
   usePlacementNoticeStore.getState().dismiss();
@@ -209,7 +215,7 @@ describe.each([
     expect(screen.queryByTestId("placement-notice")).toBeNull();
   });
 
-  it.each([
+  it.skipIf(mobile).each([
     { to: "the planner's own Undo", off: false, expected: "planner-command-action-undo" },
     { to: "Redo beside it when nothing is left to undo", off: true, expected: "planner-command-action-redo" },
   ])("hands the keyboard to $to when the receipt leaves with the keyboard on its key", async ({ off, expected }) => {
@@ -219,6 +225,7 @@ describe.each([
       <PlacementNotice mobile={mobile} />
     </>);
     changeWithItsReceipt("a1");
+    keyboardInUse();
     act(() => { itsUndo().focus(); });
     expect(document.activeElement).toBe(itsUndo());
 
@@ -226,6 +233,168 @@ describe.each([
 
     expect(screen.queryByTestId("placement-notice")).toBeNull();
     expect(document.activeElement).toBe(screen.getByTestId(expected));
+  });
+
+  // A browser gives a pressed button the keyboard. Handed on to Redo, it would put a button under the next Space or
+  // Enter, and Space is the timeline's play key: the table would go again, and Redo says nothing.
+  it.skipIf(mobile)("leaves the keyboard alone when a pointer pressed the key, and hands it on only to a keyboard in use", async () => {
+    render(<>
+      <button type="button" data-testid="planner-command-action-undo" disabled>Undo the last change</button>
+      <button type="button" data-testid="planner-command-action-redo">Redo</button>
+      <PlacementNotice mobile={mobile} />
+    </>);
+    changeWithItsReceipt("a1");
+    pointerInUse();
+    act(() => { itsUndo().focus(); });
+
+    await act(async () => { fireEvent.click(itsUndo()); await Promise.resolve(); });
+
+    expect(screen.queryByTestId("placement-notice")).toBeNull();
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it.skipIf(mobile)("goes by the last thing used: a pointer after a key leaves the keyboard alone, a key after a pointer hands it on", async () => {
+    render(<>
+      <button type="button" data-testid="planner-command-action-undo">Undo the last change</button>
+      <PlacementNotice mobile={mobile} />
+    </>);
+    changeWithItsReceipt("a1");
+    keyboardInUse();
+    pointerInUse();
+    act(() => { itsUndo().focus(); });
+    await act(async () => { fireEvent.click(itsUndo()); await Promise.resolve(); });
+    expect(document.activeElement).toBe(document.body);
+
+    changeWithItsReceipt("a2");
+    pointerInUse();
+    keyboardInUse();
+    act(() => { itsUndo().focus(); });
+    await act(async () => { fireEvent.click(itsUndo()); await Promise.resolve(); });
+    expect(document.activeElement).toBe(screen.getByTestId("planner-command-action-undo"));
+  });
+
+  it.skipIf(mobile)("hands the keyboard on when the line is cleared with it on the key", async () => {
+    render(<>
+      <button type="button" data-testid="planner-command-action-undo">Undo the last change</button>
+      <PlacementNotice mobile={mobile} />
+    </>);
+    changeWithItsReceipt("a1");
+    keyboardInUse();
+    act(() => { itsUndo().focus(); });
+
+    await act(async () => { change("a2"); await Promise.resolve(); });
+
+    expect(screen.queryByTestId("placement-notice")).toBeNull();
+    expect(document.activeElement).toBe(screen.getByTestId("planner-command-action-undo"));
+  });
+
+  // Undo chooses the pieces again, so a phone's bar then offers Done, Rotate, Delete and View, and More (the only
+  // button there with aria-expanded) is not drawn. The bar may not have settled when the line goes.
+  it.runIf(mobile)("hands the keyboard to the first button of a phone's bar, which has no More once the pieces are chosen again", async () => {
+    vi.useFakeTimers();
+    render(<PlacementNotice mobile />);
+    changeWithItsReceipt("a1");
+    keyboardInUse();
+    act(() => { itsUndo().focus(); });
+    const bar = document.createElement("div");
+    bar.setAttribute("data-testid", "planner-toolbar");
+    for (const name of ["Done", "Rotate", "Delete", "View"]) {
+      const button = document.createElement("button");
+      button.textContent = name;
+      bar.append(button);
+    }
+
+    // The bar is drawn a frame after the line goes: the first look finds none.
+    act(() => { fireEvent.click(itsUndo()); });
+    await act(async () => { await Promise.resolve(); });
+    expect(document.activeElement).toBe(document.body);
+    document.body.append(bar);
+    await act(async () => { await vi.advanceTimersByTimeAsync(40); });
+
+    try {
+      expect(bar.querySelector("[aria-expanded]")).toBeNull();
+      expect(document.activeElement).toBe(bar.querySelector("button"));
+    } finally {
+      bar.remove();
+    }
+  });
+
+  it.runIf(mobile)("gives up handing the keyboard on when the bar never comes, and does not take it from where it has gone since", async () => {
+    vi.useFakeTimers();
+    render(<>
+      <button type="button" data-testid="elsewhere">Elsewhere</button>
+      <PlacementNotice mobile />
+    </>);
+    changeWithItsReceipt("a1");
+    keyboardInUse();
+    act(() => { itsUndo().focus(); });
+    act(() => { fireEvent.click(itsUndo()); });
+    act(() => { screen.getByTestId("elsewhere").focus(); });
+    const bar = document.createElement("div");
+    bar.setAttribute("data-testid", "planner-toolbar");
+    bar.append(document.createElement("button"));
+    document.body.append(bar);
+
+    await act(async () => { await vi.advanceTimersByTimeAsync(400); });
+
+    try {
+      expect(document.activeElement).toBe(screen.getByTestId("elsewhere"));
+    } finally {
+      bar.remove();
+    }
+  });
+
+  // One hold for both: the line leaves only when neither a pointer nor the keyboard is on its key.
+  it.each([
+    { first: "the keyboard", then: "a pointer", on1: (key: HTMLElement) => { key.focus(); }, off1: (key: HTMLElement) => { key.blur(); }, on2: (key: HTMLElement) => { fireEvent.pointerEnter(key); }, off2: (key: HTMLElement) => { fireEvent.pointerLeave(key); } },
+    { first: "a pointer", then: "the keyboard", on1: (key: HTMLElement) => { fireEvent.pointerEnter(key); }, off1: (key: HTMLElement) => { fireEvent.pointerLeave(key); }, on2: (key: HTMLElement) => { key.focus(); }, off2: (key: HTMLElement) => { key.blur(); } },
+  ])("keeps the line while $first is still on its key after $then has come and gone", ({ on1, off1, on2, off2 }) => {
+    vi.useFakeTimers();
+    render(<PlacementNotice mobile={mobile} />);
+    changeWithItsReceipt("a1");
+    act(() => { on1(itsUndo()); });
+    act(() => { on2(itsUndo()); });
+
+    act(() => { off2(itsUndo()); });
+    act(() => { vi.advanceTimersByTime(PLACEMENT_NOTICE_MS * 3); });
+    expect(words()).toBe(`${PASTED}Undo`);
+
+    act(() => { off1(itsUndo()); });
+    act(() => { vi.advanceTimersByTime(PLACEMENT_NOTICE_MS); });
+    expect(screen.queryByTestId("placement-notice")).toBeNull();
+  });
+
+  // The key leaves the page with a pointer still on it (the planner is put away for a timeline preview): no leave
+  // or blur comes, and nothing would start the few seconds again.
+  it("goes after its few seconds when its key leaves the page with a pointer on it", () => {
+    vi.useFakeTimers();
+    const view = render(<PlacementNotice mobile={mobile} />);
+    changeWithItsReceipt("a1");
+    act(() => { fireEvent.pointerEnter(itsUndo()); });
+    act(() => { vi.advanceTimersByTime(PLACEMENT_NOTICE_MS * 3); });
+    expect(usePlacementNoticeStore.getState().notice).not.toBeNull();
+
+    view.unmount();
+    act(() => { vi.advanceTimersByTime(PLACEMENT_NOTICE_MS - 1); });
+    expect(usePlacementNoticeStore.getState().notice).not.toBeNull();
+    act(() => { vi.advanceTimersByTime(1); });
+    expect(usePlacementNoticeStore.getState().notice).toBeNull();
+  });
+
+  it("does not start the few seconds of a line that has been replaced when the key of the old one leaves", () => {
+    vi.useFakeTimers();
+    render(<PlacementNotice mobile={mobile} />);
+    changeWithItsReceipt("a1");
+    act(() => { fireEvent.pointerEnter(itsUndo()); });
+    act(() => { vi.advanceTimersByTime(PLACEMENT_NOTICE_MS - 1); });
+
+    changeWithItsReceipt("a2");
+
+    // The new line has its own time from now, and the old one's leaving did not shorten it.
+    act(() => { vi.advanceTimersByTime(PLACEMENT_NOTICE_MS - 1); });
+    expect(words()).toBe(`${PASTED}Undo`);
+    act(() => { vi.advanceTimersByTime(1); });
+    expect(screen.queryByTestId("placement-notice")).toBeNull();
   });
 
   it("leaves a refused Undo's own line standing: it is what says why nothing came back", () => {
@@ -288,17 +457,23 @@ describe.each([
 describe("PlacementNotice on a desk, over the foot of the room", () => {
   type Place = readonly [top: number, height: number, left?: number, right?: number];
   const box = ([top, height, left = 0, right = 320]: Place): DOMRect => ({ x: left, y: top, left, right, top, bottom: top + height, width: right - left, height, toJSON: () => ({}) });
-  /** The page as measured: the line's own region from 506 to 560 down the window and 0 to 320 across, and each named part where it is put. */
+  /** Where the line's own region stands now: a longer line is a wider one. */
+  let regionAt: Place = [506, 54];
+  beforeEach(() => { regionAt = [506, 54]; });
+  /** The page as measured: the line's own region from 506 to 560 down the window and 0 to 320 across, and each named part where it is put (a name that begins with @ is a test id). */
   function laidOut(parts: Readonly<Record<string, Place>>): void {
     for (const name of Object.keys(parts)) {
       const part = document.createElement("div");
-      part.className = name;
+      if (name.startsWith("@")) part.setAttribute("data-testid", name.slice(1));
+      else part.className = name;
       part.setAttribute("data-laid-out", "");
       if (name === "room-resolve-caption") part.setAttribute("data-visible", "true");
       document.body.append(part);
     }
     vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function measured(this: Element): DOMRect {
-      if (this.getAttribute("data-testid") === "placement-notice-region") return box([506, 54]);
+      const testId = this.getAttribute("data-testid");
+      if (testId === "placement-notice-region") return box(regionAt);
+      if (testId !== null && parts[`@${testId}`] !== undefined) return box(parts[`@${testId}`] ?? [0, 0, 0, 0]);
       return box(parts[this.className] ?? [0, 0, 0, 0]);
     });
   }
@@ -356,6 +531,62 @@ describe("PlacementNotice on a desk, over the foot of the room", () => {
     expect(region().style.maxWidth).toBe("");
   });
 
+  // A second line in a row: the receipt for the next change replaces the one standing, so a line stays up while the
+  // words in it change, and a longer one is in a different place from a shorter one.
+  it("measures each line that comes, not only the first of a row", () => {
+    laidOut({ "reference-layer-controls": [470, 46], "reference-left-dock": [100, 400, 0, 60], "reference-inspector-dock": [100, 330, 250, 400] });
+    render(<PlacementNotice />);
+    regionAt = [506, 54, 80, 240];
+    changeWithItsReceipt("a1");
+    expect(region().style.maxWidth).toBe("");
+
+    regionAt = [506, 54, 0, 320];
+    changeWithItsReceipt("a2");
+
+    expect(region().style.maxWidth).toBe("168px");
+  });
+
+  // The furniture panel, open, is the widest column and is drawn over the room: in a narrow window it covers the
+  // line's middle, which the columns at the sides of it never do.
+  it("stands beside the furniture panel when that covers its middle, as near its own middle as it can", () => {
+    laidOut({ "planner-command-deck": [520, 44], "@furniture-panel": [70, 480, 0, 200] });
+    render(<PlacementNotice />);
+    changeWithItsReceipt("a1");
+
+    // The panel ends at 200: six pixels beyond it is 206, and a line 320 wide centred there stands from 206.
+    expect(region().style.marginLeft).toBe("206px");
+    expect(region().style.maxWidth).toBe("");
+
+    fireEvent.click(itsUndo());
+    expect(region().style.marginLeft).toBe("");
+  });
+
+  it("stands beside the panel and short of the column on the other side, its words wrapping", () => {
+    laidOut({ "planner-command-deck": [520, 44], "@furniture-panel": [70, 480, 0, 200], "reference-inspector-dock": [100, 400, 380, 500] });
+    render(<PlacementNotice />);
+    changeWithItsReceipt("a1");
+
+    // From 206 to 374: 168 wide, its middle at 290.
+    expect(region().style.maxWidth).toBe("168px");
+    expect(region().style.marginLeft).toBe("130px");
+  });
+
+  it("stays where it is, above whatever is there, when no room worth standing in is left beside the panel", () => {
+    laidOut({ "planner-command-deck": [520, 44], "@furniture-panel": [70, 480, 0, 200], "reference-inspector-dock": [100, 400, 300, 500] });
+    render(<PlacementNotice />);
+    changeWithItsReceipt("a1");
+
+    expect(region().style.marginLeft).toBe("");
+    expect(region().style.maxWidth).toBe("");
+  });
+
+  it("leaves the furniture panel alone when it stops short of the line's band", () => {
+    laidOut({ "planner-command-deck": [520, 44], "@furniture-panel": [70, 300, 0, 200] });
+    render(<PlacementNotice />);
+    changeWithItsReceipt("a1");
+    expect(region().style.marginLeft).toBe("");
+  });
+
   it("keeps its width where the columns stop short of its band or stand wide of it", () => {
     laidOut({ "reference-layer-controls": [470, 46], "reference-left-dock": [100, 300, 0, 60], "reference-inspector-dock": [100, 330, 380, 500] });
     render(<PlacementNotice />);
@@ -376,6 +607,20 @@ describe("PlacementNotice on a desk, over the foot of the room", () => {
     render(<PlacementNotice mobile />);
     changeWithItsReceipt("a1");
     expect(region().style.marginBottom).toBe("");
+  });
+});
+
+// The browser draws what stands where, and no component case has a layout: the one fact that can be held here is the pair of
+// numbers in the two files, a line with a key above the furniture panel it can stand over.
+describe("the line's key is drawn above the furniture panel", () => {
+  const read = (relative: string): string => readFileSync(fileURLToPath(new URL(relative, import.meta.url)), "utf8").replace(/\r\n/gu, "\n");
+  const panelLayer = (): number => Number(/const panelStyle[\s\S]*?zIndex: (\d+)/u.exec(read("../VerticalToolbox.tsx"))?.[1]);
+  const lineLayer = (): number => Number(/\.placement-notice:has\(> \.placement-notice__line\.has-undo\)\s*\{[^}]*z-index:\s*(\d+)/u.exec(read("../PlacementNotice.css"))?.[1]);
+
+  it("gives a line with a key a layer above the panel's, and the other lines their own below it", () => {
+    expect(panelLayer()).toBeGreaterThan(0);
+    expect(lineLayer()).toBeGreaterThan(panelLayer());
+    expect(Number(/\.placement-notice \{[^}]*z-index:\s*(\d+)/u.exec(read("../PlacementNotice.css"))?.[1])).toBeLessThan(panelLayer());
   });
 });
 
