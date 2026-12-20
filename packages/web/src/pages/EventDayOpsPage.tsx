@@ -1206,13 +1206,21 @@ export function EventDayOpsPage(): ReactElement {
       severity: issueDraft.severity,
     };
     const author = queueAuthor();
+    // The form stays open while the report travels. What is typed into it
+    // meanwhile (a line added, the next report begun) is not this report's
+    // to clear: the form is cleared only while it still holds these words.
+    const clearIfStillSent = (): void => {
+      setIssueDraft((draft) => (draft.title === input.title && draft.detail === input.detail && draft.severity === input.severity
+        ? EMPTY_ISSUE_DRAFT
+        : draft));
+    };
     setPendingIssues((count) => count + 1);
     // Queued after a failure, it keeps the id: if this send did land, its
     // replay is answered with the issue it made.
     void sendIssue(eventId, input)
       .then((issue) => {
         heard(false);
-        setIssueDraft(EMPTY_ISSUE_DRAFT);
+        clearIfStillSent();
         // The API records the issue as a plan change addressed to staff and
         // hallkeepers (createEventDayIssue, api services/event-day-ops.ts, in
         // the issue's own transaction), which is what raises their
@@ -1229,7 +1237,7 @@ export function EventDayOpsPage(): ReactElement {
         if (isRetriableError(err)) {
           return enqueueEventDayIssueCreate(eventId, input, author)
             .then(() => {
-              setIssueDraft(EMPTY_ISSUE_DRAFT);
+              clearIfStillSent();
               refreshPendingCount();
               setNotice("Issue saved on this device and will sync when the connection returns.");
             });

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
-import type { EventDayOpsBoard, OpsTask } from "@omnitwin/types";
+import type { EventDayIssue, EventDayOpsBoard, OpsTask } from "@omnitwin/types";
 import { ApiError } from "../api/client.js";
 import { EventDayOpsPage } from "../pages/EventDayOpsPage.js";
 import { listPendingEventDayOps } from "../lib/event-day-offline-queue.js";
@@ -120,6 +120,21 @@ function noConnection(): ApiError {
   return new ApiError(0, "Network error", "NETWORK_ERROR");
 }
 
+function issueFixture(title: string, detail: string): EventDayIssue {
+  return {
+    id: "00000000-0000-4000-8000-000000003050", eventId: EVENT_ID, phaseId: null, opsTaskId: null, title, detail,
+    status: "open", severity: "attention", source: "hallkeeper", reportedBy: null, assignedTo: null,
+    escalationNote: null, createdAt: NOW, updatedAt: NOW, resolvedAt: null,
+  };
+}
+
+function deferred<T>(): { readonly promise: Promise<T>; readonly resolve: (value: T) => void; readonly reject: (reason: unknown) => void } {
+  let resolvePromise: (value: T) => void = () => { throw new Error("Promise not initialized"); };
+  let rejectPromise: (reason: unknown) => void = () => { throw new Error("Promise not initialized"); };
+  const promise = new Promise<T>((resolve, reject) => { resolvePromise = resolve; rejectPromise = reject; });
+  return { promise, resolve: resolvePromise, reject: rejectPromise };
+}
+
 function typeIssue(title: string, detail: string): void {
   fireEvent.change(screen.getByLabelText("Title"), { target: { value: title } });
   fireEvent.change(screen.getByLabelText("Detail"), { target: { value: detail } });
@@ -196,5 +211,56 @@ describe("a change is called saved on this device only once the device has kept 
 
     expect((await listPendingEventDayOps()).map((op) => op.kind).sort()).toEqual(["issue_create", "task_status"]);
     expect(await screen.findByText("2 pending sync")).toBeTruthy();
+  });
+});
+
+// The form stays open while a report travels. What is typed into it meanwhile
+// (a line added, the next report begun) is not the earlier report's to clear.
+describe("words typed while an issue is on its way are not cleared by its answer", () => {
+  it("keeps what was typed after the press when the issue is logged", async () => {
+    const logged = deferred<EventDayIssue>();
+    api.createEventDayIssue.mockReturnValue(logged.promise);
+    renderPage();
+    await screen.findByText("Issue report");
+    typeIssue("Lift unavailable", "Use the north stair.");
+    fireEvent.click(screen.getByRole("button", { name: "Log issue" }));
+    await waitFor(() => { expect(api.createEventDayIssue).toHaveBeenCalledTimes(1); });
+    // The hallkeeper goes on to the next report.
+    typeIssue("Spill at the bar", "Mop needed by the east door.");
+
+    await act(async () => { logged.resolve(issueFixture("Lift unavailable", "Use the north stair.")); await Promise.resolve(); });
+    expect(await screen.findByText("Issue logged. Staff and hallkeepers are notified.")).toBeTruthy();
+    expect(screen.getByLabelText("Title")).toHaveProperty("value", "Spill at the bar");
+    expect(screen.getByLabelText("Detail")).toHaveProperty("value", "Mop needed by the east door.");
+    // The report that was sent is the one that was pressed.
+    expect(api.createEventDayIssue).toHaveBeenCalledWith(EVENT_ID, expect.objectContaining({ title: "Lift unavailable", detail: "Use the north stair." }));
+  });
+
+  it("keeps what was typed after the press when the issue is saved on this device instead", async () => {
+    const sending = deferred<EventDayIssue>();
+    api.createEventDayIssue.mockReturnValue(sending.promise);
+    renderPage();
+    await screen.findByText("Issue report");
+    typeIssue("Lift unavailable", "Use the north stair.");
+    fireEvent.click(screen.getByRole("button", { name: "Log issue" }));
+    await waitFor(() => { expect(api.createEventDayIssue).toHaveBeenCalledTimes(1); });
+    fireEvent.change(screen.getByLabelText("Detail"), { target: { value: "Use the north stair. Engineer called." } });
+
+    await act(async () => { sending.reject(noConnection()); await Promise.resolve(); });
+    expect(await screen.findByText(ISSUE_SAVED_HERE)).toBeTruthy();
+    expect(screen.getByLabelText("Title")).toHaveProperty("value", "Lift unavailable");
+    expect(screen.getByLabelText("Detail")).toHaveProperty("value", "Use the north stair. Engineer called.");
+  });
+
+  it("clears the form when it still holds the words that were sent", async () => {
+    api.createEventDayIssue.mockResolvedValue(issueFixture("Lift unavailable", "Use the north stair."));
+    renderPage();
+    await screen.findByText("Issue report");
+    typeIssue("Lift unavailable", "Use the north stair.");
+    fireEvent.click(screen.getByRole("button", { name: "Log issue" }));
+
+    expect(await screen.findByText("Issue logged. Staff and hallkeepers are notified.")).toBeTruthy();
+    expect(screen.getByLabelText("Title")).toHaveProperty("value", "");
+    expect(screen.getByLabelText("Detail")).toHaveProperty("value", "");
   });
 });
