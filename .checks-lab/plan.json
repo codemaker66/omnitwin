@@ -1,0 +1,15 @@
+{ "parts": {
+  "1": { "steps": [
+    { "name": "migrate", "dir": "packages/api", "run": "node ../../.checks-lab/migrate.mjs" },
+    { "name": "api-new", "tests": "api-new.txt", "pkg": "api", "workers": 1 }
+  ] },
+  "2": { "steps": [
+    { "name": "types-new", "tests": "types-new.txt", "pkg": "types", "workers": 2 },
+    { "name": "types-typecheck", "dir": "packages/types", "run": "node ./node_modules/typescript/bin/tsc --noEmit" },
+    { "name": "types-lint", "dir": "packages/types", "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/plan-*.ts src/capability-paths.ts src/index.ts src/__tests__/plan-*.ts src/__tests__/plan-fixtures/read.ts src/__tests__/capability-paths.test.ts" }
+  ] },
+  "3": { "steps": [ { "name": "api-typecheck", "dir": "packages/api", "run": "node --max-old-space-size=8192 node_modules/typescript/bin/tsc --noEmit" } ] },
+  "4": { "steps": [
+    { "name": "api-lint", "dir": "packages/api", "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/index.ts src/middleware/auth.ts src/middleware/optional-sign-in.ts src/routes/layouts.ts src/routes/plans.ts src/services/plan-load.ts src/scripts/run-platform-postgres-tests.ts src/__tests__/plan-load-postgres.test.ts" }
+  ] }
+} }

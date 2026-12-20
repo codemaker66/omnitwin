@@ -1,0 +1,803 @@
+import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import Fastify, { type FastifyInstance } from "fastify";
+import {
+  PLAN_DOCUMENT_LIMITS,
+  PlanLoadResponseSchema,
+  planDocumentDigest,
+  withNotesWithheld,
+  type ConfigurationReviewStatus,
+  type PlanClass,
+  type PlanDocumentV1,
+  type PlanEnvelopeV1,
+  type PlanPiece,
+  type PlanReader,
+  type PlanRow,
+  type PlanViewReason,
+} from "@omnitwin/types";
+import { eq } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/node-postgres";
+import { Pool, type PoolClient } from "pg";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import * as schema from "../db/schema.js";
+import { hashClaimSecret } from "../services/configuration-claim-secrets.js";
+import { releaseOwnedWork } from "../services/offboarding.js";
+
+// ---------------------------------------------------------------------------
+// Opening a plan with one read: GET /plans/:ref (T-925).
+//
+// A wrong answer here shows somebody else's plan or hides a person's own, so
+// every kind of reader is run against every kind of plan, through the whole
+// app on the migrated database, and each answer is held to two things: what it
+// must be, written down below, and what today's routes tell the same caller of
+// the same plan. Nobody may be told more than today, and nobody who can open a
+// plan today may be refused it.
+//
+// Opt-in, disposable PostgreSQL only. The server it builds is pointed at the
+// validated URL in-process; .env is never consulted.
+// ---------------------------------------------------------------------------
+
+process.env["NODE_ENV"] = "test";
+const target = process.env["VENVIEWER_PLATFORM_TEST_DATABASE_URL"];
+if (target !== undefined) {
+  const parsed = new URL(target);
+  // 55477 is the platform gate's cluster; 55476 the other hosted checks'.
+  if (parsed.protocol !== "postgresql:" || parsed.hostname !== "127.0.0.1" || !["55476", "55477"].includes(parsed.port)
+    || parsed.pathname !== "/venviewer_platform_test" || parsed.search || parsed.hash) {
+    throw new Error("Plan load tests require the explicit disposable platform database");
+  }
+}
+
+// The sign-in library stands in for a configured one: a token this suite names
+// is verified to the claims beside it, and any other is refused.
+const TOKENS = vi.hoisted(() => new Map<string, Record<string, unknown>>());
+vi.mock("@clerk/backend", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  verifyToken: (token: string) => {
+    const claims = TOKENS.get(token);
+    return claims === undefined ? Promise.reject(new Error("not a token of this suite")) : Promise.resolve(claims);
+  },
+  createClerkClient: () => ({ users: { getUser: () => Promise.reject(Object.assign(new Error("no such user"), { status: 404 })) } }),
+}));
+
+const MINUTE_MS = 60_000;
+const NOON = Date.UTC(2026, 11, 19, 12, 0, 0);
+
+const TABLE = "a1ef4d89-7786-5878-bee1-87b3fac28200";
+const CHAIR = "ea8b110e-b4a6-5185-8ee3-932d77508721";
+const HALL_OUTLINE = [{ x: -10.57, y: -5.295 }, { x: 10.57, y: -5.295 }, { x: 10.57, y: 5.295 }, { x: -10.57, y: 5.295 }];
+
+// Words that must be in no answer they are not meant for, each found nowhere else.
+const NOTE = "CANARYNOTE nut allergy, seat by the door";
+const LONG_NOTE = `CANARYLONGNOTE ${"an invented note that runs on ".repeat(20)}`;
+const LABEL = "CANARYLABEL Top table";
+const CENTREPIECE = "CANARYCENTREPIECE low winter greens";
+const REVIEW_NOTE = "CANARYREVIEW move the bar off the fire exit";
+const INSTRUCTIONS = "CANARYINSTRUCTIONS two wheelchair users at the top table";
+const CARRIED = "CANARYCARRIED another service's word";
+const UNFIT = `CANARYUNFIT${"x".repeat(80)}`;
+const PICTURE = "data:image/png;base64,CANARYPICTURE";
+const SECRET = "CANARYSECRET-the-secret-of-the-browser-that-made-it";
+
+interface TestUser {
+  readonly id: string; readonly email: string; readonly name: string; readonly role: string;
+  readonly platformRole: "none" | "admin"; readonly venueId: string | null;
+}
+
+const venueId = randomUUID();
+const otherVenueId = randomUUID();
+const hallId = randomUUID();
+const saloonId = randomUUID();
+const closedRoomId = randomUUID();
+
+function user(role: string, at: string | null, platformRole: "none" | "admin" = "none"): TestUser {
+  const id = randomUUID();
+  return { id, email: `${id}@plan-load.invalid`, name: `TEST ONLY ${role}`, role, platformRole, venueId: at };
+}
+
+const OWNER = user("client", null);
+const STRANGER = user("client", null);
+const DEPARTED = user("staff", venueId);
+const ADMIN = user("admin", venueId);
+const MANAGER = user("manager", venueId);
+const STAFF = user("staff", venueId);
+const HALLKEEPER = user("hallkeeper", venueId);
+const SALES = user("sales", venueId);
+const OTHER_STAFF = user("staff", otherVenueId);
+const OTHER_ADMIN = user("admin", otherVenueId);
+const PLATFORM = user("client", null, "admin");
+const USERS = [OWNER, STRANGER, DEPARTED, ADMIN, MANAGER, STAFF, HALLKEEPER, SALES, OTHER_STAFF, OTHER_ADMIN, PLATFORM];
+
+interface Caller { readonly user?: TestUser; readonly secret?: string }
+
+/** Every kind of reader, in the order of the tables below. */
+const CALLERS = {
+  "its maker": { secret: SECRET },
+  "its maker, signed in": { secret: SECRET, user: STRANGER },
+  "a link": {},
+  "a link, with a wrong secret": { secret: "not-the-secret-this-plan-was-given" },
+  "somebody signed in": { user: STRANGER },
+  "the owner": { user: OWNER },
+  "the venue's admin": { user: ADMIN },
+  "the venue's manager": { user: MANAGER },
+  "the venue's staff": { user: STAFF },
+  "the venue's hallkeeper": { user: HALLKEEPER },
+  "the venue's sales": { user: SALES },
+  "another venue's staff": { user: OTHER_STAFF },
+  "another venue's admin": { user: OTHER_ADMIN },
+  "a platform administrator": { user: PLATFORM },
+} as const satisfies Record<string, Caller>;
+type CallerName = keyof typeof CALLERS;
+const CALLER_NAMES = Object.keys(CALLERS) as CallerName[];
+
+/** What a caller is to a plan: a class of reader, 403 (signed in, not theirs) or 404. */
+type Verdict = PlanReader | 403 | 404;
+
+//                         maker    signed in  link    wrong   stranger  owner    admin    manager  staff    hallk.   sales   other   other   platform
+const OPEN_BY_LINK: readonly Verdict[] = ["maker", "maker", "link", "link", "link", "link", "venue", "venue", "venue", "venue", "link", "link", "link", "platform"];
+const OWNED: readonly Verdict[] = [404, 403, 404, 404, 403, "owner", "venue", "venue", "venue", "venue", 403, 403, 403, "platform"];
+const THE_VENUES_OWN: readonly Verdict[] = [404, 403, 404, 404, 403, 403, "venue", "venue", "venue", "venue", 403, 403, 403, "platform"];
+const GONE: readonly Verdict[] = CALLER_NAMES.map(() => 404);
+
+interface PlanKind {
+  readonly class: PlanClass;
+  readonly verdicts: readonly Verdict[];
+  readonly review: ConfigurationReviewStatus;
+  /** Why a reader the review lock holds may only look. Null: the lock holds nobody. */
+  readonly held: PlanViewReason | null;
+  readonly owner: "owner" | "departed" | null;
+  readonly deleted?: true;
+  readonly room?: "saloon";
+}
+
+const PREVIEW = { class: "preview", verdicts: OPEN_BY_LINK, owner: null } as const;
+const CLAIMED = { class: "owned", verdicts: OWNED, owner: "owner" } as const;
+/** Every kind of plan. */
+const PLANS = {
+  "a public preview": { ...PREVIEW, review: "draft", held: null },
+  "a public preview, sent": { ...PREVIEW, review: "submitted", held: "sent" },
+  "a public preview, approved": { ...PREVIEW, review: "approved", held: "approved" },
+  "a claimed plan": { ...CLAIMED, review: "draft", held: null },
+  "a claimed plan, sent back": { ...CLAIMED, review: "changes_requested", held: null },
+  "a claimed plan, sent": { ...CLAIMED, review: "submitted", held: "sent" },
+  "a claimed plan, in review": { ...CLAIMED, review: "under_review", held: "in-review" },
+  "a claimed plan, approved": { ...CLAIMED, review: "approved", held: "approved" },
+  "a claimed plan, archived": { ...CLAIMED, review: "archived", held: "archived" },
+  "a claimed plan in a room that is not furnished": { ...CLAIMED, review: "draft", held: null, room: "saloon" },
+  "a plan a departed account left": { class: "venue", verdicts: THE_VENUES_OWN, owner: "departed", review: "draft", held: null },
+  "a deleted public preview": { ...PREVIEW, verdicts: GONE, review: "draft", held: null, deleted: true },
+  "a deleted claimed plan": { ...CLAIMED, verdicts: GONE, review: "draft", held: null, deleted: true },
+} as const satisfies Record<string, PlanKind>;
+type PlanName = keyof typeof PLANS;
+const PLAN_NAMES = Object.keys(PLANS) as PlanName[];
+
+interface SeededPlan { readonly id: string; readonly code: string; readonly pieces: readonly PlanRow[]; readonly document: PlanDocumentV1; readonly savedAt: string }
+
+const CODE_ALPHABET = "23456789abcdefghjkmnpqrstuvwxyz";
+/** A code of this run's own, so that no other suite's plan can have it. */
+const CODE_RUN = Array.from({ length: 4 }, () => CODE_ALPHABET.charAt(Math.floor(Math.random() * 31))).join("");
+let codes = 0;
+function nextCode(): string {
+  codes += 1;
+  return `${CODE_RUN}${CODE_ALPHABET.charAt(Math.floor(codes / 31))}${CODE_ALPHABET.charAt(codes % 31)}`;
+}
+
+/** A noted table, a chair at it, a piece whose note does not fit, and one another service wrote on. */
+function pieces(): { rows: PlanRow[]; document: PlanDocumentV1 } {
+  const group = randomUUID();
+  const at = (n: number, x: string, metadata: unknown, asset = CHAIR): PlanRow => ({
+    id: `${randomUUID().slice(0, 35)}${String(n)}`, assetDefinitionId: asset, positionX: x, positionY: "0.000", positionZ: "-1.250",
+    rotationX: "0.00000", rotationY: "1.57080", rotationZ: "0.00000", scale: "1.000", sortOrder: n, metadata,
+  });
+  const rows = [
+    at(0, "-4.000", { clothed: true, clothStyle: "white", tableSetting: "dinner", chairStyle: null, centerpiece: CENTREPIECE, groupId: group, displayLabel: LABEL, notes: NOTE }, TABLE),
+    at(1, "-2.650", { clothed: false, clothStyle: null, tableSetting: null, chairStyle: null, centerpiece: null, groupId: group }),
+    at(2, "1.000", { clothed: false, notes: LONG_NOTE }),
+    at(3, "3.125", { eventArchitectCandidateId: CARRIED, displayLabel: UNFIT, noteHeld: true }),
+  ];
+  const stands = (n: number): PlanPiece => {
+    const row = rows[n];
+    if (row === undefined) throw new Error("No such piece");
+    return { id: row.id, assetDefinitionId: row.assetDefinitionId, positionX: Number(row.positionX), positionY: 0, positionZ: -1.25,
+      rotationX: 0, rotationY: 1.5708, rotationZ: 0, scale: 1, sortOrder: n };
+  };
+  const document: PlanDocumentV1 = {
+    schema: "plan-document.v1", frame: "real_m_v1", rigidGroups: null, counts: { plannedGuests: null }, brief: null,
+    room: { tableSets: null, pieces: [
+      { ...stands(0), clothed: true, clothStyle: "white", tableSetting: "dinner", chairStyle: null, centerpiece: CENTREPIECE, groupId: group, label: LABEL, notes: NOTE },
+      { ...stands(1), clothed: false, clothStyle: null, tableSetting: null, chairStyle: null, centerpiece: null, groupId: group },
+      { ...stands(2), clothed: false, noteHeld: true },
+      stands(3),
+    ] },
+  };
+  return { rows, document };
+}
+
+interface Fixture {
+  readonly plan: { readonly name: string; readonly guestCount: number };
+  readonly rows: readonly PlanRow[];
+  readonly document: PlanDocumentV1;
+}
+function fixture(name: string): Fixture {
+  return JSON.parse(readFileSync(resolve("../types/src/__tests__/plan-fixtures", `${name}.json`), "utf8")) as Fixture;
+}
+
+describe.skipIf(target === undefined)("opening a plan with one read, on the migrated database", () => {
+  let pool: Pool;
+  let db: ReturnType<typeof drizzle<typeof schema>>;
+  let server: FastifyInstance;
+  const lines: string[] = [];
+  const seeded = new Map<PlanName, SeededPlan>();
+  let clock = NOON;
+
+  /** A minute on: every limiter's window is over. */
+  function nextMinute(): void {
+    clock += MINUTE_MS + 1_000;
+    vi.setSystemTime(clock);
+  }
+
+  async function insertPieces(planId: string, rows: readonly PlanRow[]): Promise<void> {
+    if (rows.length === 0) return;
+    await pool.query(
+      `INSERT INTO placed_objects (id, configuration_id, asset_definition_id, position_x, position_y, position_z, rotation_x, rotation_y, rotation_z, scale, sort_order, metadata, coordinate_write_token)
+       SELECT id, $1, "assetDefinitionId", "positionX", "positionY", "positionZ", "rotationX", "rotationY", "rotationZ", scale, "sortOrder", metadata, gen_random_uuid()
+       FROM jsonb_to_recordset($2::jsonb) AS piece(id uuid, "assetDefinitionId" uuid, "positionX" numeric, "positionY" numeric, "positionZ" numeric,
+         "rotationX" numeric, "rotationY" numeric, "rotationZ" numeric, scale numeric, "sortOrder" integer, metadata jsonb)`,
+      [planId, JSON.stringify(rows)],
+    );
+  }
+
+  interface NewPlan {
+    readonly rows?: readonly PlanRow[]; readonly ownerId?: string | null; readonly preview?: boolean; readonly name?: string;
+    readonly review?: ConfigurationReviewStatus; readonly spaceId?: string; readonly deleted?: boolean; readonly guestCount?: number;
+  }
+
+  async function insertPlan(plan: NewPlan): Promise<{ id: string; code: string; savedAt: string }> {
+    const id = randomUUID();
+    const code = nextCode();
+    const savedAt = new Date(NOON - 3 * MINUTE_MS);
+    await db.insert(schema.configurations).values({
+      id, shortCode: code, venueId, spaceId: plan.spaceId ?? hallId, userId: plan.ownerId ?? null, name: plan.name ?? "TEST ONLY plan",
+      isPublicPreview: plan.preview ?? false, visibility: plan.preview === true ? "public" : "private", layoutStyle: "custom",
+      reviewStatus: plan.review ?? "draft", reviewNote: REVIEW_NOTE, guestCount: plan.guestCount ?? 48, revision: 7,
+      thumbnailUrl: PICTURE, metadata: { instructions: { accessNotes: INSTRUCTIONS } }, updatedAt: savedAt,
+      deletedAt: plan.deleted === true ? savedAt : null,
+    });
+    // A claim takes a plan's secret away. One is kept here for every plan, so
+    // that holding it is seen to open nothing but a public preview.
+    await db.insert(schema.configurationClaimSecrets).values({ configurationId: id, secretHash: hashClaimSecret(SECRET) });
+    await insertPieces(id, plan.rows ?? []);
+    return { id, code, savedAt: savedAt.toISOString() };
+  }
+
+  function headersFor(caller: Caller): Record<string, string> {
+    return {
+      ...(caller.user === undefined ? {} : { authorization: `Bearer ${JSON.stringify(caller.user)}` }),
+      ...(caller.secret === undefined ? {} : { "x-plan-claim-secret": caller.secret }),
+    };
+  }
+
+  interface Answer { readonly status: number; readonly body: string; readonly cacheControl: unknown }
+
+  async function open(ref: string, headers: Record<string, string> = {}, from = "203.0.113.10"): Promise<Answer> {
+    const response = await server.inject({ method: "GET", url: `/plans/${ref}`, headers, remoteAddress: from });
+    return { status: response.statusCode, body: response.body, cacheControl: response.headers["cache-control"] };
+  }
+
+  function envelopeOf(answer: Answer): PlanEnvelopeV1 {
+    expect(answer.status, answer.body.slice(0, 300)).toBe(200);
+    // Strict at every level: a field nobody named fails here.
+    return PlanLoadResponseSchema.parse(JSON.parse(answer.body)).data;
+  }
+
+  interface TodaysRow {
+    readonly id: string; readonly name: string; readonly revision: number; readonly guestCount: number; readonly reviewStatus: string;
+    readonly reviewNote: string | null; readonly shortCode: string | null; readonly updatedAt: string;
+    readonly objects: readonly (PlanRow & { readonly metadata: Record<string, unknown> | null })[];
+  }
+
+  /** Everything today's reads tell this caller of this plan: the signed-in one, and the public one with the secret. */
+  async function today(planId: string, caller: Caller): Promise<readonly TodaysRow[]> {
+    const { authorization, ...publicHeaders } = headersFor(caller);
+    const answers = [
+      ...(authorization === undefined ? [] : [await server.inject({ method: "GET", url: `/configurations/${planId}`, headers: { authorization } })]),
+      await server.inject({ method: "GET", url: `/public/configurations/${planId}`, headers: publicHeaders }),
+    ];
+    return answers.filter((answer) => answer.statusCode === 200).map((answer) => answer.json<{ data: TodaysRow }>().data);
+  }
+
+  async function mayWithdrawToday(planId: string, caller: Caller): Promise<boolean> {
+    const { authorization } = headersFor(caller);
+    if (authorization === undefined) return false;
+    const response = await server.inject({ method: "GET", url: `/configurations/${planId}/review/available-transitions`, headers: { authorization } });
+    return response.statusCode === 200
+      && response.json<{ data: { availableTransitions: string[] } }>().data.availableTransitions.includes("withdrawn");
+  }
+
+  beforeAll(async () => {
+    if (target === undefined) throw new Error("Explicit test database required");
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(clock);
+    pool = new Pool({ connectionString: target, application_name: `plan_load_${randomUUID()}`, max: 4 });
+    expect((await pool.query<{ name: string }>("SELECT current_database() AS name")).rows[0]?.name).toBe("venviewer_platform_test");
+    db = drizzle(pool, { schema });
+    await db.insert(schema.venues).values([
+      { id: venueId, name: "TEST ONLY plan load venue", slug: "trades-hall-glasgow", address: "Disposable fixture" },
+      { id: otherVenueId, name: "TEST ONLY other plan load venue", slug: otherVenueId, address: "Disposable fixture" },
+    ]);
+    const room = { venueId, widthM: "21.14", lengthM: "10.59", heightM: "6.70", floorPlanOutline: HALL_OUTLINE };
+    await db.insert(schema.spaces).values([
+      { ...room, id: hallId, name: "Grand Hall", slug: "grand-hall" },
+      { ...room, id: saloonId, name: "Saloon", slug: "saloon" },
+      { ...room, id: closedRoomId, name: "A room since closed", slug: "closed-room", deletedAt: new Date(NOON) },
+    ]);
+    await db.insert(schema.users).values(USERS.map((one) => ({ ...one, clerkId: `user_${one.id.replaceAll("-", "")}` })));
+    await db.insert(schema.assetDefinitions).values([
+      { id: TABLE, name: "TEST ONLY table", category: "table", widthM: "1.83", depthM: "1.83", heightM: "0.76" },
+      { id: CHAIR, name: "TEST ONLY chair", category: "chair", widthM: "0.5", depthM: "0.5", heightM: "0.9" },
+    ]).onConflictDoNothing();
+
+    for (const name of PLAN_NAMES) {
+      const kind: PlanKind = PLANS[name];
+      const made = pieces();
+      const plan = await insertPlan({
+        rows: made.rows, preview: kind.class === "preview", review: kind.review, deleted: kind.deleted ?? false,
+        ownerId: kind.owner === "owner" ? OWNER.id : kind.owner === "departed" ? DEPARTED.id : null,
+        ...(kind.room === "saloon" ? { spaceId: saloonId } : {}),
+      });
+      seeded.set(name, { ...plan, pieces: made.rows, document: made.document });
+    }
+    // As it happens when an account goes: its layouts are left with no owner.
+    expect((await db.transaction((tx) => releaseOwnedWork(tx, DEPARTED.id))).layoutIds)
+      .toEqual([seeded.get("a plan a departed account left")?.id]);
+
+    process.env["DATABASE_URL"] = target;
+    process.env["JWT_SECRET"] = "test-jwt-secret-that-is-at-least-32-characters-long";
+    process.env["CLERK_SECRET_KEY"] = "sk_test_dummy";
+    const { buildServer } = await import("../index.js");
+    server = await buildServer(undefined, { logStream: { write: (line) => { lines.push(line); } } });
+  }, 180_000);
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    nextMinute();
+  });
+  afterEach(() => { vi.useRealTimers(); });
+
+  afterAll(async () => {
+    vi.useRealTimers();
+    await server?.close();
+    if (pool !== undefined) {
+      // Venue slugs are unique: give this one back for the next suite and the next run.
+      await pool.query("UPDATE venues SET slug = id::text WHERE id = $1", [venueId]);
+      await pool.end();
+    }
+  });
+
+  function plan(name: PlanName): SeededPlan {
+    const found = seeded.get(name);
+    if (found === undefined) throw new Error(`No plan: ${name}`);
+    return found;
+  }
+
+  const SIGNED_OUT_404 = {
+    error: "This plan was not found. If it is saved to an account, sign in to open it.", code: "PLAN_NOT_FOUND",
+  };
+  const REFUSALS = {
+    403: { error: "This plan is not open to your account.", code: "PLAN_NOT_YOURS" },
+    404: { error: "This plan was not found.", code: "PLAN_NOT_FOUND" },
+  } as const;
+
+  describe("who may open which plan, and what each is told", () => {
+    it.each(PLAN_NAMES)("%s: every reader's status, code and fields, by id and by code, against what today's routes tell them", async (name) => {
+      const kind: PlanKind = PLANS[name];
+      const stored = plan(name);
+      expect(kind.verdicts).toHaveLength(CALLER_NAMES.length);
+
+      for (const [index, callerName] of CALLER_NAMES.entries()) {
+        const caller: Caller = CALLERS[callerName];
+        const verdict = kind.verdicts[index] as Verdict;
+        const where = `${callerName} at ${name}`;
+        const told = await today(stored.id, caller);
+        const answers = [await open(stored.id, headersFor(caller)), await open(stored.code, headersFor(caller))];
+
+        for (const answer of answers) {
+          expect(answer.cacheControl, where).toBe("private, no-store");
+          if (typeof verdict === "number") {
+            expect(answer.status, where).toBe(verdict);
+            expect(JSON.parse(answer.body), where).toEqual(verdict === 404 && caller.user === undefined ? SIGNED_OUT_404 : REFUSALS[verdict]);
+            // Nobody who can open a plan today is refused it.
+            expect(told, where).toEqual([]);
+            continue;
+          }
+
+          // Nobody opens a plan they cannot open today.
+          expect(told.length, where).toBeGreaterThan(0);
+          const envelope = envelopeOf(answer);
+          const byLink = verdict === "link";
+          const lockHolds = kind.held !== null && !(callerName === "the venue's admin" || verdict === "platform");
+          const document = byLink ? withNotesWithheld(stored.document) : stored.document;
+          expect(envelope, where).toEqual({
+            envelope: "plan-envelope.v1",
+            plan: { id: stored.id, code: stored.code, name: "TEST ONLY plan", class: kind.class, format: 1, revision: 7, removals: 0, guestCount: 48, savedAt: envelope.plan.savedAt },
+            venue: { id: venueId, slug: "trades-hall-glasgow", name: "TEST ONLY plan load venue" },
+            space: {
+              id: kind.room === "saloon" ? saloonId : hallId, slug: kind.room ?? "grand-hall", name: kind.room === "saloon" ? "Saloon" : "Grand Hall",
+              widthM: 21.14, lengthM: 10.59, heightM: 6.7, floorPlanOutline: HALL_OUTLINE,
+            },
+            access: {
+              as: verdict, mode: "view",
+              viewReason: lockHolds ? kind.held : kind.room === "saloon" ? "room-not-furnished" : "saving-not-open",
+              withheld: byLink ? ["notes", "brief"] : [],
+              can: { claim: false, send: null, withdraw: await mayWithdrawToday(stored.id, caller) },
+            },
+            review: { status: kind.review, note: byLink ? null : REVIEW_NOTE, sentVersion: null, approvedVersion: null },
+            basis: "live",
+            limits: { pieces: 1000, bodyBytes: byLink || verdict === "maker" ? 1_048_576 : 2_000_000, schemas: ["plan-document.v1"] },
+            document,
+            digest: planDocumentDigest(document),
+            guests: null,
+            serverNow: new Date(clock).toISOString(),
+          });
+
+          // What today's routes tell the same caller. No word is in the new
+          // answer that is in none of theirs, and the words a planner shows
+          // are in both or in neither.
+          const todays = JSON.stringify(told);
+          for (const word of [NOTE, LABEL, CENTREPIECE, REVIEW_NOTE]) {
+            expect(answer.body.includes(word), `${where}: ${word}`).toBe(todays.includes(word));
+          }
+          for (const word of [LONG_NOTE, INSTRUCTIONS, CARRIED, UNFIT, PICTURE, SECRET, hashClaimSecret(SECRET), OWNER.id, OWNER.email, DEPARTED.id]) {
+            expect(answer.body.includes(word.slice(0, 40)), `${where}: ${word.slice(0, 40)}`).toBe(false);
+          }
+          for (const row of told) {
+            expect(envelope.plan, where).toMatchObject({
+              id: row.id, code: row.shortCode, name: row.name, revision: row.revision, guestCount: row.guestCount, savedAt: row.updatedAt,
+            });
+            expect(envelope.review.status, where).toBe(row.reviewStatus);
+            expect(envelope.document.room.pieces.map((piece) => [piece.id, piece.positionX]), where)
+              .toEqual(row.objects.map((piece) => [piece.id, Number(piece.positionX)]));
+          }
+          if (byLink) {
+            const heldToday = told.flatMap((row) => row.objects).filter((piece) => piece.metadata?.["noteHeld"] === true).map((piece) => piece.id);
+            expect(envelope.document.room.pieces.filter((piece) => piece.noteHeld === true).map((piece) => piece.id), where).toEqual([...new Set(heldToday)]);
+          }
+        }
+      }
+    }, 60_000);
+
+    it("says the same of a private plan and of no plan at all to whoever is not signed in", async () => {
+      const unknown = [randomUUID(), nextCode()];
+      for (const ref of unknown) {
+        const answer = await open(ref);
+        expect({ ...answer, body: JSON.parse(answer.body) }).toEqual({ status: 404, body: SIGNED_OUT_404, cacheControl: "private, no-store" });
+        for (const name of ["a claimed plan", "a plan a departed account left", "a deleted public preview"] as const) {
+          expect(await open(plan(name).id, { "x-plan-claim-secret": SECRET })).toEqual(answer);
+          expect(await open(plan(name).code)).toEqual(answer);
+        }
+        // Somebody signed in is told which it is, as today.
+        const signedIn = await open(ref, headersFor({ user: STRANGER }));
+        expect({ ...signedIn, body: JSON.parse(signedIn.body) }).toEqual({ status: 404, body: REFUSALS[404], cacheControl: "private, no-store" });
+      }
+    });
+
+    it("follows a plan from the browser that made it into an account", async () => {
+      const made = await server.inject({ method: "POST", url: "/public/configurations", payload: { spaceId: hallId } });
+      expect(made.statusCode, made.body.slice(0, 300)).toBe(201);
+      const { id, shortCode, claimSecret } = made.json<{ data: { id: string; shortCode: string; claimSecret: string } }>().data;
+      const maker = { "x-plan-claim-secret": claimSecret };
+      expect(envelopeOf(await open(shortCode, maker)).access.as).toBe("maker");
+      expect(envelopeOf(await open(shortCode)).access.as).toBe("link");
+
+      const owner = headersFor({ user: OWNER });
+      const claimed = await server.inject({ method: "POST", url: `/configurations/${id}/claim`, headers: owner, payload: { claimSecret } });
+      expect(claimed.statusCode, claimed.body.slice(0, 300)).toBe(200);
+      expect(envelopeOf(await open(shortCode, owner))).toMatchObject({ plan: { id, class: "owned" }, access: { as: "owner" } });
+      // The link and the secret open it no more.
+      for (const headers of [{}, maker]) expect((await open(shortCode, headers)).status).toBe(404);
+      expect((await open(id, { ...headersFor({ user: STRANGER }), ...maker })).status).toBe(403);
+    });
+
+    it("opens a plan whose room has since been taken out of use", async () => {
+      const { id } = await insertPlan({ ownerId: OWNER.id, spaceId: closedRoomId });
+      expect(envelopeOf(await open(id, headersFor({ user: OWNER })))).toMatchObject({
+        space: { id: closedRoomId, name: "A room since closed" }, access: { viewReason: "room-not-furnished" },
+      });
+    });
+
+    it("writes nothing: a plan opened by everyone is as it was", async () => {
+      const asItWas = async (): Promise<unknown> => (await pool.query(
+        "SELECT to_jsonb(c) AS plan, (SELECT jsonb_agg(to_jsonb(p) ORDER BY p.id) FROM placed_objects p WHERE p.configuration_id = c.id) AS pieces, (SELECT count(*) FROM configuration_layout_revisions r WHERE r.configuration_id = c.id) AS history FROM configurations c WHERE c.id = $1",
+        [plan("a public preview").id],
+      )).rows;
+      const before = await asItWas();
+      for (const caller of CALLER_NAMES) envelopeOf(await open(plan("a public preview").id, headersFor(CALLERS[caller])));
+      expect(await asItWas()).toEqual(before);
+    });
+  });
+
+  describe("what names a plan", () => {
+    it("is its id, in letters of either case, or its code as it is written", async () => {
+      const { id, code } = plan("a public preview");
+      expect(envelopeOf(await open(id.toUpperCase())).plan.id).toBe(id);
+      expect(envelopeOf(await open(code)).plan.id).toBe(id);
+      for (const ref of ["abc", "0l1o0i", code.toUpperCase() === code ? "!!!!!!" : code.toUpperCase(), `${code}2`, "local-12", `${id}0`, "undefined", "%20"]) {
+        const answer = await open(ref);
+        expect({ ref, ...answer, body: JSON.parse(answer.body) }).toEqual({
+          ref, status: 400, body: { error: "Not a plan's id or code", code: "VALIDATION_ERROR" }, cacheControl: "private, no-store",
+        });
+      }
+    });
+
+    it("is the plan the code resolver finds by the same code, for a plan of every class", async () => {
+      for (const name of ["a public preview", "a claimed plan", "a plan a departed account left"] as const) {
+        const { id, code } = plan(name);
+        const found = await server.inject({ method: "GET", url: `/layouts/resolve?path=${encodeURIComponent(`/plan/${code}`)}` });
+        expect(found.json<{ configId: string }>().configId).toBe(id);
+        expect(envelopeOf(await open(code, headersFor({ user: ADMIN }))).plan.id).toBe(id);
+      }
+    });
+
+    it("is never answered with the plan as it stands when a frozen version was asked for", async () => {
+      for (const query of ["?snapshot=1", "?view=approved", "?snapshot="]) {
+        const answer = await open(`${plan("a public preview").id}${query}`);
+        expect({ query, status: answer.status, code: JSON.parse(answer.body).code }).toEqual({ query, status: 400, code: "VALIDATION_ERROR" });
+      }
+    });
+  });
+
+  describe("a sign-in that is sent", () => {
+    const ENDED = { error: "Your sign-in has ended. Sign in again, or open this without signing in.", code: "SIGN_IN_ENDED" };
+
+    it("is never read as no sign-in when it does not stand", async () => {
+      for (const authorization of ["Bearer not.a.token", "Bearer ", "Bearer", "Basic dXNlcjpwYXNz", "", "Bearer {\"id\":\"\"}", `Bearer {"id":"${OWNER.id}"}`]) {
+        for (const name of ["a public preview", "a claimed plan"] as const) {
+          const answer = await open(plan(name).id, { authorization });
+          expect({ authorization, ...answer, body: JSON.parse(answer.body) })
+            .toEqual({ authorization, status: 401, body: ENDED, cacheControl: "private, no-store" });
+        }
+      }
+      // Without the header the same request is a stranger's.
+      expect(envelopeOf(await open(plan("a public preview").id)).access.as).toBe("link");
+    });
+
+    it("keeps today's refusals of a person whose token stands, and says nothing of the plan", async () => {
+      TOKENS.set("no-email", { sub: "user_planloadnoemail" });
+      TOKENS.set("unverified", { sub: "user_planloadunverified", email: "unverified@plan-load.invalid" });
+      TOKENS.set("no-account", { sub: "user_planloadnobody", email: "nobody@plan-load.invalid", email_verified: true });
+      for (const [token, code] of [["no-email", "EMAIL_REQUIRED"], ["unverified", "EMAIL_UNVERIFIED"], ["no-account", "INVITATION_REQUIRED"]] as const) {
+        const authorization = `Bearer ${token}`;
+        const todays = await server.inject({ method: "GET", url: `/configurations/${plan("a public preview").id}`, headers: { authorization } });
+        for (const name of ["a public preview", "a claimed plan"] as const) {
+          const answer = await open(plan(name).id, { authorization });
+          expect(answer.status, token).toBe(403);
+          expect(JSON.parse(answer.body), token).toMatchObject({ code });
+          expect(answer.body, token).toBe(todays.body);
+        }
+      }
+    });
+
+    it("is the person it was verified to be", async () => {
+      TOKENS.set("the-owner", { sub: `user_${OWNER.id.replaceAll("-", "")}`, email: OWNER.email, email_verified: true });
+      TOKENS.set("a-stranger", { sub: `user_${STRANGER.id.replaceAll("-", "")}`, email: STRANGER.email, email_verified: true });
+      const { id } = plan("a claimed plan");
+      expect(envelopeOf(await open(id, { authorization: "Bearer the-owner" })).access.as).toBe("owner");
+      expect((await open(id, { authorization: "Bearer a-stranger" })).status).toBe(403);
+    });
+  });
+
+  describe("how often", () => {
+    const resolveCode = async (code: string, headers: Record<string, string>, from: string, method: "GET" | "HEAD" = "GET") =>
+      server.inject({ method, url: `/layouts/resolve?path=${encodeURIComponent(`/plan/${code}`)}`, headers, remoteAddress: from });
+
+    it("takes thirty codes a minute from one caller over this route and the resolver together", async () => {
+      const { id, code } = plan("a public preview");
+      const from = "203.0.113.31";
+      const statuses: number[] = [];
+      for (let n = 0; n < 15; n += 1) {
+        statuses.push((await resolveCode(nextCode(), {}, from, n % 5 === 0 ? "HEAD" : "GET")).statusCode);
+        statuses.push((await open(n === 7 ? code : nextCode(), {}, from)).status);
+      }
+      expect(statuses.filter((status) => status !== 200 && status !== 404)).toEqual([]);
+
+      // The thirty-first, on either route, whatever it asks for.
+      const refused = await open(code, {}, from);
+      expect({ ...refused, body: JSON.parse(refused.body) }).toEqual({
+        status: 429, cacheControl: "private, no-store",
+        body: { error: "Too many requests — please slow down.", code: "RATE_LIMITED", details: { retryAfterSeconds: 60 } },
+      });
+      const resolver = await resolveCode(code, {}, from);
+      expect({ status: resolver.statusCode, body: resolver.json() })
+        .toEqual({ status: 429, body: { error: "Too many requests — please slow down.", code: "RATE_LIMITED" } });
+
+      // An id cannot be guessed, so it still opens; and so does the code from elsewhere, or a minute on.
+      expect((await open(id, {}, from)).status).toBe(200);
+      expect((await open(code, {}, "203.0.113.32")).status).toBe(200);
+      nextMinute();
+      expect((await open(code, {}, from)).status).toBe(200);
+    }, 30_000);
+
+    it("counts somebody signed in as the resolver does: as that person, wherever they ask from", async () => {
+      const { id, code } = plan("a public preview");
+      const headers = headersFor({ user: STRANGER });
+      // A person is known from their first answered request on.
+      for (const from of ["203.0.113.40", "203.0.113.41"]) expect((await open(id, headers, from)).status).toBe(200);
+      const statuses: number[] = [];
+      for (let n = 0; n < 15; n += 1) {
+        statuses.push((await open(nextCode(), headers, `203.0.113.${String(50 + n)}`)).status);
+        statuses.push((await resolveCode(nextCode(), headers, `203.0.113.${String(80 + n)}`)).statusCode);
+      }
+      expect(statuses.filter((status) => status !== 200 && status !== 404)).toEqual([]);
+      expect((await open(code, headers, "203.0.113.99")).status).toBe(429);
+      expect((await resolveCode(code, headers, "203.0.113.98")).statusCode).toBe(429);
+    }, 30_000);
+
+    it("holds a request by id to the general limit, and says how long to wait", async () => {
+      const { id } = plan("a public preview");
+      const from = "203.0.113.130";
+      const statuses = new Set<number>();
+      for (let n = 0; n < 100; n += 1) statuses.add((await open(id, {}, from)).status);
+      expect([...statuses]).toEqual([200]);
+      const refused = await open(id, {}, from);
+      expect({ status: refused.status, body: JSON.parse(refused.body) }).toEqual({
+        status: 429, body: { error: "Too many requests — please slow down.", code: "RATE_LIMITED", details: { retryAfterSeconds: 60 } },
+      });
+    }, 60_000);
+  });
+
+  describe("the document", () => {
+    it.each(["dinner", "theatre", "empty", "odd-values"])("of the %s fixture is the one written down for it, from real rows", async (name) => {
+      const { rows, document, plan: about } = fixture(name);
+      const assets = [...new Set(rows.map((row) => row.assetDefinitionId))];
+      if (assets.length > 0) {
+        await db.insert(schema.assetDefinitions).values(assets.map((id) => ({ id, name: `TEST ONLY ${id}`, category: "other", widthM: "1", depthM: "1", heightM: "1" })))
+          .onConflictDoNothing();
+      }
+      // Ids of this run's own, so that one file can be stored more than once in
+      // one database, in the file's own order: a tie in sort order goes by id.
+      const prefix = randomUUID().slice(0, 24);
+      const fresh = new Map(rows.map((row) => row.id).sort().map((id, n) => [id, `${prefix}${n.toString(16).padStart(12, "0")}`]));
+      const renamed = rows.map((row) => ({ ...row, id: fresh.get(row.id) ?? row.id }));
+      const expected: PlanDocumentV1 = { ...document, room: { ...document.room, pieces: document.room.pieces.map((piece) => ({ ...piece, id: fresh.get(piece.id) ?? piece.id })) } };
+
+      const owned = await insertPlan({ rows: renamed, ownerId: OWNER.id, name: about.name, guestCount: about.guestCount });
+      const envelope = envelopeOf(await open(owned.id, headersFor({ user: OWNER })));
+      expect(envelope.document).toEqual(expected);
+      expect(envelope.digest).toBe(planDocumentDigest(expected));
+      expect(envelope.plan).toMatchObject({ name: about.name, guestCount: about.guestCount });
+
+      await db.update(schema.configurations).set({ isPublicPreview: true, userId: null }).where(eq(schema.configurations.id, owned.id));
+      expect(envelopeOf(await open(owned.id)).document).toEqual(withNotesWithheld(expected));
+    });
+
+    it("opens whole for a plan that already has more pieces than a save may hold", async () => {
+      const count = PLAN_DOCUMENT_LIMITS.pieces + 50;
+      const prefix = randomUUID().slice(0, 24);
+      const rows = Array.from({ length: count }, (_, n): PlanRow => ({
+        id: `${prefix}${n.toString(16).padStart(12, "0")}`, assetDefinitionId: CHAIR, positionX: (n / 100 - 5).toFixed(3), positionY: "0", positionZ: "0",
+        rotationX: "0", rotationY: "0", rotationZ: "0", scale: "1", sortOrder: n, metadata: { clothed: false },
+      }));
+      const { id } = await insertPlan({ rows, ownerId: OWNER.id });
+      const envelope = envelopeOf(await open(id, headersFor({ user: OWNER })));
+      expect(envelope.document.room.pieces.map((piece) => piece.id)).toEqual(rows.map((row) => row.id));
+      expect(envelope.limits.pieces).toBe(1000);
+    }, 30_000);
+
+    it("is what the maker's planner saved, through today's save and back", async () => {
+      const made = await server.inject({ method: "POST", url: "/public/configurations", payload: { spaceId: hallId } });
+      const { id, claimSecret, revision } = made.json<{ data: { id: string; claimSecret: string; revision: number } }>().data;
+      const headers = { "x-plan-claim-secret": claimSecret };
+      const details = { clothed: true, clothStyle: "white", tableSetting: "dinner", chairStyle: null, centerpiece: null, groupId: null, displayLabel: "Table 1", notes: NOTE };
+      const saved = await server.inject({ method: "POST", url: `/public/configurations/${id}/objects/batch`, headers, payload: {
+        expectedRevision: revision, notesIncluded: true,
+        objects: [{ assetDefinitionId: TABLE, positionX: 1 / 3, positionY: 0, positionZ: -2.5, rotationY: 7.853981, scale: 1, sortOrder: 0, metadata: details }],
+      } });
+      expect(saved.statusCode, saved.body.slice(0, 300)).toBe(200);
+      const envelope = envelopeOf(await open(id, headers));
+      expect(envelope.plan.revision).toBe(revision + 1);
+      const { displayLabel, ...dressing } = details;
+      expect(envelope.document.room.pieces).toEqual([{
+        id: expect.any(String), assetDefinitionId: TABLE, positionX: 0.333, positionY: 0, positionZ: -2.5, rotationX: 0, rotationY: 7.85398, rotationZ: 0,
+        scale: 1, sortOrder: 0, ...dressing, label: displayLabel,
+      }]);
+    });
+  });
+
+  describe("a save that lands in the middle of a load", () => {
+    it("is wholly in the answer or wholly out of it", async () => {
+      const { planRoutes } = await import("../routes/plans.js");
+      const made = pieces();
+      const { id } = await insertPlan({ rows: made.rows, preview: true });
+
+      // One connection for the load, whose statements this suite can stand between.
+      const loading = new Pool({ connectionString: target, application_name: "plan_load_interrupted", max: 1 });
+      const statements: string[] = [];
+      let before: ((statement: string) => Promise<void>) | null = null;
+      loading.on("connect", (client: PoolClient) => {
+        const send = client.query.bind(client) as (...args: unknown[]) => Promise<unknown>;
+        client.query = (async (...args: unknown[]) => {
+          const [first] = args;
+          const statement = typeof first === "string" ? first : (first as { text: string }).text;
+          statements.push(statement);
+          if (before !== null) await before(statement);
+          return send(...args);
+        }) as typeof client.query;
+      });
+      const alone = Fastify();
+      await alone.register(planRoutes, { db: drizzle(loading, { schema }) as never, codeLimit: () => Promise.resolve(), prefix: "/plans" });
+
+      /** What today's save does: the revision moves and every piece is written, in one transaction. */
+      const save = async (x: string): Promise<void> => {
+        const client = await pool.connect();
+        try {
+          await client.query("BEGIN");
+          await client.query("UPDATE configurations SET revision = revision + 1, name = $2, review_note = $2 WHERE id = $1", [id, `saved at ${x}`]);
+          await client.query("UPDATE placed_objects SET position_x = $2, coordinate_write_token = gen_random_uuid() WHERE configuration_id = $1", [id, x]);
+          await client.query("COMMIT");
+        } finally {
+          client.release();
+        }
+      };
+      const picture = async (): Promise<unknown> => {
+        const response = await alone.inject({ method: "GET", url: `/plans/${id}`, headers: { "x-plan-claim-secret": SECRET } });
+        expect(response.statusCode, response.body.slice(0, 300)).toBe(200);
+        const { plan: opened, review, document } = PlanLoadResponseSchema.parse(response.json()).data;
+        return { revision: opened.revision, name: opened.name, note: review.note, at: [...new Set(document.room.pieces.map((piece) => piece.positionX))] };
+      };
+
+      try {
+        await save("1.000");
+        expect(await picture()).toEqual({ revision: 8, name: "saved at 1.000", note: "saved at 1.000", at: [1] });
+        const reads = statements.filter((statement) => /^\s*select/iu.test(statement));
+        expect(reads.length).toBeGreaterThanOrEqual(3);
+
+        // A save that commits before each statement after the first, in turn:
+        // the load is the version it began on, never one's revision with the other's pieces.
+        let revision = 8;
+        for (let interrupted = 1; interrupted < reads.length; interrupted += 1) {
+          let seen = 0;
+          const x = `${String(interrupted + 1)}.000`;
+          before = async (statement) => {
+            if (!/^\s*select/iu.test(statement)) return;
+            if (seen === interrupted) await save(x);
+            seen += 1;
+          };
+          const during = await picture();
+          before = null;
+          expect(seen, `before read ${String(interrupted + 1)}`).toBe(reads.length);
+          const was = `${String(interrupted)}.000`;
+          expect(during, `before read ${String(interrupted + 1)}`).toEqual({ revision, name: `saved at ${was}`, note: `saved at ${was}`, at: [interrupted] });
+          revision += 1;
+          expect(await picture()).toEqual({ revision, name: `saved at ${x}`, note: `saved at ${x}`, at: [interrupted + 1] });
+        }
+      } finally {
+        await alone.close();
+        await loading.end();
+      }
+    }, 30_000);
+  });
+
+  describe("what is written down of a load", () => {
+    it("is neither the plan's id nor its code nor its secret, and of a value that does not fit only its field", async () => {
+      const { id, code } = plan("a public preview");
+      lines.length = 0;
+      envelopeOf(await open(id, { "x-plan-claim-secret": SECRET }));
+      envelopeOf(await open(code));
+      const written = lines.join("");
+      expect(lines.length).toBeGreaterThan(0);
+      expect(written).toContain("/plans/:token");
+      for (const word of [id, code, SECRET, "CANARY"]) expect(written.includes(word), word).toBe(false);
+
+      const warning = { event: "plan.values_do_not_fit", fields: ["displayLabel", "notes"], count: 2 };
+      const warned = (): Record<string, unknown>[] => lines.map((line) => JSON.parse(line) as Record<string, unknown>).filter((line) => line["event"] === warning.event);
+      expect(warned()).toEqual([expect.objectContaining(warning), expect.objectContaining(warning)]);
+
+      // An owned plan's id opens nothing by itself, so its line says which plan to look at.
+      lines.length = 0;
+      envelopeOf(await open(plan("a claimed plan").id, headersFor({ user: OWNER })));
+      expect(warned()).toEqual([expect.objectContaining({ ...warning, configId: plan("a claimed plan").id })]);
+      expect(lines.join("")).not.toContain("CANARY");
+    });
+  });
+});

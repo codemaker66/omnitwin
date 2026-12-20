@@ -39,7 +39,8 @@ import { referenceLoadoutRoutes } from "./routes/reference-loadouts.js";
 import { referencePhotoRoutes } from "./routes/reference-photos.js";
 import { publicConfigRoutes } from "./routes/public-configs.js";
 import { publicPlanViewRoutes } from "./routes/public-plan-views.js";
-import { layoutRoutes } from "./routes/layouts.js";
+import { layoutRoutes, PLAN_CODE_LIMIT } from "./routes/layouts.js";
+import { planRoutes } from "./routes/plans.js";
 import { publicEnquiryRoutes } from "./routes/public-enquiries.js";
 import { drizzleQuizRunStore, publicQuizRunRoutes } from "./routes/public-quiz-runs.js";
 import { publicSheetCheckRoutes } from "./routes/public-sheet-check.js";
@@ -557,7 +558,12 @@ export async function buildServer(env: Env = validateEnv(), options: BuildServer
   // A visitor's view-only links (fix-first item 11): the organiser makes and
   // stops them with the plan's id; a recipient only reads through the token.
   await server.register(publicPlanViewRoutes, { db, prefix: "/public" });
-  await server.register(layoutRoutes, { db, prefix: "/layouts" });
+  // A plan's six-character code is tried on either of these, and one limiter
+  // counts both: each would otherwise have an allowance of its own.
+  const codeLimit = server.rateLimit(PLAN_CODE_LIMIT);
+  await server.register(layoutRoutes, { db, codeLimit, prefix: "/layouts" });
+  // Opening a plan with one read, with an account or without (T-925).
+  await server.register(planRoutes, { db, codeLimit, prefix: "/plans" });
   await server.register(publicEnquiryRoutes, { db, prefix: "/public" });
   await server.register(publicWebVitalsRoutes, { db, prefix: "/public", ...options.webVitals });
   await server.register(publicQuizRunRoutes, { store: drizzleQuizRunStore(db), prefix: "/public" });
