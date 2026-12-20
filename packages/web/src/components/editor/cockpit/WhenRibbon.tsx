@@ -1191,6 +1191,19 @@ function RibbonBody({
     (drop: Extract<RibbonDrop, { effect: "commit" }>) => variant.kind === "client" || drop.needsInkConfirm || countsConfirmed,
     [countsConfirmed, variant.kind],
   );
+  /** Opens the question about a move. `opened` says from where: by the
+   *  pointer, it is neither said nor given the keys; from the keys, it is said
+   *  with its choices and takes them (the office's on "Move it", the client's
+   *  proposal, which has no Undo, on "Leave it"); from the time field, it is
+   *  said, and the keys stay in the field. */
+  const askMove = useCallback((asked: PendingCommit, opened: "pointer" | "keys" | "time field") => {
+    if (opened !== "pointer") {
+      const ask = moveQuestionCopy(variant.kind);
+      setAnnouncement(RIBBON_COPY.askAloud(ask.question(rangeLabel(Date.parse(asked.startsAt), Date.parse(asked.endsAt), timeZone)), ask.yes, ask.no));
+    }
+    if (opened === "keys") focusQuestionRef.current = variant.kind === "client" ? "propose" : "move";
+    setPending(asked);
+  }, [timeZone, variant.kind]);
   const commitSpan = useCallback(
     (startsAt: string, endsAt: string, warning: string | null, assumptions: readonly string[] = []) => {
       if (day === null || self === null) return;
@@ -1322,14 +1335,14 @@ function RibbonBody({
   // Diary's writes can carry one, and are then refused when the booking has
   // changed since; sending it from here is a change of its own), so the last
   // write wins: over a colleague's move not yet read here, Undo's goes last.
-  const undoMove = useCallback((undo: UndoState) => {
+  const undoMove = useCallback((undo: UndoState, fromKeys: boolean) => {
     if (day === null || self === null || variant.kind !== "office") return;
     // A time moved while provisional and confirmed since (by a colleague, or
     // here) is a confirmed time now: putting it back asks first, as every
     // move of a confirmed time does, with the old time in the question. The
     // Undo stays offered behind the question.
     if (undo.provisional && (day.self.kind === "ink" || countsConfirmed)) {
-      setPending({ startsAt: undo.back.startsAt, endsAt: undo.back.endsAt, warning: null, assumptions: [] });
+      askMove({ startsAt: undo.back.startsAt, endsAt: undo.back.endsAt, warning: null, assumptions: [] }, fromKeys ? "keys" : "pointer");
       return;
     }
     if (!beginWork("moving")) return;
@@ -1371,7 +1384,7 @@ function RibbonBody({
         endWork();
       }
     })();
-  }, [afterFailedMove, beginWork, bookingMoved, countsConfirmed, day, endWork, moveOwnBooking, readAgain, refetch, self, shiftWork, variant.kind]);
+  }, [afterFailedMove, askMove, beginWork, bookingMoved, countsConfirmed, day, endWork, moveOwnBooking, readAgain, refetch, self, shiftWork, variant.kind]);
   // The office confirms a provisional time: the hold becomes the booking, the
   // Diary and the client's schedule follow through the live channel. It is
   // offered only while no booking write is out or untold, and the request
@@ -1424,7 +1437,7 @@ function RibbonBody({
       }
       const land = (): void => {
         if (needsConfirm(drop)) {
-          setPending({ startsAt: drop.startsAt, endsAt: drop.endsAt, warning: drop.warning, assumptions: [], carried: finalDrag.mode === "move" });
+          askMove({ startsAt: drop.startsAt, endsAt: drop.endsAt, warning: drop.warning, assumptions: [], carried: finalDrag.mode === "move" }, "pointer");
         } else {
           commitSpan(drop.startsAt, drop.endsAt, drop.warning);
         }
@@ -1447,7 +1460,7 @@ function RibbonBody({
         land();
       }
     },
-    [animateOffsetTo, commitSpan, day, msToPx, needsConfirm, self],
+    [animateOffsetTo, askMove, commitSpan, day, msToPx, needsConfirm, self],
   );
   const beginPointerDrag = useCallback(
     (mode: RibbonDragMode) =>
@@ -1581,14 +1594,8 @@ function RibbonBody({
         if (drop.effect === "commit") {
           // Keyboard commits are never animated — they repeat all day.
           if (needsConfirm(drop)) {
-            // Opened from the keys, the question takes them (this Enter's own
-            // press is prevented above, so it answers nothing), and it is
-            // spoken with its choices: the office's on "Move it", the client's
-            // proposal, which has no Undo, on "Leave it".
-            const ask = moveQuestionCopy(variant.kind);
-            focusQuestionRef.current = variant.kind === "client" ? "propose" : "move";
-            setAnnouncement(RIBBON_COPY.askAloud(ask.question(rangeLabel(Date.parse(drop.startsAt), Date.parse(drop.endsAt), timeZone)), ask.yes, ask.no));
-            setPending({ startsAt: drop.startsAt, endsAt: drop.endsAt, warning: drop.warning, assumptions: [] });
+            // This Enter's own press is prevented above, so it answers nothing.
+            askMove({ startsAt: drop.startsAt, endsAt: drop.endsAt, warning: drop.warning, assumptions: [] }, "keys");
           } else {
             commitSpan(drop.startsAt, drop.endsAt, drop.warning);
           }
@@ -1596,7 +1603,7 @@ function RibbonBody({
         return;
       }
     },
-    [commitSpan, day, keyboardDrag, needsConfirm, override, pending, tick, timeZone, variant.kind, writable],
+    [askMove, commitSpan, day, keyboardDrag, needsConfirm, override, pending, tick, timeZone, writable],
   );
   // An hour held from the keyboard is an operation in progress: Escape puts
   // it back where it was before it steps back anything else.
@@ -1612,6 +1619,8 @@ function RibbonBody({
   });
   // Typed entry lands on the same drop path as a drag: exact, refused on a
   // wall, warned inside a guideline, questioned where a drag would be.
+  const fieldRef = useRef<HTMLInputElement | null>(null);
+  const setButtonRef = useRef<HTMLButtonElement | null>(null);
   const enterTyped = useCallback(
     (text: string) => {
       if (day === null || self === null || !writable) return;
@@ -1639,12 +1648,16 @@ function RibbonBody({
         return;
       }
       if (needsConfirm(drop)) {
-        setPending({ startsAt: drop.startsAt, endsAt: drop.endsAt, warning: drop.warning, assumptions: parsed.assumptions });
+        // Sent with "Set" from the keys, the question takes them: the button
+        // that has them is disabled as the field empties. Otherwise they stay
+        // in the field, or wherever the person went while an Enter was kept.
+        const onSet = lastInputWasKeys() && document.activeElement === setButtonRef.current;
+        askMove({ startsAt: drop.startsAt, endsAt: drop.endsAt, warning: drop.warning, assumptions: parsed.assumptions }, onSet ? "keys" : "time field");
       } else {
         commitSpan(drop.startsAt, drop.endsAt, drop.warning, parsed.assumptions);
       }
     },
-    [commitSpan, day, needsConfirm, self, timeZone, writable],
+    [askMove, commitSpan, day, needsConfirm, self, timeZone, writable],
   );
   // Enter in the time field, which takes every key whatever is out. While
   // another write holds the lock the entry is kept, and done once the lock is
@@ -1704,6 +1717,8 @@ function RibbonBody({
   useLayoutEffect(() => {
     const before = questionDrawnRef.current;
     questionDrawnRef.current = pending;
+    // Its spoken words go with it, so the same question asked again is heard again.
+    if (pending === null && before !== null) setAnnouncement("");
     const spent = offsetSpentRef.current || pending !== null;
     offsetSpentRef.current = false;
     if (!spent && (before?.carried !== true || self === null)) return;
@@ -2178,21 +2193,26 @@ function RibbonBody({
   // alertdialog does: the planner's own keys wait (none nudges the furniture
   // from one of its buttons), and Escape answers no. For the question about a
   // move and for "Confirm it" the focus then goes back to the bar; for the line
-  // that asks for Doors, to Live's marker, as "Leave it" does. With the
-  // keyboard elsewhere (a question opened with the pointer and left for later,
-  // the panel closed over it, the chrome cleared away) the planner keeps its
-  // keys, and Escape does what it does for the room; a marker's draft still
-  // puts Live back on Escape (the layer below) and leaves the focus be.
+  // that asks for Doors, to Live's marker, as "Leave it" does. Pressed in the
+  // time field, Escape answers no and the keys stay in the field, as they do
+  // when a time typed there asks: the person is typing, and the next key must
+  // neither move the booking nor reach the planner, where Backspace removes
+  // the selection. With the keyboard elsewhere (a question opened with the
+  // pointer and left for later, the panel closed over it, the chrome cleared
+  // away) the planner keeps its keys, and Escape does what it does for the
+  // room; a marker's draft still puts Live back on Escape (the layer below)
+  // and leaves the focus be.
   const keysInRibbon = useCallback((): boolean => stripRef.current?.closest(".when-ribbon")?.contains(document.activeElement) === true, []);
+  const keysInField = useCallback((): boolean => fieldRef.current !== null && document.activeElement === fieldRef.current, []);
+  const barUnlessField = useCallback((): HTMLElement | null => (keysInField() ? null : ingotRef.current), [keysInField]);
   useEscapeLayer("modal", {
     element: stripRef,
     open: pending !== null && writable ? keysInRibbon : false,
     onEscape: () => {
       releaseSayHold();
       setPending(null);
-      setAnnouncement("");
     },
-    returnFocusTo: ingotRef,
+    returnFocusTo: barUnlessField,
   });
   useEscapeLayer("modal", {
     element: stripRef,
@@ -2202,14 +2222,14 @@ function RibbonBody({
       setConfirming(null);
       setAnnouncement("");
     },
-    returnFocusTo: ingotRef,
+    returnFocusTo: barUnlessField,
   });
   useEscapeLayer("modal", {
     element: stripRef,
     open: doorsQuestion !== null && pending === null ? keysInRibbon : false,
     onEscape: () => {
       releaseSayHold();
-      leaveDoors(true);
+      leaveDoors(!keysInField());
     },
   });
   // Opened from the keys, a question takes them (focusQuestionRef), on the
@@ -2470,7 +2490,7 @@ function RibbonBody({
             >
               {notice.text}
               {offeredUndo !== null ? (
-                <button type="button" className="when-ribbon__button" disabled={work !== null || held} onClick={(event) => { if (pressOnLine(event) !== null) undoMove(offeredUndo); }}>
+                <button type="button" className="when-ribbon__button" disabled={work !== null || held} onClick={(event) => { const keys = pressOnLine(event); if (keys !== null) undoMove(offeredUndo, keys); }}>
                   {RIBBON_COPY.undo}
                 </button>
               ) : null}
@@ -2493,6 +2513,7 @@ function RibbonBody({
         {writable ? (
           <form className="when-ribbon__entry" onSubmit={submitTyped}>
             <input
+              ref={fieldRef}
               className="when-ribbon__input"
               type="text"
               data-testid="when-ribbon-entry"
@@ -2508,7 +2529,7 @@ function RibbonBody({
                 setTyped(event.target.value);
               }}
             />
-            <button type="submit" className="when-ribbon__button" disabled={typed.trim() === ""}>
+            <button ref={setButtonRef} type="submit" className="when-ribbon__button" disabled={typed.trim() === ""}>
               {RIBBON_COPY.typedSet}
             </button>
           </form>
