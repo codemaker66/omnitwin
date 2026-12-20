@@ -17,5 +17,5 @@ for (const suite of report.suites ?? []) walk(suite, []);
 const count = (status) => rows.filter((row) => row.status === status).length;
 console.log(`cases ${rows.length}: passed ${count("expected")}, failed ${count("unexpected")}, passed on a later try ${count("flaky")}, skipped ${count("skipped")}`);
 for (const row of rows.filter((entry) => entry.status === "unexpected" || entry.status === "flaky")) {
-  console.log(`${row.status === "flaky" ? "LATER TRY" : "FAILED"} | ${row.where} | ${row.title} | ${row.why}`);
+  console.log(`${row.status === "flaky" ? "LATER TRY" : "FAILED"}: ${row.where}; ${row.title}; ${row.why.replaceAll("|", "/")}`);
 }
