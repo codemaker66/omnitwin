@@ -1,12 +1,11 @@
 import { z } from "zod";
 import type { EditorObject } from "../stores/editor-store.js";
-import { changedBetween, sameObjectState } from "./layout-live/live-document.js";
+import { changedBetween } from "./layout-live/live-document.js";
 import {
   MAX_PLANNER_DRAFT_AGE_MS,
   anonymousPlannerDraftKey,
   signedInPlannerDraftKey,
 } from "./planner-draft-storage.js";
-import type { PutBack } from "./unheard-save.js";
 
 export { anonymousPlannerDraftKey, signedInPlannerDraftKey };
 
@@ -56,8 +55,6 @@ const EditorObjectDraftSchema = z.object({
   notes: z.string(),
   // The server's mark that the piece holds a note this browser is not shown.
   noteHeld: z.boolean().optional(),
-  // The server's mark of the put-back the piece stands by.
-  putBackAs: z.string().optional(),
 });
 
 /** The server document a draft was edited from, as what the draft changed. */
@@ -87,12 +84,6 @@ const AnonymousPlannerDraftSchema = z.object({
    *  draft from before drafts said so, which counts as "had not". */
   notesIncluded: z.boolean().optional(),
   objects: z.array(EditorObjectDraftSchema).max(MAX_DRAFT_OBJECTS),
-  /** Each piece not yet answered and the identity it was sent under (lib/unheard-save), so
-   *  that after a reload it goes again under the same one. Absent on older drafts. */
-  identities: z.array(z.tuple([z.string().min(1), z.uuid()])).max(MAX_DRAFT_OBJECTS).optional(),
-  /** Each piece put back whose mark is still to be stored (lib/unheard-save PutBack): the piece, the mark, and
-   *  whether it stands just as it was put back. Absent when there is none. */
-  putBacks: z.array(z.tuple([z.string().min(1), z.string().min(1), z.boolean()])).max(MAX_DRAFT_OBJECTS).optional(),
 });
 
 export type AnonymousPlannerDraft = z.infer<typeof AnonymousPlannerDraftSchema>;
@@ -115,10 +106,6 @@ export interface PersistAnonymousPlannerDraftInput {
   readonly writerPageId?: string;
   /** The open plan was read with its notes (the editor's notesIncluded). */
   readonly notesIncluded?: boolean;
-  /** The identity each piece not yet answered was sent under, by its local id. */
-  readonly identities?: ReadonlyMap<string, string>;
-  /** The pieces put back whose marks are still to be stored, by id. */
-  readonly putBacks?: ReadonlyMap<string, PutBack>;
 }
 
 export interface ReadPlannerDraftExpectation {
@@ -201,14 +188,11 @@ function baseDelta(
   objects: readonly EditorObject[],
 ): AnonymousPlannerDraft["base"] {
   const differing = changedBetween(base, objects);
-  const marks = new Map(objects.map((object) => [object.id, object.putBackAs]));
   const baseIds = new Set(base.map((object) => object.id));
   // A note carried onto a newer version with its mark (lib/guest-plan-notes
   // keepingConfirmedNotes) is kept as it stands: the mark says no save has
   // confirmed the note, and a copy rebuilt from the working piece would lose it.
-  // So is one under another put-back's mark than the working piece carries.
-  const changed = base.filter((object) => differing.has(object.id) || (object.noteHeld === true && object.notes !== "")
-    || object.putBackAs !== marks.get(object.id));
+  const changed = base.filter((object) => differing.has(object.id) || (object.noteHeld === true && object.notes !== ""));
   const addedIds = objects.filter((object) => !baseIds.has(object.id)).map((object) => object.id);
   if (changed.length > MAX_DRAFT_OBJECTS || addedIds.length > MAX_DRAFT_OBJECTS) return undefined;
   return { changed, addedIds };
@@ -246,15 +230,6 @@ export function persistAnonymousPlannerDraft(
   if (storage === null) return false;
 
   const base = input.baseObjects === undefined ? undefined : baseDelta(input.baseObjects, input.objects);
-  const sentUnder = input.identities ?? new Map<string, string>();
-  const identities = input.objects.flatMap((object): [string, string][] => {
-    const identity = sentUnder.get(object.id);
-    return identity === undefined ? [] : [[object.id, identity]];
-  });
-  const putBacks = input.objects.flatMap((object): [string, string, boolean][] => {
-    const putBack = input.putBacks?.get(object.id);
-    return putBack === undefined ? [] : [[object.id, putBack.mark, putBack.untouched !== null && sameObjectState(putBack.untouched, object)]];
-  });
   const draft: AnonymousPlannerDraft = {
     version: DRAFT_VERSION,
     configId: input.configId,
@@ -268,8 +243,6 @@ export function persistAnonymousPlannerDraft(
     ...(base === undefined ? {} : { base }),
     ...(input.notesIncluded === true ? { notesIncluded: true } : {}),
     objects: [...input.objects],
-    ...(identities.length === 0 ? {} : { identities }),
-    ...(putBacks.length === 0 ? {} : { putBacks }),
   };
 
   try {

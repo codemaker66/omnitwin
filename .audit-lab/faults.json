@@ -1,186 +1,51 @@
 {
-  "an-identity-read-for-a-piece-the-page-no-longer-has": {
-    "what": "a copy is read for every identity the page keeps, its piece in the document or not: a row brought back and taken away again before any save, then kept by a colleague, is taken for the person's own and deleted by their next save",
+  "notices-kept-after-sign-out": {
+    "what": "a person's notices, staying ones included, are still there for the next person after sign-out",
     "edits": [
       {
-        "file": "packages/web/src/lib/unheard-save.ts",
-        "from": "  const speaksFor = (localId: string, identity: string): boolean =>\n    inDocument.has(localId) || madeHere(identity) || sentStates.has(identity);\n",
-        "to": "  const speaksFor = (_localId: string, _identity: string): boolean => true;\n"
+        "file": "packages/web/src/stores/auth-store.ts",
+        "from": "  if (state.accessStatus === \"signed_out\") {\n    if (confirmedPersonId !== null) forgetNotices();",
+        "to": "  if (state.accessStatus === \"signed_out\") {\n    if (false) forgetNotices();"
       }
     ]
   },
-  "a-step-back-beside-the-colleagues-row": {
-    "what": "a step back that returns a piece whose identity stands as a row again leaves it beside that row: two tables on the person's screen, and a save naming the row twice",
+  "notices-cleared-on-any-empty-sign-in": {
+    "what": "an access check that fails for the same person empties their notices",
     "edits": [
       {
-        "file": "packages/web/src/stores/editor-store.ts",
-        "from": "  const was = new Set(before.map((object) => object.id));\n  const ids = identities();\n  for (const object of step.objects) {\n    if (was.has(object.id) || !EDITOR_HISTORY_IDS.isLocalId(object.id)) continue;\n    const identity = ids.get(object.id);\n    const row = identity === undefined ? undefined : [identity, ...replacementsOf(identity, configId)].find((id) => standing.has(id));\n    if (row !== undefined) onto.set(object.id, row);\n  }\n",
-        "to": "  void before;\n"
+        "file": "packages/web/src/stores/auth-store.ts",
+        "from": "  if (state.accessStatus === \"signed_out\") {\n",
+        "to": "  if (state.user === null) {\n"
       }
     ]
   },
-  "a-removal-given-up-one-revision-on": {
-    "what": "a removal an unanswered save carried is given up as soon as any one save comes after it, though nobody has put the table back",
+  "dismiss-names-the-same-for-all": {
+    "what": "every Dismiss button has the same name, whichever notice it takes away",
     "edits": [
       {
-        "file": "packages/web/src/lib/unheard-save.ts",
-        "from": "    return row !== undefined && putBackSince(row) ? [row] : [];\n",
-        "to": "    return row !== undefined && (putBackSince(row) || saves.some((save) => save.removed.has(id))) ? [row] : [];\n"
+        "file": "packages/web/src/components/shared/ToastContainer.tsx",
+        "from": "              aria-label={`Dismiss notification: ${noticeName(t.message)}`}",
+        "to": "              aria-label=\"Dismiss notification\""
       }
     ]
   },
-  "the-mark-never-read": {
-    "what": "a page that takes a copy in never gives up a removal of its own, whatever mark the table stands under: a table put back since its copy is taken away with the work on it",
+  "dismiss-name-is-the-whole-notice": {
+    "what": "each Dismiss button is named with the whole notice, however long",
     "edits": [
       {
-        "file": "packages/web/src/lib/unheard-save.ts",
-        "from": "  const comingBack = !merging ? [] : base.flatMap(({ id }) => {\n",
-        "to": "  const comingBack = !merging || merging ? [] : base.flatMap(({ id }) => {\n"
+        "file": "packages/web/src/components/shared/ToastContainer.tsx",
+        "from": "aria-label={`Dismiss notification: ${noticeName(t.message)}`}",
+        "to": "aria-label={`Dismiss notification: ${t.message}`}"
       }
     ]
   },
-  "the-mark-never-read-and-an-identity-for-a-gone-piece": {
-    "what": "a copy is read for an identity whose piece the page no longer has, and the mark of a put-back is not read either: the table a colleague keeps is taken for the person's own and deleted by their next save",
+  "notice-stack-unbounded": {
+    "what": "a pile of notices runs past the bottom of the screen, with no scroll",
     "edits": [
       {
-        "file": "packages/web/src/lib/unheard-save.ts",
-        "from": "  const speaksFor = (localId: string, identity: string): boolean =>\n    inDocument.has(localId) || madeHere(identity) || sentStates.has(identity);\n",
-        "to": "  const speaksFor = (_localId: string, _identity: string): boolean => true;\n"
-      },
-      {
-        "file": "packages/web/src/lib/unheard-save.ts",
-        "from": "  const comingBack = !merging ? [] : base.flatMap(({ id }) => {\n",
-        "to": "  const comingBack = !merging || merging ? [] : base.flatMap(({ id }) => {\n"
-      }
-    ]
-  },
-  "the-mark-the-same-every-time": {
-    "what": "every put-back leaves the same mark: whoever has seen one put-back of a table takes every later one for it, and their removal goes",
-    "edits": [
-      {
-        "file": "packages/web/src/stores/editor-store.ts",
-        "from": "mark = crypto.randomUUID().slice(0, 8)): void {\n",
-        "to": "mark = \"back\"): void {\n"
-      }
-    ]
-  },
-  "the-mark-taken-from-the-piece-on-screen": {
-    "what": "a save hands back the mark the piece on screen carries, not the confirmed one: a piece a step returned as it was before the put-back wipes the mark in the store",
-    "edits": [
-      {
-        "file": "packages/web/src/stores/editor-store.ts",
-        "from": "    const item = markedAs(piece, putBackMarks.get(localId)?.mark ?? confirmed.get(ids.get(localId) ?? localId));\n",
-        "to": "    const item = markedAs(piece, putBackMarks.get(localId)?.mark ?? objects[index]?.putBackAs);\n"
-      }
-    ]
-  },
-  "only-a-put-back-whose-row-is-gone-is-marked": {
-    "what": "a put-back is stored with a mark of its own only where the confirmed copy lacks the row: where somebody else has put the table back first, or it never left, a removal that knows the row takes it",
-    "edits": [
-      {
-        "file": "packages/web/src/stores/editor-store.ts",
-        "from": "    const item = markedAs(piece, putBackMarks.get(localId)?.mark ?? confirmed.get(ids.get(localId) ?? localId));\n",
-        "to": "    const item = markedAs(piece, confirmed.has(ids.get(localId) ?? localId) ? confirmed.get(ids.get(localId) ?? localId) : putBackMarks.get(localId)?.mark);\n"
-      }
-    ]
-  },
-  "a-mark-of-the-pages-own-not-known-to-it": {
-    "what": "a page does not know the marks it made itself until an answer says they are stored: its own removal of its own put-back is given up when that answer was lost",
-    "edits": [
-      {
-        "file": "packages/web/src/lib/unheard-save.ts",
-        "from": "    ...[...putBacks].map(([pieceId, { mark }]) => `${identities.get(pieceId) ?? pieceId} ${mark}`),\n",
+        "file": "packages/web/src/components/shared/ToastContainer.css",
+        "from": "  max-height: calc(100vh - 32px);\n  max-height: calc(100dvh - 32px);\n  overflow-y: auto;\n",
         "to": ""
-      }
-    ]
-  },
-  "a-refusal-drops-the-waiting-mark": {
-    "what": "a save refused for a newer version forgets the marks it carried: sent again, the put-back goes under the colleague's mark, and no longer gives way to their work",
-    "edits": [
-      {
-        "file": "packages/web/src/stores/editor-store.ts",
-        "from": "    const conflict = parseRevisionConflict(err);\n",
-        "to": "    const conflict = parseRevisionConflict(err);\n    if (conflict !== null) putBackMarks.clear();\n"
-      }
-    ]
-  },
-  "a-bare-put-back-keeps-its-own-place": {
-    "what": "a table put back and not touched since keeps the place and note it came back with, over the work of a colleague who had put it back too",
-    "edits": [
-      {
-        "file": "packages/web/src/lib/unheard-save.ts",
-        "from": "    base = [...base.filter((piece) => piece.id !== id), { ...mine, putBackAs: confirmed.get(id)?.putBackAs }];\n",
-        "to": "    void mine;\n"
-      }
-    ]
-  },
-  "a-landed-step-keeps-its-part-in-the-table": {
-    "what": "a step back that finds the table standing is kept in the timeline for that row: the next step forward takes the colleague's table away, and the one back returns the old copy over their work",
-    "edits": [
-      {
-        "file": "packages/web/src/stores/editor-store.ts",
-        "from": "    history: forgetHistoryIds(step.history, copies),\n",
-        "to": "    history: remapHistoryIds(step.history, onto),\n"
-      }
-    ]
-  },
-  "the-copy-on-the-device-without-the-marks": {
-    "what": "the work kept on the device does not say which tables wait to be stored as put back: after a reload they are saved unmarked, or not at all",
-    "edits": [
-      {
-        "file": "packages/web/src/stores/editor-store.ts",
-        "from": "    putBacks: putBackMarks,\n",
-        "to": ""
-      }
-    ]
-  },
-  "a-worked-on-put-back-goes-with-the-removal": {
-    "what": "a copy that lacks a table put back here and worked on since, not stored yet, takes it away with the work, as any table a colleague removes",
-    "edits": [
-      {
-        "file": "packages/web/src/stores/editor-store.ts",
-        "from": "    if (held.saveConflict === null) workedOnPutBacksGoAgain(server);\n",
-        "to": ""
-      }
-    ]
-  },
-  "a-live-removal-drawn-over-a-worked-on-put-back": {
-    "what": "in the live room a colleague's removal takes a table off the screen that will be sent again, puts the work on it back, and tells its person that it was removed",
-    "edits": [
-      {
-        "file": "packages/web/src/lib/layout-live/live-client.ts",
-        "from": "    const overlay = withoutRemovalsOf(drawn, putBackStandsFor);\n",
-        "to": "    const overlay = drawn;\n"
-      }
-    ]
-  },
-  "a-removal-given-up-two-revisions-on": {
-    "what": "the older rule: a removal an unanswered save carried is given up once two saves have come after it, whatever the table's mark says: a table one person took away and nobody touched stands again",
-    "edits": [
-      {
-        "file": "packages/web/src/lib/unheard-save.ts",
-        "from": "    return row !== undefined && putBackSince(row) ? [row] : [];\n",
-        "to": "    return row !== undefined && (putBackSince(row) || saves.some((save) => save.removed.has(id) && (copyRevision ?? 0) >= save.revision + 2)) ? [row] : [];\n"
-      }
-    ]
-  },
-  "a-table-sent-again-after-a-reload-under-a-mark-already-read": {
-    "what": "a page that has reloaded does not know that a save of its own may have been stored: it sends the table again under the mark, or with none, that the person who took it away has read, and their removal takes it",
-    "edits": [
-      {
-        "file": "packages/web/src/stores/editor-store.ts",
-        "from": "    const mayBeStored = carried.has(identity) || !pieceIdentities.minted.has(identity);\n",
-        "to": "    const mayBeStored = carried.has(identity);\n"
-      }
-    ]
-  },
-  "a-removal-of-the-selected-table-not-told": {
-    "what": "the room tells of a colleague's live change only where the person's own change to the table still stands: once their work has given way, the table they have selected is taken away without a word",
-    "edits": [
-      {
-        "file": "packages/web/src/lib/layout-live/live-client.ts",
-        "from": "    const landedOn = claimedIds.find((id) => modified.has(id) || selected.has(id));\n",
-        "to": "    void selected;\n    const landedOn = claimedIds.find((id) => modified.has(id));\n"
       }
     ]
   }

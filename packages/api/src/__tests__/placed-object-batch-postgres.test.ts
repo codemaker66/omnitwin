@@ -779,24 +779,6 @@ describe.skipIf(target === undefined)("placed-object batch saves on migrated Pos
           expect((await stored(configId)).map((row) => [row.id, row.positionX])).toEqual([[kept, "1.000"], [gone, "6.000"]]);
         });
 
-        it("keeps the mark a planner puts on a piece it put back, through the save, a read, and a save that hands it back", async () => {
-          const configId = await configuration({ guest });
-          const mark = "5f0c2a9e";
-          const read = async () => {
-            const answer = await server.inject({ method: "GET", url: guest ? `/public/configurations/${configId}` : `/configurations/${configId}`,
-              headers: guest ? {} : authHeaders() });
-            expect(answer.statusCode, answer.body).toBe(200);
-            return answer.json<{ data: { objects: PlacedObjectRow[] } }>().data.objects;
-          };
-          const marks = (rows: readonly PlacedObjectRow[]) => rows.map((row) => (row.metadata as { putBackAs?: string } | null)?.putBackAs);
-          const identity = randomUUID();
-          const back = await save(configId, 1, [item(0, { newId: identity, metadata: { clothed: true, putBackAs: mark } })], guest);
-          expect([marks(back.objects), marks(await stored(configId)), marks(await read())]).toEqual([[mark], [mark], [mark]]);
-          await save(configId, back.revision, [item(0, { id: identity, positionX: 4, metadata: { clothed: true, putBackAs: mark } })], guest);
-          const after = await read();
-          expect([after.map((row) => [row.id, row.positionX]), marks(after)]).toEqual([[[identity, "4.000"]], [mark]]);
-        });
-
         it("is the row it names when that row already stands in this layout, rewritten as if sent by id", async () => {
           const configId = await configuration({ guest });
           const identity = randomUUID();
