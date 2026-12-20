@@ -1,111 +1,91 @@
 {
-  "deal-seen-judgement-skipped": {
-    "what": "a deal change that says what was seen is never refused, whatever a colleague saved",
+  "pack-bundle-read-after-its-commit": {
+    "what": "the supplier pack's bundle read on the pool after the pack has committed, as before this change",
     "edits": [
       {
-        "file": "packages/api/src/routes/opportunities.ts",
-        "from": "if (fields.length > 0) return { kind: \"changed_since_seen\"",
-        "to": "if (fields.length < 0) return { kind: \"changed_since_seen\""
+        "file": "packages/api/src/routes/supplier-coordination.ts",
+        "from": "      const bundle = await getSupplierCoordinationPackBundle(tx, pack.id);\n      if (bundle === null) throw new Error(\"created supplier coordination pack could not be reloaded\");\n      return bundle;\n    });\n\n    return reply.status(201).send({ data: created });\n",
+        "to": "      return pack;\n    });\n\n    const bundle = await getSupplierCoordinationPackBundle(db, created.id);\n    if (bundle === null) throw new Error(\"created supplier coordination pack could not be reloaded\");\n    return reply.status(201).send({ data: bundle });\n"
       }
     ]
   },
-  "deal-row-not-locked-for-judgement": {
-    "what": "what a deal change saw is judged on a read that does not wait for a colleague's write",
+  "pack-bundle-reads-at-once-on-its-transaction": {
+    "what": "the bundle's three reads sent at once (Promise.all), on the pack's transaction",
     "edits": [
       {
-        "file": "packages/api/src/routes/opportunities.ts",
-        "from": "          .limit(1)\n          .for(\"no key update\");\n        if (locked === undefined) return { kind: \"not_found\" };",
-        "to": "          .limit(1);\n        if (locked === undefined) return { kind: \"not_found\" };"
+        "file": "packages/api/src/routes/supplier-coordination.ts",
+        "from": "  const [itemRows, shareTokenRows, acknowledgementRows] = await oneAfterAnother([\n",
+        "to": "  const [itemRows, shareTokenRows, acknowledgementRows] = await Promise.all([\n"
       }
     ]
   },
-  "competitor-change-writes-every-field-from-an-unlocked-read": {
-    "what": "a competitor change writes every address from a read taken before a colleague's write",
+  "project-audit-row-outside-its-transaction": {
+    "what": "a project change's audit row written on the pool inside the change's transaction, not on the transaction",
     "edits": [
       {
-        "file": "packages/api/src/services/competitor-watch-data.ts",
-        "from": "        .limit(1)\n        .for(\"no key update\");\n      if (current === undefined) return NOT_IN_SET;\n      const website",
-        "to": "        .limit(1);\n      if (current === undefined) return NOT_IN_SET;\n      const website"
-      },
-      {
-        "file": "packages/api/src/services/competitor-watch-data.ts",
-        "from": "        ...(change.website === undefined ? {} : { website }),\n        ...(change.pricePageUrl === undefined ? {} : { pricePageUrl }),",
-        "to": "        website,\n        pricePageUrl,"
+        "file": "packages/api/src/routes/onboarding.ts",
+        "from": "      await tx.insert(onboardingAuditEvents).values({\n        workspaceId: project.workspaceId,\n",
+        "to": "      await db.insert(onboardingAuditEvents).values({\n        workspaceId: project.workspaceId,\n"
       }
     ]
   },
-  "competitor-row-not-locked-for-judgement": {
-    "what": "what a competitor change saw is judged on a read that does not wait for a colleague's write",
+  "entitlement-audit-row-outside-its-transaction": {
+    "what": "an entitlement change's audit row written on the pool inside the change's transaction, not on the transaction",
     "edits": [
       {
-        "file": "packages/api/src/services/competitor-watch-data.ts",
-        "from": "        .limit(1)\n        .for(\"no key update\");\n      if (current === undefined) return NOT_IN_SET;\n      const website",
-        "to": "        .limit(1);\n      if (current === undefined) return NOT_IN_SET;\n      const website"
+        "file": "packages/api/src/routes/onboarding.ts",
+        "from": "      await tx.insert(onboardingAuditEvents).values({\n        workspaceId: entitlement.workspaceId,\n",
+        "to": "      await db.insert(onboardingAuditEvents).values({\n        workspaceId: entitlement.workspaceId,\n"
       }
     ]
   },
-  "competitor-seen-judgement-skipped": {
-    "what": "a competitor change that says what was seen is never refused",
+  "gate-audit-row-outside-its-transaction": {
+    "what": "a review gate decision's audit row written on the pool inside the decision's transaction, not on the transaction",
     "edits": [
       {
-        "file": "packages/api/src/services/competitor-watch-data.ts",
-        "from": "        if (fields.length > 0) {\n          return {",
-        "to": "        if (fields.length < 0) {\n          return {"
+        "file": "packages/api/src/services/evidence-runtime.ts",
+        "from": "    await tx.insert(generalAuditLog).values({\n      actorUserId: input.actorUserId,\n      action: \"review_gate.decision\",\n",
+        "to": "    await db.insert(generalAuditLog).values({\n      actorUserId: input.actorUserId,\n      action: \"review_gate.decision\",\n"
       }
     ]
   },
-  "allow-check-not-locked": {
-    "what": "the weekly check is judged on a read that does not wait for a colleague's change of address",
+  "list-keeps-the-pack-entry": {
+    "what": "the supplier pack's entry put back in the list of pool work after a commit",
     "edits": [
       {
-        "file": "packages/api/src/services/competitor-watch-data.ts",
-        "from": "      .limit(1)\n      .for(\"no key update\");\n    if (current === undefined) return NOT_IN_SET;\n    // The terms and robots.txt",
-        "to": "      .limit(1);\n    if (current === undefined) return NOT_IN_SET;\n    // The terms and robots.txt"
+        "file": "packages/api/src/__tests__/pool-work-after-a-commit.test.ts",
+        "from": "  // --- A person may be told 503 for a write that stood ---\n",
+        "to": "  // --- A person may be told 503 for a write that stood ---\n  { file: \"routes/supplier-coordination.ts\", where: \"POST /packs\", then: [\"getSupplierCoordinationPackBundle\"], why: \"The pack stands; sending it again makes a second draft pack, in the list until removed. To be read on its transaction in a task of its own.\" },\n"
       }
     ]
   },
-  "allow-seen-comparison-dropped": {
-    "what": "the weekly check is allowed for whatever site stands, not the one the person read the terms of",
+  "list-keeps-the-project-entry": {
+    "what": "the project change's entry put back in the list of pool work after a commit",
     "edits": [
       {
-        "file": "packages/api/src/services/competitor-watch-data.ts",
-        "from": "    if (seen !== undefined) {\n      const fields = competitorFieldsChangedSinceSeen(",
-        "to": "    if (false) {\n      const fields = competitorFieldsChangedSinceSeen("
+        "file": "packages/api/src/__tests__/pool-work-after-a-commit.test.ts",
+        "from": "  // --- A person may be told 503 for a write that stood ---\n",
+        "to": "  // --- A person may be told 503 for a write that stood ---\n  { file: \"routes/onboarding.ts\", where: \"PATCH /projects/:projectId\", then: [\"insert(onboardingAuditEvents)\"], why: \"A platform administrator's change stands without its audit row; sending it again applies it again and writes the row.\" },\n"
       }
     ]
   },
-  "archived-won-not-counted": {
-    "what": "a deal archived after it was won is not known as won",
+  "list-keeps-the-entitlement-entry": {
+    "what": "the entitlement change's entry put back in the list of pool work after a commit",
     "edits": [
       {
-        "file": "packages/api/src/services/commercial-pipeline.ts",
-        "from": "${outerColumn(opportunities.stage)} = 'archived' AND (",
-        "to": "${outerColumn(opportunities.stage)} = 'nothing' AND ("
+        "file": "packages/api/src/__tests__/pool-work-after-a-commit.test.ts",
+        "from": "  // --- A person may be told 503 for a write that stood ---\n",
+        "to": "  // --- A person may be told 503 for a write that stood ---\n  { file: \"routes/onboarding.ts\", where: \"PATCH /entitlements/:entitlementId/provider-verification\", then: [\"insert(onboardingAuditEvents)\"], why: \"As the project's change above.\" },\n"
       }
     ]
   },
-  "archived-deal-counted-for-any-move-out-of-won": {
-    "what": "an archived deal counts as won for any move out of won, not the one that archived it",
+  "list-keeps-the-gate-entry": {
+    "what": "the gate decision's entry put back in the list of pool work after a commit",
     "edits": [
       {
-        "file": "packages/api/src/services/commercial-pipeline.ts",
-        "from": "AND ${sql.identifier(opportunityStatusHistory.toStage.name)} = 'archived'",
-        "to": "AND ${sql.identifier(opportunityStatusHistory.fromStage.name)} = 'won'"
-      }
-    ]
-  },
-  "refusal-watch-read-on-the-pool-after-the-change": {
-    "what": "a competitor change refused for a colleague's reads the watch it is answered with on the pool after its transaction has ended, so a full pool answers it with a failure instead of the refusal",
-    "edits": [
-      {
-        "file": "packages/api/src/routes/competitor-watch.ts",
-        "from": "      const shown = result.ok || result.changedSinceSeen !== undefined;",
-        "to": "      const shown = result.ok;"
-      },
-      {
-        "file": "packages/api/src/routes/competitor-watch.ts",
-        "from": "    return made.ok ? sendWatch(reply, status, watch, made.extra) : sendChangedOrRefusal(reply, made, watch);",
-        "to": "    return made.ok ? sendWatch(reply, status, watch, made.extra) : sendChangedOrRefusal(reply, made, made.changedSinceSeen === undefined ? null : await loadCompetitorWatch(db, venueId, clock()));"
+        "file": "packages/api/src/__tests__/pool-work-after-a-commit.test.ts",
+        "from": "  // --- A person may be told 503 for a write that stood ---\n",
+        "to": "  // --- A person may be told 503 for a write that stood ---\n  { file: \"services/evidence-runtime.ts\", where: \"applyReviewGateDecision\", then: [\"insert(generalAuditLog)\"], why: \"The gate's decision stands without its audit row; deciding it again applies it again and writes the row.\" },\n"
       }
     ]
   }

@@ -35,8 +35,6 @@ vi.mock("../../../api/crm.js", () => ({
 }));
 
 vi.mock("../../../stores/toast-store.js", () => ({
-  // The auth store hands a person's notices away when they sign out.
-  forgetNotices: vi.fn(),
   useToastStore: (
     selector: (state: { readonly addToast: typeof mocks.addToast }) => unknown,
   ): unknown => selector({ addToast: mocks.addToast }),

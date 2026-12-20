@@ -6,7 +6,7 @@ set -u
 NAME=lab-api-postgres
 docker rm -f "$NAME" >/dev/null 2>&1 || true
 docker run -d --name "$NAME" -e POSTGRES_USER=postgres -e POSTGRES_PASSWORD=postgres \
-  -e POSTGRES_DB=venviewer_route_atomicity_test -p 55476:5432 postgres:16 >/dev/null || exit 3
+  -e POSTGRES_DB=venviewer_route_atomicity_test -p 55476:5432 mirror.gcr.io/library/postgres:16@sha256:a58e0deb74f7f4e9241cabc21dc18b9ba9d1e6d311fe099edbfd52fc8692c811 >/dev/null || exit 3
 for _ in $(seq 1 60); do
   if PGPASSWORD=postgres psql --host=127.0.0.1 --port=55476 --username=postgres --dbname=venviewer_route_atomicity_test \
     --no-psqlrc --command="select 1" >/dev/null 2>&1; then break; fi
