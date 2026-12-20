@@ -9,7 +9,6 @@ import {
 } from "@omnitwin/types";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
-import { connectionWaitRefusalIn } from "../db/connection-wait.js";
 import { authenticate, authorizePlatformAdmin } from "../middleware/auth.js";
 import {
   FoundryDerivativeExecutionCandidateConflictError,
@@ -96,7 +95,6 @@ function serviceError(
   reply: FastifyReply,
   error: unknown,
 ): FastifyReply {
-  if (connectionWaitRefusalIn(error) !== null) throw error;
   if (error instanceof FoundryDerivativeRightsCustodyNotFoundError) {
     return reply.status(404).send({ error: error.message, code: "NOT_FOUND" });
   }
