@@ -1,6 +1,6 @@
 # T-826: the planner's change history keeps a large Lay out
 
-- Status: in-progress. Done once merged, deployed and the live commit checked.
+- Status: done. Merged on 16 December 2026 as 79b880a81 (#620). On 19 December at 19:38 UTC the live site, read signed out, served the change, and the API then live held the commit. A large Lay out made and read back on the live site was not tried: it needs a sign-in and a write.
 - Impact: 2. Effort: 1 day. Dependencies: none.
 - Source: evidence for #544 on 8 December 2026. A Lay out of 77 pieces (70 seats) in the Robert Adam Room was saved, but the entry for it in the layout's change history was refused, at both window sizes tried.
 - Work: built with T-798, in the same pull request.
@@ -45,6 +45,6 @@
 
 ## What stays open
 
-- Not seen in a browser and not seen live.
+- Not seen in a browser.
 - A layout's history does not yet say when it has a gap. That is T-855, and nothing may restore from the history before it lands.
 - The review of this change found two more ways a change can miss the history, neither of them about size. The planner can give two undo steps the same number, and the second is then not recorded. And an edit made within 0.8 seconds of the last one, with a save in between, folds into a step that has already been recorded. Both are on master, and they get a pull request of their own.
