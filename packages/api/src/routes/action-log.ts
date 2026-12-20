@@ -5,7 +5,10 @@ import {
   ACTION_LOG_MAX_BATCH,
   ACTION_LOG_MAX_REQUEST_BYTES,
   ACTION_MAX_BYTES,
+  ACTION_MAX_DEPTH,
   ActionLogBatchSchema,
+  FORBIDDEN_JSON_KEYS,
+  checkJsonShape,
   redactAllergyNote,
 } from "@omnitwin/types";
 import { actionLog, configurations } from "../db/schema.js";
@@ -18,7 +21,10 @@ import { sqlStateOf } from "../utils/sql-state.js";
 // Action log — G4 Slice 3 (03 §2). The append-only audit trail's write and
 // read surface.
 //
-// Write: the client flushes log batches on its save/config boundaries. The
+// Write: the client flushes log batches on its save/config boundaries. A
+// body's shape is looked over first (checkJsonShape: how deep it nests, the
+// keys its records hold, whether its numbers are finite), and a body refused
+// there is answered at once and never handed to the schema. The
 // bounded ingestion contract (ActionLogBatchSchema: batch cap, per-action
 // byte cap, iterative depth cap, pollution-hardened records, and the text and
 // column bounds PostgreSQL holds) parses BEFORE any database work; inserts
@@ -51,6 +57,15 @@ export const ACTION_LOG_LIMITS = {
   actionBytes: ACTION_MAX_BYTES,
   requestBytes: ACTION_LOG_MAX_REQUEST_BYTES,
   batchActions: ACTION_LOG_MAX_BATCH,
+} as const;
+
+/** What a write's body may be before the schema reads it. An action sits two
+ *  levels down in a body (the body, its list of actions, the action), so a
+ *  body may nest two levels deeper than an action may: the bodies refused here
+ *  for depth are the ones the schema refuses for an action's depth. */
+const ACTION_LOG_BODY_SHAPE = {
+  maxDepth: ACTION_MAX_DEPTH + 2,
+  forbiddenKeys: FORBIDDEN_JSON_KEYS,
 } as const;
 
 /** The most rows a read page may ask for: the web's own page size. */
@@ -173,6 +188,20 @@ export async function actionLogRoutes(
     const params = ConfigIdParam.safeParse(request.params);
     if (!params.success) {
       return reply.status(400).send({ error: "Invalid configuration id", code: "VALIDATION_ERROR" });
+    }
+
+    // The body's shape before anything else reads it. The answer has the
+    // form of every refusal below and names the entry and its field, the
+    // first three steps to where the look stopped: the same few bytes
+    // whatever the body held. The schema refuses every body refused here.
+    const shape = checkJsonShape(request.body, ACTION_LOG_BODY_SHAPE);
+    if (shape !== null) {
+      return reply.status(400).send({
+        error: "Invalid action batch",
+        code: "VALIDATION_ERROR",
+        details: [{ code: "custom", path: shape.path.slice(0, 3), message: shape.message }],
+        limits: ACTION_LOG_LIMITS,
+      });
     }
 
     // Bounds parse first — an adversarial body never reaches the database

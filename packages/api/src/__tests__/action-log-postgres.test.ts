@@ -4,7 +4,15 @@ import { Pool } from "pg";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { eq, inArray, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { ACTION_LOG_MAX_BATCH, ACTION_LOG_MAX_REQUEST_BYTES, ACTION_MAX_BYTES, storedJsonBytes, utf8ByteLength } from "@omnitwin/types";
+import {
+  ACTION_LOG_MAX_BATCH,
+  ACTION_LOG_MAX_REQUEST_BYTES,
+  ACTION_MAX_BYTES,
+  ACTION_MAX_DEPTH,
+  jsonDepth,
+  storedJsonBytes,
+  utf8ByteLength,
+} from "@omnitwin/types";
 import * as schema from "../db/schema.js";
 import { validateEnv } from "../env.js";
 import { ACTION_LOG_READ_PAGE_BYTES, actionLogRoutes, readPageStatement } from "../routes/action-log.js";
@@ -252,6 +260,50 @@ describe.skipIf(target === undefined)("the action log on migrated PostgreSQL: wh
     expect(mixed.json<{ details: readonly { readonly path: readonly unknown[] }[] }>().details.map((issue) => issue.path.slice(0, 2)))
       .toEqual([["actions", 1]]);
     expect(await storedIds(configId)).toEqual([]);
+  });
+
+  it("stores an action nested exactly as deep as an action may be and reads it back as sent; one level deeper is refused by name, the same to anyone, and stores nothing", async () => {
+    const { planner, configId } = await plannersLayout();
+    const small = () => gesture(planner.id, "Edit note", [piece(1, 0)], []);
+    /** `levels` records round `true`: `levels + 1` deep. */
+    const chain = (levels: number): unknown => {
+      let value: unknown = true;
+      for (let level = 0; level < levels; level += 1) value = { next: value };
+      return value;
+    };
+    // An action is one level and its payload the next.
+    const deepest = { ...small(), payload: chain(ACTION_MAX_DEPTH - 2) };
+    expect(jsonDepth(deepest)).toBe(ACTION_MAX_DEPTH);
+    const written = await post(planner, configId, [deepest]);
+    expect(written.statusCode, written.body.slice(0, 600)).toBe(200);
+    expect(written.json()).toEqual({ data: { accepted: 1, duplicates: 0, limits: LIMITS } });
+    const read = await server.inject({ method: "GET", url: `/configurations/${configId}/actions`, headers: bearer(planner) });
+    expect(read.statusCode, read.body.slice(0, 600)).toBe(200);
+    const entries = read.json<{ data: { entries: readonly Record<string, unknown>[] } }>().data.entries;
+    expect(entries).toHaveLength(1);
+    expect(entries[0]).toMatchObject({ id: deepest.id, payload: deepest.payload, inverse: deepest.inverse });
+
+    const tooDeep = { ...small(), payload: chain(ACTION_MAX_DEPTH - 1) };
+    expect(jsonDepth(tooDeep)).toBe(ACTION_MAX_DEPTH + 1);
+    const refused = await post(planner, configId, [small(), tooDeep]);
+    expect(refused.statusCode, refused.body.slice(0, 300)).toBe(400);
+    expect(refused.json()).toEqual({
+      error: "Invalid action batch",
+      code: "VALIDATION_ERROR",
+      details: [{ code: "custom", path: ["actions", 1, "payload"], message: `nested deeper than ${String(ACTION_MAX_DEPTH + 2)} levels` }],
+      limits: LIMITS,
+    });
+    expect(await storedIds(configId)).toEqual([deepest.id]);
+
+    // Someone with no part in the layout is told the same about the same
+    // body, and nothing of the layout; with a body the route takes, that the
+    // layout is not theirs.
+    const stranger = (await plannersLayout()).planner;
+    const toAStranger = await post(stranger, configId, [small(), tooDeep]);
+    expect(toAStranger.statusCode).toBe(400);
+    expect(toAStranger.json()).toEqual(refused.json());
+    expect((await post(stranger, configId, [small()])).statusCode).toBe(403);
+    expect(await storedIds(configId)).toEqual([deepest.id]);
   });
 
   it("answers 400 with its limits, never 500, when PostgreSQL refuses an insert for its data's shape", async () => {
