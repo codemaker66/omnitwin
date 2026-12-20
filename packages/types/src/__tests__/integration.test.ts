@@ -448,7 +448,7 @@ describe("end-to-end workflow: venue setup lifecycle", () => {
     spaceId: SPACE_ID,
     configurationId: CONFIG_ID,
     name: "Sarah & James",
-    email: "sarah.james@gmail.com",
+    email: "sarah.james@example.test",
     message: "We would like to book the Grand Hall for our wedding on 15th August 2026.",
     preferredDate: "2026-08-15",
     estimatedGuests: 120,

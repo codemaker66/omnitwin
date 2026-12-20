@@ -6,9 +6,11 @@
 
 ## What has changed
 
-- Every email address in the seed, the Clerk test-user scripts, the unit tests and the browser specs moves to a reserved
-  domain. The five Clerk sign-in identities (`+clerk_test`) use `example.com`; every other address uses `example.test`.
-  The local parts and names are unchanged.
+- No test address uses the client's domain any more: in the seed, the Clerk test-user scripts, the unit tests and the
+  browser specs, those addresses move to reserved domains. The five Clerk sign-in identities (`+clerk_test`) use
+  `example.com`; the others use `example.test`. The local parts and names are unchanged.
+- In two unit-test files this change already edits, four test addresses at other real domains move to `example.test`
+  too. The venue's own public contact address stays.
 - The five Clerk test users have new usernames ending in `-test`, in the provisioning script and the e2e supports,
   because the earlier test users keep theirs and Clerk usernames are unique.
 
@@ -35,3 +37,5 @@
 ## Open
 
 - The Diary and living-timetable live specs need updating for those two product changes. They never run in CI.
+- Unit tests in 62 other files keep test addresses at real domains: 123 at `test.com`, and a few at `x.com`,
+  `b.com` and `example.co.uk`.

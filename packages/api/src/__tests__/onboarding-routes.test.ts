@@ -26,21 +26,21 @@ function signToken(payload: {
 
 const platformAdminToken = (): string => signToken({
   id: "00000000-0000-4000-8000-000000000099",
-  email: "admin@test.com",
+  email: "admin@example.test",
   role: "admin",
   platformRole: "admin",
   venueId: null,
 });
 const venueAdminToken = (): string => signToken({
   id: "00000000-0000-4000-8000-000000000097",
-  email: "venue-admin@test.com",
+  email: "venue-admin@example.test",
   role: "admin",
   platformRole: "none",
   venueId: "00000000-0000-4000-8000-00000000000a",
 });
 const staffToken = (): string => signToken({
   id: "00000000-0000-4000-8000-000000000098",
-  email: "staff@test.com",
+  email: "staff@example.test",
   role: "staff",
   venueId: "00000000-0000-4000-8000-00000000000a",
 });
