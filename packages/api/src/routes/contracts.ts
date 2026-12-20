@@ -13,6 +13,7 @@ import {
 } from "@omnitwin/types";
 import { proposalContractSignatures, proposalContractVersions, proposals } from "../db/schema.js";
 import type { Database } from "../db/client.js";
+import { besideTheRequest } from "../db/connection-wait.js";
 import { authenticate } from "../middleware/auth.js";
 import { canManageCommercial } from "../utils/query.js";
 import { proposalClient } from "../services/proposal-client.js";
@@ -248,19 +249,32 @@ export async function proposalShareContractRoutes(server: FastifyInstance, opts:
     const userAgent = typeof agent === "string" && agent.trim() !== "" ? agent.slice(0, MAX_SIGNATURE_USER_AGENT_LENGTH) : null;
     let signedAt: Date;
     try {
-      const [row] = await db.insert(proposalContractSignatures).values({
-        venueId: proposal.venueId,
-        contractVersionId: latest.id,
-        documentHash: latest.documentHash,
-        signerName: body.data.signerName,
-        signerEmail: document.client.email,
-        consentStatement: CONTRACT_CONSENT_STATEMENT,
-        userAgent,
-        shareTokenId: shareToken.id,
-        shareTokenPrefix: shareToken.tokenPrefix,
-      }).returning({ signedAt: proposalContractSignatures.signedAt, signerName: proposalContractSignatures.signerName });
-      if (row === undefined) throw new Error("signature insert returned no row");
-      signedAt = row.signedAt;
+      // Kept under the proposal's hold, the one every move out of accepted
+      // takes, and only if it can still be signed as it now stands: a
+      // signature and an archive at the same moment never both stand, and
+      // whichever holds the proposal first decides.
+      const kept = await db.transaction(async (tx) => {
+        const [held] = await tx.select().from(proposals).where(eq(proposals.id, proposal.id)).limit(1).for("update");
+        const now = await latestContractVersion(tx, proposal.id);
+        if (now?.id !== latest.id) return "changed" as const;
+        if (held === undefined || held.deletedAt !== null || !signable(held, now, document)) return "not signable" as const;
+        const [row] = await tx.insert(proposalContractSignatures).values({
+          venueId: proposal.venueId,
+          contractVersionId: latest.id,
+          documentHash: latest.documentHash,
+          signerName: body.data.signerName,
+          signerEmail: document.client.email,
+          consentStatement: CONTRACT_CONSENT_STATEMENT,
+          userAgent,
+          shareTokenId: shareToken.id,
+          shareTokenPrefix: shareToken.tokenPrefix,
+        }).returning({ signedAt: proposalContractSignatures.signedAt, signerName: proposalContractSignatures.signerName });
+        if (row === undefined) throw new Error("signature insert returned no row");
+        return row.signedAt;
+      });
+      if (kept === "changed") return await reply.status(409).send(CONTRACT_CHANGED);
+      if (kept === "not signable") return await reply.status(409).send(NOT_SIGNABLE);
+      signedAt = kept;
     } catch (error) {
       if (!isUniqueViolation(error)) throw error;
       // Signed already (a second press, or another person on the same link):
@@ -271,18 +285,22 @@ export async function proposalShareContractRoutes(server: FastifyInstance, opts:
       return { data: { signerName: existing.signerName, signedAt: existing.signedAt.toISOString(), already: true } };
     }
 
-    // After the signature is kept, and never a condition of it.
-    try {
-      await notifyCommercialTeam(db, {
-        venueId: proposal.venueId,
-        title: "Contract signed",
-        body: `${body.data.signerName} signed version ${String(latest.version)} of the contract for ${proposal.title}.`,
-        severity: "info",
-        actionPath: proposalDeskPath(proposal.id),
-      });
-    } catch (err) {
-      request.log.error({ event: "contract.notice_failed", contractVersionId: latest.id, err }, "contract signed but the team's notice could not be written");
-    }
+    // After the signature is kept, and never a condition of it. A busy
+    // minute delays the notice rather than dropping it, and it never holds
+    // the answer past the request's own time.
+    await besideTheRequest(async () => {
+      try {
+        await notifyCommercialTeam(db, {
+          venueId: proposal.venueId,
+          title: "Contract signed",
+          body: `${body.data.signerName} signed version ${String(latest.version)} of the contract for ${proposal.title}.`,
+          severity: "info",
+          actionPath: proposalDeskPath(proposal.id),
+        });
+      } catch (err) {
+        request.log.error({ event: "contract.notice_failed", contractVersionId: latest.id, err }, "contract signed but the team's notice could not be written");
+      }
+    });
     return reply.status(201).send({ data: { signerName: body.data.signerName, signedAt: signedAt.toISOString(), already: false } });
   });
 }

@@ -158,13 +158,16 @@ export function sheetTimes(sheet: Pick<HallkeeperSheetV2, "timing" | "instructio
 // and an earlier end at or before them. The arrival then lies outside the
 // booking and is not read.
 //
-// The arrival's start is trusted as a time a person set, so a writer that
-// stores a drawn default as the arrival (a ribbon saving the Doors it drew
-// when only Live was moved) prints that default as the doors. Two changes
-// still move the arrival later than guests come: both edges changed in one
-// save by different amounts the same way move it by the smaller amount, and a
-// booking moved whole across a clock change keeps it beside the start, which
-// can land it an hour later on the clock.
+// The arrival's start is trusted as a time a person set. The When ribbon
+// writes it only from one (Doors moved or set on the ribbon, or the start the
+// arrival already holds): moving Live alone where Doors is only drawn, on an
+// arrival with no time yet or one its booking has left behind, stores nothing
+// and asks for Doors. A writer that stored a drawn default as the arrival
+// would print that default as the doors. Two changes still move the arrival
+// later than guests come: both edges changed in one save by different amounts
+// the same way move it by the smaller amount, and a booking moved whole across
+// a clock change keeps it beside the start, which can land it an hour later on
+// the clock.
 
 /** A booking's window, start to end. */
 export interface HireWindow {

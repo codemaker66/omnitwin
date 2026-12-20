@@ -12,14 +12,13 @@ import { useGuidelineStore } from "../stores/guideline-store.js";
 import { letter, useEscapeLayer, usePlannerKeyBindings, type KeyBinding } from "../lib/planner-keys.js";
 import type { GuidelineData } from "../lib/guideline.js";
 import {
-  detectWallHit,
   formatGuidelineLabel,
   GUIDELINE_COLOR,
   GUIDELINE_DASH,
   GUIDELINE_GAP,
 } from "../lib/guideline.js";
-import type { Point3 } from "../lib/measurement.js";
 import { computeMidpoint } from "../lib/measurement.js";
+import { measuredWallHit } from "../lib/measure-pick.js";
 
 // ---------------------------------------------------------------------------
 // Styles
@@ -142,7 +141,7 @@ const TAPE_KEYS: readonly KeyBinding[] = [{
  *
  * When active (T key toggles):
  * - Left-click on a wall → places a dashed guideline across the floor
- * - Guideline runs perpendicular to the clicked wall, spanning the full room
+ * - Guideline runs perpendicular to the clicked wall, to the wall opposite
  * - Distance label at the midpoint shows real-world metres
  * - Each guideline has an × dismiss button
  * - Esc puts the tape away and keeps the guidelines (it used to delete them
@@ -167,22 +166,11 @@ export function TapeMeasure(): React.ReactElement {
     pointer.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
 
     raycaster.setFromCamera(pointer, camera);
-    const intersects = raycaster.intersectObjects(scene.children, true);
-
-    for (const hit of intersects) {
-      const name = hit.object.name;
-      // Skip guidelines and measurement objects
-      if (name.startsWith("guideline-") || name.startsWith("measurement-")) continue;
-
-      const point: Point3 = [hit.point.x, hit.point.y, hit.point.z];
-      const wallHit = detectWallHit(point, name);
-
-      if (wallHit !== null) {
-        useGuidelineStore.getState().placeGuideline(wallHit);
-        invalidate();
-        break;
-      }
-    }
+    // A wall the scene draws, as Measure's surfaces (lib/measure-pick).
+    const wallHit = measuredWallHit(raycaster.intersectObjects(scene.children, true));
+    if (wallHit === null) return;
+    useGuidelineStore.getState().placeGuideline(wallHit);
+    invalidate();
   }, [camera, gl, scene, raycaster, pointer, invalidate]);
 
   // Invalidate when store changes externally (e.g. toolbar button, dismiss)
