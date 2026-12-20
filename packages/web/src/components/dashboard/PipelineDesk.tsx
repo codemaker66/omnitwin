@@ -125,12 +125,15 @@ export function PipelineDesk({ opportunityId = null, onOpportunityShown, onOpenP
   // The deal open now, for an answer that lands after the person has moved
   // to another: what it says belongs to the deal it was for.
   const openIdRef = useRef<string | null>(null);
+  // Each opening of a panel (see below): the panel a save was made in is gone
+  // once another has been opened, even if it was this deal that was opened.
+  const openingRef = useRef(0);
   // The desk leaves the page when the person moves to another view: an answer
   // that lands after that finds no deal open here, and is said in a notice.
   useEffect(() => () => { openIdRef.current = null; }, []);
-  // Which save the desk's spinner belongs to: a save left behind on another
-  // deal never clears the spinner of one made since.
-  const saveRef = useRef(0);
+  // The changes out, by deal: one deal takes one change at a time, in whichever
+  // panel it is open, and the spinner of the deal open is its own change's.
+  const outRef = useRef(new Map<string, DealSaving>());
   const addToast = useToastStore((state) => state.addToast);
 
   const rows = list.status === "ready" ? list.rows : list.status === "error" ? list.previous?.rows ?? [] : [];
@@ -210,6 +213,13 @@ export function PipelineDesk({ opportunityId = null, onOpportunityShown, onOpenP
 
   // The address follows the deal that is open.
   const targetId = target?.id ?? null;
+  // Each opening of a panel, counted: a deal left and opened again is a new
+  // panel with its editors closed and what was typed gone, so a save made in
+  // the first is away from it though the same deal is open.
+  useEffect(() => {
+    openingRef.current += 1;
+    return () => { openingRef.current += 1; };
+  }, [targetId]);
   useEffect(() => {
     if (reportedRef.current === targetId) return;
     reportedRef.current = targetId;
@@ -221,7 +231,8 @@ export function PipelineDesk({ opportunityId = null, onOpportunityShown, onOpenP
     setFailure(null);
     setAnnouncement(null);
     setStampKey(null);
-    setSaving(null);
+    // A deal with a change still out is shown saving, wherever it was left.
+    setSaving(outRef.current.get(id) ?? null);
     setTarget((current) => {
       if (current?.id === id) {
         if (byReader) panelHeadingRef.current?.focus();
@@ -293,7 +304,8 @@ export function PipelineDesk({ opportunityId = null, onOpportunityShown, onOpenP
   const attempt = async (where: NonNullable<Failure>["where"], busy: DealSaving, work: () => Promise<void>): Promise<boolean> => {
     if (current === null || saving !== null) return false;
     const id = current.opportunity.id;
-    const mine = ++saveRef.current;
+    if (outRef.current.has(id)) return false;
+    outRef.current.set(id, busy);
     setSaving(busy);
     setFailure(null);
     try {
@@ -311,7 +323,8 @@ export function PipelineDesk({ opportunityId = null, onOpportunityShown, onOpenP
       if (movedOn) afterChange(id);
       return false;
     } finally {
-      if (saveRef.current === mine) setSaving(null);
+      outRef.current.delete(id);
+      if (openIdRef.current === id) setSaving(null);
     }
   };
 
@@ -369,9 +382,13 @@ export function PipelineDesk({ opportunityId = null, onOpportunityShown, onOpenP
   ): Promise<SeenSave> => {
     if (current === null || saving !== null) return { kind: "failed" };
     const id = current.opportunity.id;
+    // A second save waits for the first, though the person left the deal and
+    // came back while it was out.
+    if (outRef.current.has(id)) return { kind: "failed" };
     // Taken now: the person may have moved to another deal when it answers.
     const title = current.opportunity.title;
-    const mine = ++saveRef.current;
+    const opening = openingRef.current;
+    outRef.current.set(id, where);
     setSaving(where);
     setFailure(null);
     try {
@@ -381,13 +398,16 @@ export function PipelineDesk({ opportunityId = null, onOpportunityShown, onOpenP
       return { kind: "saved" };
     } catch (error: unknown) {
       const changed = await dealChangedSinceSeen(error, id, seen, change, getOpportunity).catch(() => null);
-      // The person has moved to another deal: nothing is said on the deal
-      // open now, and a notice naming this one says its save did not land.
-      // It is read afresh when it is opened again.
-      if (openIdRef.current !== id) {
+      // The panel it was made in has gone: the person moved to another deal,
+      // or left the desk, or came back to this deal in a panel opened anew,
+      // where nothing is typed. Nothing is said on the panel open now beside
+      // words it does not hold; a notice naming the deal says its save did
+      // not land, and the deal is read afresh if it is open.
+      if (openingRef.current !== opening) {
         // It stays until it is dismissed: their words went with the panel.
         const away = { what: where === "value" ? "value" as const : "next step" as const, typed: typedWords };
         addToast(changed === null ? failedAwayWords(title, away) : refusedAwayWords(title, away), "error", { stay: true });
+        if (changed !== null && openIdRef.current === id) readAgain(id, true);
         return { kind: "failed" };
       }
       if (changed === null) {
@@ -400,7 +420,8 @@ export function PipelineDesk({ opportunityId = null, onOpportunityShown, onOpenP
       afterChange(id);
       return { kind: "changed", fields: changed.fields, standing: changed.opportunity };
     } finally {
-      if (saveRef.current === mine) setSaving(null);
+      outRef.current.delete(id);
+      if (openIdRef.current === id) setSaving(null);
     }
   };
 
