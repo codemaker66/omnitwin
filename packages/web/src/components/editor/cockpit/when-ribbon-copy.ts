@@ -8,6 +8,27 @@
 // ink-vs-ink exclusion. The claim-guard test pins the vocabulary.
 // ---------------------------------------------------------------------------
 
+/** What has become of a booking since the person last saw it: moved in time or
+ *  to another room, confirmed (alone, or with either), or something else. */
+export type BookingChange = "moved" | "moved-confirmed" | "room" | "room-confirmed" | "confirmed" | "changed";
+
+/** "This booking has been moved since you last saw it, so nothing was changed." */
+function changedSinceWords(booking: string, change: BookingChange, asked: "move" | "confirm"): string {
+  const became: Readonly<Record<BookingChange, string>> = {
+    moved: "moved",
+    "moved-confirmed": "moved and confirmed",
+    room: "moved to another room",
+    "room-confirmed": "moved to another room and confirmed",
+    confirmed: "confirmed",
+    changed: "changed",
+  };
+  const isConfirmed = change === "confirmed" || change === "moved-confirmed" || change === "room-confirmed";
+  const refused = asked === "confirm"
+    ? (isConfirmed ? "there is nothing more to confirm" : "it was not confirmed")
+    : (change === "changed" ? "nothing was saved" : "nothing was changed");
+  return `${booking} has been ${became[change]} since you last saw it, so ${refused}.`;
+}
+
 export const RIBBON_COPY = {
   /** Rail heading over the strip. */
   heading: "When",
@@ -15,6 +36,9 @@ export const RIBBON_COPY = {
     "Planning support only — turnaround gaps are guidance for the team's own judgement, never a ruling.",
 
   notInDiary: "This plan isn't in the Diary yet — times live in the Diary.",
+  /** The plan's event has a booking in the Diary, but none in the plan's own
+   *  room: the ribbon shows and changes only this room's booking. */
+  notInThisRoom: "This event is booked in the Diary, but not in this room — times live in the Diary.",
   openDiary: "Open the Diary",
   readOnly: "Read-only — booking times are changed by the house team.",
   loadFailed: "The Diary could not be reached, so the ribbon is resting.",
@@ -37,6 +61,39 @@ export const RIBBON_COPY = {
    *  to be true: the booking has left the Diary, a read has landed since, or
    *  the bar was held while no read had shown where the booking is. */
   moveNotRecorded: "The Diary could not record that change.",
+  /** A move, an Undo or a confirmation the Diary refused, changing nothing,
+   *  because the booking had been changed after this planner last read it:
+   *  what changed, then what the person can do. It never says the ribbon
+   *  shows where the booking stands: the bar is still at the refused place
+   *  until the Diary has been read again, which may take a while. */
+  changedSince: (change: BookingChange, asked: "move" | "confirm"): string => {
+    const said = changedSinceWords("This booking", change, asked);
+    switch (change) {
+      case "moved":
+        return asked === "move"
+          ? `${said} Move it again from where it now stands if it still needs to change.`
+          : `${said} Confirm it where it now stands if that time is right.`;
+      case "room":
+      case "room-confirmed":
+        return `${said} The Diary shows where it stands.`;
+      case "confirmed":
+        return asked === "move" ? `${said} Move it again if it still needs to change: you will be asked first.` : said;
+      case "moved-confirmed":
+        return asked === "move"
+          ? `${said} Move it again if it still needs to change: you will be asked first.`
+          : `${said} Check the time it now stands at.`;
+      case "changed":
+        return `${said} Check how it now stands before you ${asked} it.`;
+    }
+  },
+  /** The bar has gone from the booking a change was asked of to another of
+   *  the event's bookings in this room (`where`: its day and hours), which can
+   *  look just like it. */
+  otherBookingShown: (where: string): string =>
+    `The ribbon now shows another booking of this event in this room: ${where}. Check it is the one you mean before you change it.`,
+  /** The refusal, said once the bar shows that other booking. */
+  changedSinceOther: (change: BookingChange, asked: "move" | "confirm", where: string): string =>
+    `${changedSinceWords(`The booking you asked to ${asked}`, change, asked)} ${RIBBON_COPY.otherBookingShown(where)}`,
 
   dragHint: "Drag to move · pull an end to resize · Shift for minute steps",
   keyboardHint:
@@ -52,6 +109,9 @@ export const RIBBON_COPY = {
   typedPlaceholder: "Type a time, like 12-4pm or 7 for 7:30",
   typedSet: "Set",
   typedBlocked: "That time is already booked in this room. Try another.",
+  /** An Enter (or Set) kept while a write was out, and set aside: the bar no
+   *  longer stands where the person saw it. The time stays in the field. */
+  typedNotSent: "The time you typed was not sent, because the bar has changed since. Press Set to send it.",
   /** What the client's side sees of everyone else's bookings in the room. */
   busySpan: "Booked",
   heldSpan: "Held",
