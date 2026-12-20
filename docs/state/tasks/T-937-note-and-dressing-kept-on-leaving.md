@@ -49,8 +49,8 @@
 ## Checked
 
 - Live: the production deployment of d663dd09a succeeded on 19 December at 23:48 UTC. The planner script the site served
-  before the merge held no `popstate` listener and two `pagehide` ones; after it, two and four. Nothing was signed in to
-  or written on production.
+  before the merge listened for `pagehide` in one place and for `popstate` in none; after it, in two and in one. Nothing
+  was signed in to or written on production.
 - As drawn: a production build opened as venue staff against a stand-in API, before and after. On a phone's 390 by 844,
   tapping another table straight from the chair style field threw the typed words away before the change; after it they
   are there when the table is chosen again, and the stand-in had received them. At 1366 by 641 choosing another table in
