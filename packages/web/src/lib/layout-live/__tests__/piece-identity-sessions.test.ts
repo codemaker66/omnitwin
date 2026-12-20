@@ -54,11 +54,13 @@ import {
 // lands on a table standing there already counts as one that places it. Told are
 // the put-backs a save took away though the person who took the table away had
 // not read them, the tables written over by a put-back whose person had done
-// nothing else to them, the tables written over by a step back or forward that
-// came to put back one standing there already, the tables ever stored twice,
-// and, among the last acts no save stored, the removals given up to the mark a
-// put-back left on its table (none from a planner that leaves none) and the
-// put-backs, nothing else done to them, that left the table as a colleague had it.
+// nothing else to them (nor brought them back with work of theirs that no save
+// had stored, done before they took them away), the tables written over by a
+// step back or forward that came to put back one standing there already, the
+// tables ever stored twice, and, among the last acts no save stored, the
+// removals given up to the mark a put-back left on its table (none from a
+// planner that leaves none) and the put-backs, nothing else done to them, that
+// left the table as a colleague had it.
 // Told as well: the work a person did on a table they had put back, in a save
 // never answered and never stored, where the next copy they read held the table
 // as a colleague had put it back meanwhile, and the colleague's stands. And the
@@ -252,6 +254,8 @@ interface BroughtBack {
   readonly atMs: number;
   readonly seen: Seen;
   readonly heldRevision: number;
+  /** It came back otherwise than it stood stored when they took it away: with work of theirs that no save had stored. */
+  readonly withOwnWork: boolean;
 }
 
 /** A put-back as it was stored: when its act was made, and the save that stored it. */
@@ -312,6 +316,8 @@ class ActsJudge {
   /** Tables ever stored; the tables each revision held; and who last changed each in the store, and in which revision. */
   readonly #everStored = new Set<string>();
   readonly #tablesAt = new Map<number, ReadonlySet<string>>();
+  /** How each revision stored each table. */
+  readonly #statesAt = new Map<number, ReadonlyMap<string, Seen[]>>();
   readonly #lastChanged = new Map<string, { readonly person: number; readonly revision: number }>();
   /** Each table as each person last put it back, while it has stood since: no removal of it stored after. */
   readonly #putBack = new Map<string, Map<number, StoredPutBack>>();
@@ -392,6 +398,7 @@ class ActsJudge {
     this.#reloadedAt = people.map(() => -1);
     this.#stored = storedByName(server.rows);
     this.#tablesAt.set(server.revision, new Set(this.#stored.keys()));
+    this.#statesAt.set(server.revision, this.#stored);
     const commits = server.commits;
     const push = commits.push.bind(commits);
     commits.push = (...added: Commit[]): number => {
@@ -604,6 +611,7 @@ class ActsJudge {
       this.#tookAway[person]?.set(name, heldRevision);
       return;
     }
+    const tookAwayOn = this.#tookAway[person]?.get(name);
     this.#tookAway[person]?.delete(name);
     if (!wasGone) return;
     if (samePiece) {
@@ -615,7 +623,10 @@ class ActsJudge {
     const mayBeGone = held.isSaving || this.#tablesAt.get(heldRevision)?.has(name) !== true
       || this.#unanswered[person]?.some((save) => save.revision === heldRevision && !save.tables.has(name)) === true;
     if (!mayBeGone) return;
-    const back: BroughtBack = { atMs: Date.now(), seen, heldRevision };
+    // As the revision their page held when they took it away stored it: anything else on it is work of theirs no save stored.
+    const storedThen = tookAwayOn === undefined ? undefined : single(this.#statesAt.get(tookAwayOn)?.get(name));
+    const withOwnWork = storedThen !== undefined && storedThen !== null && !sameSeen(seen, storedThen);
+    const back: BroughtBack = { atMs: Date.now(), seen, heldRevision, withOwnWork };
     broughtBack.set(name, back);
     this.#lastPutBack[person]?.set(name, back);
     pieces.set(name, { back, storedIn: null });
@@ -677,10 +688,13 @@ class ActsJudge {
     return removal.atMs < last.storedAt || removal.heldRevision < last.revision ? " (after a put-back it had not seen)" : "";
   }
 
-  /** Whether this save wrote over a table someone else had stored since its person brought it back, as they brought it back. */
+  /**
+   * Whether this save wrote over a table someone else had stored since its person brought it back, as they brought it
+   * back: a put-back that came with work of theirs no save had stored, done before they took it away, is not bare.
+   */
   #bareOver(person: number, name: string, carried: Carried | undefined, was: readonly Seen[], now: readonly Seen[]): boolean {
     const back = carried?.broughtBack.get(name);
-    if (carried === undefined || back === undefined || carried.keepsAllAt >= 0 || was.length !== 1 || now.length !== 1) return false;
+    if (carried === undefined || back === undefined || back.withOwnWork || carried.keepsAllAt >= 0 || was.length !== 1 || now.length !== 1) return false;
     const left = carried.unsent.get(name);
     const last = this.#lastChanged.get(name);
     return sameSeen(now[0] ?? null, back.seen) && (left === undefined || sameSeen(left.seen, back.seen))
@@ -719,6 +733,7 @@ class ActsJudge {
     const after = storedByName(commit.rows);
     this.#stored = after;
     this.#tablesAt.set(commit.revision, new Set(after.keys()));
+    this.#statesAt.set(commit.revision, after);
     for (const name of before.keys()) this.#everStored.add(name);
     const carried = this.#carried.get(`${String(person)}|${String(commit.revision - 1)}`);
     if (person >= 0) this.#storedFrom.add(`${String(person)}|${String(commit.revision - 1)}`);
