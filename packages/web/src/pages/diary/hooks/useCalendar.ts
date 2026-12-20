@@ -13,8 +13,9 @@ import type { BoardRange } from "../lib/board-time.js";
 // venue-wide decisions list), so the board keeps its rooms while a week
 // loads (roadmap N3). A range read in the last few minutes, visited or read
 // ahead as a neighbour, shows at once and is read again at the same moment.
-// A refresh that fails keeps what is on screen and says when. Stale requests
-// are aborted on range change and unmount.
+// A refresh that fails keeps what is on screen and says when; one the server
+// refuses (signed out, or no longer allowed at the venue) keeps nothing read
+// for the venue. Stale requests are aborted on range change and unmount.
 // ---------------------------------------------------------------------------
 
 export type CalendarStatus = "loading" | "ready" | "error";
@@ -38,6 +39,19 @@ interface Failure {
   readonly key: string;
   readonly message: string;
   readonly atMs: number;
+  /** The server refused the venue's diary (see `refused`). */
+  readonly refused: Refusal | null;
+}
+
+/** 401: the person is signed out. 403: they may no longer read the venue's
+ *  diary. */
+export type Refusal = 401 | 403;
+
+/** Whether a failed read was the server refusing the venue's diary, rather
+ *  than a read that failed on its way. */
+function refusalOf(caught: unknown): Refusal | null {
+  if (!(caught instanceof ApiError)) return null;
+  return caught.status === 401 ? 401 : caught.status === 403 ? 403 : null;
 }
 
 export interface UseCalendarResult {
@@ -62,6 +76,10 @@ export interface UseCalendarResult {
   /** A refresh of the range on screen failed at this instant; the board
    *  keeps what it last read. */
   readonly refreshFailedAtMs: number | null;
+  /** The server refused the venue's diary. Unlike a read that fails on its
+   *  way, nothing read before is kept then: not the range on screen, not the
+   *  ranges kept for a return, not the frame. Null otherwise. */
+  readonly refused: Refusal | null;
   readonly isRefreshing: boolean;
   /** Reads the range again. Anything it prompts can touch any week, so the
    *  other ranges kept for a return are forgotten. */
@@ -147,6 +165,14 @@ export function useCalendar(
     if (failure !== null) setFailure(null);
   }
 
+  // The server refused the venue's diary: everything read for it goes, and
+  // the board says why on the range it is on.
+  const letGo = useCallback((key: string, message: string, refused: Refusal) => {
+    setReads(NO_READS);
+    setLatest(null);
+    setFailure({ key, message, atMs: Date.now(), refused });
+  }, []);
+
   useEffect(() => {
     const generation = generationRef.current;
     if (venueId === null) {
@@ -173,7 +199,10 @@ export function useCalendar(
       })
       .catch((caught: unknown) => {
         if (controller.signal.aborted) return;
-        setFailure({ key, message: caught instanceof ApiError ? caught.message : "Unexpected error", atMs: Date.now() });
+        const message = caught instanceof ApiError ? caught.message : "Unexpected error";
+        const refused = refusalOf(caught);
+        if (refused === null) setFailure({ key, message, atMs: Date.now(), refused });
+        else letGo(key, message, refused);
         setFetchingKey((current) => (current === key ? null : current));
         settleWaiters(waitersRef, generation);
       });
@@ -181,7 +210,7 @@ export function useCalendar(
       controller.abort();
     };
     // `range` is identified by `requestKey`.
-  }, [venueId, requestKey, revision]);
+  }, [venueId, requestKey, revision, letGo]);
 
   const stored = reads.get(requestKey);
   const data = venueId !== null && stored !== undefined && stored.readAtMs >= arrivedAtMs - CALENDAR_REUSE_MS
@@ -193,7 +222,8 @@ export function useCalendar(
   // Earlier and Later open at once. Settled means read during this visit: a
   // range shown from a read ahead is still being read again, and reading on
   // from it would start a read the next render aborts. A read ahead that
-  // fails says nothing: the visit reads the range itself.
+  // fails says nothing: the visit reads the range itself. One the server
+  // refuses lets go of the venue's diary, as the range's own would.
   const neighbourKey = neighbours.map((neighbour) => calendarKey(venueId, neighbour)).join("|");
   const settledAtMs = data !== null && !fetching && stored !== undefined && stored.readAtMs >= arrivedAtMs ? stored.readAtMs : null;
   const neighboursRef = useRef(neighbours);
@@ -215,12 +245,16 @@ export function useCalendar(
           setReads((previous) => remember(previous, key, stored));
           setLatest(stored);
         })
-        .catch(() => { /* read again on arrival */ });
+        .catch((caught: unknown) => {
+          const refused = refusalOf(caught);
+          if (refused === null || controller.signal.aborted) return;
+          letGo(keyRef.current, caught instanceof ApiError ? caught.message : "Unexpected error", refused);
+        });
     }
     return () => {
       controller.abort();
     };
-  }, [venueId, settledAtMs, neighbourKey]);
+  }, [venueId, settledAtMs, neighbourKey, letGo]);
 
   const frame = venueId !== null && latest !== null && latest.venueId === venueId ? latest.response : null;
 
@@ -257,6 +291,7 @@ export function useCalendar(
     status: data !== null ? "ready" : currentFailure !== null ? "error" : "loading",
     error: data === null && currentFailure !== null ? currentFailure.message : null,
     refreshFailedAtMs: data !== null && currentFailure !== null ? currentFailure.atMs : null,
+    refused: currentFailure?.refused ?? null,
     isRefreshing: data !== null && fetching,
     refetch,
     refetchAndWait,

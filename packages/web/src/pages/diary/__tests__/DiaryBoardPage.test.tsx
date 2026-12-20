@@ -2348,3 +2348,29 @@ describe("DiaryBoardPage — keeps what was typed: a drawer belongs to the venue
     expect(screen.queryByRole("dialog", { name: "Changeover" })).toBeNull();
   });
 });
+
+// ---------------------------------------------------------------------------
+// A read the server refuses (signed out, or no longer allowed at the venue)
+// leaves nothing read before on screen: not the board, not the drawer.
+// ---------------------------------------------------------------------------
+
+describe("DiaryBoardPage — a diary the server refuses shows nothing read before", () => {
+  it.each([
+    [403, new ApiError(403, "Forbidden", "FORBIDDEN"), "Your account can no longer read this venue's diary, so nothing from it is shown — ask an administrator if it should."],
+    [401, new ApiError(401, "Session expired — please sign in again", "UNAUTHORIZED"), "Session expired — please sign in again"],
+  ] as const)("closes the open booking and clears the board when a read is refused with %i", async (_status, refusal, said) => {
+    renderPage();
+    fireEvent.keyDown(await screen.findByRole("button", { name: /^MacLeod wedding — Provisional/u }), { key: "Enter" });
+    expect(await screen.findByDisplayValue("MacLeod wedding")).toBeDefined();
+
+    getCalendarMock.mockRejectedValue(refusal);
+    await colleagueChangeArrives();
+    expect(screen.queryByRole("dialog", { name: "Booking details" })).toBeNull();
+    expect(screen.queryByDisplayValue("MacLeod wedding")).toBeNull();
+    expect(screen.queryByRole("button", { name: /^MacLeod wedding — /u })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Chamber dinner — /u })).toBeNull();
+    expect(screen.queryByText("Call Fiona MacLeod.")).toBeNull();
+    expect(screen.getByText("The diary could not load.")).toBeDefined();
+    expect(screen.getByText(said)).toBeDefined();
+  });
+});

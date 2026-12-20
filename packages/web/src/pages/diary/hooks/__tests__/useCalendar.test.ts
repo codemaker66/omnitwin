@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import type { CalendarResponse } from "@omnitwin/types";
+import { ApiError } from "../../../../api/client.js";
 import { CALENDAR_REUSE_MS, useCalendar } from "../useCalendar.js";
 import { boardRange } from "../../lib/board-time.js";
 
@@ -330,5 +331,70 @@ describe("useCalendar numbers its reads", () => {
     await act(async () => { own.resolve(response("venue-a")); await own.promise; });
     expect(result.current.readNumber).toBe(3);
     expect(result.current.latestReadNumber()).toBe(3);
+  });
+});
+
+// A read the server refuses (the person is signed out, or may no longer read
+// the venue's diary) is not one that failed on its way: nothing read before is
+// kept, neither the range on screen, the ranges kept for a return, nor the
+// venue's frame. A read that failed on its way still keeps the board (above).
+describe("useCalendar lets go of the venue's diary when the server refuses it", () => {
+  const flush = async (): Promise<void> => { await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 0); }); }); };
+  const third = boardRange(Date.parse("2026-08-31T12:00Z"), "week");
+
+  it.each([
+    [403, new ApiError(403, "Forbidden", "FORBIDDEN")],
+    [401, new ApiError(401, "Session expired — please sign in again", "UNAUTHORIZED")],
+  ] as const)("drops the range on screen, the week just left and the frame when a read is refused with %i", async (status, refusal) => {
+    getCalendar.mockResolvedValueOnce(response("venue-a")).mockResolvedValueOnce(response("venue-a"))
+      .mockRejectedValueOnce(refusal).mockImplementation(() => new Promise(() => undefined));
+    const { result, rerender } = renderHook(({ range, next }) => useCalendar("venue-a", range, next),
+      { initialProps: { range: first, next: [second] } });
+    await waitFor(() => { expect(getCalendar).toHaveBeenCalledTimes(2); });
+    await flush();
+    expect(result.current.refused).toBeNull();
+
+    // On to the week read ahead: shown at once and read again, which is refused.
+    rerender({ range: second, next: [] });
+    expect(result.current.data).not.toBeNull();
+    await waitFor(() => { expect(result.current.status).toBe("error"); });
+    expect(result.current.data).toBeNull();
+    expect(result.current.frame).toBeNull();
+    expect(result.current.refused).toBe(status);
+    expect(result.current.error).toBe(refusal.message);
+    expect(result.current.refreshFailedAtMs).toBeNull();
+
+    // The week just left, read moments ago, waits for a read of its own.
+    rerender({ range: first, next: [] });
+    expect(result.current.data).toBeNull();
+    expect(result.current.frame).toBeNull();
+    expect(result.current.status).toBe("loading");
+  });
+
+  it("lets go when a read ahead is refused, and keeps nothing another read ahead brings in after", async () => {
+    const later = deferred<CalendarResponse>();
+    getCalendar.mockResolvedValueOnce(response("venue-a")).mockRejectedValueOnce(new ApiError(403, "Forbidden", "FORBIDDEN"))
+      .mockReturnValueOnce(later.promise).mockImplementation(() => new Promise(() => undefined));
+    const { result } = renderHook(({ range, next }) => useCalendar("venue-a", range, next),
+      { initialProps: { range: first, next: [second, third] } });
+    await waitFor(() => { expect(result.current.refused).toBe(403); });
+    expect(result.current.data).toBeNull();
+    expect(result.current.frame).toBeNull();
+    expect(result.current.status).toBe("error");
+
+    await act(async () => { later.resolve(response("venue-a")); await later.promise; });
+    expect(result.current.data).toBeNull();
+    expect(result.current.frame).toBeNull();
+  });
+
+  it("reads the venue again on Try again, and shows it once allowed", async () => {
+    getCalendar.mockRejectedValueOnce(new ApiError(403, "Forbidden", "FORBIDDEN")).mockResolvedValueOnce(response("venue-a"));
+    const { result } = renderHook(() => useCalendar("venue-a", first));
+    await waitFor(() => { expect(result.current.refused).toBe(403); });
+    act(() => { result.current.refetch(); });
+    expect(result.current.refused).toBeNull();
+    await waitFor(() => { expect(result.current.status).toBe("ready"); });
+    expect(result.current.data?.venueId).toBe("venue-a");
+    expect(result.current.refused).toBeNull();
   });
 });

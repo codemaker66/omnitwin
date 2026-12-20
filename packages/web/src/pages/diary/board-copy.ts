@@ -72,6 +72,9 @@ export const BOARD_COPY = {
   retry: "Try again",
   refresh: "Refresh",
   noVenue: "Your account has no venue assigned — ask an administrator to link one.",
+  /** The server refused this account the venue's diary: what the board had
+   *  read has gone with it. */
+  accessRefused: "Your account can no longer read this venue's diary, so nothing from it is shown — ask an administrator if it should.",
   readOnly: "Read-only · Sales team edits bookings.",
   emptyRange: "No bookings in this range.",
   showExited: "Show released & cancelled",

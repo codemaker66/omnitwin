@@ -181,7 +181,7 @@ export function DiaryBoardPage(): ReactElement {
 
   // Later first: the way a booker usually steps.
   const neighbours = useMemo(() => [shiftRange(range, 1), shiftRange(range, -1)], [range]);
-  const { data, frame, status, error, refetch, refetchAndWait, isRefreshing, refreshFailedAtMs, readAtMs } = useCalendar(venueId, range, neighbours);
+  const { data, frame, status, error, refused, refetch, refetchAndWait, isRefreshing, refreshFailedAtMs, readAtMs } = useCalendar(venueId, range, neighbours);
   // What the board stands on: this range's read, or while it is on its way,
   // the venue's rooms, rules and decisions from the last range read. Only
   // `data` speaks for this range's bookings and conflicts.
@@ -250,6 +250,14 @@ export function DiaryBoardPage(): ReactElement {
   const [openedInVenueId, setOpenedInVenueId] = useState(venueId);
   if (openedInVenueId !== venueId) {
     setOpenedInVenueId(venueId);
+    setDrawer(null);
+    setGapSheet(null);
+    setDrawerAsItStands(null);
+  }
+  // When the server refuses the venue's diary (signed out, or no longer
+  // allowed) the board lets go of everything it read, and the drawer and the
+  // changeover sheet close with it: nothing read before stays on screen.
+  if (refused !== null && (drawer !== null || gapSheet !== null || drawerAsItStands !== null)) {
     setDrawer(null);
     setGapSheet(null);
     setDrawerAsItStands(null);
@@ -1442,7 +1450,7 @@ export function DiaryBoardPage(): ReactElement {
       {shown === null && status === "error" ? (
         <div className="diary-notice is-error" role="alert">
           <p>{BOARD_COPY.errorTitle}</p>
-          {error !== null ? <p className="diary-notice-detail">{error}</p> : null}
+          {error !== null ? <p className="diary-notice-detail">{refused === 403 ? BOARD_COPY.accessRefused : error}</p> : null}
           <button type="button" className="diary-button" onClick={refetch}>
             {BOARD_COPY.retry}
           </button>
