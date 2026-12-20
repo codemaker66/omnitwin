@@ -26,6 +26,8 @@
 
 ## How it is checked
 
+Written before any run; the hosted runs' results are to be added here.
+
 - Cases in `notices-after-a-move-postgres.test.ts`, on the migrated platform database, through the routes as the API
   registers them, with every connection of the API's pool held and one lent at a time to the request's waits until
   its commit:
@@ -36,11 +38,11 @@
   - a project's change, an entitlement's change and a gate's decision are each answered 200 within the request's
     deadline, the change stands, and its one audit row was written by the same transaction as the change (PostgreSQL's
     own record of the writing transaction, `xmin`), so the two stand or fall together.
-- On the code as #665 merged it, each case fails: the pack is answered 503 and its retry stores a second pack; each
+- On the code as #665 merged it, each case is to fail: the pack is answered 503 and its retry stores a second pack; each
   audited change is answered 503 and stands without its row.
 - The list in `pool-work-after-a-commit.test.ts` loses the four entries that no longer hold (the pack, the two
-  onboarding changes, the gate's decision): 49 places in 28 routes and functions remain. The reading fails with any of
-  the four put back, and on #665's code with the list as it now stands.
-- Planted faults, each failing the case named for it: the bundle read moved back after the commit; the bundle's three
+  onboarding changes, the gate's decision): 49 places in 28 routes and functions remain. The reading is to fail with
+  any of the four put back, and on #665's code with the list as it now stands.
+- Planted faults, each to fail the case named for it: the bundle read moved back after the commit; the bundle's three
   reads sent at once on the transaction; each of the three audit rows written on the pool inside the transaction
   instead of on the transaction.
