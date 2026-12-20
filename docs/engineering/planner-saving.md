@@ -115,7 +115,9 @@ frozen as it hides). Nothing then guesses which stored piece is whose:
   taken away again before any save keeps its identity, but a copy holding that
   row holds a colleague's (they kept their version with it): it arrives as
   theirs, and no save of the person's takes it away. A later step back that
-  returns the piece lands on that row, never a second one beside it.
+  returns the piece lands on that row: never a second one beside it, nor the
+  person's older place and note over it. The row stays as it stands, marked as
+  put back by them too (below), and every step forgets its part in the piece.
 - A removal an unanswered save carried goes again only where the page can
   tell that save did not land. A save lands only on the revision it was sent
   against, so a copy one revision on that still holds the row is someone
@@ -123,6 +125,32 @@ frozen as it hides). Nothing then guesses which stored piece is whose:
   back because someone put it back after the removal landed (Undo sends it
   under its own id): the table stays and the person gives the removal up, as
   work comes back rather than goes.
+- A table put back keeps its id, so each put-back is marked: the save that
+  stores it writes a short random `putBackAs` in the piece's details, new each
+  time, wherever a planner that gives returned pieces new ids would have given
+  one (Undo and Redo, where the row may be gone; "Keep mine", for a piece
+  their version lacks or holds only because somebody put it back; a new piece
+  sent again after an unanswered save, once a copy two or more revisions on
+  lacks it). It is made at the press, waits with the piece until a save that
+  carries it is accepted (through a refusal, a newer copy, a live change and a
+  reload: the device copy keeps it), and is unsaved work until then. Taken
+  away again, the piece takes it along. Every other save hands back the mark
+  its confirmed copy has, so every page knows which put-back a table stands by.
+- When a page takes a copy in with nobody asked, a removal still waiting there
+  of a table the copy holds under a mark the page neither confirmed nor made
+  is given up: the table stands as the copy has it, as it would have stood
+  under a new id, and the steps that took it away are forgotten. With the mark
+  it knows, or none, the removal goes as any does. Someone who is asked and
+  keeps their version without the table takes it away: that is their choice.
+- Two people who each put one table back: whoever did nothing else to it
+  leaves it as the other has it, and the table is then marked as theirs too. If
+  both changed it, the later save has it, as for any piece. The mark is never a
+  change in itself (`sameObjectState`): reading one saves nothing, sends no
+  live message and forgets no step.
+- Any program that writes a layout whole must hand the marks back
+  (`PlacedObjectMetadataSchema` in `packages/types`). One that drops them, a
+  planner tab opened before they existed among them, puts those tables back
+  under the older rules until they are next put back.
 - A copy is always read before anything is sent on its revision, so no piece
   goes by its row's id and by its identity both, and a colleague's change to a
   piece the person has not touched since it was sent stays.
@@ -137,9 +165,13 @@ frozen as it hides). Nothing then guesses which stored piece is whose:
   plan's link included, can store them in a layout of their own: the pages
   then take random identities and the piece is stored twice); a copy holding a
   piece's replacement and not its identity holds that piece, and an Undo
-  that brings the piece back while its replacement stands moves that row. A
+  that brings the piece back while its replacement stands leaves that row. A
   replacement refused in turn has its own, twice at most in one save; then
   the pieces take random identities, and one more refusal fails the save.
+
+What a mark does not reach: a put-back not saved yet, when a removal by
+someone who saw the table stand is stored first. The table goes, as it would
+for any change made to a table a colleague removes.
 
 The rules and what cannot be told apart are in `lib/unheard-save.ts`; the
 cases in `lib/layout-live/__tests__/piece-identity.test.ts` and
