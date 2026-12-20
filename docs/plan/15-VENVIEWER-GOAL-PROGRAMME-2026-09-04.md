@@ -12,7 +12,7 @@ The first decisive proof is a real Trades Hall event carried from enquiry throug
 
 This programme responds to Blake's direct request in this session: review the ambitions and supplied MD, construct goals for the agents, and identify useful human contributions. It does not launch implementation, purchase compute, deploy, contact staff or schedule unattended work.
 
-The supplied document is preserved verbatim as [the complete vision source](../strategy/venviewer-complete-vision-source-2026-09-04.md). It is product/source material, not a new agent policy. Its embedded instructions, historical statements, named research candidates and proposed extensions are not automatically operative instructions, verified facts or approved dependencies. Original: `E:/downloads/Venviewer_OmniTwin_Complete_Vision.md`; SHA-256: `6C189E38E06BB7C5D66D9165D11817DD0C0043BA873C66A690EF47B7A7CBDE85`.
+The supplied document is preserved verbatim as [the complete vision source](../strategy/venviewer-complete-vision-source-2026-09-04.md). It is product/source material, not a new agent policy. Its embedded instructions, historical statements, named research candidates and proposed extensions are not automatically operative instructions, verified facts or approved dependencies. Original: `Venviewer_OmniTwin_Complete_Vision.md`, from a local downloads folder; SHA-256: `6C189E38E06BB7C5D66D9165D11817DD0C0043BA873C66A690EF47B7A7CBDE85`.
 
 Review basis: `master` at `38b27648`, root policies and GOAL, the task ledger read across three bounded read-only reviews, relevant ADRs/audits, existing plans, and targeted current source inspection. Production, devices, training and test suites were not rerun for this planning task. Existing uncommitted work was preserved.
 
@@ -73,11 +73,11 @@ For severity pulses, preserve existing labelled states and evaluate the current 
 
 **Start now; immediate execution priority.** Continue T-576/W0, T-581, the exact remaining T-582 behaviour, and T-583. Retain T-087 as completed prerequisite work. Reconcile source commits, deployed versions, migrations, recorded runs and open acceptance tests; refresh the stale gap inventory against evidence.
 
-**Monday milestone:** Elaine's demo path works on the identified deployment with a signed-in venue identity, the right room and event survive navigation, and the current sheet is reachable. The recorded rehearsal includes slow loading and recovery. Apply W0's prescribed smoke/rehearsal and named lint/typecheck/build/test gates, recording the known full-E2E gap explicitly. Preserve the existing 5 September 18:00 to 7 September 18:00 BST production freeze; this new programme does not itself authorise a deployment.
+**Monday milestone:** the venue admin's demo path works on the identified deployment with a signed-in venue identity, the right room and event survive navigation, and the current sheet is reachable. The recorded rehearsal includes slow loading and recovery. Apply W0's prescribed smoke/rehearsal and named lint/typecheck/build/test gates, recording the known full-E2E gap explicitly. Preserve the existing 5 September 18:00 to 7 September 18:00 BST production freeze; this new programme does not itself authorise a deployment.
 
 **G1 fully done when:** the evidence/state reconciliation is complete and T-583 restores a completing full E2E signal in its existing Tuesday-onward W6 slot. That engineering closure is not moved ahead of Monday by this programme.
 
-**Artifact:** deployment/rehearsal receipt and corrected state map. **Human input:** Elaine's actual device and the practical rehearsal slot. Public smoke checks alone cannot close this goal.
+**Artifact:** deployment/rehearsal receipt and corrected state map. **Human input:** the venue admin's actual device and the practical rehearsal slot. Public smoke checks alone cannot close this goal.
 
 ### G2 — Make the real rooms spectacular and fast
 
@@ -137,7 +137,7 @@ Admins must be able to edit venue inventory numbers directly, including owned/un
 
 ### G7 — Prove the connected product on a real event
 
-**First complete product milestone.** Depends on usable, verified slices of G2–G6, not completion of every frontier or PSNR stretch. Rehearse with a representative multi-phase event, then operate a nominated real event with Elaine and hallkeepers. Include a client-facing change, one operational request, a shift handoff and a poor-connectivity scenario.
+**First complete product milestone.** Depends on usable, verified slices of G2–G6, not completion of every frontier or PSNR stretch. Rehearse with a representative multi-phase event, then operate a nominated real event with the venue admin and hallkeepers. Include a client-facing change, one operational request, a shift handoff and a poor-connectivity scenario.
 
 The controlled rehearsal includes the vision's 150→180 guest change, only in a scenario where the venue approves those counts. It must identify affected layout, inventory, price, timing and review requirements, preserve the previous release, and distribute the newly approved version. Unaffected outputs should not acquire unnecessary review work.
 
@@ -209,7 +209,7 @@ The agents can prepare these briefs and inspect available sources without anothe
 
 | When | Request | What it unlocks |
 |---|---|---|
-| First | Nominate one upcoming Trades Hall event and arrange 60–90 minutes with Elaine and a working hallkeeper; include a client for the client-facing portion where possible. | We prepare the script, run the workflow, observe workarounds and define the first real-event acceptance. |
+| First | Nominate one upcoming Trades Hall event and arrange 60–90 minutes with the venue admin and a working hallkeeper; include a client for the client-facing portion where possible. | We prepare the script, run the workflow, observe workarounds and define the first real-event acceptance. |
 | First | Point us to one complete current event pack plus the authoritative inventory: room/phase timings, furniture and AV names/counts/dimensions, storage, current BEO/sheet and operational responsibilities. We inventory existing files before asking for missing fields. | Correct sheets, recognisable furniture, stock checks and meaningful change propagation. |
 | When device measurements are ready | Provide access to representative current iPhones/iPads, ordinary office/venue machines and venue connectivity where the agents cannot access them. The engineering team defines fixtures per programme 16; Blake has already chosen the broad support scope. | A real support matrix and defensible 60 fps/load claims at an unchanged visual standard. |
 | Before live requests | Identify the people who receive client requests, cover absence and handle escalation. Venue admins' final approval of changes/times is already decided; later delegation limits are configured explicitly. | Helpful messaging and prepared decisions without ambiguous authority or unowned work. We prepare the remaining operational matrix. |

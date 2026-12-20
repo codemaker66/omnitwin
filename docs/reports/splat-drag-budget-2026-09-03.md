@@ -1,6 +1,6 @@
 # The splat drag budget: why the Grand Hall walk lagged, measured
 
-**Date:** 2026-09-03, evening · **Instrument:** `packages/web/scripts/splat-drag-budget.mjs` (headed Chromium on the real GPU, the real `/room/grand-hall` route on the Vite dev server, a four-second continuous drag sampled by `requestAnimationFrame`, long tasks observed, one JSON record per configuration under `D:\claude\splat-perf\`) · **Machine:** RTX 4090 laptop, ANGLE Direct3D11, 1600×900 at device pixel ratio 1, 240 Hz display · **Scene:** the Grand Hall leaf set as served, eleven tiles plus the sky shell, 6,019,684 Gaussians, 106.9 MB of SOG · **Task:** T-574
+**Date:** 2026-09-03, evening · **Instrument:** `packages/web/scripts/splat-drag-budget.mjs` (headed Chromium on the real GPU, the real `/room/grand-hall` route on the Vite dev server, a four-second continuous drag sampled by `requestAnimationFrame`, long tasks observed, one JSON record per configuration, kept outside the repository) · **Machine:** RTX 4090 laptop, ANGLE Direct3D11, 1600×900 at device pixel ratio 1, 240 Hz display · **Scene:** the Grand Hall leaf set as served, eleven tiles plus the sky shell, 6,019,684 Gaussians, 106.9 MB of SOG · **Task:** T-574
 
 ## 1. The finding
 
@@ -10,7 +10,7 @@ With one host the same six million Gaussians drag at 176 fps with a p95 frame of
 
 ## 2. The numbers
 
-Median of three four-second drags per row unless stated. "fps" is from the mean frame interval; p95 is the 95th-percentile frame interval; "task" is the longest main-thread long task; heap is the JS heap after the last drag. Records: `D:\claude\splat-perf\<label>.json`.
+Median of three four-second drags per row unless stated. "fps" is from the mean frame interval; p95 is the 95th-percentile frame interval; "task" is the longest main-thread long task; heap is the JS heap after the last drag. Records: `<label>.json`, kept outside the repository.
 
 | label | change from the row above | fps | p95 ms | task ms | heap MB | load ms |
 |---|---|---|---|---|---|---|
@@ -37,7 +37,7 @@ The prebuilt tree loaded with the `lod` flag set took as long as building one in
 
 ## 3. The pictures
 
-Readback screenshots at rest (`D:\claude\splat-perf\shot-*.png`, `defaults-v1.png`), all at the spawn view. At the full set the Deacon Conveners' name boards read as lines of gilt lettering; at a 1.0 M budget the lettering is a mottled texture and every edge softens; at 1.5 M it sits between. With the shipped profile the resting view is the full set (the boards legible) and the budget applies only while the camera moves, which is the same trade the camera already makes with pixel ratio.
+Readback screenshots at rest (`shot-*.png`, `defaults-v1.png`), all at the spawn view. At the full set the Deacon Conveners' name boards read as lines of gilt lettering; at a 1.0 M budget the lettering is a mottled texture and every edge softens; at 1.5 M it sits between. With the shipped profile the resting view is the full set (the boards legible) and the budget applies only while the camera moves, which is the same trade the camera already makes with pixel ratio.
 
 ## 4. What shipped
 

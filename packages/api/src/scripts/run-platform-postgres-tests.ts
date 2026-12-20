@@ -14,6 +14,8 @@ const apiRoot = resolve(import.meta.dirname, "../..");
 const migrationsFolder = join(apiRoot, "drizzle");
 export const PLATFORM_POSTGRES_TEST_FILES = [
   "src/__tests__/api-hot-paths-postgres.test.ts",
+  // What the planner records is written: one Lay out is one action of every piece it placed.
+  "src/__tests__/action-log-postgres.test.ts",
   "src/__tests__/client-search-postgres.test.ts",
   // A guest lead is read only by the venue its name and phone were given to (audit enquiries-crm-4).
   "src/__tests__/guest-lead-tenancy-postgres.test.ts",
@@ -22,6 +24,8 @@ export const PLATFORM_POSTGRES_TEST_FILES = [
   "src/__tests__/booking-mutations-postgres.test.ts",
   // A Diary move reaches its event: dates, phases, sheet times and retention (release audit batch A).
   "src/__tests__/diary-move-reaches-event-postgres.test.ts",
+  // A When ribbon marker move is saved whole or not at all: a colleague's save or a Diary move in between refuses it.
+  "src/__tests__/event-phase-moves-postgres.test.ts",
   "src/__tests__/hold-promotion-postgres.test.ts",
   // The bind (migration 0090): zero holds or inks without an event.
   "src/__tests__/booking-event-bind-postgres.test.ts",
@@ -39,6 +43,8 @@ export const PLATFORM_POSTGRES_TEST_FILES = [
   "src/__tests__/event-day-awaiting-acknowledgement-postgres.test.ts",
   // ...and a queued task status replayed later: written only while the task holds what it was pressed against (#418).
   "src/__tests__/event-day-task-replay-postgres.test.ts",
+  // ...and staff's own words, served as written or held together for an older page, never reworded; a report sent again, logged once.
+  "src/__tests__/event-day-staff-words-postgres.test.ts",
   "src/__tests__/db-client-local.test.ts",
   "src/__tests__/sheet-snapshot-retention-postgres.test.ts",
   "src/__tests__/dietary-retention-postgres.test.ts",
@@ -56,6 +62,8 @@ export const PLATFORM_POSTGRES_TEST_FILES = [
   "src/__tests__/configuration-review-loop-postgres.test.ts",
   // ...and a review email that cannot be rendered: the move stands as answered, the failure is logged, the process lives.
   "src/__tests__/configuration-review-email-failure-postgres.test.ts",
+  // ...and a move's notices while every database connection is in use: answered by the request's deadline, noticed after.
+  "src/__tests__/notices-after-a-move-postgres.test.ts",
   // A signed-in person's new plan: refused unclaimed, theirs once claimed (batch C).
   "src/__tests__/claim-new-draft-postgres.test.ts",
   // An anonymous save: what one piece, one save and one address may store.
@@ -67,7 +75,7 @@ export const PLATFORM_POSTGRES_TEST_FILES = [
   // ...and through the signed-in routes: a staff save that does not say it read them never loses them (T-759).
   "src/__tests__/signed-in-guest-notes-postgres.test.ts",
   "src/__tests__/role-vocabulary-postgres.test.ts",
-  // An open socket acts with its person's current role: /ws/configurations saves and /ws/diary commands.
+  // An open socket acts with its person's current role (/ws/diary commands, the live room), and the layout socket saves nothing.
   "src/__tests__/socket-identity-postgres.test.ts",
   // A deleted Clerk account's person keeps no venue role, layout link, pending invitation or other person's membership (T-672).
   "src/__tests__/clerk-offboarding-postgres.test.ts",

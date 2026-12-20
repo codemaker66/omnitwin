@@ -153,6 +153,15 @@ jobs:
     # Test accepts a skipped part only on one clear decision of this job, and
     # then requires exactly that path's parts to have been skipped and every
     # other part to have succeeded.
+    #
+    # Last, this job refuses a pull request that adds a line naming a folder on
+    # someone's own computer (.github/scripts/public-lines.mjs): the repository
+    # is public. A pull request of record files alone skips every job but this
+    # one and Test, and Test checks nothing out, so a check in any other job
+    # would not see it. A refusal fails this job, so the jobs that need it are
+    # skipped, Test fails and the release gate refuses, as above. The script is
+    # the pull request's own copy; a change to it changes .github, so review
+    # holds it.
     runs-on: ubuntu-latest
     # The same one-commit checkout as the GPU scope job, and the same limit.
     timeout-minutes: 10
@@ -223,6 +232,19 @@ jobs:
             echo "::warning::The committed-source policy refuses the head, so every job runs and the browser release gate refuses."
             echo "passed=false" >> "$GITHUB_OUTPUT"
           fi
+
+      - name: Does an added line name a folder on someone's own computer?
+        # Asked whatever the steps above answered. The base is there already when
+        # the trust step fetched it. With no base to compare, the step fails. A
+        # revert is usually urgent and brings back only what was there before, so
+        # a branch named as GitHub's Revert button names one is let through;
+        # review holds that it is one.
+        if: github.event_name == 'pull_request' && !startsWith(github.head_ref, 'revert-')
+        env:
+          BASE_SHA: ${{ steps.trust.outputs.base }}
+        run: |
+          git cat-file -e "$BASE_SHA^{commit}" 2> /dev/null || git fetch --no-tags --depth=1 origin "$BASE_SHA"
+          node .github/scripts/public-lines.mjs --base "$BASE_SHA" --head "$GITHUB_SHA"
 
   audit:
     name: Security Audit
@@ -379,6 +401,10 @@ jobs:
           printf 'event=%s\ncheckout=%s\npr_head=%s\npr_base=%s\n' \
             "$GITHUB_EVENT_NAME" "$GITHUB_SHA" "$PR_HEAD_SHA" "$PR_BASE_SHA" \
             > native-image-results/event-identity.txt
+          # The hosted runners' own Docker Hub login is rejected from 16 Dec 2026
+          # (actions/runner-images#15549). Drop it so the Dockerfile's syntax line and base
+          # images are pulled anonymously; remove this once that login works again (T-920).
+          docker logout || true
           docker build --platform linux/amd64 --iidfile native-image-results/image-id.txt \
             --build-arg BUILD_GIT_SHA="$GITHUB_SHA" \
             --build-arg BUILD_APP_VERSION=0.0.4 \
@@ -429,13 +455,18 @@ jobs:
       contents: read
     services:
       platform-postgres:
-        image: postgres:16
+        # postgres:16 by its digest on Google's public mirror of Docker Hub: the same bytes as
+        # Docker Hub's postgres:16, pulled without the hosted runners' own Docker Hub login, which
+        # was rejected from 16 Dec 2026 (actions/runner-images#15549). Refresh the digest with
+        # Docker Hub's postgres:16 (T-920).
+        image: mirror.gcr.io/library/postgres:16@sha256:a58e0deb74f7f4e9241cabc21dc18b9ba9d1e6d311fe099edbfd52fc8692c811
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
           POSTGRES_DB: venviewer_platform_test
         ports:
-          - 55477:5432
+          # Loopback only, so an outbound socket on the runner holding this port cannot block the bind (T-921).
+          - 127.0.0.1:55477:5432
         options: >-
           --health-cmd "pg_isready -U postgres -d venviewer_platform_test"
           --health-interval 2s
@@ -688,13 +719,18 @@ jobs:
       contents: read
     services:
       route-postgres:
-        image: postgres:16
+        # postgres:16 by its digest on Google's public mirror of Docker Hub: the same bytes as
+        # Docker Hub's postgres:16, pulled without the hosted runners' own Docker Hub login, which
+        # was rejected from 16 Dec 2026 (actions/runner-images#15549). Refresh the digest with
+        # Docker Hub's postgres:16 (T-920).
+        image: mirror.gcr.io/library/postgres:16@sha256:a58e0deb74f7f4e9241cabc21dc18b9ba9d1e6d311fe099edbfd52fc8692c811
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
           POSTGRES_DB: venviewer_route_atomicity_test
         ports:
-          - 55476:5432
+          # Loopback only, so an outbound socket on the runner holding this port cannot block the bind (T-921).
+          - 127.0.0.1:55476:5432
         options: >-
           --health-cmd "pg_isready -U postgres -d venviewer_route_atomicity_test"
           --health-interval 2s

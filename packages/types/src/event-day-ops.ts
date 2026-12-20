@@ -43,13 +43,45 @@ export type OpsStatusUpdateKind = z.infer<typeof OpsStatusUpdateKindSchema>;
 export const EventDaySafeTextSchema = SafeOpsTextSchema;
 export type EventDaySafeText = z.infer<typeof EventDaySafeTextSchema>;
 
+/**
+ * Staff's own words to each other on the event day: an issue's title and
+ * detail, a task's note, and the board's escalation notes built from an
+ * issue. They are internal reports, read only by the venue's own team (the
+ * board answers venue staff alone, canManageVenue), so they are not held to
+ * the rule that stops the venue making claims in public (the owner's decision
+ * of 5 December 2026): plain text, trimmed, 1 to 4,000 characters, served as
+ * written and never reworded. Everything a client, a supplier or the public
+ * could come to read keeps EventDaySafeTextSchema, and so does what a person
+ * writes into an issue's escalation note.
+ *
+ * In two steps, so that no release order and no rollback of one step leaves a
+ * page or an API unable to read what is stored. The first: what is READ takes
+ * staff's words (the issue's detail, the completion note, the escalation
+ * notes), while every input still refused the rule's phrases. This second
+ * step, live only once the first is: the inputs take them too (an issue's
+ * detail, new or changed, and a task's note). Rolled back alone, it leaves
+ * the first, which reads everything this one stores.
+ *
+ * Pages from before this rule read these words with EventDaySafeTextSchema and
+ * refuse a whole board over one of them. The API serves them as written only
+ * to a page that asks for them so (STAFF_WORDS_HEADER); any other reader gets
+ * the same words with each refused phrase held together by a no-break space or
+ * hyphen, so they read exactly as written and pass the rule that page carries.
+ */
+export const EventDayStaffTextSchema = z.string().trim().min(1).max(4000);
+
+/** The request header a page sends to be served staff's own words as written
+ *  (EventDayStaffTextSchema), with its one value. */
+export const STAFF_WORDS_HEADER = "x-staff-words";
+export const STAFF_WORDS_AS_WRITTEN = "as-written";
+
 export const EventDayIssueSchema = z.object({
   id: EventDayIssueIdSchema,
   eventId: EventIdSchema,
   phaseId: EventPhaseIdSchema.nullable(),
   opsTaskId: OpsTaskIdSchema.nullable(),
   title: z.string().trim().min(1).max(180),
-  detail: EventDaySafeTextSchema,
+  detail: EventDayStaffTextSchema,
   status: EventDayIssueStatusSchema,
   severity: EventDayIssueSeveritySchema,
   source: EventDayIssueSourceSchema,
@@ -83,7 +115,7 @@ export const TaskCompletionEventSchema = z.object({
   fromStatus: OpsTaskStatusSchema,
   toStatus: OpsTaskStatusSchema,
   idempotencyKey: z.string().trim().min(1).max(160).nullable(),
-  note: EventDaySafeTextSchema.nullable(),
+  note: EventDayStaffTextSchema.nullable(),
   createdAt: z.iso.datetime(),
 }).strict();
 export type TaskCompletionEvent = z.infer<typeof TaskCompletionEventSchema>;
@@ -138,7 +170,11 @@ export const EventDayOpsBoardSchema = z.object({
   statusUpdates: z.array(OpsStatusUpdateSchema),
   setupProgress: EventDaySetupProgressSchema,
   supplierArrivals: z.array(EventDaySupplierArrivalSchema),
-  escalationNotes: z.array(EventDaySafeTextSchema),
+  /** The board's escalation notes: an urgent issue's own words (its
+   *  escalation note, or its title and detail, as written) and the board's
+   *  escalation lines. Staff-only, like the board, so read as staff text
+   *  (EventDayStaffTextSchema). */
+  escalationNotes: z.array(EventDayStaffTextSchema),
   changesSinceLastHandoff: EventDayChangesSinceLastHandoffSchema,
   sourceStatus: z.enum(["ready", "missing_handoff"]),
 }).strict();
@@ -159,7 +195,8 @@ const IdempotencyKeySchema = z.string().trim().min(1).max(160);
 export const UpdateOpsTaskStatusInputSchema = z.object({
   status: OpsTaskStatusSchema,
   idempotencyKey: IdempotencyKeySchema.optional(),
-  note: EventDaySafeTextSchema.nullable().optional(),
+  /** Staff's own words (EventDayStaffTextSchema). */
+  note: EventDayStaffTextSchema.nullable().optional(),
   /** The status the server last held, as the event-day board knew it, when
    *  this status was pressed: moved on only by the board's own earlier
    *  presses that have landed, never the board's drawn, unconfirmed status
@@ -188,10 +225,17 @@ export const UpdateOpsTaskStatusConflictSchema = z.object({
 export type UpdateOpsTaskStatusConflict = z.infer<typeof UpdateOpsTaskStatusConflictSchema>;
 
 export const CreateEventDayIssueInputSchema = z.object({
+  /** The issue's own id, made on the device when the issue was logged. A
+   *  report sent again because its answer never came (the page queues it
+   *  then) carries the same id, and the server answers it with the issue it
+   *  already holds instead of logging it twice. Absent, the server makes one:
+   *  a page or a queued row from before reports carried it. */
+  id: EventDayIssueIdSchema.optional(),
   phaseId: EventPhaseIdSchema.nullable().optional(),
   opsTaskId: OpsTaskIdSchema.nullable().optional(),
   title: z.string().trim().min(1).max(180),
-  detail: EventDaySafeTextSchema,
+  /** Staff's own words (EventDayStaffTextSchema). */
+  detail: EventDayStaffTextSchema,
   severity: EventDayIssueSeveritySchema.default("attention"),
   escalationNote: EventDaySafeTextSchema.nullable().optional(),
 }).strict();
@@ -201,7 +245,7 @@ export const UpdateEventDayIssueInputSchema = z.object({
   status: EventDayIssueStatusSchema.optional(),
   severity: EventDayIssueSeveritySchema.optional(),
   title: z.string().trim().min(1).max(180).optional(),
-  detail: EventDaySafeTextSchema.optional(),
+  detail: EventDayStaffTextSchema.optional(),
   assignedTo: UserIdSchema.nullable().optional(),
   escalationNote: EventDaySafeTextSchema.nullable().optional(),
 }).strict().refine((input) => Object.keys(input).length > 0, {

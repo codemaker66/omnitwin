@@ -35,16 +35,16 @@ what every later screen stands on: the event page, People and Money.
 Decided on 13 November: the spine is one of the first three pieces, to be designed first and approved before any
 code. Design approvals never proceed by default. Real money moves only on his explicit yes.
 
-What only he decides in this design, and his answers of 13 November, by button, verbatim:
+What only he decides in this design, and his answers of 13 November, by button:
 
-1. **When an enquiry becomes an event:** "When first worked (Recommended)" (section 5.2).
-2. **Whether Trades Hall takes card deposits into its own payment account, with the Hall as the merchant:** "Yes,
-   the Hall's own account (Recommended)". The button described it as: "The Hall opens or connects its own Stripe
+1. **When an enquiry becomes an event:** When first worked, as recommended (section 5.2).
+2. **Whether Trades Hall takes card deposits into its own payment account, with the Hall as the merchant:** Yes,
+   the Hall's own account, as recommended. The button described it as: "The Hall opens or connects its own Stripe
    account. Money goes straight to the Hall; Venviewer never holds it and takes no cut." That is option 1 of
    section 8.3, the connected account. Nothing goes live on this answer; it settles the design.
-3. **A read-only count on the live database:** "Yes, read-only count (Recommended)". It was run the same evening
+3. **A read-only count on the live database:** Yes, read-only count, as recommended. It was run the same evening
    (sections 3 and 7).
-4. **The design itself:** "Approve it (Recommended)".
+4. **The design itself:** Approve it, as recommended.
 
 Not asked here: the stage words. They go to the first-click test with venue people (plan, section 3.6).
 

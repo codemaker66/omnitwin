@@ -46,7 +46,7 @@ when the inherited contract and Blake's acceptance are actually satisfied.
 
 ## Latest qualified checkpoint and active repair — 20 October 2026
 
-[v036](<D:/claude/t597-grand-hall-production/assets/hall-open-portals-integration-goal20-20261018/r04/Grand Hall - Open Portal Candidate v036.blend>) is now saved and independently fresh-load-qualified: SHA256 `a56b33a0ab5ee7430d24221933eb0eb98361fc7a8b907d627f2a9f5869077e4e`,488502715bytes. Build and separate Validate exited0 at3.163/2.965GB private peaks. Scoped parity preserves all70 packed images, original graphs/sharing/undeclared geometry and retained replaced meshes. Inventory:10819objects,10757mesh datablocks,287materials,70images,15lights. Unchanged geometry inherits v035 evidence; this is not a new whole-hall vertex capture or visual acceptance.
+v036 is now saved and independently fresh-load-qualified: SHA256 `a56b33a0ab5ee7430d24221933eb0eb98361fc7a8b907d627f2a9f5869077e4e`,488502715bytes. Build and separate Validate exited0 at3.163/2.965GB private peaks. Scoped parity preserves all70 packed images, original graphs/sharing/undeclared geometry and retained replaced meshes. Inventory:10819objects,10757mesh datablocks,287materials,70images,15lights. Unchanged geometry inherits v035 evidence; this is not a new whole-hall vertex capture or visual acceptance.
 
 Portable `delivery/Grand Hall - Current.blend` is byte-identical v036; Previousv035 andv034 are preserved. The14-image review gallery adds four unchanged actual portal review PNGs with explicit partial-context, reused-baseline, narrow left-edge and unfinished outer-taper labels. Delivery receipts are in `delivery/current-v036-package-20261020`.
 
@@ -66,8 +66,8 @@ Goal20 stays active. Interior/all-angle/Blake aesthetic acceptance, accurate env
 
 ## Verified starting point
 
-- Master: [Grand Hall — Reviewed Hall Lighting v034](<D:/claude/t597-grand-hall-production/assets/hall-lighting-only-integration-20261018/r03/Grand Hall - Reviewed Hall Lighting v034.blend>).
-- Original portable copy at startup (now superseded): [Grand Hall — Current.blend](<D:/claude/t597-grand-hall-production/delivery/Grand Hall - Current.blend>).
+- Master: Grand Hall — Reviewed Hall Lighting v034.
+- Original portable copy at startup (now superseded): `Grand Hall — Current.blend`.
 - Both were verified at 482,561,266 bytes, SHA256
   `1a174664a8360e85fcc1c36dbd052750987dce4e13bd35276aba51ac8f754440`.
 - Actual native save and separate saved-load validation passed. The source has
@@ -76,8 +76,8 @@ Goal20 stays active. Interior/all-angle/Blake aesthetic acceptance, accurate env
 - Selected work includes the less saturated chandelier metal, floor finish,
   D03 doorway profiles and reviewed lighting. Preserve the rejected bowl/cloth
   trials as evidence; do not accidentally reintroduce them.
-- [Saved-load evidence](D:/claude/t597-grand-hall-production/assets/hall-lighting-only-integration-20261018/r03/saved-load-validation-receipt.json)
-  and [review gallery](D:/claude/t597-grand-hall-production/delivery/Review/index.html)
+- Saved-load evidence
+  and review gallery, both kept outside the repository,
   document the actual scope. Seven gallery images precede the final high-X light
   reduction. The V011 close-up is occluded and does not verify its hidden section.
 - v035 subsequently qualified and integrated the four-rail inner lip and source-only lower portrait recovery; v036 retains them. The current checkpoint/viewer above supersedes the initial startup state.

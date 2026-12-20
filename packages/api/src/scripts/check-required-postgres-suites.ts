@@ -108,6 +108,7 @@ export const REQUIRED_POSTGRES_TEST_FILES = [
   "src/__tests__/contract-signatures-postgres.test.ts",
   "src/__tests__/deposits-postgres.test.ts",
   "src/__tests__/one-event-pain-points-postgres.test.ts",
+  "src/__tests__/proposal-archive-due-postgres.test.ts",
   "src/__tests__/stripe-test-mode-lock.test.ts",
   "src/__tests__/stripe-webhook-postgres.test.ts",
   // VENVIEWER_PRICING_GUARD_TEST_DATABASE_URL (venviewer_pricing_guard_test)
@@ -116,6 +117,10 @@ export const REQUIRED_POSTGRES_TEST_FILES = [
   "src/__tests__/web-vitals-postgres.test.ts",
   // VENVIEWER_DB_CLIENT_TEST_DATABASE_URL (venviewer_db_client_test)
   "src/__tests__/db-client-ended-session-postgres.test.ts",
+  "src/__tests__/db-client-refused-begin-postgres.test.ts",
+  "src/__tests__/db-client-refused-begin-neon-postgres.test.ts",
+  "src/__tests__/db-client-connection-wait-postgres.test.ts",
+  "src/__tests__/db-client-connection-wait-neon-postgres.test.ts",
   // The nineteen that skipped on every CI run before 11 November 2026.
   // VENVIEWER_READINESS_TEST_DATABASE_URL (venviewer_readiness_test)
   "src/__tests__/health-readiness-postgres.test.ts",

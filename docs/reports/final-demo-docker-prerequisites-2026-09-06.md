@@ -21,7 +21,7 @@ each relevant pnpm boundary. They inspect the current literal COPY grammar and
 do not pretend to implement a Docker engine. Independent source review found no
 material issue and confirmed the ignore files leave the patch available.
 
-Evidence is preserved under `D:/claude/venviewer-final-demo-20260906`:
+Evidence is preserved in the local evidence folder:
 `docker-deps-baseline.log`, `docker-deps-fixed.log`, their input manifests,
 `docker-prerequisites-tests.log`, and `docker-version.json`. No dependencies,
 production credentials, production data or running services were changed by
