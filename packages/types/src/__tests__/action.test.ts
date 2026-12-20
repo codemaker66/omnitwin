@@ -157,6 +157,27 @@ describe("JsonValueSchema: a value's shape is checked before the recursive schem
     expect(reads).toBeGreaterThan(0);
   });
 
+  it("looks a value over once, however deep it nests: the level-by-level schema does not look again", () => {
+    let reads = 0;
+    /** A list whose one member counts how often it is read, `levels` lists and records down. */
+    const counted = (levels: number): unknown => {
+      const list: unknown[] = [];
+      Object.defineProperty(list, 0, { get: () => { reads += 1; return 1; }, enumerable: true });
+      let value: unknown = list;
+      for (let level = 0; level < levels; level += 1) value = level % 2 === 0 ? [value] : { next: value };
+      return value;
+    };
+    const readsAt = (levels: number): number => {
+      reads = 0;
+      expect(JsonValueSchema.safeParse(counted(levels)).success).toBe(true);
+      return reads;
+    };
+    const shallow = readsAt(0);
+    expect(shallow).toBeGreaterThan(0);
+    expect(readsAt(1)).toBe(shallow);
+    expect(readsAt(20)).toBe(shallow);
+  });
+
   it("takes a value exactly as deep as its limit and refuses one level more", () => {
     const atLimit = nested(JSON_VALUE_MAX_DEPTH - 1);
     expect(jsonDepth(atLimit)).toBe(JSON_VALUE_MAX_DEPTH);
