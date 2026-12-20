@@ -401,6 +401,10 @@ jobs:
           printf 'event=%s\ncheckout=%s\npr_head=%s\npr_base=%s\n' \
             "$GITHUB_EVENT_NAME" "$GITHUB_SHA" "$PR_HEAD_SHA" "$PR_BASE_SHA" \
             > native-image-results/event-identity.txt
+          # The hosted runners' own Docker Hub login is rejected from 16 Dec 2026
+          # (actions/runner-images#15549). Drop it so the Dockerfile's syntax line and base
+          # images are pulled anonymously; remove this once that login works again (T-920).
+          docker logout || true
           docker build --platform linux/amd64 --iidfile native-image-results/image-id.txt \
             --build-arg BUILD_GIT_SHA="$GITHUB_SHA" \
             --build-arg BUILD_APP_VERSION=0.0.4 \
@@ -451,13 +455,18 @@ jobs:
       contents: read
     services:
       platform-postgres:
-        image: postgres:16
+        # postgres:16 by its digest on Google's public mirror of Docker Hub: the same bytes as
+        # Docker Hub's postgres:16, pulled without the hosted runners' own Docker Hub login, which
+        # was rejected from 16 Dec 2026 (actions/runner-images#15549). Refresh the digest with
+        # Docker Hub's postgres:16 (T-920).
+        image: mirror.gcr.io/library/postgres:16@sha256:a58e0deb74f7f4e9241cabc21dc18b9ba9d1e6d311fe099edbfd52fc8692c811
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
           POSTGRES_DB: venviewer_platform_test
         ports:
-          - 55477:5432
+          # Loopback only, so an outbound socket on the runner holding this port cannot block the bind (T-921).
+          - 127.0.0.1:55477:5432
         options: >-
           --health-cmd "pg_isready -U postgres -d venviewer_platform_test"
           --health-interval 2s
@@ -710,13 +719,18 @@ jobs:
       contents: read
     services:
       route-postgres:
-        image: postgres:16
+        # postgres:16 by its digest on Google's public mirror of Docker Hub: the same bytes as
+        # Docker Hub's postgres:16, pulled without the hosted runners' own Docker Hub login, which
+        # was rejected from 16 Dec 2026 (actions/runner-images#15549). Refresh the digest with
+        # Docker Hub's postgres:16 (T-920).
+        image: mirror.gcr.io/library/postgres:16@sha256:a58e0deb74f7f4e9241cabc21dc18b9ba9d1e6d311fe099edbfd52fc8692c811
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
           POSTGRES_DB: venviewer_route_atomicity_test
         ports:
-          - 55476:5432
+          # Loopback only, so an outbound socket on the runner holding this port cannot block the bind (T-921).
+          - 127.0.0.1:55476:5432
         options: >-
           --health-cmd "pg_isready -U postgres -d venviewer_route_atomicity_test"
           --health-interval 2s

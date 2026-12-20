@@ -37,6 +37,7 @@ import { EventDetailsPanel } from "../components/editor/EventDetailsPanel.js";
 import { TruthModeIndicator } from "../components/truth/TruthModeIndicator.js";
 import { FloatingWidgetFrame } from "../components/shared/FloatingWidgetFrame.js";
 import { BlueprintPage } from "./BlueprintPage.js";
+import { usePlannerRoomDimensions } from "../hooks/use-planner-room-dimensions.js";
 import {
   buildPlannerTruthSummary,
   isTruthModeUiEnabled,
@@ -1084,6 +1085,11 @@ const PlannerChromeV2 = lazy(async () => {
  * re-render on every UI state flip.
  */
 function PlannerCommsLayer(): React.ReactElement {
+  // The open room's size and doors, kept here for both views. The 3D room keeps
+  // them too, but the 2D plan takes its place: opened before the room had been
+  // read, the plan left them standing at the Grand Hall's, so the layout's
+  // gangway review was never recorded and the layout could not be sent (T-856).
+  usePlannerRoomDimensions();
   const [eventDetailsOpen, setEventDetailsOpen] = useState(false);
   const [viewMode, setViewMode] = useState<"3d" | "2d">("3d");
   const [searchParams] = useSearchParams();

@@ -113,10 +113,12 @@ As built:
   because the arrival is then outside the booking and is not read: a later
   start that passes the doors, after which Guests in reads later than the
   arrival saved, and an earlier end at or before them.
-- **The arrival's start is trusted as a time a person set**, so a writer that
-  stores a drawn default as the arrival, such as a ribbon saving the Doors it
-  drew when only Live was moved on an event whose arrival has no time yet,
-  prints that default as the doors.
+- **The arrival's start is trusted as a time a person set.** The When ribbon
+  writes it only from one: Doors moved or set on the ribbon, or the start the
+  arrival already holds. Moving Live alone where Doors is only drawn, on an
+  arrival with no time yet or one its booking has left behind, stores nothing
+  and asks for Doors. A writer that stored a drawn default as the arrival would
+  print that default as the doors.
 - **Two changes can still move the arrival later than guests come:**
   - Both edges of the booking changed in one save, by different amounts in the
     same direction, move it by the smaller amount, as a client's window

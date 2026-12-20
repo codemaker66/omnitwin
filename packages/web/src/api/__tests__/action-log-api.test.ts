@@ -117,6 +117,34 @@ describe("action-log API response boundary", () => {
     expect(errorLog).not.toHaveBeenCalled();
   });
 
+  it("acknowledges a success whose stated limits it cannot read, and takes no limits from it", async () => {
+    for (const limits of [{ actionBytes: 1_900_000, requestBytes: 2_000_000 }, { actionBytes: "1900000", requestBytes: 2_000_000, batchActions: 500 }]) {
+      fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ data: { accepted: 1, duplicates: 0, limits } })));
+      const answer = await postActionBatch(configId, batch);
+      expect(answer).toMatchObject({ accepted: 1, duplicates: 0 });
+      expect(answer.limits).toBeUndefined();
+    }
+    useActionLogStore.getState().beginLog(configId);
+    for (const action of batch.actions) useActionLogStore.getState().append(action);
+    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ data: { accepted: 1, duplicates: 0, limits: { actionBytes: "x" } } })));
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    await flushActionLog({ revision: batch.revision, post: postActionBatch });
+    expect(useActionLogStore.getState().sentCount).toBe(1);
+  });
+
+  it("hands its abort signal to the request itself, so aborting ends the request", async () => {
+    fetchMock.mockImplementation((_url, init) => new Promise((_resolve, reject) => {
+      init?.signal?.addEventListener("abort", () => { reject(new DOMException("The request was aborted", "AbortError")); });
+    }));
+    const controller = new AbortController();
+    const posting = postActionBatch(configId, batch, controller.signal);
+    // The client reads the session's token before it calls fetch.
+    await vi.waitFor(() => { expect(fetchMock).toHaveBeenCalledTimes(1); });
+    expect(fetchMock.mock.calls[0]?.[1]?.signal).toBe(controller.signal);
+    controller.abort();
+    await expect(posting).rejects.toBeDefined();
+  });
+
   it("still rejects invalid acknowledgement counts and malformed audit entries", async () => {
     fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ data: { accepted: "1", duplicates: 0 } })));
     await expect(postActionBatch(configId, batch)).rejects.toMatchObject({ code: "RESPONSE_VALIDATION_ERROR" });
