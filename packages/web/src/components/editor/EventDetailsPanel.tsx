@@ -248,6 +248,11 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
   // box is not part of the draft: setRememberTicked calls the close off.)
   const closing = closeAsked !== null && closeAsked.draft === state ? closeAsked.how : null;
   const askToClose = (how: CloseAsked["how"], leaving = false): void => { if (state !== null) setCloseAsked({ how, draft: state, leaving }); };
+  // The question, or the wait for a save, is about leaving the planner (EventDetailsLeavingGuard).
+  const leavingAsked = closing !== null && closeAsked?.leaving === true;
+  // A timeline preview puts the sheet out of sight, with its words kept. A leaving that must be asked about brings it
+  // back for the question: going without one would lose the words.
+  const hidden = !open || (timelinePreviewActive && !leavingAsked);
 
   const allergyNote = state?.dietary?.otherAllergies ?? "";
 
@@ -270,15 +275,16 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
   const requestClose = (): void => {
     if (state === null) onClose();
     else if (closing === "asking") firstAnswerRef.current?.focus();
-    else if (saving) askToClose("saving");
+    else if (saving) askToClose("saving", leavingAsked);
     else if (unsaved) askToClose("asking");
     else onClose();
   };
-  // Escape answers the question too: back to the words.
+  // Escape answers the question too: back to the words. Over a leaving that waits for a save it means the same: the
+  // person stays, and the save goes on.
   useEscapeToClose(() => {
-    if (closing === "asking") setCloseAsked(null);
+    if (closing === "asking" || leavingAsked) setCloseAsked(null);
     else requestClose();
-  }, open && !timelinePreviewActive);
+  }, !hidden);
 
   // The save that a close was waiting for has its answer. Refused: the sheet
   // stays, and says why. Landed: it closes, unless more was typed meanwhile,
@@ -317,9 +323,17 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
     return () => { window.removeEventListener("beforeunload", ask); };
   }, [open, unsaved, onlyFilledIn]);
 
-  // Back, a back gesture or a link while something is unsaved asks the same question, about leaving. With the sheet
-  // closed there is nothing to ask about, and a move held meanwhile goes on.
-  if (!open || timelinePreviewActive) return <EventDetailsLeavingGuard unsaved={false} asking={false} onAsk={nothingToAsk} />;
+  // Back, a back gesture or a link asks the same question, about leaving, while something could be lost: changes not
+  // saved, or a save of them not finished (its last step may yet be refused). A move held meanwhile goes on once the
+  // sheet has closed, and not before.
+  const guard = {
+    holds: open && state !== null && ((unsaved && !onlyFilledIn) || saving),
+    closed: !open,
+    asking: closing !== null,
+    onAsk: (): void => { askToClose(saving ? "saving" : "asking", true); },
+    onHoldGone: (): void => { setCloseAsked((asked) => (asked !== null && asked.leaving ? { ...asked, leaving: false } : asked)); },
+  };
+  if (hidden) return <EventDetailsLeavingGuard {...guard} />;
 
   // After the layout is saved: remember its allergy note, or remove the
   // remembered one, as the box says. A failure here says what was not done,
@@ -705,7 +719,7 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
   const saveBlocked = computeSaveBlocked({ saving, loading, configId, state });
   // Only this layout's failure: another layout's is not this one's to show.
   const failedLoad = loadError !== null && loadError.configId === configId ? loadError : null;
-  const waitingWords = closeAsked?.leaving === true ? LEAVING_ONCE_SAVED : CLOSING_ONCE_SAVED;
+  const waitingWords = leavingAsked ? LEAVING_ONCE_SAVED : CLOSING_ONCE_SAVED;
 
   const sheet = (
     <div
@@ -985,8 +999,8 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
             <EventDetailsCloseQuestion
               firstAnswerRef={firstAnswerRef}
               blockedBy={state !== null && contactHasNoName(state.dayOfContact) ? CONTACT_NEEDS_A_NAME : null}
-              leaving={closeAsked?.leaving === true}
-              onSave={() => { askToClose("saving", closeAsked?.leaving === true); void handleSave(); }}
+              leaving={leavingAsked}
+              onSave={() => { askToClose("saving", leavingAsked); void handleSave(); }}
               onDiscard={() => { setCloseAsked(null); onClose(); }}
               onKeep={() => { setCloseAsked(null); }}
             />
@@ -1032,17 +1046,9 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
     </div>
   );
   return (
-    <EventDetailsLeavingGuard
-      unsaved={unsaved && !onlyFilledIn}
-      asking={closing !== null}
-      onAsk={() => { askToClose(saving ? "saving" : "asking", true); }}
-    >
-      {sheet}
-    </EventDetailsLeavingGuard>
+    <EventDetailsLeavingGuard {...guard}>{sheet}</EventDetailsLeavingGuard>
   );
 }
-
-function nothingToAsk(): void { /* the sheet is closed */ }
 
 const CONTACT_NEEDS_A_NAME = "The day-of contact needs a name before this can be saved.";
 const CLOSING_ONCE_SAVED = "Closing once this is saved.";
