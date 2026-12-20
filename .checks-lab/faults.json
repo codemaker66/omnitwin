@@ -1,27 +1,27 @@
 {
  "panes-scroll-removed": {
   "file": "packages/web/src/pages/BlueprintPage.css",
-  "from": "@media not all and (max-width: 899px) {\n  .bp-left,\n  .bp-right {\n    overflow-y: auto;\n  }\n}\n",
-  "to": ""
+  "from": "  overflow-y: auto;\n  touch-action: pan-y;",
+  "to": "  touch-action: pan-y;"
  },
  "left-pane-scroll-removed": {
   "file": "packages/web/src/pages/BlueprintPage.css",
-  "from": "  .bp-left,\n  .bp-right {\n    overflow-y: auto;",
-  "to": "  .bp-right {\n    overflow-y: auto;"
+  "from": ".bp-root button:active:not(:disabled) { transform: scale(0.97); filter: none; }",
+  "to": ".bp-root button:active:not(:disabled) { transform: scale(0.97); filter: none; }\n.bp-left { overflow-y: visible; }"
  },
  "right-pane-scroll-removed": {
   "file": "packages/web/src/pages/BlueprintPage.css",
-  "from": "  .bp-left,\n  .bp-right {\n    overflow-y: auto;",
-  "to": "  .bp-left {\n    overflow-y: auto;"
+  "from": ".bp-root button:active:not(:disabled) { transform: scale(0.97); filter: none; }",
+  "to": ".bp-root button:active:not(:disabled) { transform: scale(0.97); filter: none; }\n.bp-right { overflow-y: visible; }"
  },
- "only-from-1100-wide": {
+ "short-window-rule-dropped": {
   "file": "packages/web/src/pages/BlueprintPage.css",
-  "from": "@media not all and (max-width: 899px) {",
-  "to": "@media (min-width: 1100px) {"
+  "from": ".bp-root button:active:not(:disabled) { transform: scale(0.97); filter: none; }",
+  "to": ".bp-root button:active:not(:disabled) { transform: scale(0.97); filter: none; }\n@media (min-width: 640px) and (max-width: 899px) { .bp-right { overflow-y: visible; } }"
  },
  "row-sized-panes-unscrolled": {
   "file": "packages/web/src/pages/BlueprintPage.css",
-  "from": "  .bp-left,\n  .bp-right {\n    overflow-y: auto;\n  }",
-  "to": "  .bp-body {\n    grid-template-rows: minmax(0, 1fr);\n  }"
+  "from": ".bp-left,\n.bp-right {\n  overflow-y: auto;\n",
+  "to": "@media not all and (max-width: 899px) {\n  .bp-body {\n    grid-template-rows: minmax(0, 1fr);\n  }\n}\n.bp-left,\n.bp-right {\n"
  }
 }

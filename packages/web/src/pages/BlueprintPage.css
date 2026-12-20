@@ -22,24 +22,6 @@
  *   mobile   < 640px  — stack: canvas on top, controls below
  */
 
-/* Desktop: the side panes scroll. A grid item that does not scroll is never
- * shorter than what it holds, so the left pane's controls (about 800 px) set
- * the height of the body's one row, the row ran past the foot of the body,
- * and the canvas, stretched to that row and positioned, was painted over the
- * middle of the status bar: on a laptop "Escape routes and maximum: Not
- * recorded" could not be read. A pane that scrolls asks for no height of its
- * own, nor does the canvas, which clips its drawing, so the row is the height
- * left between the chrome and the bar, and each pane's last control scrolls
- * into view above the bar. The tablet and phone rules below are left as they
- * were; this query is the exact opposite of theirs, so no width between them
- * is missed. */
-@media not all and (max-width: 899px) {
-  .bp-left,
-  .bp-right {
-    overflow-y: auto;
-  }
-}
-
 @media (max-width: 899px) {
   .bp-body {
     grid-template-columns: 1fr 220px !important;
@@ -114,10 +96,20 @@
   }
 }
 
-/* Sidebars should still scroll vertically even though the canvas has
- * touch-action: none. */
+/* The side panes scroll, at every width. A grid item that does not scroll is
+ * never shorter than what it holds, so a pane that did not scroll held the
+ * drawing's row taller than the body, and the canvas, stretched to that row
+ * and positioned, was painted over the middle of the status bar: "Escape
+ * routes and maximum: Not recorded" could not be read. On a desk it was the
+ * left pane's controls (about 800 px); on a tablet in a short window and on a
+ * phone on its side, the right pane's (about 750 px). A pane that scrolls
+ * asks for no height of its own, nor does the canvas, which clips its
+ * drawing, so the rows fit between the chrome and the bar and each pane's
+ * last control scrolls into view above it. The panes keep scrolling under a
+ * finger although the canvas has touch-action: none. */
 .bp-left,
 .bp-right {
+  overflow-y: auto;
   touch-action: pan-y;
   -webkit-overflow-scrolling: touch;
 }

@@ -1894,7 +1894,7 @@ test('the Send says why admission adds one ordinary case to the public config fl
   assert.equal(baseline.cases.length, BROWSER_POLICY.total);
 });
 
-const statusBarCase = 'f4070df6a4ab867d660e-6d13cb342cd41d7fd456';
+const statusBarCase = 'f4070df6a4ab867d660e-8e6be3f997976ccc4d4b';
 test('the 2D room status bar admission adds one ordinary case in its own new spec', () => {
   const admission = baseline.inventoryAdmissions[70];
   assert.equal(admission.date, '2026-12-20');
@@ -1906,7 +1906,7 @@ test('the 2D room status bar admission adds one ordinary case in its own new spe
   assert.deepEqual(admission.caseIds, [statusBarCase]);
   const row = baseline.cases.find((entry) => entry.id === statusBarCase);
   assert.equal(row?.file, 'blueprint-status-bar.spec.ts');
-  assert.equal(row?.title, 'the 2D room\'s status bar can be read whole in a laptop\'s window, and each side pane\'s last control is in reach above it');
+  assert.equal(row?.title, 'the 2D room\'s status bar can be read whole in desk, tablet and phone windows, and each side pane\'s last control is in reach above it');
   assert.deepEqual(row?.suitePath, ['blueprint-status-bar.spec.ts']);
   assert.equal(row?.project, 'chromium');
   assert.equal(row?.expectedStatus, 'passed');
