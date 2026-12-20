@@ -1,91 +1,266 @@
 {
-  "pack-bundle-read-after-its-commit": {
-    "what": "the supplier pack's bundle read on the pool after the pack has committed, as before this change",
+  "failed-show-file-still-asks-for-the-show": {
+    "what": "where the show's file could not be had, the planner still asks for the show: the layout stays held, and its arrival waits for a show that cannot come",
     "edits": [
       {
-        "file": "packages/api/src/routes/supplier-coordination.ts",
-        "from": "      const bundle = await getSupplierCoordinationPackBundle(tx, pack.id);\n      if (bundle === null) throw new Error(\"created supplier coordination pack could not be reloaded\");\n      return bundle;\n    });\n\n    return reply.status(201).send({ data: created });\n",
-        "to": "      return pack;\n    });\n\n    const bundle = await getSupplierCoordinationPackBundle(db, created.id);\n    if (bundle === null) throw new Error(\"created supplier coordination pack could not be reloaded\");\n    return reply.status(201).send({ data: bundle });\n"
+        "file": "packages/web/src/components/editor/PlannerScene.tsx",
+        "from": "const assemblyShowAsked = assemblyAsked && assemblyCode !== \"failed\";",
+        "to": "const assemblyShowAsked = assemblyAsked;"
       }
     ]
   },
-  "pack-bundle-reads-at-once-on-its-transaction": {
-    "what": "the bundle's three reads sent at once (Promise.all), on the pack's transaction",
+  "failed-show-file-never-heard": {
+    "what": "the planner never hears that the show's file failed, so it waits for it as for a file still on its way",
     "edits": [
       {
-        "file": "packages/api/src/routes/supplier-coordination.ts",
-        "from": "  const [itemRows, shareTokenRows, acknowledgementRows] = await oneAfterAnother([\n",
-        "to": "  const [itemRows, shareTokenRows, acknowledgementRows] = await Promise.all([\n"
+        "file": "packages/web/src/components/editor/PlannerScene.tsx",
+        "from": "() => { if (current) setAssemblyCode(\"failed\"); },",
+        "to": "() => undefined,"
       }
     ]
   },
-  "project-audit-row-outside-its-transaction": {
-    "what": "a project change's audit row written on the pool inside the change's transaction, not on the transaction",
+  "reveal-limit-held-beside-the-wall": {
+    "what": "every piece is held to the window's opening wherever it flies, so a piece standing by the window wall never grows to its size",
     "edits": [
       {
-        "file": "packages/api/src/routes/onboarding.ts",
-        "from": "      await tx.insert(onboardingAuditEvents).values({\n        workspaceId: project.workspaceId,\n",
-        "to": "      await db.insert(onboardingAuditEvents).values({\n        workspaceId: project.workspaceId,\n"
+        "file": "packages/web/src/floor/assembly/accio.ts",
+        "from": "const limit = motion.cleared ? 1 : accioGrowthLimit(flight, x, z);",
+        "to": "const limit = accioGrowthLimit(flight, x, z);"
       }
     ]
   },
-  "entitlement-audit-row-outside-its-transaction": {
-    "what": "an entitlement change's audit row written on the pool inside the change's transaction, not on the transaction",
+  "reveal-limit-lifted-only-on-the-way-out": {
+    "what": "a piece too large to come out past its own reach from the wall is never let out of the opening's limit",
     "edits": [
       {
-        "file": "packages/api/src/routes/onboarding.ts",
-        "from": "      await tx.insert(onboardingAuditEvents).values({\n        workspaceId: entitlement.workspaceId,\n",
-        "to": "      await db.insert(onboardingAuditEvents).values({\n        workspaceId: entitlement.workspaceId,\n"
+        "file": "packages/web/src/floor/assembly/accio.ts",
+        "from": "(motion.phase === 1 || z >= flight.window.faceZ + flight.reach)",
+        "to": "(z >= flight.window.faceZ + flight.reach)"
       }
     ]
   },
-  "gate-audit-row-outside-its-transaction": {
-    "what": "a review gate decision's audit row written on the pool inside the decision's transaction, not on the transaction",
+  "reveal-limit-lifted-for-every-piece": {
+    "what": "the limit is lifted for every piece once it is out, so pieces that stood clear of it fly differently near the wall",
     "edits": [
       {
-        "file": "packages/api/src/services/evidence-runtime.ts",
-        "from": "    await tx.insert(generalAuditLog).values({\n      actorUserId: input.actorUserId,\n      action: \"review_gate.decision\",\n",
-        "to": "    await db.insert(generalAuditLog).values({\n      actorUserId: input.actorUserId,\n      action: \"review_gate.decision\",\n"
+        "file": "packages/web/src/floor/assembly/accio.ts",
+        "from": "!planning && flight.limitedAtItsPlace && !motion.cleared",
+        "to": "!planning && !motion.cleared"
       }
     ]
   },
-  "list-keeps-the-pack-entry": {
-    "what": "the supplier pack's entry put back in the list of pool work after a commit",
+  "limited-from-the-first-shortfall": {
+    "what": "a piece the limit leaves within the rest tolerance of its size is let out of it too, so a show that came to rest before flies differently",
     "edits": [
       {
-        "file": "packages/api/src/__tests__/pool-work-after-a-commit.test.ts",
-        "from": "  // --- A person may be told 503 for a write that stood ---\n",
-        "to": "  // --- A person may be told 503 for a write that stood ---\n  { file: \"routes/supplier-coordination.ts\", where: \"POST /packs\", then: [\"getSupplierCoordinationPackBundle\"], why: \"The pack stands; sending it again makes a second draft pack, in the list until removed. To be read on its transaction in a task of its own.\" },\n"
+        "file": "packages/web/src/floor/assembly/accio.ts",
+        "from": "return 1 - revealLimit(window, piece.radius, piece.x, piece.z) >= REST.scale;",
+        "to": "return revealLimit(window, piece.radius, piece.x, piece.z) < 1;"
       }
     ]
   },
-  "list-keeps-the-project-entry": {
-    "what": "the project change's entry put back in the list of pool work after a commit",
+  "trial-flights-let-out-of-the-limit": {
+    "what": "the plan's trial flights are let out of the limit too, so the plan can choose other windows or starts than it always did",
     "edits": [
       {
-        "file": "packages/api/src/__tests__/pool-work-after-a-commit.test.ts",
-        "from": "  // --- A person may be told 503 for a write that stood ---\n",
-        "to": "  // --- A person may be told 503 for a write that stood ---\n  { file: \"routes/onboarding.ts\", where: \"PATCH /projects/:projectId\", then: [\"insert(onboardingAuditEvents)\"], why: \"A platform administrator's change stands without its audit row; sending it again applies it again and writes the row.\" },\n"
+        "file": "packages/web/src/floor/assembly/accio.ts",
+        "from": "if (!planning && flight.limitedAtItsPlace",
+        "to": "if (flight.limitedAtItsPlace"
+      },
+      {
+        "file": "packages/web/src/floor/assembly/accio.ts",
+        "from": "const straight = round && flight.limitedAtItsPlace && !planning;",
+        "to": "const straight = round && flight.limitedAtItsPlace;"
       }
     ]
   },
-  "list-keeps-the-entitlement-entry": {
-    "what": "the entitlement change's entry put back in the list of pool work after a commit",
+  "plaster-not-kept-clear": {
+    "what": "a piece let out of the limit is drawn wherever its swing, tip and turn take it, into the window wall's plaster too",
     "edits": [
       {
-        "file": "packages/api/src/__tests__/pool-work-after-a-commit.test.ts",
-        "from": "  // --- A person may be told 503 for a write that stood ---\n",
-        "to": "  // --- A person may be told 503 for a write that stood ---\n  { file: \"routes/onboarding.ts\", where: \"PATCH /entitlements/:entitlementId/provider-verification\", then: [\"insert(onboardingAuditEvents)\"], why: \"As the project's change above.\" },\n"
+        "file": "packages/web/src/floor/assembly/accio.ts",
+        "from": "out.z += Math.max(0, behindTheFace(piece, out, flight.window.faceZ) - flight.restBehindTheFace);",
+        "to": ""
       }
     ]
   },
-  "list-keeps-the-gate-entry": {
-    "what": "the gate decision's entry put back in the list of pool work after a commit",
+  "emptied-floor-holds-for-good": {
+    "what": "a hold over a floor that has emptied never gives the room back",
     "edits": [
       {
-        "file": "packages/api/src/__tests__/pool-work-after-a-commit.test.ts",
-        "from": "  // --- A person may be told 503 for a write that stood ---\n",
-        "to": "  // --- A person may be told 503 for a write that stood ---\n  { file: \"services/evidence-runtime.ts\", where: \"applyReviewGateDecision\", then: [\"insert(generalAuditLog)\"], why: \"The gate's decision stands without its audit row; deciding it again applies it again and writes the row.\" },\n"
+        "file": "packages/web/src/floor/assembly/GrandAssembly.tsx",
+        "from": "if (!furnished && waited >= SURFACES_WAIT_MS) {",
+        "to": "if (!furnished && waited < 0) {"
+      }
+    ]
+  },
+  "touch-arbiter-takes-the-shows-press": {
+    "what": "the touch arbiter starts a gesture with a press that went down during the show",
+    "edits": [
+      {
+        "file": "packages/web/src/components/SelectionSystem.tsx",
+        "from": "      if (pressIsTheShows(event)) return;\n",
+        "to": ""
+      }
+    ]
+  },
+  "press-that-ends-the-show-not-taken": {
+    "what": "the show does not take the press that goes down while it plays, so the press that ends it is the planner's",
+    "edits": [
+      {
+        "file": "packages/web/src/floor/assembly/GrandAssembly.tsx",
+        "from": "if (stage.current.kind !== \"idle\") takePressForTheShow(event);",
+        "to": ""
+      }
+    ]
+  },
+  "show-room-not-told": {
+    "what": "the show never says it has the room, so a press the planner hears first is the planner's",
+    "edits": [
+      {
+        "file": "packages/web/src/floor/assembly/GrandAssembly.tsx",
+        "from": "const leave = goOnStage(() => stage.current.kind !== \"idle\");",
+        "to": "const leave = goOnStage(() => false);"
+      }
+    ]
+  },
+  "older-show-takes-the-stage-away": {
+    "what": "an older show leaving after a newer one went on takes the newer off its stage and drops its say over a press",
+    "edits": [
+      {
+        "file": "packages/web/src/floor/assembly/recall.ts",
+        "from": "    if (onStageNow !== mine) return;\n",
+        "to": ""
+      }
+    ]
+  },
+  "save-renames-not-followed": {
+    "what": "the show does not follow the ids a save gives new pieces, so the save's answer ends it",
+    "edits": [
+      {
+        "file": "packages/web/src/floor/assembly/GrandAssembly.tsx",
+        "from": "if (!show.follow(placed, currentPieceId)) {",
+        "to": "if (!show.follow(placed)) {"
+      }
+    ]
+  },
+  "saved-places-taken-as-moves": {
+    "what": "a place handed back to the millimetre counts as a move, so the save's answer ends the show",
+    "edits": [
+      {
+        "file": "packages/web/src/floor/assembly/show.ts",
+        "from": "const AS_KEPT = { place: 0.0005, turn: 0.000005, size: 0.0005 } as const;",
+        "to": "const AS_KEPT = { place: 0, turn: 0, size: 0 } as const;"
+      }
+    ]
+  },
+  "show-drawn-under-old-ids": {
+    "what": "after a save the show still draws pieces under the ids they had, so they stand at their places mid-show",
+    "edits": [
+      {
+        "file": "packages/web/src/floor/assembly/show.ts",
+        "from": "shown.set(record.key, presented);",
+        "to": "shown.set(record.piece.id, presented);"
+      }
+    ]
+  },
+  "finest-nudge-taken-as-no-change": {
+    "what": "a piece moved by a centimetre counts as the same place, so a real edit leaves the show playing",
+    "edits": [
+      {
+        "file": "packages/web/src/floor/assembly/show.ts",
+        "from": "place: 0.0005, turn",
+        "to": "place: 0.02, turn"
+      }
+    ]
+  },
+  "rows-in-another-order-taken-as-a-change": {
+    "what": "the same pieces handed back in another order count as another layout, so the save's answer ends the show",
+    "edits": [
+      {
+        "file": "packages/web/src/floor/assembly/show.ts",
+        "from": "  for (const item of before) {\n    const id = byId.has(item.id) ? item.id : idNow(item.id);\n",
+        "to": "  for (const [index, item] of before.entries()) {\n    const id = byId.has(item.id) ? item.id : idNow(item.id);\n    if (now[index]?.id !== id) return null;\n"
+      }
+    ]
+  },
+  "let-out-pieces-planned-as-dots": {
+    "what": "the plan keeps the pieces in the air clear of a piece let out of the limit only as the small point the limit would have kept it",
+    "edits": [
+      {
+        "file": "packages/web/src/floor/assembly/accio.ts",
+        "from": "if (best === null || !limitedThrough(best.window, piece)) {",
+        "to": "if (best === null || best.start === best.start) {"
+      }
+    ]
+  },
+  "stored-in-wall-pushed-out": {
+    "what": "a piece stored partly in the window wall is held out by that much until the show ends, then jumps back",
+    "edits": [
+      {
+        "file": "packages/web/src/floor/assembly/accio.ts",
+        "from": "out.z += Math.max(0, behindTheFace(piece, out, flight.window.faceZ) - flight.restBehindTheFace);",
+        "to": "out.z += behindTheFace(piece, out, flight.window.faceZ);"
+      }
+    ]
+  },
+  "let-out-pieces-swing-into-settling-neighbours": {
+    "what": "a piece let out of the limit swings like a falling leaf, and no piece is followed at its place while it settles, so a piece let out and a neighbour can meet as they come down and settle",
+    "edits": [
+      {
+        "file": "packages/web/src/floor/assembly/accio.ts",
+        "from": "if (round && !straight) motion.sway.velocity += SWING_KICK * flight.swing;",
+        "to": "if (round) motion.sway.velocity += SWING_KICK * flight.swing;"
+      },
+      {
+        "file": "packages/web/src/floor/assembly/accio.ts",
+        "from": "const SETTLING_SAMPLES = Math.round(SETTLING_SECONDS / SAMPLE_SECONDS);",
+        "to": "const SETTLING_SAMPLES = 0;"
+      },
+      {
+        "file": "packages/web/src/floor/assembly/accio.ts",
+        "from": "const curved = round && !straight;",
+        "to": "const curved = round;"
+      }
+    ]
+  },
+  "settling-hold-off": {
+    "what": "no piece is followed at its place while it settles (pieces let out still come straight down), so a neighbour can come down beside a piece let out while it still moves there, or it beside them",
+    "edits": [
+      {
+        "file": "packages/web/src/floor/assembly/accio.ts",
+        "from": "const SETTLING_SAMPLES = Math.round(SETTLING_SECONDS / SAMPLE_SECONDS);",
+        "to": "const SETTLING_SAMPLES = 0;"
+      }
+    ]
+  },
+  "settling-held-one-way": {
+    "what": "a piece being planned is never followed at its place while it settles, only the pieces already planned, so a neighbour planned earlier but coming down later can come down beside it while it still moves",
+    "edits": [
+      {
+        "file": "packages/web/src/floor/assembly/accio.ts",
+        "from": "const mineCount = path.count + (held ? path.settling : 0);",
+        "to": "const mineCount = path.count;"
+      }
+    ]
+  },
+  "let-out-pieces-come-down-aslant": {
+    "what": "a piece let out of the limit is let go, levels and travels along the wall as every round does, so it comes down into the side of a neighbour already standing end to end with it",
+    "edits": [
+      {
+        "file": "packages/web/src/floor/assembly/accio.ts",
+        "from": "const straight = round && flight.limitedAtItsPlace && !planning;",
+        "to": "const straight = false;"
+      }
+    ]
+  },
+  "search-for-a-clear-start-stops-short": {
+    "what": "the search for a clear start stops after the 1.5 s it always had where a piece let out is concerned too, and the flight then plays at its earliest, through the pieces in the air",
+    "edits": [
+      {
+        "file": "packages/web/src/floor/assembly/accio.ts",
+        "from": "const limit = letOut || flying.some((other) => other.letOut) ? Number.POSITIVE_INFINITY : CLEAR_LIMIT + 1e-9;",
+        "to": "const limit = CLEAR_LIMIT + 1e-9;"
       }
     ]
   }

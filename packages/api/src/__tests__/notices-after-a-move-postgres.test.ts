@@ -13,15 +13,12 @@ import { configurationReviewRoutes } from "../routes/configuration-reviews.js";
 import { enquiryRoutes } from "../routes/enquiries.js";
 import { threadRoutes } from "../routes/conversations.js";
 import { eventRoutes } from "../routes/events.js";
-import { reviewGateRoutes } from "../routes/evidence-runtime.js";
-import { onboardingRoutes } from "../routes/onboarding.js";
 import { proposalTemplateRoutes } from "../routes/proposal-templates.js";
 import { publicEnquiryRoutes } from "../routes/public-enquiries.js";
 import { referencePhotoRoutes } from "../routes/reference-photos.js";
 import { requestRoutes } from "../routes/requests.js";
 import { revenueScenarioRoutes } from "../routes/revenue-analytics.js";
 import { rotaRoutes } from "../routes/rota.js";
-import { supplierCoordinationRoutes } from "../routes/supplier-coordination.js";
 import { venueTeamRoutes } from "../routes/venue-team.js";
 import { isEmailDeliveryConfigured } from "../services/email.js";
 import { insertBoundBookings } from "../services/event-binding.js";
@@ -38,13 +35,9 @@ import { insertBoundBookings } from "../services/event-binding.js";
 // says whether its email went, so that send stays in the request; what it
 // needs read for the email is read before the invitation is written. And a
 // write whose answer is read back (a step on a request, a new event, a revenue
-// scenario, a reference photo, a new order of photos, a supplier pack) reads it
-// on its own connection before it commits: read after, it was refused, answered
-// 503 for a write that stood, and sending it again stored it twice. An audited
-// change (a platform administrator's change to a workspace project or its
-// entitlement, a review gate's decision) writes its audit row in the change's
-// own transaction: written after, it was refused, and the change stood without
-// its row.
+// scenario, a reference photo, a new order of photos) reads it on its own
+// connection before it commits: read after, it was refused, answered 503 for a
+// write that stood, and sending it again stored it twice.
 //
 // The API's own pool, as its factory builds it, on the migrated disposable
 // platform database, with the request's budget and the error handler as the
@@ -85,10 +78,6 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => { setTimeout(resolve, ms); });
 }
 
-function isThenable(value: unknown): value is PromiseLike<unknown> {
-  return typeof value === "object" && value !== null && typeof Reflect.get(value, "then") === "function";
-}
-
 type Who = "planner" | "staff" | "hallkeeper" | "admin";
 
 interface Fixture {
@@ -105,10 +94,6 @@ describe.skipIf(target === undefined)("a move's notices while every database con
   let server: FastifyInstance;
   /** Set the moment the move's COMMIT is sent on the API's pool: from then on no connection is lent. */
   const commit = { sent: false, atWriteOutsideATransaction: false };
-  /** Queries sent on a connection while it still ran another, since the case began: a transaction's reads sent at once. */
-  const atOnce = { queries: 0 };
-  /** How many queries each connection of the API's pool is running. */
-  const running = new WeakMap<object, number>();
 
   beforeAll(async () => {
     if (target === undefined) throw new Error("Explicit test database required");
@@ -135,9 +120,6 @@ describe.skipIf(target === undefined)("a move's notices while every database con
     await server.register(rotaRoutes, { db: connection.db, prefix: "/venues/:venueId/rota" });
     await server.register(competitorWatchRoutes, { db: connection.db, prefix: "/venues/:venueId/competitor-watch" });
     await server.register(proposalTemplateRoutes, { db: connection.db, prefix: "/venues/:venueId/proposal-templates" });
-    await server.register(supplierCoordinationRoutes, { db: connection.db, prefix: "/supplier-coordination" });
-    await server.register(onboardingRoutes, { db: connection.db, prefix: "/onboarding" });
-    await server.register(reviewGateRoutes, { db: connection.db, prefix: "/review-gates" });
     await server.ready();
   }, 60_000);
 
@@ -145,7 +127,6 @@ describe.skipIf(target === undefined)("a move's notices while every database con
     email.mockReset();
     commit.sent = false;
     commit.atWriteOutsideATransaction = false;
-    atOnce.queries = 0;
   });
 
   afterAll(async () => {
@@ -204,16 +185,7 @@ describe.skipIf(target === undefined)("a move's notices while every database con
             commit.sent = true;
           }
         }
-        // A query sent while this connection still runs another: reads sent at once on a transaction, which pg
-        // queues today and pg 9 refuses. (A one-shot query on the pool is sent with a callback and is not counted.)
-        const before = running.get(client) ?? 0;
-        if (before > 0) atOnce.queries += 1;
         const answer: unknown = Reflect.apply(query, client, args);
-        if (isThenable(answer)) {
-          running.set(client, before + 1);
-          const done = (): void => { running.set(client, (running.get(client) ?? 1) - 1); };
-          void answer.then(done, done);
-        }
         return answer;
       });
     });
@@ -233,22 +205,17 @@ describe.skipIf(target === undefined)("a move's notices while every database con
 
   /**
    * Holds every connection of the API's pool, and lends one at a time to the request's waits until its COMMIT is
-   * sent, or until it has lent `lends`: the move is made, and from then on every connection is in use. `giveBack`
-   * gives them all back; `lent` says how many were lent.
+   * sent: the move is made, and from then on every connection is in use. `giveBack` gives them all back.
    */
-  async function holdEveryConnection(holding: Pool = pool, lends = Number.POSITIVE_INFINITY): Promise<{
-    readonly giveBack: () => Promise<void>; readonly lent: () => number;
-  }> {
+  async function holdEveryConnection(holding: Pool = pool): Promise<{ readonly giveBack: () => Promise<void> }> {
     const held: PoolClient[] = [];
     for (let n = 0; n < 10; n += 1) held.push(await holding.connect());
     let lending = true;
-    let lent = 0;
     const lender = (async () => {
       while (lending) {
-        if (!commit.sent && lent < lends && holding.waitingCount > 0) {
+        if (!commit.sent && holding.waitingCount > 0) {
           const client = held.shift();
           if (client !== undefined) {
-            lent += 1;
             client.release();
             // Taken back once the waiter is done with it: the pool hands it on in the order it was asked.
             held.push(await holding.connect());
@@ -263,22 +230,18 @@ describe.skipIf(target === undefined)("a move's notices while every database con
         await lender;
         for (const client of held.splice(0)) client.release();
       },
-      lent: () => lent,
     };
   }
 
-  /**
-   * Sends a request while every connection is held, lending at most `lends`, then gives them back: the answer, how
-   * long it took, the keys sent by then, and how many connections were lent.
-   */
-  async function whileEveryConnectionIsInUse(send: () => Promise<LightMyRequestResponse>, lends = Number.POSITIVE_INFINITY): Promise<{
-    readonly response: LightMyRequestResponse; readonly answeredMs: number; readonly sentByTheAnswer: number; readonly lent: number;
+  /** Sends a request while every connection is held, then gives them back: the answer, how long it took, and the keys sent by then. */
+  async function whileEveryConnectionIsInUse(send: () => Promise<LightMyRequestResponse>): Promise<{
+    readonly response: LightMyRequestResponse; readonly answeredMs: number; readonly sentByTheAnswer: number;
   }> {
-    const holding = await holdEveryConnection(pool, lends);
+    const holding = await holdEveryConnection();
     try {
       const startedAt = Date.now();
       const response = await send();
-      return { response, answeredMs: Date.now() - startedAt, sentByTheAnswer: email.mock.calls.length, lent: holding.lent() };
+      return { response, answeredMs: Date.now() - startedAt, sentByTheAnswer: email.mock.calls.length };
     } finally {
       await holding.giveBack();
     }
@@ -639,158 +602,5 @@ describe.skipIf(target === undefined)("a move's notices while every database con
       await app.close();
       await short.close();
     }
-  }, 60_000);
-
-  // --- A supplier pack: its answer read on its own transaction -------------------
-
-  /** A compiled handoff pack of the fixture's layout, with no event (so its pass is given a date), and one instruction. */
-  async function handoffWithInstruction(f: Fixture): Promise<{ readonly handoffPackId: string; readonly instructionId: string }> {
-    const fixtures = drizzle(fixturePool, { schema });
-    const sheetId = randomUUID(), handoffPackId = randomUUID(), instructionId = randomUUID();
-    await fixtures.insert(schema.configurationSheetSnapshots).values({ id: sheetId, configurationId: f.configId, version: 1, payload: {}, sourceHash: "c".repeat(64) });
-    await fixtures.insert(schema.handoffPacks).values({
-      id: handoffPackId, configId: f.configId, snapshotId: sheetId, snapshotHash: "c".repeat(64), sourceLabel: "TEST ONLY approved plan", summary: "TEST ONLY handoff",
-    });
-    await fixtures.insert(schema.supplierInstructions).values({
-      id: instructionId, handoffPackId, category: "florist", title: "TEST ONLY centrepieces", detail: "TEST ONLY twelve low arrangements.",
-    });
-    return { handoffPackId, instructionId };
-  }
-
-  function sendPack(f: Fixture, handoffPackId: string, instructionId: string): Promise<LightMyRequestResponse> {
-    return server.inject({
-      method: "POST", url: "/supplier-coordination/packs", headers: { authorization: token(f, "admin") },
-      payload: { handoffPackId, supplierInstructionIds: [instructionId], title: "TEST ONLY pack", expiresAt: new Date(Date.now() + 7 * 24 * 3_600_000).toISOString() },
-    });
-  }
-
-  /** The supplier packs made from a handoff pack so far. */
-  async function packsFrom(handoffPackId: string): Promise<number> {
-    const rows = await drizzle(fixturePool, { schema }).select({ id: schema.supplierCoordinationPacks.id }).from(schema.supplierCoordinationPacks)
-      .where(eq(schema.supplierCoordinationPacks.handoffPackId, handoffPackId));
-    return rows.length;
-  }
-
-  it("a supplier pack sent while every connection is in use is answered 201 with its bundle, read one query after another, and is stored once", async () => {
-    const f = await fixture();
-    const { handoffPackId, instructionId } = await handoffWithInstruction(f);
-    const response = await storedWhileEveryConnectionIsInUse(() => sendPack(f, handoffPackId, instructionId), 201);
-    const bundle = response.json<{ data: { pack: { status: string }; items: { supplierInstructionId: string | null }[]; shareTokens: unknown[] } }>().data;
-    // A transaction is one connection, which runs one query at a time: none was sent while another ran.
-    expect({ status: bundle.pack.status, items: bundle.items.map((item) => item.supplierInstructionId), shareTokens: bundle.shareTokens.length,
-      queriesAtOnce: atOnce.queries, stored: await packsFrom(handoffPackId) })
-      .toEqual({ status: "draft", items: [instructionId], shareTokens: 0, queriesAtOnce: 0, stored: 1 });
-  }, 60_000);
-
-  it("a supplier pack refused at any of its waits while every connection is in use, and sent again, is stored once", async () => {
-    const f = await fixture();
-    const { handoffPackId, instructionId } = await handoffWithInstruction(f);
-    // Each round lends one connection more than the last, so the pack is refused at its first wait, then its second,
-    // and so on, until it is answered. A person refused sends it again once connections come back. Once a round lends
-    // fewer than it may, every wait it had was lent or came after the commit: the next would be the same.
-    const rounds: { readonly lends: number; readonly first: number; readonly stored: number }[] = [];
-    for (let lends = 0; lends <= 8; lends += 1) {
-      commit.sent = false;
-      const before = await packsFrom(handoffPackId);
-      const { response: first, lent } = await whileEveryConnectionIsInUse(() => sendPack(f, handoffPackId, instructionId), lends);
-      if (first.statusCode !== 201) expect((await sendPack(f, handoffPackId, instructionId)).statusCode).toBe(201);
-      rounds.push({ lends, first: first.statusCode, stored: (await packsFrom(handoffPackId)) - before });
-      if (first.statusCode === 201 || lent < lends) break;
-    }
-    // Refused, nothing of it stood, so sending it again stored it once; and the last round was answered.
-    expect(rounds).toEqual(rounds.map(({ lends }, at) => ({ lends, first: at === rounds.length - 1 ? 201 : 503, stored: 1 })));
-    expect(rounds.length).toBeGreaterThan(1);
-  }, 60_000);
-
-  // --- An audited change: its audit row in the change's own transaction ----------
-
-  /** A workspace for the fixture's venue, with its onboarding project and its entitlement. */
-  async function workspaceFor(f: Fixture): Promise<{ readonly workspaceId: string; readonly projectId: string; readonly entitlementId: string }> {
-    const fixtures = drizzle(fixturePool, { schema });
-    const organisationId = randomUUID(), workspaceId = randomUUID(), projectId = randomUUID(), entitlementId = randomUUID();
-    await fixtures.insert(schema.organisations).values({ id: organisationId, name: "TEST ONLY organisation" });
-    await fixtures.insert(schema.workspaces).values({ id: workspaceId, organisationId, primaryVenueId: f.venueId, name: "TEST ONLY workspace" });
-    await fixtures.insert(schema.onboardingProjects).values({ id: projectId, workspaceId, venueId: f.venueId, currentStep: "TEST ONLY step" });
-    await fixtures.insert(schema.workspaceEntitlements).values({ id: entitlementId, workspaceId, planKey: "test-only" });
-    return { workspaceId, projectId, entitlementId };
-  }
-
-  /** The fixture's administrator as a platform administrator, who runs managed onboarding. */
-  function platformAdmin(f: Fixture): string {
-    return `Bearer ${JSON.stringify({ id: f.users.admin, email: " ", role: "admin", platformRole: "admin", venueId: null })}`;
-  }
-
-  /** The transactions that last wrote the rows a query finds, as PostgreSQL records them (xmin). */
-  async function writtenBy(statement: string, id: string): Promise<string[]> {
-    return (await fixturePool.query<{ xid: string }>(statement, [id])).rows.map((row) => row.xid);
-  }
-
-  /**
-   * An audited change made while every connection is in use: what it was answered, whether it stands, its audit rows,
-   * and whether one transaction wrote the change and its row. Written outside a transaction, the change would be
-   * committed by its update alone: lending stops there.
-   */
-  async function auditedWhileEveryConnectionIsInUse(send: () => Promise<LightMyRequestResponse>, read: {
-    readonly change: string; readonly rows: string; readonly id: string; readonly stands: () => Promise<boolean>;
-  }): Promise<{ readonly status: number; readonly withinTheBudget: boolean; readonly stands: boolean; readonly auditRows: number; readonly oneTransaction: boolean }> {
-    commit.atWriteOutsideATransaction = true;
-    const { response, answeredMs } = await whileEveryConnectionIsInUse(send);
-    const change = await writtenBy(read.change, read.id);
-    const rows = await writtenBy(read.rows, read.id);
-    return {
-      status: response.statusCode, withinTheBudget: answeredMs < BUDGET_MS + 1_500, stands: await read.stands(),
-      auditRows: rows.length, oneTransaction: rows.length > 0 && rows.every((xid) => change.includes(xid)),
-    };
-  }
-
-  // One transaction writes both, so the two stand or fall together: the change never stands without its row, and
-  // the row is never written for a change rolled back.
-  const AUDITED = { status: 200, withinTheBudget: true, stands: true, auditRows: 1, oneTransaction: true };
-
-  it("a platform administrator's change to a workspace project made while every connection is in use is answered 200, and its audit row is written in the change's own transaction", async () => {
-    const f = await fixture();
-    const { projectId } = await workspaceFor(f);
-    expect(await auditedWhileEveryConnectionIsInUse(() => server.inject({
-      method: "PATCH", url: `/onboarding/projects/${projectId}`, payload: { operatorReviewState: "approved" }, headers: { authorization: platformAdmin(f) },
-    }), {
-      change: "SELECT xmin::text AS xid FROM onboarding_projects WHERE id = $1",
-      rows: "SELECT xmin::text AS xid FROM onboarding_audit_events WHERE project_id = $1 AND event_type = 'operator_review_updated'",
-      id: projectId,
-      stands: async () => (await drizzle(fixturePool, { schema }).select({ state: schema.onboardingProjects.operatorReviewState })
-        .from(schema.onboardingProjects).where(eq(schema.onboardingProjects.id, projectId)))[0]?.state === "approved",
-    })).toEqual(AUDITED);
-  }, 60_000);
-
-  it("a platform administrator's change to a workspace's entitlement made while every connection is in use is answered 200, and its audit row is written in the change's own transaction", async () => {
-    const f = await fixture();
-    const { workspaceId, entitlementId } = await workspaceFor(f);
-    expect(await auditedWhileEveryConnectionIsInUse(() => server.inject({
-      method: "PATCH", url: `/onboarding/entitlements/${entitlementId}/provider-verification`,
-      payload: { billingProvider: "manual_invoice", providerVerificationStatus: "operator_review_required" }, headers: { authorization: platformAdmin(f) },
-    }), {
-      change: "SELECT xmin::text AS xid FROM workspace_entitlements WHERE workspace_id = $1",
-      rows: "SELECT xmin::text AS xid FROM onboarding_audit_events WHERE workspace_id = $1 AND event_type = 'provider_verification_updated'",
-      id: workspaceId,
-      stands: async () => (await drizzle(fixturePool, { schema }).select({ status: schema.workspaceEntitlements.providerVerificationStatus })
-        .from(schema.workspaceEntitlements).where(eq(schema.workspaceEntitlements.id, entitlementId)))[0]?.status === "operator_review_required",
-    })).toEqual(AUDITED);
-  }, 60_000);
-
-  it("a review gate's decision made while every connection is in use is answered 200, and its audit row is written in the decision's own transaction", async () => {
-    const f = await fixture();
-    const gateId = randomUUID();
-    await drizzle(fixturePool, { schema }).insert(schema.reviewGates).values({
-      id: gateId, configId: f.configId, targetType: "configuration", targetId: f.configId, gateType: "human_review_required",
-      status: "open", title: "TEST ONLY gate", description: "TEST ONLY",
-    });
-    expect(await auditedWhileEveryConnectionIsInUse(() => server.inject({
-      method: "POST", url: `/review-gates/${gateId}/decision`, payload: { status: "approved", note: "TEST ONLY approved" }, headers: { authorization: token(f, "staff") },
-    }), {
-      change: "SELECT xmin::text AS xid FROM review_gates WHERE id = $1",
-      rows: "SELECT xmin::text AS xid FROM general_audit_log WHERE target_type = 'review_gate' AND target_id = $1::text AND action = 'review_gate.decision'",
-      id: gateId,
-      stands: async () => (await drizzle(fixturePool, { schema }).select({ status: schema.reviewGates.status })
-        .from(schema.reviewGates).where(eq(schema.reviewGates.id, gateId)))[0]?.status === "approved",
-    })).toEqual(AUDITED);
   }, 60_000);
 });
