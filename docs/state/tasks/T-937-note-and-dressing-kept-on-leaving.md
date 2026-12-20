@@ -1,7 +1,6 @@
 # T-937: a table note or dressing entry is kept when the person leaves
 
-- Status: done. [#680](https://github.com/codemaker66/omnitwin/pull/680) merged on 19 December 2026 (master d663dd09a) and is
-  live on production (below).
+- Status: in review.
 - Impact: 3. Effort: 1 day. Dependencies: none.
 - Source: a finding of the December 2026 review of the planner, taken by goal 22. Two findings, one fix: leaving a
   saved plan could discard the last note for the hallkeeper or the table's dressing, and leaving the page could lose
@@ -46,21 +45,7 @@
   in this session can be given its id by the save while the words are held, or as the panel closes. Words being typed
   at that moment are written then and stay in the field, so they can take two undo steps.
 
-## Checked
-
-- Live: the production deployment of d663dd09a succeeded on 19 December at 23:48 UTC. The planner script the site served
-  before the merge listened for `pagehide` in one place and for `popstate` in none; after it, in two and in one. Nothing
-  was signed in to or written on production.
-- As drawn: a production build opened as venue staff against a stand-in API, before and after. On a phone's 390 by 844,
-  tapping another table straight from the chair style field threw the typed words away before the change; after it they
-  are there when the table is chosen again, and the stand-in had received them. At 1366 by 641 choosing another table in
-  the list kept them on both. The panel itself looks the same.
-
 ## Open
-
-- While a chair style or centrepiece is still being typed, the line under the note and the planner's header say the
-  layout is saved. They speak for what has reached the layout. Nothing is lost by it now; it is kept for the note screen
-  of the planner that replaces this one.
 
 - While a phase preview is open the store refuses every write. Words typed before it and not yet in the layout (a note
   still in its pause, a chair style or centrepiece still in its field) wait in the panel for the preview to end: if the

@@ -155,7 +155,6 @@ vi.mock("@react-three/drei", () => ({
 
 vi.mock("react-router-dom", () => ({
   useNavigate: () => vi.fn(),
-  useSearchParams: () => [new URLSearchParams(), vi.fn()],
 }));
 
 // Import App after mock is registered

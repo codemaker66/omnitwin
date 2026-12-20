@@ -6,7 +6,6 @@ import { getEventDayOpsBoard } from "../../api/event-day-ops.js";
 import { getEventPhaseGraph } from "../../api/events.js";
 import { getVenue } from "../../api/spaces.js";
 import { resolveEventLinkedLayouts } from "../../lib/event-linked-layouts.js";
-import { canReadInternalEventData } from "../../lib/event-access.js";
 import { useAuthStore } from "../../stores/auth-store.js";
 
 export interface HallkeeperContextLayout {
@@ -95,13 +94,6 @@ async function loadContext(configId: string, requestedEventId: string, isCurrent
       || (phase.spaceId !== null && !venue.spaces.some((space) => space.id === phase.spaceId && space.venueId === config.venueId)))) {
     throw new Error("The event does not belong to this layout's venue and rooms.");
   }
-  // An event no longer going ahead is not shown as planned: its own start
-  // would read as tonight's on a sheet somebody may print. The sheet's API
-  // reads it as an event the layout does not serve (servedRequestedEvent), so
-  // its hours and ticks are the layout's own, as with no event named.
-  if (graph.event.status === "cancelled" || graph.event.status === "lost") {
-    throw new Error("The requested event is no longer going ahead. The setup sheet remains available.");
-  }
 
   let board: EventDayOpsBoard | null = null;
   let opsError: string | null = null;
@@ -156,13 +148,7 @@ async function loadContext(configId: string, requestedEventId: string, isCurrent
 export function useHallkeeperContext(configId: string | null | undefined, eventId?: string | null): HallkeeperContextResult {
   const user = useAuthStore((state) => state.user);
   const authKey = user === null ? "anonymous" : JSON.stringify([user.id, user.venueId, user.role, user.platformRole]);
-  // The event's schedule, board and links are the venue's internal record. A
-  // reader the sheet admits who is not on the venue's floor (a planner, on
-  // the client's side, whose planner carries ?eventId= into the sheet) is
-  // refused them, so the sheet does not ask: it shows the layout alone,
-  // rather than a failed read of an event they were never shown.
-  const readsEvents = useAuthStore((state) => canReadInternalEventData(state));
-  const requestedEventId = readsEvents ? eventId?.trim() ?? "" : "";
+  const requestedEventId = eventId?.trim() ?? "";
   const [attempt, setAttempt] = useState(0);
   const retry = useCallback(() => { setAttempt((value) => value + 1); }, []);
   const requestKey = configId === null || configId === undefined ? null : JSON.stringify([configId, requestedEventId, authKey, attempt]);
