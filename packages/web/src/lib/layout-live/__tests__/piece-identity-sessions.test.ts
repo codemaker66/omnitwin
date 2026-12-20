@@ -29,9 +29,12 @@ import {
 // person's own reference for the table (how they had it before their first act
 // on it not yet stored, then the table as a save of theirs stored it): a step
 // back of an act not yet sent, or back and forward over one that was stored, is
-// no act, while a removal their page gave up and they then make again is one;
-// an act already stored explains no later save. A table changed by a save no
-// act of its person's explains is wrong, whoever agrees with the ending.
+// no act, while a removal their page gave up and they then make again is one,
+// and so is a step back of an act that a save of theirs still out, or never
+// answered, carried and has not stored: their page cannot tell that save will
+// not store it. An act already stored explains no later save. A table changed
+// by a save no act of its person's explains is wrong, whoever agrees with the
+// ending.
 //
 // Second rule, at the end: a table is where the last person who touched it
 // left it, once, or gone because someone took it away. A table only one person
@@ -51,11 +54,13 @@ import {
 // lands on a table standing there already counts as one that places it. Told are
 // the put-backs a save took away though the person who took the table away had
 // not read them, the tables written over by a put-back whose person had done
-// nothing else to them, the tables written over by a step back or forward that
-// came to put back one standing there already, the tables ever stored twice,
-// and, among the last acts no save stored, the removals given up to the mark a
-// put-back left on its table (none from a planner that leaves none) and the
-// put-backs, nothing else done to them, that left the table as a colleague had it.
+// nothing else to them (nor brought them back with work of theirs that no save
+// had stored, done before they took them away), the tables written over by a
+// step back or forward that came to put back one standing there already, the
+// tables ever stored twice, and, among the last acts no save stored, the
+// removals given up to the mark a put-back left on its table (none from a
+// planner that leaves none) and the put-backs, nothing else done to them, that
+// left the table as a colleague had it.
 // Told as well: the work a person did on a table they had put back, in a save
 // never answered and never stored, where the next copy they read held the table
 // as a colleague had put it back meanwhile, and the colleague's stands. And the
@@ -131,7 +136,20 @@ const ONCE_WRONG: readonly { readonly seed: number; readonly ground: Ground }[] 
  * stored twice, a row named twice, a page left unsettled, or any other session, still fails it.
  */
 type KnownOlder = { readonly story: readonly string[]; readonly cause: string };
-const KNOWN_OLDER: ReadonlyMap<string, KnownOlder> = new Map<string, KnownOlder>([]);
+const KNOWN_OLDER: ReadonlyMap<string, KnownOlder> = new Map<string, KnownOlder>([
+  // B places t6; the save is stored and its answer lost. A, asked, keeps their version without it. B's page, which cannot
+  // tell its save landed, sends t6 again. Today's planner, played the same way, sends it again too.
+  ["29|own ground", {
+    story: ["placed t6 by B (stored, answer lost)"],
+    cause: "a piece placed whose save was stored unheard, which a colleague then took away, is sent again: work comes back rather than goes",
+  }],
+  // B, never admitted to the room, moves t2; the save is stored and its answer lost. A's older move of it is stored after.
+  // B's page sends t2 again where B put it. Today's planner ends this seed so too.
+  ["1|own ground|outside the room", {
+    story: ["changed t2 by B (stored, answer lost)"],
+    cause: "a piece moved whose save was stored unheard, which a colleague then moved, goes back to where the person put it, as today",
+  }],
+]);
 const ACTIVE_MS = 25_000;
 const VARIANT = process.env["LAB_VARIANT"] ?? "unnamed";
 const OLD_API = process.env["LAB_OLD_API"] === "1";
@@ -249,6 +267,8 @@ interface BroughtBack {
   readonly atMs: number;
   readonly seen: Seen;
   readonly heldRevision: number;
+  /** It came back otherwise than it stood stored when they took it away: with work of theirs that no save had stored. */
+  readonly withOwnWork: boolean;
 }
 
 /** A put-back as it was stored: when its act was made, and the save that stored it. */
@@ -309,6 +329,8 @@ class ActsJudge {
   /** Tables ever stored; the tables each revision held; and who last changed each in the store, and in which revision. */
   readonly #everStored = new Set<string>();
   readonly #tablesAt = new Map<number, ReadonlySet<string>>();
+  /** How each revision stored each table. */
+  readonly #statesAt = new Map<number, ReadonlyMap<string, Seen[]>>();
   readonly #lastChanged = new Map<string, { readonly person: number; readonly revision: number }>();
   /** Each table as each person last put it back, while it has stood since: no removal of it stored after. */
   readonly #putBack = new Map<string, Map<number, StoredPutBack>>();
@@ -327,8 +349,12 @@ class ActsJudge {
   readonly #heldAsStored: Set<string>[];
   /** Each person's removals that stand as their last act on the table: the revision their page held. */
   readonly #tookAway: Map<string, number>[];
-  /** Each person's saves that were never answered, so that they may have been stored: their revision, and the tables they sent. */
-  readonly #unanswered: { readonly revision: number; readonly tables: ReadonlySet<string> }[][];
+  /** Each person's saves that were never answered, so that they may have been stored: their revision, the tables they sent, and what they carried. */
+  readonly #unanswered: { readonly revision: number; readonly tables: ReadonlySet<string>; readonly carried: Carried }[][];
+  /** Each save not answered yet, while it is out: whose, the revision it was sent on, and what it carried. */
+  readonly #out = new Set<{ readonly person: number; readonly revision: number; readonly carried: Carried }>();
+  /** Each person and revision a save of that person's was stored on, as "person|revision": no other save of theirs on it was. */
+  readonly #storedFrom = new Set<string>();
   /** Each person's saves that were never answered, kept for good: when they went, and the put-backs in them worked on since, as each stood. */
   readonly #sentUnheard: { readonly revision: number; readonly atMs: number; readonly workedOn: ReadonlyMap<string, Seen> }[][];
   /** When each person last did anything to each table. */
@@ -385,6 +411,7 @@ class ActsJudge {
     this.#reloadedAt = people.map(() => -1);
     this.#stored = storedByName(server.rows);
     this.#tablesAt.set(server.revision, new Set(this.#stored.keys()));
+    this.#statesAt.set(server.revision, this.#stored);
     const commits = server.commits;
     const push = commits.push.bind(commits);
     commits.push = (...added: Commit[]): number => {
@@ -411,20 +438,26 @@ class ActsJudge {
       keepsAllAt: this.#keepsAllAt[person] ?? -1, keepsFrom: this.#keepsFrom[person] ?? -1,
     };
     this.#carried.set(`${String(person)}|${String(revision)}`, carried);
+    const out = { person, revision, carried };
+    this.#out.add(out);
     const answering = this.#server.fetch(input, init);
     // Beside the answer, never in its way: whether the save was refused, or may have been stored for all its page can tell.
     const tables = new Set((body.objects ?? []).map((piece) => nameOf(piece.positionY)));
     const workedOn = this.#workOnPutBacks(person);
     const atMs = Date.now();
     const unanswered = (): void => {
-      this.#unanswered[person]?.push({ revision, tables });
+      this.#unanswered[person]?.push({ revision, tables, carried });
       this.#sentUnheard[person]?.push({ revision, atMs, workedOn });
     };
     void answering.then((answer) => {
+      this.#out.delete(out);
       const last = this.#server.commits.at(-1);
       const sentTwice = answer.status === 409 && last?.by === token && last.revision === revision + 1;
       if (answer.status >= 500 || sentTwice) unanswered();
-    }, unanswered);
+    }, () => {
+      this.#out.delete(out);
+      unanswered();
+    });
     return answering;
   };
 
@@ -481,6 +514,21 @@ class ActsJudge {
       const mark = commit.revision > held && commit.by !== this.#people[person]?.userId ? marked(commit.rows) : null;
       return mark !== null && mark !== known;
     });
+  }
+
+  /**
+   * Whether this person's last act on the table, a removal no save stored, was given up to a change made since: it went
+   * in a save never answered, on the revision their page held, and someone else's save stored the table otherwise than
+   * that revision had it, the layout coming to two or more revisions past it.
+   */
+  givenUpToAChange(person: number, name: string): boolean {
+    const held = this.#tookAway[person]?.get(name);
+    if (held === undefined || this.#server.revision < held + 2) return false;
+    if (this.#unanswered[person]?.some((save) => save.revision === held && !save.tables.has(name)) !== true) return false;
+    const then = single(this.#statesAt.get(held)?.get(name));
+    if (then === undefined || then === null) return false;
+    return this.#server.commits.some((commit) => commit.revision > held && commit.by !== this.#people[person]?.userId
+      && !sameSeen(single(storedByName(commit.rows).get(name)) ?? null, then));
   }
 
   /** Whether this person's last act on the table put it back, and left it so: nothing else of theirs was done to it since. */
@@ -591,6 +639,7 @@ class ActsJudge {
       this.#tookAway[person]?.set(name, heldRevision);
       return;
     }
+    const tookAwayOn = this.#tookAway[person]?.get(name);
     this.#tookAway[person]?.delete(name);
     if (!wasGone) return;
     if (samePiece) {
@@ -602,7 +651,10 @@ class ActsJudge {
     const mayBeGone = held.isSaving || this.#tablesAt.get(heldRevision)?.has(name) !== true
       || this.#unanswered[person]?.some((save) => save.revision === heldRevision && !save.tables.has(name)) === true;
     if (!mayBeGone) return;
-    const back: BroughtBack = { atMs: Date.now(), seen, heldRevision };
+    // As the revision their page held when they took it away stored it: anything else on it is work of theirs no save stored.
+    const storedThen = tookAwayOn === undefined ? undefined : single(this.#statesAt.get(tookAwayOn)?.get(name));
+    const withOwnWork = storedThen !== undefined && storedThen !== null && !sameSeen(seen, storedThen);
+    const back: BroughtBack = { atMs: Date.now(), seen, heldRevision, withOwnWork };
     broughtBack.set(name, back);
     this.#lastPutBack[person]?.set(name, back);
     pieces.set(name, { back, storedIn: null });
@@ -620,12 +672,26 @@ class ActsJudge {
     // With no act of theirs waiting, what is on their screen is what they have: a colleague's change their page has
     // taken in since is part of it, so taking away a table somebody put back is an act, however they left it last.
     if (!reference.has(name) || !unsent.has(name)) reference.set(name, before);
-    if (sameSeen(seen, reference.get(name) ?? null)) {
+    // Back where their reference has it, it is no act, unless a save of theirs that carried the act it takes back, and
+    // has not stored it, is out or went unanswered: for all their page can tell, that save stores it, and this takes it back.
+    if (sameSeen(seen, reference.get(name) ?? null) && !this.#carriedMayBeStored(person, name, heldRevision)) {
       unsent.delete(name);
       return false;
     }
     unsent.set(name, { seen, atMs: Date.now(), firstAtMs: unsent.get(name)?.firstAtMs ?? Date.now(), heldRevision });
     return true;
+  }
+
+  /**
+   * Whether a save of this person's that carried an act on this table may yet be storing it, as far as their page can
+   * tell, though it has not: it is still out, or it went unanswered on the revision their page holds, and no save of
+   * theirs was stored on its revision. One that was stored has made their reference that table as it stored it.
+   */
+  #carriedMayBeStored(person: number, name: string, heldRevision: number): boolean {
+    const notStored = (revision: number): boolean => !this.#storedFrom.has(`${String(person)}|${String(revision)}`);
+    return [...this.#out].some((out) => out.person === person && notStored(out.revision) && out.carried.unsent.has(name))
+      || (this.#unanswered[person] ?? []).some((save) => save.revision === heldRevision && notStored(save.revision)
+        && save.carried.unsent.has(name));
   }
 
   /**
@@ -650,10 +716,13 @@ class ActsJudge {
     return removal.atMs < last.storedAt || removal.heldRevision < last.revision ? " (after a put-back it had not seen)" : "";
   }
 
-  /** Whether this save wrote over a table someone else had stored since its person brought it back, as they brought it back. */
+  /**
+   * Whether this save wrote over a table someone else had stored since its person brought it back, as they brought it
+   * back: a put-back that came with work of theirs no save had stored, done before they took it away, is not bare.
+   */
   #bareOver(person: number, name: string, carried: Carried | undefined, was: readonly Seen[], now: readonly Seen[]): boolean {
     const back = carried?.broughtBack.get(name);
-    if (carried === undefined || back === undefined || carried.keepsAllAt >= 0 || was.length !== 1 || now.length !== 1) return false;
+    if (carried === undefined || back === undefined || back.withOwnWork || carried.keepsAllAt >= 0 || was.length !== 1 || now.length !== 1) return false;
     const left = carried.unsent.get(name);
     const last = this.#lastChanged.get(name);
     return sameSeen(now[0] ?? null, back.seen) && (left === undefined || sameSeen(left.seen, back.seen))
@@ -692,8 +761,10 @@ class ActsJudge {
     const after = storedByName(commit.rows);
     this.#stored = after;
     this.#tablesAt.set(commit.revision, new Set(after.keys()));
+    this.#statesAt.set(commit.revision, after);
     for (const name of before.keys()) this.#everStored.add(name);
     const carried = this.#carried.get(`${String(person)}|${String(commit.revision - 1)}`);
+    if (person >= 0) this.#storedFrom.add(`${String(person)}|${String(commit.revision - 1)}`);
     const who = this.#people[person]?.name ?? commit.by;
     const changes: string[] = [];
     for (const name of new Set([...before.keys(), ...after.keys()])) {
@@ -813,7 +884,10 @@ interface Outcome {
   readonly shared: readonly string[];
   /** Of those, the ones that ended as neither of them had left it. */
   readonly nobodys: readonly string[];
-  /** Of those, the ones whose last act no save stored after it was made; a removal given up to a put-back's mark says so, and so does a put-back that left the table as a colleague had it. */
+  /**
+   * Of those, the ones whose last act no save stored after it was made; a removal given up to a put-back's mark says so,
+   * so does one given up to a change somebody made since, and so does a put-back that left the table as a colleague had it.
+   */
   readonly neverSaved: readonly string[];
   /** Tables that changed on the screen of a person who was being asked which version to keep. */
   readonly changedWhileAsked: readonly string[];
@@ -1233,8 +1307,11 @@ async function session(
     if (![...expected.lefts.values()].some((left) => sameSeen(rows[0] ?? null, left.state))) nobodys.push(`${failure} ${name}`);
     if (!storedSo(name, expected.state, expected.atMs)) {
       const givenUp = expected.state === null && judge.givenUpToAMark(expected.last, name);
+      const changedSince = expected.state === null && !givenUp && judge.givenUpToAChange(expected.last, name);
       const gaveWay = failure === "elsewhere" && judge.lastPutBackSo(expected.last, name, expected.state);
-      neverSaved.push(`${failure} ${name}${givenUp ? " (given up to a put-back's mark)" : gaveWay ? " (a put-back that left it as it stood)" : ""}`);
+      const tag = givenUp ? " (given up to a put-back's mark)" : changedSince ? " (given up to a change since)"
+        : gaveWay ? " (a put-back that left it as it stood)" : "";
+      neverSaved.push(`${failure} ${name}${tag}`);
     }
   }
   if (strays > 0) own.push(`stray x${String(strays)}`);
@@ -1398,8 +1475,11 @@ for (const { name, variant, outside, seeds } of FAMILIES) describe(name, () => {
       sessionsEndingAsNobodyLeftIt: count((one) => one.nobodys.length > 0),
       ownByKind: kinds((one) => one.own), sharedByKind: kinds((one) => one.shared), nobodysByKind: kinds((one) => one.nobodys),
       sessionsWithAnActNeverSaved: count((one) => one.neverSaved.length > 0), neverSavedByKind: tagged((one) => one.neverSaved),
-      sessionsWithAnActNeverSavedNorGivenUpToAMark: count((one) => one.neverSaved.some((line) => !line.includes("given up"))).count,
-      sessionsWithAnActNeverSavedNorGivenWay: count((one) => one.neverSaved.some((line) => !line.includes("given up") && !line.includes("left it as it stood"))).count,
+      sessionsWithAnActNeverSavedNorGivenUpToAMark: count((one) => one.neverSaved.some((line) => !line.includes("given up to a put-back's mark"))).count,
+      sessionsWithAnActNeverSavedNorGivenWay: count((one) => one.neverSaved.some((line) => !line.includes("given up to a put-back's mark")
+        && !line.includes("left it as it stood"))).count,
+      sessionsWithAnActNeverSavedNorGivenUpNorGivenWay: count((one) => one.neverSaved.some((line) => !line.includes("given up")
+        && !line.includes("left it as it stood"))).count,
       sessionsChangedWhileAsked: count((one) => one.changedWhileAsked.length > 0),
       sessionsWithASceneMove: count((one) => one.sceneMoves > 0).count,
       unsettled: count((one) => one.unsettled).count,

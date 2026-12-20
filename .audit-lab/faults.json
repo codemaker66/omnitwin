@@ -24,8 +24,8 @@
     "edits": [
       {
         "file": "packages/web/src/lib/unheard-save.ts",
-        "from": "    return row !== undefined && putBackSince(row) ? [row] : [];\n",
-        "to": "    return row !== undefined && (putBackSince(row) || saves.some((save) => save.removed.has(id))) ? [row] : [];\n"
+        "from": "    return row !== undefined && (putBackSince(row) || changedSince(id, row)) ? [row] : [];\n",
+        "to": "    return row !== undefined && (putBackSince(row) || changedSince(id, row) || saves.some((save) => save.removed.has(id))) ? [row] : [];\n"
       }
     ]
   },
@@ -159,8 +159,8 @@
     "edits": [
       {
         "file": "packages/web/src/lib/unheard-save.ts",
-        "from": "    return row !== undefined && putBackSince(row) ? [row] : [];\n",
-        "to": "    return row !== undefined && (putBackSince(row) || saves.some((save) => save.removed.has(id) && (copyRevision ?? 0) >= save.revision + 2)) ? [row] : [];\n"
+        "from": "    return row !== undefined && (putBackSince(row) || changedSince(id, row)) ? [row] : [];\n",
+        "to": "    return row !== undefined && (putBackSince(row) || changedSince(id, row) || saves.some((save) => save.removed.has(id) && (copyRevision ?? 0) >= save.revision + 2)) ? [row] : [];\n"
       }
     ]
   },
@@ -181,6 +181,56 @@
         "file": "packages/web/src/lib/layout-live/live-client.ts",
         "from": "    const landedOn = claimedIds.find((id) => modified.has(id) || selected.has(id));\n",
         "to": "    void selected;\n    const landedOn = claimedIds.find((id) => modified.has(id));\n"
+      }
+    ]
+  },
+  "a-removal-stands-over-a-table-changed-since": {
+    "what": "a removal whose answer was lost gives way only to a mark it does not know: two or more revisions on, a table a colleague kept with their work and a page of the previous release then saved without its mark is taken away with that work",
+    "edits": [
+      {
+        "file": "packages/web/src/lib/unheard-save.ts",
+        "from": "    return row !== undefined && (putBackSince(row) || changedSince(id, row)) ? [row] : [];\n",
+        "to": "    return row !== undefined && putBackSince(row) ? [row] : [];\n"
+      }
+    ]
+  },
+  "a-step-back-beside-a-row-on-the-screen": {
+    "what": "a step back that returns a row as itself while a copy has put that row on the screen since leaves both: two tables on the screen, and a save naming the row twice",
+    "edits": [
+      {
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "    objects: step.objects.filter((object) => (twice.has(object.id) ? object === stays.get(object.id) : !copies.has(object.id))),\n",
+        "to": "    objects: step.objects.filter((object) => twice.has(object.id) || !copies.has(object.id)),\n"
+      }
+    ]
+  },
+  "a-healed-copy-beside-its-own-row": {
+    "what": "a step that heals a row still standing on the screen stands its copy beside the row: two tables, and a save naming the row by its id and by its identity",
+    "edits": [
+      {
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "    const row = [original, ...replacementsOf(original, configId)].find((id) => standing.has(id));\n",
+        "to": "    const row = replacementsOf(original, configId).find((id) => standing.has(id));\n"
+      }
+    ]
+  },
+  "a-save-after-a-step-back-while-saving-leaves-a-table-out": {
+    "what": "after a step back made while a save is out, the next save leaves the first table of the document out, so the server takes it away though nobody did: the judge, which counts such a step back as an act, must still call that save one no act of its person explains",
+    "edits": [
+      {
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "let localIdCounter = 0;\n",
+        "to": "let localIdCounter = 0;\nlet steppedBackWhileSaving = false;\n"
+      },
+      {
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "    const performed = performUndo(s.history, s.objects, historyIdsFor(s));\n",
+        "to": "    if (s.isSaving) steppedBackWhileSaving = true;\n    const performed = performUndo(s.history, s.objects, historyIdsFor(s));\n"
+      },
+      {
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "  if (ids.size !== known) useEditorStore.setState({ keptOnDevice: keepWorkOnDevice(useEditorStore.getState()) });\n  return sent;\n",
+        "to": "  if (ids.size !== known) useEditorStore.setState({ keptOnDevice: keepWorkOnDevice(useEditorStore.getState()) });\n  if (steppedBackWhileSaving && sent.length > 1) {\n    steppedBackWhileSaving = false;\n    return sent.slice(1);\n  }\n  return sent;\n"
       }
     ]
   }

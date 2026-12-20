@@ -118,13 +118,20 @@ frozen as it hides). Nothing then guesses which stored piece is whose:
   returns the piece lands on that row: never a second one beside it, nor the
   person's older place and note over it. The row stays as it stands, marked as
   put back by them too (below), and every step forgets its part in the piece.
+  So does any step back or forward that returns a piece where one already
+  stands on the screen: under the row it was healed from, under its identity,
+  or under its own id, as the row itself beside one a copy has put there since.
+  No id stands twice on the screen, and no save names a row twice.
 - A removal whose save's answer was lost goes again, however many saves came
   since, where a copy still holds the table under the mark the page knew, or
   with none as before: whoever puts a table back stores it under a new mark
   (below), so nobody has, and that save never landed. Under a mark the page
   does not know, somebody put the table back after the removal landed: it
-  stays, and the person gives the removal up. Someone who is being asked which
-  version to keep gives nothing up until they choose.
+  stays, and the person gives the removal up. So it does, mark or none, where
+  the copy is two or more revisions on from every save that carried the
+  removal and holds the table otherwise than the page last confirmed or sent
+  it: somebody has changed it since. Someone who is being asked which version
+  to keep gives nothing up until they choose.
 - A table put back keeps its id, so each put-back is marked: the save that
   stores it writes a short random `putBackAs` in the piece's details, new each
   time, wherever a planner that gives returned pieces new ids would have given
@@ -159,8 +166,11 @@ frozen as it hides). Nothing then guesses which stored piece is whose:
   colleague removes.
 - Any program that writes a layout whole must hand the marks back
   (`PlacedObjectMetadataSchema` in `packages/types`). One that drops them, a
-  planner tab opened before they existed among them, puts those tables back
-  under the older rules until they are next put back.
+  planner tab opened before they existed among them, leaves a table put back
+  with no mark: a removal whose answer was lost still gives way to it two or
+  more revisions on if anybody changed it since, but one put back with nothing
+  changed goes with that removal. The API keeping the mark, whatever a save
+  sends, closes that, as a change of its own.
 - A copy is always read before anything is sent on its revision, so no piece
   goes by its row's id and by its identity both, and a colleague's change to a
   piece the person has not touched since it was sent stays.
