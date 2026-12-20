@@ -74,7 +74,8 @@ function near(a: number, b: number): boolean {
   return Math.abs(a - b) <= POSITION_EPSILON;
 }
 
-/** Same placement and dressing, ignoring id and float noise from the
+/** Same placement and dressing, ignoring id, the mark of the put-back a piece
+ *  stands by (putBackAs: never a change in itself) and float noise from the
  *  metres ↔ render-space round trip. */
 export function sameObjectState(a: EditorObject, b: EditorObject): boolean {
   return a.assetDefinitionId === b.assetDefinitionId
@@ -205,6 +206,12 @@ export function retireOverlayBefore(overlay: RemoteOverlay, objectIds: readonly 
     next.delete(id);
   }
   return next ?? overlay;
+}
+
+/** The overlay without the removals of rows whose tables stand here all the same (editor-store putBackStandsFor): they stay on the screen. */
+export function withoutRemovalsOf(overlay: RemoteOverlay, standsHere: (row: string) => boolean): RemoteOverlay {
+  const kept = [...overlay].filter(([key, entry]) => entry.state !== null || !standsHere(key));
+  return kept.length === overlay.size ? overlay : new Map(kept);
 }
 
 /** A peer's save gave its local placements server ids: re-key them so the
