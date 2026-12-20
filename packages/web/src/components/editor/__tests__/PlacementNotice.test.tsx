@@ -350,7 +350,7 @@ describe.each([
     expect(frames).toHaveBeenCalledTimes(11);
   });
 
-  it.runIf(mobile)("gives up handing the keyboard on when the bar never comes, and does not take it from where it has gone since", async () => {
+  it.runIf(mobile)("does not take the keyboard from where it has gone since, when the phone's bar comes after", async () => {
     vi.useFakeTimers();
     render(<>
       <button type="button" data-testid="elsewhere">Elsewhere</button>
@@ -358,7 +358,9 @@ describe.each([
     </>);
     changeWithItsReceipt("a1");
     keyboardOnKey();
-    act(() => { fireEvent.click(itsUndo()); });
+    // The first look finds no bar and waits for a frame; the keyboard then goes elsewhere, and a bar that comes
+    // after is not given it.
+    await act(async () => { fireEvent.click(itsUndo()); await Promise.resolve(); });
     act(() => { screen.getByTestId("elsewhere").focus(); });
     const bar = document.createElement("div");
     bar.setAttribute("data-testid", "planner-toolbar");
@@ -640,6 +642,18 @@ describe("PlacementNotice on a desk, over the foot of the room", () => {
     render(<PlacementNotice />);
     changeWithItsReceipt("a1");
     expect(region().style.marginLeft).toBe("");
+  });
+
+  // Beside the panel the line is held inside the window too: its far side is the window's edge when no column is there.
+  it("stands beside the panel within the window's edge, its words wrapping", () => {
+    regionAt = [506, 54, 600, 920];
+    laidOut({ "planner-command-deck": [520, 44], "@furniture-panel": [70, 480, 400, 700] });
+    render(<PlacementNotice />);
+    changeWithItsReceipt("a1");
+
+    // From 706 to the window's 1024 less six: 312 wide, its middle at 862.
+    expect(region().style.maxWidth).toBe("312px");
+    expect(region().style.marginLeft).toBe("102px");
   });
 
   it("keeps its width where the columns stop short of its band or stand wide of it", () => {

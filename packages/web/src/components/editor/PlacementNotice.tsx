@@ -255,7 +255,7 @@ export function PlacementNotice({ mobile = false }: { readonly mobile?: boolean 
     place();
     window.addEventListener("resize", place);
     const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(place);
-    for (const one of document.querySelectorAll(`${FOOT_OF_THE_ROOM}, ${DOCK_AT_THE_FOOT}`)) observer?.observe(one);
+    for (const one of document.querySelectorAll(`${FOOT_OF_THE_ROOM}, ${DOCK_AT_THE_FOOT}, ${FURNITURE_PANEL}`)) observer?.observe(one);
     return () => {
       window.removeEventListener("resize", place);
       observer?.disconnect();
