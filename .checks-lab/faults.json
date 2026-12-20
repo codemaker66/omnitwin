@@ -139,6 +139,26 @@
     "from": "assumptions: [] }, \"keys\");",
     "to": "assumptions: [] }, \"pointer\");"
   },
+  "escape-in-the-field-gives-a-move-question-the-bar": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "      setPending(null);\n    },\n    returnFocusTo: barUnlessField,",
+    "to": "      setPending(null);\n    },\n    returnFocusTo: ingotRef,"
+  },
+  "escape-in-the-field-gives-a-confirmation-the-bar": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "      setConfirming(null);\n      setAnnouncement(\"\");\n    },\n    returnFocusTo: barUnlessField,",
+    "to": "      setConfirming(null);\n      setAnnouncement(\"\");\n    },\n    returnFocusTo: ingotRef,"
+  },
+  "escape-in-the-field-gives-doors-lives-marker": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "leaveDoors(!keysInField());",
+    "to": "leaveDoors(true);"
+  },
+  "the-field-counts-wherever-the-keys-are": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "(): boolean => fieldRef.current !== null && document.activeElement === fieldRef.current, []);",
+    "to": "(): boolean => true, []);"
+  },
   "scale-always-24": {
     "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
     "from": "(day === null ? 24 : (day.range.toMs - day.range.fromMs) / HOUR_MS)",

@@ -1622,6 +1622,7 @@ function RibbonBody({
   });
   // Typed entry lands on the same drop path as a drag: exact, refused on a
   // wall, warned inside a guideline, questioned where a drag would be.
+  const fieldRef = useRef<HTMLInputElement | null>(null);
   const setButtonRef = useRef<HTMLButtonElement | null>(null);
   const enterTyped = useCallback(
     (text: string) => {
@@ -1712,9 +1713,9 @@ function RibbonBody({
   // bar the pointer had carried takes its offset back and springs home from
   // where it stands. Each in the commit that changes the hours shown, so no
   // frame is painted with the one and not the other: the bar stands once as
-  // far along as it was pulled, not twice, and never jumps. A drop still
-  // settling when a time typed meanwhile asks or moves is set aside: the last
-  // thing the person did stands.
+  // far along as it was pulled, not twice, and does not jump as the question
+  // opens or closes. A drop still settling when a time typed meanwhile asks
+  // or moves is set aside: the last thing the person did stands.
   const questionDrawnRef = useRef<PendingCommit | null>(null);
   useLayoutEffect(() => {
     const before = questionDrawnRef.current;
@@ -2195,12 +2196,18 @@ function RibbonBody({
   // alertdialog does: the planner's own keys wait (none nudges the furniture
   // from one of its buttons), and Escape answers no. For the question about a
   // move and for "Confirm it" the focus then goes back to the bar; for the line
-  // that asks for Doors, to Live's marker, as "Leave it" does. With the
-  // keyboard elsewhere (a question opened with the pointer and left for later,
-  // the panel closed over it, the chrome cleared away) the planner keeps its
-  // keys, and Escape does what it does for the room; a marker's draft still
-  // puts Live back on Escape (the layer below) and leaves the focus be.
+  // that asks for Doors, to Live's marker, as "Leave it" does. Pressed in the
+  // time field, Escape answers no and the keys stay in the field, as they do
+  // when a time typed there asks: the person is typing, and the next key must
+  // neither move the booking nor reach the planner, where Backspace removes
+  // the selection. With the keyboard elsewhere (a question opened with the
+  // pointer and left for later, the panel closed over it, the chrome cleared
+  // away) the planner keeps its keys, and Escape does what it does for the
+  // room; a marker's draft still puts Live back on Escape (the layer below)
+  // and leaves the focus be.
   const keysInRibbon = useCallback((): boolean => stripRef.current?.closest(".when-ribbon")?.contains(document.activeElement) === true, []);
+  const keysInField = useCallback((): boolean => fieldRef.current !== null && document.activeElement === fieldRef.current, []);
+  const barUnlessField = useCallback((): HTMLElement | null => (keysInField() ? null : ingotRef.current), [keysInField]);
   useEscapeLayer("modal", {
     element: stripRef,
     open: pending !== null && writable ? keysInRibbon : false,
@@ -2208,7 +2215,7 @@ function RibbonBody({
       releaseSayHold();
       setPending(null);
     },
-    returnFocusTo: ingotRef,
+    returnFocusTo: barUnlessField,
   });
   useEscapeLayer("modal", {
     element: stripRef,
@@ -2218,14 +2225,14 @@ function RibbonBody({
       setConfirming(null);
       setAnnouncement("");
     },
-    returnFocusTo: ingotRef,
+    returnFocusTo: barUnlessField,
   });
   useEscapeLayer("modal", {
     element: stripRef,
     open: doorsQuestion !== null && pending === null ? keysInRibbon : false,
     onEscape: () => {
       releaseSayHold();
-      leaveDoors(true);
+      leaveDoors(!keysInField());
     },
   });
   // Opened from the keys, a question takes them (focusQuestionRef), on the
@@ -2511,6 +2518,7 @@ function RibbonBody({
         {writable ? (
           <form className="when-ribbon__entry" onSubmit={submitTyped}>
             <input
+              ref={fieldRef}
               className="when-ribbon__input"
               type="text"
               data-testid="when-ribbon-entry"

@@ -35,7 +35,10 @@
   colleague's move from the ordinary Saturday to the long Sunday under a ribbon that stands. On the code before the
   change 31 fail; the 5 that pass are the ordinary days and the taps, which were right before.
 - The ribbon's cases with the computer itself on New York's clock: all pass. 25 planted faults, all caught.
-- In Chromium at 1366 by 641, before and after, on 25 October 2026, 28 March 2027 and an ordinary Saturday.
+- In Chromium at 1366 by 641, before and after, on 25 October 2026, 28 March 2027 and an ordinary Saturday: a booking
+  to midnight now ends at the strip's edge on all three (before, 31 px past it in October and 31 px short of it in
+  March), a bar let go five real hours along is sent five real hours along (before, 14:15 to 19:15 for 14:00 to 19:00
+  in October and 13:45 to 18:45 in March), and the ordinary day's ribbon is the same picture, byte for byte.
 
 ## Open
 

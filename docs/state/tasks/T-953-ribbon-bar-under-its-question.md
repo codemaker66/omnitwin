@@ -44,8 +44,17 @@
   (an end or a marker pulled, a colleague's move).
 - 14 planted faults, each a changed decision in the ribbon, all caught.
 - In Chromium at 1366 by 641, before and after, the bar measured in every painted frame from the moment it is let
-  go until it is at rest.
+  go until it is at rest. Pulled 94 px from 408 px, it now stands at 503 px while the question stands, where the
+  asked hours are (before, 597). "Leave it" takes it home in steps of under 8 px a frame (before, a 95 px jump came
+  first), and "Move it" leaves it where it stands. Pushed past the breakfast, it stands against it at 314 px (before,
+  220, over the breakfast). The same pull twice stands at the same place, and a client's proposal, less motion and a
+  window made narrower with the question open all stand at the asked hours.
 
 ## Open
 
+- A bar taken again by the hand while its drop is still settling (an ordinary drop settles within about three
+  quarters of a second, a bounce off another booking within about one and a half) goes back to where it began at
+  the press, and the new pull starts from there: the drop is set aside, as before, but the spring now starts from the
+  hand, so the way back is longer. In the test page, let go 83 px along and taken again two frames later, it goes
+  back 83 px at the press (before this change, 4 px). Starting the new pull from where the bar stands would close it.
 - Nights that run past midnight are T-945, which builds on this.
