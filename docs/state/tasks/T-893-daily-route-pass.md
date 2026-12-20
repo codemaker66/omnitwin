@@ -7,8 +7,9 @@
 
 ## What has changed
 
-- `production-receipt.yml` also runs every day at about 05:30 UTC, with the browser pass on. It can still be
-  dispatched by hand with the same inputs.
+- `production-receipt.yml` is also scheduled every day at 05:30 UTC (`30 5 * * *`), with the browser pass on; GitHub
+  created its first three scheduled runs between 10:54 and 11:29 UTC. It can still be dispatched by hand with the
+  same inputs.
 - A first job chooses the commit the receipt reads. A scheduled run reads the commit of the web's newest successful
   production deployment, so the route pass is the spec the live pages were built with. A dispatch can ask for the same
   with `sha: deployed`; otherwise it reads the commit it names, or the head of the chosen branch, as before.
@@ -39,4 +40,5 @@
 ## End check
 
 - The first scheduled run, 50285936695 for the 18 December slot (created about six hours late), read the deployed commit
-  and passed. Earlier that morning, before it arrived, a run by hand stood in and passed too (50249345532).
+  and passed. Earlier that morning, before it arrived, a run by hand (50249345532) read the same deployed commit and passed
+  too.

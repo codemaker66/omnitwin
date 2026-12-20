@@ -1,6 +1,6 @@
 # T-762: nothing personal in the public record
 
-- Status: open. CI's rule and the route pass change are merged; no lane is assigned since 20 December 2026.
+- Status: in-progress, with no lane since 20 December 2026. CI's rule (#623) and the route pass folder change (#647) are merged.
 - Impact: 2. Effort: 2 days estimated. Dependencies: none.
 - Source: the audit lane's sweep of the default branch, 25 November 2026.
 
@@ -32,9 +32,10 @@
 
 ## Open
 
-- What the tools, the scripts and the source hold. The test and seed addresses are T-908's. A comment in
-  `packages/api/src/services/public-discovery.ts` (line 35) quotes a question's option labels word for word (low
-  priority).
+- What the tools, the scripts and the source hold. The test and seed addresses are T-908's (#664). Comments in 17
+  files under `packages/` quote word for word the option labels the founder chose on 8 and 17 October 2026 for public
+  discovery and the forward book; `packages/api/src/services/public-discovery.ts` (lines 32 to 37 and 44) also quotes
+  two of the options' descriptions (low priority).
 - People's names: CI cannot hold them, since a list would publish them. The review looks for them.
 - What CI's rule cannot see: a path put together from parts, a folder without its drive, a file's own name, a file git
   takes for binary, a pull request's own text. The review looks for those too.

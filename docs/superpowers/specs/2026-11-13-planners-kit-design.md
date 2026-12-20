@@ -262,7 +262,9 @@ a planner's own room they are not offered and the server refuses them, because n
 them. For a plan in a Venviewer venue's room they stay as they are, under that venue's own rules.
 
 **Who is responsible for the names when no venue is involved.** This waits for a solicitor's reading and is not
-decided here. What is put to them, and their answers, are kept outside the repository.
+decided here. The 30 days after the event and the 14 days in backups, whether a names-only list needs a full impact
+assessment, what must happen when a venue takes an event in, and children's names on a table plan wait for that
+reading too.
 
 ### 5.8 Stages, and what each needs
 
@@ -378,8 +380,8 @@ name ever leaving a planner's own device.
 - On the deletion day only the names and seats go; a forgotten account goes after 24 months.
 - A venue's correction is a suggestion the planner accepts; the product stores no messages.
 - The diet and access fields a plan already has are refused for a plan in a planner's own room.
-- The planner is responsible for the names and Venviewer keeps them on instruction, as the working position until
-  a solicitor's reading.
+- Who is responsible for the names when no venue is involved is not decided here: it waits for a solicitor's
+  reading (5.7).
 
 **Left to the builder:** the names of tables and columns; whether paper is the browser's own print or a PDF;
 how the browser keeps an unsaved list; which existing role a self-made account takes, provided the rule in
