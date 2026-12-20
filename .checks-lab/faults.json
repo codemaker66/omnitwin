@@ -1,0 +1,102 @@
+{
+  "first-phase-in-its-place": {
+    "file": "packages/web/src/components/editor/cockpit/RoomLayoutTimelineDock.tsx",
+    "from": "const requestedIndex = frames.findIndex((frame) => frame.phaseId === linkedPhaseId);",
+    "to": "const named = frames.findIndex((frame) => frame.phaseId === linkedPhaseId); const requestedIndex = named >= 0 ? named : availableIndices[0] ?? -1;"
+  },
+  "one-phase-day-opens-the-live-plan": {
+    "file": "packages/web/src/components/editor/cockpit/RoomLayoutTimelineDock.tsx",
+    "from": "if (!canExpand && linkedPhaseId === null) {",
+    "to": "if (!canExpand) {"
+  },
+  "live-plan-while-the-link-is-read": {
+    "file": "packages/web/src/components/editor/cockpit/RoomLayoutTimelineDock.tsx",
+    "from": "if (prePreviewPhaseRef.current.captured || linkedPhaseId !== null) {",
+    "to": "if (prePreviewPhaseRef.current.captured) {"
+  },
+  "refused-read-works-on": {
+    "file": "packages/web/src/components/editor/cockpit/RoomLayoutTimelineDock.tsx",
+    "from": "if (timeline.status === \"error\" || timeline.status === \"sign-in-required\") {",
+    "to": "if (timeline.status === \"error\") {"
+  },
+  "address-move-keeps-the-old-phase": {
+    "file": "packages/web/src/components/editor/cockpit/RoomLayoutTimelineDock.tsx",
+    "from": "          if (requestedIndex < 0) showLinkedPhaseNotHere();\n          else if (!settleFrame(requestedIndex)) showUnavailableFrame(requestedIndex);\n        } else {",
+    "to": "          if (requestedIndex >= 0 && !settleFrame(requestedIndex)) showUnavailableFrame(requestedIndex);\n        } else {"
+  },
+  "address-drops-the-missing-phase": {
+    "file": "packages/web/src/components/editor/cockpit/RoomLayoutTimelineDock.tsx",
+    "from": "?? (currentPreview.mode === \"unavailable\" ? requestedInitialPhaseIdRef.current : null);",
+    "to": "?? null;"
+  },
+  "panel-exit-skips-the-timeline": {
+    "file": "packages/web/src/components/editor/cockpit/RoomLayoutTimelineDock.tsx",
+    "from": "useEffect(() => registerLayoutTimelinePreviewExit(exitPreview), [exitPreview]);",
+    "to": "useEffect(() => undefined, [exitPreview]);"
+  },
+  "day-starts-before-the-day-read": {
+    "file": "packages/web/src/lib/room-layout-timeline-ui.ts",
+    "from": "let fromMs = Math.max(queryRange.fromMs, Math.min(...starts) - DAY_DISPLAY_LEAD_MS);",
+    "to": "let fromMs = Math.min(...starts) - DAY_DISPLAY_LEAD_MS;"
+  },
+  "day-ends-after-the-day-read": {
+    "file": "packages/web/src/lib/room-layout-timeline-ui.ts",
+    "from": "let toMs = Math.max(fromMs, Math.min(queryRange.toMs, Math.max(...ends) + DAY_DISPLAY_TAIL_MS));",
+    "to": "let toMs = Math.max(fromMs, Math.max(...ends) + DAY_DISPLAY_TAIL_MS);"
+  },
+  "eight-hours-padded-past-the-day": {
+    "file": "packages/web/src/lib/room-layout-timeline-ui.ts",
+    "from": "toMs = Math.min(queryRange.toMs, fromMs + minimumMs);",
+    "to": "toMs = fromMs + minimumMs;"
+  },
+  "gap-from-the-last-listed": {
+    "file": "packages/web/src/lib/room-layout-timeline-ui.ts",
+    "from": "if (endMs <= atMs && endMs >= previousEndMs) {",
+    "to": "if (endMs <= atMs) {"
+  },
+  "opening-without-working-motion": {
+    "file": "packages/web/src/components/editor/cockpit/PlannerCockpit.tsx",
+    "from": "{opening ? <ActivityIndicator size={14} /> : null}",
+    "to": "{null}"
+  },
+  "opening-said-as-unavailable": {
+    "file": "packages/web/src/components/editor/cockpit/PlannerCockpit.tsx",
+    "from": "const opening = useLayoutTimelinePreviewStore((state) => state.isLoading);",
+    "to": "const opening = false;"
+  },
+  "old-caption-words": {
+    "file": "packages/web/src/components/editor/cockpit/PlannerCockpit.tsx",
+    "from": "`Showing the frozen layout for ${shownPhase ?? \"this phase\"}. Nothing here changes your layout.`",
+    "to": "\"Visualizing phase change · frozen room outline + furniture are the plan · motion is not saved\""
+  },
+  "not-here-without-its-second-sentence": {
+    "file": "packages/web/src/components/editor/cockpit/PlannerCockpit.tsx",
+    "from": "`${message ?? \"There is no frozen layout for this time.\"} Nothing is shown in its place.`",
+    "to": "`Layout unavailable · ${message ?? \"No frozen keyframe for this time\"} · no room shell or saved layout shown`"
+  },
+  "panel-button-does-nothing": {
+    "file": "packages/web/src/components/editor/cockpit/PlannerCockpit.tsx",
+    "from": "onClick={() => { exitLayoutTimelinePreview(); }}",
+    "to": "onClick={() => undefined}"
+  },
+  "escape-does-not-leave": {
+    "file": "packages/web/src/components/editor/cockpit/PlannerCockpit.tsx",
+    "from": "useEscapeLayer(\"panel\", { open: true, onEscape: () => { exitLayoutTimelinePreview(); } });",
+    "to": "useEscapeLayer(\"panel\", { open: false, onEscape: () => { exitLayoutTimelinePreview(); } });"
+  },
+  "no-timeline-no-way-out": {
+    "file": "packages/web/src/stores/layout-timeline-preview-store.ts",
+    "from": "else useLayoutTimelinePreviewStore.getState().clear();",
+    "to": "else return;"
+  },
+  "ribbon-read-while-folded": {
+    "file": "packages/web/src/components/editor/cockpit/PlannerCockpit.tsx",
+    "from": "{opened ? <WhenRibbon /> : null}",
+    "to": "<WhenRibbon />"
+  },
+  "unmount-on-close": {
+    "file": "packages/web/src/components/editor/cockpit/PlannerCockpit.tsx",
+    "from": "onToggle={(event) => { if (event.currentTarget.open) setOpened(true); }}",
+    "to": "onToggle={(event) => { setOpened(event.currentTarget.open); }}"
+  }
+}

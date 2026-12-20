@@ -1,0 +1,139 @@
+{
+  "parts": {
+    "1": {
+      "steps": [
+        {
+          "name": "new-cases-on-old-code-timeline-day",
+          "tests": "new-lib.txt",
+          "pkg": "web",
+          "old": {
+            "commit": "c5794143a110bfb3ccee8bed64f68f1dbac53f22",
+            "paths": [
+              "packages/web/src/lib/room-layout-timeline-ui.ts"
+            ]
+          },
+          "expect": "fail"
+        },
+        {
+          "name": "new-cases-on-old-code-phase-link",
+          "tests": "new-dock.txt",
+          "pkg": "web",
+          "old": {
+            "commit": "c5794143a110bfb3ccee8bed64f68f1dbac53f22",
+            "paths": [
+              "packages/web/src/components/editor/cockpit/RoomLayoutTimelineDock.tsx"
+            ]
+          },
+          "expect": "fail"
+        },
+        {
+          "name": "new-cases-on-old-code-stage-and-ribbon",
+          "tests": "new-cockpit.txt",
+          "pkg": "web",
+          "old": {
+            "commit": "c5794143a110bfb3ccee8bed64f68f1dbac53f22",
+            "paths": [
+              "packages/web/src/components/editor/cockpit/PlannerCockpit.tsx"
+            ]
+          },
+          "expect": "fail"
+        },
+        {
+          "name": "new-cases",
+          "tests": "new.txt",
+          "pkg": "web"
+        },
+        {
+          "name": "lint",
+          "dir": "packages/web",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/lib/room-layout-timeline-ui.ts src/lib/__tests__/room-layout-timeline-ui.test.ts src/components/editor/cockpit/RoomLayoutTimelineDock.tsx src/components/editor/cockpit/__tests__/CockpitBottom.test.tsx src/components/editor/cockpit/PlannerCockpit.tsx src/components/editor/cockpit/__tests__/PlannerCockpit.test.tsx src/stores/layout-timeline-preview-store.ts"
+        }
+      ],
+      "faults": {
+        "against": "new.txt",
+        "pkg": "web",
+        "names": [
+          "first-phase-in-its-place",
+          "address-move-keeps-the-old-phase",
+          "day-ends-after-the-day-read",
+          "opening-said-as-unavailable",
+          "escape-does-not-leave"
+        ]
+      }
+    },
+    "2": {
+      "steps": [
+        {
+          "name": "importers",
+          "tests": "importers.txt",
+          "pkg": "web",
+          "workers": 4
+        },
+        {
+          "name": "source-guards",
+          "tests": "guards.txt",
+          "pkg": "web",
+          "workers": 4
+        }
+      ],
+      "faults": {
+        "against": "new.txt",
+        "pkg": "web",
+        "names": [
+          "one-phase-day-opens-the-live-plan",
+          "address-drops-the-missing-phase",
+          "eight-hours-padded-past-the-day",
+          "old-caption-words",
+          "no-timeline-no-way-out"
+        ]
+      }
+    },
+    "3": {
+      "steps": [
+        {
+          "name": "typecheck-web-src",
+          "dir": "packages/web",
+          "run": "node ./node_modules/typescript/bin/tsc --noEmit"
+        },
+        {
+          "name": "typecheck-web-e2e",
+          "dir": "packages/web",
+          "run": "node ./node_modules/typescript/bin/tsc -p e2e --noEmit"
+        }
+      ],
+      "faults": {
+        "against": "new.txt",
+        "pkg": "web",
+        "names": [
+          "live-plan-while-the-link-is-read",
+          "panel-exit-skips-the-timeline",
+          "gap-from-the-last-listed",
+          "not-here-without-its-second-sentence",
+          "ribbon-read-while-folded"
+        ]
+      }
+    },
+    "4": {
+      "steps": [
+        {
+          "name": "under-load",
+          "tests": "new.txt",
+          "pkg": "web",
+          "times": 10,
+          "busy": 3
+        }
+      ],
+      "faults": {
+        "against": "new.txt",
+        "pkg": "web",
+        "names": [
+          "refused-read-works-on",
+          "day-starts-before-the-day-read",
+          "opening-without-working-motion",
+          "panel-button-does-nothing",
+          "unmount-on-close"
+        ]
+      }
+    }
+  }
+}

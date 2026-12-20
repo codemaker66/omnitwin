@@ -127,6 +127,27 @@ function transitionMode(
     : "cross-event-replace";
 }
 
+let exitHandler: (() => void) | null = null;
+
+/**
+ * The room timeline owns how a preview ends: its motion stops and the phase
+ * chosen before it is put back. It registers that way out here while mounted,
+ * so a way out drawn elsewhere (the editing-paused panel, its Escape) ends the
+ * preview exactly as the timeline's own Exit preview does.
+ */
+export function registerLayoutTimelinePreviewExit(handler: () => void): () => void {
+  exitHandler = handler;
+  return () => {
+    if (exitHandler === handler) exitHandler = null;
+  };
+}
+
+/** Ends the preview as the timeline's Exit preview does; with no timeline, clears it. */
+export function exitLayoutTimelinePreview(): void {
+  if (exitHandler !== null) exitHandler();
+  else useLayoutTimelinePreviewStore.getState().clear();
+}
+
 /**
  * Ephemeral, presentation-only timeline state. This store deliberately has no
  * dependency on editor-store or placement-store, so scrubbing cannot enter the

@@ -32,7 +32,10 @@ import { ActivityIndicator } from "../../shared/Activity.js";
 import { useAuthStore } from "../../../stores/auth-store.js";
 import { stepSpring, isSpringSettled, type SpringState } from "../../../lib/springs.js";
 import { useCockpitStore } from "../../../stores/cockpit-store.js";
-import { useLayoutTimelinePreviewStore } from "../../../stores/layout-timeline-preview-store.js";
+import {
+  registerLayoutTimelinePreviewExit,
+  useLayoutTimelinePreviewStore,
+} from "../../../stores/layout-timeline-preview-store.js";
 import type { LayoutTimelinePreviewFrameMetadata } from "../../../stores/layout-timeline-preview-store.js";
 import { useRoomLayoutTimeline } from "../../../hooks/use-room-layout-timeline.js";
 import { useLinkedEvent } from "../../../hooks/use-linked-event.js";
@@ -85,6 +88,14 @@ const FULL_PLAYBACK_MS = 20_000;
 const KEYFRAME_SPRING_MAX_MS = 900;
 export const MAX_MOUNTED_TIMELINE_THUMBNAILS = 7;
 const EMPTY_FRAMES: readonly RoomLayoutTimelineFrame[] = [];
+/** Said on the stage while a preview waits on a range being read. */
+const OPENING_TIMELINE = "Opening the room's timeline…";
+const TIMELINE_NOT_LOADED = "The requested room timeline could not be loaded.";
+
+/** A linked phase the range read does not hold: removed, moved, or another room's. */
+function linkedPhaseNotHereMessage(scope: TimelineScope): string {
+  return `This phase is not in this room's timeline for ${scope === "day" ? "this day" : "this week"}.`;
+}
 
 export function shouldMountTimelineThumbnail(
   index: number,
@@ -631,6 +642,18 @@ export function RoomLayoutTimelineDock({ initiallyCollapsed = false }: { readonl
     return true;
   }, [capturePrePreviewPhase, frames, updatePlayhead]);
 
+  // A link names one phase. When the range read does not hold it, say so and
+  // show nothing: never the live room, and never another phase in its place.
+  const showLinkedPhaseNotHere = useCallback((): void => {
+    capturePrePreviewPhase();
+    useLayoutTimelinePreviewStore.getState().showUnavailable(null, linkedPhaseNotHereMessage(scope));
+    useCockpitStore.getState().selectPhase(null);
+    setActiveIndex(-1);
+    visualFrameIndexRef.current = -1;
+    cursorRef.current = -1;
+    updatePlayhead(displayRange.fromMs);
+  }, [capturePrePreviewPhase, displayRange.fromMs, scope, updatePlayhead]);
+
   const selectFrame = useCallback((targetIndex: number): void => {
     const targetFrame = frames[targetIndex];
     const targetItems = frameItems(targetFrame);
@@ -793,20 +816,24 @@ export function RoomLayoutTimelineDock({ initiallyCollapsed = false }: { readonl
       setPlaying(false);
       scrubTransitionRef.current = null;
     };
+    // A link that names a phase asks for its preview before anything is read.
+    const linkedPhaseId = previewRequestedRef.current ? requestedInitialPhaseIdRef.current : null;
     if (!timelineResponseMatchesSelection) {
       resetMotion();
-      if (prePreviewPhaseRef.current.captured) {
-        if (timeline.status === "error") {
-          useLayoutTimelinePreviewStore.getState().showUnavailable(null, "The requested room timeline could not be loaded.");
+      if (prePreviewPhaseRef.current.captured || linkedPhaseId !== null) {
+        // A read that has ended (failed, or refused for want of a sign-in)
+        // is said; only one still under way shows as opening.
+        if (timeline.status === "error" || timeline.status === "sign-in-required") {
+          useLayoutTimelinePreviewStore.getState().showUnavailable(null, TIMELINE_NOT_LOADED);
         } else {
-          useLayoutTimelinePreviewStore.getState().showPending("Loading the authoritative room timeline…");
+          useLayoutTimelinePreviewStore.getState().showPending(OPENING_TIMELINE);
         }
       } else {
         useLayoutTimelinePreviewStore.getState().clear();
       }
       return;
     }
-    if (!canExpand) {
+    if (!canExpand && linkedPhaseId === null) {
       resetMotion();
       setActiveIndex(0);
       visualFrameIndexRef.current = 0;
@@ -848,11 +875,11 @@ export function RoomLayoutTimelineDock({ initiallyCollapsed = false }: { readonl
       updatePlayhead(frame === undefined ? displayRange.fromMs : Date.parse(frame.startsAt));
       return;
     }
-    const requestedIndex = frames.findIndex((frame) =>
-      frame.phaseId === requestedInitialPhaseIdRef.current,
-    );
-    if (requestedIndex >= 0) {
-      if (!settleFrame(requestedIndex)) showUnavailableFrame(requestedIndex);
+    if (linkedPhaseId !== null) {
+      // The named phase, even alone on its day; never the first in its place.
+      const requestedIndex = frames.findIndex((frame) => frame.phaseId === linkedPhaseId);
+      if (requestedIndex < 0) showLinkedPhaseNotHere();
+      else if (!settleFrame(requestedIndex)) showUnavailableFrame(requestedIndex);
       return;
     }
     const initialIndex = availableIndices[0];
@@ -875,6 +902,7 @@ export function RoomLayoutTimelineDock({ initiallyCollapsed = false }: { readonl
     phaseCount,
     previewContextKey,
     settleFrame,
+    showLinkedPhaseNotHere,
     showUnavailableFrame,
     timeline.status,
     timelineResponseMatchesSelection,
@@ -932,11 +960,17 @@ export function RoomLayoutTimelineDock({ initiallyCollapsed = false }: { readonl
       if (requestedScope !== scope) setScope(requestedScope);
       if (validDate !== anchorDate) setAnchorDate(validDate);
       if (!rangeChanged && requestedPhaseId !== null) {
-        const requestedIndex = frames.findIndex((frame) =>
-          frame.phaseId === requestedPhaseId,
-        );
-        if (requestedIndex >= 0 && !settleFrame(requestedIndex)) {
-          showUnavailableFrame(requestedIndex);
+        if (timelineResponseMatchesSelection) {
+          // The phase now named, or word that this range does not hold it:
+          // the phase shown before is never left standing under the new link.
+          const requestedIndex = frames.findIndex((frame) =>
+            frame.phaseId === requestedPhaseId,
+          );
+          if (requestedIndex < 0) showLinkedPhaseNotHere();
+          else if (!settleFrame(requestedIndex)) showUnavailableFrame(requestedIndex);
+        } else {
+          // Still being read: the engagement picks the phase up once it is.
+          initialEngageKeyRef.current = null;
         }
       }
       return;
@@ -967,9 +1001,12 @@ export function RoomLayoutTimelineDock({ initiallyCollapsed = false }: { readonl
     // render cannot erase that phase with the render's stale `inactive`
     // snapshot (which would make reload fall back to the first keyframe).
     const currentPreview = useLayoutTimelinePreviewStore.getState();
-    const desiredPhaseId = currentPreview.mode !== "inactive"
-      ? currentPreview.activeFrame?.phaseId ?? null
-      : null;
+    // A linked phase this range does not hold keeps its name in the address,
+    // so the link, opened again, says the same thing.
+    const desiredPhaseId = currentPreview.mode === "inactive"
+      ? null
+      : currentPreview.activeFrame?.phaseId
+        ?? (currentPreview.mode === "unavailable" ? requestedInitialPhaseIdRef.current : null);
     const paramsMatch = current.get("timelineScope") === scope
       && current.get("timelineDate") === anchorDate
       && current.get("timelinePhaseId") === desiredPhaseId;
@@ -996,6 +1033,7 @@ export function RoomLayoutTimelineDock({ initiallyCollapsed = false }: { readonl
     restorePrePreviewPhase,
     setSearchParams,
     settleFrame,
+    showLinkedPhaseNotHere,
     showUnavailableFrame,
     previewMode,
     timeZone,
@@ -1089,7 +1127,7 @@ export function RoomLayoutTimelineDock({ initiallyCollapsed = false }: { readonl
     cancelAnimations();
     requestedInitialPhaseIdRef.current = null;
     if (prePreviewPhaseRef.current.captured) {
-      useLayoutTimelinePreviewStore.getState().showPending("Loading the authoritative room timeline…");
+      useLayoutTimelinePreviewStore.getState().showPending(OPENING_TIMELINE);
     }
     if (!hasExplicitTimelineDateRef.current) {
       if (linkedEventAnchorMs !== null) {
@@ -1111,7 +1149,7 @@ export function RoomLayoutTimelineDock({ initiallyCollapsed = false }: { readonl
     hasExplicitTimelineDateRef.current = true;
     anchorOriginRef.current = "manual";
     if (prePreviewPhaseRef.current.captured) {
-      useLayoutTimelinePreviewStore.getState().showPending("Loading the authoritative room timeline…");
+      useLayoutTimelinePreviewStore.getState().showPending(OPENING_TIMELINE);
     }
     setAnchorDate((current) => shiftTimelineAnchorDate(current, scope, direction));
   }, [cancelAnimations, scope]);
@@ -1125,7 +1163,7 @@ export function RoomLayoutTimelineDock({ initiallyCollapsed = false }: { readonl
     hasExplicitTimelineDateRef.current = false;
     anchorOriginRef.current = "linked";
     if (prePreviewPhaseRef.current.captured) {
-      useLayoutTimelinePreviewStore.getState().showPending("Loading the authoritative room timeline…");
+      useLayoutTimelinePreviewStore.getState().showPending(OPENING_TIMELINE);
     }
     setAnchorDate(timelineScopeAnchorDateAt(linkedEventAnchorMs, scope, timeZone));
   }, [cancelAnimations, linkedEventAnchorMs, scope, timeZone]);
@@ -1139,6 +1177,10 @@ export function RoomLayoutTimelineDock({ initiallyCollapsed = false }: { readonl
     useLayoutTimelinePreviewStore.getState().clear();
     restorePrePreviewPhase();
   }, [cancelAnimations, restorePrePreviewPhase]);
+
+  // The editing-paused panel beside the stage, and its Escape, leave the
+  // preview through this same way out.
+  useEffect(() => registerLayoutTimelinePreviewExit(exitPreview), [exitPreview]);
 
   const toggleCollapsed = (): void => {
     if (!collapsed) {

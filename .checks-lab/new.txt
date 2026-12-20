@@ -1,0 +1,3 @@
+src/lib/__tests__/room-layout-timeline-ui.test.ts
+src/components/editor/cockpit/__tests__/CockpitBottom.test.tsx
+src/components/editor/cockpit/__tests__/PlannerCockpit.test.tsx
