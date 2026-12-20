@@ -30,7 +30,10 @@ jobs:
         uses: actions/checkout@v5
 
       - name: Before anything else, the graphics libraries' first read (one machine in three)
-        run: bash packages/web/e2e/rm-probe/first-read.sh "$RUNNER_TEMP/gfx-list.txt" ${{ matrix.sample % 3 == 1 && 'read' || 'record' }}
+        run: |
+          case $(( ${{ matrix.sample }} % 3 )) in 1) g=read-first;; 2) g=launch-first;; *) g=as-ci;; esac
+          echo "GROUP=$g" >> "$GITHUB_ENV"
+          bash packages/web/e2e/rm-probe/first-read.sh "$RUNNER_TEMP/gfx-list.txt" $([ "$g" = read-first ] && echo read || echo record)
 
       - name: Install pnpm
         uses: pnpm/action-setup@v4.4.0
@@ -72,7 +75,6 @@ jobs:
         working-directory: packages/web
         env:
           E2E_WARM_UP: "1"
-          GROUP: ${{ matrix.sample % 3 == 1 && 'read-first' || (matrix.sample % 3 == 2 && 'launch-first' || 'as-ci') }}
         run: |
           echo "AFTERINSTALL libLLVM mtime $(stat -c %y "$(grep -m1 libLLVM "$RUNNER_TEMP/gfx-list.txt")" 2>/dev/null | cut -c1-19); resident now: $(sudo python3 e2e/rm-probe/resident.py "$RUNNER_TEMP/gfx-list.txt" list 2>&1 | sed 's/^RESIDENT list: //')"
           rc=0
