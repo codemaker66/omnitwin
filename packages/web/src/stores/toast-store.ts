@@ -8,11 +8,20 @@ export interface Toast {
   readonly id: string;
   readonly message: string;
   readonly type: "success" | "error" | "info";
+  /** Stays until it is dismissed: a message the person must act on, such as
+   *  work of theirs that was not saved, never goes by itself. */
+  readonly stays?: true;
+}
+
+/** How a toast behaves. */
+export interface ToastOptions {
+  /** No clock: it stays until it is dismissed. */
+  readonly stay?: boolean;
 }
 
 interface ToastState {
   readonly toasts: readonly Toast[];
-  readonly addToast: (message: string, type: Toast["type"]) => void;
+  readonly addToast: (message: string, type: Toast["type"], options?: ToastOptions) => void;
   readonly removeToast: (id: string) => void;
   /** Stop every toast's clock while somebody is reading: a pointer resting on
    *  the notifications, or the keyboard inside them. */
@@ -30,6 +39,19 @@ let held = false;
 /** Active timers keyed by toast ID. Cleaned up on manual removal or unmount. */
 const activeTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
+/**
+ * Takes every notice away at once, staying ones included, with their clocks.
+ * A person signing out takes their notices with them: one that stays holds
+ * their own work (a deal's name and a figure), and on a shared computer the
+ * next person must never see it (auth-store.ts calls this).
+ */
+export function forgetNotices(): void {
+  for (const timer of activeTimers.values()) clearTimeout(timer);
+  activeTimers.clear();
+  held = false;
+  useToastStore.setState({ toasts: [] });
+}
+
 export const useToastStore = create<ToastState>((set, get) => {
   const startClock = (id: string): void => {
     const timer = setTimeout(() => {
@@ -42,11 +64,13 @@ export const useToastStore = create<ToastState>((set, get) => {
   return {
     toasts: [],
 
-    addToast: (message, type) => {
+    addToast: (message, type, options) => {
       const id = `toast-${String(++toastCounter)}`;
-      set((s) => ({ toasts: [...s.toasts, { id, message, type }] }));
-      // One that arrives while another is being read waits with it.
-      if (!held) startClock(id);
+      const stays = options?.stay === true;
+      set((s) => ({ toasts: [...s.toasts, stays ? { id, message, type, stays } : { id, message, type }] }));
+      // One that arrives while another is being read waits with it; one that
+      // stays has no clock at all.
+      if (!held && !stays) startClock(id);
     },
 
     holdToasts: () => {
@@ -58,7 +82,7 @@ export const useToastStore = create<ToastState>((set, get) => {
     releaseToasts: () => {
       if (!held) return;
       held = false;
-      for (const toast of get().toasts) startClock(toast.id);
+      for (const toast of get().toasts) if (toast.stays !== true) startClock(toast.id);
     },
 
     removeToast: (id) => {
