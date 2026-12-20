@@ -35,6 +35,27 @@ not stand is refused (401 `SIGN_IN_ENDED`) and never read as no token.
 Whoever opens a public preview by its link is not shown the notes on its pieces, only that a piece has one, nor the
 venue's note with a review. Guest counts, names of tables and how they are dressed are shown to all, as today.
 
+A claim secret opens only the public preview it was given for: another plan's secret, or one that is made up, is a
+link. Somebody not signed in learns nothing from a plan they may not open: its answer, its headers and the work the
+server does for it are those of a plan that is not there.
+
+## How it is proven
+
+`packages/api/src/__tests__/plan-load-postgres.test.ts`, on a migrated PostgreSQL, through the whole app:
+
+- Fifteen kinds of reader against sixteen kinds of plan (every review state, a room Studio does not furnish, a plan
+  an account that has gone left behind, deleted plans), each by id and by code. Each answer is held to its exact
+  status, code and fields, to a list of fields that must be absent at any depth, and to what today's routes tell the
+  same caller of the same plan: nobody who can open a plan today is refused it, nobody opens one they cannot, and
+  every value given of a piece is one that today's answers give that caller.
+- A token that has ended, a false one, a header of another kind, and the three refusals of a token that stands, at
+  every plan and at none, by id and by code.
+- The same statements, answer and headers for a plan a stranger may not open as for no plan at all.
+- A save that commits between the load's statements is wholly in the answer or wholly out of it.
+- One allowance of thirty codes a minute over this route and the resolver; a request by id has the general limit.
+- `documentFromRows` over generated rows (`packages/types`), and a planted fault for each rule of access and of what
+  is withheld, each of which the cases catch.
+
 ## Decisions
 
 - 19 December 2026. Having no owner never opens a plan. Only the public-preview flag does.
@@ -46,11 +67,15 @@ venue's note with a review. Guest counts, names of tables and how they are dress
   document, and claiming and sending from Studio are answered as not offered until their own slice.
 - 20 December 2026. A request that asks for a frozen version is refused until one can be opened. It is never answered
   with the plan as it stands.
+- 20 December 2026. The review is a reason only for a reader it holds back, as today's lock does: never the venue's
+  own admin or a platform administrator (the contract's 3.3). Their reason is the room, or that saving is not open.
+- 20 December 2026. A room's outline that is not a polygon of three points or more fails the load. Every writer of an
+  outline holds it to that shape, and drawing a room the venue did not record would be worse than saying so.
 
 ## Open
 
 - Every other route's refusal for too many requests still has no seconds to wait in its body. The contract asks for
-  them everywhere; they are needed when saving opens (T-926).
+  them everywhere; they are needed when saving opens (slice S2), and adding them now would change those routes.
 - The slugs of the rooms are the database's as the seed and the applied migrations have them. They are still to be
   compared with the live venue's rooms, read only, after the deploy.
 - The end check: the deployed route read with three identities, read only.

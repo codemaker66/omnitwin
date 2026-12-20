@@ -78,7 +78,8 @@ const INSTRUCTIONS = "CANARYINSTRUCTIONS two wheelchair users at the top table";
 const CARRIED = "CANARYCARRIED another service's word";
 const UNFIT = `CANARYUNFIT${"x".repeat(80)}`;
 const PICTURE = "data:image/png;base64,CANARYPICTURE";
-const SECRET = "CANARYSECRET-the-secret-of-the-browser-that-made-it";
+/** Each plan's own claim secret, as the browser that made it holds it: no two plans share one. */
+const madeSecret = (): string => `CANARYSECRET-${randomUUID()}`;
 
 interface TestUser {
   readonly id: string; readonly email: string; readonly name: string; readonly role: string;
@@ -109,14 +110,17 @@ const OTHER_ADMIN = user("admin", otherVenueId);
 const PLATFORM = user("client", null, "admin");
 const USERS = [OWNER, STRANGER, DEPARTED, ADMIN, MANAGER, STAFF, HALLKEEPER, SALES, OTHER_STAFF, OTHER_ADMIN, PLATFORM];
 
-interface Caller { readonly user?: TestUser; readonly secret?: string }
+/** A claim secret a caller presents: the plan's own, that of another plan, or any text. */
+type Presented = "its own" | "another plan's" | (string & Record<never, never>);
+interface Caller { readonly user?: TestUser; readonly secret?: Presented }
 
 /** Every kind of reader, in the order of the tables below. */
 const CALLERS = {
-  "its maker": { secret: SECRET },
-  "its maker, signed in": { secret: SECRET, user: STRANGER },
+  "its maker": { secret: "its own" },
+  "its maker, signed in": { secret: "its own", user: STRANGER },
   "a link": {},
-  "a link, with a wrong secret": { secret: "not-the-secret-this-plan-was-given" },
+  "a link, with a made-up secret": { secret: "not-the-secret-this-plan-was-given" },
+  "the maker of another plan": { secret: "another plan's" },
   "somebody signed in": { user: STRANGER },
   "the owner": { user: OWNER },
   "the venue's admin": { user: ADMIN },
@@ -134,10 +138,10 @@ const CALLER_NAMES = Object.keys(CALLERS) as CallerName[];
 /** What a caller is to a plan: a class of reader, 403 (signed in, not theirs) or 404. */
 type Verdict = PlanReader | 403 | 404;
 
-//                         maker    signed in  link    wrong   stranger  owner    admin    manager  staff    hallk.   sales   other   other   platform
-const OPEN_BY_LINK: readonly Verdict[] = ["maker", "maker", "link", "link", "link", "link", "venue", "venue", "venue", "venue", "link", "link", "link", "platform"];
-const OWNED: readonly Verdict[] = [404, 403, 404, 404, 403, "owner", "venue", "venue", "venue", "venue", 403, 403, 403, "platform"];
-const THE_VENUES_OWN: readonly Verdict[] = [404, 403, 404, 404, 403, 403, "venue", "venue", "venue", "venue", 403, 403, 403, "platform"];
+//                         maker    signed in  link    made-up another stranger  owner    admin    manager  staff    hallk.   sales   other   other   platform
+const OPEN_BY_LINK: readonly Verdict[] = ["maker", "maker", "link", "link", "link", "link", "link", "venue", "venue", "venue", "venue", "link", "link", "link", "platform"];
+const OWNED: readonly Verdict[] = [404, 403, 404, 404, 404, 403, "owner", "venue", "venue", "venue", "venue", 403, 403, 403, "platform"];
+const THE_VENUES_OWN: readonly Verdict[] = [404, 403, 404, 404, 404, 403, 403, "venue", "venue", "venue", "venue", 403, 403, 403, "platform"];
 const GONE: readonly Verdict[] = CALLER_NAMES.map(() => 404);
 
 interface PlanKind {
@@ -164,7 +168,11 @@ const PLANS = {
   "a claimed plan, in review": { ...CLAIMED, review: "under_review", held: "in-review" },
   "a claimed plan, approved": { ...CLAIMED, review: "approved", held: "approved" },
   "a claimed plan, archived": { ...CLAIMED, review: "archived", held: "archived" },
+  "a claimed plan, turned down": { ...CLAIMED, review: "rejected", held: null },
+  "a claimed plan, taken back": { ...CLAIMED, review: "withdrawn", held: null },
   "a claimed plan in a room that is not furnished": { ...CLAIMED, review: "draft", held: null, room: "saloon" },
+  // The review comes before the room, for whoever it holds.
+  "a claimed plan, sent, in a room that is not furnished": { ...CLAIMED, review: "submitted", held: "sent", room: "saloon" },
   "a plan a departed account left": { class: "venue", verdicts: THE_VENUES_OWN, owner: "departed", review: "draft", held: null },
   "a deleted public preview": { ...PREVIEW, verdicts: GONE, review: "draft", held: null, deleted: true },
   "a deleted claimed plan": { ...CLAIMED, verdicts: GONE, review: "draft", held: null, deleted: true },
@@ -172,7 +180,35 @@ const PLANS = {
 type PlanName = keyof typeof PLANS;
 const PLAN_NAMES = Object.keys(PLANS) as PlanName[];
 
-interface SeededPlan { readonly id: string; readonly code: string; readonly pieces: readonly PlanRow[]; readonly document: PlanDocumentV1; readonly savedAt: string }
+interface SeededPlan {
+  readonly id: string; readonly code: string; readonly secret: string;
+  readonly pieces: readonly PlanRow[]; readonly document: PlanDocumentV1; readonly savedAt: string;
+}
+
+/** Keys of today's answers, and of the stored rows behind them, that no reader of this route is given, under any
+ *  name and at any depth: the plan's owner, picture and visibility, its event instructions and the venue's review
+ *  note under the stored name, the rows' own bookkeeping, a piece's details as stored and a service's key on them,
+ *  the claim secret and its hash, and the server's own words about what it keeps and what did not fit. */
+const NEVER_ANSWERED = [
+  "userId", "ownerId", "email", "clerkId", "thumbnailUrl", "lightmapUrl", "isPublicPreview", "isTemplate", "visibility",
+  "state", "metadata", "instructions", "accessNotes", "reviewNote", "submittedAt", "approvedAt", "approvedBy",
+  "layoutStyle", "publishedAt", "createdAt", "updatedAt", "deletedAt", "venueId", "spaceId", "shortCode",
+  "configurationId", "coordinateWriteToken", "displayLabel", "eventArchitectCandidateId", "claimSecret", "secretHash",
+  "notesIncluded", "carried", "stored", "unfit",
+] as const;
+
+/** Every key at any depth of a JSON value. */
+function keysIn(value: unknown, into = new Set<string>()): Set<string> {
+  if (Array.isArray(value)) {
+    for (const item of value) keysIn(item, into);
+  } else if (typeof value === "object" && value !== null) {
+    for (const [key, inner] of Object.entries(value)) {
+      into.add(key);
+      keysIn(inner, into);
+    }
+  }
+  return into;
+}
 
 const CODE_ALPHABET = "23456789abcdefghjkmnpqrstuvwxyz";
 /** A code of this run's own, so that no other suite's plan can have it. */
@@ -251,12 +287,13 @@ describe.skipIf(target === undefined)("opening a plan with one read, on the migr
   interface NewPlan {
     readonly rows?: readonly PlanRow[]; readonly ownerId?: string | null; readonly preview?: boolean; readonly name?: string;
     readonly review?: ConfigurationReviewStatus; readonly spaceId?: string; readonly deleted?: boolean; readonly guestCount?: number;
-    readonly code?: string;
+    readonly code?: string; readonly secret?: string;
   }
 
-  async function insertPlan(plan: NewPlan): Promise<{ id: string; code: string; savedAt: string }> {
+  async function insertPlan(plan: NewPlan): Promise<{ id: string; code: string; savedAt: string; secret: string }> {
     const id = randomUUID();
     const code = plan.code ?? nextCode();
+    const secret = plan.secret ?? madeSecret();
     const savedAt = new Date(NOON - 3 * MINUTE_MS);
     await db.insert(schema.configurations).values({
       id, shortCode: code, venueId, spaceId: plan.spaceId ?? hallId, userId: plan.ownerId ?? null, name: plan.name ?? "TEST ONLY plan",
@@ -267,15 +304,20 @@ describe.skipIf(target === undefined)("opening a plan with one read, on the migr
     });
     // A claim takes a plan's secret away. One is kept here for every plan, so
     // that holding it is seen to open nothing but a public preview.
-    await db.insert(schema.configurationClaimSecrets).values({ configurationId: id, secretHash: hashClaimSecret(SECRET) });
+    await db.insert(schema.configurationClaimSecrets).values({ configurationId: id, secretHash: hashClaimSecret(secret) });
     await insertPieces(id, plan.rows ?? []);
-    return { id, code, savedAt: savedAt.toISOString() };
+    return { id, code, savedAt: savedAt.toISOString(), secret };
   }
 
-  function headersFor(caller: Caller): Record<string, string> {
+  /** The secret of a public preview made in another browser, which opens no plan but that one. */
+  let anotherPlansSecret = "";
+
+  function headersFor(caller: Caller, plan?: { readonly secret: string }): Record<string, string> {
+    const secret = caller.secret === "its own" ? plan?.secret : caller.secret === "another plan's" ? anotherPlansSecret : caller.secret;
+    if (caller.secret === "its own" && secret === undefined) throw new Error("Whose secret?");
     return {
       ...(caller.user === undefined ? {} : { authorization: `Bearer ${JSON.stringify(caller.user)}` }),
-      ...(caller.secret === undefined ? {} : { "x-plan-claim-secret": caller.secret }),
+      ...(secret === undefined ? {} : { "x-plan-claim-secret": secret }),
     };
   }
 
@@ -299,18 +341,53 @@ describe.skipIf(target === undefined)("opening a plan with one read, on the migr
   }
 
   /** Everything today's reads tell this caller of this plan: the signed-in one, and the public one with the secret. */
-  async function today(planId: string, caller: Caller): Promise<readonly TodaysRow[]> {
-    const { authorization, ...publicHeaders } = headersFor(caller);
+  async function today(stored: SeededPlan, caller: Caller): Promise<readonly TodaysRow[]> {
+    const { authorization, ...publicHeaders } = headersFor(caller, stored);
     const answers = [
-      ...(authorization === undefined ? [] : [await server.inject({ method: "GET", url: `/configurations/${planId}`, headers: { authorization } })]),
-      await server.inject({ method: "GET", url: `/public/configurations/${planId}`, headers: publicHeaders }),
+      ...(authorization === undefined ? [] : [await server.inject({ method: "GET", url: `/configurations/${stored.id}`, headers: { authorization } })]),
+      await server.inject({ method: "GET", url: `/public/configurations/${stored.id}`, headers: publicHeaders }),
     ];
     return answers.filter((answer) => answer.statusCode === 200).map((answer) => answer.json<{ data: TodaysRow }>().data);
   }
 
+  /** A piece as today's answer gives it, under the names the document gives its fields. */
+  function todaysPiece(object: TodaysRow["objects"][number]): Readonly<Record<string, unknown>> {
+    const details = object.metadata ?? {};
+    return {
+      id: object.id, assetDefinitionId: object.assetDefinitionId,
+      positionX: Number(object.positionX), positionY: Number(object.positionY), positionZ: Number(object.positionZ),
+      rotationX: Number(object.rotationX), rotationY: Number(object.rotationY), rotationZ: Number(object.rotationZ),
+      scale: Number(object.scale), sortOrder: object.sortOrder,
+      groupId: details["groupId"], clothed: details["clothed"], clothStyle: details["clothStyle"], tableSetting: details["tableSetting"],
+      chairStyle: details["chairStyle"], centerpiece: details["centerpiece"], label: details["displayLabel"], notes: details["notes"],
+    };
+  }
+
+  /**
+   * Every value the new answer gives of a piece is one that one of today's answers gives this caller of that piece,
+   * under the same field. A note's mark says only that the piece has a note, which today's answers also say: by the
+   * note itself, or by the same mark.
+   */
+  function noMoreThanToday(document: PlanDocumentV1, told: readonly TodaysRow[], where: string): void {
+    for (const piece of document.room.pieces) {
+      const theirs = told.flatMap((row) => row.objects.filter((object) => object.id === piece.id));
+      expect(theirs.length, `${where}: ${piece.id}`).toBeGreaterThan(0);
+      const hasNote = (object: TodaysRow["objects"][number]): boolean => {
+        const note = object.metadata?.["notes"];
+        return object.metadata?.["noteHeld"] === true || (typeof note === "string" && note !== "");
+      };
+      for (const [field, value] of Object.entries(piece)) {
+        const given = field === "noteHeld"
+          ? theirs.some(hasNote)
+          : theirs.some((object) => JSON.stringify(todaysPiece(object)[field]) === JSON.stringify(value));
+        expect(given, `${where}: ${piece.id} ${field}`).toBe(true);
+      }
+    }
+  }
+
   async function mayWithdrawToday(planId: string, caller: Caller): Promise<boolean> {
-    const { authorization } = headersFor(caller);
-    if (authorization === undefined) return false;
+    if (caller.user === undefined) return false;
+    const authorization = `Bearer ${JSON.stringify(caller.user)}`;
     const response = await server.inject({ method: "GET", url: `/configurations/${planId}/review/available-transitions`, headers: { authorization } });
     return response.statusCode === 200
       && response.json<{ data: { availableTransitions: string[] } }>().data.availableTransitions.includes("withdrawn");
@@ -339,6 +416,8 @@ describe.skipIf(target === undefined)("opening a plan with one read, on the migr
       { id: CHAIR, name: "TEST ONLY chair", category: "chair", widthM: "0.5", depthM: "0.5", heightM: "0.9" },
     ]).onConflictDoNothing();
 
+    // A public preview made in another browser, first, so that its secret is the first one stored.
+    anotherPlansSecret = (await insertPlan({ preview: true })).secret;
     for (const name of PLAN_NAMES) {
       const kind: PlanKind = PLANS[name];
       const made = pieces();
@@ -400,14 +479,16 @@ describe.skipIf(target === undefined)("opening a plan with one read, on the migr
         const caller: Caller = CALLERS[callerName];
         const verdict = kind.verdicts[index] as Verdict;
         const where = `${callerName} at ${name}`;
-        const told = await today(stored.id, caller);
-        const answers = [await open(stored.id, headersFor(caller)), await open(stored.code, headersFor(caller))];
+        const told = await today(stored, caller);
+        const answers = [await open(stored.id, headersFor(caller, stored)), await open(stored.code, headersFor(caller, stored))];
 
         for (const answer of answers) {
           expect(answer.cacheControl, where).toBe("private, no-store");
           if (typeof verdict === "number") {
             expect(answer.status, where).toBe(verdict);
             expect(JSON.parse(answer.body), where).toEqual(verdict === 404 && caller.user === undefined ? SIGNED_OUT_404 : REFUSALS[verdict]);
+            // Nothing of the plan: the refusal's two fields and no other.
+            expect([...keysIn(JSON.parse(answer.body))].sort(), where).toEqual(["code", "error"]);
             // Nobody who can open a plan today is refused it.
             expect(told, where).toEqual([]);
             continue;
@@ -449,9 +530,16 @@ describe.skipIf(target === undefined)("opening a plan with one read, on the migr
           for (const word of [NOTE, LABEL, CENTREPIECE, REVIEW_NOTE]) {
             expect(answer.body.includes(word), `${where}: ${word}`).toBe(todays.includes(word));
           }
-          for (const word of [LONG_NOTE, INSTRUCTIONS, CARRIED, UNFIT, PICTURE, SECRET, hashClaimSecret(SECRET), OWNER.id, OWNER.email, DEPARTED.id]) {
+          const secrets = [stored.secret, hashClaimSecret(stored.secret), anotherPlansSecret, hashClaimSecret(anotherPlansSecret)];
+          for (const word of [LONG_NOTE, INSTRUCTIONS, CARRIED, UNFIT, PICTURE, ...secrets, OWNER.id, OWNER.email, DEPARTED.id]) {
             expect(answer.body.includes(word.slice(0, 40)), `${where}: ${word.slice(0, 40)}`).toBe(false);
           }
+          // The fields that must be absent, by name, at any depth; and from a reader by link, every note.
+          const keys = keysIn(JSON.parse(answer.body));
+          expect(NEVER_ANSWERED.filter((key) => keys.has(key)), where).toEqual([]);
+          expect(keys.has("notes"), `${where}: notes`).toBe(!byLink);
+          // Field by field, nothing of a piece that today's answers do not give this caller.
+          noMoreThanToday(envelope.document, told, where);
           for (const row of told) {
             expect(envelope.plan, where).toMatchObject({
               id: row.id, code: row.shortCode, name: row.name, revision: row.revision, guestCount: row.guestCount, savedAt: row.updatedAt,
@@ -468,17 +556,25 @@ describe.skipIf(target === undefined)("opening a plan with one read, on the migr
       }
     }, 60_000);
 
-    it("says the same of a private plan and of no plan at all to whoever is not signed in", async () => {
-      const unknown = [randomUUID(), nextCode()];
-      for (const ref of unknown) {
-        const answer = await open(ref);
-        expect({ ...answer, body: JSON.parse(answer.body) }).toEqual({ status: 404, body: SIGNED_OUT_404, cacheControl: "private, no-store" });
-        for (const name of ["a claimed plan", "a plan a departed account left", "a deleted public preview"] as const) {
-          expect(await open(plan(name).id, { "x-plan-claim-secret": SECRET })).toEqual(answer);
-          expect(await open(plan(name).code)).toEqual(answer);
+    it("says the same of a private plan and of no plan at all to whoever is not signed in, in every header too", async () => {
+      // What differs from one answer to the next whatever was asked: when, which request, and the count of the
+      // allowance that is left, which every request moves.
+      const VARIES = new Set(["date", "x-request-id", "x-ratelimit-remaining", "x-ratelimit-reset"]);
+      const told = async (ref: string, headers: Record<string, string> = {}): Promise<unknown> => {
+        const response = await server.inject({ method: "GET", url: `/plans/${ref}`, headers, remoteAddress: "203.0.113.20" });
+        const kept = Object.entries(response.headers).filter(([header]) => !VARIES.has(header)).sort(([one], [other]) => one.localeCompare(other));
+        return { status: response.statusCode, body: response.json<unknown>(), headers: kept };
+      };
+      for (const kind of ["id", "code"] as const) {
+        const nothing = await told(kind === "id" ? randomUUID() : nextCode());
+        expect(nothing).toMatchObject({ status: 404, body: SIGNED_OUT_404 });
+        for (const name of ["a claimed plan", "a claimed plan, sent", "a plan a departed account left", "a deleted public preview", "a deleted claimed plan"] as const) {
+          const ref = plan(name)[kind];
+          expect(await told(ref), `${name} by ${kind}`).toEqual(nothing);
+          expect(await told(ref, { "x-plan-claim-secret": plan(name).secret }), `${name} by ${kind}, with its secret`).toEqual(nothing);
         }
         // Somebody signed in is told which it is, as today.
-        const signedIn = await open(ref, headersFor({ user: STRANGER }));
+        const signedIn = await open(kind === "id" ? randomUUID() : nextCode(), headersFor({ user: STRANGER }));
         expect({ ...signedIn, body: JSON.parse(signedIn.body) }).toEqual({ status: 404, body: REFUSALS[404], cacheControl: "private, no-store" });
       }
     });
@@ -510,8 +606,9 @@ describe.skipIf(target === undefined)("opening a plan with one read, on the migr
         ["another venue's admin, whose own plan it is", OTHER_ADMIN, "owner", "sent"],
       ];
       for (const [who, owner, as, viewReason] of cases) {
-        const { id } = await insertPlan({ ownerId: owner.id, review: "submitted" });
-        const { access, review } = envelopeOf(await open(id, headersFor({ user: owner, secret: SECRET })));
+        const made = await insertPlan({ ownerId: owner.id, review: "submitted" });
+        const { id } = made;
+        const { access, review } = envelopeOf(await open(id, headersFor({ user: owner, secret: "its own" }, made)));
         expect({ who, as: access.as, viewReason: access.viewReason, withdraw: access.can.withdraw, note: review.note })
           .toEqual({ who, as, viewReason, withdraw: await mayWithdrawToday(id, { user: owner }), note: REVIEW_NOTE });
       }
@@ -530,7 +627,7 @@ describe.skipIf(target === undefined)("opening a plan with one read, on the migr
         [plan("a public preview").id],
       )).rows;
       const before = await asItWas();
-      for (const caller of CALLER_NAMES) envelopeOf(await open(plan("a public preview").id, headersFor(CALLERS[caller])));
+      for (const caller of CALLER_NAMES) envelopeOf(await open(plan("a public preview").id, headersFor(CALLERS[caller], plan("a public preview"))));
       expect(await asItWas()).toEqual(before);
     });
   });
@@ -575,33 +672,45 @@ describe.skipIf(target === undefined)("opening a plan with one read, on the migr
   describe("a sign-in that is sent", () => {
     const ENDED = { error: "Your sign-in has ended. Sign in again, or open this without signing in.", code: "SIGN_IN_ENDED" };
 
-    it("is never read as no sign-in when it does not stand", async () => {
+    /** Every plan of the tables above and none at all, by id and by code, each from an address of its own so that
+     *  no code allowance runs out, and with the plan's own secret beside the token. */
+    function everyRef(): readonly { readonly where: string; readonly ref: string; readonly from: string; readonly secret: string | null }[] {
+      const plans = PLAN_NAMES.map((name) => ({ name, ...plan(name) }));
+      const none = [{ name: "no plan", id: randomUUID(), code: nextCode(), secret: null }];
+      return [...plans, ...none].flatMap((one, n) => (["id", "code"] as const).map((kind) => ({
+        where: `${one.name} by ${kind}`, ref: one[kind], from: `198.51.100.${String(n + 1)}`, secret: one.secret,
+      })));
+    }
+
+    it("is never read as no sign-in when it does not stand, at any plan or none, by id or by code", async () => {
+      const refs = everyRef();
       for (const authorization of ["Bearer not.a.token", "Bearer ", "Bearer", "Basic dXNlcjpwYXNz", "", "Bearer {\"id\":\"\"}", `Bearer {"id":"${OWNER.id}"}`]) {
-        for (const name of ["a public preview", "a claimed plan"] as const) {
-          const answer = await open(plan(name).id, { authorization });
-          expect({ authorization, ...answer, body: JSON.parse(answer.body) })
-            .toEqual({ authorization, status: 401, body: ENDED, cacheControl: "private, no-store" });
+        for (const { where, ref, from, secret } of refs) {
+          const answer = await open(ref, { authorization, ...(secret === null ? {} : { "x-plan-claim-secret": secret }) }, from);
+          expect({ authorization, where, ...answer, body: JSON.parse(answer.body) })
+            .toEqual({ authorization, where, status: 401, body: ENDED, cacheControl: "private, no-store" });
         }
       }
       // Without the header the same request is a stranger's.
       expect(envelopeOf(await open(plan("a public preview").id)).access.as).toBe("link");
-    });
+    }, 60_000);
 
-    it("keeps today's refusals of a person whose token stands, and says nothing of the plan", async () => {
+    it("keeps today's refusals of a person whose token stands, and says nothing of the plan, at any plan or none", async () => {
       TOKENS.set("no-email", { sub: "user_planloadnoemail" });
       TOKENS.set("unverified", { sub: "user_planloadunverified", email: "unverified@plan-load.invalid" });
       TOKENS.set("no-account", { sub: "user_planloadnobody", email: "nobody@plan-load.invalid", email_verified: true });
+      const refs = everyRef();
       for (const [token, code] of [["no-email", "EMAIL_REQUIRED"], ["unverified", "EMAIL_UNVERIFIED"], ["no-account", "INVITATION_REQUIRED"]] as const) {
         const authorization = `Bearer ${token}`;
         const todays = await server.inject({ method: "GET", url: `/configurations/${plan("a public preview").id}`, headers: { authorization } });
-        for (const name of ["a public preview", "a claimed plan"] as const) {
-          const answer = await open(plan(name).id, { authorization });
-          expect(answer.status, token).toBe(403);
-          expect(JSON.parse(answer.body), token).toMatchObject({ code });
-          expect(answer.body, token).toBe(todays.body);
+        for (const { where, ref, from, secret } of refs) {
+          const answer = await open(ref, { authorization, ...(secret === null ? {} : { "x-plan-claim-secret": secret }) }, from);
+          expect(answer.status, `${token} at ${where}`).toBe(403);
+          expect(JSON.parse(answer.body), `${token} at ${where}`).toMatchObject({ code });
+          expect(answer.body, `${token} at ${where}`).toBe(todays.body);
         }
       }
-    });
+    }, 60_000);
 
     it("is the person it was verified to be", async () => {
       TOKENS.set("the-owner", { sub: `user_${OWNER.id.replaceAll("-", "")}`, email: OWNER.email, email_verified: true });
@@ -729,28 +838,75 @@ describe.skipIf(target === undefined)("opening a plan with one read, on the migr
     });
   });
 
+  interface Watched {
+    readonly alone: FastifyInstance;
+    /** Every statement the route sent, in order, as its text: never its values. */
+    readonly statements: string[];
+    /** Run before each statement is sent; null for none. */
+    before: ((statement: string) => Promise<void>) | null;
+    readonly close: () => Promise<void>;
+  }
+
+  /** The route alone, on one connection of its own, whose statements this suite can see and stand between. */
+  async function watchedRoute(name: string): Promise<Watched> {
+    const { planRoutes } = await import("../routes/plans.js");
+    const loading = new Pool({ connectionString: target, application_name: name, max: 1 });
+    const alone = Fastify();
+    const watched: Watched = {
+      alone, statements: [], before: null,
+      close: async () => {
+        await alone.close();
+        await loading.end();
+      },
+    };
+    loading.on("connect", (client: PoolClient) => {
+      const send = client.query.bind(client) as (...args: unknown[]) => Promise<unknown>;
+      client.query = (async (...args: unknown[]) => {
+        const [first] = args;
+        const statement = typeof first === "string" ? first : (first as { text: string }).text;
+        watched.statements.push(statement);
+        if (watched.before !== null) await watched.before(statement);
+        return send(...args);
+      }) as typeof client.query;
+    });
+    await alone.register(planRoutes, { db: drizzle(loading, { schema }) as never, codeLimit: () => Promise.resolve(), prefix: "/plans" });
+    return watched;
+  }
+
+  describe("what a stranger can learn of a plan they may not open", () => {
+    it("is nothing from the work done: the same statements as for no plan at all, by id and by code", async () => {
+      const watched = await watchedRoute("plan_load_stranger");
+      try {
+        const work = async (ref: string, headers: Record<string, string>): Promise<unknown> => {
+          watched.statements.length = 0;
+          const response = await watched.alone.inject({ method: "GET", url: `/plans/${ref}`, headers });
+          return { status: response.statusCode, body: response.json<unknown>(), statements: [...watched.statements] };
+        };
+        for (const kind of ["id", "code"] as const) {
+          const nothing = await work(kind === "id" ? randomUUID() : nextCode(), {});
+          expect(nothing).toMatchObject({ status: 404, body: SIGNED_OUT_404 });
+          for (const name of ["a claimed plan", "a claimed plan, approved", "a plan a departed account left", "a deleted public preview", "a deleted claimed plan"] as const) {
+            const stored = plan(name);
+            for (const secret of [null, stored.secret, anotherPlansSecret]) {
+              const where = `${name} by ${kind}${secret === null ? "" : ", with a secret"}`;
+              expect(await work(stored[kind], secret === null ? {} : { "x-plan-claim-secret": secret }), where).toEqual(nothing);
+            }
+          }
+        }
+      } finally {
+        await watched.close();
+      }
+    });
+  });
+
   describe("a save that lands in the middle of a load", () => {
     it("is wholly in the answer or wholly out of it", async () => {
-      const { planRoutes } = await import("../routes/plans.js");
       const made = pieces();
-      const { id } = await insertPlan({ rows: made.rows, preview: true });
+      const { id, secret } = await insertPlan({ rows: made.rows, preview: true });
 
       // One connection for the load, whose statements this suite can stand between.
-      const loading = new Pool({ connectionString: target, application_name: "plan_load_interrupted", max: 1 });
-      const statements: string[] = [];
-      let before: ((statement: string) => Promise<void>) | null = null;
-      loading.on("connect", (client: PoolClient) => {
-        const send = client.query.bind(client) as (...args: unknown[]) => Promise<unknown>;
-        client.query = (async (...args: unknown[]) => {
-          const [first] = args;
-          const statement = typeof first === "string" ? first : (first as { text: string }).text;
-          statements.push(statement);
-          if (before !== null) await before(statement);
-          return send(...args);
-        }) as typeof client.query;
-      });
-      const alone = Fastify();
-      await alone.register(planRoutes, { db: drizzle(loading, { schema }) as never, codeLimit: () => Promise.resolve(), prefix: "/plans" });
+      const watched = await watchedRoute("plan_load_interrupted");
+      const { alone, statements } = watched;
 
       /** What today's save does: the revision moves and every piece is written, in one transaction. */
       const save = async (x: string): Promise<void> => {
@@ -765,7 +921,7 @@ describe.skipIf(target === undefined)("opening a plan with one read, on the migr
         }
       };
       const picture = async (): Promise<unknown> => {
-        const response = await alone.inject({ method: "GET", url: `/plans/${id}`, headers: { "x-plan-claim-secret": SECRET } });
+        const response = await alone.inject({ method: "GET", url: `/plans/${id}`, headers: { "x-plan-claim-secret": secret } });
         expect(response.statusCode, response.body.slice(0, 300)).toBe(200);
         const { plan: opened, review, document } = PlanLoadResponseSchema.parse(response.json()).data;
         return { revision: opened.revision, name: opened.name, note: review.note, at: [...new Set(document.room.pieces.map((piece) => piece.positionX))] };
@@ -783,13 +939,13 @@ describe.skipIf(target === undefined)("opening a plan with one read, on the migr
         for (let interrupted = 1; interrupted < reads.length; interrupted += 1) {
           let seen = 0;
           const x = `${String(interrupted + 1)}.000`;
-          before = async (statement) => {
+          watched.before = async (statement) => {
             if (!/^\s*select/iu.test(statement)) return;
             if (seen === interrupted) await save(x);
             seen += 1;
           };
           const during = await picture();
-          before = null;
+          watched.before = null;
           expect(seen, `before read ${String(interrupted + 1)}`).toBe(reads.length);
           const was = `${String(interrupted)}.000`;
           expect(during, `before read ${String(interrupted + 1)}`).toEqual({ revision, name: `saved at ${was}`, note: `saved at ${was}`, at: [interrupted] });
@@ -797,22 +953,21 @@ describe.skipIf(target === undefined)("opening a plan with one read, on the migr
           expect(await picture()).toEqual({ revision, name: `saved at ${x}`, note: `saved at ${x}`, at: [interrupted + 1] });
         }
       } finally {
-        await alone.close();
-        await loading.end();
+        await watched.close();
       }
     }, 30_000);
   });
 
   describe("what is written down of a load", () => {
     it("is neither the plan's id nor its code nor its secret, and of a value that does not fit only its field", async () => {
-      const { id, code } = plan("a public preview");
+      const { id, code, secret } = plan("a public preview");
       lines.length = 0;
-      envelopeOf(await open(id, { "x-plan-claim-secret": SECRET }));
+      envelopeOf(await open(id, { "x-plan-claim-secret": secret }));
       envelopeOf(await open(code));
       const written = lines.join("");
       expect(lines.length).toBeGreaterThan(0);
       expect(written).toContain("/plans/:token");
-      for (const word of [id, code, SECRET, "CANARY"]) expect(written.includes(word), word).toBe(false);
+      for (const word of [id, code, secret, "CANARY"]) expect(written.includes(word), word).toBe(false);
 
       const warning = { event: "plan.values_do_not_fit", fields: ["displayLabel", "notes"], count: 2 };
       const warned = (): Record<string, unknown>[] => lines.map((line) => JSON.parse(line) as Record<string, unknown>).filter((line) => line["event"] === warning.event);

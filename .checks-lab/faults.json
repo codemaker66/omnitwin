@@ -243,5 +243,85 @@
   "file": "packages/types/src/plan-table-service.ts",
   "from": "const TABLE_SERVICE_COUNT = 64;",
   "to": "const TABLE_SERVICE_COUNT = 65;"
+ },
+ "the-owner-comes-first": {
+  "file": "packages/api/src/services/plan-load.ts",
+  "from": "  if (canManageVenue({ role: user.role, venueId: user.venueId, platformRole: \"none\" }, plan.venue.id)) return \"venue\";\n",
+  "to": "  if (plan.ownerId !== null && user.id === plan.ownerId) return \"owner\";\n  if (canManageVenue({ role: user.role, venueId: user.venueId, platformRole: \"none\" }, plan.venue.id)) return \"venue\";\n"
+ },
+ "the-platform-comes-first": {
+  "file": "packages/api/src/services/plan-load.ts",
+  "from": "  if (canManageVenue({ role: user.role, venueId: user.venueId, platformRole: \"none\" }, plan.venue.id)) return \"venue\";\n",
+  "to": "  if (isPlatformAdmin(user)) return \"platform\";\n  if (canManageVenue({ role: user.role, venueId: user.venueId, platformRole: \"none\" }, plan.venue.id)) return \"venue\";\n"
+ },
+ "the-venues-own-is-owned": {
+  "file": "packages/api/src/services/plan-load.ts",
+  "from": "return plan.ownerId === null ? \"venue\" : \"owned\";",
+  "to": "return \"owned\";"
+ },
+ "a-secret-of-any-plan-is-the-makers": {
+  "file": "packages/api/src/services/plan-load.ts",
+  "from": "    .where(eq(configurationClaimSecrets.configurationId, planId))\n",
+  "to": ""
+ },
+ "a-private-plan-reads-its-secret": {
+  "file": "packages/api/src/services/plan-load.ts",
+  "from": "  if (!plan.isPublicPreview) return null;\n  return await madeThisPlan(tx, plan.id, caller.claimSecret) ? \"maker\" : \"link\";\n",
+  "to": "  const made = await madeThisPlan(tx, plan.id, caller.claimSecret);\n  if (!plan.isPublicPreview) return null;\n  return made ? \"maker\" : \"link\";\n"
+ },
+ "a-private-plan-takes-longer-to-refuse": {
+  "file": "packages/api/src/services/plan-load.ts",
+  "from": "rows: reader === null ? [] : await readPieces(tx, plan.id)",
+  "to": "rows: await readPieces(tx, plan.id)"
+ },
+ "a-refused-sign-in-is-answered-as-ended": {
+  "file": "packages/api/src/middleware/optional-sign-in.ts",
+  "from": "refusal: signIn.status === 401 ? { ...signIn, body: SIGN_IN_ENDED } : signIn",
+  "to": "refusal: { ...signIn, body: SIGN_IN_ENDED }"
+ },
+ "the-room-comes-before-the-review": {
+  "file": "packages/api/src/services/plan-load.ts",
+  "from": "  if (review !== null) return review;\n",
+  "to": "  if (!studioFurnishes(plan.venue.slug, plan.space.slug)) return \"room-not-furnished\";\n  if (review !== null) return review;\n"
+ },
+ "a-plan-in-review-is-called-sent": {
+  "file": "packages/api/src/services/plan-load.ts",
+  "from": "under_review: \"in-review\",",
+  "to": "under_review: \"sent\","
+ },
+ "a-plan-is-open-to-change": {
+  "file": "packages/api/src/services/plan-load.ts",
+  "from": "mode: \"view\",",
+  "to": "mode: reader === \"venue\" ? \"edit\" : \"view\","
+ },
+ "the-maker-may-claim": {
+  "file": "packages/api/src/services/plan-load.ts",
+  "from": "can: { claim: false,",
+  "to": "can: { claim: reader === \"maker\","
+ },
+ "the-owner-may-send": {
+  "file": "packages/api/src/services/plan-load.ts",
+  "from": "send: null,",
+  "to": "send: reader === \"owner\" ? \"review\" : null,"
+ },
+ "a-link-has-the-general-body-limit": {
+  "file": "packages/api/src/services/plan-load.ts",
+  "from": "bodyBytes: byLink || reader === \"maker\" ?",
+  "to": "bodyBytes: reader === \"maker\" ?"
+ },
+ "the-maker-has-the-general-body-limit": {
+  "file": "packages/api/src/services/plan-load.ts",
+  "from": "bodyBytes: byLink || reader === \"maker\" ?",
+  "to": "bodyBytes: byLink ?"
+ },
+ "a-services-word-is-carried": {
+  "file": "packages/types/src/plan-document.ts",
+  "from": "[\"notes\", \"noteHeld\", \"serviceToken\", \"stackBaseId\", \"stackLevel\"]",
+  "to": "[\"notes\", \"noteHeld\", \"stackBaseId\", \"stackLevel\"]"
+ },
+ "a-stack-base-is-carried": {
+  "file": "packages/types/src/plan-document.ts",
+  "from": "[\"notes\", \"noteHeld\", \"serviceToken\", \"stackBaseId\", \"stackLevel\"]",
+  "to": "[\"notes\", \"noteHeld\", \"serviceToken\", \"stackLevel\"]"
  }
 }
