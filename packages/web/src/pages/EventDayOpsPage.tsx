@@ -214,29 +214,14 @@ async function readAcknowledgedChangeIds(eventId: string): Promise<ReadonlySet<s
  *  next drain; a write that did land before its answer was lost is answered
  *  from its key, and an issue that did from the id this page made for it.
  *  Not a request this page's own schema refuses before it is sent
- *  (api/event-day-ops.ts parses first): a blank title or an over-long detail
- *  is refused the same way however often it is tried. */
+ *  (api/event-day-ops.ts parses first): wording the issue rules do not
+ *  allow, a blank title or an over-long detail is refused the same way
+ *  however often it is tried. */
 function isRetriableError(err: unknown): boolean {
   if (err instanceof ZodError) return false;
   if (!(err instanceof ApiError)) return true;
   if (err.status === 0 || err.status >= 500 || err.status === 408 || err.status === 429) return true;
   return err.status === 409 && err.code === "RETRY";
-}
-
-/** An API that does not yet take staff's own words on the way in refuses them
- *  in an issue's detail or a task's note with the public-wording rule: a 400
- *  naming that field with the rule's own (custom) issue, which no other check
- *  on either field raises. A page that takes them meets one while the web runs
- *  minutes ahead of the API in a release, or after that API step is rolled
- *  back; the row waits for the API that takes them. Only that answer: any
- *  other refusal, of those fields (too long, say) or of another field (an
- *  escalation note keeps the rule), can never change, and the row goes. */
-function refusedStaffWords(err: unknown): boolean {
-  if (!(err instanceof ApiError) || err.status !== 400 || err.code !== "VALIDATION_ERROR") return false;
-  const issues: unknown = err.details;
-  return Array.isArray(issues) && issues.some((issue: unknown) => typeof issue === "object" && issue !== null
-    && "code" in issue && issue.code === "custom"
-    && "path" in issue && Array.isArray(issue.path) && (issue.path[0] === "detail" || issue.path[0] === "note"));
 }
 
 /** Whether a queued change keeps its row after this failure: always, unless
@@ -252,11 +237,10 @@ function refusedStaffWords(err: unknown): boolean {
  *  filter say, is no answer of the server's. Nor is this page's own schema refusing the row before it
  *  is sent (a ZodError): the row may have been written by another version of
  *  the page (both input schemas are strict, so one field more is refused).
- *  Nor is an API from before staff's own words refusing them
- *  (refusedStaffWords). A change pressed live that meets any of these is not
- *  queued; the page says at once that it was not saved. */
+ *  A change pressed live that meets any of these is not queued; the page
+ *  says at once that it was not saved. */
 function keepsQueuedRow(err: unknown, byItsAuthor: boolean): boolean {
-  if (err instanceof ZodError || refusedStaffWords(err)) return true;
+  if (err instanceof ZodError) return true;
   if (isRetriableError(err)) return true;
   if (!(err instanceof ApiError)) return false;
   return err.status === 401 || (err.status === 403 && !(byItsAuthor && err.code === "FORBIDDEN"));
