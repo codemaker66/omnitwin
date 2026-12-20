@@ -593,7 +593,10 @@ describe("DiaryBoardPage", () => {
     await act(async () => { resolveMove?.(); await firstMove; });
   });
 
-  it("holds a booking saved from the drawer until the board has read it again, so reopened at once it says what was saved", async () => {
+  /** The board holds a booking saved from the drawer until a read set out after the saves is in. `startsAfterMs` is
+   *  how long after the board starts a read the case first learns of it: 0 as the board sets it out, more when it
+   *  starts one late. */
+  const holdsASavedBookingUntilTheBoardHasRead = async (startsAfterMs: number): Promise<void> => {
     updateBookingAsSeenMock.mockReset()
       .mockResolvedValueOnce(macleodSavedAs("MacLeod ceilidh"))
       .mockResolvedValueOnce(macleodSavedAs("MacLeod ceilidh and supper"));
@@ -601,7 +604,10 @@ describe("DiaryBoardPage", () => {
     fireEvent.keyDown(await screen.findByRole("button", { name: /^MacLeod wedding — Provisional/u }), { key: "Enter" });
     // The board's reads after each save are slow to land.
     const reads: ((response: CalendarResponse) => void)[] = [];
-    getCalendarMock.mockImplementation(() => new Promise<CalendarResponse>((resolve) => { reads.push(resolve); }));
+    getCalendarMock.mockImplementation(() => new Promise<CalendarResponse>((resolve) => {
+      if (startsAfterMs === 0) reads.push(resolve);
+      else setTimeout(() => { reads.push(resolve); }, startsAfterMs);
+    }));
     fireEvent.change(await screen.findByDisplayValue("MacLeod wedding"), { target: { value: "MacLeod ceilidh" } });
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
     expect(await screen.findByText("Saved MacLeod ceilidh.")).toBeDefined();
@@ -628,6 +634,14 @@ describe("DiaryBoardPage", () => {
       await Promise.resolve();
     });
     await waitFor(() => { expect(screen.queryByRole("button", { name: /^MacLeod reception — Provisional/u })).not.toBeNull(); });
+  };
+
+  it("holds a booking saved from the drawer until the board has read it again, so reopened at once it says what was saved", async () => {
+    await holdsASavedBookingUntilTheBoardHasRead(0);
+  });
+
+  it("holds a booking saved from the drawer until the board has read it again, however late the board starts that read", async () => {
+    await holdsASavedBookingUntilTheBoardHasRead(50);
   });
 
   it("keeps a booking saved from the drawer on the board when the read after the save fails", async () => {
