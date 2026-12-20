@@ -51,8 +51,9 @@ import { compilesHandoffPack } from "../../../lib/role-capabilities.js";
 //    by the compiler's own test (eventGraphBindsConfiguration in the API).
 //  * while the event is still being read, Compile waits for it, for a bounded
 //    time (LINKED_EVENT_READ_WAIT_MS); when the read failed or went unanswered,
-//    the note says the pack will compile without the event and offers to read
-//    it again, so no pack is made without its event unannounced.
+//    the note says, as a status a screen reader hears, that the pack will
+//    compile without the event, and offers to read it again, so no pack is
+//    made without its event unannounced.
 //  * a link taken away since the event was read (the compiler answers
 //    EVENT_CONFIGURATION_BINDING_REQUIRED) sends the panel to read the event
 //    again, and the next press does what the note then says.
@@ -272,8 +273,9 @@ export function OpsLensPanel(): ReactElement {
       </LensPanelSection>
 
       <LensPanelSection label="Handoff pack">
+        {/* A status: Compile comes free as the read fails or its time runs out, and this says why. */}
         {canCompile && linkedEvent.status === "error" && (
-          <div className="lens-panel__note lens-panel__note--warn" data-testid="ops-event-unread">
+          <div className="lens-panel__note lens-panel__note--warn" role="status" data-testid="ops-event-unread">
             <span>{EVENT_UNREAD}</span>
             {linkedEvent.retry !== undefined && (
               <button type="button" className="lens-panel__button" onClick={linkedEvent.retry}>Try again</button>
