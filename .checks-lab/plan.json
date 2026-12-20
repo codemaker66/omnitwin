@@ -76,6 +76,7 @@
     "pkg": "web",
     "names": [
      "offered-to-a-hallkeeper",
+     "check-again-beside-try-again",
      "event-venue-unchecked",
      "not-the-events-name",
      "linked-meanwhile-made-again",
@@ -99,6 +100,7 @@
     "against": "new-start.txt",
     "pkg": "web",
     "names": [
+     "refused-start-offered-again",
      "offered-without-a-room",
      "made-in-another-room",
      "second-press-not-held",

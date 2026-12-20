@@ -93,15 +93,6 @@ const SHARE_STEP_ERRORS: Readonly<Record<ShareStep, string>> = {
   link: "The proposal is marked as sent, but its link could not be made. Make the link from Proposals in your dashboard.",
 };
 
-/** Puts the link's words under the person's selection, for copying by hand when the browser refuses. */
-function selectLinkText(node: HTMLElement | null): void {
-  const selection = window.getSelection();
-  if (node === null || selection === null) return;
-  const range = document.createRange();
-  range.selectNodeContents(node);
-  selection.removeAllRanges();
-  selection.addRange(range);
-}
 
 export function ShareLensPanel(): ReactElement {
   const venueId = useAuthStore((state) => state.user?.venueId ?? null);
@@ -193,7 +184,7 @@ function StaffShareLens(): ReactElement {
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [copyRefused, setCopyRefused] = useState(false);
-  const shareUrlText = useRef<HTMLSpanElement>(null);
+  const shareUrlField = useRef<HTMLInputElement>(null);
   // The capacity line states the venue's published figure, never a computed one.
   const { published, roomName, ask } = usePlannerTruth();
   // A Trades Hall room whose size is withheld (the Reception Room) gets no size
@@ -300,12 +291,18 @@ function StaffShareLens(): ReactElement {
 
   // A refused copy (blocked, or no clipboard outside a secure page) selects
   // the link in its box and says so, never leaving "Copy link" as if it had.
+  // The box is a field because the planner's shell lets nothing else be
+  // selected (user-select: none), so words outside one cannot be copied.
   const handleCopy = (): void => {
     if (lastShareUrl === null) return;
     setCopied(false);
     setCopyRefused(false);
     const refused = (): void => {
-      selectLinkText(shareUrlText.current);
+      const field = shareUrlField.current;
+      if (field !== null) {
+        field.focus();
+        field.select();
+      }
       setCopyRefused(true);
     };
     try {
@@ -422,7 +419,17 @@ function StaffShareLens(): ReactElement {
             {/* Nothing is emailed: the link exists, and staff send it (T-635 N5,
                 item 3; it used to read "Client link — sent"). */}
             <span className="lens-panel__share-result-label">Link ready. Not emailed; copy it into your message.</span>
-            <span className="lens-panel__share-url" data-testid="share-url" ref={shareUrlText}>{lastShareUrl}</span>
+            <input
+              className="lens-panel__input"
+              type="text"
+              readOnly
+              value={lastShareUrl}
+              aria-label="Client link"
+              onFocus={(event) => { event.currentTarget.select(); }}
+              ref={shareUrlField}
+              style={{ minHeight: 44, fontSize: 14, fontWeight: 500 }}
+              data-testid="share-url"
+            />
             <div className="lens-panel__share-buttons">
               <button type="button" className="lens-panel__chip-link" onClick={handleCopy} data-testid="share-copy">
                 {copied ? "Copied" : "Copy link"}

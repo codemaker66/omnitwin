@@ -142,7 +142,6 @@ function clipboard(value: { writeText: (text: string) => Promise<void> } | undef
 afterEach(() => {
   cleanup();
   Reflect.deleteProperty(navigator, "clipboard");
-  window.getSelection()?.removeAllRanges();
 });
 
 describe("the button is offered where the API would make the link", () => {
@@ -209,7 +208,7 @@ describe("what a link made here does", () => {
     answerTheChain();
     render(<ShareLensPanel />);
     fireEvent.click(screen.getByTestId("share-create"));
-    await waitFor(() => { expect(screen.getByTestId("share-url").textContent).toBe(`${window.location.origin}/proposal-share/tok`); });
+    await waitFor(() => { expect(screen.getByTestId<HTMLInputElement>("share-url").value).toBe(`${window.location.origin}/proposal-share/tok`); });
     expect(mocks.createProposal).toHaveBeenCalledTimes(1);
     expect(mocks.createProposal).toHaveBeenCalledWith({ venueId: PLAN_VENUE, title: "Event plan", configurationId: CONFIG_ID });
     expect(mocks.createProposalVersion).toHaveBeenCalledWith("p1", expect.objectContaining({ configurationId: CONFIG_ID }));
@@ -249,9 +248,11 @@ describe("copying the link", () => {
     act(() => { useShareStore.getState().setLastShareUrl("https://venue.test/proposal-share/tok", "p1"); });
     return screen.getByTestId("share-copy");
   }
+  /** What the person has selected, and where the keyboard is: the planner's shell lets only a field be selected. */
   const selected = (): string => {
-    const selection = window.getSelection();
-    return selection === null || selection.rangeCount === 0 ? "" : selection.getRangeAt(0).toString();
+    const field = screen.getByTestId<HTMLInputElement>("share-url");
+    if (document.activeElement !== field) return "";
+    return field.value.slice(field.selectionStart ?? 0, field.selectionEnd ?? 0);
   };
 
   it("selects the link and says so when the browser refuses the copy", async () => {

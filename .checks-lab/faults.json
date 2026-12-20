@@ -41,13 +41,23 @@
  },
  "refused-copy-not-selected": {
   "file": "packages/web/src/components/editor/cockpit/ShareLensPanel.tsx",
-  "from": "selectLinkText(shareUrlText.current);",
-  "to": "selectLinkText(null);"
+  "from": "        field.focus();\n        field.select();\n",
+  "to": ""
  },
  "offered-to-a-hallkeeper": {
   "file": "packages/web/src/components/editor/EventLinkedPlannerBootstrap.tsx",
   "from": "|| hasRole(EVENT_WRITE_ROLES, auth.user.role));",
   "to": "|| auth.user.role !== \"\");"
+ },
+ "refused-start-offered-again": {
+  "file": "packages/web/src/components/editor/EventLinkedPlannerBootstrap.tsx",
+  "from": "const startOffered = offersStart && stoppedWhy !== \"refused\";",
+  "to": "const startOffered = offersStart;"
+ },
+ "check-again-beside-try-again": {
+  "file": "packages/web/src/components/editor/EventLinkedPlannerBootstrap.tsx",
+  "from": "{(!startOffered || stoppedWhy === null) && <button",
+  "to": "{<button"
  },
  "offered-without-a-room": {
   "file": "packages/web/src/components/editor/EventLinkedPlannerBootstrap.tsx",
