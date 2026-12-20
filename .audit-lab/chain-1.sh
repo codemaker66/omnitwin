@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
-# One Diary board test file run thirty times on its own, then the web suite's second half once, as CI splits it. Exits 0 when all pass.
+# The whole web suite, first half; the web typecheck; the web package's lint, whole; and the web tests that walk
+# the source tree. Every step exits 0.
 set -u
 . .audit-lab/lib.sh
-mkdir -p "$LAB_OUT/notes"
-F=src/pages/diary/__tests__/DiaryBoardPage.test.tsx
-lab_note "the Diary board's test file, thirty runs one after another; each run's output in notes/diary-run-N.txt"
-lab_step diary-board-thirty-times - packages/web bash -c 'p=0; f=0; for i in $(seq 1 30); do if npx vitest run "$0" > "$LAB_OUT/notes/diary-run-$i.txt" 2>&1; then p=$((p+1)); else f=$((f+1)); echo "run $i failed"; grep -m3 "FAIL\|AssertionError" "$LAB_OUT/notes/diary-run-$i.txt"; fi; done; echo "passed $p, failed $f, of 30" | tee "$LAB_OUT/notes/diary-counts.txt"; [ "$f" -eq 0 ]' "$F"
-lab_note "counts: $(cat "$LAB_OUT/notes/diary-counts.txt" 2>/dev/null)"
-lab_note "the web suite's second half, once, as CI splits it (the half the test failed in)"
-lab_step web-suite-second-half - packages/web npx vitest run --shard=2/2
+lab_step web-suite-first-half - packages/web npx vitest run --shard=1/2
+lab_step web-typecheck - . pnpm --filter @omnitwin/web typecheck
+lab_step web-lint-whole - . pnpm --filter @omnitwin/web lint
+WALK='readdirSync|readdir\(|import\.meta\.glob|globSync|fast-glob|walkSync|listFiles'
+WEB_WALKERS=$(git grep -l -E "$WALK" -- 'packages/web/src' | grep -E '\.test\.tsx?$' | sed 's|^packages/web/||' | tr '\n' ' ')
+lab_note "web tests that walk the source: $(echo $WEB_WALKERS | wc -w) files"
+if [ -n "$WEB_WALKERS" ]; then lab_step web-source-walkers - packages/web npx vitest run $WEB_WALKERS; else lab_note "no web test walks the source"; fi

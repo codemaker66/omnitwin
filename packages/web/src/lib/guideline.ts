@@ -1,7 +1,6 @@
 import type { SpaceDimensions } from "@omnitwin/types";
 import { toRealWorld, GRAND_HALL_RENDER_DIMENSIONS } from "../constants/scale.js";
 import type { Point3 } from "./measurement.js";
-import type { PlannerRoomDimensions, RoomFloor } from "./room-floor.js";
 
 // ---------------------------------------------------------------------------
 // Tape measure guidelines — pure functions
@@ -93,45 +92,10 @@ export function detectWallHit(
 }
 
 /**
- * The stretch of floor a guideline crosses: the room's inside along the line
- * at `fixed` on the other axis, between the walls either side of `near` (the
- * clicked point along the line). Crossings are taken half-open, so a line
- * through a corner counts it once. Null when the line meets no floor.
- */
-function floorSpanAt(floor: RoomFloor, axis: WallAxis, fixed: number, near: number): { readonly from: number; readonly to: number } | null {
-  const crossings: number[] = [];
-  for (const edge of floor.edges) {
-    // Each end's coordinate on the fixed axis, then along the line.
-    const [a, b, alongA, alongB]: readonly [number, number, number, number] = axis === "x"
-      ? [edge.az, edge.bz, edge.ax, edge.bx]
-      : [edge.ax, edge.bx, edge.az, edge.bz];
-    if ((a <= fixed) === (b <= fixed)) continue;
-    crossings.push(alongA + ((fixed - a) * (alongB - alongA)) / (b - a));
-  }
-  crossings.sort((p, q) => p - q);
-  let span: { readonly from: number; readonly to: number } | null = null;
-  let spanGap = Infinity;
-  for (let i = 0; i + 1 < crossings.length; i += 2) {
-    const from = crossings[i];
-    const to = crossings[i + 1];
-    if (from === undefined || to === undefined) continue;
-    const gap = Math.max(from - near, 0, near - to);
-    if (gap < spanGap) {
-      span = { from, to };
-      spanGap = gap;
-    }
-  }
-  return span;
-}
-
-/**
  * Computes a floor guideline from a wall hit.
  *
- * The guideline runs perpendicular to the wall, from the clicked wall to the
- * one opposite, at the Z (or X) coordinate where the user clicked, and reads
- * that distance. In a room that is the rectangle of its size centred on the
- * origin, that is its full width or length; in a shaped room (its floor in the
- * room store, lib/room-floor) it is the walls either side of that line.
+ * The guideline runs perpendicular to the wall, across the full width/length
+ * of the room, at the Z (or X) coordinate where the user clicked.
  *
  * @param roomDims - The active room's render-space dimensions (the planner's
  *   useRoomDimensionsStore), so a line spans the walls actually drawn and reads
@@ -140,25 +104,11 @@ function floorSpanAt(floor: RoomFloor, axis: WallAxis, fixed: number, near: numb
 export function computeGuideline(
   wallHit: WallHit,
   id: number,
-  roomDims: PlannerRoomDimensions = GRAND_HALL_RENDER_DIMENSIONS,
+  roomDims: SpaceDimensions = GRAND_HALL_RENDER_DIMENSIONS,
 ): GuidelineData {
   const { width, length } = roomDims;
   const halfWidth = width / 2;
   const halfLength = length / 2;
-
-  const span = roomDims.floor === undefined
-    ? null
-    : floorSpanAt(roomDims.floor, wallHit.axis, wallHit.wallCoord, wallHit.position);
-  if (span !== null) {
-    const start: Point3 = wallHit.axis === "x"
-      ? [span.from, GUIDELINE_Y, wallHit.wallCoord]
-      : [wallHit.wallCoord, GUIDELINE_Y, span.from];
-    const end: Point3 = wallHit.axis === "x"
-      ? [span.to, GUIDELINE_Y, wallHit.wallCoord]
-      : [wallHit.wallCoord, GUIDELINE_Y, span.to];
-    const realDistance = toRealWorld(span.to - span.from);
-    return { id, axis: wallHit.axis, fixedCoord: wallHit.wallCoord, realDistance, start, end };
-  }
 
   if (wallHit.axis === "x") {
     // Line runs along X from -halfWidth to +halfWidth, at fixed Z = wallCoord

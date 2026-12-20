@@ -11,7 +11,6 @@ import {
   type ReviewedRuntimeProfileId,
   type RuntimePackagePreview,
 } from "@omnitwin/types";
-import { connectionWaitRefusalIn } from "../db/connection-wait.js";
 import type { Database } from "../db/client.js";
 import { assetVersions, runtimePackages } from "../db/schema.js";
 import type { Env } from "../env.js";
@@ -472,7 +471,6 @@ export async function runtimePackagePreviewRoutes(
           .header("vary", "Origin, Authorization")
           .send({ data: preview });
       } catch (error: unknown) {
-        if (connectionWaitRefusalIn(error) !== null) throw error;
         request.log.warn({ err: error }, "exact runtime package preview metadata failed");
         return reply.status(502).send({
           error: "Runtime package preview could not be resolved",
@@ -625,7 +623,6 @@ export async function runtimePackagePreviewRoutes(
         return reply.send(verifiedBytes);
       } catch (error: unknown) {
         if (reply.raw.destroyed || clientDisconnected) return reply;
-        if (connectionWaitRefusalIn(error) !== null) throw error;
         request.log.warn({ err: error }, "authenticated runtime package preview asset failed");
         return reply.status(502).send({
           error: "Runtime preview asset could not be streamed",

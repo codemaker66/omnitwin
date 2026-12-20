@@ -26,6 +26,7 @@ import { MobilePlannerTopBar } from "../components/editor/MobilePlannerTopBar.js
 import { EventLinkedPlannerBootstrap } from "../components/editor/EventLinkedPlannerBootstrap.js";
 import { SubmitForReviewPanel } from "../components/editor/SubmitForReviewPanel.js";
 import { PlannerLeavingNotes } from "../components/editor/PlannerLeavingNotes.js";
+import { PlannerClaimNotice } from "../components/editor/PlannerClaimNotice.js";
 import { EditorBridge } from "../components/editor/EditorBridge.js";
 import { LayoutLiveLayer } from "../components/editor/LayoutLiveLayer.js";
 import { PlannerCockpit } from "../components/editor/cockpit/PlannerCockpit.js";
@@ -913,6 +914,9 @@ export function EditorPage(): React.ReactElement {
       <PlannerBehindCurtain>
         <PlannerChrome />
       </PlannerBehindCurtain>
+      {/* A plan that did not reach the person's account says so, in any chrome. Beside the curtain's inert
+          planner, not in it, so its alert is heard; it waits for the curtain to go (PlannerClaimNotice). */}
+      <PlannerClaimNotice />
       {!hasOuterArrivalHost && <PlannerThreshold />}
     </>
   );

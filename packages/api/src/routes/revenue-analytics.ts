@@ -14,7 +14,6 @@ import {
   type RevenueScenario,
 } from "@omnitwin/types";
 import type { Database } from "../db/client.js";
-import { oneAfterAnother } from "../db/one-after-another.js";
 import {
   bookings,
   comfortConstraints,
@@ -142,10 +141,10 @@ function serializeComfortConstraint(row: ComfortConstraintRow): ComfortConstrain
 }
 
 async function loadRevenueScenarioBundle(
-  db: Pick<Database, "select">,
+  db: Database,
   scenarioRow: RevenueScenarioRow,
 ): Promise<z.infer<typeof RevenueScenarioBundleSchema>> {
-  const [assumptions, constraints] = await oneAfterAnother([
+  const [assumptions, constraints] = await Promise.all([
     db.select().from(pricingAssumptions).where(eq(pricingAssumptions.revenueScenarioId, scenarioRow.id)),
     db.select().from(comfortConstraints).where(eq(comfortConstraints.revenueScenarioId, scenarioRow.id)),
   ]);
@@ -260,16 +259,13 @@ export async function revenueScenarioRoutes(server: FastifyInstance, opts: { db:
         })));
       }
 
-      // The answer, read on the scenario's own connection before it commits.
-      // Read after, it could be refused in a full pool: the scenario stood but
-      // was answered 503, and sending it again made a second scenario.
-      return loadRevenueScenarioBundle(tx, scenario);
+      return scenario;
     });
 
     if (created === null) {
       return reply.status(500).send({ error: "Failed to create revenue scenario", code: "REVENUE_SCENARIO_CREATE_FAILED" });
     }
-    return reply.status(201).send({ data: created });
+    return reply.status(201).send({ data: await loadRevenueScenarioBundle(db, created) });
   });
 }
 
