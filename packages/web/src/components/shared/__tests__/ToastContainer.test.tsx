@@ -64,6 +64,20 @@ describe("ToastContainer", () => {
     expect(long.startsWith(said.slice(0, -1))).toBe(true);
   });
 
+  it("names each notice from its start, not cut at a full stop inside a deal's name, so notices of different deals are told apart", () => {
+    render(<ToastContainer />);
+    act(() => {
+      useToastStore.getState().addToast("Mr. & Mrs. Henderson wedding: the value £15,000 did not save. It is as it was.", "error", { stay: true });
+      useToastStore.getState().addToast("Mr. & Mrs. Lennox dinner: the value £9,500 did not save. It is as it was.", "error", { stay: true });
+      useToastStore.getState().addToast("Mr. & Mrs. Henderson wedding: the value £15,000 was not saved. It was changed elsewhere; open the deal to see what was saved.", "error", { stay: true });
+    });
+    expect(screen.getAllByRole("button", { name: /^Dismiss notification: /u }).map((button) => button.getAttribute("aria-label"))).toEqual([
+      "Dismiss notification: Mr. & Mrs. Henderson wedding: the value £15,000 did not save. It is as it was.",
+      "Dismiss notification: Mr. & Mrs. Lennox dinner: the value £9,500 did not save. It is as it was.",
+      "Dismiss notification: Mr. & Mrs. Henderson wedding: the value £15,000 was not saved. It was changed…",
+    ]);
+  });
+
   it("has its live region on the page before any notification, so the first is announced", () => {
     render(<ToastContainer />);
     const before = region();

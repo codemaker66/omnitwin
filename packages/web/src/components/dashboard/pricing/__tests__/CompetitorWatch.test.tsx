@@ -498,6 +498,33 @@ describe("changing a venue in the set", () => {
     expect(screen.getByLabelText<HTMLTextAreaElement>("Why it is in the set").value).toBe("Large hotel weddings.");
   });
 
+  it("ties each Saved elsewhere hint to the field it speaks of, so the field says it when it is read", async () => {
+    const theirs = competitor({
+      name: "voco Grand Central Hotel", website: "https://www.vocohotels.com", pricePageUrl: null, tier: "secondary",
+      reason: "Hotel weddings for 150 and more.",
+    });
+    mocks.changeCompetitor.mockRejectedValueOnce(new ApiError(409, "This venue was changed elsewhere after it was opened here, so nothing was saved.",
+      "COMPETITOR_CHANGED_SINCE_SEEN", {
+        fields: ["name", "website", "pricePageUrl", "tier", "reason"], changedAt: "2026-10-17T13:32:00.000Z", watch: watch({ competitors: [theirs, ART] }),
+      }));
+    await openChange();
+    fireEvent.change(screen.getByRole("textbox", { name: "Name" }), { target: { value: "Grand Central" } });
+    fireEvent.change(screen.getByLabelText("Their website"), { target: { value: "https://grandcentral.vocohotels.com/hotel" } });
+    fireEvent.change(screen.getByLabelText("The page with their prices, on that website (optional)"), { target: { value: THEIR_PAGE } });
+    fireEvent.click(screen.getByRole("radio", { name: "Secondary" }));
+    fireEvent.change(screen.getByLabelText("Why it is in the set"), { target: { value: "Large hotel weddings." } });
+    fireEvent.click(screen.getByRole("button", { name: "Save the change" }));
+    await screen.findByTestId("competitor-reason-elsewhere");
+
+    const described = (control: HTMLElement): string => (control.getAttribute("aria-describedby") ?? "").split(" ").filter((id) => id !== "")
+      .map((id) => document.getElementById(id)?.textContent ?? "").join(" ");
+    expect(described(screen.getByRole("textbox", { name: "Name" }))).toBe("Saved elsewhere: voco Grand Central Hotel");
+    expect(described(screen.getByLabelText("Their website"))).toBe("Saved elsewhere: https://www.vocohotels.com");
+    expect(described(screen.getByLabelText("The page with their prices, on that website (optional)"))).toBe("Saved elsewhere: left blank");
+    expect(described(screen.getByRole("group", { name: "In the set as" }))).toBe("Saved elsewhere: Secondary");
+    expect(described(screen.getByLabelText("Why it is in the set"))).toBe("Saved elsewhere: Hotel weddings for 150 and more.");
+  });
+
   it("sends nothing when the form is saved as it was opened", async () => {
     await openChange();
     fireEvent.click(screen.getByRole("button", { name: "Save the change" }));

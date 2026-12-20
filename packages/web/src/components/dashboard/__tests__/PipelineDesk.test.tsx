@@ -144,6 +144,12 @@ async function openDeal(name = /^Henderson wedding,/u): Promise<HTMLElement> {
   return panel;
 }
 
+/** What a control says it is described by, as a reader of the page hears it. */
+function describedBy(control: HTMLElement): string {
+  return (control.getAttribute("aria-describedby") ?? "").split(" ").filter((id) => id !== "")
+    .map((id) => document.getElementById(id)?.textContent ?? "").join(" ");
+}
+
 function groupLabels(): string[] {
   return [...document.querySelectorAll(".enq-group")].map((heading) => heading.firstChild?.textContent ?? "");
 }
@@ -911,6 +917,154 @@ describe("a colleague's change to the same deal", () => {
     await act(async () => { leftBehind(new Error("Unavailable")); await Promise.resolve(); });
     await waitFor(() => { expect(useToastStore.getState().toasts).toHaveLength(1); });
     expect(second.getByRole("button", { name: /Saving…/u })).toBeDefined();
+  });
+
+  it("refuses the words a person rewrote when a colleague set only the date since, shows their date, and saves once pressed again", async () => {
+    const theirs = { nextActionDueAt: "2026-10-09T12:00:00.000Z" };
+    // The API's rule for the date: one a colleague set that the person did not see is kept.
+    mocks.updateOpportunity.mockImplementation((_id: string, body: {
+      readonly nextAction?: string; readonly nextActionDueAt?: string | null; readonly seen?: { readonly nextActionDueAt?: string | null };
+    }) => {
+      const saw = body.seen?.nextActionDueAt;
+      return saw !== undefined && saw !== theirs.nextActionDueAt && body.nextActionDueAt !== theirs.nextActionDueAt
+        ? Promise.reject(changedSince(["nextActionDueAt"], theirs))
+        : Promise.resolve(deal({ ...theirs, nextAction: "Send the contract" }));
+    });
+    mocks.getOpportunity.mockResolvedValueOnce(detail()).mockResolvedValue(detail({}, theirs));
+    render(<PipelineDesk />);
+    const panel = within(await openDeal());
+    fireEvent.click(panel.getByRole("button", { name: "Change" }));
+    fireEvent.change(panel.getByLabelText("What is owed next"), { target: { value: "Send the contract" } });
+    fireEvent.click(panel.getByRole("button", { name: "Save the next step" }));
+
+    expect(await panel.findByText("This deal was changed elsewhere at 10:32, so nothing was saved. The saved version is shown beside yours.")).toBeDefined();
+    expect(panel.getByTestId("deal-due-elsewhere").textContent).toBe("Saved elsewhere: 9 Oct 2026");
+    expect((panel.getAllByLabelText("Due on")[0] as HTMLInputElement).value).toBe("2026-10-09");
+    expect(panel.getByDisplayValue("Send the contract")).toBeDefined();
+    expect(panel.queryByTestId("deal-next-elsewhere")).toBeNull();
+
+    fireEvent.click(panel.getByRole("button", { name: "Save the next step" }));
+    await waitFor(() => {
+      expect(mocks.updateOpportunity).toHaveBeenLastCalledWith("opp1", {
+        nextAction: "Send the contract", nextActionDueAt: theirs.nextActionDueAt,
+        seen: { nextAction: "Confirm the date and numbers", nextActionDueAt: theirs.nextActionDueAt },
+      });
+    });
+    await waitFor(() => { expect(panel.queryByLabelText("What is owed next")).toBeNull(); });
+  });
+
+  it("names the words it saw when only the date is changed, so a colleague's new words are never put under it unseen", async () => {
+    mocks.updateOpportunity.mockResolvedValue(deal({ nextActionDueAt: "2026-10-09T12:00:00.000Z" }));
+    render(<PipelineDesk />);
+    const panel = within(await openDeal());
+    fireEvent.click(panel.getByRole("button", { name: "Change" }));
+    fireEvent.change(panel.getAllByLabelText("Due on")[0] as HTMLElement, { target: { value: "2026-10-09" } });
+    fireEvent.click(panel.getByRole("button", { name: "Save the next step" }));
+    await waitFor(() => {
+      expect(mocks.updateOpportunity).toHaveBeenLastCalledWith("opp1", {
+        nextAction: "Confirm the date and numbers", nextActionDueAt: "2026-10-09T12:00:00.000Z",
+        seen: { nextAction: "Confirm the date and numbers", nextActionDueAt: "2026-10-02T12:00:00.000Z" },
+      });
+    });
+  });
+
+  describe("when the person has left the deal and come back", () => {
+    const twoDeals = (): void => {
+      mocks.getPipeline.mockResolvedValue(pipeline({ opportunities: [deal(), deal({ id: "opp2", title: "Merchants dinner" })] }));
+      mocks.getOpportunity.mockImplementation((id: string) => Promise.resolve(id === "opp2" ? detail({}, { id: "opp2", title: "Merchants dinner" }) : detail()));
+    };
+
+    /** Presses Save on a typed value, goes to the other deal and returns to this one: its panel. */
+    async function saveLeaveAndReturn(): Promise<HTMLElement> {
+      const first = within(await openDeal());
+      fireEvent.click(first.getByRole("button", { name: "Change the value" }));
+      fireEvent.change(first.getByLabelText("Estimated value, in pounds"), { target: { value: "15000" } });
+      fireEvent.click(first.getByRole("button", { name: "Save the value" }));
+      fireEvent.click(row(/^Merchants dinner,/u));
+      await screen.findByRole("heading", { level: 2, name: "Merchants dinner" });
+      return openDeal();
+    }
+
+    it("says a save refused meanwhile in a notice holding the figure, not beside a panel that no longer has it", async () => {
+      useToastStore.setState({ toasts: [] });
+      let refuse: (error: unknown) => void = () => undefined;
+      twoDeals();
+      mocks.updateOpportunity.mockReturnValueOnce(new Promise((_resolve, reject) => { refuse = reject; }));
+      render(<PipelineDesk />);
+      const back = within(await saveLeaveAndReturn());
+      await act(async () => {
+        refuse(changedSince(["estimatedValueMinor"], { estimatedValueMinor: 1_900_000 }));
+        await Promise.resolve();
+      });
+      await waitFor(() => {
+        expect(useToastStore.getState().toasts.map((toast) => [toast.message, toast.stays])).toEqual([
+          ["Henderson wedding: the value £15,000 was not saved. It was changed elsewhere; open the deal to see what was saved.", true],
+        ]);
+      });
+      // Nothing on the panel claims a saved version "beside" figures that are gone.
+      expect(back.queryByText(/changed elsewhere at/u)).toBeNull();
+      expect(back.queryByLabelText("Estimated value, in pounds")).toBeNull();
+    });
+
+    it("holds a second Save while the first is still out, and shows the first still saving", async () => {
+      let first: (saved: unknown) => void = () => undefined;
+      twoDeals();
+      mocks.updateOpportunity.mockReturnValueOnce(new Promise((resolve) => { first = resolve; })).mockResolvedValue(deal({ estimatedValueMinor: 2_000_000 }));
+      render(<PipelineDesk />);
+      const back = within(await saveLeaveAndReturn());
+      fireEvent.click(back.getByRole("button", { name: "Change the value" }));
+      fireEvent.change(back.getByLabelText("Estimated value, in pounds"), { target: { value: "20000" } });
+      const form = back.getByLabelText("Estimated value, in pounds").closest("form");
+      if (form === null) throw new Error("No form");
+      fireEvent.submit(form);
+      expect(mocks.updateOpportunity).toHaveBeenCalledTimes(1);
+      expect(back.getByRole("button", { name: /Saving…/u })).toBeDefined();
+
+      await act(async () => { first(deal({ estimatedValueMinor: 1_500_000 })); await Promise.resolve(); });
+      await waitFor(() => { expect(back.queryByRole("button", { name: /Saving…/u })).toBeNull(); });
+    });
+  });
+
+  it("stamps a notice that stays with the person whose save it is", async () => {
+    useToastStore.setState({ toasts: [] });
+    let answerWith: (error: unknown) => void = () => undefined;
+    mocks.getPipeline.mockResolvedValue(pipeline({ opportunities: [deal(), deal({ id: "opp2", title: "Merchants dinner" })] }));
+    mocks.getOpportunity.mockImplementation((id: string) => Promise.resolve(id === "opp2" ? detail({}, { id: "opp2", title: "Merchants dinner" }) : detail()));
+    mocks.updateOpportunity.mockReturnValueOnce(new Promise((_resolve, reject) => { answerWith = reject; }));
+    render(<PipelineDesk />);
+    const panel = within(await openDeal());
+    fireEvent.click(panel.getByRole("button", { name: "Change the value" }));
+    fireEvent.change(panel.getByLabelText("Estimated value, in pounds"), { target: { value: "15000" } });
+    fireEvent.click(panel.getByRole("button", { name: "Save the value" }));
+    fireEvent.click(row(/^Merchants dinner,/u));
+    await screen.findByRole("heading", { level: 2, name: "Merchants dinner" });
+    await act(async () => { answerWith(new Error("Unavailable")); await Promise.resolve(); });
+    await waitFor(() => { expect(useToastStore.getState().toasts.map((toast) => toast.person)).toEqual(["u1"]); });
+  });
+
+  it("ties each Saved elsewhere hint to the field it speaks of, so the field says it when it is read", async () => {
+    const theirValue = { estimatedValueMinor: 1_900_000 };
+    const theirStep = { nextAction: "Call the client back", nextActionDueAt: "2026-10-05T12:00:00.000Z" };
+    mocks.getOpportunity.mockResolvedValueOnce(detail()).mockResolvedValueOnce(detail({}, theirValue)).mockResolvedValue(detail({}, { ...theirValue, ...theirStep }));
+    mocks.updateOpportunity
+      .mockRejectedValueOnce(changedSince(["estimatedValueMinor"], theirValue))
+      .mockRejectedValueOnce(changedSince(["nextAction", "nextActionDueAt"], { ...theirValue, ...theirStep }));
+    render(<PipelineDesk />);
+    const panel = within(await openDeal());
+    fireEvent.click(panel.getByRole("button", { name: "Change the value" }));
+    fireEvent.change(panel.getByLabelText("Estimated value, in pounds"), { target: { value: "15000" } });
+    fireEvent.click(panel.getByRole("button", { name: "Save the value" }));
+    await panel.findByTestId("deal-value-elsewhere");
+    expect(describedBy(panel.getByLabelText("Estimated value, in pounds"))).toBe("Saved elsewhere: £19,000");
+    fireEvent.click(panel.getByRole("button", { name: "Cancel" }));
+
+    fireEvent.click(panel.getByRole("button", { name: "Change" }));
+    fireEvent.change(panel.getByLabelText("What is owed next"), { target: { value: "Send the menus" } });
+    fireEvent.change(panel.getAllByLabelText("Due on")[0] as HTMLElement, { target: { value: "2026-10-09" } });
+    fireEvent.click(panel.getByRole("button", { name: "Save the next step" }));
+    await panel.findByTestId("deal-next-elsewhere");
+    expect(describedBy(panel.getByLabelText("What is owed next"))).toBe("Saved elsewhere: Call the client back");
+    expect(describedBy(panel.getAllByLabelText("Due on")[0] as HTMLElement)).toBe("Saved elsewhere: 5 Oct 2026");
   });
 
   it("sends nothing when the editor is saved as it was opened", async () => {

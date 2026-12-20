@@ -69,6 +69,39 @@ describe("a person's notices leave with them", () => {
     expect(notices()).toEqual([]);
   });
 
+  it("drops a notice that arrives after its person signed out, so the next person who signs in never sees it", () => {
+    // A save was still out when the person signed out; its answer lands now.
+    useAuthStore.getState().setUser(person("u1"));
+    useAuthStore.getState().logout();
+    useToastStore.getState().addToast(NOTICE, "error", { stay: true, person: "u1" });
+    expect(notices()).toEqual([]);
+    useAuthStore.getState().setUser(person("u2", "hallkeeper"));
+    expect(notices()).toEqual([]);
+  });
+
+  it("shows a notice only to the person who raised it", () => {
+    useAuthStore.getState().setUser(person("u1"));
+    useToastStore.getState().addToast(NOTICE, "error", { stay: true, person: "u1" });
+    expect(notices()).toEqual([NOTICE]);
+
+    // Replaced by another person, the first's answer lands.
+    useAuthStore.getState().setUser(person("u2", "hallkeeper"));
+    useToastStore.getState().addToast(NOTICE, "error", { stay: true, person: "u1" });
+    expect(notices()).toEqual([]);
+    // And one raised with nobody signed in is shown to nobody.
+    useAuthStore.getState().logout();
+    useToastStore.getState().addToast(NOTICE, "error", { stay: true, person: null });
+    expect(notices()).toEqual([]);
+  });
+
+  it("shows a notice that arrives after its own person signed out and in again", () => {
+    useAuthStore.getState().setUser(person("u1"));
+    useAuthStore.getState().logout();
+    useAuthStore.getState().setUser(person("u1"));
+    useToastStore.getState().addToast(NOTICE, "error", { stay: true, person: "u1" });
+    expect(notices()).toEqual([NOTICE]);
+  });
+
   it("keeps them while the same person is confirmed again behind the page", () => {
     const signedIn = person("u1");
     useAuthStore.getState().setUser(signedIn);
