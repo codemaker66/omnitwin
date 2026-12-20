@@ -301,15 +301,17 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
   // the server holds (both keep emptyEventInstructions()'s key order), or the
   // client changed the "remember" box so that saving would do something about
   // it, or a day-of contact has something in it but no name yet, which the
-  // draft as sent leaves out, or the last save may be stored and may not.
-  // A click beside the sheet then leaves it open;
+  // draft as sent leaves out. A click beside the sheet then leaves it open;
   // Close, × and Escape ask first (T-881). Every one of them used to discard
   // the edits silently.
   const unsaved = state !== null && serverStateRef.current !== null
     && (JSON.stringify(normalizeForSave(state)) !== JSON.stringify(serverStateRef.current)
       || (memoryChoiceChanged(memory, allergyNote) && configId !== null && memoryStepOnSave(memory, allergyNote, configId) !== "none")
-      || contactWaitsForName(state.dayOfContact)
-      || unanswered !== null);
+      || contactWaitsForName(state.dayOfContact));
+  // What the sheet's own Close, a click beside it and its footer go by: edits not
+  // yet saved, or a save that had no answer and so may not be stored (T-935).
+  // Kept apart from `unsaved`, which keeps its own meaning.
+  const unsavedOrUnknown = unsaved || unanswered !== null;
 
   // What a save of the draft as it stands would still collide over. A field
   // the person has put back, or typed the saved words into, is settled; with
@@ -329,7 +331,7 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
     if (state === null) onClose();
     else if (closing === "asking") firstAnswerRef.current?.focus();
     else if (saving) askToClose("saving");
-    else if (unsaved) askToClose("asking");
+    else if (unsavedOrUnknown) askToClose("asking");
     else onClose();
   };
   // Escape answers the question too: back to the words.
@@ -359,6 +361,13 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
     if (form !== null && part !== null) form.scrollTop += part.getBoundingClientRect().top - form.getBoundingClientRect().top - FORM_PADDING;
     noticeRef.current?.focus();
   }, [conflict, closing, firstCollided]);
+
+  // A press of one of the notice's answers that did not settle it (a failure, or the layout changed again) gives the keyboard
+  // back to the notice where the button, disabled while it worked, let it drop.
+  useEffect(() => {
+    const at = document.activeElement;
+    if (choosing && !saving && (at === null || at === document.body)) noticeRef.current?.focus();
+  }, [choosing, saving]);
 
   // Answered, or settled in the fields: the notice has gone, and the keyboard
   // with it if it was there. It goes to the next thing to press.
@@ -910,7 +919,7 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
         overflowY: "auto",
       }}
       // A close waits for a save, from beside the sheet too: its answer may be a refusal.
-      onClick={() => { if (!unsaved && !saving) onClose(); }}
+      onClick={() => { if (!unsavedOrUnknown && !saving) onClose(); }}
     >
       <div
         ref={dialogRef}
@@ -921,9 +930,12 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
           // The middle scrolls, between a header and a footer that stay in view and cover nothing. In a window too
           // short for that (a phone on its side, or zoomed far in), the sheet keeps its height and scrolls whole.
           // While the notice of a collision stands the footer needs more: most of all on a narrow phone, where its answers are one above
-          // the other, and where a failure is said above it.
+          // the other, and where a failure is said above it. Never past the foot of the window, though, unless it is too short for
+          // the sheet at all: there the saved values, which scroll, give way first.
           display: "flex", flexDirection: "column",
-          maxHeight: choosing ? `max(calc(100dvh - 80px), 420px, calc(${error === null ? "660px" : "740px"} - 40vw))` : "max(calc(100dvh - 80px), 420px)",
+          maxHeight: choosing
+            ? `max(min(calc(100dvh - 40px), calc(${error === null ? "660px" : "740px"} - 40vw)), calc(100dvh - 80px), 420px)`
+            : "max(calc(100dvh - 80px), 420px)",
           background: CARD_BG,
           border: `1px solid ${BORDER}`, borderRadius: 12,
           color: "#ddd", fontFamily: "Inter, ui-sans-serif, system-ui, sans-serif",
@@ -1205,7 +1217,7 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
               <div style={{ fontSize: 11, color: TEXT_SEC }} aria-hidden={closing === "saving" || takenWords !== null}>
                 {closing === "saving"
                   ? CLOSING_ONCE_SAVED
-                  : takenWords ?? (unsaved
+                  : takenWords ?? (unsavedOrUnknown
                     ? "Unsaved changes"
                     : savedAt !== null ? `Saved at ${savedAt.toLocaleTimeString()}` : "No unsaved changes")}
               </div>

@@ -341,8 +341,8 @@
  },
  "unanswered-called-saved": {
   "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
-  "from": "      || unanswered !== null);",
-  "to": ");"
+  "from": "const unsavedOrUnknown = unsaved || unanswered !== null;",
+  "to": "const unsavedOrUnknown = unsaved;"
  },
  "found-stored-not-called-saved": {
   "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
@@ -408,6 +408,11 @@
   "file": "packages/web/src/lib/event-details-conflict.ts",
   "from": "  if (!parsed.success) return null;\n  const saved = parsed.data?.instructions;",
   "to": "  if (!parsed.success) return emptyEventInstructions();\n  const saved = parsed.data?.instructions;"
+ },
+ "keyboard-lost-after-a-failed-answer": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "if (choosing && !saving && (at === null || at === document.body)) noticeRef.current?.focus();",
+  "to": "void at;"
  },
  "keyboard-never-to-save": {
   "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",

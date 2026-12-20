@@ -480,6 +480,21 @@ describe("the keyboard and the closing question while the notice stands (T-935)"
     expect(patchMock).toHaveBeenCalledTimes(1);
   });
 
+  it("gives the keyboard back to the notice when a press of its answer fails, where the button let it drop", async () => {
+    await refused();
+    let fail: () => void = () => undefined;
+    patchMock.mockImplementationOnce(() => new Promise<object>((_resolve, reject) => { fail = () => { reject(new Error("The server is busy. Please try again.")); }; }));
+    press("Replace with mine");
+    // A button disabled while it works lets the keyboard drop, as the browser does.
+    (document.activeElement as HTMLElement | null)?.blur();
+    expect(document.activeElement).toBe(document.body);
+
+    await act(async () => { fail(); await Promise.resolve(); });
+
+    expect((await within(footer()).findByRole("alert")).textContent).toBe("The server is busy. Please try again.");
+    expect(document.activeElement).toBe(queryNotice());
+  });
+
   it("puts the keyboard on Close once the person's own is saved", async () => {
     await refused();
     press("Replace with mine");

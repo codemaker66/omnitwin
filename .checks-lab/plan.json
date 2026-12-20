@@ -185,6 +185,7 @@
      "section-title-wrong",
      "collision-put-on-another-sheet",
      "unreadable-answer-taken-as-empty",
+     "keyboard-lost-after-a-failed-answer",
      "keyboard-never-to-save"
     ]
    }
