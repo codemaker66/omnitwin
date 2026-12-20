@@ -154,19 +154,9 @@
   "from": "leaving === document.activeElement && how.current.keyboardInUse) whenNoKeyIsHeld",
   "to": "leaving === document.activeElement) whenNoKeyIsHeld"
  },
- "held-key-not-waited-for": {
-  "file": "packages/web/src/components/editor/PlacementNotice.tsx",
-  "from": "whenNoKeyIsHeld(how.current.keyHeld, ",
-  "to": "whenNoKeyIsHeld(false, "
- },
- "held-key-never-noted": {
-  "file": "packages/web/src/components/editor/PlacementNotice.tsx",
-  "from": "how.current.keyboardInUse = true; how.current.keyHeld = true; }}",
-  "to": "how.current.keyboardInUse = true; }}"
- },
  "released-key-still-held": {
   "file": "packages/web/src/components/editor/PlacementNotice.tsx",
-  "from": "      onKeyUp={() => { how.current.keyHeld = false; }}\n",
+  "from": "      onKeyUp={() => { how.current.keyHeld = null; }}\n",
   "to": ""
  },
  "held-key-waited-for-without-end": {
@@ -254,14 +244,44 @@
   "from": "  }, [standsWithAKey, id]);",
   "to": "  }, [standsWithAKey]);"
  },
+ "ribbon-not-stood-above": {
+  "file": "packages/web/src/components/editor/PlacementNotice.tsx",
+  "from": ", ...boxes(BOOKING_RIBBON).filter(roomAbove).map((box) => box.top)]",
+  "to": "]"
+ },
+ "top-ribbon-lifted-for": {
+  "file": "packages/web/src/components/editor/PlacementNotice.tsx",
+  "from": ".filter(roomAbove).map((box) => box.top)]",
+  "to": ".map((box) => box.top)]"
+ },
+ "ribbon-with-the-dock-open-not-stood-above": {
+  "file": "packages/web/src/components/editor/PlacementNotice.tsx",
+  "from": "const roomAbove = (box: DOMRect): boolean => box.top - own.height - CLEAR_BY >= ROOM_BEGINS_AT;",
+  "to": "const roomAbove = (box: DOMRect): boolean => box.top > window.innerHeight / 2;"
+ },
+ "held-key-not-waited-for": {
+  "file": "packages/web/src/components/editor/PlacementNotice.tsx",
+  "from": "whenNoKeyIsHeld(how.current.keyHeld, ",
+  "to": "whenNoKeyIsHeld(null, "
+ },
+ "held-key-never-noted": {
+  "file": "packages/web/src/components/editor/PlacementNotice.tsx",
+  "from": "how.current.keyboardInUse = true; how.current.keyHeld = event.key; }}",
+  "to": "how.current.keyboardInUse = true; }}"
+ },
+ "another-key-let-go-ends-the-wait": {
+  "file": "packages/web/src/components/editor/PlacementNotice.tsx",
+  "from": "if (event.key === held) release();",
+  "to": "release();"
+ },
  "key-press-never-noted": {
   "file": "packages/web/src/components/editor/PlacementNotice.tsx",
-  "from": "      onKeyDown={() => { how.current.keyboardInUse = true; how.current.keyHeld = true; }}\n",
+  "from": "      onKeyDown={(event) => { how.current.keyboardInUse = true; how.current.keyHeld = event.key; }}\n",
   "to": ""
  },
  "pointer-press-never-noted": {
   "file": "packages/web/src/components/editor/PlacementNotice.tsx",
-  "from": "      onPointerDown={() => { how.current = { pointerDown: true, keyboardInUse: false, keyHeld: false }; }}\n",
+  "from": "      onPointerDown={() => { how.current = { pointerDown: true, keyboardInUse: false, keyHeld: null }; }}\n",
   "to": ""
  },
  "never-let-go-by-the-keyboard": {
@@ -271,12 +291,12 @@
  },
  "keyboard-leaving-lets-go-over-a-pointer": {
   "file": "packages/web/src/components/editor/PlacementNotice.tsx",
-  "from": "        how.current = { pointerDown: false, keyboardInUse: false, keyHeld: false };\n        settle();\n      }}",
-  "to": "        how.current = { pointerDown: false, keyboardInUse: false, keyHeld: false };\n        usePlacementNoticeStore.getState().release(notice);\n      }}"
+  "from": "        how.current = { pointerDown: false, keyboardInUse: false, keyHeld: null };\n        settle();\n      }}",
+  "to": "        how.current = { pointerDown: false, keyboardInUse: false, keyHeld: null };\n        usePlacementNoticeStore.getState().release(notice);\n      }}"
  },
  "pointer-press-outlives-the-focus": {
   "file": "packages/web/src/components/editor/PlacementNotice.tsx",
-  "from": "        how.current = { pointerDown: false, keyboardInUse: false, keyHeld: false };\n        settle();",
+  "from": "        how.current = { pointerDown: false, keyboardInUse: false, keyHeld: null };\n        settle();",
   "to": "        settle();"
  },
  "panel-not-looked-for": {
@@ -303,16 +323,6 @@
   "file": "packages/web/src/components/editor/PlacementNotice.tsx",
   "from": "      const nearest = worth.sort((one, other) => away(one) - away(other))[0];",
   "to": "      const nearest = worth[worth.length - 1];"
- },
- "ribbon-not-stood-above": {
-  "file": "packages/web/src/components/editor/PlacementNotice.tsx",
-  "from": ", ...boxes(BOOKING_RIBBON).filter((box) => box.top > window.innerHeight / 2).map((box) => box.top)]",
-  "to": "]"
- },
- "top-ribbon-lifted-for": {
-  "file": "packages/web/src/components/editor/PlacementNotice.tsx",
-  "from": ".filter((box) => box.top > window.innerHeight / 2).map((box) => box.top)]",
-  "to": ".map((box) => box.top)]"
  },
  "tools-panel-not-a-panel": {
   "file": "packages/web/src/components/editor/PlacementNotice.tsx",
