@@ -118,6 +118,10 @@ frozen as it hides). Nothing then guesses which stored piece is whose:
   returns the piece lands on that row: never a second one beside it, nor the
   person's older place and note over it. The row stays as it stands, marked as
   put back by them too (below), and every step forgets its part in the piece.
+  So does any step back or forward that returns a piece where one already
+  stands on the screen: under the row it was healed from, under its identity,
+  or under its own id, as the row itself beside one a copy has put there since.
+  No id stands twice on the screen, and no save names a row twice.
 - A removal whose save's answer was lost goes again, however many saves came
   since, where a copy still holds the table under the mark the page knew, or
   with none as before: whoever puts a table back stores it under a new mark
