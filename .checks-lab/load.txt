@@ -1,0 +1,2 @@
+src/components/editor/cockpit/__tests__/guest-count-as-typed.test.tsx
+src/lib/__tests__/planned-guests.test.ts

@@ -1,0 +1,5 @@
+src/lib/__tests__/cockpit-guests-model.test.ts
+src/lib/__tests__/cockpit-evidence-model.test.ts
+src/components/editor/cockpit/__tests__/GuestsLensPanel.test.tsx
+src/lib/__tests__/auto-fill-chair-order.test.ts
+src/components/editor/cockpit/__tests__/AutoFillPrompt.chairs-run-out.test.tsx

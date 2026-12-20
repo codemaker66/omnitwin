@@ -162,7 +162,7 @@ describe("error handling", () => {
 
   it.each([null, [], 42, { error: {}, code: {} }, { error: "  ", code: ["INVALID"] }])("handles malformed failure JSON without coercion: %j", async (body) => {
     fetchMock.mockResolvedValue(jsonResponse(body, 502));
-    await expect(api.get("/test")).rejects.toMatchObject({ status: 502, message: "Request failed (HTTP 502).", code: "UNKNOWN" });
+    await expect(api.get("/test")).rejects.toMatchObject({ status: 502, message: "That did not work (error 502). Try again in a moment.", code: "UNKNOWN" });
   });
 
   it("uses a readable top-level message when a proxy supplies no string error", async () => {
@@ -172,7 +172,7 @@ describe("error handling", () => {
 
   it("reports the HTTP failure when its response body is not JSON", async () => {
     fetchMock.mockResolvedValue({ ok: false, status: 502, json: () => Promise.reject(new SyntaxError("Unexpected '<'")), headers: new Headers() } as Response);
-    await expect(api.get("/test")).rejects.toMatchObject({ status: 502, message: "Request failed (HTTP 502).", code: "UNKNOWN" });
+    await expect(api.get("/test")).rejects.toMatchObject({ status: 502, message: "That did not work (error 502). Try again in a moment.", code: "UNKNOWN" });
   });
 
   it("throws ApiError on 400", async () => {
@@ -207,6 +207,59 @@ describe("error handling", () => {
       expect(apiErr.status).toBe(0);
       expect(apiErr.code).toBe("NETWORK_ERROR");
     }
+  });
+});
+
+// Every desk shows an error's message as it comes, so a failure that brings
+// no words of its own is said in plain words. What code goes by (the status,
+// the code and the details) stays as it was, and the request is kept beside
+// them, out of the sentence.
+describe("a failure in plain words", () => {
+  const CONFIG = "11111111-2222-4333-8444-555555555555";
+  const UNREADABLE = "Something went wrong at our end. Try again in a moment.";
+
+  async function failureOf(call: Promise<unknown>): Promise<InstanceType<typeof ApiError>> {
+    const failure: unknown = await call.then(() => null, (error: unknown) => error);
+    if (!(failure instanceof ApiError)) throw new Error("the call did not fail with an ApiError");
+    return failure;
+  }
+
+  it("says an answer it cannot read in plain words, with the request beside the sentence and the issues as its details", async () => {
+    fetchMock.mockResolvedValue(jsonResponse({ data: { id: "seven" } }));
+    const failure = await failureOf(api.get(`/calendar?venueId=${CONFIG}`, IdSchema));
+    expect(failure.message).toBe(UNREADABLE);
+    expect(failure).toMatchObject({ status: 0, code: "RESPONSE_VALIDATION_ERROR", request: `GET /calendar?venueId=${CONFIG}`, body: undefined });
+    expect(failure.details).toMatchObject([{ code: "invalid_type", path: ["id"] }]);
+  });
+
+  it.each([
+    ["POST", () => api.post(`/public/configurations/${CONFIG}/objects/batch`, {}, true, OkSchema)],
+    ["PUT", () => api.put(`/configurations/${CONFIG}`, {}, OkSchema)],
+    ["PATCH", () => api.patch(`/configurations/${CONFIG}`, {}, OkSchema)],
+    ["DELETE", () => api.delete(`/configurations/${CONFIG}`, OkSchema)],
+  ])("never puts a %s request's address in the sentence a person reads", async (method, call) => {
+    fetchMock.mockResolvedValue(jsonResponse({ data: { ok: "yes" } }));
+    const failure = await failureOf(call());
+    expect(failure.message).toBe(UNREADABLE);
+    expect(failure.message).not.toContain(CONFIG);
+    expect(failure).toMatchObject({ status: 0, code: "RESPONSE_VALIDATION_ERROR" });
+    expect(failure.request?.startsWith(`${method} /`)).toBe(true);
+  });
+
+  it.each([429, 500, 503])("gives the number of a failure that came with no words (%i)", async (status) => {
+    fetchMock.mockResolvedValue(jsonResponse({ code: "LIMITED", details: { id: 7 } }, status));
+    expect(await failureOf(api.get("/test"))).toMatchObject({
+      message: `That did not work (error ${String(status)}). Try again in a moment.`, status, code: "LIMITED", details: { id: 7 }, request: undefined,
+    });
+  });
+
+  it.each([
+    [429, "Too many requests - please slow down."],
+    [500, "Internal server error."],
+    [409, "Layout changed on the server. Reload before saving again."],
+  ])("leaves the API's own sentence as it came (%i)", async (status, error) => {
+    fetchMock.mockResolvedValue(jsonResponse({ error, code: "TOLD" }, status));
+    expect(await failureOf(api.get("/test"))).toMatchObject({ message: error, status, code: "TOLD" });
   });
 });
 

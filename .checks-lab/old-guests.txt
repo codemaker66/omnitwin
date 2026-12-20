@@ -1,0 +1,2 @@
+src/components/editor/cockpit/__tests__/guest-count-as-typed.test.tsx
+src/components/editor/cockpit/__tests__/AutoFillFlow.test.tsx

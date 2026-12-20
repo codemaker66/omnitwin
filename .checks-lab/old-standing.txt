@@ -1,0 +1,3 @@
+src/lib/__tests__/cockpit-guests-model.test.ts
+src/lib/__tests__/cockpit-evidence-model.test.ts
+src/components/editor/cockpit/__tests__/GuestsLensPanel.test.tsx

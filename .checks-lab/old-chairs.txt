@@ -1,0 +1,2 @@
+src/lib/__tests__/auto-fill-chair-order.test.ts
+src/components/editor/cockpit/__tests__/AutoFillPrompt.chairs-run-out.test.tsx

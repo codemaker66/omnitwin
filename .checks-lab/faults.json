@@ -1,0 +1,127 @@
+{
+ "guests-lens-cuts-to-the-simulation": {
+  "file": "packages/web/src/components/editor/cockpit/GuestsLensPanel.tsx",
+  "from": "setPlannedGuestCount(Math.max(1, Math.min(MAX_PLANNED_GUESTS, parsed)));",
+  "to": "setPlannedGuestCount(Math.max(1, Math.min(500, parsed)));"
+ },
+ "flow-lens-cuts-to-the-simulation": {
+  "file": "packages/web/src/components/editor/cockpit/FlowLensPanel.tsx",
+  "from": "setPlannedGuestCount(Math.max(1, Math.min(MAX_PLANNED_GUESTS, parsed)));",
+  "to": "setPlannedGuestCount(Math.max(1, Math.min(500, parsed)));"
+ },
+ "event-sheet-cuts-to-the-simulation": {
+  "file": "packages/web/src/components/planner-hud/HudSheets.tsx",
+  "from": "Math.min(MAX_PLANNED_GUESTS, Math.max(1, Math.round(next)))",
+  "to": "Math.min(500, Math.max(1, Math.round(next)))"
+ },
+ "fill-refuses-above-the-simulation": {
+  "file": "packages/web/src/components/editor/cockpit/AutoFillPrompt.tsx",
+  "from": "return value >= 1 && value <= MAX_PLANNED_GUESTS ? value : null;",
+  "to": "return value >= 1 && value <= 500 ? value : null;"
+ },
+ "planner-limit-is-the-simulations": {
+  "file": "packages/web/src/lib/planned-guests.ts",
+  "from": "export const MAX_PLANNED_GUESTS = GUEST_ENQUIRY_LIMITS.guestCount;",
+  "to": "export const MAX_PLANNED_GUESTS = 500;"
+ },
+ "planner-limit-one-short-of-the-enquirys": {
+  "file": "packages/web/src/lib/planned-guests.ts",
+  "from": "export const MAX_PLANNED_GUESTS = GUEST_ENQUIRY_LIMITS.guestCount;",
+  "to": "export const MAX_PLANNED_GUESTS = GUEST_ENQUIRY_LIMITS.guestCount - 1;"
+ },
+ "simulation-loses-its-own-limit": {
+  "file": "packages/web/src/lib/guest-flow-layout-input.ts",
+  "from": "return Math.max(1, Math.min(MAX_GUEST_FLOW_AGENTS, Math.round(value)));",
+  "to": "return Math.max(1, Math.round(value));"
+ },
+ "standing-read-as-seated": {
+  "file": "packages/web/src/lib/cockpit-guests-model.ts",
+  "from": "const standing = layoutStyle === \"cocktail\";",
+  "to": "const standing = false;"
+ },
+ "standing-still-gets-a-balance": {
+  "file": "packages/web/src/lib/cockpit-guests-model.ts",
+  "from": "const seatBalance = guestCount !== null && !standing ? seatsProvided - guestCount : null;",
+  "to": "const seatBalance = guestCount !== null ? seatsProvided - guestCount : null;"
+ },
+ "standing-shows-seat-balance": {
+  "file": "packages/web/src/components/editor/cockpit/GuestsLensPanel.tsx",
+  "from": "{model.seatStatus !== \"standing\" && <LensPanelMetric",
+  "to": "{<LensPanelMetric"
+ },
+ "chairs-out-blamed-on-the-room": {
+  "file": "packages/web/src/lib/auto-fill.ts",
+  "from": "const room = plan.style === \"theatre\" && plan.chairsRanOut",
+  "to": "const room = false"
+ },
+ "chairs-out-gives-a-stock-figure": {
+  "file": "packages/web/src/lib/auto-fill.ts",
+  "from": "? \"The hall's own chairs run out before every guest has a seat\"",
+  "to": "? `The hall's own ${String(plan.chairs)} chairs run out before every guest has a seat`"
+ },
+ "no-row-blamed-on-the-room": {
+  "file": "packages/web/src/lib/auto-fill.ts",
+  "from": "return style === \"theatre\" && planAutoFill(",
+  "to": "return false && planAutoFill("
+ },
+ "no-row-blamed-on-the-chairs-always": {
+  "file": "packages/web/src/lib/auto-fill.ts",
+  "from": "planAutoFill(style, guests, roomWidthM, roomLengthM, rowChairSlug, { ...options, chairSupply: unlimited }) !== null",
+  "to": "true"
+ },
+ "unreadable-answer-names-the-request": {
+  "file": "packages/web/src/api/client.ts",
+  "from": "        UNREADABLE_ANSWER,\n",
+  "to": "        `${UNREADABLE_ANSWER} ${opts.method} ${opts.path}`,\n"
+ },
+ "bare-status-loses-its-number": {
+  "file": "packages/web/src/api/client.ts",
+  "from": "?? `That did not work (error ${String(status)}). Try again in a moment.`;",
+  "to": "?? \"That did not work. Try again in a moment.\";"
+ },
+ "unreadable-answer-loses-its-issues": {
+  "file": "packages/web/src/api/client.ts",
+  "from": "        result.error.issues,\n",
+  "to": "        undefined,\n"
+ },
+ "unreadable-answer-loses-its-request": {
+  "file": "packages/web/src/api/client.ts",
+  "from": "        `${opts.method} ${opts.path}`,\n",
+  "to": "        undefined,\n"
+ },
+ "unreadable-answer-loses-its-code": {
+  "file": "packages/web/src/api/client.ts",
+  "from": "        \"RESPONSE_VALIDATION_ERROR\",\n",
+  "to": "        \"UNKNOWN\",\n"
+ },
+ "free-text-taken-as-a-room": {
+  "file": "packages/web/src/pages/fresh/enquiry-room.ts",
+  "from": "return room !== null && isPublishedRoomSlug(room) ? room : null;",
+  "to": "return room !== null && room !== \"\" ? (room as PublishedRoomSlug) : null;"
+ },
+ "plan-token-in-the-address": {
+  "file": "packages/web/src/pages/PlanViewPage.tsx",
+  "from": "to={enquiryHrefForRoom(view.venueName, view.roomName)}",
+  "to": "to={`/?room=${token}#enquire`}"
+ },
+ "another-venues-room-carried": {
+  "file": "packages/web/src/pages/fresh/enquiry-room.ts",
+  "from": "const room = here\n",
+  "to": "const room = true\n"
+ },
+ "room-not-filed": {
+  "file": "packages/web/src/pages/fresh/FreshEnquiry.tsx",
+  "from": "        roomSlug: planRoom ?? undefined,\n",
+  "to": ""
+ },
+ "room-not-named-in-the-letter": {
+  "file": "packages/web/src/pages/fresh/enquiry-fit.ts",
+  "from": "draft.planRoom !== undefined && draft.planRoom !== null\n",
+  "to": "false\n"
+ },
+ "plan-page-loses-its-private-head": {
+  "file": "packages/web/src/pages/PlanViewPage.tsx",
+  "from": "  usePrivatePageHead(state.phase",
+  "to": "  ((_title: string): void => undefined)(state.phase"
+ }
+}

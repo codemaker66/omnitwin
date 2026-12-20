@@ -1,0 +1,163 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "words-on-old-code",
+     "tests": "old-words.txt",
+     "pkg": "web",
+     "old": {
+      "commit": "64547b5df34212b61b0bbe6150545bacd3a0dc50",
+      "paths": [
+       "packages/web/src/api/client.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "guest-figure-on-old-code",
+     "tests": "old-guests.txt",
+     "pkg": "web",
+     "old": {
+      "commit": "64547b5df34212b61b0bbe6150545bacd3a0dc50",
+      "paths": [
+       "packages/web/src/components/editor/cockpit/GuestsLensPanel.tsx",
+       "packages/web/src/components/editor/cockpit/FlowLensPanel.tsx",
+       "packages/web/src/components/planner-hud/HudSheets.tsx",
+       "packages/web/src/components/editor/cockpit/AutoFillPrompt.tsx"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "standing-on-old-code",
+     "tests": "old-standing.txt",
+     "pkg": "web",
+     "old": {
+      "commit": "64547b5df34212b61b0bbe6150545bacd3a0dc50",
+      "paths": [
+       "packages/web/src/lib/cockpit-guests-model.ts",
+       "packages/web/src/components/editor/cockpit/GuestsLensPanel.tsx"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "chairs-on-old-code",
+     "tests": "old-chairs.txt",
+     "pkg": "web",
+     "old": {
+      "commit": "64547b5df34212b61b0bbe6150545bacd3a0dc50",
+      "paths": [
+       "packages/web/src/lib/auto-fill.ts",
+       "packages/web/src/components/editor/cockpit/AutoFillPrompt.tsx"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "room-on-old-code",
+     "tests": "old-room.txt",
+     "pkg": "web",
+     "old": {
+      "commit": "64547b5df34212b61b0bbe6150545bacd3a0dc50",
+      "paths": [
+       "packages/web/src/pages/PlanViewPage.tsx",
+       "packages/web/src/pages/fresh/FreshEnquiry.tsx",
+       "packages/web/src/pages/fresh/enquiry-fit.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "new-cases",
+     "tests": "new.txt",
+     "pkg": "web"
+    },
+    {
+     "name": "lint",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/api/client.ts src/components/editor/cockpit/AutoFillPrompt.tsx src/components/editor/cockpit/FlowLensPanel.tsx src/components/editor/cockpit/GuestsLensPanel.tsx src/components/planner-hud/HudSheets.tsx src/lib/auto-fill.ts src/lib/cockpit-guests-model.ts src/lib/planned-guests.ts src/pages/PlanViewPage.tsx src/pages/fresh/FreshEnquiry.tsx src/pages/fresh/enquiry-fit.ts src/pages/fresh/enquiry-room.ts src/__tests__/api-client.test.ts src/components/editor/cockpit/__tests__/AutoFillFlow.test.tsx src/components/editor/cockpit/__tests__/AutoFillPrompt.chairs-run-out.test.tsx src/components/editor/cockpit/__tests__/GuestsLensPanel.test.tsx src/components/editor/cockpit/__tests__/guest-count-as-typed.test.tsx src/lib/__tests__/auto-fill-chair-order.test.ts src/lib/__tests__/cockpit-evidence-model.test.ts src/lib/__tests__/cockpit-guests-model.test.ts src/lib/__tests__/planned-guests.test.ts src/pages/__tests__/PlanViewPage.test.tsx src/pages/fresh/__tests__/FreshEnquiry.test.tsx src/pages/fresh/__tests__/enquiry-fit.test.ts src/pages/fresh/__tests__/enquiry-room.test.ts"
+    }
+   ],
+   "faults": {
+    "against": "words.txt",
+    "pkg": "web",
+    "names": [
+     "unreadable-answer-names-the-request",
+     "bare-status-loses-its-number",
+     "unreadable-answer-loses-its-issues",
+     "unreadable-answer-loses-its-request",
+     "unreadable-answer-loses-its-code",
+     "free-text-taken-as-a-room",
+     "plan-token-in-the-address",
+     "another-venues-room-carried",
+     "room-not-filed",
+     "room-not-named-in-the-letter",
+     "plan-page-loses-its-private-head"
+    ]
+   }
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "importers",
+     "tests": "importers.txt",
+     "pkg": "web",
+     "workers": 4
+    }
+   ],
+   "faults": {
+    "against": "seats.txt",
+    "pkg": "web",
+    "names": [
+     "standing-read-as-seated",
+     "standing-still-gets-a-balance",
+     "standing-shows-seat-balance",
+     "chairs-out-blamed-on-the-room",
+     "chairs-out-gives-a-stock-figure",
+     "no-row-blamed-on-the-room",
+     "no-row-blamed-on-the-chairs-always"
+    ]
+   }
+  },
+  "3": {
+   "steps": [
+    {
+     "name": "typecheck-src",
+     "dir": "packages/web",
+     "run": "node ./node_modules/typescript/bin/tsc --noEmit -p tsconfig.json"
+    },
+    {
+     "name": "typecheck-e2e",
+     "dir": "packages/web",
+     "run": "node ./node_modules/typescript/bin/tsc --noEmit -p e2e"
+    }
+   ],
+   "faults": {
+    "against": "guests.txt",
+    "pkg": "web",
+    "names": [
+     "guests-lens-cuts-to-the-simulation",
+     "flow-lens-cuts-to-the-simulation",
+     "event-sheet-cuts-to-the-simulation",
+     "fill-refuses-above-the-simulation",
+     "planner-limit-is-the-simulations",
+     "planner-limit-one-short-of-the-enquirys",
+     "simulation-loses-its-own-limit"
+    ]
+   }
+  },
+  "4": {
+   "steps": [
+    {
+     "name": "guest-figure-under-load",
+     "tests": "load.txt",
+     "pkg": "web",
+     "times": 10,
+     "busy": 3
+    }
+   ]
+  }
+ }
+}

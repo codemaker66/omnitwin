@@ -3,7 +3,7 @@ import { GRAND_HALL_RENDER_DIMENSIONS, toRealWorld } from "../../constants/scale
 import { getCatalogueItemBySlug, type CatalogueItem } from "../catalogue.js";
 import { GRAND_HALL_DOOR_CLEAR_SPACES, doorKeepOuts } from "../door-clear-spaces.js";
 import { GRAND_HALL_CHAIR_ORDER, isPlannerChair, plannerChairOrder } from "../furniture-defaults.js";
-import { autoFillBasis, planAutoFill, planTheatreFill, plannerChairSupply, type TheatreFillPlan } from "../auto-fill.js";
+import { autoFillBasis, nothingToLayLine, planAutoFill, planTheatreFill, plannerChairSupply, roomAtSpacingLine, type ChairSupply, type TheatreFillPlan } from "../auto-fill.js";
 
 // ---------------------------------------------------------------------------
 // The Grand Hall's chairs past one kind's stock (Blake, 28 Oct 2026, verbatim:
@@ -88,6 +88,37 @@ describe("theatre rows past one kind's stock", () => {
     expect(plan.chairsRanOut).toBe(true);
     expect(plan.meetsTarget).toBe(false);
     expect(autoFillBasis(plan)).toContain("The hall's chairs ran out before the room did.");
+  });
+
+  it("blames the chairs and not the room when they are what stops the rows, and gives no stock figure", () => {
+    const plan = planTheatreFill(turini, 200, widthM, lengthM, { doorSpaces, chairSupply: [{ item: turini, inStore: 40 }] });
+    if (plan === null) throw new Error("no rows were planned");
+    // The room alone would have taken them.
+    expect(plan.roomForSeats).toBeGreaterThan(200);
+    const line = roomAtSpacingLine(plan, null);
+    expect(line).toBe("The hall's own chairs run out before every guest has a seat.");
+    expect(roomAtSpacingLine(plan, { figure: 250, format: "theatre", source: "Published guide" }))
+      .toBe("The hall's own chairs run out before every guest has a seat; the venue publishes 250 for theatre.");
+  });
+
+  it("still blames the room where the room is what stops them", () => {
+    const plan = planTheatreFill(turini, 400, widthM, lengthM, { doorSpaces });
+    if (plan === null) throw new Error("no rows were planned");
+    expect(plan.chairsRanOut).toBe(false);
+    expect(roomAtSpacingLine(plan, null)).toMatch(/^Room for \d+ of the 400 guests at this spacing with the doors kept clear\.$/u);
+  });
+
+  it("says why nothing could be laid: too few chairs for one row, or no room for a row", () => {
+    const few: readonly ChairSupply[] = [{ item: turini, inStore: 3 }, { item: checked, inStore: 0 }];
+    const options = { doorSpaces, chairSupply: few };
+    expect(planAutoFill("theatre", 100, widthM, lengthM, "burgess-turini-18-3", options)).toBeNull();
+    expect(nothingToLayLine("theatre", 100, widthM, lengthM, "burgess-turini-18-3", options)).toBe("The hall's own chairs run out before the first row is set.");
+    // A room too small for a row says so, whatever the store holds.
+    for (const chairSupply of [few, [{ item: turini, inStore: null }]]) {
+      expect(planAutoFill("theatre", 100, 2, 2, "burgess-turini-18-3", { chairSupply })).toBeNull();
+      expect(nothingToLayLine("theatre", 100, 2, 2, "burgess-turini-18-3", { chairSupply })).toBe("There is no room for this layout at this spacing.");
+    }
+    expect(nothingToLayLine("dinner-rounds", 100, 2, 2)).toBe("There is no room for this layout at this spacing.");
   });
 
   it("names the rows' chairs in the staff's words, without a count", () => {

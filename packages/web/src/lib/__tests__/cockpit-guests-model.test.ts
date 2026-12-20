@@ -13,6 +13,7 @@ function find(predicate: (item: CatalogueItem) => boolean, label: string): Catal
 }
 const roundTable = (): CatalogueItem => find((c) => c.category === "table" && c.tableShape === "round", "round table");
 const chair = (): CatalogueItem => find((c) => c.category === "chair", "chair");
+const poseur = (): CatalogueItem => find((c) => c.slug.startsWith("poseur-table"), "poseur table");
 
 function place(item: CatalogueItem, n: number): PlacedItem[] {
   return Array.from({ length: n }, (_unused, index) => ({
@@ -58,6 +59,32 @@ describe("buildGuestsCapacityModel — seat sufficiency", () => {
     expect(model.seatBalance).toBe(-40);
     expect(model.seatStatus).toBe("short");
     expect(seatSufficiencyLabel(model)).toMatch(/Short 40 seats for 120 guests/);
+  });
+});
+
+describe("buildGuestsCapacityModel — a standing reception asks for no seats", () => {
+  it("states the reception and its guests, with nothing short and nothing to add", () => {
+    const model = buildGuestsCapacityModel({ ...ROOM, placedItems: place(poseur(), 20), guestCount: 200 });
+    expect(model).toMatchObject({ layoutStyle: "cocktail", publishedFormat: "reception", guestCount: 200, seatsProvided: 0, seatBalance: null, seatStatus: "standing" });
+    expect(seatSufficiencyLabel(model)).toBe("Standing reception for 200 guests, with no seats placed.");
+  });
+
+  it("states it without a guest count too, and counts one guest as one", () => {
+    const uncounted = buildGuestsCapacityModel({ ...ROOM, placedItems: place(poseur(), 4), guestCount: null });
+    expect(uncounted.seatStatus).toBe("standing");
+    expect(seatSufficiencyLabel(uncounted)).toBe("Standing reception, with no seats placed.");
+    expect(seatSufficiencyLabel({ ...uncounted, guestCount: 1 })).toBe("Standing reception for 1 guest, with no seats placed.");
+  });
+
+  it("gives the seats there are as a plain count", () => {
+    const model = buildGuestsCapacityModel({ ...ROOM, placedItems: place(poseur(), 20), guestCount: 200 });
+    expect(seatSufficiencyLabel({ ...model, seatsProvided: 40 })).toBe("Standing reception for 200 guests, with 40 seats placed.");
+  });
+
+  it("still says what a seated dinner is short, with poseur tables in the room as well", () => {
+    const model = buildGuestsCapacityModel({ ...ROOM, placedItems: [...withChairs(40), ...place(poseur(), 4)], guestCount: 50 });
+    expect(model).toMatchObject({ seatStatus: "short", seatBalance: -10 });
+    expect(seatSufficiencyLabel(model)).toBe("Short 10 seats for 50 guests — add seating or reduce the count.");
   });
 });
 
