@@ -152,6 +152,9 @@ try {
         const pb = panel.getBoundingClientRect();
         return {
           words: node.querySelector("span").textContent, panel: box(panel), line: box(node),
+          // What else is drawn over the room, and how the line was put among it: for the next reader of a frame.
+          sides: [...document.querySelectorAll(".reference-left-dock, .reference-inspector-dock, .cockpit-panel, .lens-panel, .cockpit-truth, .reference-view-switch, .reference-handoff-action")].map((one) => { const b = one.getBoundingClientRect(); return `${String(one.className).split(" ")[0]}:${String(Math.round(b.left))},${String(Math.round(b.top))},${String(Math.round(b.width))}x${String(Math.round(b.height))}`; }).filter((one) => !/,0x|x0$/u.test(one)),
+          style: { marginBottom: document.querySelector("[data-testid=placement-notice-region]").style.marginBottom, marginLeft: document.querySelector("[data-testid=placement-notice-region]").style.marginLeft, maxWidth: document.querySelector("[data-testid=placement-notice-region]").style.maxWidth },
           meetsThePanel: pb.width > 0 && lb.left < pb.right - 0.5 && lb.right > pb.left + 0.5 && lb.top < pb.bottom - 0.5 && lb.bottom > pb.top + 0.5,
           wordsOnTop, keyOnTop, insideTheWindow: lb.left >= 0 && lb.top >= 0 && lb.right <= innerWidth && lb.bottom <= innerHeight, window: { w: innerWidth, h: innerHeight },
         };

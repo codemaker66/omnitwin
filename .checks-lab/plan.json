@@ -121,6 +121,9 @@
     "against": "own.txt",
     "workers": 4,
     "names": [
+     "pointer-press-outlives-the-focus",
+     "keyboard-handed-to-redo-first",
+     "phone-keyboard-sought-in-more",
      "phone-keyboard-taken-from-the-desk-list",
      "bar-not-waited-for",
      "not-lifted",
@@ -131,10 +134,7 @@
      "caption-not-stood-clear-of",
      "stands-against-the-foot",
      "left-lifted-after-it-goes",
-     "columns-not-read",
-     "columns-read-outside-its-band",
-     "band-read-before-the-lift",
-     "stands-against-the-columns"
+     "second-line-not-measured"
     ]
    }
   },
@@ -192,11 +192,14 @@
     "against": "own.txt",
     "workers": 4,
     "names": [
-     "second-line-not-measured",
-     "panel-not-a-column",
-     "column-over-the-middle-skipped",
-     "beside-the-panel-not-moved",
-     "beside-the-panel-not-narrowed",
+     "columns-not-read",
+     "columns-read-outside-its-band",
+     "band-read-before-the-lift",
+     "stands-against-the-left-column",
+     "stands-against-the-right-column",
+     "not-moved-to-the-room-there-is",
+     "panel-not-looked-for",
+     "not-moved-beside-the-panel",
      "beside-the-panel-in-the-middle-of-what-is-left",
      "squeezed-in-beside-the-panel-whatever-is-left",
      "panel-over-the-line"
@@ -240,10 +243,10 @@
      "line-stands-for-good-when-its-key-leaves",
      "keyboard-left-on-the-bare-page",
      "keyboard-handed-on-for-a-pointer",
-     "keyboard-never-noted",
-     "pointer-never-noted",
-     "keyboard-handed-to-redo-first",
-     "phone-keyboard-sought-in-more"
+     "key-press-never-noted",
+     "pointer-press-never-noted",
+     "focus-always-taken-for-the-keyboard",
+     "focus-never-taken-for-the-keyboard"
     ]
    }
   },

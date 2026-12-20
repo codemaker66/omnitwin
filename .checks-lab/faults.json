@@ -101,8 +101,8 @@
  },
  "not-held-by-the-keyboard": {
   "file": "packages/web/src/components/editor/PlacementNotice.tsx",
-  "from": "      onFocus={() => { on.current.keyboard = true; settle(); }}\n",
-  "to": ""
+  "from": "      onFocus={() => { on.current.keyboard = true; how.current.keyboardInUse = !how.current.pointerDown; settle(); }}\n",
+  "to": "      onFocus={() => { how.current.keyboardInUse = !how.current.pointerDown; settle(); }}\n"
  },
  "not-held-by-a-pointer": {
   "file": "packages/web/src/components/editor/PlacementNotice.tsx",
@@ -111,8 +111,8 @@
  },
  "never-let-go-by-the-keyboard": {
   "file": "packages/web/src/components/editor/PlacementNotice.tsx",
-  "from": "      onBlur={() => { on.current.keyboard = false; settle(); }}\n",
-  "to": ""
+  "from": "      onBlur={() => { on.current.keyboard = false; how.current = { pointerDown: false, keyboardInUse: false }; settle(); }}\n",
+  "to": "      onBlur={() => { how.current = { pointerDown: false, keyboardInUse: false }; settle(); }}\n"
  },
  "never-let-go-by-a-pointer": {
   "file": "packages/web/src/components/editor/PlacementNotice.tsx",
@@ -126,8 +126,8 @@
  },
  "keyboard-leaving-lets-go-over-a-pointer": {
   "file": "packages/web/src/components/editor/PlacementNotice.tsx",
-  "from": "      onBlur={() => { on.current.keyboard = false; settle(); }}\n",
-  "to": "      onBlur={() => { on.current.keyboard = false; usePlacementNoticeStore.getState().release(notice); }}\n"
+  "from": "      onBlur={() => { on.current.keyboard = false; how.current = { pointerDown: false, keyboardInUse: false }; settle(); }}\n",
+  "to": "      onBlur={() => { on.current.keyboard = false; how.current = { pointerDown: false, keyboardInUse: false }; usePlacementNoticeStore.getState().release(notice); }}\n"
  },
  "does-not-hold": {
   "file": "packages/web/src/stores/placement-notice-store.ts",
@@ -151,23 +151,38 @@
  },
  "keyboard-left-on-the-bare-page": {
   "file": "packages/web/src/components/editor/PlacementNotice.tsx",
-  "from": "if (leaving !== null && leaving === document.activeElement && keyboardLast) handKeyboardOn(() => afterTheReceipt(mobile));",
+  "from": "if (leaving !== null && leaving === document.activeElement && how.current.keyboardInUse) handKeyboardOn(() => afterTheReceipt(mobile));",
   "to": "void leaving;"
  },
  "keyboard-handed-on-for-a-pointer": {
   "file": "packages/web/src/components/editor/PlacementNotice.tsx",
-  "from": "leaving === document.activeElement && keyboardLast) handKeyboardOn",
+  "from": "leaving === document.activeElement && how.current.keyboardInUse) handKeyboardOn",
   "to": "leaving === document.activeElement) handKeyboardOn"
  },
- "keyboard-never-noted": {
+ "key-press-never-noted": {
   "file": "packages/web/src/components/editor/PlacementNotice.tsx",
-  "from": "const noteKey = (): void => { keyboardLast = true; };",
-  "to": "const noteKey = (): void => undefined;"
+  "from": "      onKeyDown={() => { how.current.keyboardInUse = true; }}\n",
+  "to": ""
  },
- "pointer-never-noted": {
+ "pointer-press-never-noted": {
   "file": "packages/web/src/components/editor/PlacementNotice.tsx",
-  "from": "const notePointer = (): void => { keyboardLast = false; };",
-  "to": "const notePointer = (): void => undefined;"
+  "from": "      onPointerDown={() => { how.current = { pointerDown: true, keyboardInUse: false }; }}\n",
+  "to": ""
+ },
+ "focus-always-taken-for-the-keyboard": {
+  "file": "packages/web/src/components/editor/PlacementNotice.tsx",
+  "from": "how.current.keyboardInUse = !how.current.pointerDown; settle(); }}",
+  "to": "how.current.keyboardInUse = true; settle(); }}"
+ },
+ "focus-never-taken-for-the-keyboard": {
+  "file": "packages/web/src/components/editor/PlacementNotice.tsx",
+  "from": "how.current.keyboardInUse = !how.current.pointerDown; settle(); }}",
+  "to": "how.current.keyboardInUse = false; settle(); }}"
+ },
+ "pointer-press-outlives-the-focus": {
+  "file": "packages/web/src/components/editor/PlacementNotice.tsx",
+  "from": "how.current = { pointerDown: false, keyboardInUse: false }; settle(); }}",
+  "to": "settle(); }}"
  },
  "keyboard-handed-to-redo-first": {
   "file": "packages/web/src/components/editor/PlacementNotice.tsx",
@@ -229,59 +244,59 @@
   "from": "      observer?.disconnect();\n      node.style.removeProperty(\"margin-bottom\");\n      node.style.removeProperty(\"margin-left\");\n      node.style.removeProperty(\"max-width\");",
   "to": "      observer?.disconnect();"
  },
- "columns-not-read": {
-  "file": "packages/web/src/components/editor/PlacementNotice.tsx",
-  "from": "        if (width < own.width) node.style.maxWidth = `${String(width)}px`;\n",
-  "to": ""
- },
- "columns-read-outside-its-band": {
-  "file": "packages/web/src/components/editor/PlacementNotice.tsx",
-  "from": "        if (side.bottom <= own.top - lift || side.top >= own.bottom - lift) continue;\n",
-  "to": ""
- },
- "band-read-before-the-lift": {
-  "file": "packages/web/src/components/editor/PlacementNotice.tsx",
-  "from": "        if (side.bottom <= own.top - lift || side.top >= own.bottom - lift) continue;",
-  "to": "        if (side.bottom <= own.top || side.top >= own.bottom) continue;"
- },
- "stands-against-the-columns": {
-  "file": "packages/web/src/components/editor/PlacementNotice.tsx",
-  "from": "        const width = Math.floor(2 * spread);",
-  "to": "        const width = Math.floor(2 * (spread + CLEAR_BY));"
- },
  "second-line-not-measured": {
   "file": "packages/web/src/components/editor/PlacementNotice.tsx",
   "from": "  }, [standsWithAKey, id]);",
   "to": "  }, [standsWithAKey]);"
  },
- "panel-not-a-column": {
+ "columns-not-read": {
   "file": "packages/web/src/components/editor/PlacementNotice.tsx",
-  "from": ", .reference-handoff-action, [data-testid='furniture-panel']\";",
-  "to": ", .reference-handoff-action\";"
- },
- "column-over-the-middle-skipped": {
-  "file": "packages/web/src/components/editor/PlacementNotice.tsx",
-  "from": "        if ((side.left + side.right) / 2 <= middle) from = Math.max(from, side.right + CLEAR_BY);\n        else to = Math.min(to, side.left - CLEAR_BY);",
-  "to": "        if (side.right <= middle) from = Math.max(from, side.right + CLEAR_BY);\n        else if (side.left >= middle) to = Math.min(to, side.left - CLEAR_BY);"
- },
- "beside-the-panel-not-moved": {
-  "file": "packages/web/src/components/editor/PlacementNotice.tsx",
-  "from": "      if (centre !== middle) node.style.marginLeft = `${String(Math.round(centre - middle))}px`;\n",
+  "from": "        if (width < own.width) node.style.maxWidth = `${String(Math.floor(width))}px`;\n",
   "to": ""
  },
- "beside-the-panel-not-narrowed": {
+ "columns-read-outside-its-band": {
   "file": "packages/web/src/components/editor/PlacementNotice.tsx",
-  "from": "      if (width < own.width) node.style.maxWidth = `${String(Math.floor(width))}px`;\n",
+  "from": "        if (!inItsBand(side)) continue;\n",
+  "to": ""
+ },
+ "band-read-before-the-lift": {
+  "file": "packages/web/src/components/editor/PlacementNotice.tsx",
+  "from": "const inItsBand = (box: DOMRect): boolean => box.bottom > own.top - lift && box.top < own.bottom - lift;",
+  "to": "const inItsBand = (box: DOMRect): boolean => box.bottom > own.top && box.top < own.bottom;"
+ },
+ "stands-against-the-left-column": {
+  "file": "packages/web/src/components/editor/PlacementNotice.tsx",
+  "from": "        if (side.right <= middle) from = Math.max(from, side.right + CLEAR_BY);",
+  "to": "        if (side.right <= middle) from = Math.max(from, side.right);"
+ },
+ "stands-against-the-right-column": {
+  "file": "packages/web/src/components/editor/PlacementNotice.tsx",
+  "from": "        else if (side.left >= middle) to = Math.min(to, side.left - CLEAR_BY);",
+  "to": "        else if (side.left >= middle) to = Math.min(to, side.left);"
+ },
+ "not-moved-to-the-room-there-is": {
+  "file": "packages/web/src/components/editor/PlacementNotice.tsx",
+  "from": "Math.min(Math.max(middle, lo + width / 2), hi - width / 2);",
+  "to": "middle;"
+ },
+ "panel-not-looked-for": {
+  "file": "packages/web/src/components/editor/PlacementNotice.tsx",
+  "from": "      if (panelEdges.length === 0) return;",
+  "to": "      return;"
+ },
+ "not-moved-beside-the-panel": {
+  "file": "packages/web/src/components/editor/PlacementNotice.tsx",
+  "from": "      stand(beside, edge);\n",
   "to": ""
  },
  "beside-the-panel-in-the-middle-of-what-is-left": {
   "file": "packages/web/src/components/editor/PlacementNotice.tsx",
-  "from": "      const centre = Math.min(Math.max(middle, from + width / 2), to - width / 2);",
-  "to": "      const centre = (from + to) / 2;"
+  "from": "      stand(beside, edge);\n",
+  "to": "      node.style.marginLeft = `${String(Math.round((beside + edge) / 2 - middle))}px`;\n"
  },
  "squeezed-in-beside-the-panel-whatever-is-left": {
   "file": "packages/web/src/components/editor/PlacementNotice.tsx",
-  "from": "      if (to - from < NARROWEST_STAND) return;\n",
+  "from": "      if (edge - beside < Math.min(own.width, WORTH_MOVING_FOR)) return;\n",
   "to": ""
  },
  "panel-over-the-line": {

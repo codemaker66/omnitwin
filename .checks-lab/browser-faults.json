@@ -49,13 +49,13 @@
  },
  "under-the-side-columns": {
   "file": "packages/web/src/components/editor/PlacementNotice.tsx",
-  "from": "        if (width < own.width) node.style.maxWidth = `${String(width)}px`;\n",
+  "from": "        if (width < own.width) node.style.maxWidth = `${String(Math.floor(width))}px`;\n",
   "to": "",
   "grep": "a table removed on a desk is told of clear of the planner"
  },
  "keyboard-left-on-the-bare-page-in-a-browser": {
   "file": "packages/web/src/components/editor/PlacementNotice.tsx",
-  "from": "if (leaving !== null && leaving === document.activeElement && keyboardLast) handKeyboardOn(() => afterTheReceipt(mobile));",
+  "from": "if (leaving !== null && leaving === document.activeElement && how.current.keyboardInUse) handKeyboardOn(() => afterTheReceipt(mobile));",
   "to": "void leaving;",
   "grep": "a table removed on a desk is told of clear of the planner"
  }
