@@ -169,6 +169,8 @@ describe("what the sheet shows when a save meets a change made since it was open
 
     press("Show all of Special instructions");
     expect(notice.textContent).toContain(long);
+    // The keyboard is on the whole value, its title first, and not on "Show less" at its foot.
+    expect(document.activeElement?.textContent).toBe(`Special instructions${long}Show less of Special instructions`);
     press("Show less of Special instructions");
     expect(notice.textContent).not.toContain("Last words.");
   });
@@ -224,6 +226,9 @@ describe("what the sheet shows when a save meets a change made since it was open
       ...["evacuation", "invacuation", "lockdown", "communication"].flatMap((one) => [`protectedPremises.procedures.${one}.briefed`, `protectedPremises.procedures.${one}.note`]),
       "protectedPremises.briefingAt", "protectedPremises.doorSupervision.arranged", "protectedPremises.doorSupervision.note", "protectedPremises.notes",
     ];
+    expect([...document.querySelectorAll("[data-part]")].map((part) => part.firstElementChild?.textContent)).toEqual([
+      "Special instructions", "Day-of contact", "Access & load-in notes", "Phase deadlines", "Accessibility", "Dietary", "Door schedule", "Martyn's Law readiness",
+    ]);
     for (const { at, section, title, label } of savedFields(places.map((at) => ({ at })), everything, everything, everything)) {
       const part = document.querySelector(`[data-part="${section ?? ""}"]`);
       expect(part?.firstElementChild?.textContent, at).toBe(title);

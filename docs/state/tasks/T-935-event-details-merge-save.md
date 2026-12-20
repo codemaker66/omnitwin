@@ -56,8 +56,19 @@ venue's staff had saved meanwhile.
 - A save over a collision that fails for another reason keeps the notice and its choices. It waits for the day-of
   contact's name, as Save does, and the button says so.
 - Once a save lands, the sheet shows what the layout now holds, a change made elsewhere to a field it left alone
-  included, so it never shows an older allergy note beside "Saved at". Anything typed while the save was on its way
-  stays as typed, and a close asked for over that save still closes.
+  included, so it does not show an older allergy note beside "Saved at". The exception is a sheet typed in while the
+  save was on its way: what was typed stays as typed, so the sheet keeps its own copy (see Open). A close asked for over
+  that save still closes. An answer that does not read as event details leaves the sheet as it is.
+- A save that ended with no answer (the connection dropped, or the sheet's fifteen seconds ran out) may be on the
+  layout all the same. Until that is known the footer says "Unsaved changes", Close asks first, and nothing is called
+  saved. Before the next save, "Save and close" included, the sheet reads the layout again. Each field that save
+  changed then goes by what the layout holds: the words sent if they are there, the opening ones if not. So words the
+  person has since taken back out are sent as their change and come off the layout. Where somebody has changed one of
+  those fields since, the sheet sends whichever of its two values it shows as the person's change, and the notice asks.
+  Nothing typed is touched by that read. If it fails, or what comes back does not read, nothing is sent and the footer
+  says: "Your last save had no answer, and the layout couldn't be read to check it. What you typed is still here and may
+  not be saved: check your connection, then save again." Found stored with nothing left to add, the save is called
+  saved, and recorded once in the planner's action log. A save the server answered with a refusal is not read again.
 - The write is a conditional update. It lands only while the layout still holds exactly the instructions the save was
   merged onto. If they changed in between (another sheet's save, the allergy note's retention date, a person's
   erasure), the save reads them again and merges again, up to four times. No migration and no new lock.
@@ -118,9 +129,9 @@ On GitHub's hosted Linux runners, from instrument branches that are never merged
   as they were.
 - `event-instructions-merge.test.ts` (15 cases): the merge alone, with blocks both people added, two people in one
   contact, Martyn's Law readiness, and what a save over a collision may and may not replace.
-- `EventDetailsPanel.concurrent-save.test.tsx` (15 cases). 13 fail on the sheet as it was before; the 2 that pass there
-  hold that typing done during a save is kept and that a close asked for over a save still closes. They include a save
-  over a collision that fails, and one that collides again.
+- `EventDetailsPanel.concurrent-save.test.tsx` (15 cases at 2b4e74c4a). 13 fail on the sheet as it was before; the 2
+  that pass there are "opens again without a notice from before" and "closes when a save asked for on closing lands
+  with changes made elsewhere". They include a save over a collision that fails, and one that collides again.
 - The PostgreSQL file is on the list CI must run in full. `required-postgres-suites-check.test.ts` now fails for any
   test file that names a test database, skips without it, and is on no list; it failed until this one was added.
 - Every API test file that imports the route or sends it a PATCH, with the list's own (11 files, 239 cases), the platform
@@ -138,6 +149,7 @@ On GitHub's hosted Linux runners, from instrument branches that are never merged
 ## Open
 
 - Merge, deploy and a live check.
-- A save that was stored but never answered, typed on in the same field and saved again, is told "changed elsewhere",
-  though the change is the person's own. Nothing is lost; saving the same words again goes through.
+- "Saved at" can stand beside an older allergy note: a colleague changes the note while this person saves another
+  field, and this person types one letter while that save is on its way and then deletes it. The layout is right; the
+  sheet shows its own copy of the note until it is opened again.
 - The remember step's "Reopen the details to see it." can show when the sheet already shows the newer note.

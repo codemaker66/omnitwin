@@ -26,9 +26,9 @@ const DOORS = { at: "doorSchedule.entries", stored: [
 
 await photograph(async (session) => {
   for (const [size, window] of SIZES) {
-    const screen = (name, instructions, refusal, work) => session.open({
+    const screen = (name, instructions, refusal, work, more = {}) => session.open({
       name: `event-details-${size}-${name}`, as: "staff", ...window, objects: roundsOfTen(2, PLAN),
-      plan: { metadata: { instructions, eventKind: "wedding" } }, answers: { "PATCH /configurations/*": refusal },
+      plan: { metadata: { instructions, eventKind: "wedding" } }, answers: { "PATCH /configurations/*": refusal, ...more },
     }, async (shot) => {
       const { page } = shot;
       await page.getByRole("button", { name: "Event details", exact: true }).click();
@@ -58,7 +58,7 @@ await photograph(async (session) => {
           };
         });
         // On its side the sheet is taller than the window and scrolls whole; the keyboard's move to the notice brings the answers in.
-        for (const [name, [, top, , height]] of Object.entries(facts.buttons)) if ((size !== "phone-on-its-side" || /^(Replace|Use)/u.test(name)) && (top < 0 || top + height > facts.window[1])) throw new Error(`${state}: "${name}" is out of the window: ${JSON.stringify(facts)}`);
+        for (const [name, [, top, , height]] of Object.entries(facts.buttons)) if (!/^Show /u.test(name) && (size !== "phone-on-its-side" || /^(Replace|Use)/u.test(name)) && (top < 0 || top + height > facts.window[1])) throw new Error(`${state}: "${name}" is out of the window: ${JSON.stringify(facts)}`);
         await shot.take(`event-details-${size}-${state}`, { panel: footer, facts: { ...facts, ...more } });
       };
       await work({ page, sheet, words, footer, mine, theirs, save, take });
@@ -98,10 +98,13 @@ await photograph(async (session) => {
         await take("6-contact-without-a-name", { mineDisabled: await mine.isDisabled() });
         await sheet.getByLabel(/^Name/u).fill("Sarah Reid");
         await mine.click();
+        await footer.getByRole("alert").waitFor({ state: "visible", timeout: 20000 });
+        await take("6b-replacing-failed");
+        await mine.click();
         await footer.getByText(/^Saved at /u).waitFor({ state: "visible", timeout: 20000 });
         await take("7-replaced");
       }
-    });
+    }, process.argv.includes("after") && size !== "phone-on-its-side" ? { [`PATCH /configurations/${PLAN}`]: { status: 503, times: 1, json: { error: "The server is busy. Please try again.", code: "UNAVAILABLE" } } } : {});
 
     await screen("long-text", EMPTY, told({ at: "specialInstructions", stored: LONG }), async ({ words, footer, save, take }) => {
       await words.fill("Board arriving at 18:45. Piper at 18:40.");

@@ -240,12 +240,12 @@ export function firstFewLines(text: string): string {
 
 type Fields = Readonly<Record<string, unknown>>;
 
-function isRecord(value: unknown): value is Fields {
+export function isRecord(value: unknown): value is Fields {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 /** Equal as JSON values, whatever the order of an object's keys: an absent key and one holding undefined are the same. */
-function sameValue(a: unknown, b: unknown): boolean {
+export function sameValue(a: unknown, b: unknown): boolean {
   if (a === b) return true;
   if (Array.isArray(a)) return Array.isArray(b) && a.length === b.length && a.every((item, i) => sameValue(item, b[i]));
   if (!isRecord(a) || !isRecord(b)) return false;
@@ -253,7 +253,7 @@ function sameValue(a: unknown, b: unknown): boolean {
 }
 
 /** Each block that is null until it is added, as the API takes it to have opened when it was added on two sheets at once. */
-const AS_FIRST_ADDED: Fields = {
+export const AS_FIRST_ADDED: Fields = {
   dayOfContact: { name: "", role: "", phone: "", email: "" },
   accessibility: emptyAccessibilityRequirements(),
   dietary: emptyDietarySummary(),
