@@ -355,6 +355,25 @@ describe.each([
     expect(document.activeElement).toBe(screen.getByRole("button", { name: "More planner tools" }));
   });
 
+  // A pointer that pressed the key and went on to something else is not still pressing it: the keyboard that comes back to
+  // the key later is a keyboard, and what it leaves from is handed on.
+  it.skipIf(mobile)("hands the keyboard on from a key the keyboard came back to after a pointer had pressed it and left", async () => {
+    render(<>
+      <button type="button" data-testid="planner-command-action-undo">Undo the last change</button>
+      <button type="button" data-testid="somewhere-else">Elsewhere</button>
+      <PlacementNotice mobile={mobile} />
+    </>);
+    changeWithItsReceipt("a1");
+    pointerOnKey();
+    act(() => { screen.getByTestId("somewhere-else").focus(); });
+    keyboardOnKey();
+
+    await act(async () => { change("a2"); await Promise.resolve(); });
+
+    expect(screen.queryByTestId("placement-notice")).toBeNull();
+    expect(document.activeElement).toBe(screen.getByTestId("planner-command-action-undo"));
+  });
+
   it.skipIf(mobile)("hands the keyboard on when the line is cleared with it on the key", async () => {
     render(<>
       <button type="button" data-testid="planner-command-action-undo">Undo the last change</button>
