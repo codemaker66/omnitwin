@@ -29,9 +29,12 @@ import {
 // person's own reference for the table (how they had it before their first act
 // on it not yet stored, then the table as a save of theirs stored it): a step
 // back of an act not yet sent, or back and forward over one that was stored, is
-// no act, while a removal their page gave up and they then make again is one;
-// an act already stored explains no later save. A table changed by a save no
-// act of its person's explains is wrong, whoever agrees with the ending.
+// no act, while a removal their page gave up and they then make again is one,
+// and so is a step back of an act that a save of theirs still out, or never
+// answered, carried and has not stored: their page cannot tell that save will
+// not store it. An act already stored explains no later save. A table changed
+// by a save no act of its person's explains is wrong, whoever agrees with the
+// ending.
 //
 // Second rule, at the end: a table is where the last person who touched it
 // left it, once, or gone because someone took it away. A table only one person
@@ -327,8 +330,12 @@ class ActsJudge {
   readonly #heldAsStored: Set<string>[];
   /** Each person's removals that stand as their last act on the table: the revision their page held. */
   readonly #tookAway: Map<string, number>[];
-  /** Each person's saves that were never answered, so that they may have been stored: their revision, and the tables they sent. */
-  readonly #unanswered: { readonly revision: number; readonly tables: ReadonlySet<string> }[][];
+  /** Each person's saves that were never answered, so that they may have been stored: their revision, the tables they sent, and what they carried. */
+  readonly #unanswered: { readonly revision: number; readonly tables: ReadonlySet<string>; readonly carried: Carried }[][];
+  /** Each save not answered yet, while it is out: whose, the revision it was sent on, and what it carried. */
+  readonly #out = new Set<{ readonly person: number; readonly revision: number; readonly carried: Carried }>();
+  /** Each person and revision a save of that person's was stored on, as "person|revision": no other save of theirs on it was. */
+  readonly #storedFrom = new Set<string>();
   /** Each person's saves that were never answered, kept for good: when they went, and the put-backs in them worked on since, as each stood. */
   readonly #sentUnheard: { readonly revision: number; readonly atMs: number; readonly workedOn: ReadonlyMap<string, Seen> }[][];
   /** When each person last did anything to each table. */
@@ -411,20 +418,26 @@ class ActsJudge {
       keepsAllAt: this.#keepsAllAt[person] ?? -1, keepsFrom: this.#keepsFrom[person] ?? -1,
     };
     this.#carried.set(`${String(person)}|${String(revision)}`, carried);
+    const out = { person, revision, carried };
+    this.#out.add(out);
     const answering = this.#server.fetch(input, init);
     // Beside the answer, never in its way: whether the save was refused, or may have been stored for all its page can tell.
     const tables = new Set((body.objects ?? []).map((piece) => nameOf(piece.positionY)));
     const workedOn = this.#workOnPutBacks(person);
     const atMs = Date.now();
     const unanswered = (): void => {
-      this.#unanswered[person]?.push({ revision, tables });
+      this.#unanswered[person]?.push({ revision, tables, carried });
       this.#sentUnheard[person]?.push({ revision, atMs, workedOn });
     };
     void answering.then((answer) => {
+      this.#out.delete(out);
       const last = this.#server.commits.at(-1);
       const sentTwice = answer.status === 409 && last?.by === token && last.revision === revision + 1;
       if (answer.status >= 500 || sentTwice) unanswered();
-    }, unanswered);
+    }, () => {
+      this.#out.delete(out);
+      unanswered();
+    });
     return answering;
   };
 
@@ -620,12 +633,26 @@ class ActsJudge {
     // With no act of theirs waiting, what is on their screen is what they have: a colleague's change their page has
     // taken in since is part of it, so taking away a table somebody put back is an act, however they left it last.
     if (!reference.has(name) || !unsent.has(name)) reference.set(name, before);
-    if (sameSeen(seen, reference.get(name) ?? null)) {
+    // Back where their reference has it, it is no act, unless a save of theirs that carried the act it takes back, and
+    // has not stored it, is out or went unanswered: for all their page can tell, that save stores it, and this takes it back.
+    if (sameSeen(seen, reference.get(name) ?? null) && !this.#carriedMayBeStored(person, name, heldRevision)) {
       unsent.delete(name);
       return false;
     }
     unsent.set(name, { seen, atMs: Date.now(), firstAtMs: unsent.get(name)?.firstAtMs ?? Date.now(), heldRevision });
     return true;
+  }
+
+  /**
+   * Whether a save of this person's that carried an act on this table may yet be storing it, as far as their page can
+   * tell, though it has not: it is still out, or it went unanswered on the revision their page holds, and no save of
+   * theirs was stored on its revision. One that was stored has made their reference that table as it stored it.
+   */
+  #carriedMayBeStored(person: number, name: string, heldRevision: number): boolean {
+    const notStored = (revision: number): boolean => !this.#storedFrom.has(`${String(person)}|${String(revision)}`);
+    return [...this.#out].some((out) => out.person === person && notStored(out.revision) && out.carried.unsent.has(name))
+      || (this.#unanswered[person] ?? []).some((save) => save.revision === heldRevision && notStored(save.revision)
+        && save.carried.unsent.has(name));
   }
 
   /**
@@ -694,6 +721,7 @@ class ActsJudge {
     this.#tablesAt.set(commit.revision, new Set(after.keys()));
     for (const name of before.keys()) this.#everStored.add(name);
     const carried = this.#carried.get(`${String(person)}|${String(commit.revision - 1)}`);
+    if (person >= 0) this.#storedFrom.add(`${String(person)}|${String(commit.revision - 1)}`);
     const who = this.#people[person]?.name ?? commit.by;
     const changes: string[] = [];
     for (const name of new Set([...before.keys(), ...after.keys()])) {
