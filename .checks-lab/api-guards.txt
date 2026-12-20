@@ -1,0 +1,6 @@
+src/__tests__/pool-work-after-a-commit.test.ts
+src/__tests__/notices-beside-the-request.test.ts
+src/__tests__/refused-connection-answered-503.test.ts
+src/__tests__/postgres-test-target-guards.test.ts
+src/__tests__/outer-column-guard.test.ts
+src/__tests__/connection-wait-route.test.ts

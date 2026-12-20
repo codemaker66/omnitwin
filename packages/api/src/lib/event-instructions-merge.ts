@@ -1,0 +1,161 @@
+import {
+  EventInstructionsSchema,
+  emptyAccessibilityRequirements,
+  emptyDietarySummary,
+  emptyDoorSchedule,
+  emptyEventInstructions,
+  normalizeProtectedPremises,
+  type EventInstructions,
+} from "@omnitwin/types";
+
+// ---------------------------------------------------------------------------
+// Event details: a save changes only what its sheet changed (T-935)
+//
+// The Event details sheet reads a layout's instructions once, when it opens,
+// and sends the whole set back when it saves. Two people with the sheet open,
+// or a client's sheet filled in from their remembered allergy note, used to
+// put their opening copy back over anything saved meanwhile, a colleague's
+// allergy note included. A save now carries the copy its sheet opened with
+// (the base) beside the edited copy, and the route merges them onto the
+// instructions as stored when it writes, field by field:
+//
+//   - a field the sheet left as it opened keeps what is stored now;
+//   - a field changed on the sheet and nowhere else takes the sheet's value;
+//   - a field changed on the sheet and elsewhere, to different values, is a
+//     collision: nothing is written, and the sheet is told where.
+//
+// Told, the person may choose their own over what is stored. The sheet then
+// sends the same save again with the collisions it was told of, and its value
+// is written at each while the layout still holds what the person was told it
+// holds. A collision they were not told of refuses the save again. The base
+// stays the copy the sheet opened with, so a field the person did not change,
+// or has put back since, is never taken as theirs.
+//
+// Objects are merged key by key, so two people may change different dietary
+// counts, or the contact's phone and email, or each add the same block and
+// fill in different parts of it. A list (phase deadlines, doors), a piece of
+// text, a number and a block removed whole are each one value. So is a person
+// (the day-of contact, the duty lead) where the two copies name different
+// people: neither's details are put under the other's name. All three copies
+// are compared as the sheet holds them: parsed with their defaults, the
+// Martyn's Law record normalised, so a key that an older record lacks is never
+// taken for a change.
+// ---------------------------------------------------------------------------
+
+/** One value changed on the sheet and elsewhere, differently. */
+export interface InstructionsCollision {
+  /** Its place in the instructions, "dietary.otherAllergies". */
+  readonly at: string;
+  /** What the layout holds there; absent when it holds nothing. */
+  readonly stored?: unknown;
+}
+
+export type InstructionsMerge =
+  | { readonly kind: "merged"; readonly instructions: EventInstructions }
+  | {
+    readonly kind: "conflict";
+    /** The fields of the instructions (the sheet's sections) where the save collided, in the schema's order. */
+    readonly sections: readonly string[];
+    /** Every collision, those the person was told of before included. The same save sent again with them as
+     *  `toReplace` puts the sheet's own values there, and still keeps every other change made elsewhere. */
+    readonly collisions: readonly InstructionsCollision[];
+  };
+
+/** The answer to a save whose sheet sent no base: an open page from before the base existed. Nothing is written. */
+export const INSTRUCTIONS_BASE_REQUIRED_BODY = {
+  error: "This page is out of date, so these event details were not saved. Copy anything you typed, then reload the page and save again.",
+  code: "INSTRUCTIONS_BASE_REQUIRED",
+} as const;
+
+/** The answer to a save that collided with a change made elsewhere. Nothing is written. */
+export function instructionsChangedBody(merge: Extract<InstructionsMerge, { kind: "conflict" }>): {
+  readonly error: string;
+  readonly code: "INSTRUCTIONS_CHANGED";
+  readonly details: { readonly sections: readonly string[]; readonly collisions: readonly InstructionsCollision[] };
+} {
+  return {
+    error: "These event details were changed elsewhere after they were opened, in a part this save changes too. Nothing was saved.",
+    code: "INSTRUCTIONS_CHANGED",
+    details: { sections: merge.sections, collisions: merge.collisions },
+  };
+}
+
+/**
+ * Stored instructions as the sheet would hold them on opening: parsed with
+ * their defaults, the Martyn's Law record normalised. Anything that does not
+ * read as instructions (none stored, or a value written from outside the
+ * route) is the empty set, which is what the sheet opens with then.
+ */
+export function settledInstructions(value: unknown): EventInstructions {
+  const parsed = EventInstructionsSchema.safeParse(value);
+  return parsed.success ? settle(parsed.data) : emptyEventInstructions();
+}
+
+/**
+ * Merges a sheet's save onto the instructions as stored now. `toReplace` is
+ * the collisions a refusal told the person of, when they chose their own over
+ * them. See the note at the top.
+ */
+export function mergeInstructions(base: EventInstructions, mine: EventInstructions, current: EventInstructions, toReplace: readonly InstructionsCollision[] = []): InstructionsMerge {
+  const collisions: InstructionsCollision[] = [];
+  const merged = mergeValue(plain(settle(base)), plain(settle(mine)), plain(settle(current)), [], collisions);
+  const told = collisions.every(({ at, stored }) => toReplace.some((one) => one.at === at && sameValue(one.stored, stored)));
+  if (told) return { kind: "merged", instructions: settle(EventInstructionsSchema.parse(merged)) };
+  const collided = new Set(collisions.map(({ at }) => at.split(".")[0]));
+  return { kind: "conflict", sections: Object.keys(EventInstructionsSchema.shape).filter((section) => collided.has(section)), collisions };
+}
+
+function settle(instructions: EventInstructions): EventInstructions {
+  return { ...instructions, protectedPremises: normalizeProtectedPremises(instructions.protectedPremises) };
+}
+
+/** As JSON holds it: an absent key and a key holding undefined are the same. */
+function plain(value: EventInstructions): unknown {
+  return JSON.parse(JSON.stringify(value)) as unknown;
+}
+
+type Fields = Readonly<Record<string, unknown>>;
+
+function isRecord(value: unknown): value is Fields {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** A record to merge inside. Only the Martyn's Law record and its parts are ever absent, when nothing in them is filled in. */
+function isBlock(value: unknown): value is Fields | undefined {
+  return value === undefined || isRecord(value);
+}
+
+/** Each block that is null until it is added, as the sheet first adds it: what a block two people both added is merged from. */
+const AS_FIRST_ADDED: Fields = {
+  dayOfContact: { name: "", role: "", phone: "", email: "" },
+  accessibility: emptyAccessibilityRequirements(),
+  dietary: emptyDietarySummary(),
+  doorSchedule: emptyDoorSchedule(),
+};
+
+/** Equal as JSON values, whatever the order of an object's keys. */
+function sameValue(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (Array.isArray(a)) return Array.isArray(b) && a.length === b.length && a.every((item, i) => sameValue(item, b[i]));
+  if (!isRecord(a) || !isRecord(b)) return false;
+  const keys = Object.keys(a);
+  return keys.length === Object.keys(b).length && keys.every((key) => Object.hasOwn(b, key) && sameValue(a[key], b[key]));
+}
+
+/** The three copies merged, with the sheet's own value at each collision. */
+function mergeValue(base: unknown, mine: unknown, current: unknown, path: readonly string[], collisions: InstructionsCollision[]): unknown {
+  if (sameValue(mine, base)) return current;
+  if (sameValue(current, base) || sameValue(current, mine)) return mine;
+  const was = base === null && isRecord(mine) && isRecord(current) ? AS_FIRST_ADDED[path[0] ?? ""] : base;
+  // Only a person's record has a name.
+  if (isBlock(was) && isBlock(mine) && isBlock(current) && mine?.["name"] === current?.["name"]) {
+    const out: Record<string, unknown> = {};
+    for (const key of new Set([was, mine, current].flatMap((copy) => Object.keys(copy ?? {})))) {
+      const value = mergeValue(was?.[key], mine?.[key], current?.[key], [...path, key], collisions);
+      if (value !== undefined) out[key] = value;
+    }
+    return out;
+  }
+  collisions.push({ at: path.join("."), stored: current });
+  return mine;
+}
