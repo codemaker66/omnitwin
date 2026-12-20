@@ -110,8 +110,8 @@ const OTHER_ADMIN = user("admin", otherVenueId);
 const PLATFORM = user("client", null, "admin");
 const USERS = [OWNER, STRANGER, DEPARTED, ADMIN, MANAGER, STAFF, HALLKEEPER, SALES, OTHER_STAFF, OTHER_ADMIN, PLATFORM];
 
-/** A claim secret a caller presents: the plan's own, that of another plan, or any text. */
-type Presented = "its own" | "another plan's" | (string & Record<never, never>);
+/** A claim secret a caller presents: the plan's own, that of another plan, or a text of its own. */
+type Presented = "its own" | "another plan's" | { readonly text: string };
 interface Caller { readonly user?: TestUser; readonly secret?: Presented }
 
 /** Every kind of reader, in the order of the tables below. */
@@ -119,7 +119,7 @@ const CALLERS = {
   "its maker": { secret: "its own" },
   "its maker, signed in": { secret: "its own", user: STRANGER },
   "a link": {},
-  "a link, with a made-up secret": { secret: "not-the-secret-this-plan-was-given" },
+  "a link, with a made-up secret": { secret: { text: "not-the-secret-this-plan-was-given" } },
   "the maker of another plan": { secret: "another plan's" },
   "somebody signed in": { user: STRANGER },
   "the owner": { user: OWNER },
@@ -313,8 +313,12 @@ describe.skipIf(target === undefined)("opening a plan with one read, on the migr
   let anotherPlansSecret = "";
 
   function headersFor(caller: Caller, plan?: { readonly secret: string }): Record<string, string> {
-    const secret = caller.secret === "its own" ? plan?.secret : caller.secret === "another plan's" ? anotherPlansSecret : caller.secret;
-    if (caller.secret === "its own" && secret === undefined) throw new Error("Whose secret?");
+    const presented = caller.secret;
+    const secret = presented === undefined ? undefined
+      : presented === "its own" ? plan?.secret
+      : presented === "another plan's" ? anotherPlansSecret
+      : presented.text;
+    if (presented === "its own" && secret === undefined) throw new Error("Whose secret?");
     return {
       ...(caller.user === undefined ? {} : { authorization: `Bearer ${JSON.stringify(caller.user)}` }),
       ...(secret === undefined ? {} : { "x-plan-claim-secret": secret }),
