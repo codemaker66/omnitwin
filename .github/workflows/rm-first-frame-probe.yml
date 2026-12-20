@@ -1,10 +1,11 @@
 # A measurement on a throwaway branch, never to be merged. It gates nothing.
 # The reduced-motion room-resolve case waits seconds for its first frame on a
-# machine's first run only. Emptying the page cache did not bring the wait
-# back, so it is not files read from disk. This round deletes Mesa's shader
-# cache on disk before a run, to see whether the wait is compiling shaders that
-# the first run leaves cached, and whether one small launch beforehand, or the
-# cache put back as a CI cache would put it, takes the wait away.
+# machine's first run only. Emptying the page cache did not bring the wait back,
+# nor did deleting Mesa's shader cache. What is left is that a fresh machine's
+# disk is slow the first time each file is read. This round reads the disk at a
+# throttled 4 MB/s, with only the capture browser's graphics files out of
+# memory, to see whether that brings the wait back, and whether one launch
+# beforehand (the candidate fix) or SwiftShader kept out takes it away.
 name: Reduced-motion first-frame probe
 
 on:
@@ -18,7 +19,7 @@ jobs:
   probe:
     name: First frame (sample ${{ matrix.sample }})
     runs-on: ubuntu-24.04
-    timeout-minutes: 55
+    timeout-minutes: 70
     strategy:
       fail-fast: false
       matrix:
@@ -65,39 +66,50 @@ jobs:
           lscpu | grep -E 'Model name|^CPU\(s\)' || true
           free -m | head -2
 
-      - name: The shader cache deleted, kept, warmed and put back
+      - name: A slow disk, the graphics files out of memory, with and without the fix
         working-directory: packages/web
         env:
           E2E_WARM_UP: "1"
         run: |
-          CACHE="$HOME/.cache/mesa_shader_cache"
-          one() { # the arm's name, say
+          : > gpu-files.txt
+          drop_all() { sync; echo 3 | sudo tee /proc/sys/vm/drop_caches > /dev/null; }
+          evict_gpu() { xargs -a gpu-files.txt sudo python3 e2e/rm-probe/evict.py > /dev/null || true; }
+          # The whole disk that holds /, and a throttled scope on it. Reads only: what is in memory is not slowed.
+          MM=$(mountpoint -d /); P=$(readlink -f /sys/dev/block/$MM); if [ -f "$P/partition" ]; then P=$(dirname "$P"); fi; DEV=/dev/$(basename "$P")
+          echo "the disk that holds /: $DEV ($MM)"
+          SLOW=(sudo -E systemd-run --scope --quiet -p "IOReadBandwidthMax=$DEV 4M" --uid="$(id -u)" --gid="$(id -g)" -- env "PATH=$PATH" "HOME=$HOME")
+          one() { # arm, say, slow|fast, pre
             rm -rf node_modules/.vite test-results
             rc=0
             python3 e2e/rm-probe/watch-gpu.py watch.log & watcher=$!
-            xvfb-run --auto-servernum pnpm exec playwright test e2e/amissing-book-integration.spec.ts e2e/rm-first-frame-probe.spec.ts -g "blocked storage does not prevent starting|what the page does until" --workers=1 --retries=0 --reporter=list > it.txt 2>&1 || rc=$?
+            if [ "$3" = slow ]; then "${SLOW[@]}" xvfb-run --auto-servernum bash e2e/rm-probe/run-cases.sh "$4" > it.txt 2>&1 || rc=$?
+            else xvfb-run --auto-servernum bash e2e/rm-probe/run-cases.sh "$4" > it.txt 2>&1 || rc=$?; fi
             sed -i 's/\x1b\[[0-9;]*[A-Za-z]//g' it.txt
             kill $watcher 2>/dev/null || true; wait $watcher 2>/dev/null || true
             python3 e2e/rm-probe/swiftshader-when.py watch.log it.txt "$1" || true
-            echo "ARM $1 $(date -u +%H:%M:%S) rc=$rc cache=$(du -sk "$CACHE" 2>/dev/null | cut -f1)KB | $(grep -a -m1 'RMPROBE ' it.txt)"
+            echo "ARM $1 $(date -u +%H:%M:%S) rc=$rc gpuReadMB=$(grep -a -o 'readMB=[0-9.]*' watch.log | tail -1 | cut -d= -f2) $(grep -a -o 'WARMSHADERS.*' it.txt) | $(grep -a -m1 'RMPROBE ' it.txt)"
             if [ $rc -ne 0 ]; then grep -a -E 'Error|Timeout' it.txt | cut -c1-400 | head -6; fi
-            if [ "$2" = say ]; then grep -a -E 'RMPROBE-CONTEXTS|RMPROBE-PROFILE' it.txt | cut -c1-900; fi
+            if [ "$2" = say ]; then grep -a -o -E 'HELD THE THREAD for [0-9]+ ms|the main thread was held for [0-9]+ ms' it.txt | head -2 | tr '\n' ' '; echo; fi
           }
-          echo "before anything: cache=$(du -sk "$CACHE" 2>/dev/null | cut -f1)KB $(ls -la "$CACHE" 2>&1 | head -3 | tr '\n' ' ')"
-          # Half the machines make their true first run with SwiftShader kept out.
-          if [ $(( ${{ matrix.sample }} % 2 )) -eq 0 ]; then export RM_LAUNCH=no-swiftshader; one first-time-no-swiftshader say; unset RM_LAUNCH; else one first-time say; fi
-          one warm say
-          rm -rf saved-cache; cp -a "$CACHE" saved-cache
-          echo "cache after two runs: $(du -sk saved-cache | cut -f1)KB in $(find saved-cache -type f | wc -l) files"
-          end=$(( $(date +%s) + 1500 ))
+          one first-time say fast
+          one warm say fast
+          xvfb-run --auto-servernum node --no-warnings e2e/rm-probe/gpu-files.mjs gpu-files.txt
+          grep -v mesa_shader_cache gpu-files.txt > kept.txt; mv kept.txt gpu-files.txt
+          LLVM=$(grep -m1 libLLVM gpu-files.txt)
+          echo "--- the throttle, checked inside its own scope:"
+          sudo python3 e2e/rm-probe/evict.py "$LLVM" > /dev/null
+          "${SLOW[@]}" bash -c 'echo "cgroup: $(cut -d: -f3 /proc/self/cgroup)"; echo "io.max: $(cat /sys/fs/cgroup$(cut -d: -f3 /proc/self/cgroup)/io.max 2>&1)"; dd if="$1" of=/dev/null bs=1M count=16 2>&1 | tail -1' _ "$LLVM" || echo "THROTTLE FAILED TO START"
+          sudo python3 e2e/rm-probe/evict.py "$LLVM" > /dev/null
+          echo "--- the same read without it:"; dd if="$LLVM" of=/dev/null bs=1M count=16 2>&1 | tail -1
+          end=$(( $(date +%s) + 1800 ))
           i=0
           while [ $(date +%s) -lt $end ]; do
             i=$((i+1))
-            say=$([ $i -le 2 ] && echo say || echo quiet)
-            rm -rf "$CACHE"; one cache-deleted $say
-            one warm quiet
-            rm -rf "$CACHE"; xvfb-run --auto-servernum node --no-warnings e2e/rm-probe/warm-shaders.mjs; one cache-deleted-then-warm-shaders $say
-            rm -rf "$CACHE"; cp -a saved-cache "$CACHE"; one cache-put-back $say
-            rm -rf "$CACHE"; export RM_LAUNCH=no-swiftshader; one cache-deleted-no-swiftshader $say; unset RM_LAUNCH
+            say=$([ $i -le 3 ] && echo say || echo quiet)
+            evict_gpu; one slow-evicted $say slow
+            evict_gpu; one slow-evicted-then-warm-shaders $say slow warm-shaders
+            evict_gpu; export RM_LAUNCH=no-swiftshader; one slow-evicted-no-swiftshader $say slow; unset RM_LAUNCH
+            one slow-not-evicted quiet slow
+            evict_gpu; one fast-evicted quiet fast
           done
           echo "ROUNDS $i"
