@@ -1130,11 +1130,11 @@
     {
       "date": "2026-12-20",
       "reason": "On the stand-alone 2D room page the drawing of the room was painted over the middle of the status bar in laptop windows, in a tablet's short window and on a phone on its side, so \"Escape routes and maximum: Not recorded\" could not be read: a side pane that did not scroll set the height of the drawing's grid row (the left pane's controls on a desk, the right pane's below 900 px), the row ran past the foot of the body, and the canvas, stretched to it and positioned, is painted above the bar. The side panes now scroll at every width. A stylesheet, the window's size and the order of painting decide this, which no component case has a layout to show, so one browser case in a spec of its own holds it (T-962).",
-      "sourceCommit": "4bdbcd2720ecea483736f8156c082d7d2ba5933b",
+      "sourceCommit": "e0795723c55d0079e28dff015e193d3fb2b61f8e",
       "sourceFile": "packages/web/e2e/blueprint-status-bar.spec.ts",
-      "sourceFileGitBlobSha256": "a34d03a2f1dce09356a92044caace3f5daf712c4c83687dad672f8226d5eddb8",
+      "sourceFileGitBlobSha256": "2383d8131a7fcea2710a2f764a137b0c4eb3c52ae7b8daf9fd2e1bbaf633c7bd",
       "inventoryCommand": "pnpm --filter @omnitwin/web exec playwright test --list --update-snapshots=none --reporter=json",
-      "inventorySha256": "64ad0e671d5d023857f80058811d2c86252b77cb70d77f2531377e0b95a08716",
+      "inventorySha256": "fa54bf3c5aae71dbdaef966b6e40ca8108fdaa280ea0b0e8e1185a653f2e6ff8",
       "caseIds": [
         "f4070df6a4ab867d660e-8e6be3f997976ccc4d4b"
       ],
