@@ -11,12 +11,22 @@ export interface Toast {
   /** Stays until it is dismissed: a message the person must act on, such as
    *  work of theirs that was not saved, never goes by itself. */
   readonly stays?: true;
+  /** The person whose work the notice holds: it is shown to them alone. */
+  readonly person?: string;
 }
 
 /** How a toast behaves. */
 export interface ToastOptions {
   /** No clock: it stays until it is dismissed. */
   readonly stay?: boolean;
+  /**
+   * The person whose work the notice holds (a deal's name and a figure they
+   * typed). It is kept only while that person is the one signed in: raised
+   * after they signed out (a save still out answers late), or while another
+   * person is signed in, it is dropped, never shown to another person or to
+   * nobody. Null says nobody was signed in.
+   */
+  readonly person?: string | null;
 }
 
 interface ToastState {
@@ -39,17 +49,28 @@ let held = false;
 /** Active timers keyed by toast ID. Cleaned up on manual removal or unmount. */
 const activeTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
-/**
- * Takes every notice away at once, staying ones included, with their clocks.
- * A person signing out takes their notices with them: one that stays holds
- * their own work (a deal's name and a figure), and on a shared computer the
- * next person must never see it (auth-store.ts calls this).
- */
-export function forgetNotices(): void {
+/** The person signed in, as the auth store tells it (noticesBelongTo). */
+let signedIn: string | null = null;
+
+/** Takes every notice away at once, staying ones included, with their clocks. */
+function forgetNotices(): void {
   for (const timer of activeTimers.values()) clearTimeout(timer);
   activeTimers.clear();
   held = false;
   useToastStore.setState({ toasts: [] });
+}
+
+/**
+ * Tells the notices who is signed in (auth-store.ts calls this as the person
+ * confirmed changes). A person signing out, or replaced by another, takes
+ * their notices with them: one that stays holds their own work, and on a
+ * shared computer the next person must never see it. A notice raised for a
+ * person (ToastOptions.person) is kept only while they are the one signed in.
+ */
+export function noticesBelongTo(person: string | null): void {
+  const before = signedIn;
+  signedIn = person;
+  if (before !== null && before !== person) forgetNotices();
 }
 
 export const useToastStore = create<ToastState>((set, get) => {
@@ -65,9 +86,19 @@ export const useToastStore = create<ToastState>((set, get) => {
     toasts: [],
 
     addToast: (message, type, options) => {
+      const person = options?.person;
+      if (person !== undefined) {
+        // It holds a person's work: nobody else, and nobody at all, is shown it.
+        if (person === null || person !== signedIn) return;
+      }
       const id = `toast-${String(++toastCounter)}`;
       const stays = options?.stay === true;
-      set((s) => ({ toasts: [...s.toasts, stays ? { id, message, type, stays } : { id, message, type }] }));
+      const notice: Toast = {
+        id, message, type,
+        ...(stays ? { stays: true as const } : {}),
+        ...(person === undefined ? {} : { person }),
+      };
+      set((s) => ({ toasts: [...s.toasts, notice] }));
       // One that arrives while another is being read waits with it; one that
       // stays has no clock at all.
       if (!held && !stays) startClock(id);

@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { forgetNotices } from "./toast-store.js";
+import { noticesBelongTo } from "./toast-store.js";
 
 // ---------------------------------------------------------------------------
 // Auth store — Clerk compatibility shim
@@ -140,20 +140,19 @@ export const useAuthStore = create<AuthStore>((set) => ({
 // Whoever signs out, or is replaced by another person, takes their notices
 // with them, as their unsaved planner work leaves the device: a notice that
 // stays until dismissed holds their own work, and the next person at a
-// shared computer must never see it. It is keyed to the person last
-// confirmed, not to a moment with nobody signed in: an access check that
-// fails while the same person moves between pages shows no notices (its page
-// has no notice area) and keeps them for that person's return. They go when
+// shared computer must never see it. The notices are told the person last
+// confirmed, not a moment with nobody signed in: an access check that fails
+// while the same person moves between pages shows no notices (its page has no
+// notice area) and keeps them for that person's return. They go when
 // sign-in becomes signed out (a sign-out button, or the provider ending the
-// session) and when a different person is confirmed.
-let confirmedPersonId: string | null = null;
+// session) and when a different person is confirmed. A notice raised for a
+// person after that, by a save still out when they left, is never shown to
+// anyone else (ToastOptions.person).
 useAuthStore.subscribe((state) => {
   if (state.accessStatus === "signed_out") {
-    if (confirmedPersonId !== null) forgetNotices();
-    confirmedPersonId = null;
+    noticesBelongTo(null);
     return;
   }
   if (state.user === null) return;
-  if (confirmedPersonId !== null && state.user.id !== confirmedPersonId) forgetNotices();
-  confirmedPersonId = state.user.id;
+  noticesBelongTo(state.user.id);
 });

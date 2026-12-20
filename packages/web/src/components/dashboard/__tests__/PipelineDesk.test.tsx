@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { Profiler, StrictMode } from "react";
 import { ApiError } from "../../../api/client.js";
+import { useAuthStore } from "../../../stores/auth-store.js";
 import { PipelineDesk } from "../PipelineDesk.js";
 import { useToastStore } from "../../../stores/toast-store.js";
 import { ToastContainer } from "../../shared/ToastContainer.js";
@@ -45,13 +46,9 @@ vi.mock("../../../api/proposals.js", async (importOriginal) => ({
 const competitorNames = vi.hoisted(() => vi.fn());
 vi.mock("../../../api/competitor-watch.js", () => ({ getCompetitorNames: competitorNames }));
 
-const authState = vi.hoisted(() => ({
-  user: { id: "u1", role: "staff", platformRole: "none" as const, venueId: "v1" as string | null, email: "staff@test.com", name: "Catherine Tait" },
-}));
-
-vi.mock("../../../stores/auth-store.js", () => ({
-  useAuthStore: (selector: (state: { user: typeof authState.user }) => unknown): unknown => selector({ user: authState.user }),
-}));
+// The person signed in goes through the real auth store, which tells the
+// notices who they are.
+const STAFF = { id: "u1", role: "staff", platformRole: "none" as const, venueId: "v1" as string | null, email: "", name: "Catherine Tait" };
 
 /** 11:00 in Glasgow on Friday 2 October 2026. */
 const NOW = "2026-10-02T10:00:00.000Z";
@@ -156,7 +153,7 @@ function groupLabels(): string[] {
 
 beforeEach(() => {
   for (const fn of Object.values(mocks)) fn.mockReset();
-  authState.user = { ...authState.user, venueId: "v1" };
+  useAuthStore.getState().setUser(STAFF);
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(NOW);
   mocks.getPipeline.mockResolvedValue(pipeline());
@@ -171,6 +168,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  useAuthStore.getState().logout();
   vi.useRealTimers();
   vi.restoreAllMocks();
 });
@@ -694,7 +692,7 @@ describe("a new deal", () => {
     expect(await screen.findByRole("heading", { level: 2, name: "Winter dinner" })).toBeDefined();
     cleanup();
 
-    authState.user = { ...authState.user, venueId: null };
+    useAuthStore.getState().setUser({ ...STAFF, venueId: null });
     render(<PipelineDesk />);
     fireEvent.click(await screen.findByRole("button", { name: "New deal" }));
     fireEvent.change(screen.getByTestId("manual-opportunity-title"), { target: { value: "Winter dinner" } });
@@ -1033,6 +1031,30 @@ describe("a colleague's change to the same deal", () => {
       await act(async () => { first(deal({ estimatedValueMinor: 1_500_000 })); await Promise.resolve(); });
       await waitFor(() => { expect(back.queryByRole("button", { name: /Saving…/u })).toBeNull(); });
     });
+  });
+
+  it("shows the next person who signs in nothing of a save that answered after the first signed out", async () => {
+    useToastStore.setState({ toasts: [] });
+    let answerWith: (error: unknown) => void = () => undefined;
+    mocks.getOpportunity.mockResolvedValue(detail());
+    mocks.updateOpportunity.mockReturnValueOnce(new Promise((_resolve, reject) => { answerWith = reject; }));
+    const desk = render(<PipelineDesk />);
+    const panel = within(await openDeal());
+    fireEvent.click(panel.getByRole("button", { name: "Change the value" }));
+    fireEvent.change(panel.getByLabelText("Estimated value, in pounds"), { target: { value: "15000" } });
+    fireEvent.click(panel.getByRole("button", { name: "Save the value" }));
+    // The person leaves the desk and signs out with the save still out.
+    desk.unmount();
+    act(() => { useAuthStore.getState().logout(); });
+    await act(async () => {
+      answerWith(changedSince(["estimatedValueMinor"], { estimatedValueMinor: 1_900_000 }));
+      await Promise.resolve();
+    });
+    // The next person signs in, without the page being loaded again.
+    act(() => { useAuthStore.getState().setUser({ ...STAFF, id: "u2", name: "" }); });
+    const toasts = render(<ToastContainer />);
+    expect(within(toasts.container).queryByRole("alert")).toBeNull();
+    expect(useToastStore.getState().toasts).toEqual([]);
   });
 
   it("stamps a notice that stays with the person whose save it is", async () => {

@@ -387,6 +387,9 @@ export function PipelineDesk({ opportunityId = null, onOpportunityShown, onOpenP
     if (outRef.current.has(id)) return { kind: "failed" };
     // Taken now: the person may have moved to another deal when it answers.
     const title = current.opportunity.title;
+    // The person it is made for, taken now: a notice that holds their words is
+    // shown to them alone, though they may have signed out when it answers.
+    const person = user?.id ?? null;
     const opening = openingRef.current;
     outRef.current.set(id, where);
     setSaving(where);
@@ -406,7 +409,7 @@ export function PipelineDesk({ opportunityId = null, onOpportunityShown, onOpenP
       if (openingRef.current !== opening) {
         // It stays until it is dismissed: their words went with the panel.
         const away = { what: where === "value" ? "value" as const : "next step" as const, typed: typedWords };
-        addToast(changed === null ? failedAwayWords(title, away) : refusedAwayWords(title, away), "error", { stay: true });
+        addToast(changed === null ? failedAwayWords(title, away) : refusedAwayWords(title, away), "error", { stay: true, person });
         if (changed !== null && openIdRef.current === id) readAgain(id, true);
         return { kind: "failed" };
       }
