@@ -104,6 +104,18 @@ describe("SaveSendPanel cockpit placement", () => {
     expect(codeOnly).toContain('".lens-panel"');
   });
 
+  // The panel tells the stylesheet how much room its words take over the button, and the stylesheet has the switch
+  // and the panel above step up by it. Neither half does anything alone, and no rendered test here has a layout to
+  // show it: a browser case holds the result (e2e/public-config-flow.spec.ts), and this holds the two to one name.
+  it("the desk's stylesheet makes room for what Send says over its button, by the name the panel tells it", async () => {
+    const { codeOnly: panel } = await readSource("src/components/editor/SaveSendPanel.tsx");
+    const { codeOnly: sheet } = await readSource("src/components/editor/cockpit/ReferenceViewer.css");
+    expect(panel).toContain("const SEND_WORDS_RISE = \"--send-words-rise\";");
+    expect(panel).toContain("root.style.setProperty(SEND_WORDS_RISE,");
+    expect(panel).toContain("root.style.removeProperty(SEND_WORDS_RISE)");
+    expect(sheet).toMatch(/\.reference-view-switch,\s*\.reference-inspector-dock, \.reference-viewer > \.cockpit-panel, \.reference-viewer > \.lens-panel, \.reference-viewer > \.cockpit-truth \{ margin-bottom: var\(--send-words-rise, 0px\); \}/u);
+  });
+
   it("enables right-dock avoidance only for the desktop 3D planner cockpit", async () => {
     const { codeOnly } = await readSource("src/pages/EditorPage.tsx");
 
@@ -161,9 +173,16 @@ describe("SaveSendPanel flush-before-send (#32) — source-grep", () => {
     return { raw, codeOnly };
   }
 
-  it("SaveSendPanel uses the shared prepareLayoutForGuestEnquiry flow", async () => {
-    const { codeOnly } = await readSource("src/components/editor/SaveSendPanel.tsx");
-    expect(codeOnly).toContain("prepareLayoutForGuestEnquiry");
+  it.each([
+    ["the desk's panel", "src/components/editor/SaveSendPanel.tsx"],
+    ["the phone's top bar", "src/components/editor/MobilePlannerTopBar.tsx"],
+    ["the newer chrome's Send sheet", "src/components/planner-hud/HudSheets.tsx"],
+  ])("%s sends by the one press, which readies the layout first (use-send-press)", async (_button, file) => {
+    const { codeOnly } = await readSource(file);
+    expect(codeOnly).toContain("useSendPress(");
+    // None of them readies the layout by itself, or opens the form straight from a click.
+    expect(codeOnly).not.toContain("prepareLayoutForGuestEnquiry");
+    expect(codeOnly).not.toMatch(/onClick=\{\s*\(\)\s*=>\s*\{\s*set(?:ShowEnquiry|Asking)\(true\)/u);
   });
 
   it("the shared send flow imports flushAutoSave from EditorBridge", async () => {
@@ -174,22 +193,6 @@ describe("SaveSendPanel flush-before-send (#32) — source-grep", () => {
 
   // The flush gate is exercised below and by the deferred session/preview
   // tests; its implementation spelling is not a safety guarantee.
-
-  it("SaveSendPanel does not use the old direct-open click handler", async () => {
-    const { codeOnly } = await readSource("src/components/editor/SaveSendPanel.tsx");
-    // Negative: the old direct-open pattern is gone (comments stripped)
-    expect(codeOnly).not.toMatch(/onClick=\{\s*\(\)\s*=>\s*\{\s*setShowEnquiry\(true\)/);
-    expect(codeOnly).not.toContain(".finally(");
-    expect(codeOnly).toContain("readyToSend");
-    expect(codeOnly).toContain("mountedRef");
-    expect(codeOnly).toContain("mountedRef.current = true");
-  });
-
-  it("MobilePlannerTopBar also resets mountedRef in the effect setup for React StrictMode", async () => {
-    const { codeOnly } = await readSource("src/components/editor/MobilePlannerTopBar.tsx");
-    expect(codeOnly).toContain("mountedRef.current = true");
-    expect(codeOnly).not.toContain(".finally(");
-  });
 
   it("EditorBridge exports flushAutoSave", async () => {
     const { codeOnly } = await readSource("src/components/editor/EditorBridge.tsx");
