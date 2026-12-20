@@ -141,19 +141,44 @@ describe("the Send sheet", () => {
     expect(form.parentElement).toBe(document.body);
   });
 
-  it("asks for nothing when the save says no, or fails", async () => {
+  it("asks for nothing when the save says no, or fails, and says why in the sheet", async () => {
     const refused = pendingSave();
     const sheet = openSend();
+    expect(within(sheet).getByRole("alert").textContent).toBe("");
     fireEvent.click(within(sheet).getByRole("button", { name: "Continue" }));
+    act(() => { useEditorStore.setState({ saveError: "Request failed (HTTP 503)." }); });
     await refused.settle(false);
+    expect(within(sheet).getByRole("alert").textContent).toBe("Not sent: your latest changes did not save. Send again to try once more.");
     expect(screen.queryByTestId("enquiry-form")).toBeNull();
     expect(within(sheet).getByRole("button", { name: "Continue" })).toBeTruthy();
 
     const failed = pendingSave();
     fireEvent.click(within(sheet).getByRole("button", { name: "Continue" }));
+    expect(within(sheet).getByRole("alert").textContent).toBe("");
     await failed.fail();
     await waitFor(() => { expect(within(sheet).getByRole("button", { name: "Continue" })).toBeTruthy(); });
     expect(screen.queryByTestId("enquiry-form")).toBeNull();
+    expect(within(sheet).getByRole("alert").textContent).toBe("Not sent: your latest changes did not save. Send again to try once more.");
+    act(() => { useEditorStore.setState({ saveError: null }); });
+  });
+
+  // The heads-up chrome shows a guest no save notice, so nothing the sheet could advise about a clash would work:
+  // it says what is true and no more.
+  it("says a clash without advising what cannot be done from here", async () => {
+    const refused = pendingSave();
+    const sheet = openSend();
+    fireEvent.click(within(sheet).getByRole("button", { name: "Continue" }));
+    act(() => {
+      useEditorStore.setState({
+        saveConflict: { expectedRevision: 2, currentRevision: 3, message: "Layout changed on the server. Reload before saving again.", changedBy: null, changedAt: null, byYou: false, theirChange: null },
+        saveError: "This layout changed in another tab. Reload the server copy before saving again.", saveErrorCode: "REVISION_CONFLICT",
+      });
+    });
+    await refused.settle(false);
+    const said = within(sheet).getByRole("alert").textContent;
+    expect(said).toBe("Not sent: this layout was changed in another tab, and cannot be sent until that is settled.");
+    expect(said).not.toMatch(/reload|send again|notice/iu);
+    act(() => { useEditorStore.setState({ saveConflict: null, saveError: null, saveErrorCode: null }); });
   });
 
   it("asks for nothing when another layout has been opened while the first was saving", async () => {

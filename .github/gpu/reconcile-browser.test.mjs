@@ -64,7 +64,7 @@ test('full448 union requires443 CPU and all5 GPU with original54 skips and4 exec
   const result = reconcileBrowser(fixture());
   assert.equal(result.verdict, 'complete-browser-gate-passed');
   assert.deepEqual(result.gpuScope, { required: true, cases: 5, executed: 5 });
-  assert.deepEqual(result.totals, { inventory: 466, cpu: 461, gpu: 5, ordinaryPasses: 408,
+  assert.deepEqual(result.totals, { inventory: 467, cpu: 462, gpu: 5, ordinaryPasses: 409,
     expectedFailures: 4, originalSkips: 54, failed: 0, flaky: 0, retries: 0,
     missing: 0, duplicated: 0, interrupted: 0, unrun: 0 });
 });
@@ -74,9 +74,9 @@ test('outside the GPU scope the complete CPU partition passes and the five GPU c
   const result = reconcileBrowser({ ...input, gpuReport: null, gpuRequired: false });
   assert.equal(result.verdict, 'cpu-browser-gate-passed-gpu-not-in-scope');
   assert.deepEqual(result.gpuScope, { required: false, cases: 5, executed: 0 });
-  assert.equal(result.totals.cpu, 461);
+  assert.equal(result.totals.cpu, 462);
   assert.equal(result.totals.gpu, 0);
-  assert.equal(result.totals.ordinaryPasses, 403);
+  assert.equal(result.totals.ordinaryPasses, 404);
   assert.match(result.limits.at(-1), /not in scope, not passed/);
 });
 rejected('outside the GPU scope a missing CPU case still fails', (input) => {
@@ -129,7 +129,7 @@ const approvedSheetAdditions = [
   'd04ac5b0eb52f15c1dda-3381bf636d92993e3b62',
 ];
 test('the approved-sheet inventory admission adds exactly three ordinary Hallkeeper cases', () => {
-  assert.equal(baseline.inventoryAdmissions.length, 69);
+  assert.equal(baseline.inventoryAdmissions.length, 70);
   assert.deepEqual(baseline.inventoryAdmissions[0].caseIds, [...approvedSheetAdditions].sort());
   for (const id of approvedSheetAdditions) {
     const row = baseline.cases.find((entry) => entry.id === id);
@@ -1845,7 +1845,7 @@ test('the phone notices admission adds three ordinary cases to the mobile shell 
   assert.equal(baseline.cases.length, BROWSER_POLICY.total);
 });
 
-const refusedStorageCase = 'd2f56d7d370f0ba02e91-3c9be28a616d13bf022a';
+const refusedStorageCase = 'd2f56d7d370f0ba02e91-fb2aedfcfa8e83bc9c9d';
 test('the refused-storage admission adds one ordinary case to the editor spec', () => {
   const admission = baseline.inventoryAdmissions[68];
   assert.equal(admission.date, '2026-12-19');
@@ -1858,11 +1858,37 @@ test('the refused-storage admission adds one ordinary case to the editor spec', 
   const row = baseline.cases.find((entry) => entry.id === refusedStorageCase);
   assert.equal(row?.file, 'editor.spec.ts');
   assert.equal(row?.title, 'a browser that refuses the site its storage opens the layout, and a drawing stays through the 2D plan and back');
-  assert.deepEqual(row?.suitePath, ['editor.spec.ts', 'Public Editor']);
+  assert.deepEqual(row?.suitePath, ['editor.spec.ts', 'A browser that refuses the site its storage']);
   assert.equal(row?.project, 'chromium');
   assert.equal(row?.expectedStatus, 'passed');
   // One case more in a spec that was in the baseline already: its other cases keep their identities.
   assert.equal(baseline.cases.filter((entry) => entry.file === 'editor.spec.ts').length, 16);
+  assert.equal(baseline.cases.filter((entry) => entry.expectedStatus === 'passed').length,
+    BROWSER_POLICY.total - BROWSER_POLICY.skipped - BROWSER_POLICY.expectedFailures);
+  assert.equal(baseline.cases.length, BROWSER_POLICY.total);
+});
+
+const sendSaysWhyCases = {
+  '098b539f18aead5c39f5-de75abf3efbe0ae356b2': 'a layout that could not be sent says why over the Send button, clear of the view switch, the save notice and the schedule card',
+};
+test('the Send says why admission adds one ordinary case to the public config flow spec', () => {
+  const admission = baseline.inventoryAdmissions[69];
+  assert.equal(admission.date, '2026-12-19');
+  assert.equal(admission.sourceFile, 'packages/web/e2e/public-config-flow.spec.ts');
+  assert.match(admission.sourceCommit, /^[0-9a-f]{40}$/u);
+  assert.match(admission.sourceFileGitBlobSha256, /^[0-9a-f]{64}$/u);
+  assert.match(admission.inventorySha256, /^[0-9a-f]{64}$/u);
+  assert.equal(admission.expectedStatus, 'passed');
+  assert.deepEqual(admission.caseIds, Object.keys(sendSaysWhyCases).sort());
+  for (const [id, title] of Object.entries(sendSaysWhyCases)) {
+    const row = baseline.cases.find((entry) => entry.id === id);
+    assert.equal(row?.file, 'public-config-flow.spec.ts');
+    assert.equal(row?.title, title);
+    assert.equal(row?.project, 'chromium');
+    assert.equal(row?.expectedStatus, 'passed');
+  }
+  // One case more in a spec that was in the baseline already: its other cases keep their identities.
+  assert.equal(baseline.cases.filter((entry) => entry.file === 'public-config-flow.spec.ts').length, 15);
   assert.equal(baseline.cases.filter((entry) => entry.expectedStatus === 'passed').length,
     BROWSER_POLICY.total - BROWSER_POLICY.skipped - BROWSER_POLICY.expectedFailures);
   assert.equal(baseline.cases.length, BROWSER_POLICY.total);
