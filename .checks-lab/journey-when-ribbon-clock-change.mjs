@@ -112,9 +112,9 @@ await photograph(async (session) => {
       const travel = -5 * rest.stripWidth / day.hours;
       await pullBar(page, bar, travel);
       await shot.take(`ribbon-${day.name}-held`, { panel: ribbon, facts: { pulledPx: Math.round(travel * 10) / 10, ...await places(strip) } });
-      const asked = page.waitForRequest((request) => request.method() === "PATCH" && request.url().includes("/bookings/"), { timeout: 20000 });
+      const answered = page.waitForResponse((response) => response.request().method() === "PATCH" && response.url().includes("/bookings/"), { timeout: 20000 });
       await page.mouse.up();
-      const body = (await asked).postDataJSON();
+      const body = (await answered).request().postDataJSON();
       const got = [body.startsAt, body.endsAt];
       session.say(`  ${day.name}: let go ${String(Math.round(travel * 10) / 10)} px along, the planner sends ${got.join(" to ")}; five real hours earlier is ${sent.join(" to ")}`);
       mustBe("the hours sent", got, sent);
