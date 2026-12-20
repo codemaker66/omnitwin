@@ -51,8 +51,11 @@ import { drawnPierRuns } from "../../../../lib/__tests__/drawn-pier-runs.js";
 
 const CONFIG_ID = "11111111-1111-4111-8111-111111111111";
 
+// Venue staff on a plan of their own venue: the API makes the client link
+// only for the venue's commercial team at the plan's venue (canManageCommercial).
 function signInStaff(): void {
-  useAuthStore.getState().setUser({ id: "u1", email: "staff@venue.test", role: "owner", platformRole: "none", venueId: "v1", name: "Staff" });
+  useAuthStore.getState().setUser({ id: "u1", email: "staff@venue.test", role: "staff", platformRole: "none", venueId: "v1", name: "Staff" });
+  useEditorStore.setState({ venueId: "v1" });
 }
 
 beforeEach(() => {
@@ -345,7 +348,8 @@ describe("ShareLensPanel", () => {
     expect(mocks.createProposal).not.toHaveBeenCalled();
     expect(mocks.createProposalVersion).not.toHaveBeenCalled();
     expect(mocks.transitionProposal).not.toHaveBeenCalled();
-    expect(screen.getByTestId("share-error").textContent).toMatch(/couldn't create the share link/i);
+    expect(screen.getByTestId("share-error").textContent)
+      .toBe("No link was made: the layout's latest changes did not save. Check the connection and try again.");
     expect(screen.queryByTestId("share-url")).toBeNull();
   });
 
@@ -358,7 +362,8 @@ describe("ShareLensPanel", () => {
     fireEvent.click(screen.getByTestId("share-create"));
 
     await waitFor(() => { expect(screen.getByTestId("share-error")).toBeTruthy(); });
-    expect(screen.getByTestId("share-error").textContent).toMatch(/couldn't create the share link/i);
+    expect(screen.getByTestId("share-error").textContent)
+      .toBe("No link was made: the proposal could not be made. Check the connection and try again.");
     expect(screen.queryByTestId("share-url")).toBeNull();
   });
 
