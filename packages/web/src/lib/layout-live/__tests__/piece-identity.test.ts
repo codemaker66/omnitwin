@@ -1257,6 +1257,21 @@ describe("a table someone put back after it was taken away", () => {
     expectTable(here, there, server, WORKED_ON);
   });
 
+  it("goes when the colleague who kept it takes it away before reading the person's next save, the person having put it back and taken it away again before any save", async () => {
+    const server = new StandInServer();
+    const { here, there } = await putBackAndTakenAwayAgainOverTheColleaguesKept(server);
+    // The person moves the first table: their next save stores the layout, the table with it, as the colleague kept it.
+    here.move(FIRST, 4);
+    await until(startMs, 40_000);
+    expect({ stored: tableStored(server), first: depthsAt(server, 1) }).toEqual({ stored: [WORKED_ON], first: [4] });
+    // The colleague, who kept it and has read nothing since, takes it away: nobody has put it back since they kept it.
+    takeTableAway(there);
+    await until(startMs, 55_000);
+    expect({ stored: tableStored(server), there: tableOn(there), here: tableOn(here) }).toEqual({ stored: [], there: [], here: [] });
+    await backInTheRoomLate(server, 55_000);
+    expectTable(here, there, server, null);
+  });
+
   it("stands once when the page reloads with it put back, the person keeps their version, and steps back and forward over that while a save is out", async () => {
     // A save takes a while to reach the store here, so that a step can be made while one is out.
     const server = new StandInServer({ timing: { ...QUICK, commitMs: 400 } });
@@ -1289,6 +1304,70 @@ describe("a table someone put back after it was taken away", () => {
     await until(startMs, 20_000);
     expect({ namedTwice: server.namedTwice, stored: tableStored(server), first: depthsAt(server, 1) })
       .toEqual({ namedTwice: [], stored: [AS_OPENED], first: [4] });
+    expectSettled(here, server);
+  });
+
+  /**
+   * One page: the person takes the table away (that save is stored and its answer lost), puts it back with Undo, works
+   * on it and moves the first table, and the page reloads before that is saved. Asked which version to keep, they keep
+   * theirs, which stores the table again with their work. A save takes a while to reach the store here.
+   */
+  async function workedOnAndKeptAfterAReload(server: StandInServer): Promise<Planner> {
+    const here = await open(server, ["dropped-after-commit"]);
+    takeTableAway(here);
+    await until(startMs, 2_900);
+    server.dropRoom(ME.userId);
+    await until(startMs, 4_000);
+    expect({ stored: tableStored(server), read: here.state.configRevision }).toEqual({ stored: [], read: START_REVISION });
+    here.state.undo();
+    workOnTable(here);
+    here.move(FIRST, 4);
+    const reopening = here.reopen();
+    await until(startMs, 4_500);
+    await reopening;
+    expect({ here: tableOn(here), asked: here.state.saveConflict !== null }).toEqual({ here: [WORKED_ON], asked: true });
+    const keeping = here.state.keepMine(true);
+    await until(startMs, 6_000);
+    expect(await keeping).toBe(true);
+    expect({ stored: tableStored(server), first: depthsAt(server, 1) }).toEqual({ stored: [WORKED_ON], first: [4] });
+    return here;
+  }
+
+  it("keeps the person's work on it when they step back over the version they kept after a reload, and forward again while a save is out", async () => {
+    const server = new StandInServer({ timing: { ...QUICK, commitMs: 400 } });
+    const here = await workedOnAndKeptAfterAReload(server);
+    // Back over all of that: the table as it opened, and the first table where it was. A save goes at 9 s.
+    here.state.undo();
+    expect({ here: tableOn(here), first: here.piecesAt(1).map((piece) => piece.positionZ) }).toEqual({ here: [AS_OPENED], first: [1] });
+    await until(startMs, 9_100);
+    expect(here.state.isSaving).toBe(true);
+    // Forward again while that save is out: the work on the table comes back with the move of the first.
+    here.state.redo();
+    expect({ here: tableOn(here), first: here.piecesAt(1).map((piece) => piece.positionZ) }).toEqual({ here: [WORKED_ON], first: [4] });
+    await until(startMs, 20_000);
+    expect({ namedTwice: server.namedTwice, stored: tableStored(server), first: depthsAt(server, 1) })
+      .toEqual({ namedTwice: [], stored: [WORKED_ON], first: [4] });
+    expectSettled(here, server);
+  });
+
+  it("stands as it opened when the person steps back over the version they kept after a reload while a save is out", async () => {
+    const server = new StandInServer({ timing: { ...QUICK, commitMs: 400 } });
+    const here = await workedOnAndKeptAfterAReload(server);
+    // Back over it and forward again, each saved before the next: the table as it opened, then with the work again.
+    here.state.undo();
+    await until(startMs, 10_000);
+    expect({ saving: here.state.isSaving, stored: tableStored(server), first: depthsAt(server, 1) })
+      .toEqual({ saving: false, stored: [AS_OPENED], first: [1] });
+    here.state.redo();
+    expect({ here: tableOn(here), first: here.piecesAt(1).map((piece) => piece.positionZ) }).toEqual({ here: [WORKED_ON], first: [4] });
+    // That save goes at 13 s. Back again while it is out: the table as it opened, and the first table where it was.
+    await until(startMs, 13_100);
+    expect(here.state.isSaving).toBe(true);
+    here.state.undo();
+    expect({ here: tableOn(here), first: here.piecesAt(1).map((piece) => piece.positionZ) }).toEqual({ here: [AS_OPENED], first: [1] });
+    await until(startMs, 25_000);
+    expect({ namedTwice: server.namedTwice, stored: tableStored(server), first: depthsAt(server, 1) })
+      .toEqual({ namedTwice: [], stored: [AS_OPENED], first: [1] });
     expectSettled(here, server);
   });
 
