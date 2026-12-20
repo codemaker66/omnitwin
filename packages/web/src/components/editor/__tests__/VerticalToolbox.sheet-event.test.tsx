@@ -13,10 +13,12 @@ import { useAuthStore } from "../../../stores/auth-store.js";
 // alone, so it printed the earlier event's hours and its ticks counted for
 // neither. They now carry the event the planner was opened for.
 //
-// They are offered only where the sheet opens: to a guest, who may be the
-// venue's staff not yet signed in, and to a signed-in person the sheet's
-// route admits (SetupSheetRoute.test.tsx holds the same table there). Anyone
-// else was offered a button that led to "Access needed".
+// They are offered by the sheet's route's own role list: to a guest, who may
+// be the venue's staff not yet signed in, and to a signed-in person whose role
+// the route admits (SetupSheetRoute.test.tsx holds the same table there).
+// Anyone else was offered a button that led to "Access needed". The sheet's
+// API then admits the venue's floor, or the layout's owner, which is another
+// rule: a planner who does not own the layout is still offered it, and refused.
 
 const media = vi.hoisted(() => ({ narrow: false, coarse: false }));
 vi.mock("../../../hooks/use-media-query.js", () => ({

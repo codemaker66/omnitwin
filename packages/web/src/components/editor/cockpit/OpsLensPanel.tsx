@@ -54,9 +54,10 @@ import { compilesHandoffPack } from "../../../lib/role-capabilities.js";
 //    the note says, as a status a screen reader hears, that the pack will
 //    compile without the event, and offers to read it again, so no pack is
 //    made without its event unannounced.
-//  * a link taken away since the event was read (the compiler answers
-//    EVENT_CONFIGURATION_BINDING_REQUIRED) sends the panel to read the event
-//    again, and the next press does what the note then says.
+//  * a guard, not a path anyone meets today: should the compiler answer
+//    EVENT_CONFIGURATION_BINDING_REQUIRED for a link the panel read, the panel
+//    reads the event again, and the next press does what the note then says.
+//    No route removes a link; only deleting the event or the layout does.
 // ---------------------------------------------------------------------------
 
 type OpsPhase = "idle" | "compiling" | "error";
@@ -229,8 +230,9 @@ export function OpsLensPanel(): ReactElement {
       .catch((error: unknown) => {
         setError(opsCompilationErrorMessage(error));
         setPhase("error");
-        // The link the panel read is gone: what it knew of the binding is
-        // read again rather than pressed against the same refusal.
+        // The compiler finds no link the panel read (a guard: no route
+        // removes one): what it knew of the binding is read again rather than
+        // pressed against the same refusal.
         if (error instanceof ApiError && error.code === "EVENT_CONFIGURATION_BINDING_REQUIRED") {
           setSettledBinding(null);
           linkedEvent.retry?.();

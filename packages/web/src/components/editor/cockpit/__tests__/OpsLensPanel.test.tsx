@@ -553,7 +553,9 @@ describe("OpsLensPanel: the event the planner was opened from", () => {
     expect(screen.getByTestId("ops-event-unread")).toBeTruthy();
   });
 
-  it("reads the event again when its link was taken away since, and the next press does what the note then says", async () => {
+  // A guard: no route removes a link today, so the compiler's refusal for
+  // want of one is planted here as the answer to the first compile.
+  it("reads the event again when the compiler finds no link, and the next press does what the note then says", async () => {
     signInStaff();
     mocks.getEventPhaseGraph.mockResolvedValueOnce(linkedGraph()).mockResolvedValue(eventGraph());
     mocks.compileOpsHandoffPack
@@ -564,7 +566,7 @@ describe("OpsLensPanel: the event the planner was opened from", () => {
     expect((await screen.findByTestId("ops-event-binding")).textContent).toMatch(/^Attached to Baxter wedding/);
     fireEvent.click(screen.getByTestId("ops-compile"));
 
-    // The link is gone: the event is read again and the note says what stands.
+    // The compiler found no link: the event is read again and the note says what stands.
     await waitFor(() => {
       expect(screen.getByTestId("ops-event-binding").textContent).toMatch(/^Not attached to Baxter wedding yet/);
     });
