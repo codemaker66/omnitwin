@@ -39,6 +39,13 @@ const TransitionBody = z.object({
   supersededByQuoteId: z.uuid().optional(),
 });
 
+// A replaced quote points at the quote that replaced it, and the database
+// keeps that link only while the quote stays replaced
+// (quotes_superseded_coherent), so no move takes it out of superseded. The
+// refusal says why in plain words: the reason is the newer quote, not the
+// person's role.
+const REPLACED_QUOTE_STAYS = "This quote was replaced by a newer one, so it stays as it is. Make any change on the newer quote.";
+
 const ListQuery = z.object({
   status: z.enum(QUOTE_STATES).optional(),
   proposalId: z.uuid().optional(),
@@ -507,7 +514,9 @@ export async function quoteRoutes(
     }
     if (!canTransitionQuote(quote.status, parsed.data.status, request.user.role, isPlatformAdmin(request.user))) {
       return reply.status(422).send({
-        error: `Cannot transition from '${quote.status}' to '${parsed.data.status}' with role '${request.user.role}'`,
+        error: quote.status === "superseded"
+          ? REPLACED_QUOTE_STAYS
+          : `Cannot transition from '${quote.status}' to '${parsed.data.status}' with role '${request.user.role}'`,
         code: "INVALID_TRANSITION",
       });
     }
