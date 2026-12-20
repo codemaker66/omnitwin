@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import type { EventDayIssue, EventDayOpsBoard, OpsTask } from "@omnitwin/types";
 import { ApiError } from "../api/client.js";
@@ -11,6 +11,7 @@ import {
   listPendingEventDayOps,
 } from "../lib/event-day-offline-queue.js";
 import { keepIssueWhileSending } from "../lib/event-day-kept.js";
+import { useAuthStore } from "../stores/auth-store.js";
 import { deviceStoreRows, emptyDeviceStores, failDeviceWrites, setDeviceKeepsWork } from "../test/device-store.js";
 
 // ---------------------------------------------------------------------------
@@ -58,8 +59,9 @@ const ISSUE_SAVED_HERE = "Issue saved on this device and will sync when the conn
 const ISSUE_NOT_SAVED_HERE = "Issue could not be saved on this device. Please try again.";
 const TASK_SAVED_HERE = "Task saved on this device and will sync when the connection returns.";
 const TASK_NOT_SAVED_HERE = "Task could not be saved on this device. Please try again.";
-/** Where the board's queue keeps its rows. */
+/** Where the board's queue keeps its rows, and where it sets refused ones aside. */
 const QUEUE_STORE = "omnitwin-event-day/ops-queue";
+const REFUSED_STORE = "omnitwin-event-day-refused/refused";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
 
 function task(status: OpsTask["status"] = "todo"): OpsTask {
@@ -149,6 +151,19 @@ async function settle(): Promise<void> {
   await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 40); }); });
 }
 
+function signInAs(id: string, name: string): void {
+  useAuthStore.setState({
+    user: { id, email: "someone@hall.test", role: "hallkeeper", platformRole: "none", venueId: VENUE_ID, name },
+    isAuthenticated: true,
+    isLoading: false,
+  });
+}
+
+/** Gives the device a clipboard, or (undefined) takes it away. */
+function giveClipboard(clipboard: { readonly writeText: (text: string) => Promise<void> } | undefined): void {
+  Object.defineProperty(window.navigator, "clipboard", { configurable: true, value: clipboard });
+}
+
 function typeIssue(title: string, detail: string): void {
   fireEvent.change(screen.getByLabelText("Title"), { target: { value: title } });
   fireEvent.change(screen.getByLabelText("Detail"), { target: { value: detail } });
@@ -166,6 +181,8 @@ beforeEach(() => {
 afterEach(async () => {
   cleanup();
   vi.useRealTimers();
+  useAuthStore.setState({ user: null, isAuthenticated: false, isLoading: true });
+  Reflect.deleteProperty(window.navigator, "clipboard");
   await emptyDeviceStores();
 });
 
@@ -385,5 +402,101 @@ describe("the board sends what waits when it opens", () => {
     // One read of the board, for the page itself: a sync would have read it again.
     expect(api.getEventDayOpsBoard).toHaveBeenCalledTimes(1);
     expect((await listPendingEventDayOps()).map((op) => op.kind)).toEqual(["observation_record"]);
+  });
+});
+
+// The owner's rule (5 December 2026): nothing a person did is discarded
+// without their press. A queued change the server refuses for good used to
+// be cleared from the device without a word.
+describe("a queued change the server refuses for good is named, never dropped", () => {
+  const ISSUE_LINE = "Issue “Lift unavailable” was not accepted";
+  const gone = (): ApiError => new ApiError(404, "Event not found", "NOT_FOUND");
+  const queuedIssue = { title: "Lift unavailable", detail: "Use the north stair.", severity: "urgent" as const };
+
+  it("names a refused issue in one line with Copy and Discard, and keeps it until Discard is pressed", async () => {
+    await enqueueEventDayIssueCreate(EVENT_ID, queuedIssue, null);
+    api.createEventDayIssue.mockRejectedValue(gone());
+    renderPage();
+
+    const line = await screen.findByRole("group", { name: ISSUE_LINE });
+    expect(within(line).getByText("Issue “Lift unavailable” was not accepted by the server. It is not logged, and stays on this device until it is discarded.")).toBeTruthy();
+    expect(within(line).getByRole("button", { name: "Copy: Issue “Lift unavailable”" })).toBeTruthy();
+    expect(within(line).getByRole("button", { name: "Discard: Issue “Lift unavailable”" })).toBeTruthy();
+    // It no longer waits to be sent, and is not counted as if it did.
+    await waitFor(async () => { expect(await listPendingEventDayOps()).toEqual([]); });
+    expect(await screen.findByText("Synced")).toBeTruthy();
+
+    // The board is closed and opened again: the line is still there, and nothing is sent again.
+    cleanup();
+    renderPage();
+    const again = await screen.findByRole("group", { name: ISSUE_LINE });
+    expect(api.createEventDayIssue).toHaveBeenCalledTimes(1);
+    expect(await deviceStoreRows(REFUSED_STORE)).toHaveLength(1);
+
+    fireEvent.click(within(again).getByRole("button", { name: /^Discard/u }));
+    await waitFor(() => { expect(screen.queryByRole("group", { name: ISSUE_LINE })).toBeNull(); });
+    expect(await deviceStoreRows(REFUSED_STORE)).toEqual([]);
+  });
+
+  it("copies a refused issue's words, and shows them where the device cannot copy", async () => {
+    await enqueueEventDayIssueCreate(EVENT_ID, queuedIssue, null);
+    api.createEventDayIssue.mockRejectedValue(gone());
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    giveClipboard({ writeText });
+    renderPage();
+    const line = await screen.findByRole("group", { name: ISSUE_LINE });
+    fireEvent.click(within(line).getByRole("button", { name: /^Copy/u }));
+    expect(await within(line).findByText("Copied.")).toBeTruthy();
+    expect(writeText).toHaveBeenCalledWith("Lift unavailable\nUse the north stair.");
+
+    giveClipboard(undefined);
+    fireEvent.click(within(line).getByRole("button", { name: /^Copy/u }));
+    expect(await within(line).findByText(/^Could not copy\. It reads: Lift unavailable\s+Use the north stair\.$/u)).toBeTruthy();
+    // Copying discards nothing.
+    expect(await deviceStoreRows(REFUSED_STORE)).toHaveLength(1);
+  });
+
+  it("names a refused task status by its task, and shows the task as the server has it", async () => {
+    await enqueueEventDayTaskStatus(TASK_ID, { status: "done", idempotencyKey: "queued-on-an-earlier-visit" }, null);
+    api.updateOpsTaskStatus.mockRejectedValue(new ApiError(404, "Task not found", "NOT_FOUND"));
+    renderPage();
+
+    const line = await screen.findByRole("group", { name: "“Set 12 x Round Table” set to Done was not accepted" });
+    expect(within(line).getByText("“Set 12 x Round Table” set to Done was not accepted by the server. It is not saved, and stays on this device until it is discarded.")).toBeTruthy();
+    await waitFor(async () => { expect(await listPendingEventDayOps()).toEqual([]); });
+    expect(shownStatus()).toBe("To do");
+  });
+
+  it("keeps a change the server refuses for good for someone who did not make it, and names it once its author is signed in", async () => {
+    const first = { authorUserId: "00000000-0000-4000-8000-0000000000b1", authorName: "First Hallkeeper" };
+    await enqueueEventDayIssueCreate(EVENT_ID, queuedIssue, first);
+    api.createEventDayIssue.mockRejectedValue(gone());
+    signInAs("00000000-0000-4000-8000-0000000000b2", "Second Hallkeeper");
+    renderPage();
+    await waitFor(() => { expect(api.createEventDayIssue).toHaveBeenCalledTimes(1); });
+    await settle();
+    expect((await listPendingEventDayOps()).map((op) => op.kind)).toEqual(["issue_create"]);
+    expect(screen.queryByRole("group", { name: ISSUE_LINE })).toBeNull();
+    expect(await screen.findByText("1 pending sync")).toBeTruthy();
+
+    signInAs(first.authorUserId, first.authorName);
+    fireEvent.click(screen.getByRole("button", { name: "Sync pending event-day changes" }));
+    expect(await screen.findByRole("group", { name: ISSUE_LINE })).toBeTruthy();
+    await waitFor(async () => { expect(await listPendingEventDayOps()).toEqual([]); });
+  });
+
+  it("keeps a queued issue an older API refuses for the wording of its detail: it waits, and is never set aside", async () => {
+    await enqueueEventDayIssueCreate(EVENT_ID, queuedIssue, null);
+    api.createEventDayIssue.mockRejectedValue(new ApiError(400, "Validation failed", "VALIDATION_ERROR", [
+      { code: "custom", path: ["detail"], message: "Use plain operational wording." },
+    ]));
+    renderPage();
+    await waitFor(() => { expect(api.createEventDayIssue).toHaveBeenCalledTimes(1); });
+    await settle();
+
+    expect((await listPendingEventDayOps()).map((op) => op.kind)).toEqual(["issue_create"]);
+    expect(await deviceStoreRows(REFUSED_STORE)).toEqual([]);
+    expect(screen.queryByRole("group", { name: ISSUE_LINE })).toBeNull();
+    expect(await screen.findByText("1 pending sync")).toBeTruthy();
   });
 });

@@ -27,6 +27,8 @@ import {
   type QueuedEventDayOp,
 } from "../lib/event-day-offline-queue.js";
 import { deviceKeepsEventDayWork, issueOperationId, issueQueueKey, keepIssueWhileSending, letGoKeptIssue } from "../lib/event-day-kept.js";
+import { openRefusedWork, type RefusedWork } from "../lib/refused-work.js";
+import { RefusedWorkLines, type RefusedLine } from "../components/shared/RefusedWorkLines.js";
 import { EventMissionControl } from "../components/mission-control/EventMissionControl.js";
 import "../styles/hallkeeper-register.css";
 import "./EventDayOpsPage.css";
@@ -270,6 +272,46 @@ function keepsQueuedRow(err: unknown, byItsAuthor: boolean): boolean {
  *  way the row is kept. */
 function sentByItsAuthor(authorUserId: string | undefined): boolean {
   return authorUserId !== undefined && authorUserId === useAuthStore.getState().user?.id;
+}
+
+/** Whether a queued change the server refused for good waits for the person
+ *  who made it: sent under someone else, the refusal may be about them, not
+ *  the change, and it is theirs to see. A row with no author waits for
+ *  nobody. */
+function waitsForItsAuthor(authorUserId: string | undefined): boolean {
+  return authorUserId !== undefined && authorUserId !== useAuthStore.getState().user?.id;
+}
+
+/** Where the board sets aside queued changes the server refused for good. */
+const REFUSED_CHANGES_DB = "omnitwin-event-day-refused";
+
+/** A queued change the server refused for good, as it is kept on the
+ *  device: the row, and the task's title when the board knew it. */
+interface RefusedChange {
+  readonly op: QueuedTaskStatus | QueuedIssue;
+  readonly taskTitle?: string;
+}
+
+type QueuedIssue = Extract<QueuedEventDayOp, { readonly kind: "issue_create" }>;
+
+/** Sets a refused row aside on the device, then clears it from the queue
+ *  (`ack`); a row that could not be set aside stays queued. */
+type SetAside = (op: QueuedTaskStatus | QueuedIssue, err: unknown, ack: () => Promise<unknown>) => Promise<void>;
+
+/** A refused change, as its line names it. */
+function refusedChangeLine(row: RefusedWork<RefusedChange>, board: EventDayOpsBoard | null): RefusedLine {
+  const { op } = row.work;
+  if (op.kind === "issue_create") {
+    return { key: row.key, item: `Issue “${op.input.title}”`, notDone: "logged", words: `${op.input.title}\n${op.input.detail}` };
+  }
+  const title = row.work.taskTitle ?? board?.handoffPack?.opsTasks.find((task) => task.id === op.opsTaskId)?.title ?? "A task";
+  const status = statusLabel(op.input.status);
+  return {
+    key: row.key,
+    item: `“${title}” set to ${status}`,
+    notDone: "saved",
+    words: `${title}: ${status}${op.input.note === undefined || op.input.note === null ? "" : `\n${op.input.note}`}`,
+  };
 }
 
 /** What a failed send's answer says of the session: true when the server
@@ -546,6 +588,7 @@ async function replayQueuedTaskStatus(
   presses: TaskPresses,
   op: QueuedTaskStatus,
   heard: (sessionEnded: boolean | null) => void,
+  setAside: SetAside,
 ): Promise<OpsTask | undefined> {
   const key = op.input.idempotencyKey;
   const ack = (): Promise<unknown> => (key === undefined ? ackEventDayOp(op.queueKey) : ackEventDayOpIf(op.queueKey, key));
@@ -577,12 +620,20 @@ async function replayQueuedTaskStatus(
       if (press !== undefined) press.outcome = "unsent";
       return undefined;
     }
-    await ack();
     if (err instanceof ApiError && err.status === 409) {
+      await ack();
       // A later word stands on the server; nothing here takes the word back.
       if (press !== undefined) press.outcome = "refused";
       return movedOnTo(err) ?? undefined;
     }
+    // Refused for good. Under someone else it waits for its author; for its
+    // author, or for anybody when it has none, it is set aside on the device
+    // and named, never dropped without a press.
+    if (waitsForItsAuthor(op.authorUserId)) {
+      if (press !== undefined) press.outcome = "unsent";
+      return undefined;
+    }
+    await setAside(op, err, ack);
     if (press !== undefined) await refusePress(presses, op.opsTaskId, press);
     return undefined;
   }
@@ -671,6 +722,19 @@ export function EventDayOpsPage(): ReactElement {
   // pending nor sent by a sync beside its own send.
   const issuesSending = useRef<Map<string, number>>(new Map());
   const [issueDraft, setIssueDraft] = useState<IssueDraft>(EMPTY_ISSUE_DRAFT);
+  // Queued changes the server refused for good, set aside on this device and
+  // named with Copy and Discard until the person discards them: nothing is
+  // dropped without a press (the owner's rule of 5 December 2026). Each is
+  // shown to the person who made it (anybody, for a row with no author).
+  const [refusedStore] = useState(() => openRefusedWork<RefusedChange>(REFUSED_CHANGES_DB));
+  const [refusedChanges, setRefusedChanges] = useState<readonly RefusedWork<RefusedChange>[]>([]);
+  const readRefused = useCallback((): void => {
+    void refusedStore.list().then(setRefusedChanges, () => undefined);
+  }, [refusedStore]);
+  useEffect(() => { readRefused(); }, [readRefused]);
+  const discardRefused = useCallback((key: string): void => {
+    void refusedStore.discard(key).then(readRefused, readRefused);
+  }, [refusedStore, readRefused]);
   const [notice, setNotice] = useState<string | null>(null);
   // The changes last read, or null before any read has landed; since when
   // the reads have been failing, until one lands; and a pressed retry that
@@ -715,6 +779,20 @@ export function EventDayOpsPage(): ReactElement {
   // the sheet printed from it is worse than a board with no time at all.
   const [bookedStartsAt, setBookedStartsAt] = useState<string | null>(null);
   const currentUserId = useAuthStore((store) => store.user?.id ?? null);
+  const boardRef = useRef<EventDayOpsBoard | null>(null);
+  boardRef.current = state.kind === "ready" ? state.board : null;
+  /** Sets aside a queued change the server refused for good (SetAside). */
+  const setAsideRefused = useCallback<SetAside>(async (op, err, ack) => {
+    const taskTitle = op.kind === "task_status"
+      ? boardRef.current?.handoffPack?.opsTasks.find((task) => task.id === op.opsTaskId)?.title
+      : undefined;
+    try {
+      await refusedStore.setAside(op.queueKey, { op, ...(taskTitle === undefined ? {} : { taskTitle }) }, err instanceof ApiError ? err.status : 0);
+    } catch {
+      return;
+    }
+    await ack();
+  }, [refusedStore]);
   // One request at a time for the event on screen. Without this guard a slow
   // API turns a 10s tick into a queue of overlapping reads that each
   // overwrite the last; a Try again joins the read already out.
@@ -929,7 +1007,7 @@ export function EventDayOpsPage(): ReactElement {
             replaying.current.add(op.opsTaskId);
             let answered: OpsTask | undefined;
             try {
-              answered = await replayQueuedTaskStatus(taskPresses.current, op, heard);
+              answered = await replayQueuedTaskStatus(taskPresses.current, op, heard, setAsideRefused);
             } finally {
               replaying.current.delete(op.opsTaskId);
             }
@@ -958,12 +1036,15 @@ export function EventDayOpsPage(): ReactElement {
           await ackEventDayOp(op.queueKey);
         } catch (err) {
           heard(sessionEndedBy(err));
-          if (!keepsQueuedRow(err, byItsAuthor && sentByItsAuthor(op.authorUserId))) {
-            await ackEventDayOp(op.queueKey);
+          // Refused for good: set aside and named, or, under someone else,
+          // waiting for its author.
+          if (!keepsQueuedRow(err, byItsAuthor && sentByItsAuthor(op.authorUserId)) && !waitsForItsAuthor(op.authorUserId)) {
+            await setAsideRefused(op, err, () => ackEventDayOp(op.queueKey));
           }
         }
       }
       refreshPendingCount();
+      readRefused();
       if (eventId !== undefined) {
         readAcknowledgements();
         readsIssuedRef.current += 1;
@@ -976,7 +1057,7 @@ export function EventDayOpsPage(): ReactElement {
       refreshPendingCount();
       drained();
     });
-  }, [eventId, landRead, readAcknowledgements, refreshPendingCount, heard]);
+  }, [eventId, landRead, readAcknowledgements, refreshPendingCount, heard, setAsideRefused, readRefused]);
   flushQueueRef.current = flushQueue;
 
   /** A press here has settled, landed or not: a later press of this page
@@ -1122,6 +1203,9 @@ export function EventDayOpsPage(): ReactElement {
     [board],
   );
   const syncLabel = pendingCount === 0 ? "Synced" : `${String(pendingCount)} pending sync`;
+  const refusedLines = useMemo(() => refusedChanges
+    .filter((row) => row.work.op.authorUserId === undefined || row.work.op.authorUserId === currentUserId)
+    .map((row) => refusedChangeLine(row, board)), [refusedChanges, currentUserId, board]);
   const askSignIn = pendingCount > 0 && sessionEnded;
   const requiredAcknowledgements = useMemo(
     () => (changeFeed ?? [])
@@ -1452,6 +1536,7 @@ export function EventDayOpsPage(): ReactElement {
       <HallkeeperEventLinks board={readyBoard} />
 
       {notice !== null && <p className="event-day-notice">{notice}</p>}
+      <RefusedWorkLines lines={refusedLines} onDiscard={discardRefused} lineClassName="event-day-notice" buttonClassName="event-day-button secondary" />
       {pendingWrites > 0 && <ActivityStatus>Saving event-day changes…</ActivityStatus>}
 
       {/* Decision 7: this board owns tasks and issues. Mission Control keeps
