@@ -79,8 +79,8 @@ function fakeApi(initial: Record<string, unknown> | null = null): {
 beforeEach(() => {
   counter = 0;
   resetGangwayReviewRecordForTesting();
-  useRoomDimensionsStore.setState({ dimensions: HALL });
-  useEditorStore.setState({ configId: "cfg-1", isPublicPreview: false, space: GRAND_HALL_SPACE });
+  useRoomDimensionsStore.setState({ dimensions: HALL, roomId: GRAND_HALL_SPACE.id });
+  useEditorStore.setState({ configId: "cfg-1", isPublicPreview: false, space: GRAND_HALL_SPACE, spaceId: GRAND_HALL_SPACE.id });
   // As the planner's room hook sets it for the recorded Grand Hall: its doors, exits and walls' names.
   useDoorClearSpaceStore.getState().setRecordedRoom("grand-hall");
   usePlacementStore.setState({ placedItems: [...offFireplaceWall(0.8)] });
@@ -162,6 +162,15 @@ describe("recording it with the layout", () => {
     const api = fakeApi();
     await expect(recordGangwayReview({ ...api, flush: () => Promise.resolve(false) })).rejects.toThrow(/did not save/u);
     expect(api.writes).toHaveLength(0);
+  });
+
+  // With no room read the planner holds the Grand Hall's size and no doors; opened in the 2D plan before its room
+  // was read, it goes on holding what it held.
+  it.each([["no room's", null], ["another room's", "space-saloon"]])("refuses while the size it would judge by is %s, and neither reads nor writes", async (_whose, roomId) => {
+    useRoomDimensionsStore.setState({ roomId });
+    const api = fakeApi();
+    await expect(recordGangwayReview(api)).rejects.toThrow(/room has not been read/u);
+    expect([api.reads(), api.writes.length]).toEqual([0, 0]);
   });
 
   it("records a moment after the pinches stop changing, once however many changes came", async () => {

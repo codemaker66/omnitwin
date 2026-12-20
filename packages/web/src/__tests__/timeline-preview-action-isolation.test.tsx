@@ -58,6 +58,7 @@ vi.mock("../components/editor/GuestEnquiryModal.js", () => ({
 }));
 
 const { useEditorStore } = await import("../stores/editor-store.js");
+const { useRoomDimensionsStore } = await import("../stores/room-dimensions-store.js");
 const originalClearSaveError = useEditorStore.getState().clearSaveError;
 const originalSaveToServer = useEditorStore.getState().saveToServer;
 const { useLayoutTimelinePreviewStore } = await import("../stores/layout-timeline-preview-store.js");
@@ -126,7 +127,10 @@ beforeEach(() => {
     configId: CONFIG_ID,
     objects: [object],
     isPublicPreview: false,
+    spaceId: GRAND_HALL.id,
   });
+  // The layout's own room has been read: its gangway review, which goes with a submit, is recorded for no other.
+  useRoomDimensionsStore.getState().setRoomId(GRAND_HALL.id);
   mocks.flushAutoSave.mockResolvedValue(true);
   mocks.getConfig.mockResolvedValue({ metadata: null });
   mocks.patchConfigMetadata.mockResolvedValue({ id: CONFIG_ID });
