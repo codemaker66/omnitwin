@@ -74,6 +74,30 @@ import {
 // admitted to the live room, as a client on their own layout is not: their page
 // hears of a newer version only when a save of theirs is refused.
 //
+// Told as well, for every session of every family, by the moments of its story and
+// not by how it ends: which of four orders it met, each one an order some planner
+// has got wrong. A removal stored with its answer lost, a colleague's put-back of
+// the table stored with no mark, and the person's page reading a copy two or more
+// revisions on. A put-back taken away again, the colleague's put-back read, and
+// then a step back with the colleague's row standing on the screen. The same
+// without that step, the person's next save storing the table under a mark of
+// their own and the colleague, who kept it, taking it away before reading that
+// save. And, on one page, a removal sent, the table put back with a step and worked
+// on, the page reloaded over it, the version kept, and a step pressed while a save is
+// out. The counts say how many sessions meet each and how many of those end losing
+// the table or work (told, never judged). The first sessions with a removal given
+// up to a change since are told whole, and the tag says what the change was.
+//
+// The wide family (LAB_WIDE_SESSIONS, none unless asked for) plays the same two
+// people with the moves those orders are made of added, each on dice of its own so
+// that the families above stay what they were: a step back or forward pressed
+// while a save is out; a table a save took away put back with Undo, worked on,
+// taken away again or reloaded over; a save that takes a table away stored with its
+// answer lost more often than the dice give; a page whose link drops after a save
+// whose answer was lost, while the other goes on; a page that reads a copy, or keeps
+// its version, and then steps back and forward; and now and then a page of the
+// previous release saving every row without the mark of a put-back.
+//
 // No save may name a row twice, by its id and by its identity: the API would
 // take the last entry, and the planner reads every copy before it sends again.
 // And every session ends settled: on both pages nothing waits to be saved,
@@ -108,6 +132,13 @@ const SESSIONS = Number(process.env["LAB_SESSIONS"] ?? "40");
 const OUTSIDE_SESSIONS = Number(process.env["LAB_OUTSIDE_SESSIONS"] ?? "10");
 /** How many odd sessions are told whole in the notes, in order. */
 const STORIES = Number(process.env["LAB_STORIES"] ?? "40");
+/**
+ * How many sessions with a removal given up to a change since are told whole, beside those, and how many of the wide
+ * family's sessions that meet an order. The wide family is the moves of the later orders added, on dice of their own, in
+ * a family of its own, so that the counts of the families above stay what they were: none unless asked for.
+ */
+const SINCE_STORIES = Number(process.env["LAB_SINCE_STORIES"] ?? "6");
+const WIDE_SESSIONS = Number(process.env["LAB_WIDE_SESSIONS"] ?? "0");
 /** Write the script of every odd session, so that it can be played again on another planner. */
 const RECORD = process.env["LAB_RECORD"] === "1";
 /** Play again the sessions whose scripts this file holds (one JSON line each), in place of rolling new ones. */
@@ -154,6 +185,15 @@ const KNOWN_OLDER: ReadonlyMap<string, KnownOlder> = new Map<string, KnownOlder>
   }],
 ]);
 const ACTIVE_MS = 25_000;
+/** What a removal given up to a change since says of the first save, by someone else, that changed the table. */
+const CHANGE_SINCE = {
+  act: "by an act of the other's that no save had stored",
+  kept: "by the other's kept version",
+  none: "by no act of the other's",
+  unrecorded: "by a save not on record",
+} as const;
+/** The writer that stands for a page of the previous release in the wide family: it is neither of the two people. */
+const OLD_TAB = "planner-old-tab";
 const VARIANT = process.env["LAB_VARIANT"] ?? "unnamed";
 const OLD_API = process.env["LAB_OLD_API"] === "1";
 const PEOPLE = [{ userId: "planner-a", name: "A" }, { userId: "planner-b", name: "B" }];
@@ -293,6 +333,168 @@ interface Carried {
   readonly keepsFrom: number;
 }
 
+/** A step back (Undo) or forward (Redo) a person pressed. */
+type Pressed = "undo" | "redo";
+
+/**
+ * What happened in a session, in the order it happened, as the judge saw it: the story the orders below are recognised
+ * by (never what became of the tables). `held` is the revision the person's page held then, and `person` -1 a writer
+ * that is neither of the two (a page of the previous release).
+ */
+type Moment =
+  | { readonly kind: "removed" | "put back" | "worked"; readonly person: number; readonly at: number; readonly held: number; readonly table: string }
+  | {
+    readonly kind: "pressed"; readonly person: number; readonly at: number; readonly held: number; readonly step: Pressed;
+    /** A save of theirs was out as it was pressed. */
+    readonly whileSaving: boolean;
+    /** The tables their last act took away that stand on their screen as it is pressed. */
+    readonly standing: readonly string[];
+  }
+  | {
+    readonly kind: "sent"; readonly person: number; readonly at: number; readonly held: number;
+    readonly carries: readonly string[]; readonly removes: readonly string[];
+  }
+  | { readonly kind: "refused"; readonly person: number; readonly at: number; readonly held: number }
+  | { readonly kind: "reloaded" | "kept"; readonly person: number; readonly at: number }
+  | {
+    readonly kind: "stored"; readonly person: number; readonly at: number; readonly revision: number; readonly heard: boolean;
+    /** "Keep mine" went with it. */
+    readonly keptAll: boolean;
+    readonly tookAway: readonly string[];
+    /** Tables stored again that an earlier revision held and the one before this lacked. */
+    readonly placed: readonly string[];
+    /** Of those standing, the ones stored again with no mark, or that lost the mark they had. */
+    readonly bare: readonly string[];
+    /** Each table standing in it, and the mark of the put-back it stands by. */
+    readonly marks: ReadonlyMap<string, string | null>;
+  }
+  | { readonly kind: "read"; readonly person: number; readonly at: number; readonly revision: number };
+
+/** One step of an order: the moment that comes next, and the moment that undoes what the steps so far stand for. */
+interface OrderStep {
+  /** Whether this moment is the step, given the moments that met the steps before it. */
+  readonly is: (moment: Moment, met: readonly Moment[]) => boolean;
+  /** A moment that sends the order back to its start. */
+  readonly breaks?: (moment: Moment, met: readonly Moment[]) => boolean;
+}
+
+/**
+ * An order some planner got wrong, told by its defining moments in the story, not by how a session ends: the steps, in
+ * order, for one person and one table (`other` is the other person), and anything further the whole story must hold.
+ */
+interface Order {
+  readonly name: string;
+  readonly steps: (who: number, table: string, other: number) => readonly OrderStep[];
+  readonly also?: (story: readonly Moment[], met: readonly Moment[], who: number, table: string) => boolean;
+}
+
+function revisionOf(moment: Moment | undefined): number {
+  if (moment === undefined) return Number.NaN;
+  return moment.kind === "stored" || moment.kind === "read" ? moment.revision : Number.NaN;
+}
+
+/** The moments, in order, that meet every step of an order (the first that can), or null. */
+function meets(story: readonly Moment[], steps: readonly OrderStep[]): readonly Moment[] | null {
+  const met: Moment[] = [];
+  for (const moment of story) {
+    if (met.length >= steps.length) break;
+    if (steps[met.length]?.breaks?.(moment, met) === true) met.splice(0);
+    if (steps[met.length]?.is(moment, met) === true) met.push(moment);
+  }
+  return met.length >= steps.length ? met : null;
+}
+
+/** What the first seven moments of two orders share: a put-back taken away again, read after the colleague's was stored. */
+function colleaguePutBackSteps(who: number, table: string, other: number): readonly OrderStep[] {
+  return [
+    // The person's removal is stored, and the colleague then stores the table again.
+    { is: (moment) => moment.kind === "stored" && moment.person === who && moment.tookAway.includes(table) },
+    { is: (moment) => moment.kind === "stored" && moment.person === other && moment.placed.includes(table) },
+    // The person, who has not read that, puts it back with a step, and takes it away again before any save of theirs goes.
+    { is: (moment, met) => moment.kind === "put back" && moment.person === who && moment.table === table && moment.held < revisionOf(met[1]) },
+    {
+      is: (moment) => moment.kind === "removed" && moment.person === who && moment.table === table,
+      breaks: (moment) => moment.kind === "sent" && moment.person === who,
+    },
+    // Their save is refused, goes again and is stored with its answer lost, and their page reads that copy.
+    { is: (moment) => moment.kind === "refused" && moment.person === who },
+    { is: (moment) => moment.kind === "stored" && moment.person === who && !moment.heard },
+    { is: (moment, met) => moment.kind === "read" && moment.person === who && moment.revision >= revisionOf(met[5]) },
+  ];
+}
+
+const ORDERS: readonly Order[] = [
+  {
+    // A removal stored with its answer lost; the colleague stores the table again with no mark (a page of the previous
+    // release, or its mark dropped); the person's page reads a copy two or more revisions on, and has done nothing to the table since.
+    name: "removal read against a put-back left unmarked",
+    steps: (who, table) => {
+      const acts = (moment: Moment): boolean => (moment.kind === "worked" || moment.kind === "put back") && moment.person === who && moment.table === table;
+      return [
+        { is: (moment) => moment.kind === "stored" && moment.person === who && !moment.heard && moment.tookAway.includes(table) },
+        { is: (moment) => moment.kind === "stored" && moment.person !== who && moment.bare.includes(table), breaks: acts },
+        { is: (moment, met) => moment.kind === "read" && moment.person === who && moment.revision >= revisionOf(met[0]) + 2, breaks: acts },
+      ];
+    },
+  },
+  {
+    // The put-back taken away again, the copy read, and then a step back with the colleague's row standing on the screen.
+    name: "step onto a row a colleague put back",
+    steps: (who, table, other) => [
+      ...colleaguePutBackSteps(who, table, other),
+      { is: (moment) => moment.kind === "pressed" && moment.person === who && moment.step === "undo" && moment.standing.includes(table) },
+    ],
+  },
+  {
+    // The same, but no step is pressed: the person's next save stores the table under a mark of their own, and the colleague,
+    // who kept it, takes it away before reading that save.
+    name: "mark lent to a colleague's row",
+    steps: (who, table, other) => [
+      ...colleaguePutBackSteps(who, table, other),
+      {
+        is: (moment, met) => {
+          const theirs = met[1];
+          return moment.kind === "stored" && moment.person === who && theirs?.kind === "stored"
+            && (moment.marks.get(table) ?? null) !== null && moment.marks.get(table) !== theirs.marks.get(table);
+        },
+        breaks: (moment) => moment.kind === "pressed" && moment.person === who,
+      },
+      { is: (moment, met) => moment.kind === "removed" && moment.person === other && moment.table === table && moment.held < revisionOf(met[7]) },
+    ],
+  },
+  {
+    // One page: the removal is sent, the table comes back with a step and is worked on, the page reloads before that is
+    // saved, the person keeps their version, and a step is pressed while a save is out (and the removal was stored, unheard).
+    name: "kept work stepped over while a save is out",
+    steps: (who, table) => [
+      { is: (moment) => moment.kind === "sent" && moment.person === who && moment.removes.includes(table) },
+      { is: (moment) => moment.kind === "put back" && moment.person === who && moment.table === table },
+      { is: (moment) => moment.kind === "worked" && moment.person === who && moment.table === table },
+      {
+        is: (moment) => moment.kind === "reloaded" && moment.person === who,
+        breaks: (moment) => moment.kind === "sent" && moment.person === who && moment.carries.includes(table),
+      },
+      { is: (moment) => moment.kind === "kept" && moment.person === who },
+      { is: (moment) => moment.kind === "stored" && moment.person === who && moment.keptAll },
+      { is: (moment) => moment.kind === "pressed" && moment.person === who && moment.whileSaving },
+    ],
+    also: (story, met, who, table) => story.some((moment) => moment.kind === "stored" && moment.person === who && !moment.heard
+      && moment.tookAway.includes(table) && moment.at >= (met[0]?.at ?? Number.POSITIVE_INFINITY)),
+  },
+];
+
+/** Each table's mark in the rows of a layout: null where it stands by no put-back. */
+function marksOf(rows: readonly PlacedObject[]): Map<string, string | null> {
+  return new Map(rows.map((row): [string, string | null] => [nameOf(row.positionY), markOf(row)]));
+}
+
+/** A row as a page of the previous release saves it: the mark of a put-back is not among its details. */
+function unmarked(row: PlacedObject): PlacedObject {
+  if (row.metadata === null) return row;
+  const { putBackAs, ...rest } = row.metadata;
+  return putBackAs === undefined ? row : { ...row, metadata: rest };
+}
+
 /**
  * The judge's record: each person's latest act on each table that no save has stored yet, and when; what each save
  * carried as it was sent (by person and the revision it was sent against: the latest so far); every table as last
@@ -389,6 +591,19 @@ class ActsJudge {
   readonly #givenUp: Set<string>[];
   /** When each person's page last reloaded. */
   readonly #reloadedAt: number[];
+  /** What happened, in order: the story the orders are recognised by. */
+  readonly #story: Moment[] = [];
+  /** Why each save that changed a table did: an act of its person's, their kept version, or nothing of theirs ("revision|table"). */
+  readonly #why = new Map<string, "act" | "kept" | "none">();
+  /** Each table's mark in the layout as last stored. */
+  #marks: Map<string, string | null>;
+  /**
+   * Called as a person's save is about to leave (`removes`: the tables it takes away), just after it has gone, and as a
+   * revision is stored: the moves of the wide family hang on these, and the other families leave them be.
+   */
+  beforeSend: ((person: number, removes: readonly string[]) => void) | null = null;
+  afterSend: ((person: number, removes: readonly string[]) => void) | null = null;
+  afterStored: ((commit: Commit) => void) | null = null;
 
   constructor(server: StandInServer, people: readonly { readonly userId: string; readonly name: string }[], say: (line: string) => void) {
     this.#server = server;
@@ -413,13 +628,17 @@ class ActsJudge {
     this.#givenUp = people.map(() => new Set<string>());
     this.#reloadedAt = people.map(() => -1);
     this.#stored = storedByName(server.rows);
+    this.#marks = marksOf(server.rows);
     this.#tablesAt.set(server.revision, new Set(this.#stored.keys()));
     this.#statesAt.set(server.revision, this.#stored);
     const commits = server.commits;
     const push = commits.push.bind(commits);
     commits.push = (...added: Commit[]): number => {
       const length = push(...added);
-      for (const commit of added) this.#judge(commit);
+      for (const commit of added) {
+        this.#judge(commit);
+        this.afterStored?.(commit);
+      }
       return length;
     };
   }
@@ -443,9 +662,12 @@ class ActsJudge {
     this.#carried.set(`${String(person)}|${String(revision)}`, carried);
     const out = { person, revision, carried };
     this.#out.add(out);
+    const tables = new Set((body.objects ?? []).map((piece) => nameOf(piece.positionY)));
+    const removes = [...carried.unsent].filter(([, act]) => act.seen === null).map(([name]) => name);
+    this.#story.push({ kind: "sent", person, at: Date.now(), held: revision, carries: [...tables], removes });
+    this.beforeSend?.(person, removes);
     const answering = this.#server.fetch(input, init);
     // Beside the answer, never in its way: whether the save was refused, or may have been stored for all its page can tell.
-    const tables = new Set((body.objects ?? []).map((piece) => nameOf(piece.positionY)));
     const workedOn = this.#workOnPutBacks(person);
     const atMs = Date.now();
     const unanswered = (): void => {
@@ -457,19 +679,29 @@ class ActsJudge {
       const last = this.#server.commits.at(-1);
       const sentTwice = answer.status === 409 && last?.by === token && last.revision === revision + 1;
       if (answer.status >= 500 || sentTwice) unanswered();
-      else if (answer.status >= 400) this.#withdrawStepBacks(person, carried);
+      else if (answer.status >= 400) {
+        this.#story.push({ kind: "refused", person, at: Date.now(), held: revision });
+        this.#withdrawStepBacks(person, carried);
+      }
     }, () => {
       this.#out.delete(out);
       unanswered();
     });
+    this.afterSend?.(person, removes);
     return answering;
   };
 
-  /** The person's own act (`step`: a step back or forward): what it changed on their own screen, table by table. */
-  act(person: number, page: () => Page, run: () => void, step = false): readonly (readonly [string, Seen | null])[] {
+  /** The person's own act (`step`: a step back or forward, and which): what it changed on their own screen, table by table. */
+  act(person: number, page: () => Page, run: () => void, step: Pressed | false = false): readonly (readonly [string, Seen | null])[] {
     const held = page();
     const before = pageByName(held.objects);
     for (const name of this.#tablesAt.get(held.configRevision ?? -1) ?? []) this.#heldAsStored[person]?.add(name);
+    if (step !== false) {
+      this.#story.push({
+        kind: "pressed", person, at: Date.now(), held: held.configRevision ?? -1, step, whileSaving: held.isSaving,
+        standing: [...this.#tookAway[person]?.keys() ?? []].filter((name) => before.has(name)),
+      });
+    }
     run();
     const after = pageByName(page().objects);
     const changed: [string, Seen | null][] = [];
@@ -482,8 +714,10 @@ class ActsJudge {
       this.#actedAt[person]?.set(name, Date.now());
       this.#reachesOthers(person, name, seen);
       // Taken away by them last, standing again by someone else's doing, and changed by their step: it came to put it back.
-      const landed = step && was.length === 1 && now.length === 1 && this.#tookAway[person]?.has(name) === true;
+      const landed = step !== false && was.length === 1 && now.length === 1 && this.#tookAway[person]?.has(name) === true;
       this.#bringsBack(person, name, was.length === 0, seen, held);
+      if (seen === null) this.#story.push({ kind: "removed", person, at: Date.now(), held: held.configRevision ?? -1, table: name });
+      else if (step === false) this.#story.push({ kind: "worked", person, at: Date.now(), held: held.configRevision ?? -1, table: name });
       if (landed && seen !== null) this.#landed[person]?.set(name, seen);
       else this.#landed[person]?.delete(name);
       const act = this.#note(person, name, was[0] ?? null, seen, held.configRevision ?? -1);
@@ -494,12 +728,14 @@ class ActsJudge {
 
   /** The person's page reloads: what it sends after is told apart from what it sent before. */
   reloads(person: number): void {
+    this.#story.push({ kind: "reloaded", person, at: Date.now() });
     this.#reloadedAt[person] = Date.now();
     this.#unanswered[person]?.splice(0);
   }
 
   /** "Keep mine": the chooser's next save is their act on every table. Their version was made from `fromRevision`. */
   keepsAll(person: number, fromRevision: number): void {
+    this.#story.push({ kind: "kept", person, at: Date.now() });
     const waiting = (this.#keepsAllAt[person] ?? -1) >= 0;
     this.#keepsFrom[person] = waiting ? Math.min(this.#keepsFrom[person] ?? fromRevision, fromRevision) : fromRevision;
     this.#keepsAllAt[person] = Date.now();
@@ -523,16 +759,46 @@ class ActsJudge {
   /**
    * Whether this person's last act on the table, a removal no save stored, was given up to a change made since: it went
    * in a save never answered, on the revision their page held, and someone else's save stored the table otherwise than
-   * that revision had it, the layout coming to two or more revisions past it.
+   * that revision had it, the layout coming to two or more revisions past it. Says what the first save that changed the
+   * table was: made by an act of its person's, by their kept version, or by nothing of theirs (a save no act explains);
+   * "unrecorded" where no save that changed it is on record; null where it was not given up so.
    */
-  givenUpToAChange(person: number, name: string): boolean {
+  givenUpToAChange(person: number, name: string): "act" | "kept" | "none" | "unrecorded" | null {
     const held = this.#tookAway[person]?.get(name);
-    if (held === undefined || this.#server.revision < held + 2) return false;
-    if (this.#unanswered[person]?.some((save) => save.revision === held && !save.tables.has(name)) !== true) return false;
+    if (held === undefined || this.#server.revision < held + 2) return null;
+    if (this.#unanswered[person]?.some((save) => save.revision === held && !save.tables.has(name)) !== true) return null;
     const then = single(this.#statesAt.get(held)?.get(name));
-    if (then === undefined || then === null) return false;
-    return this.#server.commits.some((commit) => commit.revision > held && commit.by !== this.#people[person]?.userId
-      && !sameSeen(single(storedByName(commit.rows).get(name)) ?? null, then));
+    if (then === undefined || then === null) return null;
+    const otherwise = (commit: Commit): boolean => commit.revision > held && commit.by !== this.#people[person]?.userId
+      && !sameSeen(single(storedByName(commit.rows).get(name)) ?? null, then);
+    if (!this.#server.commits.some(otherwise)) return null;
+    const changing = this.#server.commits.find((commit) => otherwise(commit) && this.#why.has(`${String(commit.revision)}|${name}`));
+    return changing === undefined ? "unrecorded" : this.#why.get(`${String(changing.revision)}|${name}`) ?? "none";
+  }
+
+  /** Whether this person's step just now put the table back (it may be taken away again, or worked on, from here). */
+  putBackJustNow(person: number, name: string): boolean {
+    return this.#lastPutBack[person]?.has(name) === true;
+  }
+
+  /**
+   * The orders this session met, each as "table by person (order)", told by the moments of its story with the copies each
+   * person's page came to read (`held`, as the planner records them) among them: how the session ends is told elsewhere.
+   */
+  orders(held: readonly (readonly { readonly atMs: number; readonly revision: number }[])[]): string[] {
+    const reads = held.flatMap((own, person) => own.map((read): Moment => ({ kind: "read", person, at: read.atMs, revision: read.revision })));
+    const story = [...this.#story, ...reads].sort((a, b) => a.at - b.at);
+    const tables = new Set([...this.#everStored, ...this.#stored.keys(), ...story.flatMap((moment) => ("table" in moment ? [moment.table] : []))]);
+    const found: string[] = [];
+    for (const order of ORDERS) {
+      for (const [who, person] of this.#people.entries()) {
+        for (const table of tables) {
+          const met = meets(story, order.steps(who, table, 1 - who));
+          if (met !== null && (order.also?.(story, met, who, table) ?? true)) found.push(`${table} by ${person.name} (${order.name})`);
+        }
+      }
+    }
+    return found;
   }
 
   /** Whether this person's last act on the table put it back, and left it so: nothing else of theirs was done to it since. */
@@ -649,6 +915,7 @@ class ActsJudge {
     if (samePiece) {
       if (piece.storedIn === null) broughtBack.set(name, piece.back);
       this.#lastPutBack[person]?.set(name, piece.back);
+      this.#story.push({ kind: "put back", person, at: Date.now(), held: heldRevision, table: name });
       return;
     }
     if (this.#heldAsStored[person]?.has(name) !== true) return;
@@ -665,6 +932,7 @@ class ActsJudge {
     broughtBack.set(name, back);
     this.#lastPutBack[person]?.set(name, back);
     pieces.set(name, { back, storedIn: null });
+    this.#story.push({ kind: "put back", person, at: Date.now(), held: heldRevision, table: name });
   }
 
   /**
@@ -787,12 +1055,16 @@ class ActsJudge {
     if (person >= 0) this.#storedFrom.add(`${String(person)}|${String(commit.revision - 1)}`);
     const who = this.#people[person]?.name ?? commit.by;
     const changes: string[] = [];
+    const tookAway: string[] = [];
+    const placed: string[] = [];
     for (const name of new Set([...before.keys(), ...after.keys()])) {
       const was = before.get(name) ?? [];
       const now = after.get(name) ?? [];
       if (sameStates(was, now)) continue;
       const what = now.length === 0 ? "took away" : was.length === 0 ? "placed" : now.length > was.length ? "placed again" : "changed";
       changes.push(`${what} ${name}`);
+      if (what === "took away") tookAway.push(name);
+      else if (what === "placed" && this.#everStored.has(name)) placed.push(name);
       const bareOver = what === "changed" && this.#bareOver(person, name, carried, was, now);
       if (bareOver) this.writtenOverBare.push(`${what} ${name} by ${who}`);
       const landed = carried?.landed.get(name);
@@ -815,6 +1087,7 @@ class ActsJudge {
           this.#say(`judge: ${who}'s save ${what} ${name} by an act older than the one it stood by (the merge takes the later save)`);
         }
         this.#storedActAt.set(name, Math.max(by, this.#storedActAt.get(name) ?? -1));
+        this.#why.set(`${String(commit.revision)}|${name}`, carried.unsent.has(name) ? "act" : "kept");
         continue;
       }
       // A save nothing explains stamps nothing: an older act is counted only against an act of a person's.
@@ -824,8 +1097,18 @@ class ActsJudge {
         this.putBacksTaken.push(`${name} by ${who} (a put-back, by no act of theirs)`);
       }
       this.unexplained.push(`${what} ${name} by ${who} (${repeats})`);
+      this.#why.set(`${String(commit.revision)}|${name}`, "none");
       this.#say(`judge: ${who}'s save ${what} ${name}, which no act of theirs not yet stored did (${repeats})`);
     }
+    // A table stored again with no mark, or that lost the one it had: a put-back as a page of the previous release leaves it.
+    const marks = marksOf(commit.rows);
+    const bare = [...marks].filter(([name, mark]) => mark === null
+      && ((this.#marks.get(name) ?? null) !== null || (!this.#marks.has(name) && this.#everStored.has(name)))).map(([name]) => name);
+    this.#marks = marks;
+    this.#story.push({
+      kind: "stored", person, at: Date.now(), revision: commit.revision, heard: commit.heard,
+      keptAll: carried !== undefined && carried.keepsAllAt >= 0, tookAway, placed, bare, marks,
+    });
     this.#settlePutBacks(commit, person, before, after, carried);
     this.#say(`judge: revision ${String(commit.revision)} by ${who}${commit.heard ? "" : ", its answer lost"}: ${changes.join(", ") || "no change"}`);
     if (carried === undefined || person < 0) return;
@@ -916,6 +1199,15 @@ interface Outcome {
   readonly unsettled: boolean;
   /** Moves made as a drag on the page makes them: every piece rebuilt through the scene bridge. */
   readonly sceneMoves: number;
+  /** Whether it is a session of the wide family. */
+  readonly wide: boolean;
+  /**
+   * The orders it met, told by the moments of its story ("table by person (order)"), and those of them whose table ends
+   * losing it or work: gone, or elsewhere, though somebody left it standing there, stored twice, changed by a save no act
+   * explains, a put-back taken away unread or written over, or work on one given way. Told, not judged.
+   */
+  readonly orders: readonly string[];
+  readonly ordersLosing: readonly string[];
   /** A session played again from another planner's script: where it could not do what the script says. */
   readonly diverged?: readonly string[];
 }
@@ -952,7 +1244,7 @@ interface Script {
 
 /** `outside`: the second person is never admitted to the live room; the dice, and all else, are the same seed's. */
 async function session(
-  seed: number, ground: Ground, outside: boolean, replay?: Script,
+  seed: number, ground: Ground, outside: boolean, replay?: Script, wide = false,
 ): Promise<{ readonly outcome: Outcome; readonly story: readonly string[]; readonly script: Script }> {
   const script: Script = { seed, ground, ...(outside ? { outside } : {}), turns: [], fates: [], elsewhere: [], settles: [] };
   /** The person the room never admits, by their place among the two; -1: both are admitted. */
@@ -965,6 +1257,10 @@ async function session(
   // Whether a move goes as the page's drags go, through the scene: dice of its own, so the session's choices stay as they were.
   const sceneDice = seeded(seed * 17 + (ground === "one grid" ? 9 : 4));
   let sceneMoves = 0;
+  // The wide family's moves each take dice of their own, drawn only when the move is made, and a fate it forces: the other
+  // families' sessions stay what they were.
+  const wideDice = seeded(seed * 29 + (ground === "one grid" ? 7 : 2) + (outside ? 100_003 : 0));
+  const forcedFate = new Map<string, SaveFate>();
   const server = new StandInServer({
     knowsIdentities: !OLD_API,
     rows: NAMED_ROWS,
@@ -992,7 +1288,11 @@ async function session(
   };
   server.fate = (person): SaveFate => {
     let how: SaveFate;
-    if (replay === undefined) {
+    const forced = forcedFate.get(person);
+    forcedFate.delete(person);
+    if (forced !== undefined && !settling) {
+      how = forced;
+    } else if (replay === undefined) {
       const roll = random();
       how = settling ? "answered"
         : down.has(person) ? (roll < 0.5 ? "dropped-before-commit" : "dropped-after-commit")
@@ -1038,8 +1338,22 @@ async function session(
   const watching = desks.map((desk, person) => desk.page.store.useEditorStore.subscribe((state, previous) => {
     if (state.saveConflict !== null && previous.saveConflict === null) seenWhenAsked.set(person, state.objects);
     else if (state.saveConflict === null) seenWhenAsked.delete(person);
+    // Wide family: a page that has read a newer copy, now and then, is followed by a step back.
+    if (wide && !settling && state.configRevision !== null && state.configRevision !== previous.configRevision && wideDice() < 0.15) {
+      const after = 50 + wideDice() * 600;
+      soon(after, () => { press(person, "undo"); });
+    }
   }));
   const changedWhileAsked: string[] = [];
+  /** Wide family moves, given below: nothing else calls them. */
+  let afterKeeping: (person: number) => void = () => undefined;
+  let followPutBack: (person: number, name: string) => void = () => undefined;
+  let press: (person: number, what: Pressed) => void = () => undefined;
+  /** In `ms`, as the session's clock goes. */
+  const soon = (ms: number, run: () => void): void => { setTimeout(run, Math.max(1, Math.round(ms))); };
+  /** The turns a person's page can be made to do, by the person's place, and where they can put a table. */
+  const performers: ((step: Turn) => void)[] = [];
+  const spotsFor: ((dice?: () => number) => { readonly x: number; readonly z: number } | undefined)[] = [];
 
   // Every table by its name: what it is expected to be at the end, and who acted on it.
   const tables = new Map<string, Expected>();
@@ -1052,10 +1366,11 @@ async function session(
     return HEIGHT_PER_NAME * named;
   };
   /** Records what the person's own act did on their own screen. */
-  const act = (person: number, run: () => void, step = false): void => {
+  const act = (person: number, run: () => void, step: Pressed | false = false): void => {
     const desk = desks[person];
     if (desk === undefined) return;
-    for (const [name, state] of judge.act(person, () => desk.state, run, step)) {
+    const changed = judge.act(person, () => desk.state, run, step);
+    for (const [name, state] of changed) {
       let expected = tables.get(name);
       if (expected === undefined) {
         expected = { state: null, actors: new Set(), last: person, atMs: Date.now(), lefts: new Map() };
@@ -1067,6 +1382,8 @@ async function session(
       expected.atMs = Date.now();
       expected.lefts.set(person, { state, atMs: Date.now() });
     }
+    // Wide family: a table a step back has just put back is, now and then, worked on, taken away again or the page reloaded over it.
+    if (wide && step === "undo") for (const [name, state] of changed) if (state !== null && judge.putBackJustNow(person, name)) followPutBack(person, name);
   };
   /** "Keep mine": the chooser's screen is their act on every table; "Show their version" gives up their unsaved acts. */
   const answer = (person: number, keep: boolean): void => {
@@ -1097,6 +1414,7 @@ async function session(
       say(`${PEOPLE[person]?.name ?? ""} keeps theirs`);
       judge.keepsAll(person, desk.state.saveConflict.expectedRevision);
       void desk.state.keepMine(true);
+      if (wide) afterKeeping(person);
     } else {
       const stored = storedByName(server.rows);
       for (const [name, expected] of tables) {
@@ -1129,10 +1447,10 @@ async function session(
   const schedule = (at: number, run: () => void): void => { steps.push({ at, order: steps.length, run }); };
   desks.forEach((desk, person) => {
     const spots = ground === "one grid" ? GRID : OWN_GROUND[person] ?? GRID;
-    const free = (): { readonly x: number; readonly z: number } | undefined => {
+    const free = (dice: () => number = random): { readonly x: number; readonly z: number } | undefined => {
       const taken = new Set(desk.shown().map((object) => `${object.positionX.toFixed(0)},${object.positionZ.toFixed(0)}`));
       const open = spots.filter((spot) => !taken.has(`${String(spot.x)},${String(spot.z)}`));
-      return open[Math.floor(random() * open.length)];
+      return open[Math.floor(dice() * open.length)];
     };
     /** What this person does now, from the session's dice. */
     const decide = (at: number): Turn => {
@@ -1208,10 +1526,10 @@ async function session(
         act(person, () => { desk.takeAway(chosen.id); });
       } else if (step.what === "undo") {
         say(`${who} undoes`);
-        act(person, () => { desk.state.undo(); }, true);
+        act(person, () => { desk.state.undo(); }, "undo");
       } else if (step.what === "redo") {
         say(`${who} redoes`);
-        act(person, () => { desk.state.redo(); }, true);
+        act(person, () => { desk.state.redo(); }, "redo");
       } else if (step.what === "reload") {
         if (reloaded || down.has(desk.person.userId)) {
           diverged.push(`${String(step.at)} ${who}: cannot reload here`);
@@ -1224,6 +1542,8 @@ async function session(
         void desk.reopen().finally(() => { reopening.delete(person); });
       }
     };
+    performers[person] = perform;
+    spotsFor[person] = free;
     const turn = (at: number): void => {
       const scripted = replay?.turns.some((one) => one.person === person && one.at === at) === true;
       const who = PEOPLE[person]?.name ?? "";
@@ -1261,6 +1581,113 @@ async function session(
       dropAt = backAt + between(3_000, 12_000);
     }
   });
+  if (wide) {
+    // The moves the later orders are made of, each on `wideDice`: presses while a save is out, a table put back and worked
+    // on, taken away again or reloaded over, a page that read a copy or kept its version and then steps back, a page whose
+    // link drops after a save whose answer was lost while the other goes on, and now and then a page of the previous release.
+    const canAct = (person: number): boolean => {
+      const desk = desks[person];
+      return desk !== undefined && !settling && !reopening.has(person) && desk.state.configId !== null && desk.state.saveConflict === null;
+    };
+    press = (person, what) => { if (canAct(person)) performers[person]?.({ person, at: -1, what }); };
+    const roundTables = (person: number): readonly EditorObject[] =>
+      desks[person]?.state.objects.filter((object) => object.assetDefinitionId === ROUND_TABLE) ?? [];
+    const moveSomething = (person: number, only?: string): void => {
+      if (!canAct(person)) return;
+      const onScreen = roundTables(person).filter((object) => only === undefined || nameOf(object.positionY) === only);
+      const chosen = onScreen[Math.floor(wideDice() * onScreen.length)];
+      const spot = spotsFor[person]?.(wideDice);
+      if (chosen === undefined || spot === undefined) return;
+      performers[person]?.({ person, at: -1, what: "move", name: nameOf(chosen.positionY), id: chosen.id, x: spot.x, z: spot.z, viaScene: false });
+    };
+    const workOn = (person: number, name: string): void => {
+      if (!canAct(person)) return;
+      const chosen = roundTables(person).find((object) => nameOf(object.positionY) === name);
+      if (chosen === undefined) return;
+      if (wideDice() < 0.5) moveSomething(person, name);
+      else performers[person]?.({ person, at: -1, what: "dress", name, id: chosen.id });
+    };
+    const takeAwayAgain = (person: number, name: string): void => {
+      if (!canAct(person)) return;
+      const chosen = roundTables(person).find((object) => nameOf(object.positionY) === name);
+      if (chosen !== undefined) performers[person]?.({ person, at: -1, what: "take away", name, id: chosen.id });
+    };
+    const reloadNow = (person: number): void => {
+      if (canAct(person) && !reloaded) performers[person]?.({ person, at: -1, what: "reload" });
+    };
+    // A save that takes a table away is stored, its answer lost, more often than the dice give it.
+    judge.beforeSend = (person, removes) => {
+      const user = PEOPLE[person]?.userId;
+      if (user !== undefined && removes.length > 0 && !settling && wideDice() < 0.5) forcedFate.set(user, "dropped-after-commit");
+    };
+    // A table a save took away comes back with Undo, while that save is out or once its answer should have come; and now and
+    // then a step back or forward is pressed while any save is out.
+    judge.afterSend = (person, removes) => {
+      if (settling) return;
+      const whileOut = 1 + wideDice() * Math.max(1, server.timing.commitMs - 2);
+      const afterwards = 150 + wideDice() * 1_500;
+      const which: Pressed = wideDice() < 0.5 ? "undo" : "redo";
+      const takes = removes.length > 0 && wideDice() < 0.45;
+      const presses = wideDice() < 0.25;
+      if (takes) soon(wideDice() < 0.5 ? whileOut : afterwards, () => { press(person, "undo"); });
+      else if (presses) soon(whileOut, () => { press(person, which); });
+    };
+    judge.afterStored = (commit) => {
+      if (settling) return;
+      const person = PEOPLE.findIndex((one) => one.userId === commit.by);
+      const user = PEOPLE[person]?.userId;
+      const linkGoes = wideDice() < 0.4;
+      const linkBack = 1_500 + wideDice() * 2_500;
+      const others = [300 + wideDice() * 900, 1_500 + wideDice() * 1_200];
+      const olderPage = wideDice() < 0.1;
+      const olderPageAfter = 60 + wideDice() * 500;
+      // A save stored with its answer lost: its page's link drops for a while and the other moves a table or two meanwhile,
+      // so that the next copy the page reads is two or more revisions on from its own save.
+      if (user !== undefined && !commit.heard && linkGoes && !down.has(user)) {
+        soon(1, () => {
+          if (settling) return;
+          say(`${PEOPLE[person]?.name ?? ""}'s link goes down after a save whose answer was lost`);
+          down.add(user);
+          server.dropRoom(user);
+        });
+        soon(linkBack, () => { down.delete(user); server.restoreRoom(user); });
+        for (const ms of others) soon(ms, () => { moveSomething(1 - person); });
+      }
+      // A page of the previous release saves every row without the mark of a put-back, soon after one is stored.
+      if (olderPage && commit.by !== OLD_TAB && commit.rows.some((row) => markOf(row) !== null)) {
+        soon(olderPageAfter, () => {
+          if (settling) return;
+          say("a page of the previous release saves every row, without a mark");
+          server.commitAs(OLD_TAB, (rows) => rows.map(unmarked));
+        });
+      }
+    };
+    followPutBack = (person, name) => {
+      const first = 100 + wideDice() * 500;
+      const works = wideDice() < 0.55;
+      const another = wideDice() < 0.5;
+      const again = wideDice() < 0.35;
+      const againAt = first + 120 + wideDice() * 300;
+      const reloads = wideDice() < 0.25;
+      const reloadAt = first + 300 + wideDice() * 600;
+      if (works) soon(first, () => { workOn(person, name); });
+      if (works && another) soon(first + 80, () => { moveSomething(person); });
+      if (again) soon(againAt, () => { takeAwayAgain(person, name); });
+      if (reloads) soon(reloadAt, () => { reloadNow(person); });
+    };
+    afterKeeping = (person) => {
+      const presses = wideDice() < 0.6;
+      const first = 100 + wideDice() * 800;
+      const forward = wideDice() < 0.6;
+      const forwardAt = first + 150 + wideDice() * 900;
+      const again = wideDice() < 0.3;
+      const againAt = first + 1_200 + wideDice() * 1_500;
+      if (!presses) return;
+      soon(first, () => { press(person, "undo"); });
+      if (forward) soon(forwardAt, () => { press(person, "redo"); });
+      if (again) soon(againAt, () => { press(person, "undo"); });
+    };
+  }
   for (const step of [...steps].sort((a, b) => a.at - b.at || a.order - b.order)) {
     await until(startMs, step.at);
     othersTakeIds();
@@ -1327,14 +1754,24 @@ async function session(
     if (![...expected.lefts.values()].some((left) => sameSeen(rows[0] ?? null, left.state))) nobodys.push(`${failure} ${name}`);
     if (!storedSo(name, expected.state, expected.atMs)) {
       const givenUp = expected.state === null && judge.givenUpToAMark(expected.last, name);
-      const changedSince = expected.state === null && !givenUp && judge.givenUpToAChange(expected.last, name);
+      const changedSince = expected.state === null && !givenUp ? judge.givenUpToAChange(expected.last, name) : null;
       const gaveWay = failure === "elsewhere" && judge.lastPutBackSo(expected.last, name, expected.state);
-      const tag = givenUp ? " (given up to a put-back's mark)" : changedSince ? " (given up to a change since)"
+      const tag = givenUp ? " (given up to a put-back's mark)" : changedSince !== null ? ` (given up to a change since, ${CHANGE_SINCE[changedSince]})`
         : gaveWay ? " (a put-back that left it as it stood)" : "";
       neverSaved.push(`${failure} ${name}${tag}`);
     }
   }
   if (strays > 0) own.push(`stray x${String(strays)}`);
+  const workGivenWay = desks.flatMap((desk, person) => judge.workGivenWay(person, desk.held));
+  const workGoneLive = desks.flatMap((_, person) => judge.workGoneLive(person));
+  // The orders it met, and among them those whose table ends losing it or work: not a table that stands though its last act
+  // was to take it away (that act given way), nor one placed again.
+  const orders = judge.orders(desks.map((desk) => desk.held));
+  const losses = [
+    ...judge.unexplained.filter((line) => !line.startsWith("placed")), ...[...own, ...shared].filter((line) => !line.startsWith("back ")),
+    ...nobodys, ...judge.putBacksTaken, ...judge.writtenOverBare, ...judge.writtenOverByAStep, ...workGivenWay, ...workGoneLive, ...judge.storedTwice,
+  ];
+  const ordersLosing = orders.filter((line) => losses.some((loss) => loss.split(" ").includes(line.split(" ")[0] ?? "")));
   const outcome: Outcome = {
     seed, ground, outside, asked, reloaded,
     storedUnheard: server.commits.filter((commit) => !commit.heard).length,
@@ -1342,11 +1779,10 @@ async function session(
     unexplained: [...judge.unexplained], olderActs: [...judge.olderActs],
     putBacks: [...judge.putBacks], putBacksTaken: [...judge.putBacksTaken], writtenOverBare: [...judge.writtenOverBare],
     writtenOverByAStep: [...judge.writtenOverByAStep], storedTwice: [...judge.storedTwice],
-    workGivenWay: desks.flatMap((desk, person) => judge.workGivenWay(person, desk.held)),
-    workGoneLive: desks.flatMap((_, person) => judge.workGoneLive(person)),
+    workGivenWay, workGoneLive,
     own, shared, nobodys, neverSaved, changedWhileAsked, strays,
     unsettled: desks.some((desk) => desk.state.isDirty || desk.state.saveConflict !== null || desk.state.configRevision !== server.revision),
-    sceneMoves,
+    sceneMoves, wide, orders, ordersLosing,
     ...(replay === undefined ? {} : {
       diverged: [...diverged, ...(replay.fates.length > usedFates.size ? [`${String(replay.fates.length - usedFates.size)} scripted fates unused`] : [])],
     }),
@@ -1403,12 +1839,13 @@ function countUnplanned(): { readonly unplanned: Map<string, number>; readonly s
 }
 
 const FAMILIES = [
-  { name: `two people on one layout while answers are lost, on ${VARIANT}`, variant: VARIANT, outside: false, seeds: SESSIONS },
-  { name: `two people on one layout, one of them never admitted to the live room, on ${VARIANT}`, variant: `${VARIANT}-outside-the-room`, outside: true, seeds: OUTSIDE_SESSIONS },
+  { name: `two people on one layout while answers are lost, on ${VARIANT}`, variant: VARIANT, outside: false, wide: false, seeds: SESSIONS },
+  { name: `two people on one layout, one of them never admitted to the live room, on ${VARIANT}`, variant: `${VARIANT}-outside-the-room`, outside: true, wide: false, seeds: OUTSIDE_SESSIONS },
+  { name: `two people on one layout, with the moves of the later orders added, on ${VARIANT}`, variant: `${VARIANT}-wide`, outside: false, wide: true, seeds: WIDE_SESSIONS },
 ] as const;
 
 // Each name given as it stands: a run picks a family by words of its name, and a title filled in from "$name" is cut short.
-for (const { name, variant, outside, seeds } of FAMILIES) describe(name, () => {
+for (const { name, variant, outside, wide, seeds } of FAMILIES) describe(name, () => {
   it("stores no change a person did not make, and leaves every table where the last person who touched it left it, once, or gone", async () => {
     vi.useFakeTimers();
     localStorage.clear();
@@ -1416,7 +1853,7 @@ for (const { name, variant, outside, seeds } of FAMILIES) describe(name, () => {
     const outcomes: Outcome[] = [];
     const stories: string[] = [];
     const besides: string[] = [];
-    const replays: readonly Script[] = REPLAY === undefined ? []
+    const replays: readonly Script[] = REPLAY === undefined || wide ? []
       : readFileSync(REPLAY, "utf8").split("\n").filter((line) => line.trim().length > 0).map((line) => JSON.parse(line) as Script)
         .filter((script) => (script.outside === true) === outside);
     const runs: readonly { readonly seed: number; readonly ground: Ground; readonly script?: Script }[] = replays.length > 0
@@ -1424,24 +1861,29 @@ for (const { name, variant, outside, seeds } of FAMILIES) describe(name, () => {
       : ONLY.length > 0 ? ONLY : [
       ...Array.from({ length: seeds }, (_, index) => index + 1)
         .flatMap((seed) => (["own ground", "one grid"] as const).map((ground) => ({ seed, ground }))),
-      ...(outside ? [] : ONCE_WRONG.filter(({ seed }) => seed > SESSIONS)),
+      ...(outside || wide ? [] : ONCE_WRONG.filter(({ seed }) => seed > SESSIONS)),
     ];
     const scripts: string[] = [];
+    const since: string[] = [];
+    const meeting: string[] = [];
     for (const { seed, ground, script: played } of runs) {
       localStorage.clear();
-      const { outcome, story, script } = await session(seed, ground, outside, played);
+      const { outcome, story, script } = await session(seed, ground, outside, played, wide);
       outcomes.push(outcome);
       const told = `${JSON.stringify(outcome)}\n${story.join("\n")}`;
       const odd = outcome.unexplained.length + outcome.own.length + outcome.nobodys.length + outcome.strays + outcome.namedTwice > 0;
-      if (RECORD && odd) scripts.push(JSON.stringify(script));
+      if (RECORD && odd && !wide) scripts.push(JSON.stringify(script));
       if (ONLY.length > 0 || replays.length > 0 || odd) {
         if (stories.length < STORIES) stories.push(told);
       } else if (outcome.neverSaved.length + outcome.changedWhileAsked.length > 0 && besides.length < 10) besides.push(told);
+      // Told whole beside those: the first sessions with a removal given up to a change since, and the first of the wide family to meet an order.
+      if (since.length < SINCE_STORIES && outcome.neverSaved.some((line) => line.includes("given up to a change since"))) since.push(told);
+      if (wide && meeting.length < STORIES && outcome.orders.length > 0) meeting.push(told);
     }
     /** Every line of an odd ending a known older session is allowed by, in one order. */
     const storyOf = (outcome: Outcome): string[] => [...outcome.unexplained, ...outcome.own, ...outcome.nobodys.map((line) => `nobody's ${line}`)].sort();
     const knownOlder = (outcome: Outcome): boolean => {
-      const known = KNOWN_OLDER.get(`${String(outcome.seed)}|${outcome.ground}${outcome.outside ? "|outside the room" : ""}`);
+      const known = outcome.wide ? undefined : KNOWN_OLDER.get(`${String(outcome.seed)}|${outcome.ground}${outcome.outside ? "|outside the room" : ""}`);
       const story = storyOf(outcome);
       return known !== undefined && outcome.strays + outcome.namedTwice === 0 && !outcome.unsettled
         && !outcome.own.some((line) => line.startsWith("twice"))
@@ -1469,8 +1911,13 @@ for (const { name, variant, outside, seeds } of FAMILIES) describe(name, () => {
       }
       return tally;
     };
+    /** For each order, the sessions that met it (by their lines of `list`, each ending in the order's name). */
+    const metBy = (list: (outcome: Outcome) => readonly string[]): Record<string, number> => Object.fromEntries(ORDERS.map((order) => [
+      order.name, outcomes.filter((one) => list(one).some((line) => line.endsWith(`(${order.name})`))).length,
+    ]));
     const summary = {
       variant, sessions: outcomes.length,
+      ordersMet: metBy((one) => one.orders), ordersMetLosing: metBy((one) => one.ordersLosing),
       asked: count((one) => one.asked).count, reloaded: count((one) => one.reloaded).count,
       storingUnheard: count((one) => one.storedUnheard > 0).count,
       refusedAnIdentity: count((one) => one.refusedIdentities > 0).count,
@@ -1511,7 +1958,7 @@ for (const { name, variant, outside, seeds } of FAMILIES) describe(name, () => {
     if (out !== undefined) {
       mkdirSync(`${out}/notes`, { recursive: true });
       appendFileSync(`${out}/notes/identity-sessions-${variant}.jsonl`, outcomes.map((outcome) => `${JSON.stringify(outcome)}\n`).join(""));
-      appendFileSync(`${out}/notes/identity-stories-${variant}.txt`, `${[...stories, ...besides].join("\n\n")}\n`);
+      appendFileSync(`${out}/notes/identity-stories-${variant}.txt`, `${[...stories, ...besides, ...since, ...meeting].join("\n\n")}\n`);
       if (scripts.length > 0) appendFileSync(`${out}/notes/identity-scripts-${variant}.jsonl`, scripts.map((line) => `${line}\n`).join(""));
     }
     process.stdout.write(`${JSON.stringify({ knownOlder: outcomes.filter(knownOlder).map((one) => `${String(one.seed)} ${one.ground}`) })}\n`);
@@ -1749,7 +2196,7 @@ describe("a colleague away with kept work keeps their version with a table the o
       there.open();
       await vi.advanceTimersByTimeAsync(3_000);
       startMs = Date.now();
-      const act = (who: 0 | 1, run: () => void, step = false): void => {
+      const act = (who: 0 | 1, run: () => void, step: Pressed | false = false): void => {
         const desk = who === 0 ? here : there;
         judge.act(who, () => desk.state, run, step);
       };
@@ -1788,7 +2235,7 @@ describe("a colleague away with kept work keeps their version with a table the o
         at += between(50, 700);
         await until(startMs, at);
         say(`the person ${stroke % 2 === 0 ? "undoes" : "redoes"}`);
-        act(0, () => { if (stroke % 2 === 0) here.state.undo(); else here.state.redo(); }, true);
+        act(0, () => { if (stroke % 2 === 0) here.state.undo(); else here.state.redo(); }, stroke % 2 === 0 ? "undo" : "redo");
       }
       // The colleague comes back, reloads, is asked which version to keep, and keeps theirs; their room comes back first or after.
       at += between(200, 2_500);
@@ -1820,7 +2267,7 @@ describe("a colleague away with kept work keeps their version with a table the o
       await until(startMs, at);
       if (after < 0.35) {
         say("the person undoes");
-        act(0, () => { here.state.undo(); }, true);
+        act(0, () => { here.state.undo(); }, "undo");
       } else if (after < 0.55) {
         say(`the person moves ${another}`);
         act(0, () => { here.move(another, 7); });
@@ -1841,8 +2288,11 @@ describe("a colleague away with kept work keeps their version with a table the o
       await until(startMs, at + 60_000);
       const twice = [...storedByName(server.rows)].filter(([, states]) => states.length > 1).map(([stored]) => stored);
       const settled = [here, there].every((desk) => !desk.state.isDirty && desk.state.saveConflict === null && desk.state.configRevision === server.revision);
+      const orders = judge.orders([here.held, there.held]);
       const outcome = {
-        seed, table: name, keptBack, unexplained: [...judge.unexplained], olderActs: [...judge.olderActs],
+        seed, table: name, keptBack, orders, ordersLosing: orders.filter((line) => [...judge.unexplained, ...twice, ...judge.putBacksTaken, ...judge.writtenOverBare,
+          ...judge.writtenOverByAStep, ...judge.storedTwice].some((loss) => loss.split(" ").includes(line.split(" ")[0] ?? ""))),
+        unexplained: [...judge.unexplained], olderActs: [...judge.olderActs],
         putBacksTaken: [...judge.putBacksTaken], writtenOverBare: [...judge.writtenOverBare], writtenOverByAStep: [...judge.writtenOverByAStep],
         storedTwice: [...judge.storedTwice], twice, namedTwice: server.namedTwice.length, settled,
       };
@@ -1867,7 +2317,8 @@ describe("a colleague away with kept work keeps their version with a table the o
     const sessionsWrittenOverByABarePutBack = outcomes.filter((line) => !line.includes("\"writtenOverBare\":[]")).length;
     const sessionsWrittenOverByAStep = outcomes.filter((line) => !line.includes("\"writtenOverByAStep\":[]")).length;
     const sessionsStoringATableTwice = outcomes.filter((line) => !line.includes("\"storedTwice\":[]")).length;
-    process.stdout.write(`${JSON.stringify({ variant: VARIANT, keptSessions: KEPT_SESSIONS, met, failures: failures.length, olderActSessions,
+    const ordersMet = Object.fromEntries(ORDERS.map((order) => [order.name, outcomes.filter((line) => line.includes(`(${order.name})"`)).length]));
+    process.stdout.write(`${JSON.stringify({ variant: VARIANT, keptSessions: KEPT_SESSIONS, met, failures: failures.length, ordersMet, olderActSessions,
       sessionsTakingAwayAPutBack, sessionsWrittenOverByABarePutBack, sessionsWrittenOverByAStep, sessionsStoringATableTwice,
       firstFailing: failures.slice(0, 10).map((failure) => failure.split("\n")[0] ?? "") })}\n`);
     expect({ failures: failures.length, unplanned: [...unplanned.keys()], metEnough: met >= Math.ceil(KEPT_SESSIONS / 2) })
