@@ -8,7 +8,12 @@ import { test } from "./support/staged-reception.js";
 // prints what the page did meanwhile: each WebGL context asked for and how long that took, a context lost, long
 // tasks, slow requests, and what the stage said as it changed. It always passes.
 // The trace is always kept here, so that a slow run's can be read; the case it stands in for keeps one on failure.
-test.use({ launchOptions: captureLaunchOptions, trace: { mode: "on", screenshots: false } });
+// RM_LAUNCH=no-swiftshader keeps SwiftShader out: no unsafe-SwiftShader switch, and Vulkan and WebGPU turned off, which
+// is what loads it. The watch beside each run says whether it stayed out.
+const launch = process.env["RM_LAUNCH"] === "no-swiftshader"
+  ? { args: [...captureLaunchOptions.args.filter((arg) => arg !== "--enable-unsafe-swiftshader"), "--disable-features=Vulkan,DefaultANGLEVulkan,VulkanFromANGLE,WebGPUService"] }
+  : captureLaunchOptions;
+test.use({ launchOptions: launch, trace: { mode: "on", screenshots: false } });
 
 declare global {
   interface Window { __rmMarks?: string[] }

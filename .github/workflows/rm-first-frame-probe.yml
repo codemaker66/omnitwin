@@ -74,14 +74,18 @@ jobs:
           one() { # the arm's name, say
             rm -rf node_modules/.vite test-results
             rc=0
+            python3 e2e/rm-probe/watch-gpu.py watch.log & watcher=$!
             xvfb-run --auto-servernum pnpm exec playwright test e2e/amissing-book-integration.spec.ts e2e/rm-first-frame-probe.spec.ts -g "blocked storage does not prevent starting|what the page does until" --workers=1 --retries=0 --reporter=list > it.txt 2>&1 || rc=$?
             sed -i 's/\x1b\[[0-9;]*[A-Za-z]//g' it.txt
+            kill $watcher 2>/dev/null || true; wait $watcher 2>/dev/null || true
+            python3 e2e/rm-probe/swiftshader-when.py watch.log it.txt "$1" || true
             echo "ARM $1 $(date -u +%H:%M:%S) rc=$rc cache=$(du -sk "$CACHE" 2>/dev/null | cut -f1)KB | $(grep -a -m1 'RMPROBE ' it.txt)"
             if [ $rc -ne 0 ]; then grep -a -E 'Error|Timeout' it.txt | cut -c1-400 | head -6; fi
             if [ "$2" = say ]; then grep -a -E 'RMPROBE-CONTEXTS|RMPROBE-PROFILE' it.txt | cut -c1-900; fi
           }
           echo "before anything: cache=$(du -sk "$CACHE" 2>/dev/null | cut -f1)KB $(ls -la "$CACHE" 2>&1 | head -3 | tr '\n' ' ')"
-          one first-time say
+          # Half the machines make their true first run with SwiftShader kept out.
+          if [ $(( ${{ matrix.sample }} % 2 )) -eq 0 ]; then export RM_LAUNCH=no-swiftshader; one first-time-no-swiftshader say; unset RM_LAUNCH; else one first-time say; fi
           one warm say
           rm -rf saved-cache; cp -a "$CACHE" saved-cache
           echo "cache after two runs: $(du -sk saved-cache | cut -f1)KB in $(find saved-cache -type f | wc -l) files"
@@ -94,5 +98,6 @@ jobs:
             one warm quiet
             rm -rf "$CACHE"; xvfb-run --auto-servernum node --no-warnings e2e/rm-probe/warm-shaders.mjs; one cache-deleted-then-warm-shaders $say
             rm -rf "$CACHE"; cp -a saved-cache "$CACHE"; one cache-put-back $say
+            rm -rf "$CACHE"; export RM_LAUNCH=no-swiftshader; one cache-deleted-no-swiftshader $say; unset RM_LAUNCH
           done
           echo "ROUNDS $i"
