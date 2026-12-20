@@ -104,7 +104,6 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
   // The trap is gated on `open` so the hook is inert while the sheet is not
   // mounted-and-visible, and its cleanup returns focus to the control that
   // opened it. Escape closes as Close does (requestClose, below).
-  const dialogRef = useFocusTrap<HTMLDivElement>(open);
   const configId = useEditorStore((s) => s.configId);
   const isPublicPreview = useEditorStore((s) => s.isPublicPreview);
   const timelinePreviewActive = useLayoutTimelinePreviewStore((state) => state.mode !== "inactive");
@@ -256,6 +255,9 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
   // Nothing is saved while the room's timeline is previewed (handleSave returns): the question then offers no saving,
   // and says why, instead of a Save and leave that does nothing.
   const savingLocked = timelinePreviewActive || isLayoutTimelineMutationLocked();
+  // Tab is held inside the sheet only while it is on the page: a trap that outlived it (kept for a preview) would hold
+  // Tab for a sheet that is gone, and could not reach the answers of the question that brings it back.
+  const dialogRef = useFocusTrap<HTMLDivElement>(!hidden);
 
   const allergyNote = state?.dietary?.otherAllergies ?? "";
 

@@ -500,6 +500,22 @@ describe("leaving the planner with changes in Event details not saved (T-886)", 
       expect(screen.getByDisplayValue(TYPED).isConnected).toBe(true);
     });
 
+    it("holds Tab inside the sheet that comes back for the question, not a sheet that is gone", async () => {
+      const { go } = await openPlanner();
+      startPreview();
+      expect(sheet()).toBeNull();
+
+      await go(-1);
+
+      const keep = screen.getByRole("button", { name: "Keep editing" });
+      act(() => { keep.focus(); });
+      // From the first answer to the second: a trap kept for the sheet that was put away would take the key.
+      expect(fireEvent.keyDown(keep, { key: "Tab" })).toBe(true);
+      const discard = screen.getByRole("button", { name: "Discard changes" });
+      act(() => { discard.focus(); });
+      expect(fireEvent.keyDown(discard, { key: "Tab", shiftKey: true })).toBe(true);
+    });
+
     it("does not let a move already asked about go when a preview starts, and the question stops offering a save that cannot be made", async () => {
       const { at, go, blockers } = await openPlanner();
       await go(-1);
