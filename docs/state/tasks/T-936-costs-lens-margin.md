@@ -1,7 +1,6 @@
 # T-936: the Costs lens works a margin out as a margin
 
-- Status: done. [#679](https://github.com/codemaker66/omnitwin/pull/679) merged on 19 December 2026 (master d53d5505f) and is
-  live on production (below).
+- Status: in review.
 - Impact: 3. Effort: half a day. Dependencies: none.
 - Source: a finding of the December 2026 review of the planner, taken by goal 22. In the staff cost scenario the
   percentage labelled Margin was added to the cost as a mark-up, so a 30% margin was shown as a total that carried 23%.
@@ -27,16 +26,6 @@
 - Nothing else repeats the scenario's total: the rates live only in the browser, and no export, summary or proposal
   reads them.
 
-## Checked
-
-- Live: the production deployment of d53d5505f succeeded on 19 December at 22:34 UTC, and the planner script the site
-  serves holds the new sentence; the source before the merge does not. The panel on production is behind a staff
-  sign-in and was not opened there.
-- As drawn: a production build of the change opened as venue staff against a stand-in API, before and after, at 1366 by
-  641 and 980 by 641. A cost of £6,246.00 at 30% read £8,119.80 before and £8,922.86 after. At 100% the total reads "No
-  total" and the line under the field is read in full, over four or five lines, at both widths.
-
 ## Open
 
-- Seen in the same pictures and there before this change: in a window 980 pixels wide the rate labels and the total's
-  own label run under the figures beside them. It is layout for today's screen only and loses nothing.
+- Nothing for this task.

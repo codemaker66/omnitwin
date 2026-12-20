@@ -34,7 +34,6 @@ vi.mock("@react-three/drei", () => ({
 
 vi.mock("react-router-dom", () => ({
   useNavigate: () => vi.fn(),
-  useSearchParams: () => [new URLSearchParams(), vi.fn()],
 }));
 
 // The Canvas mock never renders scene children; native splat loading and drawing
