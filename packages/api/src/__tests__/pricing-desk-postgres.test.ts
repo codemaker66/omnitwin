@@ -309,6 +309,79 @@ describe.skipIf(testUrl === undefined)("the Pricing desk on isolated PostgreSQL"
     });
   });
 
+  // A rate is saved only with what its columns hold: ten digits of pounds
+  // and pence for the amount, whole numbers for the least hours and guests,
+  // and pounds as the currency. Past those PostgreSQL itself refuses the row,
+  // so the route says no first, with the field named and the reason in the
+  // words the Pricing desk shows.
+  const PRICE_TOO_HIGH = "A price can be at most £1,000,000.";
+  const POUNDS_ONLY = "Prices are in pounds (GBP). No other currency can be saved.";
+  const TOO_MUCH: readonly (readonly [Record<string, unknown>, string])[] = [
+    [{ amount: 100_000_000 }, `amount: ${PRICE_TOO_HIGH}`],
+    [{ amount: 1_000_000.01 }, `amount: ${PRICE_TOO_HIGH}`],
+    [{ type: "per_hour", minHours: 3_000_000_000 }, "minHours: The least hours a rate charges for can be at most 168, one week."],
+    [{ type: "per_head", minGuests: 3_000_000_000 }, "minGuests: The least guests a rate charges for can be at most 10,000."],
+    [{ currency: "USD" }, `currency: ${POUNDS_ONLY}`],
+    [{ currency: "EUR" }, `currency: ${POUNDS_ONLY}`],
+  ];
+
+  function refusedFields(res: { statusCode: number; body: string }, about: string): readonly string[] {
+    expect(res.statusCode, `${about}: ${res.body}`).toBe(400);
+    const body = JSON.parse(res.body) as { code?: string; details?: readonly { path?: readonly (string | number)[]; message?: string }[] };
+    expect(body.code, about).toBe("VALIDATION_ERROR");
+    return (body.details ?? []).map((issue) => `${String(issue.path?.[0])}: ${String(issue.message)}`);
+  }
+
+  it("refuses a new rate its columns could not hold, naming the field, and writes nothing", async () => {
+    for (const [fields, field] of TOO_MUCH) {
+      const res = await server.inject({
+        method: "POST", url: `/venues/${VENUE}/pricing`, headers: asManager,
+        payload: { name: "Too much", type: "flat_rate", amount: 100, spaceId: HALL, ...fields },
+      });
+      expect(refusedFields(res, JSON.stringify(fields))).toEqual([field]);
+    }
+    expect((await pool.query("SELECT 1 FROM pricing_rules WHERE name = 'Too much'")).rowCount).toBe(0);
+    expect((await pool.query("SELECT 1 FROM general_audit_log")).rowCount).toBe(0);
+  });
+
+  it("keeps the most a price can be, £1,000,000, exactly as sent", async () => {
+    const res = await server.inject({
+      method: "POST", url: `/venues/${VENUE}/pricing`, headers: asManager,
+      payload: { name: "Whole venue, a week", type: "per_hour", amount: 1_000_000, minHours: 168, minGuests: 10_000 },
+    });
+    expect(res.statusCode, res.body).toBe(201);
+    const stored = await pool.query<{ amount: string; currency: string; min_hours: number; min_guests: number }>(
+      "SELECT amount, currency, min_hours, min_guests FROM pricing_rules WHERE name = 'Whole venue, a week'",
+    );
+    expect(stored.rows).toEqual([{ amount: "1000000.00", currency: "GBP", min_hours: 168, min_guests: 10_000 }]);
+  });
+
+  it("refuses a change a rate's columns could not hold, naming the field, and leaves the rate as it was", async () => {
+    const stored = () => pool.query("SELECT amount, currency, min_hours, min_guests, type, updated_at FROM pricing_rules WHERE id = $1", [EVENING]);
+    const before = (await stored()).rows;
+    for (const [fields, field] of TOO_MUCH) {
+      const res = await server.inject({ method: "PATCH", url: `/venues/${VENUE}/pricing/${EVENING}`, headers: asManager, payload: fields });
+      expect(refusedFields(res, JSON.stringify(fields))).toEqual([field]);
+    }
+    expect((await stored()).rows).toEqual(before);
+    expect((await pool.query("SELECT 1 FROM general_audit_log")).rowCount).toBe(0);
+  });
+
+  it("changes a rate that is held in another currency without putting it into pounds unasked, and puts it into pounds when asked", async () => {
+    const EURO_RATE = "49494949-4949-4949-8949-494949494950";
+    await pool.query(`INSERT INTO pricing_rules (id, venue_id, space_id, name, type, amount, currency, is_active)
+      VALUES ($1, $2, $3, 'Dinner', 'per_head', '50.00', 'EUR', false)`, [EURO_RATE, VENUE, HALL]);
+    const patch = (payload: Record<string, unknown>) =>
+      server.inject({ method: "PATCH", url: `/venues/${VENUE}/pricing/${EURO_RATE}`, headers: asManager, payload });
+    const held = async () => (await pool.query<{ amount: string; currency: string; is_active: boolean }>(
+      "SELECT amount, currency, is_active FROM pricing_rules WHERE id = $1", [EURO_RATE])).rows[0];
+
+    expect((await patch({ amount: 55 })).statusCode).toBe(200);
+    expect(await held()).toEqual({ amount: "55.00", currency: "EUR", is_active: false });
+    expect((await patch({ currency: "GBP" })).statusCode).toBe(200);
+    expect(await held()).toEqual({ amount: "55.00", currency: "GBP", is_active: false });
+  });
+
   it("refuses a saved rate whose dates would run backwards", async () => {
     const dated = await server.inject({
       method: "PATCH", url: `/venues/${VENUE}/pricing/${EVENING}`, headers: asManager, payload: { validTo: "2027-01-31" },

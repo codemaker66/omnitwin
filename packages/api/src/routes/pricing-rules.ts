@@ -1,7 +1,7 @@
 import type { FastifyInstance, FastifyReply } from "fastify";
 import { z } from "zod";
 import { eq, and, isNotNull, isNull } from "drizzle-orm";
-import { PricingAdviceKeySchema } from "@omnitwin/types";
+import { CreatePricingRuleSchema, PricingAdviceKeySchema } from "@omnitwin/types";
 import { pricingRules, spaces, venues } from "../db/schema.js";
 import type { Database } from "../db/client.js";
 import { authenticate } from "../middleware/auth.js";
@@ -39,8 +39,6 @@ function refusePricingRead(reply: FastifyReply): FastifyReply {
 const VenueIdParam = z.object({ venueId: z.uuid() });
 const RuleIdParam = z.object({ venueId: z.uuid(), id: z.uuid() });
 
-const PRICING_TYPES = ["flat_rate", "per_hour", "per_head", "tiered"] as const;
-
 const EstimateBody = z.object({
   spaceId: z.uuid(),
   eventDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
@@ -64,20 +62,16 @@ function isStorableCalendarDate(value: string): boolean {
 const CalendarDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/)
   .refine(isStorableCalendarDate, { message: "Not a calendar date" });
 
-const CreateRuleBody = z.object({
-  spaceId: z.uuid().nullable().optional(),
-  name: z.string().trim().min(1).max(200),
-  type: z.enum(PRICING_TYPES),
-  amount: z.number().nonnegative(),
-  currency: z.string().length(3).default("GBP"),
-  minHours: z.number().int().positive().nullable().optional(),
-  minGuests: z.number().int().positive().nullable().optional(),
+// A rule's fields and their limits are the shared contract's
+// (@omnitwin/types CreatePricingRuleSchema): pounds only, and an amount,
+// least hours and least guests no greater than their columns hold. A write
+// past them is refused here with the field named, never by PostgreSQL. The
+// route adds what is its own: at most 50 tiers, dates that exist, the time of
+// day, and the suggestion a rate follows.
+const CreateRuleBody = CreatePricingRuleSchema.extend({
   tiers: z.array(TierSchema).max(50).nullable().optional(),
-  dayOfWeekModifiers: z.record(z.string(), z.number().positive()).nullable().optional(),
-  seasonalModifiers: z.record(z.string(), z.number().positive()).nullable().optional(),
   validFrom: CalendarDate.nullable().optional(),
   validTo: CalendarDate.nullable().optional(),
-  isActive: z.boolean().default(true),
   // The time of day the rule is for (0089): "HH:MM", both or neither. An
   // until not after its from runs past midnight ("19:00" to "00:30").
   appliesFrom: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).nullable().optional(),

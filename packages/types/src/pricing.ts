@@ -53,6 +53,14 @@ const MAX_PRICE = 1_000_000;
 const MAX_HOURS = 168; // one week
 const MAX_GUESTS = 10_000;
 
+// What a refused rule is told. The Pricing desk shows a refusal's words as
+// they come, so each is plain and says the limit.
+const countWords = new Intl.NumberFormat("en-GB");
+const PRICE_TOO_HIGH = `A price can be at most £${countWords.format(MAX_PRICE)}.`;
+const LEAST_HOURS_TOO_HIGH = `The least hours a rate charges for can be at most ${countWords.format(MAX_HOURS)}, one week.`;
+const LEAST_GUESTS_TOO_HIGH = `The least guests a rate charges for can be at most ${countWords.format(MAX_GUESTS)}.`;
+const POUNDS_ONLY = "Prices are in pounds (GBP). No other currency can be saved.";
+
 /** Date string in YYYY-MM-DD format. */
 const DateStringSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Date must be YYYY-MM-DD");
 
@@ -80,16 +88,22 @@ export type PricingRule = z.infer<typeof PricingRuleSchema>;
 
 // ---------------------------------------------------------------------------
 // Create Pricing Rule — input for POST /venues/:venueId/pricing
+//
+// What a rule may be saved with. The API's rule routes are built on this
+// schema (routes/pricing-rules.ts), so these are the limits enforced: an
+// amount, least hours and least guests no greater than their columns hold
+// (numeric(10,2) and integer; the price list reads an amount of up to seven
+// digits of pounds), and pounds only, as every estimate and quote is.
 // ---------------------------------------------------------------------------
 
 export const CreatePricingRuleSchema = z.object({
   spaceId: z.uuid().nullable().optional(),
   name: z.string().trim().min(1).max(200),
   type: PricingTypeSchema,
-  amount: z.number().nonnegative(),
-  currency: CurrencySchema.default("GBP"),
-  minHours: z.number().int().positive().nullable().optional(),
-  minGuests: z.number().int().positive().nullable().optional(),
+  amount: z.number().nonnegative().max(MAX_PRICE, PRICE_TOO_HIGH),
+  currency: z.enum(SUPPORTED_CURRENCIES, { error: POUNDS_ONLY }).default("GBP"),
+  minHours: z.number().int().positive().max(MAX_HOURS, LEAST_HOURS_TOO_HIGH).nullable().optional(),
+  minGuests: z.number().int().positive().max(MAX_GUESTS, LEAST_GUESTS_TOO_HIGH).nullable().optional(),
   tiers: z.array(TierSchema).nullable().optional(),
   dayOfWeekModifiers: z.record(z.string(), z.number().positive()).nullable().optional(),
   seasonalModifiers: z.record(z.string(), z.number().positive()).nullable().optional(),
