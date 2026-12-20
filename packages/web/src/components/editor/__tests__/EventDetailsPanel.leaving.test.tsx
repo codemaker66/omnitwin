@@ -500,6 +500,20 @@ describe("leaving the planner with changes in Event details not saved (T-886)", 
       expect(screen.getByDisplayValue(TYPED).isConnected).toBe(true);
     });
 
+    it("stays on Escape over the question under a preview, and puts the sheet away again", async () => {
+      const { at, go } = await openPlanner();
+      startPreview();
+      await go(-1);
+      expect(question().textContent).toContain("Leave without saving?");
+
+      await escape();
+
+      expect(sheet()).toBeNull();
+      expect(at()).toBe("/plan/abc");
+      act(() => { useLayoutTimelinePreviewStore.getState().clear(); });
+      expect(screen.getByDisplayValue(TYPED).isConnected).toBe(true);
+    });
+
     it("holds Tab inside the sheet that comes back for the question, not a sheet that is gone", async () => {
       const { go } = await openPlanner();
       startPreview();
