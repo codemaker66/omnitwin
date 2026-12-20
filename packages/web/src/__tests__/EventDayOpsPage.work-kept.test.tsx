@@ -4,8 +4,12 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 import type { EventDayIssue, EventDayOpsBoard, OpsTask } from "@omnitwin/types";
 import { ApiError } from "../api/client.js";
 import { EventDayOpsPage } from "../pages/EventDayOpsPage.js";
-import { listPendingEventDayOps } from "../lib/event-day-offline-queue.js";
-import { emptyDeviceStores, failDeviceWrites, setDeviceKeepsWork } from "../test/device-store.js";
+import {
+  enqueueEventDayIssueCreate,
+  listPendingEventDayOps,
+} from "../lib/event-day-offline-queue.js";
+import { keepIssueWhileSending } from "../lib/event-day-kept.js";
+import { deviceStoreRows, emptyDeviceStores, failDeviceWrites, setDeviceKeepsWork } from "../test/device-store.js";
 
 // ---------------------------------------------------------------------------
 // The event-day board: work done on the floor is never lost without a word.
@@ -52,6 +56,9 @@ const ISSUE_SAVED_HERE = "Issue saved on this device and will sync when the conn
 const ISSUE_NOT_SAVED_HERE = "Issue could not be saved on this device. Please try again.";
 const TASK_SAVED_HERE = "Task saved on this device and will sync when the connection returns.";
 const TASK_NOT_SAVED_HERE = "Task could not be saved on this device. Please try again.";
+/** Where the board's queue keeps its rows. */
+const QUEUE_STORE = "omnitwin-event-day/ops-queue";
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
 
 function task(status: OpsTask["status"] = "todo"): OpsTask {
   return {
@@ -133,6 +140,11 @@ function deferred<T>(): { readonly promise: Promise<T>; readonly resolve: (value
   let rejectPromise: (reason: unknown) => void = () => { throw new Error("Promise not initialized"); };
   const promise = new Promise<T>((resolve, reject) => { resolvePromise = resolve; rejectPromise = reject; });
   return { promise, resolve: resolvePromise, reject: rejectPromise };
+}
+
+/** Long enough for anything already set in motion to finish. */
+async function settle(): Promise<void> {
+  await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 40); }); });
 }
 
 function typeIssue(title: string, detail: string): void {
@@ -262,5 +274,85 @@ describe("words typed while an issue is on its way are not cleared by its answer
     expect(await screen.findByText("Issue logged. Staff and hallkeepers are notified.")).toBeTruthy();
     expect(screen.getByLabelText("Title")).toHaveProperty("value", "");
     expect(screen.getByLabelText("Detail")).toHaveProperty("value", "");
+  });
+});
+
+// A tablet locked in a dead spot, a tab closed or discarded by the system
+// while a report is still on its way: the request dies with the page. The
+// report is on the device before it is sent, so the next sync sends it.
+describe("an issue is on the device before it is sent", () => {
+  it("keeps an issue whose request never answers when the board is closed, and the next sync sends it under the same id", async () => {
+    api.createEventDayIssue.mockReturnValue(new Promise<never>(() => undefined));
+    renderPage();
+    await screen.findByText("Issue report");
+    typeIssue("Lift unavailable", "Use the north stair.");
+    fireEvent.click(screen.getByRole("button", { name: "Log issue" }));
+    await waitFor(() => { expect(api.createEventDayIssue).toHaveBeenCalledTimes(1); });
+    const sentId = (api.createEventDayIssue.mock.calls[0]?.[1] as { readonly id?: string }).id;
+    expect(sentId).toMatch(UUID);
+    cleanup();
+
+    expect(await listPendingEventDayOps()).toEqual([expect.objectContaining({
+      kind: "issue_create", eventId: EVENT_ID, issueId: sentId,
+      input: { title: "Lift unavailable", detail: "Use the north stair.", severity: "attention" },
+    })]);
+
+    api.createEventDayIssue.mockReset();
+    api.createEventDayIssue.mockResolvedValue(issueFixture("Lift unavailable", "Use the north stair."));
+    renderPage();
+    await screen.findByText("Issue report");
+    fireEvent.click(screen.getByRole("button", { name: "Sync pending event-day changes" }));
+    await waitFor(() => { expect(api.createEventDayIssue).toHaveBeenCalledWith(EVENT_ID, expect.objectContaining({ title: "Lift unavailable", id: sentId })); });
+    await waitFor(async () => { expect(await listPendingEventDayOps()).toEqual([]); });
+  });
+
+  it("does not count an issue as pending while it is being sent, and leaves nothing on the device once it is logged", async () => {
+    const logged = deferred<EventDayIssue>();
+    api.createEventDayIssue.mockReturnValue(logged.promise);
+    renderPage();
+    await screen.findByText("Set 12 x Round Table");
+    typeIssue("Lift unavailable", "Use the north stair.");
+    fireEvent.click(screen.getByRole("button", { name: "Log issue" }));
+    await waitFor(() => { expect(api.createEventDayIssue).toHaveBeenCalledTimes(1); });
+    // It is on the device while it travels.
+    expect(await deviceStoreRows(QUEUE_STORE)).toHaveLength(1);
+    // A sync asked for meanwhile neither counts it nor sends it beside itself.
+    fireEvent.click(screen.getByRole("button", { name: "Sync pending event-day changes" }));
+    await settle();
+    expect(screen.getByText("Synced")).toBeTruthy();
+    expect(api.createEventDayIssue).toHaveBeenCalledTimes(1);
+
+    await act(async () => { logged.resolve(issueFixture("Lift unavailable", "Use the north stair.")); await Promise.resolve(); });
+    expect(await screen.findByText("Issue logged. Staff and hallkeepers are notified.")).toBeTruthy();
+    await waitFor(async () => { expect(await deviceStoreRows(QUEUE_STORE)).toEqual([]); });
+    expect(screen.getByText("Synced")).toBeTruthy();
+  });
+
+  it("leaves nothing waiting when the server refuses the issue as it is logged", async () => {
+    api.createEventDayIssue.mockRejectedValue(new ApiError(400, "Validation failed", "VALIDATION_ERROR"));
+    renderPage();
+    await screen.findByText("Issue report");
+    typeIssue("Lift unavailable", "Use the north stair.");
+    fireEvent.click(screen.getByRole("button", { name: "Log issue" }));
+
+    expect(await screen.findByText("Issue could not be logged. Check the wording and try again.")).toBeTruthy();
+    await waitFor(async () => { expect(await deviceStoreRows(QUEUE_STORE)).toEqual([]); });
+    expect(screen.getByLabelText("Title")).toHaveProperty("value", "Lift unavailable");
+  });
+
+  it("writes the row the queue itself would write, so either can clear or replace the other", async () => {
+    const author = { authorUserId: "00000000-0000-4000-8000-0000000000b1", authorName: "First Hallkeeper" };
+    const report = { id: "00000000-0000-4000-8000-0000000000c1", title: "Lift unavailable", detail: "Use the north stair.", severity: "urgent" as const };
+    const kept = await keepIssueWhileSending(EVENT_ID, report, author);
+    const before = await deviceStoreRows(QUEUE_STORE);
+    await enqueueEventDayIssueCreate(EVENT_ID, report, author);
+    const after = await deviceStoreRows(QUEUE_STORE);
+
+    expect(before).toHaveLength(1);
+    expect(after).toHaveLength(1);
+    const row = (stored: { readonly value: unknown } | undefined): Record<string, unknown> =>
+      ({ ...(stored?.value as { readonly value: Record<string, unknown> }).value, queuedAt: "any" });
+    expect(row(after[0])).toEqual(row(before[0]));
+    expect(after[0]?.key).toBe(kept?.queueKey);
   });
 });

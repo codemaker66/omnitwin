@@ -6,6 +6,7 @@ import type {
   UpdateOpsTaskStatusInput,
 } from "@omnitwin/types";
 import { openCache, type CacheHandle } from "./idb-cache.js";
+import { issueOperationId, queuedIssueRow } from "./event-day-kept.js";
 
 /** The most earlier-press keys a task's row keeps: the API's bound
  *  (MAX_EARLIER_PRESS_KEYS in @omnitwin/types), copied here rather than
@@ -137,10 +138,6 @@ function taskKey(opsTaskId: string): string {
   return `task:${opsTaskId}`;
 }
 
-function issueKey(clientOperationId: string): string {
-  return `issue:${clientOperationId}`;
-}
-
 function observationKey(idempotencyKey: string): string {
   return `observation:${idempotencyKey}`;
 }
@@ -257,7 +254,9 @@ export function createEventDayQueue(handle: CacheHandle<QueuedEventDayOp>) {
 
     /** An issue, kept with the id it was logged under beside what is sent
      *  (issueId): a tablet may go back to a page from before issues carried
-     *  an id, and that page must still be able to send it. */
+     *  an id, and that page must still be able to send it. The row is the
+     *  one the board writes before it sends the issue (event-day-kept.ts),
+     *  so either replaces the other. */
     async enqueueIssueCreate(
       eventId: string,
       report: CreateEventDayIssueInput,
@@ -265,17 +264,8 @@ export function createEventDayQueue(handle: CacheHandle<QueuedEventDayOp>) {
       author: QueueAuthor | null = null,
     ): Promise<void> {
       refuseUnlessKept();
-      const key = issueKey(clientOperationId);
-      const { id: issueId, ...input } = report;
-      await handle.put(key, {
-        kind: "issue_create",
-        queueKey: key,
-        eventId,
-        input,
-        ...(issueId === undefined ? {} : { issueId }),
-        queuedAt: new Date().toISOString(),
-        ...authorFields(author),
-      });
+      const row = queuedIssueRow(eventId, report, clientOperationId, author);
+      await handle.put(row.queueKey, row);
     },
 
     /** A tap about the room (goal 19 S5). Keyed by the tap's own key, so the
@@ -350,12 +340,15 @@ export function enqueueEventDayTaskStatus(
   return defaultQueue.enqueueTaskStatus(opsTaskId, input, author, pressedAt);
 }
 
+/** An issue that carries its own id is kept under it: one row however often
+ *  it is written (before it is sent, after a failed send, a second press of
+ *  the same words). */
 export function enqueueEventDayIssueCreate(
   eventId: string,
   input: CreateEventDayIssueInput,
   author: QueueAuthor | null = null,
 ): Promise<void> {
-  return defaultQueue.enqueueIssueCreate(eventId, input, undefined, author);
+  return defaultQueue.enqueueIssueCreate(eventId, input, input.id === undefined ? undefined : issueOperationId(input.id), author);
 }
 
 export function enqueueEventDayObservation(venueId: string, input: RecordObservation): Promise<void> {

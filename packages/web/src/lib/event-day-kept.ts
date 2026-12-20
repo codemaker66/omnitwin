@@ -1,0 +1,114 @@
+import type { CreateEventDayIssueInput } from "@omnitwin/types";
+import { openCache, type CacheHandle } from "./idb-cache.js";
+import type { QueueAuthor, QueuedEventDayOp } from "./event-day-offline-queue.js";
+
+// ---------------------------------------------------------------------------
+// event-day-kept — what the event-day board keeps on the device before it
+// sends
+//
+// The offline queue (event-day-offline-queue.ts) holds work that could not be
+// sent. One thing belongs before that point, and lives here so the queue and
+// the board share one definition of it:
+//
+//   - An issue is written to the queue's own store BEFORE it is sent, as the
+//     very row the queue would write after a failure. A page that is closed,
+//     reloaded or discarded while the issue is on its way leaves that row
+//     behind, and the next sync sends it. When the answer comes, the row is
+//     cleared, only while it is still that row.
+// ---------------------------------------------------------------------------
+
+/** Where the event-day queue keeps its rows. */
+export const EVENT_DAY_QUEUE_STORE = { dbName: "omnitwin-event-day", storeName: "ops-queue" } as const;
+
+export type QueuedIssue = Extract<QueuedEventDayOp, { readonly kind: "issue_create" }>;
+
+/** The queue key of an issue, from its operation id. */
+export function issueQueueKey(clientOperationId: string): string {
+  return `issue:${clientOperationId}`;
+}
+
+/** The operation id of an issue that carries its own id: however often the
+ *  issue is written to the device (before it is sent, again after a failed
+ *  send, a second press of the same words), it is one row. */
+export function issueOperationId(issueId: string): string {
+  return `issue-${issueId}`;
+}
+
+/** A row's author fields: none when no author is known. */
+export function authorFields(author: QueueAuthor | null): Partial<QueueAuthor> {
+  if (author === null) return {};
+  return author.authorName === undefined
+    ? { authorUserId: author.authorUserId }
+    : { authorUserId: author.authorUserId, authorName: author.authorName };
+}
+
+/** An issue's row, kept with the id it was logged under beside what is sent
+ *  (issueId): a tablet may go back to a page from before issues carried an
+ *  id, and that page must still be able to send it. */
+export function queuedIssueRow(
+  eventId: string,
+  report: CreateEventDayIssueInput,
+  clientOperationId: string,
+  author: QueueAuthor | null,
+): QueuedIssue {
+  const key = issueQueueKey(clientOperationId);
+  const { id: issueId, ...input } = report;
+  return {
+    kind: "issue_create",
+    queueKey: key,
+    eventId,
+    input,
+    ...(issueId === undefined ? {} : { issueId }),
+    queuedAt: new Date().toISOString(),
+    ...authorFields(author),
+  };
+}
+
+let cachedHandle: CacheHandle<QueuedEventDayOp> | null = null;
+function queueStore(): CacheHandle<QueuedEventDayOp> {
+  cachedHandle ??= openCache<QueuedEventDayOp>(EVENT_DAY_QUEUE_STORE);
+  return cachedHandle;
+}
+
+/** Whether this device keeps event-day work from one visit to the next. A
+ *  browser without IndexedDB does not: nothing is ever left waiting there. */
+export function deviceKeepsEventDayWork(): boolean {
+  return queueStore().durable;
+}
+
+/**
+ * Writes an issue to the device before it is sent. Resolves the row written,
+ * or null when there is none: the device cannot keep it (no storage that
+ * outlasts the page, or a write that did not commit), or the issue has no id
+ * of its own to be known by. Never rejects: the issue is sent either way, and
+ * what the page says of the device is decided when the send's answer is in.
+ */
+export async function keepIssueWhileSending(
+  eventId: string,
+  report: CreateEventDayIssueInput,
+  author: QueueAuthor | null,
+): Promise<QueuedIssue | null> {
+  if (report.id === undefined) return null;
+  try {
+    const store = queueStore();
+    if (!store.durable) return null;
+    const row = queuedIssueRow(eventId, report, issueOperationId(report.id), author);
+    await store.put(row.queueKey, row);
+    return row;
+  } catch {
+    return null;
+  }
+}
+
+/** Clears the row written before a send, only while the store still holds
+ *  that very row (compared and deleted in one step): a row a later failure
+ *  wrote under the same key stays. A store that cannot be reached leaves the
+ *  row, which the next sync sends again under the issue's own id. */
+export async function letGoKeptIssue(row: QueuedIssue): Promise<void> {
+  try {
+    await queueStore().deleteIf(row.queueKey, (stored) =>
+      stored.value.kind === "issue_create" && stored.value.queuedAt === row.queuedAt && stored.value.issueId === row.issueId);
+  } catch {
+    // Left queued: sent again under its own id, and answered with the issue it made.
+  }
+}

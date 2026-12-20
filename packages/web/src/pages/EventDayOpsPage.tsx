@@ -26,6 +26,7 @@ import {
   type QueueAuthor,
   type QueuedEventDayOp,
 } from "../lib/event-day-offline-queue.js";
+import { issueOperationId, issueQueueKey, keepIssueWhileSending, letGoKeptIssue } from "../lib/event-day-kept.js";
 import { EventMissionControl } from "../components/mission-control/EventMissionControl.js";
 import "../styles/hallkeeper-register.css";
 import "./EventDayOpsPage.css";
@@ -664,6 +665,11 @@ export function EventDayOpsPage(): ReactElement {
   // The reports on their way now, by their words: the id each went under, and
   // how many presses of those words share it (submitIssue).
   const issuesOut = useRef<Map<string, { readonly id: string; presses: number }>>(new Map());
+  // The queue rows of the reports this page is sending now, each with how
+  // many presses share it. Such a row is on the device while its report
+  // travels (submitIssue), but it is not waiting: it is neither counted as
+  // pending nor sent by a sync beside its own send.
+  const issuesSending = useRef<Map<string, number>>(new Map());
   const [issueDraft, setIssueDraft] = useState<IssueDraft>(EMPTY_ISSUE_DRAFT);
   const [notice, setNotice] = useState<string | null>(null);
   // The changes last read, or null before any read has landed; since when
@@ -809,7 +815,11 @@ export function EventDayOpsPage(): ReactElement {
     void listPendingEventDayOps()
       // A fact about a room (goal 19 S5) and a step on a floor request (L9)
       // are the Day Board's to send; they are not this page's pending changes.
-      .then((ops) => { setPendingCount(ops.filter((op) => op.kind === "task_status" || op.kind === "issue_create").length); })
+      // Nor is a report this page is sending now.
+      .then((ops) => {
+        setPendingCount(ops.filter((op) => op.kind === "task_status"
+          || (op.kind === "issue_create" && !issuesSending.current.has(op.queueKey))).length);
+      })
       .catch(() => { setPendingCount(0); });
   }, []);
 
@@ -907,6 +917,8 @@ export function EventDayOpsPage(): ReactElement {
         // are the Day Board's to replay; they stay queued here, untouched,
         // for that screen.
         if (op.kind !== "task_status" && op.kind !== "issue_create") continue;
+        // A report this page is sending now is its send's to settle.
+        if (op.kind === "issue_create" && issuesSending.current.has(op.queueKey)) continue;
         const byItsAuthor = sentByItsAuthor(op.authorUserId);
         try {
           if (op.kind === "task_status") {
@@ -1215,9 +1227,17 @@ export function EventDayOpsPage(): ReactElement {
         : draft));
     };
     setPendingIssues((count) => count + 1);
+    // On the device BEFORE it is sent, as the very row the queue keeps after
+    // a failure: a page closed, reloaded or discarded while the report is on
+    // its way leaves it there, and the next sync sends it under the same id.
+    // Cleared once the server has answered, only while it is still that row.
     // Queued after a failure, it keeps the id: if this send did land, its
     // replay is answered with the issue it made.
-    void sendIssue(eventId, input)
+    const sendingKey = id === undefined ? null : issueQueueKey(issueOperationId(id));
+    if (sendingKey !== null) issuesSending.current.set(sendingKey, (issuesSending.current.get(sendingKey) ?? 0) + 1);
+    const keeping = keepIssueWhileSending(eventId, input, author);
+    const letGo = (): Promise<void> => keeping.then((row) => (row === null ? undefined : letGoKeptIssue(row)));
+    void keeping.then(() => sendIssue(eventId, input))
       .then((issue) => {
         heard(false);
         clearIfStillSent();
@@ -1231,6 +1251,7 @@ export function EventDayOpsPage(): ReactElement {
           ? { kind: "ready", board: { ...prev.board, issues: [issue, ...prev.board.issues.filter((row) => row.id !== issue.id)] } }
           : prev);
         void refreshBoard();
+        return letGo();
       })
       .catch((err: unknown) => {
         heard(sessionEndedBy(err));
@@ -1241,13 +1262,22 @@ export function EventDayOpsPage(): ReactElement {
               refreshPendingCount();
               setNotice("Issue saved on this device and will sync when the connection returns.");
             });
-        } else {
-          setNotice("Issue could not be logged. Check the wording and try again.");
         }
+        setNotice("Issue could not be logged. Check the wording and try again.");
+        return letGo();
       })
-      .catch(() => { setNotice("Issue could not be saved on this device. Please try again."); })
+      .catch(() => {
+        setNotice("Issue could not be saved on this device. Please try again.");
+        return letGo();
+      })
       .finally(() => {
         setPendingIssues((count) => count - 1);
+        if (sendingKey !== null) {
+          const left = (issuesSending.current.get(sendingKey) ?? 1) - 1;
+          if (left === 0) issuesSending.current.delete(sendingKey);
+          else issuesSending.current.set(sendingKey, left);
+        }
+        refreshPendingCount();
         const sending = issuesOut.current.get(words);
         if (sending === undefined || sending.id !== id) return;
         sending.presses -= 1;
