@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 import { postPlacementNotice } from "../../stores/placement-notice-store.js";
 import { subscribeFurnitureRemoved } from "../../stores/placement-store.js";
-import { isRemotePlacementKey } from "../../lib/layout-live/live-document.js";
+import { useEditorStore } from "../../stores/editor-store.js";
 import { piecesLabel } from "../../lib/pieces-label.js";
 
 // ---------------------------------------------------------------------------
@@ -16,10 +16,12 @@ import { piecesLabel } from "../../lib/pieces-label.js";
 
 export function useRemovalReceipts(): void {
   useEffect(() => subscribeFurnitureRemoved((_ids, label, pieces) => {
-    // A colleague's piece that is not saved yet is not this person's to take away: the scene drops the removal and
-    // the piece comes back with the next live change (EditorBridge). It is not told of as removed, and when only
-    // such pieces were chosen nothing is.
-    const mine = pieces.filter((piece) => !isRemotePlacementKey(piece.id));
+    // What is told of is what the editor recorded as removed: the Undo beside the words brings back that step. The
+    // scene's bridge records it before the removal is announced, and leaves out what is not this person's to take
+    // away, a colleague's piece that is not saved yet or is saved and not yet fetched here: that comes back with the
+    // next live change. Such pieces are not told of, and when only they were chosen nothing is.
+    const recorded = new Set((useEditorStore.getState().history.past.at(-1)?.removed ?? []).map(({ object }) => object.id));
+    const mine = pieces.filter((piece) => recorded.has(piece.id));
     const words = mine.length === pieces.length ? label : piecesLabel(mine);
     // A piece the catalogue does not know has no name to be told of: with nothing else gone, there is nothing to say.
     if (words !== "") postPlacementNotice(`Removed ${words}`, { undo: true });

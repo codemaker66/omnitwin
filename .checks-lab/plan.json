@@ -7,7 +7,7 @@
      "tests": "own.txt",
      "workers": 4,
      "old": {
-      "commit": "c5794143a110bfb3ccee8bed64f68f1dbac53f22",
+      "commit": "7b07ca0354fac67b3a1b54f87016b9eac00b9d67",
       "paths": [
        "packages/web/src/components/editor/PlacementNotice.css",
        "packages/web/src/components/editor/PlacementNotice.tsx",
@@ -121,10 +121,12 @@
     "against": "own.txt",
     "workers": 4,
     "names": [
+     "focus-never-taken-for-the-keyboard",
      "pointer-press-outlives-the-focus",
      "keyboard-handed-to-redo-first",
      "phone-keyboard-sought-in-more",
      "phone-keyboard-taken-from-the-desk-list",
+     "phone-keyboard-only-tries-the-first-button",
      "bar-not-waited-for",
      "not-lifted",
      "lifted-on-a-phone",
@@ -132,9 +134,7 @@
      "deck-not-stood-clear-of",
      "view-bar-not-stood-clear-of",
      "caption-not-stood-clear-of",
-     "stands-against-the-foot",
-     "left-lifted-after-it-goes",
-     "second-line-not-measured"
+     "stands-against-the-foot"
     ]
    }
   },
@@ -163,7 +163,7 @@
      "name": "case-before",
      "dir": "packages/web",
      "old": {
-      "commit": "c5794143a110bfb3ccee8bed64f68f1dbac53f22",
+      "commit": "7b07ca0354fac67b3a1b54f87016b9eac00b9d67",
       "paths": [
        "packages/web/src/components/editor/PlacementNotice.css",
        "packages/web/src/components/editor/PlacementNotice.tsx",
@@ -192,6 +192,8 @@
     "against": "own.txt",
     "workers": 4,
     "names": [
+     "left-lifted-after-it-goes",
+     "second-line-not-measured",
      "columns-not-read",
      "columns-read-outside-its-band",
      "band-read-before-the-lift",
@@ -218,6 +220,7 @@
      "page-does-not-say-it",
      "others-with-nothing-to-be-other-than",
      "colleagues-piece-told-of",
+     "step-read-before-it-is-made",
      "colleagues-piece-left-in-the-words",
      "announcement-without-the-pieces",
      "undo-beside-every-line",
@@ -245,8 +248,7 @@
      "keyboard-handed-on-for-a-pointer",
      "key-press-never-noted",
      "pointer-press-never-noted",
-     "focus-always-taken-for-the-keyboard",
-     "focus-never-taken-for-the-keyboard"
+     "focus-always-taken-for-the-keyboard"
     ]
    }
   },
@@ -266,7 +268,7 @@
     },
     {
      "name": "build-before",
-     "run": "bash .checks-lab/build.sh c5794143a110bfb3ccee8bed64f68f1dbac53f22 \"$RUNNER_TEMP/builds/before\""
+     "run": "bash .checks-lab/build.sh 7b07ca0354fac67b3a1b54f87016b9eac00b9d67 \"$RUNNER_TEMP/builds/before\""
     },
     {
      "name": "journeys-before",

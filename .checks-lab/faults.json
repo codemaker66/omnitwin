@@ -31,8 +31,13 @@
  },
  "colleagues-piece-told-of": {
   "file": "packages/web/src/components/editor/use-removal-receipts.ts",
-  "from": "const mine = pieces.filter((piece) => !isRemotePlacementKey(piece.id));",
+  "from": "const mine = pieces.filter((piece) => recorded.has(piece.id));",
   "to": "const mine = pieces;"
+ },
+ "step-read-before-it-is-made": {
+  "file": "packages/web/src/components/editor/use-removal-receipts.ts",
+  "from": "useEditorStore.getState().history.past.at(-1)?.removed ?? []",
+  "to": "useEditorStore.getState().history.past.at(-2)?.removed ?? []"
  },
  "colleagues-piece-left-in-the-words": {
   "file": "packages/web/src/components/editor/use-removal-receipts.ts",
@@ -191,13 +196,18 @@
  },
  "phone-keyboard-sought-in-more": {
   "file": "packages/web/src/components/editor/PlacementNotice.tsx",
-  "from": "if (mobile) return [document.querySelector<HTMLElement>(`${bar} button:not(:disabled)`)];",
+  "from": "if (mobile) return [...document.querySelectorAll<HTMLElement>(`${bar} button:not(:disabled)`)];",
   "to": "if (mobile) return [document.querySelector<HTMLElement>(`${bar} button[aria-expanded]`)];"
  },
  "phone-keyboard-taken-from-the-desk-list": {
   "file": "packages/web/src/components/editor/PlacementNotice.tsx",
-  "from": "  if (mobile) return [document.querySelector<HTMLElement>(`${bar} button:not(:disabled)`)];\n",
+  "from": "  if (mobile) return [...document.querySelectorAll<HTMLElement>(`${bar} button:not(:disabled)`)];\n",
   "to": ""
+ },
+ "phone-keyboard-only-tries-the-first-button": {
+  "file": "packages/web/src/components/editor/PlacementNotice.tsx",
+  "from": "if (mobile) return [...document.querySelectorAll<HTMLElement>(`${bar} button:not(:disabled)`)];",
+  "to": "if (mobile) return [document.querySelector<HTMLElement>(`${bar} button:not(:disabled)`)];"
  },
  "bar-not-waited-for": {
   "file": "packages/web/src/components/editor/PlacementNotice.tsx",
