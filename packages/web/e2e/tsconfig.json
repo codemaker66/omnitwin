@@ -8,5 +8,5 @@
     "declarationMap": false,
     "sourceMap": false
   },
-  "include": ["./**/*.ts", "../playwright.config.ts", "../playwright.journeys-instrument.config.ts"]
+  "include": ["./**/*.ts", "../playwright.config.ts", "../playwright.journeys.config.ts", "../playwright.journeys-instrument.config.ts"]
 }
