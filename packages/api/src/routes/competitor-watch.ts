@@ -6,7 +6,6 @@ import {
   CompetitorUpdateSchema,
   PageCheckPermissionSchema,
   PRICING_WRITE_ROLES,
-  type CompetitorWatch,
 } from "@omnitwin/types";
 import type { Database } from "../db/client.js";
 import { authenticate } from "../middleware/auth.js";
@@ -26,7 +25,6 @@ import {
   runPageChecks,
   updateCompetitor,
   withdrawPageCheck,
-  type Executor,
   type WatchRefusal,
 } from "../services/competitor-watch-data.js";
 import { createHttpsPageFetcher, type PageFetcher } from "../services/page-check.js";
@@ -87,28 +85,24 @@ export async function competitorWatchRoutes(
   const fetcher = opts.fetcher ?? createHttpsPageFetcher();
   const clock = opts.now ?? ((): Date => new Date());
 
-  function sendWatch(reply: FastifyReply, status: number, watch: CompetitorWatch | null, extra: Record<string, unknown>): FastifyReply {
+  /** A refusal; one for a colleague's change carries the fields, when it was
+   *  made, and the watch as it stands, so the desk shows what was saved. */
+  async function sendChangedOrRefusal(reply: FastifyReply, venueId: string, result: WatchRefusal): Promise<FastifyReply> {
+    if (result.changedSinceSeen === undefined) return sendRefusal(reply, result);
+    const watch = await loadCompetitorWatch(db, venueId, clock());
     reply.header("Cache-Control", "private, no-store");
-    return reply.status(status).send({ data: { ...extra, watch } });
+    return reply.status(result.status).send({
+      error: result.error,
+      code: result.code,
+      details: { fields: result.changedSinceSeen.fields, changedAt: result.changedSinceSeen.changedAt.toISOString(), watch },
+    });
   }
 
-  /**
-   * Makes a change and answers with the watch after it, so the desk shows what is now true in one trip. The watch
-   * is read on the change's own transaction, before it commits. Read after, it could be refused in a full pool:
-   * the change stood, the person was told 503, and sending it again recorded a price twice, or was refused as
-   * already in the set, already started or already marked, when it was their own.
-   */
-  async function change(
-    reply: FastifyReply,
-    venueId: string,
-    status: number,
-    make: (conn: Executor) => Promise<WatchRefusal | { readonly ok: true; readonly extra: Record<string, unknown> }>,
-  ): Promise<FastifyReply> {
-    const { made, watch } = await db.transaction(async (tx) => {
-      const result = await make(tx);
-      return { made: result, watch: result.ok ? await loadCompetitorWatch(tx, venueId, clock()) : null };
-    });
-    return made.ok ? sendWatch(reply, status, watch, made.extra) : sendRefusal(reply, made);
+  /** The watch after a write, so the desk shows what is now true in one trip. */
+  async function watchAfter(reply: FastifyReply, venueId: string, status: number, extra: Record<string, unknown> = {}): Promise<FastifyReply> {
+    const watch = await loadCompetitorWatch(db, venueId, clock());
+    reply.header("Cache-Control", "private, no-store");
+    return reply.status(status).send({ data: { ...extra, watch } });
   }
 
   server.get("/", { preHandler: [authenticate] }, async (request, reply) => {
@@ -149,20 +143,18 @@ export async function competitorWatchRoutes(
     if (!canWritePricing(request.user, params.data.venueId)) return reply.status(403).send({ error: watchRefusal(), code: "FORBIDDEN" });
     const body = CompetitorCreateSchema.safeParse(request.body);
     if (!body.success) return badRequest(reply, body.error.issues);
-    return change(reply, params.data.venueId, 201, async (conn) => {
-      const result = await createCompetitor(conn, params.data.venueId, request.user.id, body.data, clock());
-      return result.ok ? { ok: true, extra: { id: result.id } } : result;
-    });
+    const result = await createCompetitor(db, params.data.venueId, request.user.id, body.data, clock());
+    if (!result.ok) return sendRefusal(reply, result);
+    return watchAfter(reply, params.data.venueId, 201, { id: result.id });
   });
 
   server.post("/suggested", { preHandler: [authenticate] }, async (request, reply) => {
     const params = VenueParam.safeParse(request.params);
     if (!params.success) return reply.status(400).send({ error: "Invalid venue ID", code: "VALIDATION_ERROR" });
     if (!canWritePricing(request.user, params.data.venueId)) return reply.status(403).send({ error: watchRefusal(), code: "FORBIDDEN" });
-    return change(reply, params.data.venueId, 201, async (conn) => {
-      const result = await loadSuggestedSet(conn, params.data.venueId, request.user.id, clock());
-      return result.ok ? { ok: true, extra: { added: result.added } } : result;
-    });
+    const result = await loadSuggestedSet(db, params.data.venueId, request.user.id, clock());
+    if (!result.ok) return sendRefusal(reply, result);
+    return watchAfter(reply, params.data.venueId, 201, { added: result.added });
   });
 
   server.patch("/:competitorId", { preHandler: [authenticate] }, async (request, reply) => {
@@ -171,30 +163,27 @@ export async function competitorWatchRoutes(
     if (!canWritePricing(request.user, params.data.venueId)) return reply.status(403).send({ error: watchRefusal(), code: "FORBIDDEN" });
     const body = CompetitorUpdateSchema.safeParse(request.body);
     if (!body.success) return badRequest(reply, body.error.issues);
-    return change(reply, params.data.venueId, 200, async (conn) => {
-      const result = await updateCompetitor(conn, params.data.venueId, params.data.competitorId, request.user.id, body.data, clock());
-      return result.ok ? { ok: true, extra: { checkReset: result.checkReset } } : result;
-    });
+    const result = await updateCompetitor(db, params.data.venueId, params.data.competitorId, request.user.id, body.data, clock());
+    if (!result.ok) return sendChangedOrRefusal(reply, params.data.venueId, result);
+    return watchAfter(reply, params.data.venueId, 200, { checkReset: result.checkReset });
   });
 
   server.delete("/:competitorId", { preHandler: [authenticate] }, async (request, reply) => {
     const params = CompetitorParam.safeParse(request.params);
     if (!params.success) return reply.status(400).send({ error: "Invalid params", code: "VALIDATION_ERROR" });
     if (!canWritePricing(request.user, params.data.venueId)) return reply.status(403).send({ error: watchRefusal(), code: "FORBIDDEN" });
-    return change(reply, params.data.venueId, 200, async (conn) => {
-      const result = await removeCompetitor(conn, params.data.venueId, params.data.competitorId, request.user.id, clock());
-      return result.ok ? { ok: true, extra: {} } : result;
-    });
+    const result = await removeCompetitor(db, params.data.venueId, params.data.competitorId, request.user.id, clock());
+    if (!result.ok) return sendRefusal(reply, result);
+    return watchAfter(reply, params.data.venueId, 200);
   });
 
   server.post("/:competitorId/reviewed", { preHandler: [authenticate] }, async (request, reply) => {
     const params = CompetitorParam.safeParse(request.params);
     if (!params.success) return reply.status(400).send({ error: "Invalid params", code: "VALIDATION_ERROR" });
     if (!canWritePricing(request.user, params.data.venueId)) return reply.status(403).send({ error: watchRefusal(), code: "FORBIDDEN" });
-    return change(reply, params.data.venueId, 200, async (conn) => {
-      const result = await markReviewed(conn, params.data.venueId, params.data.competitorId, request.user.id, clock());
-      return result.ok ? { ok: true, extra: {} } : result;
-    });
+    const result = await markReviewed(db, params.data.venueId, params.data.competitorId, request.user.id, clock());
+    if (!result.ok) return sendRefusal(reply, result);
+    return watchAfter(reply, params.data.venueId, 200);
   });
 
   server.put("/:competitorId/page-check", { preHandler: [authenticate] }, async (request, reply) => {
@@ -209,30 +198,27 @@ export async function competitorWatchRoutes(
         details: body.error.issues,
       });
     }
-    return change(reply, params.data.venueId, 200, async (conn) => {
-      const result = await allowPageCheck(conn, params.data.venueId, params.data.competitorId, request.user.id, clock());
-      return result.ok ? { ok: true, extra: {} } : result;
-    });
+    const result = await allowPageCheck(db, params.data.venueId, params.data.competitorId, request.user.id, clock(), body.data.seen);
+    if (!result.ok) return sendChangedOrRefusal(reply, params.data.venueId, result);
+    return watchAfter(reply, params.data.venueId, 200);
   });
 
   server.delete("/:competitorId/page-check", { preHandler: [authenticate] }, async (request, reply) => {
     const params = CompetitorParam.safeParse(request.params);
     if (!params.success) return reply.status(400).send({ error: "Invalid params", code: "VALIDATION_ERROR" });
     if (!canWritePricing(request.user, params.data.venueId)) return reply.status(403).send({ error: watchRefusal(), code: "FORBIDDEN" });
-    return change(reply, params.data.venueId, 200, async (conn) => {
-      const result = await withdrawPageCheck(conn, params.data.venueId, params.data.competitorId, request.user.id, clock());
-      return result.ok ? { ok: true, extra: {} } : result;
-    });
+    const result = await withdrawPageCheck(db, params.data.venueId, params.data.competitorId, request.user.id, clock());
+    if (!result.ok) return sendRefusal(reply, result);
+    return watchAfter(reply, params.data.venueId, 200);
   });
 
   server.post("/:competitorId/page-change/dismissal", { preHandler: [authenticate] }, async (request, reply) => {
     const params = CompetitorParam.safeParse(request.params);
     if (!params.success) return reply.status(400).send({ error: "Invalid params", code: "VALIDATION_ERROR" });
     if (!canWritePricing(request.user, params.data.venueId)) return reply.status(403).send({ error: watchRefusal(), code: "FORBIDDEN" });
-    return change(reply, params.data.venueId, 200, async (conn) => {
-      const result = await dismissPageChange(conn, params.data.venueId, params.data.competitorId, request.user.id, clock());
-      return result.ok ? { ok: true, extra: {} } : result;
-    });
+    const result = await dismissPageChange(db, params.data.venueId, params.data.competitorId, request.user.id, clock());
+    if (!result.ok) return sendRefusal(reply, result);
+    return watchAfter(reply, params.data.venueId, 200);
   });
 
   server.post("/:competitorId/captures", { preHandler: [authenticate] }, async (request, reply) => {
@@ -241,20 +227,18 @@ export async function competitorWatchRoutes(
     if (!canWritePricing(request.user, params.data.venueId)) return reply.status(403).send({ error: watchRefusal(), code: "FORBIDDEN" });
     const body = CaptureCreateSchema.safeParse(request.body);
     if (!body.success) return badRequest(reply, body.error.issues);
-    return change(reply, params.data.venueId, 201, async (conn) => {
-      const result = await createCapture(conn, params.data.venueId, params.data.competitorId, request.user.id, body.data, clock());
-      return result.ok ? { ok: true, extra: { id: result.id } } : result;
-    });
+    const result = await createCapture(db, params.data.venueId, params.data.competitorId, request.user.id, body.data, clock());
+    if (!result.ok) return sendRefusal(reply, result);
+    return watchAfter(reply, params.data.venueId, 201, { id: result.id });
   });
 
   server.post("/:competitorId/captures/:captureId/source-gone", { preHandler: [authenticate] }, async (request, reply) => {
     const params = CaptureParam.safeParse(request.params);
     if (!params.success) return reply.status(400).send({ error: "Invalid params", code: "VALIDATION_ERROR" });
     if (!canWritePricing(request.user, params.data.venueId)) return reply.status(403).send({ error: watchRefusal(), code: "FORBIDDEN" });
-    return change(reply, params.data.venueId, 200, async (conn) => {
-      const result = await markSourceGone(conn, params.data.venueId, params.data.competitorId, params.data.captureId, request.user.id, clock());
-      return result.ok ? { ok: true, extra: {} } : result;
-    });
+    const result = await markSourceGone(db, params.data.venueId, params.data.competitorId, params.data.captureId, request.user.id, clock());
+    if (!result.ok) return sendRefusal(reply, result);
+    return watchAfter(reply, params.data.venueId, 200);
   });
 
   server.post("/page-checks", { preHandler: [authenticate] }, async (request, reply) => {
@@ -264,7 +248,6 @@ export async function competitorWatchRoutes(
     const run = await runPageChecks(db, {
       venueId: params.data.venueId, now: clock(), fetcher, runBy: "person", triggeredBy: request.user.id,
     });
-    // The checks fetch pages, so no transaction holds them: the watch is read after they have been written.
-    return sendWatch(reply, 200, await loadCompetitorWatch(db, params.data.venueId, clock()), { run });
+    return watchAfter(reply, params.data.venueId, 200, { run });
   });
 }
