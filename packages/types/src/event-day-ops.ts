@@ -55,10 +55,12 @@ export type EventDaySafeText = z.infer<typeof EventDaySafeTextSchema>;
  * writes into an issue's escalation note.
  *
  * In two steps, so that no release order and no rollback of one step leaves a
- * page or an API unable to read what is stored. This step: what is READ takes
+ * page or an API unable to read what is stored. The first: what is READ takes
  * staff's words (the issue's detail, the completion note, the escalation
- * notes), while every input still refuses the rule's phrases. The next step
- * lets the inputs take them, once this one is live.
+ * notes), while every input still refused the rule's phrases. This second
+ * step, live only once the first is: the inputs take them too (an issue's
+ * detail, new or changed, and a task's note). Rolled back alone, it leaves
+ * the first, which reads everything this one stores.
  *
  * Pages from before this rule read these words with EventDaySafeTextSchema and
  * refuse a whole board over one of them. The API serves them as written only
@@ -193,9 +195,8 @@ const IdempotencyKeySchema = z.string().trim().min(1).max(160);
 export const UpdateOpsTaskStatusInputSchema = z.object({
   status: OpsTaskStatusSchema,
   idempotencyKey: IdempotencyKeySchema.optional(),
-  /** Staff's own words, still under the public-wording rule on the way in
-   *  until the next step (EventDayStaffTextSchema). */
-  note: EventDaySafeTextSchema.nullable().optional(),
+  /** Staff's own words (EventDayStaffTextSchema). */
+  note: EventDayStaffTextSchema.nullable().optional(),
   /** The status the server last held, as the event-day board knew it, when
    *  this status was pressed: moved on only by the board's own earlier
    *  presses that have landed, never the board's drawn, unconfirmed status
@@ -233,9 +234,8 @@ export const CreateEventDayIssueInputSchema = z.object({
   phaseId: EventPhaseIdSchema.nullable().optional(),
   opsTaskId: OpsTaskIdSchema.nullable().optional(),
   title: z.string().trim().min(1).max(180),
-  /** Staff's own words, still under the public-wording rule on the way in
-   *  until the next step (EventDayStaffTextSchema). */
-  detail: EventDaySafeTextSchema,
+  /** Staff's own words (EventDayStaffTextSchema). */
+  detail: EventDayStaffTextSchema,
   severity: EventDayIssueSeveritySchema.default("attention"),
   escalationNote: EventDaySafeTextSchema.nullable().optional(),
 }).strict();
@@ -245,7 +245,7 @@ export const UpdateEventDayIssueInputSchema = z.object({
   status: EventDayIssueStatusSchema.optional(),
   severity: EventDayIssueSeveritySchema.optional(),
   title: z.string().trim().min(1).max(180).optional(),
-  detail: EventDaySafeTextSchema.optional(),
+  detail: EventDayStaffTextSchema.optional(),
   assignedTo: UserIdSchema.nullable().optional(),
   escalationNote: EventDaySafeTextSchema.nullable().optional(),
 }).strict().refine((input) => Object.keys(input).length > 0, {
