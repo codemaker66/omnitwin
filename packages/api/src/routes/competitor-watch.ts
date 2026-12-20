@@ -85,19 +85,6 @@ export async function competitorWatchRoutes(
   const fetcher = opts.fetcher ?? createHttpsPageFetcher();
   const clock = opts.now ?? ((): Date => new Date());
 
-  /** A refusal; one for a colleague's change carries the fields, when it was
-   *  made, and the watch as it stands, so the desk shows what was saved. */
-  async function sendChangedOrRefusal(reply: FastifyReply, venueId: string, result: WatchRefusal): Promise<FastifyReply> {
-    if (result.changedSinceSeen === undefined) return sendRefusal(reply, result);
-    const watch = await loadCompetitorWatch(db, venueId, clock());
-    reply.header("Cache-Control", "private, no-store");
-    return reply.status(result.status).send({
-      error: result.error,
-      code: result.code,
-      details: { fields: result.changedSinceSeen.fields, changedAt: result.changedSinceSeen.changedAt.toISOString(), watch },
-    });
-  }
-
   /** The watch after a write, so the desk shows what is now true in one trip. */
   async function watchAfter(reply: FastifyReply, venueId: string, status: number, extra: Record<string, unknown> = {}): Promise<FastifyReply> {
     const watch = await loadCompetitorWatch(db, venueId, clock());
@@ -164,7 +151,7 @@ export async function competitorWatchRoutes(
     const body = CompetitorUpdateSchema.safeParse(request.body);
     if (!body.success) return badRequest(reply, body.error.issues);
     const result = await updateCompetitor(db, params.data.venueId, params.data.competitorId, request.user.id, body.data, clock());
-    if (!result.ok) return sendChangedOrRefusal(reply, params.data.venueId, result);
+    if (!result.ok) return sendRefusal(reply, result);
     return watchAfter(reply, params.data.venueId, 200, { checkReset: result.checkReset });
   });
 
@@ -198,8 +185,8 @@ export async function competitorWatchRoutes(
         details: body.error.issues,
       });
     }
-    const result = await allowPageCheck(db, params.data.venueId, params.data.competitorId, request.user.id, clock(), body.data.seen);
-    if (!result.ok) return sendChangedOrRefusal(reply, params.data.venueId, result);
+    const result = await allowPageCheck(db, params.data.venueId, params.data.competitorId, request.user.id, clock());
+    if (!result.ok) return sendRefusal(reply, result);
     return watchAfter(reply, params.data.venueId, 200);
   });
 
