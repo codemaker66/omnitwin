@@ -1,0 +1,26 @@
+{
+  "parts": {
+    "1": {
+      "steps": [
+        {
+          "name": "under-load",
+          "tests": "new.txt",
+          "pkg": "web",
+          "times": 10,
+          "busy": 3
+        }
+      ],
+      "faults": {
+        "against": "new.txt",
+        "pkg": "web",
+        "names": [
+          "closes-while-sending",
+          "small-words-faint-again",
+          "no-word-on-changing-it",
+          "who-is-emailed-unsaid",
+          "send-scrolls-away"
+        ]
+      }
+    }
+  }
+}
