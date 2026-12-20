@@ -1,0 +1,2 @@
+src/components/editor/__tests__/EventLinkedPlannerBootstrap.start.test.tsx
+src/components/editor/cockpit/__tests__/ShareLensPanel.client-link.test.tsx

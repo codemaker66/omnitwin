@@ -1,0 +1,113 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "new-cases-on-old-code",
+     "tests": "new.txt",
+     "pkg": "web",
+     "old": {
+      "commit": "c5794143a110bfb3ccee8bed64f68f1dbac53f22",
+      "paths": [
+       "packages/web/src/components/editor/EventLinkedPlannerBootstrap.tsx",
+       "packages/web/src/components/editor/cockpit/ShareLensPanel.tsx"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "new-cases",
+     "tests": "new.txt",
+     "pkg": "web"
+    },
+    {
+     "name": "lint",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/components/editor/EventLinkedPlannerBootstrap.tsx src/components/editor/__tests__/EventLinkedPlannerBootstrap.start.test.tsx src/components/editor/cockpit/ShareLensPanel.tsx src/components/editor/cockpit/__tests__/ShareLensPanel.client-link.test.tsx src/components/editor/cockpit/__tests__/ShareLensPanel.test.tsx"
+    }
+   ],
+   "faults": {
+    "against": "new-share.txt",
+    "pkg": "web",
+    "names": [
+     "account-venue-judged",
+     "platform-admin-held-to-own-venue",
+     "refused-person-told-to-sign-in",
+     "one-message-for-every-step",
+     "refused-copy-not-selected"
+    ]
+   }
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "importers",
+     "tests": "importers.txt",
+     "pkg": "web",
+     "workers": 4
+    }
+   ],
+   "faults": {
+    "against": "new-share.txt",
+    "pkg": "web",
+    "names": [
+     "account-venue-sent",
+     "a-copied-role-list",
+     "consequence-unsaid",
+     "refused-copy-silent"
+    ]
+   }
+  },
+  "3": {
+   "steps": [
+    {
+     "name": "typecheck-web-src",
+     "dir": "packages/web",
+     "run": "node ./node_modules/typescript/bin/tsc --noEmit"
+    },
+    {
+     "name": "typecheck-web-e2e",
+     "dir": "packages/web",
+     "run": "node ./node_modules/typescript/bin/tsc -p e2e --noEmit"
+    }
+   ],
+   "faults": {
+    "against": "new-start.txt",
+    "pkg": "web",
+    "names": [
+     "offered-to-a-hallkeeper",
+     "event-venue-unchecked",
+     "not-the-events-name",
+     "linked-meanwhile-made-again",
+     "older-plan-taken-as-made",
+     "lost-answer-forgotten",
+     "press-kept-in-memory-only"
+    ]
+   }
+  },
+  "4": {
+   "steps": [
+    {
+     "name": "under-load",
+     "tests": "new.txt",
+     "pkg": "web",
+     "times": 10,
+     "busy": 3
+    }
+   ],
+   "faults": {
+    "against": "new-start.txt",
+    "pkg": "web",
+    "names": [
+     "offered-without-a-room",
+     "made-in-another-room",
+     "second-press-not-held",
+     "lost-answer-made-again",
+     "made-layout-forgotten",
+     "lost-answer-said-as-nothing-made",
+     "anothers-press-taken"
+    ]
+   }
+  }
+ }
+}
