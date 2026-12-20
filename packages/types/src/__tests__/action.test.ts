@@ -212,8 +212,16 @@ describe("JsonValueSchema: a value's shape is checked before the recursive schem
   it("hands back what it takes as it was, and still refuses what is not JSON", () => {
     const value = parsed('{"added":[{"object":{"id":"obj-1","positionX":-8.123,"notes":"","clothed":true,"groupId":null},"index":0}],"label":"Place"}');
     expect(JsonValueSchema.parse(value)).toEqual(value);
-    for (const notJson of [undefined, () => undefined, Symbol("s"), 10n, [undefined], { when: new Date(0) }]) {
-      expect(JsonValueSchema.safeParse(notJson).success, String(notJson)).toBe(false);
+    const notJson: readonly (readonly [string, unknown])[] = [
+      ["undefined", undefined],
+      ["a function", () => undefined],
+      ["a symbol", Symbol("s")],
+      ["a bigint", 10n],
+      ["a list holding undefined", [undefined]],
+      ["a record holding a date", { when: new Date(0) }],
+    ];
+    for (const [what, candidate] of notJson) {
+      expect(JsonValueSchema.safeParse(candidate).success, what).toBe(false);
     }
   });
 });
