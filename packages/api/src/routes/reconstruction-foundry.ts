@@ -16,7 +16,6 @@ import type {
   FastifyRequest,
 } from "fastify";
 import { z } from "zod";
-import { connectionWaitRefusalIn } from "../db/connection-wait.js";
 import { authenticate, authorizePlatformAdmin } from "../middleware/auth.js";
 import {
   ReconstructionFoundryEligibilityError,
@@ -69,7 +68,6 @@ function adminServiceError(
   reply: FastifyReply,
   error: unknown,
 ): FastifyReply {
-  if (connectionWaitRefusalIn(error) !== null) throw error;
   if (error instanceof ReconstructionFoundryNotFoundError) {
     return reply.status(404).send({ error: error.message, code: "NOT_FOUND" });
   }
@@ -346,7 +344,6 @@ export async function publicReconstructionReleaseRoutes(
           code: "ACTIVE_RELEASE_UNAVAILABLE",
         });
       }
-      if (connectionWaitRefusalIn(error) !== null) throw error;
       request.log.error({ err: error }, "active reconstruction release lookup failed");
       return reply.status(500).send({
         error: "Active reconstruction release lookup failed.",
