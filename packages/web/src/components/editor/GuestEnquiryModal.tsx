@@ -968,7 +968,7 @@ export function GuestEnquiryModal({ configId, onClose, onSubmitted }: GuestEnqui
 
             {/* What became of the last Send, just above the button that was pressed. */}
             {outcomes > 0 && !isSubmitting && (refusal !== null || unanswered > 0) && (
-              <div key={outcomes} ref={outcomeRef} role="alert" tabIndex={-1} style={{ outline: "none", marginBottom: 14 }}>
+              <div key={outcomes} ref={outcomeRef} role="alert" tabIndex={-1} style={{ outline: "none", marginBottom: 14, scrollMarginBottom: 14 }}>
                 {refusal !== null && <p style={{ ...PROBLEM, margin: 0 }}>{refusal}</p>}
                 {unanswered > 0 && <p style={{ ...NOTICE, margin: refusal === null ? 0 : "8px 0 0" }} data-testid="enquiry-unanswered">{UNANSWERED_WORDS}</p>}
               </div>
