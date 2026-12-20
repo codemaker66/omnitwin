@@ -1,0 +1,12 @@
+{
+ "row-size-removed": {
+  "file": "packages/web/src/pages/BlueprintPage.css",
+  "from": "  .bp-body {\n    grid-template-rows: minmax(0, 1fr);\n  }\n  .bp-left,",
+  "to": "  .bp-left,"
+ },
+ "pane-scroll-removed": {
+  "file": "packages/web/src/pages/BlueprintPage.css",
+  "from": "  .bp-left,\n  .bp-right {\n    overflow-y: auto;\n  }\n}\n\n@media (max-width: 899px)",
+  "to": "}\n\n@media (max-width: 899px)"
+ }
+}

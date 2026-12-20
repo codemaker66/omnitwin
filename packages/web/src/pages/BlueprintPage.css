@@ -22,6 +22,24 @@
  *   mobile   < 640px  — stack: canvas on top, controls below
  */
 
+/* Desktop: the body's one row is the height left between the chrome and the
+ * status bar. With no row size the row grew to its tallest content, ran past
+ * the foot of the body, and the canvas, which is positioned, was painted over
+ * the middle of the status bar: on a laptop "Escape routes and maximum: Not
+ * recorded" could not be read. Held to the body, the side panes scroll inside
+ * it, so their last controls stay above the bar. The tablet and phone rules
+ * below set rows of their own and are left as they were; this query is the
+ * exact opposite of theirs, so no width between them is left out. */
+@media not all and (max-width: 899px) {
+  .bp-body {
+    grid-template-rows: minmax(0, 1fr);
+  }
+  .bp-left,
+  .bp-right {
+    overflow-y: auto;
+  }
+}
+
 @media (max-width: 899px) {
   .bp-body {
     grid-template-columns: 1fr 220px !important;

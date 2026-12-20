@@ -1,0 +1,102 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "build-after",
+     "run": "bash .checks-lab/build-frames.sh HEAD \"$RUNNER_TEMP/builds/after\""
+    },
+    {
+     "name": "frames-after",
+     "run": "QOL_SOFTWARE=1 FRAMES_RESULTS=\"$LAB_OUT/results-1.txt\" node .checks-lab/journey-blueprint-bar.mjs --build \"$RUNNER_TEMP/builds/after\" --label after --out \"$LAB_OUT/frames\""
+    },
+    {
+     "name": "case-once",
+     "run": "PART=1 bash .checks-lab/e2e.sh case-once"
+    },
+    {
+     "name": "case-five-times-beside-busy",
+     "run": "BUSY=3 PART=1 bash .checks-lab/e2e.sh case-five-times-beside-busy --repeat-each=5"
+    }
+   ]
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "install-browser",
+     "run": "bash .checks-lab/install-browser.sh"
+    },
+    {
+     "name": "case-on-old-stylesheet",
+     "run": "PART=2 bash .checks-lab/e2e.sh case-on-old-stylesheet",
+     "old": {
+      "commit": "64547b5df34212b61b0bbe6150545bacd3a0dc50",
+      "paths": [
+       "packages/web/src/pages/BlueprintPage.css"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "build-before",
+     "run": "bash .checks-lab/build-frames.sh 64547b5df34212b61b0bbe6150545bacd3a0dc50 \"$RUNNER_TEMP/builds/before\""
+    },
+    {
+     "name": "frames-before",
+     "run": "QOL_SOFTWARE=1 FRAMES_RESULTS=\"$LAB_OUT/results-2.txt\" node .checks-lab/journey-blueprint-bar.mjs --build \"$RUNNER_TEMP/builds/before\" --label before --out \"$LAB_OUT/frames\""
+    }
+   ]
+  },
+  "3": {
+   "steps": [
+    {
+     "name": "typecheck-web-src",
+     "dir": "packages/web",
+     "run": "node ./node_modules/typescript/bin/tsc --noEmit"
+    },
+    {
+     "name": "typecheck-web-e2e",
+     "dir": "packages/web",
+     "run": "node ./node_modules/typescript/bin/tsc -p e2e --noEmit"
+    },
+    {
+     "name": "lint",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js e2e/blueprint-status-bar.spec.ts"
+    },
+    {
+     "name": "importers",
+     "tests": "importers.txt",
+     "pkg": "web",
+     "workers": 4
+    },
+    {
+     "name": "browser-gate-tests",
+     "run": "node --test .github/gpu/reconcile-browser.test.mjs .github/gpu/gpu-scope.test.mjs"
+    },
+    {
+     "name": "inventory-listing",
+     "run": "pnpm --filter @omnitwin/web exec playwright test --list --update-snapshots=none --reporter=json > \"$LAB_OUT/full-inventory.json\" && sha256sum \"$LAB_OUT/full-inventory.json\" && node -e 'const r=JSON.parse(require(\"fs\").readFileSync(process.argv[1],\"utf8\"));const out=[];const walk=(s,p)=>{for(const t of s.specs??[])for(const x of t.tests??[])out.push(`${x.testId??t.id} ${x.projectName} ${[...p,t.title].join(\" > \")}`);for(const c of s.suites??[])walk(c,[...p,c.title]);};for(const s of r.suites??[])walk(s,[s.title]);const mine=out.filter((l)=>l.includes(\"blueprint-status-bar\"));require(\"fs\").appendFileSync(process.argv[2],`  listed ${String(out.length)} cases; this spec: ${mine.join(\" | \")}\\n`);' \"$LAB_OUT/full-inventory.json\" \"$LAB_OUT/results-3.txt\""
+    }
+   ]
+  },
+  "4": {
+   "steps": [
+    {
+     "name": "install-browser",
+     "run": "bash .checks-lab/install-browser.sh"
+    },
+    {
+     "name": "fault-row-size-removed",
+     "run": "node .checks-lab/plant.mjs row-size-removed || exit 0; PART=4 bash .checks-lab/e2e.sh fault-row-size-removed; s=$?; git checkout -- packages/web/src/pages/BlueprintPage.css; exit $s",
+     "expect": "fail"
+    },
+    {
+     "name": "fault-pane-scroll-removed",
+     "run": "node .checks-lab/plant.mjs pane-scroll-removed || exit 0; PART=4 bash .checks-lab/e2e.sh fault-pane-scroll-removed; s=$?; git checkout -- packages/web/src/pages/BlueprintPage.css; exit $s",
+     "expect": "fail"
+    }
+   ]
+  }
+ }
+}
