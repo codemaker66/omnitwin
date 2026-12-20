@@ -10,9 +10,9 @@ import { poolWorkAfterACommit, sourceUnder, type PoolWorkAfterACommit } from "./
 // or is refused as somebody else's change; or a notice is lost. An answer is
 // read on the write's own transaction, and a notice runs beside the request.
 //
-// This follows every route and every live socket through the API's own
-// functions (helpers/pool-work-after-commit.ts says how) and compares each
-// place it finds with the list below. The list may only shrink: a new place
+// This follows the API's routes and live sockets through its own functions
+// (helpers/pool-work-after-commit.ts says how) and compares each place it
+// finds with the list below. The list may only shrink: a new place
 // fails, and so does an entry that no longer matches. Before adding to it,
 // read the answer on the write's transaction or hand the notice to
 // besideTheRequest; an entry says what the person sees, and why it may stay.
@@ -22,7 +22,10 @@ import { poolWorkAfterACommit, sourceUnder, type PoolWorkAfterACommit } from "./
 // What it cannot see: what a name stands for (it reads syntax, not types), so
 // a pool held under another name than `db` and not handed on as an argument;
 // a function reached through an object, a class or a table of functions
-// (`deps.notify(db)`, `handlers[kind](db)`) or from a package; a write in a
+// (`deps.notify(db)`, `handlers[kind](db)`) or from a package; a handler
+// given to a route by name; work begun with `void` on a named function; the
+// pool handed on inside an object (`{ db }`) by the object's name; the first
+// of two functions with one name in one file; a write in a
 // trigger or in raw SQL that does not begin as one; what a `catch` finds
 // standing when the try wrote first and failed later (it takes what is caught
 // as the write's own failure); and work another process or a timer does. A
