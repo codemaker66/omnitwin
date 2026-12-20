@@ -1,0 +1,28 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "build-after",
+     "run": "bash .checks-lab/build-frames.sh HEAD \"$RUNNER_TEMP/builds/after\""
+    },
+    {
+     "name": "frames-after",
+     "run": "QOL_SOFTWARE=1 FRAMES_RESULTS=\"$LAB_OUT/results-1.txt\" node .checks-lab/journey-when-ribbon-own-room.mjs --build \"$RUNNER_TEMP/builds/after\" --label after --out \"$LAB_OUT/frames\""
+    }
+   ]
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "build-before",
+     "run": "bash .checks-lab/build-frames.sh d29a82bf3cd6ec9003556b0547203652708e8009 \"$RUNNER_TEMP/builds/before\""
+    },
+    {
+     "name": "frames-before",
+     "run": "QOL_SOFTWARE=1 FRAMES_RESULTS=\"$LAB_OUT/results-2.txt\" node .checks-lab/journey-when-ribbon-own-room.mjs --build \"$RUNNER_TEMP/builds/before\" --label before --out \"$LAB_OUT/frames\""
+    }
+   ]
+  }
+ }
+}
