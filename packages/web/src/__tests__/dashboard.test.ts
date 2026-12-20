@@ -85,7 +85,7 @@ vi.mock("@clerk/react", () => ({
 }));
 
 const mockAuthState = {
-  user: { id: "u1", email: "elaine@tradeshall.co.uk", role: "hallkeeper", platformRole: "none", venueId: "v1", name: "Elaine" },
+  user: { id: "u1", email: "elaine@example.test", role: "hallkeeper", platformRole: "none", venueId: "v1", name: "Elaine" },
   isAuthenticated: true,
   isLoading: false,
   error: null,
