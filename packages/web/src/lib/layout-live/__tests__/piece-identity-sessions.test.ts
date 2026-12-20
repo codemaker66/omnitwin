@@ -617,7 +617,9 @@ class ActsJudge {
     const reference = this.#reference[person];
     const unsent = this.#unsent[person];
     if (reference === undefined || unsent === undefined) return false;
-    if (!reference.has(name)) reference.set(name, before);
+    // With no act of theirs waiting, what is on their screen is what they have: a colleague's change their page has
+    // taken in since is part of it, so taking away a table somebody put back is an act, however they left it last.
+    if (!reference.has(name) || !unsent.has(name)) reference.set(name, before);
     if (sameSeen(seen, reference.get(name) ?? null)) {
       unsent.delete(name);
       return false;
