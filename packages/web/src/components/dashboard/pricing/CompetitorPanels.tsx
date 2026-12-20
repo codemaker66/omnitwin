@@ -539,14 +539,18 @@ export function CompetitorForm({ competitor, today, saving, error, headingRef, o
   // under the person's own words.
   const [base, setBase] = useState<CompetitorFields | null>(() => competitor === null ? null : fieldsOfCompetitor(competitor));
   const [elsewhere, setElsewhere] = useState<Readonly<Partial<Record<CompetitorSeenField, string>>>>({});
+  const formId = useId();
   const [tried, setTried] = useState(false);
   const problem = competitorDraftProblem(draft);
   const set = <K extends keyof CompetitorDraft>(key: K, value: CompetitorDraft[K]): void => { setDraft((now) => ({ ...now, [key]: value })); };
   const typed = fieldsOfDraft(draft);
   const addressChanged = base !== null && (typed.website !== base.website || typed.pricePageUrl !== base.pricePageUrl);
+  const hintId = (field: CompetitorSeenField): string => `${formId}-${field}-elsewhere`;
+  /** The field is described by the hint that speaks of it, once there is one. */
+  const describedBy = (field: CompetitorSeenField): string | undefined => elsewhere[field] === undefined ? undefined : hintId(field);
   const savedElsewhere = (field: CompetitorSeenField): ReactElement | null => {
     const words = elsewhere[field];
-    return words === undefined ? null : <p className="pdk-quiet pdk-field--wide" data-testid={`competitor-${field}-elsewhere`}>{words}</p>;
+    return words === undefined ? null : <p className="pdk-quiet pdk-field--wide" id={hintId(field)} data-testid={`competitor-${field}-elsewhere`}>{words}</p>;
   };
   const consequence = competitor === null
     ? `Adds ${draft.name.trim() === "" ? "the venue" : draft.name.trim()} to the set, to be reviewed again on ${dateWords(reviewDueFrom(today))}. Its page check stays off until you allow it.`
@@ -609,20 +613,22 @@ export function CompetitorForm({ competitor, today, saving, error, headingRef, o
       <div className="pdk-fields">
         <label className="pdk-field pdk-field--wide">
           <span>Name</span>
-          <input value={draft.name} maxLength={160} disabled={saving} onChange={(event) => { set("name", event.target.value); }} />
+          <input value={draft.name} maxLength={160} disabled={saving} aria-describedby={describedBy("name")} onChange={(event) => { set("name", event.target.value); }} />
         </label>
         {savedElsewhere("name")}
         <label className="pdk-field pdk-field--wide">
           <span>Their website</span>
-          <input type="url" inputMode="url" value={draft.website} placeholder="https://" maxLength={2000} disabled={saving} onChange={(event) => { set("website", event.target.value); }} />
+          <input type="url" inputMode="url" value={draft.website} placeholder="https://" maxLength={2000} disabled={saving} aria-describedby={describedBy("website")}
+            onChange={(event) => { set("website", event.target.value); }} />
         </label>
         {savedElsewhere("website")}
         <label className="pdk-field pdk-field--wide">
           <span>The page with their prices, on that website (optional)</span>
-          <input type="url" inputMode="url" value={draft.pricePageUrl} placeholder="https://" maxLength={2000} disabled={saving} onChange={(event) => { set("pricePageUrl", event.target.value); }} />
+          <input type="url" inputMode="url" value={draft.pricePageUrl} placeholder="https://" maxLength={2000} disabled={saving} aria-describedby={describedBy("pricePageUrl")}
+            onChange={(event) => { set("pricePageUrl", event.target.value); }} />
         </label>
         {savedElsewhere("pricePageUrl")}
-        <fieldset className="pdk-pair pdk-field--wide">
+        <fieldset className="pdk-pair pdk-field--wide" aria-describedby={describedBy("tier")}>
           <legend>In the set as</legend>
           {(["primary", "secondary"] as const).map((tier) => (
             <label key={tier} className="pdk-check">
@@ -635,7 +641,7 @@ export function CompetitorForm({ competitor, today, saving, error, headingRef, o
         <label className="pdk-field pdk-field--wide">
           <span>Why it is in the set</span>
           <textarea className="cw-textarea" rows={3} value={draft.reason} maxLength={400} disabled={saving}
-            aria-invalid={tried && draft.reason.trim() === "" ? "true" : undefined}
+            aria-invalid={tried && draft.reason.trim() === "" ? "true" : undefined} aria-describedby={describedBy("reason")}
             onChange={(event) => { set("reason", event.target.value); }} />
         </label>
         {savedElsewhere("reason")}

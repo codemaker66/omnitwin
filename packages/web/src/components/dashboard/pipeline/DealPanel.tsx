@@ -110,6 +110,13 @@ function dueDay(dueAt: string | null): string {
   return dueAt === null ? "" : venueCalendarDate(dueAt) ?? "";
 }
 
+/** What a control is described by: the ids of the hints and errors that speak
+ *  of it, or nothing. */
+function describedBy(...ids: readonly (string | null)[]): string | undefined {
+  const named = ids.filter((id): id is string => id !== null);
+  return named.length === 0 ? undefined : named.join(" ");
+}
+
 /** A value as the panel shows it, without pence when there are none. */
 function valueWords(minor: number, currency: string): string | null {
   return minor > 0 ? formatMinorAsCurrency(minor, currency).replace(/\.00$/u, "") : null;
@@ -202,6 +209,7 @@ function DealFacts({ detail, nowMs, saving, failure, onSaveValue, onDismissFailu
   // says the person saw. A colleague's value saved since stands under theirs.
   const [base, setBase] = useState(deal.estimatedValueMinor);
   const [elsewhere, setElsewhere] = useState<string | null>(null);
+  const hintId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
   const value = valueWords(deal.estimatedValueMinor, deal.currency);
   // The value follows the quote only when the booker says so; a figure they
@@ -269,11 +277,11 @@ function DealFacts({ detail, nowMs, saving, failure, onSaveValue, onDismissFailu
             <label>
               <span>Estimated value, in pounds</span>
               <input ref={inputRef} inputMode="decimal" value={pounds} disabled={saving === "value"}
-                aria-invalid={invalid} aria-describedby={invalid ? "pl-value-error" : undefined}
+                aria-invalid={invalid} aria-describedby={describedBy(invalid ? "pl-value-error" : null, elsewhere === null ? null : hintId)}
                 onChange={(event) => { setPounds(event.target.value); setInvalid(false); }}
                 onKeyDown={(event) => { if (event.key === "Escape") { event.stopPropagation(); close(); } }} />
             </label>
-            {elsewhere !== null && <p className="enq-next__hint" data-testid="deal-value-elsewhere">{elsewhere}</p>}
+            {elsewhere !== null && <p className="enq-next__hint" id={hintId} data-testid="deal-value-elsewhere">{elsewhere}</p>}
             <div className="enq-actions">
               <button type="submit" className="enq-cta" disabled={saving !== null} aria-busy={saving === "value"}>
                 {saving === "value" && <ActivityIndicator size={18} />}
@@ -317,6 +325,8 @@ function DealFacts({ detail, nowMs, saving, failure, onSaveValue, onDismissFailu
 function NextStep({ detail, nowMs, saving, failure, onMove, onDraftProposal, onSaveNext, onDismissFailure }: DealPanelProps): ReactElement {
   const deal = detail.opportunity;
   const headingId = useId();
+  const textHintId = useId();
+  const dayHintId = useId();
   const drafted = detail.proposals.some((proposal) => proposal.status === "draft");
   const steps = withDraft(stageSteps(deal.stage), deal.stage, drafted);
   const [closing, setClosing] = useState<"won" | "lost" | null>(null);
@@ -425,14 +435,16 @@ function NextStep({ detail, nowMs, saving, failure, onMove, onDraftProposal, onS
             <label>
               <span>What is owed next</span>
               <input ref={textRef} value={text} maxLength={500} required disabled={saving === "next"}
+                aria-describedby={describedBy(elsewhere !== null && elsewhere.text !== null ? textHintId : null)}
                 onChange={(event) => { setText(event.target.value); }} />
             </label>
-            {elsewhere !== null && elsewhere.text !== null && <p className="enq-next__hint" data-testid="deal-next-elsewhere">{elsewhere.text}</p>}
+            {elsewhere !== null && elsewhere.text !== null && <p className="enq-next__hint" id={textHintId} data-testid="deal-next-elsewhere">{elsewhere.text}</p>}
             <label>
               <span>Due on</span>
-              <input type="date" value={day} disabled={saving === "next"} onChange={(event) => { setDay(event.target.value); }} />
+              <input type="date" value={day} disabled={saving === "next"} aria-describedby={describedBy(elsewhere !== null && elsewhere.day !== null ? dayHintId : null)}
+                onChange={(event) => { setDay(event.target.value); }} />
             </label>
-            {elsewhere !== null && elsewhere.day !== null && <p className="enq-next__hint" data-testid="deal-due-elsewhere">{elsewhere.day}</p>}
+            {elsewhere !== null && elsewhere.day !== null && <p className="enq-next__hint" id={dayHintId} data-testid="deal-due-elsewhere">{elsewhere.day}</p>}
             <div className="enq-actions">
               <button type="submit" className="enq-cta" disabled={held || text.trim() === ""} aria-busy={saving === "next"}>
                 {saving === "next" && <ActivityIndicator size={18} />}
