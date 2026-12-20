@@ -253,6 +253,9 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
   // A timeline preview puts the sheet out of sight, with its words kept. A leaving that must be asked about brings it
   // back for the question: going without one would lose the words.
   const hidden = !open || (timelinePreviewActive && !leavingAsked);
+  // Nothing is saved while the room's timeline is previewed (handleSave returns): the question then offers no saving,
+  // and says why, instead of a Save and leave that does nothing.
+  const savingLocked = timelinePreviewActive || isLayoutTimelineMutationLocked();
 
   const allergyNote = state?.dietary?.otherAllergies ?? "";
 
@@ -998,7 +1001,7 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
           {closing === "asking" ? (
             <EventDetailsCloseQuestion
               firstAnswerRef={firstAnswerRef}
-              blockedBy={state !== null && contactHasNoName(state.dayOfContact) ? CONTACT_NEEDS_A_NAME : null}
+              blockedBy={state !== null && contactHasNoName(state.dayOfContact) ? CONTACT_NEEDS_A_NAME : savingLocked ? NO_SAVING_IN_A_PREVIEW : null}
               leaving={leavingAsked}
               onSave={() => { askToClose("saving", leavingAsked); void handleSave(); }}
               onDiscard={() => { setCloseAsked(null); onClose(); }}
@@ -1051,6 +1054,7 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
 }
 
 const CONTACT_NEEDS_A_NAME = "The day-of contact needs a name before this can be saved.";
+const NO_SAVING_IN_A_PREVIEW = "A room timeline preview is showing, and nothing can be saved until it ends.";
 const CLOSING_ONCE_SAVED = "Closing once this is saved.";
 const LEAVING_ONCE_SAVED = "Leaving once this is saved.";
 

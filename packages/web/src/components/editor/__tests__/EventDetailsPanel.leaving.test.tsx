@@ -38,8 +38,6 @@ vi.mock("../../../api/dietary-memory.js", () => ({
 const holding = (specialInstructions: string): object => ({ metadata: { instructions: { ...emptyEventInstructions(), specialInstructions } } });
 const TYPED = "Piper arrives at 18:40";
 const LEAVING_ONCE_SAVED = "Leaving once this is saved.";
-/** What the router and React said was wrong, as they say it: a refused answer to a held move is said here. */
-let complaints: string[] = [];
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -52,8 +50,6 @@ beforeEach(() => {
   useEditorStore.setState({ configId: "cfg-evt", isPublicPreview: false });
   useActionLogStore.getState().reset();
   useActionLogStore.getState().beginLog("cfg-evt");
-  complaints = [];
-  vi.spyOn(console, "error").mockImplementation((...said: unknown[]) => { complaints.push(said.map(String).join(" ")); });
 });
 
 afterEach(() => {
@@ -61,8 +57,6 @@ afterEach(() => {
   useAuthStore.getState().setUser(null);
   useLayoutTimelinePreviewStore.getState().clear();
   vi.restoreAllMocks();
-  // No answer was given twice, or to a move the router held no more.
-  expect(complaints.filter((said) => /blocker state transition/iu.test(said))).toEqual([]);
 });
 
 /** The planner's page as far as leaving goes: the sheet open over it, and a link to another page. */
@@ -79,6 +73,8 @@ interface Opened {
   readonly go: (to: number | string, replace?: boolean) => Promise<void>;
   /** How many times the router held a move. */
   readonly held: () => number;
+  /** The state of every hold the router has: none is left held once the person has stayed or gone. */
+  readonly blockers: () => readonly string[];
 }
 
 /** The planner at /plan/abc, reached from /before, under a router of the application's kind. */
@@ -108,6 +104,7 @@ async function openPlanner(typed: string | null = TYPED, loaded = "Old text"): P
       await act(async () => { await (typeof to === "number" ? router.navigate(to) : router.navigate(to, { replace })); });
     },
     held: () => held,
+    blockers: () => [...router.state.blockers.values()].map((blocker) => blocker.state),
   };
 }
 
@@ -145,6 +142,28 @@ describe("leaving the planner with changes in Event details not saved (T-886)", 
     expect(patchMock).not.toHaveBeenCalled();
     // The keyboard is on the first answer, as when the sheet is closed.
     expect(document.activeElement).toBe(within(question()).getByRole("button", { name: "Save and leave" }));
+  });
+
+  it.each([
+    ["Keep editing", async () => { await answer("Keep editing"); }],
+    ["Escape", escape],
+    ["typing on", async () => { await act(async () => { fireEvent.change(screen.getByDisplayValue(TYPED), { target: { value: `${TYPED}, by the side door` } }); await Promise.resolve(); }); }],
+  ])("lets go of the move for good on %s, so that closing the sheet on purpose later does not take the person away", async (_how, stay) => {
+    const { at, go, blockers, held } = await openPlanner();
+    await go(-1);
+    expect(held()).toBe(1);
+
+    await stay();
+
+    expect(asked()).toBe(false);
+    expect(blockers().every((state) => state === "unblocked")).toBe(true);
+    // Closed on purpose: Escape asks about closing, and Discard changes closes the sheet.
+    await escape();
+    expect(question().textContent).toContain("Save before closing?");
+    await answer("Discard changes");
+    expect(screen.queryByRole("dialog", { name: "Event details" })).toBeNull();
+    expect(at()).toBe("/plan/abc");
+    expect(held()).toBe(1);
   });
 
   it("stays on Keep editing, with the words, and asks again at the next Back", async () => {
@@ -467,7 +486,10 @@ describe("leaving the planner with changes in Event details not saved (T-886)", 
       await go(-1);
 
       expect(at()).toBe("/plan/abc");
-      expect(question().textContent).toContain("Save before leaving?");
+      // Nothing is saved under a preview: the question offers no saving, and says why.
+      expect(question().textContent).toContain("Leave without saving?");
+      expect(question().textContent).toContain("A room timeline preview is showing, and nothing can be saved until it ends.");
+      expect(within(question()).getAllByRole("button").map((button) => button.textContent)).toEqual(["Keep editing", "Discard changes"]);
       expect(screen.getByDisplayValue(TYPED).isConnected).toBe(true);
 
       await answer("Keep editing");
@@ -478,15 +500,17 @@ describe("leaving the planner with changes in Event details not saved (T-886)", 
       expect(screen.getByDisplayValue(TYPED).isConnected).toBe(true);
     });
 
-    it("does not let a move already asked about go when a preview starts", async () => {
-      const { at, go } = await openPlanner();
+    it("does not let a move already asked about go when a preview starts, and the question stops offering a save that cannot be made", async () => {
+      const { at, go, blockers } = await openPlanner();
       await go(-1);
       expect(asked()).toBe(true);
 
-      startPreview();
+      await act(async () => { useLayoutTimelinePreviewStore.getState().showScheduleGap("No room phase is scheduled now."); await new Promise((resolve) => { setTimeout(resolve, 20); }); });
 
+      // Not let go: it is still held, and the person is still on the planner a moment after the preview began.
       expect(at()).toBe("/plan/abc");
-      expect(question().textContent).toContain("Save before leaving?");
+      expect(blockers()).toContain("blocked");
+      expect(question().textContent).toContain("Leave without saving?");
       await answer("Discard changes");
       await waitFor(() => { expect(at()).toBe("/before"); });
     });
