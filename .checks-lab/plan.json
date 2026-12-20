@@ -1,10 +1,22 @@
 {
  "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "build-after",
+     "run": "bash .checks-lab/build-frames.sh HEAD \"$RUNNER_TEMP/builds/after\""
+    },
+    {
+     "name": "frames-after",
+     "run": "QOL_SOFTWARE=1 FRAMES_RESULTS=\"$LAB_OUT/results-1.txt\" node .checks-lab/journey-send.mjs --build \"$RUNNER_TEMP/builds/after\" --label after --out \"$LAB_OUT/frames\""
+    }
+   ]
+  },
   "2": {
    "steps": [
     {
      "name": "build-before",
-     "run": "bash .checks-lab/build-frames.sh b500e6783264e5d8c8be2b331acd854b01232bb7 \"$RUNNER_TEMP/builds/before\""
+     "run": "bash .checks-lab/build-frames.sh c5794143a110bfb3ccee8bed64f68f1dbac53f22 \"$RUNNER_TEMP/builds/before\""
     },
     {
      "name": "frames-before",

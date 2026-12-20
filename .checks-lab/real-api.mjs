@@ -37,8 +37,13 @@ export async function startApi(site, logs) {
     await new Promise((wake) => setTimeout(wake, 500));
   }
   const rows = async (text, values = []) => (await pool.query(text, values)).rows;
+  // The API trusts its proxy's forwarded address, and limits by address: each set-up request here comes from an
+  // address of its own, so the journey's own preparations never use the hour's allowance of the browser it photographs.
+  let setUps = 0;
   const post = async (path, body) => {
-    const answer = await fetch(`${API}${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    setUps += 1;
+    const from = `10.77.${String(Math.floor(setUps / 250))}.${String(1 + (setUps % 250))}`;
+    const answer = await fetch(`${API}${path}`, { method: "POST", headers: { "content-type": "application/json", "x-forwarded-for": from }, body: JSON.stringify(body) });
     const json = await answer.json().catch(() => null);
     if (!answer.ok) throw new Error(`POST ${path} answered ${String(answer.status)}: ${JSON.stringify(json).slice(0, 300)}`);
     return json.data;
