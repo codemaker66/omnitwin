@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
-# This head as code: the web package's lint and typecheck; the planner's named cases whole (the twelve that name how a
-# table put back is lost fail, every other passes); the rules of its own pieces and the store suites beside them, which
-# pass. Then those twelve one by one, each failing, with the line it fails on beside it; what must go on as it is,
-# passing; and the nine on master's planner, passing: it keeps that work, under ids of its own. Then the generated
-# sessions file as an ordinary run has it, and each rule of this change taken out alone, the cases named for it failing.
+# This head as code: lint and typechecks; the planner's named cases whole, which pass; the rules of its own pieces, the
+# store, bridge and live-room suites beside them, and on PostgreSQL the batch saves of both routes, which pass. Then the
+# twelve cases that named how a table put back is lost and the sixteen added since, as the planner stood before its put-backs
+# were marked: twenty-four of them fail there, and so does the removal nobody undid; every other passes. What must go on as it is, passing; the nine on master's planner,
+# passing: it keeps that work, under ids of its own; and the rest on master's planner, read for what this change alters.
+# Then the generated sessions file as an ordinary run has it, and each rule taken out alone, the cases named for it failing.
 set -u
 . .audit-lab/lib.sh
 BEFORE=5e32b2f7ab3df013971938d97355d0ded17054d7
@@ -13,55 +14,79 @@ PLANNER_ON_MASTER="$WEB/stores/editor-store.ts $WEB/lib/saved-layout-content.ts 
 S=src
 NAMED=$S/lib/layout-live/__tests__/piece-identity.test.ts
 SESSIONS=$S/lib/layout-live/__tests__/piece-identity-sessions.test.ts
-RULES="$S/lib/__tests__/unheard-save.test.ts $S/lib/__tests__/replacement-identity.test.ts $S/lib/__tests__/name-based-uuid.test.ts"
-STORE="$S/stores/__tests__/editor-store-leaving.test.ts $S/stores/__tests__/editor-store-conflict-choice.test.ts $S/stores/__tests__/editor-store-live.test.ts"
+RULES="$S/lib/__tests__/unheard-save.test.ts $S/lib/__tests__/replacement-identity.test.ts $S/lib/__tests__/name-based-uuid.test.ts $S/lib/__tests__/anonymous-planner-draft.test.ts"
 KEPT="a table a colleague keeps, which the person had put back with Undo and taken away again before any save sent it"
 LANDS="lands on the colleague's row when the person then puts it back with Undo"
 REMOVED="a table the person took away, the save's answer lost, that a newer copy still holds"
-PUT_BACK="stays when the colleague put it back with Undo under its own id"
-UNKNOWN="stays on the person's page when two or more saves came since"
+PUT_BACK="stays when the colleague put it back"
+NOBODY="is taken away again when two or more other saves came since"
 ONE_SINCE="is taken away again when one other save is all that came since"
+MARKED="a table someone put back after it was taken away"
 NINE="a table someone put back after it was taken away keeps the work"
+THROUGH="stands as the colleague left it through a step back, forward and back"
+ADDED="stands as the person left it when the save with their work on it|stands as the colleague who put it back left it when|stands as the colleague left it through a step back|stands when it was put back just where|stands when putting it back left the whole layout|stands when it was a new table|stands when the page reloads between|stands when the page took the colleague's table|is the colleague's alone once|stands as the person has worked on it when their save failed|stays on the person's screen in the live room|goes with the colleague's removal in the live room|gives way to the colleague's live move|stands when the save that put it back went unheard|stands when it was a new table placed unheard"
 GOES_ON="is taken away by a colleague who saw it stand|is taken away by a colleague whose page had read it put back|goes when the person who put it back takes it away again|stands once when the person's own removal of it was given up|stands as the later save has it when two people|stands as a colleague who chose to keep their version|is saved by nobody again once two people|leaves removed a table taken away and put back while a save was out"
-# One named case, and the lines of the test file it stopped on, if it did.
-named_case() {
-  lab_step "$1" - packages/web npx vitest run --reporter=verbose "$NAMED" -t "$2"
-  lab_note "$1 stops at: $(sed 's/\x1b\[[0-9;]*m//g' "$LAB_OUT/logs/$LAB_CHAIN-$1.log" | grep -a -oE 'piece-identity\.test\.ts:[0-9]+:[0-9]+' | awk '!seen[$0]++' | head -n 3 | tr '\n' ' ')"
-}
+# The whole group of cases about a table put back, with one rule taken out: the count beside it is what must fail.
+rule_out() { lab_step "$1" "$2" packages/web npx vitest run --reporter=verbose "$NAMED" -t "$MARKED"; }
 mkdir -p "$LAB_OUT/notes"
-lab_note "this head: every step but named-cases exits 0; there exactly the twelve cases below fail"
+lab_note "this head: every step down to what-goes-on-as-it-is exits 0, but cases-before-the-mark: twenty-five fail there"
 lab_step web-lint - . pnpm --filter @omnitwin/web lint
 lab_step web-typecheck - . pnpm --filter @omnitwin/web typecheck
+lab_step types-typecheck - . pnpm --filter @omnitwin/types typecheck
+lab_step api-typecheck - . pnpm --filter @omnitwin/api typecheck
+lab_step api-cases-lint - packages/api npx eslint src/__tests__/placed-object-batch-postgres.test.ts
 lab_step named-cases - packages/web npx vitest run --reporter=verbose "$NAMED"
 lab_step rules-of-own-pieces - packages/web npx vitest run --reporter=verbose $RULES
-lab_step store-suites - packages/web npx vitest run --reporter=verbose $STORE
-lab_note "a table put back, lost to a removal that had not seen it: each of the nine steps below fails, one test each"
-named_case never-admitted-to-the-room "keeps the work on it when a person the live room never admits"
-named_case read-back-untouched-before-the-work "keeps the work on it when a colleague was taking it away, and their page had read it put back"
-named_case put-back-and-moved-in-one-save "keeps the work on it when one save put it back and moved it"
-named_case two-put-backs-meet "keeps the work of the person who put it back when a colleague had put it back before them"
-named_case kept-over-a-put-back-its-maker-takes-away "keeps the work of a colleague who kept their version with it"
-named_case own-put-back-never-heard "keeps the work of a colleague who put it back when the person had put it back too, unheard"
-named_case put-back-while-a-save-was-out "keeps the work on it when it was taken away and put back while a save was out"
-named_case the-second-time-round "keeps the work on it the second time it is put back"
-named_case stepped-forward-and-back-over-it "keeps the work on it when the person stepped forward and back over it"
-lab_note "two people each put it back: each of the three steps below fails, one test each"
-named_case untouched-after-the-colleagues-work "stands as the colleague who put it back first left it"
-named_case untouched-before-the-persons-work "stands as the person who put it back last left it"
-named_case untouched-and-the-first-taking-it-away "stands when the colleague who put it back first was taking it away again"
-lab_note "what goes on as it is: the step below passes, nine tests"
+lab_step store-suites - packages/web npx vitest run --reporter=verbose $S/stores/__tests__/editor-store
+lab_step bridge-suites - packages/web npx vitest run --reporter=verbose $S/components/editor/__tests__/editor-bridge $S/components/editor/__tests__/restored-work-autosave $S/components/editor/__tests__/ObjectNotePanel
+lab_step live-room-suites - packages/web npx vitest run --reporter=verbose $S/lib/layout-live/__tests__/live-document.test.ts $S/lib/layout-live/__tests__/live-client.test.ts $S/lib/layout-live/__tests__/changed-over-colleague.test.ts
+lab_step batch-saves-on-postgres - packages/api npx vitest run --reporter=verbose src/__tests__/placed-object-batch-postgres.test.ts
+lab_step cases-before-the-mark - packages/web env LAB_OLD_DIR=before-the-mark bash ../../.audit-lab/with-old.sh "$NAMED"
 lab_step what-goes-on-as-it-is - packages/web npx vitest run --reporter=verbose "$NAMED" -t "$GOES_ON"
 lab_note "the nine on master's planner: the step below passes, nine tests (it keeps that work, as a second row where two put it back)"
 lab_old "$MASTER" $PLANNER_ON_MASTER
 lab_step the-nine-on-master - packages/web npx vitest run --reporter=verbose "$NAMED" -t "$NINE"
+lab_note "the rest on master's planner: read, not passed; each case that fails there says what this change alters"
+lab_old "$MASTER" $PLANNER_ON_MASTER
+lab_step what-goes-on-on-master - packages/web npx vitest run --reporter=verbose "$NAMED" -t "$GOES_ON"
+lab_old "$MASTER" $PLANNER_ON_MASTER
+lab_step the-added-cases-on-master - packages/web npx vitest run --reporter=verbose "$NAMED" -t "$ADDED"
 lab_note "the sessions as an ordinary run has them: read, not passed yet (the known older sessions are not listed yet)"
 lab_step sessions-as-ci-runs-them - packages/web env LAB_VARIANT=ci-default npx vitest run --reporter=verbose "$SESSIONS"
-lab_note "each rule taken out alone: every step below fails, on the cases named for it"
-lab_step identity-read-for-a-gone-piece an-identity-read-for-a-piece-the-page-no-longer-has packages/web npx vitest run --reporter=verbose "$NAMED" -t "$KEPT"
+lab_note "one rule of the put-backs taken out alone: of the thirty-six cases, the number said beside each step fails"
+lab_note "nineteen: the nine, the colleague taking it away again after both put it back, the Undo after a removal given up, and eight of the added"
+rule_out mark-never-read the-mark-never-read
+lab_note "eleven: every case where the one taking it away had seen an earlier put-back, the save that never arrived, the two worked-on ones, and the put-back kept after a reload"
+rule_out mark-the-same-every-time the-mark-the-same-every-time
+lab_note "one: forward and back over the put-back once it was stored"
+rule_out mark-from-the-screen the-mark-taken-from-the-piece-on-screen
+lab_note "six: two put-backs that meet, the version kept over one, one made while a save was out, the bare one, the landed one, the reload after the merge"
+rule_out marked-only-where-the-row-is-gone only-a-put-back-whose-row-is-gone-is-marked
+lab_note "one: the person's own removal of their own unheard put-back, a colleague having saved something else since"
+rule_out own-marks-not-known a-mark-of-the-pages-own-not-known-to-it
+lab_note "five: two put-backs that meet, two of the bare ones, the person's own removal, as above, and the worked-on one out of the room"
+rule_out refusal-drops-the-mark a-refusal-drops-the-waiting-mark
+lab_note "five: the three bare ones, the step back with the newer copy read just after it, and the reload after the merge"
+rule_out bare-put-back-keeps-its-place a-bare-put-back-keeps-its-own-place
+lab_note "one: the step back, forward and back with the newer copy read just before the first"
+rule_out landed-step-keeps-its-part a-landed-step-keeps-its-part-in-the-table
+lab_note "two: the two reloads"
+rule_out device-copy-without-the-marks the-copy-on-the-device-without-the-marks
+lab_note "two: the worked-on put-back, out of the live room and in it"
+rule_out worked-on-goes-with-the-removal a-worked-on-put-back-goes-with-the-removal
+lab_note "one: the worked-on put-back in the live room"
+rule_out live-removal-drawn a-live-removal-drawn-over-a-worked-on-put-back
+lab_note "two: the put-back, and the new table, kept after a reload"
+rule_out old-mark-after-a-reload a-table-sent-again-after-a-reload-under-a-mark-already-read
+lab_note "one: the live move and the removal after it, told both times"
+rule_out removal-not-told a-removal-of-the-selected-table-not-told
+lab_note "each earlier rule taken out alone: every step below fails, one test each but the first of the removals, two"
+lab_step identity-read-for-a-gone-piece an-identity-read-for-a-piece-the-page-no-longer-has packages/web npx vitest run --reporter=verbose "$NAMED" -t "$THROUGH"
 lab_step step-back-beside-the-row a-step-back-beside-the-colleagues-row packages/web npx vitest run --reporter=verbose "$NAMED" -t "$LANDS"
-lab_step removal-sent-again-over-a-put-back a-removal-sent-again-over-a-table-put-back packages/web npx vitest run --reporter=verbose "$NAMED" -t "$PUT_BACK|$UNKNOWN"
+lab_step removal-sent-again-over-a-put-back the-mark-never-read packages/web npx vitest run --reporter=verbose "$NAMED" -t "$PUT_BACK"
+lab_step removal-given-up-two-revisions-on a-removal-given-up-two-revisions-on packages/web npx vitest run --reporter=verbose "$NAMED" -t "$NOBODY"
 lab_step removal-given-up-one-revision-on a-removal-given-up-one-revision-on packages/web npx vitest run --reporter=verbose "$NAMED" -t "$ONE_SINCE"
-lab_note "earlier cases on the heads before them: both steps below fail (the kept table on four cases; the removals on the first and the third)"
-lab_old "$BEFORE" "$WEB/stores/editor-store.ts" "$WEB/lib/unheard-save.ts"
+lab_note "earlier cases on the heads before them: both steps below fail (the kept table on four cases; the removals on the two where the table was put back)"
+lab_old "$BEFORE" "$WEB/stores/editor-store.ts" "$WEB/lib/unheard-save.ts" "$WEB/lib/layout-live/live-client.ts"
 lab_step kept-cases-on-the-head-before - packages/web npx vitest run --reporter=verbose "$NAMED" -t "$KEPT"
 lab_step removal-cases-on-the-head-before-them - packages/web bash ../../.audit-lab/with-old.sh "$NAMED" -t "$REMOVED"
