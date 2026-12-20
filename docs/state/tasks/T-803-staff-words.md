@@ -1,8 +1,9 @@
 # T-803: staff's own words on the event day
 
-- Status: in progress. Step one merged on 19 December 2026 as 120703d46 (#649) and is live. Step two is a pull
-  request of its own, built on that commit.
-- Dependencies: T-798 (#541). Step two goes live only once step one's API is live, which it is.
+- Status: in progress, for one thing only. Staff's own words are done: both steps merged on 19 December 2026 and
+  are live, step one as 120703d46 (#649) and step two as b3b6bfe1f (#676). Still open is the other half of the
+  task's row, a record of who queued a change offline (last section).
+- Dependencies: T-798 (#541).
 - Source: the owner's decisions of 5 and 6 December 2026: staff's issue reports and task notes to each other are not
   held to the rule that stops the venue making claims in public. Its row in [the older task list](../tasks.md) holds
   the earlier plan.
@@ -45,8 +46,32 @@ web and the API, and no rollback of one step, leaves a page or an API unable to 
   where detail ~* '(fire approved|certified safe|legally compliant|survey-grade|approved for occupancy|guaranteed accessible|black label|production ready|photoreal digital twin)';
   ```
 
+## 19 December 2026: merged, and read live
+
+- Step one, #649, merged at 17:54 UTC. The live site was read at 18:16, signed out: the API reported 120703d46 and
+  answered as ready, it lets the venue's pages ask for staff's words as written, and the event-day code the site
+  served asks for them.
+- Step two, #676, merged at 23:19 UTC. The live site was read at 23:22, signed out: the API reported b3b6bfe1f and
+  answered as ready, and the event-day code the site served holds the rule that keeps a report waiting when an API
+  refuses its words, for an issue's detail and for a task's note.
+- Nothing was written in either reading.
+- Not read live, because it needs a staff sign-in or a write: the event-day board itself, an issue logged in staff's
+  own words, and the same issue on the hallkeeper's sheet. Those rest on the cases of the two pull requests, run on
+  PostgreSQL through the real routes.
+
 ## What it does not do
 
 - Who queued a change, and when, is not recorded on the server: the event's records have no place for it without a
   migration. The row on the tablet keeps it.
 - A change refused for good goes without a word on the board, as before.
+- "Check the wording" names the wrong cause for a report refused only because the API is behind. What it should say is
+  the owner's to choose.
+- An issue whose title or detail holds a NUL character passes the checks and would then be refused by the database, so
+  a queued report would be sent again for ever. Read in the code, not run; it is older than this task and has a number
+  of its own, T-949.
+
+## Open
+
+- The record of who queued a change offline, checked by the server. The owner's decisions of 5 and 6 December 2026 ask
+  for it beside staff's own words. Neither step carries it, because the event's records have no place for it without a
+  migration.
