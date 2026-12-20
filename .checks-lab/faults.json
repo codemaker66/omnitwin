@@ -1,0 +1,22 @@
+{
+ "adopted-copy-not-its-own": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "|| (adopted !== null && serverStateRef.current === adopted)",
+  "to": ""
+ },
+ "collision-put-on-another-sheet": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "if (!stillThisSheet()) return;",
+  "to": "if (!stillThisSheet() && collided === null) return;"
+ },
+ "unreadable-answer-taken-as-empty": {
+  "file": "packages/web/src/lib/event-details-conflict.ts",
+  "from": "if (!parsed.success) return null;",
+  "to": "if (!parsed.success) return emptyEventInstructions();"
+ },
+ "section-title-wrong": {
+  "file": "packages/web/src/lib/event-details-conflict.ts",
+  "from": "dayOfContact: \"Day-of contact\",",
+  "to": "dayOfContact: \"Accessibility\","
+ }
+}

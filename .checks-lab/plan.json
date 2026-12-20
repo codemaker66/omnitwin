@@ -1,0 +1,71 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "probe-api",
+     "dir": "packages/api",
+     "run": "cp ../../.checks-lab/probe-api.test.ts src/__tests__/zz-probe-postgres.test.ts && node node_modules/vitest/vitest.mjs run src/__tests__/zz-probe-postgres.test.ts --reporter=default --reporter=json --outputFile.json=\"$LAB_OUT/probe-api.test.ts.json\"; s=$?; rm -f src/__tests__/zz-probe-postgres.test.ts; exit $s"
+    },
+    {
+     "name": "change-cases",
+     "tests": "api-answers.txt",
+     "pkg": "api",
+     "workers": 1
+    },
+    {
+     "name": "api-typecheck",
+     "dir": "packages/api",
+     "run": "node --max-old-space-size=8192 node_modules/typescript/bin/tsc --noEmit"
+    },
+    {
+     "name": "platform-postgres-gate",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/pg-port-55477.mjs & P=$!; sleep 1; VENVIEWER_PLATFORM_TEST_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:55477/venviewer_platform_test pnpm run test:platform-db; s=$?; kill $P; exit $s"
+    }
+   ]
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "probe-web",
+     "dir": "packages/web",
+     "run": "cp ../../.checks-lab/probe-web.test.tsx src/components/editor/__tests__/zz-probe.test.tsx && node node_modules/vitest/vitest.mjs run src/components/editor/__tests__/zz-probe.test.tsx --reporter=default --reporter=json --outputFile.json=\"$LAB_OUT/probe-web.test.tsx.json\"; s=$?; rm -f src/components/editor/__tests__/zz-probe.test.tsx; exit $s"
+    },
+    {
+     "name": "web-typecheck",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/typescript/bin/tsc --noEmit -p tsconfig.json && node --max-old-space-size=8192 ./node_modules/typescript/bin/tsc -p e2e --noEmit"
+    }
+   ],
+   "faults": {
+    "against": "sheet.txt",
+    "pkg": "web",
+    "names": [
+     "adopted-copy-not-its-own",
+     "collision-put-on-another-sheet",
+     "unreadable-answer-taken-as-empty",
+     "section-title-wrong"
+    ]
+   }
+  },
+  "3": {
+   "steps": [
+    {
+     "name": "api-whole-suite",
+     "dir": "packages/api",
+     "run": "pnpm run test --reporter=default --reporter=json --outputFile.json=\"$LAB_OUT/api-whole-suite.json\""
+    }
+   ]
+  },
+  "4": {
+   "steps": [
+    {
+     "name": "web-whole-suite",
+     "dir": "packages/web",
+     "run": "pnpm run test --reporter=default --reporter=json --outputFile.json=\"$LAB_OUT/web-whole-suite.json\""
+    }
+   ]
+  }
+ }
+}
