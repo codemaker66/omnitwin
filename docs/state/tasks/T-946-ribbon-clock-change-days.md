@@ -19,6 +19,9 @@
   year. They were every third tick by count, which read 00:00, 02:00, 05:00 in October and 00:00, 04:00, 07:00 in March.
   On those two days the gap that holds the change is four hours wide, or two.
 - An ordinary day is as it was, to the pixel.
+- Seen in a real browser (Chromium, at 1366 by 641) on 25 October 2026, 28 March 2027 and an ordinary Saturday, before
+  and after: a booking to midnight ends at the strip's edge on all three, a bar let go five hours along is sent five real
+  hours along, and the ordinary day's ribbon is the same picture, byte for byte.
 
 ## Decisions
 
@@ -30,8 +33,11 @@
 ## Open
 
 - Not changed: a time typed in October's repeated hour means the second one, and one typed in March's missing hour lands
-  an hour later, as in the Diary's own drawer. A window typed from midnight to midnight on the 25-hour day is refused as
-  longer than a day.
-- Seen here and not changed, not from this: let go by the pointer, a move that asks first leaves the bar drawn twice as
-  far along as it was pulled until the question is answered.
+  an hour later, as in the Diary's own drawer, so "1am to 2am" that day is refused as ending when it starts. A window
+  typed from midnight to midnight on the 25-hour day is refused as longer than a day.
+- On these two days no case holds the bar against another booking, pulls its start, or changes the day under a ribbon
+  that stands. One scale serves all three today. T-945, where the strip can run past its day, is the place for them.
+- Seen here in the browser and not changed, as it has another cause and happens on every day: when a move let go by the
+  pointer asks first, the bar stands twice as far along as it was pulled until the question is answered. What is asked
+  and sent is right.
 - Bookings that run past midnight are T-945.

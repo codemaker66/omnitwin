@@ -57,6 +57,11 @@
           "tests": "importers.txt",
           "pkg": "web",
           "workers": 4
+        },
+        {
+          "name": "none-left-out",
+          "dir": "packages/web",
+          "run": "cp ../../.checks-lab/related.txt related.lab.mjs && node related.lab.mjs ../../.checks-lab/importers.txt; s=$?; rm -f related.lab.mjs; exit $s"
         }
       ],
       "faults": {
@@ -76,6 +81,12 @@
           "name": "typecheck-web-src",
           "dir": "packages/web",
           "run": "node ./node_modules/typescript/bin/tsc --noEmit"
+        },
+        {
+          "name": "earlier-list-leaves-some-out",
+          "dir": "packages/web",
+          "run": "cp ../../.checks-lab/related.txt related.lab.mjs && node related.lab.mjs ../../.checks-lab/importers-before.txt; s=$?; rm -f related.lab.mjs; exit $s",
+          "expect": "fail"
         },
         {
           "name": "typecheck-web-e2e",

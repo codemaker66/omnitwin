@@ -1,0 +1,19 @@
+// Which test files load the ribbon by Vitest's own reckoning: the module graph it follows for "vitest related", built
+// from the transformed files (static and import() alike). No test is run. Fails if the list leaves one of them out.
+//   node related.lab.mjs <list file> [only test files whose path holds this]
+import { readFileSync } from "node:fs";
+import { relative, resolve } from "node:path";
+import { createVitest } from "vitest/node";
+
+const [list, only] = process.argv.slice(2);
+const listed = new Set(readFileSync(list, "utf8").split("\n").map((line) => line.trim()).filter((line) => line !== ""));
+const ribbon = resolve("src/components/editor/cockpit/WhenRibbon.tsx").replaceAll("\\", "/");
+const vitest = await createVitest("test", { watch: false, run: true, related: [ribbon] });
+const all = await vitest.globTestSpecifications(only === undefined ? [] : [only]);
+const found = (await vitest.getRelevantTestSpecifications(only === undefined ? [] : [only])).map((one) => relative(".", one.moduleId).replaceAll("\\", "/")).sort();
+await vitest.close();
+const out = found.filter((file) => !listed.has(file));
+console.log(`${String(all.length)} test files looked at; ${String(found.length)} load the ribbon; ${String(out.length)} of them not in the list of ${String(listed.size)}`);
+for (const file of found) console.log(`${listed.has(file) ? "listed " : "LEFT OUT"} ${file}`);
+// A walk that finds nothing, or misses the ribbon's own cases, has measured nothing.
+process.exit(out.length === 0 && found.length > 0 && listed.size > 0 ? 0 : 1);
