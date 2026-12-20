@@ -522,6 +522,8 @@ export class Planner {
     const base = this.server.rows.map(store.placedObjectToEditor);
     store.useEditorStore.setState({
       configId: CONFIG, spaceId: SPACE, venueId: VENUE, configRevision: this.server.revision, isPublicPreview: this.server.guest, isOnline: true,
+      // As the signed-in read says of every layout (api/configurations getConfig): the page has read each piece's note.
+      notesIncluded: !this.server.guest,
       objects: base, baseObjects: base, isDirty: false, isSaving: false, saveConflict: null, saveError: null, saveErrorCode: null,
       history: { past: [], future: [] },
     });
