@@ -16,6 +16,7 @@ import type {
   RoomLayoutTimelineScope,
 } from "../../../../api/room-layout-timeline.js";
 import { isLayoutTimelineMutationLocked } from "../../../../lib/layout-timeline-preview-lock.js";
+import { ApiError } from "../../../../api/client.js";
 
 vi.mock("../../../../api/room-layout-timeline.js", () => ({
   getRoomLayoutTimeline: vi.fn(),
@@ -38,7 +39,10 @@ const { timelineScopedRequestRange } = await import("../../../../lib/room-layout
 const { useCockpitStore } = await import("../../../../stores/cockpit-store.js");
 const { useEditorStore } = await import("../../../../stores/editor-store.js");
 const { useAuthStore } = await import("../../../../stores/auth-store.js");
-const { useLayoutTimelinePreviewStore } = await import("../../../../stores/layout-timeline-preview-store.js");
+const {
+  exitLayoutTimelinePreview,
+  useLayoutTimelinePreviewStore,
+} = await import("../../../../stores/layout-timeline-preview-store.js");
 
 const VENUE_ID = CANONICAL_LAYOUT_SNAPSHOT_V0_FIXTURE.venueId;
 const SPACE_ID = CANONICAL_LAYOUT_SNAPSHOT_V0_FIXTURE.spaceId;
@@ -50,6 +54,9 @@ const DINNER_ID = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
 const PARTY_ID = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
 const LEADING_ID = "13131313-1313-4313-8313-131313131313";
 const TRAILING_ID = "14141414-1414-4414-8414-141414141414";
+/** A phase no answer here holds: removed from its event, or another room's. */
+const GONE_ID = "16161616-1616-4616-8616-161616161616";
+const PHASE_NOT_HERE = "This phase is not in this room's timeline for this day.";
 const START = "2026-07-18T16:00:00.000Z";
 
 function snapshotWith(offsetX: number, guests: number): CanonicalLayoutSnapshotV0 {
@@ -671,7 +678,8 @@ describe("CockpitBottom room layout timeline", () => {
 
   it("preserves the one-phase hide rule", async () => {
     timelineApi.getRoomLayoutTimeline.mockResolvedValue(response([arrival]));
-    renderBottom();
+    // An ordinary open: a link that names the one phase opens it (below).
+    renderBottom("/plan/cfg-1?timelineScope=day&timelineDate=2026-07-18");
     await waitFor(() => { expect(screen.queryByTestId("cockpit-bottom")).toBeNull(); });
   });
 
@@ -877,6 +885,139 @@ describe("CockpitBottom room layout timeline", () => {
       expect(useLayoutTimelinePreviewStore.getState().activeFrame?.phaseId).toBe(PARTY_ID);
     });
     expect(useCockpitStore.getState().selectedPhaseId).toBe(PARTY_ID);
+  });
+
+  // A link names one phase. Opening another in its place, or the live room,
+  // showed someone setting the room a layout under the wrong name.
+  it.each([
+    ["removed from a day of several phases", [arrival, dinner]],
+    ["of another room, on a day of one phase", [arrival]],
+    ["on a day with no phases", []],
+  ] as const)("says a linked phase %s is not in this room's timeline, and shows no other layout", async (_label, frames) => {
+    useCockpitStore.getState().selectPhase("phase-before-preview");
+    timelineApi.getRoomLayoutTimeline.mockResolvedValue(response(frames));
+    renderBottom(undefined, [`/plan/cfg-1?timelineScope=day&timelineDate=2026-07-18&timelinePhaseId=${GONE_ID}`]);
+
+    await waitFor(() => {
+      expect(useLayoutTimelinePreviewStore.getState().unavailableMessage).toBe(PHASE_NOT_HERE);
+    });
+    const preview = useLayoutTimelinePreviewStore.getState();
+    expect(preview.mode).toBe("unavailable");
+    expect(preview.isLoading).toBe(false);
+    expect(preview.activeFrame).toBeNull();
+    expect(preview.activeVenueRuntime).toBeNull();
+    expect(preview.currentItems).toEqual([]);
+    expect(isLayoutTimelineMutationLocked()).toBe(true);
+    expect(useCockpitStore.getState().selectedPhaseId).toBeNull();
+    // The address still names what it asked for, so opening it again says the same.
+    expect(screen.getByTestId("location-search").textContent).toContain(`timelinePhaseId=${GONE_ID}`);
+
+    fireEvent.click(screen.getByRole("button", { name: "Exit preview" }));
+    expect(useLayoutTimelinePreviewStore.getState().mode).toBe("inactive");
+    expect(isLayoutTimelineMutationLocked()).toBe(false);
+    expect(useCockpitStore.getState().selectedPhaseId).toBe("phase-before-preview");
+    await waitFor(() => {
+      expect(screen.getByTestId("location-search").textContent).not.toContain("timelinePhaseId");
+    });
+  });
+
+  it("opens a linked phase that is the only one on its day, with its way out", async () => {
+    useCockpitStore.getState().selectPhase("phase-before-preview");
+    timelineApi.getRoomLayoutTimeline.mockResolvedValue(response([arrival]));
+    renderBottom(undefined, [`/plan/cfg-1?timelineScope=day&timelineDate=2026-07-18&timelinePhaseId=${ARRIVAL_ID}`]);
+
+    await waitFor(() => {
+      expect(useLayoutTimelinePreviewStore.getState().activeFrame?.phaseId).toBe(ARRIVAL_ID);
+    });
+    expect(useLayoutTimelinePreviewStore.getState().mode).toBe("keyframe");
+    expect(isLayoutTimelineMutationLocked()).toBe(true);
+    expect(useCockpitStore.getState().selectedPhaseId).toBe(ARRIVAL_ID);
+    expect(within(screen.getByTestId("cockpit-bottom")).getByText("Guest arrival · Frozen layout")).toBeTruthy();
+    expect(screen.getByTestId("location-search").textContent).toContain(`timelinePhaseId=${ARRIVAL_ID}`);
+
+    fireEvent.click(screen.getByRole("button", { name: "Exit preview" }));
+    expect(isLayoutTimelineMutationLocked()).toBe(false);
+    expect(useCockpitStore.getState().selectedPhaseId).toBe("phase-before-preview");
+    await waitFor(() => { expect(screen.queryByTestId("cockpit-bottom")).toBeNull(); });
+  });
+
+  it("says so when the address moves to a phase this day does not hold, keeping no earlier phase on screen", async () => {
+    timelineApi.getRoomLayoutTimeline.mockImplementation((query) =>
+      Promise.resolve(responseForQuery(query, [arrival, dinner])),
+    );
+    renderBottom(undefined, [
+      `/plan/cfg-1?timelineScope=day&timelineDate=2026-07-18&timelinePhaseId=${GONE_ID}`,
+      `/plan/cfg-1?timelineScope=day&timelineDate=2026-07-18&timelinePhaseId=${DINNER_ID}`,
+    ]);
+    await waitFor(() => {
+      expect(useLayoutTimelinePreviewStore.getState().activeFrame?.phaseId).toBe(DINNER_ID);
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    await waitFor(() => {
+      expect(useLayoutTimelinePreviewStore.getState().unavailableMessage).toBe(PHASE_NOT_HERE);
+    });
+    expect(useLayoutTimelinePreviewStore.getState().activeFrame).toBeNull();
+    expect(useLayoutTimelinePreviewStore.getState().currentItems).toEqual([]);
+    expect(useCockpitStore.getState().selectedPhaseId).toBeNull();
+    expect(screen.getByTestId("location-search").textContent).toContain(`timelinePhaseId=${GONE_ID}`);
+  });
+
+  it("holds a linked phase's stage empty and locked while its timeline opens, never the live plan", async () => {
+    const day = deferred<RoomLayoutTimelineResponse>();
+    timelineApi.getRoomLayoutTimeline.mockReturnValue(day.promise);
+    renderBottom(`/plan/cfg-1?timelineScope=day&timelineDate=2026-07-18&timelinePhaseId=${DINNER_ID}`);
+
+    await waitFor(() => { expect(timelineApi.getRoomLayoutTimeline).toHaveBeenCalled(); });
+    const opening = useLayoutTimelinePreviewStore.getState();
+    expect(opening.mode).toBe("unavailable");
+    expect(opening.isLoading).toBe(true);
+    expect(opening.unavailableMessage).toBe("Opening the room's timeline…");
+    expect(opening.currentItems).toEqual([]);
+    expect(isLayoutTimelineMutationLocked()).toBe(true);
+
+    act(() => { day.resolve(response([arrival, dinner])); });
+    await waitFor(() => {
+      expect(useLayoutTimelinePreviewStore.getState().activeFrame?.phaseId).toBe(DINNER_ID);
+    });
+    expect(useLayoutTimelinePreviewStore.getState().isLoading).toBe(false);
+  });
+
+  it.each([
+    ["fails", new Error("offline")],
+    ["asks for a fresh sign-in", new ApiError(401, "Sign in again.", "UNAUTHORIZED")],
+  ] as const)("stops working and says it when a linked phase's timeline read %s", async (_label, failure) => {
+    timelineApi.getRoomLayoutTimeline.mockRejectedValue(failure);
+    renderBottom(`/plan/cfg-1?timelineScope=day&timelineDate=2026-07-18&timelinePhaseId=${DINNER_ID}`);
+
+    await waitFor(() => {
+      expect(useLayoutTimelinePreviewStore.getState().isLoading).toBe(false);
+      expect(useLayoutTimelinePreviewStore.getState().unavailableMessage)
+        .toBe("The requested room timeline could not be loaded.");
+    });
+    expect(useLayoutTimelinePreviewStore.getState().currentItems).toEqual([]);
+    expect(isLayoutTimelineMutationLocked()).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Exit preview" }));
+    expect(isLayoutTimelineMutationLocked()).toBe(false);
+  });
+
+  it("ends the preview from outside the timeline exactly as its own Exit preview does", async () => {
+    useCockpitStore.getState().selectPhase("phase-before-preview");
+    timelineApi.getRoomLayoutTimeline.mockResolvedValue(response([arrival, dinner]));
+    renderBottom(undefined, [`/plan/cfg-1?timelineScope=day&timelineDate=2026-07-18&timelinePhaseId=${ARRIVAL_ID}`]);
+    await screen.findByRole("slider", { name: /scrub room layout/i });
+    fireEvent.click(screen.getByRole("button", { name: /play full timeline/i }));
+    expect(screen.getByRole("button", { name: /pause timeline/i })).toBeTruthy();
+
+    // The editing-paused panel's button and its Escape come this way.
+    act(() => { exitLayoutTimelinePreview(); });
+    expect(useLayoutTimelinePreviewStore.getState().mode).toBe("inactive");
+    expect(isLayoutTimelineMutationLocked()).toBe(false);
+    expect(useCockpitStore.getState().selectedPhaseId).toBe("phase-before-preview");
+    expect(screen.queryByRole("button", { name: /pause timeline/i })).toBeNull();
+    await waitFor(() => {
+      expect(screen.getByTestId("location-search").textContent).not.toContain("timelinePhaseId");
+    });
   });
 
   it("restores the exact phase selected before preview on exit, collapse, and unmount", async () => {

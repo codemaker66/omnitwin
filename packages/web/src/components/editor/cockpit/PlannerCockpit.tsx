@@ -1,4 +1,4 @@
-import { type ReactElement } from "react";
+import { useState, type ReactElement } from "react";
 import { App as Editor3D } from "../../../App.js";
 import { CockpitNavRail } from "./CockpitNavRail.js";
 import { CockpitRightDock } from "./CockpitRightDock.js";
@@ -16,12 +16,91 @@ import { useAuthStore } from "../../../stores/auth-store.js";
 import { canReadInternalEventData } from "../../../lib/event-access.js";
 import { CLIENT_SIDE_ROLES, hasRole } from "../../../lib/role-capabilities.js";
 import { useOfferViewerLenses, useShownLens } from "../../../lib/use-lens-rail.js";
-import { useLayoutTimelinePreviewStore } from "../../../stores/layout-timeline-preview-store.js";
+import { useEscapeLayer } from "../../../lib/planner-keys.js";
+import { exitLayoutTimelinePreview, useLayoutTimelinePreviewStore } from "../../../stores/layout-timeline-preview-store.js";
+import { ActivityIndicator } from "../../shared/Activity.js";
 import { SceneOutliner } from "./SceneOutliner.js";
 import { ReferenceRoomHeader } from "./ReferenceRoomHeader.js";
 import { ChromeClearHint, ChromeFoldControls, ChromeFoldMark, ChromePresence, ChromeSaveWord, ChromeSpine, PhoneChromeSeal } from "./ChromeFold.js";
 import "./PlannerCockpit.css";
 import "./ReferenceViewer.css";
+
+/**
+ * What the stage says while a phase preview holds it. The phase it names is
+ * the one the store is drawing, so a caption and its layout never part.
+ */
+function LayoutTimelinePreviewCaption(): ReactElement {
+  const mode = useLayoutTimelinePreviewStore((state) => state.mode);
+  const opening = useLayoutTimelinePreviewStore((state) => state.isLoading);
+  const message = useLayoutTimelinePreviewStore((state) => state.unavailableMessage);
+  const shownPhase = useLayoutTimelinePreviewStore((state) => state.activeFrame?.phaseName ?? null);
+  const fromPhase = useLayoutTimelinePreviewStore((state) => state.transition?.fromFrame.phaseName ?? null);
+  const toPhase = useLayoutTimelinePreviewStore((state) => state.transition?.toFrame.phaseName ?? null);
+  const words = opening
+    ? message ?? "Opening the room's timeline…"
+    : mode === "unavailable"
+      ? `${message ?? "There is no frozen layout for this time."} Nothing is shown in its place.`
+      : mode === "schedule-gap"
+        ? `Schedule gap · ${message ?? "No room phase is scheduled for this time"} · no room shell or saved layout shown`
+        : mode === "transition" && fromPhase !== null && toPhase !== null
+          ? `Moving from ${fromPhase} to ${toPhase}. Nothing here changes your layout.`
+          : `Showing the frozen layout for ${shownPhase ?? "this phase"}. Nothing here changes your layout.`;
+  return (
+    <p
+      className={`layout-timeline-preview-caption${opening ? " is-opening" : ""}`}
+      data-testid="layout-timeline-preview-caption"
+      role="status"
+    >
+      {opening ? <ActivityIndicator size={14} /> : null}
+      {words}
+    </p>
+  );
+}
+
+/**
+ * Stands in for the right dock while a preview holds the stage. Its button
+ * and Escape leave the preview the way the timeline's own Exit preview does.
+ */
+function PreviewLockPanel(): ReactElement {
+  useEscapeLayer("panel", { open: true, onEscape: () => { exitLayoutTimelinePreview(); } });
+  return (
+    <aside
+      className="cockpit-panel cockpit-preview-lock"
+      data-testid="cockpit-preview-lock"
+      aria-label="Phase preview editing lock"
+    >
+      <span className="cockpit-preview-lock__title">Phase preview</span>
+      <strong>Editing is paused</strong>
+      <p>Your layout is unchanged. Exit the preview to edit it.</p>
+      <button
+        type="button"
+        className="cockpit-preview-lock__exit"
+        aria-keyshortcuts="Escape"
+        onClick={() => { exitLayoutTimelinePreview(); }}
+      >
+        Exit preview
+      </button>
+    </aside>
+  );
+}
+
+/**
+ * The When ribbon's fold. The ribbon reads the Diary and holds its socket, so
+ * it starts only when the fold is first opened; from then on it stays, folded
+ * or not, so a time typed and not yet sent is still there when it unfolds.
+ */
+function BookingTimeFold({ label }: { readonly label: string }): ReactElement {
+  const [opened, setOpened] = useState(false);
+  return (
+    <details
+      className="reference-when-ribbon"
+      onToggle={(event) => { if (event.currentTarget.open) setOpened(true); }}
+    >
+      <summary>{label}</summary>
+      {opened ? <WhenRibbon /> : null}
+    </details>
+  );
+}
 
 /**
  * Frames the live editor with the desktop room/layers dock, inspector and
@@ -49,8 +128,6 @@ export function PlannerCockpit({ mobile = false, hasLinkedEvent = false }: { rea
   // A surveyed room that could not load, or a photograph of it, is said on a phone too, as a failed capture is.
   const surveyedTrouble = useSurveyedRoomStore((s) => surveyedRoomTrouble(s.status));
   const timelinePreviewActive = useLayoutTimelinePreviewStore((state) => state.mode !== "inactive");
-  const timelinePreviewMode = useLayoutTimelinePreviewStore((state) => state.mode);
-  const timelineUnavailableMessage = useLayoutTimelinePreviewStore((state) => state.unavailableMessage);
   return (
     <div
       className={`cockpit-shell${mobile ? " is-mobile" : " reference-viewer"}`}
@@ -87,19 +164,7 @@ export function PlannerCockpit({ mobile = false, hasLinkedEvent = false }: { rea
         <Editor3D compactDesktop={!mobile} />
         {timelinePreviewActive || (mobile && resolvePhase !== "degraded" && resolvePhase !== "unavailable" && !surveyedTrouble)
           ? null : <RoomResolveCaption />}
-        {timelinePreviewActive && (
-          <p
-            className="layout-timeline-preview-caption"
-            data-testid="layout-timeline-preview-caption"
-            role="status"
-          >
-            {timelinePreviewMode === "unavailable"
-              ? `Layout unavailable · ${timelineUnavailableMessage ?? "No frozen keyframe for this time"} · no room shell or saved layout shown`
-              : timelinePreviewMode === "schedule-gap"
-                ? `Schedule gap · ${timelineUnavailableMessage ?? "No room phase is scheduled for this time"} · no room shell or saved layout shown`
-                : "Visualizing phase change · frozen room outline + furniture are the plan · motion is not saved"}
-          </p>
-        )}
+        {timelinePreviewActive ? <LayoutTimelinePreviewCaption /> : null}
         {mobile || timelinePreviewActive ? null : <ToolPill />}
         {mobile || timelinePreviewActive ? null : <ChromeFoldControls unit="top" />}
         {mobile || timelinePreviewActive ? null : <CanvasLayerControls embedded />}
@@ -107,22 +172,11 @@ export function PlannerCockpit({ mobile = false, hasLinkedEvent = false }: { rea
       {/* Above the stage, as the side ones are: the room timeline's bar is
           drawn over the stage and would bury the bottom mark's lower edge. */}
       {mobile || timelinePreviewActive ? null : <ChromeFoldControls key="bottom-fold" unit="bottom" />}
-      {mobile ? null : timelinePreviewActive ? (
-        <aside
-          key="preview-lock"
-          className="cockpit-panel cockpit-preview-lock"
-          data-testid="cockpit-preview-lock"
-          aria-label="Phase preview editing lock"
-        >
-          <span className="cockpit-preview-lock__title">Phase preview</span>
-          <strong>Editing is paused</strong>
-          <p>Return to the saved plan to edit.</p>
-        </aside>
-      ) : <CockpitRightDock key="right-dock" />}
+      {mobile ? null : timelinePreviewActive ? <PreviewLockPanel key="preview-lock" /> : <CockpitRightDock key="right-dock" />}
       {mobile || timelinePreviewActive ? null : <ChromeFoldControls key="right-fold" unit="right" />}
       {/* The When ribbon (S2) shares the transport's clock and booking; it
           rests while a phase preview holds the stage. */}
-      {mobile || timelinePreviewActive || !hasLinkedEvent || !(canViewBookingTime || clientSide) ? null : <details className="reference-when-ribbon"><summary>{clientSide ? "Your time" : "Booking time"}</summary><WhenRibbon /></details>}
+      {mobile || timelinePreviewActive || !hasLinkedEvent || !(canViewBookingTime || clientSide) ? null : <BookingTimeFold label={clientSide ? "Your time" : "Booking time"} />}
       <CockpitBottom key="room-layout-timeline" initiallyCollapsed={!mobile} />
       {/* Phones and tablets have no right dock: a chosen lens rises as a
           bottom sheet instead (it portals itself above the planner chrome). */}
