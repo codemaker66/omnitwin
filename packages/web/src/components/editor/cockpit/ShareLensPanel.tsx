@@ -250,7 +250,7 @@ function StaffShareLens(): ReactElement {
   const features = draft.summary.features.length > 0 ? draft.summary.features.join(", ") : "Open layout";
 
   const handleCreate = (): void => {
-    if (phase === "creating" || !canShare || configId === null || planVenueId === null) return;
+    if (phase === "creating" || !canShare) return;
     setPhase("creating");
     setError(null);
     setCopied(false);

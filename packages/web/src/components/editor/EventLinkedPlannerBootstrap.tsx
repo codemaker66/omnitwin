@@ -280,7 +280,7 @@ export function EventLinkedPlannerBootstrap({ eventId, venueSlug, spaceSlug, car
 
   const startLayout = (): void => {
     const user = useAuthStore.getState().user;
-    if (starting.current || !offersStart || spaceSlug === null || user === null || data === null || data.layouts.length > 0) return;
+    if (starting.current || !offersStart || user === null || data === null || data.layouts.length > 0) return;
     starting.current = true;
     const pressKey = requestKey;
     const samePerson = (): boolean => authKey(useAuthStore.getState()) === authorizationKey;
