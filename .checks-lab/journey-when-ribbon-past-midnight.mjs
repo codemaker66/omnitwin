@@ -41,7 +41,7 @@ const phaseGraph = (span) => ({ [`GET /events/${EVENT}/phase-graph`]: { json: { 
 } } } });
 
 /** What staff's planner reads. With `movedTo`, the Diary takes one move of the booking and then shows it there. */
-function forStaff({ kind = "hold", span = EVENING, others = [], movedTo = null }) {
+function forStaff({ kind = "hold", span = EVENING, others = [], movedTo = null, priced = true }) {
   return {
     ...phaseGraph(span),
     "GET /calendar": { json: calendar(kind, span, others), ...(movedTo === null ? {} : { times: 1 }) },
@@ -52,7 +52,7 @@ function forStaff({ kind = "hold", span = EVENING, others = [], movedTo = null }
         rank: 1, jointFlag: false, decisionAt: null, ownerUserId: null, nextAction: null, nextActionDueAt: null, seriesId: null, notes: null, createdBy: null, enquiryId: null, createdAt: MADE, updatedAt: MADE,
       } } },
     }),
-    "POST /venues/*/pricing/estimate": { json: { data: { lineItems: [], subtotal: 0, modifiers: [], total: 0, currency: "GBP" } } },
+    ...(priced ? { "POST /venues/*/pricing/estimate": { json: { data: { lineItems: [], subtotal: 0, modifiers: [], total: 0, currency: "GBP" } } } } : {}),
   };
 }
 
@@ -84,7 +84,7 @@ const places = (strip) => strip.evaluate((node) => {
   const span = (one) => { const b = one.getBoundingClientRect(); return [round(b.left - inner), round(b.right - inner)]; };
   return {
     stripWidth: node.clientWidth,
-    labels: [...node.querySelectorAll(".when-ribbon__tick")].map((one) => `${one.textContent} ${String(span(one)[0])}`).join(", "),
+    labels: [...node.querySelectorAll(".when-ribbon__tick")].map((one) => [one.textContent || "(line)", span(one)[0]]).sort((a, b) => a[1] - b[1]).map((one) => one.join(" ")).join(", "),
     bar: span(node.querySelector("[data-testid=when-ribbon-ingot]")),
     barSays: node.querySelector(".when-ribbon__ingot-time").textContent,
     others: [...node.querySelectorAll("[data-testid=when-ribbon-ghost]")].map((one) => [one.textContent, ...span(one)]),
@@ -161,11 +161,11 @@ await photograph(async (session) => {
     must("the warning is given", moved.says.includes("Lands under \"Ceilidh after-party\""));
   });
 
-  // A wide window, where the strip has room for the label of 03:00.
-  await session.open({ ...screen, viewport: [1920, 953], name: "night-wide", answers: forStaff({ span: SEVEN_TO_TWO, others: [LATE] }) }, async (shot) => {
+  // A wide window, where the strip has room for the label of 03:00. No price is asked for a bar that crosses midnight.
+  await session.open({ ...screen, viewport: [1920, 953], name: "night-wide", answers: forStaff({ span: SEVEN_TO_TWO, others: [LATE], priced: false }) }, async (shot) => {
     const { ribbon, strip } = await ribbonOf(shot);
     const rest = await take(shot, "night-at-1920", ribbon, strip);
-    must("03:00 is labelled", rest.labels.includes(", 03:00 ") && rest.labels.lastIndexOf("03:00") > rest.labels.indexOf("Sun"));
+    must("03:00 is labelled after midnight too", rest.labels.split("03:00").length === 3);
   });
 
   await session.open({ ...screen, name: "night-confirmed", answers: forStaff({ kind: "ink", others: [LATE] }) }, async (shot) => {
