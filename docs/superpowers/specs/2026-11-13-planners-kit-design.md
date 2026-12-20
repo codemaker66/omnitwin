@@ -261,20 +261,10 @@ needs today (section 2). The kit adds nothing to them and never shows them on it
 a planner's own room they are not offered and the server refuses them, because no venue is there to answer for
 them. For a plan in a Venviewer venue's room they stay as they are, under that venue's own rules.
 
-**Who is responsible for the names when no venue is involved.** This is for the solicitor, not decided here.
-The position put to them: the planner decides who is on the list and why, so the planner is responsible for it
-(the controller), and Venviewer keeps it on the planner's instructions (the processor), under terms accepted at
-sign-up. The clearest rival says exactly this. Questions for the solicitor:
-
-1. Is that right when the planner is a private person, such as a couple? The law's household exemption covers
-   them, not the company that provides the tool.
-2. Do processor terms accepted on a screen suffice, and what must they say?
-3. How are guests told, when only their name is held and the planner never gives their address?
-4. Are 30 days after the event, and 14 days in backups, defensible?
-5. When a venue takes an event in, the venue becomes responsible for what it receives: what must happen at that
-   moment?
-6. Does a short written screening suffice for a names-only list, or is a full impact assessment needed?
-7. Children's names on a table plan, with no ages held.
+**Who is responsible for the names when no venue is involved.** This waits for a solicitor's reading and is not
+decided here. The 30 days after the event and the 14 days in backups, whether a names-only list needs a full impact
+assessment, what must happen when a venue takes an event in, and children's names on a table plan wait for that
+reading too.
 
 ### 5.8 Stages, and what each needs
 
@@ -390,8 +380,8 @@ name ever leaving a planner's own device.
 - On the deletion day only the names and seats go; a forgotten account goes after 24 months.
 - A venue's correction is a suggestion the planner accepts; the product stores no messages.
 - The diet and access fields a plan already has are refused for a plan in a planner's own room.
-- The planner is responsible for the names and Venviewer keeps them on instruction, as the position put to the
-  solicitor.
+- Who is responsible for the names when no venue is involved is not decided here: it waits for a solicitor's
+  reading (5.7).
 
 **Left to the builder:** the names of tables and columns; whether paper is the browser's own print or a PDF;
 how the browser keeps an unsaved list; which existing role a self-made account takes, provided the rule in
