@@ -1,11 +1,10 @@
 # A measurement on a throwaway branch, never to be merged. It gates nothing.
-# The reduced-motion room-resolve case took 21.9 s to its first frame once in
-# CI, against 3 to 6 s as a rule. Two rounds of repeats did not reproduce it,
-# but on a machine's first round alone the page was held for up to 6 s in one
-# step that takes 3 ms ever after. CI gives every shard a new machine. This
-# round empties the machine's page cache between runs, in whole and in part,
-# to see whether that step waits for files read from disk for the first time,
-# and for which, and whether one launch beforehand takes the wait away.
+# The reduced-motion room-resolve case waits seconds for its first frame on a
+# machine's first run only. Emptying the page cache did not bring the wait
+# back, so it is not files read from disk. This round deletes Mesa's shader
+# cache on disk before a run, to see whether the wait is compiling shaders that
+# the first run leaves cached, and whether one small launch beforehand, or the
+# cache put back as a CI cache would put it, takes the wait away.
 name: Reduced-motion first-frame probe
 
 on:
@@ -66,70 +65,34 @@ jobs:
           lscpu | grep -E 'Model name|^CPU\(s\)' || true
           free -m | head -2
 
-      - name: A machine's first time, then again with its page cache emptied in whole and in part
+      - name: The shader cache deleted, kept, warmed and put back
         working-directory: packages/web
         env:
           E2E_WARM_UP: "1"
         run: |
-          : > gpu-files.txt
-          evict_gpu() { xargs -a gpu-files.txt sudo python3 e2e/rm-probe/evict.py || true; }
-          # As root: the kernel answers "all in memory" when anyone else asks about a file they do not own.
-          resident() { if [ -s gpu-files.txt ]; then sudo python3 e2e/rm-probe/resident.py gpu-files.txt "$1" || true; fi; }
-          drop_all() { sync; echo 3 | sudo tee /proc/sys/vm/drop_caches > /dev/null; }
-          one() { # the arm's name
+          CACHE="$HOME/.cache/mesa_shader_cache"
+          one() { # the arm's name, say
             rm -rf node_modules/.vite test-results
             rc=0
-            resident "$1 before"
-            python3 e2e/rm-probe/watch-gpu.py watch.log & watcher=$!
             xvfb-run --auto-servernum pnpm exec playwright test e2e/amissing-book-integration.spec.ts e2e/rm-first-frame-probe.spec.ts -g "blocked storage does not prevent starting|what the page does until" --workers=1 --retries=0 --reporter=list > it.txt 2>&1 || rc=$?
             sed -i 's/\x1b\[[0-9;]*[A-Za-z]//g' it.txt
-            kill $watcher 2>/dev/null || true; wait $watcher 2>/dev/null || true
-            resident "$1 after"
-            echo "ARM $1 $(date -u +%H:%M:%S) rc=$rc $(grep -a -o 'Warmed the development server[^;]*' it.txt | sed 's/Warmed the development server at http:..localhost:5173 before the first case/warmed/') | $(grep -a -m1 'RMPROBE ' it.txt)"
+            echo "ARM $1 $(date -u +%H:%M:%S) rc=$rc cache=$(du -sk "$CACHE" 2>/dev/null | cut -f1)KB | $(grep -a -m1 'RMPROBE ' it.txt)"
             if [ $rc -ne 0 ]; then grep -a -E 'Error|Timeout' it.txt | cut -c1-400 | head -6; fi
-            if [ "$2" = say ] || grep -a -q 'RMPROBE SLO[W]' it.txt; then grep -a -E 'RMPROBE-' it.txt | cut -c1-3500; python3 e2e/rm-probe/gpu-story.py watch.log it.txt || true; fi
+            if [ "$2" = say ]; then grep -a -E 'RMPROBE-CONTEXTS|RMPROBE-PROFILE' it.txt | cut -c1-900; fi
           }
+          echo "before anything: cache=$(du -sk "$CACHE" 2>/dev/null | cut -f1)KB $(ls -la "$CACHE" 2>&1 | head -3 | tr '\n' ' ')"
           one first-time say
           one warm say
-          xvfb-run --auto-servernum node --no-warnings e2e/rm-probe/gpu-files.mjs gpu-files.txt
-          grep -v mesa_shader_cache gpu-files.txt > kept.txt; mv kept.txt gpu-files.txt
-          drop_all; echo "reading the graphics files from disk:"; resident "check, emptied"; time { xargs -a gpu-files.txt cat > /dev/null || true; }
-          resident "check, just read"; evict_gpu; resident "check, these files evicted"
+          rm -rf saved-cache; cp -a "$CACHE" saved-cache
+          echo "cache after two runs: $(du -sk saved-cache | cut -f1)KB in $(find saved-cache -type f | wc -l) files"
           end=$(( $(date +%s) + 1500 ))
           i=0
           while [ $(date +%s) -lt $end ]; do
             i=$((i+1))
-            say=$([ $i -eq 1 ] && echo say || echo quiet)
-            drop_all; one all-evicted $say
-            evict_gpu > /dev/null; one graphics-files-evicted $say
-            drop_all; xvfb-run --auto-servernum node --no-warnings e2e/rm-probe/gl-launch.mjs 1 | grep -a 'GL SUMMARY' | cut -c1-120; one all-evicted-then-one-launch $say
-            drop_all; xargs -a gpu-files.txt cat > /dev/null || true; one all-evicted-then-files-read $say
-            one warm $say
+            say=$([ $i -le 2 ] && echo say || echo quiet)
+            rm -rf "$CACHE"; one cache-deleted $say
+            one warm quiet
+            rm -rf "$CACHE"; xvfb-run --auto-servernum node --no-warnings e2e/rm-probe/warm-shaders.mjs; one cache-deleted-then-warm-shaders $say
+            rm -rf "$CACHE"; cp -a saved-cache "$CACHE"; one cache-put-back $say
           done
           echo "ROUNDS $i"
-          # Once more with every open of the GPU process written down. Tracing slows the round, so it is not timed with the others.
-          sudo apt-get install -y -q strace > /dev/null 2>&1 || true
-          if command -v strace > /dev/null; then
-            drop_all; rm -rf node_modules/.vite test-results
-            xvfb-run --auto-servernum strace -f --seccomp-bpf -ttt -e trace=openat -o opens.txt pnpm exec playwright test e2e/rm-first-frame-probe.spec.ts --workers=1 --retries=0 --reporter=list > it.txt 2>&1 || true
-            sed -i 's/\x1b\[[0-9;]*[A-Za-z]//g' it.txt
-            grep -a -m1 'RMPROBE ' it.txt || true
-            python3 - <<'PY'
-          import os, re
-          origin = int((re.search(r"origin=(\d+)", open("it.txt", errors="replace").read()) or [0, "0"])[1])
-          wanted = {os.path.realpath(l.strip()) for l in open("gpu-files.txt") if l.strip()}
-          first = {}
-          for line in open("opens.txt", errors="replace"):
-              m = re.match(r'\d+ (\d+\.\d+) openat\([^"]*"([^"]+)".*= \d+', line)
-              if m and os.path.realpath(m[2]) in wanted and origin and float(m[1]) * 1000 > origin: first.setdefault(os.path.realpath(m[2]), float(m[1]) * 1000 - origin)
-          for path, at in sorted(first.items(), key=lambda row: row[1])[:40]: print(f"OPENED {at:8.0f} ms {os.path.getsize(path) / 1e6:7.1f} MB {path}")
-          PY
-          fi
-
-      - name: Where the page-load case's time goes, eight times
-        if: always()
-        working-directory: packages/web
-        env:
-          E2E_WARM_UP: "1"
-        run: |
-          xvfb-run --auto-servernum pnpm exec playwright test e2e/rm-perf-probe.spec.ts --repeat-each=8 --workers=1 --retries=0 --reporter=list 2>&1 | sed 's/\x1b\[[0-9;]*[A-Za-z]//g' | grep -a -E 'PERFPROBE|Warmed|passed|failed' | cut -c1-260
