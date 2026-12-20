@@ -15,6 +15,9 @@ export const RIBBON_COPY = {
     "Planning support only — turnaround gaps are guidance for the team's own judgement, never a ruling.",
 
   notInDiary: "This plan isn't in the Diary yet — times live in the Diary.",
+  /** The plan's event has a booking in the Diary, but none in the plan's own
+   *  room: the ribbon shows and changes only this room's booking. */
+  notInThisRoom: "This event is booked in the Diary, but not in this room — times live in the Diary.",
   openDiary: "Open the Diary",
   readOnly: "Read-only — booking times are changed by the house team.",
   loadFailed: "The Diary could not be reached, so the ribbon is resting.",
@@ -37,6 +40,27 @@ export const RIBBON_COPY = {
    *  to be true: the booking has left the Diary, a read has landed since, or
    *  the bar was held while no read had shown where the booking is. */
   moveNotRecorded: "The Diary could not record that change.",
+  /** A move, an Undo or a confirmation the Diary refused, changing nothing,
+   *  because the booking had been changed after this planner last read it:
+   *  what changed, then what the person can do. The ribbon reads the Diary
+   *  again, so the bar shows the booking as it now stands. */
+  changedSince: (change: "moved" | "room" | "confirmed" | "changed", asked: "move" | "confirm"): string => {
+    const refused = asked === "move" ? "so nothing was changed" : "so it was not confirmed";
+    switch (change) {
+      case "moved":
+        return asked === "move"
+          ? `This booking has been moved since you last saw it, ${refused}. The ribbon now shows where it stands: move it again from there if it still needs to change.`
+          : `This booking has been moved since you last saw it, ${refused}. The ribbon now shows where it stands: confirm it there if that time is right.`;
+      case "room":
+        return `This booking has been moved to another room since you last saw it, ${refused}. The Diary shows where it stands.`;
+      case "confirmed":
+        return asked === "move"
+          ? `This booking has been confirmed since you last saw it, ${refused}. Move it again if it still needs to change: you will be asked first.`
+          : "This booking has been confirmed since you last saw it, so there is nothing more to confirm.";
+      case "changed":
+        return `This booking has been changed since you last saw it, ${asked === "move" ? "so nothing was saved" : refused}. The ribbon now shows it as it stands.`;
+    }
+  },
 
   dragHint: "Drag to move · pull an end to resize · Shift for minute steps",
   keyboardHint:
@@ -66,6 +90,10 @@ export const RIBBON_COPY = {
   clientConfirmedNote: "Confirmed by the office. Ask the office if it needs to change.",
   roomDayLoading: "Loading the room's day…",
   roomDayFailed: "The room's day could not be reached, so the ribbon is resting.",
+  /** The venue day after the bar's could not be read, though the bar's own
+   *  was: which hours are not known, so that none of them is taken for free. */
+  laterUnread: (from: string): string =>
+    `The room's bookings from ${from} could not be read, so a time that ends near then or later is not checked against them.`,
   proposeConfirm: (range: string): string => `Propose ${range} to the office?`,
   proposeYes: "Propose this time",
   proposeNo: "Leave it",

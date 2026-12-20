@@ -23,6 +23,7 @@ function allCopyStrings(): string[] {
     RIBBON_COPY.announceMove("14:00 – 18:00"),
     RIBBON_COPY.announceBlocked("Chamber dinner"),
     RIBBON_COPY.proposeConfirm("14:00 – 18:00"),
+    RIBBON_COPY.laterUnread("04:00 on Sat 11 May"),
     RIBBON_COPY.proposed("14:00 – 18:00"),
     RIBBON_COPY.confirmQuestion("14:00 – 18:00", "Chamber dinner"),
     RIBBON_COPY.confirmed("14:00 – 18:00"),
@@ -30,9 +31,29 @@ function allCopyStrings(): string[] {
     RIBBON_COPY.doorsSetAt("19:30"),
     RIBBON_COPY.askAloud(RIBBON_COPY.doorsFirst, RIBBON_COPY.doorsSetAt("19:30"), RIBBON_COPY.doorsLeave),
     RIBBON_COPY.priceLine("£1,250"),
+    ...(["moved", "room", "confirmed", "changed"] as const).flatMap((change) =>
+      (["move", "confirm"] as const).map((asked) => RIBBON_COPY.changedSince(change, asked))),
   );
   return out;
 }
+
+describe("when-ribbon copy — a write refused because the booking changed since it was read", () => {
+  it("says what changed, that nothing was changed or confirmed, and what the person can do", () => {
+    expect(RIBBON_COPY.changedSince("moved", "move")).toBe("This booking has been moved since you last saw it, so nothing was changed. The ribbon now shows where it stands: move it again from there if it still needs to change.");
+    expect(RIBBON_COPY.changedSince("moved", "confirm")).toBe("This booking has been moved since you last saw it, so it was not confirmed. The ribbon now shows where it stands: confirm it there if that time is right.");
+    expect(RIBBON_COPY.changedSince("room", "move")).toBe("This booking has been moved to another room since you last saw it, so nothing was changed. The Diary shows where it stands.");
+    expect(RIBBON_COPY.changedSince("room", "confirm")).toBe("This booking has been moved to another room since you last saw it, so it was not confirmed. The Diary shows where it stands.");
+    expect(RIBBON_COPY.changedSince("confirmed", "move")).toBe("This booking has been confirmed since you last saw it, so nothing was changed. Move it again if it still needs to change: you will be asked first.");
+    expect(RIBBON_COPY.changedSince("confirmed", "confirm")).toBe("This booking has been confirmed since you last saw it, so there is nothing more to confirm.");
+    expect(RIBBON_COPY.changedSince("changed", "move")).toBe("This booking has been changed since you last saw it, so nothing was saved. The ribbon now shows it as it stands.");
+    expect(RIBBON_COPY.changedSince("changed", "confirm")).toBe("This booking has been changed since you last saw it, so it was not confirmed. The ribbon now shows it as it stands.");
+  });
+
+  it("a plan whose event is booked only in other rooms is told so, beside the sentence for a plan never booked", () => {
+    expect(RIBBON_COPY.notInThisRoom).toBe("This event is booked in the Diary, but not in this room — times live in the Diary.");
+    expect(RIBBON_COPY.notInDiary).toBe("This plan isn't in the Diary yet — times live in the Diary.");
+  });
+});
 
 describe("when-ribbon copy — the line that asks for Doors", () => {
   it("says what is missing and offers Doors at the time shown, or to leave it", () => {
@@ -48,6 +69,12 @@ describe("when-ribbon copy — the line that asks for Doors", () => {
 
   it("a save names only Live as stored at a time nobody moved it to", () => {
     expect(RIBBON_COPY.handleSavedWith(["Live at 20:00"])).toBe("Phases saved, with Live at 20:00.");
+  });
+});
+
+describe("when-ribbon copy — hours of the room that could not be read", () => {
+  it("says which hours they are, and that a time near them is not checked", () => {
+    expect(RIBBON_COPY.laterUnread("04:00 on Sat 11 May")).toBe("The room's bookings from 04:00 on Sat 11 May could not be read, so a time that ends near then or later is not checked against them.");
   });
 });
 
