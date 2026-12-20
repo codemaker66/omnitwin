@@ -551,7 +551,7 @@ function onboardingCreateResultFixture(): CreateManagedOnboardingResult {
       workspaceId: ONBOARDING_WORKSPACE_ID,
       userId: null,
       invitationId: ownerInvitationId,
-      email: "owner@example.test",
+      email: "owner@tradeshall.co.uk",
       role: "owner",
       venueRole: "staff",
       status: "invited",
@@ -2985,17 +2985,17 @@ test.describe("SS++ deep modal, drawer, role, disabled, and error states", () =>
     await page.getByTestId("venue-name").fill("Trades Hall Glasgow");
     await expect(page.getByTestId("venue-slug")).toHaveValue("trades-hall-glasgow");
     await page.getByTestId("venue-address").fill("85 Glassford Street, Glasgow G1 1UH");
-    await page.getByTestId("owner-email").fill("owner@example.test");
+    await page.getByTestId("owner-email").fill("owner@tradeshall.co.uk");
     await page.getByText("Team, billing and setup options", { exact: true }).click();
-    await page.getByTestId("staff-emails").fill("events@example.test\nops@example.test\nevents@example.test");
+    await page.getByTestId("staff-emails").fill("events@tradeshall.co.uk\nops@tradeshall.co.uk\nevents@tradeshall.co.uk");
     await expect(create).toBeEnabled();
     const requestPromise = page.waitForRequest((request) => request.method() === "POST" && request.url().endsWith("/onboarding/managed-workspaces"));
     await create.click();
     const submitted = (await requestPromise).postDataJSON() as { readonly staffInvites: readonly { readonly email: string }[] };
-    expect(submitted.staffInvites.map((invite) => invite.email)).toEqual(["events@example.test", "ops@example.test"]);
+    expect(submitted.staffInvites.map((invite) => invite.email)).toEqual(["events@tradeshall.co.uk", "ops@tradeshall.co.uk"]);
 
     await expect.poll(() => mock.createdOnboarding).toContain("Trades Hall Trust");
-    await expect(page.getByText("Client workspace created. Access is recorded for owner@example.test; share the account link below.", { exact: true })).toBeVisible();
+    await expect(page.getByText("Client workspace created. Access is recorded for owner@tradeshall.co.uk; share the account link below.", { exact: true })).toBeVisible();
   });
 
   test("admin deployment controls invite staff and save reviewed rollout gates", async ({ page }) => {
@@ -3009,7 +3009,7 @@ test.describe("SS++ deep modal, drawer, role, disabled, and error states", () =>
     await expect(page.getByRole("heading", { name: "People & access" })).toBeVisible();
 
     const accessForm = page.getByRole("form", { name: "Grant venue access" });
-    for (const email of ["planner@example.test", "ops@example.test"]) {
+    for (const email of ["planner@tradeshall.co.uk", "ops@tradeshall.co.uk"]) {
       await accessForm.getByLabel("Email address").fill(email);
       await accessForm.getByLabel("Venue role").selectOption("staff");
       await accessForm.getByRole("button", { name: "Grant venue access", exact: true }).click();

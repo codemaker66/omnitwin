@@ -22,23 +22,6 @@ export function raycastDescendants(): void {
  */
 export const SELECTION_PICK_IGNORED = "selectionPickIgnored";
 
-/**
- * `userData` flag for an object hidden only because something else draws it
- * in its place, while it stays what a click meets: the per-mesh group behind
- * SurfaceVisibilityGroup's opaque stand-in, and, while InstancedFurnitureLayer
- * (whose meshes take no raycast) draws a placed piece, its pick proxy or, for a
- * round crafted piece, the hidden copy of its drawn geometry (PlacedFurniture
- * tape surface). The measuring tools count it as drawn (lib/measure-pick.ts); a
- * hidden group above it still hides it.
- */
-export const DRAWN_BY_STAND_IN = "drawnByStandIn";
-
-/**
- * `userData` flag for a subtree drawn over the room that is no surface in it,
- * such as a piece's nameplate: the measuring tools pass through it.
- */
-export const NOT_MEASURED = "notMeasured";
-
 /** `raycast` as three calls it: a gate may answer false, which three reads. */
 interface GatedRaycastTarget {
   raycast(caster: Raycaster, intersects: Intersection[]): unknown;

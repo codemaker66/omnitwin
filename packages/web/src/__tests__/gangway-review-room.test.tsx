@@ -49,7 +49,6 @@ vi.mock("../api/action-log.js", () => ({ postActionBatch: vi.fn(() => Promise.re
 vi.mock("../hooks/use-trades-hall-venue.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../hooks/use-trades-hall-venue.js")>()),
   useTradesHallVenue: () => true,
-  useTradesHallVenueStatus: () => "trades-hall",
 }));
 const api = vi.hoisted(() => ({ submitForReview: vi.fn() }));
 vi.mock("../api/configuration-reviews.js", async (importOriginal) => ({

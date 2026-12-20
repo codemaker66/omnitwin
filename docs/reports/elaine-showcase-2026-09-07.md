@@ -1,4 +1,4 @@
-# Venue admin showcase / demo — 7 September 2026
+# Elaine showcase / demo — 7 September 2026
 
 Blake requested an impressive display-only website/presentation/PDF at venviewer.com/demo, covering Trades Hall, Venviewer operations and the business vision.
 
