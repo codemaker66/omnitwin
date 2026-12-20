@@ -7,7 +7,7 @@
           "tests": "place.txt",
           "pkg": "web",
           "old": {
-            "commit": "e8c6dd0034667c223b6c082529c3b3bff99a0986",
+            "commit": "22b7a66d66c85e9aab52530b6f53b4008426a0de",
             "paths": [
               "packages/web/src/components/editor/cockpit/WhenRibbon.tsx"
             ]
@@ -19,7 +19,7 @@
           "tests": "keys.txt",
           "pkg": "web",
           "old": {
-            "commit": "e8c6dd0034667c223b6c082529c3b3bff99a0986",
+            "commit": "22b7a66d66c85e9aab52530b6f53b4008426a0de",
             "paths": [
               "packages/web/src/components/editor/cockpit/WhenRibbon.tsx"
             ]
@@ -31,7 +31,7 @@
           "tests": "clock.txt",
           "pkg": "web",
           "old": {
-            "commit": "e8c6dd0034667c223b6c082529c3b3bff99a0986",
+            "commit": "22b7a66d66c85e9aab52530b6f53b4008426a0de",
             "paths": [
               "packages/web/src/components/editor/cockpit/WhenRibbon.tsx"
             ]

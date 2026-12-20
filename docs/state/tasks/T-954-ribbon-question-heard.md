@@ -39,18 +39,24 @@
 
 ## Checked
 
-- 11 cases read every change of the live region, in order, and the control that has the keys: Undo from the keys and
+- 15 cases read every change of the live region, in order, and the control that has the keys: Undo from the keys and
   with the mouse, "Leave it", Escape and the same Undo again, a typed time sent with Enter, with "Set" from the keys
   and with "Set" by the mouse, the same time typed again after a no and after a yes, a time typed over a question, a
-  refused time, a kept Enter, and a client's proposal. On the code before the change 9 fail; the 2 that pass were
-  right before (Undo by the mouse, and a typed time that asks nothing).
-- 14 planted faults, all caught.
+  refused time, a kept Enter, a client's proposal, and Escape pressed in the time field over each kind of question (a
+  typed time's, one the pointer opened, "Confirm this time" and the line that asks for Doors), with an arrow and
+  Backspace pressed next. On the code before the change 13 fail; the 2 that pass were right before (Undo by the mouse,
+  and a typed time that asks nothing).
+- 18 planted faults, all caught.
 - In Chromium at 1366 by 641, before and after, what the browser's accessibility tree gives as the focused control,
   and every word the live region was given. Undo pressed with Enter: the region is given the question with its
   choices once, and the keys are on "Move it"; pressed again after "Leave it", it is given again. Before, nothing
   was given and the keys were on the bar. "6pm-10pm" typed with Enter: the same, with the keys still in the time
   field and "Leave it" one Shift+Tab back; sent with "Set" from the keys, the keys are on "Move it". Before,
   nothing was given either way.
+- In the same browser, Escape pressed in the time field over the typed time's question leaves the keys in the field,
+  and two presses of the left arrow then leave the booking at 13:00 – 17:00. Before, Escape gave the keys to the bar,
+  and the same two presses proposed 12:30 – 16:30. The bar pulled three hours by the mouse while the keys were in the
+  field leaves them there (so it was before), and Escape then leaves them there too; before, it gave them to the bar.
 
 ## Open
 
