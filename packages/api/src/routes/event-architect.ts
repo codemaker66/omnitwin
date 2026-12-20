@@ -13,6 +13,7 @@ import {
   eventArchitectOpsReviewerAuthorityFor,
   type EventArchitectOpsReviewerAuthority,
 } from "@omnitwin/types";
+import { connectionWaitRefusalIn } from "../db/connection-wait.js";
 import type { Database } from "../db/client.js";
 import type { Env } from "../env.js";
 import { authenticate, isPlatformAdmin } from "../middleware/auth.js";
@@ -293,6 +294,7 @@ export async function eventArchitectRoutes(
       }
       // The errors carry a status, a reason or contract paths, never the
       // description itself.
+      if (connectionWaitRefusalIn(err) !== null) throw err;
       if (abandoned.signal.aborted) {
         request.log.info({ err }, "Event brief reading stopped by the requester");
       } else {

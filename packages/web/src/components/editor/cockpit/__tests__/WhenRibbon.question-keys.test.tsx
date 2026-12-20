@@ -5,6 +5,7 @@ import type { CalendarResponse, ClientEventSchedule, EventPhase, RoomDay } from 
 import { WhenRibbon } from "../WhenRibbon.js";
 import { useAuthStore } from "../../../../stores/auth-store.js";
 import { useEditorStore } from "../../../../stores/editor-store.js";
+import { registerKeyBindings } from "../../../../lib/planner-keys.js";
 import { apiDefaultPhases } from "./event-phase-fixtures.js";
 
 // ---------------------------------------------------------------------------
@@ -15,7 +16,8 @@ import { apiDefaultPhases } from "./event-phase-fixtures.js";
 // The rule every question of the ribbon follows: opened from the keys, it is
 // said with its choices and takes the keys, on the answer that can be undone or
 // that stores nothing. One exception: a time typed in the time field leaves the
-// keys in the field, so there the question is only said.
+// keys in the field, so there the question is only said; and Escape pressed in
+// the field answers whatever question stands no and leaves the keys there.
 //
 // Saturday 19 December 2026, winter in Glasgow: the instants (Z) are the venue's
 // own hours. The booking stands from 12:00 to 16:00.
@@ -98,7 +100,7 @@ async function openAsStaff(kind: Kind): Promise<HTMLElement> {
 
 /** A client opens the plan of their own event. */
 async function openAsClient(): Promise<HTMLElement> {
-  useAuthStore.getState().setUser({ id: "00000000-0000-4000-8000-0000000000cc", email: "client@test.invalid", role: "client", platformRole: "none", venueId: null, name: "A Client" });
+  useAuthStore.getState().setUser({ id: "00000000-0000-4000-8000-0000000000cc", email: "client@example.test", role: "client", platformRole: "none", venueId: null, name: "A Client" });
   const schedule: ClientEventSchedule = {
     event: { id: EVENT, venueId: VENUE, name: "Our dinner", eventType: "dinner", status: "in_planning", startsAt: NOON, endsAt: FOUR, guestCount: 80 },
     venue: { id: VENUE, name: "A venue", timezone: "Europe/London" },
@@ -137,9 +139,9 @@ const liveRegion = (): HTMLElement => {
  *  so the same words left standing are not heard a second time. */
 async function heard(act_: () => void, until: () => boolean = () => true): Promise<string[]> {
   const words: string[] = [];
-  let was = liveRegion().textContent;
+  let was = liveRegion().textContent ?? "";
   const listener = new MutationObserver(() => {
-    const now = liveRegion().textContent;
+    const now = liveRegion().textContent ?? "";
     if (now !== was) words.push(now);
     was = now;
   });
@@ -192,7 +194,7 @@ const TO_SIX = "Move the confirmed booking to 18:00 – 22:00? Move it, or Leave
 
 beforeEach(() => {
   linked.phases = apiDefaultPhases(EVENT);
-  useAuthStore.getState().setUser({ id: "00000000-0000-4000-8000-0000000000ff", email: "staff@test.invalid", role: "staff", platformRole: "none", venueId: VENUE, name: "Test User" });
+  useAuthStore.getState().setUser({ id: "00000000-0000-4000-8000-0000000000ff", email: "staff@example.test", role: "staff", platformRole: "none", venueId: VENUE, name: "Test User" });
   useEditorStore.setState({ spaceId: ROOM, configId: CONFIG, venueId: VENUE });
   getCalendarMock.mockImplementation((_venue: string, from: string, to: string) => Promise.resolve({
     venueId: VENUE,
@@ -382,5 +384,103 @@ describe("the question a client's typed time asks", () => {
     expect(await heard(() => { fireEvent.submit(set.closest("form") ?? set); })).toEqual([PROPOSE]);
     expect(document.activeElement).toBe(button("Leave it"));
     expect(proposeWindowMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("Escape pressed in the time field while a question stands", () => {
+  const bar = (): HTMLElement => screen.getByTestId("when-ribbon-ingot");
+  const escapeInField = (): void => { fireEvent.keyDown(field(), { key: "Escape", code: "Escape" }); };
+  /** A key pressed wherever the keys are. */
+  const press = (key: string): void => { fireEvent.keyDown(document.activeElement ?? document.body, { key, code: key }); };
+
+  it("answers the typed time's question no and leaves the keys in the field: the next arrow moves no booking, and Backspace removes no selected piece", async () => {
+    await openAsStaff("ink");
+    // The planner's own Backspace removes the selected piece, unless the focused control keeps the key.
+    let removed = 0;
+    const unbind = registerKeyBindings([{ keys: [{ code: "Backspace" }], run: () => { removed += 1; } }]);
+    try {
+      type("6pm-10pm");
+      expect(await heard(enterInField)).toEqual([TO_SIX]);
+      expect(document.activeElement).toBe(field());
+      expect(await heard(escapeInField)).toEqual([""]);
+      expect(question()).toBeNull();
+      expect(document.activeElement).toBe(field());
+      // The keys pressed next are the field's.
+      expect(await heard(() => { press("ArrowLeft"); })).toEqual([]);
+      press("Backspace");
+      expect(removed).toBe(0);
+      expect(bar().getAttribute("aria-label")).toContain("12:00 – 16:00");
+      expect(bookingWriteMock).not.toHaveBeenCalled();
+    } finally {
+      unbind();
+    }
+  });
+
+  it("over a question the pointer opened while the keys were in the field, answers no and leaves them there", async () => {
+    await openAsStaff("ink");
+    act(() => { field().focus(); });
+    // The bar pulled three hours along: its press is held back from the browser, so the field keeps the keys.
+    fireEvent.pointerDown(bar(), { pointerId: 9, clientX: 400 });
+    fireEvent.pointerMove(bar(), { pointerId: 9, clientX: 520 });
+    fireEvent.pointerUp(bar(), { pointerId: 9, clientX: 520 });
+    await screen.findByTestId("when-ribbon-confirm", {}, { timeout: 10_000 });
+    expect(question()?.textContent).toContain("Move the confirmed booking to 15:00 – 19:00?");
+    expect(document.activeElement).toBe(field());
+    escapeInField();
+    expect(question()).toBeNull();
+    expect(document.activeElement).toBe(field());
+    expect(bookingWriteMock).not.toHaveBeenCalled();
+  });
+
+  it("over \"Confirm this time\" asked with the mouse, answers not yet and leaves the keys in the field; Escape on \"Not yet\" still gives them to the bar", async () => {
+    await openAsStaff("hold");
+    const confirmTime = (): HTMLElement => screen.getByTestId("when-ribbon-confirm-hold");
+    const asked = (): HTMLElement | null => screen.queryByTestId("when-ribbon-confirm-time");
+    await waitFor(() => { expect(confirmTime()).toHaveProperty("disabled", false); });
+    pressWithMouse(confirmTime());
+    expect(asked()).not.toBeNull();
+    // The person goes to the time field, and thinks better of it there.
+    act(() => { field().focus(); });
+    escapeInField();
+    expect(asked()).toBeNull();
+    expect(document.activeElement).toBe(field());
+    expect(confirmTime()).not.toBeNull();
+    // From the question's own answer, the keys go to the bar, as they always have.
+    pressWithMouse(confirmTime());
+    const notYet = button("Not yet");
+    act(() => { notYet.focus(); });
+    fireEvent.keyDown(notYet, { key: "Escape", code: "Escape" });
+    expect(asked()).toBeNull();
+    expect(document.activeElement).toBe(bar());
+  });
+
+  it("over the line that asks for Doors, opened by the pointer, puts Live back and leaves the keys in the field; Escape on \"Leave it\" still gives them to Live's marker", async () => {
+    await openAsStaff("ink");
+    const live = (): HTMLElement => screen.getByTestId("when-ribbon-grip-live");
+    const doorsLine = (): HTMLElement | null => screen.queryByTestId("when-ribbon-doors");
+    /** Live let go a quarter of an hour earlier than it is drawn, by the pointer. */
+    const liveEarlier = async (): Promise<void> => {
+      fireEvent.pointerDown(live(), { pointerId: 4, clientX: 300 });
+      fireEvent.pointerMove(live(), { pointerId: 4, clientX: 290 });
+      fireEvent.pointerUp(live(), { pointerId: 4, clientX: 290 });
+      await answers();
+    };
+    const drawnAt = live().style.left;
+    act(() => { field().focus(); });
+    await liveEarlier();
+    expect(doorsLine()).not.toBeNull();
+    expect(live().style.left).not.toBe(drawnAt);
+    expect(document.activeElement).toBe(field());
+    escapeInField();
+    expect(doorsLine()).toBeNull();
+    expect(live().style.left).toBe(drawnAt);
+    expect(document.activeElement).toBe(field());
+    // From the line's own answer, the keys go to Live's marker, as they always have.
+    await liveEarlier();
+    const leave = button("Leave it");
+    act(() => { leave.focus(); });
+    fireEvent.keyDown(leave, { key: "Escape", code: "Escape" });
+    expect(doorsLine()).toBeNull();
+    expect(document.activeElement).toBe(live());
   });
 });

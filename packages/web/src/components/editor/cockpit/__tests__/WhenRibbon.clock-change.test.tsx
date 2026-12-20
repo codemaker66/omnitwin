@@ -130,7 +130,7 @@ function diaryHolds(entries: CalendarResponse["entries"]): void {
 
 /** A client opens the plan of their own event, held from `startsAt` to `endsAt`, at a venue in `timezone`. */
 async function openAsClient(startsAt: string, endsAt: string, timezone: string): Promise<HTMLElement> {
-  useAuthStore.getState().setUser({ id: "00000000-0000-4000-8000-0000000000cc", email: "client@test.invalid", role: "client", platformRole: "none", venueId: null, name: "A Client" });
+  useAuthStore.getState().setUser({ id: "00000000-0000-4000-8000-0000000000cc", email: "client@example.test", role: "client", platformRole: "none", venueId: null, name: "A Client" });
   const schedule: ClientEventSchedule = {
     event: { id: EVENT, venueId: VENUE, name: "Our dinner", eventType: "dinner", status: "in_planning", startsAt, endsAt, guestCount: 80 },
     venue: { id: VENUE, name: "A venue", timezone },
@@ -206,7 +206,7 @@ beforeEach(() => {
     addEventListener: () => undefined, removeEventListener: () => undefined,
     addListener: () => undefined, removeListener: () => undefined, dispatchEvent: () => false,
   }));
-  useAuthStore.getState().setUser({ id: "00000000-0000-4000-8000-0000000000ff", email: "staff@test.invalid", role: "staff", platformRole: "none", venueId: VENUE, name: "Test User" });
+  useAuthStore.getState().setUser({ id: "00000000-0000-4000-8000-0000000000ff", email: "staff@example.test", role: "staff", platformRole: "none", venueId: VENUE, name: "Test User" });
   useEditorStore.setState({ spaceId: ROOM, configId: CONFIG, venueId: VENUE });
   // No write is answered: what is looked at is what was asked, and the bar where it was put.
   for (const write of [bookingWriteMock, moveMock, proposeWindowMock]) write.mockImplementation(() => new Promise(() => undefined));

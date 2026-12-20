@@ -113,7 +113,7 @@ function diaryHolds(kind: "hold" | "ink", hours: readonly [string, string]): voi
 
 /** A client opens the plan of their own event: every time they give is a proposal, and asks first. */
 async function openAsClient(): Promise<HTMLElement> {
-  useAuthStore.getState().setUser({ id: "00000000-0000-4000-8000-0000000000cc", email: "client@test.invalid", role: "client", platformRole: "none", venueId: null, name: "A Client" });
+  useAuthStore.getState().setUser({ id: "00000000-0000-4000-8000-0000000000cc", email: "client@example.test", role: "client", platformRole: "none", venueId: null, name: "A Client" });
   const schedule: ClientEventSchedule = {
     event: { id: EVENT, venueId: VENUE, name: "Our dinner", eventType: "dinner", status: "in_planning", startsAt: NOON, endsAt: FOUR, guestCount: 80 },
     venue: { id: VENUE, name: "A venue", timezone: "Europe/London" },
@@ -219,7 +219,7 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ["requestAnimationFrame", "cancelAnimationFrame", "performance"] });
   painted.length = 0;
   linked.phases = apiDefaultPhases(EVENT);
-  useAuthStore.getState().setUser({ id: "00000000-0000-4000-8000-0000000000ff", email: "staff@test.invalid", role: "staff", platformRole: "none", venueId: VENUE, name: "Test User" });
+  useAuthStore.getState().setUser({ id: "00000000-0000-4000-8000-0000000000ff", email: "staff@example.test", role: "staff", platformRole: "none", venueId: VENUE, name: "Test User" });
   useEditorStore.setState({ spaceId: ROOM, configId: CONFIG, venueId: VENUE });
   // No write is answered unless a case says so: what is looked at is where the bar stands.
   for (const write of [bookingWriteMock, moveMock, proposeWindowMock]) write.mockImplementation(() => new Promise(() => undefined));

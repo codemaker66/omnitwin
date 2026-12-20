@@ -1,7 +1,8 @@
 // The When ribbon's question about a move, at 1366 by 641 on an ordinary day: where the bar really stands, in pixels, in every
 // frame the browser paints, from the moment it is let go until the question is answered and the bar is at rest (as venue
 // staff and as a client, with the spring and with less motion asked for); and what a screen reader is given (the live
-// region's words, the focused control) when the question is opened by Undo from the keys and by a typed time.
+// region's words, the focused control) when the question is opened by Undo from the keys and by a typed time; and where the keys
+// are after Escape is pressed in the time field while a question stands.
 import { photograph, roundsOfTen, GRAND_HALL, PLAN, VENUE } from "./frames-lib.mjs";
 
 const EVENT = "00000000-0000-4000-8000-00000000a0e1";
@@ -378,5 +379,56 @@ await photograph(async (session) => {
     say("typed again, then Tab to \"Set\" and Enter", set);
     must("from \"Set\" the question takes the keys", set.focusOn === "button \"Move it\"");
     must("asked again, it is said again", set.liveRegion.includes("Move the confirmed booking to 18:00 – 22:00? Move it, or Leave it."));
+  });
+
+  // Escape pressed in the time field while a question stands: answered no, and the keys stay in the field, so the arrows
+  // pressed next are the field's and move no booking.
+  await open({ name: "escape-in-the-field", answers: forStaff({}) }, async (shot, r, must, say) => {
+    const { page, ribbon, strip, question } = r;
+    const field = ribbon.getByTestId("when-ribbon-entry");
+    const rest = await standing(strip);
+    await field.click();
+    await page.keyboard.type("6pm-10pm");
+    await page.keyboard.press("Enter");
+    await question.waitFor({ state: "visible", timeout: 20000 });
+    say("6pm-10pm typed, and Enter", await heard(page));
+    await page.keyboard.press("Escape");
+    await question.waitFor({ state: "detached", timeout: 20000 });
+    const after = await heard(page);
+    say("Escape in the field", { ...after, bar: await standing(strip) });
+    must("Escape answers no and the keys stay in the time field", after.focusOn === "textbox \"Type a time\"");
+    await shot.take("escape-in-the-field", { panel: ribbon, facts: { ...after } });
+    await page.keyboard.press("ArrowLeft");
+    await page.keyboard.press("ArrowLeft");
+    const arrows = await heard(page);
+    const stands = await standing(strip);
+    say("ArrowLeft twice", { ...arrows, bar: stands });
+    must("the arrows stay in the field and move no booking", arrows.focusOn === "textbox \"Type a time\"" && stands.says === rest.says && near(stands.left, rest.left));
+    await shot.take("escape-in-the-field-then-arrows", { panel: ribbon, facts: { focusOn: arrows.focusOn, says: stands.says, left: stands.left } });
+  });
+
+  // The same over a question the mouse opened: the bar pulled three hours while the keys are in the time field.
+  await open({ name: "escape-in-the-field-over-a-pull", answers: forStaff({}) }, async (shot, r, must, say) => {
+    const { page, ribbon, strip, bar, question } = r;
+    const field = ribbon.getByTestId("when-ribbon-entry");
+    const rest = await standing(strip);
+    await field.click();
+    await pull(page, bar, 3 * (rest.stripWidth / 24));
+    await page.mouse.up();
+    await question.waitFor({ state: "visible", timeout: 30000 });
+    await atRest(page);
+    const asked = await heard(page);
+    say("the bar pulled 3 hours by the mouse, the keys in the time field before", { ...asked, bar: await standing(strip) });
+    await page.mouse.move(683, 20);
+    await page.keyboard.press("Escape");
+    await question.waitFor({ state: "detached", timeout: 20000 });
+    await atRest(page);
+    const after = await heard(page);
+    const stands = await standing(strip);
+    say("Escape", { ...after, bar: stands });
+    must("the bar is home", near(stands.left, rest.left) && stands.offset === 0);
+    // Where the mouse left the keys, Escape leaves them: in the field if they stayed there, on the bar if the press took them.
+    if (asked.focusOn === "textbox \"Type a time\"") must("Escape in the field leaves the keys there", after.focusOn === "textbox \"Type a time\"");
+    await shot.take("escape-in-the-field-over-a-pull", { panel: ribbon, facts: { keysWhileAsked: asked.focusOn, keysAfterEscape: after.focusOn, left: stands.left } });
   });
 });
