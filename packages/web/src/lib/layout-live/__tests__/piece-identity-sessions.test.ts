@@ -56,6 +56,9 @@ import {
 // and, among the last acts no save stored, the removals given up to the mark a
 // put-back left on its table (none from a planner that leaves none) and the
 // put-backs, nothing else done to them, that left the table as a colleague had it.
+// Told as well: the work a person did on a table they had put back, in a save
+// never answered and never stored, where the next copy they read held the table
+// as a colleague had put it back meanwhile, and the colleague's stands.
 //
 // Each session is played once more, on the same dice, with one of the two never
 // admitted to the live room, as a client on their own layout is not: their page
@@ -324,6 +327,10 @@ class ActsJudge {
   readonly #tookAway: Map<string, number>[];
   /** Each person's saves that were never answered, so that they may have been stored: their revision, and the tables they sent. */
   readonly #unanswered: { readonly revision: number; readonly tables: ReadonlySet<string> }[][];
+  /** Each person's saves that were never answered, kept for good: when they went, and the put-backs in them worked on since, as each stood. */
+  readonly #sentUnheard: { readonly revision: number; readonly atMs: number; readonly workedOn: ReadonlyMap<string, Seen> }[][];
+  /** When each person last did anything to each table. */
+  readonly #actedAt: Map<string, number>[];
   readonly #server: StandInServer;
   readonly #people: readonly { readonly userId: string; readonly name: string }[];
   readonly #say: (line: string) => void;
@@ -360,6 +367,8 @@ class ActsJudge {
     this.#heldAsStored = people.map(() => new Set<string>());
     this.#tookAway = people.map(() => new Map<string, number>());
     this.#unanswered = people.map(() => []);
+    this.#sentUnheard = people.map(() => []);
+    this.#actedAt = people.map(() => new Map<string, number>());
     this.#reference = people.map(() => new Map<string, Seen | null>());
     this.#storedActs = people.map(() => new Map());
     this.#givenUp = people.map(() => new Set<string>());
@@ -395,7 +404,15 @@ class ActsJudge {
     const answering = this.#server.fetch(input, init);
     // Beside the answer, never in its way: whether the save was refused, or may have been stored for all its page can tell.
     const tables = new Set((body.objects ?? []).map((piece) => nameOf(piece.positionY)));
-    const unanswered = (): void => { this.#unanswered[person]?.push({ revision, tables }); };
+    const workedOn = new Map([...carried.broughtBack].flatMap(([name, back]): [string, Seen][] => {
+      const seen = carried.unsent.get(name)?.seen ?? null;
+      return seen === null || sameSeen(seen, back.seen) ? [] : [[name, seen]];
+    }));
+    const atMs = Date.now();
+    const unanswered = (): void => {
+      this.#unanswered[person]?.push({ revision, tables });
+      this.#sentUnheard[person]?.push({ revision, atMs, workedOn });
+    };
     void answering.then((answer) => {
       const last = this.#server.commits.at(-1);
       const sentTwice = answer.status === 409 && last?.by === token && last.revision === revision + 1;
@@ -418,6 +435,7 @@ class ActsJudge {
       if (sameStates(was, now)) continue;
       const seen = now[0] ?? null;
       changed.push([name, seen]);
+      this.#actedAt[person]?.set(name, Date.now());
       // Taken away by them last, standing again by someone else's doing, and changed by their step: it came to put it back.
       const landed = step && was.length === 1 && now.length === 1 && this.#tookAway[person]?.has(name) === true;
       this.#bringsBack(person, name, was.length === 0, seen, held);
@@ -461,6 +479,29 @@ class ActsJudge {
   lastPutBackSo(person: number, name: string, state: Seen | null): boolean {
     const back = this.#lastPutBack[person]?.get(name);
     return back !== undefined && sameSeen(back.seen, state);
+  }
+
+  /**
+   * The tables this person had put back and worked on, in a save never answered nor stored, that the next copy they read
+   * (`held`: the revisions their page came to hold) had standing by someone else's doing, and that no save of theirs has
+   * stored as they left them since: the other's stands. Not where they did more to the table, or took the other version.
+   */
+  workGivenWay(person: number, held: readonly { readonly atMs: number; readonly revision: number }[]): string[] {
+    const { userId, name: who } = this.#people[person] ?? { userId: "", name: "" };
+    const commits = this.#server.commits;
+    const tableIn = (commit: Commit | undefined, name: string): Seen | null | undefined => single(storedByName(commit?.rows ?? []).get(name));
+    const told = new Map<string, string>();
+    for (const { revision, atMs, workedOn } of this.#sentUnheard[person] ?? []) {
+      const read = held.find((one) => one.atMs > atMs && one.revision > revision)?.revision;
+      if (read === undefined || commits.some((commit) => commit.revision === revision + 1 && commit.by === userId)) continue;
+      for (const [name, seen] of workedOn) {
+        const standing = tableIn(commits.find((commit) => commit.revision === read), name) ?? null;
+        if (standing === null || (this.#actedAt[person]?.get(name) ?? -1) > atMs || this.#givenUp[person]?.has(name) === true) continue;
+        if (commits.some((commit) => commit.by === userId && commit.revision > revision && sameSeen(tableIn(commit, name) ?? null, seen))) continue;
+        told.set(name, `${name} by ${who} (read ${read === revision + 1 ? "one revision" : "two or more revisions"} on)`);
+      }
+    }
+    return [...told.values()];
   }
 
   /** "Show their version": the chooser's acts not yet stored are given up. */
@@ -706,6 +747,8 @@ interface Outcome {
   readonly writtenOverBare: readonly string[];
   readonly writtenOverByAStep: readonly string[];
   readonly storedTwice: readonly string[];
+  /** Work on a put-back, sent in a save never answered nor stored, that gave way to a colleague's put-back of the same table: told. */
+  readonly workGivenWay: readonly string[];
   /** Tables a save placed, took away or changed that its person had no act on not yet stored. */
   readonly unexplained: readonly string[];
   /** Failures on tables only one person acted on, and every table stored twice, whoever acted on it. */
@@ -1145,6 +1188,7 @@ async function session(
     unexplained: [...judge.unexplained], olderActs: [...judge.olderActs],
     putBacks: [...judge.putBacks], putBacksTaken: [...judge.putBacksTaken], writtenOverBare: [...judge.writtenOverBare],
     writtenOverByAStep: [...judge.writtenOverByAStep], storedTwice: [...judge.storedTwice],
+    workGivenWay: desks.flatMap((desk, person) => judge.workGivenWay(person, desk.held)),
     own, shared, nobodys, neverSaved, changedWhileAsked, strays,
     unsettled: desks.some((desk) => desk.state.isDirty || desk.state.saveConflict !== null || desk.state.configRevision !== server.revision),
     sceneMoves,
@@ -1155,6 +1199,7 @@ async function session(
   say(`verdict ${JSON.stringify({
     unexplained: outcome.unexplained, own, shared, nobodys, neverSaved, changedWhileAsked,
     putBacksTaken: outcome.putBacksTaken, writtenOverBare: outcome.writtenOverBare, writtenOverByAStep: outcome.writtenOverByAStep, storedTwice: outcome.storedTwice,
+    workGivenWay: outcome.workGivenWay,
   })}`);
   for (const stop of watching) stop();
   for (const desk of desks) desk.close();
@@ -1282,6 +1327,7 @@ for (const { name, variant, outside, seeds } of FAMILIES) describe(name, () => {
       putBacksTakenByTag: tagged((one) => one.putBacksTaken),
       sessionsWrittenOverByABarePutBack: count((one) => one.writtenOverBare.length > 0), writtenOverByABarePutBack: tagged((one) => one.writtenOverBare),
       sessionsWrittenOverByAStep: count((one) => one.writtenOverByAStep.length > 0), writtenOverByAStep: tagged((one) => one.writtenOverByAStep),
+      sessionsWhereWorkGaveWay: count((one) => one.workGivenWay.length > 0), workGivenWayByTag: tagged((one) => one.workGivenWay),
       sessionsStoringATableTwice: count((one) => one.storedTwice.length > 0),
       sessionsEndingWithATableTwice: count((one) => one.own.some((line) => line.startsWith("twice"))),
       unexplainedByRepeat: Object.fromEntries([...outcomes.flatMap((one) => one.unexplained.map((line) => line.replace(/ t\d+ by \S+/u, "")))
