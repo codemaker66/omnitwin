@@ -1,0 +1,176 @@
+{
+  "parts": {
+    "1": {
+      "steps": [
+        {
+          "name": "place-cases-on-old-code",
+          "tests": "place.txt",
+          "pkg": "web",
+          "old": {
+            "commit": "c5794143a110bfb3ccee8bed64f68f1dbac53f22",
+            "paths": [
+              "packages/web/src/components/editor/cockpit/WhenRibbon.tsx"
+            ]
+          },
+          "expect": "fail"
+        },
+        {
+          "name": "keys-cases-on-old-code",
+          "tests": "keys.txt",
+          "pkg": "web",
+          "old": {
+            "commit": "c5794143a110bfb3ccee8bed64f68f1dbac53f22",
+            "paths": [
+              "packages/web/src/components/editor/cockpit/WhenRibbon.tsx"
+            ]
+          },
+          "expect": "fail"
+        },
+        {
+          "name": "clock-cases-on-old-code",
+          "tests": "clock.txt",
+          "pkg": "web",
+          "old": {
+            "commit": "c5794143a110bfb3ccee8bed64f68f1dbac53f22",
+            "paths": [
+              "packages/web/src/components/editor/cockpit/WhenRibbon.tsx"
+            ]
+          },
+          "expect": "fail"
+        },
+        {
+          "name": "new-cases",
+          "tests": "new.txt",
+          "pkg": "web"
+        },
+        {
+          "name": "all-ribbon-cases-in-new-york",
+          "dir": "packages/web",
+          "run": "cp ../../.checks-lab/new-york.config.txt new-york.config.ts && cp ../../.checks-lab/zone-check.txt zone-check.ts && node node_modules/vitest/vitest.mjs run src/components/editor/cockpit/__tests__/WhenRibbon.question-place.test.tsx src/components/editor/cockpit/__tests__/WhenRibbon.question-keys.test.tsx src/components/editor/cockpit/__tests__/WhenRibbon.clock-change.test.tsx src/components/editor/cockpit/__tests__/WhenRibbon.test.tsx src/components/editor/cockpit/__tests__/WhenRibbon.client.test.tsx --config new-york.config.ts --reporter=verbose; s=$?; rm -f new-york.config.ts zone-check.ts; exit $s"
+        },
+        {
+          "name": "lint",
+          "dir": "packages/web",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/components/editor/cockpit/WhenRibbon.tsx src/components/editor/cockpit/__tests__/WhenRibbon.question-place.test.tsx src/components/editor/cockpit/__tests__/WhenRibbon.question-keys.test.tsx src/components/editor/cockpit/__tests__/WhenRibbon.clock-change.test.tsx src/components/editor/cockpit/__tests__/WhenRibbon.test.tsx"
+        }
+      ],
+      "faults": {
+        "against": "clock.txt",
+        "pkg": "web",
+        "names": [
+          "scale-always-24",
+          "scale-never-shorter",
+          "scale-never-longer",
+          "scale-always-25",
+          "scale-of-the-first-day-shown",
+          "labels-by-count",
+          "labels-on-the-houses-clock",
+          "labels-on-utc",
+          "bar-dragged-on-the-old-scale",
+          "start-dragged-on-the-old-scale",
+          "marker-dragged-on-the-old-scale",
+          "tap-counts-as-a-pull"
+        ]
+      }
+    },
+    "2": {
+      "steps": [
+        {
+          "name": "importers",
+          "tests": "importers.txt",
+          "pkg": "web",
+          "workers": 4
+        },
+        {
+          "name": "importers-none-left-out",
+          "dir": "packages/web",
+          "run": "cp ../../.checks-lab/related.txt related.lab.mjs && node related.lab.mjs ../../.checks-lab/importers.txt; s=$?; rm -f related.lab.mjs; exit $s"
+        }
+      ],
+      "faults": {
+        "against": "clock.txt",
+        "pkg": "web",
+        "names": [
+          "bar-follows-the-hand-on-the-old-scale",
+          "stopped-at-a-booking-on-the-old-scale",
+          "gives-past-a-booking-on-the-old-scale",
+          "spring-lands-on-the-old-scale",
+          "slides-home-on-the-old-scale",
+          "bar-placed-on-the-old-scale",
+          "bar-as-long-as-on-the-old-scale",
+          "labels-placed-on-the-old-scale",
+          "now-placed-on-the-old-scale",
+          "turnaround-placed-on-the-old-scale",
+          "other-booking-placed-on-the-old-scale",
+          "landing-place-on-the-old-scale",
+          "markers-placed-on-the-old-scale"
+        ]
+      }
+    },
+    "3": {
+      "steps": [
+        {
+          "name": "typecheck-web-src",
+          "dir": "packages/web",
+          "run": "node ./node_modules/typescript/bin/tsc --noEmit"
+        },
+        {
+          "name": "typecheck-web-e2e",
+          "dir": "packages/web",
+          "run": "node ./node_modules/typescript/bin/tsc -p e2e --noEmit"
+        }
+      ],
+      "faults": {
+        "against": "place.txt",
+        "pkg": "web",
+        "names": [
+          "offset-kept-when-the-question-opens",
+          "offset-cleared-a-frame-before-the-question",
+          "spring-starts-from-home",
+          "no-jumps-home",
+          "slides-home-from-the-other-side",
+          "never-sets-off-for-home",
+          "a-typed-time-slides-home-too",
+          "an-end-pulled-counts-as-carried",
+          "a-colleagues-move-slides",
+          "offset-cleared-a-frame-before-the-move",
+          "offset-kept-when-the-move-goes-out",
+          "move-not-watched",
+          "a-settling-drop-goes-on",
+          "waits-for-a-drop-set-aside"
+        ]
+      }
+    },
+    "4": {
+      "steps": [
+        {
+          "name": "under-load",
+          "tests": "new.txt",
+          "pkg": "web",
+          "times": 10,
+          "busy": 3
+        }
+      ],
+      "faults": {
+        "against": "keys.txt",
+        "pkg": "web",
+        "names": [
+          "undo-from-the-keys-says-nothing",
+          "undo-by-the-mouse-takes-the-keys",
+          "undo-never-told-it-was-the-keys",
+          "a-typed-time-says-nothing",
+          "a-typed-time-takes-the-keys",
+          "set-from-the-keys-gives-none",
+          "set-by-the-mouse-takes-the-keys",
+          "a-kept-enter-takes-the-keys-from-elsewhere",
+          "the-words-stay-after-the-answer",
+          "a-proposal-takes-the-keys-on-the-yes",
+          "a-move-takes-the-keys-on-the-no",
+          "said-without-its-choices",
+          "said-when-the-pointer-opens-it",
+          "the-bars-own-keys-say-nothing"
+        ]
+      }
+    }
+  }
+}

@@ -1932,12 +1932,14 @@ describe("WhenRibbon phase markers on an event the product made", () => {
     fireEvent.pointerMove(ingot, { pointerId: 9, clientX: 440 });
     fireEvent.pointerUp(ingot, { pointerId: 9, clientX: 440 });
     await screen.findByTestId("when-ribbon-confirm", {}, { timeout: 10_000 });
-    expect(screen.getByTestId("when-ribbon-ingot").style.transform).not.toBe("");
+    // It asks about 19:30 and stands there, 40 px to the hour, with nothing added to its place.
+    expect(screen.getByTestId("when-ribbon-ingot").style).toMatchObject({ left: "780px", transform: "" });
 
-    colleagueMovesBooking(server, 60);
-    await waitFor(() => { expect(bar()).toContain("19:30"); });
+    // To 19:45, which is neither where the booking stood nor where the question has the bar.
+    colleagueMovesBooking(server, 75);
+    await waitFor(() => { expect(bar()).toContain("19:45"); });
     expect(screen.queryByTestId("when-ribbon-confirm")).toBeNull();
-    expect(screen.getByTestId("when-ribbon-ingot").style.transform).toBe("");
+    expect(screen.getByTestId("when-ribbon-ingot").style).toMatchObject({ left: "790px", transform: "" });
     expect(moveBookingMock).not.toHaveBeenCalled();
     await act(async () => {
       read.resolve({ event: { id: EVENT, venueId: VENUE }, phases: server.stored() });
@@ -3530,20 +3532,26 @@ describe("WhenRibbon phase markers on an event the product made", () => {
     const before = timed({ arrival: [45, 45], breakdown: [255, 45] });
     const server = serve(before);
     moveBookingMock.mockResolvedValue({});
+    // The case turns the frames itself, so the spring is still settling however slow the machine.
+    vi.useFakeTimers({ toFake: ["requestAnimationFrame", "cancelAnimationFrame", "performance"] });
     renderEvening(before, bookingAt(0, 300, "hold"));
     const ingot = await screen.findByTestId("when-ribbon-ingot");
     await settle();
     fireEvent.pointerDown(ingot, { pointerId: 9, clientX: 400 });
-    fireEvent.pointerMove(ingot, { pointerId: 9, clientX: 440 });
-    fireEvent.pointerUp(ingot, { pointerId: 9, clientX: 440 });
+    fireEvent.pointerMove(ingot, { pointerId: 9, clientX: 443 });
+    fireEvent.pointerUp(ingot, { pointerId: 9, clientX: 443 });
+    act(() => { vi.advanceTimersToNextFrame(); });
+    expect(screen.getByTestId("when-ribbon-ingot").style.transform).not.toBe("");
     // While its spring settles, a colleague moves the booking in the Diary.
     server.set(shifted(before, 120));
     getCalendarMock.mockResolvedValue(calendarFixture([bookingAt(120, 420, "hold")]));
     act(() => { live.refetch?.(); });
     await waitFor(() => { expect(bar()).toContain("20:30"); });
     expect(screen.getByTestId("when-ribbon-ingot").style.transform).toBe("");
-    // Past the time the spring would have taken to settle.
-    await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 2_500); }); });
+    // Past the time the spring would have taken to settle: four seconds of frames.
+    act(() => { for (let count = 0; count < 250; count += 1) vi.advanceTimersToNextFrame(); });
+    await settle();
+    expect(screen.getByTestId("when-ribbon-ingot").style.transform).toBe("");
     expect(moveBookingMock).not.toHaveBeenCalled();
     expect(screen.queryByTestId("when-ribbon-confirm")).toBeNull();
   }, 25_000);

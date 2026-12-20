@@ -1,0 +1,3 @@
+src/components/editor/cockpit/__tests__/WhenRibbon.question-place.test.tsx
+src/components/editor/cockpit/__tests__/WhenRibbon.question-keys.test.tsx
+src/components/editor/cockpit/__tests__/WhenRibbon.clock-change.test.tsx

@@ -1,0 +1,267 @@
+{
+  "offset-kept-when-the-question-opens": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "const spent = offsetSpentRef.current || pending !== null;",
+    "to": "const spent = offsetSpentRef.current;"
+  },
+  "offset-cleared-a-frame-before-the-question": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "        if (needsConfirm(drop)) {\n          askMove({ startsAt: drop.startsAt, endsAt: drop.endsAt, warning: drop.warning, assumptions: [], carried",
+    "to": "        if (needsConfirm(drop)) {\n          setOffsetPx(0);\n          askMove({ startsAt: drop.startsAt, endsAt: drop.endsAt, warning: drop.warning, assumptions: [], carried"
+  },
+  "spring-starts-from-home": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "    springRef.current.state.value = px;\n",
+    "to": ""
+  },
+  "no-jumps-home": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "if (!spent && (before?.carried !== true || self === null)) return;",
+    "to": "if (!spent) return;"
+  },
+  "slides-home-from-the-other-side": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "msToPx(Date.parse(before.startsAt) - self.startMs)",
+    "to": "msToPx(self.startMs - Date.parse(before.startsAt))"
+  },
+  "never-sets-off-for-home": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "    if (offsetPx !== 0) animateOffsetTo(0, INGOT_SETTLE);\n",
+    "to": ""
+  },
+  "a-typed-time-slides-home-too": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "if (!spent && (before?.carried !== true || self === null)) return;",
+    "to": "if (!spent && (before === null || self === null)) return;"
+  },
+  "an-end-pulled-counts-as-carried": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "carried: finalDrag.mode === \"move\"",
+    "to": "carried: true"
+  },
+  "a-colleagues-move-slides": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "      questionDrawnRef.current = null;\n",
+    "to": ""
+  },
+  "offset-cleared-a-frame-before-the-move": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "          offsetSpentRef.current = true;\n",
+    "to": "          setOffsetPx(0);\n"
+  },
+  "offset-kept-when-the-move-goes-out": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "          offsetSpentRef.current = true;\n",
+    "to": ""
+  },
+  "move-not-watched": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "  }, [override, pending]);",
+    "to": "  }, [pending]);"
+  },
+  "a-settling-drop-goes-on": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "    stopSpring();\n    landingRef.current = null;\n    setSettling(false);\n    springRef.current.state = { value: offsetPx, velocity: 0 };",
+    "to": "    springRef.current.state = { value: offsetPx, velocity: 0 };"
+  },
+  "waits-for-a-drop-set-aside": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "    landingRef.current = null;\n    setSettling(false);\n    springRef.current.state = { value: offsetPx, velocity: 0 };",
+    "to": "    landingRef.current = null;\n    springRef.current.state = { value: offsetPx, velocity: 0 };"
+  },
+  "undo-from-the-keys-says-nothing": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "fromKeys ? \"keys\" : \"pointer\"",
+    "to": "\"pointer\""
+  },
+  "undo-by-the-mouse-takes-the-keys": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "fromKeys ? \"keys\" : \"pointer\"",
+    "to": "\"keys\""
+  },
+  "undo-never-told-it-was-the-keys": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "undoMove(offeredUndo, keys)",
+    "to": "undoMove(offeredUndo, false)"
+  },
+  "a-typed-time-says-nothing": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "onSet ? \"keys\" : \"time field\"",
+    "to": "onSet ? \"keys\" : \"pointer\""
+  },
+  "a-typed-time-takes-the-keys": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "onSet ? \"keys\" : \"time field\"",
+    "to": "\"keys\""
+  },
+  "set-from-the-keys-gives-none": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "onSet ? \"keys\" : \"time field\"",
+    "to": "\"time field\""
+  },
+  "set-by-the-mouse-takes-the-keys": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "lastInputWasKeys() && document.activeElement === setButtonRef.current",
+    "to": "document.activeElement === setButtonRef.current"
+  },
+  "a-kept-enter-takes-the-keys-from-elsewhere": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "document.activeElement === setButtonRef.current",
+    "to": "document.activeElement?.getAttribute(\"data-testid\") !== \"when-ribbon-entry\""
+  },
+  "the-words-stay-after-the-answer": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "    if (pending === null && before !== null) setAnnouncement(\"\");\n",
+    "to": ""
+  },
+  "a-proposal-takes-the-keys-on-the-yes": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "if (opened === \"keys\") focusQuestionRef.current = variant.kind === \"client\" ? \"propose\" : \"move\";",
+    "to": "if (opened === \"keys\") focusQuestionRef.current = \"move\";"
+  },
+  "a-move-takes-the-keys-on-the-no": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "if (opened === \"keys\") focusQuestionRef.current = variant.kind === \"client\" ? \"propose\" : \"move\";",
+    "to": "if (opened === \"keys\") focusQuestionRef.current = \"propose\";"
+  },
+  "said-without-its-choices": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "setAnnouncement(RIBBON_COPY.askAloud(ask.question(rangeLabel(Date.parse(asked.startsAt), Date.parse(asked.endsAt), timeZone)), ask.yes, ask.no));",
+    "to": "setAnnouncement(ask.question(rangeLabel(Date.parse(asked.startsAt), Date.parse(asked.endsAt), timeZone)));"
+  },
+  "said-when-the-pointer-opens-it": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "if (opened !== \"pointer\") {",
+    "to": "if (opened !== \"nothing\") {"
+  },
+  "the-bars-own-keys-say-nothing": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "assumptions: [] }, \"keys\");",
+    "to": "assumptions: [] }, \"pointer\");"
+  },
+  "scale-always-24": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "(day === null ? 24 : (day.range.toMs - day.range.fromMs) / HOUR_MS)",
+    "to": "24"
+  },
+  "scale-never-shorter": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "(day === null ? 24 : (day.range.toMs - day.range.fromMs) / HOUR_MS)",
+    "to": "Math.max(24, (day === null ? 24 : (day.range.toMs - day.range.fromMs) / HOUR_MS))"
+  },
+  "scale-never-longer": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "(day === null ? 24 : (day.range.toMs - day.range.fromMs) / HOUR_MS)",
+    "to": "Math.min(24, (day === null ? 24 : (day.range.toMs - day.range.fromMs) / HOUR_MS))"
+  },
+  "scale-always-25": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "(day === null ? 24 : (day.range.toMs - day.range.fromMs) / HOUR_MS)",
+    "to": "25"
+  },
+  "scale-of-the-first-day-shown": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "  const pxPerHour = stripWidth / (day === null ? 24 : (day.range.toMs - day.range.fromMs) / HOUR_MS);",
+    "to": "  const firstDayRef = useRef<RibbonDay | null>(null);\n  firstDayRef.current ??= day;\n  const pxPerHour = stripWidth / (firstDayRef.current === null ? 24 : (firstDayRef.current.range.toMs - firstDayRef.current.range.fromMs) / HOUR_MS);"
+  },
+  "labels-by-count": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "filter((tick) => Number(tick.label.slice(0, 2)) % 3 === 0)",
+    "to": "filter((_, index) => index % 3 === 0)"
+  },
+  "labels-on-the-houses-clock": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "hourTicks(day.range, timeZone)",
+    "to": "hourTicks(day.range)"
+  },
+  "labels-on-utc": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "filter((tick) => Number(tick.label.slice(0, 2)) % 3 === 0)",
+    "to": "filter((tick) => (tick.ms / HOUR_MS) % 3 === 0)"
+  },
+  "bar-dragged-on-the-old-scale": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "(rawDeltaPx / pxPerHour)",
+    "to": "(rawDeltaPx / (stripWidth / 24))"
+  },
+  "start-dragged-on-the-old-scale": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "moveRibbonDrag(current, day, rawDeltaMs, event.shiftKey)",
+    "to": "moveRibbonDrag(current, day, current.mode === \"resize-start\" ? (rawDeltaPx / (stripWidth / 24)) * HOUR_MS : rawDeltaMs, event.shiftKey)"
+  },
+  "marker-dragged-on-the-old-scale": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "(travelPx / pxPerHour)",
+    "to": "(travelPx / (stripWidth / 24))"
+  },
+  "tap-counts-as-a-pull": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "Math.abs(rawDeltaPx) <= DRAG_THRESHOLD_PX",
+    "to": "Math.abs(rawDeltaPx) < 0"
+  },
+  "bar-follows-the-hand-on-the-old-scale": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "(ms: number) => (ms / HOUR_MS) * pxPerHour,\n    [pxPerHour],",
+    "to": "(ms: number) => (ms / HOUR_MS) * (stripWidth / 24),\n    [stripWidth],"
+  },
+  "stopped-at-a-booking-on-the-old-scale": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "msToPx(next.proposedStartMs - next.originStartMs)",
+    "to": "((next.proposedStartMs - next.originStartMs) / HOUR_MS) * (stripWidth / 24)"
+  },
+  "gives-past-a-booking-on-the-old-scale": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "rubberPx(msToPx(next.overshootMs))",
+    "to": "rubberPx((next.overshootMs / HOUR_MS) * (stripWidth / 24))"
+  },
+  "spring-lands-on-the-old-scale": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "msToPx(finalDrag.proposedStartMs - finalDrag.originStartMs)",
+    "to": "((finalDrag.proposedStartMs - finalDrag.originStartMs) / HOUR_MS) * (stripWidth / 24)"
+  },
+  "slides-home-on-the-old-scale": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "msToPx(Date.parse(before.startsAt) - self.startMs)",
+    "to": "((Date.parse(before.startsAt) - self.startMs) / HOUR_MS) * (stripWidth / 24)"
+  },
+  "bar-placed-on-the-old-scale": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "msToX(shownStartMs, day.range, pxPerHour)",
+    "to": "msToX(shownStartMs, day.range, (stripWidth / 24))"
+  },
+  "bar-as-long-as-on-the-old-scale": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "widthPx(shownStartMs, shownEndMs, pxPerHour)",
+    "to": "widthPx(shownStartMs, shownEndMs, (stripWidth / 24))"
+  },
+  "labels-placed-on-the-old-scale": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "msToX(tick.ms, day.range, pxPerHour)",
+    "to": "msToX(tick.ms, day.range, (stripWidth / 24))"
+  },
+  "now-placed-on-the-old-scale": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "msToX(nowMs, day.range, pxPerHour)",
+    "to": "msToX(nowMs, day.range, (stripWidth / 24))"
+  },
+  "turnaround-placed-on-the-old-scale": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "msToX(Math.max(buffer.startMs, day.range.fromMs), day.range, pxPerHour)",
+    "to": "msToX(Math.max(buffer.startMs, day.range.fromMs), day.range, (stripWidth / 24))"
+  },
+  "other-booking-placed-on-the-old-scale": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "msToX(Math.max(ghost.occStartMs, day.range.fromMs), day.range, pxPerHour)",
+    "to": "msToX(Math.max(ghost.occStartMs, day.range.fromMs), day.range, (stripWidth / 24))"
+  },
+  "landing-place-on-the-old-scale": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "msToX(shadowDrag.proposedStartMs, day.range, pxPerHour)",
+    "to": "msToX(shadowDrag.proposedStartMs, day.range, (stripWidth / 24))"
+  },
+  "markers-placed-on-the-old-scale": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "widthPx(shownStartMs, ms, pxPerHour)",
+    "to": "widthPx(shownStartMs, ms, (stripWidth / 24))"
+  }
+}
