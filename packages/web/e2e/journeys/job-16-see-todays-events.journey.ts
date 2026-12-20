@@ -44,7 +44,7 @@ test("job 16: today's events are on the Day Board, one click from the first scre
   const stored = await readDiary(admin, venue.id,
     new Date(Date.parse(today.confirmed.startsAt) - 3_600_000).toISOString(), new Date(Date.parse(today.confirmed.endsAt) + 3_600_000).toISOString());
   await admin.dispose();
-  const bookings = stored.entries.filter((entry) => entry.entryType === "booking" && entry.status === "active");
+  const bookings = stored.entries.filter((entry) => entry.entryType === "booking").filter((entry) => entry.status === "active");
   expect(bookings.map((entry) => ({ id: entry.id, room: entry.spaceId, kind: entry.kind, title: entry.title })).sort((a, b) => a.id.localeCompare(b.id))).toEqual([
     { id: today.confirmed.bookingId, room: today.confirmed.roomId, kind: "ink", title: today.confirmed.title },
     { id: today.hold.bookingId, room: today.hold.roomId, kind: "hold", title: today.hold.title },
