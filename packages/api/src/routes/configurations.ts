@@ -1,11 +1,13 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
-import { eq, and, inArray, isNull, sql } from "drizzle-orm";
+import { eq, and, inArray, isNull, sql, type SQL } from "drizzle-orm";
 import {
   ConfigurationMetadataSchema,
   ConfigurationStatusSchema,
+  EventInstructionsSchema,
   LayoutStyleSchema,
   VisibilitySchema,
+  type ConfigurationMetadata,
 } from "@omnitwin/types";
 import { configurations, spaces, placedObjects } from "../db/schema.js";
 import type { Database } from "../db/client.js";
@@ -15,6 +17,12 @@ import { lockConflictOf, RETRY_ANSWER } from "../utils/sql-state.js";
 import { PaginationQuerySchema, paginate } from "../utils/pagination.js";
 import { canAccessResource, canManageVenue } from "../utils/query.js";
 import { configurationRevisionEtag } from "../lib/configuration-revision.js";
+import {
+  INSTRUCTIONS_BASE_REQUIRED_BODY,
+  instructionsChangedBody,
+  mergeInstructions,
+  settledInstructions,
+} from "../lib/event-instructions-merge.js";
 
 // ---------------------------------------------------------------------------
 // Zod schemas
@@ -62,7 +70,43 @@ const UpdateConfigBody = z.object({
    * Pass null to clear all instructions.
    */
   metadata: ConfigurationMetadataSchema.nullable().optional(),
+  /**
+   * The instructions as the Event details sheet opened them, sent beside
+   * metadata.instructions (T-935). The save is merged onto the instructions
+   * as stored when it writes, field by field, and refused where a field it
+   * changed was changed elsewhere too (lib/event-instructions-merge). A save
+   * of instructions without it is refused: nothing could tell what it changed.
+   */
+  instructionsBase: EventInstructionsSchema.optional(),
+  /**
+   * The collisions a refusal told the person of, sent back with the same save
+   * once they have chosen their own over them (T-935). Each is only compared
+   * with what the layout holds: changed again since, the save is refused again.
+   */
+  instructionsToReplace: z.array(z.object({ at: z.string().max(200), stored: z.unknown().optional() })).max(100).optional(),
 });
+
+/** The stored instructions as text: what a merged save is merged onto, and checked against when it writes. */
+const storedInstructions = sql<string | null>`(${configurations.metadata} -> 'instructions')::text`;
+
+/** How many times a merged save merges again when the instructions change between its read and its write. */
+const INSTRUCTIONS_SAVE_ATTEMPTS = 4;
+
+/**
+ * The metadata a PATCH writes, merged in the UPDATE itself onto the row as it
+ * stands. Preserves the .loose() contract declared on ConfigurationMetadataSchema:
+ * unknown sibling keys (e.g. a future seatingChart or dietary flags) survive a
+ * partial PATCH that only updates `instructions`. Each top-level key it carries
+ * replaces the stored one whole. Two saves of different keys at once (Event
+ * details' instructions, the planner's gangway review and event kind) once
+ * read the same old blob and the later write dropped the other's key. A
+ * stored value that is not an object (none is written today: a jsonb 'null' or
+ * an array put there from outside the route) starts again from {}, as the old
+ * read-and-spread did, instead of `||` wrapping it into an array.
+ */
+function metadataMergedOntoRow(metadata: ConfigurationMetadata): SQL {
+  return sql`(case when jsonb_typeof(${configurations.metadata}) = 'object' then ${configurations.metadata} else '{}'::jsonb end) || ${JSON.stringify(metadata)}::jsonb`;
+}
 
 // ---------------------------------------------------------------------------
 // Plugin
@@ -231,12 +275,24 @@ export async function configurationRoutes(
       return reply.status(400).send({ error: "Validation failed", code: "VALIDATION_ERROR", details: parsed.error.issues });
     }
 
-    // Only what the access check reads; the response is the UPDATE's own
-    // RETURNING row. Skipping thumbnail_url keeps a metadata save from reading
-    // the stored data URL twice.
+    // Event details' instructions are merged onto what is stored, from the
+    // copy the sheet opened with (T-935). Without that copy nothing can tell
+    // what this save changed, and taken whole it would put back anything
+    // saved since: an open page from before the base existed is told to reload.
+    const sentMetadata = parsed.data.metadata;
+    const sentInstructions = sentMetadata?.instructions;
+    const instructionsBase = parsed.data.instructionsBase;
+    const merging = sentMetadata === undefined || sentMetadata === null || sentInstructions === undefined || instructionsBase === undefined
+      ? null
+      : { metadata: sentMetadata, mine: sentInstructions, base: instructionsBase, toReplace: parsed.data.instructionsToReplace };
+
+    // Only what the access check and a merged save read; the response is the
+    // UPDATE's own RETURNING row. Skipping thumbnail_url keeps a metadata save
+    // from reading the stored data URL twice.
     const [config] = await db.select({
       userId: configurations.userId,
       venueId: configurations.venueId,
+      instructions: storedInstructions,
     })
       .from(configurations)
       .where(and(eq(configurations.id, params.data.id), isNull(configurations.deletedAt)))
@@ -249,6 +305,7 @@ export async function configurationRoutes(
     if (!canAccessResource(request.user, config.userId, config.venueId)) {
       return reply.status(403).send({ error: "Insufficient permissions", code: "FORBIDDEN" });
     }
+    if (sentInstructions !== undefined && instructionsBase === undefined) return reply.status(428).send(INSTRUCTIONS_BASE_REQUIRED_BODY);
 
     const updateData: Record<string, unknown> = { updatedAt: new Date() };
     if (parsed.data.name !== undefined) updateData["name"] = parsed.data.name;
@@ -260,56 +317,60 @@ export async function configurationRoutes(
     if (parsed.data.guestCount !== undefined) updateData["guestCount"] = parsed.data.guestCount;
     if (parsed.data.visibility !== undefined) updateData["visibility"] = parsed.data.visibility;
     if (parsed.data.thumbnailUrl !== undefined) updateData["thumbnailUrl"] = parsed.data.thumbnailUrl;
-    if (parsed.data.metadata !== undefined) {
-      // Preserve the .loose() contract declared on ConfigurationMetadataSchema:
-      // unknown sibling keys (e.g. a future seatingChart or dietary flags) must
-      // survive a partial PATCH that only updates `instructions`. Null clears the
-      // column outright (SQL NULL); an object merges onto the stored blob
-      // shallowly, each top-level key it carries replacing the stored one whole.
-      // The merge happens in the UPDATE itself, on the row as it stands: two
-      // saves of different keys at once (Event details' instructions, the
-      // planner's gangway review and event kind) once read the same old blob
-      // and the later write dropped the other's key. A stored value that is not
-      // an object (none is written today: a jsonb 'null' or an array put there
-      // from outside the route) starts again from {}, as the old read-and-spread
-      // did, instead of `||` wrapping it into an array.
-      updateData["metadata"] = parsed.data.metadata === null
-        ? null
-        : sql`(case when jsonb_typeof(${configurations.metadata}) = 'object' then ${configurations.metadata} else '{}'::jsonb end) || ${JSON.stringify(parsed.data.metadata)}::jsonb`;
-    }
+    // Null clears the column outright (SQL NULL).
+    if (sentMetadata !== undefined) updateData["metadata"] = sentMetadata === null ? null : metadataMergedOntoRow(sentMetadata);
 
-    const rows = await db.update(configurations)
-      .set(updateData)
-      .where(and(
-        eq(configurations.id, params.data.id),
-        isNull(configurations.deletedAt),
-        editableAtWrite(request.user, config.venueId),
-      ))
-      .returning()
-      .catch((error: unknown) => {
-        // A deadlock with a submit (it locks the row before migration 0058's
-        // global lock, which this write takes first): nothing was written.
-        const pgCode = lockConflictOf(error);
-        if (pgCode === null) throw error;
-        request.log.warn({ event: "configurations.patch.retry", configId: params.data.id, pgCode }, "layout write met a lock conflict");
-        return null;
-      });
-    if (rows === null) return reply.status(409).send(RETRY_ANSWER);
-    const [updated] = rows;
+    // A merged save is merged onto the instructions it read, and written only
+    // while the row still holds exactly those: the UPDATE re-checks its
+    // condition on the row as it stands once any write it waited for commits.
+    // Changed in between (another sheet's save, the allergy note's retention
+    // date, a person's erasure), the save reads them again and merges again.
+    let seen = config.instructions;
+    for (let attempt = 1; attempt <= INSTRUCTIONS_SAVE_ATTEMPTS; attempt += 1) {
+      if (merging !== null) {
+        const stored: unknown = seen === null ? undefined : JSON.parse(seen);
+        const merge = mergeInstructions(merging.base, merging.mine, settledInstructions(stored), merging.toReplace);
+        if (merge.kind === "conflict") return reply.status(409).send(instructionsChangedBody(merge));
+        updateData["metadata"] = metadataMergedOntoRow({ ...merging.metadata, instructions: merge.instructions });
+      }
 
-    if (updated === undefined) {
-      // A review begun since the check holds the layout, or it is gone (or
-      // its review moved on and back while this saved: try again).
-      const [now] = await db.select({ reviewStatus: configurations.reviewStatus })
+      const rows = await db.update(configurations)
+        .set(updateData)
+        .where(and(
+          eq(configurations.id, params.data.id),
+          isNull(configurations.deletedAt),
+          editableAtWrite(request.user, config.venueId),
+          merging === null ? undefined : sql`${storedInstructions} is not distinct from ${seen}`,
+        ))
+        .returning()
+        .catch((error: unknown) => {
+          // A deadlock with a submit (it locks the row before migration 0058's
+          // global lock, which this write takes first): nothing was written.
+          const pgCode = lockConflictOf(error);
+          if (pgCode === null) throw error;
+          request.log.warn({ event: "configurations.patch.retry", configId: params.data.id, pgCode }, "layout write met a lock conflict");
+          return null;
+        });
+      if (rows === null) return reply.status(409).send(RETRY_ANSWER);
+      const [updated] = rows;
+      if (updated !== undefined) {
+        reply.header("ETag", configurationRevisionEtag(updated.revision));
+        return { data: updated };
+      }
+
+      // A review begun since the check holds the layout, or it is gone, or
+      // (a merged save) its instructions changed since they were read: merge
+      // again. Otherwise its review moved on and back while this saved: try again.
+      const [now] = await db.select({ reviewStatus: configurations.reviewStatus, instructions: storedInstructions })
         .from(configurations)
         .where(and(eq(configurations.id, params.data.id), isNull(configurations.deletedAt)))
         .limit(1);
       if (now === undefined) return reply.status(404).send({ error: "Configuration not found", code: "NOT_FOUND" });
-      return reply.status(409).send(lockHolds(request.user, config.venueId, now.reviewStatus)
-        ? configLockedBody(now.reviewStatus) : RETRY_ANSWER);
+      if (lockHolds(request.user, config.venueId, now.reviewStatus)) return reply.status(409).send(configLockedBody(now.reviewStatus));
+      if (merging === null || now.instructions === seen) return reply.status(409).send(RETRY_ANSWER);
+      seen = now.instructions;
     }
-    reply.header("ETag", configurationRevisionEtag(updated.revision));
-    return { data: updated };
+    return reply.status(409).send(RETRY_ANSWER);
   });
 
   // DELETE /configurations/:id — owner or admin, soft delete

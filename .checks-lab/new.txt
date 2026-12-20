@@ -1,0 +1,3 @@
+src/components/editor/__tests__/EventDetailsPanel.conflict-notice.test.tsx
+src/components/editor/__tests__/EventDetailsPanel.concurrent-save.test.tsx
+src/lib/__tests__/event-details-saved-values.test.ts

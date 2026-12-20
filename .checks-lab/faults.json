@@ -1,0 +1,307 @@
+{
+ "base-not-sent": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "          instructionsBase: before,\n",
+  "to": ""
+ },
+ "collision-shown-as-failure": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "const refusal = instructionsConflictOf(err);",
+  "to": "const refusal = null;"
+ },
+ "close-ignores-collision": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "const refused = error !== null || conflict !== null;",
+  "to": "const refused = error !== null;"
+ },
+ "remember-trusts-any-save": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "noteWritten = saved === undefined || (saved !== null && (saved.dietary?.otherAllergies ?? \"\") === sheetNote);",
+  "to": "noteWritten = true;"
+ },
+ "collision-notice-stays": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "if (stillThisSheet()) setConflict(null);",
+  "to": "void stillThisSheet;"
+ },
+ "collision-code-misread": {
+  "file": "packages/web/src/lib/event-details-conflict.ts",
+  "from": "error.code !== \"INSTRUCTIONS_CHANGED\"",
+  "to": "error.code !== \"REVISION_CONFLICT\""
+ },
+ "stored-copy-not-shown": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "const held = saved ?? null;",
+  "to": "const held = null;"
+ },
+ "typing-replaced-by-stored-copy": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "if (held !== null && shownRef.current === state && ",
+  "to": "if (held !== null && "
+ },
+ "close-called-off-by-stored-copy": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "setCloseAsked((asked) => (asked !== null && asked.draft === state ? { ...asked, draft: next } : asked));",
+  "to": "void next;"
+ },
+ "choice-not-sent": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "          ...(over === null ? {} : { instructionsToReplace: over.collisions }),\n",
+  "to": ""
+ },
+ "base-moved-by-the-choice": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "    if (conflict !== null) void handleSave(conflict.refusal);",
+  "to": "    if (conflict !== null && savedCopy !== null) { serverStateRef.current = savedCopy; void handleSave(conflict.refusal); }"
+ },
+ "failure-takes-the-choice-away": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "      if (refusal !== null) setConflict({ refusal, sent: payload, again: over !== null });\n      else setError(",
+  "to": "      setConflict(refusal === null ? null : { refusal, sent: payload, again: over !== null });\n      if (refusal === null) setError("
+ },
+ "second-refusal-keeps-the-first-copy": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "setConflict({ refusal, sent: payload, again: over !== null });",
+  "to": "setConflict((was) => was ?? { refusal, sent: payload, again: over !== null });"
+ },
+ "replace-without-a-name": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "canReplace={!saveBlocked}",
+  "to": "canReplace={!saving}"
+ },
+ "replace-pressable-while-saving": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "canReplace={!saveBlocked}",
+  "to": "canReplace={saving || !saveBlocked}"
+ },
+ "use-saved-pressable-while-saving": {
+  "file": "packages/web/src/components/editor/EventDetailsConflictNotice.tsx",
+  "from": "disabled={saving} onClick={onUseSaved}",
+  "to": "disabled={false} onClick={onUseSaved}"
+ },
+ "notice-outlives-a-reopening": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "    setConflict(null);\n    setTaken(null);\n    setSavedAt(null);",
+  "to": "    setTaken(null);\n    setSavedAt(null);"
+ },
+ "base-moved-to-a-copy-never-shown": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "serverStateRef.current = adopted ?? payload;",
+  "to": "serverStateRef.current = held ?? payload;"
+ },
+ "ordinary-save-goes-over": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "onClick={() => { void handleSave(); }}",
+  "to": "onClick={() => { void handleSave(conflict?.refusal ?? null); }}"
+ },
+ "saved-not-in-the-opening-copy": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "    serverStateRef.current = savedCopy;\n",
+  "to": ""
+ },
+ "saved-not-in-the-draft": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "const draft = draftWithSaved(collisions, state, savedCopy);",
+  "to": "const draft = { ...state };"
+ },
+ "other-typing-dropped": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "const draft = draftWithSaved(collisions, state, savedCopy);",
+  "to": "const draft = savedCopy;"
+ },
+ "reload-though-the-fields-would-do": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "    if (savedCopy === null) {\n",
+  "to": "    if (savedCopy !== null) {\n"
+ },
+ "no-reload-where-a-value-does-not-read": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "      setLoadAttempt((n) => n + 1);\n      return;",
+  "to": "      return;"
+ },
+ "old-failure-stays": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "    setConflict(null);\n    setError(null);\n",
+  "to": "    setConflict(null);\n"
+ },
+ "venue-note-called-remembered": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "return { ...m, prefilled: false, initiallyTicked: ticked, ticked };",
+  "to": "return { ...m, initiallyTicked: ticked, ticked };"
+ },
+ "venue-note-would-be-remembered": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "return { ...m, prefilled: false, initiallyTicked: ticked, ticked };",
+  "to": "return { ...m, prefilled: false };"
+ },
+ "taken-words-outlive-typing": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "taken !== null && taken.draft === state ?",
+  "to": "taken !== null ?"
+ },
+ "taken-words-outlive-a-save": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "    setTaken(null);\n    // The sheet does not close",
+  "to": "    // The sheet does not close"
+ },
+ "removed-block-comes-back-blank": {
+  "file": "packages/web/src/lib/event-details-saved-values.ts",
+  "from": "if (key === undefined || draft === null) return saved;",
+  "to": "if (key === undefined) return saved;"
+ },
+ "added-contact-without-its-name": {
+  "file": "packages/web/src/lib/event-details-saved-values.ts",
+  "from": "{ ...added, name: refused.dayOfContact?.name }",
+  "to": "added"
+ },
+ "added-contact-with-the-name-of-now": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "openedWithSaved(collisions, opened, conflict.sent);",
+  "to": "openedWithSaved(collisions, opened, state ?? conflict.sent);"
+ },
+ "misplaced-value-taken-as-read": {
+  "file": "packages/web/src/lib/event-details-saved-values.ts",
+  "from": "if (!read.success || !collisions.every(({ at, stored }) => FIELDS.has(at) && sameValue(valueAt(read.data, at.split(\".\")), stored))) return null;",
+  "to": "if (!read.success) return null;"
+ },
+ "removed-value-left-in": {
+  "file": "packages/web/src/lib/event-details-saved-values.ts",
+  "from": "return value === undefined ? Object.fromEntries(Object.entries(record).filter(([other]) => other !== key)) : { ...record, [key]: value };",
+  "to": "return value === undefined ? record : { ...record, [key]: value };"
+ },
+ "put-back-still-asked-about": {
+  "file": "packages/web/src/lib/event-details-saved-values.ts",
+  "from": "    if (sameValue(was, now)) return false;\n",
+  "to": ""
+ },
+ "saved-words-typed-still-asked-about": {
+  "file": "packages/web/src/lib/event-details-saved-values.ts",
+  "from": "  return !sameValue(now, stored);",
+  "to": "  return true;"
+ },
+ "added-block-read-as-nothing": {
+  "file": "packages/web/src/lib/event-details-saved-values.ts",
+  "from": "    if (was === null && isRecord(now)) was = AS_FIRST_ADDED[key];\n",
+  "to": ""
+ },
+ "unknown-place-called-settled": {
+  "file": "packages/web/src/lib/event-details-saved-values.ts",
+  "from": "  if (!FIELDS.has(at)) return true;\n",
+  "to": ""
+ },
+ "a-refusal-of-nothing-shown-as-a-choice": {
+  "file": "packages/web/src/lib/event-details-conflict.ts",
+  "from": ").min(1),",
+  "to": "),"
+ },
+ "second-change-not-said": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "instructionsConflictWords(conflict?.again === true)",
+  "to": "instructionsConflictWords(false)"
+ },
+ "whole-list-not-said": {
+  "file": "packages/web/src/lib/event-details-saved-values.ts",
+  "from": "  if (field.whole === undefined) return empties",
+  "to": "  if (field.whole !== \"entry\") return empties"
+ },
+ "emptying-not-said": {
+  "file": "packages/web/src/lib/event-details-saved-values.ts",
+  "from": "const empties = filled(saved) && !filled(mine);",
+  "to": "const empties = false;"
+ },
+ "empty-shown-as-nothing": {
+  "file": "packages/web/src/lib/event-details-saved-values.ts",
+  "from": "words: filled(words) ? words : NOW_EMPTY",
+  "to": "words"
+ },
+ "out-of-the-sheets-order": {
+  "file": "packages/web/src/lib/event-details-saved-values.ts",
+  "from": "return [...collisions].sort((a, b) => place(a) - place(b)).map(",
+  "to": "void place; return [...collisions].map("
+ },
+ "long-text-never-cut": {
+  "file": "packages/web/src/lib/event-details-saved-values.ts",
+  "from": "  if (text.length <= LONG_TEXT && all.length <= LONG_LINES) return text;",
+  "to": "  if (text !== \"\") return text;"
+ },
+ "long-text-never-whole": {
+  "file": "packages/web/src/components/editor/EventDetailsConflictNotice.tsx",
+  "from": "{whole ? field.words : short}",
+  "to": "{short}"
+ },
+ "fields-answer-says-one": {
+  "file": "packages/web/src/components/editor/EventDetailsConflictNotice.tsx",
+  "from": "fields.length === 1 ? \"this field\" : \"these fields\"",
+  "to": "\"this field\""
+ },
+ "reload-does-not-say-so": {
+  "file": "packages/web/src/components/editor/EventDetailsConflictNotice.tsx",
+  "from": "name={fieldsOnly ? \"Use what is saved\" : \"Reload the sheet\"}",
+  "to": "name=\"Use what is saved\""
+ },
+ "wait-for-the-name-not-said": {
+  "file": "packages/web/src/components/editor/EventDetailsConflictNotice.tsx",
+  "from": "replaceWaitsFor ?? \"Saves yours over what is shown.\"",
+  "to": "\"Saves yours over what is shown.\""
+ },
+ "answers-too-small": {
+  "file": "packages/web/src/components/editor/EventDetailsConflictNotice.tsx",
+  "from": "flex: \"1 1 136px\", minHeight: 44,",
+  "to": "flex: \"1 1 136px\", minHeight: 30,"
+ },
+ "save-beside-the-notice": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "{!signInRequired && !choosing && (",
+  "to": "{!signInRequired && ("
+ },
+ "closing-offers-a-save": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "blockedBy={choosing ? CHOICE_STILL_TO_MAKE : ",
+  "to": "blockedBy={"
+ },
+ "notice-beside-the-question": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "hidden={closing === \"asking\"}",
+  "to": "hidden={false}"
+ },
+ "keyboard-not-moved": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "    noticeRef.current?.focus({ preventScroll: true });\n",
+  "to": ""
+ },
+ "keyboard-taken-from-the-fields": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "const inTheFields = closing !== \"saving\" && form !== null && form.contains(document.activeElement);",
+  "to": "const inTheFields = false;"
+ },
+ "keyboard-left-behind-on-closing": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "const inTheFields = closing !== \"saving\" && form",
+  "to": "const inTheFields = form"
+ },
+ "notice-not-said": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "choosing && noticeSaid ? noticeWords : takenWords ?? \"\"",
+  "to": "takenWords ?? \"\""
+ },
+ "notice-read-twice": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "choosing && noticeSaid ? noticeWords",
+  "to": "choosing ? noticeWords"
+ },
+ "field-not-brought-into-view": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "if (form !== null && part !== null) form.scrollTop +=",
+  "to": "if (form === null && part !== null) document.body.scrollTop +="
+ },
+ "keyboard-lost-after-the-answer": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "if (choseRef.current && !choosing && ",
+  "to": "if (!choseRef.current && !choosing && "
+ },
+ "keyboard-never-to-save": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "(unsaved ? saveButtonRef : closeButtonRef).current?.focus();",
+  "to": "closeButtonRef.current?.focus();"
+ }
+}
