@@ -8,9 +8,6 @@ import {
 import type { Configuration } from "../../api/configurations.js";
 import { nextBackoffMs } from "../../pages/diary/lib/live-protocol.js";
 import {
-  forgetChangedOverColleague,
-  noteChangedOverColleague,
-  putBackStandsFor,
   setEditorConflictPolicy,
   setEditorLiveHooks,
   useEditorStore,
@@ -29,7 +26,6 @@ import {
   reconcileOverlay,
   rekeyRemotePlacements,
   retireOverlayBefore,
-  withoutRemovalsOf,
   type RemoteEntry,
   type RemoteOverlay,
 } from "./live-document.js";
@@ -315,8 +311,7 @@ export class LayoutLiveClient {
     this.#options.onCoEditorsChanged?.(others);
   }
 
-  #setOverlay(drawn: RemoteOverlay): void {
-    const overlay = withoutRemovalsOf(drawn, putBackStandsFor);
+  #setOverlay(overlay: RemoteOverlay): void {
     if (overlay !== useLayoutLiveStore.getState().overlay) useLayoutLiveStore.setState({ overlay });
   }
 
@@ -347,11 +342,7 @@ export class LayoutLiveClient {
         next.delete(id);
       }
     }
-    if (next !== null) {
-      this.#setOverlay(next);
-      // Their change is the later one wherever it ends, even where it began.
-      noteChangedOverColleague([...overlay.keys()].filter((id) => !next.has(id)));
-    }
+    if (next !== null) this.#setOverlay(next);
     if (this.#flushTimer !== null) return;
     // Leading edge: a placement, a delete or a drag's first frame goes now;
     // only the frames that follow within the interval wait to be coalesced.
@@ -439,14 +430,9 @@ export class LayoutLiveClient {
       const inFlight = sent !== undefined && nowMs - sent.lastSentAtMs < PENDING_ECHO_MS;
       return inFlight || this.#queued.has(id);
     };
-    const applied = applyRemoteOps(useLayoutLiveStore.getState().overlay, frame, isPending, this.#now());
-    this.#setOverlay(applied.overlay);
-    // A removal of a table that stands here all the same is no later write to it, and nobody is told of it.
-    const drawn = useLayoutLiveStore.getState().overlay;
-    const claimedIds = applied.claimedIds.filter((id) => drawn.has(id));
+    const { overlay, claimedIds } = applyRemoteOps(useLayoutLiveStore.getState().overlay, frame, isPending, this.#now());
+    this.#setOverlay(overlay);
     if (claimedIds.length === 0) return;
-    // A colleague's change after this person's: theirs is the later one now.
-    forgetChangedOverColleague(claimedIds);
 
     const modified = locallyModifiedIds(editor.baseObjects, editor.objects);
     const yielding = claimedIds.filter((id) => modified.has(id));

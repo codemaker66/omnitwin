@@ -192,6 +192,45 @@ describe.skipIf(target === undefined)("client search on the migrated disposable 
     expect(asked?.sentAt).not.toBeNull();
   });
 
+  it("knows a won deal as won once it is archived, from the move that archived it", async () => {
+    // A venue of its own, so no other case's deals are counted here.
+    const wonVenue = randomUUID();
+    const db = drizzle(pool, { schema });
+    await db.insert(schema.venues).values({ id: wonVenue, name: "Won venue", slug: wonVenue, address: "Test only" });
+    const [una] = await db.insert(schema.contacts).values({ venueId: wonVenue, name: "Una Stewart" }).returning();
+    const deal = async (title: string, stage: string, value: number, moves: readonly (readonly [from: string, to: string])[]): Promise<void> => {
+      const [made] = await db.insert(schema.opportunities).values({
+        venueId: wonVenue, title, stage, primaryContactId: una?.id, estimatedValueMinor: value,
+      }).returning();
+      let minute = 0;
+      for (const [from, to] of moves) {
+        minute += 1;
+        await pool.query(
+          "INSERT INTO opportunity_status_history (opportunity_id, from_stage, to_stage, created_at) VALUES ($1, $2, $3, $4)",
+          [made?.id, from, to, new Date(Date.UTC(2026, 8, 1, 9, minute))],
+        );
+      }
+    };
+    await deal("Won, then archived", "archived", 400_000, [["proposal_sent", "won"], ["won", "archived"]]);
+    await deal("Lost, then archived", "archived", 50_000, [["proposal_sent", "lost"], ["lost", "archived"]]);
+    await deal("Won, still open on the board", "won", 100_000, [["negotiation", "won"]]);
+    await deal("Moved out of won, then archived", "archived", 70_000, [["proposal_sent", "won"], ["won", "negotiation"], ["negotiation", "archived"]]);
+    await deal("Archived with no moves on record", "archived", 30_000, []);
+
+    const response = await server.inject({
+      method: "GET", url: `/clients/contacts/${una?.id ?? ""}/profile`, headers: bearer("sales", wonVenue),
+    });
+    expect(response.statusCode).toBe(200);
+    const deals = response.json<{ data: { deals: { title: string; stage: string; won?: boolean }[] } }>().data.deals;
+    expect(Object.fromEntries(deals.map((row) => [row.title, row.won]))).toEqual({
+      "Won, then archived": true,
+      "Lost, then archived": false,
+      "Won, still open on the board": true,
+      "Moved out of won, then archived": false,
+      "Archived with no moves on record": false,
+    });
+  });
+
   it("lists the clients whose events come next, soonest first, each guest with their own lead", async () => {
     const [room] = await pool.query<{ id: string }>(
       "INSERT INTO spaces (venue_id, name, slug, width_m, length_m, height_m, floor_plan_outline) VALUES ($1, 'Room', $2, 10, 10, 3, '[]') RETURNING id",
