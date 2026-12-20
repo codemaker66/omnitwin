@@ -42,7 +42,7 @@ describe("ToastContainer", () => {
     });
     expect(screen.getAllByRole("button", { name: /^Dismiss notification: /u }).map((button) => button.getAttribute("aria-label"))).toEqual([
       "Dismiss notification: Henderson wedding: the value £15,000 was not saved.",
-      "Dismiss notification: Merchants dinner: the next step \"Send the menus\" did not save.",
+      "Dismiss notification: Merchants dinner: the next step \"Send the menus\" did not save. It is as it was.",
     ]);
     pass(60_000);
     fireEvent.click(screen.getByRole("button", { name: "Dismiss notification: Henderson wedding: the value £15,000 was not saved." }));

@@ -28,13 +28,14 @@ const TOAST_COLORS: Record<string, ToastTone> = {
 /** How long a Dismiss button's name for its notice may be. */
 const NOTICE_NAME_LIMIT = 80;
 
-/** A notice in a few words: its first sentence (for a deal, the deal and what
- *  did not land), cut at a word near the limit with an ellipsis. */
+/** A notice in a few words: its own words from the start (for a deal, the deal
+ *  and what did not land), cut at a word near the limit with an ellipsis. Never
+ *  at a full stop: one inside a name ("Mr. & Mrs. Henderson wedding") is not
+ *  the end of a sentence, and notices that share their first word would share
+ *  their name. */
 function noticeName(message: string): string {
-  const end = message.indexOf(". ");
-  const first = end < 0 ? message : message.slice(0, end + 1);
-  if (first.length <= NOTICE_NAME_LIMIT) return first;
-  const cut = first.slice(0, NOTICE_NAME_LIMIT - 1);
+  if (message.length <= NOTICE_NAME_LIMIT) return message;
+  const cut = message.slice(0, NOTICE_NAME_LIMIT - 1);
   const space = cut.lastIndexOf(" ");
   return `${(space > NOTICE_NAME_LIMIT / 2 ? cut.slice(0, space) : cut).trimEnd()}…`;
 }
