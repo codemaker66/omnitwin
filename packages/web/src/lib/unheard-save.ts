@@ -53,7 +53,10 @@ import { holdsDocument, sameSavedPiece } from "./saved-layout-content.js";
 // since: a removal of it still waiting here was made without knowing that, and
 // is given up, and so is this page's own put-back of it when nothing else was
 // done to the table (ownPiecesIn). A table with no mark, or a known one, goes
-// by the rules above alone.
+// by the rules above alone, but for one: two or more revisions on from the
+// saves that carried a removal, a table somebody has changed since stands, as
+// a page of the previous release may have stored their put-back of it without
+// its mark.
 //
 // What cannot be told apart remains, and comes back rather than go. When
 // nothing in the copy proves which save landed:
@@ -343,7 +346,9 @@ function provenSave(proof: readonly string[], saves: readonly UnheardSave[]): Un
  *   since is the later save's, as for any piece.
  * - `merging`: the copy is being taken in with nobody asked. Then a table taken
  *   away here that the copy holds under a mark this page does not know stands
- *   as the copy has it, and the person gives the removal up. Asked, they choose
+ *   as the copy has it, and the person gives the removal up. So does one the
+ *   copy holds otherwise than this page last confirmed or sent it, two or more
+ *   revisions on from every save that carried the removal. Asked, they choose
  *   for themselves.
  * - The confirmed document keeps the marks this page knew: what the copy says
  *   of a put-back is learned only as the copy is taken in.
@@ -442,9 +447,18 @@ export function ownPiecesIn(
   // A table this page took away, its removal waiting or in a save whose answer was lost, that the copy holds. Whoever
   // puts one back stores it under a new mark. So under the mark this page knew, or with none, nobody has: that save
   // never landed, however many came since, and the removal stands, to go again. Put back since, the table stands.
+  // It stands too where the copy is two or more revisions on from every save that carried the removal and holds the
+  // row otherwise than this page last confirmed it or sent it: somebody has changed it since, and a page of the
+  // previous release, which writes every row without its mark, may have stored their put-back of it as it did so.
+  const changedSince = (id: string, row: EditorObject): boolean => {
+    const on = copyRevision;
+    const carrying = saves.filter((save) => save.removed.has(id));
+    if (on === undefined || carrying.length === 0 || carrying.some((save) => on < save.revision + 2) || row.noteHeld === true) return false;
+    return ![confirmed.get(id), ...(sentStates.get(id) ?? [])].some((state) => state !== undefined && sameSavedPiece(state, row));
+  };
   const comingBack = !merging ? [] : base.flatMap(({ id }) => {
     const row = now.has(id) ? undefined : rows.get(id);
-    return row !== undefined && putBackSince(row) ? [row] : [];
+    return row !== undefined && (putBackSince(row) || changedSince(id, row)) ? [row] : [];
   });
   const givenUp = new Set(comingBack.map((row) => row.id));
   if (givenUp.size > 0) base = [...base.filter((piece) => !givenUp.has(piece.id)), ...comingBack];
