@@ -1,0 +1,16 @@
+{
+ "parts": {
+  "2": {
+   "steps": [
+    {
+     "name": "build-before",
+     "run": "bash .checks-lab/build-frames.sh b500e6783264e5d8c8be2b331acd854b01232bb7 \"$RUNNER_TEMP/builds/before\""
+    },
+    {
+     "name": "frames-before",
+     "run": "QOL_SOFTWARE=1 FRAMES_RESULTS=\"$LAB_OUT/results-2.txt\" node .checks-lab/journey-send.mjs --build \"$RUNNER_TEMP/builds/before\" --label before --out \"$LAB_OUT/frames\""
+    }
+   ]
+  }
+ }
+}
