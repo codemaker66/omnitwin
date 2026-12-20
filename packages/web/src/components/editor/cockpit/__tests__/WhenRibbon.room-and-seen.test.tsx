@@ -1410,6 +1410,32 @@ describe("a time typed in the field says what became of it, only while there is 
     expect(bookingWriteMock).toHaveBeenCalledTimes(1);
   });
 
+  it.each([["cleared", ""], ["changed to another time", "21:00-23:00"]] as const)("set aside, then the field %s by hand: the line about the time set aside goes, and nothing says to press Set", async (_how, value) => {
+    entries = [hallAt(0, 300)];
+    let refuse: () => void = () => undefined;
+    bookingWriteMock.mockImplementationOnce(() => new Promise((_resolve, reject) => {
+      refuse = () => { reject(changedSince(["startsAt", "endsAt"], bookingRow(HALL, 60, 360))); };
+    }));
+    bookingWriteMock.mockResolvedValue({});
+    renderRibbon();
+    await screen.findByTestId("when-ribbon-ingot");
+    await untilQuiet();
+    moveAQuarterLater();
+    await waitFor(() => { expect(bookingWriteMock).toHaveBeenCalledTimes(1); });
+    typeTime("20:00-23:00");
+    entries = [hallAt(60, 360)];
+    act(() => { refuse(); });
+    await waitFor(() => { expect(bar()).toMatch(/^Hall dinner, 19:30 – 00:30/u); });
+    await untilQuiet();
+    expect(typedSaid()).toBe(typedMoved("19:30 – 00:30"));
+    fireEvent.change(timeField(), { target: { value } });
+    expect(typedSaid()).toBeNull();
+    expect(ribbonWords()).not.toContain("Press Set");
+    // The refusal says again what can be done, now that no typed time is said to be set aside.
+    expect(alertText()).toBe(MOVED_SINCE);
+    expect(bookingWriteMock).toHaveBeenCalledTimes(1);
+  });
+
   it("set aside, then Set is pressed on a time the ribbon cannot read: only the hint for it is said, not that it was not sent", async () => {
     entries = [hallAt(0, 300)];
     let refuse: () => void = () => undefined;

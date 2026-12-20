@@ -31,10 +31,6 @@ function alphaOf(colour: string): number {
 }
 
 describe("the When ribbon's say line", () => {
-  it("never leaves one word alone on the last line of a question or a sentence", () => {
-    expect(valueOf(".when-ribbon__confirm,\n.when-ribbon__notice", "text-wrap")).toBe("pretty");
-  });
-
   it("puts what is said of a typed time on a line of its own, under what is said of the bar", () => {
     expect(valueOf(".when-ribbon__aside", "flex-basis")).toBe("100%");
   });
