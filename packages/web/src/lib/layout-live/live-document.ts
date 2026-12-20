@@ -208,6 +208,12 @@ export function retireOverlayBefore(overlay: RemoteOverlay, objectIds: readonly 
   return next ?? overlay;
 }
 
+/** The overlay without the removals of rows whose tables stand here all the same (editor-store putBackStandsFor): they stay on the screen. */
+export function withoutRemovalsOf(overlay: RemoteOverlay, standsHere: (row: string) => boolean): RemoteOverlay {
+  const kept = [...overlay].filter(([key, entry]) => entry.state !== null || !standsHere(key));
+  return kept.length === overlay.size ? overlay : new Map(kept);
+}
+
 /** A peer's save gave its local placements server ids: re-key them so the
  *  refetched document retires them. */
 export function rekeyRemotePlacements(

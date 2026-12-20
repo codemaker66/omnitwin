@@ -593,14 +593,36 @@ const healedCopies = new Map<string, string>();
 const putBackMarks = new Map<string, PutBack>();
 
 /** Marks this piece as put back now. `untouched`: the piece just as it comes back, when nothing else of its person's stands on it. */
-function markPutBack(pieceId: string, untouched: EditorObject | null = null): void {
+function markPutBack(pieceId: string, untouched: EditorObject | null = null, mark = crypto.randomUUID().slice(0, 8)): void {
   // Compared only with the marks one table has had, and stored with it from now on: short.
-  putBackMarks.set(pieceId, { mark: crypto.randomUUID().slice(0, 8), untouched });
+  putBackMarks.set(pieceId, { mark, untouched });
 }
 
 /** Whether a table on this document was put back and its mark is not stored yet. */
 function putBackMarksWait(objects: readonly EditorObject[]): boolean {
   return putBackMarks.size > 0 && objects.some((object) => putBackMarks.has(object.id));
+}
+
+/** Whether this piece is a table put back here, its mark not stored yet, that its person has done something to since. */
+function workedOnSincePutBack(piece: EditorObject, confirmed: readonly EditorObject[]): boolean {
+  const putBack = putBackMarks.get(piece.id);
+  if (putBack === undefined) return false;
+  // Once it goes by its row's id, it came back as the confirmed document has the row.
+  const cameBackAs = EDITOR_HISTORY_IDS.isLocalId(piece.id) ? putBack.untouched : confirmed.find((row) => row.id === piece.id) ?? null;
+  return cameBackAs === null || !sameObjectState(cameBackAs, piece) || changedOverColleague.has(piece.id);
+}
+
+/**
+ * Whether the table of this row stands here whatever a colleague's removal
+ * does to the row: its person put it back and has worked on it, and no save of
+ * theirs has stored that yet. A copy without the row has it sent again as new
+ * (workedOnPutBacksGoAgain), so a removal drawn live takes nothing off the
+ * screen (lib/layout-live live-client).
+ */
+export function putBackStandsFor(row: string): boolean {
+  if (putBackMarks.size === 0) return false;
+  const { objects, baseObjects } = useEditorStore.getState();
+  return objects.some((piece) => (identities().get(piece.id) ?? piece.id) === row && workedOnSincePutBack(piece, baseObjects));
 }
 
 /** This document is the confirmed one now: a mark it holds is stored, and one for a row it lacks has gone with the row. */
@@ -904,7 +926,8 @@ function historyIdsFor(state: Pick<EditorState, "baseObjects" | "isSaving" | "co
  * Rows brought back under a fresh local id, by a step back or forward or by
  * "Keep mine": each goes as new under its own id. So two people who each bring
  * the same removed piece back store that one row, and it stands once. Each is
- * marked as put back (putBackMarks). `returned`: the document a step left,
+ * marked as put back (putBackMarks), with the mark it has if that is still to
+ * be stored. `returned`: the document a step left,
  * which holds each just as it came back; a version kept whole is its person's
  * choice, and gives way to nothing.
  */
@@ -914,8 +937,40 @@ function comeBackAsNew(healed: ReadonlyMap<string, string>, returned: readonly E
     healedCopies.set(original, copy);
     identities().set(copy, original);
     pieceIdentities.broughtBack.add(original);
-    markPutBack(copy, untouched.get(copy));
+    markPutBack(copy, untouched.get(copy), putBackMarks.get(copy)?.mark);
   }
+}
+
+/** These pieces go on as new, under fresh local ids (by id): the words being typed for one and the selection follow it. */
+function goOnAsNew(rekeyed: ReadonlyMap<string, string>): void {
+  recordRenames(rekeyed);
+  comeBackAsNew(rekeyed);
+  const selection = useSelectionStore.getState();
+  if ([...selection.selectedIds].some((id) => rekeyed.has(id))) {
+    selection.selectMultiple([...selection.selectedIds].map((id) => rekeyed.get(id) ?? id));
+  }
+}
+
+/**
+ * The tables put back here and worked on since, their marks not stored yet,
+ * that a copy being taken in lacks: somebody who had not read that they were
+ * back took them away. Each goes again as new, under its mark, as a piece
+ * "Keep mine" keeps does, with the work on it and its undo steps. One nothing
+ * else was done to goes with the removal, as any piece does.
+ */
+function workedOnPutBacksGoAgain(copy: readonly EditorObject[]): void {
+  const s = useEditorStore.getState();
+  const inCopy = new Set(copy.map((row) => row.id));
+  const rekeyed = new Map(s.objects
+    .filter((piece) => !inCopy.has(piece.id) && !EDITOR_HISTORY_IDS.isLocalId(piece.id) && workedOnSincePutBack(piece, s.baseObjects))
+    .map((piece) => [piece.id, `local-${String(++localIdCounter)}`]));
+  if (rekeyed.size === 0) return;
+  goOnAsNew(rekeyed);
+  useEditorStore.setState({
+    objects: s.objects.map((piece) => (rekeyed.has(piece.id) ? { ...piece, id: rekeyed.get(piece.id) ?? piece.id } : piece)),
+    history: remapHistoryIds(s.history, rekeyed),
+    selectedObjectId: s.selectedObjectId === null ? null : rekeyed.get(s.selectedObjectId) ?? s.selectedObjectId,
+  });
 }
 
 /** A step back or forward, and the rows it came to put back that stand already (landedOnStandingReplacements). */
@@ -2074,13 +2129,8 @@ export const useEditorStore = create<EditorStore>()(withSaveFacts((set, get) => 
         return { ...object, id: localId };
       });
       yieldedIds.clear();
-      recordRenames(rekeyed);
-      comeBackAsNew(rekeyed);
+      goOnAsNew(rekeyed);
       settlePutBackMarks(theirs);
-      const selection = useSelectionStore.getState();
-      if ([...selection.selectedIds].some((id) => rekeyed.has(id))) {
-        selection.selectMultiple([...selection.selectedIds].map((id) => rekeyed.get(id) ?? id));
-      }
       // Their version read without the plan's notes hides the ones this
       // browser wrote: the notes confirmed here stay known, so the person
       // can go on with theirs. They were confirmed at the older revision,
@@ -2188,6 +2238,7 @@ export const useEditorStore = create<EditorStore>()(withSaveFacts((set, get) => 
     // This page's own pieces in the copy first: they are those rows, never someone else's. With nobody asked, its
     // removals of tables somebody has put back since are given up there too.
     takeOwnPieces(config.revision, server, held.saveConflict === null);
+    if (held.saveConflict === null) workedOnPutBacksGoAgain(server);
     const s = get();
     const reviewFacts = {
       reviewStatus: config.reviewStatus ?? s.reviewStatus,
@@ -3173,13 +3224,16 @@ function takeOwnPieces(revision: number, copy: readonly EditorObject[], merging 
   const saves = unheardSaves().heldAt(configurationSession, s.configId, s.configRevision);
   const own = ownPiecesIn(copy, s, identities(), saves, (identity) => pieceIdentities.minted.has(identity),
     (identity) => pieceIdentities.broughtBack.has(identity), revision, putBackMarks, merging);
-  // A table one of those saves carried, which this copy does not hold by it. One revision on, that save never landed.
-  // Later, it may have, and somebody taken the table away since: going again, it is put back, under a mark of its own.
+  // A table an unanswered save of this page's carried, which this copy does not hold by it. One revision on, that save
+  // never landed. Later, it may have, and somebody read the table and taken it away since: going again, it is put back,
+  // under a mark of its own. An identity not made on this page may have been stored by a save from before a reload.
   const rows = new Map(copy.map((row) => [row.id, row.putBackAs]));
-  const carried = new Set(revision > s.configRevision + 1 ? saves.flatMap((save) => save.sent.map((piece) => piece.id)) : []);
-  for (const [localId, identity] of identities()) {
+  const carried = new Set(saves.flatMap((save) => save.sent.map((piece) => piece.id)));
+  const pieces = new Map([...[...putBackMarks.keys()].map((id): [string, string] => [id, id]), ...identities()]);
+  for (const [localId, identity] of revision > s.configRevision + 1 ? pieces : []) {
     const waiting = putBackMarks.get(localId);
-    if (carried.has(identity) && (!rows.has(identity) || (waiting !== undefined && rows.get(identity) !== waiting.mark))) markPutBack(localId, waiting?.untouched);
+    const mayBeStored = carried.has(identity) || !pieceIdentities.minted.has(identity);
+    if (mayBeStored && (!rows.has(identity) || (waiting !== undefined && rows.get(identity) !== waiting.mark))) markPutBack(localId, waiting?.untouched);
   }
   if (!own.changed) return;
   followRenames(own.renames, revision);

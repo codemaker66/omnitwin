@@ -2,8 +2,10 @@
 // put-backs stored, those a save took away though its person had not read them, the tables written over by a put-back
 // nothing else was done to, those written over by a step that came to put back a table standing there already, the tables
 // stored twice, the last acts no save stored (those given up to a put-back's mark apart, and the put-backs that left the
-// table as a colleague had it apart from the rest), and the changes an older act made. The line goes into the results
-// table, so that the planners run side by side can be read there.
+// table as a colleague had it apart from the rest), the work on a put-back that gave way because its save went unheard,
+// the same given way to a live change of a table then taken away, the tables only one person touched that ended wrong, and
+// the changes an older act made. The line goes into the results table, so that the planners run side by side can be
+// read there.
 //   node what-decides.mjs <a run's output>
 import fs from "node:fs";
 const file = process.argv[2];
@@ -28,6 +30,9 @@ for (const line of lines) {
     `written over by a step onto a standing table ${String(sum(read.writtenOverByAStep))}, in ${String(read.sessionsWrittenOverByAStep.count)} sessions`,
     `a table stored twice in ${String(read.sessionsStoringATableTwice.count)} sessions, at the end of ${String(read.sessionsEndingWithATableTwice.count)}`,
     `last acts no save stored in ${String(read.sessionsWithAnActNeverSaved.count)} sessions, ${String(read.sessionsWithAnActNeverSavedNorGivenUpToAMark)} without those given up to a mark, ${String(read.sessionsWithAnActNeverSavedNorGivenWay)} without the put-backs that left the table as it stood either (${tally(read.neverSavedByKind)})`,
+    `work on a put-back given way after an unheard save ${String(sum(read.workGivenWayByTag))}, in ${String(read.sessionsWhereWorkGaveWay.count)} sessions (${tally(read.workGivenWayByTag)})`,
+    `work on a put-back given way to a live change of a table then taken away ${String(read.tablesWhereWorkWentLive)}, in ${String(read.sessionsWhereWorkWentLive.count)} sessions`,
+    `a table only one person touched ending wrong in ${String(read.sessionsFailingOwnTables.count)} sessions (${tally(read.ownByKind)})`,
     `older acts saved (${tally(read.olderActsByTag)})`,
     `unexplained (${tally(read.unexplainedByKind)})`,
     `unsettled ${String(read.unsettled)}`,

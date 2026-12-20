@@ -10,6 +10,7 @@ import { nextBackoffMs } from "../../pages/diary/lib/live-protocol.js";
 import {
   forgetChangedOverColleague,
   noteChangedOverColleague,
+  putBackStandsFor,
   setEditorConflictPolicy,
   setEditorLiveHooks,
   useEditorStore,
@@ -28,6 +29,7 @@ import {
   reconcileOverlay,
   rekeyRemotePlacements,
   retireOverlayBefore,
+  withoutRemovalsOf,
   type RemoteEntry,
   type RemoteOverlay,
 } from "./live-document.js";
@@ -313,7 +315,8 @@ export class LayoutLiveClient {
     this.#options.onCoEditorsChanged?.(others);
   }
 
-  #setOverlay(overlay: RemoteOverlay): void {
+  #setOverlay(drawn: RemoteOverlay): void {
+    const overlay = withoutRemovalsOf(drawn, putBackStandsFor);
     if (overlay !== useLayoutLiveStore.getState().overlay) useLayoutLiveStore.setState({ overlay });
   }
 
@@ -436,8 +439,11 @@ export class LayoutLiveClient {
       const inFlight = sent !== undefined && nowMs - sent.lastSentAtMs < PENDING_ECHO_MS;
       return inFlight || this.#queued.has(id);
     };
-    const { overlay, claimedIds } = applyRemoteOps(useLayoutLiveStore.getState().overlay, frame, isPending, this.#now());
-    this.#setOverlay(overlay);
+    const applied = applyRemoteOps(useLayoutLiveStore.getState().overlay, frame, isPending, this.#now());
+    this.#setOverlay(applied.overlay);
+    // A removal of a table that stands here all the same is no later write to it, and nobody is told of it.
+    const drawn = useLayoutLiveStore.getState().overlay;
+    const claimedIds = applied.claimedIds.filter((id) => drawn.has(id));
     if (claimedIds.length === 0) return;
     // A colleague's change after this person's: theirs is the later one now.
     forgetChangedOverColleague(claimedIds);
