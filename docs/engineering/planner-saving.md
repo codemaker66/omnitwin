@@ -147,6 +147,14 @@ frozen as it hides). Nothing then guesses which stored piece is whose:
   both changed it, the later save has it, as for any piece. The mark is never a
   change in itself (`sameObjectState`): reading one saves nothing, sends no
   live message and forgets no step.
+- A removal by someone who saw a colleague's put-back, but not this person's
+  of the same table, can be stored while this one's mark still waits. If the
+  person has worked on the table since it came back, it is sent again as new
+  under its mark, with the work and its undo steps
+  (`workedOnPutBacksGoAgain`). It stays on their screen meanwhile: a live
+  removal of it is not drawn and nobody is told of it (`putBackStandsFor`). If
+  they have done nothing else to it, it goes, as any table does that a
+  colleague removes.
 - Any program that writes a layout whole must hand the marks back
   (`PlacedObjectMetadataSchema` in `packages/types`). One that drops them, a
   planner tab opened before they existed among them, puts those tables back
@@ -169,9 +177,13 @@ frozen as it hides). Nothing then guesses which stored piece is whose:
   replacement refused in turn has its own, twice at most in one save; then
   the pieces take random identities, and one more refusal fails the save.
 
-What a mark does not reach: a put-back not saved yet, when a removal by
-someone who saw the table stand is stored first. The table goes, as it would
-for any change made to a table a colleague removes.
+What a mark does not tell: whether a save that went unanswered was stored, two
+or more revisions on. A person puts a table back and works on it, and that save
+never arrives; a colleague keeps their own version of the table, and something
+else is saved besides. The person's page cannot tell that its save never
+landed, so it reads the table as the colleague's later change to it. The
+colleague's stands, no table goes, and the person is not told. One revision on
+it can be told, and the person's change stands as the later save.
 
 The rules and what cannot be told apart are in `lib/unheard-save.ts`; the
 cases in `lib/layout-live/__tests__/piece-identity.test.ts` and
