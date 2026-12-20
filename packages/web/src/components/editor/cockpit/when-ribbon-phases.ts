@@ -260,27 +260,48 @@ export function refusedAsChanged(error: unknown): { readonly told: BookingChange
 }
 
 /** What changed, by the refusal's own account, for the sentence that says so:
- *  the booking's room, its hours, its confirmation (alone, or with either: it
- *  is then not offered for confirming where it stands), or something else (or
- *  it did not say). A change of room is told before the hours: the plan's room
- *  no longer holds the booking at all. A booking released, or now on another
- *  event, is told as changed whatever else changed with it: this plan has
- *  nothing to move or confirm where it stands. */
+ *  the booking taken out of the Diary (released, called off) or put on another
+ *  event, whatever else changed with it (this plan has nothing of it left to
+ *  move or confirm); its room; its hours; its confirmation (alone, or with
+ *  either: it is then not offered for confirming where it stands); or
+ *  something else (or it did not say). A change of room is told before the
+ *  hours: the plan's room no longer holds the booking at all. */
 export function ribbonChange(told: BookingChangedSinceSeen | null): BookingChange {
-  if (told === null || told.booking.status !== "active" || told.fields.includes("eventId")) return "changed";
+  if (told === null) return "changed";
+  if (told.booking.status !== "active") return "left";
+  if (told.fields.includes("eventId")) return "other-event";
   const confirmed = told.fields.includes("state") && told.booking.state === "ink";
   if (told.fields.includes("spaceId")) return confirmed ? "room-confirmed" : "room";
   if (told.fields.includes("startsAt") || told.fields.includes("endsAt")) return confirmed ? "moved-confirmed" : "moved";
   return confirmed ? "confirmed" : "changed";
 }
 
+/** Whether the change has taken the booking out of the plan's room (to another
+ *  room, out of the Diary, or onto another event): the ribbon then has nothing
+ *  of it to show or change in this room. */
+export function changeTakesItAway(change: BookingChange): boolean {
+  return change === "room" || change === "room-confirmed" || change === "left" || change === "other-event";
+}
+
+/** A write the Diary refused because the booking is not as the person saw it,
+ *  and what changed: a refusal over a change made since
+ *  (BOOKING_CHANGED_SINCE_SEEN, refusedAsChanged), or a booking that has left
+ *  the Diary (BOOKING_NOT_ACTIVE: the Diary says so before it judges what was
+ *  seen, and the person saw it active). Null for any other failure. */
+export function refusedChange(error: unknown): BookingChange | null {
+  const changed = refusedAsChanged(error);
+  if (changed !== null) return ribbonChange(changed.told);
+  return error instanceof ApiError && error.code === "BOOKING_NOT_ACTIVE" ? "left" : null;
+}
+
 /** How the booking's own write ended: moved; refused because someone changed
- *  the booking since this planner read it (nothing moved, nothing of theirs
- *  replaced); refused otherwise (nothing moved); or no answer in time, a lost
- *  connection or a server error (it may have moved). */
+ *  the booking since this planner read it, or took it out of the Diary
+ *  (nothing moved, nothing of theirs replaced: what changed); refused
+ *  otherwise (nothing moved); or no answer in time, a lost connection or a
+ *  server error (it may have moved). */
 export type BookingMoveOutcome =
   | { readonly kind: "moved" }
-  | { readonly kind: "changed"; readonly told: BookingChangedSinceSeen | null }
+  | { readonly kind: "changed"; readonly change: BookingChange }
   | { readonly kind: "refused"; readonly code: string }
   | { readonly kind: "unanswered" };
 
@@ -309,8 +330,8 @@ export function sendBookingMove(
   return withinBound(() => updateBookingAsSeen(bookingId, { startsAt: span.startsAt, endsAt: span.endsAt, seen }, { restTimeoutMs }).then(
     (): BookingMoveOutcome => ({ kind: "moved" }),
     (error: unknown): BookingMoveOutcome => {
-      const changed = refusedAsChanged(error);
-      if (changed !== null) return { kind: "changed", told: changed.told };
+      const change = refusedChange(error);
+      if (change !== null) return { kind: "changed", change };
       return error instanceof ApiError && error.status >= 400 && error.status < 500
         ? { kind: "refused", code: error.code }
         : { kind: "unanswered" };

@@ -12,32 +12,42 @@
 
 - T-939. The planner's When ribbon shows the event's booking in the open plan's own room and no other. It used to
   take the event's first live booking in any room, so on the Grand Hall's plan of an event that also books the Saloon,
-  a move could change the Saloon's booking. A plan whose event is booked only in other rooms now says "This event is
-  booked in the Diary, but not in this room — times live in the Diary." and offers no bar to move. A booking that
-  leaves the plan's room and comes back has its phases read again.
+  a move could change the Saloon's booking. A plan whose event is booked only in other rooms now says where, for
+  example "This event is booked in another room: Saloon, Wed 16 Sept — times live in the Diary.", and offers no bar
+  to move. A booking that leaves the plan's room and comes back has its phases read again.
 - T-894. A move, an Undo and a confirmation from the ribbon each say what the person saw: where the bar showed the
   booking (its hours and room), the event, and its standing. The Diary judges the write against that under the
-  booking's lock and refuses it, changing nothing, when someone has changed one of those since. The ribbon then says
-  what changed and what the person can do, sends nothing more, holds the bar and reads the Diary again, so the bar
-  shows the booking as it now stands. Undo says it saw the booking where the move put it, so a colleague's later move
-  is never put back over.
-- An Enter in the time field that the ribbon keeps while another write is out (from #618) is sent only if the bar still
-  stands where it stood at the press. It used to go from wherever the bar stood by then, saying the person had seen
-  that, so it could replace a colleague's move made in between, even straight after the ribbon had said the booking was
-  moved. Now the time stays in the field, the ribbon says it was not sent, and Set sends it from where the booking
-  stands. The same holds while an Undo or a save of the markers is out. When the booking has left the room there is no
-  bar to send it from: the kept Enter is over, and is not sent by itself should the booking return.
+  booking's lock and refuses it, changing nothing, when someone has changed one of those since. A move or an Undo of
+  a booking that has left the Diary since (released or called off) is refused too, before what was seen is judged.
+  Either way the ribbon says what became of the booking (moved, moved to another room, confirmed, moved and
+  confirmed, left the Diary, moved to another event, or changed) and what the person can do, sends nothing more,
+  holds the bar and reads the Diary again until a read lands. Undo says it saw the booking where the move put it, so
+  a colleague's later move is never put back over.
 - After a refusal, or a confirmation that got no answer, a bar that has gone to another booking of the same event in
   this room says so, with its day and hours. Two options can have the same title and hours, and the same question would
-  otherwise be asked of the wrong one, word for word.
+  otherwise be asked of the wrong one, word for word. With nothing of the event left in this room, the sentence stays
+  beside the note that takes the bar's place, and that note says "This plan has no booking in the Diary now", not
+  that it "isn't in the Diary yet".
+- An Enter in the time field that the ribbon keeps while another write is out, the bar is held, or the bar's own move
+  has had no answer (from #618) is sent only if the bar still stands where it stood at the press. It used to go from
+  wherever the bar stood by then, saying the person had seen that, so it could replace a colleague's move made in
+  between, even straight after the ribbon had said the booking was moved. A second Enter waits as the first did.
+  While the time waits, the ribbon says "The time you typed is not sent yet: it waits for the Diary to answer." Set
+  aside, the time stays in the field and a line of its own says it was not sent and why: the booking has since moved
+  (to these hours, with the day when that changed too; Set sends it from there), the ribbon now shows another booking
+  of the event (its day and hours, to be checked before Set), or there is no bar left. The line goes once the field no
+  longer holds that time. Beside it, a refusal gives only its first sentence, so the two lines ask one thing.
 - A move or Undo goes through the Diary's own bridge for an API from before that rule (sent once more without the
   word), now with the ribbon's request time bound.
 - The refusal's sentence keeps the ribbon's rules for the keyboard and for what is said aloud, as #618 set them. It
   asks nothing, so it takes neither the focus nor Escape; the question it answers is no longer in the spoken line, so
   the same question asked again is said again with its choices.
-- When the booking has gone to another room, confirmed there or not, the sentence that says so stays beside the note that
-  takes the bar's place. A keyboard that was in the ribbon goes to that note, where the arrows do not nudge
-  the furniture, and back to the bar when the booking returns.
+- When the booking has gone from this room (to another room, confirmed there or not, out of the Diary, or onto another
+  event), the sentence that says so stays beside the note that takes the bar's place. A keyboard that was in the
+  ribbon goes to that note, where the arrows do not nudge the furniture, and back to the bar when the booking returns.
+  Every other sentence goes with the bar, and none comes back with it.
+- A ribbon button that cannot be pressed for now ("Confirm this time" while the Diary is read again, Undo while a write
+  is out) is drawn faint, so it does not look ready beside a sentence that says it was not confirmed.
 
 ## Decisions
 
@@ -45,22 +55,33 @@
   loaded, so the room is always the open plan's.
 - The ribbon judges nothing itself: the Diary's API refuses a write over a change made since, as it does for the
   Diary's own writes.
+- A move or Undo refused because the booking is no longer active is handled as a refusal over a change made since:
+  the person saw the booking active, and the Diary says so before it judges what was seen.
 - The standing is left out of a move made while this planner's own confirmation is still untold, since it may or may
   not have landed; the hours, room and event are still said.
-- A refusal says what changed (moved, moved to another room, confirmed, moved and confirmed, or changed), then what the
-  person can do. A confirmation refused because a colleague confirmed the booking first is said as a note, not an error.
+- A refusal says what changed, then what the person can do. A confirmation refused because a colleague confirmed the
+  booking first is said as a note, not an error. A booking that has left the Diary or moved to another event is told
+  so, with nothing offered to do with it.
 - The refusal never says that the ribbon shows where the booking stands: the bar is still at the refused place until the
   calendar has been read, which may take a while.
 - A kept Enter waits while the bar's own move has had no answer: the read that tells that move also tells whether the
-  booking stands where the person saw it.
+  booking stands where the person saw it. What the ribbon says of a waiting time promises neither that it will be
+  sent nor that it will not.
 - With no bar left, the keyboard goes to the note and not to its link "Open the Diary": an Enter meant for the bar
   would otherwise leave the planner.
 
 ## Open
 
 - Bookings that run past midnight (T-945) and clock-change days (T-946) are separate tasks at the same ribbon.
+- A client's proposed time still does not say what the client saw (T-895).
 - Found here and not changed, from #618: Undo pressed from the keyboard on a time confirmed since, and a time typed on a
   confirmed booking, open their question without saying it; after Undo the focus is on the bar, not on "Move it".
-- A refusal because the booking was released, with no other booking of the event here, is said only until the calendar is
-  read: the bar then goes, and the sentence with it.
-- Not seen yet in a real browser: the new sentences, and the focus on the note.
+- Seen in a browser and not changed, as they were before this change: while a move's question is open the bar is drawn
+  past the time it names, its end running into the strip's edge; the bar's end time can sit under the clear-down marker,
+  and its title is cut short; another booking's name can cover an hour label; the open ribbon covers the room's
+  Plan / Room / Walk switch; while a move is asked, the markers under the strip still show the old times; after Undo
+  nothing says the booking went back; while the Diary is read again, "Refreshing event times…" wraps onto two lines and
+  squeezes the day, the hint and the field's placeholder; the note that takes the bar's place is not announced when the
+  bar goes.
+- Seen in a browser against a stand-in Diary only: not yet against the real API, with a screen reader, or on the live
+  site.

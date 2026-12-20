@@ -9,24 +9,28 @@
 // ---------------------------------------------------------------------------
 
 /** What has become of a booking since the person last saw it: moved in time or
- *  to another room, confirmed (alone, or with either), or something else. */
-export type BookingChange = "moved" | "moved-confirmed" | "room" | "room-confirmed" | "confirmed" | "changed";
+ *  to another room, confirmed (alone, or with either), taken out of the Diary
+ *  (released, called off: no longer active), put on another event, or
+ *  something else. */
+export type BookingChange = "moved" | "moved-confirmed" | "room" | "room-confirmed" | "confirmed" | "left" | "other-event" | "changed";
 
 /** "This booking has been moved since you last saw it, so nothing was changed." */
 function changedSinceWords(booking: string, change: BookingChange, asked: "move" | "confirm"): string {
   const became: Readonly<Record<BookingChange, string>> = {
-    moved: "moved",
-    "moved-confirmed": "moved and confirmed",
-    room: "moved to another room",
-    "room-confirmed": "moved to another room and confirmed",
-    confirmed: "confirmed",
-    changed: "changed",
+    moved: "has been moved",
+    "moved-confirmed": "has been moved and confirmed",
+    room: "has been moved to another room",
+    "room-confirmed": "has been moved to another room and confirmed",
+    confirmed: "has been confirmed",
+    left: "has left the Diary",
+    "other-event": "has been moved to another event",
+    changed: "has been changed",
   };
   const isConfirmed = change === "confirmed" || change === "moved-confirmed" || change === "room-confirmed";
   const refused = asked === "confirm"
     ? (isConfirmed ? "there is nothing more to confirm" : "it was not confirmed")
     : (change === "changed" ? "nothing was saved" : "nothing was changed");
-  return `${booking} has been ${became[change]} since you last saw it, so ${refused}.`;
+  return `${booking} ${became[change]} since you last saw it, so ${refused}.`;
 }
 
 export const RIBBON_COPY = {
@@ -36,9 +40,17 @@ export const RIBBON_COPY = {
     "Planning support only — turnaround gaps are guidance for the team's own judgement, never a ruling.",
 
   notInDiary: "This plan isn't in the Diary yet — times live in the Diary.",
+  /** The bar has gone (its booking left the Diary or this room, or moved to
+   *  another event) and the event has no booking left: it was in the Diary a
+   *  moment ago, so "yet" would not be true. */
+  noBookingNow: "This plan has no booking in the Diary now — times live in the Diary.",
   /** The plan's event has a booking in the Diary, but none in the plan's own
-   *  room: the ribbon shows and changes only this room's booking. */
-  notInThisRoom: "This event is booked in the Diary, but not in this room — times live in the Diary.",
+   *  room: the ribbon shows and changes only this room's booking. `where` is
+   *  that booking's room and day ("Saloon, Wed 16 Sept"), with how many more
+   *  there are. */
+  notInThisRoom: (where: string): string => `This event is booked in another room: ${where} — times live in the Diary.`,
+  elsewhere: (room: string | null, day: string, more: number): string =>
+    `${room === null ? "" : `${room}, `}${day}${more > 0 ? `, and ${String(more)} more` : ""}`,
   openDiary: "Open the Diary",
   readOnly: "Read-only — booking times are changed by the house team.",
   loadFailed: "The Diary could not be reached, so the ribbon is resting.",
@@ -82,10 +94,17 @@ export const RIBBON_COPY = {
         return asked === "move"
           ? `${said} Move it again if it still needs to change: you will be asked first.`
           : `${said} Check the time it now stands at.`;
+      case "left":
+      case "other-event":
+        return said;
       case "changed":
         return `${said} Check how it now stands before you ${asked} it.`;
     }
   },
+  /** The refusal's first sentence alone, what happened: said in place of the
+   *  whole where a time typed meanwhile was set aside, so the line gives one
+   *  thing to do, not two. */
+  changedSinceSaid: (change: BookingChange, asked: "move" | "confirm"): string => changedSinceWords("This booking", change, asked),
   /** The bar has gone from the booking a change was asked of to another of
    *  the event's bookings in this room (`where`: its day and hours), which can
    *  look just like it. */
@@ -93,7 +112,9 @@ export const RIBBON_COPY = {
     `The ribbon now shows another booking of this event in this room: ${where}. Check it is the one you mean before you change it.`,
   /** The refusal, said once the bar shows that other booking. */
   changedSinceOther: (change: BookingChange, asked: "move" | "confirm", where: string): string =>
-    `${changedSinceWords(`The booking you asked to ${asked}`, change, asked)} ${RIBBON_COPY.otherBookingShown(where)}`,
+    `${RIBBON_COPY.changedSinceOtherSaid(change, asked)} ${RIBBON_COPY.otherBookingShown(where)}`,
+  changedSinceOtherSaid: (change: BookingChange, asked: "move" | "confirm"): string =>
+    changedSinceWords(`The booking you asked to ${asked}`, change, asked),
 
   dragHint: "Drag to move · pull an end to resize · Shift for minute steps",
   keyboardHint:
@@ -109,9 +130,24 @@ export const RIBBON_COPY = {
   typedPlaceholder: "Type a time, like 12-4pm or 7 for 7:30",
   typedSet: "Set",
   typedBlocked: "That time is already booked in this room. Try another.",
-  /** An Enter (or Set) kept while a write was out, and set aside: the bar no
-   *  longer stands where the person saw it. The time stays in the field. */
-  typedNotSent: "The time you typed was not sent, because the bar has changed since. Press Set to send it.",
+  /** An Enter (or Set) pressed while a write was out, the bar was held or the
+   *  bar's own move had no answer: the time is kept, and once the Diary has
+   *  answered it is sent if the bar still stands where it stood at the press,
+   *  or set aside with a sentence that says why. It is not promised either way. */
+  typedKept: "The time you typed is not sent yet: it waits for the Diary to answer.",
+  /** That kept time set aside, because the bar no longer stands where the
+   *  person saw it: said while the field still holds it, with what changed.
+   *  The booking now stands elsewhere (`where`: its hours, with its day when
+   *  that changed too). */
+  typedNotSentMoved: (where: string): string =>
+    `The time you typed was not sent, because the booking has since moved to ${where}. Press Set to send it.`,
+  /** The bar now shows another of the event's bookings in this room. */
+  typedNotSentOther: (where: string): string =>
+    `The time you typed was not sent, because the ribbon now shows another booking of this event in this room: ${where}. Check it is the one you mean before you press Set.`,
+  /** The bar has gone: nothing of the event stands in this room. */
+  typedNotSentGone: "The time you typed was not sent.",
+  /** The bar is back where it stood at the press (it went, and came back). */
+  typedNotSent: "The time you typed was not sent. Press Set to send it.",
   /** What the client's side sees of everyone else's bookings in the room. */
   busySpan: "Booked",
   heldSpan: "Held",

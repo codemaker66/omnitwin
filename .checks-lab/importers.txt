@@ -39,6 +39,7 @@ src/components/editor/cockpit/__tests__/banned-verdicts.test.tsx
 src/components/editor/cockpit/__tests__/chrome-fold-css.test.ts
 src/components/editor/cockpit/__tests__/v1-copy-guard.test.tsx
 src/components/editor/cockpit/__tests__/when-ribbon-copy.test.ts
+src/components/editor/cockpit/__tests__/when-ribbon-drawing.test.ts
 src/components/editor/cockpit/__tests__/when-ribbon-entry.test.ts
 src/components/editor/cockpit/__tests__/when-ribbon-foot-style.test.ts
 src/components/editor/cockpit/__tests__/when-ribbon-model.test.ts

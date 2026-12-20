@@ -7,12 +7,13 @@
           "tests": "new.txt",
           "pkg": "web",
           "old": {
-            "commit": "b500e6783264e5d8c8be2b331acd854b01232bb7",
+            "commit": "e8c6dd0034667c223b6c082529c3b3bff99a0986",
             "paths": [
               "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
               "packages/web/src/components/editor/cockpit/when-ribbon-model.ts",
               "packages/web/src/components/editor/cockpit/when-ribbon-phases.ts",
               "packages/web/src/components/editor/cockpit/when-ribbon-copy.ts",
+              "packages/web/src/components/editor/cockpit/when-ribbon.css",
               "packages/web/src/api/diary.ts"
             ]
           },
@@ -23,44 +24,47 @@
           "tests": "changed.txt",
           "pkg": "web",
           "old": {
-            "commit": "b500e6783264e5d8c8be2b331acd854b01232bb7",
+            "commit": "e8c6dd0034667c223b6c082529c3b3bff99a0986",
             "paths": [
               "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
               "packages/web/src/components/editor/cockpit/when-ribbon-model.ts",
               "packages/web/src/components/editor/cockpit/when-ribbon-phases.ts",
               "packages/web/src/components/editor/cockpit/when-ribbon-copy.ts",
+              "packages/web/src/components/editor/cockpit/when-ribbon.css",
               "packages/web/src/api/diary.ts"
             ]
           },
           "expect": "fail"
         },
         {
-          "name": "new-cases-on-the-first-build",
+          "name": "new-cases-on-the-reviewed-build",
           "tests": "new.txt",
           "pkg": "web",
           "old": {
-            "commit": "7e767d292c3d8b3c765d6c19ffefdd332c3bf363",
+            "commit": "ea6538884992b0bd0c4c43c8674eeab97ea49ccd",
             "paths": [
               "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
               "packages/web/src/components/editor/cockpit/when-ribbon-model.ts",
               "packages/web/src/components/editor/cockpit/when-ribbon-phases.ts",
               "packages/web/src/components/editor/cockpit/when-ribbon-copy.ts",
+              "packages/web/src/components/editor/cockpit/when-ribbon.css",
               "packages/web/src/api/diary.ts"
             ]
           },
           "expect": "fail"
         },
         {
-          "name": "changed-cases-on-the-first-build",
+          "name": "changed-cases-on-the-reviewed-build",
           "tests": "changed.txt",
           "pkg": "web",
           "old": {
-            "commit": "7e767d292c3d8b3c765d6c19ffefdd332c3bf363",
+            "commit": "ea6538884992b0bd0c4c43c8674eeab97ea49ccd",
             "paths": [
               "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
               "packages/web/src/components/editor/cockpit/when-ribbon-model.ts",
               "packages/web/src/components/editor/cockpit/when-ribbon-phases.ts",
               "packages/web/src/components/editor/cockpit/when-ribbon-copy.ts",
+              "packages/web/src/components/editor/cockpit/when-ribbon.css",
               "packages/web/src/api/diary.ts"
             ]
           },
@@ -79,7 +83,7 @@
         {
           "name": "lint",
           "dir": "packages/web",
-          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/api/diary.ts src/components/editor/cockpit/WhenRibbon.tsx src/components/editor/cockpit/when-ribbon-copy.ts src/components/editor/cockpit/when-ribbon-model.ts src/components/editor/cockpit/when-ribbon-phases.ts src/components/editor/cockpit/__tests__/WhenRibbon.test.tsx src/components/editor/cockpit/__tests__/WhenRibbon.room-and-seen.test.tsx src/components/editor/cockpit/__tests__/when-ribbon-copy.test.ts src/components/editor/cockpit/__tests__/when-ribbon-model.test.ts src/components/editor/cockpit/__tests__/when-ribbon-requests.test.ts"
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/api/diary.ts src/components/editor/cockpit/WhenRibbon.tsx src/components/editor/cockpit/when-ribbon-copy.ts src/components/editor/cockpit/when-ribbon-model.ts src/components/editor/cockpit/when-ribbon-phases.ts src/components/editor/cockpit/__tests__/WhenRibbon.room-and-seen.test.tsx src/components/editor/cockpit/__tests__/when-ribbon-requests.test.ts src/components/editor/cockpit/__tests__/when-ribbon-model.test.ts src/components/editor/cockpit/__tests__/when-ribbon-copy.test.ts src/components/editor/cockpit/__tests__/when-ribbon-drawing.test.ts src/components/editor/cockpit/__tests__/WhenRibbon.test.tsx"
         }
       ],
       "faults": {
@@ -95,7 +99,12 @@
           "untold-state-guessed",
           "room-told-after-hours",
           "kept-other-room",
-          "phases-kept-when-gone"
+          "phases-kept-when-gone",
+          "move-room-assumed",
+          "not-in-this-room-unsaid",
+          "confirm-changed-untold",
+          "bridge-unbounded",
+          "kept-enter-any-place"
         ]
       }
     },
@@ -112,20 +121,21 @@
         "against": "faults.txt",
         "pkg": "web",
         "names": [
-          "move-room-assumed",
-          "not-in-this-room-unsaid",
-          "confirm-changed-untold",
-          "bridge-unbounded",
-          "kept-enter-any-place",
           "kept-enter-start-alone",
           "kept-enter-dropped-unsaid",
-          "kept-enter-sentence-alone",
           "kept-enter-before-the-move-is-told",
           "refusal-not-held",
           "refusal-read-but-bar-free",
           "undo-state-always-hold",
           "refusal-sentence-untied",
-          "confirm-it-there-stays-once-confirmed"
+          "confirm-it-there-stays-once-confirmed",
+          "other-booking-unsaid-after-a-refusal",
+          "other-booking-unsaid-after-an-untold-confirmation",
+          "moved-and-confirmed-told-as-moved",
+          "room-and-confirmed-told-as-room",
+          "confirmed-before-told-as-news",
+          "released-told-as-moved",
+          "another-event-told-as-moved"
         ]
       }
     },
@@ -153,18 +163,21 @@
         "against": "faults.txt",
         "pkg": "web",
         "names": [
-          "other-booking-unsaid-after-a-refusal",
-          "other-booking-unsaid-after-an-untold-confirmation",
-          "moved-and-confirmed-told-as-moved",
-          "room-and-confirmed-told-as-room",
-          "confirmed-before-told-as-news",
-          "released-told-as-moved",
-          "another-event-told-as-moved",
           "refusal-leaves-question-spoken",
           "note-takes-no-keys",
           "note-takes-the-pointers-focus",
           "note-not-waited-for",
-          "note-gives-arrows-away"
+          "note-gives-arrows-away",
+          "note-always-a-stop",
+          "note-stays-a-stop",
+          "left-room-sentence-dropped",
+          "left-room-sentence-kept-on-return",
+          "room-and-confirmed-loses-its-sentence",
+          "kept-enter-outlives-the-bar",
+          "keys-lost-when-the-bar-returns",
+          "not-active-as-refused",
+          "released-sentence-goes-with-the-bar",
+          "no-booking-now-unsaid"
         ]
       }
     },
@@ -182,13 +195,21 @@
         "against": "faults.txt",
         "pkg": "web",
         "names": [
-          "note-always-a-stop",
-          "note-stays-a-stop",
-          "left-room-sentence-dropped",
-          "left-room-sentence-kept-on-return",
-          "room-and-confirmed-loses-its-sentence",
-          "kept-enter-outlives-the-bar",
-          "keys-lost-when-the-bar-returns"
+          "old-sentence-back-with-the-bar",
+          "other-booking-sentence-untied",
+          "untold-other-booking-sentence-untied",
+          "typed-kept-unsaid",
+          "second-enter-not-waiting",
+          "typed-line-outlives-the-field",
+          "typed-other-booking-unsaid",
+          "typed-back-told-as-moved",
+          "typed-day-unsaid",
+          "typed-gone-unsaid",
+          "two-instructions-in-one-line",
+          "what-to-do-dropped",
+          "elsewhere-not-the-soonest",
+          "disabled-button-looks-live",
+          "typed-line-on-the-bars-line"
         ]
       }
     }
