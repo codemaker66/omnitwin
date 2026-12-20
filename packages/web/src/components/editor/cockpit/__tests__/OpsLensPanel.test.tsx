@@ -527,6 +527,19 @@ describe("OpsLensPanel: the event the planner was opened from", () => {
     expect(mocks.compileOpsHandoffPack).toHaveBeenCalledWith({ configId: CONFIG_ID, eventId: EVENT_ID });
   });
 
+  // Compile goes from "Loading event…" to free as the read fails: a person
+  // who cannot see the panel hears why, before they compile.
+  it("says that the event could not be read as a status, heard as Compile comes free", async () => {
+    signInHallkeeper();
+    const read = held();
+    renderPanel(`?eventId=${EVENT_ID}`);
+    read.fail(new ApiError(503, "Service unavailable", "UNAVAILABLE"));
+
+    const note = await screen.findByTestId("ops-event-unread");
+    expect(note.getAttribute("role")).toBe("status");
+    expect(screen.getByTestId("ops-compile")).toHaveProperty("disabled", false);
+  });
+
   it("compiles without the event only once that has been said, when the event cannot be read", async () => {
     signInStaff();
     mocks.getEventPhaseGraph.mockRejectedValue(new ApiError(503, "Service unavailable", "UNAVAILABLE"));

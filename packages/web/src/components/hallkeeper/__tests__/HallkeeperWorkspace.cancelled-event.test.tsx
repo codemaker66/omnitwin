@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryRouter } from "react-router-dom";
 import { EventDayOpsBoardSchema, EventPhaseGraphSchema, HallkeeperSheetV2Schema } from "@omnitwin/types";
@@ -94,8 +94,35 @@ describe("the sheet opened for an event since cancelled", () => {
     vi.mocked(getEventPhaseGraph).mockResolvedValue(graph("cancelled"));
     mount();
     expect(await screen.findByText("The requested event is no longer going ahead. The setup sheet remains available.")).toBeTruthy();
-    expect(screen.getByText("Not in the Diary yet")).toBeTruthy();
     expect(screen.queryByText("Planned start")).toBeNull();
+  });
+
+  // The room is the layout's own, as with no event named: its plan, its tasks
+  // and its running order read as they would there. Nothing is offered again,
+  // since reading the event again cannot make it go ahead.
+  it("keeps its room's context for an event no longer going ahead, with nothing to retry", async () => {
+    vi.mocked(getEventPhaseGraph).mockResolvedValue(graph("cancelled"));
+    mount();
+    await screen.findByText("The requested event is no longer going ahead. The setup sheet remains available.");
+    expect(screen.queryByRole("button", { name: "Retry context" })).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Room plan" }));
+    expect(screen.getByText("No room reference linked")).toBeTruthy();
+    expect(screen.queryByText("Room reference unavailable")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: /Prepare/ }));
+    expect(screen.getByText("No supplier tasks supplied in a verified handoff pack.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /Hosting/ }));
+    expect(screen.getByText("No room running order is linked to this sheet.")).toBeTruthy();
+  });
+
+  // The layout's only event, cancelled: no booking holds the room, so no
+  // hours. The time card says why, not that the event is still to come.
+  it("says where its time would be that the event is no longer going ahead, never that it is not in the Diary yet", async () => {
+    vi.mocked(getEventPhaseGraph).mockResolvedValue(graph("cancelled"));
+    mount();
+    expect(await screen.findByText("No longer going ahead")).toBeTruthy();
+    expect(screen.queryByText("Not in the Diary yet")).toBeNull();
   });
 
   it("still shows a live event's own start when no booking holds the room, as before", async () => {

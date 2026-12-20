@@ -374,4 +374,65 @@ describe("a signed-in guest whose plan did not reach their account", () => {
     await waitFor(() => { expect(useEditorStore.getState().isPublicPreview).toBe(false); });
     expect(configApi.claimConfig).toHaveBeenCalledTimes(2);
   });
+
+  it("says a refusal that comes after a failure was put away, and keeps that failure away", async () => {
+    await openWithFailedClaim(NO_CONNECTION);
+    fireEvent.click(within(await notice()).getByRole("button", { name: "Dismiss" }));
+
+    // The same failure, asked again by itself: still put away.
+    claimAnswers(NO_CONNECTION);
+    lineBack();
+    await waitFor(() => { expect(configApi.claimConfig).toHaveBeenCalledTimes(2); });
+    await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 0); }); });
+    expect(screen.queryByTestId("planner-claim-notice")).toBeNull();
+
+    // Asked again, the plan is now on another account: the person is told,
+    // since their plan will not reach their account.
+    claimAnswers(new ApiError(409, "Configuration is already claimed", "ALREADY_CLAIMED"));
+    configApi.getConfig.mockResolvedValueOnce(draft("draft-1", { isPublicPreview: false, userId: "someone-else" }));
+    lineBack();
+    await waitFor(() => { expect(configApi.claimConfig).toHaveBeenCalledTimes(3); });
+    expect(within(await notice()).getByRole("alert").textContent).toBe(OTHER_ACCOUNT);
+  });
+
+  it("keeps focus with the notice while Try again asks, and puts it on Try again when the claim fails again", async () => {
+    await openWithFailedClaim(NO_CONNECTION);
+    const shown = await notice();
+    let answer: (outcome: Error) => void = () => undefined;
+    configApi.claimConfig.mockImplementation(() => new Promise<Configuration>((_resolve, reject) => {
+      answer = (outcome) => { reject(outcome); };
+    }));
+    const tryAgain = within(shown).getByRole("button", { name: "Try again" });
+    act(() => { tryAgain.focus(); });
+    fireEvent.click(tryAgain);
+
+    // The button gives way to the working line; focus stays with the notice, not the page.
+    expect(within(shown).getByRole("status").textContent).toBe("Adding this layout to your account…");
+    expect(shown.contains(document.activeElement)).toBe(true);
+
+    await act(async () => { answer(NO_CONNECTION); await Promise.resolve(); });
+    const again = await within(shown).findByRole("button", { name: "Try again" });
+    await waitFor(() => { expect(document.activeElement).toBe(again); });
+  });
+
+  it.each([
+    ["the plan is added", "Try again"],
+    ["the notice is put away", "Dismiss"],
+  ] as const)("gives focus back to where the person was when the notice goes, once %s", async (_outcome, control) => {
+    await openWithFailedClaim(NO_CONNECTION);
+    const shown = await notice();
+    const before = document.createElement("button");
+    before.textContent = "Where the person was";
+    document.body.append(before);
+    try {
+      act(() => { before.focus(); });
+      const pressed = within(shown).getByRole("button", { name: control });
+      act(() => { pressed.focus(); });
+      fireEvent.click(pressed);
+      await waitFor(() => { expect(screen.queryByTestId("planner-claim-notice")).toBeNull(); });
+      expect(document.activeElement).toBe(before);
+    } finally {
+      before.remove();
+    }
+  });
 });

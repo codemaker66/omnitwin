@@ -136,12 +136,18 @@ describe("useHallkeeperContext", () => {
     expect(resolveEventLinkedLayouts).not.toHaveBeenCalled();
   });
 
-  it.each(["cancelled", "lost"] as const)("never shows an event that is %s as the sheet's planned event", async (status) => {
+  // Not an error: the sheet keeps its room, as with no event named, and says
+  // the event is no longer going ahead, with nothing to retry.
+  it.each(["cancelled", "lost"] as const)("never shows an event that is %s as the sheet's planned event, and keeps the layout's own room", async (status) => {
     vi.mocked(getEventPhaseGraph).mockResolvedValue({ ...graph(), event: { ...graph().event, status } });
     const { result } = renderHook(() => useHallkeeperContext(CONFIG_A, EVENT_ID));
-    await waitFor(() => { expect(result.current.status).toBe("error"); });
-    expect(result.current.context).toBeNull();
-    expect(result.current.error).toBe("The requested event is no longer going ahead. The setup sheet remains available.");
+    await waitFor(() => { expect(result.current.status).toBe("ready"); });
+    expect(result.current.error).toBeNull();
+    expect(result.current.context?.notGoingAhead).toBe(true);
+    expect(result.current.context?.room).toEqual({ id: NORTH_ID, name: "North Gallery", slug: "north-gallery" });
+    expect(result.current.context?.graph).toBeNull();
+    expect(result.current.context?.board).toBeNull();
+    expect(result.current.context?.layouts.map((layout) => layout.configurationId)).toEqual([CONFIG_A]);
   });
 
   it("rejects an arbitrary same-venue event when neither graph references nor handoff link the configuration", async () => {
