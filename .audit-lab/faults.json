@@ -1,796 +1,386 @@
 {
-  "limit-never-passes": {
-    "what": "a caller's limit is a thousand times longer: in practice a request waits for a connection without end again",
+  "sheet-opened-without-the-event": {
+    "what": "the planner's Sheet buttons open the sheet with the layout alone again",
     "edits": [
       {
-        "file": "packages/api/src/db/connection-wait.ts",
-        "from": "    if (callback === undefined) return connectPromised(limitMs, true, nobody);",
-        "to": "    if (callback === undefined) return connectPromised(limitMs * 1000, true, nobody);"
+        "file": "packages/web/src/components/editor/VerticalToolbox.tsx",
+        "from": "    window.open(`/hallkeeper/${configId}${eventQuery}`, \"_blank\");",
+        "to": "    window.open(`/hallkeeper/${configId}`, \"_blank\");"
+      }
+    ]
+  },
+  "planner-side-sheet-asks-for-the-event": {
+    "what": "a sheet read by the client's side asks for the venue's event record again",
+    "edits": [
+      {
+        "file": "packages/web/src/components/hallkeeper/useHallkeeperContext.ts",
+        "from": "  const requestedEventId = readsEvents ? eventId?.trim() ?? \"\" : \"\";",
+        "to": "  const requestedEventId = readsEvents || eventId !== null ? eventId?.trim() ?? \"\" : \"\";"
+      }
+    ]
+  },
+  "floor-sheet-drops-the-event": {
+    "what": "the floor's sheet stops asking for its event",
+    "edits": [
+      {
+        "file": "packages/web/src/components/hallkeeper/useHallkeeperContext.ts",
+        "from": "  const requestedEventId = readsEvents ? eventId?.trim() ?? \"\" : \"\";",
+        "to": "  const requestedEventId = readsEvents && eventId === \"never\" ? eventId.trim() : \"\";"
+      }
+    ]
+  },
+  "recorded-link-asked-again": {
+    "what": "the panel ignores a link the event already records and asks the events route again",
+    "edits": [
+      {
+        "file": "packages/web/src/components/editor/cockpit/OpsLensPanel.tsx",
+        "from": "  const binding: EventBinding = linkedAlready\n    ? BINDING_BOUND",
+        "to": "  const binding: EventBinding = linkedAlready && configId === \"never\"\n    ? BINDING_BOUND"
+      }
+    ]
+  },
+  "compile-while-the-event-is-read": {
+    "what": "Compile runs while the event is still being read",
+    "edits": [
+      {
+        "file": "packages/web/src/components/editor/cockpit/OpsLensPanel.tsx",
+        "from": "    if (compiling || configId === null || eventReading) return;",
+        "to": "    if (compiling || configId === null) return;"
       },
       {
-        "file": "packages/api/src/db/connection-wait.ts",
-        "from": "    wait(limitMs, true, callback, nobody);",
-        "to": "    wait(limitMs * 1000, true, callback, nobody);"
+        "file": "packages/web/src/components/editor/cockpit/OpsLensPanel.tsx",
+        "from": "              disabled={compiling || eventReading}",
+        "to": "              disabled={compiling}"
       }
     ]
   },
-  "each-wait-takes-a-fresh-limit": {
-    "what": "a request's waits each take a person's whole wait afresh instead of what its budget leaves, so a request that waits several times outlives its socket",
+  "unread-event-said-nowhere": {
+    "what": "a failed read of the event is said nowhere before Compile",
     "edits": [
       {
-        "file": "packages/api/src/db/connection-wait.ts",
-        "from": "    return wouldQueue() ? Math.min(own, budget.deadline - Date.now()) : own;",
-        "to": "    return own;"
+        "file": "packages/web/src/components/editor/cockpit/OpsLensPanel.tsx",
+        "from": "        {canCompile && linkedEvent.status === \"error\" && (",
+        "to": "        {canCompile && linkedEvent.status === \"error\" && configId === \"never\" && ("
       }
     ]
   },
-  "spent-budget-still-queues": {
-    "what": "a request whose time for waiting has run out still joins the pool's queue, and can be lent a connection",
+  "event-read-not-asked-again": {
+    "what": "Try again on the event's read asks nothing",
     "edits": [
       {
-        "file": "packages/api/src/db/connection-wait.ts",
-        "from": "    if (limitMs <= 0) {",
-        "to": "    if (limitMs <= 0 && limitMs > 0) {"
+        "file": "packages/web/src/hooks/use-linked-event.ts",
+        "from": "    : JSON.stringify([authorizationKey, requestedEventId, venueKey, attempt]);",
+        "to": "    : JSON.stringify([authorizationKey, requestedEventId, venueKey]);"
       }
     ]
   },
-  "late-connection-kept": {
-    "what": "the connection that comes for a refused caller is never given back, so the pool loses it",
+  "brief-words-hidden-when-reading-is-gone": {
+    "what": "the person's words are taken off the page when reading briefs is unavailable",
     "edits": [
       {
-        "file": "packages/api/src/db/connection-wait.ts",
-        "from": "          client.release();\n          settle();",
-        "to": "          settle();"
+        "file": "packages/web/src/components/event-architect/EventBriefReader.tsx",
+        "from": "          {description.length > 0 && (",
+        "to": "          {description.length < 0 && ("
       }
     ]
   },
-  "refused-caller-answered-again": {
-    "what": "the connection that comes for a refused caller is handed to it as well, so it is answered twice and its statement runs",
+  "failed-claim-kept-quiet": {
+    "what": "a claim that failed is said nowhere on the page",
     "edits": [
       {
-        "file": "packages/api/src/db/connection-wait.ts",
-        "from": "      if (client !== undefined) {\n        queueMicrotask(() => {\n          client.release();\n          settle();\n        });\n      }",
-        "to": "      callback(error, client, done);"
+        "file": "packages/web/src/hooks/use-planner-draft-claim.ts",
+        "from": "      trouble: { configId, userId, problem: claimProblemFor(error), inPassing: failedInPassing(error) },",
+        "to": "      trouble: null,"
       }
     ]
   },
-  "late-connection-released-twice": {
-    "what": "the connection that comes for a refused caller is given back twice",
+  "line-back-not-heard": {
+    "what": "a claim that failed in passing is not asked again when the connection comes back",
     "edits": [
       {
-        "file": "packages/api/src/db/connection-wait.ts",
-        "from": "          client.release();\n          settle();",
-        "to": "          client.release();\n          client.release();\n          settle();"
+        "file": "packages/web/src/hooks/use-planner-draft-claim.ts",
+        "from": "    window.addEventListener(\"online\", again);",
+        "to": ""
       }
     ]
   },
-  "episode-never-ends": {
-    "what": "the line that says requests are answered again is never written",
+  "page-shown-again-not-heard": {
+    "what": "a claim that failed in passing is not asked again when the page is shown again",
     "edits": [
       {
-        "file": "packages/api/src/db/connection-wait.ts",
-        "from": "    if (episode === null || !episode.quietPassed) return;",
-        "to": "    if (episode === null || episode.refused >= 0) return;"
+        "file": "packages/web/src/hooks/use-planner-draft-claim.ts",
+        "from": "    document.addEventListener(\"visibilitychange\", again);",
+        "to": ""
       }
     ]
   },
-  "episode-ends-only-when-a-caller-is-served": {
-    "what": "the episode ends only when a caller is handed a connection, so on a pool that goes quiet its last line waits for the next request",
+  "two-claims-at-once": {
+    "what": "a claim is asked again while one is on its way",
     "edits": [
       {
-        "file": "packages/api/src/db/connection-wait.ts",
-        "from": "    if (!episode.servedSince && pool.waitingCount > 0) return;",
-        "to": "    if (!episode.servedSince) return;"
+        "file": "packages/web/src/hooks/use-planner-draft-claim.ts",
+        "from": "  if (pending !== undefined) return pending;",
+        "to": "  if (pending !== undefined && configId === \"never\") return pending;"
+      },
+      {
+        "file": "packages/web/src/hooks/use-planner-draft-claim.ts",
+        "from": "  if (trouble === null || trying || !trouble.problem.retryable",
+        "to": "  if (trouble === null || !trouble.problem.retryable"
       }
     ]
   },
-  "episode-ends-without-a-quiet-time": {
-    "what": "the episode ends the moment the queue empties, so a pool hovering at capacity writes a pair of lines for each refusal",
+  "landed-claim-not-recognised": {
+    "what": "a claim whose answer was lost is never recognised as made",
     "edits": [
       {
-        "file": "packages/api/src/db/connection-wait.ts",
-        "from": "    if (episode === null || !episode.quietPassed) return;",
-        "to": "    if (episode === null) return;"
+        "file": "packages/web/src/lib/planner-claim.ts",
+        "from": "    if (!(error instanceof ApiError && error.code === \"ALREADY_CLAIMED\") || ownerId === null) throw error;",
+        "to": "    throw error;"
       }
     ]
   },
-  "health-refusals-counted-as-people": {
-    "what": "a health check's refusal opens and counts an episode, as a person's does",
+  "another-accounts-plan-taken-as-theirs": {
+    "what": "a plan another account claimed is taken as the person's own",
     "edits": [
       {
-        "file": "packages/api/src/db/connection-wait.ts",
-        "from": "      const refusal = refusalNow(limitMs);\n      if (counted) refused(refusal);",
-        "to": "      const refusal = refusalNow(limitMs);\n      refused(refusal);"
+        "file": "packages/web/src/lib/planner-claim.ts",
+        "from": "    if (owner !== ownerId) throw error;",
+        "to": "    if (owner === \"never\") throw error;"
       }
     ]
   },
-  "notice-waits-with-the-request": {
-    "what": "work beside a request waits for its connections as the person's request does, so a busy moment drops a notice instead of delaying it",
+  "refusal-asked-again": {
+    "what": "a refusal is asked again by itself as if it failed in passing",
     "edits": [
       {
-        "file": "packages/api/src/db/connection-wait.ts",
-        "from": "  const running = keptUntilClosed(unattended(before === undefined ? work : () => before.then(() => work(), () => work())));",
-        "to": "  const running = keptUntilClosed(before === undefined ? work() : before.then(() => work(), () => work()));"
+        "file": "packages/web/src/hooks/use-planner-draft-claim.ts",
+        "from": "  return error.status === 0 || error.status === 401 || error.status === 408 || error.status === 429 || error.status >= 500;",
+        "to": "  return error.status >= 0;"
       }
     ]
   },
-  "notice-holds-the-answer": {
-    "what": "the request waits for its notices however long they take, past its own time",
+  "claim-asked-for-a-signed-out-person": {
+    "what": "a failed claim is asked again after the person has signed out",
     "edits": [
       {
-        "file": "packages/api/src/db/connection-wait.ts",
-        "from": "  lastBeside.set(budget, running.then(() => undefined, () => undefined));\n  return new Promise<void>((resolve, reject) => {",
-        "to": "  lastBeside.set(budget, running.then(() => undefined, () => undefined));\n  if (budget.waitMs > 0) return running;\n  return new Promise<void>((resolve, reject) => {"
+        "file": "packages/web/src/hooks/use-planner-draft-claim.ts",
+        "from": "    if (trouble.configId !== configId || trouble.userId !== userId || !isAuthenticated || !isPublicPreview) clearTrouble();",
+        "to": "    if (trouble.configId !== configId || !isPublicPreview) clearTrouble();"
+      },
+      {
+        "file": "packages/web/src/hooks/use-planner-draft-claim.ts",
+        "from": "  if (!auth.isAuthenticated || (auth.user?.id ?? null) !== trouble.userId) return \"gone\";",
+        "to": ""
       }
     ]
   },
-  "email-waits-with-the-request": {
-    "what": "an e-mail sent from a request waits for its connection as the person's request does",
+  "claim-asked-for-another-layout": {
+    "what": "a failed claim stands, and is asked again, once another layout has been open",
     "edits": [
       {
-        "file": "packages/api/src/services/email.ts",
-        "from": "  void keptUntilClosed(unattended(() => new Promise<void>((resolve) => { setImmediate(resolve); })",
-        "to": "  void keptUntilClosed(((run: () => Promise<void>) => run())(() => new Promise<void>((resolve) => { setImmediate(resolve); })"
+        "file": "packages/web/src/hooks/use-planner-draft-claim.ts",
+        "from": "    if (trouble.configId !== configId || trouble.userId !== userId || !isAuthenticated || !isPublicPreview) clearTrouble();",
+        "to": "    if (trouble.userId !== userId || !isAuthenticated) clearTrouble();"
+      },
+      {
+        "file": "packages/web/src/hooks/use-planner-draft-claim.ts",
+        "from": "  if (editor.configId !== trouble.configId || !editor.isPublicPreview || trackedClaimSecret(trouble.configId) === null) return \"gone\";",
+        "to": "  if (!editor.isPublicPreview) return \"gone\";"
       }
     ]
   },
-  "push-waits-with-the-request": {
-    "what": "a push a request sets off waits for its connection as the person's request does",
+  "sheet-owner-refused": {
+    "what": "the API refuses a layout's owner its sheet",
     "edits": [
       {
-        "file": "packages/api/src/services/push-triggers.ts",
-        "from": "  return keptUntilClosed(unattended(() => replied(db, reply, deps)));",
-        "to": "  return keptUntilClosed(replied(db, reply, deps));"
+        "file": "packages/api/src/utils/query.ts",
+        "from": "  if (ownerId !== null && user.id === ownerId) return true;",
+        "to": ""
       }
     ]
   },
-  "push-record-refusal-written-as-failed": {
-    "what": "a delivered push whose record cannot be written is written down as failed instead",
+  "sales-reads-the-venues-sheets": {
+    "what": "the API serves a venue's sales member every sheet of the venue",
     "edits": [
       {
-        "file": "packages/api/src/services/push.ts",
-        "from": "      deps.logger?.warn({ event: \"push.record_failed\", subscriptionId: device.id, status: \"sent\", err: recordError }, \"push.record_failed\");",
-        "to": "      await db.update(pushSends).set({ status: \"failed\", statusCode: delivered.statusCode, lastError: \"record refused\" }).where(eq(pushSends.id, row.id));"
+        "file": "packages/api/src/utils/query.ts",
+        "from": "  return VENUE_FLOOR_ROLES.has(user.role) && user.venueId === venueId;",
+        "to": "  return (VENUE_FLOOR_ROLES.has(user.role) || user.role === \"sales\") && user.venueId === venueId;"
       }
     ]
   },
-  "push-claim-refusal-stops-the-loop": {
-    "what": "one device's claim that cannot be written stops the loop, so the venue's other devices are never told",
+  "compiler-takes-an-unlinked-layout": {
+    "what": "the compiler takes an event the layout is not linked to",
     "edits": [
       {
-        "file": "packages/api/src/services/push.ts",
-        "from": "      deps.logger?.warn({ event: \"push.claim_failed\", subscriptionId: device.id, err: error }, \"push.claim_failed\");\n      continue;",
+        "file": "packages/api/src/services/ops-compiler.ts",
+        "from": "  return graph.configurationLinks.some((link) =>\n    link.eventId === graph.event.id && link.configurationId === configId\n  );",
+        "to": "  return graph.configurationLinks.length >= 0;"
+      }
+    ]
+  },
+  "events-route-lets-a-hallkeeper-link": {
+    "what": "the events route lets a hallkeeper link a layout to an event",
+    "edits": [
+      {
+        "file": "packages/api/src/utils/query.ts",
+        "from": "const EVENT_WRITE_ROLES: ReadonlySet<string> = new Set([\"staff\", \"admin\", \"manager\"]);",
+        "to": "const EVENT_WRITE_ROLES: ReadonlySet<string> = new Set([\"staff\", \"admin\", \"manager\", \"hallkeeper\"]);"
+      }
+    ]
+  },
+  "sheet-offered-to-everyone": {
+    "what": "the planner offers its Sheet buttons to signed-in people the sheet refuses",
+    "edits": [
+      {
+        "file": "packages/web/src/components/editor/VerticalToolbox.tsx",
+        "from": "  return useAuthStore((state) => !state.isAuthenticated || state.user === null || hasRole(VENUE_ROOM_ROLES, state.user.role));",
+        "to": "  return useAuthStore((state) => state.isAuthenticated || !state.isAuthenticated);"
+      }
+    ]
+  },
+  "sheet-hidden-from-guests": {
+    "what": "the planner stops offering its Sheet buttons to a guest",
+    "edits": [
+      {
+        "file": "packages/web/src/components/editor/VerticalToolbox.tsx",
+        "from": "  return useAuthStore((state) => !state.isAuthenticated || state.user === null || hasRole(VENUE_ROOM_ROLES, state.user.role));",
+        "to": "  return useAuthStore((state) => state.user !== null && hasRole(VENUE_ROOM_ROLES, state.user.role));"
+      }
+    ]
+  },
+  "sheet-route-admits-the-client": {
+    "what": "the setup sheet's address admits the client",
+    "edits": [
+      {
+        "file": "packages/web/src/router.tsx",
+        "from": "      <ProtectedRoute allowedRoles={VENUE_ROOM_ROLES}>\n        <HallkeeperPage />",
+        "to": "      <ProtectedRoute allowedRoles={[...VENUE_ROOM_ROLES, \"client\"]}>\n        <HallkeeperPage />"
+      }
+    ]
+  },
+  "retry-goes-during-a-save": {
+    "what": "Try again claims while a save of the plan is in flight",
+    "edits": [
+      {
+        "file": "packages/web/src/hooks/use-planner-draft-claim.ts",
+        "from": "  return editor.isSaving ? \"wait\" : \"ask\";",
+        "to": "  return \"ask\";"
+      }
+    ]
+  },
+  "try-again-past-the-page-gate": {
+    "what": "Try again claims while the page's own claim would not",
+    "edits": [
+      {
+        "file": "packages/web/src/hooks/use-planner-draft-claim.ts",
+        "from": "  if (!usePlannerClaimTrouble.getState().gateOpen) return \"wait\";",
+        "to": ""
+      },
+      {
+        "file": "packages/web/src/hooks/use-planner-draft-claim.ts",
+        "from": "    if (waiting && openAtAddress && !isSaving) retryPlannerClaim(false);",
+        "to": "    if (waiting && !isSaving) retryPlannerClaim(false);"
+      }
+    ]
+  },
+  "waiting-claim-never-goes": {
+    "what": "a claim asked for while the page would not ask never goes",
+    "edits": [
+      {
+        "file": "packages/web/src/hooks/use-planner-draft-claim.ts",
+        "from": "    if (waiting && openAtAddress && !isSaving) retryPlannerClaim(false);",
+        "to": ""
+      }
+    ]
+  },
+  "owner-check-failure-taken-as-refusal": {
+    "what": "a check of whose plan it is that fails for want of a connection is taken as another account's plan",
+    "edits": [
+      {
+        "file": "packages/web/src/lib/planner-claim.ts",
+        "from": "      throw readError;",
         "to": "      throw error;"
       }
     ]
   },
-  "dietary-guard-hides-refusal": {
-    "what": "the remembered-note store turns a refused connection into a failed write, answered 500 and reported",
+  "other-account-offered-try-again": {
+    "what": "a plan another account holds is offered Try again",
     "edits": [
       {
-        "file": "packages/api/src/services/dietary-memory.ts",
-        "from": "    throw connectionWaitRefusalIn(error) ?? new DietaryMemoryWriteError(error);",
-        "to": "    throw new DietaryMemoryWriteError(error);"
+        "file": "packages/web/src/hooks/use-planner-draft-claim.ts",
+        "from": "    return { message: \"This layout is already on another account, so it can’t be added to yours.\", retryable: false };",
+        "to": "    return { message: \"This layout is already on another account, so it can’t be added to yours.\", retryable: true };"
       }
     ]
   },
-  "refusal-answered-as-a-server-error": {
-    "what": "the error handler no longer knows a refusal: the request is answered 500 Internal server error",
+  "claim-failure-not-announced": {
+    "what": "a failed claim is put on the page as a quiet status, not an alert",
     "edits": [
       {
-        "file": "packages/api/src/middleware/error-normalizer.ts",
-        "from": "    if (refusal !== null) {",
-        "to": "    if (refusal === undefined) {"
+        "file": "packages/web/src/components/editor/PlannerClaimNotice.tsx",
+        "from": "          <p role=\"alert\"",
+        "to": "          <p role=\"status\""
       }
     ]
   },
-  "lock-check-fails-open": {
-    "what": "a save's lock check fails open on a refusal, so the save waits for a connection a second time in the route",
+  "lost-link-pressed-again": {
+    "what": "a link taken away while the planner is open is pressed against the same refusal",
     "edits": [
       {
-        "file": "packages/api/src/middleware/require-editable-config.ts",
-        "from": "      if (connectionWaitRefusalIn(err) !== null) throw err;\n",
+        "file": "packages/web/src/components/editor/cockpit/OpsLensPanel.tsx",
+        "from": "          setSettledBinding(null);\n          linkedEvent.retry?.();",
         "to": ""
       }
     ]
   },
-  "health-checks-queue-each": {
-    "what": "every health check takes its own place in the pool's queue, however full it is",
+  "event-read-held-for-good": {
+    "what": "a read of the event that never answers holds Compile for good",
     "edits": [
       {
-        "file": "packages/api/src/db/client.ts",
-        "from": "    if (!saturated(pool)) return probeOnce(limited, read, () => undefined);",
-        "to": "    if (saturated(pool) || !saturated(pool)) return probeOnce(limited, read, () => undefined);"
+        "file": "packages/web/src/hooks/use-linked-event.ts",
+        "from": "    }, LINKED_EVENT_READ_WAIT_MS);",
+        "to": "    }, LINKED_EVENT_READ_WAIT_MS * 1000);"
       }
     ]
   },
-  "health-checks-queue-again-after-a-refusal": {
-    "what": "once a health check has been refused, the next one asked while the pool is still full takes another place in its queue",
+  "pack-note-goes-by-the-link": {
+    "what": "the note says a pack reaches the board by the event's link, not by the event the pack was compiled with",
     "edits": [
       {
-        "file": "packages/api/src/db/client.ts",
-        "from": "    if (queued && refusedAs !== null) return Promise.resolve(refusedAs);",
-        "to": "    if (queued && refusedAs !== null && !queued) return Promise.resolve(refusedAs);"
+        "file": "packages/web/src/components/editor/cockpit/OpsLensPanel.tsx",
+        "from": "  const shownBinding: EventBinding = pack !== null && compiledFor !== linkedEventId && binding.kind === \"bound\"",
+        "to": "  const shownBinding: EventBinding = pack !== null && compiledFor === \"never\" && binding.kind === \"bound\""
       }
     ]
   },
-  "health-waits-past-its-limit": {
-    "what": "a health check waits four times its limit for a connection",
+  "claim-notice-under-the-curtain": {
+    "what": "a failed claim is put on the page while the arrival's curtain still covers it",
     "edits": [
       {
-        "file": "packages/api/src/db/client.ts",
-        "from": "    lent = await limited.connectWithin(HEALTH_PROBE_MS, left);",
-        "to": "    lent = await limited.connectWithin(HEALTH_PROBE_MS * 4, left);"
+        "file": "packages/web/src/components/editor/PlannerClaimNotice.tsx",
+        "from": "  if (trouble === null || covered) return null;",
+        "to": "  if (trouble === null) return null;"
       }
     ]
   },
-  "health-statement-given-no-floor": {
-    "what": "a health check lent its connection at the end of its wait gives SELECT 1 no time, reports the database unreachable and closes a healthy connection",
+  "cancelled-event-shown-as-planned": {
+    "what": "the sheet shows an event that is no longer going ahead as its planned event",
     "edits": [
       {
-        "file": "packages/api/src/db/client.ts",
-        "from": "Math.max(HEALTH_STATEMENT_FLOOR_MS, HEALTH_PROBE_MS - (Date.now() - startedAt))",
-        "to": "Math.max(0, HEALTH_PROBE_MS - (Date.now() - startedAt))"
+        "file": "packages/web/src/components/hallkeeper/useHallkeeperContext.ts",
+        "from": "  if (graph.event.status === \"cancelled\" || graph.event.status === \"lost\") {",
+        "to": "  if (graph.event.name === \"never\") {"
       }
     ]
   },
-  "health-select-kept-open": {
-    "what": "a health check whose SELECT 1 did not answer gives its connection back to be lent again instead of closing it",
+  "cancelled-event-served": {
+    "what": "the sheet's API reads a cancelled event as one the layout serves, in its times and its ticks",
     "edits": [
       {
-        "file": "packages/api/src/db/client.ts",
-        "from": "    client.release(new Error(\"The health check's statement did not answer in time\"));",
-        "to": "    client.release();"
-      }
-    ]
-  },
-  "spent-budget-refused-with-room": {
-    "what": "a request whose time for waiting has run out is refused at once even with an idle connection or room to make one",
-    "edits": [
-      {
-        "file": "packages/api/src/db/connection-wait.ts",
-        "from": "    return wouldQueue() ? Math.min(own, budget.deadline - Date.now()) : own;",
-        "to": "    return Math.min(own, budget.deadline - Date.now());"
-      }
-    ]
-  },
-  "budget-begins-before-the-body": {
-    "what": "a request's budget begins when it arrives, so a body slow to arrive spends it, and its waits in a full pool are refused at once",
-    "edits": [
-      {
-        "file": "packages/api/src/middleware/connection-budget.ts",
-        "from": "  server.addHook(\"preValidation\", (_request, reply, done) => {\n    const answer = new WeakRef(reply);\n    withinConnectionBudget({ deadline: Date.now() + budgetMs, waitMs, answered: () => answer.deref()?.sent ?? true }, done);\n  });",
-        "to": "  const arrived = new WeakMap<object, number>();\n  server.addHook(\"onRequest\", (request, _reply, done) => {\n    arrived.set(request, Date.now());\n    done();\n  });\n  server.addHook(\"preValidation\", (request, reply, done) => {\n    const answer = new WeakRef(reply);\n    withinConnectionBudget({ deadline: (arrived.get(request) ?? Date.now()) + budgetMs, waitMs, answered: () => answer.deref()?.sent ?? true }, done);\n  });"
-      }
-    ]
-  },
-  "work-beside-out-of-order": {
-    "what": "a request's second piece of work beside it does not wait for the first, so after its deadline a change can be announced before its deal moves",
-    "edits": [
-      {
-        "file": "packages/api/src/db/connection-wait.ts",
-        "from": "  const before = lastBeside.get(budget);",
-        "to": "  const before: Promise<void> | undefined = undefined;"
-      }
-    ]
-  },
-  "pool-ends-before-work-beside": {
-    "what": "a closing pool ends at once, so work beside a request still waiting for a connection is dropped at a deploy",
-    "edits": [
-      {
-        "file": "packages/api/src/db/client.ts",
-        "from": "      closing ??= workBesideSettled(WORK_BESIDE_CLOSE_MS).then(() => pool.end());",
-        "to": "      closing ??= pool.end();"
-      }
-    ]
-  },
-  "spent-refusal-logged-as-a-wait": {
-    "what": "callers refused at once are logged as if they had waited 0 ms for a connection",
-    "edits": [
-      {
-        "file": "packages/api/src/db/connection-wait.ts",
-        "from": "${event.limitMs === 0 ? \"their requests' time for waiting had run out\" : `no connection within ${String(event.limitMs)} ms`}",
-        "to": "no connection within ${String(event.limitMs)} ms"
-      }
-    ]
-  },
-  "health-answer-at-once-always-pool-full": {
-    "what": "a health check asked again while a refused check's place is still queued always says every connection is in use, even when the database does not answer",
-    "edits": [
-      {
-        "file": "packages/api/src/db/client.ts",
-        "from": "    if (queued && refusedAs !== null) return Promise.resolve(refusedAs);",
-        "to": "    if (queued && refusedAs !== null) return Promise.resolve<ProbeOutcome<T>>({ status: \"pool-full\" });"
-      }
-    ]
-  },
-  "review-notices-wait-with-the-request": {
-    "what": "a review move's notices run inside the person's request: refused while the pool is full, the approval's emails never go",
-    "edits": [
-      {
-        "file": "packages/api/src/routes/configuration-reviews.ts",
-        "from": "  return besideTheRequest(async () => {",
-        "to": "  return (async (work: () => Promise<void>): Promise<void> => { await work(); })(async () => {"
-      }
-    ]
-  },
-  "enquiry-decision-email-waits-with-the-request": {
-    "what": "an enquiry decision's email to the guest runs inside the person's request: refused while the pool is full, it never goes",
-    "edits": [
-      {
-        "file": "packages/api/src/routes/enquiries.ts",
-        "from": "      await besideTheRequest(async () => {\n        try {\n          const recipientEmail",
-        "to": "      await (async (work: () => Promise<void>): Promise<void> => { await work(); })(async () => {\n        try {\n          const recipientEmail"
-      }
-    ]
-  },
-  "event-change-note-waits-with-the-request": {
-    "what": "an event phase's change note runs inside the person's request",
-    "edits": [
-      {
-        "file": "packages/api/src/routes/events.ts",
-        "from": "      await besideTheRequest(async () => {\n        try {\n          const actorRole",
-        "to": "      await (async (work: () => Promise<void>): Promise<void> => { await work(); })(async () => {\n        try {\n          const actorRole"
-      }
-    ]
-  },
-  "enquiry-notices-wait-with-the-request": {
-    "what": "a stored enquiry's notice and emails run inside the guest's request",
-    "edits": [
-      {
-        "file": "packages/api/src/routes/public-enquiries.ts",
-        "from": "    await besideTheRequest(async () => {",
-        "to": "    await (async (work: () => Promise<void>): Promise<void> => { await work(); })(async () => {"
-      }
-    ]
-  },
-  "stripe-notice-waits-with-the-request": {
-    "what": "a deposit payment's notice runs inside Stripe's request",
-    "edits": [
-      {
-        "file": "packages/api/src/routes/stripe-webhook.ts",
-        "from": "    await besideTheRequest(() => announce(db, outcome, request.log));",
-        "to": "    await announce(db, outcome, request.log);"
-      }
-    ]
-  },
-  "deposit-notice-waits-with-the-request": {
-    "what": "a deposit mismatch's notice runs inside the client's request",
-    "edits": [
-      {
-        "file": "packages/api/src/routes/deposits.ts",
-        "from": "      await besideTheRequest(async () => {",
-        "to": "      await (async (work: () => Promise<void>): Promise<void> => { await work(); })(async () => {"
-      }
-    ]
-  },
-  "contract-notice-waits-with-the-request": {
-    "what": "a contract signature's notice runs inside the signer's request",
-    "edits": [
-      {
-        "file": "packages/api/src/routes/contracts.ts",
-        "from": "    await besideTheRequest(async () => {",
-        "to": "    await (async (work: () => Promise<void>): Promise<void> => { await work(); })(async () => {"
-      }
-    ]
-  },
-  "deal-move-waits-with-the-request": {
-    "what": "a proposal's deal move runs inside the person's request",
-    "edits": [
-      {
-        "file": "packages/api/src/routes/proposals.ts",
-        "from": "  await besideTheRequest(async () => {\n    try {\n      // A send names the version sent;",
-        "to": "  await (async (work: () => Promise<void>): Promise<void> => { await work(); })(async () => {\n    try {\n      // A send names the version sent;"
-      }
-    ]
-  },
-  "proposal-announcement-waits-with-the-request": {
-    "what": "a proposal change's announcement runs inside the person's request",
-    "edits": [
-      {
-        "file": "packages/api/src/routes/proposals.ts",
-        "from": "  await besideTheRequest(async () => {\n    try {\n      await db.transaction(async (tx) => {",
-        "to": "  await (async (work: () => Promise<void>): Promise<void> => { await work(); })(async () => {\n    try {\n      await db.transaction(async (tx) => {"
-      }
-    ]
-  },
-  "supplier-notice-waits-with-the-request": {
-    "what": "a supplier reply's notice runs inside the supplier's request",
-    "edits": [
-      {
-        "file": "packages/api/src/routes/supplier-coordination.ts",
-        "from": "    await besideTheRequest(async () => {",
-        "to": "    await (async (work: () => Promise<void>): Promise<void> => { await work(); })(async () => {"
-      }
-    ]
-  },
-  "ai-usage-record-waits-with-the-request": {
-    "what": "an AI call's usage record runs inside the person's request",
-    "edits": [
-      {
-        "file": "packages/api/src/services/ai-usage.ts",
-        "from": "        await besideTheRequest(async () => {",
-        "to": "        await (async (work: () => Promise<void>): Promise<void> => { await work(); })(async () => {"
-      }
-    ]
-  },
-  "decision-refusal-answered-as-a-failed-change": {
-    "what": "a prepared decision refused a connection is answered 500 as a change that failed, with an error line per request",
-    "edits": [
-      {
-        "file": "packages/api/src/routes/decisions.ts",
-        "from": "      if (connectionWaitRefusalIn(err) !== null) throw err;\n",
-        "to": ""
-      }
-    ]
-  },
-  "invitation-inviter-read-after-its-commit": {
-    "what": "a team invitation reads its inviter's name after the invitation is written: refused while the pool is full, the administrator is told 503 for an invitation that stands, and its e-mail never goes",
-    "edits": [
-      {
-        "file": "packages/api/src/routes/venue-team.ts",
-        "from": "    // The name people know the administrator by, as the list shows it. Read\n    // before the invitation is written (nothing below changes their own row):\n    // read after it, a read refused for want of a database connection answered\n    // 503 for an invitation that stood, and its email never went.\n    const [actor] = await db.select({ name: users.name, displayName: users.displayName }).from(users)\n      .where(eq(users.id, actorId)).limit(1);\n    const inviterName = actor?.displayName ?? actor?.name ?? request.user.name;\n    try {\n",
-        "to": "    try {\n"
-      },
-      {
-        "file": "packages/api/src/routes/venue-team.ts",
-        "from": "      const emailDelivery = await deliverInvitation(db, request.log, venue, invitation, inviterName);",
-        "to": "      const [actor] = await db.select({ name: users.name, displayName: users.displayName }).from(users)\n        .where(eq(users.id, actorId)).limit(1);\n      const inviterName = actor?.displayName ?? actor?.name ?? request.user.name;\n      const emailDelivery = await deliverInvitation(db, request.log, venue, invitation, inviterName);"
-      }
-    ]
-  },
-  "submit-notice-read-in-front": {
-    "what": "a submission's read of who is emailed runs in front of its notices, in the person's request: refused while the pool is full, the submission that stands is answered 503",
-    "edits": [
-      {
-        "file": "packages/api/src/routes/configuration-reviews.ts",
-        "from": "    await noticesAfterMove(request.log, \"submit\", config.id, async () => {\n      const ctx = await loadReviewEmailContext(db, config, request.user);\n",
-        "to": "    const ctx = await loadReviewEmailContext(db, config, request.user);\n    await noticesAfterMove(request.log, \"submit\", config.id, async () => {\n"
-      }
-    ]
-  },
-  "reject-notice-read-in-front": {
-    "what": "a rejection's read of who is emailed runs in front of its notices, in the person's request",
-    "edits": [
-      {
-        "file": "packages/api/src/routes/configuration-reviews.ts",
-        "from": "    await noticesAfterMove(request.log, \"reject\", config.id, async () => {\n      const ctx = await loadReviewEmailContext(db, config, request.user);\n",
-        "to": "    const ctx = await loadReviewEmailContext(db, config, request.user);\n    await noticesAfterMove(request.log, \"reject\", config.id, async () => {\n"
-      }
-    ]
-  },
-  "request-changes-notice-read-in-front": {
-    "what": "a request for changes reads the version it names in front of its notices, in the person's request",
-    "edits": [
-      {
-        "file": "packages/api/src/routes/configuration-reviews.ts",
-        "from": "    await noticesAfterMove(request.log, \"request-changes\", config.id, async () => {\n      const ctx = await loadReviewEmailContext(db, config, request.user);\n      const latest = await getLatestSnapshot(db, config.id);\n",
-        "to": "    const latest = await getLatestSnapshot(db, config.id);\n    await noticesAfterMove(request.log, \"request-changes\", config.id, async () => {\n      const ctx = await loadReviewEmailContext(db, config, request.user);\n"
-      }
-    ]
-  },
-  "enquiry-decision-venue-read-in-front": {
-    "what": "an enquiry decision reads its venue's name in front of its email, in the person's request",
-    "edits": [
-      {
-        "file": "packages/api/src/routes/enquiries.ts",
-        "from": "          const [venue] = await db.select({ name: venues.name }).from(venues).where(eq(venues.id, enquiry.venueId)).limit(1);\n",
-        "to": ""
-      },
-      {
-        "file": "packages/api/src/routes/enquiries.ts",
-        "from": "      await besideTheRequest(async () => {\n        try {\n          const recipientEmail",
-        "to": "      const [venue] = await db.select({ name: venues.name }).from(venues).where(eq(venues.id, enquiry.venueId)).limit(1);\n      await besideTheRequest(async () => {\n        try {\n          const recipientEmail"
-      }
-    ]
-  },
-  "request-step-room-read-after-its-commit": {
-    "what": "a step on a request reads its room's name after its commit: refused while the pool is full, the step that stands is answered 503, and the screen's retry is told somebody else moved it",
-    "edits": [
-      {
-        "file": "packages/api/src/services/requests.ts",
-        "from": "serializeRequest(updated.row, updated.roomName)",
-        "to": "serializeRequest(updated.row, await roomNameFor(db, updated.row.roomId))"
-      }
-    ]
-  },
-  "event-graph-read-after-its-commit": {
-    "what": "a new event's answer is read after its commit: refused while the pool is full, the event that stands is answered 503",
-    "edits": [
-      {
-        "file": "packages/api/src/routes/events.ts",
-        "from": "      return buildPhaseGraph(tx, eventRow);\n    });\n",
-        "to": "      return eventRow;\n    });\n"
-      },
-      {
-        "file": "packages/api/src/routes/events.ts",
-        "from": "    return reply.status(201).send({ data: created });",
-        "to": "    return reply.status(201).send({ data: await buildPhaseGraph(db, created) });"
-      }
-    ]
-  },
-  "revenue-bundle-read-after-its-commit": {
-    "what": "a new revenue scenario's answer is read after its commit: refused while the pool is full, the scenario that stands is answered 503",
-    "edits": [
-      {
-        "file": "packages/api/src/routes/revenue-analytics.ts",
-        "from": "      return loadRevenueScenarioBundle(tx, scenario);\n    });\n",
-        "to": "      return scenario;\n    });\n"
-      },
-      {
-        "file": "packages/api/src/routes/revenue-analytics.ts",
-        "from": "    return reply.status(201).send({ data: created });",
-        "to": "    return reply.status(201).send({ data: await loadRevenueScenarioBundle(db, created) });"
-      }
-    ]
-  },
-  "photo-read-after-its-commit": {
-    "what": "a new reference photo's answer is read after its commit: refused while the pool is full, the photo that stands is answered 503",
-    "edits": [
-      {
-        "file": "packages/api/src/routes/reference-photos.ts",
-        "from": "    const [linked] = await db.transaction(async (tx) => {",
-        "to": "    const [inserted] = await db.transaction(async (tx) => {"
-      },
-      {
-        "file": "packages/api/src/routes/reference-photos.ts",
-        "from": "      return photo === undefined ? [] : photosAsRead(tx, params.data.loadoutId, photo.id);\n    });\n",
-        "to": "      return photo === undefined ? [] : [photo];\n    });\n    const [linked] = inserted === undefined ? [] : await photosAsRead(db, params.data.loadoutId, inserted.id);\n"
-      }
-    ]
-  },
-  "photo-order-read-after-its-commit": {
-    "what": "a new order of reference photos is read after its commit: refused while the pool is full, the order that stands is answered 503",
-    "edits": [
-      {
-        "file": "packages/api/src/routes/reference-photos.ts",
-        "from": "    const photos = await db.transaction(async (tx) => {",
-        "to": "    await db.transaction(async (tx) => {"
-      },
-      {
-        "file": "packages/api/src/routes/reference-photos.ts",
-        "from": "      // The loadout's photos in their new order.\n      return photosAsRead(tx, params.data.loadoutId);\n    });\n",
-        "to": "    });\n    const photos = await photosAsRead(db, params.data.loadoutId);\n"
-      }
-    ]
-  },
-  "decision-history-error-replaces-the-step-error": {
-    "what": "a failed decision step's history write, refused too, takes the place of the step's own error, which is then never answered or logged",
-    "edits": [
-      {
-        "file": "packages/api/src/services/decisions.ts",
-        "from": "      } catch (historyError) {\n        if (connectionWaitRefusalIn(historyError) === null) {\n          captureBackgroundError(historyError, { \"decision.event\": \"decision.history_write_failed\", \"decision.id\": decisionId });\n        }\n      }\n",
-        "to": "      } finally {\n        // The history's failure is not caught.\n      }\n"
-      }
-    ]
-  },
-  "ai-draft-refusal-answered-as-a-failed-draft": {
-    "what": "an AI draft refused a connection is answered 502 \"AI draft generation failed\", with an error line per request",
-    "edits": [
-      {
-        "file": "packages/api/src/routes/ai-assistant.ts",
-        "from": "      if (connectionWaitRefusalIn(err) !== null) throw err;\n      request.log.error({ err }, \"AI draft generation failed\");",
-        "to": "      request.log.error({ err }, \"AI draft generation failed\");"
-      }
-    ]
-  },
-  "foundry-mapper-refusal-answered-500": {
-    "what": "a Foundry admin route refused a connection is answered 500 through its error mapper",
-    "edits": [
-      {
-        "file": "packages/api/src/routes/reconstruction-foundry.ts",
-        "from": "): FastifyReply {\n  if (connectionWaitRefusalIn(error) !== null) throw error;\n",
-        "to": "): FastifyReply {\n"
-      }
-    ]
-  },
-  "preview-refusal-answered-502": {
-    "what": "a runtime package preview refused a connection is answered 502, with a warning per request",
-    "edits": [
-      {
-        "file": "packages/api/src/routes/runtime-package-previews.ts",
-        "from": "        if (connectionWaitRefusalIn(error) !== null) throw error;\n        request.log.warn({ err: error }, \"exact runtime package preview metadata failed\");",
-        "to": "        request.log.warn({ err: error }, \"exact runtime package preview metadata failed\");"
-      }
-    ]
-  },
-  "catch-names-the-refusal-but-answers-500": {
-    "what": "a catch that names a refused connection, logs it and answers 500 instead of passing it on",
-    "edits": [
-      {
-        "file": "packages/api/src/routes/reconstruction-foundry.ts",
-        "from": "      if (connectionWaitRefusalIn(error) !== null) throw error;\n      request.log.error({ err: error }, \"active reconstruction release lookup failed\");",
-        "to": "      if (connectionWaitRefusalIn(error) !== null) request.log.error({ err: error }, \"active reconstruction release refused a connection\");\n      request.log.error({ err: error }, \"active reconstruction release lookup failed\");"
-      }
-    ]
-  },
-  "catch-answers-5xx-unnamed-then-throws": {
-    "what": "a catch that answers an error it does not name 503, and only then rethrows the rest",
-    "edits": [
-      {
-        "file": "packages/api/src/routes/assets.ts",
-        "from": "        if (error instanceof RuntimePackageRevisionAdmissionError) {",
-        "to": "        if (error !== undefined) {"
-      }
-    ]
-  },
-  "lock-status-refusal-answered-as-lock-unavailable": {
-    "what": "a configuration's lock-status read refused a connection is answered 503 CONFIG_LOCK_UNAVAILABLE in its own words",
-    "edits": [
-      {
-        "file": "packages/api/src/middleware/require-editable-config.ts",
-        "from": "    if (connectionWaitRefusalIn(err) !== null) throw err;\n    return {\n      ok: false,\n      status: 503,",
-        "to": "    return {\n      ok: false,\n      status: 503,"
-      }
-    ]
-  },
-  "decision-history-failure-unreported": {
-    "what": "a failed decision step's history write that fails for another reason is reported nowhere",
-    "edits": [
-      {
-        "file": "packages/api/src/services/decisions.ts",
-        "from": "          captureBackgroundError(historyError, { \"decision.event\": \"decision.history_write_failed\", \"decision.id\": decisionId });\n",
-        "to": ""
-      }
-    ]
-  },
-  "decision-history-refusal-reported": {
-    "what": "a failed decision step's history write refused a connection is reported as a failure, once a request",
-    "edits": [
-      {
-        "file": "packages/api/src/services/decisions.ts",
-        "from": "        if (connectionWaitRefusalIn(historyError) === null) {",
-        "to": "        if (historyError !== undefined) {"
-      }
-    ]
-  },
-  "message-thread-read-after-its-commit": {
-    "what": "a message's thread is read after its commit: refused while the pool is full, the message that stands is answered 503 and, its retry being a replay, never announced",
-    "edits": [
-      {
-        "file": "packages/api/src/services/conversations.ts",
-        "from": "    const after = await loadThread(tx, threadId);\n",
-        "to": ""
-      },
-      {
-        "file": "packages/api/src/services/conversations.ts",
-        "from": "    return { ...appended, after, receipts };\n",
-        "to": "    return { ...appended, receipts };\n"
-      },
-      {
-        "file": "packages/api/src/services/conversations.ts",
-        "from": "  return {\n    ok: true,\n    replay: sent.replay,\n    thread: serializeThread(sent.after ?? thread),",
-        "to": "  const after = await loadThread(db, threadId);\n  return {\n    ok: true,\n    replay: sent.replay,\n    thread: serializeThread(after ?? thread),"
-      }
-    ]
-  },
-  "staff-member-read-after-its-commit": {
-    "what": "a person added to the rota is read back after the insert commits: refused while the pool is full, the person who stands is answered 503 and added twice on the retry",
-    "edits": [
-      {
-        "file": "packages/api/src/services/rota.ts",
-        "from": "    return await db.transaction(async (tx): Promise<StaffOutcome> => {\n    // The answer is read on the write's own connection before it commits. Read\n    // after, it could be refused in a full pool: the write stood, the person was\n    // told 503, and their retry added the person a second time.\n    const [created] = await tx.insert(staffMembers)",
-        "to": "    const [created] = await db.insert(staffMembers)"
-      },
-      {
-        "file": "packages/api/src/services/rota.ts",
-        "from": "    const row = await loadStaffMember(tx, venueId, created.id);\n",
-        "to": "    const row = await loadStaffMember(db, venueId, created.id);\n"
-      },
-      {
-        "file": "packages/api/src/services/rota.ts",
-        "from": "    return { kind: \"saved\", record: serializeRecord(row) };\n    });\n  } catch (error) {\n    if (!isUniqueViolation(error) || body.userId === null) throw error;",
-        "to": "    return { kind: \"saved\", record: serializeRecord(row) };\n  } catch (error) {\n    if (!isUniqueViolation(error) || body.userId === null) throw error;"
-      }
-    ]
-  },
-  "shift-change-read-after-its-commit": {
-    "what": "a rota shift's change is read back after it commits: refused while the pool is full, the change that stands is answered 503 and its retry told \"stale\"",
-    "edits": [
-      {
-        "file": "packages/api/src/services/rota.ts",
-        "from": "  // The change is a step (a savepoint) inside a transaction whose answer is\n  // read before it commits. Read after, it could be refused in a full pool:\n  // the change stood, the manager was told 503, and their retry was answered\n  // \"stale\", as if someone else had changed the shift.\n  return db.transaction(async (conn): Promise<ChangeShiftOutcome> => {\n  const updated = await conn.transaction(",
-        "to": "  const updated = await db.transaction("
-      },
-      {
-        "file": "packages/api/src/services/rota.ts",
-        "from": "  const after = await loadShift(conn, venueId, shiftId);\n  if (after === null) return { kind: \"not_found\" };\n  if (updated === null) {\n    if (after.shift.status === \"cancelled\") return { kind: \"cancelled\", shift: serializeShift(after, []) };\n    return { kind: \"stale\", shift: await shiftForManager(conn, venueId, timeZone, after) };\n  }\n  return { kind: \"changed\", shift: await shiftForManager(conn, venueId, timeZone, after) };\n  });\n",
-        "to": "  const after = await loadShift(db, venueId, shiftId);\n  if (after === null) return { kind: \"not_found\" };\n  if (updated === null) {\n    if (after.shift.status === \"cancelled\") return { kind: \"cancelled\", shift: serializeShift(after, []) };\n    return { kind: \"stale\", shift: await shiftForManager(db, venueId, timeZone, after) };\n  }\n  return { kind: \"changed\", shift: await shiftForManager(db, venueId, timeZone, after) };\n"
-      }
-    ]
-  },
-  "review-notice-failure-unlogged": {
-    "what": "a review move's notice that fails is swallowed, logged nowhere",
-    "edits": [
-      {
-        "file": "packages/api/src/routes/configuration-reviews.ts",
-        "from": "    } catch (err) {\n      reportFailureAfterWrite(logger, err, {\n        event: \"review.notice_failed\",",
-        "to": "    } catch (err) {\n      if (err === logger) reportFailureAfterWrite(logger, err, {\n        event: \"review.notice_failed\","
-      }
-    ]
-  },
-  "close-waits-on-a-snapshot": {
-    "what": "a closing pool waits only for the work in hand when it began: work that starts while it waits is cut off",
-    "edits": [
-      {
-        "file": "packages/api/src/db/connection-wait.ts",
-        "from": "export async function workBesideSettled(withinMs: number): Promise<void> {\n  const until = Date.now() + withinMs;\n  while (workBeside.size > 0) {\n    const left = until - Date.now();\n    if (left <= 0) return;\n    let timer: NodeJS.Timeout | undefined;\n    const timedOut = await Promise.race([\n      Promise.allSettled([...workBeside]).then(() => false),\n      new Promise<boolean>((resolve) => { timer = setTimeout(() => { resolve(true); }, left); }),\n    ]);\n    clearTimeout(timer);\n    if (timedOut) return;\n  }\n}\n",
-        "to": "export async function workBesideSettled(withinMs: number): Promise<void> {\n  if (workBeside.size === 0) return;\n  let timer: NodeJS.Timeout | undefined;\n  await Promise.race([\n    Promise.allSettled([...workBeside]),\n    new Promise<void>((resolve) => { timer = setTimeout(resolve, withinMs); }),\n  ]);\n  clearTimeout(timer);\n}\n"
-      }
-    ]
-  },
-  "email-registers-late": {
-    "what": "an e-mail is counted as work in hand only on its next tick: a pool closing in between does not wait for it",
-    "edits": [
-      {
-        "file": "packages/api/src/services/email.ts",
-        "from": "  void keptUntilClosed(unattended(() => new Promise<void>((resolve) => { setImmediate(resolve); })\n    .then(() => sendEmail(payload, options)).catch((err: unknown) => {",
-        "to": "  unattended(() => setImmediate(() => {\n    void keptUntilClosed(sendEmail(payload, options).catch((err: unknown) => {"
-      },
-      {
-        "file": "packages/api/src/services/email.ts",
-        "from": "        // Nothing left to log with.\n      }\n    })));\n}",
-        "to": "        // Nothing left to log with.\n      }\n    }));\n  }));\n}"
-      }
-    ]
-  },
-  "command-record-failure-loses-the-announcement": {
-    "what": "a socket command whose own record is refused after its change commits throws before it is announced: the change stands, the device is told it failed, and its retry is a replay never announced",
-    "edits": [
-      {
-        "file": "packages/api/src/services/conversation-commands.ts",
-        "from": "  } catch (error) {\n    written = \"unrecorded\";\n",
-        "to": "  } catch (error) {\n    if (error !== undefined) throw error;\n    written = \"unrecorded\";\n"
-      }
-    ]
-  },
-  "phase-move-notes-wait-with-the-request": {
-    "what": "a marker move's change-feed rows are written inside the person's request: refused while the pool is full, the floor is never told of the move",
-    "edits": [
-      {
-        "file": "packages/api/src/routes/events.ts",
-        "from": "    await besideTheRequest(async () => {\n      const actorRole = toEventPlanAudienceRole(request.user.role);\n      for (",
-        "to": "    await (async (work: () => Promise<void>): Promise<void> => { await work(); })(async () => {\n      const actorRole = toEventPlanAudienceRole(request.user.role);\n      for ("
-      }
-    ]
-  },
-  "watch-read-after-its-commit": {
-    "what": "the competitor watch is read after a change to it commits: refused while the pool is full, a price that stands is answered 503 and recorded twice on the retry",
-    "edits": [
-      {
-        "file": "packages/api/src/routes/competitor-watch.ts",
-        "from": "    const { made, watch } = await db.transaction(",
-        "to": "    const { made } = await db.transaction("
-      },
-      {
-        "file": "packages/api/src/routes/competitor-watch.ts",
-        "from": "      return { made: result, watch: result.ok ? await loadCompetitorWatch(tx, venueId, clock()) : null };\n    });\n",
-        "to": "      return { made: result };\n    });\n    const watch = made.ok ? await loadCompetitorWatch(db, venueId, clock()) : null;\n"
-      }
-    ]
-  },
-  "template-read-after-its-commit": {
-    "what": "a new proposal template is read back after its insert commits: refused while the pool is full, the template that stands is answered 503 and its retry refused as a name already taken",
-    "edits": [
-      {
-        "file": "packages/api/src/routes/proposal-templates.ts",
-        "from": "      return liveTemplate(tx, venueId, created.id);\n      });\n",
-        "to": "      return created.id;\n      }).then((id) => liveTemplate(db, venueId, id));\n"
-      }
-    ]
-  },
-  "a-notice-in-a-file-no-reading-names": {
-    "what": "a notice written after a commit, inside the request, under a new name in a file no reading names: what a marker move did",
-    "edits": [
-      {
-        "file": "packages/api/src/routes/forward-book.ts",
-        "from": "    if (cleared !== undefined) return { data: serialize(cleared) };\n",
-        "to": "    if (cleared !== undefined) {\n      try {\n        await tellTheDesk(db, id);\n      } catch (error) {\n        request.log.error({ err: error }, \"the desk was not told\");\n      }\n      return { data: serialize(cleared) };\n    }\n"
-      },
-      {
-        "file": "packages/api/src/routes/forward-book.ts",
-        "from": "export async function forwardBookRoutes(",
-        "to": "async function tellTheDesk(connection: Database, checkId: string): Promise<void> {\n  await connection.update(forwardBookChecks).set({ clearedAt: sql`now()` }).where(eq(forwardBookChecks.id, checkId));\n}\n\nexport async function forwardBookRoutes("
+        "file": "packages/api/src/services/hallkeeper-sheet-v2-data.ts",
+        "from": "  return row === undefined || EVENT_STATUSES_NOT_GOING_AHEAD.has(row.status) ? null : requestedEventId;",
+        "to": "  return row === undefined ? null : requestedEventId;"
       }
     ]
   }
