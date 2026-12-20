@@ -149,13 +149,20 @@ class Visit {
     await this.page.keyboard.type(words, { delay: 12 });
   }
   value(selector) { return this.page.locator(selector).inputValue(); }
-  /** Whether the whole of what the locator finds is in the window and drawn on top there, at its four corners. */
+  /** Whether the whole of what the locator finds is in the window, inside every part that scrolls round it, and drawn on
+   *  top there. Sampled inside its rounded corners, which a browser does not count as part of it. */
   inView(locator) {
     return locator.first().evaluate((node) => {
       const box = node.getBoundingClientRect();
       if (box.width === 0 || box.top < 0 || box.left < 0 || box.bottom > innerHeight || box.right > innerWidth) return false;
-      return [[box.left + 2, box.top + 2], [box.right - 2, box.top + 2], [box.left + 2, box.bottom - 2], [box.right - 2, box.bottom - 2]]
-        .every(([x, y]) => { const top = document.elementFromPoint(x, y); return top !== null && (top === node || node.contains(top)); });
+      for (let up = node.parentElement; up !== null; up = up.parentElement) {
+        if (getComputedStyle(up).overflowY !== "auto") continue;
+        const clip = up.getBoundingClientRect();
+        if (box.top < clip.top - 0.5 || box.bottom > clip.bottom + 0.5) return false;
+      }
+      const [x, y] = [box.left + box.width / 2, box.top + box.height / 2];
+      return [[box.left + box.width * 0.2, y], [box.right - box.width * 0.2, y], [x, box.top + box.height * 0.2], [x, box.bottom - box.height * 0.2]]
+        .every(([px, py]) => { const top = document.elementFromPoint(px, py); return top !== null && (top === node || node.contains(top)); });
     }).catch(() => false);
   }
   said() { return this.page.evaluate(() => [...document.querySelectorAll("[role=dialog] [role=alert]")].map((node) => node.textContent.trim())); }
