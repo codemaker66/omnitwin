@@ -35,7 +35,12 @@
     gap: 16px !important;
     border-right: none !important;
     border-bottom: 1px solid var(--bp-rule, #d8cdb6);
-    max-height: 140px;
+    /* At most 140 px, and in a window under 600 px tall the strip gives way
+     * before the drawing: 30% of the height less 40 px is 140 px at 600 px
+     * tall, so taller windows are as they were, and at 360 px tall (a phone
+     * on its side) the strip takes 68 px and leaves the drawing the larger
+     * share. */
+    max-height: min(140px, calc(30vh - 40px));
   }
   .bp-left > * {
     min-width: 200px;
@@ -104,14 +109,36 @@
  * left pane's controls (about 800 px); on a tablet in a short window and on a
  * phone on its side, the right pane's (about 750 px). A pane that scrolls
  * asks for no height of its own, nor does the canvas, which clips its
- * drawing, so the rows fit between the chrome and the bar and each pane's
- * last control scrolls into view above it. The panes keep scrolling under a
- * finger although the canvas has touch-action: none. */
+ * drawing, so wherever the window leaves the rows room they fit between the
+ * chrome and the bar, and each pane's last control scrolls into view above
+ * it (where it does not, see the status bar's rule below). The panes keep
+ * scrolling under a finger although the canvas has touch-action: none.
+ *
+ * A pane that holds more than it shows says so with a soft shade at the edge
+ * where more lies, below and, once scrolled, above. The two paper bands move
+ * with the content and cover the shades when an end is reached, so a pane
+ * that does not scroll shows none. It overrides the panes' inline paper. */
 .bp-left,
 .bp-right {
   overflow-y: auto;
   touch-action: pan-y;
   -webkit-overflow-scrolling: touch;
+  background:
+    linear-gradient(#eee4cf 40%, rgba(238, 228, 207, 0)) top / 100% 32px no-repeat local,
+    linear-gradient(rgba(238, 228, 207, 0), #eee4cf 60%) bottom / 100% 32px no-repeat local,
+    linear-gradient(rgba(140, 133, 121, 0.22), rgba(140, 133, 121, 0)) top / 100% 12px no-repeat scroll,
+    linear-gradient(rgba(140, 133, 121, 0), rgba(140, 133, 121, 0.22)) bottom / 100% 12px no-repeat scroll,
+    #eee4cf !important;
+}
+
+/* The status bar is never painted over. Where something in the body still
+ * runs past its foot (on a phone in a short window, the drawing keeps its
+ * floor of 45% of the window), the bar stands above it: above the canvas and
+ * the tools that float in it (z-index 2 and 3), below the page's menus,
+ * notices and dialogs (z-index 31 and up). */
+.bp-status-bar {
+  position: relative;
+  z-index: 4;
 }
 
 .bp-chrome {

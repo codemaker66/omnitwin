@@ -8,8 +8,14 @@ import { chromium, serveBuild, DEVICES } from "./planner-lib.mjs";
 
 const STANDALONE = [
   [1024, 768], [1366, 650], [1440, 780], [1920, 950],
-  [900, 1024], [900, 700], [768, 1024], [640, 960], [640, 700], [390, 844],
+  [900, 1024], [900, 700], [768, 1024], [640, 960], [640, 700], [390, 844], [375, 812],
+  [640, 360], [683, 330], [700, 300], [812, 375], [899, 400],
+  [568, 320], [390, 420], [320, 480], [455, 220], [320, 640], [320, 568], [360, 640],
 ];
+/** Where a pane is photographed scrolled: half way and to its end. */
+const SCROLLED = { "1366x650": ".bp-left", "640x700": ".bp-right" };
+/** Phone-width windows too short for the rows, where fitting them is measured as an alternative. */
+const FIT_TRIED = ["568x320", "390x420", "320x480", "455x220", "320x568"];
 const TOUCH = ["phone", "phone-land"];
 const PLANNER = [[1024, 768], [1366, 650], [1440, 780]];
 
@@ -116,6 +122,39 @@ async function standalone(session, browser, base, size, profile) {
     const file = `${session.label}-${name}.png`;
     await page.screenshot({ path: join(session.out, file), animations: "disabled", timeout: 60000 });
     const facts = await page.evaluate(MEASURE);
+    const scrolledPane = SCROLLED[size];
+    if (scrolledPane !== undefined) {
+      for (const [label, share] of [["half", 0.5], ["end", 1]]) {
+        const at = await page.locator(scrolledPane).evaluate((one, part) => {
+          one.scrollTop = Math.round((one.scrollHeight - one.clientHeight) * part);
+          return { scrollTop: one.scrollTop, scrollHeight: one.scrollHeight, clientHeight: one.clientHeight };
+        }, share);
+        await page.waitForTimeout(200);
+        const shot = `${session.label}-${name}-scrolled-${label}.png`;
+        await page.screenshot({ path: join(session.out, shot), animations: "disabled", timeout: 60000 });
+        session.say(`  ${shot}: ${scrolledPane} ${JSON.stringify(at)}`);
+      }
+      await page.locator(scrolledPane).evaluate((one) => { one.scrollTop = 0; });
+    }
+    if (FIT_TRIED.includes(size)) {
+      // What fitting the phone's rows would give instead: the drawing's 45% floor dropped and the three rows shared
+      // 1:2:1, in phone-width windows under 600 px tall. Measured, never shipped.
+      const room = () => page.evaluate(() => {
+        const b = (s) => document.querySelector(s).getBoundingClientRect();
+        const bar = b(".bp-status-bar"); const canvas = b(".bp-canvas"); const right = document.querySelector(".bp-right");
+        return {
+          drawingSeen: Math.max(0, Math.round(Math.min(canvas.bottom, bar.top, innerHeight) - canvas.top)), drawing: Math.round(canvas.height),
+          rightPaneSeen: Math.max(0, Math.round(Math.min(right.getBoundingClientRect().bottom, bar.top) - right.getBoundingClientRect().top) - 40),
+        };
+      });
+      const kept = await room();
+      await page.addStyleTag({ content: "@media (max-width: 639px) and (max-height: 599px) { .bp-canvas { min-height: 0 !important } .bp-body { grid-template-rows: minmax(0, 1fr) minmax(0, 2fr) minmax(0, 1fr) !important } }" });
+      await page.waitForTimeout(150);
+      const fitted = await room();
+      session.say(`  fit tried ${size}: as shipped ${JSON.stringify(kept)}; rows shared 1:2:1 ${JSON.stringify(fitted)}`);
+      await page.reload({ waitUntil: "domcontentloaded" });
+      await page.locator(".bp-status-bar").waitFor({ state: "visible", timeout: 30000 });
+    }
     const reach = await page.evaluate(LAST_CONTROLS);
     session.frames.push({ file, ...facts, reach, asked, errors });
     session.say(`  ${file}: rows ${String(facts.rows)}; words ${String(facts.words)}, covered ${String(facts.covered.length)}; page ${String(facts.page.scrollHeight)}/${String(facts.page.innerHeight)}; reach ${JSON.stringify(reach)}`);
@@ -132,6 +171,62 @@ async function standalone(session, browser, base, size, profile) {
   session.say(`${session.label} ${name} (visitor, ${size}): ${failed === null && asked.length + errors.length === 0 ? "ok" : "NOT OK"}`);
 }
 
+/** Each text-bearing element of the side panes, its height and how far it runs past its pane. Runs in the page. */
+const SHAPES = () => {
+  const out = {};
+  for (const [name, selector] of [["left", ".bp-left"], ["right", ".bp-right"]]) {
+    const pane = document.querySelector(selector);
+    if (pane === null) continue;
+    const edge = pane.getBoundingClientRect().left + pane.clientLeft + pane.clientWidth;
+    const items = [...pane.querySelectorAll("*")].filter((one) => [...one.childNodes].some((child) => child.nodeType === 3 && child.textContent.trim() !== ""));
+    out[name] = {
+      clientWidth: pane.clientWidth, scrollWidth: pane.scrollWidth,
+      items: items.map((one) => { const b = one.getBoundingClientRect(); return { text: one.textContent.trim().replace(/\s+/gu, " ").slice(0, 32), height: Math.round(b.height), past: Math.max(0, Math.round(b.right - edge)) }; }),
+    };
+  }
+  return out;
+};
+
+/** A desk's scrollbar in the side panes, which the runner's browser does not draw: the runner's own classic scrollbar, and
+ *  a 17 px gutter for Windows' classic one, compared with none. Lists every text that wraps onto more lines or runs past
+ *  its pane. */
+async function scrollbars(session, base) {
+  const browser = await chromium.launch({ headless: true, ignoreDefaultArgs: ["--hide-scrollbars"], args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"] });
+  try {
+    for (const [width, height] of [[1366, 650], [1024, 768], [640, 700]]) {
+      const size = `${String(width)}x${String(height)}`;
+      const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 1, timezoneId: "Europe/London", locale: "en-GB" });
+      await context.route(() => true, (route) => (new URL(route.request().url()).origin === new URL(base).origin || route.request().url().startsWith("data:") ? route.continue() : route.abort("blockedbyclient")));
+      const page = await context.newPage();
+      await page.goto(`${base}/blueprint`, { waitUntil: "domcontentloaded", timeout: 60000 });
+      await page.locator(".bp-status-bar").waitFor({ state: "visible", timeout: 30000 });
+      await page.evaluate(() => document.fonts.ready.then(() => undefined));
+      const style = (css) => page.evaluate((text) => { document.getElementById("probe-style")?.remove(); const s = document.createElement("style"); s.id = "probe-style"; s.textContent = text; document.head.append(s); }, css);
+      await style(".bp-left,.bp-right{scrollbar-width:none!important}");
+      const none = await page.evaluate(SHAPES);
+      await style(".bp-left,.bp-right{scrollbar-width:auto!important;scrollbar-color:auto!important}");
+      await page.waitForTimeout(200);
+      const classic = await page.evaluate(SHAPES);
+      const shot = `${session.label}-scrollbar-${size}.png`;
+      await page.screenshot({ path: join(session.out, shot), animations: "disabled", timeout: 60000 });
+      await style(".bp-left,.bp-right{scrollbar-width:none!important}.bp-right{padding-right:37px!important}" + (width >= 900 ? ".bp-left{padding-right:37px!important}" : ""));
+      const gutter = await page.evaluate(SHAPES);
+      for (const [label, seen] of [["classic", classic], ["gutter-17", gutter]]) {
+        for (const pane of ["left", "right"]) {
+          const was = none[pane]; const now = seen[pane];
+          if (was === undefined || now === undefined) continue;
+          const changed = now.items.map((one, i) => ({ one, was: was.items[i] })).filter(({ one, was: before }) => before !== undefined && (one.height > before.height + 2 || one.past > 0));
+          session.say(`  scrollbar ${size} ${label} ${pane}: width ${String(was.clientWidth)} -> ${String(now.clientWidth)}, runs past ${String(now.scrollWidth > now.clientWidth)}; wraps or runs past: ${changed.length === 0 ? "none" : changed.map(({ one, was: before }) => `"${one.text}" ${String(before.height)}->${String(one.height)}${one.past > 0 ? ` past ${String(one.past)}` : ""}`).join("; ")}`);
+        }
+      }
+      session.frames.push({ file: shot, scrollbars: { none, classic, gutter } });
+      await context.close();
+    }
+  } finally {
+    await browser.close();
+  }
+}
+
 await photograph(async (session) => {
   const server = await serveBuild(session.build);
   const browser = await chromium.launch({ headless: true, args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"] });
@@ -140,6 +235,7 @@ await photograph(async (session) => {
       await standalone(session, browser, server.base, `${String(width)}x${String(height)}`, { viewport: { width, height }, deviceScaleFactor: 1, isMobile: false, hasTouch: false });
     }
     for (const device of TOUCH) await standalone(session, browser, server.base, device, DEVICES[device]);
+    await scrollbars(session, server.base);
   } finally {
     await browser.close();
     server.close();
