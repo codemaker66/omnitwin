@@ -59,6 +59,13 @@ import {
   type MemoryStatus,
   type MemoryStep,
 } from "../../lib/dietary-memory.js";
+import {
+  allergyNoteIn,
+  instructionsConflictOf,
+  instructionsConflictWords,
+  instructionsSaved,
+  type InstructionsConflict,
+} from "../../lib/event-details-conflict.js";
 import { RememberDietaryNote } from "./RememberDietaryNote.js";
 import { EventDetailsCloseQuestion } from "./EventDetailsCloseQuestion.js";
 import { GOLD, BORDER, CARD_BG, INPUT_BG, TEXT_MUT, TEXT_SEC } from "../../constants/ui-palette.js";
@@ -110,12 +117,19 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
   // Holding null until the GET resolves prevents a mid-load Save from
   // wiping real data on the server (the form is hidden while null).
   const [state, setState] = useState<EventInstructions | null>(null);
+  // The draft as last shown, for a save that lands to tell whether anything
+  // was typed while it was on its way.
+  const shownRef = useRef<EventInstructions | null>(null);
+  useLayoutEffect(() => { shownRef.current = state; }, [state]);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // A save refused because a field it changed was changed elsewhere since the
+  // sheet opened (T-935): nothing was saved, and the person chooses what next.
+  const [conflict, setConflict] = useState<InstructionsConflict | null>(null);
   // A load that failed keeps `state` null, so the form stays hidden and Save
-  // stays blocked: the PATCH replaces the whole blob, and a blank form saved
-  // after a failed read would erase details the read never reached. The
+  // stays blocked: there is no opening copy to save from, and a blank form
+  // would pass for what the layout holds. The
   // failure is kept, for its layout, until a load succeeds, so the alert and
   // its Try again button stay where the focus is while a retry runs.
   const [loadError, setLoadError] = useState<{ readonly configId: string; readonly reason: string } | null>(null);
@@ -136,9 +150,11 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
   // null when it filled in nothing.
   const [filledIn, setFilledIn] = useState<EventInstructions | null>(null);
   const [savedAt, setSavedAt] = useState<Date | null>(null);
-  // The blob the server held before the pending edits — set at hydration,
-  // advanced after each successful save made from it. It is the action log's
-  // inverse (G4): reverting an event.details.update means PATCHing this back.
+  // What the sheet's edits are made from: the layout as it was read at
+  // hydration, then each copy this sheet saved or took from a save's answer. A
+  // save sends it, and the API takes only what differs from it for this
+  // person's change (T-935), so a refused or failed save never moves it. It is
+  // also the action log's inverse (G4): what the sheet stood on before the save.
   const serverStateRef = useRef<EventInstructions | null>(null);
   // The client's remembered allergy note ("ask once, then remember"). Off
   // unless the signed-in account is a client's and this is their own layout.
@@ -166,6 +182,7 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
     const guard = { cancelled: false };
     setLoading(true);
     setError(null);
+    setConflict(null);
     setSavedAt(null);
     setState(null);
     // A client's remembered notes load beside the layout. Failing to load
@@ -284,9 +301,11 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
   // that a press in between had just asked.
   useLayoutEffect(() => {
     if (closing !== "saving" || saving) return;
-    setCloseAsked((asked) => (asked !== null && error === null && unsaved ? { ...asked, how: "asking" } : null));
-    if (error === null && !unsaved) onClose();
-  }, [closing, saving, error, unsaved, onClose]);
+    // A save that collided with a change made elsewhere was refused too (T-935).
+    const refused = error !== null || conflict !== null;
+    setCloseAsked((asked) => (asked !== null && !refused && unsaved ? { ...asked, how: "asking" } : null));
+    if (!refused && !unsaved) onClose();
+  }, [closing, saving, error, conflict, unsaved, onClose]);
 
   // The question has the keyboard while it stands, and gives it back to where
   // it was, unless the person has taken it somewhere else.
@@ -322,10 +341,12 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
   //
   // The API remembers the note the layout holds when it is asked: it copies
   // it from the layout. A save that wrote the layout has just put the sheet's
-  // note there. One that wrote nothing (only the box changed, or a retry)
-  // passes the sheet's note as `unwrittenNote`, and the layout is read again
-  // first: if its note is no longer that one, a colleague has saved since the
-  // sheet opened, the client never saw those words, and nothing is remembered.
+  // note there, unless its answer says the layout holds another: the API keeps
+  // a field the sheet left alone as it is stored (T-935), and a colleague may
+  // have changed the note since the sheet opened. Such a save, and one that
+  // wrote nothing (only the box changed, or a retry), passes the sheet's note
+  // as `unwrittenNote`, and the layout is read again first: if its note is no
+  // longer that one, the client never saw those words, and nothing is remembered.
   // Each request is waited for as long as the save as a whole (`inTime`).
   const applyMemoryStep = async (step: MemoryStep, savedConfigId: string, unwrittenNote: string | null, inTime: InTime): Promise<string | null> => {
     if (step === "none") return null;
@@ -358,31 +379,35 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
     }
   };
 
-  const handleSave = async (): Promise<void> => {
-    if (configId === null || state === null || isLayoutTimelineMutationLocked()) return;
-    // What the server held when this save began: the action log's inverse.
-    // Read now, not after the PATCH, because closing and reopening the sheet
-    // while the PATCH is in flight starts a fresh load.
+  // `over` is the refusal the person chose to save theirs over (T-935).
+  const handleSave = async (over: InstructionsConflict | null = null): Promise<void> => {
+    // What the server held when this save began: the action log's inverse,
+    // and the copy the API merges this save from (T-935). Read now, not after
+    // the PATCH, because closing and reopening the sheet while the PATCH is in
+    // flight starts a fresh load.
     const before = serverStateRef.current;
+    if (configId === null || state === null || before === null || isLayoutTimelineMutationLocked()) return;
     // Scrub a dangling empty-name contact before the PATCH: the server
     // schema requires dayOfContact.name to be non-empty (min(1)). An
     // empty draft should be treated as "no contact" rather than a 400.
     const payload = normalizeForSave(state);
     const memoryStep = memoryStepOnSave(memory, payload.dietary?.otherAllergies ?? "", configId);
-    // Only what the person changed is written. The PATCH replaces the whole
-    // instructions blob, and this sheet read it once, when it opened: an
-    // untouched sheet sent again would put that copy back over anything a
-    // colleague has saved since, an allergy note included, with no record
-    // of it. So an unchanged sheet writes nothing, and a change to the
-    // "remember" box alone writes only that. Both blobs share
-    // emptyEventInstructions()'s key order, so string comparison is a
+    // Only what the person changed is written. The API merges the sheet onto
+    // what it holds from the copy the sheet opened with, and refuses a change
+    // that collides with one made since. An unchanged sheet writes nothing,
+    // and a change to the "remember" box alone writes only that. Both blobs
+    // share emptyEventInstructions()'s key order, so string comparison is a
     // faithful deep-equal here.
-    const changed = before === null || JSON.stringify(before) !== JSON.stringify(payload);
+    const changed = JSON.stringify(before) !== JSON.stringify(payload);
     if (!changed && memoryStep === "none") return;
+    // The layout as this save left it, when the sheet shows that in place of
+    // what it sent (below).
+    let adopted: EventInstructions | null = null;
     // Whether the sheet still stands on what this save began from, or on what
     // it wrote. Filled afresh meanwhile (opened again, or for another layout),
     // it is not this save's to call saved, nor to put its failure on.
-    const stillThisSheet = (): boolean => serverStateRef.current === before || serverStateRef.current === payload;
+    const stillThisSheet = (): boolean => serverStateRef.current === before || serverStateRef.current === payload
+      || (adopted !== null && serverStateRef.current === adopted);
     setSaving(true);
     setError(null);
     // The sheet does not close over a save that has no answer, and no request
@@ -400,10 +425,19 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
       }, SAVE_ANSWER_MS);
     });
     const inTime: InTime = (request) => Promise.race([late, request]);
+    const sheetNote = payload.dietary?.otherAllergies ?? "";
+    // Whether the layout holds the sheet's note once this save is done: not
+    // when it wrote nothing, nor when its answer names another note.
+    let noteWritten = false;
     try {
       if (changed) {
         if (isLayoutTimelineMutationLocked()) return;
-        await inTime(patchConfigMetadata(configId, { instructions: payload }, limit.signal));
+        const answer = await inTime(patchConfigMetadata(configId, { instructions: payload }, limit.signal, {
+          instructionsBase: before,
+          ...(over === null ? {} : { instructionsToReplace: over.collisions }),
+        }));
+        const saved = instructionsSaved(answer);
+        noteWritten = saved === undefined || (saved !== null && (saved.dietary?.otherAllergies ?? "") === sheetNote);
         // G4: one Action per changed save.
         //
         // Guarded: a PATCH for layout A can answer after layout B has taken the
@@ -427,14 +461,27 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
           // pass for an edit of the person's and be offered for saving. Nor is
           // that copy what was saved.
           if (serverStateRef.current === before) {
-            serverStateRef.current = payload;
+            // The API keeps changes made elsewhere to fields this sheet left
+            // alone (T-935): what the layout holds then is shown in place of
+            // what was sent, unless something was typed while the save was on its way.
+            const held = saved ?? null;
+            if (held !== null && shownRef.current === state && JSON.stringify(held) !== JSON.stringify(payload)) adopted = held;
+            serverStateRef.current = adopted ?? payload;
+            if (adopted !== null) {
+              const next = adopted;
+              setState(next);
+              // A close asked for over the draft just saved goes on over what it shows now.
+              setCloseAsked((asked) => (asked !== null && asked.draft === state ? { ...asked, draft: next } : asked));
+            }
             setSavedAt(new Date());
           }
           // The note is on this layout now, whether or not it came from memory.
           setMemory((m) => (m.prefilled ? { ...m, prefilled: false } : m));
         }
       }
-      const memoryError = await applyMemoryStep(memoryStep, configId, changed ? null : payload.dietary?.otherAllergies ?? "", inTime);
+      // A collision this sheet was told of is settled once a save goes through.
+      if (stillThisSheet()) setConflict(null);
+      const memoryError = await applyMemoryStep(memoryStep, configId, noteWritten ? null : sheetNote, inTime);
       if (memoryError !== null) {
         if (stillThisSheet()) setError(memoryError);
       // With the layout unwritten, the save was the remembered note alone:
@@ -442,12 +489,31 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
       // the sheet it was saved from.
       } else if (!changed && serverStateRef.current === before) setSavedAt(new Date());
     } catch (err) {
+      const collided = instructionsConflictOf(err);
       const reason = err instanceof Error ? err.message : "Failed to save";
-      if (stillThisSheet()) setError(reason === NO_ANSWER ? `${NO_ANSWER} This may not be saved: check your connection, then save again.` : reason);
+      if (!stillThisSheet()) return;
+      // Any other failure leaves a collision the person was told of, and its choice, standing.
+      if (collided !== null) setConflict(collided);
+      else setError(reason === NO_ANSWER ? `${NO_ANSWER} This may not be saved: check your connection, then save again.` : reason);
     } finally {
       clearTimeout(timer);
       setSaving(false);
     }
+  };
+
+  // A save that collided with a change made elsewhere (T-935). Saving the
+  // sheet's instead sends the same save with the collisions the person was told
+  // of: the sheet's values go there, and every other change made elsewhere
+  // stays. It answers a close that was asking whether to save.
+  // Discarding reloads the sheet from the layout.
+  const saveMineInstead = (): void => {
+    if (conflict === null) return;
+    setCloseAsked(null);
+    void handleSave(conflict);
+  };
+  const discardMineAndReload = (): void => {
+    setConflict(null);
+    setLoadAttempt((n) => n + 1);
   };
 
   const updateContact = (patch: Partial<NonNullable<EventInstructions["dayOfContact"]>>): void => {
@@ -975,6 +1041,34 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
               {error}
             </div>
           )}
+          {/* Gone while nothing is left unsaved: the person has put their own change back. */}
+          {conflict !== null && unsaved && (
+            <div role="alert" style={{
+              fontSize: 12, color: GOLD,
+              background: "rgba(201, 138, 91,0.08)",
+              border: `1px solid rgba(201, 138, 91,0.2)`,
+              padding: 12, borderRadius: 6,
+              display: "flex", flexDirection: "column", gap: 8, alignItems: "flex-start",
+            }}>
+              <span>{instructionsConflictWords(conflict.sections)}</span>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+                <button
+                  type="button"
+                  onClick={saveMineInstead}
+                  disabled={saveBlocked}
+                  aria-busy={saving}
+                  style={{
+                    ...secondaryBtnStyle, display: "inline-flex", alignItems: "center", gap: 6,
+                    ...(saveBlocked ? { opacity: 0.6, cursor: "default" } : {}),
+                  }}
+                >
+                  {saving && <ActivityIndicator size={16} />}
+                  {saving ? "Saving…" : "Save mine instead"}
+                </button>
+                <button type="button" onClick={discardMineAndReload} disabled={saving} style={secondaryBtnStyle}>Discard mine and reload</button>
+              </div>
+            </div>
+          )}
           {closing === "asking" ? (
             <EventDetailsCloseQuestion
               firstAnswerRef={firstAnswerRef}
@@ -1045,8 +1139,7 @@ const NOTE_CHANGED_SINCE_OPENED = "This layout's allergy note has changed since 
  */
 async function layoutAllergyNoteNow(configId: string): Promise<string | null> {
   const config = await getConfig(configId);
-  const parsed = ConfigurationMetadataSchema.nullable().safeParse(config.metadata ?? null);
-  return parsed.success ? parsed.data?.instructions?.dietary?.otherAllergies ?? "" : null;
+  return allergyNoteIn(config.metadata);
 }
 
 // ---------------------------------------------------------------------------
@@ -1101,8 +1194,8 @@ export function normalizeForSave(state: EventInstructions): EventInstructions {
   // T-648: Martyn's Law entries are trimmed and an empty record is dropped
   // (undefined is omitted from the PATCH body), so opening the block without
   // entering anything never writes a key or moves the sheet's sourceHash.
-  // An entered record always travels with the save: the PATCH replaces the
-  // whole instructions object, so leaving it out would erase it.
+  // An entered record always travels with the save: the sheet sends its whole
+  // set, so one left out would be saved as removed.
   return { ...state, dayOfContact, protectedPremises: normalizeProtectedPremises(state.protectedPremises) };
 }
 
