@@ -50,6 +50,14 @@ export interface QueuedProgressOp {
    */
   readonly desiredChecked: boolean;
   readonly queuedAt: string;
+  /**
+   * Who tapped it, when someone was signed in. A tick is sent under whoever
+   * is signed in when it replays; one the server refuses for good under
+   * someone else waits for its author, since the refusal may be about the
+   * person (a layout they may not see), and is named to them. Absent on
+   * ticks queued before ticks carried it.
+   */
+  readonly authorUserId?: string;
 }
 
 const DB_NAME = "omnitwin-hallkeeper";
@@ -105,6 +113,7 @@ export async function enqueueProgress(
   rowKey: string,
   desiredChecked: boolean,
   eventId: string | null = null,
+  authorUserId: string | null = null,
 ): Promise<QueuedProgressOp> {
   if (!queueCache().durable) throw new Error(DEVICE_KEEPS_NOTHING);
   const op: QueuedProgressOp = {
@@ -113,6 +122,7 @@ export async function enqueueProgress(
     rowKey,
     desiredChecked,
     queuedAt: new Date().toISOString(),
+    ...(authorUserId === null ? {} : { authorUserId }),
   };
   await queueCache().put(keyFor(configId, rowKey, eventId), op);
   return op;
@@ -245,12 +255,14 @@ export function isReplayStatusTerminal(status: number): boolean {
 }
 
 /**
- * Decide whether a replayed op can be acknowledged (removed from the
- * queue) or must be kept for a later flush.
+ * Decide whether a replayed op leaves the queue or must be kept for a later
+ * flush.
  *
  *   - success               → ack
  *   - network error         → keep (we'll retry when back online)
- *   - terminal 4xx          → ack (drop the poison op; it can never land)
+ *   - terminal 4xx          → ack: it can never land, so it leaves the queue;
+ *     the sheet sets it aside on the device first and names it, with Copy
+ *     and Discard, to the person who made it (never dropped without a press)
  *   - 401 (session ended)   → keep (it lands under whoever signs in next)
  *   - 403 (not this person) → keep: a tablet goes round, and someone who may
  *     read the sheet but not tick it (who drew the layout, and is not of the

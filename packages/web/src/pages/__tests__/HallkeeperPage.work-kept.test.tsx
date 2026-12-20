@@ -1,11 +1,12 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { HallkeeperSheetV2Schema, type HallkeeperSheetV2 } from "@omnitwin/types";
 import { HallkeeperPage } from "../HallkeeperPage.js";
 import { getAuthToken } from "../../api/client.js";
 import { enqueueProgress, listPendingProgress } from "../../lib/progress-sync-queue.js";
-import { emptyDeviceStores, failDeviceWrites, setDeviceKeepsWork } from "../../test/device-store.js";
+import { useAuthStore } from "../../stores/auth-store.js";
+import { deviceStoreRows, emptyDeviceStores, failDeviceWrites, setDeviceKeepsWork } from "../../test/device-store.js";
 
 // ---------------------------------------------------------------------------
 // The hallkeeper sheet: a tick is never lost without a word.
@@ -30,6 +31,8 @@ const ROW_KEY = "furniture|Centre|Round table|0";
 const OTHER_ROW_KEY = "furniture|Centre|Lectern|0";
 const ONE_PENDING = "1 offline edit pending sync";
 const NOT_SAVED = "That check could not be saved. Your previous check has been restored; please try again.";
+/** Where the sheet sets aside ticks the server refused for good. */
+const REFUSED_STORE = "omnitwin-hallkeeper-refused/refused";
 
 function sheet(configId: string): HallkeeperSheetV2 {
   return HallkeeperSheetV2Schema.parse({
@@ -66,6 +69,8 @@ interface VenueServer {
   /** Every write that reached the server, in the order it arrived. */
   readonly writes: Write[];
   readonly ticked: (rowKey?: string) => boolean;
+  /** Another hallkeeper's device sets a row. */
+  readonly set: (rowKey: string, checked: boolean) => void;
 }
 
 function unavailable(): Response {
@@ -96,6 +101,11 @@ function failsWithThePage(out: { readonly reject: (reason: Error) => void }): Pr
   });
 }
 
+/** Gives the device a clipboard, or (undefined) takes it away. */
+function giveClipboard(clipboard: { readonly writeText: (text: string) => Promise<void> } | undefined): void {
+  Object.defineProperty(window.navigator, "clipboard", { configurable: true, value: clipboard });
+}
+
 /** The API, as far as one sheet's ticks go. A write the server takes sets the
  *  row and answers 200; `onWrite` may answer otherwise for the nth write. */
 function serve(onWrite?: (write: Write, nth: number) => Answer | Promise<Answer>): VenueServer {
@@ -120,7 +130,14 @@ function serve(onWrite?: (write: Write, nth: number) => Answer | Promise<Answer>
     for (const rowKey of ticks) checked[rowKey] = "2026-09-07T08:00:00.000Z";
     return json({ configId: CONFIG_A, eventId: null, linkedEvents: 0, checked });
   }));
-  return { writes, ticked: (rowKey = ROW_KEY) => ticks.has(rowKey) };
+  return {
+    writes,
+    ticked: (rowKey = ROW_KEY) => ticks.has(rowKey),
+    set: (rowKey, checked) => {
+      if (checked) ticks.add(rowKey);
+      else ticks.delete(rowKey);
+    },
+  };
 }
 
 function mount(): void {
@@ -145,6 +162,7 @@ afterEach(async () => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.mocked(getAuthToken).mockResolvedValue(null);
+  Reflect.deleteProperty(window.navigator, "clipboard");
   await emptyDeviceStores();
 });
 
@@ -313,5 +331,105 @@ describe("clearing a tick from the device never clears a newer one", () => {
     await waitFor(() => { expect(server.writes).toEqual([{ rowKey: ROW_KEY, checked: true }, { rowKey: ROW_KEY, checked: false }]); });
     await waitFor(async () => { expect(await listPendingProgress()).toEqual([]); });
     expect(server.ticked()).toBe(false);
+  });
+});
+
+// The owner's rule (5 December 2026): nothing a person did is discarded
+// without their press. A queued tick the server refuses for good used to be
+// cleared from the device without a word.
+describe("a tick the server refuses for good is named, never dropped", () => {
+  const LINE = "The check on “Round table” was not accepted";
+  const SENTENCE = "The check on “Round table” was not accepted by the server. It is not saved, and stays on this device until it is discarded.";
+  const gone = (): Response => new Response(null, { status: 404 });
+
+  function person(id: string): void {
+    useAuthStore.setState({
+      user: { id, email: `${id}@hall.test`, role: "hallkeeper", platformRole: "none", venueId: "venue-1", name: id },
+      isAuthenticated: true, isLoading: false,
+    });
+  }
+
+  it("names the tick in one line with Copy and Discard, takes it off the sheet, and keeps it until Discard is pressed", async () => {
+    await enqueueProgress(CONFIG_A, ROW_KEY, true, null);
+    serve(gone);
+    mount();
+
+    const line = await screen.findByRole("group", { name: LINE });
+    expect(within(line).getByText(SENTENCE)).toBeTruthy();
+    expect(within(line).getByRole("button", { name: `Copy: The check on “Round table”` })).toBeTruthy();
+    expect(within(line).getByRole("button", { name: `Discard: The check on “Round table”` })).toBeTruthy();
+    // It no longer stands on the sheet as if it were saved, nor waits to be sent.
+    expect((await row(false)).getAttribute("aria-checked")).toBe("false");
+    expect(screen.queryByRole("status", { name: ONE_PENDING })).toBeNull();
+    expect(await listPendingProgress()).toEqual([]);
+
+    // The sheet is closed and opened again: the line is still there.
+    cleanup();
+    serve();
+    mount();
+    const again = await screen.findByRole("group", { name: LINE });
+    expect(await deviceStoreRows(REFUSED_STORE)).toHaveLength(1);
+
+    fireEvent.click(within(again).getByRole("button", { name: /^Discard/u }));
+    await waitFor(() => { expect(screen.queryByRole("group", { name: LINE })).toBeNull(); });
+    expect(await deviceStoreRows(REFUSED_STORE)).toEqual([]);
+  });
+
+  it("copies the tick's words, and shows them where the device cannot copy", async () => {
+    await enqueueProgress(CONFIG_A, ROW_KEY, true, null);
+    serve(gone);
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    giveClipboard({ writeText });
+    mount();
+    const line = await screen.findByRole("group", { name: LINE });
+    fireEvent.click(within(line).getByRole("button", { name: /^Copy/u }));
+    expect(await within(line).findByText("Copied.")).toBeTruthy();
+    expect(writeText).toHaveBeenCalledWith("First dinner: Round table, checked");
+
+    giveClipboard(undefined);
+    fireEvent.click(within(line).getByRole("button", { name: /^Copy/u }));
+    expect(await within(line).findByText("Could not copy. It reads: First dinner: Round table, checked")).toBeTruthy();
+    // Copying discards nothing.
+    expect(await deviceStoreRows(REFUSED_STORE)).toHaveLength(1);
+  });
+
+  it("names a refused clearing of a check as one", async () => {
+    await enqueueProgress(CONFIG_A, ROW_KEY, false, null);
+    const server = serve(gone);
+    // The row is ticked on the server, so the queued clearing is sent.
+    server.set(ROW_KEY, true);
+    mount();
+    expect(await screen.findByRole("group", { name: "Clearing the check on “Round table” was not accepted" })).toBeTruthy();
+  });
+
+  it("keeps a tick the server refuses for good for someone who did not make it, and names it once its author is signed in", async () => {
+    person("first-hallkeeper");
+    try {
+      let answer: () => Answer = unavailable;
+      const server = serve(() => answer());
+      mount();
+      fireEvent.click(await row(false));
+      await screen.findByRole("status", { name: ONE_PENDING });
+
+      // The tablet goes to someone the server does not show this layout to.
+      person("second-hallkeeper");
+      answer = gone;
+      const writesBefore = server.writes.length;
+      act(() => { window.dispatchEvent(new Event("online")); });
+      await waitFor(() => { expect(server.writes.length).toBeGreaterThan(writesBefore); });
+      await settle();
+      expect(await listPendingProgress()).toEqual([
+        expect.objectContaining({ rowKey: ROW_KEY, desiredChecked: true, authorUserId: "first-hallkeeper" }),
+      ]);
+      expect(screen.queryByRole("group", { name: LINE })).toBeNull();
+
+      // Its author is back: the refusal is now the server's answer to the tick.
+      person("first-hallkeeper");
+      act(() => { window.dispatchEvent(new Event("online")); });
+      expect(await screen.findByRole("group", { name: LINE })).toBeTruthy();
+      expect(await listPendingProgress()).toEqual([]);
+    } finally {
+      useAuthStore.setState({ user: null, isAuthenticated: false, isLoading: true });
+    }
   });
 });

@@ -4,6 +4,7 @@ import { Link, MemoryRouter, Route, Routes } from "react-router-dom";
 import { HallkeeperSheetV2Schema, type HallkeeperSheetV2 } from "@omnitwin/types";
 import { HallkeeperPage } from "../HallkeeperPage.js";
 import { getAuthToken } from "../../api/client.js";
+import { emptyDeviceStores } from "../../test/device-store.js";
 import {
   ackProgress,
   enqueueProgress,
@@ -202,6 +203,8 @@ afterEach(async () => {
   vi.unstubAllGlobals();
   vi.mocked(getAuthToken).mockResolvedValue(null);
   for (const queued of await listPendingProgress()) await ackProgress(queued.configId, queued.rowKey, queued.eventId ?? null);
+  // Ticks the server refused for good are set aside on the device and named.
+  await emptyDeviceStores();
 });
 
 // Audit hallkeeper-web-1: the server keeps the last write it hears for a row,

@@ -8,6 +8,7 @@ import {
   isSameQueuedTick,
   listPendingProgress,
   partitionReplay,
+  progressQueueKey,
   QUEUE_RETRY_MS,
   resolveReplayDisposition,
   SHARED_CHECKS_REFRESH_MS,
@@ -44,6 +45,8 @@ import { useSheetStanding } from "../components/hallkeeper/useSheetStanding.js";
 import { PaperCopyStamp, paperCopyLine, usePrintedAt } from "../components/hallkeeper/PaperCopyStamp.js";
 import { formatSheetTimes } from "../components/hallkeeper/sheet-facts.js";
 import { ActivityIndicator, ActivityStatus } from "../components/shared/Activity.js";
+import { RefusedWorkLines, type RefusedLine } from "../components/shared/RefusedWorkLines.js";
+import { openRefusedWork, type RefusedWork } from "../lib/refused-work.js";
 import { useAuthStore } from "../stores/auth-store.js";
 import { CLIENT_SIDE_ROLES, hasRole } from "../lib/role-capabilities.js";
 import "../styles/hallkeeper-register.css";
@@ -129,6 +132,55 @@ function onSheet(op: QueuedProgressOp, configId: string, sheetEventId: string | 
  *  tap on the row has replaced it in the queue or retired it. */
 async function stillQueued(op: QueuedProgressOp): Promise<boolean> {
   return (await listPendingProgress()).some((now) => isSameQueuedTick(now, op));
+}
+
+/** Where the sheet sets aside ticks the server refused for good. */
+const REFUSED_TICKS_DB = "omnitwin-hallkeeper-refused";
+
+/** A tick the server refused for good, as it is kept on the device: the
+ *  tick, and the names it had on screen when it was refused, if its sheet
+ *  was open (otherwise the open sheet names it when it can). */
+interface RefusedTick {
+  readonly op: QueuedProgressOp;
+  /** The row's item, as its sheet names it ("Round table"). */
+  readonly item: string | null;
+  /** The sheet's name ("First dinner"). */
+  readonly sheet: string | null;
+}
+
+/** A row's item as its sheet names it, or null when the sheet has no such row. */
+function rowItem(sheet: HallkeeperSheetV2, rowKey: string): string | null {
+  for (const phase of sheet.phases) {
+    for (const zone of phase.zones) {
+      const found = zone.rows.find((row) => row.key === rowKey);
+      if (found !== undefined) return found.name;
+    }
+  }
+  return null;
+}
+
+/** A tick the server refused for good, as its line names it: the item from
+ *  the open sheet when the tick is that sheet's, else as it was kept, else
+ *  from its row key (phase|zone|item|n). */
+function refusedTickLine(row: RefusedWork<RefusedTick>, open: HallkeeperSheetV2 | null): RefusedLine {
+  const { op } = row.work;
+  const onOpen = open !== null && open.config.id === op.configId;
+  const item = (onOpen ? rowItem(open, op.rowKey) : null) ?? row.work.item ?? op.rowKey.split("|")[2] ?? op.rowKey;
+  const sheet = onOpen ? open.config.name : row.work.sheet;
+  const where = onOpen ? "" : sheet === null ? " on another sheet" : ` on “${sheet}”`;
+  return {
+    key: row.key,
+    item: `${op.desiredChecked ? "The check" : "Clearing the check"} on “${item}”${where}`,
+    notDone: "saved",
+    words: `${sheet === null ? "" : `${sheet}: `}${item}, ${op.desiredChecked ? "checked" : "not checked"}`,
+  };
+}
+
+/** Whether a tick refused for good waits for the person who made it: sent
+ *  under someone else, the refusal may be about them (a layout they may not
+ *  see), not the tick. A tick with no author is nobody's to wait for. */
+function waitsForItsAuthor(op: QueuedProgressOp): boolean {
+  return op.authorUserId !== undefined && op.authorUserId !== useAuthStore.getState().user?.id;
 }
 
 /** The device's queued ticks, or none when the queue cannot be read. */
@@ -304,6 +356,26 @@ export function HallkeeperPage(): React.ReactElement {
   const writeEventId = tickScope === null ? eventId : tickScope.eventId;
   const writeEventRef = useRef(writeEventId);
   writeEventRef.current = writeEventId;
+
+  // Ticks the server refused for good, set aside on this device and named
+  // with Copy and Discard until the person discards them: nothing is dropped
+  // without a press (the owner's rule of 5 December 2026). Each is shown to
+  // the person who tapped it (any venue hand, for a tick with no author).
+  const [refusedStore] = useState(() => openRefusedWork<RefusedTick>(REFUSED_TICKS_DB));
+  const [refusedTicks, setRefusedTicks] = useState<readonly RefusedWork<RefusedTick>[]>([]);
+  const signedInId = useAuthStore((state) => state.user?.id ?? null);
+  const readRefused = useCallback((): void => {
+    void refusedStore.list().then((rows) => { if (mountedRef.current) setRefusedTicks(rows); }, () => undefined);
+  }, [refusedStore]);
+  useEffect(() => { readRefused(); }, [readRefused]);
+  const discardRefused = useCallback((key: string): void => {
+    void refusedStore.discard(key).then(readRefused, readRefused);
+  }, [refusedStore, readRefused]);
+  const sheetRef = useRef<HallkeeperSheetV2 | null>(null);
+  sheetRef.current = data;
+  const refusedLines = useMemo(() => (checksReadOnly ? [] : refusedTicks
+    .filter((row) => row.work.op.authorUserId === undefined || row.work.op.authorUserId === signedInId)
+    .map((row) => refusedTickLine(row, data))), [checksReadOnly, refusedTicks, signedInId, data]);
 
   // What the queue holds, as the open sheet shows it: its own ticks on the
   // badge, and whether anything on the device still waits. Read through refs,
@@ -615,7 +687,7 @@ export function HallkeeperPage(): React.ReactElement {
     // written, which replaces whatever its own key held.
     const queuedAtTap = queuedTicks().then((queued) => queued.filter((op) => op.rowKey === rowKey && onSheet(op, configId, writeEventId)));
     // The tap on the device, or null where the device has not kept it.
-    const kept = enqueueProgress(configId, rowKey, desiredChecked, writeEventId).then((op) => {
+    const kept = enqueueProgress(configId, rowKey, desiredChecked, writeEventId, useAuthStore.getState().user?.id ?? null).then((op) => {
       sendingTicksRef.current.add(op);
       return op;
     }, () => null);
@@ -771,6 +843,22 @@ export function HallkeeperPage(): React.ReactElement {
             noteAnswer(result.status);
             if (result.status === 403) person.refused = true;
             if (resolveReplayDisposition(result) === "ack") {
+              if (!result.ok) {
+                // Refused for good. Under someone else it waits for its author.
+                if (waitsForItsAuthor(op)) return;
+                // Set aside first, then cleared from the queue: a page that
+                // dies in between leaves it in both, and the next sync sets
+                // it aside again. Not kept aside, it stays queued.
+                const open = sheetRef.current;
+                const named = open !== null && open.config.id === op.configId;
+                try {
+                  await refusedStore.setAside(progressQueueKey(op.configId, op.rowKey, op.eventId), {
+                    op, item: named ? rowItem(open, op.rowKey) : null, sheet: named ? open.config.name : null,
+                  }, result.status ?? 0);
+                } catch {
+                  return;
+                }
+              }
               // Cleared only while the row still holds this tick: a newer one
               // written over it while it was on its way is sent next.
               await ackProgressIf(op);
@@ -790,11 +878,12 @@ export function HallkeeperPage(): React.ReactElement {
         next.delete(sheetId);
         return next;
       });
-      // The open sheet's ticks have landed, or been refused and dropped: show
-      // what the server now holds, not what was hoped for.
+      // The open sheet's ticks have landed, or been refused and set aside:
+      // show what the server now holds, not what was hoped for.
       if (replays.answered && mountedRef.current && activeConfigRef.current === sheetId) refreshChecksRef.current();
+      readRefused();
     }
-  }, [showPending, noteAnswer]);
+  }, [showPending, noteAnswer, refusedStore, readRefused]);
 
   // --- Send everything this device has queued ---
   //
@@ -970,6 +1059,7 @@ export function HallkeeperPage(): React.ReactElement {
           {UNTIED_CHECKS} <Link className="hk-text-button" to="/hallkeeper/today">{"Today's rooms"}</Link>.
         </div>}
         {progressNotice !== null && <div className="hk-notice" role="alert">{progressNotice}</div>}
+        <RefusedWorkLines lines={refusedLines} onDiscard={discardRefused} lineClassName="hk-notice" buttonClassName="hk-button" />
         {downloadNotice !== null && <div className={`hk-notice hk-notice-${downloadNotice.kind}`} role={downloadNotice.kind === "error" ? "alert" : "status"}>{downloadNotice.message}</div>}
       </>}
       details={<>
