@@ -185,6 +185,21 @@ describe("docked ObjectNotePanel", () => {
     expect(noteOf(firstTable.id)).toBe("Keep this draft");
   });
 
+  it("keeps a chair style and centrepiece being typed through a phase preview, and writes them once the preview ends", () => {
+    const { container } = render(<DockFixture />);
+    fireEvent.change(chairField(container), { target: { value: "Silver chiavari" } });
+    fireEvent.change(centrepieceField(container), { target: { value: "Candelabra" } });
+    act(() => { useLayoutTimelinePreviewStore.getState().showPending("Reading phase"); });
+    expect(container.querySelector("input")).toBeNull();
+    expect(pieceOf(firstTable.id)?.chairStyle).toBeNull();
+    act(() => { useLayoutTimelinePreviewStore.getState().clear(); });
+    expect(pieceOf(firstTable.id)?.chairStyle).toBe("Silver chiavari");
+    expect(pieceOf(firstTable.id)?.centerpiece).toBe("Candelabra");
+    expect(chairField(container).value).toBe("Silver chiavari");
+    expect(centrepieceField(container).value).toBe("Candelabra");
+    expect(useEditorStore.getState().isDirty).toBe(true);
+  });
+
   it("never says saved while the browser is offline with the note unsent", () => {
     vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
     const { container } = render(<DockFixture />);

@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactElement, type R
 import { createPortal } from "react-dom";
 import { GuestEnquiryModal } from "../editor/GuestEnquiryModal.js";
 import { AutoFillPrompt } from "../editor/cockpit/AutoFillPrompt.js";
-import { prepareLayoutForGuestEnquiry } from "../editor/send-layout-flow.js";
+import { useSendPress } from "../editor/use-send-press.js";
 import { ActivityIndicator } from "../shared/Activity.js";
 import { usePlannerTruth } from "../../hooks/use-planner-truth.js";
 import { AUTO_FILL_STYLES, type AutoFillStyle } from "../../lib/auto-fill.js";
@@ -15,7 +15,7 @@ import { useEscapeLayer } from "../../lib/planner-keys.js";
 import { isTableDressingApplicatorSlug } from "../../lib/table-dressing.js";
 import { useCatalogueStore } from "../../stores/catalogue-store.js";
 import { useCockpitStore } from "../../stores/cockpit-store.js";
-import { captureEditorSession, isCurrentEditorSession, useEditorStore } from "../../stores/editor-store.js";
+import { useEditorStore } from "../../stores/editor-store.js";
 import { useLayoutTimelinePreviewStore } from "../../stores/layout-timeline-preview-store.js";
 import { usePlacementStore } from "../../stores/placement-store.js";
 import { usePlannerEventStore, type PlannerEventKind } from "../../stores/planner-event-store.js";
@@ -331,8 +331,8 @@ function SendSheet(): ReactElement {
   const hasPieces = usePlacementStore((state) => state.placedItems.length > 0);
   const previewing = useLayoutTimelinePreviewStore((state) => state.mode !== "inactive");
   const sent = usePlanSent();
-  const [preparing, setPreparing] = useState(false);
   const [asking, setAsking] = useState(false);
+  const { preparing, stoppedBy, press } = useSendPress(() => { setAsking(true); });
   // The form takes the keyboard while it is up, and leaves the page with it. Put away, sent or not, it hands the
   // keyboard back to the key that opened it, not to the bare page (only where it fell there: never taken from a
   // control that has it).
@@ -347,13 +347,7 @@ function SendSheet(): ReactElement {
   }, [asking]);
 
   const send = (): void => {
-    if (configId === null || preparing) return;
-    const session = captureEditorSession();
-    setPreparing(true);
-    void prepareLayoutForGuestEnquiry(configId)
-      .then((ready) => { if (ready && isCurrentEditorSession(session)) setAsking(true); })
-      .catch(() => { /* the plaque says what stopped the save */ })
-      .finally(() => { setPreparing(false); });
+    if (configId !== null && !preparing) press(configId);
   };
 
   return (
@@ -368,6 +362,9 @@ function SendSheet(): ReactElement {
           <p className="hud-sheet__lede">The events team receives this layout with your contact details, and replies with what happens next. Nothing is booked by sending it.</p>
           {/* Why the key is off is said in the sheet's own words, at full strength, not on the faded key. */}
           {previewing ? <p className="hud-sheet__say" id={SEND_WAITS_ID}>Leave the preview to send.</p> : null}
+          {/* Said here, because a guest's plaque says only that this is a draft. */}
+          {/* One region, there from the start: a notice put into the page already holding its words is not reliably read out. */}
+          <p className={stoppedBy === null ? "vv-sr-only" : "hud-sheet__say"} role="alert">{stoppedBy}</p>
           <div className="hud-sheet__row">
             <button ref={keyRef} type="button" className="hud-act" disabled={preparing || previewing} aria-busy={preparing} aria-describedby={previewing ? SEND_WAITS_ID : undefined} onClick={send}>
               {preparing ? <ActivityIndicator size={16} /> : null}
