@@ -80,7 +80,7 @@ describe("FreshEnquiry — the enquiry it posts", () => {
     mocks.submitGuestEnquiry.mockResolvedValueOnce({ enquiryId: "enq-room" });
     render(<FreshEnquiry />);
     const draft = document.querySelector(".fr-enq-body")?.textContent ?? "";
-    expect(draft).toContain("This is about a plan of the Robert Adam Room we were sent.");
+    expect(draft).toContain("We were sent a plan of the Robert Adam Room.");
     expect(draft).not.toContain("looks the right scale for our numbers");
     send();
     expect(await screen.findByText("Enquiry sent")).toBeTruthy();

@@ -142,7 +142,7 @@ describe("composeEnquiry", () => {
     ["south-gallery", "the South Gallery"],
   ] as const)("names %s, the room of a plan they were sent, in place of a suggestion", (planRoom, named) => {
     const composed = composeEnquiry({ eventKey: "wedding", guests: 400, dateISO: "", planRoom });
-    expect(composed.body).toContain(`This is about a plan of ${named} we were sent.`);
+    expect(composed.body).toContain(`We were sent a plan of ${named}.`);
     expect(composed.body).not.toMatch(/looks the right scale|beyond a single room/u);
   });
 });

@@ -184,7 +184,7 @@ export function composeEnquiry(draft: EnquiryDraft): ComposedEnquiry {
   // A letter about a room they have been shown names that room and no other.
   const roomLine =
     draft.planRoom !== undefined && draft.planRoom !== null
-      ? `This is about a plan of ${ENQUIRY_ROOM_NAMES[draft.planRoom].replace(/^The /u, "the ")} we were sent.`
+      ? `We were sent a plan of ${ENQUIRY_ROOM_NAMES[draft.planRoom].replace(/^The /u, "the ")}.`
       : report.suggestion === null
         ? "We know we're beyond a single room's published capacity and would value your advice."
         : `${report.suggestion.name} looks the right scale for our numbers.`;
