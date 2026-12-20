@@ -136,7 +136,20 @@ const ONCE_WRONG: readonly { readonly seed: number; readonly ground: Ground }[] 
  * stored twice, a row named twice, a page left unsettled, or any other session, still fails it.
  */
 type KnownOlder = { readonly story: readonly string[]; readonly cause: string };
-const KNOWN_OLDER: ReadonlyMap<string, KnownOlder> = new Map<string, KnownOlder>([]);
+const KNOWN_OLDER: ReadonlyMap<string, KnownOlder> = new Map<string, KnownOlder>([
+  // B places t6; the save is stored and its answer lost. A, asked, keeps their version without it. B's page, which cannot
+  // tell its save landed, sends t6 again. Today's planner, played the same way, sends it again too.
+  ["29|own ground", {
+    story: ["placed t6 by B (stored, answer lost)"],
+    cause: "a piece placed whose save was stored unheard, which a colleague then took away, is sent again: work comes back rather than goes",
+  }],
+  // B, never admitted to the room, moves t2; the save is stored and its answer lost. A's older move of it is stored after.
+  // B's page sends t2 again where B put it. Today's planner ends this seed so too.
+  ["1|own ground|outside the room", {
+    story: ["changed t2 by B (stored, answer lost)"],
+    cause: "a piece moved whose save was stored unheard, which a colleague then moved, goes back to where the person put it, as today",
+  }],
+]);
 const ACTIVE_MS = 25_000;
 const VARIANT = process.env["LAB_VARIANT"] ?? "unnamed";
 const OLD_API = process.env["LAB_OLD_API"] === "1";
