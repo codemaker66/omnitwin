@@ -17,6 +17,7 @@ src/__tests__/auth-components.test.ts
 src/__tests__/auto-fill-undo.test.tsx
 src/__tests__/blueprint-demo-keys.test.tsx
 src/__tests__/blueprint-from-store.test.tsx
+src/__tests__/blueprint-status-ask.test.tsx
 src/__tests__/bundle-splitting.test.ts
 src/__tests__/dashboard.test.ts
 src/__tests__/editor-bridge.test.ts
@@ -26,6 +27,7 @@ src/__tests__/house-tokens.test.ts
 src/__tests__/hud-chunk-isolation.test.ts
 src/__tests__/lay-out-numbers-undo.test.tsx
 src/__tests__/planner-keyboard-owner.test.ts
+src/__tests__/public-claim-guard.test.ts
 src/__tests__/public-copy-sweep.test.ts
 src/__tests__/removal-receipts.test.tsx
 src/__tests__/replace-notes-undo.test.tsx
@@ -40,6 +42,7 @@ src/components/__tests__/ChairCountDialog.test.tsx
 src/components/__tests__/CirculationOverlay.test.tsx
 src/components/__tests__/GhostSet.test.tsx
 src/components/__tests__/GrandHallRoom.test.tsx
+src/components/__tests__/MeasurementTool.hand.test.tsx
 src/components/__tests__/PlacedFurniture.fidelity.test.tsx
 src/components/__tests__/PlacedFurniture.nameplates.test.tsx
 src/components/__tests__/PlacedFurniture.table-settings.test.tsx
@@ -61,6 +64,7 @@ src/components/editor/__tests__/GuestEnquiryModal.test.tsx
 src/components/editor/__tests__/InstancedFurnitureLayer.editable.test.tsx
 src/components/editor/__tests__/MobileLensSheetFlow.test.tsx
 src/components/editor/__tests__/MobilePlannerChrome.test.tsx
+src/components/editor/__tests__/ObjectNotePanel.leaving.test.tsx
 src/components/editor/__tests__/PlacementNotice.test.tsx
 src/components/editor/__tests__/PlannerCommandDeck.test.tsx
 src/components/editor/__tests__/PlannerSpatialHud.test.tsx
@@ -76,6 +80,7 @@ src/components/editor/cockpit/__tests__/AutoFillPrompt.fill-over.test.tsx
 src/components/editor/cockpit/__tests__/AutoFillPrompt.room-floor.test.tsx
 src/components/editor/cockpit/__tests__/CockpitMinimap.test.tsx
 src/components/editor/cockpit/__tests__/CockpitRightDock.test.tsx
+src/components/editor/cockpit/__tests__/CostsLensPanel.margin.test.tsx
 src/components/editor/cockpit/__tests__/CostsLensPanel.test.tsx
 src/components/editor/cockpit/__tests__/EvidenceLensPanel.test.tsx
 src/components/editor/cockpit/__tests__/FurnitureInspectionDock.test.tsx
@@ -117,6 +122,8 @@ src/lib/__tests__/gangway-review-record.test.ts
 src/lib/__tests__/gangway-review.against-walls.test.ts
 src/lib/__tests__/gangway-review.click-sweep.test.ts
 src/lib/__tests__/home-route-preload-plugin.test.ts
+src/lib/__tests__/measure-pick-round-pieces.test.tsx
+src/lib/__tests__/measure-pick.test.tsx
 src/lib/__tests__/place-card.test.ts
 src/lib/__tests__/place-in-hand.room-floor.test.ts
 src/lib/__tests__/place-in-hand.test.ts
@@ -135,4 +142,5 @@ src/stores/__tests__/placement-store-doors.test.ts
 src/stores/__tests__/placement-store.chair-brush-floor.test.ts
 src/stores/__tests__/placement-store.test.ts
 src/stores/__tests__/planner-arrival-store.test.ts
+src/stores/__tests__/tool-store.test.ts
 src/twin/shell/__tests__/compose-link.test.ts

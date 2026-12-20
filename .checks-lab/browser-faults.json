@@ -25,8 +25,8 @@
  },
  "no-undo-beside-it-in-a-browser": {
   "file": "packages/web/src/components/editor/use-removal-receipts.ts",
-  "from": "`Removed ${label}`, { undo: true });",
-  "to": "`Removed ${label}`);",
+  "from": "`Removed ${words}`, { undo: true });",
+  "to": "`Removed ${words}`);",
   "grep": "a table removed on a phone is told of above the bar"
  },
  "page-does-not-say-it-in-a-browser": {
@@ -49,14 +49,14 @@
  },
  "under-the-side-columns": {
   "file": "packages/web/src/components/editor/PlacementNotice.tsx",
-  "from": "      if (width < own.width) node.style.maxWidth = `${String(Math.max(width, 0))}px`;\n",
+  "from": "        if (width < own.width) node.style.maxWidth = `${String(width)}px`;\n",
   "to": "",
   "grep": "a table removed on a desk is told of clear of the planner"
  },
  "keyboard-left-on-the-bare-page-in-a-browser": {
   "file": "packages/web/src/components/editor/PlacementNotice.tsx",
-  "from": "    return () => { if (leaving !== null && leaving === document.activeElement) handKeyboardOn(afterTheReceipt); };",
-  "to": "    return () => undefined;",
+  "from": "if (leaving !== null && leaving === document.activeElement && keyboardLast) handKeyboardOn(() => afterTheReceipt(mobile));",
+  "to": "void leaving;",
   "grep": "a table removed on a desk is told of clear of the planner"
  }
 }

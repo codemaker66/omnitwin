@@ -124,6 +124,105 @@ try {
   row.savedBackMs = await until("the plan is whole again on the server", async () => held() === row.before, 15000);
   row.after = held();
 
+  // The furniture panel, open, is the widest column over the room, and can cover where the line would stand. With it open
+  // and a second table removed: where the line stands against it, and whether the words and the key can be read and pressed.
+  if (!run.touch) {
+    try {
+      await page.getByRole("button", { name: "Add furniture" }).first().click({ timeout: 8000 });
+      await page.getByTestId("furniture-panel").waitFor({ state: "visible", timeout: 8000 });
+      await page.waitForTimeout(700);
+      await page.getByText("Table 2", { exact: true }).first().click();
+      await page.waitForTimeout(700);
+      await page.keyboard.press("Delete");
+      await page.waitForTimeout(900);
+      row.panel = await line.count() > 0 ? await page.evaluate(() => {
+        const node = document.querySelector("[data-testid=placement-notice]");
+        const panel = document.querySelector("[data-testid=furniture-panel]");
+        const box = (one) => { const b = one.getBoundingClientRect(); return { x: Math.round(b.left), y: Math.round(b.top), w: Math.round(b.width), h: Math.round(b.height) }; };
+        const own = node.style.pointerEvents;
+        node.style.pointerEvents = "auto";
+        const words = node.querySelector("span").getBoundingClientRect();
+        // Of five points across the words, those where the line itself is on top.
+        const wordsOnTop = [0.04, 0.27, 0.5, 0.73, 0.96].filter((share) => { const hit = document.elementFromPoint(words.left + words.width * share, words.top + words.height / 2); return hit !== null && node.contains(hit); }).length;
+        node.style.pointerEvents = own;
+        const key = node.querySelector("button");
+        const kb = key.getBoundingClientRect();
+        const keyOnTop = [0.1, 0.3, 0.5, 0.7, 0.9].filter((share) => { const hit = document.elementFromPoint(kb.left + kb.width * share, kb.top + kb.height / 2); return hit === key || key.contains(hit); }).length;
+        const lb = node.getBoundingClientRect();
+        const pb = panel.getBoundingClientRect();
+        return {
+          words: node.querySelector("span").textContent, panel: box(panel), line: box(node),
+          meetsThePanel: pb.width > 0 && lb.left < pb.right - 0.5 && lb.right > pb.left + 0.5 && lb.top < pb.bottom - 0.5 && lb.bottom > pb.top + 0.5,
+          wordsOnTop, keyOnTop, insideTheWindow: lb.left >= 0 && lb.top >= 0 && lb.right <= innerWidth && lb.bottom <= innerHeight, window: { w: innerWidth, h: innerHeight },
+        };
+      }) : null;
+      await shot("panel-removed");
+      if (await beside.count() > 0) {
+        await beside.click({ timeout: 8000 });
+        row.panelBackMs = await until("the plan is whole again after the removal with the panel open", async () => held() === row.before, 15000).catch(() => null);
+      }
+      await page.keyboard.press("Escape");
+      await page.waitForTimeout(500);
+      if (await page.getByTestId("furniture-panel").isVisible().catch(() => false)) {
+        await page.getByRole("button", { name: "Add furniture" }).first().click({ timeout: 8000 });
+        await page.waitForTimeout(500);
+      }
+    } catch (error) {
+      row.panelFailure = String(error?.message ?? error).slice(0, 400);
+      await shot("panel-failure");
+    }
+  }
+
+  // On a phone the notice of a failed save stands on the bar's column too. With the save refused and a table removed:
+  // whether both stand together, and what each covers of the other.
+  if (run.touch && row.chosenAt !== undefined) {
+    try {
+      api.failSaves = 99;
+      api.failStatus = 503;
+      const size = page.viewportSize();
+      await page.touchscreen.tap(Math.round(size.width * row.chosenAt[0]), Math.round(size.height * row.chosenAt[1]));
+      await page.getByTestId("mobile-object-sheet").waitFor({ state: "visible", timeout: 5000 });
+      await page.waitForTimeout(400);
+      await page.getByTestId("planner-toolbar").getByRole("button", { name: "Delete", exact: true }).tap();
+      const both = () => page.evaluate(() => {
+        const node = document.querySelector("[data-testid=placement-notice]");
+        const toast = [...document.querySelectorAll("[role=status]")].find((one) => /couldn.t save/iu.test(one.textContent ?? ""));
+        if (node === null || toast === undefined) return { line: node !== null, toast: toast !== undefined };
+        const box = (one) => { const b = one.getBoundingClientRect(); return { x: Math.round(b.left), y: Math.round(b.top), w: Math.round(b.width), h: Math.round(b.height) }; };
+        const lb = node.getBoundingClientRect();
+        const tb = toast.getBoundingClientRect();
+        const own = node.style.pointerEvents;
+        node.style.pointerEvents = "auto";
+        const words = node.querySelector("span").getBoundingClientRect();
+        const wordsOnTop = [0.04, 0.27, 0.5, 0.73, 0.96].filter((share) => { const hit = document.elementFromPoint(words.left + words.width * share, words.top + words.height / 2); return hit !== null && node.contains(hit); }).length;
+        node.style.pointerEvents = own;
+        const key = node.querySelector("button");
+        const kb = key.getBoundingClientRect();
+        const keyOnTop = [0.1, 0.3, 0.5, 0.7, 0.9].filter((share) => { const hit = document.elementFromPoint(kb.left + kb.width * share, kb.top + kb.height / 2); return hit === key || key.contains(hit); }).length;
+        const dock = document.querySelector(".mobile-planner-dock")?.getBoundingClientRect();
+        return {
+          line: true, toast: true, lineBox: box(node), toastBox: box(toast), meet: lb.left < tb.right - 0.5 && lb.right > tb.left + 0.5 && lb.top < tb.bottom - 0.5 && lb.bottom > tb.top + 0.5,
+          toastOverTheBar: dock !== undefined && tb.bottom > dock.top + 0.5, wordsOnTop, keyOnTop, window: { w: innerWidth, h: innerHeight },
+        };
+      });
+      const began = Date.now();
+      row.failedSave = { lineSeenFirst: false };
+      while (Date.now() - began < 12000) {
+        const now = await both();
+        if (now.line === true && now.toast === true) { row.failedSave = { ...now, afterMs: Date.now() - began }; break; }
+        if (now.line === true) row.failedSave.lineSeenFirst = true;
+        if (now.line !== true && row.failedSave.lineSeenFirst === true) { row.failedSave.lineWentBeforeTheNotice = true; }
+        await sleep(150);
+      }
+      await shot("failed-save");
+    } catch (error) {
+      row.failedSaveFailure = String(error?.message ?? error).slice(0, 400);
+      await shot("failed-save-failure");
+    } finally {
+      api.failSaves = 0;
+    }
+  }
+
   // The 2D plan mounts a line of its own. The same slip there: what is said, and where the key stands among the plan's
   // own controls. A failure here is written down and does not fail the journey above.
   if (!run.touch) {

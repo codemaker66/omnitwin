@@ -7,14 +7,15 @@
      "tests": "own.txt",
      "workers": 4,
      "old": {
-      "commit": "eb49e913889f8d4b1e34540b22a5a287226099c3",
+      "commit": "c5794143a110bfb3ccee8bed64f68f1dbac53f22",
       "paths": [
        "packages/web/src/components/editor/PlacementNotice.css",
        "packages/web/src/components/editor/PlacementNotice.tsx",
        "packages/web/src/lib/pieces-label.ts",
        "packages/web/src/lib/planner-keymap.ts",
        "packages/web/src/pages/EditorPage.tsx",
-       "packages/web/src/stores/placement-notice-store.ts"
+       "packages/web/src/stores/placement-notice-store.ts",
+       "packages/web/src/stores/placement-store.ts"
       ]
      },
      "expect": "fail"
@@ -34,7 +35,7 @@
     {
      "name": "eslint",
      "dir": "packages/web",
-     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js e2e/editor-mobile-shell.spec.ts e2e/public-config-flow.spec.ts src/__tests__/EditorPage.save-notice.test.tsx src/__tests__/removal-receipts.test.tsx src/components/editor/PlacementNotice.tsx src/components/editor/__tests__/PlacementNotice.test.tsx src/components/editor/use-removal-receipts.ts src/lib/pieces-label.ts src/lib/planner-keymap.ts src/pages/EditorPage.tsx src/stores/__tests__/furniture-removed.test.ts src/stores/placement-notice-store.ts"
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js e2e/editor-mobile-shell.spec.ts e2e/public-config-flow.spec.ts src/__tests__/EditorPage.save-notice.test.tsx src/__tests__/removal-receipts.test.tsx src/components/editor/PlacementNotice.tsx src/components/editor/__tests__/PlacementNotice.test.tsx src/components/editor/use-removal-receipts.ts src/lib/pieces-label.ts src/lib/planner-keymap.ts src/pages/EditorPage.tsx src/stores/__tests__/furniture-removed.test.ts src/stores/placement-notice-store.ts src/stores/placement-store.ts"
     },
     {
      "name": "web-typecheck",
@@ -115,7 +116,27 @@
      "expect": "fail",
      "run": "node .checks-lab/plant.mjs keyboard-left-on-the-bare-page-in-a-browser || exit 0; cd packages/web; E2E_CAPTURE_CACHE_DIR=/tmp/venviewer-e2e-captures-v1 CI=1 E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/editor-mobile-shell.spec.ts e2e/public-config-flow.spec.ts -g \"a table removed on a desk is told of clear of the planner\" --retries=0 --reporter=list 2>&1 | tee \"$LAB_OUT/fault-keyboard-left-on-the-bare-page-in-a-browser.txt\"; status=${PIPESTATUS[0]}; cp -r test-results \"$LAB_OUT/fault-keyboard-left-on-the-bare-page-in-a-browser\" 2>/dev/null; cd ../..; git checkout --quiet -- packages; exit $status"
     }
-   ]
+   ],
+   "faults": {
+    "against": "own.txt",
+    "workers": 4,
+    "names": [
+     "phone-keyboard-taken-from-the-desk-list",
+     "bar-not-waited-for",
+     "not-lifted",
+     "lifted-on-a-phone",
+     "words-lifted-too",
+     "deck-not-stood-clear-of",
+     "view-bar-not-stood-clear-of",
+     "caption-not-stood-clear-of",
+     "stands-against-the-foot",
+     "left-lifted-after-it-goes",
+     "columns-not-read",
+     "columns-read-outside-its-band",
+     "band-read-before-the-lift",
+     "stands-against-the-columns"
+    ]
+   }
   },
   "2": {
    "steps": [
@@ -142,14 +163,15 @@
      "name": "case-before",
      "dir": "packages/web",
      "old": {
-      "commit": "eb49e913889f8d4b1e34540b22a5a287226099c3",
+      "commit": "c5794143a110bfb3ccee8bed64f68f1dbac53f22",
       "paths": [
        "packages/web/src/components/editor/PlacementNotice.css",
        "packages/web/src/components/editor/PlacementNotice.tsx",
        "packages/web/src/lib/pieces-label.ts",
        "packages/web/src/lib/planner-keymap.ts",
        "packages/web/src/pages/EditorPage.tsx",
-       "packages/web/src/stores/placement-notice-store.ts"
+       "packages/web/src/stores/placement-notice-store.ts",
+       "packages/web/src/stores/placement-store.ts"
       ]
      },
      "run": "E2E_CAPTURE_CACHE_DIR=/tmp/venviewer-e2e-captures-v1 CI=1 E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/editor-mobile-shell.spec.ts e2e/public-config-flow.spec.ts -g \"a table removed on a phone is told of above the bar|a table removed on a desk is told of clear of the planner\" --retries=0 --reporter=list 2>&1 | tee \"$LAB_OUT/case-before.txt\"; status=${PIPESTATUS[0]}; cp -r test-results \"$LAB_OUT/case-before\" 2>/dev/null; grep -q -E \"^ +2 failed\" \"$LAB_OUT/case-before.txt\" && exit 1; echo \"NOT BOTH NEW CASES FAILED\"; exit 0",
@@ -165,7 +187,21 @@
      "dir": "packages/web",
      "run": "for n in 1 2 3; do node -e \"for(;;);\" & done; E2E_CAPTURE_CACHE_DIR=/tmp/venviewer-e2e-captures-v1 CI=1 E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/editor-mobile-shell.spec.ts e2e/public-config-flow.spec.ts -g \"a table removed on a phone is told of above the bar|a table removed on a desk is told of clear of the planner\" --repeat-each=5 --retries=0 --reporter=list 2>&1 | tee \"$LAB_OUT/case-busy.txt\"; status=${PIPESTATUS[0]}; cp -r test-results \"$LAB_OUT/case-busy\" 2>/dev/null; kill $(jobs -p) 2>/dev/null; exit $status"
     }
-   ]
+   ],
+   "faults": {
+    "against": "own.txt",
+    "workers": 4,
+    "names": [
+     "second-line-not-measured",
+     "panel-not-a-column",
+     "column-over-the-middle-skipped",
+     "beside-the-panel-not-moved",
+     "beside-the-panel-not-narrowed",
+     "beside-the-panel-in-the-middle-of-what-is-left",
+     "squeezed-in-beside-the-panel-whatever-is-left",
+     "panel-over-the-line"
+    ]
+   }
   },
   "3": {
    "faults": {
@@ -178,11 +214,16 @@
      "goes-on-listening",
      "page-does-not-say-it",
      "others-with-nothing-to-be-other-than",
+     "colleagues-piece-told-of",
+     "colleagues-piece-left-in-the-words",
+     "announcement-without-the-pieces",
      "undo-beside-every-line",
      "tied-as-the-view-mounts",
      "tied-to-a-change-that-did-not-come-with-it",
      "known-by-how-many-changes-there-are",
      "known-by-its-number-alone",
+     "known-by-its-number-and-epoch-alone",
+     "known-without-what-it-removed",
      "undo-stays-after-another-change",
      "receipt-left-in-the-store",
      "press-takes-nothing-back",
@@ -191,23 +232,18 @@
      "not-held-by-a-pointer",
      "never-let-go-by-the-keyboard",
      "never-let-go-by-a-pointer",
+     "pointer-leaving-lets-go-over-the-keyboard",
+     "keyboard-leaving-lets-go-over-a-pointer",
      "does-not-hold",
      "holds-any-line",
      "lets-any-line-go",
+     "line-stands-for-good-when-its-key-leaves",
      "keyboard-left-on-the-bare-page",
+     "keyboard-handed-on-for-a-pointer",
+     "keyboard-never-noted",
+     "pointer-never-noted",
      "keyboard-handed-to-redo-first",
-     "not-lifted",
-     "lifted-on-a-phone",
-     "words-lifted-too",
-     "deck-not-stood-clear-of",
-     "view-bar-not-stood-clear-of",
-     "caption-not-stood-clear-of",
-     "stands-against-the-foot",
-     "left-lifted-after-it-goes",
-     "columns-not-read",
-     "columns-read-outside-its-band",
-     "band-read-before-the-lift",
-     "stands-against-the-columns"
+     "phone-keyboard-sought-in-more"
     ]
    }
   },
@@ -227,7 +263,7 @@
     },
     {
      "name": "build-before",
-     "run": "bash .checks-lab/build.sh eb49e913889f8d4b1e34540b22a5a287226099c3 \"$RUNNER_TEMP/builds/before\""
+     "run": "bash .checks-lab/build.sh c5794143a110bfb3ccee8bed64f68f1dbac53f22 \"$RUNNER_TEMP/builds/before\""
     },
     {
      "name": "journeys-before",

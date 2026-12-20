@@ -12,6 +12,7 @@ import { SelectedFurnitureInspector } from "../components/editor/cockpit/Selecte
 import { useRemovalReceipts } from "../components/editor/use-removal-receipts.js";
 import { GRAND_HALL_RENDER_DIMENSIONS, toRealWorld } from "../constants/scale.js";
 import { getCatalogueItemBySlug } from "../lib/catalogue.js";
+import { forgetHistoryIds } from "../lib/editor-history.js";
 import { createPlacedItem, type PlacedItem } from "../lib/placement.js";
 import { selectionKeyBindings } from "../lib/planner-keymap.js";
 import { registerKeyBindings } from "../lib/planner-keys.js";
@@ -70,10 +71,10 @@ function wire(piece: PlacedItem, sortOrder: number): PlacedObject {
   };
 }
 
-/** Today's planner, as far as removing goes: the bridge, the receipts and the line they are said in. */
-function Planner({ children }: { readonly children?: ReactNode }): ReactElement {
+/** Today's planner, as far as removing goes: the bridge, the receipts and the line they are said in (a phone's stands on its bar). */
+function Planner({ children, phone = false }: { readonly children?: ReactNode; readonly phone?: boolean }): ReactElement {
   useRemovalReceipts();
-  return <MemoryRouter><EditorBridge />{children}<PlacementNotice /></MemoryRouter>;
+  return <MemoryRouter><EditorBridge />{children}<PlacementNotice mobile={phone} /></MemoryRouter>;
 }
 
 async function openPlan(count: number): Promise<readonly (readonly PlacedItem[])[]> {
@@ -124,7 +125,7 @@ describe("removing furniture", () => {
   it.each(WAYS)("says what went after $way, and its Undo brings the table and all its chairs back", async ({ phone, mount, press }) => {
     media.narrow = phone === true;
     media.coarse = phone === true;
-    render(<Planner>{mount}</Planner>);
+    render(<Planner phone={phone === true}>{mount}</Planner>);
     const [first] = await openPlan(2);
     const before = placed();
     choose(first?.[0]);
@@ -186,6 +187,137 @@ describe("removing furniture", () => {
     } finally {
       release();
     }
+  });
+
+  // A browser gives a pressed button the keyboard. The line's Undo hands it on only when the keyboard was in use.
+  describe("the keyboard after the Undo beside the words", () => {
+    /** The first button of the phone's bar that takes a press. */
+    const barsFirst = (): HTMLElement | null => screen.getByTestId("planner-toolbar").querySelector<HTMLElement>("button:not(:disabled)");
+
+    async function removeAndFocusItsUndo(phone: boolean): Promise<HTMLElement> {
+      media.narrow = phone;
+      media.coarse = phone;
+      render(<Planner phone={phone}>{phone ? <VerticalToolbox /> : <PlannerCommandDeck />}</Planner>);
+      const [first] = await openPlan(2);
+      choose(first?.[0]);
+      fireEvent.click(phone ? screen.getByRole("button", { name: "Delete" }) : screen.getByTestId("planner-command-action-delete"));
+      expect(line()).toBe("Removed Table 1 and 10 chairs");
+      return within(screen.getByTestId("placement-notice")).getByRole("button", { name: "Undo" });
+    }
+
+    it("goes to the first button of a phone's bar from the keyboard, and the bar then has no More", async () => {
+      const key = await removeAndFocusItsUndo(true);
+      fireEvent.keyDown(document.body, { key: "Tab" });
+      act(() => { key.focus(); });
+
+      await act(async () => { fireEvent.click(key); await Promise.resolve(); });
+
+      // Undo chooses the pieces again: the bar offers what can be done with them, and More is not drawn.
+      const bar = screen.getByTestId("planner-toolbar");
+      expect(bar.querySelector("button[aria-expanded]")).toBeNull();
+      expect(barsFirst()).not.toBeNull();
+      expect(document.activeElement).toBe(barsFirst());
+    });
+
+    it("stays where it is for a press of a pointer: nothing under the next Space or Enter", async () => {
+      const key = await removeAndFocusItsUndo(true);
+      fireEvent.pointerDown(document.body);
+      act(() => { key.focus(); });
+
+      await act(async () => { fireEvent.click(key); await Promise.resolve(); });
+
+      expect(placed()).toHaveLength(22);
+      expect(document.activeElement).toBe(document.body);
+    });
+
+    it("goes to the deck's Redo on a desk from the keyboard when nothing is left to undo", async () => {
+      const key = await removeAndFocusItsUndo(false);
+      fireEvent.keyDown(document.body, { key: "Tab" });
+      act(() => { key.focus(); });
+
+      await act(async () => { fireEvent.click(key); await Promise.resolve(); });
+
+      expect(placed()).toHaveLength(22);
+      expect(screen.getByTestId("planner-command-action-undo").hasAttribute("disabled")).toBe(true);
+      expect(document.activeElement).toBe(screen.getByTestId("planner-command-action-redo"));
+    });
+
+    it("stays where it is on a desk for a press of a pointer, so that Space or Enter does not take the table away again", async () => {
+      const key = await removeAndFocusItsUndo(false);
+      fireEvent.pointerDown(document.body);
+      act(() => { key.focus(); });
+
+      await act(async () => { fireEvent.click(key); await Promise.resolve(); });
+
+      expect(placed()).toHaveLength(22);
+      expect(document.activeElement).toBe(document.body);
+    });
+  });
+
+  // A save landing, and a colleague's save, between the removal and the Undo.
+  describe("with a save between the removal and the Undo", () => {
+    it("still offers the Undo that is right after this person's own save has landed, and it brings everything back", async () => {
+      render(<Planner><PlannerCommandDeck /></Planner>);
+      const [first, second] = await openPlan(2);
+      const before = placed();
+      choose(first?.[0]);
+      fireEvent.click(screen.getByTestId("planner-command-action-delete"));
+      expect(line()).toBe("Removed Table 1 and 10 chairs");
+      vi.mocked(configApi.publicBatchSave).mockResolvedValue({ objects: (second ?? []).map((piece, order) => wire(piece, order)), revision: 5 });
+
+      await act(async () => { expect(await useEditorStore.getState().saveToServer(false)).toBe(true); });
+
+      expect(line()).toBe("Removed Table 1 and 10 chairs");
+      pressItsUndo();
+      expect(placed()).toEqual(before);
+    });
+
+    it("takes the line away when a colleague's save takes a piece out of the step it tells of: its Undo would bring back fewer", async () => {
+      render(<Planner><PlannerCommandDeck /></Planner>);
+      const [first] = await openPlan(2);
+      choose(first?.[0]);
+      fireEvent.click(screen.getByTestId("planner-command-action-delete"));
+      expect(line()).toBe("Removed Table 1 and 10 chairs");
+      const step = useEditorStore.getState().history.past.at(-1);
+      expect(step?.removed).toHaveLength(11);
+      const chair = first?.[3]?.id ?? "";
+
+      // As the editor does when someone else has changed that piece since: it forgets this person's part of the step.
+      act(() => { useEditorStore.setState({ history: forgetHistoryIds(useEditorStore.getState().history, new Set([chair])) }); });
+
+      const shrunk = useEditorStore.getState().history.past.at(-1);
+      expect(shrunk?.removed).toHaveLength(10);
+      expect(shrunk?.seq).toBe(step?.seq);
+      expect(shrunk?.epoch).toBe(step?.epoch);
+      expect(screen.queryByTestId("placement-notice")).toBeNull();
+    });
+  });
+
+  // A colleague's piece that is not saved yet is not this person's to take away: the scene drops the removal, and the
+  // piece comes back with the next live change. It is not told of as removed.
+  describe("in a shared room", () => {
+    const THEIRS = "remote:conn-7:0a0a0a0a-0000-4000-8000-0000000000c1";
+    const theirTable = (): PlacedItem => ({ ...createPlacedItem(ROUND, 4, 4), id: THEIRS });
+
+    it("says nothing when only a colleague's piece that is not saved yet was chosen", async () => {
+      render(<Planner />);
+      await openPlan(1);
+      act(() => { usePlacementStore.setState({ placedItems: [...usePlacementStore.getState().placedItems, theirTable()] }); });
+
+      act(() => { usePlacementStore.getState().removeItems(new Set([THEIRS])); });
+
+      expect(usePlacementNoticeStore.getState().notice).toBeNull();
+    });
+
+    it("leaves a colleague's piece out of the words when it goes with this person's own", async () => {
+      render(<Planner />);
+      const [first] = await openPlan(1);
+      act(() => { usePlacementStore.setState({ placedItems: [...usePlacementStore.getState().placedItems, theirTable()] }); });
+
+      act(() => { usePlacementStore.getState().removeItems(new Set([first?.[0]?.id ?? "", THEIRS])); });
+
+      expect(line()).toBe("Removed Table 1 and 10 chairs");
+    });
   });
 
   it("says nothing when Delete is pressed with nothing chosen", async () => {

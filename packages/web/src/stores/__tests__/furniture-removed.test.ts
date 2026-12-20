@@ -23,13 +23,13 @@ function tableThree(): ReturnType<typeof createTableGroup> {
   return createTableGroup(ROUND, 0, 0, 0, 10).map((piece) => (piece.catalogueItemId === ROUND ? { ...piece, label: "Table 3" } : piece));
 }
 
-let heard: { ids: readonly string[]; label: string }[] = [];
+let heard: { ids: readonly string[]; label: string; pieces: readonly { readonly id: string }[] }[] = [];
 let stop: () => void = () => undefined;
 
 beforeEach(() => {
   resetPlacedIdCounter();
   heard = [];
-  stop = subscribeFurnitureRemoved((ids, label) => { heard.push({ ids, label }); });
+  stop = subscribeFurnitureRemoved((ids, label, pieces) => { heard.push({ ids, label, pieces }); });
 });
 
 afterEach(() => {
@@ -46,13 +46,15 @@ describe("a removal is announced in a receipt's words", () => {
     expect(heard).toHaveLength(1);
     expect(heard[0]?.label).toBe("Table 3 and 10 chairs");
     expect([...(heard[0]?.ids ?? [])].sort()).toEqual(group.map((piece) => piece.id).sort());
+    // The pieces themselves come with the words, so that a listener can leave some out of them.
+    expect((heard[0]?.pieces ?? []).map((piece) => piece.id).sort()).toEqual(group.map((piece) => piece.id).sort());
   });
 
   it("names one removed chair", () => {
     const chair = createPlacedItem(id("burgess-turini-18-3"), 2, 2, 0);
     usePlacementStore.setState({ placedItems: [chair] });
     usePlacementStore.getState().removeItem(chair.id);
-    expect(heard).toEqual([{ ids: [chair.id], label: "1 chair" }]);
+    expect(heard).toEqual([{ ids: [chair.id], label: "1 chair", pieces: [chair] }]);
   });
 
   it("says nothing when nothing was removed", () => {
