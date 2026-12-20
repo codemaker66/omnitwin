@@ -1,0 +1,12 @@
+src/__tests__/save-send-panel.test.ts
+src/__tests__/send-after-a-clash.test.tsx
+src/__tests__/timeline-preview-action-isolation.test.tsx
+src/components/editor/__tests__/GuestEnquiryModal.test.tsx
+src/components/editor/__tests__/MobilePlannerTopBar.test.tsx
+src/components/editor/__tests__/SaveSendPanel.test.tsx
+src/components/editor/cockpit/__tests__/AutoFillFlow.test.tsx
+src/components/editor/cockpit/__tests__/CockpitRightDock.test.tsx
+src/components/editor/cockpit/__tests__/PlannerCockpit.lenses.test.tsx
+src/components/editor/cockpit/__tests__/ShareLensPanel.test.tsx
+src/components/planner-hud/__tests__/send-sheet.test.tsx
+src/pages/__tests__/PlanViewPage.test.tsx

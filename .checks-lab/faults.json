@@ -1,0 +1,167 @@
+{
+ "pdf-signature-from-the-screen": {
+  "file": "packages/web/src/hooks/use-visitor-plan-pdf.ts",
+  "from": "drawnSignature: sameAsSaved ? drawnSignature : null,",
+  "to": "drawnSignature: planDrawingSignature(useEditorStore.getState().objects),"
+ },
+ "pdf-a-save-while-drawn-is-ignored": {
+  "file": "packages/web/src/hooks/use-visitor-plan-pdf.ts",
+  "from": "drawnSignature: sameAsSaved ? drawnSignature : null,",
+  "to": "drawnSignature,"
+ },
+ "pdf-cancel-leaves-the-request": {
+  "file": "packages/web/src/hooks/use-visitor-plan-pdf.ts",
+  "from": "    operationRef.current += 1;\n    abortRef.current?.abort();\n    abortRef.current = null;\n    setOwned({ configId, ...IDLE });",
+  "to": "    operationRef.current += 1;\n    abortRef.current = null;\n    setOwned({ configId, ...IDLE });"
+ },
+ "pdf-cancel-keeps-the-late-answer": {
+  "file": "packages/web/src/hooks/use-visitor-plan-pdf.ts",
+  "from": "    operationRef.current += 1;\n    abortRef.current?.abort();\n    abortRef.current = null;\n    setOwned({ configId, ...IDLE });",
+  "to": "    abortRef.current = null;\n    setOwned({ configId, ...IDLE });"
+ },
+ "pdf-no-cancel-shown": {
+  "file": "packages/web/src/components/editor/VisitorPlanPdfActions.tsx",
+  "from": "{preparing && (\n            <button",
+  "to": "{false && (\n            <button"
+ },
+ "helper-one-save-is-enough": {
+  "file": "packages/web/src/lib/saved-as-drawn.ts",
+  "from": "if (landed && !isDirty && !isSaving) return true;",
+  "to": "if (landed) return true;"
+ },
+ "helper-has-no-bound": {
+  "file": "packages/web/src/lib/saved-as-drawn.ts",
+  "from": "for (let saves = 0; saves < SAVES_AT_MOST; saves += 1) {",
+  "to": "for (let saves = 0; ; saves += 1) {"
+ },
+ "helper-has-no-time-limit": {
+  "file": "packages/web/src/lib/saved-as-drawn.ts",
+  "from": "export const SAVED_AS_DRAWN_LIMIT_MS = 30_000;",
+  "to": "export const SAVED_AS_DRAWN_LIMIT_MS = 30_000_000;"
+ },
+ "helper-says-yes-to-a-refusal": {
+  "file": "packages/web/src/lib/saved-as-drawn.ts",
+  "from": "if (!landed && !isEditorGestureActive()) return false;",
+  "to": "if (!landed && !isEditorGestureActive()) return true;"
+ },
+ "helper-says-yes-at-its-limit": {
+  "file": "packages/web/src/lib/saved-as-drawn.ts",
+  "from": "      over = true;\n      resolve(false);",
+  "to": "      over = true;\n      resolve(true as false);"
+ },
+ "helper-saves-mid-move": {
+  "file": "packages/web/src/lib/saved-as-drawn.ts",
+  "from": "while (useEditorStore.getState().isDirty && isEditorGestureActive()) {",
+  "to": "while (false) {"
+ },
+ "helper-ignores-another-plan": {
+  "file": "packages/web/src/lib/saved-as-drawn.ts",
+  "from": "    const landed = await flushAutoSave();\n    if (isOver() || !isCurrentEditorSession(session)) return false;",
+  "to": "    const landed = await flushAutoSave();\n    if (isOver()) return false;"
+ },
+ "list-read-again-only-on-success": {
+  "file": "packages/web/src/hooks/use-visitor-plan-links.ts",
+  "from": "          setListVersion((version) => version + 1);\n          return;\n        }",
+  "to": "          return;\n        }"
+ },
+ "a-lost-answer-called-a-refusal": {
+  "file": "packages/web/src/hooks/use-visitor-plan-links.ts",
+  "from": "  return PLAN_LINK_NO_ANSWER_MESSAGE;\n}",
+  "to": "  return \"The link couldn't be made. Check the connection and try again, or share the plan as a PDF.\";\n}"
+ },
+ "year-in-the-browsers-clock": {
+  "file": "packages/web/src/hooks/use-visitor-plan-links.ts",
+  "from": "const sameYear = until.year === dayInClock(now, timeZone).year;",
+  "to": "const sameYear = until.year === dayInClock(now, undefined).year;"
+ },
+ "unknown-zone-not-utc": {
+  "file": "packages/web/src/hooks/use-visitor-plan-links.ts",
+  "from": "    parts = read(\"UTC\");",
+  "to": "    parts = read(undefined);"
+ },
+ "seconds-never-shown": {
+  "file": "packages/web/src/hooks/use-visitor-plan-links.ts",
+  "from": "(minutes.get(minute) ?? 0) > 1",
+  "to": "(minutes.get(minute) ?? 0) > 9"
+ },
+ "row-day-in-the-browsers-clock": {
+  "file": "packages/web/src/components/editor/VisitorPlanLinkActions.tsx",
+  "from": "formatLinkUntil(link.expiresAt, link.timezone)",
+  "to": "formatLinkUntil(link.expiresAt)"
+ },
+ "made-day-in-the-browsers-clock": {
+  "file": "packages/web/src/components/editor/VisitorPlanLinkActions.tsx",
+  "from": "formatLinkUntil(made.expiresAt, made.timezone)",
+  "to": "formatLinkUntil(made.expiresAt)"
+ },
+ "stop-without-asking": {
+  "file": "packages/web/src/components/editor/VisitorPlanLinkActions.tsx",
+  "from": "onClick={() => { setAsking(link.id); }}",
+  "to": "onClick={() => { stop(link.id); }}"
+ },
+ "keyboard-not-on-keep-it": {
+  "file": "packages/web/src/components/editor/VisitorPlanLinkActions.tsx",
+  "from": "      keepRef.current?.focus();\n      return;",
+  "to": "      return;"
+ },
+ "copy-refused-not-selected": {
+  "file": "packages/web/src/components/editor/VisitorPlanLinkActions.tsx",
+  "from": "    field.focus();\n    field.select();\n    setSelectedForCopy(true);",
+  "to": "    setSelectedForCopy(true);"
+ },
+ "copy-refused-takes-the-keyboard": {
+  "file": "packages/web/src/components/editor/VisitorPlanLinkActions.tsx",
+  "from": "if (typingElsewhere(field)) {",
+  "to": "if (field === null) {"
+ },
+ "key-named-on-a-phone": {
+  "file": "packages/web/src/components/editor/VisitorPlanLinkActions.tsx",
+  "from": "if (!keyboard) return \"copy it from the box.\";",
+  "to": "if (keyboard === null) return \"copy it from the box.\";"
+ },
+ "words-leave-out-the-account": {
+  "file": "packages/web/src/components/editor/VisitorPlanLinkActions.tsx",
+  "from": "days, unless you stop it or save the plan to an account. The plan",
+  "to": "days unless you stop it. The plan"
+ },
+ "outline-limited-to-1000-again": {
+  "file": "packages/types/src/plan-view.ts",
+  "from": "outline: z.array(z.object({ x: z.number(), z: z.number() })).min(3),",
+  "to": "outline: z.array(z.object({ x: z.number(), z: z.number() })).min(3).max(1000),"
+ },
+ "a-bad-zone-hides-the-link": {
+  "file": "packages/types/src/plan-view.ts",
+  "from": "timezone: z.string().min(1).max(100).optional().catch(undefined),",
+  "to": "timezone: z.string().min(1).max(100).optional(),"
+ },
+ "the-zone-is-required": {
+  "file": "packages/types/src/plan-view.ts",
+  "from": "timezone: z.string().min(1).max(100).optional().catch(undefined),",
+  "to": "timezone: z.string().min(1).max(100),"
+ },
+ "a-link-names-no-zone": {
+  "file": "packages/api/src/services/plan-view-links.ts",
+  "from": "    ...(timezone === null ? {} : { timezone }),",
+  "to": ""
+ },
+ "the-list-names-another-zone": {
+  "file": "packages/api/src/services/plan-view-links.ts",
+  "from": "rows.map((row) => linkOf(row, preview.timezone))",
+  "to": "rows.map((row) => linkOf(row, \"Europe/London\"))"
+ },
+ "a-new-link-names-another-zone": {
+  "file": "packages/api/src/services/plan-view-links.ts",
+  "from": "link: { ...linkOf(row, visitorPlan.timezone), token }",
+  "to": "link: { ...linkOf(row, \"Europe/London\"), token }"
+ },
+ "a-room-is-cut-short": {
+  "file": "packages/api/src/services/plan-view-links.ts",
+  "from": "outline: plan.floorPlan.outline.map(({ x, z }) => ({ x, z })),",
+  "to": "outline: plan.floorPlan.outline.slice(0, 1000).map(({ x, z }) => ({ x, z })),"
+ },
+ "a-claimed-plan-lists-its-links": {
+  "file": "packages/api/src/services/plan-view-links.ts",
+  "from": "  const [plan] = await db.select({ timezone: venues.timezone })\n    .from(configurations)\n    .leftJoin(venues, eq(venues.id, configurations.venueId))\n    .where(and(\n      eq(configurations.id, configId),\n      eq(configurations.isPublicPreview, true),",
+  "to": "  const [plan] = await db.select({ timezone: venues.timezone })\n    .from(configurations)\n    .leftJoin(venues, eq(venues.id, configurations.venueId))\n    .where(and(\n      eq(configurations.id, configId),"
+ }
+}
