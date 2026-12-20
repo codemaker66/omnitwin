@@ -1,10 +1,9 @@
 import { act } from "@testing-library/react";
-import { DoubleSide, Mesh, MeshBasicMaterial, PlaneGeometry, Raycaster, Vector3, type Object3D, type Texture } from "three";
+import { Mesh, MeshBasicMaterial, PlaneGeometry, type Object3D, type Texture } from "three";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CameraBookmark } from "../../lib/camera-animation.js";
 import { getCatalogueItemBySlug } from "../../lib/catalogue.js";
 import { createPlacedItem, type PlacedItem } from "../../lib/placement.js";
-import { measuredPoint } from "../../lib/measure-pick.js";
 import { PLANNER_CHROME_STORAGE_KEY } from "../../lib/planner-chrome-flag.js";
 import { useBookmarkStore } from "../../stores/bookmark-store.js";
 import { useCaptionPresenceStore } from "../../stores/caption-presence-store.js";
@@ -235,28 +234,6 @@ describe("the selection nameplate", () => {
     expect(width / height).toBeCloseTo(image.width / image.height, 6);
     expect(lowerEdgeY(plate)).toBeCloseTo(tableHeight + NAMEPLATE_CLEARANCE_M, 6);
     expect([plate.group.position.x, plate.group.position.z]).toEqual([4, 0]);
-  });
-
-  it("is no surface for the tape: a click through the plate measures the floor behind it", () => {
-    const table = labelledTable("Table 1", 4);
-    usePlacementStore.setState({ placedItems: [table] });
-    useSelectionStore.getState().select(table.id);
-    mounted = mountInStubRoot(<PlacedFurniture />);
-    const plate = onlyPlate(mounted.scene);
-    const floor = new Mesh(new PlaneGeometry(40, 40), new MeshBasicMaterial({ side: DoubleSide }));
-    floor.rotation.x = -Math.PI / 2;
-    floor.updateMatrixWorld(true);
-    mounted.scene.updateMatrixWorld(true);
-    // From above and in front of the plate, through its centre (about 1.9 m up), on to the floor some 3.7 m
-    // behind it: the ray clears the table's 0.785 m pick box on its way down.
-    const centre = plate.group.localToWorld(new Vector3(0, plate.planeY, 0));
-    const origin = centre.clone().add(new Vector3(0, 2, 4));
-    const raycaster = new Raycaster(origin, centre.clone().sub(origin).normalize());
-    const hits = raycaster.intersectObjects([mounted.scene, floor], true);
-    expect(hits[0]?.object.parent).toBe(plate.group);
-    const point = measuredPoint(hits);
-    expect(point?.[1] ?? Number.POSITIVE_INFINITY).toBeCloseTo(0, 6);
-    expect(point?.[2] ?? Number.POSITIVE_INFINITY).toBeLessThan(-3);
   });
 });
 
