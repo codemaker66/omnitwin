@@ -27,8 +27,9 @@ import {
 // changes is one its person had an act on that no save had stored yet when the
 // save was sent, or the save is "Keep mine". Acts are netted against the
 // person's own reference for the table (how they had it before their first act
-// on it not yet stored, then the act a save of theirs stored): a step back of an
-// act not yet sent, or back and forward over one that was stored, is no act;
+// on it not yet stored, then the table as a save of theirs stored it): a step
+// back of an act not yet sent, or back and forward over one that was stored, is
+// no act, while a removal their page gave up and they then make again is one;
 // an act already stored explains no later save. A table changed by a save no
 // act of its person's explains is wrong, whoever agrees with the ending.
 //
@@ -320,7 +321,8 @@ class ActsJudge {
   readonly #keepsFrom: number[];
   /**
    * Each person's own reference for each table: how it stood on their screen before their first act on it not yet
-   * stored, and after a save of theirs stores their act, that act. An act that leaves the table there is no act.
+   * stored, and after a save of theirs that carried their act, how that save stored it. An act that leaves the table
+   * there is no act.
    */
   readonly #reference: Map<string, Seen | null>[];
   readonly #carried = new Map<string, Carried>();
@@ -615,10 +617,13 @@ class ActsJudge {
     }
     const unsent = this.#unsent[person];
     for (const [name, act] of carried.unsent) {
-      // The person's reference is now the act this save stored; a later act that leaves the table so is no act.
-      this.#reference[person]?.set(name, act.seen);
+      // The person's reference is now the table as this save stored it: their act, or, where their page gave the act up
+      // to what a colleague had done, the table as it stands. A later act that leaves the table so is no act.
+      const standing = single(after.get(name));
+      const reference = standing === undefined ? act.seen : standing;
+      this.#reference[person]?.set(name, reference);
       const later = unsent?.get(name);
-      if (unsent === undefined || later === undefined || (later !== act && !sameSeen(later.seen, act.seen))) continue;
+      if (unsent === undefined || later === undefined || (later !== act && !sameSeen(later.seen, reference))) continue;
       unsent.delete(name);
       this.#storedActs[person]?.set(name, { revision: commit.revision, heard: commit.heard, atMs: Date.now() });
     }
