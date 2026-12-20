@@ -80,6 +80,23 @@
           "name": "lint",
           "dir": "packages/web",
           "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/api/diary.ts src/components/editor/cockpit/WhenRibbon.tsx src/components/editor/cockpit/when-ribbon-copy.ts src/components/editor/cockpit/when-ribbon-model.ts src/components/editor/cockpit/when-ribbon-phases.ts src/components/editor/cockpit/__tests__/WhenRibbon.test.tsx src/components/editor/cockpit/__tests__/WhenRibbon.room-and-seen.test.tsx src/components/editor/cockpit/__tests__/when-ribbon-copy.test.ts src/components/editor/cockpit/__tests__/when-ribbon-model.test.ts src/components/editor/cockpit/__tests__/when-ribbon-requests.test.ts"
+        },
+        {
+          "name": "day-board-repeats-without-the-change",
+          "tests": "dayboard.txt",
+          "pkg": "web",
+          "times": 14,
+          "busy": 3,
+          "old": {
+            "commit": "d29a82bf3cd6ec9003556b0547203652708e8009",
+            "paths": [
+              "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+              "packages/web/src/components/editor/cockpit/when-ribbon-model.ts",
+              "packages/web/src/components/editor/cockpit/when-ribbon-phases.ts",
+              "packages/web/src/components/editor/cockpit/when-ribbon-copy.ts",
+              "packages/web/src/api/diary.ts"
+            ]
+          }
         }
       ]
     },
@@ -146,7 +163,15 @@
       }
     },
     "4": {
-      "steps": [],
+      "steps": [
+        {
+          "name": "day-board-repeats-with-the-change",
+          "tests": "dayboard.txt",
+          "pkg": "web",
+          "times": 14,
+          "busy": 3
+        }
+      ],
       "faults": {
         "against": "faults.txt",
         "pkg": "web",
