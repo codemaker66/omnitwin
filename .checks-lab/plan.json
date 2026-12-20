@@ -35,7 +35,7 @@
     {
      "name": "eslint",
      "dir": "packages/web",
-     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js e2e/editor-mobile-shell.spec.ts e2e/public-config-flow.spec.ts src/__tests__/EditorPage.save-notice.test.tsx src/__tests__/removal-receipts.test.tsx src/components/editor/PlacementNotice.tsx src/components/editor/__tests__/PlacementNotice.test.tsx src/components/editor/use-removal-receipts.ts src/lib/pieces-label.ts src/lib/planner-keymap.ts src/pages/EditorPage.tsx src/stores/__tests__/furniture-removed.test.ts src/stores/placement-notice-store.ts src/stores/placement-store.ts"
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js e2e/editor-mobile-shell.spec.ts e2e/planner-held-notes.spec.ts e2e/public-config-flow.spec.ts src/__tests__/EditorPage.save-notice.test.tsx src/__tests__/removal-receipts.test.tsx src/components/editor/PlacementNotice.tsx src/components/editor/__tests__/PlacementNotice.test.tsx src/components/editor/use-removal-receipts.ts src/lib/pieces-label.ts src/lib/planner-keymap.ts src/pages/EditorPage.tsx src/stores/__tests__/furniture-removed.test.ts src/stores/placement-notice-store.ts src/stores/placement-store.ts"
     },
     {
      "name": "web-typecheck",
@@ -190,6 +190,21 @@
      "name": "case-busy",
      "dir": "packages/web",
      "run": "for n in 1 2 3; do node -e \"for(;;);\" & done; E2E_CAPTURE_CACHE_DIR=/tmp/venviewer-e2e-captures-v1 CI=1 E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/editor-mobile-shell.spec.ts e2e/public-config-flow.spec.ts -g \"a table removed on a phone is told of above the bar|a table removed on a desk is told of clear of the planner\" --repeat-each=5 --retries=0 --reporter=list 2>&1 | tee \"$LAB_OUT/case-busy.txt\"; status=${PIPESTATUS[0]}; cp -r test-results \"$LAB_OUT/case-busy\" 2>/dev/null; kill $(jobs -p) 2>/dev/null; exit $status"
+    },
+    {
+     "name": "specs-that-remove",
+     "dir": "packages/web",
+     "run": "E2E_CAPTURE_CACHE_DIR=/tmp/venviewer-e2e-captures-v1 CI=1 E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/planner-held-notes.spec.ts e2e/button-action-audit.spec.ts e2e/layout-live-coediting.spec.ts e2e/proposals-desk.spec.ts --repeat-each=2 --retries=0 --reporter=list 2>&1 | tee \"$LAB_OUT/specs-that-remove.txt\"; status=${PIPESTATUS[0]}; cp -r test-results \"$LAB_OUT/specs-that-remove\" 2>/dev/null; exit $status"
+    },
+    {
+     "name": "held-notes-case-quiet",
+     "dir": "packages/web",
+     "run": "E2E_CAPTURE_CACHE_DIR=/tmp/venviewer-e2e-captures-v1 CI=1 E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/planner-held-notes.spec.ts -g \"goes when they remove it\" --repeat-each=5 --retries=0 --reporter=list 2>&1 | tee \"$LAB_OUT/held-notes-quiet.txt\"; status=${PIPESTATUS[0]}; cp -r test-results \"$LAB_OUT/held-notes-quiet\" 2>/dev/null; exit $status"
+    },
+    {
+     "name": "held-notes-case-busy",
+     "dir": "packages/web",
+     "run": "for n in 1 2 3; do node -e \"for(;;);\" & done; E2E_CAPTURE_CACHE_DIR=/tmp/venviewer-e2e-captures-v1 CI=1 E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/planner-held-notes.spec.ts -g \"goes when they remove it\" --repeat-each=5 --retries=0 --reporter=list 2>&1 | tee \"$LAB_OUT/held-notes-busy.txt\"; status=${PIPESTATUS[0]}; cp -r test-results \"$LAB_OUT/held-notes-busy\" 2>/dev/null; kill $(jobs -p) 2>/dev/null; exit $status"
     }
    ],
    "faults": {
