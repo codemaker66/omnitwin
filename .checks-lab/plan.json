@@ -1,0 +1,25 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    { "name": "later-sheet", "dir": "packages/web", "expect": "fail",
+      "run": "cp ../../.checks-lab/later-sheet.test.tsx src/components/editor/__tests__/zz-later-sheet.test.tsx && node node_modules/vitest/vitest.mjs run src/components/editor/__tests__/zz-later-sheet.test.tsx --reporter=default --reporter=json --outputFile.json=$LAB_OUT/later-sheet.json; s=$?; rm -f src/components/editor/__tests__/zz-later-sheet.test.tsx; exit $s" },
+    { "name": "later-logic", "dir": "packages/web", "expect": "fail",
+      "run": "cp ../../.checks-lab/later-logic.test.ts src/lib/__tests__/zz-later-logic.test.ts && node node_modules/vitest/vitest.mjs run src/lib/__tests__/zz-later-logic.test.ts --reporter=default --reporter=json --outputFile.json=$LAB_OUT/later-logic.json; s=$?; rm -f src/lib/__tests__/zz-later-logic.test.ts; exit $s" },
+    { "name": "later-holds", "dir": "packages/web",
+      "run": "cp ../../.checks-lab/later-holds.test.tsx src/components/editor/__tests__/zz-later-holds.test.tsx && node node_modules/vitest/vitest.mjs run src/components/editor/__tests__/zz-later-holds.test.tsx --reporter=default --reporter=json --outputFile.json=$LAB_OUT/later-holds.json; s=$?; rm -f src/components/editor/__tests__/zz-later-holds.test.tsx; exit $s" }
+   ]
+  },
+  "2": {
+   "steps": [],
+   "faults": { "against": "builder.txt", "pkg": "web", "names": ["backdrop-ignores-unanswered", "saved-copy-from-every-collision", "read-guard-dropped"] }
+  },
+  "3": {
+   "steps": [
+    { "name": "holds-in-place", "dir": "packages/web",
+      "run": "cp ../../.checks-lab/later-holds.test.tsx src/components/editor/__tests__/zz-later-holds.test.tsx && echo packages/web/src/components/editor/__tests__/zz-later-holds.test.tsx >> ../../.git/info/exclude && git -C ../.. status --porcelain -- packages" }
+   ],
+   "faults": { "against": "holds.txt", "pkg": "web", "names": ["backdrop-ignores-unanswered", "saved-copy-from-every-collision"] }
+  }
+ }
+}

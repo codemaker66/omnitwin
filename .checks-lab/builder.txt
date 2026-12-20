@@ -1,0 +1,6 @@
+src/components/editor/__tests__/EventDetailsPanel.conflict-notice.test.tsx
+src/components/editor/__tests__/EventDetailsPanel.concurrent-save.test.tsx
+src/components/editor/__tests__/EventDetailsPanel.unanswered-save.test.tsx
+src/components/editor/__tests__/EventDetailsPanel.closing.test.tsx
+src/lib/__tests__/event-details-saved-values.test.ts
+src/lib/__tests__/event-details-unanswered-save.test.ts

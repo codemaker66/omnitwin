@@ -1,0 +1,17 @@
+{
+ "backdrop-ignores-unanswered": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "onClick={() => { if (!unsavedOrUnknown && !saving) onClose(); }}",
+  "to": "onClick={() => { if (!unsaved && !saving) onClose(); }}"
+ },
+ "saved-copy-from-every-collision": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "openedWithSaved(collisions, opened, conflict.sent);",
+  "to": "openedWithSaved(conflict.refusal.collisions, opened, conflict.sent);"
+ },
+ "read-guard-dropped": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "        if (!stillThisSheet()) return;\n        if (checked === null) {",
+  "to": "        if (checked === null) {"
+ }
+}
