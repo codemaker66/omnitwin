@@ -1,6 +1,6 @@
 import Fastify, { type FastifyInstance, type LightMyRequestResponse } from "fastify";
 import { randomUUID } from "node:crypto";
-import { Pool } from "pg";
+import { Pool, type PoolClient } from "pg";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { getTableConfig, type PgTable } from "drizzle-orm/pg-core";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -13,7 +13,7 @@ import {
   type PricingAdvice,
 } from "@omnitwin/types";
 import * as schema from "../db/schema.js";
-import type { Database } from "../db/client.js";
+import { createDbConnection, POOL_SIZE, type Database } from "../db/client.js";
 import { competitorWatchRoutes } from "../routes/competitor-watch.js";
 import { pricingDeskRoutes } from "../routes/pricing-desk.js";
 import { pricingRuleRoutes } from "../routes/pricing-rules.js";
@@ -898,5 +898,54 @@ describe.skipIf(testUrl === undefined)("the competitor watch on isolated Postgre
     const now = await storedVenue(voco);
     expect(now.price_page_url).toBe(OTHER_SITE.pricePageUrl);
     expect(now.checks_allowed_at).toBeNull();
+  });
+
+  it("answers a change refused for a colleague's with the watch as it stands, even when every connection is taken the moment the change has ended", async () => {
+    const set = await startSet();
+    const voco = idOf(set, VOCO);
+    const opened = set.competitors.find((entry) => entry.id === voco);
+    if (opened === undefined) throw new Error("voco is not in the set");
+    await pool.query("UPDATE competitor_venues SET reason = 'The colleague''s reason', updated_at = now() WHERE id = $1", [voco]);
+    // The API's own pool on this suite's schema, with a short wait: once the change's transaction has ended, every
+    // connection is taken, as ten slow requests take them. An answer read on the pool after that is refused.
+    const address = new URL(testUrl ?? "");
+    address.searchParams.set("options", `-c search_path=${fixtureSchema}`);
+    const connection = createDbConnection(address.href, { connectionWaitMs: 300, onConnectionWait: () => undefined });
+    const lent: unknown = Reflect.get(connection.db, "$client");
+    if (!(lent instanceof Pool)) throw new Error("The factory did not build pg's pool for this address");
+    const apiPool = lent;
+    const held: PoolClient[] = [];
+    const full = new Proxy(connection.db, {
+      get(target, prop, receiver) {
+        const value: unknown = Reflect.get(target, prop, receiver);
+        if (typeof value !== "function") return value;
+        if (prop !== "transaction") return (...args: unknown[]): unknown => Reflect.apply(value, target, args);
+        return async (...args: unknown[]): Promise<unknown> => {
+          const answer: unknown = await Reflect.apply(value, target, args);
+          for (let n = 0; n < POOL_SIZE; n += 1) held.push(await apiPool.connect());
+          return answer;
+        };
+      },
+    });
+    const busy = Fastify();
+    try {
+      await busy.register(competitorWatchRoutes, { db: full, fetcher: fakeFetcher, prefix: "/venues/:venueId/competitor-watch" });
+      await busy.ready();
+      const refused = await busy.inject({
+        method: "PATCH", url: `/venues/${VENUE}/competitor-watch/${voco}`, headers: asManager,
+        payload: { reason: "Large hotel weddings.", seen: { reason: opened.reason } },
+      });
+      expect(held).toHaveLength(POOL_SIZE);
+      expect(refused.statusCode).toBe(409);
+      const body = refused.json<{ code: string; details: { fields: string[]; watch: unknown } }>();
+      expect(body.code).toBe("COMPETITOR_CHANGED_SINCE_SEEN");
+      expect(body.details.fields).toEqual(["reason"]);
+      expect(CompetitorWatchSchema.parse(body.details.watch).competitors.find((entry) => entry.id === voco)?.reason).toBe("The colleague's reason");
+    } finally {
+      for (const client of held.splice(0)) client.release();
+      await busy.close();
+      await connection.close();
+    }
+    expect((await storedVenue(voco)).reason).toBe("The colleague's reason");
   });
 });
