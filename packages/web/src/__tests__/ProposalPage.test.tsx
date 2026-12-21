@@ -656,6 +656,22 @@ describe("the conversation", () => {
     expect(mockCommentOnProposalShare).toHaveBeenCalledTimes(1);
   });
 
+  it("keeps a new message typed over the one on its way whole, even where it begins with the same letters", async () => {
+    mockGetProposalShare.mockResolvedValue(fixtureProposal());
+    let posted: (value: unknown) => void = () => undefined;
+    mockCommentOnProposalShare.mockReturnValue(new Promise((resolve) => { posted = resolve; }));
+    renderTokenPage();
+    const thread = within(await screen.findByTestId("proposal-comments"));
+    const box = thread.getByTestId<HTMLTextAreaElement>("comment-input");
+    fireEvent.change(box, { target: { value: "Yes" } });
+    fireEvent.click(thread.getByTestId("comment-submit"));
+    await waitFor(() => { expect(mockCommentOnProposalShare).toHaveBeenCalledTimes(1); });
+    fireEvent.change(box, { target: { value: "Yesterday we agreed a later finish." } });
+    posted({ kind: "comment" });
+    await waitFor(() => { expect(screen.getByTestId<HTMLButtonElement>("comment-submit").textContent).toBe("Send the message"); });
+    expect(screen.getByTestId<HTMLTextAreaElement>("comment-input").value).toBe("Yesterday we agreed a later finish.");
+  });
+
   it("says whose each message is by where it came from, never by the name typed alone", async () => {
     mockGetProposalShare.mockResolvedValue(fixtureProposal({
       comments: [

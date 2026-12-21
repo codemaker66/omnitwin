@@ -422,10 +422,13 @@ function Decision({ proposal, token, shareCode, onAnswered }: DecisionProps): Re
 // ---------------------------------------------------------------------------
 
 /** What stays in the message box once a message has posted: the words typed
- *  after it, never the sent words again, and nothing typed meanwhile lost. */
+ *  after it, never the sent words again, and nothing typed meanwhile lost.
+ *  Only a message followed by a space or a new line is taken off the front:
+ *  "Yes" sent and "Yesterday…" typed over it is a new message, kept whole. */
 function wordsAfterSending(current: string, sent: string): string {
   if (current === sent) return "";
-  if (current.startsWith(sent)) return current.slice(sent.length).trimStart();
+  const after = current.slice(sent.length);
+  if (current.startsWith(sent) && /^\s/u.test(after)) return after.trimStart();
   return current;
 }
 
@@ -446,9 +449,9 @@ function Conversation({ proposal, token, onPosted }: {
   const refusalRef = useRef<HTMLParagraphElement | null>(null);
   const thread = conversation(proposal.comments);
   const open = proposal.status === "sent" || proposal.status === "changes_requested";
-  // A message that did not post stays on the page, whatever became of the
-  // proposal meanwhile.
-  const kept = !open && failure !== null && text.trim() !== "";
+  // A message that did not post, or one written while the last was on its
+  // way, stays on the page, whatever became of the proposal meanwhile.
+  const kept = !open && text.trim() !== "";
 
   useEffect(() => {
     if (!returnFocus) return;
