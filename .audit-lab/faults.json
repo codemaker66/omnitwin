@@ -1,26 +1,316 @@
 {
-  "curtain-held-longer": {
-    "what": "the arrival's curtain lifts eight seconds after the room is ready, as on a slower machine (a press made without waiting for it meets it)",
+  "away-alert-never-shown": {
+    "what": "a sheet that opens on another scope than the device last showed there says nothing of the move, so a tablet that was away is told nothing",
     "edits": [
       {
-        "file": "packages/web/src/components/editor/PlannerScene.tsx",
-        "from": "usePlannerArrivalStore.getState().markRevealing(thresholdSessionId, \"gate\");",
-        "to": "window.setTimeout(() => { usePlannerArrivalStore.getState().markRevealing(thresholdSessionId, \"gate\"); }, 8_000);"
+        "file": "packages/web/src/pages/HallkeeperPage.tsx",
+        "from": "    shownBeforeRef.current = new Set<string | null>([last.scope, shown]);\n    setScopeMoved({ earlier: [last.scope], to: scope, whileAway: true, sending, checksOn: null });",
+        "to": "    shownBeforeRef.current = new Set<string | null>([last.scope, shown]);"
       }
     ]
   },
-  "curtain-held-past-its-ceiling": {
-    "what": "the arrival's curtain lifts thirty seconds after the room is ready, and its own ceiling is a minute, so it is still up when a slow room is ready to be pressed",
+  "told-whenever-the-device-remembers": {
+    "what": "a sheet that opens on the very scope the device last showed still says its checks moved, so a tablet is told of a move that did not happen",
     "edits": [
       {
-        "file": "packages/web/src/components/editor/PlannerScene.tsx",
-        "from": "usePlannerArrivalStore.getState().markRevealing(thresholdSessionId, \"gate\");",
-        "to": "window.setTimeout(() => { usePlannerArrivalStore.getState().markRevealing(thresholdSessionId, \"gate\"); }, 30_000);"
+        "file": "packages/web/src/pages/HallkeeperPage.tsx",
+        "from": "    if (last === null || last.scope === shown) return;",
+        "to": "    if (last === null) return;"
+      }
+    ]
+  },
+  "opening-sheet-says-after-it-was-opened": {
+    "what": "a sheet that opens after the change says the events changed after this sheet was opened, which is not so",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/HallkeeperPage.tsx",
+        "from": "  const changed = moved.whileAway ? EVENTS_CHANGED_WHILE_AWAY : EVENTS_CHANGED;",
+        "to": "  const changed = EVENTS_CHANGED;"
+      }
+    ]
+  },
+  "followed-move-said-as-seen-while-away": {
+    "what": "a move the sheet sees while it is open is said as one that came after the device last showed the sheet",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/HallkeeperPage.tsx",
+        "from": "            whileAway: false, sending: followed.sending, checksOn,",
+        "to": "            whileAway: true, sending: followed.sending, checksOn,"
+      }
+    ]
+  },
+  "reload-checks-tells-nothing": {
+    "what": "when the first read of the checks failed, Reload checks shows them without comparing with what the device last showed, so the tablet is told nothing",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/HallkeeperPage.tsx",
+        "from": "        learnScope(loaded.scope, shown.sending);\n        setProgressUnavailable(false);",
+        "to": "        setTickScope(loaded.scope);\n        setProgressUnavailable(false);"
+      }
+    ]
+  },
+  "link-offered-from-the-devices-memory": {
+    "what": "the alert a sheet opens with offers a link to the event the device remembers, though the server was never asked whether it still keeps checks for it",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/HallkeeperPage.tsx",
+        "from": "whileAway: true, sending, checksOn: null });",
+        "to": "whileAway: true, sending, checksOn: last.scope });"
+      }
+    ]
+  },
+  "earlier-places-not-seeded-when-told": {
+    "what": "a sheet told of a move while away forgets the place the device remembered, so a second move names only the last place",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/HallkeeperPage.tsx",
+        "from": "    shownBeforeRef.current = new Set<string | null>([last.scope, shown]);\n",
+        "to": ""
+      }
+    ]
+  },
+  "opening-alert-silent-on-what-is-still-sent": {
+    "what": "the alert a sheet opens with never says that a tick waiting at its address counts in the new place",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/HallkeeperPage.tsx",
+        "from": "whileAway: true, sending, checksOn: null });",
+        "to": "whileAway: true, sending: false, checksOn: null });"
+      }
+    ]
+  },
+  "following-alert-silent-on-what-is-still-sent": {
+    "what": "the alert of an open sheet that follows a move never says that what it was still sending counts in the new place",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/HallkeeperPage.tsx",
+        "from": "            whileAway: false, sending: followed.sending, checksOn,",
+        "to": "            whileAway: false, sending: false, checksOn,"
+      }
+    ]
+  },
+  "tap-that-found-the-move-not-counted": {
+    "what": "only queued ticks are counted as still being sent, so the tap whose own answer found the move is not said to count in the new place",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/HallkeeperPage.tsx",
+        "from": "sending: waiting.length > 0 || own.size > 0 };",
+        "to": "sending: waiting.length > 0 };"
+      }
+    ]
+  },
+  "waiting-ticks-not-counted": {
+    "what": "only rows being written are counted as still being sent, so a tick waiting in the queue is not said to count in the new place",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/HallkeeperPage.tsx",
+        "from": "sending: waiting.length > 0 || own.size > 0 };",
+        "to": "sending: own.size > 0 };"
+      }
+    ]
+  },
+  "tick-of-another-address-said-as-this-sheets": {
+    "what": "a tick waiting at another address of the layout is said to be among what this sheet was still sending",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/HallkeeperPage.tsx",
+        "from": "sending: waiting.length > 0 || own.size > 0 };",
+        "to": "sending: queued.some((op) => op.configId === sheetId) || own.size > 0 };"
+      }
+    ]
+  },
+  "reader-told-of-the-venue-teams-ticks": {
+    "what": "a reader who may not tick is told that changes still being sent count here, though the queue is the venue team's",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/HallkeeperPage.tsx",
+        "from": "sending: waiting.length > 0 || own.size > 0 };",
+        "to": "sending: queued.some((op) => onSheet(op, sheetId, sheetEventId)) || own.size > 0 };"
+      }
+    ]
+  },
+  "still-sending-said-when-nothing-was": {
+    "what": "both alerts say that changes still being sent count here, even when the device had none",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/HallkeeperPage.tsx",
+        "from": "sending: waiting.length > 0 || own.size > 0 };",
+        "to": "sending: true };"
+      }
+    ]
+  },
+  "followed-move-not-remembered": {
+    "what": "a sheet that follows a move while it is open does not update what the device remembers, so the next sheet at that address tells the move again",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/HallkeeperPage.tsx",
+        "from": "          if (!checksReadOnlyRef.current) rememberShownScope(configId, eventId, scope.eventId);\n",
+        "to": ""
+      }
+    ]
+  },
+  "one-memory-for-every-address-of-a-layout": {
+    "what": "the device keeps one memory for a layout, not one for each address, so a sheet at an address it never showed compares with another address's scope",
+    "edits": [
+      {
+        "file": "packages/web/src/lib/sheet-scope-memory.ts",
+        "from": "  return entry.configId === configId && entry.address === address;",
+        "to": "  return entry.configId === configId;"
+      }
+    ]
+  },
+  "gone-layout-not-forgotten": {
+    "what": "a layout the server cannot find is not forgotten, so the address keeps what it showed and says it moved if the layout answers again",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/HallkeeperPage.tsx",
+        "from": "          forgetShownScope(configId, eventId);\n",
+        "to": ""
+      }
+    ]
+  },
+  "gone-layout-not-forgotten-for-a-reader": {
+    "what": "a layout that is gone is forgotten only when someone who may tick finds it gone, though it is gone for everyone",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/HallkeeperPage.tsx",
+        "from": "          forgetShownScope(configId, eventId);\n",
+        "to": "          if (!checksReadOnlyRef.current) forgetShownScope(configId, eventId);\n"
+      }
+    ]
+  },
+  "reader-told-as-the-sheet-opens": {
+    "what": "a reader who may not tick is compared with what the device last showed, and told of the move as the sheet opens",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/HallkeeperPage.tsx",
+        "from": "    if (scope === null || configId === undefined || checksReadOnlyRef.current) return;\n    const last = recallShownScope(configId, eventId);\n    rememberShownScope(configId, eventId, shown);\n",
+        "to": "    if (scope === null || configId === undefined) return;\n    const last = recallShownScope(configId, eventId);\n    if (!checksReadOnlyRef.current) rememberShownScope(configId, eventId, shown);\n"
+      }
+    ]
+  },
+  "reader-uses-up-the-memory": {
+    "what": "a reader who may not tick is told nothing but writes the device's memory as the sheet shows its checks, so the hallkeeper who opens it next is told nothing",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/HallkeeperPage.tsx",
+        "from": "    if (scope === null || configId === undefined || checksReadOnlyRef.current) return;\n    const last = recallShownScope(configId, eventId);\n",
+        "to": "    if (scope === null || configId === undefined) return;\n    if (checksReadOnlyRef.current) { rememberShownScope(configId, eventId, shown); return; }\n    const last = recallShownScope(configId, eventId);\n"
+      }
+    ]
+  },
+  "reader-following-a-move-uses-up-the-memory": {
+    "what": "a reader's open sheet that follows a move writes the device's memory, so the hallkeeper who opens it next is told nothing",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/HallkeeperPage.tsx",
+        "from": "          if (!checksReadOnlyRef.current) rememberShownScope(configId, eventId, scope.eventId);\n",
+        "to": "          rememberShownScope(configId, eventId, scope.eventId);\n"
+      }
+    ]
+  },
+  "waiting-tick-takes-its-turn-at-the-open-sheets-address": {
+    "what": "the send of the queue takes a waiting tick's turn at the open sheet's address instead of the address it is sent by, so it does not wait behind a newer change still on its way from there",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/HallkeeperPage.tsx",
+        "from": "        for (const op of converged) {\n          await inRowOrder(op.configId, op.rowKey, scopeEventId, async () => {",
+        "to": "        for (const op of converged) {\n          await inRowOrder(op.configId, op.rowKey, sheetId === activeConfigRef.current ? untaggedEventId : scopeEventId, async () => {"
       },
       {
-        "file": "packages/web/src/stores/planner-arrival-store.ts",
-        "from": "export const THRESHOLD_SAFETY_CAP_MS = 16_000;",
-        "to": "export const THRESHOLD_SAFETY_CAP_MS = 60_000;"
+        "file": "packages/web/src/pages/HallkeeperPage.tsx",
+        "from": "          await inRowOrder(op.configId, op.rowKey, scopeEventId, async () => {\n            if (!(await stillQueued(op))) return;",
+        "to": "          await inRowOrder(op.configId, op.rowKey, sheetId === activeConfigRef.current ? untaggedEventId : scopeEventId, async () => {\n            if (!(await stillQueued(op))) return;"
+      }
+    ]
+  },
+  "memory-never-expires": {
+    "what": "an address is never forgotten however long ago it was shown",
+    "edits": [
+      {
+        "file": "packages/web/src/lib/sheet-scope-memory.ts",
+        "from": "  return !Number.isNaN(shown) && now.getTime() - shown <= SHEET_SCOPE_KEEP_DAYS * DAY_MS;",
+        "to": "  return !Number.isNaN(shown);"
+      }
+    ]
+  },
+  "memory-keeps-every-address": {
+    "what": "the device keeps every address it ever showed, without a limit",
+    "edits": [
+      {
+        "file": "packages/web/src/lib/sheet-scope-memory.ts",
+        "from": "].slice(-SHEET_SCOPE_KEEP_ADDRESSES));",
+        "to": "]);"
+      }
+    ]
+  },
+  "address-shown-again-keeps-its-old-place": {
+    "what": "an address shown again keeps the place it had among the forty, so one in daily use goes before one not shown for weeks",
+    "edits": [
+      {
+        "file": "packages/web/src/lib/sheet-scope-memory.ts",
+        "from": "  const others = readEntries(now).filter((entry) => !isAddress(entry, configId, address));\n  writeEntries([...others, shown.data].slice(-SHEET_SCOPE_KEEP_ADDRESSES));",
+        "to": "  const kept = readEntries(now);\n  const known = kept.some((entry) => isAddress(entry, configId, address));\n  const next = known ? kept.map((entry) => (isAddress(entry, configId, address) ? shown.data : entry)) : [...kept, shown.data];\n  writeEntries(next.slice(-SHEET_SCOPE_KEEP_ADDRESSES));"
+      }
+    ]
+  },
+  "memory-holds-more-than-ids": {
+    "what": "an entry holds words from the page beside the ids and the time",
+    "edits": [
+      {
+        "file": "packages/web/src/lib/sheet-scope-memory.ts",
+        "from": "  writeEntries([...others, shown.data].slice(-SHEET_SCOPE_KEEP_ADDRESSES));",
+        "to": "  const entry = { ...shown.data, words: document.title };\n  writeEntries([...others, entry].slice(-SHEET_SCOPE_KEEP_ADDRESSES));"
+      }
+    ]
+  },
+  "any-text-kept-as-an-address": {
+    "what": "whatever text a link carries where the event's id belongs is kept on the device, and read back",
+    "edits": [
+      {
+        "file": "packages/web/src/lib/sheet-scope-memory.ts",
+        "from": "  address: z.uuid().nullable(),",
+        "to": "  address: z.string().nullable(),"
+      }
+    ]
+  },
+  "any-text-read-as-a-scope": {
+    "what": "an entry whose remembered scope is not an event's id or none is read, and compared with the server's answer",
+    "edits": [
+      {
+        "file": "packages/web/src/lib/sheet-scope-memory.ts",
+        "from": "  scope: z.uuid().nullable(),",
+        "to": "  scope: z.string().nullable(),"
+      }
+    ]
+  },
+  "full-storage-leaves-the-old-entry": {
+    "what": "when the storage is full the old entry stays, so the same move is said each time the sheet opens",
+    "edits": [
+      {
+        "file": "packages/web/src/lib/sheet-scope-memory.ts",
+        "from": "    try {\n      window.localStorage.removeItem(SHEET_SCOPE_KEY);\n    } catch {\n      // Not even that can be done: the sheet goes on all the same.\n    }\n",
+        "to": ""
+      }
+    ]
+  },
+  "failed-removal-stops-the-sheet": {
+    "what": "when what the device holds can be neither written nor removed, the error goes on and stops the sheet's read of its checks",
+    "edits": [
+      {
+        "file": "packages/web/src/lib/sheet-scope-memory.ts",
+        "from": "    try {\n      window.localStorage.removeItem(SHEET_SCOPE_KEY);\n    } catch {\n      // Not even that can be done: the sheet goes on all the same.\n    }\n",
+        "to": "    window.localStorage.removeItem(SHEET_SCOPE_KEY);\n"
+      }
+    ]
+  },
+  "blocked-storage-stops-the-sheet": {
+    "what": "a device whose storage is blocked breaks the sheet's first read of its checks instead of remembering nothing",
+    "edits": [
+      {
+        "file": "packages/web/src/lib/sheet-scope-memory.ts",
+        "from": "    return entries;\n  } catch {\n    return [];\n  }\n}",
+        "to": "    return entries;\n  } finally {\n    // errors go on\n  }\n}"
       }
     ]
   }
