@@ -26,6 +26,7 @@ import { MobilePlannerTopBar } from "../components/editor/MobilePlannerTopBar.js
 import { EventLinkedPlannerBootstrap } from "../components/editor/EventLinkedPlannerBootstrap.js";
 import { SubmitForReviewPanel } from "../components/editor/SubmitForReviewPanel.js";
 import { PlannerLeavingNotes } from "../components/editor/PlannerLeavingNotes.js";
+import { useRemovalReceipts } from "../components/editor/use-removal-receipts.js";
 import { EditorBridge } from "../components/editor/EditorBridge.js";
 import { LayoutLiveLayer } from "../components/editor/LayoutLiveLayer.js";
 import { PlannerCockpit } from "../components/editor/cockpit/PlannerCockpit.js";
@@ -1088,6 +1089,8 @@ function PlannerCommsLayer(): React.ReactElement {
   // read, the plan left them standing at the Grand Hall's, so the layout's
   // gangway review was never recorded and the layout could not be sent (T-856).
   usePlannerRoomDimensions();
+  // What was just taken out of the room is said, with Undo beside it (use-removal-receipts).
+  useRemovalReceipts();
   const [eventDetailsOpen, setEventDetailsOpen] = useState(false);
   const [viewMode, setViewMode] = useState<"3d" | "2d">("3d");
   const [searchParams] = useSearchParams();

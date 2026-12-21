@@ -176,8 +176,8 @@
   cursor: default;
 }
 
-/* A key that is off because it is at work says so at full strength: its words and its motion are the working state. */
-.hud-root .hud-act[aria-busy="true"]:disabled {
+/* A key that is at work says so at full strength: its words and its motion are the working state. It keeps the keyboard, and says only that it takes no press (aria-disabled). */
+.hud-root .hud-act[aria-busy="true"] {
   opacity: 1;
 }
 
@@ -377,7 +377,7 @@
 .hud-option:active,
 .hud-step:active,
 .hud-key:active:not(:disabled),
-.hud-act:active,
+.hud-act:active:not([aria-disabled="true"]),
 .hud-glyph-key:active,
 .hud-round:active:not(:disabled) {
   scale: var(--hud-pressed);

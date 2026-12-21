@@ -283,11 +283,11 @@ function capPassedBy(before: readonly PlacedItem[], after: readonly PlacedItem[]
 
 /**
  * Furniture the person removed (Delete, the caption's Remove), as distinct
- * from a layout replaced, restored or undone: the removed ids and what they
- * were in a receipt's words (lib/pieces-label), for planner-qol's receipt host:
- * "Removed Table 3 and 10 chairs · Undo".
+ * from a layout replaced, restored or undone: the removed ids, what they
+ * were in a receipt's words (lib/pieces-label) and the pieces themselves, for
+ * planner-qol's receipt host: "Removed Table 3 and 10 chairs · Undo".
  */
-type FurnitureRemovedListener = (ids: readonly string[], label: string) => void;
+type FurnitureRemovedListener = (ids: readonly string[], label: string, pieces: readonly PlacedItem[]) => void;
 
 const furnitureRemovedListeners = new Set<FurnitureRemovedListener>();
 
@@ -339,7 +339,7 @@ function announceRemoved(removed: readonly PlacedItem[]): void {
   if (removed.length === 0 || furnitureRemovedListeners.size === 0) return;
   const ids = removed.map((piece) => piece.id);
   const label = piecesLabel(removed);
-  for (const listener of furnitureRemovedListeners) listener(ids, label);
+  for (const listener of furnitureRemovedListeners) listener(ids, label, removed);
 }
 
 /**
