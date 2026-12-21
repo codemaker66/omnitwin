@@ -117,15 +117,18 @@ developer's machine. Every figure is from those runs' own logs.
 - The repository's own browser cases from the Diary or the planner to a sheet, and signing a guest in, in Chromium:
   150 cases, 146 passed, none failed, none passed on a later try, 4 skipped.
 
-Not yet run on hosted runners: the changes made after that head. A cancelled event no longer sets a sheet's times or
-counts as one of its events (cases through the routes on PostgreSQL); a sheet opened for one keeps its room and says
-so (cases on the sheet and on its context); the claim notice's dismissal is for the problem put away and its focus
-stays with it (cases on the planner page); Run of show's warning for an event it could not read is a status (a case on
-the panel). Their cases are written to fail on e375f931c and on the default branch's sources, each with a planted
-fault; none of that has run yet, and this section takes its figures from those runs when they are in.
+Run on hosted runners at 1f3876757, the head with these changes: the whole web suite (9,548 and 9,340 passed, 24 and
+7 skipped as in CI), the web and API typechecks and lint; the new and edited cases (123, and three times more); the
+suites beside them (81, 980, 275, 1,261, 279 and 24); the sheet's address on the default branch's router (10 passed,
+the same role table); on PostgreSQL the sheet's reads and ticks (29), the pack against its event (11), the sheet's
+times (23), the API beside them (129), and the sheet's admission as the default branch's API has it (8 passed: who
+the sheet admits is unchanged); the new cases on the default branch's sources and on e375f931c's each failing for
+their own reason (among them the cancelled-event cases on the default branch's API and on e375f931c's); 46 planted
+faults in 47 steps, each failing the case named for it; and the repository's browser cases from the Diary or the
+planner to a sheet and a guest signing in: 146 passed, 0 failed, 4 skipped.
 
 The change is in the graphics check's scope: GrandHallRoom.test.tsx, which imports the 3D library, was edited (its
-router stand-in gained useSearchParams). That check has not yet run on this change.
+router stand-in gained useSearchParams). The pull request's own run carries the check.
 
 ## Open
 
