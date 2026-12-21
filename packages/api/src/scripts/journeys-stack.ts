@@ -23,23 +23,26 @@ import {
 // In order:
 //   1. the guard: no argument but --check, and the one disposable database
 //      target, or nothing runs (journeys-stack-target.ts);
-//   2. the environment: this process keeps only what the guard's rules write,
+//   2. the lock: the stack's control port on this machine is claimed before
+//      anything is changed and held until the stack stops, so a second stack
+//      is refused before it can empty the first one's database;
+//   3. the environment: this process keeps only what the guard's rules write,
 //      before any of the API's code is loaded, so no key or address from the
 //      machine reaches it;
-//   3. the database: emptied, then migrated to this checkout. A journey always
+//   4. the database: emptied, then migrated to this checkout. A journey always
 //      starts from the seed, whatever an earlier run wrote. The server itself
 //      is asked which database it is before anything is dropped;
-//   4. the seed: the journeys' venue (journeys-seed.ts);
-//   5. a stand-in mail provider on this machine, which keeps what it is sent
-//      and sends nothing, and which also hands the journeys the seed's
-//      manifest;
-//   6. the API, in test mode, listening on this machine only. The stack says
-//      it is ready only once the API's own readiness check answers that its
-//      database is reached and migrated, and says why when it does not.
+//   5. the seed: the journeys' venue (journeys-seed.ts);
+//   6. on the control port: a stand-in mail provider, which keeps what it is
+//      sent and sends nothing, and the seed's manifest for the journeys;
+//   7. the API, in test mode, listening on this machine only. A serving stack
+//      says it is ready only once the API's own readiness check answers that
+//      its database is reached and migrated, and says why when it does not.
 //
-// --check then reads each seeded record back through the routes the journeys
-// end on, as the people they sign in as, and does the server's half of the two
-// journeys that write. It needs no browser.
+// --check instead reads each seeded record back through the routes the
+// journeys end on, as the people they sign in as, and does the server's half
+// of the two journeys that write. It needs no browser, and it never says it is
+// ready, so no journey can start against the records it changes.
 // ---------------------------------------------------------------------------
 
 const apiRoot = resolve(import.meta.dirname, "../..");
@@ -83,10 +86,16 @@ interface KeptMessage {
   readonly subject: unknown;
 }
 
-interface Control {
+/** The stack's control port: held for the stack's whole life, it is also the stack's lock on this machine. */
+export interface Control {
   readonly server: Server;
   readonly messages: KeptMessage[];
+  /** The seed's manifest, once seeded; until then the journeys are told the stack is not ready. */
+  manifest: JourneysManifest | null;
+  /** True only for a serving stack whose API has answered that it is ready. A check never sets it. */
   ready: boolean;
+  /** Releases the port, and with it the lock. */
+  readonly close: () => Promise<void>;
 }
 
 function readBody(request: IncomingMessage): Promise<string> {
@@ -112,41 +121,51 @@ function answer(response: ServerResponse, status: number, body: unknown): void {
   response.end(JSON.stringify(body));
 }
 
+const HELD_ELSEWHERE = `Another journeys' stack, or another program, holds ${JOURNEYS_CONTROL_ORIGIN} on this machine, so this one stopped before it changed anything. Stop the other first.`;
+
 /**
- * The stack's control port, on this machine only: the stand-in mail provider
- * (it answers as the provider does and keeps each message), the seed's
- * manifest for the journeys, and whether the stack is ready.
+ * Claims the stack's control port, on this machine only, before anything is
+ * changed: a second stack is refused here, while the first still has its
+ * database. The port answers for the stand-in mail provider (as the provider
+ * does, keeping each message), hands the journeys the seed's manifest, and
+ * says whether the stack is ready: not until a serving stack's API is.
  */
-function startControl(manifest: JourneysManifest): Promise<Control> {
+export function claimStack(): Promise<Control> {
+  const server = createServer((request, response) => {
+    const path = new URL(request.url ?? "/", JOURNEYS_CONTROL_ORIGIN).pathname;
+    if (request.method === "GET" && path === "/journeys/ready") {
+      answer(response, control.ready ? 200 : 503, { ready: control.ready });
+    } else if (request.method === "GET" && path === "/journeys/manifest") {
+      if (control.ready && control.manifest !== null) answer(response, 200, control.manifest);
+      else answer(response, 503, { ready: false });
+    } else if (request.method === "GET" && path === "/journeys/messages") {
+      answer(response, 200, { messages: control.messages });
+    } else if (request.method === "POST" && (path === "/emails" || path === "/emails/batch")) {
+      readBody(request).then((text) => {
+        const parsed: unknown = JSON.parse(text);
+        const kept = (Array.isArray(parsed) ? parsed : [parsed]).map((message: unknown): KeptMessage => {
+          const fields: Record<string, unknown> = typeof message === "object" && message !== null ? { ...message } : {};
+          return { id: randomUUID(), at: new Date().toISOString(), from: fields["from"], to: fields["to"], subject: fields["subject"] };
+        });
+        control.messages.push(...kept);
+        answer(response, 200, Array.isArray(parsed) ? { data: kept.map((message) => ({ id: message.id })) } : { id: kept[0]?.id });
+      }).catch(() => { answer(response, 400, { name: "validation_error", message: "The stand-in could not read that message" }); });
+    } else {
+      answer(response, 404, { name: "not_found", message: "The journeys' stand-in answers only what the stack uses" });
+    }
+  });
   const control: Control = {
+    server,
     messages: [],
+    manifest: null,
     ready: false,
-    server: createServer((request, response) => {
-      const path = new URL(request.url ?? "/", JOURNEYS_CONTROL_ORIGIN).pathname;
-      if (request.method === "GET" && path === "/journeys/ready") {
-        answer(response, control.ready ? 200 : 503, { ready: control.ready });
-      } else if (request.method === "GET" && path === "/journeys/manifest") {
-        answer(response, 200, manifest);
-      } else if (request.method === "GET" && path === "/journeys/messages") {
-        answer(response, 200, { messages: control.messages });
-      } else if (request.method === "POST" && (path === "/emails" || path === "/emails/batch")) {
-        readBody(request).then((text) => {
-          const parsed: unknown = JSON.parse(text);
-          const kept = (Array.isArray(parsed) ? parsed : [parsed]).map((message: unknown): KeptMessage => {
-            const fields: Record<string, unknown> = typeof message === "object" && message !== null ? { ...message } : {};
-            return { id: randomUUID(), at: new Date().toISOString(), from: fields["from"], to: fields["to"], subject: fields["subject"] };
-          });
-          control.messages.push(...kept);
-          answer(response, 200, Array.isArray(parsed) ? { data: kept.map((message) => ({ id: message.id })) } : { id: kept[0]?.id });
-        }).catch(() => { answer(response, 400, { name: "validation_error", message: "The stand-in could not read that message" }); });
-      } else {
-        answer(response, 404, { name: "not_found", message: "The journeys' stand-in answers only what the stack uses" });
-      }
-    }),
+    close: () => new Promise<void>((done) => { server.close(() => { done(); }); }),
   };
   return new Promise((resolveControl, reject) => {
-    control.server.once("error", reject);
-    control.server.listen(JOURNEYS_CONTROL_PORT, JOURNEYS_HOST, () => { resolveControl(control); });
+    server.once("error", (error: NodeJS.ErrnoException) => {
+      reject(error.code === "EADDRINUSE" ? new Error(HELD_ELSEWHERE) : error);
+    });
+    server.listen(JOURNEYS_CONTROL_PORT, JOURNEYS_HOST, () => { resolveControl(control); });
   });
 }
 
@@ -302,48 +321,51 @@ export async function runJourneysStack(argv: readonly string[]): Promise<number>
   // A stray argument, or a missing or unsafe target, fails before any connection, any change and any of the API's code.
   const checking = stackMode(argv) === "check";
   const target = journeysDatabaseUrl(process.env[JOURNEYS_DATABASE_VARIABLE]);
-  adoptEnvironment(stackEnvironment(target, process.env, join(fileURLToPath(import.meta.url), "no-env-file")));
-  requireStackDatabase(process.env);
-  requireMailStandIn(process.env);
-
-  const { migrateMs } = await rebuildDatabase(target);
-  say(`The journeys' database is empty and migrated to this checkout (${String(migrateMs)} ms).`);
-
-  // Loaded only now, so that everything the API reads as it loads is the stack's own.
-  const [{ createDbConnection }, { seedJourneys }] = await Promise.all([import("../db/client.js"), import("./journeys-seed.js")]);
-  const seeding = createDbConnection(target);
+  // The lock, held until the stack stops: a second stack is refused here, before it touches the first one's database.
+  const control = await claimStack();
+  let closeApi: (() => Promise<unknown>) | null = null;
+  const stop = async (): Promise<void> => {
+    if (closeApi !== null) await closeApi();
+    await control.close();
+  };
   let manifest: JourneysManifest;
   try {
-    manifest = await seedJourneys(seeding.db, Date.now());
-  } finally {
-    await seeding.close();
-  }
-  say(`Seeded ${manifest.venue.name}: ${String(manifest.rooms.length)} rooms, ${String(Object.keys(manifest.people).length)} people, today anchored at ${manifest.today.anchoredAt}.`);
+    adoptEnvironment(stackEnvironment(target, process.env, join(fileURLToPath(import.meta.url), "no-env-file")));
+    requireStackDatabase(process.env);
+    requireMailStandIn(process.env);
 
-  const control = await startControl(manifest);
-  const [{ validateEnv }, { buildServer }] = await Promise.all([import("../env.js"), import("../index.js")]);
-  requireStackDatabase(process.env);
-  requireMailStandIn(process.env);
-  const api = await buildServer(validateEnv(process.env));
-  const stop = async (): Promise<void> => {
-    await api.close();
-    await new Promise<void>((done) => { control.server.close(() => { done(); }); });
-  };
-  try {
+    const { migrateMs } = await rebuildDatabase(target);
+    say(`The journeys' database is empty and migrated to this checkout (${String(migrateMs)} ms).`);
+
+    // Loaded only now, so that everything the API reads as it loads is the stack's own.
+    const [{ createDbConnection }, { seedJourneys }] = await Promise.all([import("../db/client.js"), import("./journeys-seed.js")]);
+    const seeding = createDbConnection(target);
+    try {
+      manifest = await seedJourneys(seeding.db, Date.now());
+    } finally {
+      await seeding.close();
+    }
+    control.manifest = manifest;
+    say(`Seeded ${manifest.venue.name}: ${String(manifest.rooms.length)} rooms, ${String(Object.keys(manifest.people).length)} people, today anchored at ${manifest.today.anchoredAt}.`);
+
+    const [{ validateEnv }, { buildServer }] = await Promise.all([import("../env.js"), import("../index.js")]);
+    requireStackDatabase(process.env);
+    requireMailStandIn(process.env);
+    const api = await buildServer(validateEnv(process.env));
+    closeApi = () => api.close();
     await api.listen({ host: JOURNEYS_HOST, port: JOURNEYS_API_PORT });
+    const notReady = await untilReady();
+    if (notReady !== null) {
+      throw new Error(`The journeys' API did not answer that it is ready within ${String(READY_WITHIN_MS / 1000)} s: ${notReady}`);
+    }
   } catch (error) {
     await stop();
     throw error;
   }
-  const notReady = await untilReady();
-  if (notReady !== null) {
-    await stop();
-    throw new Error(`The journeys' API did not answer that it is ready within ${String(READY_WITHIN_MS / 1000)} s: ${notReady}`);
-  }
-  control.ready = true;
-  say(`The journeys' stack is ready on this machine: API ${JOURNEYS_API_ORIGIN}, mail stand-in and manifest ${JOURNEYS_CONTROL_ORIGIN}, for the web app at ${JOURNEYS_WEB_ORIGIN}.`);
 
   if (checking) {
+    // A check writes (it moves a hold and records a fact), so it never says it is ready: no journey starts against it.
+    say(`The journeys' stack is up for its own check on this machine: API ${JOURNEYS_API_ORIGIN}.`);
     let failures: readonly string[];
     try {
       failures = await checkStack(manifest, control);
@@ -357,6 +379,9 @@ export async function runJourneysStack(argv: readonly string[]): Promise<number>
     say("The stack's check passed: every seeded record answers the routes the journeys end on.");
     return 0;
   }
+
+  control.ready = true;
+  say(`The journeys' stack is ready on this machine: API ${JOURNEYS_API_ORIGIN}, mail stand-in and manifest ${JOURNEYS_CONTROL_ORIGIN}, for the web app at ${JOURNEYS_WEB_ORIGIN}.`);
 
   // Stays up until it is stopped.
   await new Promise<void>((stopped) => {
