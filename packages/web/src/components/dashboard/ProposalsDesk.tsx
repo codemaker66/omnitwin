@@ -918,7 +918,7 @@ function PersonalDesk({ proposalId = null, onProposalShown, onOpenDeal, person }
           </header>
 
           {creating && (
-            <NewProposal venueId={venueId} onCancel={() => { setCreating(false); }}
+            <NewProposal venueId={user?.venueId ?? null} onCancel={() => { setCreating(false); }}
               onCreated={(id) => { setCreating(false); readList(Math.max(PAGE, rows.length + 1)); openProposal(id, true); }} />
           )}
 
