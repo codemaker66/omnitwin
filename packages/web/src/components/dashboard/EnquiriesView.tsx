@@ -544,6 +544,9 @@ export function EnquiriesView({
   };
 
   const runTransition = async (enquiry: Enquiry, to: TransitionTarget, note: string | undefined, from: string = enquiry.state): Promise<void> => {
+    // The person making the move, taken now: a notice naming the enquiry, said if
+    // they have moved on by the time it fails, is shown to them alone.
+    const person = viewerId;
     setSaving(to);
     setFailure(null);
     const stillOpen = (): boolean => selectedIdRef.current === enquiry.id;
@@ -588,7 +591,7 @@ export function EnquiriesView({
       } else if (stillOpen()) {
         setFailure("The status could not be changed. Try again.");
       }
-      if (!stillOpen()) addToast(`${enquiryName(enquiry)}’s status could not be changed`, "error");
+      if (!stillOpen()) addToast(`${enquiryName(enquiry)}’s status could not be changed`, "error", { person });
     } finally {
       setSaving(null);
     }
