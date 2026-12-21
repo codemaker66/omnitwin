@@ -424,4 +424,26 @@ describe.skipIf(target === undefined)("client search on the migrated disposable 
       expect.objectContaining({ ref: { kind: "user", id: isla }, records: [{ kind: "user", id: isla }, { kind: "lead", id: lead.id }] }),
     ]);
   });
+
+  it("never names another venue's organisation or client through a reference that points across venues", async () => {
+    const db = drizzle(pool, { schema });
+    // The database keys check the id alone, so a row can name another
+    // venue's organisation or person; the search must not follow it there.
+    const [lochside] = await db.insert(schema.clientAccounts).values({ venueId: otherVenueId, name: "Lochside Holdings" }).returning();
+    const [iona] = await db.insert(schema.contacts).values({ venueId: otherVenueId, name: "Iona Lochside" }).returning();
+    const [rhoda] = await db.insert(schema.contacts).values({ venueId, name: "Rhoda Quarrier", clientAccountId: lochside?.id }).returning();
+    await db.insert(schema.opportunities).values({ venueId, title: "Quarrier dinner", primaryContactId: iona?.id });
+    if (rhoda === undefined) throw new Error("No person");
+
+    const found = await search("quarrier");
+    expect(found.contacts).toEqual([expect.objectContaining({ name: "Rhoda Quarrier", accountName: null })]);
+    expect(found.deals).toEqual([expect.objectContaining({ title: "Quarrier dinner", contactName: null })]);
+    // Nor is the deal found by the other venue's person's name.
+    const byTheirName = await search("lochside");
+    expect(byTheirName).toMatchObject({ contacts: [], accounts: [], deals: [] });
+    const profile = await server.inject({ method: "GET", url: `/clients/contacts/${rhoda.id}/profile`, headers: bearer("sales") });
+    expect(profile.statusCode).toBe(200);
+    expect(profile.json<{ data: { contact: { account: unknown } } }>().data.contact.account).toBeNull();
+    for (const body of [JSON.stringify(found), JSON.stringify(byTheirName), profile.body]) expect(body).not.toContain("Lochside");
+  });
 });

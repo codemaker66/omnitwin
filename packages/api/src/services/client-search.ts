@@ -296,7 +296,10 @@ export async function searchClients(db: Database, query: string, scope: ClientSe
     rank: contactRank,
   })
     .from(contacts)
-    .leftJoin(clientAccounts, and(eq(clientAccounts.id, contacts.clientAccountId), isNull(clientAccounts.deletedAt)))
+    // The organisation at the person's own venue: its key checks the id alone.
+    .leftJoin(clientAccounts, and(
+      eq(clientAccounts.id, contacts.clientAccountId), eq(clientAccounts.venueId, contacts.venueId), isNull(clientAccounts.deletedAt),
+    ))
     .where(and(or(match.where(contacts.name, contacts.email), contactPhone), isNull(contacts.deletedAt), inVenue(contacts.venueId)))
     .orderBy(desc(contactRank), contacts.name)
     .limit(LIMIT);
@@ -322,7 +325,10 @@ export async function searchClients(db: Database, query: string, scope: ClientSe
     contactName: contacts.name,
   })
     .from(opportunities)
-    .leftJoin(contacts, and(eq(contacts.id, opportunities.primaryContactId), isNull(contacts.deletedAt)))
+    // The client at the deal's own venue: its key checks the id alone.
+    .leftJoin(contacts, and(
+      eq(contacts.id, opportunities.primaryContactId), eq(contacts.venueId, opportunities.venueId), isNull(contacts.deletedAt),
+    ))
     .where(and(
       or(match.where(opportunities.title), match.where(sql`COALESCE(${contacts.name}, '')`)),
       isNull(opportunities.deletedAt),
@@ -394,7 +400,9 @@ export async function contactProfile(db: Database, contactId: string, venueId: s
     accountName: clientAccounts.name,
   })
     .from(contacts)
-    .leftJoin(clientAccounts, and(eq(clientAccounts.id, contacts.clientAccountId), isNull(clientAccounts.deletedAt)))
+    .leftJoin(clientAccounts, and(
+      eq(clientAccounts.id, contacts.clientAccountId), eq(clientAccounts.venueId, contacts.venueId), isNull(clientAccounts.deletedAt),
+    ))
     .where(and(eq(contacts.id, contactId), isNull(contacts.deletedAt), venueId === null ? undefined : eq(contacts.venueId, venueId)))
     .limit(1);
   if (row === undefined) return null;
