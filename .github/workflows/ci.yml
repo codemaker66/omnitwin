@@ -345,6 +345,8 @@ jobs:
     needs: changes
     if: needs.changes.outputs.record_only != 'true'
     runs-on: ubuntu-latest
+    outputs:
+      dist_sha256: ${{ steps.dist.outputs.sha256 }}
     steps:
       - name: Checkout
         uses: actions/checkout@v5
@@ -366,8 +368,9 @@ jobs:
       - name: Build all packages
         # The web build asserts a Clerk publishable key is present. This is
         # the documented build-CHECK fixture, not a credential: it proves the
-        # bundle compiles and the artifact is discarded. A bundle built with
-        # it must never be served — a real deploy supplies the real key.
+        # bundle compiles. A bundle built with it must never be deployed — a
+        # real deploy supplies the real key. The built-site job serves it only
+        # to its own test browser on its runner, and the artifact lasts a day.
         env:
           VITE_CLERK_PUBLISHABLE_KEY: pk_live_localbuildcheck
         run: pnpm build
@@ -379,6 +382,24 @@ jobs:
         env:
           REQUIRE_WEB_DIST: "1"
         run: pnpm --filter @omnitwin/web exec vitest run src/__tests__/twin-chunk-budget.test.ts src/__tests__/public-copy-sweep.test.ts src/__tests__/hud-chunk-isolation.test.ts
+
+      - name: Name the web app's dist by its files
+        # The built-site job times this dist, not a build of its own, so it times the commit under
+        # review (T-965). The digest covers every file's path and bytes; that job checks the dist it
+        # downloads against it, and the browser release gate checks that job's receipt against it.
+        id: dist
+        working-directory: packages/web/dist
+        run: echo "sha256=$(find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum | cut -c1-64)" >> "$GITHUB_OUTPUT"
+
+      - name: Pass the web app's dist on to the built-site job
+        uses: actions/upload-artifact@v4
+        with:
+          name: web-dist-${{ github.run_id }}-${{ github.run_attempt }}
+          path: packages/web/dist/
+          # The dist carries .well-known/security.txt, which the upload leaves out unless asked.
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 1
 
   native-image:
     name: API Native Image
@@ -1175,10 +1196,17 @@ jobs:
           echo "::warning::Installing Chromium without apt; relying on the runner image's own system libraries"
           pnpm --filter @omnitwin/web exec playwright install chromium
 
+      - name: List the cases that other jobs run
+        # Playwright reads one list of cases to leave out, so the GPU worker's file and the cases the
+        # built-site job runs are joined into it. The browser release gate requires each of them from
+        # its own job, so a case left out here and run nowhere fails that gate.
+        run: |
+          { cat .github/gpu/gpu-tests.txt; echo; cat .github/gpu/built-site-tests.txt; } > "$RUNNER_TEMP/not-cpu-tests.txt"
+
       - name: Record the scheduled browser inventory
         run: |
           mkdir -p packages/web/playwright-report
-          pnpm --filter @omnitwin/web exec playwright test --list --test-list-invert=../../.github/gpu/gpu-tests.txt --shard=${{ matrix.shard }}/8 --update-snapshots=none --reporter=json > packages/web/playwright-report/inventory.json
+          pnpm --filter @omnitwin/web exec playwright test --list --test-list-invert="$RUNNER_TEMP/not-cpu-tests.txt" --shard=${{ matrix.shard }}/8 --update-snapshots=none --reporter=json > packages/web/playwright-report/inventory.json
 
       - name: Run E2E tests
         # Native ANGLE/OpenGL capture tests need an X display. Playwright's
@@ -1189,7 +1217,7 @@ jobs:
         # freshly started server.
         env:
           E2E_WARM_UP: "1"
-        run: xvfb-run --auto-servernum pnpm --filter @omnitwin/web e2e --test-list-invert=../../.github/gpu/gpu-tests.txt --shard=${{ matrix.shard }}/8 --update-snapshots=none
+        run: xvfb-run --auto-servernum pnpm --filter @omnitwin/web e2e --test-list-invert="$RUNNER_TEMP/not-cpu-tests.txt" --shard=${{ matrix.shard }}/8 --update-snapshots=none
 
       - name: Bind CPU artifacts to this checkout and run attempt
         if: always()
@@ -1203,6 +1231,102 @@ jobs:
           # Default outputDir is ./test-results relative to playwright.config.ts
           # (packages/web/). Contains screenshots (only-on-failure) and traces
           # (on-first-retry) as configured in playwright.config.ts.
+          path: |
+            packages/web/test-results/
+            packages/web/playwright-report/
+          if-no-files-found: error
+          retention-days: 7
+
+  built-site:
+    name: E2E built site
+    # The page-load case times the site a visitor loads: this run's Build job dist, served by
+    # Vite's preview, not the development server the CPU shards serve (T-965). It runs the cases
+    # .github/gpu/built-site-tests.txt names, which the shards leave out, and the browser release
+    # gate requires them from this job alone. It waits for the gate tooling, as the shards do, and
+    # for the Build job, whose dist it serves. That dist was built without VITE_API_URL, so it asks
+    # http://localhost:3001 for its API, where each case's stand-in routes answer.
+    needs: [changes, gate-tooling, build]
+    # A web-side job, as the shards are: skipped for an API-only change.
+    if: needs.changes.outputs.record_only != 'true' && needs.changes.outputs.api_only != 'true'
+    # Pinned with the shards: Playwright 1.59.1 installs no Chromium on Ubuntu 26.04.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      E2E_WEB_SERVER: preview
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4.4.0
+        with:
+          version: 9.15.4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build @omnitwin/types (read by the web app's Vite config, which the preview loads)
+        run: pnpm --filter @omnitwin/types build
+
+      - name: Download the Build job's dist
+        uses: actions/download-artifact@v4
+        with:
+          name: web-dist-${{ github.run_id }}-${{ github.run_attempt }}
+          path: packages/web/dist
+
+      - name: Require the dist the Build job made
+        env:
+          BUILD_DIST_SHA256: ${{ needs.build.outputs.dist_sha256 }}
+        working-directory: packages/web/dist
+        run: |
+          found=$(find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum | cut -c1-64)
+          if [ -z "$BUILD_DIST_SHA256" ] || [ "$found" != "$BUILD_DIST_SHA256" ]; then
+            echo "::error::The downloaded dist ($found) is not the one the Build job made (${BUILD_DIST_SHA256:-no digest})."
+            exit 1
+          fi
+
+      - name: Install Playwright browsers
+        # As the CPU shards install them, with the same capped fallback and for the same reasons.
+        run: |
+          if timeout --kill-after=10 180 pnpm --filter @omnitwin/web exec playwright install --with-deps chromium; then exit 0; fi
+          echo "::warning::playwright install --with-deps failed or ran past 180 s; the Ubuntu apt mirror may be unreachable"
+          sudo pkill -TERM -x apt-get || true
+          sudo pkill -TERM -x dpkg || true
+          for _ in $(seq 1 15); do pgrep -x apt-get >/dev/null || pgrep -x dpkg >/dev/null || break; sleep 1; done
+          sudo pkill -KILL -x apt-get || true
+          sudo pkill -KILL -x dpkg || true
+          echo "::warning::Installing Chromium without apt; relying on the runner image's own system libraries"
+          pnpm --filter @omnitwin/web exec playwright install chromium
+
+
+      - name: Record the scheduled browser inventory
+        run: |
+          mkdir -p packages/web/playwright-report
+          pnpm --filter @omnitwin/web exec playwright test --list --test-list=../../.github/gpu/built-site-tests.txt --update-snapshots=none --reporter=json > packages/web/playwright-report/inventory.json
+
+      - name: Run the built-site cases
+        env:
+          # vite preview loads the same production config as the build, which asks for this build-check fixture.
+          VITE_CLERK_PUBLISHABLE_KEY: pk_live_localbuildcheck
+        run: xvfb-run --auto-servernum pnpm --filter @omnitwin/web e2e --test-list=../../.github/gpu/built-site-tests.txt --update-snapshots=none
+
+      - name: Bind the built-site artifacts to this checkout, run attempt and dist
+        if: always()
+        env:
+          BUILD_DIST_SHA256: ${{ needs.build.outputs.dist_sha256 }}
+        run: node .github/gpu/reconcile-browser.mjs record-built-site --directory packages/web/playwright-report
+
+      - name: Upload the built-site results and evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: built-site-results-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
             packages/web/test-results/
             packages/web/playwright-report/
@@ -1508,7 +1632,7 @@ jobs:
 
   browser-gate:
     name: Browser release gate
-    needs: [changes, gate-tooling, e2e, gpu-scope, gpu-required]
+    needs: [changes, gate-tooling, build, e2e, built-site, gpu-scope, gpu-required]
     # Runs whatever the jobs it needs did, so that a failed, cancelled or
     # skipped browser job is refused here and never reads as a pass. The two
     # exceptions are changes the scope job itself found to be records only or
@@ -1566,6 +1690,12 @@ jobs:
           pattern: playwright-results-${{ github.run_id }}-${{ github.run_attempt }}-shard-*
           path: browser-artifacts
 
+      - name: Download the built-site job's receipt from this run attempt
+        uses: actions/download-artifact@v4
+        with:
+          name: built-site-results-${{ github.run_id }}-${{ github.run_attempt }}
+          path: browser-artifacts/built-site
+
       - name: Download required GPU evidence from this run attempt
         if: steps.scope.outputs.required == 'true'
         uses: actions/download-artifact@v4
@@ -1577,6 +1707,9 @@ jobs:
         env:
           TOOLING_JOB_RESULT: ${{ needs.gate-tooling.result }}
           CPU_JOB_RESULT: ${{ needs.e2e.result }}
+          BUILD_JOB_RESULT: ${{ needs.build.result }}
+          BUILT_SITE_JOB_RESULT: ${{ needs.built-site.result }}
+          BUILD_DIST_SHA256: ${{ needs.build.outputs.dist_sha256 }}
           GPU_SCOPE_JOB_RESULT: ${{ needs.gpu-scope.result }}
           GPU_SCOPE_OUTPUT: ${{ needs.gpu-scope.outputs.required }}
           GPU_JOB_RESULT: ${{ needs.gpu-required.result }}
