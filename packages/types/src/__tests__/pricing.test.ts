@@ -429,6 +429,19 @@ describe("CreatePricingRuleSchema", () => {
     expect(refusal({ ...hire, amount: -0.01 })).not.toBeNull();
   });
 
+  it("takes pounds and pence as sent and refuses a fraction of a penny, in plain words", () => {
+    // The amount column keeps two places after the point: £1.125 would be
+    // kept as £1.13, a price nobody set.
+    for (const amount of [1.125, 0.001, 19.999, 1_000.005]) {
+      expect(refusal({ ...hire, amount }), String(amount)).toEqual([
+        { path: ["amount"], message: "A price is in pounds and pence: at most two figures after the point." },
+      ]);
+    }
+    for (const amount of [0, 0.01, 0.1, 0.29, 1.1, 19.99, 333.33, 999_999.99, 1_000_000]) {
+      expect(refusal({ ...hire, amount }), String(amount)).toBeNull();
+    }
+  });
+
   it("refuses any currency but pounds, in plain words", () => {
     for (const currency of ["USD", "EUR", "gbp", "XXX", ""]) {
       expect(refusal({ ...hire, currency }), currency).toEqual([

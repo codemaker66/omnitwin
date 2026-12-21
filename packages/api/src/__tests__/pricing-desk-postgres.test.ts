@@ -522,7 +522,7 @@ describe.skipIf(testUrl === undefined)("the Pricing desk on isolated PostgreSQL"
   });
 
   // A rate is saved only with what its columns hold: ten digits of pounds
-  // and pence for the amount, whole numbers for the least hours and guests,
+  // and whole pence for the amount, whole numbers for the least hours and guests,
   // and pounds as the currency. Past those PostgreSQL itself refuses the row,
   // so the route says no first, with the field named and the reason in the
   // words the Pricing desk shows.
@@ -531,6 +531,9 @@ describe.skipIf(testUrl === undefined)("the Pricing desk on isolated PostgreSQL"
   const TOO_MUCH: readonly (readonly [Record<string, unknown>, string])[] = [
     [{ amount: 100_000_000 }, `amount: ${PRICE_TOO_HIGH}`],
     [{ amount: 1_000_000.01 }, `amount: ${PRICE_TOO_HIGH}`],
+    // The column would keep £1.13; a repeat of the same £1.125 would then be
+    // judged a different price.
+    [{ amount: 1.125 }, "amount: A price is in pounds and pence: at most two figures after the point."],
     [{ type: "per_hour", minHours: 3_000_000_000 }, "minHours: The least hours a rate charges for can be at most 168, one week."],
     [{ type: "per_head", minGuests: 3_000_000_000 }, "minGuests: The least guests a rate charges for can be at most 10,000."],
     [{ currency: "USD" }, `currency: ${POUNDS_ONLY}`],

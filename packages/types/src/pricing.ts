@@ -60,6 +60,13 @@ const PRICE_TOO_HIGH = `A price can be at most £${countWords.format(MAX_PRICE)}
 const LEAST_HOURS_TOO_HIGH = `The least hours a rate charges for can be at most ${countWords.format(MAX_HOURS)}, one week.`;
 const LEAST_GUESTS_TOO_HIGH = `The least guests a rate charges for can be at most ${countWords.format(MAX_GUESTS)}.`;
 const POUNDS_ONLY = "Prices are in pounds (GBP). No other currency can be saved.";
+const WHOLE_PENCE = "A price is in pounds and pence: at most two figures after the point.";
+
+/** Whether an amount is whole pence. The amount column keeps two places
+ *  after the point, so £1.125 would be kept as £1.13, a price nobody set. */
+function isWholePence(amount: number): boolean {
+  return Number(amount.toFixed(2)) === amount;
+}
 
 /** Date string in YYYY-MM-DD format. */
 const DateStringSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Date must be YYYY-MM-DD");
@@ -93,14 +100,15 @@ export type PricingRule = z.infer<typeof PricingRuleSchema>;
 // schema (routes/pricing-rules.ts), so these are the limits enforced: an
 // amount, least hours and least guests no greater than their columns hold
 // (numeric(10,2) and integer; the price list reads an amount of up to seven
-// digits of pounds), and pounds only, as every estimate and quote is.
+// digits of pounds) and in whole pence, and pounds only, as every estimate
+// and quote is.
 // ---------------------------------------------------------------------------
 
 export const CreatePricingRuleSchema = z.object({
   spaceId: z.uuid().nullable().optional(),
   name: z.string().trim().min(1).max(200),
   type: PricingTypeSchema,
-  amount: z.number().nonnegative().max(MAX_PRICE, PRICE_TOO_HIGH),
+  amount: z.number().nonnegative().max(MAX_PRICE, PRICE_TOO_HIGH).refine(isWholePence, WHOLE_PENCE),
   currency: z.enum(SUPPORTED_CURRENCIES, { error: POUNDS_ONLY }).default("GBP"),
   minHours: z.number().int().positive().max(MAX_HOURS, LEAST_HOURS_TOO_HIGH).nullable().optional(),
   minGuests: z.number().int().positive().max(MAX_GUESTS, LEAST_GUESTS_TOO_HIGH).nullable().optional(),
