@@ -51,8 +51,11 @@ import { drawnPierRuns } from "../../../../lib/__tests__/drawn-pier-runs.js";
 
 const CONFIG_ID = "11111111-1111-4111-8111-111111111111";
 
+// Venue staff on a plan of their own venue: the API makes the client link
+// only for the venue's commercial team at the plan's venue (canManageCommercial).
 function signInStaff(): void {
-  useAuthStore.getState().setUser({ id: "u1", email: "staff@venue.test", role: "owner", platformRole: "none", venueId: "v1", name: "Staff" });
+  useAuthStore.getState().setUser({ id: "u1", email: "staff@venue.test", role: "staff", platformRole: "none", venueId: "v1", name: "Staff" });
+  useEditorStore.setState({ venueId: "v1" });
 }
 
 beforeEach(() => {
@@ -206,7 +209,7 @@ describe("ShareLensPanel", () => {
     fireEvent.click(screen.getByTestId("share-create"));
 
     await waitFor(() => { expect(screen.getByTestId("share-url")).toBeTruthy(); });
-    expect(screen.getByTestId("share-url").textContent).toContain("/proposal-share/tok");
+    expect(screen.getByTestId<HTMLInputElement>("share-url").value).toContain("/proposal-share/tok");
     expect(mocks.createProposal).toHaveBeenCalledWith({ venueId: "v1", title: "Event plan", configurationId: CONFIG_ID });
     expect(mocks.createProposalVersion).toHaveBeenCalledTimes(1);
     expect(mocks.transitionProposal).toHaveBeenCalledWith("p1", "sent");
@@ -340,12 +343,14 @@ describe("ShareLensPanel", () => {
     render(<ShareLensPanel />);
     fireEvent.click(screen.getByTestId("share-create"));
 
-    await waitFor(() => { expect(screen.getByTestId("share-error")).toBeTruthy(); });
+    await waitFor(() => { expect(screen.getByTestId("share-error").textContent).not.toBe(""); });
     expect(save).toHaveBeenCalledTimes(1);
     expect(mocks.createProposal).not.toHaveBeenCalled();
     expect(mocks.createProposalVersion).not.toHaveBeenCalled();
     expect(mocks.transitionProposal).not.toHaveBeenCalled();
-    expect(screen.getByTestId("share-error").textContent).toMatch(/couldn't create the share link/i);
+    // The planner shows why the save did not land; the lens names no cause of its own.
+    expect(screen.getByTestId("share-error").textContent)
+      .toBe("No link was made: the layout's latest changes did not save. Once they have saved, try again.");
     expect(screen.queryByTestId("share-url")).toBeNull();
   });
 
@@ -357,8 +362,10 @@ describe("ShareLensPanel", () => {
     render(<ShareLensPanel />);
     fireEvent.click(screen.getByTestId("share-create"));
 
-    await waitFor(() => { expect(screen.getByTestId("share-error")).toBeTruthy(); });
-    expect(screen.getByTestId("share-error").textContent).toMatch(/couldn't create the share link/i);
+    await waitFor(() => { expect(screen.getByTestId("share-error").textContent).not.toBe(""); });
+    // It is not known whether the proposal was made: never said as not made.
+    expect(screen.getByTestId("share-error").textContent)
+      .toBe("No link was made. It is not known whether a proposal was made: check Proposals before making another.");
     expect(screen.queryByTestId("share-url")).toBeNull();
   });
 
@@ -414,7 +421,7 @@ describe("share state belongs to the layout it was made in", () => {
       useShareStore.getState().setClientMessage("Dear Mrs Duncan, here is your plan.");
       useShareStore.getState().setLastShareUrl("https://venue.test/proposal-share/a", "p-a");
     });
-    expect(screen.getByTestId("share-url").textContent).toBe("https://venue.test/proposal-share/a");
+    expect(screen.getByTestId<HTMLInputElement>("share-url").value).toBe("https://venue.test/proposal-share/a");
 
     act(() => { useEditorStore.setState({ configId: OTHER_ID }); });
     expect(screen.queryByTestId("share-url")).toBeNull();
@@ -445,7 +452,7 @@ describe("share state belongs to the layout it was made in", () => {
       act(apply);
       expect(screen.getByTestId<HTMLInputElement>("share-title").value, change).toBe("Duncan wedding");
       expect(screen.getByTestId<HTMLTextAreaElement>("share-message").value, change).toBe("Dear Mrs Duncan, here is your plan.");
-      expect(screen.queryByTestId("share-url")?.textContent, change).toBe("https://venue.test/proposal-share/a");
+      expect(screen.queryByTestId<HTMLInputElement>("share-url")?.value, change).toBe("https://venue.test/proposal-share/a");
     }
     expect(useEditorStore.getState()).toMatchObject({ configId: CONFIG_ID, configRevision: 2, isDirty: true, isSaving: true });
     expect(useEditorStore.getState().objects).toHaveLength(1);
@@ -494,7 +501,7 @@ describe("share state belongs to the layout it was made in", () => {
       await Promise.resolve();
     });
     // It is this layout's own proposal, offered where it was made.
-    expect(screen.getByTestId("share-url").textContent).toContain("/proposal-share/tok-a");
+    expect(screen.getByTestId<HTMLInputElement>("share-url").value).toContain("/proposal-share/tok-a");
     expect(useShareStore.getState().lastShareProposalId).toBe("p-a");
   });
 
@@ -514,6 +521,7 @@ describe("share state belongs to the layout it was made in", () => {
       refuseToken?.(new Error("network"));
       await Promise.resolve();
     });
-    expect(screen.queryByTestId("share-error")).toBeNull();
+    // The lens's region for news is there, and says nothing.
+    expect(screen.getByTestId("share-error").textContent).toBe("");
   });
 });
