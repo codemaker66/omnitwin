@@ -355,9 +355,10 @@ describe.skipIf(target === undefined)("client search on the migrated disposable 
     await db.insert(schema.contactPoints).values({
       venueId, contactId: shona.id, kind: "phone", value: "07700900456", displayValue: "07700 900456", isPrimary: true,
     });
-    // A signed-in client and a guest lead keep the number as they typed it.
+    // A signed-in client and a guest lead keep the number as they typed it,
+    // here in its international forms, found by the national one.
     const gregor = randomUUID();
-    await db.insert(schema.users).values({ id: gregor, email: `gregor-${gregor}@search.invalid`, name: "Gregor Callwell", phone: "+44 (0)7700 900457", role: "client" });
+    await db.insert(schema.users).values({ id: gregor, email: `gregor-${gregor}@search.invalid`, name: "Gregor Callwell", phone: "+ 44 7700 900457", role: "client" });
     await pool.query(
       "INSERT INTO enquiries (venue_id, space_id, user_id, name, email, state) VALUES ($1, $2, $3, 'Gregor Callwell', $4, 'submitted')",
       [venueId, spaceId, gregor, `gregor-${gregor}@search.invalid`],
@@ -374,7 +375,7 @@ describe.skipIf(target === undefined)("client search on the migrated disposable 
     expect((await search("+447700900456")).contacts.map((row) => row.name)).toEqual(["Shona Callwell"]);
     const user = await search("07700 900457");
     expect((user.users as readonly { id: string }[]).map((row) => row.id)).toEqual([gregor]);
-    const lead = await search("7700 900458");
+    const lead = await search("07700 900458");
     expect((lead.guestLeads as readonly { email: string }[]).map((row) => row.email)).toEqual([leadEmail]);
     // A hallkeeper finds the user by phone, never the People Book.
     expect((await search("07700 900456", "hallkeeper")).contacts).toEqual([]);
