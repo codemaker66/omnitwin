@@ -124,7 +124,7 @@ const SHARE_STEP_ERRORS: Readonly<Record<ShareStep, { readonly refused: string; 
 const PROPOSAL_REFUSED_BECAUSE: Readonly<Record<number, string>> = {
   401: "No link was made: you have been signed out. Sign in again, then make the link.",
   403: "No link was made: this account cannot make client links for this plan.",
-  429: "No link was made: this account has made more requests in the last minute than Venviewer takes. Try again in a minute.",
+  429: "No link was made: Venviewer has had more requests from here in the last minute than it takes. Try again in a minute.",
 };
 
 /**
@@ -489,6 +489,7 @@ function StaffShareLens(): ReactElement {
               className={inProposals ? "lens-panel__button lens-panel__button--ghost" : "lens-panel__button"}
               onClick={handleCreate}
               aria-disabled={creating}
+              aria-busy={creating}
               aria-label={creating ? pressedAs : undefined}
               style={creating ? { minHeight: 44, opacity: 0.45, cursor: "default" } : { minHeight: 44 }}
               data-testid="share-create"

@@ -288,8 +288,10 @@ describe("what a link made here does", () => {
     expect(working.textContent).toBe("Creating link…");
     // The status is the news: the button keeps the name it was pressed by, so it is not heard twice.
     expect(button.getAttribute("aria-label")).toBe("Create client share link");
+    // It says it is busy and takes no press, and is never switched off, which would drop the keyboard.
     expect(button.hasAttribute("disabled")).toBe(false);
     expect(button.getAttribute("aria-disabled")).toBe("true");
+    expect(button.getAttribute("aria-busy")).toBe("true");
     expect(document.activeElement).toBe(button);
     // A press while it works starts nothing more.
     fireEvent.click(button);
@@ -298,6 +300,7 @@ describe("what a link made here does", () => {
     await waitFor(() => { expect(screen.getByTestId("share-url")).toBeTruthy(); });
     expect(screen.getByTestId("share-working").textContent).toBe("");
     expect(button.hasAttribute("aria-label")).toBe(false);
+    expect(button.getAttribute("aria-busy")).toBe("false");
     expect(mocks.createProposal).toHaveBeenCalledTimes(1);
   });
 
@@ -421,7 +424,7 @@ describe("what a link made here does", () => {
     ["the session has run out", 401, { error: "Unauthorized", code: "UNAUTHORIZED" }, "No link was made: you have been signed out. Sign in again, then make the link."],
     ["the account is not one that makes them", 403, NOT_COMMERCIAL, "No link was made: this account cannot make client links for this plan."],
     ["the API's limit of requests a minute", 429, LIMITED,
-      "No link was made: this account has made more requests in the last minute than Venviewer takes. Try again in a minute."],
+      "No link was made: Venviewer has had more requests from here in the last minute than it takes. Try again in a minute."],
   ] as const)("says why the proposal was refused when %s, in the lens's own words, and offers the same press", async (_why, status, body, words) => {
     signIn({ role: "staff" });
     openPlan();

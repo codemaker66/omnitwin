@@ -452,7 +452,7 @@ describe("a stop is told in this screen's own words, from the status the route a
     show();
     fireEvent.click(await startButton());
     const said = await news();
-    expect(said).toBe("This account has made more requests in the last minute than Venviewer takes. Try again in a minute: nothing will be made twice.");
+    expect(said).toBe("Venviewer has had more requests from here in the last minute than it takes. Try again in a minute: nothing will be made twice.");
     expect(said).not.toMatch(/too many requests|slow down/iu);
     // A refusal made nothing, so nothing is kept, and the press is offered again.
     expect(window.localStorage.getItem(KEY)).toBeNull();
@@ -466,7 +466,7 @@ describe("a stop is told in this screen's own words, from the status the route a
     mocks.linkEventConfiguration.mockRejectedValueOnce(await answered(429, LIMITED));
     show();
     fireEvent.click(await startButton());
-    expect(await news()).toBe("This account has made more requests in the last minute than Venviewer takes. Try again in a minute: nothing will be made twice.");
+    expect(await news()).toBe("Venviewer has had more requests from here in the last minute than it takes. Try again in a minute: nothing will be made twice.");
     expect(keptNow()).toMatchObject({ configurationId: MADE });
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect((await screen.findByTestId("opened")).textContent).toBe(`/plan/${MADE}?${LINK_SEARCH}`);

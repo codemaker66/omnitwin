@@ -65,7 +65,7 @@ const said = (panel) => panel.evaluate((node) => ({
     const box = one.getBoundingClientRect();
     const off = one.disabled === true || one.getAttribute("aria-disabled") === "true";
     const named = one.getAttribute("aria-label");
-    return `${one.textContent.replace(/\s+/gu, " ").trim()}${named === null ? "" : ` (named "${named}")`} [${String(Math.round(box.width))}x${String(Math.round(box.height))}${off ? ", unavailable" : ""}${one.disabled === true ? ", switched off" : ""}]`;
+    return `${one.textContent.replace(/\s+/gu, " ").trim()}${named === null ? "" : ` (named "${named}")`} [${String(Math.round(box.width))}x${String(Math.round(box.height))}${off ? ", unavailable" : ""}${one.getAttribute("aria-busy") === "true" ? ", busy" : ""}${one.disabled === true ? ", switched off" : ""}]`;
   }),
 }));
 /** Where the keyboard is, as the browser has moved it: the bare page, or a control by its kind and name. */
@@ -260,7 +260,7 @@ await photograph(async (session) => {
         const box = one.getBoundingClientRect();
         const off = one.disabled === true || one.getAttribute("aria-disabled") === "true";
         const named = one.getAttribute("aria-label");
-        return `${one.textContent.replace(/\s+/gu, " ").trim()}${named === null ? "" : ` (named "${named}")`} [${String(Math.round(box.width))}x${String(Math.round(box.height))}${off ? ", unavailable" : ""}${one.className.includes("--ghost") ? ", calm" : ""}]`;
+        return `${one.textContent.replace(/\s+/gu, " ").trim()}${named === null ? "" : ` (named "${named}")`} [${String(Math.round(box.width))}x${String(Math.round(box.height))}${off ? ", unavailable" : ""}${one.getAttribute("aria-busy") === "true" ? ", busy" : ""}${one.className.includes("--ghost") ? ", calm" : ""}]`;
       }),
     };
   }, at);
@@ -289,7 +289,9 @@ await photograph(async (session) => {
     await panel.locator("[data-testid=share-create][aria-disabled='true']").waitFor({ state: "visible", timeout: 20000 });
     const keyboard = await keyboardOn(shot.page);
     keyboardMustBe(keyboard, "button \"Create client share link\"");
-    await shot.take("share-creating-1366x641", { panel, facts: { ...await section(panel), keyboard } });
+    const facts = await section(panel);
+    if (after && !facts.controls.some((one) => one.includes(", busy"))) throw new Error("the working button does not say it is busy");
+    await shot.take("share-creating-1366x641", { panel, facts: { ...facts, keyboard } });
   });
   // Someone the API would refuse: a planner signed in on their own saved plan (a hallkeeper's rail has no Share lens),
   // the lens from its top, where the fields used to be.

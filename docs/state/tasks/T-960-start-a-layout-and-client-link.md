@@ -45,8 +45,10 @@
   not remove it.
 - When a press stops, the screen says which is true, in its own words from the status the routes answer (401, 403,
   404, 429), never the API's: nothing was made; it is not known whether the layout was made, and Try again in a
-  minute opens it if it was rather than making a second; this account has made more requests in the last minute
-  than Venviewer takes, and nothing will be made twice; the event or its room has changed since the page opened; it
+  minute opens it if it was rather than making a second; Venviewer has had more requests from here in the last
+  minute than it takes (the API counts a signed-in person's requests by account once it has seen their sign-in,
+  and by address before that, so the words name neither), and nothing will be made twice; the event or its room has
+  changed since the page opened; it
   was made and is not linked yet; a start from a moment ago is still waiting; the session has run out ("You have
   been signed out. Sign in again, then start the layout.", with a Sign in link back to the event link); the layout
   was made but could not be linked (kept on the device, and "ask the events team to link it"); or this account
@@ -116,33 +118,45 @@
 
 ## Checked
 
-- On hosted runners, at the code of this branch's head: the 62 new cases fail on the code before the change (53 of
-  them) and all pass after; the 49 test files that import either screen, 963 cases, pass; lint of the changed files
-  and typecheck of the web app and of its browser tests pass; the new cases run ten times beside three busy
-  processes, with no failure.
-- 50 planted faults, one decision each, every one failing at least one named case. On the start: a start offered to
-  a hallkeeper, without a room, or again after a refusal; Check again beside Try again; the event's venue unchecked;
-  a layout made in another room or under another name; a second press, a screen opened again, or another tab not
-  joining or waiting for the press under way; a recent ask not waited for, or an answered one still waited for; work
-  left showing on another event's screen; one press holding every event's screen; a layout linked meanwhile made
-  again; a lost answer made again, forgotten or told as nothing made; an older plan taken as the one made; a made
-  layout forgotten; a press kept in memory only; another person's press taken; a session that ran out told it was
-  refused, or given no way back to sign in; a refused link told as "cannot start"; the work not said to a screen
-  reader; the focus dropped. On the lens: the account's venue judged or sent; a platform administrator held to their
-  own venue or offered the link whatever their role; a copied role list; a refused person told to sign in, shown the
-  fields, or not (or wrongly) given their next step; the words before the press; one message for every step; "no
-  answer" told as a refusal; a press after a proposal was made still reading as a retry, or a press after nothing was
-  made calmed; Proposals not opened at the proposal; "Creating link…" not said; the focus dropped; buttons under
-  44 px; a refused copy silent or not selected.
-- As drawn: a production build opened in Chromium against a stand-in API, before and after. The event link for a room
-  with no layout at 1366 by 641 and 390 by 844, as staff and as the event's client; starting a layout (the focus
-  kept on the working button) and, on the phone, the new layout open in the planner on the event's day; a press whose
-  answer was lost and a session that ran out, on both; a layout made whose link was refused, and a start from a moment
-  ago still waiting, at 1366. The Share lens at 1366 and 980 by 641 (phones have no Share lens): the client link
-  before the press, a planner on their own plan from the lens's top (before: the title and message fields and "Sign
-  in as venue staff to create a client share link."), a link made with the copy refused, the link refused at its last
-  step and the move to sent with no answer (before, both: "Couldn't create the share link…" under the bright create
-  button). Every control drawn is at least 44 px tall.
+- On hosted runners, at the code of this branch's head: 84 new cases in two files, 74 of which fail on the code
+  before the change; after it they all pass, as do the older Share lens file's 29; the 48 other test files
+  that import either screen, 934 cases, pass; lint of the changed files and typecheck of the web app and of its
+  browser tests pass; the three files run ten times beside three busy processes, with no failure. The refusals the
+  cases answer with are the routes' own bodies, read from the API's source and passed through the app's own client.
+- 74 planted faults, one decision each, every one failing at least one named case. On the start: a start offered to
+  a hallkeeper, without a room, or again after a refusal or a changed room; Check again beside Try again, or switched
+  off while the start works; the event's venue unchecked; a layout made in another room or under another name; a
+  second press, a screen opened again, a screen shown under a newer address, or another tab not joining or waiting
+  for the press under way, or never giving up after a minute; an ask from the last minute not waited for; a lost
+  answer's time cleared, or a clock set back holding an ask; work left showing on another event's screen; one press
+  holding every event's screen; a layout linked meanwhile made again; a lost answer made again, forgotten or told as
+  nothing made; an older plan taken as the one made; a made layout forgotten; a press kept in memory only, or past
+  its day, or left on the device; another person's press taken; a session that ran out told it was refused, or given
+  no way back to sign in; a refused link told as "cannot start"; a changed room or the limit of requests told as a
+  lost connection; a lost answer told as "no answer came back"; the work not said to a screen reader, or the
+  button's name changed while it works; the stop's words put in a region already holding them; the keyboard dropped,
+  left on the page, sent where the words do not point, or taken from a control that has it. On the lens: the
+  account's venue judged or sent; a platform administrator held to their own venue or offered the link whatever
+  their role; a copied role list; a refused person told to sign in, shown the fields, or not (or wrongly) given their
+  next step; the words before the press; a claim phrase in the shared check's words; one message for every step; a
+  lost answer told as a refusal or as "no answer came back"; a refused proposal without its reason; a failed save
+  blamed on the connection; a press after a proposal was made still reading as a retry, or a press after nothing was
+  made calmed; Proposals not opened at the proposal; "Creating link…" not said, or the button renamed while it works;
+  the stop's words or a refused copy put in regions already holding them; the focus dropped; buttons under 44 px; a
+  refused copy silent or not selected.
+- As drawn: a production build opened in Chromium against a stand-in API, with where the keyboard is after each step
+  as Chromium moves it, pressed with the keyboard. The event link for a room with no layout at 1366 by 641 and 390 by
+  844, as staff and as the event's client; starting a layout (the keyboard kept on the working button, under the
+  name it was pressed by) and, on the phone, the new layout open in the planner on the event's day; a press whose
+  answer failed, the API's limit of requests, the room gone (the keyboard on Check again) and a session that ran out
+  (the keyboard on Sign in), on both; a layout made whose link was refused (the keyboard on Open event operations),
+  and a start from a moment ago still waiting, at 1366. The Share lens at 1366 and 980 by 641 (phones have no Share
+  lens): the client link before the press and while it works, a planner on their own plan from the lens's top
+  (before the change: the title and message fields and "Sign in as venue staff to create a client share link."), a
+  link made with the copy refused (the link selected in its box, which has the keyboard), the link refused at its
+  last step and the move to sent with its answer failed (before the change, both: "Couldn't create the share link…"
+  under the bright create button), the proposal refused by the limit of requests, and a title holding a claim phrase.
+  Every control drawn is at least 44 px tall.
 
 ## Open
 

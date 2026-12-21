@@ -178,7 +178,7 @@ const STOP_WORDS: Readonly<Record<StopReason, string>> = {
   "nothing-made": "No layout was made. Try again; if it stops again, check the connection.",
   "answer-lost": "It is not known whether the layout was made. Try again in a minute: it opens the layout if it was made, rather than making a second.",
   "under-way": "A start from a moment ago is still waiting for its answer. Try again in a minute: it will not make a second layout.",
-  busy: "This account has made more requests in the last minute than Venviewer takes. Try again in a minute: nothing will be made twice.",
+  busy: "Venviewer has had more requests from here in the last minute than it takes. Try again in a minute: nothing will be made twice.",
   gone: "No layout was made: this event or its room has changed since this page opened. Check again to see it as it is now.",
   "not-linked": "The layout was made but is not linked to this event yet. Try again links it and opens it.",
   "link-refused": "The layout was made, but it could not be linked to this event. It is in your plans: ask the events team to link it.",
