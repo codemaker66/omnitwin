@@ -420,4 +420,25 @@ describe("action-log routes: a body's shape is checked before the schema reads i
     });
     expect(schemaCalls).toBe(0);
   });
+
+  it("answers keys a batch or an action does not take in fixed words, however long the keys", async () => {
+    const longKey = "k".repeat(5_000);
+    const entry = JSON.stringify({ ...action(FIRST), [longKey]: 1, [`${longKey}2`]: 2 });
+    const cases = [
+      { body: rawBody('{"label":"Place"}', `,"${longKey}":1`), path: [] },
+      { body: `{"batchId":"0d4d0b6e-3a63-4a5d-9c1e-2f6b8a7c5d4e","revision":3,"actions":[${entry}]}`, path: ["actions", 0] },
+    ];
+    for (const { body, path } of cases) {
+      const { res, schemaCalls } = await send(body);
+      expect(res.statusCode, res.body.slice(0, 300)).toBe(400);
+      expect(schemaCalls).toBe(1);
+      expect(res.json()).toEqual({
+        error: "Invalid action batch",
+        code: "VALIDATION_ERROR",
+        details: [{ code: "unrecognized_keys", path, message: "unrecognized keys" }],
+        limits: LIMITS,
+      });
+      expect(Buffer.byteLength(res.body)).toBeLessThan(500);
+    }
+  });
 });

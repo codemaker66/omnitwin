@@ -233,8 +233,14 @@ export async function actionLogRoutes(
         error: "Invalid action batch",
         code: "VALIDATION_ERROR",
         // What a sender reads, and no more: a union's issue also carries every
-        // branch's own issues, nested as deep as the value it refused.
-        details: body.error.issues.slice(0, 5).map(({ code, path, message }) => ({ code, path, message })),
+        // branch's own issues, nested as deep as the value it refused. Keys a
+        // batch or an action does not take are named in fixed words, so the
+        // answer does not grow with them.
+        details: body.error.issues.slice(0, 5).map(({ code, path, message }) => ({
+          code,
+          path,
+          message: code === "unrecognized_keys" ? "unrecognized keys" : message,
+        })),
         limits: ACTION_LOG_LIMITS,
       });
     }
