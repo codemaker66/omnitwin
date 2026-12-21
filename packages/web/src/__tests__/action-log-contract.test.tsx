@@ -57,7 +57,7 @@ vi.mock("../api/action-log.js", async () => {
 
 const React = await import("react");
 const { render, cleanup } = await import("@testing-library/react");
-const { ACTION_LOG_MAX_REQUEST_BYTES, emptyEventInstructions } = await import("@omnitwin/types");
+const { ACTION_LOG_MAX_REQUEST_BYTES, emptyEventInstructions, jsonDepth } = await import("@omnitwin/types");
 const { useEditorStore, beginActionLogForConfig, closeLayout, placedObjectToEditor } = await import("../stores/editor-store.js");
 const { usePlacementStore } = await import("../stores/placement-store.js");
 const { useRoomDimensionsStore } = await import("../stores/room-dimensions-store.js");
@@ -181,6 +181,13 @@ describe("the action log's contract with the API", () => {
     const intents = new Set(sentActions().map((action) => action.intent));
     expect([...PLANNER_ACTION_INTENTS].filter((intent) => !intents.has(intent))).toEqual([]);
     expect([...intents].filter((intent) => !(PLANNER_ACTION_INTENTS as readonly string[]).includes(intent))).toEqual([]);
+    // The deepest action sent is the Event details save with its door
+    // schedule, 9 levels counted as the API counts them, and it was taken:
+    // the depth the API's limits are measured against.
+    const details = sentActions().filter((action) => action.intent === "event.details.update");
+    expect(details.map((action) => jsonDepth(action))).toEqual([9]);
+    expect(Math.max(...sentActions().map((action) => jsonDepth(action)))).toBe(9);
+    expect(Math.max(...sent.map((request) => jsonDepth(JSON.parse(request.body))))).toBe(11);
     // Each request fits the body the API takes, and nothing was set aside.
     expect(sent.map((request) => bodyBytes(request.body)).filter((bytes) => bytes > ACTION_LOG_MAX_REQUEST_BYTES)).toEqual([]);
     expect(useActionLogStore.getState().setAside).toEqual([]);
@@ -613,11 +620,22 @@ async function recordOneOfEveryKind(configId: string): Promise<{
   useLightingRigStore.getState().setCount("wash", 20);
   useLightingRigStore.getState().clear(); // lighting.rig.clear
 
-  // Event details at the instructions' longest, as the panel records a save.
+  // Event details at the instructions' longest, as the panel records a save,
+  // with a full door schedule: the deepest action the planner writes.
   const instructions = {
     ...emptyEventInstructions(),
     specialInstructions: LONG_NOTE.repeat(40).slice(0, 4000),
     accessNotes: LONG_NOTE.repeat(16).slice(0, 1500),
+    doorSchedule: {
+      entries: Array.from({ length: 12 }, (_, door) => ({
+        label: `Door ${String(door + 1)}`,
+        events: Array.from({ length: 10 }, (_, time) => ({
+          at: `2027-06-12T${String(10 + time).padStart(2, "0")}:00:00.000Z`,
+          kind: time % 2 === 0 ? "open" : "lock",
+          note: LONG_NOTE.repeat(3).slice(0, 200),
+        })),
+      })),
+    },
   };
   logPlannerAction({
     intent: "event.details.update",
