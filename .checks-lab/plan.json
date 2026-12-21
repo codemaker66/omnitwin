@@ -9,7 +9,7 @@
     {
      "name": "live",
      "dir": ".",
-     "run": "QOL_SOFTWARE=1 OUT_DIR=\"$LAB_OUT/live-t886\" node .checks-lab/live-check.mjs --only t886 2>&1 | tee \"$LAB_OUT/live-t886.txt\"; s_t886=${PIPESTATUS[0]}; [ \"$s_t886\" -eq 0 ]"
+     "run": "QOL_SOFTWARE=1 OUT_DIR=\"$LAB_OUT/live-t906\" node .checks-lab/live-check.mjs --only t906 2>&1 | tee \"$LAB_OUT/live-t906.txt\"; s_t906=${PIPESTATUS[0]}; QOL_SOFTWARE=1 OUT_DIR=\"$LAB_OUT/live-t950\" node .checks-lab/live-check.mjs --only t950 2>&1 | tee \"$LAB_OUT/live-t950.txt\"; s_t950=${PIPESTATUS[0]}; [ \"$s_t906\" -eq 0 ] && [ \"$s_t950\" -eq 0 ]"
     }
    ]
   },
@@ -21,12 +21,12 @@
     },
     {
      "name": "build-before",
-     "run": "bash .checks-lab/build.sh 22b7a66d66c85e9aab52530b6f53b4008426a0de \"$RUNNER_TEMP/builds/before\""
+     "run": "bash .checks-lab/build.sh 1a42057f273f780beea73d7c63b54d15a71bc042 \"$RUNNER_TEMP/builds/before\""
     },
     {
      "name": "control-before",
      "dir": ".",
-     "run": "QOL_SOFTWARE=1 BUILD_DIR=\"$RUNNER_TEMP/builds/before\" OUT_DIR=\"$LAB_OUT/before-t886\" node .checks-lab/live-check.mjs --only t886 2>&1 | tee \"$LAB_OUT/before-t886.txt\"; s_t886=${PIPESTATUS[0]}; if [ \"$s_t886\" -ne 0 ]; then exit 1; fi; echo \"NOT ALL OF THEM FAILED\"; exit 0",
+     "run": "QOL_SOFTWARE=1 BUILD_DIR=\"$RUNNER_TEMP/builds/before\" OUT_DIR=\"$LAB_OUT/before-t906\" node .checks-lab/live-check.mjs --only t906 2>&1 | tee \"$LAB_OUT/before-t906.txt\"; s_t906=${PIPESTATUS[0]}; QOL_SOFTWARE=1 BUILD_DIR=\"$RUNNER_TEMP/builds/before\" OUT_DIR=\"$LAB_OUT/before-t950\" node .checks-lab/live-check.mjs --only t950 2>&1 | tee \"$LAB_OUT/before-t950.txt\"; s_t950=${PIPESTATUS[0]}; if [ \"$s_t906\" -ne 0 ] && [ \"$s_t950\" -ne 0 ]; then exit 1; fi; echo \"NOT ALL OF THEM FAILED\"; exit 0",
      "expect": "fail"
     }
    ]
@@ -44,7 +44,7 @@
     {
      "name": "control-deployed",
      "dir": ".",
-     "run": "QOL_SOFTWARE=1 BUILD_DIR=\"$RUNNER_TEMP/builds/deployed\" OUT_DIR=\"$LAB_OUT/deployed-t886\" node .checks-lab/live-check.mjs --only t886 2>&1 | tee \"$LAB_OUT/deployed-t886.txt\"; s_t886=${PIPESTATUS[0]}; [ \"$s_t886\" -eq 0 ]"
+     "run": "QOL_SOFTWARE=1 BUILD_DIR=\"$RUNNER_TEMP/builds/deployed\" OUT_DIR=\"$LAB_OUT/deployed-t906\" node .checks-lab/live-check.mjs --only t906 2>&1 | tee \"$LAB_OUT/deployed-t906.txt\"; s_t906=${PIPESTATUS[0]}; QOL_SOFTWARE=1 BUILD_DIR=\"$RUNNER_TEMP/builds/deployed\" OUT_DIR=\"$LAB_OUT/deployed-t950\" node .checks-lab/live-check.mjs --only t950 2>&1 | tee \"$LAB_OUT/deployed-t950.txt\"; s_t950=${PIPESTATUS[0]}; [ \"$s_t906\" -eq 0 ] && [ \"$s_t950\" -eq 0 ]"
     }
    ]
   },

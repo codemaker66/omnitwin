@@ -664,10 +664,54 @@ if (ONLY.includes("t886")) {
   await context.close();
 }
 
+// T-950: Send keeps the keyboard where it is while it works.
+if (ONLY.includes("t950")) {
+  section = "T-950";
+  const { run, context, page } = await visitor("t950", (standIn, own) => {
+    standIn.objects = [own.row({ assetDefinitionId: ROUND_TABLE, positionX: -2.6, positionY: 0, positionZ: -2.5, rotationX: 0, rotationY: 0, rotationZ: 0, scale: 1, sortOrder: 0, metadata: null }, "live-check-seed-0001")];
+    return standIn;
+  }, DESK_1100);
+  const where = () => page.evaluate(() => {
+    const at = document.activeElement;
+    const button = [...document.querySelectorAll("button[aria-label='Send to Events Team']")].find((one) => one.closest("[role=dialog]") === null);
+    return { onSend: at !== null && at === button, bare: at === null || at === document.body || at === document.documentElement, send: button === undefined ? null : { disabled: button.disabled, ariaDisabled: button.getAttribute("aria-disabled"), words: (button.textContent ?? "").trim() },
+      said: [...document.querySelectorAll("[role=alert]")].map((node) => (node.textContent ?? "").trim()).filter((text) => /not sent/iu.test(text)) };
+  });
+  try {
+    await openThePlanner(page, run);
+    const send = page.getByTestId("save-send-panel").getByRole("button", { name: "Send to Events Team" });
+    // A change whose save the stand-in refuses, as a server in trouble would; then Send is pressed from the keyboard.
+    run.failSaves = true;
+    await page.getByText("Table 1", { exact: true }).first().click();
+    await page.waitForTimeout(800);
+    for (let n = 0; n < 4; n += 1) { await page.keyboard.press("ArrowRight"); await page.waitForTimeout(120); }
+    await page.waitForTimeout(4500);
+    await send.focus();
+    const given = await where();
+    check("Send has the keyboard before it is pressed", given.onSend, JSON.stringify(given));
+    await page.keyboard.press("Enter");
+    const samples = [];
+    for (let n = 0; n < 24; n += 1) { await page.waitForTimeout(150); samples.push(await where()); if (samples.at(-1).said.length > 0 && n >= 6) break; }
+    await shot(page, "t950-1-not-sent");
+    const said = samples.at(-1).said;
+    check("Send says why the layout did not go", said.length > 0, JSON.stringify(said).slice(0, 200));
+    const working = samples.filter((one) => one.send !== null && /Preparing/u.test(one.send.words));
+    check("the keyboard stayed on Send in every sample taken while it worked", working.every((one) => one.onSend), JSON.stringify({ working: working.length, bare: working.filter((one) => one.bare).length }));
+    check("the keyboard is on Send when the words say why", samples.at(-1).onSend, JSON.stringify(samples.at(-1)));
+    check("the keyboard was never on the bare page after the press", samples.every((one) => !one.bare), JSON.stringify({ samples: samples.length, bare: samples.filter((one) => one.bare).length }));
+    check("no save of the layout went through, and nothing but the stand-in's own was written", run.refusedWrites.length === 0, run.refusedWrites.join(", "));
+  } catch (error) {
+    check("the run completed", false, String(error?.message ?? error).slice(0, 300));
+    await shot(page, "t950-failure");
+  }
+  wroteOnlyToTheStandIn(run);
+  await context.close();
+}
+
 await browser.close();
 served?.close();
 report.finishedAt = new Date().toISOString();
 writeFileSync(join(OUT, "report.json"), JSON.stringify(report, null, 2));
 const by = (name) => { const mine = report.checks.filter((one) => one.section === name); return `${name} ${String(mine.filter((one) => one.ok).length)}/${String(mine.length)}`; };
-console.log(`against ${report.against}; entry ${String(report.entryScript)}; ${["T-837", "T-881", "T-856", "T-887", "T-884", "T-906", "T-886"].filter((name) => report.checks.some((one) => one.section === name)).map(by).join(", ")}: ${failed === 0 ? "ALL PASS" : `${String(failed)} FAILED`}`);
+console.log(`against ${report.against}; entry ${String(report.entryScript)}; ${["T-837", "T-881", "T-856", "T-887", "T-884", "T-906", "T-886", "T-950"].filter((name) => report.checks.some((one) => one.section === name)).map(by).join(", ")}: ${failed === 0 ? "ALL PASS" : `${String(failed)} FAILED`}`);
 process.exit(failed === 0 ? 0 : 1);
