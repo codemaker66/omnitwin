@@ -1,7 +1,7 @@
 # Supplied furniture batch — 7 September 2026
 
 Blake requested placement of the supplied furniture in room planning and publication
-of the combined progress for Elaine's demonstration. Work is isolated on
+of the combined progress for the venue admin's demonstration. Work is isolated on
 `codex/furniture-batch-import-20260907`, based on release candidate `74348f9b`.
 T-601, the **Build next-gen venue platform** task, owns the combined production
 release. Local verification, integration and live publication are separate states.
