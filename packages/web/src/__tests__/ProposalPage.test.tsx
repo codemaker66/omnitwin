@@ -440,6 +440,22 @@ describe("the decision", () => {
     expect(await screen.findByText("Your changes went to the venue team. This version is on hold until they send the next one.")).toBeTruthy();
   });
 
+  it("holds the name still while the acceptance sends, and gives it back as typed when it does not arrive", async () => {
+    mockGetProposalShare.mockResolvedValue(fixtureProposal());
+    let refuse: (error: unknown) => void = () => undefined;
+    mockApproveProposalShare.mockReturnValue(new Promise((_resolve, reject) => { refuse = reject; }));
+    renderTokenPage();
+    const name = await screen.findByLabelText<HTMLInputElement>("Your name");
+    fireEvent.change(name, { target: { value: "Elaine Crawford" } });
+    fireEvent.click(screen.getByRole("button", { name: "Accept version 1" }));
+    await waitFor(() => { expect(mockApproveProposalShare).toHaveBeenCalledTimes(1); });
+    // The acceptance carries the name as pressed.
+    expect(name.readOnly).toBe(true);
+    refuse(new Error("network"));
+    await waitFor(() => { expect(screen.getByLabelText<HTMLInputElement>("Your name").readOnly).toBe(false); });
+    expect(screen.getByLabelText<HTMLInputElement>("Your name").value).toBe("Elaine Crawford");
+  });
+
   it("holds the request for changes still while it sends, and gives it back as typed when it does not arrive", async () => {
     mockGetProposalShare.mockResolvedValue(fixtureProposal());
     let refuse: (error: unknown) => void = () => undefined;

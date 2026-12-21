@@ -377,6 +377,7 @@ function Decision({ proposal, token, shareCode, onAnswered }: DecisionProps): Re
               value={name}
               maxLength={200}
               required
+              readOnly={working !== null}
               aria-invalid={nameMissing}
               aria-describedby={nameMissing ? `${nameHelpId} ${nameErrorId}` : nameHelpId}
               onChange={(event) => { setName(event.target.value); if (event.target.value.trim() !== "") setNameMissing(false); }}
