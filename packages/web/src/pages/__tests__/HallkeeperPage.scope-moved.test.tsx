@@ -142,6 +142,11 @@ async function showAgain(): Promise<void> {
   act(() => { document.dispatchEvent(new Event("visibilitychange")); });
 }
 
+/** Long enough for anything already set in motion to reach the server. */
+async function settle(): Promise<void> {
+  await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 40); }); });
+}
+
 function theChange(): Promise<HTMLElement> {
   return screen.findByText(/changed after this sheet was opened/u);
 }
@@ -239,6 +244,8 @@ describe("a setup sheet whose layout's events change while it is open", () => {
     expect((await row(true)).getAttribute("aria-checked")).toBe("true");
     expect(screen.getByRole("status", { name: ONE_PENDING })).toBeTruthy();
 
+    // The attempt the page just made has come back with the server still down.
+    await settle();
     venue.down = false;
     act(() => { window.dispatchEvent(new Event("online")); });
     await waitFor(async () => { expect(await listPendingProgress()).toEqual([]); });
