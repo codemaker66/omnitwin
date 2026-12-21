@@ -12,21 +12,23 @@ import { apiDefaultPhases } from "./event-phase-fixtures.js";
 // What a person at the keyboard, or with a screen reader, is given when the
 // When ribbon asks a question: every word of its polite live region, every
 // control the keys pass through, and the control that has them, with the name
-// of the question they are in. No screen reader is run here: these are what
-// one is given.
+// of the question they are in. No screen reader is run here, and no event a
+// screen reader would hear is read: these are what the page gives one.
 //
-// The rule the ribbon's questions follow: each is given once. Opened from the
-// keys, it takes them, on the answer that can be undone or that stores nothing,
-// straight from where they were and never by way of the bar; the question they
-// go into is named with its words, and the live region is given nothing, so
-// that it is not said a second time over the focus. A time typed in the time
-// field leaves the keys there, where nothing names the question, so there the
-// live region says it, with its choices. Opened by a pointer, a question about
-// a move and "Confirm this time" are neither said nor given the keys. The line
-// that asks for Doors is the exception: opened by a pointer it is said all the
-// same, by the live region, because it tells that a marker let go was not
-// saved, which the person did not ask for. Escape pressed in the time field
-// answers whatever question stands no and leaves the keys there.
+// The rule the ribbon's questions follow: none is given twice. Opened from the
+// keys, a question takes them, on the answer that can be undone or that stores
+// nothing, straight from where they were and never by way of the bar, in the
+// render that shows it and never in a later one (asked again while it stands,
+// it takes them again); the question they go into is named with its words, and
+// the live region is given nothing, so that it is not given a second time over
+// the focus. A time typed in the time field leaves the keys there, where
+// nothing names the question, so there the live region gives it, with its
+// choices. Opened by a pointer, a question about a move and "Confirm this
+// time" are given neither the keys nor words. The line that asks for Doors is
+// the exception: opened by a pointer it is given all the same, by the live
+// region, because it tells that a marker let go was not saved, which the
+// person did not ask for. Escape pressed in the time field answers whatever
+// question stands no and leaves the keys there.
 //
 // Saturday 19 December 2026, winter in Glasgow: the instants (Z) are the venue's
 // own hours. The booking stands from 12:00 to 16:00.
@@ -144,9 +146,9 @@ const liveRegion = (): HTMLElement => {
   return region;
 };
 
-/** All the live region is given while `act_` runs, and until `until` is so, in order: a screen reader says what changes,
- *  so the same words left standing are not heard a second time. */
-async function heard(act_: () => void, until: () => boolean = () => true): Promise<string[]> {
+/** All the live region is given while `act_` runs, and until `until` is so, in order: a polite live region is read
+ *  when it changes, so the same words left standing are not given a second time. */
+async function given(act_: () => void, until: () => boolean = () => true): Promise<string[]> {
   const words: string[] = [];
   let was = liveRegion().textContent ?? "";
   const listener = new MutationObserver(() => {
@@ -269,7 +271,7 @@ describe("the question an Undo asks of a time confirmed since", () => {
     const undo = button("Undo");
     act(() => { undo.focus(); });
     let path: string[] = [];
-    const words = await heard(() => { path = keysPassThrough(() => { pressEnter(undo); }); });
+    const words = await given(() => { path = keysPassThrough(() => { pressEnter(undo); }); });
     expect(question()?.textContent).toContain("Move the confirmed booking to 12:00 – 16:00?");
     // Before, the bar took the keys first, its name then giving the asked hours as if the booking had moved.
     expect(path).toEqual(["Move it"]);
@@ -289,18 +291,18 @@ describe("the question an Undo asks of a time confirmed since", () => {
   it("answered no and asked again, takes the keys again, named again, and nothing is left in the live region", async () => {
     await movedThenConfirmed();
     enterOn(button("Undo"));
-    expect(noWords(await heard(() => { enterOn(button("Leave it")); }))).toBe(true);
+    expect(noWords(await given(() => { enterOn(button("Leave it")); }))).toBe(true);
     expect(question()).toBeNull();
     // As after any control of the ribbon that goes while it has the keys, the bar takes them.
     expect(document.activeElement).toBe(screen.getByTestId("when-ribbon-ingot"));
     const undo = button("Undo");
     act(() => { undo.focus(); });
     let path: string[] = [];
-    expect(noWords(await heard(() => { path = keysPassThrough(() => { pressEnter(undo); }); }))).toBe(true);
+    expect(noWords(await given(() => { path = keysPassThrough(() => { pressEnter(undo); }); }))).toBe(true);
     expect(path).toEqual(["Move it"]);
     expect(keysAt()).toEqual({ on: "Move it", question: "Move the confirmed booking to 12:00 – 16:00?" });
     // Escape answers no too, and gives the keys to the bar.
-    expect(noWords(await heard(() => { fireEvent.keyDown(button("Move it"), { key: "Escape", code: "Escape" }); }))).toBe(true);
+    expect(noWords(await given(() => { fireEvent.keyDown(button("Move it"), { key: "Escape", code: "Escape" }); }))).toBe(true);
     expect(question()).toBeNull();
     expect(document.activeElement).toBe(screen.getByTestId("when-ribbon-ingot"));
     expect(bookingWriteMock).toHaveBeenCalledTimes(1);
@@ -310,7 +312,7 @@ describe("the question an Undo asks of a time confirmed since", () => {
     await movedThenConfirmed();
     await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 550); }); }); // past the line's first half second
     const undo = button("Undo");
-    expect(await heard(() => { pressWithMouse(undo); })).toEqual([]);
+    expect(await given(() => { pressWithMouse(undo); })).toEqual([]);
     expect(question()).not.toBeNull();
     expect(question()?.contains(document.activeElement)).toBe(false);
   });
@@ -320,7 +322,7 @@ describe("the question a typed time asks of a confirmed booking", () => {
   it("is said with its choices, and leaves the keys in the time field", async () => {
     await openAsStaff("ink");
     type("6pm-10pm");
-    expect(await heard(enterInField)).toEqual([TO_SIX]);
+    expect(await given(enterInField)).toEqual([TO_SIX]);
     expect(question()).not.toBeNull();
     expect(document.activeElement).toBe(field());
     expect(bookingWriteMock).not.toHaveBeenCalled();
@@ -330,10 +332,10 @@ describe("the question a typed time asks of a confirmed booking", () => {
     await openAsStaff("ink");
     type("6pm-10pm");
     enterInField();
-    expect(await heard(() => { enterOn(button("Leave it")); })).toEqual([""]);
+    expect(await given(() => { enterOn(button("Leave it")); })).toEqual([""]);
     type("6pm-10pm");
-    expect(await heard(enterInField)).toEqual([TO_SIX]);
-    expect(await heard(() => { enterOn(button("Move it")); })).toEqual([""]);
+    expect(await given(enterInField)).toEqual([TO_SIX]);
+    expect(await given(() => { enterOn(button("Move it")); })).toEqual([""]);
     await screen.findByText(/^Moved to 18:00 – 22:00\./u);
     await untilQuiet();
     // A colleague puts the booking back, and the same time is wanted again.
@@ -342,7 +344,7 @@ describe("the question a typed time asks of a confirmed booking", () => {
     await waitFor(() => { expect(screen.getByTestId("when-ribbon-ingot").getAttribute("aria-label")).toContain("12:00 – 16:00"); });
     await untilQuiet();
     type("6pm-10pm");
-    expect(await heard(enterInField)).toEqual([TO_SIX]);
+    expect(await given(enterInField)).toEqual([TO_SIX]);
   });
 
   it("sent with \"Set\" from the keys, takes them on \"Move it\" straight from \"Set\", which goes with the typed time, and is given once, by the question's name", async () => {
@@ -352,7 +354,7 @@ describe("the question a typed time asks of a confirmed booking", () => {
     act(() => { set.focus(); });
     fireEvent.keyDown(set, { key: "Enter", code: "Enter" });
     let path: string[] = [];
-    const words = await heard(() => { path = keysPassThrough(() => { fireEvent.submit(set.closest("form") ?? set); }); });
+    const words = await given(() => { path = keysPassThrough(() => { fireEvent.submit(set.closest("form") ?? set); }); });
     expect(path).toEqual(["Move it"]);
     expect(keysAt()).toEqual({ on: "Move it", question: "Move the confirmed booking to 18:00 – 22:00?" });
     expect(noWords(words)).toBe(true);
@@ -364,7 +366,7 @@ describe("the question a typed time asks of a confirmed booking", () => {
     const set = button("Set");
     act(() => { set.focus(); }); // as a browser does at the press
     fireEvent.pointerDown(set, { pointerType: "mouse" });
-    expect(await heard(() => { fireEvent.submit(set.closest("form") ?? set); })).toEqual([TO_SIX]);
+    expect(await given(() => { fireEvent.submit(set.closest("form") ?? set); })).toEqual([TO_SIX]);
     expect(question()?.contains(document.activeElement)).toBe(false);
   });
 
@@ -373,14 +375,14 @@ describe("the question a typed time asks of a confirmed booking", () => {
     act(() => { ingot.focus(); });
     fireEvent.keyDown(ingot, { key: "ArrowRight" });
     // The bar's own Enter: the keys go into the question, which names it; the held hour's words are taken away.
-    expect(await heard(() => { fireEvent.keyDown(ingot, { key: "Enter" }); })).toEqual([""]);
+    expect(await given(() => { fireEvent.keyDown(ingot, { key: "Enter" }); })).toEqual([""]);
     expect(keysAt()).toEqual({ on: "Move it", question: "Move the confirmed booking to 12:15 – 16:15?" });
     type("6pm-10pm");
-    expect(await heard(enterInField)).toEqual([TO_SIX]);
+    expect(await given(enterInField)).toEqual([TO_SIX]);
     expect(document.activeElement).toBe(field());
     // A time the room cannot take closes it: its words go with it, and the refusal is an alert of its own.
     type("8am-9am");
-    expect(await heard(enterInField)).toEqual([""]);
+    expect(await given(enterInField)).toEqual([""]);
     expect(question()).toBeNull();
     expect(screen.getByRole("alert").textContent).toContain("already booked");
   });
@@ -407,14 +409,14 @@ describe("the question a typed time asks of a confirmed booking", () => {
     const elsewhere = screen.getByLabelText("Layout name");
     act(() => { elsewhere.focus(); });
     expect(question()).toBeNull();
-    expect(await heard(() => { phasesRead(); }, () => question() !== null)).toContain(TO_SIX);
+    expect(await given(() => { phasesRead(); }, () => question() !== null)).toContain(TO_SIX);
     expect(document.activeElement).toBe(elsewhere);
   });
 
   it("a typed time that moves a provisional booking asks nothing and says no question", async () => {
     await openAsStaff("hold");
     type("6pm-10pm");
-    expect(await heard(enterInField)).toEqual([]);
+    expect(await given(enterInField)).toEqual([]);
     expect(question()).toBeNull();
     await waitFor(() => { expect(bookingWriteMock).toHaveBeenCalledTimes(1); });
     expect(Date.parse(standing.startsAt) - Date.parse(NOON)).toBe(6 * HOUR);
@@ -426,7 +428,7 @@ describe("the question a client's typed time asks", () => {
     const PROPOSE = "Propose 18:00 – 22:00 to the office? Propose this time, or Leave it.";
     await openAsClient();
     type("6pm-10pm");
-    expect(await heard(enterInField)).toEqual([PROPOSE]);
+    expect(await given(enterInField)).toEqual([PROPOSE]);
     expect(document.activeElement).toBe(field());
     enterOn(button("Leave it"));
     type("6pm-10pm");
@@ -434,7 +436,7 @@ describe("the question a client's typed time asks", () => {
     act(() => { set.focus(); });
     fireEvent.keyDown(set, { key: "Enter", code: "Enter" });
     let path: string[] = [];
-    const words = await heard(() => { path = keysPassThrough(() => { fireEvent.submit(set.closest("form") ?? set); }); });
+    const words = await given(() => { path = keysPassThrough(() => { fireEvent.submit(set.closest("form") ?? set); }); });
     expect(path).toEqual(["Leave it"]);
     expect(keysAt()).toEqual({ on: "Leave it", question: "Propose 18:00 – 22:00 to the office?" });
     expect(noWords(words)).toBe(true);
@@ -452,7 +454,7 @@ describe("\"Confirm this time\" and the line that asks for Doors", () => {
     await waitFor(() => { expect(confirmTime).toHaveProperty("disabled", false); });
     act(() => { confirmTime.focus(); });
     let path: string[] = [];
-    const words = await heard(() => { path = keysPassThrough(() => { pressEnter(confirmTime); }); });
+    const words = await given(() => { path = keysPassThrough(() => { pressEnter(confirmTime); }); });
     // Before, the bar took the keys on the way, and the live region said the question as well.
     expect(path).toEqual(["Not yet"]);
     const at = keysAt();
@@ -466,17 +468,77 @@ describe("\"Confirm this time\" and the line that asks for Doors", () => {
     act(() => { live().focus(); });
     fireEvent.keyDown(live(), { key: "ArrowLeft" });
     let path: string[] = [];
-    const words = await heard(() => { path = keysPassThrough(() => { fireEvent.keyDown(live(), { key: "Enter" }); }); });
+    const words = await given(() => { path = keysPassThrough(() => { fireEvent.keyDown(live(), { key: "Enter" }); }); });
     expect(screen.queryByTestId("when-ribbon-doors")).not.toBeNull();
     expect(path).toEqual(["Leave it"]);
     expect(keysAt()).toEqual({ on: "Leave it", question: DOORS_FIRST });
     expect(noWords(words)).toBe(true);
   });
 
+  /** The line opened from Live's marker by the keys, and then asked again from the marker while it stands: back to the
+   *  marker, and Enter again, with the same draft, so nothing else changes. Returns the controls the keys passed through at
+   *  that second Enter, and what the live region was given. */
+  async function doorsAskedTwiceFromTheKeys(): Promise<{ readonly path: readonly string[]; readonly words: readonly string[] }> {
+    await openAsStaff("ink");
+    act(() => { live().focus(); });
+    fireEvent.keyDown(live(), { key: "ArrowLeft" });
+    fireEvent.keyDown(live(), { key: "Enter" });
+    expect(keysAt()).toEqual({ on: "Leave it", question: DOORS_FIRST });
+    act(() => { live().focus(); });
+    let path: string[] = [];
+    const words = await given(() => { path = keysPassThrough(() => { fireEvent.keyDown(live(), { key: "Enter" }); }); });
+    expect(screen.queryByTestId("when-ribbon-doors")).not.toBeNull();
+    return { path, words };
+  }
+  const doorsWords = (words: readonly string[]): readonly string[] => words.filter((one) => one.includes(DOORS_FIRST));
+
+  it("the line that asks for Doors, asked again from Live's marker by the keys while it stands, takes them again on \"Leave it\", named, with no words", async () => {
+    const again = await doorsAskedTwiceFromTheKeys();
+    // Before this was mended the keys stayed on the marker, and the ask was left for whatever was drawn next.
+    expect(again.path).toEqual(["Leave it"]);
+    expect(keysAt()).toEqual({ on: "Leave it", question: DOORS_FIRST });
+    expect(noWords(again.words)).toBe(true);
+  });
+
+  it("the line that asks for Doors, asked again from Live's marker by the keys: Escape after it closes it, and nothing of it is given again", async () => {
+    await doorsAskedTwiceFromTheKeys();
+    const words = await given(() => { fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape", code: "Escape" }); });
+    expect(screen.queryByTestId("when-ribbon-doors")).toBeNull();
+    // Before, the line's words were given here, after it had gone.
+    expect(doorsWords(words)).toEqual([]);
+    expect(document.activeElement).toBe(live());
+  });
+
+  it("the line that asks for Doors, asked again from Live's marker by the keys: an arrow on the marker after it gives Live's new time alone", async () => {
+    await doorsAskedTwiceFromTheKeys();
+    act(() => { live().focus(); });
+    const words = await given(() => { fireEvent.keyDown(live(), { key: "ArrowRight" }); });
+    expect(screen.queryByTestId("when-ribbon-doors")).toBeNull();
+    expect(words).toHaveLength(1);
+    expect(words[0]).toMatch(/^Live [0-9]{2}:[0-9]{2}$/u);
+  });
+
+  it("the line that asks for Doors, asked again from Live's marker by the keys: \"Set Doors at …\" pressed from the keys after it does not give the line again", async () => {
+    await doorsAskedTwiceFromTheKeys();
+    const setDoors = screen.getByRole("button", { name: /^Set Doors at / });
+    act(() => { setDoors.focus(); });
+    const words = await given(() => { pressEnter(setDoors); });
+    expect(screen.queryByTestId("when-ribbon-doors")).toBeNull();
+    expect(doorsWords(words)).toEqual([]);
+  });
+
+  it("the line that asks for Doors, asked again from Live's marker by the keys: a time typed in the field after it keeps the keys in the field", async () => {
+    await doorsAskedTwiceFromTheKeys();
+    type("6pm-10pm");
+    await answers();
+    // Before, the first key typed brought the ask on, and the keys were taken from the field to "Leave it".
+    expect(document.activeElement).toBe(field());
+  });
+
   it("the line that asks for Doors, opened by the pointer, is said by the live region, with its choices, and leaves the keys be", async () => {
     // Older than this change, and kept: the one question said when a pointer opens it.
     await openAsStaff("ink");
-    const words = await heard(() => {
+    const words = await given(() => {
       fireEvent.pointerDown(live(), { pointerId: 4, clientX: 300 });
       fireEvent.pointerMove(live(), { pointerId: 4, clientX: 290 });
       fireEvent.pointerUp(live(), { pointerId: 4, clientX: 290 });
@@ -502,13 +564,13 @@ describe("Escape pressed in the time field while a question stands", () => {
     const unbind = registerKeyBindings([{ keys: [{ code: "Backspace" }], run: () => { removed += 1; } }]);
     try {
       type("6pm-10pm");
-      expect(await heard(enterInField)).toEqual([TO_SIX]);
+      expect(await given(enterInField)).toEqual([TO_SIX]);
       expect(document.activeElement).toBe(field());
-      expect(await heard(escapeInField)).toEqual([""]);
+      expect(await given(escapeInField)).toEqual([""]);
       expect(question()).toBeNull();
       expect(document.activeElement).toBe(field());
       // The keys pressed next are the field's.
-      expect(await heard(() => { press("ArrowLeft"); })).toEqual([]);
+      expect(await given(() => { press("ArrowLeft"); })).toEqual([]);
       press("Backspace");
       expect(removed).toBe(0);
       expect(bar().getAttribute("aria-label")).toContain("12:00 – 16:00");
