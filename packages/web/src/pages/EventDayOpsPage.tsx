@@ -477,7 +477,7 @@ function withRowKeys(input: UpdateOpsTaskStatusInput, row: UpdateOpsTaskStatusIn
  *  the device whatever its clock does; a row from before rows carried one is
  *  read from its queuedAt, by the clock. The ack is more than a saved
  *  request: a row pressed against the very status this press set would
- *  otherwise be written over it when it replays (review DQ7). */
+ *  otherwise be written over it when it replays. */
 async function ackOlderQueuedPresses(presses: TaskPresses, opsTaskId: string, landed: TaskPress): Promise<void> {
   const own = presses.get(opsTaskId) ?? [];
   const at = own.indexOf(landed);

@@ -75,8 +75,8 @@ function task(status: OpsTask["status"] = "todo"): OpsTask {
 function boardFixture(): EventDayOpsBoard {
   return {
     event: {
-      id: EVENT_ID, venueId: VENUE_ID, createdBy: "00000000-0000-4000-8000-000000003005", name: "Blake event day",
-      eventType: "wedding", status: "ready_for_ops", startsAt: NOW, endsAt: null, guestCount: 120, clientName: "Blake",
+      id: EVENT_ID, venueId: VENUE_ID, createdBy: "00000000-0000-4000-8000-000000003005", name: "Example event day",
+      eventType: "wedding", status: "ready_for_ops", startsAt: NOW, endsAt: null, guestCount: 120, clientName: "Example client",
       notes: null, createdAt: NOW, updatedAt: NOW,
     },
     phases: [],

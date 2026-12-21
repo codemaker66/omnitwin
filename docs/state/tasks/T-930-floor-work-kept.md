@@ -1,7 +1,7 @@
 # T-930: work done on the floor is never lost without a word
 
-- Status: built on branch `claude/g23-floor-work-kept`, brought up to date with master (3216a3f3f); to be opened as
-  a draft pull request, whose CI runs the full suites, typecheck and lint.
+- Status: built, brought up to date with master (3216a3f3f); to be opened as a draft pull request, whose CI runs the
+  full suites, typecheck and lint.
 - Impact: 4. Effort: 2 days. Dependencies: T-924 (the goal this slice belongs to), T-803 (staff's own words on the
   event-day board, whose rule for a queued row refused by an older API is kept as it stands).
 - Source: findings of the December 2026 review of the hallkeeper sheet and the event-day board's offline queues
