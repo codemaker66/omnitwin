@@ -312,6 +312,31 @@ describe("clearing a tick from the device never clears a newer one", () => {
     ]);
   });
 
+  it("keeps a clearing tapped while the check before it was on its way, when a sync reads the sheet meanwhile and the clearing's send fails", async () => {
+    const held = deferred<Answer>();
+    const server = serve((_write, nth) => (nth === 1 ? held.promise : unavailable()));
+    mount();
+    fireEvent.click(await row(false));
+    await waitFor(() => { expect(server.writes).toHaveLength(1); });
+    // Cleared again while the check is still out: the clearing waits its turn.
+    fireEvent.click(await row(true));
+    await settle();
+    // The sheet is shown again: a sync reads the server, which has neither yet.
+    act(() => { document.dispatchEvent(new Event("visibilitychange")); });
+    await settle();
+
+    await act(async () => { held.resolve("take"); await Promise.resolve(); });
+    await waitFor(() => { expect(server.writes).toEqual([{ rowKey: ROW_KEY, checked: true }, { rowKey: ROW_KEY, checked: false }]); });
+    await settle();
+    // The server holds the check; the clearing could not be sent, and waits.
+    expect(server.ticked()).toBe(true);
+    expect((await row(false)).getAttribute("aria-checked")).toBe("false");
+    expect(await listPendingProgress()).toEqual([
+      expect.objectContaining({ configId: CONFIG_A, rowKey: ROW_KEY, desiredChecked: false }),
+    ]);
+    expect(await screen.findByRole("status", { name: ONE_PENDING })).toBeTruthy();
+  });
+
   it("keeps a newer tick another tab queued while this sheet's replay of the older one was on its way, and sends it next", async () => {
     // Ticked on an earlier visit, with no signal.
     await enqueueProgress(CONFIG_A, ROW_KEY, true, null);

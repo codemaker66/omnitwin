@@ -903,8 +903,15 @@ export function HallkeeperPage(): React.ReactElement {
       if (!mountedRef.current) return;
       showPending(queued);
       const openSheet = activeConfigRef.current;
+      const sending = [...sendingTicksRef.current];
       const bySheet = new Map<string, QueuedProgressOp[]>();
       for (const op of queued) {
+        // A tick a tap here is sending now is that tap's to settle. Read
+        // against the server before the tap's turn has come, it could look
+        // already done (a clearing tapped while the check before it is still
+        // on its way), and be cleared from the device after its own send
+        // failed. If that send fails it stays queued for the next sync.
+        if (sending.some((tick) => isSameQueuedTick(op, tick))) continue;
         // A tick queued before ticks carried an event names none; it belongs
         // to the event of the sheet it was made on, so it waits for that sheet.
         if (op.eventId === undefined && op.configId !== openSheet) continue;
