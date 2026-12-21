@@ -1,8 +1,7 @@
-import { and, eq, inArray, isNull, sql, type SQL } from "drizzle-orm";
+import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { OPPORTUNITY_STAGES, type OpportunityStage, type QuoteStatus } from "@omnitwin/types";
-import { opportunities, opportunityStatusHistory } from "../db/schema.js";
+import { opportunities } from "../db/schema.js";
 import type { Database } from "../db/client.js";
-import { outerColumn } from "../utils/outer-column.js";
 
 // ---------------------------------------------------------------------------
 // Pipeline value — ONE definition, shared by every surface that shows it.
@@ -33,26 +32,6 @@ export const PIPELINE_VALUE_CURRENCY = "GBP";
  *  longer the offer. The deal panel's quote and a proposal version's quote
  *  both read this one list. */
 export const LIVE_QUOTE_STATUSES: readonly QuoteStatus[] = ["draft", "issued", "accepted"];
-
-/**
- * Whether the outer query's deal was won: won now, or archived straight from
- * won. Archive is the only move a won deal offers and it cannot be undone, so
- * a deal filed away after it was won is still a win. An archived deal's
- * outcome is the stage its newest move into archived came from, as an
- * archived proposal's answer is read (routes/revenue-analytics.ts and
- * routes/proposals.ts presentedStatus). One a platform admin moved out of won
- * before it was archived is not counted. Nor is an archived deal with no move
- * into archived on record (one imported or written outside the desk): the
- * record shows no win, as an archived proposal with no move on record reads
- * as not accepted. The answer is always true or false, never SQL's null.
- */
-export function dealWasWonSql(): SQL<boolean> {
-  return sql<boolean>`COALESCE((${outerColumn(opportunities.stage)} = 'won' OR (${outerColumn(opportunities.stage)} = 'archived' AND (
-    SELECT ${sql.identifier(opportunityStatusHistory.fromStage.name)} FROM ${opportunityStatusHistory}
-    WHERE ${sql.identifier(opportunityStatusHistory.opportunityId.name)} = ${outerColumn(opportunities.id)}
-      AND ${sql.identifier(opportunityStatusHistory.toStage.name)} = 'archived'
-    ORDER BY ${sql.identifier(opportunityStatusHistory.createdAt.name)} DESC LIMIT 1) = 'won')), false)`;
-}
 
 /**
  * Sum of the estimated value of every OPEN opportunity, in minor units.

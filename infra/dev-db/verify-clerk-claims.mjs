@@ -40,7 +40,7 @@ if (baseHost !== "localhost" && baseHost !== "127.0.0.1") {
   process.exit(1);
 }
 // Must match e2e/support/diary-live.ts + provision-clerk-test-users.mjs.
-const EMAIL = "fiona.coordinator+clerk_test@example.com";
+const EMAIL = "fiona.coordinator+clerk_test@tradeshall.co.uk";
 const PASSWORD = "TradesHall-diary-e2e-2026!";
 const CLERK_TEST_CODE = "424242";
 
