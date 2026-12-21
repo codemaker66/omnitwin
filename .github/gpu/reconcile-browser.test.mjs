@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
 import test from 'node:test';
-import { BROWSER_POLICY, finalGpuExpectations, listedCaseIds, parseCaseList, readGpuScope, reconcileBrowser,
+import { BROWSER_POLICY, distDigest, finalGpuExpectations, listedCaseIds, parseCaseList, readGpuScope, reconcileBrowser,
   requireSuccessfulJobs } from './reconcile-browser.mjs';
 import { makeRequest, validateRequest } from './hosted-gate.mjs';
 
@@ -1185,6 +1187,15 @@ rejected('a built-site result from the development server fails the gate', (inpu
 }, /not run against a preview of the built site/);
 rejected('a built-site result with no server recorded fails the gate', (input) => { delete input.builtSite.results.config.webServer; },
   /not run against a preview of the built site/);
+rejected('a built-site result whose page was sent to another address fails the gate, though the preview ran', (input) => {
+  input.builtSite.results.config.webServer.url = 'http://localhost:5173';
+}, /not run against a preview of the built site/);
+// The likeliest quiet failure: the job without E2E_WEB_SERVER=preview, where the case skips and Playwright exits 0.
+rejected('the page-load case skipping in the built-site job fails the gate', (input) => {
+  const test = specs(input.builtSite.results)[0].tests[0];
+  test.results[0].status = 'skipped'; test.status = 'skipped';
+  input.builtSite.results.stats.expected--; input.builtSite.results.stats.skipped++;
+}, /built-site job: failed, flaky, interrupted, or unrun case/);
 rejected("a built-site result on a dist other than this run's Build job's fails the gate", (input) => {
   input.builtSite.identity.distSha256 = '8'.repeat(64);
 }, /not the dist this run's Build job made/);
@@ -1192,6 +1203,32 @@ rejected("a built-site result fails the gate when the Build job's digest is miss
   delete input.expected.distSha256; delete input.builtSite.identity.distSha256;
 }, /not the dist this run's Build job made/);
 rejected('a missing built-site artifact fails the gate', (input) => { input.builtSite = undefined; }, /built-site job: artifacts required/);
+
+// The receipt's digest is the served dist's, hashed after the run: it must be the Build job's
+// own pipeline on Linux, find -type f, LC_ALL=C sort -z, sha256sum in text mode, then sha256sum.
+// The constant was made by that pipeline on these files, a hidden folder, a space, a capital,
+// a two-byte name and an empty file among them.
+const DIST_FIXTURE = { 'index.html': '<!doctype html>\n', '.well-known/security.txt': 'Contact: mailto:security@example.com\n',
+  'assets/a b.js': 'export {};\n', 'assets/Z.css': 'body{}\n', 'assets/\u00e9.js': '', 'nested/deeper/x.bin': Buffer.from([0, 255, 10, 13]) };
+function distFixture(files) {
+  const root = mkdtempSync(join(tmpdir(), 'dist-digest-'));
+  for (const [path, bytes] of Object.entries(files)) { mkdirSync(dirname(join(root, path)), { recursive: true }); writeFileSync(join(root, path), bytes); }
+  return root;
+}
+test("the receipt's dist digest is the Build job's own, file for file", () => {
+  const root = distFixture(DIST_FIXTURE);
+  try {
+    assert.equal(distDigest(root), '9ba5ddf43d5e34a8f892b18b319cdd48ecc563853f936c531cb98693a7046c30');
+    writeFileSync(join(root, 'assets/a b.js'), 'export { changed };\n');
+    assert.notEqual(distDigest(root), '9ba5ddf43d5e34a8f892b18b319cdd48ecc563853f936c531cb98693a7046c30', 'one changed byte changes it');
+  } finally { rmSync(root, { recursive: true, force: true }); }
+  const empty = distFixture({});
+  try { assert.throws(() => distDigest(empty), /holds no file/); } finally { rmSync(empty, { recursive: true, force: true }); }
+});
+test('a dist file name that sha256sum would escape is refused, not hashed another way', { skip: process.platform === 'win32' }, () => {
+  const root = distFixture({ 'odd\\name.js': 'x' });
+  try { assert.throws(() => distDigest(root), /would escape/); } finally { rmSync(root, { recursive: true, force: true }); }
+});
 rejected('a CPU shard receipt cannot stand in for the built-site one', (input) => { input.builtSite.identity.shard = 1; }, /source\/run identity mismatch/);
 rejected('a built-site receipt from another run attempt fails the gate', (input) => { input.builtSite.identity.runAttempt = '1'; }, /source\/run identity mismatch/);
 rejected('a built-site report that does not match its recorded hash fails the gate', (input) => { input.builtSite.resultsSha256 = '0'.repeat(64); }, /artifact hash/);

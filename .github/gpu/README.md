@@ -14,10 +14,12 @@ Vite's preview of it. The CPU shards leave those cases out. Playwright takes
 one list of cases to leave out, so the shards join this list to
 `gpu-tests.txt` when they run. The final job reads the same list, requires
 each line to name one case of the reviewed inventory, and requires those cases
-from the built-site job alone, run against a preview server on this run's
-Build job dist. A case missing from every job, run in two, or run where no
-list puts it fails the gate. The built-site job runs on both sides of the GPU
-scope.
+from the built-site job alone: its report must record Vite's preview on
+127.0.0.1:4176, and its receipt the digest of the dist it served, hashed after
+the run by the Build job's own pipeline, which must equal the digest the Build
+job wrote. A case missing from every job, run in two, run where no list puts
+it, or skipped in the built-site job fails the gate. The built-site job runs on
+both sides of the GPU scope.
 
 **GPU scope (Blake, 26 September 2026).** The GPU run is required only when a
 change can reach what it measures: the renderer, the tour, the benchmark and

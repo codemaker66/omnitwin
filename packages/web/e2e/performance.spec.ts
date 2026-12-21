@@ -81,12 +81,12 @@ async function mockEditorConfig(page: import("@playwright/test").Page): Promise<
 }
 
 /**
- * How soon the built site must show the planner's canvas, on the page's own clock (T-965). Chosen from the built site's
- * measured loads on hosted runners, served by Vite's preview of the Build job's dist as CI's built-site job serves it:
- * on the page's clock, 204 loads on 12 fresh machines of both clouds took 0.42 to 0.95 s, a machine's first load no
- * slower than its later ones; 96 earlier loads on six more, timed by the runner, took 0.50 to 1.30 s. 3 s is more than
- * three times the slowest load on the page's clock and twice the slowest on either, so a slower runner does not fail the
- * case, and a site that has slowed past 3 s does. docs/state/tasks/T-965-built-site-page-load.md has the figures.
+ * How soon the built site must show the planner's canvas, on the page's own clock (T-965). On that clock, served by
+ * Vite's preview of the Build job's dist as CI's built-site job serves it, 204 loads on 12 fresh hosted runners of both
+ * clouds took 0.42 to 0.95 s, a machine's first load no slower than its later ones. 3 s is 3.2 times the slowest of
+ * them. Not 2 s, about twice the slowest, because the kinds of runner already differed by more than that, and a
+ * retried case fails the release gate: the margin is against flaking. So it catches a regression of about three times
+ * or more, not a smaller one. docs/state/tasks/T-965-built-site-page-load.md has the figures.
  */
 const BUILT_SITE_LOAD_BUDGET_MS = 3_000;
 
@@ -103,6 +103,9 @@ test.describe("Performance", () => {
     // The page's mark is taken as the canvas is shown, so it is there once the runner sees the canvas, or very soon after.
     await expect.poll(() => page.evaluate(() => window.__firstCanvasShownAt ?? null), { timeout: 5_000 }).not.toBeNull();
     const shownAt = await page.evaluate(() => window.__firstCanvasShownAt ?? null);
+    // Every run's report carries the time, so its headroom under the budget, and any drift towards it, can be read.
+    test.info().annotations.push({ type: "canvas shown, page clock",
+      description: `${shownAt === null ? "not recorded" : String(Math.round(shownAt))} ms of a ${String(BUILT_SITE_LOAD_BUDGET_MS)} ms budget` });
     expect(shownAt, "when the page first showed a canvas, on its own clock").toBeLessThan(BUILT_SITE_LOAD_BUDGET_MS);
   });
 

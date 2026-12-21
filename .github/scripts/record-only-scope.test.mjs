@@ -970,14 +970,23 @@ test('the built-site job serves the Build job dist and runs only the built-site 
   assert.ok(job.lines.includes('      E2E_WEB_SERVER: preview'), 'the whole job serves the built site');
   assert.doesNotMatch(text, /pnpm build|pnpm --filter @omnitwin\/web (?:run )?build/u, 'the job never builds the web app itself');
   assert.ok(stepOf(job, "Download the Build job's dist").includes('          name: web-dist-${{ github.run_id }}-${{ github.run_attempt }}'));
-  assert.ok(scriptOf(job, 'Require the dist the Build job made').includes(`found=$(${digest})`));
+  // Before the run: the downloaded dist is the one the Build job made, or the job stops.
+  assert.equal(scriptOf(job, 'Require the dist the Build job made'), [`found=$(${digest})`,
+    'if [ -z "$BUILD_DIST_SHA256" ] || [ "$found" != "$BUILD_DIST_SHA256" ]; then',
+    '  echo "::error::The downloaded dist ($found) is not the one the Build job made (${BUILD_DIST_SHA256:-no digest})."',
+    '  exit 1', 'fi', ''].join('\n'));
   assert.ok(stepOf(job, 'Require the dist the Build job made').includes('          BUILD_DIST_SHA256: ${{ needs.build.outputs.dist_sha256 }}'));
+  // A hang ends in Playwright's own report, under its 26-minute global timeout, before the job's.
+  const minutes = Number(/^ {4}timeout-minutes: (\d+)$/mu.exec(text)?.[1]);
+  assert.ok(minutes > 26, `the built-site job's timeout, ${String(minutes)} minutes, must be above Playwright's 26`);
   assert.ok(scriptOf(job, 'Record the scheduled browser inventory').includes(' --list --test-list=../../.github/gpu/built-site-tests.txt --update-snapshots=none'));
   assert.ok(stepOf(job, 'Run the built-site cases').some((line) => line.includes(' e2e --test-list=../../.github/gpu/built-site-tests.txt --update-snapshots=none')));
   assert.equal(text.split('--test-list').length - 1, 2, 'the listing and the run, nothing else');
   assert.doesNotMatch(text, /--shard|--repeat-each|--retries/u);
-  assert.ok(stepOf(job, 'Bind the built-site artifacts to this checkout, run attempt and dist').includes(
-    '        run: node .github/gpu/reconcile-browser.mjs record-built-site --directory packages/web/playwright-report'));
+  // After the run: the receipt hashes the dist that was served and is never handed the Build job's digest.
+  const bind = stepOf(job, 'Bind the built-site artifacts to this checkout, run attempt and dist');
+  assert.ok(bind.includes('        run: node .github/gpu/reconcile-browser.mjs record-built-site --directory packages/web/playwright-report --dist packages/web/dist'));
+  assert.ok(!bind.join('\n').includes('BUILD_DIST_SHA256'), "the receipt does not copy the Build job's digest");
   assert.ok(stepOf(job, 'Upload the built-site results and evidence').includes('          name: built-site-results-${{ github.run_id }}-${{ github.run_attempt }}'));
   const gate = JOBS.get('browser-gate');
   assert.ok(stepOf(gate, "Download the built-site job's receipt from this run attempt").includes('          path: browser-artifacts/built-site'));

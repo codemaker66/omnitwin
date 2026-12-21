@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
-import { readFileSync, writeFileSync } from 'node:fs';
-import { resolve, dirname } from 'node:path';
+import { lstatSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseJson, sha256 } from './verify-receipt.mjs';
 import { validateProfile } from './hosted-gate.mjs';
@@ -23,8 +23,10 @@ export const BROWSER_POLICY = Object.freeze({ version: 'venviewer-browser-partit
   playwright: '1.59.1', project: 'chromium', total: 467, cpu: 461, gpu: 5, builtSite: 1,
   skipped: 54, expectedFailures: 4, gpuFile: 'twin-performance.spec.ts',
   builtSiteList: 'built-site-tests.txt', cpuShards: 8 });
-// The built-site job's server, as its report records it: Vite's preview of a built dist.
+// The built-site job's server, as its report records it: Vite's preview of a built dist, on
+// the address playwright.config.ts gives the preview, which the page is sent to.
 const BUILT_SITE_SERVER = /^pnpm exec vite preview(?:\s|$)/u;
+const BUILT_SITE_URL = 'http://127.0.0.1:4176';
 const SHA256 = /^[0-9a-f]{64}$/u;
 const HERE = dirname(fileURLToPath(import.meta.url));
 const requireThat = (condition, message) => { if (!condition) throw new Error(message); };
@@ -68,6 +70,26 @@ export function listedCaseIds(rows, entries, label) {
     requireThat(matches.length === 1, `${label}: "${[entry.file, ...entry.titlePath].join(' > ')}" names ${matches.length} cases of the reviewed inventory, not one`);
     return matches[0].id;
   });
+}
+
+// A dist's digest, as the Build job writes it on Linux: every regular file's path and bytes,
+// `find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum`, so the
+// built-site job's receipt can name the dist it served, hashed after its run.
+export function distDigest(directory) {
+  const files = [];
+  const walk = (relative) => {
+    for (const name of readdirSync(join(directory, relative))) {
+      const path = relative === '' ? name : `${relative}/${name}`, stat = lstatSync(join(directory, path));
+      if (stat.isDirectory()) walk(path);
+      else if (stat.isFile()) files.push(`./${path}`);
+    }
+  };
+  walk('');
+  // sha256sum writes a name holding a backslash or a line break escaped; no dist file needs one.
+  requireThat(files.every((path) => !/[\\\n]/u.test(path)), 'a dist file name sha256sum would escape');
+  requireThat(files.length > 0, 'the dist holds no file');
+  files.sort((a, b) => Buffer.compare(Buffer.from(a, 'utf8'), Buffer.from(b, 'utf8')));
+  return sha256(files.map((path) => `${sha256(readFileSync(join(directory, path)))}  ${path}\n`).join(''));
 }
 
 export function flattenReport(report) {
@@ -229,8 +251,9 @@ function builtSiteRows(input, original, expected) {
   const results = executionRows(input.results, null, original, label);
   exactSet(results.map((row) => row.id), listed.map((row) => row.id), label);
   for (const row of listed) same(identity(row), identity(original.get(row.id) ?? {}), `${label}: inventory identity changed`);
-  const server = input.results.config.webServer?.command;
-  requireThat(typeof server === 'string' && BUILT_SITE_SERVER.test(server), `${label}: not run against a preview of the built site`);
+  const server = input.results.config.webServer;
+  requireThat(typeof server?.command === 'string' && BUILT_SITE_SERVER.test(server.command) && server.url === BUILT_SITE_URL,
+    `${label}: not run against a preview of the built site`);
   const ci = input.results.config.metadata?.ci;
   requireThat(ci?.buildHref === expected.runUrl && ci.commitHash === expected.commitSha
     && input.results.config.metadata?.gitCommit?.hash === expected.commitSha, `${label}: wrong hosted run or checkout`);
@@ -307,10 +330,11 @@ async function main() {
   const command = process.argv[2], values = args(process.argv.slice(3));
   const expected = context();
   if (command === 'record-built-site') {
-    const directory = resolve(option(values, '--directory'));
+    // The dist is hashed here, after the run, from the files the preview served; the final job
+    // compares that digest with the one the Build job wrote, which this command never reads.
+    const directory = resolve(option(values, '--directory')), dist = resolve(option(values, '--dist'));
     requireThat(values.size === 0, 'invalid record-built-site options');
-    const distSha256 = process.env.BUILD_DIST_SHA256;
-    requireThat(SHA256.test(distSha256 ?? ''), "the Build job's dist digest is missing");
+    const distSha256 = distDigest(dist);
     const inventory = read(resolve(directory, 'inventory.json')), results = read(resolve(directory, 'results.json'));
     const receipt = { schemaVersion: 1, ...expected, partition: 'built-site', distSha256,
       inventorySha256: sha256(inventory.bytes), resultsSha256: sha256(results.bytes) };
