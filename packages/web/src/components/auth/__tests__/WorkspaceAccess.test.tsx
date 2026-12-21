@@ -179,6 +179,8 @@ describe("authoritative account access", () => {
     expect(mocks.submitGuestEnquiry).toHaveBeenCalledWith(expect.objectContaining({ venueSlug: "city-rooms" }));
     // What was typed is still there to copy.
     expect(screen.getByRole<HTMLTextAreaElement>("textbox").value).toBe("I book the Tuesday dance class.");
+    // Sending again cannot help: no button invites it.
+    expect(screen.queryByRole("button", { name: "Send request" })).toBeNull();
   });
 
   it("keeps a request to the venue of the address retryable when it fails for another reason", async () => {

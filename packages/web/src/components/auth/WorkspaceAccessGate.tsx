@@ -128,10 +128,14 @@ function RequestAccessForm({ email }: { readonly email: string }): React.ReactEl
       <textarea id="workspace-access-note" name="note" rows={3} maxLength={500} value={note}
         aria-describedby="workspace-access-desk"
         disabled={sending} onChange={(event) => { setNote(event.target.value); }} />
-      <button type="submit" disabled={sending} aria-busy={sending}>
-        {sending && <ActivityIndicator size={18} />}
-        {sending ? "Sending…" : "Send request"}
-      </button>
+      {/* Once the venue is known to take no requests, sending again cannot help, and each try would spend one of
+          the few requests an hour the public route allows this connection. The note stays, to copy. */}
+      {state !== "unreachable" && (
+        <button type="submit" disabled={sending} aria-busy={sending}>
+          {sending && <ActivityIndicator size={18} />}
+          {sending ? "Sending…" : "Send request"}
+        </button>
+      )}
       {state === "error" && <p role="alert">That request did not send. Please try again.</p>}
       {state === "unreachable" && (
         <p role="alert">
