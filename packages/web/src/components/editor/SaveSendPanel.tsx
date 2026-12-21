@@ -140,25 +140,17 @@ export function SaveSendPanel({
   if (!isPublicPreview) return null;
   if (isNarrow || isTouch) return null;
 
-  // While a send is being prepared the button is not disabled, only said to be (aria-disabled): a disabled button
-  // that has the keyboard drops it, and a person who pressed Enter on it would find the keyboard on the page. The
-  // hook lets one press through at a time, whatever its button shows.
   const handleSend = (): void => {
     if (!timelinePreviewActive) press(configId);
   };
 
-  // The button's name stays "Send to Events Team", so the working words are said beside it, in a region that is there
-  // from the start: the keyboard stays on the button, and what it hears is that the layout is being prepared.
-  const sendButton = <>
-    <button type="button" aria-label="Send to Events Team"
-      style={{ ...sendBtn, opacity: flushing || timelinePreviewActive ? 0.6 : 1 }}
-      onClick={handleSend} disabled={timelinePreviewActive} aria-disabled={flushing || undefined} aria-busy={flushing}
-      title={timelinePreviewActive ? "Exit the room timeline preview before sending this saved plan." : undefined}>
-      {flushing && <ActivityIndicator size={18} />}
-      {flushing ? "Preparing layout" : timelinePreviewActive ? "Exit preview to send" : "Send to Events Team"}
-    </button>
-    <span className="vv-sr-only" aria-live="polite" aria-atomic="true" data-testid="send-working">{flushing ? "Preparing layout" : ""}</span>
-  </>;
+  const sendButton = <button type="button" aria-label="Send to Events Team"
+    style={{ ...sendBtn, opacity: flushing || timelinePreviewActive ? 0.6 : 1 }}
+    onClick={handleSend} disabled={flushing || timelinePreviewActive} aria-busy={flushing}
+    title={timelinePreviewActive ? "Exit the room timeline preview before sending this saved plan." : undefined}>
+    {flushing && <ActivityIndicator size={18} />}
+    {flushing ? "Preparing layout" : timelinePreviewActive ? "Exit preview to send" : "Send to Events Team"}
+  </button>;
   return (
     <>
       {embedded ? <div className="reference-handoff-action" data-testid="save-send-panel"><SaidOverTheButton words={stoppedBy} holding={flushing} />{sendButton}</div> : <FloatingWidgetFrame

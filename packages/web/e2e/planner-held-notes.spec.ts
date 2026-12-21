@@ -275,11 +275,8 @@ test("v1: a table holding the person's own note goes when they remove it, in the
   expect(storedIds(server)).toEqual([TABLE_1]);
   expect(server.heldNotes.has(TABLE_2)).toBe(false);
   expect(await pieceIds(page)).toEqual([TABLE_1]);
-  // The removal is told of, in the planner's own words, for as long as its line stands; and nothing is said of the note:
-  // the table went, as asked, and nothing stayed. Whether the line still stands by now depends on the time the saves took.
-  const said = await noticeLine(page);
-  expect(said === null || said === "Removed Table 2").toBe(true);
-  await expect(page.getByTestId("placement-notice").filter({ hasText: /note|stayed|Nothing was removed/u })).toHaveCount(0);
+  expect(await noticeLine(page)).toBeNull();
+  await expect(page.getByTestId("placement-notice")).toHaveCount(0);
 });
 
 test("v2: Keep mine over a newer version keeps a table someone has since written a note on", async ({ page }) => {
