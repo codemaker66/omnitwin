@@ -1,341 +1,376 @@
 {
-  "failed-show-file-still-asks-for-the-show": {
-    "what": "where the show's file could not be had, the planner still asks for the show: the layout stays held, and its arrival waits for a show that cannot come",
-    "edits": [
-      {
-        "file": "packages/web/src/components/editor/PlannerScene.tsx",
-        "from": "const assemblyShowAsked = assemblyAsked && assemblyCode !== \"failed\";",
-        "to": "const assemblyShowAsked = assemblyAsked;"
-      }
-    ]
-  },
-  "failed-show-file-never-heard": {
-    "what": "the planner never hears that the show's file failed, so it waits for it as for a file still on its way",
-    "edits": [
-      {
-        "file": "packages/web/src/components/editor/PlannerScene.tsx",
-        "from": "() => { if (current) setAssemblyCode(\"failed\"); },",
-        "to": "() => undefined,"
-      }
-    ]
-  },
-  "reveal-limit-held-beside-the-wall": {
-    "what": "every piece is held to the window's opening wherever it flies, so a piece standing by the window wall never grows to its size",
-    "edits": [
-      {
-        "file": "packages/web/src/floor/assembly/accio.ts",
-        "from": "const limit = motion.cleared ? 1 : accioGrowthLimit(flight, x, z);",
-        "to": "const limit = accioGrowthLimit(flight, x, z);"
-      }
-    ]
-  },
-  "reveal-limit-lifted-only-on-the-way-out": {
-    "what": "a piece too large to come out past its own reach from the wall is never let out of the opening's limit",
-    "edits": [
-      {
-        "file": "packages/web/src/floor/assembly/accio.ts",
-        "from": "(motion.phase === 1 || z >= flight.window.faceZ + flight.reach)",
-        "to": "(z >= flight.window.faceZ + flight.reach)"
-      }
-    ]
-  },
-  "reveal-limit-lifted-for-every-piece": {
-    "what": "the limit is lifted for every piece once it is out, so pieces that stood clear of it fly differently near the wall",
-    "edits": [
-      {
-        "file": "packages/web/src/floor/assembly/accio.ts",
-        "from": "!planning && flight.limitedAtItsPlace && !motion.cleared",
-        "to": "!planning && !motion.cleared"
-      }
-    ]
-  },
-  "limited-from-the-first-shortfall": {
-    "what": "a piece the limit leaves within the rest tolerance of its size is let out of it too, so a show that came to rest before flies differently",
-    "edits": [
-      {
-        "file": "packages/web/src/floor/assembly/accio.ts",
-        "from": "return 1 - revealLimit(window, piece.radius, piece.x, piece.z) >= REST.scale;",
-        "to": "return revealLimit(window, piece.radius, piece.x, piece.z) < 1;"
-      }
-    ]
-  },
-  "trial-flights-let-out-of-the-limit": {
-    "what": "the plan's trial flights are let out of the limit too, so the plan can choose other windows or starts than it always did",
-    "edits": [
-      {
-        "file": "packages/web/src/floor/assembly/accio.ts",
-        "from": "if (!planning && flight.limitedAtItsPlace",
-        "to": "if (flight.limitedAtItsPlace"
-      },
-      {
-        "file": "packages/web/src/floor/assembly/accio.ts",
-        "from": "const straight = round && flight.limitedAtItsPlace && !planning;",
-        "to": "const straight = round && flight.limitedAtItsPlace;"
-      }
-    ]
-  },
-  "plaster-not-kept-clear": {
-    "what": "a piece let out of the limit is drawn wherever its swing, tip and turn take it, into the window wall's plaster too",
-    "edits": [
-      {
-        "file": "packages/web/src/floor/assembly/accio.ts",
-        "from": "if (motion.cleared && flight !== undefined) keepOffTheWalls(piece, out, flight.restBehind);",
-        "to": ""
-      }
-    ]
-  },
-  "emptied-floor-holds-for-good": {
-    "what": "a hold over a floor that has emptied never gives the room back",
-    "edits": [
-      {
-        "file": "packages/web/src/floor/assembly/GrandAssembly.tsx",
-        "from": "if (!furnished && waited >= SURFACES_WAIT_MS) {",
-        "to": "if (!furnished && waited < 0) {"
-      }
-    ]
-  },
-  "touch-arbiter-takes-the-shows-press": {
-    "what": "the touch arbiter starts a gesture with a press that went down during the show",
+  "grabbed-on-the-floor": {
+    "what": "the drag measures the pointer on the floor again, not at the height the piece was grabbed",
     "edits": [
       {
         "file": "packages/web/src/components/SelectionSystem.tsx",
-        "from": "      if (pressIsTheShows(event)) return;\n",
-        "to": ""
+        "from": "      const grabHit = screenToFloor(clientX + hold.shiftX, clientY + hold.shiftY, cachedRect, camera, raycaster, hold.height);",
+        "to": "      const grabHit = screenToFloor(clientX, clientY, cachedRect, camera, raycaster);"
       }
     ]
   },
-  "press-that-ends-the-show-not-taken": {
-    "what": "the show does not take the press that goes down while it plays, so the press that ends it is the planner's",
+  "hand-passes-the-wall": {
+    "what": "the drag moves the pieces wherever the hand goes, through the room's walls",
     "edits": [
       {
-        "file": "packages/web/src/floor/assembly/GrandAssembly.tsx",
-        "from": "if (stage.current.kind !== \"idle\") takePressForTheShow(event);",
-        "to": ""
+        "file": "packages/web/src/components/SelectionSystem.tsx",
+        "from": "      const move = placement.moveItemsInRoom(allMovingIds, frame.dx, frame.dz);\n      if (move === null) placement.moveItemsByDelta(allMovingIds, frame.dx, frame.dz);",
+        "to": "      placement.moveItemsByDelta(allMovingIds, frame.dx, frame.dz);\n      const move = { dx: frame.dx, dz: frame.dz, held: false };\n      if (move.dx !== move.dx) placement.moveItemsByDelta(allMovingIds, 0, 0);"
       }
     ]
   },
-  "show-room-not-told": {
-    "what": "the show never says it has the room, so a press the planner hears first is the planner's",
+  "grid-snaps-through-the-wall": {
+    "what": "letting go, the grid takes the pieces whether or not that keeps them in the room",
     "edits": [
       {
-        "file": "packages/web/src/floor/assembly/GrandAssembly.tsx",
-        "from": "const place = goOnStage(() => stage.current.kind !== \"idle\");",
-        "to": "const place = goOnStage(() => false);"
+        "file": "packages/web/src/components/SelectionSystem.tsx",
+        "from": "          const fits = (dx: number, dz: number): boolean => keepInRoom(edge, moving, dx, dz)?.held === false;",
+        "to": "          const fits = (_dx: number, _dz: number): boolean => true;"
       }
     ]
   },
-  "older-show-takes-the-stage-away": {
-    "what": "an older show leaving after a newer one went on takes the newer off its stage and drops its say over a press",
+  "let-go-outside-stays-outside": {
+    "what": "a piece taken up outside the room and let go, or cut off, still outside stays there",
     "edits": [
       {
-        "file": "packages/web/src/floor/assembly/recall.ts",
-        "from": "    if (onStageNow !== mine) return;\n",
-        "to": ""
+        "file": "packages/web/src/components/SelectionSystem.tsx",
+        "from": "      if (saveKeepsAll(currentRoomEdge(), moving)) return false;",
+        "to": "      if (moving.length > 0 || saveKeepsAll(currentRoomEdge(), moving)) return false;"
       }
     ]
   },
-  "save-renames-not-followed": {
-    "what": "the show does not follow the ids a save gives new pieces, so the save's answer ends it",
+  "nudge-passes-the-wall": {
+    "what": "the arrow keys move the selection through the room's walls",
     "edits": [
       {
-        "file": "packages/web/src/floor/assembly/GrandAssembly.tsx",
-        "from": "if (!show.follow(placed, currentPieceId)) {",
-        "to": "if (!show.follow(placed)) {"
+        "file": "packages/web/src/lib/planner-keymap.ts",
+        "from": "    nudged.move = usePlacementStore.getState().moveItemsInRoom(moving, toRenderSpace(direction.x * metres), toRenderSpace(direction.z * metres));",
+        "to": "    usePlacementStore.getState().moveItemsByDelta(moving, toRenderSpace(direction.x * metres), toRenderSpace(direction.z * metres));"
       }
     ]
   },
-  "saved-places-taken-as-moves": {
-    "what": "a place handed back to the millimetre counts as a move, so the save's answer ends the show",
+  "turn-swings-a-chair-out": {
+    "what": "a turn of a table with its chairs is made even when it swings a chair out of the room",
     "edits": [
       {
-        "file": "packages/web/src/floor/assembly/show.ts",
-        "from": "const AS_KEPT = { place: 0.0005, turn: 0.000005, size: 0.0005 } as const;",
-        "to": "const AS_KEPT = { place: 0, turn: 0, size: 0 } as const;"
+        "file": "packages/web/src/lib/planner-keymap.ts",
+        "from": "  if (leavesRoom) {",
+        "to": "  if (leavesRoom && Number.isNaN(delta)) {"
       }
     ]
   },
-  "show-drawn-under-old-ids": {
-    "what": "after a save the show still draws pieces under the ids they had, so they stand at their places mid-show",
+  "typed-position-passes-the-wall": {
+    "what": "a position typed in the inspector is taken as typed, past the room's walls",
     "edits": [
       {
-        "file": "packages/web/src/floor/assembly/show.ts",
-        "from": "shown.set(record.key, presented);",
-        "to": "shown.set(record.piece.id, presented);"
+        "file": "packages/web/src/components/editor/cockpit/SelectedFurnitureInspector.tsx",
+        "from": "moved.move = usePlacementStore.getState().moveItemsInRoom(ids, ",
+        "to": "usePlacementStore.getState().moveItemsByDelta(ids, "
       }
     ]
   },
-  "finest-nudge-taken-as-no-change": {
-    "what": "a piece moved by a centimetre counts as the same place, so a real edit leaves the show playing",
+  "page-judges-a-millimetre-off": {
+    "what": "the page judges a save's pieces a tenth of a millimetre per metre off the API's outline",
     "edits": [
       {
-        "file": "packages/web/src/floor/assembly/show.ts",
-        "from": "place: 0.0005, turn",
-        "to": "place: 0.02, turn"
+        "file": "packages/web/src/lib/room-edge.ts",
+        "from": "  const placements = objects.map((object) => ({ positionX: toRealWorld(object.positionX), positionZ: toRealWorld(object.positionZ) }));",
+        "to": "  const placements = objects.map((object) => ({ positionX: toRealWorld(object.positionX) * 1.0001, positionZ: toRealWorld(object.positionZ) * 1.0001 }));"
       }
     ]
   },
-  "rows-in-another-order-taken-as-a-change": {
-    "what": "the same pieces handed back in another order count as another layout, so the save's answer ends the show",
+  "banner-names-no-piece": {
+    "what": "a save refused for a piece outside the room says why, and not which piece",
     "edits": [
       {
-        "file": "packages/web/src/floor/assembly/show.ts",
-        "from": "  for (const item of before) {\n    const id = byId.has(item.id) ? item.id : idNow(item.id);\n",
-        "to": "  for (const [index, item] of before.entries()) {\n    const id = byId.has(item.id) ? item.id : idNow(item.id);\n    if (now[index]?.id !== id) return null;\n"
+        "file": "packages/web/src/lib/outside-room-refusal.ts",
+        "from": "  if (pieces.length === 0) return null;",
+        "to": "  if (pieces.length >= 0) return null;"
       }
     ]
   },
-  "let-out-pieces-planned-as-dots": {
-    "what": "the plan keeps the pieces in the air clear of a piece let out of the limit only as the small point the limit would have kept it",
+  "full-stop-twice": {
+    "what": "the banner ends the API's own sentence with a second full stop",
     "edits": [
       {
-        "file": "packages/web/src/floor/assembly/accio.ts",
-        "from": "if (best === null || !limitedThrough(best.window, piece)) {",
-        "to": "if (best === null || best.start === best.start) {"
+        "file": "packages/web/src/lib/outside-room-refusal.ts",
+        "from": "  return /[.!?]$/.test(trimmed) ? trimmed : `${trimmed}.`;",
+        "to": "  return `${trimmed}.`;"
       }
     ]
   },
-  "stored-in-wall-pushed-out": {
-    "what": "a piece stored partly in the window wall is held out by that much until the show ends, then jumps back",
+  "grab-plane-unbounded": {
+    "what": "a piece is held at the height it was grabbed however near the camera's own height, or above it",
     "edits": [
       {
-        "file": "packages/web/src/floor/assembly/accio.ts",
-        "from": "const into = (behind[index] ?? 0) - (rest[index] ?? 0);",
-        "to": "const into = behind[index] ?? 0;"
+        "file": "packages/web/src/lib/furniture-drag.ts",
+        "from": "  return Math.min(Math.max(0, grabY), Math.max(0, HOLD_SHARE_OF_CAMERA_HEIGHT * cameraY));",
+        "to": "  return Math.max(0, grabY);"
       }
     ]
   },
-  "let-out-pieces-swing-into-settling-neighbours": {
-    "what": "a piece let out of the limit swings like a falling leaf, and no piece is followed at its place while it settles, so a piece let out and a neighbour can meet as they come down and settle",
+  "plan-drag-passes-the-wall": {
+    "what": "a drag in the 2D plan moves a table wherever the pointer goes, through the room's walls",
     "edits": [
       {
-        "file": "packages/web/src/floor/assembly/accio.ts",
-        "from": "if (round && !straight) motion.sway.velocity += SWING_KICK * flight.swing;",
-        "to": "if (round) motion.sway.velocity += SWING_KICK * flight.swing;"
+        "file": "packages/web/src/pages/BlueprintPage.tsx",
+        "from": "    const edge = spaceRoomEdge(space, tradesHallVenue);",
+        "to": "    const edge = Number.isNaN(0) ? spaceRoomEdge(space, tradesHallVenue) : null;"
+      }
+    ]
+  },
+  "door-move-passes-the-wall": {
+    "what": "\"Move it clear\" takes a piece as far as the door's slide asks, out of the room",
+    "edits": [
+      {
+        "file": "packages/web/src/lib/door-clear-actions.ts",
+        "from": "      const move = keepInRoom(currentRoomEdge(), pieces, toRenderSpace(slide.dx), toRenderSpace(slide.dz));",
+        "to": "      const move = { dx: toRenderSpace(slide.dx), dz: toRenderSpace(slide.dz), held: false };"
+      }
+    ]
+  },
+  "held-point-behind-the-eye": {
+    "what": "a piece is held by the point below the one grabbed even where that point stands beside or behind the eye",
+    "edits": [
+      {
+        "file": "packages/web/src/components/SelectionSystem.tsx",
+        "from": "      if (!(heldDepth >= HELD_POINT_MIN_DEPTH_SHARE * grabDepth) || !(grabDepth > 0)) return exact;",
+        "to": "      if (Number.isNaN(heldDepth) && HELD_POINT_MIN_DEPTH_SHARE > 1 && grabDepth < 0) return exact;"
+      }
+    ]
+  },
+  "press-off-the-floor-drops-the-hold": {
+    "what": "a mouse or pen press whose ray never comes down to the floor leaves the piece held on the floor, with no grab and no origin",
+    "edits": [
+      {
+        "file": "packages/web/src/components/SelectionSystem.tsx",
+        "from": "        if (grabPos !== null && item !== undefined) {",
+        "to": "        if (floorPos !== null && grabPos !== null && item !== undefined) {"
+      }
+    ]
+  },
+  "cut-off-drag-leaves-it-outside": {
+    "what": "a carry cut off (Esc, the window losing focus, the pointer cancelled) leaves a piece taken up outside at a new place outside",
+    "edits": [
+      {
+        "file": "packages/web/src/components/SelectionSystem.tsx",
+        "from": "      if (setBackIfOutside()) invalidateRef.current();",
+        "to": "      if (Number.isNaN(0) && setBackIfOutside()) invalidateRef.current();"
+      }
+    ]
+  },
+  "typed-field-keeps-the-typed-number": {
+    "what": "a typed X or Z the piece did not take stays in the field",
+    "edits": [
+      {
+        "file": "packages/web/src/components/editor/cockpit/SelectedFurnitureInspector.tsx",
+        "from": "        // afresh (its key); one the piece did not take (stopped at a wall, refused) leaves this, the value it has.\n        event.currentTarget.value = String(value);",
+        "to": "        // afresh (its key); one the piece did not take (stopped at a wall, refused) leaves this, the value it has.\n        if (Number.isNaN(value)) event.currentTarget.value = String(value);"
+      }
+    ]
+  },
+  "typed-change-unsaid": {
+    "what": "a typed X or Z stopped at the wall changes the number without a word",
+    "edits": [
+      {
+        "file": "packages/web/src/components/editor/cockpit/SelectedFurnitureInspector.tsx",
+        "from": "    if (Math.abs(stands - metres) > 0.0005) postPlacementNotice(stoppedAtWallLine(axis, stands));",
+        "to": "    if (Math.abs(stands - metres) > 1e9) postPlacementNotice(stoppedAtWallLine(axis, stands));"
+      }
+    ]
+  },
+  "door-held-short-counts-as-clear": {
+    "what": "\"Move it clear\" counts a door as kept clear though the walls stopped the piece still in front of it",
+    "edits": [
+      {
+        "file": "packages/web/src/lib/door-clear-actions.ts",
+        "from": "      const cleared = slide.doors.filter((door) => !stillIn.has(door));",
+        "to": "      const cleared = slide.doors.filter((door) => door === door || !stillIn.has(door));"
+      }
+    ]
+  },
+  "hand-stops-on-the-wall-line": {
+    "what": "the hand stops a piece exactly on the wall's line, where the save's rounded answer can put it through",
+    "edits": [
+      {
+        "file": "packages/web/src/lib/room-edge.ts",
+        "from": "export const HAND_CLEARANCE = 0.001;",
+        "to": "export const HAND_CLEARANCE = 0;"
+      }
+    ]
+  },
+  "banner-says-outside-after-it-is-back": {
+    "what": "once every piece is back inside, the banner still gives the refusal's words that something stands outside",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/EditorPage.tsx",
+        "from": "  const backInside = outsideRoom && space !== null && space.floorPlanOutline.length >= 3 && piecesOutside.length === 0;",
+        "to": "  const backInside = outsideRoom && space === null && piecesOutside.length === 0;"
+      }
+    ]
+  },
+  "drawn-floor-wider-than-stored": {
+    "what": "the Grand Hall is drawn a centimetre past the outline its saves are judged on",
+    "edits": [
+      {
+        "file": "packages/web/src/data/room-geometries.ts",
+        "from": "const GRAND_HALL_HW = 10.5675; // half the x extent = 21.135 m / 2",
+        "to": "const GRAND_HALL_HW = 10.58; // half the x extent = 21.135 m / 2"
+      }
+    ]
+  },
+  "set-back-onto-a-replaced-plan": {
+    "what": "a carry closed because the plan was replaced (a reload, Ctrl+Z, a history preview) sets the carried pieces back onto it",
+    "edits": [
+      {
+        "file": "packages/web/src/components/SelectionSystem.tsx",
+        "from": "      if (token === null || !useEditorStore.getState().isHistoryGestureCurrent(token)) return false;",
+        "to": "      if (token === null) return false;"
+      }
+    ]
+  },
+  "seats-set-past-the-wall": {
+    "what": "the + and - keys and the chair dialog set a chair where a save would refuse it",
+    "edits": [
+      {
+        "file": "packages/web/src/stores/placement-store.ts",
+        "from": "      if (seatsLeaveRoom(edge, placed, adjusted)) {",
+        "to": "      if (Number.isNaN(0) && seatsLeaveRoom(edge, placed, adjusted)) {"
+      }
+    ]
+  },
+  "back-inside-says-every-piece": {
+    "what": "once no piece would be refused, the line says that every piece the save would have refused is back inside the room's walls, though one stored outside, dragged to another place outside and then undone, still stands outside",
+    "edits": [
+      {
+        "file": "packages/web/src/lib/outside-room-refusal.ts",
+        "from": "export const BACK_INSIDE_LINE = \"The next save can go: no piece would be refused now for standing outside the room's walls.",
+        "to": "export const BACK_INSIDE_LINE = \"The next save can go: every piece it would have refused is back inside the room's walls."
+      }
+    ]
+  },
+  "camera-below-the-plane-reverses-the-carry": {
+    "what": "a camera brought down below the plane a piece is held on, during the carry, sends the piece the wrong way as the pointer moves down",
+    "edits": [
+      {
+        "file": "packages/web/src/components/SelectionSystem.tsx",
+        "from": "      if (hold.above && _eye.y <= hold.height) return;",
+        "to": "      if (hold.above && _eye.y <= hold.height && Number.isNaN(0)) return;"
+      }
+    ]
+  },
+  "edge-asks-about-every-piece": {
+    "what": "the edge asks about every piece of a set at each place a move tries, whether or not the move can bring it near a wall",
+    "edits": [
+      {
+        "file": "packages/web/src/lib/room-edge.ts",
+        "from": "  if (piece.depth !== 0 || !piece.saved || saved === undefined) return false;",
+        "to": "  if (piece.depth !== 0 || !piece.saved || saved === undefined || piece.halfW >= 0) return false;"
+      }
+    ]
+  },
+  "edge-clears-pieces-that-reach-the-wall": {
+    "what": "the edge leaves out of a move every piece that stands wholly on the floor where it is, though the move takes it through the wall",
+    "edits": [
+      {
+        "file": "packages/web/src/lib/room-edge.ts",
+        "from": "  if (!footprintOnFloor(edge, midX, midZ, piece.halfW + halfX, piece.halfD + halfZ)) return false;",
+        "to": "  if (!footprintOnFloor(edge, piece.x, piece.z, piece.halfW, piece.halfD)) return false;"
       },
       {
-        "file": "packages/web/src/floor/assembly/accio.ts",
-        "from": "const SETTLING_SAMPLES = Math.round(SETTLING_SECONDS / SAMPLE_SECONDS);",
-        "to": "const SETTLING_SAMPLES = 0;"
-      },
-      {
-        "file": "packages/web/src/floor/assembly/accio.ts",
-        "from": "const curved = round && !straight;",
-        "to": "const curved = round;"
+        "file": "packages/web/src/lib/room-edge.ts",
+        "from": "  return saved === null || rectWithinFloor(saved, midX, midZ, halfX, halfZ);",
+        "to": "  return true;"
       }
     ]
   },
-  "settling-hold-off": {
-    "what": "no piece is followed at its place while it settles (pieces let out still come straight down), so a neighbour can come down beside a piece let out while it still moves there, or it beside them",
+  "plus-leaves-the-carry-open": {
+    "what": "the plus key edits the seats without closing a carry in the hand, so the next pointer move closes it without the set-back",
     "edits": [
       {
-        "file": "packages/web/src/floor/assembly/accio.ts",
-        "from": "const SETTLING_SAMPLES = Math.round(SETTLING_SECONDS / SAMPLE_SECONDS);",
-        "to": "const SETTLING_SAMPLES = 0;"
+        "file": "packages/web/src/lib/planner-keymap.ts",
+        "from": "      run: () => closingTheCarryFirst(deps, () => afterEdit(deps, changeSeatsAtSelectedTables(1))),",
+        "to": "      run: () => afterEdit(deps, changeSeatsAtSelectedTables(1)),"
       }
     ]
   },
-  "settling-held-one-way": {
-    "what": "a piece being planned is never followed at its place while it settles, only the pieces already planned, so a neighbour planned earlier but coming down later can come down beside it while it still moves",
+  "minus-leaves-the-carry-open": {
+    "what": "the minus key edits the seats without closing a carry in the hand, so the next pointer move closes it without the set-back",
     "edits": [
       {
-        "file": "packages/web/src/floor/assembly/accio.ts",
-        "from": "const mineCount = path.count + (held ? path.tail : 0);",
-        "to": "const mineCount = path.count;"
+        "file": "packages/web/src/lib/planner-keymap.ts",
+        "from": "      run: () => closingTheCarryFirst(deps, () => afterEdit(deps, changeSeatsAtSelectedTables(-1))),",
+        "to": "      run: () => afterEdit(deps, changeSeatsAtSelectedTables(-1)),"
       }
     ]
   },
-  "let-out-pieces-come-down-aslant": {
-    "what": "a piece let out of the limit is let go, levels and travels along the wall as every round does, so it comes down into the side of a neighbour already standing end to end with it",
+  "seats-line-names-no-table": {
+    "what": "the line for seats a wall left as they were names no table and does not say that other tables changed",
     "edits": [
       {
-        "file": "packages/web/src/floor/assembly/accio.ts",
-        "from": "const straight = round && flight.limitedAtItsPlace && !planning;",
-        "to": "const straight = false;"
+        "file": "packages/web/src/stores/placement-store.ts",
+        "from": "postPlacementNotice(seatsNotChangedLine(heldByWalls, reseated, heldByStock), ",
+        "to": "postPlacementNotice(\"Seats not changed: a chair would stand outside the room's walls.\", "
       }
     ]
   },
-  "search-for-a-clear-start-stops-short": {
-    "what": "the search for a clear start stops after the 1.5 s it always had where a piece let out is concerned too, and the flight then plays at its earliest, through the pieces in the air",
+  "edge-asks-by-where-the-hand-is": {
+    "what": "the move is not cut to what the floor's bounds leave the set, so a hand far past a wall puts every piece back in play",
     "edits": [
       {
-        "file": "packages/web/src/floor/assembly/accio.ts",
-        "from": "for (let delay = 0; delay <= over - earliest + 2 * CLEAR_STEP; delay += CLEAR_STEP) {",
-        "to": "for (let delay = 0; delay <= CLEAR_LIMIT + 1e-9; delay += CLEAR_STEP) {"
-      },
-      {
-        "file": "packages/web/src/floor/assembly/accio.ts",
-        "from": "return { start: over, clear: true };",
-        "to": "return { start: earliest, clear: false };"
+        "file": "packages/web/src/lib/room-edge.ts",
+        "from": "  const [toX, toZ] = cutToBounds(edge, everyone, dx, dz);",
+        "to": "  const [toX, toZ] = [dx, dz];"
       }
     ]
   },
-  "finger-moves-reach-the-planner": {
-    "what": "the show keeps a pointer's press and its lift from the planner but lets its moves through, so a finger or the mouse moving on the room starts a box selection from the last press the planner heard",
+  "walls-line-replaces-the-stock-line": {
+    "what": "the closing seats line is said without the tables the store's stock held, so it takes the stock's line's place",
     "edits": [
       {
-        "file": "packages/web/src/floor/assembly/GrandAssembly.tsx",
-        "from": "if (owned.has(event.pointerId)) swallow(event);",
-        "to": "if (owned.has(event.pointerId)) return;"
+        "file": "packages/web/src/stores/placement-store.ts",
+        "from": "postPlacementNotice(seatsNotChangedLine(heldByWalls, reseated, heldByStock), ",
+        "to": "postPlacementNotice(seatsNotChangedLine(heldByWalls, reseated), "
       }
     ]
   },
-  "show-file-loaded-without-the-optional-guard": {
-    "what": "the show's code is imported as any other code is, so a script that will not load takes the stale-file rule's reload in the middle of work",
+  "stock-sentence-names-no-table": {
+    "what": "the seats line gives the store's words for a table the stock held, and does not say which table",
     "edits": [
       {
-        "file": "packages/web/src/components/editor/PlannerScene.tsx",
-        "from": "loadOptional(() => import(\"../../floor/assembly/GrandAssembly.js\"))",
-        "to": "import(\"../../floor/assembly/GrandAssembly.js\")"
+        "file": "packages/web/src/stores/placement-store.ts",
+        "from": "    sentences.push(`Seats not changed at ${describePieces(tables)}. ${words}.`);",
+        "to": "    sentences.push(`${words}.`);"
       }
     ]
   },
-  "settling-tail-flown-for-every-flight": {
-    "what": "every flight the plan makes is followed on at its place while it settles as soon as it has landed, whether or not it is ever compared with a piece let out",
+  "paste-leaves-the-carry-open": {
+    "what": "Ctrl V sets its copies down without closing a carry in the hand first",
     "edits": [
       {
-        "file": "packages/web/src/floor/assembly/accio.ts",
-        "from": "  return { samples, count, landing: ticks * ASSEMBLY_TICK, bounds, tail: landed ? SETTLING_SAMPLES : 0, held };",
-        "to": "  held();\n  return { samples, count, landing: ticks * ASSEMBLY_TICK, bounds, tail: landed ? SETTLING_SAMPLES : 0, held };"
+        "file": "packages/web/src/lib/planner-keymap.ts",
+        "from": "      run: () => closingTheCarryFirst(deps, () => afterEdit(deps, pasteAt(deps.pointerFloor?.() ?? null))),",
+        "to": "      run: () => afterEdit(deps, pasteAt(deps.pointerFloor?.() ?? null)),"
       }
     ]
   },
-  "let-out-pieces-stopped-only-at-the-window-wall": {
-    "what": "a piece let out of the limit is drawn clear of the window wall's face but not of the other walls, so a swing, tip or turn takes it into an end wall's plaster",
+  "closing-the-carry-does-nothing": {
+    "what": "the one place every editing key closes a carry through no longer closes it",
     "edits": [
       {
-        "file": "packages/web/src/floor/assembly/accio.ts",
-        "from": "  HALL_WALLS.forEach((wall, index) => {\n    const into = (behind[index] ?? 0) - (rest[index] ?? 0);",
-        "to": "  HALL_WALLS.forEach((wall, index) => {\n    if (wall.id !== \"window\") return;\n    const into = (behind[index] ?? 0) - (rest[index] ?? 0);"
+        "file": "packages/web/src/lib/planner-keymap.ts",
+        "from": "  deps.cancelGesture();\n  const closing = notices.getState().notice;",
+        "to": "  const closing = notices.getState().notice;"
       }
     ]
   },
-  "show-ends-while-its-pieces-are-centimetres-short": {
-    "what": "a show counts a piece as arrived while the progress of its route is still a hundredth short, so its last frame in motion is centimetres from the place it was set for and the final snap does the rest",
+  "set-back-line-replaced": {
+    "what": "a key's own line takes the place of the set-back line the closed carry said, as it did before the two were joined",
     "edits": [
       {
-        "file": "packages/web/src/floor/assembly/accio.ts",
-        "from": "if (!motion.landed || !rests(motion.travel, 1, REST.metres / 12)) return false;",
-        "to": "if (!motion.landed || !rests(motion.travel, 1, REST.metres * 40)) return false;"
-      }
-    ]
-  },
-  "older-show-leaving-late-gives-back-what-the-newer-holds": {
-    "what": "an older show that leaves while a newer one holds the room still publishes the end of the hold, hands the camera back, returns the planner's layers and takes up the request",
-    "edits": [
-      {
-        "file": "packages/web/src/floor/assembly/GrandAssembly.tsx",
-        "from": "if (stagePlace.current?.newerShowHasTheRoom() === true) {",
-        "to": "if (false) {"
-      }
-    ]
-  },
-  "mouse-released-out-of-sight-stays-the-shows": {
-    "what": "a mouse whose release the page never saw keeps being the show's, so every move it makes afterwards, with no button down, is kept from the planner until its next press",
-    "edits": [
-      {
-        "file": "packages/web/src/floor/assembly/GrandAssembly.tsx",
-        "from": "if (event.pointerType === \"mouse\" && event.buttons === 0) owned.delete(event.pointerId);",
-        "to": ""
+        "file": "packages/web/src/lib/planner-keymap.ts",
+        "from": "now !== null && now !== said",
+        "to": "now !== null && now === said"
       }
     ]
   }
