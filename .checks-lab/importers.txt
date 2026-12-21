@@ -54,3 +54,8 @@ src/hooks/__tests__/use-freeze-phase-layout-snapshot.test.tsx
 src/lib/__tests__/room-layout-timeline-ui.test.ts
 src/lib/__tests__/seat-truth.test.ts
 src/stores/__tests__/layout-timeline-preview-store.test.ts
+src/components/planner-chrome/__tests__/door-notice.test.tsx
+src/components/planner-chrome/__tests__/slate-day.test.tsx
+src/components/planner-chrome/__tests__/slate-leaving.test.tsx
+src/components/planner-chrome/__tests__/slate-refused-clear.test.tsx
+src/components/planner-chrome/__tests__/slate.test.tsx

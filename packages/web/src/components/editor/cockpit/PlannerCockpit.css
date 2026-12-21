@@ -335,6 +335,19 @@
   gap: 8px;
 }
 
+/* With no preview the caption stays in the accessibility tree, empty and out
+   of sight, so the first words of a preview are spoken (PlannerCockpit.tsx). */
+.layout-timeline-preview-caption.is-quiet {
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .cockpit-preview-lock__exit { transition: none; }
 }

@@ -28,26 +28,33 @@ import "./ReferenceViewer.css";
 /**
  * What the stage says while a phase preview holds it. The phase it names is
  * the one the store is drawing, so a caption and its layout never part.
+ *
+ * During a preview it is the stage's one voice, so it is in the accessibility
+ * tree before its words arrive, as the chrome's voices are: it stays mounted
+ * with the cockpit, quiet and out of sight while no preview holds the stage,
+ * and the first news of a preview, started from the timeline's bar, is said.
  */
 function LayoutTimelinePreviewCaption(): ReactElement {
   const mode = useLayoutTimelinePreviewStore((state) => state.mode);
-  const opening = useLayoutTimelinePreviewStore((state) => state.isLoading);
+  const opening = useLayoutTimelinePreviewStore((state) => state.isLoading && state.mode !== "inactive");
   const message = useLayoutTimelinePreviewStore((state) => state.unavailableMessage);
   const shownPhase = useLayoutTimelinePreviewStore((state) => state.activeFrame?.phaseName ?? null);
   const fromPhase = useLayoutTimelinePreviewStore((state) => state.transition?.fromFrame.phaseName ?? null);
   const toPhase = useLayoutTimelinePreviewStore((state) => state.transition?.toFrame.phaseName ?? null);
-  const words = opening
-    ? message ?? "Opening the room's timeline…"
-    : mode === "unavailable"
-      ? `${message ?? "There is no frozen layout for this time."} Nothing is shown in its place.`
-      : mode === "schedule-gap"
-        ? "Nothing is scheduled in the room at this time. Nothing is shown in its place."
-        : mode === "transition" && fromPhase !== null && toPhase !== null
-          ? `Moving from ${fromPhase} to ${toPhase}. Nothing here changes your layout.`
-          : `Showing the frozen layout for ${shownPhase ?? "this phase"}. Nothing here changes your layout.`;
+  const words = mode === "inactive"
+    ? ""
+    : opening
+      ? message ?? "Opening the room's timeline…"
+      : mode === "unavailable"
+        ? `${message ?? "There is no frozen layout for this time."} Nothing is shown in its place.`
+        : mode === "schedule-gap"
+          ? "Nothing is scheduled in the room at this time. Nothing is shown in its place."
+          : mode === "transition" && fromPhase !== null && toPhase !== null
+            ? `Moving from ${fromPhase} to ${toPhase}. Nothing here changes your layout.`
+            : `Showing the frozen layout for ${shownPhase ?? "this phase"}. Nothing here changes your layout.`;
   return (
     <p
-      className={`layout-timeline-preview-caption${opening ? " is-opening" : ""}`}
+      className={`layout-timeline-preview-caption${mode === "inactive" ? " is-quiet" : ""}${opening ? " is-opening" : ""}`}
       data-testid="layout-timeline-preview-caption"
       role="status"
     >
@@ -170,7 +177,7 @@ export function PlannerCockpit({ mobile = false, hasLinkedEvent = false }: { rea
         <Editor3D compactDesktop={!mobile} />
         {timelinePreviewActive || (mobile && resolvePhase !== "degraded" && resolvePhase !== "unavailable" && !surveyedTrouble)
           ? null : <RoomResolveCaption />}
-        {timelinePreviewActive ? <LayoutTimelinePreviewCaption /> : null}
+        <LayoutTimelinePreviewCaption />
         {mobile || timelinePreviewActive ? null : <ToolPill />}
         {mobile || timelinePreviewActive ? null : <ChromeFoldControls unit="top" />}
         {mobile || timelinePreviewActive ? null : <CanvasLayerControls embedded />}

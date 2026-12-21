@@ -23,6 +23,7 @@ import {
 } from "lucide-react";
 import {
   type RoomLayoutTimelineFrame,
+  type RoomLayoutTimelineResponse,
   type RoomLayoutTimelineScope,
 } from "../../../api/room-layout-timeline.js";
 import { RoomLayoutTimelineLocalDateSchema } from "@omnitwin/types";
@@ -357,6 +358,9 @@ function timelineChords(chord: KeyChord): KeyChord[] {
   return [loose, { ...loose, mod: true }];
 }
 
+/** A phone's or tablet's way back, as the chrome's own fallback names it: its top bar's first control that can be used. */
+const PHONE_TOP_BAR_CONTROL = '[data-testid="mobile-planner-topbar"] button:not(:disabled)';
+
 /**
  * Where focus goes when the way out that held it has gone with the preview.
  * Decided from the chrome's own state, not from what is drawn: a bar folded
@@ -364,7 +368,8 @@ function timelineChords(chord: KeyChord): KeyChord[] {
  * now. The timeline's bar, where it stays in sight; on a screen whose tools
  * are hidden, the crest, the one mark left there; with the bottom bar folded,
  * its spine, which brings the bar back; with no timeline left to show, the
- * crest, or the left spine where the crest is folded away with its dock.
+ * crest, or the left spine where the crest is folded away with its dock, or,
+ * on a phone or tablet, which has neither, its top bar.
  */
 function focusAfterPreviewExit(doc: Document, dock: HTMLElement | null): void {
   const { cleared, folded } = useChromePresenceStore.getState();
@@ -375,10 +380,20 @@ function focusAfterPreviewExit(doc: Document, dock: HTMLElement | null): void {
   let target: HTMLElement | null;
   if (cleared) target = crest;
   else if (dock !== null) target = folded.bottom && bottomSpine !== null ? bottomSpine : dock;
-  else target = folded.left && leftSpine !== null ? leftSpine : crest;
+  else target = folded.left && leftSpine !== null ? leftSpine : crest ?? doc.querySelector<HTMLElement>(PHONE_TOP_BAR_CONTROL);
   if (target === null) return;
   if (target === crest) focusCrestQuietly(target);
   else target.focus({ preventScroll: true });
+}
+
+/** The phase a freeze has just been saved for, while the timeline is read again to show it. */
+interface FrozenReadBack {
+  /** The room, plan and range the freeze was saved in. */
+  readonly rangeKey: string;
+  readonly eventId: string;
+  readonly phaseId: string;
+  /** The read in hand when the freeze was saved; the read back is any other. */
+  readonly readBefore: RoomLayoutTimelineResponse | null;
 }
 
 /** What the stage beside the bar holds, so the bar never contradicts it. */
@@ -582,6 +597,23 @@ export function RoomLayoutTimelineDock({ initiallyCollapsed = false }: { readonl
   const previewRequestedRef = useRef(requestedInitialPhaseIdRef.current !== null);
   const previewContextKey = `${venueId ?? ""}:${spaceId ?? ""}:${configurationId ?? ""}`;
   const previewContextKeyRef = useRef(previewContextKey);
+  // A freeze just saved is read back into the timeline, and that read takes
+  // the range's phases away until it lands. The freeze action, its word and
+  // the keyboard's place on it stay for that phase meanwhile, through a read
+  // that fails as well, until a read lands or the room, plan or range
+  // changes. Cleared while rendering: the read that lands gives the phase its
+  // own action back in that same render, so the action stays as it was.
+  const freezeRangeKey = `${previewContextKey}~${scope}~${anchorDate}`;
+  const [frozenReadBack, setFrozenReadBack] = useState<FrozenReadBack | null>(null);
+  if (
+    frozenReadBack !== null
+    && (frozenReadBack.rangeKey !== freezeRangeKey
+      || (timelineResponseMatchesSelection && timelineData !== frozenReadBack.readBefore))
+  ) setFrozenReadBack(null);
+  // The bar's failure news that the stage has already said during a preview,
+  // so the bar, taking its voice back when the preview ends, does not say it
+  // again as an alert. Kept while the bar's news stays the same.
+  const [failureSaidOnStage, setFailureSaidOnStage] = useState<string | null>(null);
   // One auto-engagement per timeline picture. The init layout-effect below
   // re-runs whenever any of its callback deps change identity (every dock
   // render), so without this latch "Exit preview" was immediately undone:
@@ -1512,6 +1544,17 @@ export function RoomLayoutTimelineDock({ initiallyCollapsed = false }: { readonl
   // has its working motion on the stage alone.
   const stageSpeaks = previewActive;
   const stageSaysTheWait = previewActive && previewLoading;
+  // A failure arriving with no preview is an alert. One the stage has already
+  // said is, once the bar speaks again, only a status: an alert there, with
+  // focus moving to the timeline, would say it a second time.
+  const barNews = `${compact.tone}|${compact.title}|${compact.detail}`;
+  const failureNewsSaidOnStage = stageSpeaks && compact.tone === "error"
+    ? barNews
+    : failureSaidOnStage === barNews ? failureSaidOnStage : null;
+  if (failureNewsSaidOnStage !== failureSaidOnStage) setFailureSaidOnStage(failureNewsSaidOnStage);
+  const barRole = stageSpeaks
+    ? undefined
+    : compact.tone === "error" && failureNewsSaidOnStage !== barNews ? "alert" : "status";
   const barNamesActivePhase = canExpand && collapsed && !missingPhase;
   const playDisabled = availableIndices.length < 2;
   const previousDisabled = adjacentAvailableFrameIndex(availableIndices, activeIndex, -1) === null;
@@ -1530,6 +1573,12 @@ export function RoomLayoutTimelineDock({ initiallyCollapsed = false }: { readonl
     )
     ? activeFrame
     : undefined;
+  const frozenPhaseBeingRead = frozenReadBack !== null
+    && !timelineResponseMatchesSelection
+    && !previewActive
+    ? frozenReadBack
+    : undefined;
+  const freezeAction: Pick<RoomLayoutTimelineFrame, "eventId" | "phaseId"> | undefined = freezeActionFrame ?? frozenPhaseBeingRead;
 
   // Wave E: a timeline only communicates change. One scheduled phase has no
   // transition to scrub, so the presentation yields the space back. The
@@ -1568,7 +1617,7 @@ export function RoomLayoutTimelineDock({ initiallyCollapsed = false }: { readonl
         {effectiveCollapsed ? (
           <div
             className={`layout-compact-state is-${compact.tone}`}
-            role={stageSpeaks ? undefined : compact.tone === "error" ? "alert" : "status"}
+            role={barRole}
           >
             {compact.tone === "loading" && !stageSaysTheWait ? <ActivityIndicator size={18} /> : null}
             {compact.tone === "error" ? <CircleAlert size={14} aria-hidden="true" /> : null}
@@ -1616,15 +1665,18 @@ export function RoomLayoutTimelineDock({ initiallyCollapsed = false }: { readonl
           </div>
         ) : null}
 
-        {canExpand || previewActive || freezeActionFrame !== undefined ? (
+        {canExpand || previewActive || freezeAction !== undefined ? (
           <div className="layout-timeline__dock-actions">
-            {freezeActionFrame !== undefined && configurationId !== null ? (
+            {freezeAction !== undefined && configurationId !== null ? (
               <PhaseLayoutSnapshotAction
-                key={`${freezeActionFrame.phaseId}:${configurationId}`}
-                eventId={freezeActionFrame.eventId}
-                phaseId={freezeActionFrame.phaseId}
+                key={`${freezeAction.phaseId}:${configurationId}`}
+                eventId={freezeAction.eventId}
+                phaseId={freezeAction.phaseId}
                 configurationId={configurationId}
-                onFrozen={() => { timeline.refresh(); }}
+                onFrozen={() => {
+                  setFrozenReadBack({ rangeKey: freezeRangeKey, eventId: freezeAction.eventId, phaseId: freezeAction.phaseId, readBefore: timelineData });
+                  timeline.refresh();
+                }}
               />
             ) : null}
             {previewActive ? (

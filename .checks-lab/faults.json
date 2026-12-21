@@ -61,7 +61,7 @@
   },
   "opening-said-as-unavailable": {
     "file": "packages/web/src/components/editor/cockpit/PlannerCockpit.tsx",
-    "from": "const opening = useLayoutTimelinePreviewStore((state) => state.isLoading);",
+    "from": "const opening = useLayoutTimelinePreviewStore((state) => state.isLoading && state.mode !== \"inactive\");",
     "to": "const opening = false;"
   },
   "old-caption-words": {
@@ -191,8 +191,8 @@
   },
   "no-timeline-focus-past-a-folded-crest": {
     "file": "packages/web/src/components/editor/cockpit/RoomLayoutTimelineDock.tsx",
-    "from": "else target = folded.left && leftSpine !== null ? leftSpine : crest;",
-    "to": "else target = crest;"
+    "from": "else target = folded.left && leftSpine !== null ? leftSpine : crest ?? doc.querySelector<HTMLElement>(PHONE_TOP_BAR_CONTROL);",
+    "to": "else target = crest ?? doc.querySelector<HTMLElement>(PHONE_TOP_BAR_CONTROL);"
   },
   "crest-focus-said-aloud": {
     "file": "packages/web/src/components/editor/cockpit/RoomLayoutTimelineDock.tsx",
@@ -233,5 +233,95 @@
     "file": "packages/web/src/components/editor/cockpit/RoomLayoutTimelineDock.tsx",
     "from": "const stageSpeaks = previewActive;",
     "to": "const stageSpeaks = previewActive && previewLoading;"
+  },
+  "phone-exit-focus-to-nothing": {
+    "file": "packages/web/src/components/editor/cockpit/RoomLayoutTimelineDock.tsx",
+    "from": "leftSpine : crest ?? doc.querySelector<HTMLElement>(PHONE_TOP_BAR_CONTROL);",
+    "to": "leftSpine : crest;"
+  },
+  "phone-focus-to-a-switched-off-control": {
+    "file": "packages/web/src/components/editor/cockpit/RoomLayoutTimelineDock.tsx",
+    "from": "const PHONE_TOP_BAR_CONTROL = '[data-testid=\"mobile-planner-topbar\"] button:not(:disabled)';",
+    "to": "const PHONE_TOP_BAR_CONTROL = '[data-testid=\"mobile-planner-topbar\"] button';"
+  },
+  "caption-inserted-with-its-words": {
+    "file": "packages/web/src/components/editor/cockpit/PlannerCockpit.tsx",
+    "from": "        <LayoutTimelinePreviewCaption />\n",
+    "to": "        {timelinePreviewActive ? <LayoutTimelinePreviewCaption /> : null}\n"
+  },
+  "quiet-caption-says-a-phase": {
+    "file": "packages/web/src/components/editor/cockpit/PlannerCockpit.tsx",
+    "from": "  const words = mode === \"inactive\"\n    ? \"\"\n",
+    "to": "  const words = mode === \"inactive\"\n    ? \"Showing the frozen layout for this phase. Nothing here changes your layout.\"\n"
+  },
+  "quiet-caption-left-in-sight": {
+    "file": "packages/web/src/components/editor/cockpit/PlannerCockpit.tsx",
+    "from": "${mode === \"inactive\" ? \" is-quiet\" : \"\"}",
+    "to": ""
+  },
+  "quiet-caption-taken-from-the-tree": {
+    "file": "packages/web/src/components/editor/cockpit/PlannerCockpit.css",
+    "from": "  clip-path: inset(50%);\n  white-space: nowrap;\n}",
+    "to": "  display: none;\n  white-space: nowrap;\n}"
+  },
+  "said-failure-alerted-again": {
+    "file": "packages/web/src/components/editor/cockpit/RoomLayoutTimelineDock.tsx",
+    "from": "compact.tone === \"error\" && failureNewsSaidOnStage !== barNews ? \"alert\" : \"status\";",
+    "to": "compact.tone === \"error\" ? \"alert\" : \"status\";"
+  },
+  "new-failure-said-quietly": {
+    "file": "packages/web/src/components/editor/cockpit/RoomLayoutTimelineDock.tsx",
+    "from": ": failureSaidOnStage === barNews ? failureSaidOnStage : null;",
+    "to": ": failureSaidOnStage;"
+  },
+  "freeze-gone-while-read-back": {
+    "file": "packages/web/src/components/editor/cockpit/RoomLayoutTimelineDock.tsx",
+    "from": "= freezeActionFrame ?? frozenPhaseBeingRead;",
+    "to": "= freezeActionFrame;"
+  },
+  "freeze-hold-dropped-at-once": {
+    "file": "packages/web/src/components/editor/cockpit/RoomLayoutTimelineDock.tsx",
+    "from": "|| (timelineResponseMatchesSelection && timelineData !== frozenReadBack.readBefore))",
+    "to": "|| timelineResponseMatchesSelection)"
+  },
+  "freeze-hold-gone-on-a-failed-read": {
+    "file": "packages/web/src/components/editor/cockpit/RoomLayoutTimelineDock.tsx",
+    "from": "const frozenPhaseBeingRead = frozenReadBack !== null\n    && !timelineResponseMatchesSelection\n",
+    "to": "const frozenPhaseBeingRead = frozenReadBack !== null\n    && !timelineResponseMatchesSelection\n    && timeline.status !== \"error\"\n"
+  },
+  "freeze-switched-off-while-working": {
+    "file": "packages/web/src/components/editor/cockpit/PhaseLayoutSnapshotAction.tsx",
+    "from": "        disabled={previewActive}\n",
+    "to": "        disabled={previewActive || working}\n"
+  },
+  "freeze-switched-off-once-frozen": {
+    "file": "packages/web/src/components/editor/cockpit/PhaseLayoutSnapshotAction.tsx",
+    "from": "        disabled={previewActive}\n",
+    "to": "        disabled={previewActive || freeze.status === \"success\"}\n"
+  },
+  "freeze-refusal-in-the-route-words": {
+    "file": "packages/web/src/hooks/use-freeze-phase-layout-snapshot.ts",
+    "from": "  return REFUSED[error.code]\n",
+    "to": "  return error.message\n"
+  },
+  "refused-freeze-said-unconfirmed": {
+    "file": "packages/web/src/hooks/use-freeze-phase-layout-snapshot.ts",
+    "from": "error.status < 400 || error.status >= 500",
+    "to": "error.status < 500"
+  },
+  "unconfirmed-freeze-said-refused": {
+    "file": "packages/web/src/hooks/use-freeze-phase-layout-snapshot.ts",
+    "from": "error.status < 400 || error.status >= 500",
+    "to": "error.status < 400"
+  },
+  "failed-checks-said-generically": {
+    "file": "packages/web/src/hooks/use-freeze-phase-layout-snapshot.ts",
+    "from": "(error.status === 409 ? FAILED_CHECKS :",
+    "to": "(error.status === 4090 ? FAILED_CHECKS :"
+  },
+  "request-limit-said-generically": {
+    "file": "packages/web/src/hooks/use-freeze-phase-layout-snapshot.ts",
+    "from": "  RATE_LIMITED: ",
+    "to": "  RATE_LIMITED_ELSEWHERE: "
   }
 }

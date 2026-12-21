@@ -1,0 +1,3 @@
+src/components/editor/cockpit/__tests__/CockpitBottom.test.tsx
+src/components/editor/cockpit/__tests__/PhaseLayoutSnapshotAction.test.tsx
+src/hooks/__tests__/use-freeze-phase-layout-snapshot.test.tsx

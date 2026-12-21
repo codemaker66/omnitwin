@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { CANONICAL_LAYOUT_SNAPSHOT_V0_FIXTURE } from "@omnitwin/types";
@@ -274,6 +276,42 @@ describe("PlannerCockpit", () => {
 
   describe("the stage while a phase preview holds it", () => {
     const caption = (): HTMLElement => screen.getByTestId("layout-timeline-preview-caption");
+
+    // During a preview the caption is the stage's one voice (the timeline's
+    // bar stays quiet), and a region inserted already holding its words is
+    // often not said. So it is there, empty, before a preview's first words,
+    // such as those of a preview started from the timeline's bar.
+    it.each([false, true])("keeps the stage's voice in place, empty, before a preview's first words, and after (mobile=%s)", (mobile) => {
+      render(<PlannerCockpit mobile={mobile} />);
+      const voice = caption();
+      expect(voice.getAttribute("role")).toBe("status");
+      expect(voice.textContent).toBe("");
+      expect(voice.classList.contains("is-quiet")).toBe(true);
+
+      act(() => { useLayoutTimelinePreviewStore.getState().showPending("Opening the room's timeline…"); });
+      expect(caption()).toBe(voice);
+      expect(voice.textContent).toBe("Opening the room's timeline…");
+      expect(voice.classList.contains("is-quiet")).toBe(false);
+
+      act(() => { useLayoutTimelinePreviewStore.getState().settle(previewFrame("Dinner service"), []); });
+      expect(caption()).toBe(voice);
+      expect(voice.textContent).toBe("Showing the frozen layout for Dinner service. Nothing here changes your layout.");
+
+      act(() => { useLayoutTimelinePreviewStore.getState().clear(); });
+      expect(caption()).toBe(voice);
+      expect(voice.textContent).toBe("");
+      expect(voice.classList.contains("is-quiet")).toBe(true);
+    });
+
+    // Out of sight, never out of the accessibility tree: a voice that is not
+    // displayed, or is hidden, is no voice.
+    it("puts the quiet caption out of sight without taking it from the accessibility tree", () => {
+      const css = readFileSync(resolve(import.meta.dirname, "../PlannerCockpit.css"), "utf8").replace(/\r\n/gu, "\n");
+      const rule = /\.layout-timeline-preview-caption\.is-quiet \{([^}]*)\}/u.exec(css)?.[1] ?? "";
+      expect(rule).toContain("clip-path: inset(50%);");
+      expect(rule).toContain("width: 1px;");
+      expect(rule).not.toMatch(/display:\s*none|visibility:\s*hidden|aria-hidden|opacity:\s*0/u);
+    });
 
     it("says the room's timeline is opening, with the working motion, until the read ends", () => {
       useLayoutTimelinePreviewStore.getState().showPending("Opening the room's timeline…");

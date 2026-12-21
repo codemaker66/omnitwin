@@ -75,6 +75,44 @@
           "expect": "fail"
         },
         {
+          "name": "round4-cases-on-starting-code-dock",
+          "tests": "new-dock.txt",
+          "pkg": "web",
+          "old": {
+            "commit": "57df372c6d3ca923a905853a29d5b3dd1b5dd4f8",
+            "paths": [
+              "packages/web/src/components/editor/cockpit/RoomLayoutTimelineDock.tsx"
+            ]
+          },
+          "expect": "fail"
+        },
+        {
+          "name": "round4-cases-on-starting-code-stage",
+          "tests": "new-cockpit.txt",
+          "pkg": "web",
+          "old": {
+            "commit": "57df372c6d3ca923a905853a29d5b3dd1b5dd4f8",
+            "paths": [
+              "packages/web/src/components/editor/cockpit/PlannerCockpit.tsx",
+              "packages/web/src/components/editor/cockpit/PlannerCockpit.css"
+            ]
+          },
+          "expect": "fail"
+        },
+        {
+          "name": "round4-cases-on-starting-code-freeze",
+          "tests": "new-freeze.txt",
+          "pkg": "web",
+          "old": {
+            "commit": "57df372c6d3ca923a905853a29d5b3dd1b5dd4f8",
+            "paths": [
+              "packages/web/src/components/editor/cockpit/PhaseLayoutSnapshotAction.tsx",
+              "packages/web/src/hooks/use-freeze-phase-layout-snapshot.ts"
+            ]
+          },
+          "expect": "fail"
+        },
+        {
           "name": "new-cases",
           "tests": "new.txt",
           "pkg": "web"
@@ -82,7 +120,7 @@
         {
           "name": "lint",
           "dir": "packages/web",
-          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/lib/room-layout-timeline-ui.ts src/lib/__tests__/room-layout-timeline-ui.test.ts src/components/editor/cockpit/RoomLayoutTimelineDock.tsx src/components/editor/cockpit/__tests__/CockpitBottom.test.tsx src/components/editor/cockpit/PlannerCockpit.tsx src/components/editor/cockpit/__tests__/PlannerCockpit.test.tsx src/stores/layout-timeline-preview-store.ts"
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/lib/room-layout-timeline-ui.ts src/lib/__tests__/room-layout-timeline-ui.test.ts src/components/editor/cockpit/RoomLayoutTimelineDock.tsx src/components/editor/cockpit/__tests__/CockpitBottom.test.tsx src/components/editor/cockpit/PlannerCockpit.tsx src/components/editor/cockpit/__tests__/PlannerCockpit.test.tsx src/stores/layout-timeline-preview-store.ts src/components/editor/cockpit/PhaseLayoutSnapshotAction.tsx src/components/editor/cockpit/__tests__/PhaseLayoutSnapshotAction.test.tsx src/hooks/use-freeze-phase-layout-snapshot.ts src/hooks/__tests__/use-freeze-phase-layout-snapshot.test.tsx"
         }
       ],
       "faults": {
@@ -99,7 +137,12 @@
           "bar-names-another-phase-over-nothing",
           "freeze-gone-after-a-missing-phase",
           "sign-in-said-as-a-failure",
-          "timeline-words-on-the-stage"
+          "timeline-words-on-the-stage",
+          "phone-exit-focus-to-nothing",
+          "quiet-caption-left-in-sight",
+          "freeze-gone-while-read-back",
+          "freeze-switched-off-once-frozen",
+          "failed-checks-said-generically"
         ]
       }
     },
@@ -135,7 +178,12 @@
           "bar-names-the-one-phase-over-a-flip",
           "latch-kept-through-a-read",
           "crest-focus-said-aloud",
-          "bar-repeats-the-stage"
+          "bar-repeats-the-stage",
+          "phone-focus-to-a-switched-off-control",
+          "quiet-caption-taken-from-the-tree",
+          "freeze-hold-dropped-at-once",
+          "freeze-refusal-in-the-route-words",
+          "request-limit-said-generically"
         ]
       }
     },
@@ -167,7 +215,11 @@
           "two-voices-for-one-wait",
           "focus-left-on-nothing",
           "address-drop-chooses-nothing",
-          "timeline-words-on-the-card"
+          "timeline-words-on-the-card",
+          "caption-inserted-with-its-words",
+          "said-failure-alerted-again",
+          "freeze-hold-gone-on-a-failed-read",
+          "refused-freeze-said-unconfirmed"
         ]
       }
     },
@@ -194,7 +246,11 @@
           "folded-focus-to-a-hidden-bar",
           "no-timeline-focus-past-a-folded-crest",
           "timeline-words-while-scrubbing",
-          "unknown-state-said-as-failed-checks"
+          "unknown-state-said-as-failed-checks",
+          "quiet-caption-says-a-phase",
+          "new-failure-said-quietly",
+          "freeze-switched-off-while-working",
+          "unconfirmed-freeze-said-refused"
         ]
       }
     }
