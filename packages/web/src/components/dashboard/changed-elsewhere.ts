@@ -1,4 +1,4 @@
-import { venueCalendarDate, venueSince } from "./enquiries/enquiry-desk-format.js";
+import { venueCalendarDate, venueDate, venueSince } from "./enquiries/enquiry-desk-format.js";
 
 // ---------------------------------------------------------------------------
 // The desks' one way of saying that a colleague changed a record after it was
@@ -35,6 +35,59 @@ export function notSavedWords(record: ChangedRecord, iso: string, nowMs: number,
  *  record now shows what stands. */
 export function notChangedWords(record: ChangedRecord, iso: string, nowMs: number, zone?: string): string {
   return `${changedElsewhere(record, iso, nowMs, zone)}, so nothing was changed. It now stands as shown above.`;
+}
+
+/** A move of a deal (a step on, or closing it) refused because a colleague
+ *  changed its next step or its date since it was read: nothing was moved, and
+ *  the deal stands as shown above. Closing keeps the words that were typed. */
+export function notMovedWords(iso: string, nowMs: number, keptWords: boolean, zone?: string): string {
+  return `${notChangedWords("deal", iso, nowMs, zone)}${keptWords ? " Your words are still here." : ""}`;
+}
+
+/** Closing a deal that left its stage while the press was on its way: nothing
+ *  was moved, and the form stays. The deal is read again; if it can no longer
+ *  be closed so, closingPutAwayWords takes this sentence's place. */
+export const CLOSING_OVERTAKEN = "This deal moved on as you pressed, so nothing was changed. Your words are still here.";
+
+/** "a", "a and b", "a, b and c". */
+const LIST = new Intl.ListFormat("en-GB", { style: "long", type: "conjunction" });
+
+/** A deal being closed, found at a stage that closing is not open from: its
+ *  form has gone, so everything given in it is said, for the person to use. */
+export function closingPutAwayWords(stage: string, to: string, given: readonly string[]): string {
+  return `This deal is now ${stage}, so the move to ${to} was not made. You had given ${LIST.format(given)}.`;
+}
+
+/** A next step as it was typed: "\"Send the menus\" due 9 Oct 2026". */
+export function typedStepWords(step: { readonly nextAction?: string; readonly nextActionDueAt?: string | null }): string {
+  return [
+    step.nextAction === undefined || step.nextAction === "" ? null : `"${step.nextAction}"`,
+    step.nextActionDueAt === undefined ? null
+      : step.nextActionDueAt === null ? "with no due date" : `due ${venueDate(step.nextActionDueAt) ?? step.nextActionDueAt}`,
+  ].filter((part): part is string => part !== null).join(" ");
+}
+
+/** The person's own move puts the next step's editor away, since the stage
+ *  they moved it to brings its own step: words typed there and not saved are
+ *  said, so they can be written again. */
+export function stepPutAwayWords(typed: string): string {
+  return `The next step ${typed} was not saved. The deal took its new stage's own step.`;
+}
+
+/** Drafting a proposal makes the draft before it moves the deal; the move
+ *  refused for a colleague's change to the next step or its date leaves the
+ *  draft made and the deal where it was. */
+export function draftNotMovedWords(iso: string, nowMs: number, zone?: string): string {
+  return `${changedElsewhere("deal", iso, nowMs, zone)}, so it was not moved to Proposal drafting. It now stands as shown above. The proposal draft is made.`;
+}
+
+/** A move refused for a colleague's change after the person had gone to
+ *  another deal: said in a notice that stays, naming the deal and the move,
+ *  and the reason that was typed to close it, or that the draft is made. */
+export function refusedMoveAwayWords(title: string, move: { readonly to: string; readonly reason: string | null; readonly drafted: boolean }): string {
+  if (move.drafted) return `${title}: the proposal draft is made, but the move to ${move.to} was not. The deal was changed elsewhere; open it to see what was saved.`;
+  const reason = move.reason === null ? "" : `, with the reason "${move.reason}",`;
+  return `${title}: the move to ${move.to}${reason} was not made. It was changed elsewhere; open the deal to see what was saved.`;
 }
 
 /** Under a field the person changed, what a colleague saved there. */

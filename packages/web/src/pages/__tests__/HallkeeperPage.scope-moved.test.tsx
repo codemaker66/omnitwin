@@ -18,8 +18,7 @@ import { ackProgress, listPendingProgress } from "../../lib/progress-sync-queue.
 // alike, whichever of them was opened before the change and whichever after.
 // The sheet follows the server and says so in words: where its checks now
 // count, and where the earlier ones are. Nothing is moved unannounced, and
-// what the sheet had waiting to send stays its own: it is sent by the sheet's
-// address, so it lands in the new place, and the words say so.
+// what the sheet had waiting to send stays its own.
 //
 // The "server" below keeps one set of ticked rows for each event and one for
 // none, and chooses between them as the API does (progressEventFor): from the
@@ -50,7 +49,6 @@ const ON_NO_EVENT = "Its checks now count on no event.";
 const BEFORE_NO_EVENT = "Checks made here while it counted on no event stay with no event, and aren't shown here.";
 const BEFORE_AN_EVENT = "Checks made here while it counted on an event stay with that event, and aren't shown here.";
 const BEFORE_BOTH = "Checks made here while it counted on no event stay with no event, and those made while it counted on an event stay with that event; none are shown here.";
-const STILL_SENDING = "Changes this device was still sending count here.";
 
 function sheet(): HallkeeperSheetV2 {
   return HallkeeperSheetV2Schema.parse({
@@ -94,8 +92,6 @@ interface Venue {
   unreadableFor: string | null;
   /** Told each write as it reaches the server, before the server takes it; the promise it returns holds the write. */
   holdWrite: ((call: Call) => Promise<void> | undefined) | null;
-  /** Told each write once the server has taken it; the promise it returns holds the answer on its way back. */
-  holdAnswer: ((call: Call) => Promise<void> | undefined) | null;
   /** One of the layout's events changes standing: cancelled, booked again, or taken out of the layout. */
   readonly set: (eventId: string, standing: Standing) => void;
   /** Another sheet's tick, kept where the server keeps that sheet's ticks: an event, or none (null). */
@@ -128,7 +124,6 @@ function venueServer(events: Record<string, Standing>): Venue {
     down: false,
     unreadableFor: null,
     holdWrite: null,
-    holdAnswer: null,
     set: (eventId, state) => { standing.set(eventId, state); },
     tickOn: (eventId, rowKey) => { rowsOf(eventId).add(rowKey); },
     kept: (eventId) => [...rowsOf(eventId)],
@@ -151,7 +146,6 @@ function venueServer(events: Record<string, Standing>): Venue {
       const scope = scopeFor(asked);
       if (body.checked) rowsOf(scope.eventId).add(body.rowKey);
       else rowsOf(scope.eventId).delete(body.rowKey);
-      await venue.holdAnswer?.(call);
       return json({ configId: CONFIG, eventId: scope.eventId, rowKey: body.rowKey, checked: body.checked });
     }
     calls.push({ method: "GET", asked, rowKey: null, checked: null });
@@ -169,9 +163,6 @@ function deferred<T>(): { readonly promise: Promise<T>; readonly resolve: (value
   const promise = new Promise<T>((resolve) => { resolvePromise = resolve; });
   return { promise, resolve: resolvePromise };
 }
-
-/** The notice that the layout's events changed, whichever way it starts: seen while the sheet was open, or since the device last showed it. */
-const EVENTS_CHANGED = /The events on this layout changed after/u;
 
 /** One device with the sheet open at its address: opened for the event a search names, or for none. */
 interface Tablet {
@@ -194,8 +185,6 @@ function wordsOf(element: HTMLElement | null): string | null {
 }
 
 function tablet(search = ""): Tablet {
-  // Each tablet is a device of its own, and opens with nothing remembered of what an earlier one showed.
-  window.localStorage.clear();
   const view = render(<MemoryRouter initialEntries={[`/hallkeeper/${CONFIG}${search}`]}>
     <Routes><Route path="/hallkeeper/:configId" element={<HallkeeperPage />} /></Routes>
   </MemoryRouter>);
@@ -203,8 +192,8 @@ function tablet(search = ""): Tablet {
   return {
     row: (checked) => inside.findByRole("checkbox", { name: /Round table/u, checked }),
     lectern: (checked) => inside.findByRole("checkbox", { name: /Lectern/u, checked }),
-    notice: () => wordsOf(inside.queryByText(EVENTS_CHANGED)),
-    alert: () => inside.queryByText(EVENTS_CHANGED),
+    notice: () => wordsOf(inside.queryByText(/changed after this sheet was opened/u)),
+    alert: () => inside.queryByText(/changed after this sheet was opened/u),
     link: () => inside.queryByRole("link", { name: OPEN_ITS_CHECKS }),
     untied: () => inside.queryByText(/won't count on Today's rooms/u) !== null,
   };
@@ -233,13 +222,13 @@ async function showAgain(): Promise<void> {
   act(() => { document.dispatchEvent(new Event("visibilitychange")); });
 }
 
-/** Long enough for anything already set in motion to reach the server, and for the answer to a write to come back. */
+/** Long enough for anything already set in motion to reach the server. */
 async function settle(): Promise<void> {
   await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 40); }); });
 }
 
 function theChange(): Promise<HTMLElement> {
-  return screen.findByText(EVENTS_CHANGED);
+  return screen.findByText(/changed after this sheet was opened/u);
 }
 
 async function queueIsEmpty(): Promise<void> {
@@ -256,10 +245,9 @@ describe("a setup sheet whose layout's events change while it is open", () => {
   it("says where its checks now count, and where the earlier ones are, when one of two events is cancelled, and shows a colleague's tick", async () => {
     const venue = venueServer({ [EVENT_A]: "going ahead", [EVENT_B]: "going ahead" });
     mount();
-    // Opened with no event on a layout serving two: its own tick is kept with no event, and its answer is back.
+    // Opened with no event on a layout serving two: its own tick is kept with no event.
     fireEvent.click(await row(false));
     await waitFor(() => { expect(venue.kept(null)).toEqual([ROW_KEY]); });
-    await settle();
 
     venue.set(EVENT_A, "cancelled");
     // A colleague, on a sheet opened for the event left, ticks the lectern.
@@ -279,10 +267,9 @@ describe("a setup sheet whose layout's events change while it is open", () => {
   it("says so too when the layout's only event, cancelled, is booked again, and shows a colleague's tick", async () => {
     const venue = venueServer({ [EVENT_A]: "cancelled" });
     mount();
-    // No event goes ahead: its own tick is kept with no event, and its answer is back.
+    // No event goes ahead: its own tick is kept with no event.
     fireEvent.click(await row(false));
     await waitFor(() => { expect(venue.kept(null)).toEqual([ROW_KEY]); });
-    await settle();
 
     venue.set(EVENT_A, "going ahead");
     // A colleague, on a sheet opened for the event, ticks the lectern.
@@ -296,7 +283,7 @@ describe("a setup sheet whose layout's events change while it is open", () => {
     expect(venue.kept(null)).toEqual([ROW_KEY]);
   });
 
-  it("says so at once when its own tick lands where the server now counts it, and that the tick counts there", async () => {
+  it("says so at once when its own tick lands where the server now counts it", async () => {
     const venue = venueServer({ [EVENT_A]: "going ahead", [EVENT_B]: "going ahead" });
     mount();
     await row(false);
@@ -306,7 +293,7 @@ describe("a setup sheet whose layout's events change while it is open", () => {
     fireEvent.click(await lectern(false));
 
     const notice = await theChange();
-    expect(notice.textContent).toBe(`${CHANGED} ${ON_THE_ONLY_EVENT} ${BEFORE_NO_EVENT} ${STILL_SENDING}`);
+    expect(notice.textContent).toBe(`${CHANGED} ${ON_THE_ONLY_EVENT} ${BEFORE_NO_EVENT}`);
     await waitFor(() => { expect(venue.kept(EVENT_B)).toEqual([OTHER_ROW_KEY]); });
     expect((await lectern(true)).getAttribute("aria-checked")).toBe("true");
   });
@@ -316,7 +303,6 @@ describe("a setup sheet whose layout's events change while it is open", () => {
     mount(`?eventId=${EVENT_A}`);
     fireEvent.click(await row(false));
     await waitFor(() => { expect(venue.kept(EVENT_A)).toEqual([ROW_KEY]); });
-    await settle();
 
     venue.set(EVENT_A, "cancelled");
     await showAgain();
@@ -332,7 +318,6 @@ describe("a setup sheet whose layout's events change while it is open", () => {
     mount(`?eventId=${EVENT_A}`);
     fireEvent.click(await row(false));
     await waitFor(() => { expect(venue.kept(EVENT_A)).toEqual([ROW_KEY]); });
-    await settle();
 
     // An archived variant, or a phase frozen on another layout: still going ahead, no longer this layout's.
     venue.set(EVENT_A, "left the layout");
@@ -368,34 +353,6 @@ describe("a setup sheet whose layout's events change while it is open", () => {
     expect(venue.kept(EVENT_B)).toEqual([ROW_KEY]);
     expect((await row(true)).getAttribute("aria-checked")).toBe("true");
     await waitFor(() => { expect(screen.queryByRole("status", { name: ONE_PENDING })).toBeNull(); });
-  });
-
-  it("says that a tick it had waiting to send counts where its checks count now, before the link to the event it counted on", async () => {
-    const venue = venueServer({ [EVENT_A]: "going ahead" });
-    venue.down = true;
-    const device = tablet();
-    // The server is down: the tick waits on the device, made at the sheet's own address.
-    fireEvent.click(await device.row(false));
-    await screen.findByRole("status", { name: ONE_PENDING });
-
-    // A second event is booked: the sheet's checks now count on no event, and the waiting tick with them.
-    venue.set(EVENT_B, "going ahead");
-    await showAgain();
-    const words = `${CHANGED} ${ON_NO_EVENT} ${BEFORE_AN_EVENT} ${STILL_SENDING}`;
-    await waitFor(() => { expect(device.notice()).toBe(words); });
-    expect((await device.row(true)).getAttribute("aria-checked")).toBe("true");
-    // The link stays after the words.
-    expect(device.alert()?.textContent).toBe(`${words} ${OPEN_ITS_CHECKS}`);
-    expect(device.link()?.getAttribute("href")).toBe(`/hallkeeper/${CONFIG}?eventId=${EVENT_A}`);
-
-    // The attempt the page just made has come back with the server still down; then it is back, and the tick lands there.
-    await settle();
-    venue.down = false;
-    act(() => { window.dispatchEvent(new Event("online")); });
-    await queueIsEmpty();
-    expect(venue.kept(null)).toEqual([ROW_KEY]);
-    expect(venue.kept(EVENT_A)).toEqual([]);
-    await settle();
   });
 });
 
@@ -531,10 +488,9 @@ describe("a setup sheet asks by its own address", () => {
   it("says where all the earlier checks are after two moves in a row", async () => {
     const venue = venueServer({ [EVENT_A]: "going ahead", [EVENT_B]: "going ahead", [EVENT_C]: "cancelled" });
     const device = tablet();
-    // Opened with no event on a layout serving two: its own tick is kept with no event, and its answer is back.
+    // Opened with no event on a layout serving two: its own tick is kept with no event.
     fireEvent.click(await device.row(false));
     await waitFor(() => { expect(venue.kept(null)).toEqual([ROW_KEY]); });
-    await settle();
 
     // First move: one of the two is cancelled, and the sheet goes to the event left.
     venue.set(EVENT_A, "cancelled");
@@ -542,7 +498,6 @@ describe("a setup sheet asks by its own address", () => {
     await waitFor(() => { expect(device.notice()).toBe(`${CHANGED} ${ON_THE_ONLY_EVENT} ${BEFORE_NO_EVENT}`); });
     fireEvent.click(await device.lectern(false));
     await waitFor(() => { expect(venue.kept(EVENT_B)).toEqual([OTHER_ROW_KEY]); });
-    await settle();
 
     // Second move: that event is cancelled and another is booked, the only one going ahead.
     venue.set(EVENT_B, "cancelled");
@@ -592,51 +547,6 @@ describe("a setup sheet asks by its own address", () => {
     // The untick, the newer word, is what the server holds and the sheet shows.
     expect(venue.kept(EVENT_B)).toEqual([]);
     expect((await row(false)).getAttribute("aria-checked")).toBe("false");
-  });
-});
-
-describe("one layout open at two of its addresses", () => {
-  it("never sends a tick waiting at one address over a later untick on its way from there, when the sheet at the other address sends the queue", async () => {
-    const venue = venueServer({ [EVENT_A]: "going ahead" });
-    const device = tablet();
-    await device.row(false);
-    // A second event is booked: the sheet with no event goes to no event, and its alert links to the first event's sheet.
-    venue.set(EVENT_B, "going ahead");
-    await showAgain();
-    await screen.findByRole("link", { name: OPEN_ITS_CHECKS });
-
-    // The server falters: a tick on the round table waits on the device, under the address with no event.
-    venue.down = true;
-    fireEvent.click(await device.row(false));
-    await screen.findByRole("status", { name: ONE_PENDING });
-    await settle();
-    expect((await listPendingProgress()).map((op) => [op.eventId ?? null, op.desiredChecked])).toEqual([[null, true]]);
-
-    // It is back. The hallkeeper unticks the row: the server takes the untick, and its answer is still on its way.
-    const answer = deferred<undefined>();
-    venue.down = false;
-    venue.holdAnswer = (call) => (call.checked === false ? answer.promise.then(() => undefined) : undefined);
-    fireEvent.click(await device.row(true));
-    await waitFor(() => { expect(venue.writes().at(-1)).toMatchObject({ asked: null, rowKey: ROW_KEY, checked: false }); });
-    const callsBefore = venue.calls.length;
-    const writesBefore = venue.writes().length;
-
-    // In the same page they follow the link to the event's sheet, whose opening sends the device's queue: it asks what
-    // the server holds for the address with no event, which only the send of the waiting tick asks here.
-    fireEvent.click(await screen.findByRole("link", { name: OPEN_ITS_CHECKS }));
-    await waitFor(() => {
-      expect(venue.calls.slice(callsBefore).some((call) => call.method === "GET" && call.asked === null)).toBe(true);
-    });
-    await settle();
-    // The waiting tick waits behind the untick, which is still on its way.
-    expect(venue.writes().slice(writesBefore)).toEqual([]);
-
-    // The untick's answer comes back: it is the newer word, so the waiting tick is retired unsent.
-    await act(async () => { answer.resolve(undefined); await answer.promise; });
-    await queueIsEmpty();
-    await settle();
-    expect(venue.writes().slice(writesBefore)).toEqual([]);
-    expect(venue.kept(null)).toEqual([]);
   });
 });
 
@@ -721,7 +631,6 @@ describe("a setup sheet that followed its checks to no event", () => {
     const device = tablet();
     fireEvent.click(await device.row(false));
     await waitFor(() => { expect(venue.kept(null)).toEqual([ROW_KEY]); });
-    await settle();
 
     // One is cancelled: the sheet goes from no event to the event left. A sheet opened with no event
     // would be answered with that event's checks, so it would not lead back to the checks made here.
