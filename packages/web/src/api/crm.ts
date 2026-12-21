@@ -284,39 +284,6 @@ export async function updateOpportunity(id: string, input: Partial<CreateOpportu
   return api.patch(`/opportunities/${id}`, input, OpportunitySchema);
 }
 
-/** An API from before a move could say what it saw answers one that does with
- *  a 400 naming `seen`: it took a change to say that only of the fields the
- *  change names, and a move names neither the step nor its date it replaces.
- *  Only that answer: any other 400 is a refusal like any other. */
-function refusedWhatAMoveSaw(caught: unknown): boolean {
-  if (!(caught instanceof ApiError) || caught.status !== 400 || caught.code !== "VALIDATION_ERROR") return false;
-  const issues: unknown = caught.details;
-  return Array.isArray(issues) && issues.some((issue: unknown) => typeof issue === "object" && issue !== null
-    && "code" in issue && issue.code === "custom"
-    && "path" in issue && Array.isArray(issue.path) && issue.path.includes("seen"));
-}
-
-/**
- * Moves a deal to another stage, saying what the person saw of the step and
- * its date (`input.seen`), which a move replaces. The web and the API go live
- * minutes apart, in either order: an API from before refuses a move that says
- * so, and the move is sent once more without it, as it used to be judged.
- * `update` is the call that sends it.
- */
-export async function moveOpportunityAsSeen(
-  id: string,
-  input: Parameters<typeof updateOpportunity>[1],
-  update: typeof updateOpportunity = updateOpportunity,
-): Promise<Opportunity> {
-  try {
-    return await update(id, input);
-  } catch (caught) {
-    if (input.seen === undefined || !refusedWhatAMoveSaw(caught)) throw caught;
-    const { seen: _unknownToTheOlderApi, ...asBefore } = input;
-    return update(id, asBefore);
-  }
-}
-
 /** A change refused because someone else changed one of its fields after the
  *  deal was read here: which fields, and the deal as it stands. */
 export interface DealChangedSinceSeen {
