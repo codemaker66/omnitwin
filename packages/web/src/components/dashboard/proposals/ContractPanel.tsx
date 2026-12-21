@@ -60,6 +60,14 @@ export function ContractPanel({ proposal, readOnly = false, readKey = 0, onDue }
     );
   }, [proposal.id, reads]);
   useEffect(() => { read(); }, [read, readKey]);
+  // A version just prepared shows at once, from the answer that made it, so
+  // no form stays open to type into while the contract is read again.
+  const changed = useCallback((made: StaffContractVersion): void => {
+    setLoad((current) => current.kind === "ready"
+      ? { ...current, view: { ...current.view, versions: [made, ...current.view.versions.filter((version) => version.id !== made.id)] } }
+      : current);
+    read();
+  }, [read]);
   useEffect(() => {
     if (load.kind !== "ready" || onDue === undefined) return;
     // Only the latest version can be signed; an earlier one left unsigned is never owed.
@@ -77,7 +85,7 @@ export function ContractPanel({ proposal, readOnly = false, readKey = 0, onDue }
           <div className="enq-actions"><button type="button" className="enq-quiet" onClick={() => { setLoad({ kind: "loading" }); read(); }}>Try again</button></div>
         </>
       )}
-      {load.kind === "ready" && <ContractBody proposal={proposal} view={load.view} readOnly={readOnly} onChanged={read} />}
+      {load.kind === "ready" && <ContractBody proposal={proposal} view={load.view} readOnly={readOnly} onChanged={changed} />}
     </section>
   );
 }
@@ -86,7 +94,7 @@ function ContractBody({ proposal, view, readOnly, onChanged }: {
   readonly proposal: DeskProposal;
   readonly view: StaffContractView;
   readonly readOnly: boolean;
-  readonly onChanged: () => void;
+  readonly onChanged: (made: StaffContractVersion) => void;
 }): ReactElement {
   const [editing, setEditing] = useState(false);
   const latest = view.versions[0] ?? null;
@@ -117,7 +125,7 @@ function ContractBody({ proposal, view, readOnly, onChanged }: {
         <p className="enq-next__hint" data-testid="contract-blocked">{blocked}</p>
       ) : latest === null || editing ? (
         <PrepareContract proposal={proposal} acceptedVersion={acceptedVersion} latest={latest}
-          onDone={() => { setEditing(false); onChanged(); }} onCancel={latest === null ? null : () => { setEditing(false); }} />
+          onDone={(made) => { setEditing(false); onChanged(made); }} onCancel={latest === null ? null : () => { setEditing(false); }} />
       ) : (
         <div className="enq-actions">
           <button type="button" className="enq-quiet" onClick={() => { setEditing(true); }} data-testid="contract-change">Change the terms…</button>
@@ -158,7 +166,7 @@ function PrepareContract({ proposal, acceptedVersion, latest, onDone, onCancel }
   readonly proposal: DeskProposal;
   readonly acceptedVersion: number;
   readonly latest: StaffContractVersion | null;
-  readonly onDone: () => void;
+  readonly onDone: (made: StaffContractVersion) => void;
   readonly onCancel: (() => void) | null;
 }): ReactElement {
   const termsId = useId();
@@ -173,7 +181,7 @@ function PrepareContract({ proposal, acceptedVersion, latest, onDone, onCancel }
     setWorking(true);
     setFailure(null);
     prepareProposalContract(proposal.id, { terms: terms.trim(), version: acceptedVersion }).then(
-      () => { setWorking(false); onDone(); },
+      (made) => { setWorking(false); onDone(made); },
       (error: unknown) => {
         setWorking(false);
         setFailure(error instanceof ApiError && error.status !== 500 && error.message !== "" ? error.message : "The contract did not save. Please try again.");

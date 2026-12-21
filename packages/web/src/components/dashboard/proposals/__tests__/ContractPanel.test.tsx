@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { CONTRACT_CONSENT_STATEMENT, type StaffContractVersion, type StaffContractView } from "@omnitwin/types";
 import { DeskProposalSchema, type DeskProposal } from "../../../../api/proposals.js";
 import { ContractPanel } from "../ContractPanel.js";
+import { forgetProposalMemory } from "../proposal-memory.js";
 
 const { mockGet, mockPrepare } = vi.hoisted(() => ({ mockGet: vi.fn(), mockPrepare: vi.fn() }));
 vi.mock("../../../../api/contracts.js", () => ({ getProposalContract: mockGet, prepareProposalContract: mockPrepare }));
@@ -38,7 +39,8 @@ const SIGNED: StaffContractVersion = {
 };
 const view = (versions: StaffContractVersion[], extra: Partial<StaffContractView> = {}): StaffContractView => ({ acceptedVersion: 1, clientEmail: "ada@example.test", versions, ...extra });
 
-beforeEach(() => { mockGet.mockReset(); mockPrepare.mockReset(); });
+// Terms being written live for the page; each test is a fresh page.
+beforeEach(() => { mockGet.mockReset(); mockPrepare.mockReset(); forgetProposalMemory(); });
 afterEach(() => { cleanup(); });
 
 describe("the contract on the desk", () => {
@@ -86,6 +88,18 @@ describe("the contract on the desk", () => {
     await waitFor(() => { expect(terms.disabled).toBe(false); });
     expect(terms.value).toBe("1. Deposit 30%.");
     expect(screen.getByRole("alert").textContent).toBe("The contract did not save. Please try again.");
+  });
+
+  it("shows the first version as soon as it is prepared, leaving no form open to type into", async () => {
+    // The contract's own read afterwards is slow to answer.
+    mockGet.mockResolvedValueOnce(view([])).mockReturnValue(new Promise(() => undefined));
+    mockPrepare.mockResolvedValue(VERSION);
+    render(<ContractPanel proposal={PROPOSAL} />);
+    fireEvent.change(await screen.findByTestId("contract-terms"), { target: { value: "1. Deposit 25%." } });
+    fireEvent.click(screen.getByTestId("contract-save"));
+    expect((await screen.findByTestId("contract-version")).textContent).toContain("Version 1, prepared");
+    expect(screen.queryByTestId("contract-terms")).toBeNull();
+    expect(screen.getByTestId("contract-change")).toBeTruthy();
   });
 
   it("asks for the client's email first, when there is none", async () => {
