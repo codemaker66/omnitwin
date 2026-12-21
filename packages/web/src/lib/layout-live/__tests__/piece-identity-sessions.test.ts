@@ -1,6 +1,6 @@
 import { appendFileSync, mkdirSync, readFileSync } from "node:fs";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import type { BatchObjectInput, PlacedObject } from "../../../api/configurations.js";
+import type { PlacedObject } from "../../../api/configurations.js";
 import type { EditorObject } from "../../../stores/editor-store.js";
 import { signedInPlannerDraftKey } from "../../anonymous-planner-draft.js";
 import {
@@ -34,8 +34,7 @@ import {
 // answered, carried and has not stored: their page cannot tell that save will
 // not store it. Until that save is refused: their page can tell then, and the
 // step back is no act again, unless another save of theirs that carried the act
-// may still store it, or the step put the table back from absence (a put-back is the
-// person's act, and their planner keeps it). An act already stored explains no later save. A table changed
+// may still store it. An act already stored explains no later save. A table changed
 // by a save no act of its person's explains is wrong, whoever agrees with the
 // ending.
 //
@@ -88,8 +87,7 @@ import {
 // its own). And, on one page, a removal sent, the table put back with a step and worked
 // on, the page reloaded over it, the version kept, and a step pressed while a save is
 // out that changes the kept table. The counts say how many sessions meet each and how many of those end losing
-// the table or work (told, never judged), and how many of the others got as far as half of an order's steps, or all
-// but its last, so that none can be told from a near miss. The first sessions with a removal given
+// the table or work (told, never judged). The first sessions with a removal given
 // up to a change since are told whole, and the tag says what the change was.
 //
 // The wide family (LAB_WIDE_SESSIONS, none unless asked for) plays the same two
@@ -414,19 +412,6 @@ function meets(story: readonly Moment[], steps: readonly OrderStep[]): readonly 
   return met.length >= steps.length ? met : null;
 }
 
-/** How many steps of an order the story gets through, in order, at best (a step's break sends it back to the start): all of them where `meets` finds it. */
-function reaches(story: readonly Moment[], steps: readonly OrderStep[]): number {
-  const met: Moment[] = [];
-  let furthest = 0;
-  for (const moment of story) {
-    if (met.length >= steps.length) break;
-    if (steps[met.length]?.breaks?.(moment, met) === true) met.splice(0);
-    if (steps[met.length]?.is(moment, met) === true) met.push(moment);
-    furthest = Math.max(furthest, met.length);
-  }
-  return furthest;
-}
-
 /** What the first seven moments of two orders share: a put-back taken away again, read after the colleague's was stored. */
 function colleaguePutBackSteps(who: number, table: string, other: number): readonly OrderStep[] {
   return [
@@ -533,17 +518,6 @@ function marksOf(rows: readonly PlacedObject[]): Map<string, string | null> {
   return new Map(rows.map((row): [string, string | null] => [nameOf(row.positionY), markOf(row)]));
 }
 
-/** For each order, how many of these sessions got at least half its steps, and how many got all but its last (a count of none is then told from a near miss). */
-function reachedSummary(reached: readonly Readonly<Record<string, number>>[]): Record<string, { readonly halfway: number; readonly allButTheLast: number }> {
-  return Object.fromEntries(ORDERS.map((order): [string, { readonly halfway: number; readonly allButTheLast: number }] => {
-    const steps = order.steps(0, "t1", 1).length;
-    return [order.name, {
-      halfway: reached.filter((one) => (one[order.name] ?? 0) * 2 >= steps).length,
-      allButTheLast: reached.filter((one) => (one[order.name] ?? 0) >= steps - 1).length,
-    }];
-  }));
-}
-
 /** A row as a page of the previous release saves it: the mark of a put-back is not among its details. */
 function unmarked(row: PlacedObject): PlacedObject {
   if (row.metadata === null) return row;
@@ -613,7 +587,7 @@ class ActsJudge {
   /** Each person's saves that were never answered, so that they may have been stored: their revision, the tables they sent, and what they carried. */
   readonly #unanswered: { readonly revision: number; readonly tables: ReadonlySet<string>; readonly carried: Carried }[][];
   /** Attempts among those whose answer never came that cannot have been stored: another writer stored the next revision. */
-  readonly #cannotLand = new WeakSet();
+  readonly #cannotLand = new WeakSet<object>();
   /** Each save not answered yet, while it is out: whose, the revision it was sent on, and what it carried. */
   readonly #out = new Set<{ readonly person: number; readonly revision: number; readonly carried: Carried }>();
   /** Each person and revision a save of that person's was stored on, as "person|revision": no other save of theirs on it was. */
@@ -632,12 +606,6 @@ class ActsJudge {
   readonly #people: readonly { readonly userId: string; readonly name: string }[];
   readonly #say: (line: string) => void;
   readonly #unsent: Map<string, Unsent>[];
-  /**
-   * Each person's tables whose step back was taken for no act once a refusal said no save of theirs on that revision
-   * could have stored the act it went over, until they act on the table again: told apart in the line of a save that then
-   * changes it.
-   */
-  readonly #withdrawn: Set<string>[];
   readonly #keepsAllAt: number[];
   /** The revision each person's kept version was made from. */
   readonly #keepsFrom: number[];
@@ -674,7 +642,6 @@ class ActsJudge {
     this.#people = people;
     this.#say = say;
     this.#unsent = people.map(() => new Map<string, Unsent>());
-    this.#withdrawn = people.map(() => new Set<string>());
     this.#keepsAllAt = people.map(() => -1);
     this.#keepsFrom = people.map(() => -1);
     this.#broughtBack = people.map(() => new Map<string, BroughtBack>());
@@ -857,7 +824,12 @@ class ActsJudge {
    * person's page came to read (`held`, as the planner records them) among them: how the session ends is told elsewhere.
    */
   orders(held: readonly (readonly { readonly atMs: number; readonly revision: number }[])[]): string[] {
-    const { story, tables } = this.#told(held);
+    const marksAt = new Map(this.#story.flatMap((moment): [number, ReadonlyMap<string, string | null>][] => (moment.kind === "stored" ? [[moment.revision, moment.marks]] : [])));
+    const reads = held.flatMap((own, person) => own.map((read): Moment => ({
+      kind: "read", person, at: read.atMs, revision: read.revision, marks: marksAt.get(read.revision) ?? new Map(),
+    })));
+    const story = [...this.#story, ...reads].sort((a, b) => a.at - b.at);
+    const tables = new Set([...this.#everStored, ...this.#stored.keys(), ...story.flatMap((moment) => ("table" in moment ? [moment.table] : []))]);
     const found: string[] = [];
     for (const order of ORDERS) {
       for (const [who, person] of this.#people.entries()) {
@@ -868,27 +840,6 @@ class ActsJudge {
       }
     }
     return found;
-  }
-
-  /**
-   * How far each order's moments got in this session, at best, for either person and any table: the number of its steps
-   * met in order, all of them where the order was met. A count of none is then told from one that came close.
-   */
-  ordersReached(held: readonly (readonly { readonly atMs: number; readonly revision: number }[])[]): Record<string, number> {
-    const { story, tables } = this.#told(held);
-    return Object.fromEntries(ORDERS.map((order) => [order.name, Math.max(0, ...this.#people.flatMap((_, who) => [...tables]
-      .map((table) => reaches(story, order.steps(who, table, 1 - who)))))]));
-  }
-
-  /** The story with the copies each page came to read among its moments, in order, and every table it names. */
-  #told(held: readonly (readonly { readonly atMs: number; readonly revision: number }[])[]): { readonly story: readonly Moment[]; readonly tables: ReadonlySet<string> } {
-    const marksAt = new Map(this.#story.flatMap((moment): [number, ReadonlyMap<string, string | null>][] => (moment.kind === "stored" ? [[moment.revision, moment.marks]] : [])));
-    const reads = held.flatMap((own, person) => own.map((read): Moment => ({
-      kind: "read", person, at: read.atMs, revision: read.revision, marks: marksAt.get(read.revision) ?? new Map(),
-    })));
-    const story = [...this.#story, ...reads].sort((a, b) => a.at - b.at);
-    const tables = new Set([...this.#everStored, ...this.#stored.keys(), ...story.flatMap((moment) => ("table" in moment ? [moment.table] : []))]);
-    return { story, tables };
   }
 
   /** Whether this person's last act on the table put it back, and left it so: nothing else of theirs was done to it since. */
@@ -1031,7 +982,6 @@ class ActsJudge {
    */
   #note(person: number, name: string, before: Seen | null, seen: Seen | null, heldRevision: number): boolean {
     this.#givenUp[person]?.delete(name);
-    this.#withdrawn[person]?.delete(name);
     const reference = this.#reference[person];
     const unsent = this.#unsent[person];
     if (reference === undefined || unsent === undefined) return false;
@@ -1059,18 +1009,12 @@ class ActsJudge {
    * A save of this person's was refused: nothing it carried was stored, and their page can tell. A step back made while
    * it was out, which leaves a table it carried as their own reference has it, was counted as an act because that save
    * might yet have stored what the step takes back; it is no act now, unless another save of theirs that carried the act
-   * may still store it. Their next save changing that table is then one no act of theirs explains. A table the step
-   * brought back from absence stays an act whatever became of the removal it took back: a put-back is the person's act
-   * (the second rule, too, holds the table to where its last person left it), and their planner keeps it over a
-   * colleague's removal made without knowing of it.
+   * may still store it. Their next save changing that table is then one no act of theirs explains.
    */
   #withdrawStepBacks(person: number, carried: Carried): void {
     for (const [name, act] of [...this.#unsent[person] ?? []]) {
       if (!carried.unsent.has(name) || !sameSeen(act.seen, this.#reference[person]?.get(name) ?? null)) continue;
-      if (this.#broughtBack[person]?.has(name) === true) continue;
-      if (this.#carriedMayBeStored(person, name, act.heldRevision)) continue;
-      this.#unsent[person]?.delete(name);
-      this.#withdrawn[person]?.add(name);
+      if (!this.#carriedMayBeStored(person, name, act.heldRevision)) this.#unsent[person]?.delete(name);
     }
   }
 
@@ -1088,13 +1032,11 @@ class ActsJudge {
 
   /**
    * What a change no act of the saver's explains repeats, for sorting by cause (never to excuse one): an act they gave
-   * up with the other version, a step back of theirs taken for no act once a refusal said the save it was pressed over
-   * could not have stored the act, an act a save of theirs stored already (its answer lost or heard, and whether the
-   * page reloaded since), or nothing of theirs at all.
+   * up with the other version, an act a save of theirs stored already (its answer lost or heard, and whether the page
+   * reloaded since), or nothing of theirs at all.
    */
   #repeats(person: number, name: string): string {
     if (this.#givenUp[person]?.has(name) === true) return "given up";
-    if (this.#withdrawn[person]?.has(name) === true) return "step back over a refused save";
     const stored = this.#storedActs[person]?.get(name);
     if (stored === undefined) return "never acted on";
     if ((this.#reloadedAt[person] ?? -1) > stored.atMs) return "stored, then reloaded";
@@ -1314,8 +1256,6 @@ interface Outcome {
    */
   readonly orders: readonly string[];
   readonly ordersLosing: readonly string[];
-  /** How far each order's moments got, at best: its steps met in order, all of them where it was met. */
-  readonly ordersReached: Readonly<Record<string, number>>;
   /** A session played again from another planner's script: where it could not do what the script says. */
   readonly diverged?: readonly string[];
 }
@@ -1874,8 +1814,7 @@ async function session(
   const workGoneLive = desks.flatMap((_, person) => judge.workGoneLive(person));
   // The orders it met, and among them those whose table ends losing it or work: not a table that stands though its last act
   // was to take it away (that act given way), nor one placed again.
-  const held = desks.map((desk) => desk.held);
-  const orders = judge.orders(held);
+  const orders = judge.orders(desks.map((desk) => desk.held));
   const losses = [
     ...judge.unexplained.filter((line) => !line.startsWith("placed")), ...[...own, ...shared].filter((line) => !line.startsWith("back ")),
     ...nobodys, ...judge.putBacksTaken, ...judge.writtenOverBare, ...judge.writtenOverByAStep, ...workGivenWay, ...workGoneLive, ...judge.storedTwice,
@@ -1891,7 +1830,7 @@ async function session(
     workGivenWay, workGoneLive,
     own, shared, nobodys, neverSaved, changedWhileAsked, strays,
     unsettled: desks.some((desk) => desk.state.isDirty || desk.state.saveConflict !== null || desk.state.configRevision !== server.revision),
-    sceneMoves, wide, orders, ordersLosing, ordersReached: judge.ordersReached(held),
+    sceneMoves, wide, orders, ordersLosing,
     ...(replay === undefined ? {} : {
       diverged: [...diverged, ...(replay.fates.length > usedFates.size ? [`${String(replay.fates.length - usedFates.size)} scripted fates unused`] : [])],
     }),
@@ -2027,7 +1966,6 @@ for (const { name, variant, outside, wide, seeds } of FAMILIES) describe(name, (
     const summary = {
       variant, sessions: outcomes.length,
       ordersMet: metBy((one) => one.orders), ordersMetLosing: metBy((one) => one.ordersLosing),
-      ordersReached: reachedSummary(outcomes.map((one) => one.ordersReached)),
       asked: count((one) => one.asked).count, reloaded: count((one) => one.reloaded).count,
       storingUnheard: count((one) => one.storedUnheard > 0).count,
       refusedAnIdentity: count((one) => one.refusedIdentities > 0).count,
@@ -2273,7 +2211,6 @@ describe("a colleague away with kept work keeps their version with a table the o
     if (herePage === undefined || therePage === undefined || person === undefined || colleague === undefined) throw new Error("two pages");
     const failures: string[] = [];
     const outcomes: string[] = [];
-    const reached: Record<string, number>[] = [];
     let met = 0;
     for (let seed = 1; seed <= KEPT_SESSIONS; seed += 1) {
       localStorage.clear();
@@ -2400,10 +2337,8 @@ describe("a colleague away with kept work keeps their version with a table the o
       const twice = [...storedByName(server.rows)].filter(([, states]) => states.length > 1).map(([stored]) => stored);
       const settled = [here, there].every((desk) => !desk.state.isDirty && desk.state.saveConflict === null && desk.state.configRevision === server.revision);
       const orders = judge.orders([here.held, there.held]);
-      const ordersReached = judge.ordersReached([here.held, there.held]);
-      reached.push(ordersReached);
       const outcome = {
-        seed, table: name, keptBack, orders, ordersReached, ordersLosing: orders.filter((line) => [...judge.unexplained, ...twice, ...judge.putBacksTaken, ...judge.writtenOverBare,
+        seed, table: name, keptBack, orders, ordersLosing: orders.filter((line) => [...judge.unexplained, ...twice, ...judge.putBacksTaken, ...judge.writtenOverBare,
           ...judge.writtenOverByAStep, ...judge.storedTwice].some((loss) => loss.split(" ").includes(line.split(" ")[0] ?? ""))),
         unexplained: [...judge.unexplained], olderActs: [...judge.olderActs],
         putBacksTaken: [...judge.putBacksTaken], writtenOverBare: [...judge.writtenOverBare], writtenOverByAStep: [...judge.writtenOverByAStep],
@@ -2431,144 +2366,10 @@ describe("a colleague away with kept work keeps their version with a table the o
     const sessionsWrittenOverByAStep = outcomes.filter((line) => !line.includes("\"writtenOverByAStep\":[]")).length;
     const sessionsStoringATableTwice = outcomes.filter((line) => !line.includes("\"storedTwice\":[]")).length;
     const ordersMet = Object.fromEntries(ORDERS.map((order) => [order.name, outcomes.filter((line) => line.includes(`(${order.name})"`)).length]));
-    process.stdout.write(`${JSON.stringify({ variant: VARIANT, keptSessions: KEPT_SESSIONS, met, failures: failures.length, ordersMet, ordersReached: reachedSummary(reached), olderActSessions,
+    process.stdout.write(`${JSON.stringify({ variant: VARIANT, keptSessions: KEPT_SESSIONS, met, failures: failures.length, ordersMet, olderActSessions,
       sessionsTakingAwayAPutBack, sessionsWrittenOverByABarePutBack, sessionsWrittenOverByAStep, sessionsStoringATableTwice,
       firstFailing: failures.slice(0, 10).map((failure) => failure.split("\n")[0] ?? "") })}\n`);
     expect({ failures: failures.length, unplanned: [...unplanned.keys()], metEnough: met >= Math.ceil(KEPT_SESSIONS / 2) })
       .toEqual({ failures: 0, unplanned: [], metEnough: true });
   }, 2_400_000);
-});
-
-// ---------------------------------------------------------------------------
-// The judge's own record of a step back over a save that never answered, played by hand with no planner: two people's
-// saves go to the stand-in as their pages would send them, one is dropped before it is stored or stored with its answer
-// lost, and the judge says which of the changes stored an act of its person's explains. They hold what no generated
-// session is sure to reach: a step back pressed over a save that never answered is no act once a refusal says another
-// writer stored the revision first (so the next save that changes that table is one no act explains), and what that
-// must leave alone: a table the step put back, and an attempt of the person's own that was stored.
-// ---------------------------------------------------------------------------
-
-const BATCH = `http://stand-in.invalid/configurations/${CONFIG}/objects/batch`;
-
-/** A row as a page sends it: by its id, or, as a table put back is sent again, as a new piece under that identity. */
-function asSent(row: PlacedObject, again: boolean): BatchObjectInput {
-  return {
-    ...(again ? { newId: row.id } : { id: row.id }),
-    assetDefinitionId: row.assetDefinitionId, positionX: Number(row.positionX), positionY: Number(row.positionY),
-    positionZ: Number(row.positionZ), rotationX: Number(row.rotationX), rotationY: Number(row.rotationY),
-    rotationZ: Number(row.rotationZ), scale: Number(row.scale), sortOrder: row.sortOrder, metadata: row.metadata,
-  };
-}
-
-/** The rows with the table named so standing at this x. */
-function placeAt(rows: readonly PlacedObject[], name: string, x: number): PlacedObject[] {
-  return rows.map((row) => (nameOf(row.positionY) === name ? { ...row, positionX: x.toFixed(3) } : row));
-}
-
-function without(rows: readonly PlacedObject[], name: string): PlacedObject[] {
-  return rows.filter((row) => nameOf(row.positionY) !== name);
-}
-
-/**
- * Two pages played by hand against the stand-in, the judge between: `act` shows a person these rows on their screen (a step
- * back when `step` says so); `send` sends them as that person's page would, against the revision it names, and says how
- * the stand-in answered (0: no answer came). `fates` lists how the next saves end, the rest being answered.
- */
-function byHand(toEditor: (row: PlacedObject) => EditorObject): {
-  readonly judge: ActsJudge;
-  readonly first: number;
-  readonly fates: SaveFate[];
-  readonly act: (person: number, rows: readonly PlacedObject[], step?: Pressed) => void;
-  readonly send: (person: number, revision: number, rows: readonly PlacedObject[], again?: ReadonlySet<string>) => Promise<number>;
-} {
-  const server = new StandInServer({ rows: NAMED_ROWS });
-  const judge = new ActsJudge(server, PEOPLE, () => undefined);
-  const first = server.revision;
-  const fates: SaveFate[] = [];
-  server.fate = (): SaveFate => fates.shift() ?? "answered";
-  const shown: PlacedObject[][] = PEOPLE.map(() => [...NAMED_ROWS]);
-  const page = (person: number): Page => ({ objects: (shown[person] ?? []).map((row) => toEditor(row)), configRevision: first, isSaving: false });
-  const act = (person: number, rows: readonly PlacedObject[], step?: Pressed): void => {
-    judge.act(person, () => page(person), () => { shown[person] = [...rows]; }, step ?? false);
-  };
-  const send = async (person: number, revision: number, rows: readonly PlacedObject[], again: ReadonlySet<string> = new Set()): Promise<number> => {
-    const sent = judge.fetch(BATCH, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${PEOPLE[person]?.userId ?? ""}` },
-      body: JSON.stringify({ expectedRevision: revision, objects: rows.map((row) => asSent(row, again.has(row.id))) }),
-    }).then((answer) => answer.status, () => 0);
-    await vi.advanceTimersByTimeAsync(300);
-    return sent;
-  };
-  return { judge, first, fates, act, send };
-}
-
-describe("the judge's record of a step back over a save that never answered", () => {
-  function opened(): ReturnType<typeof byHand> {
-    vi.useFakeTimers();
-    const page = pages[0];
-    if (page === undefined) throw new Error("a page");
-    return byHand((row) => page.store.placedObjectToEditor(row));
-  }
-
-  it("takes the step back for no act once another writer stored the revision first, so the next save that changes that table is one no act explains", async () => {
-    const hand = opened();
-    const r = hand.first;
-    const moved = placeAt(placeAt(NAMED_ROWS, "t3", 7), "t2", 6);
-    // A moves the third and the second table; the save that carries both never reaches the store.
-    hand.act(0, moved);
-    hand.fates.push("dropped-before-commit");
-    expect(await hand.send(0, r, moved)).toBe(0);
-    // A steps back over the third: for all their page can tell that save stores both, so the step back is an act.
-    hand.act(0, placeAt(moved, "t3", 3), "undo");
-    // B moves the third and is stored first.
-    const theirs = placeAt(NAMED_ROWS, "t3", 9);
-    hand.act(1, theirs);
-    expect(await hand.send(1, r, theirs)).toBe(200);
-    // A's save goes again on the revision it held and is refused: the refusal names B's revision, so no save of A's on that
-    // revision can have been stored, and the step back is no act. Their next save puts the third back as their page has it,
-    // over B's: a change nothing of theirs explains, said so in its own words.
-    expect(await hand.send(0, r, placeAt(moved, "t3", 3))).toBe(409);
-    expect(await hand.send(0, r + 1, placeAt(moved, "t3", 3))).toBe(200);
-    expect(hand.judge.unexplained).toEqual(["changed t3 by A (step back over a refused save)"]);
-  });
-
-  it("keeps the step back an act when the earlier attempt was the person's own and was stored with its answer lost", async () => {
-    const hand = opened();
-    const r = hand.first;
-    const moved = placeAt(placeAt(NAMED_ROWS, "t3", 7), "t2", 6);
-    // A moves the third and the second table; that save is stored and its answer is lost: A's page cannot tell.
-    hand.act(0, moved);
-    hand.fates.push("dropped-after-commit");
-    expect(await hand.send(0, r, moved)).toBe(0);
-    // A steps back over the third. B, who read A's save, moves the third and is stored after it.
-    hand.act(0, placeAt(moved, "t3", 3), "undo");
-    const theirs = placeAt(moved, "t3", 9);
-    hand.act(1, theirs);
-    expect(await hand.send(1, r + 1, theirs)).toBe(200);
-    // A's retry on the revision it held is refused, but the revision after it is A's own: nothing is taken back, and the
-    // next save of A's that puts the third where the step back left it is explained by that step.
-    expect(await hand.send(0, r, placeAt(moved, "t3", 3))).toBe(409);
-    expect(await hand.send(0, r + 2, placeAt(moved, "t3", 3))).toBe(200);
-    expect(hand.judge.unexplained).toEqual([]);
-  });
-
-  it("keeps a table the step put back an act, though the save that took it away is refused and a colleague took it away first", async () => {
-    const hand = opened();
-    const r = hand.first;
-    // A takes the third table away; the save that carries that never reaches the store.
-    hand.act(0, without(NAMED_ROWS, "t3"));
-    hand.fates.push("dropped-before-commit");
-    expect(await hand.send(0, r, without(NAMED_ROWS, "t3"))).toBe(0);
-    // A presses Undo: the table is back on their screen, and their page cannot tell whether it is gone from the layout.
-    hand.act(0, NAMED_ROWS, "undo");
-    // B takes the third away and is stored first. A's save goes again and is refused.
-    hand.act(1, without(NAMED_ROWS, "t3"));
-    expect(await hand.send(1, r, without(NAMED_ROWS, "t3"))).toBe(200);
-    expect(await hand.send(0, r, NAMED_ROWS)).toBe(409);
-    // A's next save sends the table again as the new piece it is: A brought it back, and their planner keeps it.
-    expect(await hand.send(0, r + 1, NAMED_ROWS, new Set([THIRD]))).toBe(200);
-    expect(hand.judge.unexplained).toEqual([]);
-    expect(hand.judge.putBacks).toEqual(["placed t3 by A"]);
-  });
 });
