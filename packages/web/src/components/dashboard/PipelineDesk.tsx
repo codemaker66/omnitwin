@@ -206,9 +206,12 @@ export function PipelineDesk({ opportunityId = null, onOpportunityShown, onOpenP
     getOpportunity(id)
       .then((next) => { if (current) setDetail({ status: "ready", detail: next }); })
       .catch((error: unknown) => {
-        // A quiet re-read that fails keeps the deal as it was last read.
-        if (!current || quietly) return;
-        setDetail(error instanceof ApiError && error.status === 404 ? { status: "missing", id } : { status: "error", id });
+        if (!current) return;
+        const failed: DetailState = error instanceof ApiError && error.status === 404 ? { status: "missing", id } : { status: "error", id };
+        // A quiet re-read that fails keeps a deal already shown as it was last read. But one that cut short the
+        // first read of a deal opened anew has nothing to keep: the panel says the deal could not be opened,
+        // with Try again, and never stays on "Opening the deal…".
+        setDetail((state) => !quietly || (state.status === "loading" && state.id === id) ? failed : state);
       });
     return () => { current = false; };
   }, [target]);

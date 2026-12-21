@@ -90,7 +90,7 @@ export function EnquiryReply({ enquiry, canRecord, overdueSinceMs, thresholdHour
       {canRecord && !recording && !replied && (
         <p className="enq-next__hint">For a reply made outside Venviewer: a call, an email from your own mailbox, a meeting.</p>
       )}
-      {recording && <ReplyForm enquiry={enquiry} recordedAt={repliedAt} onDone={finish} />}
+      {recording && <ReplyForm enquiry={enquiry} recordedAt={repliedAt} viewerId={viewerId} onDone={finish} />}
     </section>
   );
 }
@@ -104,8 +104,11 @@ const NOT_EARLIER = "Choose a time earlier than the reply already recorded.";
 /** The refusals that are about the time box, which is then marked invalid. */
 const TIME_FAILURES: ReadonlySet<string> = new Set([NO_TIME, FUTURE_TIME, NOT_EARLIER]);
 
-function ReplyForm({ enquiry, recordedAt, onDone }: {
+function ReplyForm({ enquiry, recordedAt, viewerId, onDone }: {
   readonly enquiry: Enquiry;
+  /** The person recording the reply: a notice that it could not be recorded, said once
+   *  they have moved on, is shown to them alone. */
+  readonly viewerId: string | null;
   /** The reply already recorded, if any: only an earlier one can replace it,
    *  so "Just now" is not offered and the time is asked for, never assumed. */
   readonly recordedAt: string | null;
@@ -163,6 +166,8 @@ function ReplyForm({ enquiry, recordedAt, onDone }: {
       }
       respondedAt = new Date(ms).toISOString();
     }
+    // Taken now: they may have signed out, or another person signed in, when it answers.
+    const person = viewerId;
     setSaving(true);
     setFailure(null);
     try {
@@ -170,7 +175,7 @@ function ReplyForm({ enquiry, recordedAt, onDone }: {
       onDone(result);
     } catch (error) {
       if (!mounted.current) {
-        addToast(`The reply to ${enquiryName(enquiry)} could not be recorded`, "error");
+        addToast(`The reply to ${enquiryName(enquiry)} could not be recorded`, "error", { person });
         return;
       }
       setSaving(false);

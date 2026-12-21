@@ -705,6 +705,120 @@ describe("a new deal", () => {
   });
 });
 
+// A deal reopened while a save of its own is still out is read again quietly when that save answers. If that
+// read fails, a panel with nothing yet shown must say so and offer Try again, not stay on "Opening the deal…".
+describe("a quiet re-read that fails", () => {
+  /** The API's refusal of a value saved on a deal a colleague changed since. */
+  function refusal(): ApiError {
+    return new ApiError(409, "This deal was changed elsewhere after it was opened here, so nothing was saved.",
+      "OPPORTUNITY_CHANGED_SINCE_SEEN", {
+        fields: ["estimatedValueMinor"], opportunity: deal({ updatedAt: "2026-10-02T09:32:00.000Z", estimatedValueMinor: 1_900_000 }),
+      });
+  }
+
+  /**
+   * Two deals; the first deal's reads answer as `answers` says, one after the other (the last one repeats), and the
+   * second deal's at once. Returns how many reads of the first deal have been started.
+   */
+  function readsOfTheFirstDeal(answers: readonly ("shown" | "never" | "fails")[]): { readonly started: () => number } {
+    let started = 0;
+    mocks.getPipeline.mockResolvedValue(pipeline({ opportunities: [deal(), deal({ id: "opp2", title: "Merchants dinner" })] }));
+    mocks.getOpportunity.mockImplementation((id: string) => {
+      if (id === "opp2") return Promise.resolve(detail({}, { id: "opp2", title: "Merchants dinner" }));
+      const answer = answers[Math.min(started, answers.length - 1)];
+      started += 1;
+      if (answer === "never") return new Promise(() => undefined);
+      return answer === "fails" ? Promise.reject(new Error("Unavailable")) : Promise.resolve(detail());
+    });
+    return { started: () => started };
+  }
+
+  /** Presses Save on a typed value, goes to the other deal and comes back: the deal is opened anew, its save still out. */
+  async function saveLeaveAndReturn(): Promise<void> {
+    const first = within(await openDeal());
+    fireEvent.click(first.getByRole("button", { name: "Change the value" }));
+    fireEvent.change(first.getByLabelText("Estimated value, in pounds"), { target: { value: "15000" } });
+    fireEvent.click(first.getByRole("button", { name: "Save the value" }));
+    fireEvent.click(row(/^Merchants dinner,/u));
+    await screen.findByRole("heading", { level: 2, name: "Merchants dinner" });
+    fireEvent.click(row(/^Henderson wedding,/u));
+  }
+
+  /** Lets what is already settled reach the page. */
+  async function settle(): Promise<void> {
+    for (let turn = 0; turn < 6; turn += 1) await act(async () => { await Promise.resolve(); });
+  }
+
+  it("says a reopened deal could not be opened, and offers Try again, when the quiet read after a refusal fails", async () => {
+    useToastStore.setState({ toasts: [] });
+    let refuse: (error: unknown) => void = () => undefined;
+    // Opened, then reopened with that read still out, then the quiet one fails, then Try again reads it.
+    const reads = readsOfTheFirstDeal(["shown", "never", "fails", "shown"]);
+    mocks.updateOpportunity.mockReturnValueOnce(new Promise((_resolve, reject) => { refuse = reject; }));
+    render(<PipelineDesk />);
+    await saveLeaveAndReturn();
+    await screen.findByText("Opening the deal…");
+    expect(reads.started()).toBe(2);
+    await act(async () => { refuse(refusal()); await Promise.resolve(); });
+    expect((await screen.findByTestId("opportunity-detail-error")).textContent).toBe("The deal could not be opened.");
+    expect(screen.queryByText("Opening the deal…")).toBeNull();
+    expect(reads.started()).toBe(3);
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByRole("heading", { level: 2, name: "Henderson wedding" })).toBeDefined();
+    expect(screen.queryByTestId("opportunity-detail-error")).toBeNull();
+  });
+
+  it("says a reopened deal could not be opened, and offers Try again, when the quiet read after a save that answered fails", async () => {
+    let saved: (answer: unknown) => void = () => undefined;
+    const reads = readsOfTheFirstDeal(["shown", "never", "fails", "shown"]);
+    mocks.updateOpportunity.mockReturnValueOnce(new Promise((resolve) => { saved = resolve; }));
+    render(<PipelineDesk />);
+    await saveLeaveAndReturn();
+    await screen.findByText("Opening the deal…");
+    expect(reads.started()).toBe(2);
+    await act(async () => { saved(deal({ estimatedValueMinor: 1_500_000 })); await Promise.resolve(); });
+    expect((await screen.findByTestId("opportunity-detail-error")).textContent).toBe("The deal could not be opened.");
+    expect(screen.queryByText("Opening the deal…")).toBeNull();
+    expect(reads.started()).toBe(3);
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByRole("heading", { level: 2, name: "Henderson wedding" })).toBeDefined();
+  });
+
+  it("keeps showing a reopened deal that is already shown when the quiet read after a refusal fails", async () => {
+    useToastStore.setState({ toasts: [] });
+    let refuse: (error: unknown) => void = () => undefined;
+    // Opened, reopened and shown, then the quiet one fails.
+    const reads = readsOfTheFirstDeal(["shown", "shown", "fails"]);
+    mocks.updateOpportunity.mockReturnValueOnce(new Promise((_resolve, reject) => { refuse = reject; }));
+    render(<PipelineDesk />);
+    await saveLeaveAndReturn();
+    await screen.findByRole("heading", { level: 2, name: "Henderson wedding" });
+    await act(async () => { refuse(refusal()); await Promise.resolve(); });
+    await waitFor(() => { expect(reads.started()).toBe(3); });
+    await settle();
+    // The deal stays on the panel as it was last read; nothing says it could not be opened.
+    expect(screen.getByRole("heading", { level: 2, name: "Henderson wedding" })).toBeDefined();
+    expect(screen.queryByTestId("opportunity-detail-error")).toBeNull();
+    expect(screen.queryByText("Opening the deal…")).toBeNull();
+  });
+
+  it("keeps showing a deal that is already shown when the quiet read after a change that saved fails", async () => {
+    // Opened, then the quiet read after the value is saved fails.
+    const reads = readsOfTheFirstDeal(["shown", "fails"]);
+    mocks.updateOpportunity.mockResolvedValueOnce(deal({ estimatedValueMinor: 1_500_000 }));
+    render(<PipelineDesk />);
+    const panel = within(await openDeal());
+    fireEvent.click(panel.getByRole("button", { name: "Change the value" }));
+    fireEvent.change(panel.getByLabelText("Estimated value, in pounds"), { target: { value: "15000" } });
+    fireEvent.click(panel.getByRole("button", { name: "Save the value" }));
+    await waitFor(() => { expect(reads.started()).toBe(2); });
+    await settle();
+    expect(screen.getByRole("heading", { level: 2, name: "Henderson wedding" })).toBeDefined();
+    expect(screen.queryByTestId("opportunity-detail-error")).toBeNull();
+    expect(panel.getByText("The value is saved.")).toBeDefined();
+  });
+});
+
 describe("a colleague's change to the same deal", () => {
   /** The API's refusal of a save on a field a colleague changed since. */
   function changedSince(fields: readonly string[], standing: Record<string, unknown>): ApiError {
