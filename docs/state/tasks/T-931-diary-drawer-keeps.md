@@ -57,14 +57,18 @@ What ran on this machine, each run logged:
   PostgreSQL; the board page's refused-read and past-midnight cases (4 of 4 failed).
 - Passing after their fixes, on the default branch of 19 December: the whole drawer file, the whole board page file
   and the viewing cases on PostgreSQL.
+- On 21 December, at this change's final code: the whole drawer file passed (110 of 110) and the whole board page
+  file passed (116 of 116). The drawer's new cases for a save with a question open and for emptied fields, run on the
+  drawer and form as they were before those fixes: 8 of 9 failed with assertion failures, the one passing being the
+  guard "still closes with the save when no next step is being asked".
 
 Not run on this machine, left to the pull request's CI:
 
-- Every case added or changed on 20 and 21 December, failing first or passing: the calendar hook's refusal cases, the
-  reminder cases after their fixes, the page's refused-read and past-midnight cases after their fixes, and all of the
-  21 December cases (save keeps the question, emptied fields, host id case, hold changed mid-pass, retry check,
-  owner removal by venue and by role apart, the day shown when cancelled bookings are hidden, the let-go cases and the
-  linked enquiry after a venue change).
+- The calendar hook's file, failing first and passing.
+- Every api case added or changed on 20 and 21 December, failing first and passing: the reminder cases on PostgreSQL,
+  the host id case, the mailer's retry check.
+- Failing first for the board page's cases added on 21 December (the let-go cases, the linked enquiry after a venue
+  change, the day shown when cancelled bookings are hidden).
 - The web and api typechecks, eslint on the changed files, the full suites and every planted fault.
 
 ## Open
