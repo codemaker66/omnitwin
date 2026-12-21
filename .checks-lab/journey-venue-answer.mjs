@@ -41,7 +41,10 @@ await photograph(async (session) => {
   for (const [size, window] of SIZES) {
     for (const state of STATES) {
       const answers = state.failed === true
-        ? { "GET /configurations/*/review/available-transitions": { status: 503 } }
+        ? {
+          "GET /configurations/*/review/available-transitions": { status: 503 },
+          ...(after ? { "GET /configurations/*/review/history": { json: { data: { configurationId: PLAN, entries: [] } } } } : {}),
+        }
         : {
           "GET /configurations/*/review/available-transitions": { json: { data: { configurationId: PLAN, currentStatus: state.status, availableTransitions: state.moves, internalDemoReviewEligible: false } } },
           // Only the panel after the change reads the history.

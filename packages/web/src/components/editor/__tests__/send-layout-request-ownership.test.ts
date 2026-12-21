@@ -185,7 +185,8 @@ describe("the plan picture sent with a guest's layout", () => {
     useRoomDimensionsStore.setState({ dimensions: plannerRoomOf(ROBERT_ADAM, 5, []), roomId: "A-room" });
     expect(await prepareLayoutForGuestEnquiry("A")).toBe(true);
     const [, width, length, options] = captureApi.captureOrthographic.mock.calls[0] ?? [];
-    expect([width, length]).toEqual([11.4, 12.7].map((metres) => expect.closeTo(metres, 6)));
+    expect(width).toBeCloseTo(11.4, 6);
+    expect(length).toBeCloseTo(12.7, 6);
     expect(options?.centre?.x).toBeCloseTo(0, 6);
     expect(options?.centre?.z).toBeCloseTo(2.65, 6);
     expect(options).toMatchObject({ width: 800, height: 533 });

@@ -147,8 +147,8 @@ export async function submitConfigurationForReview(
   return (await submitReviewWithNotifications(configId, notifyTeam)).reviewStatus;
 }
 
-/** Said, beside Try again, while the open layout's aisle check has failed to save. */
-const AISLE_CHECK_NOT_SAVED = "Saving the aisle check failed. Try again before sending.";
+/** Said, beside Try again, while the open layout's aisle check is not saved with it. */
+const AISLE_CHECK_NOT_SAVED = "The aisle check was not saved. Try again before sending.";
 
 /**
  * The most times a send saves, checks the aisles and draws the picture before
@@ -191,9 +191,11 @@ async function submitReviewWithNotifications(configId: string, notifyTeam?: bool
   // and the picture from it; a piece moved (or brought by a co-editor) while
   // those were on their way means a round more, so it is in what is sent.
   for (let round = 1; ; round += 1) {
-    const putDown = await pieceIsPutDown(() => useEditorStore.getState().configId === configId && isCurrentEditorSession(session));
-    assertCurrent();
-    if (!putDown) throw new Error(PIECE_STILL_HELD);
+    if (isEditorGestureActive()) {
+      const putDown = await pieceIsPutDown(() => useEditorStore.getState().configId === configId && isCurrentEditorSession(session));
+      assertCurrent();
+      if (!putDown) throw new Error(PIECE_STILL_HELD);
+    }
     const saved = await savedAsDrawn();
     assertCurrent();
     if (!saved) {
@@ -442,7 +444,7 @@ export function SubmitForReviewPanel(): React.ReactElement | null {
   const canWithdraw = ready !== null && isLocked && ready.sender;
   const aisleCheckFailed = canSubmit && aisleCheckNotSavedFor === configId;
 
-  // An aisle check that failed to save is said where the person sends from.
+  // An aisle check left unsaved is said where the person sends from.
   useEffect(() => {
     if (aisleCheckFailed) setExpanded(true);
   }, [aisleCheckFailed]);

@@ -57,7 +57,7 @@
 .submit-review__message { font-size: 12px; line-height: 1.5; }
 
 /* What to know before pressing: who is emailed, what is held, what withdrawing does. */
-.submit-review__line { margin: 0 0 -4px; color: #c5bdad; font-size: 12px; line-height: 1.5; }
+.submit-review__line { margin: 0 0 -4px; color: #c5bdad; font-size: 12px; line-height: 1.5; text-wrap: pretty; }
 
 /* The venue's answer, its date and its note as written. */
 .submit-review__answer {
@@ -77,6 +77,7 @@
   font-size: 13px;
   line-height: 1.55;
   white-space: pre-wrap;
+  text-wrap: pretty;
 }
 
 /* Something that could not be done, said plainly, with the way to try again. */
@@ -106,4 +107,12 @@
 @media (max-width: 640px) {
   .submit-review { width: min(360px, calc(100vw - 32px)); }
   .submit-review__body { padding: 12px; }
+}
+
+/* The phone and tablet planner (EditorPage: a narrow window or a touch screen) has its top bar, then a row holding
+   Event details 119 px down and 44 px tall (MobilePlannerChrome.css, .mobile-planner-utilities). The panel stands
+   under that row, so it covers neither, open or folded. */
+@media (max-width: 640px), (hover: none) and (pointer: coarse) {
+  .submit-review { top: calc(env(safe-area-inset-top, 0px) + 171px); }
+  .submit-review__body { max-height: max(160px, calc(100dvh - env(safe-area-inset-top, 0px) - 400px)); }
 }

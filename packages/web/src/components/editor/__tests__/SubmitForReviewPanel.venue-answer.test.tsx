@@ -50,7 +50,7 @@ const ROOM = "space-robert-adam";
 const SEND_LINE = "This goes to the venue's reviewers by email. You cannot change the layout until they answer, unless you withdraw it.";
 const PRACTICE_LINE = "Nobody is emailed: it is kept as a practice review. You cannot change the layout until it is answered, unless you withdraw it.";
 const WITHDRAW_LINE = "Takes the layout back from the venue so you can change it. You will need to send it again.";
-const AISLE_CHECK_LINE = "Saving the aisle check failed. Try again before sending.";
+const AISLE_CHECK_LINE = "The aisle check was not saved. Try again before sending.";
 
 const chair: EditorObject = {
   id: "object-1", assetDefinitionId: "asset-chair",

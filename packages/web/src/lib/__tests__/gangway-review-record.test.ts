@@ -281,7 +281,7 @@ describe("a review that could not be saved with the layout", () => {
     expect(api.writes).toHaveLength(0);
   });
 
-  it("leaves a layout that did not save to its own save, and does not call that an aisle check that failed", async () => {
+  it("leaves a layout that did not save to its own save, and does not call that an unsaved aisle check", async () => {
     vi.useFakeTimers();
     const api = refusingWrites(0);
     const unsaved = vi.fn(() => Promise.resolve(false));

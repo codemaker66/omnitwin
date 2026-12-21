@@ -290,7 +290,7 @@ describe("timeline preview action isolation", () => {
 
   it("does not submit a layout whose gangway review could not be saved with it", async () => {
     mocks.getConfig.mockRejectedValueOnce(new Error("network down"));
-    await expect(submitConfigurationForReview(CONFIG_ID, false)).rejects.toThrow("Saving the aisle check failed. Try again before sending.");
+    await expect(submitConfigurationForReview(CONFIG_ID, false)).rejects.toThrow("The aisle check was not saved. Try again before sending.");
     expect(mocks.submitForReview).not.toHaveBeenCalled();
   });
 

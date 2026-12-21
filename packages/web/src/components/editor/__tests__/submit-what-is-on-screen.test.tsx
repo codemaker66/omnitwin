@@ -172,17 +172,17 @@ describe("a layout sent for approval", () => {
   });
 
   it("waits for a chair picked up while the aisle check was being saved, and sends it where it was put", async () => {
-    let gesture: symbol | null = null;
+    const held: { gesture: symbol | null } = { gesture: null };
     vi.mocked(configApi.getConfig).mockImplementation(() => {
-      gesture ??= useEditorStore.getState().beginHistoryGesture();
+      held.gesture ??= useEditorStore.getState().beginHistoryGesture();
       return Promise.resolve(layoutRead());
     });
     const sending = submitConfigurationForReview(CONFIG_ID);
     await new Promise((resolve) => { setTimeout(resolve, 300); });
     expect(mocks.submitForReview).not.toHaveBeenCalled();
-    if (gesture === null) throw new Error("the chair was not picked up");
+    if (held.gesture === null) throw new Error("the chair was not picked up");
     moveChair(7);
-    useEditorStore.getState().endHistoryGesture(gesture);
+    useEditorStore.getState().endHistoryGesture(held.gesture);
     await expect(sending).resolves.toBe("submitted");
     expect(server.submitted).toEqual(["7.000,0.000"]);
   });
