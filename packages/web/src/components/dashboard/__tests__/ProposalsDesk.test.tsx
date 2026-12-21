@@ -3077,6 +3077,46 @@ describe("the conversation and the history", () => {
     expect(mocks.postProposalComment).toHaveBeenCalledTimes(1);
   });
 
+  it("reads the conversation again when a reply's answer is lost, and keeps the words, said as unconfirmed, only when the reply is not there", async () => {
+    mocks.postProposalComment.mockRejectedValueOnce(new ApiError(0, "Network error — check your connection", "NETWORK_ERROR"));
+    let reread: (rows: unknown[]) => void = () => undefined;
+    mocks.getProposalComments
+      .mockResolvedValueOnce([clientComment()])
+      .mockReturnValueOnce(new Promise<unknown[]>((resolve) => { reread = resolve; }));
+    render(<ProposalsDesk />);
+    const panel = within(await openProposal());
+    await panel.findByTestId("comment-client");
+    fireEvent.change(panel.getByTestId("reply-input"), { target: { value: "We can hold the date until Friday." } });
+    fireEvent.click(panel.getByTestId("reply-submit"));
+    await waitFor(() => { expect(mocks.getProposalComments).toHaveBeenCalledTimes(2); });
+    // Nothing is offered again, or said to have failed, while the conversation is read.
+    expect(panel.getByTestId<HTMLButtonElement>("reply-submit").disabled).toBe(true);
+    expect(panel.queryByTestId("reply-error")).toBeNull();
+
+    await act(async () => { reread([clientComment()]); });
+    expect((await panel.findByTestId("reply-error")).textContent).toBe(
+      "We could not confirm whether the reply was posted. The conversation, read again just now, does not show it, so your words are still here to post again.",
+    );
+    expect(panel.getByTestId<HTMLTextAreaElement>("reply-input").value).toBe("We can hold the date until Friday.");
+    expect(mocks.postProposalComment).toHaveBeenCalledTimes(1);
+  });
+
+  it("takes a reply whose answer was lost as posted when the conversation read again shows it, and offers it no second time", async () => {
+    mocks.postProposalComment.mockRejectedValueOnce(new ApiError(502, "Bad gateway", "BAD_GATEWAY"));
+    const arrived = clientComment({ id: "c2", authorType: "staff", authorName: "Venue team", body: "We can hold the date until Friday." });
+    mocks.getProposalComments.mockResolvedValueOnce([clientComment()]).mockResolvedValue([clientComment(), arrived]);
+    render(<ProposalsDesk />);
+    const panel = within(await openProposal());
+    await panel.findByTestId("comment-client");
+    fireEvent.change(panel.getByTestId("reply-input"), { target: { value: "We can hold the date until Friday." } });
+    fireEvent.click(panel.getByTestId("reply-submit"));
+
+    await waitFor(() => { expect(panel.getByTestId<HTMLTextAreaElement>("reply-input").value).toBe(""); });
+    expect(panel.queryByTestId("reply-error")).toBeNull();
+    expect(await panel.findByText("We can hold the date until Friday.")).toBeTruthy();
+    expect(mocks.postProposalComment).toHaveBeenCalledTimes(1);
+  });
+
   it("names who wrote each message as it was recorded, never by the name the client typed", async () => {
     mocks.getProposalComments.mockResolvedValue([
       clientComment({ id: "signed-as-venue", authorName: "Venue team", body: "Please hold the date for us." }),

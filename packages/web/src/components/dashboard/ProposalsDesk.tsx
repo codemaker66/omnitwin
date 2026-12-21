@@ -86,6 +86,15 @@ const FAILURE_WORDS: Readonly<Record<ProposalFailure["where"], string>> = {
   layout: "The layout did not change. The proposal is as it was.",
 };
 
+/** A reply whose answer never came back, came back broken, or was a failure
+ *  of the server's own may have posted; a refusal (4xx) posted nothing. */
+function replyMayHavePosted(error: unknown): boolean {
+  return !(error instanceof ApiError) || error.status === 0 || error.status >= 500;
+}
+
+const REPLY_UNCONFIRMED_ABSENT = "We could not confirm whether the reply was posted. The conversation, read again just now, does not show it, so your words are still here to post again.";
+const REPLY_UNCONFIRMED_UNREAD = "We could not confirm whether the reply was posted, and the conversation could not be checked for it. Your words are still here: look at the conversation before posting them again.";
+
 /** The proposal moved before the request arrived (a client's answer, or a
  *  colleague), so nothing was done; the panel is read again to show it. */
 /** A version refused because its deal, enquiry or layout changed meanwhile is one of them. */
@@ -778,7 +787,24 @@ function PersonalDesk({ proposalId = null, onProposalShown, onOpenDeal, person }
     if (claim !== null) {
       throw new RefusedHere(`The reply says "${claim}", a certainty the venue cannot show a client. Reword it and post again.`);
     }
-    await postProposalComment(id, body.trim());
+    const words = body.trim();
+    // The conversation as it stood at the press, so a reply read back can be
+    // told from one posted before; trusted only if it was read.
+    const known = comments.status === "ready" ? new Set((comments.value ?? []).map((row) => row.id)) : null;
+    try {
+      await postProposalComment(id, words);
+    } catch (error: unknown) {
+      if (!replyMayHavePosted(error)) throw error;
+      // The answer was lost, so it is not known whether the reply posted, and
+      // the API takes no key to answer a repeat with: the conversation is read
+      // again, with the reply held, before anything is offered again.
+      const rows = await getProposalComments(id).catch(() => null);
+      setReads((current) => ({ ...current, comments: current.comments + 1 }));
+      if (rows === null) throw new RefusedHere(REPLY_UNCONFIRMED_UNREAD);
+      const arrived = known !== null && rows.some((row) => !known.has(row.id) && row.authorType === "staff" && row.body === words);
+      if (arrived) return "The reply is posted.";
+      throw new RefusedHere(known === null ? REPLY_UNCONFIRMED_UNREAD : REPLY_UNCONFIRMED_ABSENT);
+    }
     setReads((current) => ({ ...current, comments: current.comments + 1 }));
     return "The reply is posted.";
   });
