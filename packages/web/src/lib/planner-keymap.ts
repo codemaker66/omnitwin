@@ -525,12 +525,15 @@ export function selectionKeyBindings(deps: SceneKeyDeps): KeyBinding[] {
       run: () => { deps.cancelGesture(); return afterEdit(deps, removeSelection()); },
     },
     {
+      // A seat key closes a carry in the hand first, as every key that edits the selection does: its edit is a new undo
+      // step, which would leave the carry's gesture stale, and a stale carry is closed by the next pointer move without
+      // the set-back that a piece stored outside the room is owed (SelectionSystem setBackIfOutside).
       keys: [{ key: "+" }, { key: "=" }, { code: "NumpadAdd" }], priority, when: hasSelection, mutates: true, repeat: true,
-      run: () => afterEdit(deps, changeSeatsAtSelectedTables(1)),
+      run: () => { deps.cancelGesture(); return afterEdit(deps, changeSeatsAtSelectedTables(1)); },
     },
     {
       keys: [{ key: "-" }, { code: "NumpadSubtract" }], priority, when: hasSelection, mutates: true, repeat: true,
-      run: () => afterEdit(deps, changeSeatsAtSelectedTables(-1)),
+      run: () => { deps.cancelGesture(); return afterEdit(deps, changeSeatsAtSelectedTables(-1)); },
     },
     {
       keys: letter("c"), priority, when: hasSelection, mutates: true,
