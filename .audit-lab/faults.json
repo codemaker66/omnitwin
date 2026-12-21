@@ -1,181 +1,191 @@
 {
-  "away-alert-never-shown": {
-    "what": "a sheet that opens on another scope than the device last showed there says nothing of the move, so a tablet that was away is told nothing",
+  "move-may-not-say-what-it-saw-of-the-step": {
+    "what": "a change naming a stage is not allowed to say what was seen of the step and its date",
     "edits": [
       {
-        "file": "packages/web/src/pages/HallkeeperPage.tsx",
-        "from": "    shownBeforeRef.current = new Set<string | null>([last.scope, shown]);\n    setScopeMoved({ earlier: [last.scope], to: scope, checksOn: null });",
-        "to": "    shownBeforeRef.current = new Set<string | null>([last.scope, shown]);"
+        "file": "packages/types/src/commercial-spine.ts",
+        "from": "const replaced: readonly string[] = changes.stage === undefined ? [] : [\"nextAction\", \"nextActionDueAt\"];",
+        "to": "const replaced: readonly string[] = [];"
       }
     ]
   },
-  "told-whenever-the-device-remembers": {
-    "what": "a sheet that opens on the very scope the device last showed still says its checks moved, so a tablet is told of a move that did not happen",
+  "move-seen-judgement-skipped": {
+    "what": "a move that says what it saw is never refused, whatever a colleague saved",
     "edits": [
       {
-        "file": "packages/web/src/pages/HallkeeperPage.tsx",
-        "from": "    if (last === null || last.scope === shown) return;",
-        "to": "    if (last === null) return;"
+        "file": "packages/api/src/routes/opportunities.ts",
+        "from": "if (fields.length > 0) return { kind: \"changed_since_seen\"",
+        "to": "if (fields.length < 0) return { kind: \"changed_since_seen\""
       }
     ]
   },
-  "followed-move-not-remembered": {
-    "what": "a sheet that follows a move while it is open does not update what the device remembers, so the next sheet at that address tells the move again",
+  "move-row-not-locked-for-judgement": {
+    "what": "what a move saw is judged on a read that does not wait for a colleague's write",
     "edits": [
       {
-        "file": "packages/web/src/pages/HallkeeperPage.tsx",
-        "from": "          rememberShownScope(configId, eventId, scope.eventId);\n",
+        "file": "packages/api/src/routes/opportunities.ts",
+        "from": "          .limit(1)\n          .for(\"no key update\");\n        if (locked === undefined) return { kind: \"not_found\" };",
+        "to": "          .limit(1);\n        if (locked === undefined) return { kind: \"not_found\" };"
+      }
+    ]
+  },
+  "move-step-judged-before-the-stage": {
+    "what": "the second of two moves made at once is told a colleague changed the step, not that the deal left its stage",
+    "edits": [
+      {
+        "file": "packages/api/src/routes/opportunities.ts",
+        "from": "        if (toStage !== undefined && locked.stage !== fromStage) return { kind: \"stage_changed\" };\n",
         "to": ""
       }
     ]
   },
-  "one-memory-for-every-address-of-a-layout": {
-    "what": "the device keeps one memory for a layout, not one for each address, so a sheet at an address it never showed compares with another address's scope",
+  "move-step-not-judged": {
+    "what": "the step a move replaces is not judged, only its date",
     "edits": [
       {
-        "file": "packages/web/src/lib/sheet-scope-memory.ts",
-        "from": "  return entry.configId === configId && entry.address === address;",
-        "to": "  return entry.configId === configId;"
+        "file": "packages/api/src/routes/opportunities.ts",
+        "from": "      setting.nextAction = updateData.nextAction;",
+        "to": "      setting.nextAction = undefined;"
       }
     ]
   },
-  "gone-layout-not-forgotten": {
-    "what": "a layout the server cannot find is not forgotten, so the address keeps what it showed and says it moved if the layout answers again",
+  "move-date-not-judged": {
+    "what": "the date a move clears is not judged, only the step",
     "edits": [
       {
-        "file": "packages/web/src/pages/HallkeeperPage.tsx",
-        "from": "          forgetShownScope(configId, eventId);\n",
+        "file": "packages/api/src/routes/opportunities.ts",
+        "from": "      setting.nextActionDueAt = updateData.nextActionDueAt instanceof Date ? updateData.nextActionDueAt.toISOString() : updateData.nextActionDueAt;",
+        "to": "      setting.nextActionDueAt = undefined;"
+      }
+    ]
+  },
+  "move-refused-over-the-step-it-brings": {
+    "what": "a colleague who set the very step the stage brings is refused as if they had set another",
+    "edits": [
+      {
+        "file": "packages/api/src/routes/opportunities.ts",
+        "from": "      setting.nextAction = updateData.nextAction;",
+        "to": "      setting.nextAction = \"\";"
+      }
+    ]
+  },
+  "press-on-the-same-stage-judged": {
+    "what": "a press on the stage the deal already has is judged for a step and date it does not write",
+    "edits": [
+      {
+        "file": "packages/api/src/routes/opportunities.ts",
+        "from": "seen, setting)\n          .filter((field) => setting[field] !== undefined);",
+        "to": "seen, setting);"
+      }
+    ]
+  },
+  "move-says-nothing-of-what-it-saw": {
+    "what": "the desk sends a move without what the person saw of the step and its date",
+    "edits": [
+      {
+        "file": "packages/web/src/components/dashboard/PipelineDesk.tsx",
+        "from": "const input = { stage: to, note: reason, ...(lostTo === undefined ? {} : { lostTo }), seen };",
+        "to": "const input = { stage: to, note: reason, ...(lostTo === undefined ? {} : { lostTo }) };"
+      }
+    ]
+  },
+  "draft-move-says-nothing-of-what-it-saw": {
+    "what": "the move that goes with drafting a proposal is sent without what the person saw",
+    "edits": [
+      {
+        "file": "packages/web/src/components/dashboard/PipelineDesk.tsx",
+        "from": "note: \"Proposal draft created\", seen }, updateOpportunity)",
+        "to": "note: \"Proposal draft created\" }, updateOpportunity)"
+      }
+    ]
+  },
+  "refused-move-takes-the-form-away": {
+    "what": "a move refused for a colleague's change is treated as made, so the closing form and what was typed in it go",
+    "edits": [
+      {
+        "file": "packages/web/src/components/dashboard/PipelineDesk.tsx",
+        "from": "        afterChange(id);\n        return false;\n      }\n      // The deal moved on since this screen read it",
+        "to": "        afterChange(id);\n        return true;\n      }\n      // The deal moved on since this screen read it"
+      }
+    ]
+  },
+  "refused-move-does-not-show-the-deal": {
+    "what": "a move refused for a colleague's change does not put the deal as it stands on the panel",
+    "edits": [
+      {
+        "file": "packages/web/src/components/dashboard/PipelineDesk.tsx",
+        "from": "      applyDeal(changed.opportunity);\n      setFailure({ where: \"step\", message: words.here(changed.opportunity.updatedAt) });",
+        "to": "      setFailure({ where: \"step\", message: words.here(changed.opportunity.updatedAt) });"
+      }
+    ]
+  },
+  "refused-move-said-on-the-deal-now-open": {
+    "what": "a refused move that answers after the person has gone to another deal is said on the deal now open, not in a notice",
+    "edits": [
+      {
+        "file": "packages/web/src/components/dashboard/PipelineDesk.tsx",
+        "from": "      if (openingRef.current !== opening) {\n        addToast(words.away, \"error\", { stay: true, person });",
+        "to": "      if (openingRef.current === -1) {\n        addToast(words.away, \"error\", { stay: true, person });"
+      }
+    ]
+  },
+  "refused-move-notice-not-stamped": {
+    "what": "the notice for a refused move is not kept for the person whose move it was",
+    "edits": [
+      {
+        "file": "packages/web/src/components/dashboard/PipelineDesk.tsx",
+        "from": "addToast(words.away, \"error\", { stay: true, person });",
+        "to": "addToast(words.away, \"error\", { stay: true });"
+      }
+    ]
+  },
+  "refused-draft-not-said": {
+    "what": "a drafting refused for a colleague's change is said as any other failure to move",
+    "edits": [
+      {
+        "file": "packages/web/src/components/dashboard/PipelineDesk.tsx",
+        "from": "          if (await refused(caught)) {\n            stayed = true;\n            return;\n          }\n",
         "to": ""
       }
     ]
   },
-  "earlier-places-not-seeded-when-told": {
-    "what": "a sheet told of a move while away forgets the place the device remembered, so a second move names only the last place",
+  "refused-draft-puts-the-editor-away": {
+    "what": "a drafting refused for a colleague's change puts the next step's editor away with its words",
     "edits": [
       {
-        "file": "packages/web/src/pages/HallkeeperPage.tsx",
-        "from": "    shownBeforeRef.current = new Set<string | null>([last.scope, shown]);\n",
+        "file": "packages/web/src/components/dashboard/PipelineDesk.tsx",
+        "from": ".then((done) => done && !stayed)",
+        "to": ".then((done) => done)"
+      }
+    ]
+  },
+  "closing-refusal-does-not-say-words-are-kept": {
+    "what": "the refusal of a closing does not say what was typed is still there",
+    "edits": [
+      {
+        "file": "packages/web/src/components/dashboard/changed-elsewhere.ts",
+        "from": "${keptWords ? \" Your words are still here.\" : \"\"}",
         "to": ""
       }
     ]
   },
-  "memory-never-expires": {
-    "what": "an address is never forgotten however long ago it was shown",
+  "older-api-refusal-not-bridged": {
+    "what": "a move an API from before refuses for naming what it saw is not sent again without it",
     "edits": [
       {
-        "file": "packages/web/src/lib/sheet-scope-memory.ts",
-        "from": "  return !Number.isNaN(shown) && now.getTime() - shown <= SHEET_SCOPE_KEEP_DAYS * DAY_MS;",
-        "to": "  return !Number.isNaN(shown);"
+        "file": "packages/web/src/api/crm.ts",
+        "from": "if (input.seen === undefined || !refusedWhatAMoveSaw(caught)) throw caught;",
+        "to": "throw caught;"
       }
     ]
   },
-  "memory-keeps-every-address": {
-    "what": "the device keeps every address it ever showed, without a limit",
+  "any-validation-refusal-bridged": {
+    "what": "a move refused for any validation reason is sent again without what it saw",
     "edits": [
       {
-        "file": "packages/web/src/lib/sheet-scope-memory.ts",
-        "from": "].slice(-SHEET_SCOPE_KEEP_ADDRESSES));",
-        "to": "]);"
-      }
-    ]
-  },
-  "blocked-storage-stops-the-sheet": {
-    "what": "a device whose storage is blocked breaks the sheet's first read of its checks instead of remembering nothing",
-    "edits": [
-      {
-        "file": "packages/web/src/lib/sheet-scope-memory.ts",
-        "from": "    return entries;\n  } catch {\n    return [];\n  }\n}",
-        "to": "    return entries;\n  } finally {\n    // errors go on\n  }\n}"
-      }
-    ]
-  },
-  "earlier-ticks-not-taken-as-own": {
-    "what": "a tick queued under the scope an earlier sheet had learned is not taken as the sheet's own when it opens, so it shows as unticked and is not counted",
-    "edits": [
-      {
-        "file": "packages/web/src/pages/HallkeeperPage.tsx",
-        "from": "queue is then the venue team's, and is left as it is.\n            const own = loaded.scope === null || checksReadOnlyRef.current ? queued : await adoptEarlierTicks(queued, configId, eventId, loaded.scope.eventId);",
-        "to": "queue is then the venue team's, and is left as it is.\n            const own = queued;"
-      }
-    ]
-  },
-  "earlier-ticks-not-taken-on-reload": {
-    "what": "when the shared checks are read again with Reload checks, a tick queued under an earlier scope is not taken as the sheet's own",
-    "edits": [
-      {
-        "file": "packages/web/src/pages/HallkeeperPage.tsx",
-        "from": "if (loaded === null) { setChecksReloadFailed(true); return; }\n        const own = loaded.scope === null || checksReadOnlyRef.current ? queued : await adoptEarlierTicks(queued, configId, eventId, loaded.scope.eventId);",
-        "to": "if (loaded === null) { setChecksReloadFailed(true); return; }\n        const own = queued;"
-      }
-    ]
-  },
-  "tick-of-another-scope-taken-as-own": {
-    "what": "every tick queued under an event other than the sheet's address is taken as the sheet's own, even one made for another scope than the server answers with",
-    "edits": [
-      {
-        "file": "packages/web/src/lib/progress-sync-queue.ts",
-        "from": "op.eventId !== address && op.eventId === scope;",
-        "to": "op.eventId !== address;"
-      }
-    ]
-  },
-  "earlier-tick-left-under-its-old-key": {
-    "what": "a tick taken as the sheet's own is written under the sheet's address but never cleared from its old key, so the queue holds it twice",
-    "edits": [
-      {
-        "file": "packages/web/src/lib/progress-sync-queue.ts",
-        "from": "      await handle.deleteIf(from, (stored) => isSameQueuedTick(stored.value, op));\n",
-        "to": ""
-      }
-    ]
-  },
-  "earlier-tick-over-a-newer-own-tick": {
-    "what": "when a row holds an earlier tick and a tick of the sheet's own, the older one stands over the newer",
-    "edits": [
-      {
-        "file": "packages/web/src/lib/progress-sync-queue.ts",
-        "from": "    if (own !== undefined && own.queuedAt >= op.queuedAt) {",
-        "to": "    if (own !== undefined && own.queuedAt < op.queuedAt) {"
-      }
-    ]
-  },
-  "earlier-tick-loses-its-time": {
-    "what": "a tick taken as the sheet's own is written with the time it was moved, not the time it was made",
-    "edits": [
-      {
-        "file": "packages/web/src/lib/progress-sync-queue.ts",
-        "from": "        { ...op, eventId: address },\n        from,",
-        "to": "        { ...op, eventId: address, queuedAt: new Date().toISOString() },\n        from,"
-      }
-    ]
-  },
-  "drain-turn-by-the-recorded-scope": {
-    "what": "a queued tick of the open sheet's layout takes its row's turn under the scope it was queued with, so a tap on its row does not wait behind it",
-    "edits": [
-      {
-        "file": "packages/web/src/pages/HallkeeperPage.tsx",
-        "from": "        const turnAddress = sheetId === activeConfigRef.current ? untaggedEventId : scopeEventId;",
-        "to": "        const turnAddress = scopeEventId;"
-      }
-    ]
-  },
-  "earlier-ticks-taken-whatever-time-they-were-queued": {
-    "what": "a tick queued under another sheet's address, after sheets asked by their own address, is taken as the sheet's own whenever the server answers with the same scope",
-    "edits": [
-      {
-        "file": "packages/web/src/lib/progress-sync-queue.ts",
-        "from": "  return op.configId === configId && op.queuedAt < ADDRESSED_TICKS_FROM\n    && op.eventId !== undefined",
-        "to": "  return op.configId === configId\n    && op.eventId !== undefined"
-      }
-    ]
-  },
-  "earlier-ticks-taken-for-a-reader-who-may-not-tick": {
-    "what": "a reader who may not tick takes the venue team's waiting ticks as their own, moving them in the queue",
-    "edits": [
-      {
-        "file": "packages/web/src/pages/HallkeeperPage.tsx",
-        "from": "queue is then the venue team's, and is left as it is.\n            const own = loaded.scope === null || checksReadOnlyRef.current ? queued :",
-        "to": "queue is then the venue team's, and is left as it is.\n            const own = loaded.scope === null ? queued :"
+        "file": "packages/web/src/api/crm.ts",
+        "from": "\n    && \"code\" in issue && issue.code === \"custom\"\n    && \"path\" in issue && Array.isArray(issue.path) && issue.path.includes(\"seen\"));",
+        "to": ");"
       }
     ]
   }

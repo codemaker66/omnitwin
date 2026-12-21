@@ -37,14 +37,9 @@ import { openCache, type CacheHandle } from "./idb-cache.js";
 export interface QueuedProgressOp {
   readonly configId: string;
   /**
-   * The address the tick was made at: the event the sheet was opened for (its
-   * ?eventId=), which the replay asks by, so the server chooses where the tick
-   * is kept as it would for a tap made now. Null or absent when the sheet
+   * The event the sheet was opened for (its ?eventId=), so the tick replays
+   * into that event's ticks and no other's. Null or absent when the sheet
    * named none — including every op queued before ticks belonged to events.
-   * An op queued by a sheet from before every request asked by the sheet's own
-   * address holds the scope that sheet had learned from the server instead
-   * (`isEarlierScopeTick`); the sheet at the address takes it as its own when
-   * it opens (`adoptEarlierTicks`).
    */
   readonly eventId?: string | null;
   readonly rowKey: string;
@@ -131,105 +126,6 @@ export function isSameQueuedTick(now: QueuedProgressOp, then: QueuedProgressOp):
     && now.queuedAt === then.queuedAt && now.desiredChecked === then.desiredChecked;
 }
 
-/**
- * When sheets began to queue a tick under their own address: the moment the
- * change that made every request of a sheet ask by its address was merged. A tick
- * queued before it was queued under the scope its sheet had learned from the
- * server; one queued after it, under the sheet's address. Ticks carry no other
- * mark, so the time they were queued is what tells the two apart.
- */
-export const ADDRESSED_TICKS_FROM = "2026-12-21T10:18:33.000Z";
-
-/**
- * Is this queued tick one a sheet from before every request asked by its own
- * address made, for the sheet at `address` whose ticks the server now answers
- * for with `scope` (an event's id, or null for no event)?
- *
- * Such a sheet queued a tick under the scope it had learned from the server,
- * not under its address, before ADDRESSED_TICKS_FROM. The two differ whenever
- * the layout's events decided otherwise: a sheet opened with no event on a
- * layout serving one event learned that event, and one opened for an event that
- * was not going ahead learned another or none. Once sheets asked by their
- * address, such a tick was no longer its sheet's own: it did not show as
- * ticked, was not counted as waiting, was never retired by a newer tap on its
- * row, and took a turn of its own, so a tap on the row did not wait for it.
- *
- * It is taken to be this sheet's when the scope it was queued under is the very
- * scope the server answers with for this address now, and is not the address:
- * asking by the address then lands it where asking by that scope does. A tick
- * queued after ADDRESSED_TICKS_FROM is under the address of the sheet that made
- * it, and a sheet at another address that the server answers with the same
- * scope has no claim on it. A tick with no event recorded is the open sheet's
- * already (`eventOf` in the page), and another layout's is no concern of this
- * sheet.
- */
-export function isEarlierScopeTick(
-  op: QueuedProgressOp,
-  configId: string,
-  address: string | null,
-  scope: string | null,
-): boolean {
-  return op.configId === configId && op.queuedAt < ADDRESSED_TICKS_FROM
-    && op.eventId !== undefined && op.eventId !== address && op.eventId === scope;
-}
-
-/**
- * Take the earlier ticks (`isEarlierScopeTick`) among `queued`, the queue as it
- * was listed, as the sheet at `address`'s own: each moves to the sheet's address
- * in the queue, keeping its wish and its time, and the queue is answered as the
- * sheet should show it. Where a row holds both an earlier tick and a tick of the
- * sheet's own, the newer stands and the other goes. The queue given is answered
- * itself when no tick is an earlier one.
- *
- * A tick is moved only while it is still the one queued under its old key, and
- * it is written under the new key before the old key is cleared, so a drain that
- * sent or cleared it meanwhile is never undone and a stop between the two steps
- * leaves the tick queued twice (a second send of a tick is harmless), never
- * lost. It runs while the sheet loads, before a tap is possible, so it takes no
- * turn on the rows. A queue that cannot be written is answered as it was given.
- */
-export async function adoptEarlierTicks(
-  queued: readonly QueuedProgressOp[],
-  configId: string,
-  address: string | null,
-  scope: string | null,
-): Promise<readonly QueuedProgressOp[]> {
-  const earlier = queued.filter((op) => isEarlierScopeTick(op, configId, address, scope));
-  if (earlier.length === 0) return queued;
-  const leaving = new Set<QueuedProgressOp>();
-  const moves: QueuedProgressOp[] = [];
-  const superseded: QueuedProgressOp[] = [];
-  for (const op of earlier) {
-    const own = queued.find((other) => other.configId === configId && other.rowKey === op.rowKey && other.eventId === address);
-    leaving.add(op);
-    if (own !== undefined && own.queuedAt >= op.queuedAt) {
-      superseded.push(op);
-      continue;
-    }
-    if (own !== undefined) leaving.add(own);
-    moves.push(op);
-  }
-  try {
-    const handle = queueCache();
-    for (const op of moves) {
-      const from = keyFor(op.configId, op.rowKey, op.eventId);
-      await handle.putUnless(
-        keyFor(configId, op.rowKey, address),
-        { ...op, eventId: address },
-        from,
-        (guard) => guard === null || !isSameQueuedTick(guard.value, op),
-      );
-      await handle.deleteIf(from, (stored) => isSameQueuedTick(stored.value, op));
-    }
-    for (const op of superseded) {
-      await handle.deleteIf(keyFor(op.configId, op.rowKey, op.eventId), (stored) => isSameQueuedTick(stored.value, op));
-    }
-  } catch {
-    return queued;
-  }
-  return [...queued.filter((op) => !leaving.has(op)), ...moves.map((op): QueuedProgressOp => ({ ...op, eventId: address }))];
-}
-
 /** Each row's line of writes: the last turn asked for, settled or not. */
 const rowTurns = new Map<string, Promise<void>>();
 
@@ -238,14 +134,9 @@ const rowTurns = new Map<string, Promise<void>>();
  * time, in the order they were asked for; other rows do not wait. A turn
  * that fails does not hold up the next.
  *
- * `eventId` is the address the write asks by: the event the sheet's link
- * named, or none, and for a tick queued before ticks carried an event the
- * open sheet's, not the absent one it was stored under. It is never the scope
- * the server last said the sheet's ticks were kept in. The server chooses that
- * from the address and the layout's events each time it takes a write, and it
- * moves when those events do, so a turn keyed on the scope would split a tap
- * made after the move from a tick still waiting from before it, and let the
- * older land over the newer.
+ * `eventId` is the event whose ticks the write lands in, which for a tick
+ * queued before ticks carried an event is the open sheet's, not the absent
+ * one it was stored under.
  */
 export function inRowOrder<T>(
   configId: string,
