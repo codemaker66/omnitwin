@@ -191,6 +191,12 @@ export function GrandAssembly({ onCamera }: GrandAssemblyProps): ReactElement {
   const handback = useRef<CameraPose | null>(null);
   /** The held ending, on the show's clock: the planner's working layers return at `until`. */
   const ending = useRef<{ time: number; readonly until: number; readonly manual: boolean } | null>(null);
+  /**
+   * Every pointer the show took at its press (a finger, the mouse), until it lets go: a pinch has two. All that a
+   * pointer does from its press to its lift is the show's, whether the show is still on or has since ended. Kept
+   * across the listeners being set again, which can be between a press and its lift.
+   */
+  const pointersTaken = useRef(new Set<number>());
 
   /** The planner's chrome, working overlays and the replay control come back. */
   const returnPlanner = useCallback((): void => {
@@ -405,7 +411,7 @@ export function GrandAssembly({ onCamera }: GrandAssemblyProps): ReactElement {
   }), [skip]);
   useEffect(() => {
     const canvasHost = (): HTMLElement | null => get().gl.domElement.parentElement;
-    let swallowing: number | null = null;
+    const owned = pointersTaken.current;
     let swallowClick = false;
     const swallow = (event: Event): void => {
       event.stopPropagation();
@@ -413,8 +419,9 @@ export function GrandAssembly({ onCamera }: GrandAssemblyProps): ReactElement {
     };
     const down = (event: PointerEvent): void => {
       // A new press starts clean. A drag on the room ends with its pointerup and no click, and the click that was
-      // to be kept from the planner would otherwise be the person's next tap, wherever it lands.
-      swallowing = null;
+      // to be kept from the planner would otherwise be the person's next tap, wherever it lands. (A pointer's id is
+      // used again by its next press: whatever the last one left is forgotten.)
+      owned.delete(event.pointerId);
       swallowClick = false;
       // A press that goes down while the show has the room is the show's, whatever it does to the show below: the
       // touch arbiter may hear it after this, once the show is over, and must not lift a piece with it (recall.ts).
@@ -432,7 +439,7 @@ export function GrandAssembly({ onCamera }: GrandAssemblyProps): ReactElement {
         const host = canvasHost();
         if (host !== null && event.target instanceof Node && host.contains(event.target)) {
           swallow(event);
-          swallowing = event.pointerId;
+          owned.add(event.pointerId);
         }
         return;
       }
@@ -458,18 +465,23 @@ export function GrandAssembly({ onCamera }: GrandAssemblyProps): ReactElement {
       const host = canvasHost();
       if (host !== null && event.target instanceof Node && host.contains(event.target)) {
         swallow(event);
-        swallowing = event.pointerId;
+        owned.add(event.pointerId);
       }
     };
+    const move = (event: PointerEvent): void => {
+      // A pointer the show took is the show's until it lets go. Its moves reach nothing of the planner's: from a press
+      // the planner never heard, a move would start a box selection from wherever the last press was, and the lift
+      // kept here would never end it.
+      if (owned.has(event.pointerId)) swallow(event);
+    };
     const up = (event: PointerEvent): void => {
-      if (swallowing !== event.pointerId) return;
+      if (!owned.delete(event.pointerId)) return;
       swallow(event);
-      swallowing = null;
       swallowClick = true;
     };
     const cancelled = (event: PointerEvent): void => {
       // The browser took the gesture over (a scroll, a pinch): no release of this press is the show's to keep.
-      if (swallowing === event.pointerId) swallowing = null;
+      owned.delete(event.pointerId);
     };
     const click = (event: MouseEvent): void => {
       if (!swallowClick) return;
@@ -480,12 +492,14 @@ export function GrandAssembly({ onCamera }: GrandAssemblyProps): ReactElement {
     // After the click has been answered (Present's own handler runs before this one), the press is over.
     const pressOver = (): void => { notePressOverShow(false); };
     window.addEventListener("pointerdown", down, true);
+    window.addEventListener("pointermove", move, true);
     window.addEventListener("pointerup", up, true);
     window.addEventListener("pointercancel", cancelled, true);
     window.addEventListener("click", click, true);
     window.addEventListener("click", pressOver);
     return () => {
       window.removeEventListener("pointerdown", down, true);
+      window.removeEventListener("pointermove", move, true);
       window.removeEventListener("pointerup", up, true);
       window.removeEventListener("pointercancel", cancelled, true);
       window.removeEventListener("click", click, true);
