@@ -182,6 +182,10 @@ if [ "$cloud" -eq 1 ] && ! command -v pnpm >/dev/null 2>&1; then
 fi
 if [ "$cloud" -eq 1 ] && [ ! -L node_modules ] && { ! installed || ! same_lockfile; }; then
   step "install dependencies" in_time pnpm install --frozen-lockfile || finish
+elif ! installed && [ -L node_modules ]; then
+  failed+=("lint, types and tests did not run: this folder's node_modules is a link to another worktree's, and a package that changed has none here. Do not install here, because that would rebuild the other worktree's packages. Work in a worktree that has its own packages, then run this again.")
+  failed_logs+=(/dev/null)
+  finish
 elif ! installed; then
   failed+=("lint, types and tests did not run: this folder's packages are not installed. Run pnpm install --frozen-lockfile here, or work in a worktree that has them, then run this again.")
   failed_logs+=(/dev/null)
