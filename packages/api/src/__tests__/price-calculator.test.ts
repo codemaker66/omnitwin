@@ -327,6 +327,23 @@ describe("calculatePrice — an uplift raises its own rate only", () => {
     expect(result.total).toBe(1000);
   });
 
+  it("charges a rate that comes to something only once raised: 1p an hour for half an hour, doubled on Saturdays, is 1p", () => {
+    const attendant = makeRule({ name: "Attendant", type: "per_hour", amount: 0.01, dayOfWeekModifiers: { saturday: 2 } });
+    const halfHour = (eventDate: string) => calculatePrice({
+      rules: [attendant], spaceId: SPACE_ID, eventDate, startTime: "10:00", endTime: "10:30", guestCount: 120,
+    });
+    const raised = halfHour(saturday);
+    expect(raised.lineItems).toEqual([{ ruleName: "Attendant", description: "0.5h × £0.02/h", amount: 0.01 }]);
+    expect(raised.modifiers).toEqual([{ name: "Attendant: saturday surcharge", multiplier: 2 }]);
+    expect(raised.subtotal).toBe(0);
+    expect(raised.total).toBe(0.01);
+    // Tuesday 8 June, no uplift: half a penny goes to the even penny, nothing, and earns no line.
+    const plain = halfHour("2027-06-08");
+    expect(plain.lineItems).toEqual([]);
+    expect(plain.modifiers).toEqual([]);
+    expect(plain.total).toBe(0);
+  });
+
   it("a rate a dated rate has taken the place of takes its uplift with it", () => {
     const everyday = makeRule({
       name: "Evening", type: "flat_rate", amount: 1500, spaceId: SPACE_ID, appliesFrom: "10:00", appliesUntil: "14:00",

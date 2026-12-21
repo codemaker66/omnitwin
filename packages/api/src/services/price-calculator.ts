@@ -348,14 +348,16 @@ export function calculatePrice(input: PriceCalculationInput): PriceResult {
     const charge = chargeOf(rule, hours, guestCount);
     if (charge === null) continue;
     const beforeUpliftMinor = charge.lineOf(charge.unitMinor);
-    // A rate that comes to nothing earns no line, and so no uplift.
-    if (beforeUpliftMinor <= 0) continue;
 
     // The rate's own uplift, on its unit price, rounded once to the penny:
     // the unit price times (day × month), as the price list works it.
     const uplift = upliftOn(rule, dayOfWeek, month);
     const unitMinor = uplift.applied.length === 0 ? charge.unitMinor : scaleMinor(charge.unitMinor, uplift.factor);
     const chargedMinor = charge.lineOf(unitMinor);
+    // A rate that comes to nothing on the date earns no line, and so no
+    // uplift. It is judged with its uplift on: 1p an hour for half an hour
+    // is nothing, but doubled on a Saturday it is a penny.
+    if (chargedMinor <= 0) continue;
 
     lineItems.push({ ruleName: rule.name, description: charge.words(unitMinor), amount: minorToMajor(chargedMinor) });
     modifiers.push(...uplift.applied);
