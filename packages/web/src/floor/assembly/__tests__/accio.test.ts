@@ -7,7 +7,7 @@ import type { PlacedItem } from "../../../lib/placement.js";
 import { HALL_CHANDELIERS, HALL_HALF_LENGTH, HALL_HALF_WIDTH } from "../../../components/grand-hall/hall-spec.js";
 import { MAX_POLAR_ANGLE, computeDistanceLimits } from "../../../lib/camera-rig.js";
 import { diffLayouts, type AssemblyPiece } from "../choreography.js";
-import { ASSEMBLY_TICK_RATE, createAssemblyPlayback, emptyPose, type AssemblyPlayback, type PiecePose } from "../engine.js";
+import { ASSEMBLY_TICK_RATE, createAssemblyPlayback, emptyPose, type AssemblyPlayback, type PieceMotion, type PiecePose } from "../engine.js";
 import {
   ACCIO_BEATS,
   ACCIO_BIRTH_SIZE,
@@ -288,12 +288,21 @@ function contactWithLanded(seed: number, flown: readonly AssemblyPiece[]): { rea
   return { deepest, what };
 }
 
+/** One flight of the plan: a piece flown alone through one window, as a trial or as the show flies it. */
+interface PlanFlight {
+  readonly pieceId: string;
+  /** Steps it took after it had landed: the settling tail it was followed on through, if it was. */
+  afterLanding: number;
+}
+
 /** What planning a layout costs, counted in the model's own steps. */
 interface PlanWork {
   /** Steps taken by a piece after it had landed: a settling tail followed on at its place. */
   readonly afterLanding: number;
   /** Flights begun: each piece flown alone through each window tried. */
   readonly flights: number;
+  /** Every flight the plan flew, in the order it began them, each with the steps it took after landing. */
+  readonly byFlight: readonly PlanFlight[];
   readonly model: AccioModel;
 }
 
@@ -302,8 +311,18 @@ function planWork(flown: readonly AssemblyPiece[], seed: number): PlanWork {
   const step = model.step.bind(model);
   const init = model.init.bind(model);
   const work = { afterLanding: 0, inits: 0 };
+  // Each flight is a motion of its own, stepped as it flies: the first step of a motion begins its flight.
+  const byFlight = new Map<PieceMotion, PlanFlight>();
   model.step = (motion, dt) => {
-    if (motion.landed) work.afterLanding += 1;
+    let flight = byFlight.get(motion);
+    if (flight === undefined) {
+      flight = { pieceId: motion.piece.id, afterLanding: 0 };
+      byFlight.set(motion, flight);
+    }
+    if (motion.landed) {
+      work.afterLanding += 1;
+      flight.afterLanding += 1;
+    }
     step(motion, dt);
   };
   model.init = (motion, graph) => {
@@ -312,7 +331,7 @@ function planWork(flown: readonly AssemblyPiece[], seed: number): PlanWork {
   };
   createAssemblyPlayback(flown, model, seed);
   // The playback readies each piece once more itself, after the plan: those are not flights.
-  return { afterLanding: work.afterLanding, flights: work.inits - flown.length, model };
+  return { afterLanding: work.afterLanding, flights: work.inits - flown.length, byFlight: [...byFlight.values()], model };
 }
 
 describe("the 180-seat Grand Hall dinner", () => {
@@ -541,18 +560,35 @@ describe("Accio, second pass", () => {
     const byTheWall = (id: string, x: number): PlacedItem => ({
       id, catalogueItemId: trestle.id, label: "", x, y: 0, z: -HALL_HALF_WIDTH + trestle.depth / 2, rotationY: 0, clothed: false, clothStyle: null, tableSetting: null, groupId: null,
     });
-    // One trestle between two windows, let out of the limit, alone: all it flies on after landing is its own tail.
+    const followed = (flights: readonly PlanFlight[]): readonly PlanFlight[] => flights.filter((flight) => flight.afterLanding > 0);
+    // One trestle between two windows, let out of the limit, alone. It is flown through a window as a trial, which the
+    // show never flies, and again as the show flies it. Only that second flight is followed on after it lands: a trial
+    // flight is compared with nothing let out.
     const alone = planWork(assemblyPieces([byTheWall("alone", 2.5)]), SEED);
     expect(alone.model.flight("alone")?.limitedAtItsPlace).toBe(true);
+    expect(alone.byFlight.length, "a trial flight, and the flight as the show flies it").toBeGreaterThan(1);
+    expect(followed(alone.byFlight), `of ${String(alone.byFlight.length)} flights, those followed on after landing`).toHaveLength(1);
     const tail = alone.afterLanding;
     expect(tail, "a tail of about 0.66 s at 240 Hz").toBeGreaterThan(100);
-    // The same trestle with the dinner: its own tail, and those of the flights that share its moments, and no more.
+    // The same trestle with the dinner. Its own trial flights are compared with no piece let out, as before, so only the
+    // flight let out is followed on, and each flight followed on takes one whole tail, not more and not less.
     const dinner = assemblyPieces([...layout, byTheWall("alone", 2.5)]);
     const busy = planWork(dinner, SEED);
     expect(busy.model.flight("alone")?.limitedAtItsPlace).toBe(true);
-    expect(busy.afterLanding).toBeGreaterThanOrEqual(tail - 2);
-    // Following every flight on, which is what every trial flight would cost, would take flights times the tail.
-    expect(busy.afterLanding, `${String(busy.flights)} flights, a tail of ${String(tail)} steps`).toBeLessThan(0.6 * busy.flights * tail);
+    const own = busy.byFlight.filter((flight) => flight.pieceId === "alone");
+    expect(own.length, "a trial flight, and the flight as the show flies it").toBeGreaterThan(1);
+    expect(followed(own), `of ${String(own.length)} flights of the trestle, those followed on after landing`).toHaveLength(1);
+    for (const flight of followed(busy.byFlight)) {
+      expect(flight.afterLanding, `${flight.pieceId}: steps after landing, a tail of ${String(tail)} steps`).toBeGreaterThanOrEqual(tail - 2);
+      expect(flight.afterLanding, `${flight.pieceId}: steps after landing, a tail of ${String(tail)} steps`).toBeLessThanOrEqual(tail + 2);
+    }
+    // A piece planned before the trestle was is compared with the trestle only through the flight it was planned with,
+    // never through the other windows it was tried through: at most one of its flights is followed on.
+    const before = busy.byFlight.slice(0, busy.byFlight.findIndex((flight) => flight.pieceId === "alone"));
+    const perPiece = new Map<string, number>();
+    for (const flight of followed(before)) perPiece.set(flight.pieceId, (perPiece.get(flight.pieceId) ?? 0) + 1);
+    for (const [pieceId, count] of perPiece) expect(count, `${pieceId}: flights followed on, of those flown before the trestle's`).toBeLessThanOrEqual(1);
+    console.log(`plan work with one piece let out: ${String(followed(busy.byFlight).length)} of ${String(busy.byFlight.length)} flights followed on after landing, ${String(followed(before).length)} of ${String(before.length)} flown before the trestle's, a tail of ${String(tail)} steps`);
   });
 
   it("settles every piece exactly at its saved transform within the 8 s clip", () => {
