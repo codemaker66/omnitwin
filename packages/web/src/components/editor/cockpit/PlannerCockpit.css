@@ -300,6 +300,45 @@
   text-transform: uppercase;
 }
 
+/* The panel lets the pointer through to the stage; its way out takes it back. */
+.cockpit-preview-lock__exit {
+  justify-self: start;
+  min-height: 44px;
+  margin-top: 6px;
+  padding: 0 18px;
+  border: 1px solid color-mix(in srgb, var(--house-accent-copper) 42%, transparent);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--house-accent-copper) 9%, var(--house-bg-1));
+  color: var(--house-text-1);
+  font: 600 12px/1 "Inter", system-ui, sans-serif;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  pointer-events: auto;
+  transition: background 150ms ease, border-color 150ms ease, transform 120ms ease;
+}
+
+.cockpit-preview-lock__exit:hover {
+  border-color: color-mix(in srgb, var(--house-accent-copper) 70%, transparent);
+  background: color-mix(in srgb, var(--house-accent-copper) 16%, var(--house-bg-1));
+}
+
+.cockpit-preview-lock__exit:active { transform: scale(0.97); }
+
+.cockpit-preview-lock__exit:focus-visible {
+  outline: var(--vv-focus-ring);
+  outline-offset: var(--vv-focus-ring-offset);
+}
+
+.layout-timeline-preview-caption.is-opening {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cockpit-preview-lock__exit { transition: none; }
+}
+
 @media (max-width: 900px) {
   .cockpit-shell {
     --cockpit-rail-width: 0px;
