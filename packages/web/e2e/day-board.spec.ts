@@ -296,7 +296,7 @@ test.describe("Day Board", () => {
     await page.screenshot({ path: test.info().outputPath("office-instructions.png"), fullPage: true });
   });
 
-  test("keeps every word and loses every breath under reduced motion, and pulses an edge only as the clock brings its instruction", async ({ page }) => {
+  test("keeps every word and loses every breath under reduced motion", async ({ page }) => {
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.setViewportSize({ width: 1000, height: 900 });
     await openBoard(page);
