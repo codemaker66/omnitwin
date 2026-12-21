@@ -30,6 +30,8 @@ const LIVE_ENQUIRY_STATES = ["submitted", "under_review", "approved"] as const;
 /** A lead row under the alias `gl`, for the subquery below. */
 const ALIASED_GUEST_LEAD: GuestLeadColumns = {
   email: sql`gl.email`,
+  name: sql`gl.name`,
+  phone: sql`gl.phone`,
   firstEnquiryId: sql`gl.first_enquiry_id`,
   createdAt: sql`gl.created_at`,
   updatedAt: sql`gl.updated_at`,

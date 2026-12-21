@@ -89,6 +89,8 @@ export function matcher(query: string): Matcher {
  *  guest_leads row, or a row of it under an alias. */
 export interface GuestLeadColumns {
   readonly email: SQL;
+  readonly name: SQL;
+  readonly phone: SQL;
   readonly firstEnquiryId: SQL;
   readonly createdAt: SQL;
   readonly updatedAt: SQL;
@@ -97,6 +99,8 @@ export interface GuestLeadColumns {
 /** The outer query's guest lead, named with its table for the subqueries. */
 export const OUTER_GUEST_LEAD: GuestLeadColumns = {
   email: outerColumn(guestLeads.email),
+  name: outerColumn(guestLeads.name),
+  phone: outerColumn(guestLeads.phone),
   firstEnquiryId: outerColumn(guestLeads.firstEnquiryId),
   createdAt: outerColumn(guestLeads.createdAt),
   updatedAt: outerColumn(guestLeads.updatedAt),
@@ -111,7 +115,12 @@ export const OUTER_GUEST_LEAD: GuestLeadColumns = {
  * later enquiry at any venue wrote its name and phone over the row and moved
  * updated_at off created_at. So a row is the venue's when it is unchanged and
  * its first enquiry is the venue's, or when every enquiry under its email is
- * the venue's (whichever wrote it, the words are the venue's). Any other row
+ * the venue's and the words are ones the venue was given: the enquiry that
+ * first wrote the row is still there (an erasure at another venue deletes
+ * that venue's enquiries and keeps the lead while any enquiry anywhere uses
+ * the address, so the words of an erased guest would otherwise pass to the
+ * venue that remains), and words written over it later are the guest name
+ * and phone of one of the venue's own enquiries under it. Any other row
  * cannot be tied to one venue without a venue column: no venue's team reads
  * it, only a platform admin.
  */
@@ -120,7 +129,13 @@ export function leadGivenToVenue(lead: GuestLeadColumns, venueId: SQL | string):
     (${lead.updatedAt} = ${lead.createdAt}
       AND EXISTS (SELECT 1 FROM enquiries origin WHERE origin.id = ${lead.firstEnquiryId} AND origin.venue_id = ${venueId}))
     OR (EXISTS (SELECT 1 FROM enquiries ours WHERE ours.guest_email = ${lead.email} AND ours.venue_id = ${venueId})
-      AND NOT EXISTS (SELECT 1 FROM enquiries theirs WHERE theirs.guest_email = ${lead.email} AND theirs.venue_id <> ${venueId}))
+      AND NOT EXISTS (SELECT 1 FROM enquiries theirs WHERE theirs.guest_email = ${lead.email} AND theirs.venue_id <> ${venueId})
+      AND (${lead.firstEnquiryId} IS NULL OR EXISTS (SELECT 1 FROM enquiries writer WHERE writer.id = ${lead.firstEnquiryId}))
+      AND (${lead.updatedAt} = ${lead.createdAt} OR (
+        (${lead.name} IS NULL OR EXISTS (SELECT 1 FROM enquiries said WHERE said.guest_email = ${lead.email}
+          AND said.venue_id = ${venueId} AND said.guest_name = ${lead.name}))
+        AND (${lead.phone} IS NULL OR EXISTS (SELECT 1 FROM enquiries said WHERE said.guest_email = ${lead.email}
+          AND said.venue_id = ${venueId} AND said.guest_phone = ${lead.phone})))))
   )`;
 }
 
