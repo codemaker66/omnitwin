@@ -4,9 +4,10 @@
 // arriving from a plan of the Robert Adam Room at its own 100 wedding guests, too many for that room, and the Guests lens
 // for a wedding of 600 at rounds, more than the guest-flow simulation's 500. Then the front door's Send, pressed from the
 // keyboard, while the API takes five seconds and then fails; answered 201 in a shape the page cannot read; and refused for
-// the hour: where the keyboard is, in a real browser, while it works and after, and what the guest is told.
+// the hour: where the keyboard is, in a real browser, while it works and after, and what the guest is told. Last, a
+// client's remembered allergy notes, whose removal meets a bare 502: what the client is told, and its one next step.
 import { join } from "node:path";
-import { photograph, PLAN, roundsOfTen } from "./frames-lib.mjs";
+import { PEOPLE, photograph, PLAN, roundsOfTen } from "./frames-lib.mjs";
 
 // The shared library has one name in the lane and another beside this file.
 const { API, DEVICES, FakeApi, Run } = await import("./planner-lib.mjs").catch(() => import("./qol-lib.mjs"));
@@ -29,12 +30,16 @@ class PublicStandIn extends FakeApi {
   refused = [];
   /** How the enquiry route answers this screen ({ status, json, delayMs }), or null for the stand-in's own answer. */
   enquiry = null;
+  /** Who is signed in (one of the harness's PEOPLE), or null for nobody. */
+  user = null;
+  /** Other routes this screen reads, answered as told: { "METHOD /path": { status, json } }. */
+  routes = {};
   async attach(context) {
-    await context.addInitScript(() => {
+    await context.addInitScript((user) => {
       Object.defineProperty(window, "__OMNITWIN_E2E__", { value: true, writable: false });
-      Object.defineProperty(window, "__OMNITWIN_SEED_USER__", { value: null, writable: false });
+      Object.defineProperty(window, "__OMNITWIN_SEED_USER__", { value: user, writable: false });
       if ("serviceWorker" in navigator) navigator.serviceWorker.register = () => Promise.reject(new Error("no worker here"));
-    });
+    }, this.user);
     await context.routeWebSocket(() => true, (socket) => { this.refused.push(`SOCKET ${socket.url()}`); void socket.close(); });
     await context.route(() => true, (route) => this.any(route));
   }
@@ -45,6 +50,12 @@ class PublicStandIn extends FakeApi {
       if (request.method() === "GET" && url.pathname === `/public/plan-views/${TOKEN}`) {
         this.log.push({ at: Date.now() - this.startedAt, method: "GET", path: url.pathname, status: 200 });
         return route.fulfill({ status: 200, headers: { "access-control-allow-origin": "*" }, json: { data: VIEW } });
+      }
+      const told = this.routes[`${request.method()} ${url.pathname}`];
+      if (told !== undefined) {
+        this.log.push({ at: Date.now() - this.startedAt, method: request.method(), path: url.pathname, status: told.status });
+        const headers = { "access-control-allow-origin": "*", ...(told.json === undefined ? {} : { "content-type": "application/json" }) };
+        return route.fulfill({ status: told.status, headers, body: told.json === undefined ? "" : JSON.stringify(told.json) });
       }
       if (request.method() === "POST" && url.pathname === "/public/enquiries" && this.enquiry !== null) {
         const { status, json, delayMs = 0 } = this.enquiry;
@@ -62,9 +73,11 @@ class PublicStandIn extends FakeApi {
 }
 
 /** Opens a public page in a browser of its own, runs `work`, and reports it as the planner's screens are reported. */
-async function openPublic(session, { name, device, path, enquiry = null }, work) {
+async function openPublic(session, { name, device, path, enquiry = null, user = null, routes = {} }, work) {
   const api = new PublicStandIn();
   api.enquiry = enquiry;
+  api.user = user;
+  api.routes = routes;
   const run = await Run.start({ build: session.build, device, out: session.out, label: `${session.label}-${name}`, video: false, api });
   let failed = null;
   const take = async (frame, facts) => {
@@ -85,12 +98,12 @@ async function openPublic(session, { name, device, path, enquiry = null }, work)
   const unknown = [...new Set(api.unknown.map((one) => `${one.method} ${one.path}`))];
   const errors = [...run.pageErrors];
   await run.finish();
-  session.screens.push({ name, as: "visitor", size: device, failed, refused: api.refused, unknown, errors });
+  session.screens.push({ name, as: user === null ? "visitor" : user.role, size: device, failed, refused: api.refused, unknown, errors });
   if (failed !== null) session.faults.push(`${name}: ${failed}`);
   for (const one of api.refused) session.faults.push(`${name}: asked another site: ${one}`);
   for (const one of errors) session.faults.push(`${name}: the page threw: ${one}`);
   for (const one of unknown) session.say(`    ${name}: the API was asked ${one}, answered 404 by the stand-in`);
-  session.say(`${session.label} ${name} (visitor, ${device}): ${failed === null && api.refused.length + errors.length === 0 ? "ok" : "NOT OK"}`);
+  session.say(`${session.label} ${name} (${user === null ? "visitor" : user.role}, ${device}): ${failed === null && api.refused.length + errors.length === 0 ? "ok" : "NOT OK"}`);
 }
 
 /** Where the keyboard is: the element that has it, by its role and words, or "the page" when nothing does. */
@@ -209,6 +222,30 @@ await photograph(async (session) => {
       await alert.evaluate((node) => { node.scrollIntoView({ block: "center" }); });
       await take(`send-hour-${size}`, facts);
       if (session.label === "after" && !facts.said.includes("Send it again in 12 minutes, or call the hall.")) throw new Error(`the guest is told ${facts.said}`);
+    });
+
+    // A client's remembered allergy note, whose removal meets a bare 502, as a proxy gives while the API restarts.
+    const NOTE_ID = "00000000-0000-4000-8000-0000000000f1";
+    const note = {
+      id: NOTE_ID, venueId: "00000000-0000-4000-8000-000000000001", venueName: "Trades Hall Glasgow",
+      otherAllergies: "Two guests: sesame, severe.", consentWording: "Remember this note for my next layout at this venue.",
+      consentedAt: "2026-10-17T10:00:00.000Z", updatedAt: "2026-11-03T09:00:00.000Z",
+      sourceLayout: { id: "00000000-0000-4000-8000-0000000000aa", name: "Annual dinner" },
+    };
+    await openPublic(session, {
+      name: `notes-${size}`, device, path: "/account/allergy-notes", user: PEOPLE.client,
+      routes: { "GET /account/dietary-notes": { status: 200, json: { data: [note] } }, [`DELETE /account/dietary-notes/${NOTE_ID}`]: { status: 502 } },
+    }, async (page, take) => {
+      const remove = page.getByRole("button", { name: "Remove this note" });
+      await remove.waitFor({ state: "visible", timeout: 60000 });
+      await remove.click();
+      const alert = page.getByRole("alert");
+      await alert.waitFor({ state: "visible", timeout: 20000 });
+      const facts = { said: (await alert.innerText()).trim() };
+      await alert.evaluate((node) => { node.scrollIntoView({ block: "center" }); });
+      await take(`notes-${size}-refused`, facts);
+      const one = "The note was not removed. That did not work (error 502). Try again, or ask the venue's events team to remove it.";
+      if (session.label === "after" && facts.said !== one) throw new Error(`the client is told ${facts.said}`);
     });
 
     // A wedding of 600 at rounds in the Guests lens, as venue staff see it: the count and the question to the venue.
