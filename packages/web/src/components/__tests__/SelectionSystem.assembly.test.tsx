@@ -21,6 +21,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 // nobody chose and hold the camera's keyboard pan. Each case looks after the
 // animation frame the box is updated on has run, and again once the show has
 // ended.
+//
+// The same holds for a mouse that went down during the show on the Skip, or on
+// the planner's chrome beside the room, and is dragged onto the room: the
+// planner never heard that press either, and what the pointer does on the room
+// is kept from it until it lets go. Its press, its moves off the room and its
+// lift on the Skip are not the show's to keep: the Skip still answers its own
+// click.
 // ---------------------------------------------------------------------------
 
 const state = vi.hoisted(() => ({
@@ -36,6 +43,7 @@ vi.mock("../../lib/reduced-motion.js", () => ({ prefersReducedMotion: () => stat
 
 const { SelectionSystem } = await import("../SelectionSystem.js");
 const { GrandAssembly } = await import("../../floor/assembly/GrandAssembly.js");
+const { AssemblyReplay } = await import("../../floor/assembly/AssemblyReplay.js");
 const { requestAssemblyReplay, resetAssemblyRecallForTests, useAssemblyRecallStore } = await import("../../floor/assembly/recall.js");
 const { currentFurniturePresentation } = await import("../../floor/presentation-channel.js");
 const { getCatalogueItemBySlug } = await import("../../lib/catalogue.js");
@@ -61,7 +69,13 @@ const STEP_MS = 16;
 const IDENTITY = new Matrix4();
 
 let canvas: HTMLCanvasElement;
+/** The 3D view's own container, the canvas's parent: the room, for a press. */
 let host: HTMLDivElement;
+/** The planner's canvas host, as PlannerScene lays it out: the 3D view's container, and the Skip beside it, not in it. */
+let stage: HTMLDivElement;
+let skipSlot: HTMLDivElement;
+/** A control of the planner's chrome, outside the 3D view. */
+let chromeButton: HTMLButtonElement;
 let scene: Scene;
 let camera: PerspectiveCamera;
 let tableId = "";
@@ -91,7 +105,11 @@ beforeEach(() => {
   canvas.hasPointerCapture = (id) => captured.has(id);
   canvas.releasePointerCapture = (id) => { captured.delete(id); };
   host.append(canvas);
-  document.body.append(host);
+  stage = document.createElement("div");
+  skipSlot = document.createElement("div");
+  chromeButton = document.createElement("button");
+  stage.append(host, skipSlot);
+  document.body.append(stage, chromeButton);
   vi.spyOn(canvas, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, VIEW, VIEW));
   Object.defineProperty(window, "innerHeight", { configurable: true, value: 852 });
   camera = new PerspectiveCamera(50, 1, 0.1, 200);
@@ -134,7 +152,8 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
-  host.remove();
+  stage.remove();
+  chromeButton.remove();
   for (const item of disposables.splice(0)) item.dispose();
   setPlannerFeaturesForTesting(null);
   resetAssemblyRecallForTests();
@@ -169,15 +188,37 @@ function finger(type: "pointerDown" | "pointerMove" | "pointerUp", x: number, y:
   });
 }
 
-/** The mouse with its left button down on the 3D view at (x, y), now. */
-function mouse(type: "pointerDown" | "pointerMove" | "pointerUp", x: number, y: number): void {
+/** The mouse with its left button down on `target` at (x, y), now; lifted for a `pointerUp`. */
+function mouseOn(target: Element, type: "pointerDown" | "pointerMove" | "pointerUp", x: number, y: number): void {
   act(() => {
-    const event = createEvent[type](canvas, {
+    const event = createEvent[type](target, {
       pointerId: 1, pointerType: "mouse", isPrimary: true, button: 0, buttons: type === "pointerUp" ? 0 : 1, clientX: x, clientY: y,
     });
     Object.defineProperty(event, "timeStamp", { value: now });
-    fireEvent(canvas, event);
+    fireEvent(target, event);
   });
+}
+
+/** The mouse with its left button down on the 3D view at (x, y), now. */
+function mouse(type: "pointerDown" | "pointerMove" | "pointerUp", x: number, y: number): void {
+  mouseOn(canvas, type, x, y);
+}
+
+/** The click a browser makes of a press and a lift on `target`, now. */
+function clickOn(target: Element): void {
+  act(() => {
+    const event = createEvent.click(target);
+    Object.defineProperty(event, "timeStamp", { value: now });
+    fireEvent(target, event);
+  });
+}
+
+/** The Skip, drawn beside the 3D view as the planner draws it (outside the view's own container), while the show plays. */
+function theSkip(): HTMLElement {
+  render(<AssemblyReplay />, { container: skipSlot });
+  const skip = skipSlot.querySelector<HTMLElement>(".assembly-replay");
+  if (skip === null) throw new Error("Missing Skip");
+  return skip;
 }
 
 /** Where the round's table shows on the 3D view through the camera as it is now. */
@@ -412,6 +453,99 @@ describe.each(ORDERS)("a finger on a landed table during the Grand Hall's openin
     expectThePlannerUntouched();
     finger("pointerUp", at.x - 90, at.y - 60);
     playToRest();
+    afterTheFrame();
+    expectThePlannerUntouched();
+  });
+
+  it("keeps a mouse pressed on the Skip and dragged onto the room from the planner, as it moves, as it lifts, after the next frame and once the show has ended", () => {
+    startTheShow();
+    const skip = theSkip();
+    const lifted = vi.fn();
+    canvas.addEventListener("pointerup", lifted);
+    const at = tableOnScreen();
+    // The press is on the Skip, which is not in the 3D view's container: the planner never hears it, and a box
+    // selection started by the moves that follow would be measured from wherever the last press it heard was.
+    mouseOn(skip, "pointerDown", 40, VIEW - 20);
+    advance(STEP_MS);
+    for (let step = 1; step <= 8; step += 1) {
+      mouse("pointerMove", at.x + 15 * step, at.y + 10 * step);
+      advance(STEP_MS);
+    }
+    expectThePlannerUntouched();
+    mouse("pointerUp", at.x + 120, at.y + 80);
+    // Its lift on the room is not heard either: the planner would take it for a click on empty ground.
+    expect(lifted).not.toHaveBeenCalled();
+    canvas.removeEventListener("pointerup", lifted);
+    afterTheFrame();
+    expectThePlannerUntouched();
+    // A press on the Skip, now, hurries the show to its end.
+    clickOn(skip);
+    playToRest();
+    afterTheFrame();
+    expectThePlannerUntouched();
+  });
+
+  it("keeps a mouse pressed on the planner's chrome beside the room from the planner when it goes on onto the room after the show has ended, and leaves its moves over the chrome alone", () => {
+    startTheShow();
+    const chromeHeard = vi.fn();
+    chromeButton.addEventListener("pointermove", chromeHeard);
+    const at = tableOnScreen();
+    // A press anywhere is the Skip's too: it hurries the show. The press is not on the room, so the planner never hears it.
+    mouseOn(chromeButton, "pointerDown", 10, 10);
+    expect(useAssemblyRecallStore.getState()).toMatchObject({ active: true, fast: true });
+    mouseOn(chromeButton, "pointerMove", 12, 12);
+    // Moves over the chrome are the chrome's own, as always.
+    expect(chromeHeard).toHaveBeenCalledTimes(1);
+    chromeButton.removeEventListener("pointermove", chromeHeard);
+    playToRest();
+    for (let step = 1; step <= 6; step += 1) {
+      mouse("pointerMove", at.x + 18 * step, at.y + 12 * step);
+      advance(STEP_MS);
+    }
+    expectThePlannerUntouched();
+    mouse("pointerUp", at.x + 108, at.y + 72);
+    afterTheFrame();
+    expectThePlannerUntouched();
+    // The next press is the planner's own again: the same hold lifts and carries the table.
+    const before = tableAt();
+    carryTheTable();
+    expect(tableAt().x).not.toBeCloseTo(before.x, 2);
+  });
+
+  it("hears a mouse pressed on the Skip again once it moves with no button down: its release happened where the page did not see it", () => {
+    startTheShow();
+    const skip = theSkip();
+    const heard = vi.fn();
+    canvas.addEventListener("pointermove", heard);
+    const at = tableOnScreen();
+    mouseOn(skip, "pointerDown", 40, VIEW - 20);
+    mouse("pointerMove", at.x + 10, at.y + 10);
+    // Held from the planner: the canvas does not hear it.
+    expect(heard).not.toHaveBeenCalled();
+    act(() => {
+      const hover = createEvent.pointerMove(canvas, { pointerId: 1, pointerType: "mouse", isPrimary: true, button: -1, buttons: 0, clientX: at.x + 20, clientY: at.y + 20 });
+      Object.defineProperty(hover, "timeStamp", { value: now });
+      fireEvent(canvas, hover);
+    });
+    // No button is down: the press is over, and the planner hears the mouse as it always does.
+    expect(heard).toHaveBeenCalledTimes(1);
+    canvas.removeEventListener("pointermove", heard);
+    afterTheFrame();
+    expectThePlannerUntouched();
+  });
+
+  it("still answers the Skip's own press and lift, which hurry the show and then end it", () => {
+    startTheShow();
+    const skip = theSkip();
+    expect(useAssemblyRecallStore.getState().fast).toBe(false);
+    mouseOn(skip, "pointerDown", 40, VIEW - 20);
+    mouseOn(skip, "pointerUp", 40, VIEW - 20);
+    clickOn(skip);
+    expect(useAssemblyRecallStore.getState()).toMatchObject({ active: true, fast: true });
+    mouseOn(skip, "pointerDown", 40, VIEW - 20);
+    mouseOn(skip, "pointerUp", 40, VIEW - 20);
+    clickOn(skip);
+    expect(useAssemblyRecallStore.getState().active).toBe(false);
     afterTheFrame();
     expectThePlannerUntouched();
   });
