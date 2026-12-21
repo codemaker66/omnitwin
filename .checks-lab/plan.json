@@ -30,7 +30,7 @@
      "name": "case-on-old-stylesheet",
      "run": "PART=2 bash .checks-lab/e2e.sh case-on-old-stylesheet",
      "old": {
-      "commit": "a163c0e4604d19058ed5f00b4bc6e8f3f98ee07c",
+      "commit": "a973ecb5ffd03e712f0cb3dbeea37f75a2c676a5",
       "paths": [
        "packages/web/src/pages/BlueprintPage.css"
       ]
@@ -51,7 +51,7 @@
     },
     {
      "name": "build-before",
-     "run": "bash .checks-lab/build-frames.sh a163c0e4604d19058ed5f00b4bc6e8f3f98ee07c \"$RUNNER_TEMP/builds/before\""
+     "run": "bash .checks-lab/build-frames.sh a973ecb5ffd03e712f0cb3dbeea37f75a2c676a5 \"$RUNNER_TEMP/builds/before\""
     },
     {
      "name": "frames-before",
