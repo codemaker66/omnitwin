@@ -4,6 +4,8 @@ import { ApiError } from "../../../api/client.js";
 import { getProposalContract, prepareProposalContract } from "../../../api/contracts.js";
 import type { DeskProposal } from "../../../api/proposals.js";
 import { useLatestRequest } from "../../../hooks/use-latest-request.js";
+import { useAuthStore } from "../../../stores/auth-store.js";
+import { recallTerms, rememberTerms } from "./proposal-memory.js";
 import { ActivityIndicator, ActivityStatus } from "../../shared/Activity.js";
 import { venueMoment } from "../enquiries/enquiry-desk-format.js";
 
@@ -96,7 +98,10 @@ function ContractBody({ proposal, view, readOnly, onChanged }: {
   readonly readOnly: boolean;
   readonly onChanged: (made: StaffContractVersion) => void;
 }): ReactElement {
-  const [editing, setEditing] = useState(false);
+  // Terms being written are kept for the person and the proposal while the
+  // page is open (proposal-memory.ts): coming back to the proposal opens them again.
+  const person = useAuthStore((state) => state.user?.id ?? "");
+  const [editing, setEditing] = useState(() => recallTerms(person, proposal.id) !== null);
   const latest = view.versions[0] ?? null;
   const earlier = view.versions.slice(1);
   // What is on record always shows; only preparing a version waits for an
@@ -124,8 +129,9 @@ function ContractBody({ proposal, view, readOnly, onChanged }: {
       ) : blocked !== null || acceptedVersion === null ? (
         <p className="enq-next__hint" data-testid="contract-blocked">{blocked}</p>
       ) : latest === null || editing ? (
-        <PrepareContract proposal={proposal} acceptedVersion={acceptedVersion} latest={latest}
-          onDone={(made) => { setEditing(false); onChanged(made); }} onCancel={latest === null ? null : () => { setEditing(false); }} />
+        <PrepareContract proposal={proposal} person={person} acceptedVersion={acceptedVersion} latest={latest}
+          onDone={(made) => { setEditing(false); onChanged(made); }}
+          onCancel={latest === null ? null : () => { rememberTerms(person, proposal.id, null); setEditing(false); }} />
       ) : (
         <div className="enq-actions">
           <button type="button" className="enq-quiet" onClick={() => { setEditing(true); }} data-testid="contract-change">Change the terms…</button>
@@ -162,15 +168,22 @@ function SignatureRecord({ version }: { readonly version: StaffContractVersion }
   );
 }
 
-function PrepareContract({ proposal, acceptedVersion, latest, onDone, onCancel }: {
+function PrepareContract({ proposal, person, acceptedVersion, latest, onDone, onCancel }: {
   readonly proposal: DeskProposal;
+  readonly person: string;
   readonly acceptedVersion: number;
   readonly latest: StaffContractVersion | null;
   readonly onDone: (made: StaffContractVersion) => void;
   readonly onCancel: (() => void) | null;
 }): ReactElement {
   const termsId = useId();
-  const [terms, setTerms] = useState(latest?.document.terms ?? "");
+  const onRecord = latest?.document.terms ?? "";
+  const [terms, setTerms] = useState(() => recallTerms(person, proposal.id) ?? onRecord);
+  // Remembered while they differ from the terms on record, a refused save's included.
+  const write = (words: string): void => {
+    setTerms(words);
+    rememberTerms(person, proposal.id, words === onRecord ? null : words);
+  };
   const [working, setWorking] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const next = (latest?.version ?? 0) + 1;
@@ -181,7 +194,7 @@ function PrepareContract({ proposal, acceptedVersion, latest, onDone, onCancel }
     setWorking(true);
     setFailure(null);
     prepareProposalContract(proposal.id, { terms: terms.trim(), version: acceptedVersion }).then(
-      (made) => { setWorking(false); onDone(made); },
+      (made) => { rememberTerms(person, proposal.id, null); setWorking(false); onDone(made); },
       (error: unknown) => {
         setWorking(false);
         setFailure(error instanceof ApiError && error.status !== 500 && error.message !== "" ? error.message : "The contract did not save. Please try again.");
@@ -196,7 +209,7 @@ function PrepareContract({ proposal, acceptedVersion, latest, onDone, onCancel }
         {/* Held while a version is prepared: the version carries the terms as
             pressed, and words added meanwhile would go with the form when it closes. */}
         <textarea id={termsId} value={terms} rows={8} maxLength={MAX_CONTRACT_TERMS_LENGTH} disabled={working}
-          onChange={(event) => { setTerms(event.target.value); }} data-testid="contract-terms" />
+          onChange={(event) => { write(event.target.value); }} data-testid="contract-terms" />
       </label>
       <p className="enq-next__hint">
         The contract takes the event, the quote the client accepted in version {String(acceptedVersion)}, and the client's name and email from the proposal; only the terms are written here.

@@ -102,6 +102,27 @@ describe("the contract on the desk", () => {
     expect(screen.getByTestId("contract-change")).toBeTruthy();
   });
 
+  it("keeps terms being written, and terms refused, for the proposal when the panel is left and opened again", async () => {
+    mockGet.mockResolvedValue(view([VERSION]));
+    mockPrepare.mockRejectedValue(new Error("offline"));
+    const first = render(<ContractPanel proposal={PROPOSAL} />);
+    fireEvent.click(await screen.findByTestId("contract-change"));
+    fireEvent.change(screen.getByTestId("contract-terms"), { target: { value: "1. Deposit 30%." } });
+    fireEvent.click(screen.getByTestId("contract-save"));
+    expect((await screen.findByRole("alert")).textContent).toBe("The contract did not save. Please try again.");
+    // Another proposal opened, and this one again.
+    first.unmount();
+    render(<ContractPanel proposal={PROPOSAL} />);
+    const terms = await screen.findByTestId("contract-terms");
+    expect(terms instanceof HTMLTextAreaElement && terms.value).toBe("1. Deposit 30%.");
+    // Kept on purpose: the version on record is kept, and the words go.
+    fireEvent.click(screen.getByRole("button", { name: "Keep version 1" }));
+    cleanup();
+    render(<ContractPanel proposal={PROPOSAL} />);
+    await screen.findByTestId("contract-change");
+    expect(screen.queryByTestId("contract-terms")).toBeNull();
+  });
+
   it("asks for the client's email first, when there is none", async () => {
     mockGet.mockResolvedValue(view([], { clientEmail: null }));
     render(<ContractPanel proposal={PROPOSAL} />);
