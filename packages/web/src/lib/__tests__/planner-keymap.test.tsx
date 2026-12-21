@@ -1,7 +1,9 @@
 import { act, cleanup, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { TRADES_HALL_ROOMS } from "@omnitwin/types";
 import {
   A_TABLE_KEEPS_ITS_CHAIRS,
+  NOT_MOVED_OUTSIDE_ROOM,
   NUDGE_METRES,
   TABLES_KEEP_THEIR_CHAIRS,
   arrowFloorDirection,
@@ -20,6 +22,8 @@ import type { PlacedItem } from "../placement.js";
 import { ROTATION_SNAP_RAD } from "../selection.js";
 import { createTableGroup } from "../table-group.js";
 import { getCatalogueItemBySlug } from "../catalogue.js";
+import type { Space } from "../../api/spaces.js";
+import { useEditorStore } from "../../stores/editor-store.js";
 import { useToolStore } from "../../stores/tool-store.js";
 import { useCatalogueStore } from "../../stores/catalogue-store.js";
 import { usePlacementStore } from "../../stores/placement-store.js";
@@ -338,6 +342,65 @@ describe("a key's line beside the line a closed carry said", () => {
     press("Equal", { key: "+", shiftKey: true });
     expect(usePlacementStore.getState().placedItems).toHaveLength(10);
     expect(usePlacementNoticeStore.getState().notice?.text).toBe(SET_BACK);
+  });
+});
+
+/**
+ * A key held down repeats, and the first press is the one that closed the carry. A repeat has no carry left to close,
+ * and what it says of its own must not take the place of the line that press left.
+ */
+describe("a key held down beside the line a closed carry said", () => {
+  const SET_BACK = "Set back where it was. A piece cannot be set down outside the room's walls.";
+  /** The Grand Hall as its row stores it: the outline a save is judged on. */
+  const GRAND_HALL: Space = {
+    id: "s-gh", venueId: "v-th", name: "Grand Hall", slug: "grand-hall",
+    widthM: "21.14", lengthM: "10.59", heightM: "6.70",
+    floorPlanOutline: [...TRADES_HALL_ROOMS[0].floorPlanOutline],
+  };
+
+  afterEach(() => {
+    useEditorStore.setState({ space: null });
+  });
+
+  function notice(): string | null {
+    return usePlacementNoticeStore.getState().notice?.text ?? null;
+  }
+
+  it("an arrow: the first press says the set-back beside the key's refusal, and each repeat says the same", () => {
+    let carryOpen = true;
+    cleanups.push(registerKeyBindings(selectionKeyBindings({
+      invalidate: () => undefined,
+      // A carry is closed once: a repeat finds none to close.
+      cancelGesture: () => {
+        if (!carryOpen) return;
+        carryOpen = false;
+        postPlacementNotice(SET_BACK);
+      },
+      screenUp: SCREEN_UP_NORTH,
+    })));
+    // A table stored past the hall's west wall, where no nudge west brings it back.
+    useEditorStore.setState({ space: GRAND_HALL });
+    const catalogue = getCatalogueItemBySlug("round-table-6ft");
+    if (catalogue === undefined) throw new Error("Missing canonical table");
+    const group = createTableGroup(catalogue.id, -13, 0, 0, 8);
+    const table = group.find((item) => item.catalogueItemId === catalogue.id);
+    if (table === undefined) throw new Error("Missing the table");
+    usePlacementStore.setState({ placedItems: group, snapEnabled: false });
+    useSelectionStore.getState().select(table.id);
+    usePlacementNoticeStore.getState().dismiss();
+
+    press("ArrowLeft");
+    const line = `${SET_BACK} ${NOT_MOVED_OUTSIDE_ROOM}`;
+    expect(notice()).toBe(line);
+    press("ArrowLeft", { repeat: true });
+    expect(notice()).toBe(line);
+    press("ArrowLeft", { repeat: true });
+    expect(notice()).toBe(line);
+
+    // Another line has since taken the place: a repeat after that says its own line alone.
+    postPlacementNotice("Another line.");
+    press("ArrowLeft", { repeat: true });
+    expect(notice()).toBe(NOT_MOVED_OUTSIDE_ROOM);
   });
 });
 
