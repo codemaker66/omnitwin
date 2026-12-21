@@ -63,6 +63,18 @@
           "expect": "fail"
         },
         {
+          "name": "answer-cases-on-starting-code-phase-link",
+          "tests": "new-dock.txt",
+          "pkg": "web",
+          "old": {
+            "commit": "8ee30d2f63528121a16a4515433926b16f6daa0e",
+            "paths": [
+              "packages/web/src/components/editor/cockpit/RoomLayoutTimelineDock.tsx"
+            ]
+          },
+          "expect": "fail"
+        },
+        {
           "name": "new-cases",
           "tests": "new.txt",
           "pkg": "web"
@@ -86,7 +98,8 @@
           "preview-escape-before-open-panels",
           "bar-names-another-phase-over-nothing",
           "freeze-gone-after-a-missing-phase",
-          "sign-in-said-as-a-failure"
+          "sign-in-said-as-a-failure",
+          "timeline-words-on-the-stage"
         ]
       }
     },
@@ -118,7 +131,11 @@
           "panel-titled-phase-preview-over-nothing",
           "bar-names-the-one-phase-over-an-empty-stage",
           "expand-forgets-the-missing-phase",
-          "paused-layout-said-open-to-edit"
+          "paused-layout-said-open-to-edit",
+          "bar-names-the-one-phase-over-a-flip",
+          "latch-kept-through-a-read",
+          "crest-focus-said-aloud",
+          "bar-repeats-the-stage"
         ]
       }
     },
@@ -148,7 +165,9 @@
           "gap-said-in-old-words",
           "folded-bar-hides-the-missing-phase",
           "two-voices-for-one-wait",
-          "focus-left-on-nothing"
+          "focus-left-on-nothing",
+          "address-drop-chooses-nothing",
+          "timeline-words-on-the-card"
         ]
       }
     },
@@ -170,7 +189,12 @@
           "old-caption-words",
           "tools-hidden-ends-the-preview",
           "missing-phase-outlives-a-shown-phase",
-          "focus-taken-from-elsewhere"
+          "focus-taken-from-elsewhere",
+          "cleared-focus-to-a-hidden-bar",
+          "folded-focus-to-a-hidden-bar",
+          "no-timeline-focus-past-a-folded-crest",
+          "timeline-words-while-scrubbing",
+          "unknown-state-said-as-failed-checks"
         ]
       }
     }

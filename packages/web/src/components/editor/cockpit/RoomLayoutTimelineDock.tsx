@@ -32,6 +32,7 @@ import { ActivityIndicator } from "../../shared/Activity.js";
 import { useAuthStore } from "../../../stores/auth-store.js";
 import { stepSpring, isSpringSettled, type SpringState } from "../../../lib/springs.js";
 import { useCockpitStore } from "../../../stores/cockpit-store.js";
+import { useChromePresenceStore } from "../../../stores/chrome-presence-store.js";
 import {
   registerLayoutTimelinePreviewExit,
   useLayoutTimelinePreviewStore,
@@ -70,6 +71,7 @@ import {
   type BoardRange,
 } from "../../../pages/diary/lib/board-time.js";
 import { LayoutPlanThumbnail } from "./LayoutPlanThumbnail.js";
+import { focusCrestQuietly } from "./CrestLabel.js";
 import {
   canFreezePhaseLayoutForVenue,
   PhaseLayoutSnapshotAction,
@@ -172,6 +174,25 @@ function frameStateLabel(frame: RoomLayoutTimelineFrame): string {
   }
   if (frame.keyframe.state === "invalid") return "Saved layout invalid";
   return frame.keyframe.reason === "room_flip_gap" ? "Room flip gap" : "No saved layout";
+}
+
+/**
+ * Why a phase has no layout to show, in the planner's own words, chosen by the
+ * reason the timeline gives. Never the timeline's own wording, which speaks of
+ * snapshots, lineage and digests.
+ */
+function unavailableFrameWords(frame: RoomLayoutTimelineFrame): string {
+  const keyframe = frame.keyframe;
+  if (keyframe.state === "available") return "This phase's frozen layout could not be drawn.";
+  if (keyframe.state === "missing") {
+    return keyframe.reason === "room_flip_gap"
+      ? "This is the room's turnaround between phases."
+      : "No layout has been frozen for this phase.";
+  }
+  // Only a layout whose state reads frozen goes on to the checks after it.
+  return keyframe.reason === "snapshot_not_frozen" || keyframe.reason === "snapshot_status_invalid"
+    ? "This phase's layout has not been frozen."
+    : "This phase's frozen layout did not pass its checks.";
 }
 
 function frameLifecycleClass(frame: RoomLayoutTimelineFrame): string {
@@ -336,11 +357,35 @@ function timelineChords(chord: KeyChord): KeyChord[] {
   return [loose, { ...loose, mod: true }];
 }
 
+/**
+ * Where focus goes when the way out that held it has gone with the preview.
+ * Decided from the chrome's own state, not from what is drawn: a bar folded
+ * away is hidden only after its fold's delay, so it can still look visible
+ * now. The timeline's bar, where it stays in sight; on a screen whose tools
+ * are hidden, the crest, the one mark left there; with the bottom bar folded,
+ * its spine, which brings the bar back; with no timeline left to show, the
+ * crest, or the left spine where the crest is folded away with its dock.
+ */
+function focusAfterPreviewExit(doc: Document, dock: HTMLElement | null): void {
+  const { cleared, folded } = useChromePresenceStore.getState();
+  const crest = doc.querySelector<HTMLElement>("[data-planner-crest]");
+  // The fold's own controls, as ChromeFold names them; the desk alone has them.
+  const bottomSpine = doc.getElementById("chrome-spine-bottom");
+  const leftSpine = doc.getElementById("chrome-spine-left");
+  let target: HTMLElement | null;
+  if (cleared) target = crest;
+  else if (dock !== null) target = folded.bottom && bottomSpine !== null ? bottomSpine : dock;
+  else target = folded.left && leftSpine !== null ? leftSpine : crest;
+  if (target === null) return;
+  if (target === crest) focusCrestQuietly(target);
+  else target.focus({ preventScroll: true });
+}
+
 /** What the stage beside the bar holds, so the bar never contradicts it. */
 interface CompactPreview {
   readonly active: boolean;
-  /** The stage shows a phase (its layout, or word that it has none). */
-  readonly showsPhase: boolean;
+  /** The timeline frame the stage shows (its layout, or word that it has none); null for none. */
+  readonly shownFrameId: string | null;
   /** A link's phase the range does not hold. */
   readonly missingPhase: boolean;
   readonly canExpand: boolean;
@@ -385,8 +430,9 @@ function compactMessage(
   const phaseFrames = frames.filter((frame) => frame.kind === "phase");
   if (phaseFrames.length === 1) {
     const only = phaseFrames[0];
-    // Over an empty stage the one phase is not named, as if it were shown.
-    if (only === undefined || (preview.active && !preview.showsPhase)) {
+    // The one phase is named only where the stage shows it: not over an empty
+    // stage, nor over a room flip a link named, as if its layout were shown.
+    if (only === undefined || (preview.active && preview.shownFrameId !== only.id)) {
       return { title: "One phase in this range", detail: "The interactive timeline appears when a second phase is scheduled.", tone: "neutral" };
     }
     return {
@@ -511,7 +557,7 @@ export function RoomLayoutTimelineDock({ initiallyCollapsed = false }: { readonl
   const previewMode = useLayoutTimelinePreviewStore((state) => state.mode);
   const previewActive = previewMode !== "inactive";
   const previewLoading = useLayoutTimelinePreviewStore((state) => state.isLoading);
-  const previewShowsPhase = useLayoutTimelinePreviewStore((state) => state.activeFrame !== null);
+  const previewFrameId = useLayoutTimelinePreviewStore((state) => state.activeFrame?.id ?? null);
   const missingPhase = useLayoutTimelinePreviewStore((state) => state.missingPhaseId !== null);
   const selectionAnimationRef = useRef<number | null>(null);
   const playbackAnimationRef = useRef<number | null>(null);
@@ -665,7 +711,7 @@ export function RoomLayoutTimelineDock({ initiallyCollapsed = false }: { readonl
     capturePrePreviewPhase();
     const message = frame.keyframe.state === "available"
       ? fallbackMessage ?? "The frozen keyframe could not be rendered."
-      : frame.keyframe.message;
+      : unavailableFrameWords(frame);
     useLayoutTimelinePreviewStore.getState().showUnavailable(previewFrameMetadata(frame), message);
     useCockpitStore.getState().selectPhase(frame.phaseId);
     setActiveIndex(index);
@@ -686,6 +732,18 @@ export function RoomLayoutTimelineDock({ initiallyCollapsed = false }: { readonl
     cursorRef.current = -1;
     updatePlayhead(displayRange.fromMs);
   }, [capturePrePreviewPhase, displayRange.fromMs, scope, updatePlayhead]);
+
+  // Leaving a link's missing phase, no phase was chosen in its place. Choose
+  // as a plain open of this range does, so the timeline, and the freeze it
+  // offers, come back.
+  const chooseAsAPlainOpen = useCallback((): void => {
+    const index = canExpand ? availableIndices[0] ?? 0 : 0;
+    setActiveIndex(index);
+    visualFrameIndexRef.current = index;
+    cursorRef.current = index;
+    const frame = frames[index];
+    updatePlayhead(frame === undefined ? displayRange.fromMs : Date.parse(frame.startsAt));
+  }, [availableIndices, canExpand, displayRange.fromMs, frames, updatePlayhead]);
 
   const selectFrame = useCallback((targetIndex: number): void => {
     const targetFrame = frames[targetIndex];
@@ -853,6 +911,10 @@ export function RoomLayoutTimelineDock({ initiallyCollapsed = false }: { readonl
     const linkedPhaseId = previewRequestedRef.current ? requestedInitialPhaseIdRef.current : null;
     if (!timelineResponseMatchesSelection) {
       resetMotion();
+      // What the last engagement chose is no longer on the stage, so a range
+      // read again (Previous back to it, Retry) is engaged afresh, never left
+      // saying it is opening.
+      initialEngageKeyRef.current = null;
       if (prePreviewPhaseRef.current.captured || linkedPhaseId !== null) {
         // A read that has ended (failed, or refused for want of a sign-in)
         // is said, with its next step; only one still under way shows as opening.
@@ -985,11 +1047,13 @@ export function RoomLayoutTimelineDock({ initiallyCollapsed = false }: { readonl
         // Store identity can update before the router commits a new URL.
         // A phase-free destination ends any preview started from that earlier
         // URL; timeline-generated URL updates are handled above as self-nav.
+        const leavingMissingPhase = useLayoutTimelinePreviewStore.getState().missingPhaseId !== null;
         cancelAnimations();
         setPlaying(false);
         scrubTransitionRef.current = null;
         useLayoutTimelinePreviewStore.getState().clear();
         restorePrePreviewPhase();
+        if (leavingMissingPhase) chooseAsAPlainOpen();
       }
       const rangeChanged = requestedScope !== scope || validDate !== anchorDate;
       if (requestedScope !== scope) setScope(requestedScope);
@@ -1055,6 +1119,7 @@ export function RoomLayoutTimelineDock({ initiallyCollapsed = false }: { readonl
     activeFrame,
     anchorDate,
     cancelAnimations,
+    chooseAsAPlainOpen,
     explicitTimelineDate,
     frames,
     hasLinkedEvent,
@@ -1216,29 +1281,19 @@ export function RoomLayoutTimelineDock({ initiallyCollapsed = false }: { readonl
     scrubTransitionRef.current = null;
     useLayoutTimelinePreviewStore.getState().clear();
     restorePrePreviewPhase();
-    if (leavingMissingPhase) {
-      // No phase was chosen in its place. Choose as a plain open of this
-      // range does, so the timeline, and the freeze it offers, come back.
-      const index = canExpand ? availableIndices[0] ?? 0 : 0;
-      setActiveIndex(index);
-      visualFrameIndexRef.current = index;
-      cursorRef.current = index;
-      const frame = frames[index];
-      updatePlayhead(frame === undefined ? displayRange.fromMs : Date.parse(frame.startsAt));
-    }
-  }, [availableIndices, canExpand, cancelAnimations, displayRange.fromMs, frames, restorePrePreviewPhase, updatePlayhead]);
+    if (leavingMissingPhase) chooseAsAPlainOpen();
+  }, [cancelAnimations, chooseAsAPlainOpen, restorePrePreviewPhase]);
 
   // The editing-paused panel beside the stage, and its Escape, leave the
   // preview through this same way out.
   useEffect(() => registerLayoutTimelinePreviewExit(exitPreview), [exitPreview]);
 
   // Focus that went with the way out lands on this timeline, which held the
-  // preview; with no timeline left to show, on the crest, as a closed key's does.
+  // preview, where it can be seen; otherwise where the chrome's own way back is.
   useEffect(() => {
     if (previewActive || !refocusAfterExitRef.current) return;
     refocusAfterExitRef.current = false;
-    const target = dockRef.current ?? document.querySelector<HTMLElement>("[data-planner-crest]");
-    target?.focus({ preventScroll: true });
+    focusAfterPreviewExit(document, dockRef.current);
   }, [previewActive]);
 
   const toggleCollapsed = (): void => {
@@ -1280,9 +1335,7 @@ export function RoomLayoutTimelineDock({ initiallyCollapsed = false }: { readonl
         useCockpitStore.getState().selectPhase(scheduledFrame.phaseId);
         useLayoutTimelinePreviewStore.getState().showUnavailable(
           previewFrameMetadata(scheduledFrame),
-          scheduledFrame.kind === "room_flip"
-            ? "Room flip preview unavailable because the surrounding phases are not a continuous valid frozen sequence."
-            : scheduledFrame.keyframe.message,
+          unavailableFrameWords(scheduledFrame),
         );
         return;
       }
@@ -1352,7 +1405,7 @@ export function RoomLayoutTimelineDock({ initiallyCollapsed = false }: { readonl
         useCockpitStore.getState().selectPhase(unavailableFrame.phaseId);
         const message = unavailableFrame.keyframe.state === "available"
           ? "No frozen layout is scheduled for this interval."
-          : unavailableFrame.keyframe.message;
+          : unavailableFrameWords(unavailableFrame);
         useLayoutTimelinePreviewStore.getState().showUnavailable(
           previewFrameMetadata(unavailableFrame),
           message,
@@ -1450,12 +1503,14 @@ export function RoomLayoutTimelineDock({ initiallyCollapsed = false }: { readonl
 
   const compact = compactMessage(awaitingVenueDay ? "loading" : timeline.status, frames, hasLinkedEvent, scope, {
     active: previewActive,
-    showsPhase: previewShowsPhase,
+    shownFrameId: previewFrameId,
     missingPhase,
     canExpand,
   });
-  // While a preview waits on a range, the stage says so with the working
-  // motion; the bar says the same words quietly, so the wait is heard once.
+  // While a preview holds the stage, the stage's caption is the one voice:
+  // the bar keeps its words in sight but does not say them again, and a wait
+  // has its working motion on the stage alone.
+  const stageSpeaks = previewActive;
   const stageSaysTheWait = previewActive && previewLoading;
   const barNamesActivePhase = canExpand && collapsed && !missingPhase;
   const playDisabled = availableIndices.length < 2;
@@ -1513,7 +1568,7 @@ export function RoomLayoutTimelineDock({ initiallyCollapsed = false }: { readonl
         {effectiveCollapsed ? (
           <div
             className={`layout-compact-state is-${compact.tone}`}
-            role={compact.tone === "error" ? "alert" : stageSaysTheWait ? undefined : "status"}
+            role={stageSpeaks ? undefined : compact.tone === "error" ? "alert" : "status"}
           >
             {compact.tone === "loading" && !stageSaysTheWait ? <ActivityIndicator size={18} /> : null}
             {compact.tone === "error" ? <CircleAlert size={14} aria-hidden="true" /> : null}
@@ -1710,7 +1765,7 @@ export function RoomLayoutTimelineDock({ initiallyCollapsed = false }: { readonl
                         <span className="layout-filmstrip__unavailable">
                           <CircleAlert size={15} aria-hidden="true" />
                           <strong>{frameStateLabel(frame)}</strong>
-                          <span>{frame.keyframe.message}</span>
+                          <span>{unavailableFrameWords(frame)}</span>
                         </span>
                       )}
                       <span className="layout-filmstrip__caption">

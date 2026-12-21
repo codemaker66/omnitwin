@@ -18,8 +18,8 @@ while a phase is shown, so a copied link carries it.
   so the link says the same when opened again. The timeline's bar says "Phase not found on this day" and the way on:
   "Open the timeline to choose one of this day's phases." where there are several, "Exit the preview to edit your
   layout." where there is one or none. It never names the day's other phase there, which read as that phase's layout
-  being empty; opening the folded timeline keeps the word until a phase is chosen. Exit preview then gives back the
-  timeline a plain open of the day shows, the freeze of the day's phase with it.
+  being empty; opening the folded timeline keeps the word until a phase is chosen. Exit preview, or an address that
+  drops the phase, then gives back the timeline a plain open of the day shows, the freeze of the day's phase with it.
 - On a day of one phase, or of none, the link opened the live plan, editable, and the address lost the phase. The
   named phase now opens, alone on its day as well, with the timeline and its way out; a phase the day does not hold is
   said as above.
@@ -31,7 +31,12 @@ while a phase is shown, so a copied link carries it.
   paused layout is "available to edit". Both apply here and when another day or the week is read during a preview (a
   refused read used to show as loading without end).
 - On a range of one phase reached during a preview, the stage is empty and the bar says "One phase in this range"
-  instead of naming that phase and its state.
+  instead of naming that phase and its state. The same holds where a link names the room flip on a day whose only
+  phase is another: the bar named that phase and its frozen layout over the flip's empty stage.
+- Moving during a preview to a day the timeline cannot open (no phases, one, or a read that fails) and back left the
+  stage locked on "Opening the room's timeline…" for good, though the read had ended. This was so before the change
+  (in the words "Loading the authoritative room timeline…"); the change's working motion made the wait look real. The
+  day read again now opens as any day moved to during a preview does, on its first phase.
 - A change of address to a phase the day does not hold (the browser's Back, or a link opened inside the planner) left
   the phase before it on screen and wrote that one back into the address. It now says the phase is not there.
 - An ordinary open of a day with one phase still hides the timeline, as before.
@@ -44,12 +49,29 @@ furniture are the plan · motion is not saved", and "Layout unavailable · … �
 the latter also while a range was only loading. A gap in the schedule reads "Nothing is scheduled in the room at this
 time. Nothing is shown in its place." where it read "Schedule gap · … · no room shell or saved layout shown".
 
+While a preview holds the stage, the caption is the one place that speaks to a screen reader. The timeline's bar shows
+the same news without saying it again; it said the phase, a missing phase, a refused sign-in or a failed read a second
+time, the last as an alert. With no preview, the bar speaks as before.
+
+The reason a phase has no layout is said in the planner's own words, chosen by the reason the timeline gives: "This is
+the room's turnaround between phases." for a room flip, "No layout has been frozen for this phase.", "This phase's
+layout has not been frozen." and "This phase's frozen layout did not pass its checks." The stage, the timeline's cards
+and the desk's room list, which repeats the stage's reason, showed the timeline's own sentence, such as "Saved layout
+is mutable and cannot drive a room preview." or "Frozen layout proof does not verify against its canonical snapshot.";
+a flip between phases that cannot be blended said "Room flip preview unavailable because the surrounding phases are
+not a continuous valid frozen sequence."
+
 **The way out.** The editing-paused panel that stands in for the right-hand dock during a preview said "Return to the
 saved plan to edit." and offered no way to. It now says "Your layout is unchanged. Exit the preview, or press Esc, to
 edit it." above an Exit preview button (a 44 px target), and Esc leaves the preview from it. Both end the preview as
 the timeline's own Exit preview does: its motion stops and the phase chosen before the preview is put back. Focus that
-was on a way out which goes with the preview lands on the timeline (on the crest when no timeline is left to show),
-never on nothing. The panel is titled "Phase preview" while a phase is shown and "Room timeline" while none is.
+was on a way out which goes with the preview moves where it can be seen and used, never to nothing or to something
+hidden: to the timeline's bar; with the tools hidden, to the crest, the one mark left on that screen; with the bottom
+bar folded away, to its spine, which brings the bar back; with no timeline left to show, to the crest, or to the left
+spine when the left dock, and the crest with it, is folded. The crest takes it without showing its name, as it does
+whenever the chrome moves focus there. Where it goes is read from the chrome's own state: a folded bar is hidden only
+after its fold's delay, so it can still look visible when focus moves. The panel is titled "Phase preview" while a
+phase is shown and "Room timeline" while none is.
 
 **Hiding the tools during a preview.** The \ key and the crest's "Hide the tools" clear the screen but keep the
 preview's panel and its phase on it, as the cleared screen is drawn to. They ended the preview once the panel took Esc:
@@ -89,17 +111,27 @@ sent is still there when the fold is opened again. The ribbon itself is unchange
   the preview; the key owner's order is unchanged.
 - Esc pressed in a text field during a preview (the room list's search) leaves the preview, as Esc steps back the
   planner's top layer wherever focus is. Nothing is lost: the preview is read-only and the earlier phase is put back.
+- A day moved back to during a preview opens on its first phase, as any day moved to does, not on the phase shown
+  before the move.
+- The words for a phase with no layout are chosen by the timeline's reason codes, so the planner never repeats the
+  timeline's own sentence. A layout whose state is anything but frozen is said as not frozen; the timeline checks
+  nothing further for it.
 
 ## Checked
 
 - Hosted runners, on an instrument branch of these commits (never merged): the new cases fail on the code before the
-  change, each for its own reason, and pass after it; the cases added after review also fail on the change as it first
-  stood; the test files that import a changed module and the source guards; lint; typecheck of the web app and its
-  browser tests; the new cases ten times beside three busy processes; thirty-five planted faults, each caught.
+  change, each for its own reason, and pass after it; the cases added after each review also fail on the change as it
+  stood before that review; the test files that import a changed module and the source guards; lint; typecheck of the
+  web app and its browser tests; the new cases ten times beside three busy processes; forty-seven planted faults, each
+  caught.
 - As drawn: a production build opened as venue staff against a stand-in API, before and after, at 1366 by 641 and 390
   by 844: a link to a phase the day does not hold (on a day of several phases and of one), a link to a phase that is
   there with the panel, the tools hidden during it, Esc from the phase, the panel's Exit preview and where focus lands,
   the stage while the next day is read, a gap in the schedule, and a read refused for a sign-in.
+- Where a real browser leaves focus after each way out: the panel's Exit preview on the plain screen, with the tools
+  hidden, with the bottom bar folded, and with no timeline left (the left dock folded as well, or not); the bar's own
+  Exit preview with the bottom bar folded, and on a phone. Also as drawn: a link to a room flip on a day of one phase,
+  and Next to a day with no phases, or whose read fails, then Previous back.
 
 ## Open
 
@@ -119,3 +151,5 @@ sent is still there when the fold is opened again. The ribbon itself is unchange
   in it and not sent is lost when a preview opens.
 - On phones and tablets there is no editing-paused panel; the way out is the timeline's Exit preview, and Esc is the
   panel's.
+- The timeline bar's Retry, shown after a failed read, is taken away while the read runs again, so keyboard focus
+  falls to the page with it. This was so before the change and is not changed here.

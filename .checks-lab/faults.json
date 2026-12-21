@@ -126,7 +126,7 @@
   },
   "bar-names-the-one-phase-over-an-empty-stage": {
     "file": "packages/web/src/components/editor/cockpit/RoomLayoutTimelineDock.tsx",
-    "from": "if (only === undefined || (preview.active && !preview.showsPhase)) {",
+    "from": "if (only === undefined || (preview.active && preview.shownFrameId !== only.id)) {",
     "to": "if (only === undefined) {"
   },
   "folded-bar-hides-the-missing-phase": {
@@ -141,8 +141,8 @@
   },
   "freeze-gone-after-a-missing-phase": {
     "file": "packages/web/src/components/editor/cockpit/RoomLayoutTimelineDock.tsx",
-    "from": "    if (leavingMissingPhase) {",
-    "to": "    if (false) {"
+    "from": "    if (leavingMissingPhase) chooseAsAPlainOpen();\n  }, [cancelAnimations, chooseAsAPlainOpen, restorePrePreviewPhase]);",
+    "to": "  }, [cancelAnimations, chooseAsAPlainOpen, restorePrePreviewPhase]);"
   },
   "expand-forgets-the-missing-phase": {
     "file": "packages/web/src/components/editor/cockpit/RoomLayoutTimelineDock.tsx",
@@ -166,12 +166,72 @@
   },
   "focus-left-on-nothing": {
     "file": "packages/web/src/components/editor/cockpit/RoomLayoutTimelineDock.tsx",
-    "from": "target?.focus({ preventScroll: true });",
-    "to": "void target;"
+    "from": "focusAfterPreviewExit(document, dockRef.current);",
+    "to": "void dockRef;"
   },
   "focus-taken-from-elsewhere": {
     "file": "packages/web/src/components/editor/cockpit/RoomLayoutTimelineDock.tsx",
     "from": "focused.closest(\".cockpit-preview-lock, .layout-exit-preview\") !== null;",
     "to": "true;"
+  },
+  "bar-names-the-one-phase-over-a-flip": {
+    "file": "packages/web/src/components/editor/cockpit/RoomLayoutTimelineDock.tsx",
+    "from": "(preview.active && preview.shownFrameId !== only.id)",
+    "to": "(preview.active && preview.shownFrameId === null)"
+  },
+  "cleared-focus-to-a-hidden-bar": {
+    "file": "packages/web/src/components/editor/cockpit/RoomLayoutTimelineDock.tsx",
+    "from": "if (cleared) target = crest;",
+    "to": "if (cleared && dock === null) target = crest;"
+  },
+  "folded-focus-to-a-hidden-bar": {
+    "file": "packages/web/src/components/editor/cockpit/RoomLayoutTimelineDock.tsx",
+    "from": "target = folded.bottom && bottomSpine !== null ? bottomSpine : dock;",
+    "to": "target = dock;"
+  },
+  "no-timeline-focus-past-a-folded-crest": {
+    "file": "packages/web/src/components/editor/cockpit/RoomLayoutTimelineDock.tsx",
+    "from": "else target = folded.left && leftSpine !== null ? leftSpine : crest;",
+    "to": "else target = crest;"
+  },
+  "crest-focus-said-aloud": {
+    "file": "packages/web/src/components/editor/cockpit/RoomLayoutTimelineDock.tsx",
+    "from": "if (target === crest) focusCrestQuietly(target);",
+    "to": "if (target === crest) target.focus({ preventScroll: true });"
+  },
+  "latch-kept-through-a-read": {
+    "file": "packages/web/src/components/editor/cockpit/RoomLayoutTimelineDock.tsx",
+    "from": "      initialEngageKeyRef.current = null;\n      if (prePreviewPhaseRef.current.captured || linkedPhaseId !== null) {",
+    "to": "      if (prePreviewPhaseRef.current.captured || linkedPhaseId !== null) {"
+  },
+  "address-drop-chooses-nothing": {
+    "file": "packages/web/src/components/editor/cockpit/RoomLayoutTimelineDock.tsx",
+    "from": "        restorePrePreviewPhase();\n        if (leavingMissingPhase) chooseAsAPlainOpen();",
+    "to": "        restorePrePreviewPhase();"
+  },
+  "timeline-words-on-the-stage": {
+    "file": "packages/web/src/components/editor/cockpit/RoomLayoutTimelineDock.tsx",
+    "from": "      : unavailableFrameWords(frame);\n    useLayoutTimelinePreviewStore.getState().showUnavailable(previewFrameMetadata(frame), message);",
+    "to": "      : frame.keyframe.message;\n    useLayoutTimelinePreviewStore.getState().showUnavailable(previewFrameMetadata(frame), message);"
+  },
+  "timeline-words-on-the-card": {
+    "file": "packages/web/src/components/editor/cockpit/RoomLayoutTimelineDock.tsx",
+    "from": "<span>{unavailableFrameWords(frame)}</span>",
+    "to": "<span>{frame.keyframe.state === \"available\" ? \"\" : frame.keyframe.message}</span>"
+  },
+  "timeline-words-while-scrubbing": {
+    "file": "packages/web/src/components/editor/cockpit/RoomLayoutTimelineDock.tsx",
+    "from": "          unavailableFrameWords(scheduledFrame),",
+    "to": "          scheduledFrame.keyframe.state === \"available\" ? \"\" : scheduledFrame.keyframe.message,"
+  },
+  "unknown-state-said-as-failed-checks": {
+    "file": "packages/web/src/components/editor/cockpit/RoomLayoutTimelineDock.tsx",
+    "from": "keyframe.reason === \"snapshot_not_frozen\" || keyframe.reason === \"snapshot_status_invalid\"",
+    "to": "keyframe.reason === \"snapshot_not_frozen\""
+  },
+  "bar-repeats-the-stage": {
+    "file": "packages/web/src/components/editor/cockpit/RoomLayoutTimelineDock.tsx",
+    "from": "const stageSpeaks = previewActive;",
+    "to": "const stageSpeaks = previewActive && previewLoading;"
   }
 }
