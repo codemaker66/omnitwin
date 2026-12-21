@@ -8,7 +8,7 @@ import {
 
 // ---------------------------------------------------------------------------
 // savedAsDrawn — for whatever leaves the planner next (a PDF, a link, a plan
-// sent to the venue): is the plan on screen the plan the server holds?
+// sent to the venue): is everything on screen saved?
 //
 // flushAutoSave answers for one save. A save carries the pieces as they stood
 // when it left, so it can land, and be answered true, while a chair moved on
@@ -20,10 +20,15 @@ import {
 // by the automatic save or by another caller, answers false at once, though
 // that save may carry everything on screen. It is the store's own test of
 // "nothing unsaved": no change waiting, no save on its way, and no revision
-// conflict standing. While a conflict stands the server holds another tab's
-// layout, whatever this one shows, and no save settles it (the store saves
-// nothing until the person chooses), so it answers false at once and asks for
-// no save.
+// conflict standing. A conflict stands once a save of this tab's has met
+// another tab's newer layout. While it stands the server holds that layout,
+// whatever this one shows, and no save settles it (the store saves nothing
+// until the person chooses), so it answers false at once and asks for no save.
+//
+// A newer layout that this tab has not met is not seen. A guest plan has no
+// live layer, so a tab learns of another's save only when a save of its own
+// is refused, and a plan with nothing unsaved sends none: it answers true, and
+// what is made from the server then shows the other tab's layout.
 //
 // It is bounded twice. A guest's saves are counted by the hour, so a plan that
 // changes under every save is given up on; and a save nobody answers, or a
@@ -41,7 +46,8 @@ import {
 // off. It lands or fails as it would have, and the next call waits for it
 // before saving anything more, so nothing is sent twice.
 //
-// At the moment it answers true, the pieces on screen are the pieces saved.
+// At the moment it answers true, the pieces on screen are the pieces this tab
+// last saved, and no clash it has met stands.
 // ---------------------------------------------------------------------------
 
 /** The saves one call may ask for. */

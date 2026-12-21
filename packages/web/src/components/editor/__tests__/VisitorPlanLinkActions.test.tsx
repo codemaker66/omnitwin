@@ -462,6 +462,74 @@ describe("view-only link", () => {
     await waitFor(() => { expect(screen.getAllByTestId("visitor-link-stop")).toHaveLength(5); });
   });
 
+  it("takes back the limit's words once a link is stopped, so nothing asks for a second stop", async () => {
+    const five = Array.from({ length: 5 }, (_, index): PlanViewLink => ({
+      ...EARLIER, id: `33333333-3333-4333-8333-33333333333${String(index)}`, createdAt: `2026-10-1${String(index)}T09:30:00.000Z`,
+    })).reverse();
+    mocks.list.mockResolvedValue(five);
+    mocks.create.mockRejectedValue(new ApiError(409, "limit", "VIEW_LINK_LIMIT"));
+    mocks.stop.mockResolvedValue(undefined);
+    render(<Harness />);
+    await waitFor(() => { expect(screen.getAllByTestId("visitor-link-stop")).toHaveLength(5); });
+    fireEvent.click(screen.getByTestId("visitor-link-make"));
+    expect((await screen.findByTestId("visitor-link-error")).textContent)
+      .toBe("This plan already has five working links. Stop one below to make another.");
+
+    stopRow(0);
+    const note = await screen.findByTestId("visitor-link-stop-note");
+    expect(screen.getAllByTestId("visitor-link-stop")).toHaveLength(4);
+    // Four work now: the refusal is gone, and the link can be made.
+    expect(screen.queryByTestId("visitor-link-error")).toBeNull();
+    expect(screen.queryByText(/five working links/u)).toBeNull();
+    expect(screen.getByTestId("visitor-link-make").textContent).toBe("Copy a view-only link");
+    expect(document.activeElement).toBe(note);
+  });
+
+  it("takes back the pointer to a link made all the same once that link is stopped", async () => {
+    const working: PlanViewLink[] = [EARLIER];
+    mocks.list.mockImplementation(() => Promise.resolve([...working]));
+    mocks.stop.mockImplementation((_plan: string, id: string) => {
+      working.splice(working.findIndex((link) => link.id === id), 1);
+      return Promise.resolve();
+    });
+    mocks.create.mockImplementation(() => {
+      const { token: _token, ...stored } = MADE;
+      working.unshift(stored);
+      return Promise.reject(new ApiError(0, "dropped", "NETWORK_ERROR"));
+    });
+    render(<Harness />);
+    await screen.findByTestId("visitor-link-stop");
+    fireEvent.click(screen.getByTestId("visitor-link-make"));
+    await waitFor(() => { expect(screen.getByTestId("visitor-link-may-be-listed").textContent).toBe(MAY_BE_LISTED); });
+
+    stopRow(0);
+    const note = await screen.findByTestId("visitor-link-stop-note");
+    expect(note.textContent).toBe("Stopped the link made 17 Oct, 13:02. Anyone holding it now sees that it no longer works.");
+    expect(screen.queryByTestId("visitor-link-may-be-listed")).toBeNull();
+    expect(screen.queryByTestId("visitor-link-error")).toBeNull();
+    expect(screen.getByTestId("visitor-link-make").textContent).toBe("Copy a view-only link");
+  });
+
+  it("keeps the limit's words when the stop fails, since five links still work", async () => {
+    const five = Array.from({ length: 5 }, (_, index): PlanViewLink => ({
+      ...EARLIER, id: `33333333-3333-4333-8333-33333333333${String(index)}`, createdAt: `2026-10-1${String(index)}T09:30:00.000Z`,
+    })).reverse();
+    mocks.list.mockResolvedValue(five);
+    mocks.create.mockRejectedValue(new ApiError(409, "limit", "VIEW_LINK_LIMIT"));
+    mocks.stop.mockRejectedValue(new ApiError(0, "offline", "NETWORK_ERROR"));
+    render(<Harness />);
+    await waitFor(() => { expect(screen.getAllByTestId("visitor-link-stop")).toHaveLength(5); });
+    fireEvent.click(screen.getByTestId("visitor-link-make"));
+    await screen.findByTestId("visitor-link-error");
+
+    stopRow(0);
+    await screen.findByTestId("visitor-link-stop-note");
+    expect(screen.getAllByTestId("visitor-link-stop")).toHaveLength(5);
+    expect(screen.getByTestId("visitor-link-error").textContent)
+      .toBe("This plan already has five working links. Stop one below to make another.");
+    expect(screen.getByTestId("visitor-link-make").textContent).toBe("Try again");
+  });
+
   it("lists working links and stops one, with Activity on that row only", async () => {
     mocks.list.mockResolvedValue([MADE, EARLIER]);
     const stopping = deferred<undefined>();

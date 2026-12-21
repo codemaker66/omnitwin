@@ -1,7 +1,7 @@
 # T-956: links and PDFs that match the plan
 
-- Status: built on the branch `claude/t923-links-and-pdfs`, two commits and this record on master c025c6ef1. Not yet
-  in a pull request, not merged, not live.
+- Status: built and checked on the branch `claude/t923-links-and-pdfs`: two commits and this record, on master
+  c025c6ef1. Not merged, not live.
 - Impact: 3. Effort: 1 day. Dependencies: none. A batch of goal 22 ([T-923](T-923-the-platform-on-studio.md)).
 - Source: nine findings of the December 2026 review of the planner, taken by goal 22. A guest's PDF could show an
   older plan as current; the PDF's wait had no way out; a view-only link made by mistake could hold one of the plan's
@@ -16,7 +16,7 @@
   is unsaved before the PDF is asked for, and a PDF is withdrawn ("The plan has changed since this PDF was made.") when
   the furniture saved by the time it arrives differs from the furniture saved when it was asked for.
 - `lib/saved-as-drawn` holds that rule for anything that leaves the planner: it waits for a piece in the hand to be put
-  down, saves until the plan on screen is the plan the server holds, asks for at most five saves and 30 seconds, and
+  down, saves until nothing on screen is unsaved, asks for at most five saves and 30 seconds, and
   answers false whenever it cannot say yes. Whether anything is unsaved is read from the editor store, by the store's
   own test, not from one flush's answer: a flush that meets a save already on its way, started by the automatic save
   or by another caller, answers false at once although that save may carry everything, so two callers waiting on one
@@ -25,10 +25,13 @@
   save settles it until the person chooses, so it answers false at once and asks for no save. A caller that stops
   waiting aborts its signal, and no save is started for it after that; a save already on its way lands as it would
   have, and so does the one save a flush still under way may send for what the automatic save was about to send. The
-  work is never lost by a false: it stays unsaved and the planner's own automatic save goes on with it.
-- While such a conflict stands, neither a PDF nor a link is made, and each says why in the planner's own words, as
-  Send does: "This layout was changed in another tab, so a PDF can't show what is on your screen until that is
-  settled." (and "a link" for the link). Before, the PDF drew the other tab's layout and offered it as current.
+  work is never lost by a false: it stays unsaved and the planner's own automatic save goes on with it. A newer layout
+  that this tab has not met is not seen: a guest plan has no live layer, so a tab learns of another's save only when
+  a save of its own is refused, and a plan with nothing unsaved sends none (see Open).
+- While such a clash stands, neither a PDF nor a link is made, and a PDF that arrives while one stands (this tab's
+  Save met it during the wait) is not offered. Each says why in the planner's own words for a clash: "This layout was
+  changed in another tab, so a PDF can't show what is on your screen until that is settled." (and "a link" for the
+  link). Before, the PDF drew the other tab's layout and offered it as current even once this tab had met the clash.
 - "Preparing the PDF…" has a Cancel. It stops the request, starts no further save for the PDF, says nothing more
   about it whatever it answers, and puts the keyboard back on "Prepare the PDF".
 - The view-only link is saved by the same rule before it is made. Its single save called a save it met on its way (the
@@ -49,16 +52,20 @@
   old line under the list ("Stopping a link is immediate…") is gone: the question says it at the moment it matters.
 - A link stopped in this view is never listed again, whatever a list read answers: a read asked for before the stop
   and answered after it put the stopped link back, with a working Stop, beside the line that said it was stopped.
+- A stop that goes through clears what a failed make said, and offers Make again in place of "Try again". Before,
+  "This plan already has five working links. Stop one below to make another." stayed under the line after a stop,
+  beside four links, and asked for a second stop, which cannot be undone; and "If one was made, it is listed below"
+  stayed once that link was stopped. A stop that fails leaves the words as they were: five links still work. Any other
+  refusal (the hourly limit, a change not saved, a clash) is said again if the next make meets it.
 - No control in these two blocks is switched off while it works, as Send has not been since T-950: "Copy a view-only
-  link", "Preparing the PDF…" and every Stop while a link is stopped say they are busy (`aria-busy`) and take no
-  press (`aria-disabled`), and look as they did, except that the one that has the keyboard is not dimmed, so its
-  ring is not dimmed either. A switched-off control drops the keyboard on the bare page, as a real browser showed for
-  each of the three on the desk and the phone; in the phone's sheet the next Tab then went to Close, not to the PDF's
-  Cancel beside the busy button. Where the control pressed goes away
-  once its work is done, the keyboard left on the bare page goes to what took its place: "Copy again" once a link is
-  copied, Make while "Make another" works, the PDF's first offer once it is ready, "Try again" when the wait ends in a
-  refusal while the keyboard was on Cancel, and the first Stop once the list is loaded in the place of "Load them
-  again".
+  link", "Preparing the PDF…" and the Stop of the link being stopped say they are busy (`aria-busy`), and they and every
+  other Stop while a link is stopped take no press (`aria-disabled`). They look as they did, except that the one that
+  has the keyboard is not dimmed, so its ring is not dimmed either. A switched-off control drops the keyboard on the bare page, as a real browser showed for each of the
+  three on the desk and the phone; in the phone's sheet the next Tab then went to Close, not to the PDF's Cancel
+  beside the busy button. Where the control pressed goes away once its work is done, the keyboard left on the bare
+  page goes to what took its place: "Copy again" once a link is copied, Make while "Make another" works, the PDF's
+  first offer once it is ready, "Try again" when the wait ends in a refusal while the keyboard was on Cancel, and the
+  first Stop once the list is loaded in the place of "Load them again".
 - Links made in the same minute show their seconds, in the row and in the Stop button's name, and keep them once one
   of the two is stopped.
 - When the browser refuses to copy, the link is selected in its box, from its end back to its start so the box shows
@@ -103,41 +110,63 @@
   used by every dialog in the planner, and the placement holds wherever the block is shown.
 - A stopped link is filtered out of every list as it is shown, rather than a read in flight being stopped: a link
   stopped cannot work again, so this holds for any read, whenever it lands.
+- A stop that goes through clears any refusal of a failed make, not only the limit's: the line after the stop is then
+  the newest news, nothing left beside it can have been made untrue by it, and a refusal that still holds costs one
+  press to hear again.
+- A newer layout saved by another tab that this tab has not met is left open, not closed by reading the plan's
+  revision before the PDF is asked for: a read beforehand still leaves the drawing to race another save, and only the
+  PDF's own answer can say which revision it drew. That answer names none today, and the API's cross-origin answers
+  expose no revision header, so the exact fix is an API change of its own.
 
 ## Checked
 
-- On GitHub's hosted runners, run 50721393640 at the branch's code: the new and changed cases fail on master
-  c025c6ef1's code (the links 27 of 35; the enquiry form's sent screen 1 of 39; the PDF 2 of 17 and 4 of 6; the types
-  2 of 9; the API, on the runner's own PostgreSQL, 3 of 19: no zone in the list, no zone on a new link, and a server
-  error for a room of 4,000 points) and pass on this branch: 109 web, 9 types and 19 API cases, and again ten times
-  each beside three busy processes, with no failure. Every web test file that imports a changed module (12 files, 234
-  cases), both PostgreSQL suites on the visitor plan's database (29 cases, none skipped), the whole types package, and
-  lint and typecheck of the web (its source and its browser tests), the types and the API: all pass.
-- `savedAsDrawn`'s new cases fail on its earlier form, checked on this computer one file at a time: two callers waiting
-  on one save were answered "saved" and "not saved" while the plan was saved, and a caller that had stopped waiting
-  went on saving. The PDF's Cancel case fails when the PDF does not pass its signal (a second save is asked for).
-- 51 planted faults, each one decision changed in the source, all caught: among them the PDF's signature taken from
+- On GitHub's hosted runners, run 50805288255 at the branch's code (the head differs from it only in this record). Of
+  the cases in the files this change touches, these fail on master c025c6ef1's code: the links 33 of 41, the enquiry
+  form's sent screen 1 of 39, the PDF 4 of 18 and 5 of 7, the types 2 of 9, and the API, on the runner's own
+  PostgreSQL, 3 of 19 (no zone in the list, no zone on a new link, and a server error for a room of 4,000 points). The
+  rest pass there: cases master already had, and two new ones that guard what master already did (a PDF withdrawn when
+  the plan changes after it was drawn, and offered when only a save of the same plan landed). The cases added or
+  changed in this change's latest revision fail on its previous revision's code: the links 12 of 41, the PDF 2 of 18
+  and 1 of 7, `savedAsDrawn` 1 of 13. Two changed cases pass there too, as guards: a refused save now also leaves the
+  store unsaved, as a real refused save does, and the case where the list could not be read now also checks that no
+  pointer to it is shown. All pass on this branch: 118 web, 9 types and 19 API cases, and again ten times each beside
+  three busy processes, with no failure. Every web test file that imports a changed module (12 files, 234 cases), both
+  PostgreSQL suites on the visitor plan's database (29 cases, none skipped), the whole types package, and lint and
+  typecheck of the web (its source and its browser tests), the types and the API: all pass.
+- 71 planted faults, each one decision changed in the source, all caught: among them the PDF's signature taken from
   the screen, the list read again only on success, one save taken as enough, the flush's answer trusted over the
-  store, a save on its way taken for a failure, the helper going on after its caller stops, no bound on the saves, no
-  time limit, a refusal or the time limit answered as saved, a save answered for a plan opened meanwhile, the zone
-  dropped or made required, a room cut to 1,000 points, a claimed plan listing its links, Stop without asking, Escape
-  passed on to the sheet, the line after a stop naming no link or said twice, the seconds lost after a stop, the box
-  selected to the token's end, the refused copy selected after the screen is drawn, and the enquiry screen pointed to
-  a list it does not show.
+  store, a save on its way taken for a failure, a standing conflict ignored, or a save asked for while it stands, a
+  conflict called an unsaved change, the link's save trusting one flush, the helper going on after its caller stops,
+  no bound on the saves, no time limit, a refusal or the time limit answered as saved, a save answered for a plan
+  opened meanwhile, the zone dropped or made required, a room cut to 1,000 points, a claimed plan listing its links,
+  Stop without asking, Escape passed on to the sheet, the line after a stop naming no link, said twice or put after
+  the list, a stopped link listed again, the seconds lost after a stop, "it is listed below" said before the list was
+  read or inside the alert, Make, Prepare or a Stop switched off while it works, the keyboard left on the bare page
+  after a link is made, after Make another, after "Stop it", after "Load them again", after a PDF is ready or refused,
+  the box selected to the token's end, the refused copy selected after the screen is drawn, and the enquiry screen
+  pointed to a list it does not show.
 - An earlier run, 50638637127, under load showed the refused-copy sentence reading "Copy the link from the box." for a
   moment before the link was selected: the selection ran after the screen was drawn. It now runs before, and a case with
   a slow render catches the old order every time.
-- As drawn: a production build opened as a guest against a stand-in API (run 50723782640), at 1366 by 641 and on a
-  390 by 844 phone: the working links with two made in the same minute; Stop asking; Escape on the question, after
-  which the Share lens and the phone's sheet are still open and the keyboard is on that row's Stop; the list after a
-  stop (the line names the link, the link left keeps its seconds, the keyboard is on the line and the polite region is
-  empty); a refused copy (the link selected from its end back to its start, the box showing the address; in the dock
-  the sentence in the row's own colour and size); a make whose answer never came; and the PDF being prepared with its
-  Cancel, and after it. The frames before the change are from master 7b07ca035 (run 50639824142); no file this batch
-  changes has changed on master since.
+- As drawn: production builds opened as a guest against a stand-in API (run 50805312179), at 1366 by 641 and on a 390
+  by 844 phone, driven by the keyboard in Chromium, of this branch, of its previous revision, and of master c025c6ef1.
+  On master and on the previous revision the keyboard was on the bare page while a link was made, while the PDF was
+  prepared and once it was ready; on the previous revision also while a link was stopped, and Tab from the line after
+  a stop went to the page behind the phone's sheet ("Skip to the room"). On this branch it stays on the control at
+  work, goes to what took its place (Copy again, the file's Download, the line after a stop) and, from that line, to
+  "Copy a view-only link" inside the panel. Also drawn: the working links with two made in the same minute; Stop
+  asking; Escape on the question, after which the Share lens and the phone's sheet are still open; the list after a
+  stop (the line names the link, the link left keeps its seconds, the polite region is empty); a refused copy (the
+  link selected from its end back to its start, the box showing the address; in the dock the sentence in the row's own
+  colour and size); a make whose answer never came; and the PDF prepared, with its Cancel reached by Tab, and after
+  Cancel. A busy Stop without the keyboard measures as a switched-off one did (0.6 opacity); the control at work that
+  has the keyboard measures 1, so its ring is not dimmed.
 - Old and new builds together were checked at the contract each reads (the shared types; the API's answers as a page
   from before the zone parses them; the web reading a link without a zone), not by running a built old page against
   the new API.
+- The link's and the PDF's refusals were read through the real client from the routes' own answers (the limit of
+  five, the hourly limit with its seconds, a plan not found, an id refused, a server too busy), on this computer: each
+  is said in the screen's own words, never the API's.
 
 ## Open
 
@@ -146,9 +175,13 @@
   Its error words come from the shared hook, so they changed with it: "share the plan as a PDF" in place of "send the
   PDF instead", and "No link came back. Check the connection and try again." for an answer that never came, where it
   said the link could not be made. That form belongs to the batch that replaces its copy with these actions.
+- A newer layout saved by another tab or device that this tab has not met. With nothing unsaved here, no save of this
+  tab's meets it, so a PDF prepared then draws the other tab's layout and is offered as current, and a link is made, as
+  on master. Settling it needs the PDF's answer to name the revision it drew (read with its pieces) and the page to
+  compare that with the revision it last saved.
 - A save there and back again while the PDF is drawn leaves the furniture saved at the end the same as at the request,
   so a PDF drawn from the save in between would be offered. It needs a save to land before the server reads the plan;
-  the PDF's answer carries no revision that would settle it exactly.
+  the PDF's answer carries no revision that would settle it exactly (the same change would settle both).
 - `savedAsDrawn` answers false without saying why (a refused save, five saves used while the plan kept changing, a
   piece held for 30 seconds), and the PDF and the link say "Check the connection" for each; only a revision conflict,
   which they read from the store, is named. A caller that needs the reason will need more than a boolean.
@@ -159,6 +192,14 @@
   is not reliably read out; so they were before this change. Each would be in the page from the start, empty, and be
   given its words when they come.
 - Two links made in the same second show the same time, to the second.
+- The hourly limit's words say "Try again in an hour" without the time the server gives (`retryAfterSeconds`); the
+  limiter's window is fixed, so the wait can be shorter. So they said before this change.
+- "If one was made, it is listed below" is shown, not announced: someone who stays on "Try again" with a screen reader
+  hears only that no link came back. A region in the page from the start, empty, given the words once the list is
+  read, would say it once.
+- A keyboard on the bare page is taken to what replaced the control pressed, but a press in the room during the wait
+  can also leave it there; the PDF's first offer then takes it, so a later Enter acts on that offer. Read in the code,
+  not seen in a browser.
 - A refusal the planner's own ids cannot draw (400, an id that is no UUID) and a server too busy to answer (503) are
   told "Check the connection", as before this change; the routes' own words are never shown.
 - The planner's focus trap counts only controls Tab can reach, so a dialog that puts the keyboard on a line after its

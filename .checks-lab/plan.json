@@ -16,7 +16,7 @@
    "steps": [
     {
      "name": "build-before",
-     "run": "bash .checks-lab/build-frames.sh 79a0322d45090f1c0b012731bb7dca14df7627da \"$RUNNER_TEMP/builds/before\""
+     "run": "bash .checks-lab/build-frames.sh b0d1818b2eebdd8640a5f4469431e34e00b27b4a \"$RUNNER_TEMP/builds/before\""
     },
     {
      "name": "frames-before",

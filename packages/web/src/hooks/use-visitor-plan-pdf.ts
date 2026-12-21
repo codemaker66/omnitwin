@@ -21,10 +21,13 @@ import {
 // The PDF is drawn from the SAVED plan, so the plan is saved first, and again
 // if it changed on the way, until what is saved is what is on screen
 // (lib/saved-as-drawn). If the plan changes after the PDF was made, the result
-// says so instead of offering an out-of-date file. While another tab's newer
-// layout stands against this one, no PDF is made: it would draw theirs. The
-// person can stop waiting at any moment: nothing is kept, no save is started
-// for the PDF after that, and a save already on its way lands as it would have.
+// says so instead of offering an out-of-date file. Once a save of this tab's
+// has met another tab's newer layout, no PDF is made while that clash stands,
+// before the PDF is asked for or when it arrives: it would draw theirs. A newer
+// layout this tab has not met is not seen here (see lib/saved-as-drawn), so a
+// PDF drawn from it is offered as this tab's. The person can stop waiting at
+// any moment: nothing is kept, no save is started for the PDF after that, and
+// a save already on its way lands as it would have.
 // ---------------------------------------------------------------------------
 
 export type VisitorPlanPdfState =
@@ -183,6 +186,12 @@ export function useVisitorPlanPdf(configId: string | null, roomName: string): Vi
         const drawnSignature = planDrawingSignature(asked.objects);
         const blob = await fetchVisitorPlanPdf(planId, controller.signal);
         if (!isCurrent()) return;
+        // A save of this tab's met another tab's newer layout while the PDF
+        // was drawn: the server held theirs, so the file may show it.
+        if (useEditorStore.getState().saveConflict !== null) {
+          setOwned({ configId: planId, phase: "error", message: VISITOR_PDF_CLASH_MESSAGE });
+          return;
+        }
         const sameAsSaved = planDrawingSignature(useEditorStore.getState().baseObjects) === planDrawingSignature(asked.baseObjects);
         const file = new File([blob], visitorPlanFilename(roomName), { type: "application/pdf" });
         const url = URL.createObjectURL(file);

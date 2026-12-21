@@ -43,9 +43,14 @@ swept away unnoticed.
   still unsaved when it lands. `savedAsDrawn` saves again until the editor store
   says nothing is unsaved, nothing is on its way and no revision conflict stands
   (it reads the store, not the flush's answer, which is false for a flush that
-  meets another caller's save). While a conflict stands the server holds another
-  tab's layout and no save settles it, so it answers false at once, and the PDF
-  says so in the planner's own words rather than "Check the connection". It
+  meets another caller's save). A conflict stands once a save of this tab's has
+  met another tab's newer layout; while it does the server holds that layout and
+  no save settles it, so it answers false at once, and the PDF says so in the
+  planner's own words rather than "Check the connection". A PDF that arrives
+  while such a clash stands is not offered either. A newer layout this tab has
+  not met is not seen: guest plans have no live layer, so a tab learns of
+  another's save only when a save of its own is refused, and the PDF's answer
+  names no revision to compare. It
   waits for a piece in the hand to be put down, asks for at most five saves and
   30 seconds (not shorter than the API's own deadline for one save, and a save
   it stops waiting for is not cut off), answers false whenever it cannot say
@@ -103,11 +108,13 @@ swept away unnoticed.
   again after any failed make, so a link whose answer was lost is listed with
   its Stop, and "If one was made, it is listed below" is said, outside the
   alert, only once that read has answered; a link stopped in this view is never
-  listed again, whatever a read in flight answers; the last day is read in the
+  listed again, whatever a read in flight answers, and a stop that goes through
+  clears what a failed make said and offers Make again; the last day is read in the
   venue's clock, as the recipient's page reads it);
   `components/editor/VisitorPlanLinkActions.tsx` (Stop asks first in the row;
   the line after a stop comes first in the block, so Tab from it stays inside
-  the phone's sheet; Make and Stop say they are busy and keep the keyboard), shown
+  the phone's sheet; Make and the Stop at work say they are busy and keep the
+  keyboard, and every Stop takes no press while one link is stopped), shown
   as "Or send a link" beside the PDF in the Share lens and in the phone's "Send
   your plan" sheet (the top-bar button is now named "Send your plan"). The
   recipient's page is `pages/PlanViewPage.tsx` at `/plan-view/:token`: an ivory

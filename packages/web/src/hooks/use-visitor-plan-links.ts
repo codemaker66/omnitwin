@@ -22,7 +22,10 @@ import { captureEditorSession, isCurrentEditorSession, useEditorStore } from "..
 // made). The organiser's working links are listed with when each was made and
 // when it stops, and any of them can be stopped. A link stopped here is never
 // listed again in this view, whatever a list read asked for before the stop
-// answers.
+// answers. A stop that goes through also clears what a failed make said, and
+// Make is offered again: "five working links" is then untrue, and a link "made
+// all the same" may be the one stopped. Any other refusal is said again if
+// the next make meets it.
 //
 // The link reads the SAVED plan, live: whoever opens it later sees later
 // changes too, never prices, and can never change anything.
@@ -365,8 +368,12 @@ export function useVisitorPlanLinks(configId: string | null): VisitorPlanLinks {
           configId: planId,
           links: [...(current.configId === planId ? current.links : NONE), link],
         }));
-        // The link just made is no longer one to copy.
-        setOwned((current) => current.configId === planId && current.phase === "made" && current.linkId === linkId
+        // The link just made is no longer one to copy, and what a failed make
+        // said ("five working links. Stop one below", or "if one was made, it
+        // is listed below") no longer holds once a link has gone: Make is
+        // offered again in place of both.
+        setOwned((current) => current.configId === planId
+          && ((current.phase === "made" && current.linkId === linkId) || current.phase === "error")
           ? { configId: planId, phase: "idle" }
           : current);
       },

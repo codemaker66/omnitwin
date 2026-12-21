@@ -130,6 +130,42 @@ describe("another tab's newer layout standing against this one", () => {
     expect(mocks.fetchPdf).not.toHaveBeenCalled();
     expect(plan.asked).toBe(asked);
   });
+
+  it("offers no PDF when this tab meets it while the PDF is drawn, and says so in the planner's own words", async () => {
+    let finish: () => void = () => { throw new Error("no PDF was asked for"); };
+    mocks.fetchPdf.mockImplementation(() => new Promise((resolve) => {
+      finish = () => { resolve(new Blob([`drawn ${drawnFrom(plan)}`], { type: "application/pdf" })); };
+    }));
+    render(<PdfHarness />);
+    fireEvent.click(screen.getByTestId("visitor-pdf-prepare"));
+    await waitFor(() => { expect(mocks.fetchPdf).toHaveBeenCalledTimes(1); });
+    expect(store().isDirty).toBe(false);
+
+    // While it is drawn, another tab moves the chair to 7 and saves it, and this tab's Save meets that.
+    plan.revision += 1;
+    plan.pieces = plan.pieces.map((piece) => ({ ...piece, positionX: "7.000" }));
+    vi.mocked(configApi.publicBatchSave).mockImplementationOnce((_configId, _batch, at) => {
+      plan.asked += 1;
+      return Promise.reject(new ApiError(409, "Layout changed on the server. Reload before saving again.", "REVISION_CONFLICT", {
+        expectedRevision: at, currentRevision: plan.revision,
+      }));
+    });
+    vi.mocked(configApi.getPublicConfig).mockRejectedValue(new ApiError(0, "offline", "NETWORK_ERROR"));
+    await act(async () => { await store().saveToServer(false); });
+    expect(store().saveConflict).not.toBeNull();
+    expect(store().isDirty).toBe(false);
+
+    await act(async () => {
+      finish();
+      await new Promise((resolve) => { setTimeout(resolve, 0); });
+    });
+    // The server drew the other tab's layout; the room on screen still shows this one.
+    expect(onScreen()).toBe("1.000,0.000");
+    expect((await screen.findByTestId("visitor-pdf-error")).textContent)
+      .toBe("This layout was changed in another tab, so a PDF can't show what is on your screen until that is settled.");
+    expect(screen.queryByTestId("visitor-pdf-download")).toBeNull();
+    expect(files).toHaveLength(0);
+  });
 });
 
 describe("Cancel while the plan is being saved for a PDF", () => {

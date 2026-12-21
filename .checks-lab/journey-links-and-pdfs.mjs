@@ -2,8 +2,10 @@
 // links (two made in the same minute), stopping one by the keyboard (Escape on the question keeps it, and the panel
 // stays; while the stop goes the keyboard stays on that row's Stop; afterwards it is on the line that says what happened,
 // and Tab from that line goes on inside the panel), a link made by Enter (the keyboard stays on Make while it works,
-// then goes to Copy again), a copy the browser refuses, a make whose answer never came, and the PDF prepared by Enter
-// (the keyboard stays on Prepare, Tab reaches Cancel, Cancel gives it back, a ready file takes it). At a 1366 laptop's
+// then goes to Copy again), a copy the browser refuses, a make whose answer never came, a make the limit of five refuses
+// and a stop after it (the refusal goes), the PDF prepared by Enter (the keyboard stays on Prepare, Tab reaches Cancel,
+// Cancel gives it back, a ready file takes it), and on the desk a PDF drawn while the planner's Save meets another tab's
+// newer layout (no file is offered). At a 1366 laptop's
 // window (the Share lens) and on a 390 by 844 phone (the "Send your plan" sheet). Taken on the code before the change
 // too, so the new parts are looked for with count(), never waited for, and the facts are only checked after.
 import { photograph, roundsOfTen, PLAN } from "./frames-lib.mjs";
@@ -25,7 +27,11 @@ const WORKING = [
 const TOKEN = "Qm9va2luZ3NBcmVOb3RUb2tlbnNCdXRUaGlzSXNPbmV";
 const MADE = { ...link(4, TOKEN.slice(0, 8), "2026-12-19T19:05:12.000Z"), token: TOKEN };
 const LIST = { "GET /public/configurations/*/view-tokens": { json: { data: WORKING } } };
+/** The five a plan may have, oldest last. */
+const FIVE = [...WORKING, link(5, "Pq7rSt8u", "2026-12-16T11:20:00.000Z"), link(6, "Vw2xYz3a", "2026-12-15T08:05:00.000Z")];
 const PDF_HELD_MS = 20_000;
+/** Long enough to press the planner's Save while the PDF is drawn. */
+const CLASH_HELD_MS = 6_000;
 /** Long enough to look at the keyboard while the work goes on. */
 const SLOW_MS = 2_500;
 
@@ -248,6 +254,91 @@ await photograph(async (session) => {
       expect("the keyboard after the refusal", facts.keyboard, { on: "visitor-link-make", inside: true });
       await shot.take(`links-${size}-no-answer`, { panel, facts });
     });
+
+    // Five working links, a make the limit refuses, and one of the five stopped by the keyboard, as the refusal asks:
+    // the refusal goes with it, and Make is offered again.
+    await screen("limit", {
+      "GET /public/configurations/*/view-tokens": { json: { data: FIVE } },
+      "POST /public/configurations/*/view-tokens": { status: 409, json: { error: "This plan already has 5 working view-only links", code: "VIEW_LINK_LIMIT", details: { limit: 5 } } },
+      "POST /public/configurations/*/view-tokens/*/revoke": { status: 204 },
+    }, async (shot) => {
+      const { page } = shot;
+      const panel = await openPanel(page);
+      const list = panel.getByTestId("visitor-link-list");
+      await list.waitFor({ state: "visible", timeout: 20000 });
+      const rows = list.getByRole("listitem");
+      const make = panel.getByTestId("visitor-link-make");
+      const error = panel.getByTestId("visitor-link-error");
+      await into(make);
+      await make.focus();
+      await page.keyboard.press("Enter");
+      await error.waitFor({ state: "visible", timeout: 20000 });
+      await page.waitForTimeout(500);
+      await into(error);
+      const refused = { error: await text(error), button: await text(make), rows: await rows.count(), keyboard: await keyboard(page, panel) };
+      expect("the limit's refusal", refused.error, "This plan already has five working links. Stop one below to make another.");
+      expect("the working links", refused.rows, 5);
+      await shot.take(`links-${size}-limit`, { panel, facts: refused });
+
+      // Enter on the oldest link's Stop; where Stop asks, Shift Tab to "Stop it" and Enter.
+      await rows.nth(4).getByTestId("visitor-link-stop").focus();
+      await page.keyboard.press("Enter");
+      const asked = panel.getByRole("group", { name: "Stop this link? Whoever has it can no longer open the plan." });
+      await page.waitForTimeout(300);
+      if ((await asked.count()) > 0) {
+        await page.keyboard.press("Shift+Tab");
+        await page.keyboard.press("Enter");
+      }
+      await page.waitForTimeout(1200);
+      await into(list);
+      const stopped = {
+        note: await text(panel.getByTestId("visitor-link-stop-note")),
+        error: await text(error),
+        button: await text(make),
+        rows: await rows.count(),
+        keyboard: await keyboard(page, panel),
+      };
+      expect("the line after the stop", stopped.note, "Stopped the link made 15 Dec, 08:05. Anyone holding it now sees that it no longer works.");
+      expect("the refusal after a stop", stopped.error, null);
+      expect("Make after a stop", stopped.button, "Copy a view-only link");
+      expect("the working links after a stop", stopped.rows, 4);
+      expect("the keyboard after the stop", stopped.keyboard, { on: "visitor-link-stop-note", inside: true });
+      await shot.take(`links-${size}-limit-stopped`, { panel, facts: stopped });
+    });
+
+    // On the desk only: the Share lens leaves the planner's Save in reach, so a Save pressed while the PDF is drawn can
+    // meet another tab's newer layout. (On a phone the "Send your plan" sheet covers the planner, so nothing can.)
+    if (size === "desk") {
+      await screen("pdf-clash", { ...LIST }, async (shot) => {
+        const { page } = shot;
+        await page.route(/\/public\/configurations\/[^/]+\/plan\.pdf$/u, async (route) => {
+          await new Promise((wake) => { setTimeout(wake, CLASH_HELD_MS); });
+          await route.fulfill({ status: 200, contentType: "application/pdf", headers: { "access-control-allow-origin": "*" }, body: "%PDF-1.4\n%%EOF\n" });
+        });
+        const panel = await openPanel(page);
+        const prepare = panel.getByTestId("visitor-pdf-prepare");
+        await into(prepare);
+        // Once the PDF is being drawn, not before: a clash met before it is asked for is the other path.
+        const drawing = page.waitForRequest(/\/public\/configurations\/[^/]+\/plan\.pdf$/u, { timeout: 30000 });
+        await prepare.click();
+        await drawing;
+        // Another tab moves a table and saves this plan meanwhile, so the next save of this tab's meets a newer layout.
+        const stored = shot.api.layouts.get(PLAN);
+        stored.revision += 1;
+        stored.objects = stored.objects.map((piece, at) => (at === 0 ? { ...piece, positionX: (Number(piece.positionX) + 2).toFixed(3) } : piece));
+        await page.locator("header.reference-room-header button.reference-save").click();
+        await panel.locator("[data-testid=visitor-pdf-error], [data-testid=visitor-pdf-download]").first().waitFor({ state: "visible", timeout: 20000 });
+        await page.waitForTimeout(300);
+        const facts = {
+          error: await text(panel.getByTestId("visitor-pdf-error")),
+          offered: (await panel.getByTestId("visitor-pdf-download").count()) > 0,
+          saves: shot.api.log.filter((one) => one.method === "POST" && one.path.endsWith("/objects/batch")).map((one) => one.status),
+        };
+        expect("the PDF after a clash met while it was drawn", facts.error, "This layout was changed in another tab, so a PDF can't show what is on your screen until that is settled.");
+        expect("the file offered", facts.offered, false);
+        await shot.take(`pdf-${size}-clash`, { panel, facts });
+      });
+    }
 
     // The PDF prepared by Enter, with its Cancel reached by Tab, and the panel after Cancel.
     await screen("pdf", { ...LIST, "GET /public/configurations/*/plan.pdf": { delayMs: PDF_HELD_MS } }, async (shot) => {
