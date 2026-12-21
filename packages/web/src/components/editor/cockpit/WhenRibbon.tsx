@@ -222,8 +222,15 @@ type RibbonVariant =
 
 interface PointerSession {
   readonly pointerId: number;
+  /** Where a pull of no length would have been pressed: the press, less the
+   *  offset the bar was taken at. */
   readonly startClientX: number;
+  /** Where the pointer was pressed, from which its travel is measured. */
+  readonly pressClientX: number;
   readonly mode: RibbonDragMode;
+  /** Where a press that travels no further than a tap leaves the bar: the drop
+   *  it was settling onto when it was taken, or nothing (where the booking is). */
+  readonly heading: RibbonDrag | null;
 }
 
 interface HandleSession {
@@ -786,10 +793,10 @@ function RibbonBody({
   // booking is replaced.
   const keyboardDragRef = useRef<RibbonDrag | null>(null);
   useLayoutEffect(() => { keyboardDragRef.current = keyboardDrag; }, [keyboardDrag]);
-  // A bar let go and still settling onto its landing: the booking key it was
-  // let go on. A change of the booking while it settles stops it (the effect
-  // that ends holds), so it lands only on the booking it was dropped from.
-  const landingRef = useRef<string | null>(null);
+  // A bar let go and still settling onto its landing: the drag let go. A
+  // change of the booking while it settles stops it (the effect that ends
+  // holds), so it lands only on the booking it was dropped from.
+  const landingRef = useRef<RibbonDrag | null>(null);
   const [settling, setSettling] = useState(false);
   const [typed, setTyped] = useState("");
   const [price, setPrice] = useState<PriceLine>({ kind: "idle" });
@@ -1431,7 +1438,10 @@ function RibbonBody({
   const settleDrop = useCallback(
     (finalDrag: RibbonDrag) => {
       if (day === null || self === null) return;
-      const drop = dropRibbonDrag(finalDrag, day);
+      // An end taken while the bar settled was pulled from the hours it was
+      // landing on: what it sends is judged against the booking's own hours.
+      const fromLanding = finalDrag.originStartMs !== self.startMs || finalDrag.originEndMs !== self.endMs;
+      const drop = dropRibbonDrag({ ...finalDrag, originStartMs: self.startMs, originEndMs: self.endMs }, day);
       const proposedOffsetPx = msToPx(finalDrag.proposedStartMs - finalDrag.originStartMs);
       const bounced = finalDrag.overshootMs !== 0;
       if (drop.effect === "noop") {
@@ -1440,7 +1450,7 @@ function RibbonBody({
       }
       const land = (): void => {
         if (needsConfirm(drop)) {
-          askMove({ startsAt: drop.startsAt, endsAt: drop.endsAt, warning: drop.warning, assumptions: [], carried: finalDrag.mode === "move" }, "pointer");
+          askMove({ startsAt: drop.startsAt, endsAt: drop.endsAt, warning: drop.warning, assumptions: [], carried: finalDrag.mode === "move" || fromLanding }, "pointer");
         } else {
           commitSpan(drop.startsAt, drop.endsAt, drop.warning);
         }
@@ -1448,7 +1458,7 @@ function RibbonBody({
       if (finalDrag.mode === "move") {
         // The bar lands when its spring settles, and only on the booking it
         // was let go on: a change of the booking meanwhile stops the spring.
-        const droppedOn = bookingKeyOf(self.id, self, day.spaceId);
+        const droppedOn = finalDrag;
         landingRef.current = droppedOn;
         setSettling(true);
         animateOffsetTo(proposedOffsetPx, bounced ? INGOT_BOUNCE : INGOT_SETTLE, () => {
@@ -1473,9 +1483,18 @@ function RibbonBody({
         if (pending !== null) return;
         event.preventDefault();
         event.stopPropagation();
-        // Taking the bar again while it settles sets the drop aside, and
-        // taking it by hand ends an hour held from the keyboard, with its
-        // spoken line.
+        // Taking the bar again while it settles, or while it goes home, sets
+        // that movement aside, and taking it by hand ends an hour held from
+        // the keyboard, with its spoken line. The hand takes it where it
+        // stands. By its middle, it keeps the offset it stands at, and the pull
+        // is measured from there: it neither jumps back nor trails the hand.
+        // By an end, which moves the bar's edges and not its offset, the
+        // offset goes: settling onto a drop, it is taken at the hours it was
+        // landing on (a few pixels at most from where it stood); going home,
+        // it is home at once. A press that then travels no further than a tap
+        // leaves it to land where it was going.
+        const landing = landingRef.current;
+        const keptPx = mode === "move" ? springRef.current.state.value : 0;
         stopSpring();
         landingRef.current = null;
         setSettling(false);
@@ -1484,17 +1503,25 @@ function RibbonBody({
           setKeyboardDrag(null);
           setAnnouncement("");
         }
-        setOffsetPx(0);
-        springRef.current.state = { value: 0, velocity: 0 };
-        sessionRef.current = { pointerId: event.pointerId, startClientX: event.clientX, mode };
+        springRef.current.state = { value: keptPx, velocity: 0 };
+        setOffsetPx(keptPx);
+        const booking = override === null
+          ? day.self
+          : { ...day.self, startMs: override.startMs, endMs: override.endMs };
+        const base = mode === "move" || landing === null
+          ? booking
+          : { ...booking, startMs: landing.proposedStartMs, endMs: landing.proposedEndMs };
+        const heading: RibbonDrag | null = landing === null
+          ? null
+          : mode === "move"
+            ? { ...landing, overshootMs: 0 }
+            : { ...beginRibbonDrag(mode, base), bufferHit: landing.bufferHit, coveredInkTitle: landing.coveredInkTitle };
+        sessionRef.current = { pointerId: event.pointerId, startClientX: event.clientX - keptPx, pressClientX: event.clientX, mode, heading };
         const captureTarget = event.currentTarget;
         if (typeof captureTarget.setPointerCapture === "function") {
           captureTarget.setPointerCapture(event.pointerId);
         }
-        const base = override === null
-          ? day.self
-          : { ...day.self, startMs: override.startMs, endMs: override.endMs };
-        updateDrag(beginRibbonDrag(mode, base));
+        updateDrag(heading ?? beginRibbonDrag(mode, base));
         setNotice(null);
       },
     [day, override, pending, setOffsetPx, stopSpring, updateDrag, writable],
@@ -1504,10 +1531,13 @@ function RibbonBody({
       const session = sessionRef.current;
       if (session === null || event.pointerId !== session.pointerId) return;
       sessionRef.current = null;
-      animateOffsetTo(0, INGOT_SETTLE);
       updateDrag(null);
+      // What the press did is undone: a bar it took while it settled onto a
+      // drop lands there still, and any other goes home.
+      if (session.heading !== null) settleDrop(session.heading);
+      else animateOffsetTo(0, INGOT_SETTLE);
     },
-    [animateOffsetTo, updateDrag],
+    [animateOffsetTo, settleDrop, updateDrag],
   );
   const onPointerMove = useCallback(
     (event: React.PointerEvent<HTMLElement>) => {
@@ -1522,16 +1552,17 @@ function RibbonBody({
         onPointerCancel(event);
         return;
       }
+      const travelledPx = event.clientX - session.pressClientX;
       const rawDeltaPx = event.clientX - session.startClientX;
       const rawDeltaMs = (rawDeltaPx / pxPerHour) * HOUR_MS;
       // A pointer that has not travelled past the planner's drag threshold
       // from where it was pressed moves nothing: a tap is not a move, though a
       // touch screen sends pointer moves with no travel, and a booking off the
-      // quarter hour is not snapped onto it. The bar itself still follows the
-      // pointer, measured from where it was pressed, so a drag starts with no
-      // jump.
-      const next: RibbonDrag = Math.abs(rawDeltaPx) <= DRAG_THRESHOLD_PX
-        ? { ...current, proposedStartMs: current.originStartMs, proposedEndMs: current.originEndMs, overshootMs: 0, bufferHit: null, coveredInkTitle: null }
+      // quarter hour is not snapped onto it. A bar taken while it settled onto
+      // a drop still lands there. The bar itself still follows the pointer,
+      // from where it stood at the press, so a drag starts with no jump.
+      const next: RibbonDrag = Math.abs(travelledPx) <= DRAG_THRESHOLD_PX
+        ? session.heading ?? { ...current, proposedStartMs: current.originStartMs, proposedEndMs: current.originEndMs, overshootMs: 0, bufferHit: null, coveredInkTitle: null }
         : moveRibbonDrag(current, day, rawDeltaMs, event.shiftKey);
       if (session.mode === "move") {
         // The bar itself follows the pointer 1:1, compressed against
@@ -1568,6 +1599,10 @@ function RibbonBody({
       // the planner, which nudges the selected furniture with it.
       if (RIBBON_KEYS.has(event.key)) event.preventDefault();
       if (!writable || day === null || pending !== null || workRef.current !== null || heldRef.current) return;
+      // While a drop let go by the hand settles (under a second), the keys
+      // wait as they do for a question: an hour held from here would start
+      // from where the booking was, not from where the bar is landing.
+      if (landingRef.current !== null) return;
       const base = override === null
         ? day.self
         : { ...day.self, startMs: override.startMs, endMs: override.endMs };

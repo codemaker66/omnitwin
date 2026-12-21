@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, createEvent, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import type { CalendarResponse, ClientEventSchedule, EventPhase, RoomDay } from "@omnitwin/types";
 import { ApiError } from "../../../../api/client.js";
@@ -463,6 +463,268 @@ describe("a time typed while a pulled bar's question stands, or while the bar st
     await waitFor(() => { expect(getPhaseGraphMock).toHaveBeenCalledTimes(1); });
     await act(async () => { await vi.advanceTimersByTimeAsync(5_500); });
     expect(getPhaseGraphMock.mock.calls.length).toBeGreaterThan(1);
+  });
+});
+
+describe("the bar taken again by the hand while it settles, or goes home", () => {
+  // Pulled 83 px (two hours and a little) and let go, it settles onto the two hours: two frames on, it stands 82.85 px
+  // along. A person who presses it then, to set it a little further, must find it where it stands, under the hand.
+  /** Pulls the bar 83 px, lets it go, and leaves it two frames into its settle. Returns where it stands then. */
+  function letGoAndCatch(): number {
+    pull(bar(), 83);
+    letGo(bar(), 83);
+    frame();
+    frame();
+    const stood = standsAt();
+    expect(stood).toBeGreaterThan(HOME + 81);
+    expect(stood).toBeLessThan(HOME + 83);
+    return stood;
+  }
+  /** A press, a move and a release by a second pointer, each followed by where the bar is drawn. */
+  function press(element: HTMLElement, clientX: number): void {
+    fireEvent.pointerDown(element, { pointerId: 2, clientX });
+    painted.push(standsAt());
+  }
+  /** The hand goes there in steps of 4 px, as a mouse reports it. */
+  function moveTo(element: HTMLElement, fromX: number, toX: number): void {
+    const way = toX - fromX;
+    for (let at = 4; at < Math.abs(way); at += 4) {
+      fireEvent.pointerMove(element, { pointerId: 2, clientX: fromX + Math.sign(way) * at });
+      painted.push(standsAt());
+    }
+    fireEvent.pointerMove(element, { pointerId: 2, clientX: toX });
+    painted.push(standsAt());
+  }
+  function release(element: HTMLElement, clientX: number): void {
+    fireEvent.pointerUp(element, { pointerId: 2, clientX });
+    painted.push(standsAt());
+  }
+  /** The time of day `px` along the strip, which begins at midnight: 40 px an hour. */
+  const clock = (px: number): string => {
+    const minutes = Math.round((px / 40) * 60);
+    return `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
+  };
+  const sent = (): unknown[] => bookingWriteMock.mock.calls.map((call: unknown[]) => call[1]);
+  const spoken = (): string => document.querySelector(".when-ribbon__sr")?.textContent ?? "";
+
+  it("by its middle, a provisional booking: taken where it stands, it follows the hand from there, and is sent where it was let go the second time", async () => {
+    await openAsStaff("hold");
+    const stood = letGoAndCatch();
+    press(bar(), 483);
+    // At the press it does not move: before this was mended it went back 83 px, and then trailed the hand by as much.
+    expect(painted.slice(-2)).toEqual([stood, stood]);
+    moveTo(bar(), 483, 503);
+    expect(standsAt()).toBeCloseTo(stood + 20, 6);
+    release(bar(), 503);
+    untilAtRest();
+    for (let count = 0; count < 5; count += 1) frame();
+    expect(question()).toBeNull();
+    expect([standsAt(), offsetPx()]).toEqual([HOME + 100, 0]);
+    expectNoJump(HOME + 79, HOME + 103);
+    await waitFor(() => { expect(bookingWriteMock).toHaveBeenCalledTimes(1); });
+    expect(sent()).toMatchObject([{ startsAt: "2026-12-19T14:30:00.000Z", endsAt: "2026-12-19T18:30:00.000Z" }]);
+  });
+
+  it("by its middle, a confirmed booking: asks about the hours it was let go at the second time, standing there, and sends them on \"Move it\"", async () => {
+    await openAsStaff("ink");
+    const stood = letGoAndCatch();
+    press(bar(), 483);
+    expect(painted.slice(-2)).toEqual([stood, stood]);
+    moveTo(bar(), 483, 503);
+    release(bar(), 503);
+    untilAtRest();
+    expect(question()?.textContent).toContain("Move the confirmed booking to 14:30 – 18:30?");
+    expect([standsAt(), offsetPx()]).toEqual([HOME + 100, 0]);
+    expectNoJump(HOME + 79, HOME + 103);
+    expect(bookingWriteMock).not.toHaveBeenCalled();
+    fireEvent.click(button("Move it"));
+    await waitFor(() => { expect(bookingWriteMock).toHaveBeenCalledTimes(1); });
+    expect(sent()).toMatchObject([{ startsAt: "2026-12-19T14:30:00.000Z", endsAt: "2026-12-19T18:30:00.000Z" }]);
+  });
+
+  it("by its middle, a press that goes no further than a tap lets it land where it was going", async () => {
+    await openAsStaff("hold");
+    const stood = letGoAndCatch();
+    press(bar(), 483);
+    moveTo(bar(), 483, 486);
+    release(bar(), 486);
+    untilAtRest();
+    expect([standsAt(), offsetPx()]).toEqual([HOME + 80, 0]);
+    expectNoJump(HOME + 79, stood + 3);
+    await waitFor(() => { expect(bookingWriteMock).toHaveBeenCalledTimes(1); });
+    expect(sent()).toMatchObject([{ startsAt: "2026-12-19T14:00:00.000Z", endsAt: "2026-12-19T18:00:00.000Z" }]);
+  });
+
+  it("by its middle, a press the browser takes away leaves it to land where it was going", async () => {
+    await openAsStaff("hold");
+    const stood = letGoAndCatch();
+    press(bar(), 483);
+    moveTo(bar(), 483, 523);
+    fireEvent.pointerCancel(bar(), { pointerId: 2 });
+    painted.push(standsAt());
+    untilAtRest();
+    expect([standsAt(), offsetPx()]).toEqual([HOME + 80, 0]);
+    // From 40 px past it, the drawer swings a tenth of the way past its place.
+    expectNoJump(HOME + 75, stood + 41);
+    await waitFor(() => { expect(bookingWriteMock).toHaveBeenCalledTimes(1); });
+    expect(sent()).toMatchObject([{ startsAt: "2026-12-19T14:00:00.000Z", endsAt: "2026-12-19T18:00:00.000Z" }]);
+  });
+
+  it("by its end, a provisional booking: taken at the hours it was landing on, its end is pulled from there, and both are sent", async () => {
+    await openAsStaff("hold");
+    const stood = letGoAndCatch();
+    const end = screen.getByTestId("when-ribbon-handle-end");
+    press(end, 640);
+    // Its offset goes and its hours are the landing's: it moves under 3 px, to where it was landing.
+    expect([standsAt(), offsetPx(), width()]).toEqual([HOME + 80, 0, 160]);
+    expect(Math.abs(stood - (HOME + 80))).toBeLessThan(3);
+    moveTo(end, 640, 680);
+    expect([standsAt(), width()]).toEqual([HOME + 80, 200]);
+    release(end, 680);
+    untilAtRest();
+    expect([standsAt(), offsetPx(), width()]).toEqual([HOME + 80, 0, 200]);
+    expectNoJump(HOME + 79, HOME + 83);
+    await waitFor(() => { expect(bookingWriteMock).toHaveBeenCalledTimes(1); });
+    expect(sent()).toMatchObject([{ startsAt: "2026-12-19T14:00:00.000Z", endsAt: "2026-12-19T19:00:00.000Z" }]);
+  });
+
+  it("by its end, a press that goes no further than a tap lets it land where it was going", async () => {
+    await openAsStaff("hold");
+    letGoAndCatch();
+    const end = screen.getByTestId("when-ribbon-handle-end");
+    press(end, 640);
+    moveTo(end, 640, 642);
+    release(end, 642);
+    untilAtRest();
+    expect([standsAt(), offsetPx(), width()]).toEqual([HOME + 80, 0, 160]);
+    expectNoJump(HOME + 79, HOME + 83);
+    await waitFor(() => { expect(bookingWriteMock).toHaveBeenCalledTimes(1); });
+    expect(sent()).toMatchObject([{ startsAt: "2026-12-19T14:00:00.000Z", endsAt: "2026-12-19T18:00:00.000Z" }]);
+  });
+
+  it("by its end as it goes home after \"Leave it\": it is home at once, where it was going, and its end is pulled from its own hours", async () => {
+    // The end moves the bar's edges, not its offset: going home, the offset goes, as it always has (a guard).
+    await openAsStaff("ink");
+    pullAndLetGo(80);
+    fireEvent.click(button("Leave it"));
+    for (let count = 0; count < 3; count += 1) frame();
+    const end = screen.getByTestId("when-ribbon-handle-end");
+    press(end, 700);
+    expect([standsAt(), offsetPx(), width()]).toEqual([HOME, 0, 160]);
+    moveTo(end, 700, 740);
+    release(end, 740);
+    expect(question()?.textContent).toContain("Move the confirmed booking to 12:00 – 17:00?");
+    expect([standsAt(), offsetPx(), width()]).toEqual([HOME, 0, 200]);
+    expect(bookingWriteMock).not.toHaveBeenCalled();
+  });
+
+  it("by its end, a confirmed booking: asks about the moved and lengthened hours, and \"Leave it\" takes it home in one movement", async () => {
+    await openAsStaff("ink");
+    letGoAndCatch();
+    const end = screen.getByTestId("when-ribbon-handle-end");
+    press(end, 640);
+    moveTo(end, 640, 680);
+    release(end, 680);
+    expect(question()?.textContent).toContain("Move the confirmed booking to 14:00 – 19:00?");
+    expect([standsAt(), offsetPx(), width()]).toEqual([HOME + 80, 0, 200]);
+    expectNoJump(HOME + 79, HOME + 83);
+    from(() => { fireEvent.click(button("Leave it")); });
+    expect(painted).toEqual([HOME + 80, HOME + 80]);
+    untilAtRest();
+    expect([standsAt(), offsetPx(), width()]).toEqual([HOME, 0, 160]);
+    expectNoJump(HOME - 8, HOME + 80);
+    expect(bookingWriteMock).not.toHaveBeenCalled();
+  });
+
+  it("while its question stands, a press of the bar takes nothing: the question, the bar's place and what is sent stay as they were", async () => {
+    // Older than this change, and right before it: a guard.
+    await openAsStaff("ink");
+    pullAndLetGo(80);
+    expect(question()?.textContent).toContain("Move the confirmed booking to 14:00 – 18:00?");
+    from(() => {
+      fireEvent.pointerDown(bar(), { pointerId: 2, clientX: 480 });
+      fireEvent.pointerMove(bar(), { pointerId: 2, clientX: 520 });
+      fireEvent.pointerUp(bar(), { pointerId: 2, clientX: 520 });
+    });
+    untilAtRest();
+    expect(question()?.textContent).toContain("Move the confirmed booking to 14:00 – 18:00?");
+    expect([...new Set(painted)]).toEqual([HOME + 80]);
+    expect(offsetPx()).toBe(0);
+    expect(bookingWriteMock).not.toHaveBeenCalled();
+  });
+
+  it("a key pressed while it settles waits: the booking is sent where the hand let it go, and the key holds no hour from where it was", async () => {
+    await openAsStaff("hold");
+    letGoAndCatch();
+    act(() => { bar().focus(); });
+    const arrow = createEvent.keyDown(bar(), { key: "ArrowLeft" });
+    fireEvent(bar(), arrow);
+    // The key is kept from the planner, which would nudge the selected furniture with it.
+    expect(arrow.defaultPrevented).toBe(true);
+    painted.push(standsAt());
+    untilAtRest();
+    for (let count = 0; count < 5; count += 1) frame();
+    expect([standsAt(), offsetPx()]).toEqual([HOME + 80, 0]);
+    expectNoJump(HOME + 79, HOME + 83);
+    expect(bar().getAttribute("aria-label")).toContain("14:00 – 18:00");
+    expect(spoken()).not.toContain("11:45");
+    await waitFor(() => { expect(bookingWriteMock).toHaveBeenCalledTimes(1); });
+    expect(sent()).toMatchObject([{ startsAt: "2026-12-19T14:00:00.000Z", endsAt: "2026-12-19T18:00:00.000Z" }]);
+  });
+
+  it("a colleague's change landing while it is taken again ends the pull: the bar stands at the booking's new hours, and nothing is sent", async () => {
+    await openAsStaff("hold");
+    const stood = letGoAndCatch();
+    press(bar(), 483);
+    expect(painted.slice(-2)).toEqual([stood, stood]);
+    moveTo(bar(), 483, 503);
+    diaryHolds("hold", ["2026-12-19T12:30:00.000Z", "2026-12-19T16:30:00.000Z"]);
+    act(() => { live.refetch?.(); });
+    await waitFor(() => { expect(bar().getAttribute("aria-label")).toContain("12:30 – 16:30"); });
+    expect([standsAt(), offsetPx()]).toEqual([HOME + 20, 0]);
+    // The rest of the gesture is the hand's alone: it moves and sends nothing.
+    fireEvent.pointerMove(bar(), { pointerId: 2, clientX: 543 });
+    fireEvent.pointerUp(bar(), { pointerId: 2, clientX: 543 });
+    untilAtRest();
+    expect([standsAt(), offsetPx()]).toEqual([HOME + 20, 0]);
+    expect(question()).toBeNull();
+    expect(bookingWriteMock).not.toHaveBeenCalled();
+  });
+
+  it("after \"Leave it\", taken as it goes home: a tap lets it go on home, and a pull takes it from where it stands", async () => {
+    await openAsStaff("ink");
+    pullAndLetGo(80);
+    fireEvent.click(button("Leave it"));
+    painted.length = 0;
+    for (let count = 0; count < 3; count += 1) frame();
+    const going = standsAt();
+    expect(going).toBeLessThan(HOME + 78);
+    expect(going).toBeGreaterThan(HOME + 60);
+    press(bar(), 560);
+    expect(painted.slice(-2)).toEqual([going, going]);
+    moveTo(bar(), 560, 563);
+    release(bar(), 563);
+    untilAtRest();
+    expect([standsAt(), offsetPx()]).toEqual([HOME, 0]);
+    expect(question()).toBeNull();
+    expectNoJump(HOME - 8, HOME + 80);
+    // Again, and this time pulled 40 px on from where it stands as it goes.
+    pullAndLetGo(80);
+    fireEvent.click(button("Leave it"));
+    painted.length = 0;
+    for (let count = 0; count < 3; count += 1) frame();
+    const again = standsAt();
+    press(bar(), 560);
+    expect(painted.slice(-2)).toEqual([again, again]);
+    moveTo(bar(), 560, 600);
+    expect(standsAt()).toBeCloseTo(again + 40, 6);
+    release(bar(), 600);
+    untilAtRest();
+    const landed = Math.round((again - HOME + 40) / 10) * 10;
+    expect(question()?.textContent).toContain(`Move the confirmed booking to ${clock(HOME + landed)} – ${clock(HOME + landed + 160)}?`);
+    expect([standsAt(), offsetPx()]).toEqual([HOME + landed, 0]);
+    expectNoJump(Math.min(again, HOME + landed) - 1, again + 41);
+    expect(bookingWriteMock).not.toHaveBeenCalled();
   });
 });
 
