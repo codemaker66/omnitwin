@@ -925,7 +925,8 @@ export function AdminPanel(): ReactElement {
           )}
           {pricingRequests > 0 && <ActivityStatus>Loading pricing rules…</ActivityStatus>}
           {pricingRules.length === 0 ? (
-            pricingRequests === 0 && <div className="admin-panel-empty">No pricing rules configured.</div>
+            // Said only when the rules were read: a failed read knows nothing.
+            pricingRequests === 0 && pricingError === null && <div className="admin-panel-empty">No pricing rules configured.</div>
           ) : (
             <div className="admin-panel-table-wrap">
               <table className="admin-panel-table">

@@ -250,6 +250,13 @@ describe("AdminPanel", () => {
     expect(screen.getByText("No pricing rules configured.")).toBeDefined();
   });
 
+  it("never says a venue has no pricing rules when they could not be read", async () => {
+    mocks.listPricingRules.mockRejectedValueOnce(new Error("Pricing rules could not be loaded."));
+    await renderOpenedVenue();
+    await screen.findByRole("button", { name: "Retry pricing" });
+    expect(screen.queryByText("No pricing rules configured.")).toBeNull();
+  });
+
   it("loads venues and opens a venue detail through a real button", async () => {
     await renderOpenedVenue();
 
