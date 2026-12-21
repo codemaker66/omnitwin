@@ -8,7 +8,8 @@ import { getCatalogueItem, getCatalogueItemBySlug, type CatalogueItem } from "..
 import { computeRotatedFootprint, createPlacedItem, isWithinRoomBounds, type PlacedItem } from "../../lib/placement.js";
 import { createTableGroup } from "../../lib/table-group.js";
 import { setPlannerFeaturesForTesting } from "../../lib/planner-features.js";
-import { copySelection, resetEditingMemoryForTesting } from "../../lib/planner-keymap.js";
+import { copySelection, resetEditingMemoryForTesting, undoKeyBindings } from "../../lib/planner-keymap.js";
+import { registerKeyBindings } from "../../lib/planner-keys.js";
 import { LIFT_HOLD_MS, ghostRaisePx } from "../../lib/touch-arbiter.js";
 import { useCatalogueStore } from "../../stores/catalogue-store.js";
 import { useCockpitStore } from "../../stores/cockpit-store.js";
@@ -707,6 +708,7 @@ describe("a key pressed while a table stored outside the room is carried", () =>
   const SET_BACK = "Set back where it was. A piece cannot be set down outside the room's walls.";
   const SEATS_HELD = "Seats not changed at Table 4: a chair would stand outside the room's walls.";
   const pointDescriptor = Object.getOwnPropertyDescriptor(document, "elementFromPoint");
+  const undoKeys: (() => void)[] = [];
 
   beforeEach(() => {
     setPlannerFeaturesForTesting({ touchArbiter: true, editingKeys: true });
@@ -716,6 +718,7 @@ describe("a key pressed while a table stored outside the room is carried", () =>
 
   afterEach(() => {
     pasteSpot.at = null;
+    while (undoKeys.length > 0) undoKeys.pop()?.();
     resetEditingMemoryForTesting();
     if (pointDescriptor === undefined) Reflect.deleteProperty(document, "elementFromPoint");
     else Object.defineProperty(document, "elementFromPoint", pointDescriptor);
@@ -790,4 +793,42 @@ describe("a key pressed while a table stored outside the room is carried", () =>
     expect(usePlacementNoticeStore.getState().notice?.text).toBe(`${SET_BACK} ${SEATS_HELD}`);
     moveOnAndLetGo();
   });
+
+  /**
+   * A key held down repeats. The first press closed the carry and said the set-back beside its own line; a repeat has no
+   * carry left to close, and what it says of its own must not take that line's place.
+   */
+  it("plus held down keeps the set-back line beside the seats line at each repeat", () => {
+    const { table } = carryTableFurtherOut(false);
+    act(() => { fireEvent.keyDown(window, { key: "+", code: "Equal", shiftKey: true }); });
+    expect(usePlacementNoticeStore.getState().notice?.text).toBe(`${SET_BACK} ${SEATS_HELD}`);
+    for (let repeat = 0; repeat < 3; repeat += 1) {
+      act(() => { fireEvent.keyDown(window, { key: "+", code: "Equal", shiftKey: true, repeat: true }); });
+      expect(usePlacementNoticeStore.getState().notice?.text).toBe(`${SET_BACK} ${SEATS_HELD}`);
+    }
+    expect(placedNow(table.id).x).toBeCloseTo(-10.8, 9);
+    moveOnAndLetGo();
+  });
+
+  /**
+   * Undo and Redo that find nothing to apply change nothing, so the carry is not ended by them: the next move of the
+   * hand goes on carrying, and the piece is set back where it was taken up when the hand lets go. Only a step that is
+   * applied replaces the plan under the hand (the editor store's cases). Nothing here writes to the editor's timeline,
+   * so every one of these finds it empty.
+   */
+  for (const key of [
+    { name: "Ctrl Y", verb: "redo", init: { key: "y", code: "KeyY", ctrlKey: true } },
+    { name: "Ctrl Shift Z", verb: "redo", init: { key: "Z", code: "KeyZ", ctrlKey: true, shiftKey: true } },
+    { name: "Ctrl Z", verb: "undo", init: { key: "z", code: "KeyZ", ctrlKey: true } },
+  ] as const) {
+    it(`${key.name} during the carry, with nothing to ${key.verb}, leaves it open: the table is set back where it was taken up, and the line says so`, () => {
+      const { table } = carryTableFurtherOut(false);
+      undoKeys.push(registerKeyBindings(undoKeyBindings()));
+      act(() => { fireEvent.keyDown(window, key.init); });
+      moveOnAndLetGo();
+      expect(placedNow(table.id).x).toBeCloseTo(-10.8, 9);
+      expect(placedNow(table.id).z).toBeCloseTo(0, 9);
+      expect(usePlacementNoticeStore.getState().notice?.text).toBe(SET_BACK);
+    });
+  }
 });

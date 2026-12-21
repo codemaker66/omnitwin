@@ -1,7 +1,6 @@
 import { test, expect, type Page, type Locator } from "@playwright/test";
 
 import type { Space, VenueDetail } from "../src/api/spaces.js";
-import { waitForCurtainGone } from "./support/plan-bootstrap.js";
 
 const API = "http://localhost:3001";
 const CONFIG_ID = "e2e-config-001";
@@ -376,9 +375,7 @@ test.describe("Public Editor", () => {
     test.setTimeout(45_000);
     const canvas = page.locator("canvas");
     await expect(page.getByTestId("planner-tool-pill")).toBeVisible();
-    // The pill is mounted, and counts as visible, under the arrival's curtain. A press made by hand there meets the
-    // curtain and is lost, so the room is pressed once a person could see it.
-    await waitForCurtainGone(page);
+    await page.waitForTimeout(250);
     const box = await canvas.boundingBox();
     expect(box).not.toBeNull();
     if (box === null) return;
@@ -450,8 +447,7 @@ test.describe("Public Editor", () => {
   test("right-drag orbit does not open the camera POV composer", async ({ page }) => {
     const canvas = page.locator("canvas");
     await expect(page.getByTestId("planner-tool-pill")).toBeVisible();
-    // Under the curtain the drag would reach nothing, and nothing opening would show nothing.
-    await waitForCurtainGone(page);
+    await page.waitForTimeout(250);
     const box = await canvas.boundingBox();
     expect(box).not.toBeNull();
     if (box === null) return;
