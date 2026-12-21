@@ -1,286 +1,591 @@
 {
-  "grabbed-on-the-floor": {
-    "what": "the drag measures the pointer on the floor again, not at the height the piece was grabbed",
+  "sheet-opened-without-the-event": {
+    "what": "the planner's Sheet buttons open the sheet with the layout alone again",
     "edits": [
       {
-        "file": "packages/web/src/components/SelectionSystem.tsx",
-        "from": "      const grabHit = screenToFloor(clientX + hold.shiftX, clientY + hold.shiftY, cachedRect, camera, raycaster, hold.height);",
-        "to": "      const grabHit = screenToFloor(clientX, clientY, cachedRect, camera, raycaster);"
+        "file": "packages/web/src/components/editor/VerticalToolbox.tsx",
+        "from": "    window.open(`/hallkeeper/${configId}${eventQuery}`, \"_blank\");",
+        "to": "    window.open(`/hallkeeper/${configId}`, \"_blank\");"
       }
     ]
   },
-  "hand-passes-the-wall": {
-    "what": "the drag moves the pieces wherever the hand goes, through the room's walls",
+  "planner-side-sheet-asks-for-the-event": {
+    "what": "a sheet read by the client's side asks for the venue's event record again",
     "edits": [
       {
-        "file": "packages/web/src/components/SelectionSystem.tsx",
-        "from": "      const move = placement.moveItemsInRoom(allMovingIds, frame.dx, frame.dz);\n      if (move === null) placement.moveItemsByDelta(allMovingIds, frame.dx, frame.dz);",
-        "to": "      placement.moveItemsByDelta(allMovingIds, frame.dx, frame.dz);\n      const move = { dx: frame.dx, dz: frame.dz, held: false };\n      if (move.dx !== move.dx) placement.moveItemsByDelta(allMovingIds, 0, 0);"
+        "file": "packages/web/src/components/hallkeeper/useHallkeeperContext.ts",
+        "from": "  const requestedEventId = readsEvents ? eventId?.trim() ?? \"\" : \"\";",
+        "to": "  const requestedEventId = readsEvents || eventId !== null ? eventId?.trim() ?? \"\" : \"\";"
       }
     ]
   },
-  "grid-snaps-through-the-wall": {
-    "what": "letting go, the grid takes the pieces whether or not that keeps them in the room",
+  "floor-sheet-drops-the-event": {
+    "what": "the floor's sheet stops asking for its event",
     "edits": [
       {
-        "file": "packages/web/src/components/SelectionSystem.tsx",
-        "from": "          const fits = (dx: number, dz: number): boolean => keepInRoom(edge, moving, dx, dz)?.held === false;",
-        "to": "          const fits = (_dx: number, _dz: number): boolean => true;"
+        "file": "packages/web/src/components/hallkeeper/useHallkeeperContext.ts",
+        "from": "  const requestedEventId = readsEvents ? eventId?.trim() ?? \"\" : \"\";",
+        "to": "  const requestedEventId = readsEvents && eventId === \"never\" ? eventId.trim() : \"\";"
       }
     ]
   },
-  "let-go-outside-stays-outside": {
-    "what": "a piece taken up outside the room and let go, or cut off, still outside stays there",
+  "recorded-link-asked-again": {
+    "what": "the panel ignores a link the event already records and asks the events route again",
     "edits": [
       {
-        "file": "packages/web/src/components/SelectionSystem.tsx",
-        "from": "      if (saveKeepsAll(currentRoomEdge(), moving)) return false;",
-        "to": "      if (moving.length > 0 || saveKeepsAll(currentRoomEdge(), moving)) return false;"
+        "file": "packages/web/src/components/editor/cockpit/OpsLensPanel.tsx",
+        "from": "  const binding: EventBinding = linkedAlready\n    ? BINDING_BOUND",
+        "to": "  const binding: EventBinding = linkedAlready && configId === \"never\"\n    ? BINDING_BOUND"
       }
     ]
   },
-  "nudge-passes-the-wall": {
-    "what": "the arrow keys move the selection through the room's walls",
+  "compile-while-the-event-is-read": {
+    "what": "Compile runs while the event is still being read",
     "edits": [
       {
-        "file": "packages/web/src/lib/planner-keymap.ts",
-        "from": "    nudged.move = usePlacementStore.getState().moveItemsInRoom(moving, toRenderSpace(direction.x * metres), toRenderSpace(direction.z * metres));",
-        "to": "    usePlacementStore.getState().moveItemsByDelta(moving, toRenderSpace(direction.x * metres), toRenderSpace(direction.z * metres));"
-      }
-    ]
-  },
-  "turn-swings-a-chair-out": {
-    "what": "a turn of a table with its chairs is made even when it swings a chair out of the room",
-    "edits": [
-      {
-        "file": "packages/web/src/lib/planner-keymap.ts",
-        "from": "  if (leavesRoom) {",
-        "to": "  if (leavesRoom && Number.isNaN(delta)) {"
-      }
-    ]
-  },
-  "typed-position-passes-the-wall": {
-    "what": "a position typed in the inspector is taken as typed, past the room's walls",
-    "edits": [
-      {
-        "file": "packages/web/src/components/editor/cockpit/SelectedFurnitureInspector.tsx",
-        "from": "moved.move = usePlacementStore.getState().moveItemsInRoom(ids, ",
-        "to": "usePlacementStore.getState().moveItemsByDelta(ids, "
-      }
-    ]
-  },
-  "page-judges-a-millimetre-off": {
-    "what": "the page judges a save's pieces a tenth of a millimetre per metre off the API's outline",
-    "edits": [
-      {
-        "file": "packages/web/src/lib/room-edge.ts",
-        "from": "  const placements = objects.map((object) => ({ positionX: toRealWorld(object.positionX), positionZ: toRealWorld(object.positionZ) }));",
-        "to": "  const placements = objects.map((object) => ({ positionX: toRealWorld(object.positionX) * 1.0001, positionZ: toRealWorld(object.positionZ) * 1.0001 }));"
-      }
-    ]
-  },
-  "banner-names-no-piece": {
-    "what": "a save refused for a piece outside the room says why, and not which piece",
-    "edits": [
-      {
-        "file": "packages/web/src/lib/outside-room-refusal.ts",
-        "from": "  if (pieces.length === 0) return null;",
-        "to": "  if (pieces.length >= 0) return null;"
-      }
-    ]
-  },
-  "full-stop-twice": {
-    "what": "the banner ends the API's own sentence with a second full stop",
-    "edits": [
-      {
-        "file": "packages/web/src/lib/outside-room-refusal.ts",
-        "from": "  return /[.!?]$/.test(trimmed) ? trimmed : `${trimmed}.`;",
-        "to": "  return `${trimmed}.`;"
-      }
-    ]
-  },
-  "grab-plane-unbounded": {
-    "what": "a piece is held at the height it was grabbed however near the camera's own height, or above it",
-    "edits": [
-      {
-        "file": "packages/web/src/lib/furniture-drag.ts",
-        "from": "  return Math.min(Math.max(0, grabY), Math.max(0, HOLD_SHARE_OF_CAMERA_HEIGHT * cameraY));",
-        "to": "  return Math.max(0, grabY);"
-      }
-    ]
-  },
-  "plan-drag-passes-the-wall": {
-    "what": "a drag in the 2D plan moves a table wherever the pointer goes, through the room's walls",
-    "edits": [
-      {
-        "file": "packages/web/src/pages/BlueprintPage.tsx",
-        "from": "    const edge = spaceRoomEdge(space, tradesHallVenue);",
-        "to": "    const edge = Number.isNaN(0) ? spaceRoomEdge(space, tradesHallVenue) : null;"
-      }
-    ]
-  },
-  "door-move-passes-the-wall": {
-    "what": "\"Move it clear\" takes a piece as far as the door's slide asks, out of the room",
-    "edits": [
-      {
-        "file": "packages/web/src/lib/door-clear-actions.ts",
-        "from": "      const move = keepInRoom(currentRoomEdge(), pieces, toRenderSpace(slide.dx), toRenderSpace(slide.dz));",
-        "to": "      const move = { dx: toRenderSpace(slide.dx), dz: toRenderSpace(slide.dz), held: false };"
-      }
-    ]
-  },
-  "held-point-behind-the-eye": {
-    "what": "a piece is held by the point below the one grabbed even where that point stands beside or behind the eye",
-    "edits": [
-      {
-        "file": "packages/web/src/components/SelectionSystem.tsx",
-        "from": "      if (!(heldDepth >= HELD_POINT_MIN_DEPTH_SHARE * grabDepth) || !(grabDepth > 0)) return exact;",
-        "to": "      if (Number.isNaN(heldDepth) && HELD_POINT_MIN_DEPTH_SHARE > 1 && grabDepth < 0) return exact;"
-      }
-    ]
-  },
-  "press-off-the-floor-drops-the-hold": {
-    "what": "a mouse or pen press whose ray never comes down to the floor leaves the piece held on the floor, with no grab and no origin",
-    "edits": [
-      {
-        "file": "packages/web/src/components/SelectionSystem.tsx",
-        "from": "        if (grabPos !== null && item !== undefined) {",
-        "to": "        if (floorPos !== null && grabPos !== null && item !== undefined) {"
-      }
-    ]
-  },
-  "cut-off-drag-leaves-it-outside": {
-    "what": "a carry cut off (Esc, the window losing focus, the pointer cancelled) leaves a piece taken up outside at a new place outside",
-    "edits": [
-      {
-        "file": "packages/web/src/components/SelectionSystem.tsx",
-        "from": "      if (setBackIfOutside()) invalidateRef.current();",
-        "to": "      if (Number.isNaN(0) && setBackIfOutside()) invalidateRef.current();"
-      }
-    ]
-  },
-  "typed-field-keeps-the-typed-number": {
-    "what": "a typed X or Z the piece did not take stays in the field",
-    "edits": [
-      {
-        "file": "packages/web/src/components/editor/cockpit/SelectedFurnitureInspector.tsx",
-        "from": "        // afresh (its key); one the piece did not take (stopped at a wall, refused) leaves this, the value it has.\n        event.currentTarget.value = String(value);",
-        "to": "        // afresh (its key); one the piece did not take (stopped at a wall, refused) leaves this, the value it has.\n        if (Number.isNaN(value)) event.currentTarget.value = String(value);"
-      }
-    ]
-  },
-  "typed-change-unsaid": {
-    "what": "a typed X or Z stopped at the wall changes the number without a word",
-    "edits": [
-      {
-        "file": "packages/web/src/components/editor/cockpit/SelectedFurnitureInspector.tsx",
-        "from": "    if (Math.abs(stands - metres) > 0.0005) postPlacementNotice(stoppedAtWallLine(axis, stands));",
-        "to": "    if (Math.abs(stands - metres) > 1e9) postPlacementNotice(stoppedAtWallLine(axis, stands));"
-      }
-    ]
-  },
-  "door-held-short-counts-as-clear": {
-    "what": "\"Move it clear\" counts a door as kept clear though the walls stopped the piece still in front of it",
-    "edits": [
-      {
-        "file": "packages/web/src/lib/door-clear-actions.ts",
-        "from": "      const cleared = slide.doors.filter((door) => !stillIn.has(door));",
-        "to": "      const cleared = slide.doors.filter((door) => door === door || !stillIn.has(door));"
-      }
-    ]
-  },
-  "hand-stops-on-the-wall-line": {
-    "what": "the hand stops a piece exactly on the wall's line, where the save's rounded answer can put it through",
-    "edits": [
-      {
-        "file": "packages/web/src/lib/room-edge.ts",
-        "from": "export const HAND_CLEARANCE = 0.001;",
-        "to": "export const HAND_CLEARANCE = 0;"
-      }
-    ]
-  },
-  "banner-says-outside-after-it-is-back": {
-    "what": "once every piece is back inside, the banner still gives the refusal's words that something stands outside",
-    "edits": [
-      {
-        "file": "packages/web/src/pages/EditorPage.tsx",
-        "from": "  const backInside = outsideRoom && space !== null && space.floorPlanOutline.length >= 3 && piecesOutside.length === 0;",
-        "to": "  const backInside = outsideRoom && space === null && piecesOutside.length === 0;"
-      }
-    ]
-  },
-  "drawn-floor-wider-than-stored": {
-    "what": "the Grand Hall is drawn a centimetre past the outline its saves are judged on",
-    "edits": [
-      {
-        "file": "packages/web/src/data/room-geometries.ts",
-        "from": "const GRAND_HALL_HW = 10.5675; // half the x extent = 21.135 m / 2",
-        "to": "const GRAND_HALL_HW = 10.58; // half the x extent = 21.135 m / 2"
-      }
-    ]
-  },
-  "set-back-onto-a-replaced-plan": {
-    "what": "a carry closed because the plan was replaced (a reload, Ctrl+Z, a history preview) sets the carried pieces back onto it",
-    "edits": [
-      {
-        "file": "packages/web/src/components/SelectionSystem.tsx",
-        "from": "      if (token === null || !useEditorStore.getState().isHistoryGestureCurrent(token)) return false;",
-        "to": "      if (token === null) return false;"
-      }
-    ]
-  },
-  "seats-set-past-the-wall": {
-    "what": "the + and - keys and the chair dialog set a chair where a save would refuse it",
-    "edits": [
-      {
-        "file": "packages/web/src/stores/placement-store.ts",
-        "from": "      if (seatsLeaveRoom(edge, placed, adjusted)) {",
-        "to": "      if (Number.isNaN(0) && seatsLeaveRoom(edge, placed, adjusted)) {"
-      }
-    ]
-  },
-  "back-inside-says-every-piece": {
-    "what": "once the pieces a save would refuse are back inside, the line says that every piece stands inside, though one stored outside and not moved still stands there",
-    "edits": [
-      {
-        "file": "packages/web/src/lib/outside-room-refusal.ts",
-        "from": "export const BACK_INSIDE_LINE = \"The next save can go: every piece it would have refused is back inside the room's walls.",
-        "to": "export const BACK_INSIDE_LINE = \"Every piece stands inside the room's walls now."
-      }
-    ]
-  },
-  "camera-below-the-plane-reverses-the-carry": {
-    "what": "a camera brought down below the plane a piece is held on, during the carry, sends the piece the wrong way as the pointer moves down",
-    "edits": [
-      {
-        "file": "packages/web/src/components/SelectionSystem.tsx",
-        "from": "      if (hold.above && _eye.y <= hold.height) return;",
-        "to": "      if (hold.above && _eye.y <= hold.height && Number.isNaN(0)) return;"
-      }
-    ]
-  },
-  "edge-asks-about-every-piece": {
-    "what": "the edge asks about every piece of a set at each place a move tries, whether or not the move can bring it near a wall",
-    "edits": [
-      {
-        "file": "packages/web/src/lib/room-edge.ts",
-        "from": "  if (piece.depth !== 0 || !piece.saved || saved === undefined) return false;",
-        "to": "  if (piece.depth !== 0 || !piece.saved || saved === undefined || piece.halfW >= 0) return false;"
-      }
-    ]
-  },
-  "edge-clears-pieces-that-reach-the-wall": {
-    "what": "the edge leaves out of a move every piece that stands wholly on the floor where it is, though the move takes it through the wall",
-    "edits": [
-      {
-        "file": "packages/web/src/lib/room-edge.ts",
-        "from": "  if (!footprintOnFloor(edge, midX, midZ, piece.halfW + halfX, piece.halfD + halfZ)) return false;",
-        "to": "  if (!footprintOnFloor(edge, piece.x, piece.z, piece.halfW, piece.halfD)) return false;"
+        "file": "packages/web/src/components/editor/cockpit/OpsLensPanel.tsx",
+        "from": "    if (compiling || configId === null || eventReading) return;",
+        "to": "    if (compiling || configId === null) return;"
       },
       {
-        "file": "packages/web/src/lib/room-edge.ts",
-        "from": "  return saved === null || rectWithinFloor(saved, midX, midZ, halfX, halfZ);",
-        "to": "  return true;"
+        "file": "packages/web/src/components/editor/cockpit/OpsLensPanel.tsx",
+        "from": "              disabled={compiling || eventReading}",
+        "to": "              disabled={compiling}"
+      }
+    ]
+  },
+  "unread-event-said-nowhere": {
+    "what": "a failed read of the event is said nowhere before Compile",
+    "edits": [
+      {
+        "file": "packages/web/src/components/editor/cockpit/OpsLensPanel.tsx",
+        "from": "        {canCompile && linkedEvent.status === \"error\" && (",
+        "to": "        {canCompile && linkedEvent.status === \"error\" && configId === \"never\" && ("
+      }
+    ]
+  },
+  "event-read-not-asked-again": {
+    "what": "Try again on the event's read asks nothing",
+    "edits": [
+      {
+        "file": "packages/web/src/hooks/use-linked-event.ts",
+        "from": "    : JSON.stringify([authorizationKey, requestedEventId, venueKey, attempt]);",
+        "to": "    : JSON.stringify([authorizationKey, requestedEventId, venueKey]);"
+      }
+    ]
+  },
+  "brief-words-hidden-when-reading-is-gone": {
+    "what": "the person's words are taken off the page when reading briefs is unavailable",
+    "edits": [
+      {
+        "file": "packages/web/src/components/event-architect/EventBriefReader.tsx",
+        "from": "          {description.length > 0 && (",
+        "to": "          {description.length < 0 && ("
+      }
+    ]
+  },
+  "failed-claim-kept-quiet": {
+    "what": "a claim that failed is said nowhere on the page",
+    "edits": [
+      {
+        "file": "packages/web/src/hooks/use-planner-draft-claim.ts",
+        "from": "      trouble: { configId, userId, problem: claimProblemFor(error), inPassing: failedInPassing(error) },",
+        "to": "      trouble: null,"
+      }
+    ]
+  },
+  "line-back-not-heard": {
+    "what": "a claim that failed in passing is not asked again when the connection comes back",
+    "edits": [
+      {
+        "file": "packages/web/src/hooks/use-planner-draft-claim.ts",
+        "from": "    window.addEventListener(\"online\", again);",
+        "to": ""
+      }
+    ]
+  },
+  "page-shown-again-not-heard": {
+    "what": "a claim that failed in passing is not asked again when the page is shown again",
+    "edits": [
+      {
+        "file": "packages/web/src/hooks/use-planner-draft-claim.ts",
+        "from": "    document.addEventListener(\"visibilitychange\", again);",
+        "to": ""
+      }
+    ]
+  },
+  "two-claims-at-once": {
+    "what": "a claim is asked again while one is on its way",
+    "edits": [
+      {
+        "file": "packages/web/src/hooks/use-planner-draft-claim.ts",
+        "from": "  if (pending !== undefined) return pending;",
+        "to": "  if (pending !== undefined && configId === \"never\") return pending;"
+      },
+      {
+        "file": "packages/web/src/hooks/use-planner-draft-claim.ts",
+        "from": "  if (trouble === null || trying || !trouble.problem.retryable",
+        "to": "  if (trouble === null || !trouble.problem.retryable"
+      }
+    ]
+  },
+  "landed-claim-not-recognised": {
+    "what": "a claim whose answer was lost is never recognised as made",
+    "edits": [
+      {
+        "file": "packages/web/src/lib/planner-claim.ts",
+        "from": "    if (!(error instanceof ApiError && error.code === \"ALREADY_CLAIMED\") || ownerId === null) throw error;",
+        "to": "    throw error;"
+      }
+    ]
+  },
+  "another-accounts-plan-taken-as-theirs": {
+    "what": "a plan another account claimed is taken as the person's own",
+    "edits": [
+      {
+        "file": "packages/web/src/lib/planner-claim.ts",
+        "from": "    if (owner !== ownerId) throw error;",
+        "to": "    if (owner === \"never\") throw error;"
+      }
+    ]
+  },
+  "refusal-asked-again": {
+    "what": "a refusal is asked again by itself as if it failed in passing",
+    "edits": [
+      {
+        "file": "packages/web/src/hooks/use-planner-draft-claim.ts",
+        "from": "  return error.status === 0 || error.status === 401 || error.status === 408 || error.status === 429 || error.status >= 500;",
+        "to": "  return error.status >= 0;"
+      }
+    ]
+  },
+  "claim-asked-for-a-signed-out-person": {
+    "what": "a failed claim is asked again after the person has signed out",
+    "edits": [
+      {
+        "file": "packages/web/src/hooks/use-planner-draft-claim.ts",
+        "from": "    if (trouble.configId !== configId || trouble.userId !== userId || !isAuthenticated || !isPublicPreview) clearTrouble();",
+        "to": "    if (trouble.configId !== configId || !isPublicPreview) clearTrouble();"
+      },
+      {
+        "file": "packages/web/src/hooks/use-planner-draft-claim.ts",
+        "from": "  if (!auth.isAuthenticated || (auth.user?.id ?? null) !== trouble.userId) return \"gone\";",
+        "to": ""
+      }
+    ]
+  },
+  "claim-asked-for-another-layout": {
+    "what": "a failed claim stands, and is asked again, once another layout has been open",
+    "edits": [
+      {
+        "file": "packages/web/src/hooks/use-planner-draft-claim.ts",
+        "from": "    if (trouble.configId !== configId || trouble.userId !== userId || !isAuthenticated || !isPublicPreview) clearTrouble();",
+        "to": "    if (trouble.userId !== userId || !isAuthenticated) clearTrouble();"
+      },
+      {
+        "file": "packages/web/src/hooks/use-planner-draft-claim.ts",
+        "from": "  if (editor.configId !== trouble.configId || !editor.isPublicPreview || trackedClaimSecret(trouble.configId) === null) return \"gone\";",
+        "to": "  if (!editor.isPublicPreview) return \"gone\";"
+      }
+    ]
+  },
+  "sheet-owner-refused": {
+    "what": "the API refuses a layout's owner its sheet",
+    "edits": [
+      {
+        "file": "packages/api/src/utils/query.ts",
+        "from": "  if (ownerId !== null && user.id === ownerId) return true;",
+        "to": ""
+      }
+    ]
+  },
+  "sales-reads-the-venues-sheets": {
+    "what": "the API serves a venue's sales member every sheet of the venue",
+    "edits": [
+      {
+        "file": "packages/api/src/utils/query.ts",
+        "from": "  return VENUE_FLOOR_ROLES.has(user.role) && user.venueId === venueId;",
+        "to": "  return (VENUE_FLOOR_ROLES.has(user.role) || user.role === \"sales\") && user.venueId === venueId;"
+      }
+    ]
+  },
+  "compiler-takes-an-unlinked-layout": {
+    "what": "the compiler takes an event the layout is not linked to",
+    "edits": [
+      {
+        "file": "packages/api/src/services/ops-compiler.ts",
+        "from": "  return graph.configurationLinks.some((link) =>\n    link.eventId === graph.event.id && link.configurationId === configId\n  );",
+        "to": "  return graph.configurationLinks.length >= 0;"
+      }
+    ]
+  },
+  "events-route-lets-a-hallkeeper-link": {
+    "what": "the events route lets a hallkeeper link a layout to an event",
+    "edits": [
+      {
+        "file": "packages/api/src/utils/query.ts",
+        "from": "const EVENT_WRITE_ROLES: ReadonlySet<string> = new Set([\"staff\", \"admin\", \"manager\"]);",
+        "to": "const EVENT_WRITE_ROLES: ReadonlySet<string> = new Set([\"staff\", \"admin\", \"manager\", \"hallkeeper\"]);"
+      }
+    ]
+  },
+  "sheet-offered-to-everyone": {
+    "what": "the planner offers its Sheet buttons to signed-in people the sheet refuses",
+    "edits": [
+      {
+        "file": "packages/web/src/components/editor/VerticalToolbox.tsx",
+        "from": "  return useAuthStore((state) => !state.isAuthenticated || state.user === null || hasRole(VENUE_ROOM_ROLES, state.user.role));",
+        "to": "  return useAuthStore((state) => state.isAuthenticated || !state.isAuthenticated);"
+      }
+    ]
+  },
+  "sheet-hidden-from-guests": {
+    "what": "the planner stops offering its Sheet buttons to a guest",
+    "edits": [
+      {
+        "file": "packages/web/src/components/editor/VerticalToolbox.tsx",
+        "from": "  return useAuthStore((state) => !state.isAuthenticated || state.user === null || hasRole(VENUE_ROOM_ROLES, state.user.role));",
+        "to": "  return useAuthStore((state) => state.user !== null && hasRole(VENUE_ROOM_ROLES, state.user.role));"
+      }
+    ]
+  },
+  "sheet-route-admits-the-client": {
+    "what": "the setup sheet's address admits the client",
+    "edits": [
+      {
+        "file": "packages/web/src/router.tsx",
+        "from": "      <ProtectedRoute allowedRoles={VENUE_ROOM_ROLES}>\n        <HallkeeperPage />",
+        "to": "      <ProtectedRoute allowedRoles={[...VENUE_ROOM_ROLES, \"client\"]}>\n        <HallkeeperPage />"
+      }
+    ]
+  },
+  "retry-goes-during-a-save": {
+    "what": "Try again claims while a save of the plan is in flight",
+    "edits": [
+      {
+        "file": "packages/web/src/hooks/use-planner-draft-claim.ts",
+        "from": "  return editor.isSaving ? \"wait\" : \"ask\";",
+        "to": "  return \"ask\";"
+      }
+    ]
+  },
+  "try-again-past-the-page-gate": {
+    "what": "Try again claims while the page's own claim would not",
+    "edits": [
+      {
+        "file": "packages/web/src/hooks/use-planner-draft-claim.ts",
+        "from": "  if (!usePlannerClaimTrouble.getState().gateOpen) return \"wait\";",
+        "to": ""
+      },
+      {
+        "file": "packages/web/src/hooks/use-planner-draft-claim.ts",
+        "from": "    if (waiting && openAtAddress && !isSaving) retryPlannerClaim(false);",
+        "to": "    if (waiting && !isSaving) retryPlannerClaim(false);"
+      }
+    ]
+  },
+  "waiting-claim-never-goes": {
+    "what": "a claim asked for while the page would not ask never goes",
+    "edits": [
+      {
+        "file": "packages/web/src/hooks/use-planner-draft-claim.ts",
+        "from": "    if (waiting && openAtAddress && !isSaving) retryPlannerClaim(false);",
+        "to": ""
+      }
+    ]
+  },
+  "owner-check-failure-taken-as-refusal": {
+    "what": "a check of whose plan it is that fails for want of a connection is taken as another account's plan",
+    "edits": [
+      {
+        "file": "packages/web/src/lib/planner-claim.ts",
+        "from": "      throw readError;",
+        "to": "      throw error;"
+      }
+    ]
+  },
+  "other-account-offered-try-again": {
+    "what": "a plan another account holds is offered Try again",
+    "edits": [
+      {
+        "file": "packages/web/src/hooks/use-planner-draft-claim.ts",
+        "from": "    return { message: \"This layout is already on another account, so it can’t be added to yours.\", retryable: false };",
+        "to": "    return { message: \"This layout is already on another account, so it can’t be added to yours.\", retryable: true };"
+      }
+    ]
+  },
+  "claim-failure-not-announced": {
+    "what": "a failed claim is put on the page as a quiet status, not an alert",
+    "edits": [
+      {
+        "file": "packages/web/src/components/editor/PlannerClaimNotice.tsx",
+        "from": "          <p role=\"alert\"",
+        "to": "          <p role=\"status\""
+      }
+    ]
+  },
+  "missing-link-pressed-again": {
+    "what": "a refusal for want of a link is pressed against again, with the event not read again",
+    "edits": [
+      {
+        "file": "packages/web/src/components/editor/cockpit/OpsLensPanel.tsx",
+        "from": "          setSettledBinding(null);\n          linkedEvent.retry?.();",
+        "to": ""
+      }
+    ]
+  },
+  "event-read-held-for-good": {
+    "what": "a read of the event that never answers holds Compile for good",
+    "edits": [
+      {
+        "file": "packages/web/src/hooks/use-linked-event.ts",
+        "from": "    }, LINKED_EVENT_READ_WAIT_MS);",
+        "to": "    }, LINKED_EVENT_READ_WAIT_MS * 1000);"
+      }
+    ]
+  },
+  "pack-note-goes-by-the-link": {
+    "what": "the note says a pack reaches the board by the event's link, not by the event the pack was compiled with",
+    "edits": [
+      {
+        "file": "packages/web/src/components/editor/cockpit/OpsLensPanel.tsx",
+        "from": "  const shownBinding: EventBinding = pack !== null && compiledFor !== linkedEventId && binding.kind === \"bound\"",
+        "to": "  const shownBinding: EventBinding = pack !== null && compiledFor === \"never\" && binding.kind === \"bound\""
+      }
+    ]
+  },
+  "claim-notice-under-the-curtain": {
+    "what": "a failed claim is put on the page while the arrival's curtain still covers it",
+    "edits": [
+      {
+        "file": "packages/web/src/components/editor/PlannerClaimNotice.tsx",
+        "from": "  if (trouble === null || covered) return null;",
+        "to": "  if (trouble === null) return null;"
+      }
+    ]
+  },
+  "cancelled-event-shown-as-planned": {
+    "what": "the sheet shows an event that is no longer going ahead as its planned event",
+    "edits": [
+      {
+        "file": "packages/web/src/components/hallkeeper/useHallkeeperContext.ts",
+        "from": "  if (graph.event.status === \"cancelled\" || graph.event.status === \"lost\") {",
+        "to": "  if (graph.event.name === \"never\") {"
+      }
+    ]
+  },
+  "cancelled-event-served": {
+    "what": "the sheet's API takes a cancelled event the sheet was opened for as the event of its times",
+    "edits": [
+      {
+        "file": "packages/api/src/services/hallkeeper-sheet-v2-data.ts",
+        "from": "requestedEventId !== null && servedIds.includes(requestedEventId)",
+        "to": "requestedEventId !== null && linkedIds.includes(requestedEventId)"
+      }
+    ]
+  },
+  "cancelled-event-sets-the-times": {
+    "what": "a cancelled event the layout still links gives the sheet its setup time when the sheet goes by the layout's events",
+    "edits": [
+      {
+        "file": "packages/api/src/services/hallkeeper-sheet-v2-data.ts",
+        "from": "    : servedIds;",
+        "to": "    : linkedIds;"
+      }
+    ]
+  },
+  "cancelled-event-counted-for-ticks": {
+    "what": "a cancelled event counts as one of the layout's events for its ticks, and for how many it serves",
+    "edits": [
+      {
+        "file": "packages/api/src/routes/hallkeeper-sheet.ts",
+        "from": "  const served = await eventsGoingAhead(db, await linkedEventIds(db, configId));",
+        "to": "  const served = await linkedEventIds(db, configId);"
+      }
+    ]
+  },
+  "cancelled-event-sheet-loses-its-room": {
+    "what": "the sheet opened for a cancelled event fails to read its context again, so it loses its room and offers a retry",
+    "edits": [
+      {
+        "file": "packages/web/src/components/hallkeeper/useHallkeeperContext.ts",
+        "from": "    return { ...base, notGoingAhead: true };",
+        "to": "    throw new Error(\"The requested event is no longer going ahead. The setup sheet remains available.\");"
+      }
+    ]
+  },
+  "cancelled-time-card-says-not-in-the-diary": {
+    "what": "the time card of a cancelled event's sheet says the event is not in the Diary yet",
+    "edits": [
+      {
+        "file": "packages/web/src/components/hallkeeper/HallkeeperWorkspace.tsx",
+        "from": "context?.notGoingAhead === true ? \"No longer going ahead\" : \"Not in the Diary yet\"",
+        "to": "\"Not in the Diary yet\""
+      }
+    ]
+  },
+  "cancelled-event-not-said-in-keep-in-view": {
+    "what": "the sheet opened for a cancelled event says nothing of it in Keep in view",
+    "edits": [
+      {
+        "file": "packages/web/src/components/hallkeeper/KeepInView.tsx",
+        "from": "  if (context?.notGoingAhead === true) return <span>{EVENT_NOT_GOING_AHEAD}</span>;\n",
+        "to": ""
+      }
+    ]
+  },
+  "put-away-hides-later-refusals": {
+    "what": "a claim notice put away stays away for every later problem of the same plan and person",
+    "edits": [
+      {
+        "file": "packages/web/src/components/editor/PlannerClaimNotice.tsx",
+        "from": "const which = JSON.stringify([trouble.configId, trouble.userId, trouble.problem.message]);",
+        "to": "const which = JSON.stringify([trouble.configId, trouble.userId]);"
+      }
+    ]
+  },
+  "try-again-drops-focus-to-the-page": {
+    "what": "the working line takes the buttons and focus falls to the page, whether Try again was pressed or the claim was asked again by itself",
+    "edits": [
+      {
+        "file": "packages/web/src/components/editor/PlannerClaimNotice.tsx",
+        "from": "    if (starting && node !== null && node.contains(document.activeElement)) node.focus();\n",
+        "to": ""
+      }
+    ]
+  },
+  "failed-again-leaves-focus-off-try-again": {
+    "what": "a claim that fails again leaves focus on the notice, not on its new Try again",
+    "edits": [
+      {
+        "file": "packages/web/src/components/editor/PlannerClaimNotice.tsx",
+        "from": "    if (!working && node !== null && document.activeElement === node) node.querySelector(\"button\")?.focus();\n",
+        "to": ""
+      }
+    ]
+  },
+  "focus-not-given-back": {
+    "what": "when the claim notice goes, focus is not given back to where the person was",
+    "edits": [
+      {
+        "file": "packages/web/src/components/editor/PlannerClaimNotice.tsx",
+        "from": "      if (node !== null && node.contains(document.activeElement) && back !== null && back.isConnected) back.focus();\n",
+        "to": ""
+      }
+    ]
+  },
+  "unread-event-not-a-status": {
+    "what": "the region that holds the warning that a pack will compile without its event is a plain block, not a status a screen reader hears",
+    "edits": [
+      {
+        "file": "packages/web/src/components/editor/cockpit/OpsLensPanel.tsx",
+        "from": "<div className=\"lens-panel__status\" role=\"status\" data-testid=\"ops-event-status\">",
+        "to": "<div className=\"lens-panel__status\" data-testid=\"ops-event-status\">"
+      }
+    ]
+  },
+  "untied-words-ignore-the-event": {
+    "what": "a sheet opened for an event that is not going ahead says it was opened from no event",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/HallkeeperPage.tsx",
+        "from": "          {eventId === null ? UNTIED_CHECKS : UNTIED_CHECKS_FOR_EVENT} <Link",
+        "to": "          {UNTIED_CHECKS} <Link"
+      }
+    ]
+  },
+  "status-region-mounted-with-its-words": {
+    "what": "the status region for the unread event is put on the page already holding its words",
+    "edits": [
+      {
+        "file": "packages/web/src/components/editor/cockpit/OpsLensPanel.tsx",
+        "from": "        <div className=\"lens-panel__status\" role=\"status\" data-testid=\"ops-event-status\">",
+        "to": "        {canCompile && linkedEvent.status === \"error\" && <div className=\"lens-panel__status\" role=\"status\" data-testid=\"ops-event-status\">"
+      },
+      {
+        "file": "packages/web/src/components/editor/cockpit/OpsLensPanel.tsx",
+        "from": "          )}\n        </div>\n        {canCompile && linkedEvent.status === \"error\" && linkedEvent.retry !== undefined && (",
+        "to": "          )}\n        </div>}\n        {canCompile && linkedEvent.status === \"error\" && linkedEvent.retry !== undefined && ("
+      }
+    ]
+  },
+  "retry-button-inside-the-status-region": {
+    "what": "the button that reads the event again sits inside the status region, so its name is read with the warning",
+    "edits": [
+      {
+        "file": "packages/web/src/components/editor/cockpit/OpsLensPanel.tsx",
+        "from": "          )}\n        </div>\n        {canCompile && linkedEvent.status === \"error\" && linkedEvent.retry !== undefined && (\n          <div className=\"lens-panel__actions\">\n            <button type=\"button\" className=\"lens-panel__button\" onClick={linkedEvent.retry}>Try again</button>\n          </div>\n        )}",
+        "to": "          )}\n          {canCompile && linkedEvent.status === \"error\" && linkedEvent.retry !== undefined && (\n            <button type=\"button\" className=\"lens-panel__button\" onClick={linkedEvent.retry}>Try again</button>\n          )}\n        </div>"
+      }
+    ]
+  },
+  "moved-scope-dropped-in-silence": {
+    "what": "an answer that says the layout's ticks are kept elsewhere now is thrown away, as before",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/HallkeeperPage.tsx",
+        "from": "        if (loaded.scope !== null && loaded.scope.eventId !== writeEventId) {\n          // The server keeps this layout's ticks somewhere else now.",
+        "to": "        if (loaded.scope !== null && loaded.scope.eventId !== writeEventId) {\n          return;\n          // The server keeps this layout's ticks somewhere else now."
+      }
+    ]
+  },
+  "moved-scope-not-said": {
+    "what": "the sheet follows the server to another scope and says nothing of it",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/HallkeeperPage.tsx",
+        "from": "          setScopeMoved({ from: writeEventId, to: loaded.scope });\n",
+        "to": ""
+      }
+    ]
+  },
+  "own-tick-landing-elsewhere-not-noticed": {
+    "what": "a tick the server kept in another scope than the sheet's is not noticed until a later read",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/HallkeeperPage.tsx",
+        "from": "        if (landed !== undefined && landed !== writeEventId) refreshChecksRef.current();\n",
+        "to": ""
+      }
+    ]
+  },
+  "waiting-ticks-not-kept-as-own": {
+    "what": "a tick waiting to be sent under the scope the sheet has left stops being the sheet's",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/HallkeeperPage.tsx",
+        "from": "  return opEventId === sheetEventId || held.has(opEventId);",
+        "to": "  return opEventId === sheetEventId;"
+      }
+    ]
+  },
+  "earlier-checks-named-wrongly": {
+    "what": "the sheet says its earlier checks are kept with no event, whichever scope it left",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/HallkeeperPage.tsx",
+        "from": "  const before = moved.from === null ? \"no event\" : \"the event that is no longer going ahead\";",
+        "to": "  const before = \"no event\";"
+      }
+    ]
+  },
+  "rebooked-event-not-counted": {
+    "what": "an event booked again (confirmed) is not counted among the layout's events going ahead",
+    "edits": [
+      {
+        "file": "packages/api/src/services/hallkeeper-sheet-v2-data.ts",
+        "from": "      notInArray(events.status, [...EVENT_ENDED_STATUSES]),",
+        "to": "      notInArray(events.status, [...EVENT_ENDED_STATUSES, \"confirmed\"]),"
+      }
+    ]
+  },
+  "write-ignores-the-scope-the-read-shows": {
+    "what": "a write with no event named is kept with no event, though the read of the same request shows the event going ahead",
+    "edits": [
+      {
+        "file": "packages/api/src/routes/hallkeeper-sheet.ts",
+        "from": "    const { eventId } = await progressEventOf(db, configId, request.query);",
+        "to": "    const eventId = requestedEventId(request.query);"
       }
     ]
   }

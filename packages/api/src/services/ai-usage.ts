@@ -12,7 +12,6 @@ import {
   type AIUsageSummary,
 } from "@omnitwin/types";
 import type { Database } from "../db/client.js";
-import { besideTheRequest } from "../db/connection-wait.js";
 import { aiUsageLedger, aiUsageReservations, venues } from "../db/schema.js";
 
 // ---------------------------------------------------------------------------
@@ -614,30 +613,24 @@ export class PostgresAIUsageMeter implements AIUsageMeter {
         if (settled) return;
         settled = true;
         const entry = entryFor(call, result);
-        // The call has been made: its record is not what the person waits
-        // for. A busy minute delays it rather than dropping it (an allowance
-        // under-counted), and it never holds the answer past the request's own
-        // time (db/connection-wait.ts).
-        await besideTheRequest(async () => {
-          try {
-            await this.db.transaction(async (tx) => {
-              await tx.insert(aiUsageLedger).values(entry);
-              await tx.delete(aiUsageReservations).where(eq(aiUsageReservations.id, decision.reservationId));
-            });
-            this.log.info(logFields(entry), "AI usage recorded");
-            if (entry.attempts.some((attempt) => attempt.priced === "ceiling")) {
-              this.log.warn({ ...logFields(entry), event: "ai_usage_unpriced_model" },
-                "An AI call was served by a model the price table does not list; it was priced at the table's highest rates");
-            }
-            if (entry.attempts.some((attempt) => attempt.priced === "estimate")) {
-              this.log.warn({ ...logFields(entry), event: "ai_usage_estimated" },
-                "An AI call went to a provider that reports no usage; it was charged its whole reservation at the table's highest rates");
-            }
-          } catch (error) {
-            this.log.error({ ...logFields(entry), event: "ai_usage_record_failed", reason: failureReason(error) },
-              "AI usage could not be recorded");
+        try {
+          await this.db.transaction(async (tx) => {
+            await tx.insert(aiUsageLedger).values(entry);
+            await tx.delete(aiUsageReservations).where(eq(aiUsageReservations.id, decision.reservationId));
+          });
+          this.log.info(logFields(entry), "AI usage recorded");
+          if (entry.attempts.some((attempt) => attempt.priced === "ceiling")) {
+            this.log.warn({ ...logFields(entry), event: "ai_usage_unpriced_model" },
+              "An AI call was served by a model the price table does not list; it was priced at the table's highest rates");
           }
-        });
+          if (entry.attempts.some((attempt) => attempt.priced === "estimate")) {
+            this.log.warn({ ...logFields(entry), event: "ai_usage_estimated" },
+              "An AI call went to a provider that reports no usage; it was charged its whole reservation at the table's highest rates");
+          }
+        } catch (error) {
+          this.log.error({ ...logFields(entry), event: "ai_usage_record_failed", reason: failureReason(error) },
+            "AI usage could not be recorded");
+        }
       },
     };
   }
