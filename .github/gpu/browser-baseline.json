@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "policyVersion": "venviewer-browser-partition-v1",
+  "policyVersion": "venviewer-browser-partition-v2",
   "sourceRunId": "35008947128",
   "sourceCommit": "037fcc83c4244936b7d94914966b682b0525e362",
   "sourceReports": [
@@ -1126,6 +1126,20 @@
       ],
       "expectedStatus": "passed",
       "limits": "This is reviewed inventory admission, not execution evidence. This case was absent from sourceRunId, sourceReports and the earlier admissions. It runs at one desk size, 1100 by 700, as a visitor with an event link against a stand-in API, with the save refused and then let through; it asks what is drawn over the sentence, what the sentence lies over and whether the controls beside it take a press, with the schedule card folded and open. It does not cover the other eight sentences, the phone's top bar, the heads-up chrome's sheet, the staff room timeline, a real screen reader or Safari."
+    },
+    {
+      "date": "2026-12-21",
+      "reason": "The page-load case timed the development server CI's browser shards serve, not the built site a visitor loads, and its 10 s left no room to see a regression on a site that showed its canvas in 0.5 to 1.3 s (T-944, T-965). It now runs in a job of its own against Vite's preview of the run's Build job dist, against a budget chosen from the built site's measured loads on both clouds' hosted runners, and its title names the budget, not ten seconds. The case b15d6361b2fc38288977-2af04d84518c9f1d1ff5 ('page loads within 10 seconds') is restated one for one.",
+      "sourceCommit": "d3ff130f1e4cb7fb19ccbbc18b2c0f0de642b5df",
+      "sourceFile": "packages/web/e2e/performance.spec.ts",
+      "sourceFileGitBlobSha256": "d0a02ad5a4a0e3f5ddbb63fe3b58b18b5688d21fecae59911a845b2636905995",
+      "inventoryCommand": "pnpm --filter @omnitwin/web exec playwright test --list --update-snapshots=none --reporter=json",
+      "inventorySha256": "INVENTORY_PENDING",
+      "caseIds": [
+        "b15d6361b2fc38288977-ba13e1553c40e97fc8ea"
+      ],
+      "expectedStatus": "passed",
+      "limits": "This is reviewed inventory admission, not execution evidence. This case replaces the retired identity b15d6361b2fc38288977-2af04d84518c9f1d1ff5 one for one, so the inventory's total is unchanged; it moves from the CPU partition to the built-site partition, which the gate requires from the built-site job alone. Its identity was first computed by listing a stand-in spec with the same file name, describe and titles with the gate's own Playwright, which reproduced the retired identity exactly. LISTING_PENDING Every current case still requires execution in the hosted browser gate."
     }
   ],
   "cases": [
@@ -3356,9 +3370,9 @@
       "expectedStatus": "skipped"
     },
     {
-      "id": "b15d6361b2fc38288977-2af04d84518c9f1d1ff5",
+      "id": "b15d6361b2fc38288977-ba13e1553c40e97fc8ea",
       "file": "performance.spec.ts",
-      "title": "page loads within 10 seconds",
+      "title": "page loads within its budget, on the built site",
       "suitePath": [
         "performance.spec.ts",
         "Performance"

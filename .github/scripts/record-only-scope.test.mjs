@@ -288,21 +288,23 @@ test('the workflow keeps the names that the ruleset, the Deploy workflow and the
 
 test('every job waits for the scope decision, and the two gates that must never be skipped by accident always run', () => {
   assert.deepEqual([...JOBS.keys()], ['changes', 'audit', 'lint', 'typecheck', 'build', 'native-image', 'test-db-gates', 'test-packages',
-    'test-web', 'test-api', 'test-api-suites', 'test', 'e2e', 'gate-tooling', 'survey-tools', 'gpu-scope', 'gpu-required', 'browser-gate']);
+    'test-web', 'test-api', 'test-api-suites', 'test', 'e2e', 'built-site', 'gate-tooling', 'survey-tools', 'gpu-scope', 'gpu-required', 'browser-gate']);
   for (const [key, job] of JOBS) {
     const tie = { needs: job.needs, condition: job.condition };
     if (key === 'changes') assert.deepEqual(tie, { needs: null, condition: null }, key);
     // Test needs the gate tooling as well as its five parts: for an API-only change the browser
     // release gate is skipped, and a failed tooling test must still fail a required check.
     else if (key === 'test') assert.deepEqual(tie, { needs: '[changes, test-db-gates, test-packages, test-web, test-api, test-api-suites, gate-tooling]', condition: 'always()' }, key);
-    else if (key === 'browser-gate') assert.deepEqual(tie, { needs: '[changes, gate-tooling, e2e, gpu-scope, gpu-required]',
+    else if (key === 'browser-gate') assert.deepEqual(tie, { needs: '[changes, gate-tooling, build, e2e, built-site, gpu-scope, gpu-required]',
       condition: "${{ always() && !(needs.changes.result == 'success' && (needs.changes.outputs.record_only == 'true' || needs.changes.outputs.api_only == 'true')) }}" }, key);
     else if (key === 'gpu-required') assert.deepEqual(tie, { needs: '[gate-tooling, gpu-scope]', condition: "needs.gpu-scope.outputs.required == 'true'" }, key);
-    // Two jobs wait for another job as well as for the scope decision. When the job they wait
+    // Three jobs wait for another job as well as for the scope decision. When the job they wait
     // for fails they are skipped, and each has a job that always runs and refuses for it: Test
-    // needs both API jobs, and the browser release gate needs the tooling and the shards.
+    // needs both API jobs, and the browser release gate needs the tooling, the shards, the Build
+    // job and the built-site job, which serves the Build job's dist (T-965).
     else if (key === 'test-api-suites') assert.deepEqual(tie, { needs: '[changes, test-api]', condition: NOT_WEB_ONLY }, key);
     else if (key === 'e2e') assert.deepEqual(tie, { needs: '[changes, gate-tooling]', condition: NOT_API_ONLY }, key);
+    else if (key === 'built-site') assert.deepEqual(tie, { needs: '[changes, gate-tooling, build]', condition: NOT_API_ONLY }, key);
     // The API's side: its database gates, its Vitest shards and its image.
     else if (['native-image', 'test-db-gates', 'test-api'].includes(key)) assert.deepEqual(tie, { needs: 'changes', condition: NOT_WEB_ONLY }, key);
     // The web app's side: its Vitest shards (the browser shards and the release gate are above),
@@ -314,7 +316,7 @@ test('every job waits for the scope decision, and the two gates that must never 
     else assert.deepEqual(tie, { needs: 'changes', condition: PLAIN }, key);
   }
   // The two package answers are read nowhere but in those conditions, the scope job's own outputs and Test's step.
-  for (const [answer, readers] of [['web_only', 4], ['api_only', 4]]) {
+  for (const [answer, readers] of [['web_only', 4], ['api_only', 5]]) {
     assert.equal(WORKFLOW.split('\n').filter((line) => /^ {4}if: /u.test(line) && line.includes(`needs.changes.outputs.${answer}`)).length, readers, answer);
     assert.equal(WORKFLOW.split(`needs.changes.outputs.${answer}`).length - 1, readers + 1, `${answer}: the conditions and Test`);
   }
@@ -923,8 +925,13 @@ test('the browser shards are the number the release gate requires, in the job, t
   // The listing and the run are cut the same way, or the gate would find a shard's results differ from its listing.
   const shardOptions = [...text.matchAll(/--shard=(\$\{\{ matrix\.shard \}\}\/\d+)/gu)].map((match) => match[1]);
   assert.deepEqual(shardOptions, [`\${{ matrix.shard }}/${count}`, `\${{ matrix.shard }}/${count}`]);
-  assert.ok(scriptOf(job, 'Record the scheduled browser inventory').includes(' --list --test-list-invert=../../.github/gpu/gpu-tests.txt --shard='));
-  assert.ok(stepOf(job, 'Run E2E tests').some((line) => line.includes(' e2e --test-list-invert=../../.github/gpu/gpu-tests.txt --shard=')));
+  // The listing and the run leave out the same cases: the GPU worker's and the built-site job's, joined into
+  // the one list Playwright reads, so neither is run twice and the gate finds each in its own job (T-965).
+  assert.deepEqual(scriptOf(job, 'List the cases that other jobs run'),
+    ['{ cat .github/gpu/gpu-tests.txt; echo; cat .github/gpu/built-site-tests.txt; } > "$RUNNER_TEMP/not-cpu-tests.txt"']);
+  assert.ok(scriptOf(job, 'Record the scheduled browser inventory').includes(' --list --test-list-invert="$RUNNER_TEMP/not-cpu-tests.txt" --shard='));
+  assert.ok(stepOf(job, 'Run E2E tests').some((line) => line.includes(' e2e --test-list-invert="$RUNNER_TEMP/not-cpu-tests.txt" --shard=')));
+  assert.equal(text.split('--test-list-invert=').length - 1, 2, 'the listing and the run, nothing else');
   assert.ok(stepOf(job, 'Bind CPU artifacts to this checkout and run attempt').includes(
     '        run: node .github/gpu/reconcile-browser.mjs record-cpu --directory packages/web/playwright-report --shard ${{ matrix.shard }}'));
   // One share for each shard, each a whole number above zero, set once for the whole job so that
@@ -944,6 +951,40 @@ test('the browser shards are the number the release gate requires, in the job, t
     '          name: playwright-results-${{ github.run_id }}-${{ github.run_attempt }}-shard-${{ matrix.shard }}'));
   assert.ok(stepOf(JOBS.get('browser-gate'), 'Download all CPU shard receipts from this run attempt').includes(
     '          pattern: playwright-results-${{ github.run_id }}-${{ github.run_attempt }}-shard-*'));
+});
+
+
+// T-965: the page-load case times the site a visitor loads. The Build job names its dist by a
+// digest and passes it on; the built-site job serves that dist, not a build of its own, runs only
+// the cases its list names, and binds its receipt to the dist; the release gate reads it.
+test('the built-site job serves the Build job dist and runs only the built-site list, and the release gate reads its receipt', () => {
+  const build = JOBS.get('build');
+  assert.ok(build.lines.includes('      dist_sha256: ${{ steps.dist.outputs.sha256 }}'));
+  const digest = 'find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum | cut -c1-64';
+  assert.ok(stepOf(build, "Name the web app's dist by its files").includes(`        run: echo "sha256=$(${digest})" >> "$GITHUB_OUTPUT"`));
+  const upload = stepOf(build, "Pass the web app's dist on to the built-site job");
+  for (const line of ['          name: web-dist-${{ github.run_id }}-${{ github.run_attempt }}', '          path: packages/web/dist/',
+    '          include-hidden-files: true', '          if-no-files-found: error'])
+    assert.ok(upload.includes(line), line);
+  const job = JOBS.get('built-site'), text = job.lines.join('\n');
+  assert.ok(job.lines.includes('      E2E_WEB_SERVER: preview'), 'the whole job serves the built site');
+  assert.doesNotMatch(text, /pnpm build|pnpm --filter @omnitwin\/web (?:run )?build/u, 'the job never builds the web app itself');
+  assert.ok(stepOf(job, "Download the Build job's dist").includes('          name: web-dist-${{ github.run_id }}-${{ github.run_attempt }}'));
+  assert.ok(scriptOf(job, 'Require the dist the Build job made').includes(`found=$(${digest})`));
+  assert.ok(stepOf(job, 'Require the dist the Build job made').includes('          BUILD_DIST_SHA256: ${{ needs.build.outputs.dist_sha256 }}'));
+  assert.ok(scriptOf(job, 'Record the scheduled browser inventory').includes(' --list --test-list=../../.github/gpu/built-site-tests.txt --update-snapshots=none'));
+  assert.ok(stepOf(job, 'Run the built-site cases').some((line) => line.includes(' e2e --test-list=../../.github/gpu/built-site-tests.txt --update-snapshots=none')));
+  assert.equal(text.split('--test-list').length - 1, 2, 'the listing and the run, nothing else');
+  assert.doesNotMatch(text, /--shard|--repeat-each|--retries/u);
+  assert.ok(stepOf(job, 'Bind the built-site artifacts to this checkout, run attempt and dist').includes(
+    '        run: node .github/gpu/reconcile-browser.mjs record-built-site --directory packages/web/playwright-report'));
+  assert.ok(stepOf(job, 'Upload the built-site results and evidence').includes('          name: built-site-results-${{ github.run_id }}-${{ github.run_attempt }}'));
+  const gate = JOBS.get('browser-gate');
+  assert.ok(stepOf(gate, "Download the built-site job's receipt from this run attempt").includes('          path: browser-artifacts/built-site'));
+  const verify = stepOf(gate, 'Require the complete unchanged browser inventory and both jobs');
+  for (const line of ['          BUILD_JOB_RESULT: ${{ needs.build.result }}', '          BUILT_SITE_JOB_RESULT: ${{ needs.built-site.result }}',
+    '          BUILD_DIST_SHA256: ${{ needs.build.outputs.dist_sha256 }}'])
+    assert.ok(verify.includes(line), line);
 });
 
 test('the API shards are one number in the job, the run, each shard\'s check and the check across them', () => {
