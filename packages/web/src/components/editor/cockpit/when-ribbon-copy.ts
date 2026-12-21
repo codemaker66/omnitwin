@@ -135,10 +135,12 @@ export const RIBBON_COPY = {
    *  answered it is sent if the bar still stands where it stood at the press,
    *  or set aside with a sentence that says why. It is not promised either way. */
   typedKept: "The time you typed is not sent yet: it waits for the Diary to answer.",
-  /** That kept time set aside, because the bar no longer stands where the
-   *  person saw it: said while the field still holds it, with what changed.
-   *  The booking now stands elsewhere (`where`: its hours, with its day when
-   *  that changed too). */
+  /** That kept time set aside, said while the field still holds it, when the
+   *  booking now stands somewhere other than where the bar showed it at the
+   *  press, where the bar's own move or Undo then out or untold (or an untold
+   *  one before it) went from or asked for, and where the person has moved it
+   *  since: it has been moved by a change not made here (`where`: its hours,
+   *  with its day when that changed too). */
   typedNotSentMoved: (where: string): string =>
     `The time you typed was not sent, because the booking has since moved to ${where}. Press Set to send it.`,
   /** The bar now shows another of the event's bookings in this room. */
@@ -146,7 +148,11 @@ export const RIBBON_COPY = {
     `The time you typed was not sent, because the ribbon now shows another booking of this event in this room: ${where}. Check it is the one you mean before you press Set.`,
   /** The bar has gone: nothing of the event stands in this room. */
   typedNotSentGone: "The time you typed was not sent.",
-  /** The bar is back where it stood at the press (it went, and came back). */
+  /** That kept time set aside, with the booking where the person saw it drawn
+   *  or sent it: where the bar showed it at the press (it went, and came
+   *  back); where it stood before the bar's own move or Undo that was refused
+   *  or never landed; or where the person has moved it. Nothing new is said
+   *  of where it stands. */
   typedNotSent: "The time you typed was not sent. Press Set to send it.",
   /** What the client's side sees of everyone else's bookings in the room. */
   busySpan: "Booked",

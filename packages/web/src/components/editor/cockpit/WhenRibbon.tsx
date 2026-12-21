@@ -277,7 +277,8 @@ interface UndoState {
  *  the bar shows the booking; and whether it is true only while the booking is
  *  provisional. A sentence that says only that a change was not recorded
  *  speaks of the change, not of where a booking stands: it carries none of
- *  this, and stays until the next sentence. */
+ *  this, and stays until the next sentence, or until a bar returns after
+ *  there has been none. */
 interface NoticeAbout {
   readonly bookingId: string;
   readonly place: { readonly spaceId: string; readonly startMs: number; readonly endMs: number } | null;
@@ -421,6 +422,46 @@ interface AnsweredSpan {
   readonly spaceId: string;
   readonly startMs: number;
   readonly endMs: number;
+}
+
+/** A booking's hours, as the bar draws them. */
+interface BarSpan {
+  readonly startMs: number;
+  readonly endMs: number;
+}
+
+/** One of the bar's own moves or Undos: its booking, where the bar stood when
+ *  it was sent (where a refused write, or one that never landed, leaves the
+ *  booking) and the place it asked for. Sent while an earlier one of the same
+ *  booking was still untold (no answer, and no read yet), it goes from where
+ *  the bar fell back to, and the earlier one may have landed: that one's
+ *  places are kept with it (`earlier`). */
+interface OwnWrite {
+  readonly bookingId: string;
+  readonly from: BarSpan;
+  readonly to: BarSpan;
+  readonly earlier: readonly BarSpan[];
+}
+
+/** A time typed and pressed while it could not go: the booking on the bar and
+ *  its hours as the bar drew them, and every place the person knew the
+ *  booking to be since (`known`): the bar as drawn at the press; where the
+ *  bar's own move or Undo was sent from and asked for, when no read had yet
+ *  shown where it left the booking (out, untold, or refused with the read
+ *  after the refusal owed), with the places of its own untold earlier ones;
+ *  and the same of each one the person has sent since. Found back at one of
+ *  these, the booking stands where the person saw it drawn or sent it, and
+ *  nothing new is said of where it stands. */
+interface TypedPress {
+  readonly bookingId: string;
+  readonly startMs: number;
+  readonly endMs: number;
+  readonly known: readonly BarSpan[];
+}
+
+/** The same press, knowing too the places of one of the bar's own writes. */
+function knowingOwnWrite<T extends TypedPress>(press: T, write: OwnWrite): T {
+  return { ...press, known: [...press.known, ...write.earlier, write.from, write.to] };
 }
 
 /** Where a booking in an answer stands (its room and span), or null when that
@@ -1055,6 +1096,10 @@ function RibbonBody({
   // a time is given back at once. Such a write may have moved the booking, so
   // a save's open question is dropped.
   const [moveCheck, setMoveCheck] = useState<MoveCheck | null>(null);
+  /** The question as it stands, for a write that sets out from a callback
+   *  made earlier (a drop still settling). */
+  const moveCheckRef = useRef(moveCheck);
+  moveCheckRef.current = moveCheck;
   const afterFailedMove = useCallback((check: Omit<MoveCheck, "openedAfterRead"> | null): void => {
     if (check === null) phasesKnownRef.current = false;
     // A confirmation leaves the booking where it stands.
@@ -1112,20 +1157,22 @@ function RibbonBody({
     setAnnouncement("");
     afterFailedMove({ bookingId, tell: { kind: "booking-moved", refused: { change, asked } } });
   }, [afterFailedMove]);
-  // That the booking has gone from this room is no longer so once a booking
-  // stands on the bar again. And when the bar goes, every other sentence goes
-  // with it: none of them is shown beside the note, and one kept to come back
-  // with a bar would speak of a moment long past. Once a bar has stood here,
-  // a plan with none is not "not in the Diary yet".
+  // While there is no bar, the only sentence shown (but for the line about a
+  // typed time, which has its own state) is the one that says its booking
+  // has gone from this room, beside the note that takes the bar's place. A
+  // sentence tied to a booking goes with the bar (it is no longer
+  // true: below). One that is not, said before the bar went or answered while
+  // it was away, is not shown then, and when a bar returns every sentence not
+  // tied to a booking goes, that one included: none comes back with a bar, to
+  // speak of a moment long past. Once a bar has stood here, a plan with none
+  // is not "not in the Diary yet".
   const hadDayRef = useRef(hasDay);
   const [hadBar, setHadBar] = useState(hasDay);
   useLayoutEffect(() => {
     const barBack = hasDay && !hadDayRef.current;
-    const barGone = !hasDay && hadDayRef.current;
     hadDayRef.current = hasDay;
     if (hasDay) setHadBar(true);
-    if (barBack) setNotice((current) => (current !== null && current.kind !== "moved" && current.gone === true ? null : current));
-    if (barGone) setNotice((current) => (current !== null && current.kind !== "moved" && current.gone === true ? current : null));
+    if (barBack) setNotice((current) => (current !== null && current.about === undefined ? null : current));
   }, [hasDay]);
   // While the search for the bar's booking waits for its own read (widened,
   // or back to the week), or the calendar is read after a refusal because the
@@ -1317,6 +1364,28 @@ function RibbonBody({
     (drop: Extract<RibbonDrop, { effect: "commit" }>) => variant.kind === "client" || drop.needsInkConfirm || countsConfirmed,
     [countsConfirmed, variant.kind],
   );
+  // A time typed and pressed while it could not go (submitTyped, below): kept
+  // until it can, then sent or set aside; what is said of it, while kept and
+  // once set aside; and the bar's own move or Undo sent last. Each of the
+  // bar's own writes tells a kept or set-aside time of the booking it is
+  // about where it went from and asked for (and, sent while an earlier one
+  // was untold, that one's places): the person saw it there or sent it
+  // there, so a booking found there is not news to them.
+  const queuedTypedRef = useRef<{ readonly text: string; readonly bar: string; readonly pressed: TypedPress } | null>(null);
+  const [keptText, setKeptText] = useState<string | null>(null);
+  const [typedAside, setTypedAside] = useState<(TypedPress & { readonly text: string }) | null>(null);
+  const ownWriteRef = useRef<OwnWrite | null>(null);
+  const ownWriteSent = useCallback((bookingId: string, from: BarSpan, to: BarSpan, afterUntold: boolean) => {
+    const before = ownWriteRef.current;
+    const earlier = afterUntold && before !== null && before.bookingId === bookingId ? [...before.earlier, before.from, before.to] : [];
+    const write: OwnWrite = { bookingId, from, to, earlier };
+    ownWriteRef.current = write;
+    const queued = queuedTypedRef.current;
+    if (queued !== null && queued.pressed.bookingId === write.bookingId) {
+      queuedTypedRef.current = { ...queued, pressed: knowingOwnWrite(queued.pressed, write) };
+    }
+    setTypedAside((aside) => (aside !== null && aside.bookingId === write.bookingId ? knowingOwnWrite(aside, write) : aside));
+  }, []);
   const commitSpan = useCallback(
     (startsAt: string, endsAt: string, warning: string | null, assumptions: readonly string[] = []) => {
       if (day === null || self === null) return;
@@ -1340,7 +1409,12 @@ function RibbonBody({
         return;
       }
       // A new move asks its own question: one left open by an earlier move that
-      // got no answer is not told any more.
+      // got no answer is not told any more. (That move may have landed: what a
+      // typed time is told keeps its places with this one's, ownWriteSent.
+      // Read as it stands now: a drop that settled after a read told it does
+      // not carry it.)
+      const open = moveCheckRef.current;
+      const afterUntold = open !== null && open.tell.kind === "move" && open.bookingId === self.id;
       setMoveCheck(null);
       const asked = { startMs: Date.parse(startsAt), endMs: Date.parse(endsAt) };
       const range = rangeLabel(asked.startMs, asked.endMs, timeZone);
@@ -1410,6 +1484,7 @@ function RibbonBody({
           setNotice(warning === null ? null : { kind: "warning", text: warning });
           setPendingRequests((count) => count + 1);
           movingRef.current = bookingId;
+          ownWriteSent(bookingId, previous, asked, afterUntold);
           let outcome: BookingMoveOutcome;
           try {
             outcome = await moveOwnBooking(bookingId, { startsAt, endsAt }, seen);
@@ -1452,7 +1527,7 @@ function RibbonBody({
         }
       })();
     },
-    [afterChangedSince, afterFailedMove, animateOffsetTo, beginWork, bookingMoved, countsConfirmed, day, endWork, moveOwnBooking, readAgain, refetch, self, setOffsetPx, shiftWork, shownState, timeZone, variant],
+    [afterChangedSince, afterFailedMove, animateOffsetTo, beginWork, bookingMoved, countsConfirmed, day, endWork, moveOwnBooking, ownWriteSent, readAgain, refetch, self, setOffsetPx, shiftWork, shownState, timeZone, variant],
   );
   // Undo sends the booking back to where this planner's bar stood before the
   // move, saying what the person saw: where the bar stands now, which is where
@@ -1481,6 +1556,9 @@ function RibbonBody({
         setOverride(asked);
         setPendingRequests((count) => count + 1);
         movingRef.current = undo.bookingId;
+        // Undo is offered only beside a move told as made, so no move of the
+        // bar's own is untold when it is sent.
+        ownWriteSent(undo.bookingId, previous, asked, false);
         let outcome: BookingMoveOutcome;
         try {
           outcome = await moveOwnBooking(undo.bookingId, undo.back, seen);
@@ -1513,7 +1591,7 @@ function RibbonBody({
         endWork();
       }
     })();
-  }, [afterChangedSince, afterFailedMove, beginWork, bookingMoved, countsConfirmed, day, endWork, moveOwnBooking, readAgain, refetch, self, shiftWork, shownState, variant]);
+  }, [afterChangedSince, afterFailedMove, beginWork, bookingMoved, countsConfirmed, day, endWork, moveOwnBooking, ownWriteSent, readAgain, refetch, self, shiftWork, shownState, variant]);
   // The office confirms a provisional time: the hold becomes the booking, the
   // Diary and the client's schedule follow through the live channel. It is
   // offered only while no booking write is out or untold, and the request
@@ -1810,13 +1888,6 @@ function RibbonBody({
   // ribbon says so (`keptText`), so a second Enter is not pressed for want of
   // a sign; set aside because the bar stands elsewhere, the ribbon says that,
   // with what it shows now, while the field still holds the time (`typedAside`).
-  const queuedTypedRef = useRef<{
-    readonly text: string;
-    readonly bar: string;
-    readonly pressed: { readonly bookingId: string; readonly startMs: number; readonly endMs: number };
-  } | null>(null);
-  const [keptText, setKeptText] = useState<string | null>(null);
-  const [typedAside, setTypedAside] = useState<{ readonly text: string; readonly bookingId: string; readonly startMs: number; readonly endMs: number } | null>(null);
   // The bar's own move has had no answer: the read that tells it says whether
   // the booking stands where the bar showed it.
   const moveUntold = moveCheck !== null && moveCheck.tell.kind === "move";
@@ -1838,7 +1909,19 @@ function RibbonBody({
       if (typed.trim() === "" || barKey === null || self === null) return;
       setTypedAside(null);
       if (workRef.current !== null || heldRef.current || moveUntold) {
-        queuedTypedRef.current = { text: typed, bar: barKey, pressed: { bookingId: self.id, startMs: self.startMs, endMs: self.endMs } };
+        // Where the person knows the booking to be: the bar as drawn, and,
+        // until a read has shown where the bar's own move or Undo left it (out,
+        // untold, or refused with the read after the refusal still owed),
+        // where that write went from and asked for, with its untold earlier
+        // ones. Not the calendar under the bar: a read that lands while the
+        // bar's own write is out is kept there unseen, and may hold a
+        // colleague's move.
+        const shown: TypedPress = { bookingId: self.id, startMs: self.startMs, endMs: self.endMs, known: [{ startMs: self.startMs, endMs: self.endMs }] };
+        const own = ownWriteRef.current;
+        const ownUnread = movingRef.current === self.id || (moveCheck !== null && moveCheck.bookingId === self.id
+          && (moveCheck.tell.kind === "move" || (moveCheck.tell.kind === "booking-moved" && moveCheck.tell.refused?.asked === "move")));
+        const pressed = own !== null && own.bookingId === self.id && ownUnread ? knowingOwnWrite(shown, own) : shown;
+        queuedTypedRef.current = { text: typed, bar: barKey, pressed };
         setKeptText(typed);
         return;
       }
@@ -1846,7 +1929,7 @@ function RibbonBody({
       setKeptText(null);
       enterTypedNow(typed);
     },
-    [barKey, enterTypedNow, moveUntold, self, typed],
+    [barKey, enterTypedNow, moveCheck, moveUntold, self, typed],
   );
   // (The kept Enter is done by an effect further down, after the reads that a
   // booking change takes the lock for.)
@@ -2471,7 +2554,12 @@ function RibbonBody({
 
   // What is said of a time typed in the field: kept while something is out;
   // set aside, while the field still holds it, with what the bar shows now
-  // (the booking elsewhere, another of the event's, or no bar at all).
+  // (the booking elsewhere, another of the event's, or no bar at all). It says
+  // the booking has moved only when it stands somewhere other than where the
+  // bar showed it at the press and where the person's own moves of it went
+  // from or to: found where the bar stood before its own move that was
+  // refused or never landed, or where that move or another of theirs put it,
+  // it says only that the time was not sent (TypedPress).
   const typedSetAside = typedAside !== null && typed === typedAside.text;
   let typedLine: string | null = null;
   if (keptText !== null && typed === keptText) {
@@ -2481,7 +2569,7 @@ function RibbonBody({
       typedLine = RIBBON_COPY.typedNotSentGone;
     } else if (self.id !== typedAside.bookingId) {
       typedLine = RIBBON_COPY.typedNotSentOther(`${formatWallDay(self.startMs, timeZone)}, ${rangeLabel(self.startMs, self.endMs, timeZone)}`);
-    } else if (self.startMs === typedAside.startMs && self.endMs === typedAside.endMs) {
+    } else if (typedAside.known.some((at) => at.startMs === self.startMs && at.endMs === self.endMs)) {
       typedLine = RIBBON_COPY.typedNotSent;
     } else {
       const hours = rangeLabel(self.startMs, self.endMs, timeZone);
