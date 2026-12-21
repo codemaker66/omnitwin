@@ -26,8 +26,9 @@ import { InventoryIdSchema, InventoryQuantitySchema } from "./venue-inventory.js
 //
 // Never in the answer: another event's or another commitment's identity, the
 // assessment's sources, issues or remedies, who changed what, guests, notes,
-// prices, the guaranteed headcount, or a hold's place on the option ladder for
-// a reader outside the venue.
+// prices, the guaranteed, expected and set-for headcounts (no read serves them
+// today), or a hold's place on the option ladder for a reader outside the
+// venue.
 // ---------------------------------------------------------------------------
 
 export const EVENT_PLANNING_CONTEXT_ENVELOPE = "event-context.v1";
@@ -43,7 +44,6 @@ export type EventPlanningContextWithheld = z.infer<typeof EventPlanningContextWi
 const Instant = z.iso.datetime();
 const Digest = z.string().regex(/^[a-f0-9]{64}$/u);
 const SignedQuantity = z.number().int().min(-Number.MAX_SAFE_INTEGER).max(Number.MAX_SAFE_INTEGER);
-const Headcount = z.number().int().nonnegative().nullable();
 
 function ordered(window: { startsAt: string; endsAt: string }): boolean {
   return Date.parse(window.startsAt) < Date.parse(window.endsAt);
@@ -176,10 +176,9 @@ export const EventPlanningContextDataSchema = z.object({
     startsAt: Instant.nullable(),
     endsAt: Instant.nullable(),
     /** The working guest count, null when nobody has stated one: the stored
-     *  count defaults to 0, so 0 is read as not stated. */
+     *  count defaults to 0, so 0 is read as not stated. It is the only
+     *  headcount in the answer. */
     guestCount: z.number().int().positive().nullable(),
-    headcountExpected: Headcount,
-    headcountSetFor: Headcount,
     updatedAt: Instant,
   }).strict(),
   slots: z.array(EventPlanningSlotSchema),

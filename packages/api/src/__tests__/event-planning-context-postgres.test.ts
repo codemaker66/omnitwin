@@ -104,7 +104,7 @@ describe.skipIf(target === undefined)("one event's planning context on disposabl
     await db.insert(schema.events).values([
       { id: eventIds[0], venueId: venueIds[0], createdBy: actor.staff.id, name: "Spring dinner", eventType: "dinner",
         status: "in_planning", startsAt: at(14), endsAt: at(23), guestCount: 120, headcountGuaranteed: 130,
-        notes: "INTERNAL_EVENT_NOTES", clientName: "INTERNAL_CLIENT_NAME" },
+        headcountExpected: 117, headcountSetFor: 126, notes: "INTERNAL_EVENT_NOTES", clientName: "INTERNAL_CLIENT_NAME" },
       { id: eventIds[1], venueId: venueIds[0], name: "Nothing booked yet", status: "draft" },
       { id: eventIds[2], venueId: venueIds[1], name: "OTHER_VENUE_EVENT", status: "in_planning" },
       { id: eventIds[3], venueId: venueIds[0], name: "NEIGHBOUR_EVENT", status: "confirmed" },
@@ -198,7 +198,7 @@ describe.skipIf(target === undefined)("one event's planning context on disposabl
     expect(answer.withheld).toEqual([]);
     expect(answer.data.venue).toMatchObject({ id: f.venueIds[0], slug: f.venueIds[0], name: "Context venue 0", timezone: "Europe/London" });
     expect(answer.data.event).toMatchObject({ id: f.eventIds[0], name: "Spring dinner", guestCount: 120,
-      headcountExpected: null, headcountSetFor: null, startsAt: at(14), endsAt: at(23) });
+      startsAt: at(14), endsAt: at(23) });
     // Holds and ink only, earliest first: no released hold, no prospect.
     expect(answer.data.slots).toEqual([
       { kind: "hold", bookingId: f.bookingIds.hold, room: { id: f.roomIds[1], slug: expect.any(String), name: "Room 1" },
@@ -228,7 +228,11 @@ describe.skipIf(target === undefined)("one event's planning context on disposabl
       { startsAt: at(20), endsAt: at(23), totalQuantity: 10, usableQuantity: 10, ownQuantity: 6, remainingQuantity: 4, shortageQuantity: 0 },
     ] }]);
     // Nothing of anyone else, and nothing internal.
-    expect(response.body).not.toMatch(/INTERNAL_|NEIGHBOUR_|OTHER_VENUE|headcountGuaranteed|sourceDigest|issues|remedies|commitmentIds|eventIds/u);
+    // Only the working guest count: the guaranteed, expected and set-for
+    // headcounts are stored (130, 117, 126) but no read serves them today.
+    expect(response.body).not.toMatch(/INTERNAL_|NEIGHBOUR_|OTHER_VENUE|headcount|sourceDigest|issues|remedies|commitmentIds|eventIds/u);
+    expect(Object.keys(answer.data.event).sort()).toEqual(["endsAt", "eventType", "guestCount", "id", "name", "startsAt",
+      "status", "updatedAt", "venueId"]);
     for (const hidden of [f.eventIds[3], f.eventIds[2], ...f.releaseIds, f.bookingIds.neighbourInk, f.bookingIds.released,
       f.bookingIds.prospect, f.actor.admin.id, f.actor.staff.id, f.venueIds[1]]) expect(response.body).not.toContain(hidden);
   });
@@ -299,7 +303,7 @@ describe.skipIf(target === undefined)("one event's planning context on disposabl
   it("reads an event with no timed occupation honestly: no rooms, no phases, no windows, no stated headcount", async () => {
     const f = await fixture();
     const answer = await context(f, "admin", f.eventIds[1]);
-    expect(answer.data.event).toMatchObject({ guestCount: null, headcountExpected: null, headcountSetFor: null, startsAt: null, endsAt: null });
+    expect(answer.data.event).toMatchObject({ guestCount: null, startsAt: null, endsAt: null });
     expect(answer.data.slots).toEqual([]);
     expect(answer.data.phases).toEqual([]);
     expect(answer.data.stock).toEqual({ holdings: [{ assetDefinitionId: f.assetId, revision: 1, ownedQuantity: 10 }], assessments: [] });

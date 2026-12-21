@@ -131,8 +131,9 @@ export async function loadEventPlanningContext(
       venue: { id: venues.id, slug: venues.slug, name: venues.name, timezone: venues.timezone, updatedAt: venues.updatedAt },
       event: {
         id: events.id, venueId: events.venueId, name: events.name, eventType: events.eventType, status: events.status,
-        startsAt: events.startsAt, endsAt: events.endsAt, guestCount: events.guestCount,
-        headcountExpected: events.headcountExpected, headcountSetFor: events.headcountSetFor, updatedAt: events.updatedAt,
+        // The working guest count only. No read serves the guaranteed,
+        // expected or set-for headcounts today; neither does this one.
+        startsAt: events.startsAt, endsAt: events.endsAt, guestCount: events.guestCount, updatedAt: events.updatedAt,
       },
     }).from(events).innerJoin(venues, eq(venues.id, events.venueId))
       .where(and(eq(events.id, id), eq(events.venueId, venueId))).limit(1);

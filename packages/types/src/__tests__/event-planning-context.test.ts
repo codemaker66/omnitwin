@@ -20,8 +20,7 @@ function data(overrides: Partial<EventPlanningContextData> = {}): EventPlanningC
   return EventPlanningContextDataSchema.parse({
     venue: { id: venueId, slug: "trades-hall", name: "Trades Hall", timezone: "Europe/London", updatedAt: at(0) },
     event: { id: "33333333-3333-4333-8333-333333333333", venueId, name: "Spring dinner", eventType: "dinner",
-      status: "confirmed", startsAt: at(18), endsAt: at(23), guestCount: 120, headcountExpected: null,
-      headcountSetFor: null, updatedAt: at(1) },
+      status: "confirmed", startsAt: at(18), endsAt: at(23), guestCount: 120, updatedAt: at(1) },
     slots: [
       { kind: "hold", bookingId: "44444444-4444-4444-8444-444444444444", room, startsAt: at(9), endsAt: at(12),
         updatedAt: at(2), rank: 2, jointFlag: false },
@@ -86,7 +85,12 @@ describe("the event planning context", () => {
   it("keeps an unstated headcount null and refuses a zero working count", () => {
     expect(data({ event: { ...data().event, guestCount: null } }).event.guestCount).toBeNull();
     expect(() => data({ event: { ...data().event, guestCount: 0 } })).toThrow();
-    expect(() => data({ event: { ...data().event, headcountGuaranteed: 100 } as never })).toThrow();
+  });
+
+  it("carries the working guest count only: no read serves the other headcounts today", () => {
+    for (const field of ["headcountGuaranteed", "headcountExpected", "headcountSetFor"]) {
+      expect(() => data({ event: { ...data().event, [field]: 100 } as never }), field).toThrow();
+    }
   });
 
   it("never carries a rank on confirmed ink, a note, or another event's identity", () => {
