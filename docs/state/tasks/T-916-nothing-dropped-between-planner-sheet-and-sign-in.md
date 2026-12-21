@@ -46,10 +46,11 @@
   or more the sentence names every earlier scope the sheet showed, not only the last. A sheet the server now keeps with
   no event shows the note above, which says why they count on no Today's rooms line. A tick the sheet had waiting to
   send stays its own, asked for by the sheet's address: it shows as ticked, is counted on the pending badge, and
-  lands where the server counts the layout's ticks when it is sent. A tap made after the move and a tick still
-  waiting from before it take one turn, so the older never lands over a newer untick. A sheet opened after the change
-  opens there already, with the same checks, and says nothing of it, as every other sheet at its address does once it
-  has read again.
+  lands where the server counts the layout's ticks when it is sent. Since T-974 the alert ends by saying so where the
+  device was still sending any: "Changes this device was still sending count here." A tap made after the move and a
+  tick still waiting from before it take one turn, so the older never lands over a newer untick. A sheet opened after
+  the change opens there already, with the same checks, and says nothing of it, as every other sheet at its address does
+  once it has read again; since T-974 it does say so on a device that had shown that address before the change.
 - **The Sheet buttons go by the sheet's route.** A signed-in person whose role the sheet's route refuses (a client, a
   sales member, a caterer) is no longer offered Events Sheet or Sheet: pressing it led only to "Access needed". The
   planner reads the route's own role list. A guest is still offered it, since they may be the venue's staff not yet
@@ -144,15 +145,19 @@ where a cancelled or lost event leaves no hours). Two for the sheet's notices: "
 and the event this sheet was opened for isn't going ahead or isn't one this layout serves, so these checks won't count
 on Today's rooms. To check off a room for an event, open it from Today's rooms." (a sheet opened for an event, in the
 place of "…this sheet wasn't opened from one…", which stays for a sheet opened with no event), and an alert made of
-three sentences, the first always "The events on this layout changed after this sheet was opened.", the second one of
-"Its checks now count on the only event going ahead, and show what has been checked for it." (the server now keeps the
+three sentences and, since T-974, sometimes a fourth: the first "The events on this layout changed after this sheet was
+opened." on a sheet that was open when they changed (since T-974, a sheet that opens after the change on a device that
+had shown it says instead "The events on this layout changed after this device last showed this sheet."), the second one
+of "Its checks now count on the only event going ahead, and show what has been checked for it." (the server now keeps the
 layout's ticks with the one event going ahead), "Its checks now count on the event this sheet was opened for, and show
 what has been checked for it." (that event is going ahead and is the sheet's own) and "Its checks now count on no
 event." (the server now keeps them with no event), the third one of "Checks made here while it counted on no event stay
 with no event, and aren't shown here.", "Checks made here while it counted on an event stay with that event, and
 aren't shown here." and, where the sheet has shown both before (after two moves or more), "Checks made here while it
 counted on no event stay with no event, and those made while it counted on an event stay with that event; none are
-shown here." None says an event is "no longer going ahead", which an event can leave the layout's events without
+shown here."; the fourth, only where this device was still sending changes of the sheet (a tick waiting to be sent, or a
+tap still on its way, the one whose own answer found the move included), "Changes this device was still sending count
+here." None says an event is "no longer going ahead", which an event can leave the layout's events without
 being, nor that "the event that is going ahead" is one when two are. Composed from two of the product's own phrases:
 "Event unavailable. The pack compiles without the event, so it won't reach the event day board." Reused in new
 places: "Loading event…", "Try again", "Dismiss", "Describe the event", and the sign-in dialog's claim words.
@@ -232,8 +237,12 @@ router stand-in gained useSearchParams). The pull request's own run carries the 
 - A device with no sheet open. A tick queued offline for an event since cancelled is sent when the device's queue next
   drains (a sheet of the app opened on it, the connection coming back), by the address it was made at, so the server
   keeps it where it would keep a tap made then, which can be another event's checks, and nothing is said on that device
-  at that moment. A sheet for that address opened afterwards says where the checks went when the device had shown that
-  address before, and says nothing on a device that never did (T-974: docs/state/tasks/T-974-away-tablet-told-where-checks-went.md).
+  at that moment. Since T-974 the device is told when it next opens the sheet at that address: that the events changed
+  after it last showed the sheet, where the checks count now, where the earlier ones are, and, if a tick of that address
+  is still waiting then, that it counts there. A tick sent before the sheet was opened shows among the new place's
+  checks, and is not mentioned. Nothing is said on a device that never showed that address, to a reader who may not
+  tick, or once the device has shown the new place
+  (docs/state/tasks/T-974-away-tablet-told-where-checks-went.md).
 - The tick that finds the change lands on the new scope before the sheet can say so; it says so as soon as the answer
   to that tick comes back and the shared checks are read. If that read fails, the notice waits for the next read that
   succeeds (the sheet reads again each minute while it is in view, and when it comes back online or is shown again).
