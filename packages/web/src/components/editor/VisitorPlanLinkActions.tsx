@@ -23,6 +23,12 @@ import "./VisitorPlanLinkActions.css";
 // started again; Escape answers "Keep it" there and goes no further. When the
 // browser will not copy, the link is selected in its box, its address in
 // view, and the sentence says how to copy it on this device.
+//
+// A button at work is never switched off: it says it is busy (aria-busy) and
+// takes no press (aria-disabled), so the keyboard stays on it. Where the
+// button pressed goes away (the link shown in Make's place, a stopped row, the
+// list loaded in the place of "Load them again"), the keyboard left on the
+// bare page goes to what stands in its place.
 // ---------------------------------------------------------------------------
 
 interface ToneClasses {
@@ -89,6 +95,11 @@ function selectWhole(field: HTMLInputElement): void {
   field.scrollLeft = 0;
 }
 
+/** The keyboard was on a control that has gone, and is now on the bare page. */
+function keyboardDropped(): boolean {
+  return document.activeElement === null || document.activeElement === document.body;
+}
+
 /** Someone typing in another field keeps the keyboard. */
 function typingElsewhere(field: HTMLElement): boolean {
   const active = document.activeElement;
@@ -106,7 +117,7 @@ interface VisitorPlanLinkActionsProps {
 
 export function VisitorPlanLinkActions({ links, tone, unavailableReason }: VisitorPlanLinkActionsProps): ReactElement {
   const c = TONES[tone];
-  const { state, list, madeLabels, stoppingId, stopNote, make, copyAgain, stop, reloadList } = links;
+  const { state, list, madeLabels, stoppingId, stopNote, madeMayBeListed, make, copyAgain, stop, reloadList } = links;
   const making = state.phase === "making";
   const made = state.phase === "made" ? state : null;
   // The line after a stop is not announced here: the keyboard is taken to it,
@@ -137,6 +148,36 @@ export function VisitorPlanLinkActions({ links, tone, unavailableReason }: Visit
     setSelectedForCopy(true);
   }, [refusals, madeUrl]);
 
+  // Make keeps the keyboard while it works. "Make another" goes as it starts,
+  // and Make itself once the link is shown: the keyboard goes to what took
+  // their place, Make while it works and Copy once the link is copied (a
+  // refused copy puts it on the link itself, above).
+  const rootRef = useRef<HTMLDivElement>(null);
+  const makeRef = useRef<HTMLButtonElement>(null);
+  const copyRef = useRef<HTMLButtonElement>(null);
+  const wasMaking = useRef(false);
+  const copiedNow = made?.copied === true;
+  useEffect(() => {
+    if (making) {
+      wasMaking.current = true;
+      if (keyboardDropped()) makeRef.current?.focus();
+      return;
+    }
+    if (!wasMaking.current) return;
+    wasMaking.current = false;
+    if (copiedNow && keyboardDropped()) copyRef.current?.focus();
+  }, [making, copiedNow]);
+
+  // The list loaded in the place of "Load them again": the keyboard goes to its first Stop, or to Make.
+  const listPhase = list.phase;
+  const reloadPressed = useRef(false);
+  useEffect(() => {
+    if (listPhase !== "ready" || !reloadPressed.current) return;
+    reloadPressed.current = false;
+    if (!keyboardDropped()) return;
+    (rootRef.current?.querySelector<HTMLButtonElement>("[data-testid='visitor-link-stop']") ?? makeRef.current)?.focus();
+  }, [listPhase]);
+
   // One question at a time, in the row of the link it is about.
   const [asking, setAsking] = useState<string | null>(null);
   const keepRef = useRef<HTMLButtonElement>(null);
@@ -144,16 +185,17 @@ export function VisitorPlanLinkActions({ links, tone, unavailableReason }: Visit
   const askedId = useId();
   const noteRef = useRef<HTMLParagraphElement>(null);
   const stopAsked = useRef(false);
-  // Kept: the keyboard goes back to that row's Stop, once it is there again.
-  const keptId = useRef<string | null>(null);
+  // Kept, or asked to stop: the keyboard goes back to that row's Stop once it
+  // is there again (busy, while the link is being stopped).
+  const backTo = useRef<string | null>(null);
   useEffect(() => {
     if (asking !== null) {
       keepRef.current?.focus();
       return;
     }
-    const kept = keptId.current;
-    keptId.current = null;
-    if (kept !== null) stopButtons.current.get(kept)?.focus();
+    const row = backTo.current;
+    backTo.current = null;
+    if (row !== null) stopButtons.current.get(row)?.focus();
   }, [asking]);
   // The row's Stop has gone (or is busy) once it is answered: the keyboard goes to what happened.
   useEffect(() => {
@@ -162,23 +204,33 @@ export function VisitorPlanLinkActions({ links, tone, unavailableReason }: Visit
     noteRef.current?.focus();
   }, [stopNote]);
   const keep = (linkId: string): void => {
-    keptId.current = linkId;
+    backTo.current = linkId;
     setAsking(null);
   };
 
+  const stopLine = stopNote === null ? null : (
+    <p className={c.note} ref={noteRef} tabIndex={-1} data-testid="visitor-link-stop-note">{stopNote}</p>
+  );
+
   return (
-    <div className={`visitor-link visitor-link--${tone} visitor-pdf--${tone}`} data-testid="visitor-link">
+    <div ref={rootRef} className={`visitor-link visitor-link--${tone} visitor-pdf--${tone}`} data-testid="visitor-link">
       <span className="visitor-pdf__live" role="status" aria-live="polite" aria-atomic="true">{announcement}</span>
+
+      {/* First in the block: the keyboard is put on this line, and Tab goes on from it to the block's own controls.
+          After the list nothing may follow it that takes the keyboard, and in the phone's sheet Tab would then
+          leave the dialog for the page behind it. */}
+      {stopLine}
 
       {unavailableReason !== null ? (
         <p className={c.note} data-testid="visitor-link-unavailable">{unavailableReason}</p>
       ) : made === null && (
         <>
           <button
+            ref={makeRef}
             type="button"
             className={c.button}
             onClick={make}
-            disabled={making}
+            aria-disabled={making || undefined}
             aria-busy={making}
             data-testid="visitor-link-make"
           >
@@ -195,10 +247,11 @@ export function VisitorPlanLinkActions({ links, tone, unavailableReason }: Visit
       )}
 
       {state.phase === "error" && (
-        <p className={c.error} role="alert" data-testid="visitor-link-error">
-          {state.message}
-          {state.mayExist && list.phase === "ready" ? ` ${PLAN_LINK_MAY_BE_LISTED}` : ""}
-        </p>
+        <p className={c.error} role="alert" data-testid="visitor-link-error">{state.message}</p>
+      )}
+      {/* Outside the alert, so the alert is said once, and only once the list read since the failure has answered. */}
+      {state.phase === "error" && madeMayBeListed && (
+        <p className={c.error} data-testid="visitor-link-may-be-listed">{PLAN_LINK_MAY_BE_LISTED}</p>
       )}
 
       {made !== null && (
@@ -225,7 +278,7 @@ export function VisitorPlanLinkActions({ links, tone, unavailableReason }: Visit
             account. Nobody can change the plan through it.
           </p>
           <div className={c.actions}>
-            <button type="button" className={c.chip} onClick={copyAgain} data-testid="visitor-link-copy">
+            <button type="button" ref={copyRef} className={c.chip} onClick={copyAgain} data-testid="visitor-link-copy">
               {made.copied ? "Copy again" : "Copy"}
             </button>
             <button type="button" className={c.chip} onClick={make} data-testid="visitor-link-another">
@@ -269,8 +322,9 @@ export function VisitorPlanLinkActions({ links, tone, unavailableReason }: Visit
                           type="button"
                           className={c.chip}
                           onClick={() => {
-                            setAsking(null);
+                            backTo.current = link.id;
                             stopAsked.current = true;
+                            setAsking(null);
                             stop(link.id);
                           }}
                         >
@@ -289,8 +343,8 @@ export function VisitorPlanLinkActions({ links, tone, unavailableReason }: Visit
                         else stopButtons.current.set(link.id, button);
                       }}
                       className={`${c.chip} visitor-link__stop`}
-                      onClick={() => { setAsking(link.id); }}
-                      disabled={stoppingId !== null}
+                      onClick={() => { if (stoppingId === null) setAsking(link.id); }}
+                      aria-disabled={stoppingId !== null || undefined}
                       aria-busy={stopping}
                       aria-label={stopping ? `Stopping the link made ${madeAt}` : `Stop the link made ${madeAt}`}
                       data-testid="visitor-link-stop"
@@ -309,12 +363,17 @@ export function VisitorPlanLinkActions({ links, tone, unavailableReason }: Visit
       {list.phase === "error" && (
         <div className={c.actions} data-testid="visitor-link-list-error">
           <p className={c.note}>The links already made couldn&apos;t be loaded.</p>
-          <button type="button" className={c.chip} onClick={reloadList}>Load them again</button>
+          <button
+            type="button"
+            className={c.chip}
+            onClick={() => {
+              reloadPressed.current = true;
+              reloadList();
+            }}
+          >
+            Load them again
+          </button>
         </div>
-      )}
-
-      {stopNote !== null && (
-        <p className={c.note} ref={noteRef} tabIndex={-1} data-testid="visitor-link-stop-note">{stopNote}</p>
       )}
     </div>
   );

@@ -41,16 +41,24 @@ swept away unnoticed.
   the PDF and keeps it on the device as a `File`. One flush is not enough: a save
   carries the pieces as they were when it left, so a chair moved on its way is
   still unsaved when it lands. `savedAsDrawn` saves again until the editor store
-  says nothing is unsaved and nothing is on its way (it reads the store, not the
-  flush's answer, which is false for a flush that meets another caller's save),
+  says nothing is unsaved, nothing is on its way and no revision conflict stands
+  (it reads the store, not the flush's answer, which is false for a flush that
+  meets another caller's save). While a conflict stands the server holds another
+  tab's layout and no save settles it, so it answers false at once, and the PDF
+  says so in the planner's own words rather than "Check the connection". It
   waits for a piece in the hand to be put down, asks for at most five saves and
-  30 seconds, answers false whenever it cannot say yes, and stops when its
-  caller's signal is aborted (the PDF's Cancel). The file is withdrawn ("The
-  plan has changed since this PDF was made.") when the drawn geometry changes
-  afterwards, or when the furniture saved by the time it arrives differs from
-  the furniture saved when it was asked for. Where the browser can share files,
-  `navigator.share` hands it to the phone's share sheet; everywhere else,
-  Download.
+  30 seconds (not shorter than the API's own deadline for one save, and a save
+  it stops waiting for is not cut off), answers false whenever it cannot say
+  yes, and starts no save once its caller's signal is aborted (the PDF's
+  Cancel). The file is withdrawn ("The plan has changed since this PDF was
+  made.") when the drawn geometry changes afterwards, or when the furniture
+  saved by the time it arrives differs from the furniture saved when it was
+  asked for. Where the browser can share files, `navigator.share` hands it to
+  the phone's share sheet; everywhere else, Download.
+- While the PDF is prepared its button says it is busy and takes no press
+  (`aria-busy`, `aria-disabled`) and is not switched off, so the keyboard stays
+  on it and Tab reaches Cancel. When the file is ready the keyboard, if it was
+  left on the bare page, goes to the file's first offer.
 
 ## The view-only link (round 2, migration `configuration_view_tokens`)
 
@@ -90,11 +98,16 @@ swept away unnoticed.
   expires, no anonymous plan is kept indefinitely by a forgotten link. The link
   is live: it shows the plan as saved, including later changes. Claiming the
   plan into an account ends the link (it reads public previews only).
-- **Web.** `api/plan-view.ts`; `hooks/use-visitor-plan-links.ts` (save first,
-  make, copy, list, stop; the list is read again after any failed make, so a link
-  whose answer was lost is listed with its Stop; the last day is read in the
+- **Web.** `api/plan-view.ts`; `hooks/use-visitor-plan-links.ts` (saved first by
+  `lib/saved-as-drawn`, as the PDF is; make, copy, list, stop; the list is read
+  again after any failed make, so a link whose answer was lost is listed with
+  its Stop, and "If one was made, it is listed below" is said, outside the
+  alert, only once that read has answered; a link stopped in this view is never
+  listed again, whatever a read in flight answers; the last day is read in the
   venue's clock, as the recipient's page reads it);
-  `components/editor/VisitorPlanLinkActions.tsx` (Stop asks first in the row), shown
+  `components/editor/VisitorPlanLinkActions.tsx` (Stop asks first in the row;
+  the line after a stop comes first in the block, so Tab from it stays inside
+  the phone's sheet; Make and Stop say they are busy and keep the keyboard), shown
   as "Or send a link" beside the PDF in the Share lens and in the phone's "Send
   your plan" sheet (the top-bar button is now named "Send your plan"). The
   recipient's page is `pages/PlanViewPage.tsx` at `/plan-view/:token`: an ivory

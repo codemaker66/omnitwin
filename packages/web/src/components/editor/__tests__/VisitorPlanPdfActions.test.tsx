@@ -80,12 +80,20 @@ describe("visitor plan PDF hand-off", () => {
     mocks.fetchPdf.mockReturnValue(response.promise);
     render(<Harness />);
 
-    fireEvent.click(screen.getByTestId("visitor-pdf-prepare"));
+    const prepare = screen.getByTestId("visitor-pdf-prepare");
+    prepare.focus();
+    fireEvent.click(prepare);
     const button = await screen.findByRole("button", { name: /Preparing the PDF/u });
     expect(button.getAttribute("aria-busy")).toBe("true");
-    expect(button.hasAttribute("disabled")).toBe(true);
+    // Busy and taking no press, but not switched off: a switched-off button drops the keyboard on the bare page,
+    // far from the Cancel that follows it.
+    expect(button.hasAttribute("disabled")).toBe(false);
+    expect(button.getAttribute("aria-disabled")).toBe("true");
+    expect(document.activeElement).toBe(button);
+    expect(button.nextElementSibling).toBe(screen.getByTestId("visitor-pdf-cancel"));
     expect(button.querySelector("[data-activity-indicator='particles']")).not.toBeNull();
     await waitFor(() => { expect(mocks.fetchPdf).toHaveBeenCalledTimes(1); });
+    fireEvent.click(button);
     expect(mocks.flush.mock.invocationCallOrder[0]).toBeLessThan(mocks.fetchPdf.mock.invocationCallOrder[0] ?? 0);
     expect(mocks.fetchPdf.mock.calls[0]?.[0]).toBe(CONFIG_ID);
 
@@ -98,6 +106,22 @@ describe("visitor plan PDF hand-off", () => {
     expect(download.getAttribute("href")).toBe("blob:visitor-plan-1");
     expect(download.getAttribute("download")).toBe("Grand Hall plan.pdf");
     expect(screen.getByRole("status").textContent).toBe("PDF ready: Grand Hall plan.pdf");
+    // The file took Prepare's place, and the keyboard with it.
+    expect(document.activeElement).toBe(download);
+    expect(mocks.flush).toHaveBeenCalledTimes(1);
+  });
+
+  it("puts the keyboard back on Try again when the wait ends in a refusal while it was on Cancel", async () => {
+    const response = deferred<Blob>();
+    mocks.fetchPdf.mockReturnValue(response.promise);
+    render(<Harness />);
+    fireEvent.click(screen.getByTestId("visitor-pdf-prepare"));
+    await waitFor(() => { expect(mocks.fetchPdf).toHaveBeenCalledTimes(1); });
+    screen.getByTestId("visitor-pdf-cancel").focus();
+    await act(async () => { response.reject(new ApiError(429, "The plan PDF could not be prepared.", "RATE_LIMITED")); await response.promise.catch(() => undefined); });
+    const again = screen.getByTestId("visitor-pdf-prepare");
+    expect(again.textContent).toBe("Try again");
+    expect(document.activeElement).toBe(again);
   });
 
   it("can be given up while it is being prepared: the request stops, and the next PDF is made afresh", async () => {

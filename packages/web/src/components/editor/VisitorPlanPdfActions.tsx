@@ -18,6 +18,12 @@ import "./VisitorPlanPdfActions.css";
 // it stays on this device until the organiser sends it, and if the plan
 // changes afterwards the old file is withdrawn rather than offered stale.
 // While it is being prepared the wait can be given up with Cancel.
+//
+// "Preparing the PDF…" is never switched off: it says it is busy (aria-busy)
+// and takes no press (aria-disabled), so the keyboard stays on it and Tab goes
+// on to Cancel. Where the button pressed goes away (Cancel once the wait has
+// ended, Prepare once the file is ready), the keyboard left on the bare page
+// goes to what stands in its place.
 // ---------------------------------------------------------------------------
 
 interface ToneClasses {
@@ -62,6 +68,11 @@ const TONES: Readonly<Record<"dock" | "sheet", ToneClasses>> = {
 
 const NOTHING_SENT = "Nothing is emailed. The file stays on this device until you send it.";
 
+/** The keyboard was on a control that has gone, and is now on the bare page. */
+function keyboardDropped(): boolean {
+  return document.activeElement === null || document.activeElement === document.body;
+}
+
 interface VisitorPlanPdfActionsProps {
   readonly pdf: VisitorPlanPdf;
   readonly tone: "dock" | "sheet";
@@ -73,21 +84,33 @@ export function VisitorPlanPdfActions({ pdf, tone, unavailableReason }: VisitorP
   const c = TONES[tone];
   const { state, stale, canShareFile, shareNote, prepare, cancel, share } = pdf;
   const preparing = state.phase === "preparing";
+  const rootRef = useRef<HTMLDivElement>(null);
   const prepareRef = useRef<HTMLButtonElement>(null);
   const cancelledRef = useRef(false);
+  const wasPreparing = useRef(false);
   // Cancel goes with the wait it ended, so the keyboard goes back to the
-  // button that started it instead of nowhere.
+  // button that started it instead of nowhere, as it does when the wait ends
+  // in a refusal while the keyboard was on Cancel. A ready file takes
+  // Prepare's place: the keyboard goes to its first offer.
   useEffect(() => {
-    if (preparing || !cancelledRef.current) return;
+    if (preparing) {
+      wasPreparing.current = true;
+      return;
+    }
+    if (!wasPreparing.current) return;
+    wasPreparing.current = false;
+    const cancelled = cancelledRef.current;
     cancelledRef.current = false;
-    prepareRef.current?.focus();
+    if (!cancelled && !keyboardDropped()) return;
+    const offer = rootRef.current?.querySelector<HTMLElement>("[data-testid='visitor-pdf-share'], [data-testid='visitor-pdf-download']");
+    (offer ?? prepareRef.current)?.focus();
   }, [preparing]);
   // A file is offered only while it still matches the plan on screen.
   const readyState = state.phase === "ready" && !stale ? state : null;
   const announcement = readyState !== null ? `PDF ready: ${readyState.file.name}` : "";
 
   return (
-    <div className={`visitor-pdf visitor-pdf--${tone}`} data-testid="visitor-pdf">
+    <div ref={rootRef} className={`visitor-pdf visitor-pdf--${tone}`} data-testid="visitor-pdf">
       {/* One persistent polite region, so "ready" is spoken when it happens. */}
       <span className="visitor-pdf__live" role="status" aria-live="polite" aria-atomic="true">{announcement}</span>
 
@@ -103,7 +126,7 @@ export function VisitorPlanPdfActions({ pdf, tone, unavailableReason }: VisitorP
             type="button"
             className={c.button}
             onClick={prepare}
-            disabled={preparing}
+            aria-disabled={preparing || undefined}
             aria-busy={preparing}
             data-testid="visitor-pdf-prepare"
           >

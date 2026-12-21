@@ -1,5 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest";
+import { ApiError } from "../../../api/client.js";
+import * as configApi from "../../../api/configurations.js";
 import { useEditorStore } from "../../../stores/editor-store.js";
 import { useVisitorPlanPdf } from "../../../hooks/use-visitor-plan-pdf.js";
 import { drawnFrom, servePlanSaves, type PlanOnServer } from "../../../test/saved-plan-api.js";
@@ -17,6 +19,7 @@ const mocks = vi.hoisted(() => ({ fetchPdf: vi.fn() }));
 vi.mock("../../../api/configurations.js", async (importOriginal) => ({
   ...await importOriginal<typeof import("../../../api/configurations.js")>(),
   publicBatchSave: vi.fn(),
+  getPublicConfig: vi.fn(),
 }));
 vi.mock("../../../api/visitor-plan.js", () => ({ fetchVisitorPlanPdf: mocks.fetchPdf }));
 
@@ -96,6 +99,36 @@ describe("a chair moved while the plan is being saved for a PDF", () => {
     expect(mocks.fetchPdf).toHaveBeenCalledTimes(1);
     expect(await files[0]?.text()).toBe("drawn 4.000,0.000");
     expect(onScreen()).toBe("4.000,0.000");
+  });
+});
+
+describe("another tab's newer layout standing against this one", () => {
+  it("makes no PDF, which would draw theirs, and says so in the planner's own words", async () => {
+    await act(async () => { await store().saveToServer(false); });
+    // Another tab moves the chair to 7 and saves it.
+    plan.revision += 1;
+    plan.pieces = plan.pieces.map((piece) => ({ ...piece, positionX: "7.000" }));
+    // This tab's Save (the header's, which saves a plan with nothing unsaved too) meets the newer revision.
+    vi.mocked(configApi.publicBatchSave).mockImplementationOnce((_configId, _batch, at) => {
+      plan.asked += 1;
+      return Promise.reject(new ApiError(409, "Layout changed on the server. Reload before saving again.", "REVISION_CONFLICT", {
+        expectedRevision: at, currentRevision: plan.revision,
+      }));
+    });
+    vi.mocked(configApi.getPublicConfig).mockRejectedValue(new ApiError(0, "offline", "NETWORK_ERROR"));
+    await act(async () => { await store().saveToServer(false); });
+    expect(store().saveConflict).not.toBeNull();
+    expect(store().isDirty).toBe(false);
+    expect(onScreen()).toBe("1.000,0.000");
+    expect(drawnFrom(plan)).toBe("7.000,0.000");
+    const asked = plan.asked;
+
+    render(<PdfHarness />);
+    fireEvent.click(screen.getByTestId("visitor-pdf-prepare"));
+    expect((await screen.findByTestId("visitor-pdf-error")).textContent)
+      .toBe("This layout was changed in another tab, so a PDF can't show what is on your screen until that is settled.");
+    expect(mocks.fetchPdf).not.toHaveBeenCalled();
+    expect(plan.asked).toBe(asked);
   });
 });
 

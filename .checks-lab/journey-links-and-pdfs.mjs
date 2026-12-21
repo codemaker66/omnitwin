@@ -1,8 +1,11 @@
-// A guest's view-only links and PDF, as the guest sees them: the list of working links (two made in the same minute),
-// stopping one (Escape on the question keeps it, and the panel stays), a copy the browser refuses, a make whose answer
-// never came, and the PDF being prepared with its Cancel. At a 1366 laptop's window (the
-// Share lens) and on a 390 by 844 phone (the "Send your plan" sheet). Taken on the code before the change too, so the
-// new parts are looked for with count(), never waited for.
+// A guest's view-only links and PDF, as the guest sees them and as a keyboard moves through them: the list of working
+// links (two made in the same minute), stopping one by the keyboard (Escape on the question keeps it, and the panel
+// stays; while the stop goes the keyboard stays on that row's Stop; afterwards it is on the line that says what happened,
+// and Tab from that line goes on inside the panel), a link made by Enter (the keyboard stays on Make while it works,
+// then goes to Copy again), a copy the browser refuses, a make whose answer never came, and the PDF prepared by Enter
+// (the keyboard stays on Prepare, Tab reaches Cancel, Cancel gives it back, a ready file takes it). At a 1366 laptop's
+// window (the Share lens) and on a 390 by 844 phone (the "Send your plan" sheet). Taken on the code before the change
+// too, so the new parts are looked for with count(), never waited for, and the facts are only checked after.
 import { photograph, roundsOfTen, PLAN } from "./frames-lib.mjs";
 const { DEVICES } = await import("./planner-lib.mjs");
 
@@ -23,14 +26,30 @@ const TOKEN = "Qm9va2luZ3NBcmVOb3RUb2tlbnNCdXRUaGlzSXNPbmV";
 const MADE = { ...link(4, TOKEN.slice(0, 8), "2026-12-19T19:05:12.000Z"), token: TOKEN };
 const LIST = { "GET /public/configurations/*/view-tokens": { json: { data: WORKING } } };
 const PDF_HELD_MS = 20_000;
+/** Long enough to look at the keyboard while the work goes on. */
+const SLOW_MS = 2_500;
 
 const text = async (locator) => ((await locator.count()) > 0 ? (await locator.first().innerText()).replace(/\s+/gu, " ").trim() : null);
 const into = async (locator) => { await locator.first().evaluate((node) => { node.scrollIntoView({ block: "center" }); }); };
 
+/** Where the keyboard is, as the browser itself has it: the control's name, and whether it is inside the panel. */
+const keyboard = (page, panel) => panel.evaluate((root) => {
+  const at = document.activeElement;
+  if (at === null || at === document.body) return { on: "the bare page", inside: false };
+  const name = at.getAttribute("aria-label") ?? at.getAttribute("data-testid") ?? (at.textContent ?? "").replace(/\s+/gu, " ").trim().slice(0, 60);
+  return { on: name, inside: root.contains(at) };
+});
+
+/** How a button says it is at work, and how it looks. */
+const busyLooks = (locator) => locator.evaluate((node) => ({
+  busy: node.getAttribute("aria-busy"), takesNoPress: node.getAttribute("aria-disabled"), switchedOff: node.hasAttribute("disabled"),
+  opacity: getComputedStyle(node).opacity, cursor: getComputedStyle(node).cursor,
+}));
+
 await photograph(async (session) => {
   const after = session.label === "after";
   const expect = (what, seen, wanted) => {
-    if (after && seen !== wanted) throw new Error(`${what} reads ${JSON.stringify(seen)}, not ${JSON.stringify(wanted)}`);
+    if (after && JSON.stringify(seen) !== JSON.stringify(wanted)) throw new Error(`${what} reads ${JSON.stringify(seen)}, not ${JSON.stringify(wanted)}`);
   };
   for (const [size, window] of SIZES) {
     /** The Share lens on a desk, the "Send your plan" sheet on a phone. */
@@ -50,8 +69,8 @@ await photograph(async (session) => {
       name: `links-${size}-${name}`, as: "visitor", ...window, objects: roundsOfTen(6, PLAN), answers,
     }, work);
 
-    // The working links, then stopping one.
-    await screen("stop", { ...LIST, "POST /public/configurations/*/view-tokens/*/revoke": { status: 204 } }, async (shot) => {
+    // The working links, then stopping one, by the keyboard.
+    await screen("stop", { ...LIST, "POST /public/configurations/*/view-tokens/*/revoke": { status: 204, delayMs: SLOW_MS } }, async (shot) => {
       const { page } = shot;
       const panel = await openPanel(page);
       const list = panel.getByTestId("visitor-link-list");
@@ -64,47 +83,98 @@ await photograph(async (session) => {
       expect("the third row", facts.rows[2], "Made 17 Dec, 09:15 · works until 16 January 2027 Stop");
       await shot.take(`links-${size}-list`, { panel, facts });
 
-      await rows.nth(1).getByTestId("visitor-link-stop").click();
+      await rows.nth(1).getByTestId("visitor-link-stop").focus();
+      await page.keyboard.press("Enter");
       const asked = panel.getByRole("group", { name: "Stop this link? Whoever has it can no longer open the plan." });
-      if ((await asked.count()) > 0) {
-        await into(asked);
-        const question = { asked: await text(asked), focused: await page.evaluate(() => document.activeElement?.textContent ?? null) };
-        expect("the answer the keyboard is on", question.focused, "Keep it");
-        await shot.take(`links-${size}-asking`, { panel, facts: question });
-
-        // Escape answers "Keep it" and goes no further: the panel (on a phone, the sheet) stays open.
-        await page.keyboard.press("Escape");
-        await page.waitForTimeout(300);
-        const kept = {
-          asking: await asked.count(),
-          panelOpen: await panel.isVisible(),
-          focused: await page.evaluate(() => document.activeElement?.getAttribute("aria-label") ?? null),
-          rows: await rowWords(),
-        };
-        expect("the question after Escape", kept.asking, 0);
-        expect("the panel after Escape", kept.panelOpen, true);
-        expect("the keyboard after Escape", kept.focused, "Stop the link made 19 Dec, 18:42:07");
-        await shot.take(`links-${size}-kept`, { panel, facts: kept });
-
-        await rows.nth(1).getByTestId("visitor-link-stop").click();
-        await asked.getByRole("button", { name: "Stop it" }).click();
-      } else if (after) {
-        throw new Error("Stop did not ask first");
+      if ((await asked.count()) === 0) {
+        if (after) throw new Error("Stop did not ask first");
+        // Where Stop does not ask, it has stopped the link: its answer comes before the page is closed.
+        await page.waitForTimeout(SLOW_MS + 1000);
+        return;
       }
+      await into(asked);
+      const question = { asked: await text(asked), keyboard: await keyboard(page, panel) };
+      expect("the keyboard on the question", question.keyboard, { on: "Keep it", inside: true });
+      await shot.take(`links-${size}-asking`, { panel, facts: question });
+
+      // Escape answers "Keep it" and goes no further: the panel (on a phone, the sheet) stays open.
+      await page.keyboard.press("Escape");
+      await page.waitForTimeout(300);
+      const kept = { asking: await asked.count(), panelOpen: await panel.isVisible(), keyboard: await keyboard(page, panel), rows: await rowWords() };
+      expect("the question after Escape", kept.asking, 0);
+      expect("the panel after Escape", kept.panelOpen, true);
+      expect("the keyboard after Escape", kept.keyboard, { on: "Stop the link made 19 Dec, 18:42:07", inside: true });
+      await shot.take(`links-${size}-kept`, { panel, facts: kept });
+
+      // Asked again, and answered "Stop it", all by the keyboard: Enter, Shift Tab back to "Stop it", Enter.
+      await page.keyboard.press("Enter");
+      await asked.waitFor({ state: "visible", timeout: 5000 });
+      await page.keyboard.press("Shift+Tab");
+      const onStopIt = await keyboard(page, panel);
+      expect("the keyboard before stopping", onStopIt, { on: "Stop it", inside: true });
+      await page.keyboard.press("Enter");
+      await page.waitForTimeout(400);
+      const busy = rows.nth(1).getByTestId("visitor-link-stop");
+      const stopping = {
+        keyboard: await keyboard(page, panel),
+        looks: (await busy.count()) > 0 ? await busyLooks(busy) : null,
+        others: (await rows.nth(0).getByTestId("visitor-link-stop").count()) > 0 ? await busyLooks(rows.nth(0).getByTestId("visitor-link-stop")) : null,
+      };
+      expect("the keyboard while the link stops", stopping.keyboard, { on: "Stopping the link made 19 Dec, 18:42:07", inside: true });
+      expect("the stopping row's Stop", stopping.looks?.switchedOff, false);
+      expect("another row's Stop while one stops", stopping.others?.takesNoPress, "true");
+      await shot.take(`links-${size}-stopping`, { panel, facts: stopping });
+
       const note = panel.getByTestId("visitor-link-stop-note");
       await note.waitFor({ state: "visible", timeout: 20000 });
-      await into(note);
+      await page.waitForTimeout(300);
       const stopped = {
         note: await text(note),
         rows: await rowWords(),
-        focused: await page.evaluate(() => document.activeElement?.getAttribute("data-testid") ?? null),
+        keyboard: await keyboard(page, panel),
         spoken: await text(panel.getByTestId("visitor-link").locator("[role=status]")),
       };
       expect("the line after stopping", stopped.note, "Stopped the link made 19 Dec, 18:42:07. Anyone holding it now sees that it no longer works.");
       expect("the link left", stopped.rows[0], "Made 19 Dec, 18:42:31 · works until 18 January 2027 Stop");
-      expect("the keyboard after stopping", stopped.focused, "visitor-link-stop-note");
+      expect("the keyboard after stopping", stopped.keyboard, { on: "visitor-link-stop-note", inside: true });
       expect("the polite region after stopping", stopped.spoken, "");
       await shot.take(`links-${size}-stopped`, { panel, facts: stopped });
+
+      // Tab from that line: on a phone the sheet is a dialog, and the keyboard must not leave it for the page behind.
+      await page.keyboard.press("Tab");
+      await page.waitForTimeout(200);
+      const next = { keyboard: await keyboard(page, panel) };
+      expect("the keyboard after Tab from the line", next.keyboard, { on: "visitor-link-make", inside: true });
+      await shot.take(`links-${size}-tab-from-the-line`, { panel, facts: next });
+    });
+
+    // A link made by Enter, where the browser copies it.
+    await screen("make", {
+      ...LIST, "POST /public/configurations/*/view-tokens": { status: 201, json: { data: MADE }, delayMs: SLOW_MS },
+    }, async (shot) => {
+      const { page } = shot;
+      await page.evaluate(() => {
+        Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: () => Promise.resolve() } });
+      });
+      const panel = await openPanel(page);
+      await panel.getByTestId("visitor-link-list").waitFor({ state: "visible", timeout: 20000 });
+      const make = panel.getByTestId("visitor-link-make");
+      await into(make);
+      await make.focus();
+      await page.keyboard.press("Enter");
+      await page.waitForTimeout(500);
+      const making = { words: await text(make), keyboard: await keyboard(page, panel), looks: await busyLooks(make) };
+      expect("the keyboard while the link is made", making.keyboard, { on: "visitor-link-make", inside: true });
+      expect("Make while it works", making.looks.switchedOff, false);
+      await shot.take(`links-${size}-making`, { panel, facts: making });
+
+      const result = panel.getByTestId("visitor-link-result");
+      await result.waitFor({ state: "visible", timeout: 20000 });
+      await page.waitForTimeout(300);
+      await into(result);
+      const made = { label: await text(result.locator("span").first()), keyboard: await keyboard(page, panel) };
+      expect("the keyboard once the link is made", made.keyboard, { on: "visitor-link-copy", inside: true });
+      await shot.take(`links-${size}-made`, { panel, facts: made });
     });
 
     // A link made where the browser will not copy.
@@ -149,50 +219,91 @@ await photograph(async (session) => {
       await shot.take(`links-${size}-copy-refused`, { panel, facts });
     });
 
-    // A make whose answer never came: the link may exist, and the list is read again.
+    // A make whose answer never came, pressed by Enter: the link may exist, and the list is read again.
     await screen("no-answer", {
       ...LIST, "POST /public/configurations/*/view-tokens": { status: 502 },
     }, async (shot) => {
       const { page } = shot;
       const panel = await openPanel(page);
       await panel.getByTestId("visitor-link-list").waitFor({ state: "visible", timeout: 20000 });
-      await panel.getByTestId("visitor-link-make").click();
+      const make = panel.getByTestId("visitor-link-make");
+      await make.focus();
+      await page.keyboard.press("Enter");
       const error = panel.getByTestId("visitor-link-error");
       await error.waitFor({ state: "visible", timeout: 20000 });
-      await page.waitForTimeout(500);
+      await page.waitForTimeout(800);
       await into(error);
-      const facts = { error: await text(error), button: await text(panel.getByTestId("visitor-link-make")) };
-      expect("the line when no answer came", facts.error,
-        "No link came back. Check the connection and try again. If one was made, it is listed below, where you can stop it.");
+      const facts = {
+        error: await text(error),
+        mayBeListed: await text(panel.getByTestId("visitor-link-may-be-listed")),
+        button: await text(make),
+        keyboard: await keyboard(page, panel),
+      };
+      expect("the alert when no answer came", facts.error, "No link came back. Check the connection and try again.");
+      expect("the line after it", facts.mayBeListed, "If one was made, it is listed below, where you can stop it.");
+      expect("the keyboard after the refusal", facts.keyboard, { on: "visitor-link-make", inside: true });
       await shot.take(`links-${size}-no-answer`, { panel, facts });
     });
 
-    // The PDF being prepared, with its Cancel, and the panel after Cancel.
+    // The PDF prepared by Enter, with its Cancel reached by Tab, and the panel after Cancel.
     await screen("pdf", { ...LIST, "GET /public/configurations/*/plan.pdf": { delayMs: PDF_HELD_MS } }, async (shot) => {
       const { page } = shot;
       const panel = await openPanel(page);
       const prepare = panel.getByTestId("visitor-pdf-prepare");
-      await prepare.click();
+      await into(prepare);
+      await prepare.focus();
+      await page.keyboard.press("Enter");
       const pressed = Date.now();
       await panel.getByText("Preparing the PDF…").first().waitFor({ state: "visible", timeout: 10000 });
-      await into(prepare);
+      await page.waitForTimeout(300);
       const cancel = panel.getByTestId("visitor-pdf-cancel");
-      const facts = { button: await text(prepare), cancel: await text(cancel) };
+      const facts = { button: await text(prepare), cancel: await text(cancel), keyboard: await keyboard(page, panel), looks: await busyLooks(prepare) };
       expect("Cancel", facts.cancel, "Cancel");
+      expect("the keyboard while the PDF is prepared", facts.keyboard, { on: "visitor-pdf-prepare", inside: true });
+      expect("Prepare while it works", facts.looks.switchedOff, false);
       await shot.take(`pdf-${size}-preparing`, { panel, facts });
-      if ((await cancel.count()) > 0) {
+      await page.keyboard.press("Tab");
+      const onCancel = { keyboard: await keyboard(page, panel) };
+      expect("the keyboard after Tab", onCancel.keyboard, { on: "Cancel preparing the PDF", inside: true });
+      await shot.take(`pdf-${size}-tab-to-cancel`, { panel, facts: onCancel });
+      if ((await cancel.count()) > 0 && onCancel.keyboard.on === "Cancel preparing the PDF") {
+        await page.keyboard.press("Enter");
+      } else if ((await cancel.count()) > 0) {
         await cancel.click();
-        const back = {
-          button: await text(prepare),
-          focused: await page.evaluate(() => document.activeElement?.getAttribute("data-testid") ?? null),
-          consequence: await text(panel.getByTestId("visitor-pdf-consequence")),
-        };
-        expect("the button after Cancel", back.button, "Prepare the PDF");
-        expect("the keyboard after Cancel", back.focused, "visitor-pdf-prepare");
-        await shot.take(`pdf-${size}-cancelled`, { panel, facts: back });
       }
+      await page.waitForTimeout(300);
+      const back = {
+        button: await text(prepare),
+        keyboard: await keyboard(page, panel),
+        consequence: await text(panel.getByTestId("visitor-pdf-consequence")),
+      };
+      expect("the button after Cancel", back.button, "Prepare the PDF");
+      expect("the keyboard after Cancel", back.keyboard, { on: "visitor-pdf-prepare", inside: true });
+      await shot.take(`pdf-${size}-cancelled`, { panel, facts: back });
       // The held answer goes while the page is still open.
       await page.waitForTimeout(Math.max(0, PDF_HELD_MS + 1500 - (Date.now() - pressed)));
+    });
+
+    // A PDF that is made: the file takes Prepare's place, and the keyboard goes to its first offer.
+    await screen("pdf-ready", { ...LIST }, async (shot) => {
+      const { page } = shot;
+      // Answered here, before the stand-in, which answers only in JSON: a small PDF, after a moment.
+      await page.route(/\/public\/configurations\/[^/]+\/plan\.pdf$/u, async (route) => {
+        await new Promise((wake) => { setTimeout(wake, SLOW_MS); });
+        await route.fulfill({ status: 200, contentType: "application/pdf", headers: { "access-control-allow-origin": "*" }, body: "%PDF-1.4\n%%EOF\n" });
+      });
+      const panel = await openPanel(page);
+      const prepare = panel.getByTestId("visitor-pdf-prepare");
+      await into(prepare);
+      await prepare.focus();
+      await page.keyboard.press("Enter");
+      const offer = panel.getByTestId("visitor-pdf-download");
+      await offer.waitFor({ state: "visible", timeout: 20000 });
+      await page.waitForTimeout(300);
+      const shares = (await panel.getByTestId("visitor-pdf-share").count()) > 0;
+      const ready = { shares, keyboard: await keyboard(page, panel), file: await text(panel.getByTestId("visitor-pdf-file")) };
+      expect("the keyboard once the PDF is ready", ready.keyboard, { on: shares ? "visitor-pdf-share" : "visitor-pdf-download", inside: true });
+      await shot.take(`pdf-${size}-ready`, { panel, facts: ready });
     });
   }
 });

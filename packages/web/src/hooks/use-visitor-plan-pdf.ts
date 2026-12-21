@@ -21,9 +21,10 @@ import {
 // The PDF is drawn from the SAVED plan, so the plan is saved first, and again
 // if it changed on the way, until what is saved is what is on screen
 // (lib/saved-as-drawn). If the plan changes after the PDF was made, the result
-// says so instead of offering an out-of-date file. The person can stop waiting
-// at any moment: nothing is kept, no further save is asked for on the PDF's
-// account, and a save already on its way lands as it would have.
+// says so instead of offering an out-of-date file. While another tab's newer
+// layout stands against this one, no PDF is made: it would draw theirs. The
+// person can stop waiting at any moment: nothing is kept, no save is started
+// for the PDF after that, and a save already on its way lands as it would have.
 // ---------------------------------------------------------------------------
 
 export type VisitorPlanPdfState =
@@ -90,6 +91,9 @@ export const VISITOR_PDF_UNSAVED_MESSAGE =
   "Your latest change hasn't saved, so the PDF would be out of date. Check the connection and try again.";
 export const VISITOR_PDF_PREVIEW_MESSAGE =
   "Exit the room timeline preview, then prepare the PDF.";
+/** The planner's own words for a clash, as Send says it: whose change it was is not known. */
+export const VISITOR_PDF_CLASH_MESSAGE =
+  "This layout was changed in another tab, so a PDF can't show what is on your screen until that is settled.";
 
 export function visitorPlanPdfErrorMessage(error: unknown): string {
   if (error instanceof ApiError) {
@@ -170,7 +174,8 @@ export function useVisitorPlanPdf(configId: string | null, roomName: string): Vi
         const saved = await savedAsDrawn(controller.signal);
         if (!isCurrent()) return;
         if (!saved) {
-          setOwned({ configId: planId, phase: "error", message: VISITOR_PDF_UNSAVED_MESSAGE });
+          const clash = useEditorStore.getState().saveConflict !== null;
+          setOwned({ configId: planId, phase: "error", message: clash ? VISITOR_PDF_CLASH_MESSAGE : VISITOR_PDF_UNSAVED_MESSAGE });
           return;
         }
         // Nothing is unsaved at this moment, so this is also what is saved.

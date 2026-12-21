@@ -17,6 +17,7 @@ import { savedAsDrawn } from "../saved-as-drawn.js";
 vi.mock("../../api/configurations.js", async (importOriginal) => ({
   ...await importOriginal<typeof import("../../api/configurations.js")>(),
   publicBatchSave: vi.fn(),
+  getPublicConfig: vi.fn(),
 }));
 
 // The bridge's own flush, unless a case answers in its place.
@@ -232,6 +233,31 @@ describe("savedAsDrawn", () => {
       await expect(savedAsDrawn(stopped.signal)).resolves.toBe(false);
       expect(plan.asked).toBe(0);
     });
+  });
+
+  it("answers false at once, and asks for no save, while another tab's newer layout stands against a plan with nothing unsaved", async () => {
+    await expect(store().saveToServer(false)).resolves.toBe(true);
+    // Another tab moves the chair to 7 and saves it.
+    plan.revision += 1;
+    plan.pieces = plan.pieces.map((piece) => ({ ...piece, positionX: "7.000" }));
+    // This tab's Save (the header's, which saves a plan with nothing unsaved too) meets the newer revision.
+    vi.mocked(configApi.publicBatchSave).mockImplementationOnce((_configId, _batch, at) => {
+      plan.asked += 1;
+      return Promise.reject(new ApiError(409, "Layout changed on the server. Reload before saving again.", "REVISION_CONFLICT", {
+        expectedRevision: at, currentRevision: plan.revision,
+      }));
+    });
+    vi.mocked(configApi.getPublicConfig).mockRejectedValue(new ApiError(0, "offline", "NETWORK_ERROR"));
+    await expect(store().saveToServer(false)).resolves.toBe(false);
+    expect(store().saveConflict).not.toBeNull();
+    expect(store().isDirty).toBe(false);
+    // The screen has the chair at 1; the server, and so anything made from it, at 7.
+    expect(store().objects[0]?.positionX).toBe(1);
+    expect(drawnFrom(plan)).toBe("7.000,0.000");
+    const asked = plan.asked;
+
+    await expect(savedAsDrawn()).resolves.toBe(false);
+    expect(plan.asked).toBe(asked);
   });
 
   it("answers false when another plan is opened meanwhile", async () => {
