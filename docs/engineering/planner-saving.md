@@ -151,7 +151,10 @@ frozen as it hides). Nothing then guesses which stored piece is whose:
   away again, the piece takes it along, but not onto a row a copy says it
   stands for while it is off the screen: that row stands by someone else's
   doing, and a mark the person no longer stands by would make a removal of
-  it give way. Every other save hands back the mark its confirmed copy has,
+  it give way. Unless the row holds that very mark: it is the person's own,
+  stored by a save whose answer was lost, so it stays known until a copy is
+  taken in, and a removal of theirs made since is not taken for one made
+  without knowing it. Every other save hands back the mark its confirmed copy has,
   so every page knows which put-back a table stands by.
 - When a page takes a copy in with nobody asked, a removal still waiting there
   of a table the copy holds under a mark the page neither confirmed nor made
