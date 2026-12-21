@@ -31,7 +31,8 @@ name: Journeys
 
 on:
   pull_request:
-    branches: [master]
+    # The same target branches as CI's pull requests (ci.yml), so a change bound for a release branch is measured too.
+    branches: [master, 'release/**']
     types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - 'packages/api/**'
