@@ -47,7 +47,7 @@ function createMayHaveSaved(error: unknown): boolean {
 
 /** Said when a new rule may have been created: the list is read again, and
  *  the form stays as typed, so nothing is created twice by a second press. */
-const RULE_MAY_HAVE_SAVED = "The answer did not come back, so the pricing rule may have been created. The list has been read again: check it before creating the rule again. The form is kept as you typed it.";
+const RULE_MAY_HAVE_SAVED = "The answer did not come back, so the pricing rule may have been created. The venue's rules are being read again: check the list before creating it again. The form is kept as you typed it.";
 
 function formatCurrency(amount: string): string {
   const parsed = Number.parseFloat(amount);

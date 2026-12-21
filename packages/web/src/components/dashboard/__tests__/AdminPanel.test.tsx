@@ -589,7 +589,7 @@ describe("AdminPanel pricing rule windows", () => {
 
     await waitFor(() => {
       expect(mocks.addToast).toHaveBeenCalledWith(
-        "The answer did not come back, so the pricing rule may have been created. The list has been read again: check it before creating the rule again. The form is kept as you typed it.",
+        "The answer did not come back, so the pricing rule may have been created. The venue's rules are being read again: check the list before creating it again. The form is kept as you typed it.",
         "error",
       );
     });
