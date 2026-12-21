@@ -238,6 +238,27 @@ describe("checkJsonShape: a budget of values, when the caller gives one", () => 
     expect(positionsRead).toBe(1_000);
   });
 
+  it("reads a record's members only as it reaches them, so a budget stops it before the rest are read", () => {
+    let membersRead = 0;
+    const wide: Record<string, unknown> = {};
+    for (let member = 0; member < 10_000; member += 1) {
+      Object.defineProperty(wide, `k${String(member)}`, {
+        enumerable: true,
+        get: () => {
+          membersRead += 1;
+          return member;
+        },
+      });
+    }
+    // The whole, then k0, k1 and k2: the fourth value is past a budget of 3.
+    expect(checkJsonShape(wide, budget(3))).toEqual({ reason: "too-many-values", path: ["k2"], message: "holds more than 3 values" });
+    expect(membersRead).toBe(3);
+    // With no budget, each member is read once.
+    membersRead = 0;
+    expect(checkJsonShape(wide, limits(2))).toBeNull();
+    expect(membersRead).toBe(10_000);
+  });
+
   it("charges a value it meets twice twice, as parsed JSON would hold two copies", () => {
     const shared = [1, 2, 3];
     // The whole, two lists, three members in each: 9.

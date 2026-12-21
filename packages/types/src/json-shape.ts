@@ -17,7 +17,11 @@
 // (shared by two places) is walked again each time, a list with holes is
 // walked over its declared length, and a value that holds itself is walked
 // until the depth limit refuses it. The optional budget of values (maxValues)
-// bounds the whole walk for such a value as well as for a wide one.
+// bounds how many values the walk reads and looks at, for such a value as well
+// as for a wide one. A list is never copied, and a record's members are read
+// one at a time as the walk reaches them; but a record's own keys are listed
+// in full when the walk enters it, so a record of very many keys costs that
+// listing even when the budget stops the walk at its first members.
 // ---------------------------------------------------------------------------
 
 /** What the caller takes. */
@@ -34,7 +38,9 @@ export interface JsonShapeLimits {
    *  whole value is one, and each member of each list or record one more, so
    *  `{"a":[1,2]}` holds 4. A list or record met twice counts twice, and a list
    *  counts every position up to its length, holes included. A whole number of
-   *  at least 1; with none given, any number of values is taken. */
+   *  at least 1; with none given, any number of values is taken. It bounds the
+   *  values read and looked at, not the listing of one record's keys, which
+   *  the walk makes in full when it enters the record. */
   readonly maxValues?: number;
 }
 
@@ -59,15 +65,16 @@ export interface JsonShapeRefusal {
  *  cut to these and ends in "...". */
 export const JSON_SHAPE_PATH_KEY_MAX = 64;
 
-/** One list or record the walk is inside. */
-interface OpenContainer {
-  /** Its members, in their own order. */
-  readonly members: readonly unknown[];
-  /** A record's keys, in the same order; null for a list, whose members are
-   *  named by position. */
-  readonly keys: readonly string[] | null;
-  /** How many of its members the walk has taken up. */
-  taken: number;
+/** One list or record the walk is inside. Its members are read one at a time,
+ *  as the walk reaches them: a list's by position, a record's by its own
+ *  enumerable keys (`keys`, in their own order). `taken` is how many of its
+ *  members the walk has taken up. */
+type OpenContainer =
+  | { readonly list: readonly unknown[]; readonly record: null; readonly keys: null; taken: number }
+  | { readonly list: null; readonly record: Readonly<Record<string, unknown>>; readonly keys: readonly string[]; taken: number };
+
+function sizeOf(container: OpenContainer): number {
+  return container.list === null ? container.keys.length : container.list.length;
 }
 
 function shortKey(key: string): string {
@@ -79,7 +86,7 @@ function shortKey(key: string): string {
 function pathTo(open: readonly OpenContainer[]): (string | number)[] {
   return open.map((container) => {
     const position = container.taken - 1;
-    return container.keys === null ? position : shortKey(container.keys[position] ?? "");
+    return container.list === null ? shortKey(container.keys[position] ?? "") : position;
   });
 }
 
@@ -125,7 +132,7 @@ export function checkJsonShape(value: unknown, limits: JsonShapeLimits): JsonSha
         return { reason: "non-finite-number", path: pathTo(open), message: "a number that is not finite" };
       }
     } else if (Array.isArray(inHand)) {
-      open.push({ members: inHand, keys: null, taken: 0 });
+      open.push({ list: inHand, record: null, keys: null, taken: 0 });
     } else if (inHand !== null && typeof inHand === "object") {
       for (const key of forbiddenKeys) {
         if (Object.hasOwn(inHand, key)) {
@@ -133,17 +140,20 @@ export function checkJsonShape(value: unknown, limits: JsonShapeLimits): JsonSha
           return { reason: "forbidden-key", path: [...pathTo(open), named], message: `forbidden record key: ${named}` };
         }
       }
-      open.push({ members: Object.values(inHand), keys: Object.keys(inHand), taken: 0 });
+      const record = inHand as Readonly<Record<string, unknown>>;
+      open.push({ list: null, record, keys: Object.keys(record), taken: 0 });
     }
     // Step to the next member not yet looked at, leaving each list or record
     // that has none left. With nothing open, every value has been looked at.
     let innermost = open.at(-1);
-    while (innermost !== undefined && innermost.taken >= innermost.members.length) {
+    while (innermost !== undefined && innermost.taken >= sizeOf(innermost)) {
       open.pop();
       innermost = open.at(-1);
     }
     if (innermost === undefined) return null;
-    inHand = innermost.members[innermost.taken];
+    inHand = innermost.list === null
+      ? innermost.record[innermost.keys[innermost.taken] ?? ""]
+      : innermost.list[innermost.taken];
     innermost.taken += 1;
   }
 }
