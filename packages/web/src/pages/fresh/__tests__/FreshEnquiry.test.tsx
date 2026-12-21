@@ -75,16 +75,34 @@ describe("FreshEnquiry — the enquiry it posts", () => {
     expect(mocks.submitGuestEnquiry.mock.calls[0]?.[0]).toMatchObject({ message: draft });
   });
 
-  it("names the room of the plan they were sent, and files the enquiry under it", async () => {
+  it("answers for the room of the plan they were sent, on screen and in the letter, and files the enquiry under it", async () => {
     window.history.replaceState({}, "", "/?room=robert-adam-room#enquire");
     mocks.submitGuestEnquiry.mockResolvedValueOnce({ enquiryId: "enq-room" });
     render(<FreshEnquiry />);
+    // At the form's own 100 for a wedding the plan's room is too small: said
+    // above the letter and in it, and no other room is called theirs.
+    const answer = document.querySelector(".fr-enq-answer");
+    expect(answer?.querySelector(".fr-enq-fit")?.textContent).toBe("For 100 seated for the wedding breakfast, the Robert Adam Room is published for 60, fewer than your number.");
+    expect(answer?.textContent).toContain("The Grand Hall (180) would hold you.");
+    expect(answer?.textContent).not.toMatch(/right scale|would also hold you/u);
     const draft = document.querySelector(".fr-enq-body")?.textContent ?? "";
-    expect(draft).toContain("We were sent a plan of the Robert Adam Room.");
-    expect(draft).not.toContain("looks the right scale for our numbers");
+    expect(draft).toContain("We've been looking at a plan of the Robert Adam Room. We know we're beyond its published capacity and would value your advice.");
+    expect(draft).not.toMatch(/Grand Hall|looks the right scale for our numbers/u);
     send();
     expect(await screen.findByText("Enquiry sent")).toBeTruthy();
     expect(mocks.submitGuestEnquiry.mock.calls[0]?.[0]).toMatchObject({ roomSlug: "robert-adam-room", message: draft });
+  });
+
+  it("says the plan's room holds them when it does, and the others that would as well", () => {
+    window.history.replaceState({}, "", "/?room=robert-adam-room#enquire");
+    render(<FreshEnquiry />);
+    fireEvent.change(screen.getByRole("spinbutton", { name: "Guests" }), { target: { value: "40" } });
+    const answer = document.querySelector(".fr-enq-answer");
+    expect(answer?.querySelector(".fr-enq-fit")?.textContent).toBe("For 40 seated for the wedding breakfast, the Robert Adam Room holds your number — published capacity 60.");
+    expect(answer?.textContent).toContain("The North Gallery (40), The South Gallery (40), The Saloon (60), The Reception Room (60) and The Grand Hall (180) would also hold you.");
+    const draft = document.querySelector(".fr-enq-body")?.textContent ?? "";
+    expect(draft).toContain("We've been looking at a plan of the Robert Adam Room.\n");
+    expect(draft).not.toContain("beyond its published capacity");
   });
 
   it.each([

@@ -1,8 +1,10 @@
 // The screens whose words this change makes true, before and after, at 1366 by 641 with a mouse and at 390 by 844 with a
 // finger: a view-only plan someone was sent, with its "Ask about a date"; the front door's form that button opens; and
-// the planner's Guests lens for a standing reception of 200, with poseur tables and no chairs.
+// the planner's Guests lens for a standing reception of 200, with poseur tables and no chairs. Then the front door's form
+// arriving from a plan of the Robert Adam Room at its own 100 wedding guests, too many for that room, and the Guests lens
+// for a wedding of 600 at rounds, more than the guest-flow simulation's 500.
 import { join } from "node:path";
-import { photograph, PLAN } from "./frames-lib.mjs";
+import { photograph, PLAN, roundsOfTen } from "./frames-lib.mjs";
 
 // The shared library has one name in the lane and another beside this file.
 const { API, DEVICES, FakeApi, Run } = await import("./planner-lib.mjs").catch(() => import("./qol-lib.mjs"));
@@ -105,10 +107,54 @@ await photograph(async (session) => {
       await page.waitForTimeout(1500);
       const body = await letter.innerText();
       const roomLine = body.split("\n").find((line) => /plan of|right scale|beyond a single room/u.test(line)) ?? null;
+      const fitLine = await page.locator(".fr-enq-fit").innerText();
       await letter.evaluate((node) => { node.scrollIntoView({ block: "center" }); });
-      await take(`front-door-${size}-letter`, { address: page.url().replace(/^https?:\/\/[^/]+/u, ""), roomLine });
+      await take(`front-door-${size}-letter`, { address: page.url().replace(/^https?:\/\/[^/]+/u, ""), fitLine, roomLine });
       await page.locator("#enquire").evaluate((node) => { node.scrollIntoView({ block: "start" }); });
       await take(`front-door-${size}-form`, { address: page.url().replace(/^https?:\/\/[^/]+/u, "") });
+    });
+
+    // The front door's form from a plan of the Robert Adam Room, at the form's own 100 wedding guests: the room is too small.
+    await openPublic(session, { name: `front-door-room-${size}`, device, path: "/?room=robert-adam-room#enquire" }, async (page, take) => {
+      const letter = page.locator(".fr-enq-body");
+      await letter.waitFor({ state: "visible", timeout: 60000 });
+      await page.waitForTimeout(1500);
+      const body = await letter.innerText();
+      const facts = {
+        fitLine: await page.locator(".fr-enq-fit").innerText(),
+        alsoLines: await page.locator(".fr-enq-also").allInnerTexts(),
+        roomLine: body.split("\n").find((line) => /plan of|right scale|beyond a single room/u.test(line)) ?? null,
+      };
+      if (session.label === "after" && !facts.fitLine.includes("the Robert Adam Room is published for 60")) throw new Error(`the answer reads ${facts.fitLine}`);
+      await page.locator(".fr-enq-answer").evaluate((node) => { node.scrollIntoView({ block: "start" }); });
+      await take(`front-door-room-${size}-answer`, facts);
+      await letter.evaluate((node) => { node.scrollIntoView({ block: "center" }); });
+      await take(`front-door-room-${size}-letter`, { roomLine: facts.roomLine });
+    });
+
+    // A wedding of 600 at rounds in the Guests lens, as venue staff see it: the count and the question to the venue.
+    await session.open({ name: `guests-600-${size}`, as: "staff", device: device === "desk-1366" ? null : device, viewport: [1366, 641], objects: roundsOfTen(18, PLAN) }, async (shot) => {
+      const { page } = shot;
+      if (device === "desk-1366") {
+        await page.getByTestId("cockpit-rail").getByRole("button", { name: "Guests", exact: true }).click();
+      } else {
+        await page.getByRole("button", { name: "More", exact: true }).click();
+        await page.getByTestId("mobile-more-sheet").getByRole("button", { name: "Guests", exact: true }).click();
+      }
+      const panel = page.getByTestId("guests-lens-panel");
+      await panel.waitFor({ state: "visible", timeout: 30000 });
+      const count = panel.getByTestId("guests-count");
+      await count.click();
+      await page.keyboard.press("Control+A");
+      await page.keyboard.type("600", { delay: 40 });
+      await count.blur();
+      const ask = panel.getByTestId("guests-above-published-ask");
+      const asked = (await ask.count()) > 0 ? decodeURIComponent((await ask.first().getAttribute("href")) ?? "") : null;
+      const facts = { count: await count.inputValue(), planning: asked === null ? null : (/We are planning [\d,]+ guests[^.]*\./u.exec(asked)?.[0] ?? null) };
+      if (session.label === "after" && (facts.count !== "600" || !String(facts.planning).includes("600 guests"))) throw new Error(`the Guests lens reads ${JSON.stringify(facts)}`);
+      await count.evaluate((node) => { node.scrollIntoView({ block: "center" }); });
+      const frame = device === "desk-1366" ? panel : page.getByTestId("lens-sheet");
+      await shot.take(`guests-600-${size}-count`, { panel: frame, facts });
     });
 
     // A standing reception of 200 in the Guests lens, as venue staff see it.

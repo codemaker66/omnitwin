@@ -333,6 +333,9 @@ function SendSheet(): ReactElement {
   const sent = usePlanSent();
   const [asking, setAsking] = useState(false);
   const { preparing, stoppedBy, press } = useSendPress(() => { setAsking(true); });
+  // While the layout is prepared the key is not switched off, only said to be (aria-disabled): a key that is switched off
+  // drops the keyboard, and a refusal, which never opens the form, would leave a person who pressed Enter on it on the
+  // bare page. The hook lets one press through at a time, whatever the key shows.
   // The form takes the keyboard while it is up, and leaves the page with it. Put away, sent or not, it hands the
   // keyboard back to the key that opened it, not to the bare page (only where it fell there: never taken from a
   // control that has it).
@@ -366,7 +369,7 @@ function SendSheet(): ReactElement {
           {/* One region, there from the start: a notice put into the page already holding its words is not reliably read out. */}
           <p className={stoppedBy === null ? "vv-sr-only" : "hud-sheet__say"} role="alert">{stoppedBy}</p>
           <div className="hud-sheet__row">
-            <button ref={keyRef} type="button" className="hud-act" disabled={preparing || previewing} aria-busy={preparing} aria-describedby={previewing ? SEND_WAITS_ID : undefined} onClick={send}>
+            <button ref={keyRef} type="button" className="hud-act" disabled={previewing} aria-disabled={preparing || undefined} aria-busy={preparing} aria-describedby={previewing ? SEND_WAITS_ID : undefined} onClick={send}>
               {preparing ? <ActivityIndicator size={16} /> : null}
               {preparing ? "Preparing the layout" : sent ? "Send it again" : "Continue"}
             </button>

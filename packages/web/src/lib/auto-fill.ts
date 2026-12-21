@@ -2718,13 +2718,15 @@ export function isGangwayFillPlan(plan: AutoFillPlan): plan is GangwayFillPlan {
  * this spacing; the venue publishes 180 for a seated dinner." When keeping
  * the doors clear is what costs the seats, it says how many fit of the
  * guests asked: "Room for 100 of the 120 guests with the doors kept clear".
- * When the hall's chairs are what stops the rows, it says that and nothing of
- * the room, and never how many chairs there are: stock figures are for staff.
- * Null when the request fits.
+ * When the hall's chairs are all that stops the rows (the room has space for
+ * every guest), it says that and nothing of the room, and never how many
+ * chairs there are: stock figures are for staff. When the room falls short as
+ * well, it says what the room takes, as more chairs would not seat everyone;
+ * the basis line beside it says the chairs ran out. Null when the request fits.
  */
 export function roomAtSpacingLine(plan: AutoFillPlan, published: PublishedFigure | null): string | null {
   if (plan.meetsTarget || plan.guests === null) return null;
-  const room = plan.style === "theatre" && plan.chairsRanOut
+  const room = plan.style === "theatre" && plan.chairsRanOut && plan.roomForSeats >= plan.guests
     ? "The hall's own chairs run out before every guest has a seat"
     : plan.doorsKeptClear && plan.roomForSeatsIgnoringDoors > plan.roomForSeats
     ? `Room for ${String(plan.roomForSeats)} of the ${String(plan.guests)} guests ${plan.roomForSeatsIgnoringDoors < plan.guests ? "at this spacing " : ""}with the doors kept clear`

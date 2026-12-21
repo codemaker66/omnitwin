@@ -1,6 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 import type { EventAwaitingAcknowledgement, FloorChange } from "@omnitwin/types";
-import { changesForDay, floorChangesBySlot, movedOffDay, seenWith } from "../use-floor-changes.js";
+import { ApiError, api } from "../../../../api/client.js";
+import { changesForDay, failureWords, floorChangesBySlot, movedOffDay, seenWith, unsentWords } from "../use-floor-changes.js";
 
 // ---------------------------------------------------------------------------
 // Which slot a change belongs to. A wedding across three rooms is one event;
@@ -136,5 +138,50 @@ describe("a function that has left the day", () => {
     // Late into the night is still the day, up to its boundary hour.
     expect(movedOffDay(at("2026-11-13T22:00:00Z", "2026-11-14T02:00:00Z"), day)).toBe(false);
     expect(movedOffDay(change("c8", WEDDING), day)).toBe(false);
+  });
+});
+
+// When a Got it does not go, the board says why in the failure's own words and
+// then asks for another go, once: never a second "Try again" after words that
+// already ask for one, as the client's own words for a failure with none do.
+
+const fetchMock = vi.fn<typeof fetch>();
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  fetchMock.mockReset();
+});
+
+/** What the real client makes of an answer, as the board is handed it. */
+async function clientFailure(answer: Response, method: "GET" | "POST"): Promise<unknown> {
+  vi.stubGlobal("fetch", fetchMock);
+  fetchMock.mockResolvedValueOnce(answer);
+  const schema = z.object({ acknowledged: z.literal(true) });
+  const call = method === "GET" ? api.get("/events/awaiting", schema) : api.post("/events/acknowledge", {}, false, schema);
+  return call.then(() => null, (error: unknown) => error);
+}
+
+function json(body: unknown, status: number): Response {
+  return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+}
+
+describe("a Got it that did not go", () => {
+  it.each([
+    ["a bare 502, as a proxy gives while the API restarts", () => clientFailure(new Response(null, { status: 502 }), "POST"), "Couldn’t send that: That did not work (error 502). Try again in a moment."],
+    ["an answer to a read it cannot read", () => clientFailure(json({ data: { acknowledged: "yes" } }, 200), "GET"), "Couldn’t send that: Something went wrong at our end. Try again in a moment."],
+    ["an answer to the Got it itself it cannot read", () => clientFailure(json({ data: { acknowledged: "yes" } }, 200), "POST"), "Couldn’t send that: It reached us, but the answer could not be read. Reload to see where it stands before you try again."],
+  ])("asks for another go once after %s", async (_case, failure, said) => {
+    const error = await failure();
+    expect(error).toBeInstanceOf(ApiError);
+    expect(unsentWords(failureWords(error))).toBe(said);
+  });
+
+  it("asks for another go after words that do not ask for one", () => {
+    expect(unsentWords(failureWords(new Error("the connection dropped.")))).toBe("Couldn’t send that: the connection dropped. Try again.");
+  });
+
+  it("leaves the server's own ask as it came", () => {
+    expect(unsentWords(failureWords(new ApiError(409, "Someone else changed this at the same moment. Please try again.", "RETRY_ANSWER"))))
+      .toBe("Couldn’t send that: Someone else changed this at the same moment. Please try again.");
   });
 });
