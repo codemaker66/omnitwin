@@ -23,6 +23,8 @@ describe.skipIf(target === undefined)("one event's planning context on disposabl
   let pool: Pool;
   let db: ReturnType<typeof drizzle<typeof schema>>;
   let server: FastifyInstance;
+  /** What the route logs at warning or above, one JSON line each. */
+  const logged: string[] = [];
 
   const roles = ["admin", "manager", "staff", "hallkeeper", "sales", "caterer", "client", "unlinkedClient", "planner",
     "platform", "otherAdmin", "otherStaff"] as const;
@@ -53,7 +55,7 @@ describe.skipIf(target === undefined)("one event's planning context on disposabl
     expect((await pool.query<{ database: string }>("SELECT current_database() AS database")).rows[0]?.database)
       .toBe(new URL(target).pathname.slice(1));
     db = drizzle(pool, { schema });
-    server = Fastify();
+    server = Fastify({ logger: { level: "warn", stream: { write: (line: string) => { logged.push(line); } } } });
     await server.register(eventPlanningContextRoutes, { db, prefix: "/events" });
     await server.ready();
   });
@@ -197,6 +199,7 @@ describe.skipIf(target === undefined)("one event's planning context on disposabl
     const answer = EventPlanningContextResponseSchema.parse(response.json()).data;
     const at = (hour: number) => new Date(f.day + hour * HOUR).toISOString();
     expect(answer.withheld).toEqual([]);
+    expect(answer.unavailable).toEqual([]);
     expect(answer.data.venue).toMatchObject({ id: f.venueIds[0], slug: f.venueIds[0], name: "Context venue 0", timezone: "Europe/London" });
     expect(answer.data.event).toMatchObject({ id: f.eventIds[0], name: "Spring dinner", guestCount: 120,
       startsAt: at(14), endsAt: at(23) });
@@ -249,6 +252,7 @@ describe.skipIf(target === undefined)("one event's planning context on disposabl
     for (const [who, withheld] of expected) {
       const answer = await context(f, who);
       expect(answer.withheld, who).toEqual(withheld);
+      expect(answer.unavailable, who).toEqual([]);
       expect(answer.data.stock === null, who).toBe(withheld.includes("stock"));
       expect(answer.data.stock?.assessments === null, who).toBe(withheld.includes("assessments") && !withheld.includes("stock"));
       const hold = answer.data.slots.find((slot) => slot.kind === "hold");
@@ -289,8 +293,8 @@ describe.skipIf(target === undefined)("one event's planning context on disposabl
     const f = await fixture();
     await db.update(schema.eventPhases).set({ spaceId: f.roomIds[2] }).where(eq(schema.eventPhases.id, f.phaseIds.dinner));
     await db.update(schema.spaces).set({ deletedAt: new Date() }).where(eq(schema.spaces.id, f.roomIds[1]));
-    // Staff: the venue's stock assessment itself refuses a phase recorded in
-    // another venue's room, so this case reads without assessments.
+    // Staff are not shown assessments, so nothing of the venue's stock
+    // assessment is asked for.
     const response = await read(f, "staff");
     expect(response.statusCode, response.body).toBe(200);
     const answer = EventPlanningContextResponseSchema.parse(response.json()).data;
@@ -299,6 +303,35 @@ describe.skipIf(target === undefined)("one event's planning context on disposabl
     expect(answer.data.slots.map((slot) => slot.bookingId)).toEqual([f.bookingIds.ink]);
     expect(response.body).not.toContain(f.roomIds[2]);
     expect(response.body).not.toContain(f.roomIds[1]);
+    expect(answer.withheld).toEqual(["assessments"]);
+    expect(answer.unavailable).toEqual([]);
+  });
+
+  it("still answers the venue's administrator when the stock assessment refuses the venue: assessments unavailable, not withheld", async () => {
+    const f = await fixture();
+    // One phase recorded in another venue's room: the venue's stock
+    // assessment refuses every window that reaches that event.
+    await db.update(schema.eventPhases).set({ spaceId: f.roomIds[2] }).where(eq(schema.eventPhases.id, f.phaseIds.dinner));
+    const before = logged.length;
+    const response = await read(f, "admin");
+    expect(response.statusCode, response.body).toBe(200);
+    const answer = EventPlanningContextResponseSchema.parse(response.json()).data;
+    // The administrator may see assessments, so they are not withheld: they
+    // are named as unavailable, with the assessment's own reason.
+    expect(answer.withheld).toEqual([]);
+    expect(answer.unavailable).toEqual([{ part: "assessments", code: "INVENTORY_SCOPE_INTEGRITY" }]);
+    // Everything else is answered: the booked rooms, the phases in this
+    // venue's rooms, and the holdings.
+    expect(answer.data.slots.map((slot) => slot.bookingId)).toEqual([f.bookingIds.hold, f.bookingIds.ink]);
+    expect(answer.data.phases.map((phase) => phase.id)).toEqual([f.phaseIds.setup, f.phaseIds.clearDown, f.phaseIds.untimed]);
+    expect(answer.data.stock).toEqual({ holdings: [{ assetDefinitionId: f.assetId, revision: 1, ownedQuantity: 10 }], assessments: null });
+    expect(response.body).not.toContain(f.roomIds[2]);
+    // The refusal is logged once, as the failure it is, though the answer is a 200.
+    const refusals = logged.slice(before).map((line) => JSON.parse(line) as { level?: number; code?: string; eventId?: string })
+      .filter((line) => line.code === "INVENTORY_SCOPE_INTEGRITY");
+    expect(refusals).toEqual([expect.objectContaining({ level: 50, eventId: f.eventIds[0] })]);
+    // An event of the same venue that the refusal does not reach is assessed as before.
+    expect((await context(f, "admin", f.eventIds[1])).unavailable).toEqual([]);
   });
 
   it("reads an event with no timed occupation honestly: no rooms, no phases, no windows, no stated headcount", async () => {

@@ -19,7 +19,8 @@ import { InventoryIdSchema, InventoryQuantitySchema } from "./venue-inventory.js
 //
 // Values keep their meaning: null is unknown or not shown, [] is no rows, and
 // 0 is a known zero. `withheld` names what this reader is not shown, so a null
-// stock never has to be guessed at. `digest` is the SHA-256 of the canonical
+// stock never has to be guessed at; `unavailable` names what this reader may
+// see but could not be given this time. `digest` is the SHA-256 of the canonical
 // JSON of `data`: a reader that compares two digests learns whether anything
 // in the answer changed, a removed phase or booking included. Instants are UTC;
 // the venue's IANA time zone turns them into wall times.
@@ -40,6 +41,18 @@ export const EVENT_PLANNING_CONTEXT_NOT_FOUND = "EVENT_CONTEXT_NOT_FOUND";
 export const EVENT_PLANNING_CONTEXT_WITHHELD = ["rank", "stock", "assessments"] as const;
 export const EventPlanningContextWithheldSchema = z.enum(EVENT_PLANNING_CONTEXT_WITHHELD);
 export type EventPlanningContextWithheld = z.infer<typeof EventPlanningContextWithheldSchema>;
+/** Why the stock assessments are missing from an answer whose reader may see
+ *  them: the venue's stock assessment refused to assess, because the venue has
+ *  more source records than it verifies, or because a stored reservation scope
+ *  does not add up. The rest of the answer is unaffected. */
+export const EVENT_PLANNING_CONTEXT_UNAVAILABLE_CODES = ["INVENTORY_SOURCE_LIMIT", "INVENTORY_SCOPE_INTEGRITY"] as const;
+/** A part this reader may see that could not be given this time. Kept apart
+ *  from `withheld`, which means "not shown to this reader". */
+export const EventPlanningContextUnavailableSchema = z.object({
+  part: z.literal("assessments"),
+  code: z.enum(EVENT_PLANNING_CONTEXT_UNAVAILABLE_CODES),
+}).strict();
+export type EventPlanningContextUnavailable = z.infer<typeof EventPlanningContextUnavailableSchema>;
 
 const Instant = z.iso.datetime();
 const Digest = z.string().regex(/^[a-f0-9]{64}$/u);
@@ -153,7 +166,8 @@ export type EventPlanningAssessment = z.infer<typeof EventPlanningAssessmentSche
 
 export const EventPlanningStockSchema = z.object({
   holdings: z.array(EventPlanningHoldingSchema),
-  /** Null when this reader may not see assessments (`withheld` says so). */
+  /** Null when this reader may not see assessments (`withheld` says so), or
+   *  when they could not be made this time (`unavailable` says so). */
   assessments: z.array(EventPlanningAssessmentSchema).nullable(),
 }).strict();
 
@@ -205,6 +219,8 @@ export const EventPlanningContextSchema = z.object({
   serverNow: Instant,
   digest: Digest,
   withheld: z.array(EventPlanningContextWithheldSchema),
+  /** Empty unless something this reader may see could not be given. */
+  unavailable: z.array(EventPlanningContextUnavailableSchema).max(1),
   data: EventPlanningContextDataSchema,
 }).strict().superRefine((answer, context) => {
   const withheld = new Set(answer.withheld);
@@ -216,10 +232,14 @@ export const EventPlanningContextSchema = z.object({
     context.addIssue({ code: "custom", path: ["digest"], message: "The digest must be the data's own" });
   }
   const stock = answer.data.stock;
+  const unassessed = answer.unavailable.length > 0;
   if ((stock === null) !== withheld.has("stock")
     || (withheld.has("stock") && !withheld.has("assessments"))
-    || (stock !== null && (stock.assessments === null) !== withheld.has("assessments"))) {
+    || (stock !== null && (stock.assessments === null) !== (withheld.has("assessments") || unassessed))) {
     context.addIssue({ code: "custom", path: ["withheld"], message: "Withheld stock is null, and only withheld stock is" });
+  }
+  if (unassessed && withheld.has("assessments")) {
+    context.addIssue({ code: "custom", path: ["unavailable"], message: "A part is withheld or unavailable, never both" });
   }
   if (withheld.has("rank") && answer.data.slots.some((slot) => slot.rank !== null || slot.jointFlag !== null)) {
     context.addIssue({ code: "custom", path: ["data", "slots"], message: "A withheld rank is never sent" });

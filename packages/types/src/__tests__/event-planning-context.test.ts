@@ -40,8 +40,10 @@ function data(overrides: Partial<EventPlanningContextData> = {}): EventPlanningC
   });
 }
 
-function answer(body: EventPlanningContextData, withheld: EventPlanningContext["withheld"] = []): unknown {
-  return { envelope: EVENT_PLANNING_CONTEXT_ENVELOPE, serverNow: at(4), digest: eventPlanningContextDigest(body), withheld, data: body };
+function answer(body: EventPlanningContextData, withheld: EventPlanningContext["withheld"] = [],
+  unavailable: readonly unknown[] = []): unknown {
+  return { envelope: EVENT_PLANNING_CONTEXT_ENVELOPE, serverNow: at(4), digest: eventPlanningContextDigest(body), withheld,
+    unavailable, data: body };
 }
 
 describe("the event planning context", () => {
@@ -89,6 +91,28 @@ describe("the event planning context", () => {
     expect(EventPlanningContextSchema.parse(answer(staffView, ["assessments"])).data.stock).toEqual({ holdings: [], assessments: null });
     expect(() => EventPlanningContextSchema.parse(answer(staffView, []))).toThrow();
     expect(() => EventPlanningContextSchema.parse(answer(data(), ["assessments", "rank"]))).toThrow();
+  });
+
+  it("names assessments that could not be made as unavailable, with the reason, and never as withheld", () => {
+    const unassessed = data({ stock: { holdings: [], assessments: null } });
+    const reason = { part: "assessments", code: "INVENTORY_SCOPE_INTEGRITY" };
+    expect(EventPlanningContextSchema.parse(answer(unassessed, [], [reason])).unavailable).toEqual([reason]);
+    expect(EventPlanningContextSchema.parse(answer(unassessed, [], [{ ...reason, code: "INVENTORY_SOURCE_LIMIT" }])).data.stock)
+      .toEqual({ holdings: [], assessments: null });
+    // Missing assessments are accounted for by exactly one of the two lists.
+    expect(() => EventPlanningContextSchema.parse(answer(unassessed, [], []))).toThrow();
+    expect(() => EventPlanningContextSchema.parse(answer(unassessed, ["assessments"], [reason]))).toThrow();
+    // Assessments that were made are not unavailable, and withheld stock is not either.
+    expect(() => EventPlanningContextSchema.parse(answer(data(), [], [reason]))).toThrow();
+    expect(() => EventPlanningContextSchema.parse(answer(data({ stock: null }), ["stock", "assessments"], [reason]))).toThrow();
+    // Only assessments can be unavailable, once, and only for the assessment's own two refusals.
+    expect(() => EventPlanningContextSchema.parse(answer(unassessed, [], [{ ...reason, code: "NOT_FOUND" }]))).toThrow();
+    expect(() => EventPlanningContextSchema.parse(answer(unassessed, [], [{ ...reason, part: "stock" }]))).toThrow();
+    expect(() => EventPlanningContextSchema.parse(answer(unassessed, [], [reason, reason]))).toThrow();
+    expect(() => EventPlanningContextSchema.parse(answer(unassessed, [], [{ ...reason, message: "internal" }]))).toThrow();
+    // An answer that does not say is not an answer.
+    const { unavailable: _unavailable, ...silent } = answer(data()) as Record<string, unknown>;
+    expect(() => EventPlanningContextSchema.parse(silent)).toThrow();
   });
 
   it("keeps an unstated headcount null and refuses a zero working count", () => {

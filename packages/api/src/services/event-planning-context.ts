@@ -1,12 +1,14 @@
 import { and, asc, eq, inArray, isNotNull, isNull, or } from "drizzle-orm";
 import {
   EVENT_PLANNING_CONTEXT_ENVELOPE,
+  EVENT_PLANNING_CONTEXT_UNAVAILABLE_CODES,
   EventPlanningContextDataSchema,
   EventPlanningContextSchema,
   canAdjustVenueInventory,
   eventPlanningContextDigest,
   type EventPlanningAssessment,
   type EventPlanningContext,
+  type EventPlanningContextUnavailable,
   type EventPlanningContextWithheld,
   type InventoryAssessment,
   type InventoryWindow,
@@ -15,7 +17,7 @@ import type { Database } from "../db/client.js";
 import { bookings, eventPhases, events, spaces, venueInventoryStock, venues } from "../db/schema.js";
 import { canReadInventory } from "../utils/query.js";
 import { readEventScheduleGrant } from "./client-event-schedule.js";
-import { loadInventorySources } from "./inventory-reservation-source.js";
+import { InventoryDecisionError, loadInventorySources } from "./inventory-reservation-source.js";
 import { buildInventoryAssessment, commitmentsFor } from "./inventory-reservations.js";
 
 type Reader = Parameters<typeof loadInventorySources>[0];
@@ -113,12 +115,19 @@ async function readStockAssessments(tx: Reader, venueId: string, eventId: string
  * (canManageVenue) sees a hold's rank and joint flag, the client's side does
  * not; stock holdings follow canReadInventory; stock assessments follow
  * canAdjustVenueInventory (the venue's administrators and managers).
+ *
+ * When the venue's stock assessment refuses to assess (more source records
+ * than it verifies, or a stored reservation scope that does not add up), the
+ * answer still goes out with everything else: its assessments are null and
+ * `unavailable` names them with the refusal's code. `onAssessmentUnavailable`
+ * is told, so the caller can log what a 200 would otherwise hide.
  */
 export async function loadEventPlanningContext(
   db: Database,
   userId: string,
   eventId: string,
   configurationId?: string,
+  onAssessmentUnavailable?: (error: InventoryDecisionError) => void,
 ): Promise<EventPlanningContext | null> {
   return db.transaction(async (tx) => {
     const grant = await readEventScheduleGrant(tx, userId, eventId, configurationId);
@@ -175,15 +184,33 @@ export async function loadEventPlanningContext(
         : [{ start: phase.startsAt.getTime(), end: phase.startsAt.getTime() + phase.durationMinutes * 60_000 }]),
     ].filter((span) => span.start < span.end);
 
-    const stock = readsStock ? {
-      holdings: await tx.select({
-        assetDefinitionId: venueInventoryStock.assetDefinitionId,
-        revision: venueInventoryStock.revision,
-        ownedQuantity: venueInventoryStock.ownedQuantity,
-      }).from(venueInventoryStock).where(eq(venueInventoryStock.venueId, venueId))
-        .orderBy(asc(venueInventoryStock.assetDefinitionId)),
-      assessments: assesses ? await readStockAssessments(tx, venueId, id, spans, now) : null,
-    } : null;
+    const holdings = readsStock ? await tx.select({
+      assetDefinitionId: venueInventoryStock.assetDefinitionId,
+      revision: venueInventoryStock.revision,
+      ownedQuantity: venueInventoryStock.ownedQuantity,
+    }).from(venueInventoryStock).where(eq(venueInventoryStock.venueId, venueId))
+      .orderBy(asc(venueInventoryStock.assetDefinitionId)) : null;
+
+    let assessments: EventPlanningAssessment[] | null = null;
+    const unavailable: EventPlanningContextUnavailable[] = [];
+    if (assesses) {
+      try {
+        assessments = await readStockAssessments(tx, venueId, id, spans, now);
+      } catch (error) {
+        // The assessment's own two refusals take only the assessments from
+        // the answer: both are raised by its checks between queries, so the
+        // snapshot is intact and everything read above stands. Anything else
+        // is passed on, a missing venue included (the grant found the venue
+        // in this same snapshot, so that one cannot happen here).
+        if (!(error instanceof InventoryDecisionError)) throw error;
+        const refused = error.code;
+        const code = EVENT_PLANNING_CONTEXT_UNAVAILABLE_CODES.find((known) => known === refused);
+        if (code === undefined) throw error;
+        onAssessmentUnavailable?.(error);
+        unavailable.push({ part: "assessments", code });
+      }
+    }
+    const stock = holdings === null ? null : { holdings, assessments };
 
     const data = EventPlanningContextDataSchema.parse({
       venue: { ...record.venue, updatedAt: record.venue.updatedAt.toISOString() },
@@ -219,6 +246,7 @@ export async function loadEventPlanningContext(
       serverNow: now.toISOString(),
       digest: eventPlanningContextDigest(data),
       withheld,
+      unavailable,
       data,
     });
   }, { isolationLevel: "repeatable read", accessMode: "read only" });
