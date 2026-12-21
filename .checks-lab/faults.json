@@ -1,0 +1,107 @@
+{
+ "desk-send-disabled-while-it-works": {
+  "file": "packages/web/src/components/editor/SaveSendPanel.tsx",
+  "from": "onClick={handleSend} disabled={timelinePreviewActive} aria-disabled={flushing || undefined} aria-busy={flushing}",
+  "to": "onClick={handleSend} disabled={flushing || timelinePreviewActive} aria-busy={flushing}"
+ },
+ "desk-send-not-said-to-be-disabled": {
+  "file": "packages/web/src/components/editor/SaveSendPanel.tsx",
+  "from": "disabled={timelinePreviewActive} aria-disabled={flushing || undefined} aria-busy={flushing}",
+  "to": "disabled={timelinePreviewActive} aria-busy={flushing}"
+ },
+ "desk-send-disabled-always-said": {
+  "file": "packages/web/src/components/editor/SaveSendPanel.tsx",
+  "from": "aria-disabled={flushing || undefined}",
+  "to": "aria-disabled"
+ },
+ "desk-send-enabled-in-a-preview": {
+  "file": "packages/web/src/components/editor/SaveSendPanel.tsx",
+  "from": "onClick={handleSend} disabled={timelinePreviewActive} aria-disabled",
+  "to": "onClick={handleSend} aria-disabled"
+ },
+ "desk-press-goes-through-in-a-preview": {
+  "file": "packages/web/src/components/editor/SaveSendPanel.tsx",
+  "from": "    if (!timelinePreviewActive) press(configId);",
+  "to": "    press(configId);"
+ },
+ "phone-send-disabled-while-it-works": {
+  "file": "packages/web/src/components/editor/MobilePlannerTopBar.tsx",
+  "from": "            disabled={timelinePreviewActive}\n            aria-disabled={sending || undefined}",
+  "to": "            disabled={sending || timelinePreviewActive}"
+ },
+ "phone-send-not-said-to-be-disabled": {
+  "file": "packages/web/src/components/editor/MobilePlannerTopBar.tsx",
+  "from": "            aria-disabled={sending || undefined}\n",
+  "to": ""
+ },
+ "phone-send-disabled-always-said": {
+  "file": "packages/web/src/components/editor/MobilePlannerTopBar.tsx",
+  "from": "aria-disabled={sending || undefined}",
+  "to": "aria-disabled"
+ },
+ "phone-send-enabled-in-a-preview": {
+  "file": "packages/web/src/components/editor/MobilePlannerTopBar.tsx",
+  "from": "            disabled={timelinePreviewActive}\n            aria-disabled",
+  "to": "            aria-disabled"
+ },
+ "press-spring-answers-a-busy-button": {
+  "file": "packages/web/src/App.css",
+  "from": ".venviewer-planner-shell button:not(:disabled):not([aria-disabled=\"true\"]):active,",
+  "to": ".venviewer-planner-shell button:not(:disabled):active,"
+ },
+ "press-spring-ease-answers-a-busy-button": {
+  "file": "packages/web/src/App.css",
+  "from": ".venviewer-planner-shell button:not(:disabled):not([aria-disabled=\"true\"]),",
+  "to": ".venviewer-planner-shell button:not(:disabled),"
+ },
+ "press-slips-through-before-the-page-draws-the-answer": {
+  "file": "packages/web/src/components/editor/use-send-press.ts",
+  "from": "if (going.current || preparing) return;",
+  "to": "if (going.current) return;"
+ },
+ "desk-working-not-said-beside-the-button": {
+  "file": "packages/web/src/components/editor/SaveSendPanel.tsx",
+  "from": "{flushing ? \"Preparing layout\" : \"\"}</span>",
+  "to": "{\"\"}</span>"
+ },
+ "phone-working-not-said-beside-the-button": {
+  "file": "packages/web/src/components/editor/MobilePlannerTopBar.tsx",
+  "from": "{sending ? \"Preparing layout\" : \"\"}</span>",
+  "to": "{\"\"}</span>"
+ },
+ "phone-send-not-said-to-be-busy": {
+  "file": "packages/web/src/components/editor/MobilePlannerTopBar.tsx",
+  "from": "            aria-busy={sending}\n",
+  "to": ""
+ },
+ "hud-send-disabled-while-it-works": {
+  "file": "packages/web/src/components/planner-hud/HudSheets.tsx",
+  "from": "disabled={previewing} aria-disabled={preparing || undefined} aria-busy={preparing}",
+  "to": "disabled={preparing || previewing} aria-busy={preparing}"
+ },
+ "hud-send-not-said-to-be-disabled": {
+  "file": "packages/web/src/components/planner-hud/HudSheets.tsx",
+  "from": "aria-disabled={preparing || undefined} aria-busy={preparing}",
+  "to": "aria-busy={preparing}"
+ },
+ "hud-send-enabled-in-a-preview": {
+  "file": "packages/web/src/components/planner-hud/HudSheets.tsx",
+  "from": "disabled={previewing} aria-disabled",
+  "to": "aria-disabled"
+ },
+ "hud-busy-key-faded": {
+  "file": "packages/web/src/components/planner-hud/hud.css",
+  "from": ".hud-root .hud-act[aria-busy=\"true\"] {",
+  "to": ".hud-root .hud-act[aria-busy=\"true\"]:disabled {"
+ },
+ "hud-press-spring-answers-a-busy-key": {
+  "file": "packages/web/src/components/planner-hud/hud.css",
+  "from": ".hud-act:active:not([aria-disabled=\"true\"]),",
+  "to": ".hud-act:active,"
+ },
+ "phone-press-goes-through-in-a-preview": {
+  "file": "packages/web/src/components/editor/MobilePlannerTopBar.tsx",
+  "from": "    if (configId !== null && !timelinePreviewActive) press(configId);",
+  "to": "    if (configId !== null) press(configId);"
+ }
+}

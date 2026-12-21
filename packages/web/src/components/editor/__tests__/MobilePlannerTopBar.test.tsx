@@ -123,15 +123,26 @@ describe("MobilePlannerTopBar activity", () => {
     mocks.prepare.mockReturnValueOnce(pending);
     render(<MobilePlannerTopBar mode="3d" onModeChange={vi.fn()} />);
     const send = screen.getByRole("button", { name: "Send to Events Team" });
+    act(() => { send.focus(); });
     fireEvent.click(send);
     expect(send.querySelector("[data-activity-indicator]")).not.toBeNull();
-    expect(send).toHaveProperty("disabled", true);
+    // Said to be disabled, not disabled: a disabled button that has the keyboard drops it. One press goes through.
+    expect(send.getAttribute("aria-disabled")).toBe("true");
+    expect(send.getAttribute("aria-busy")).toBe("true");
+    expect(send).toHaveProperty("disabled", false);
+    expect(document.activeElement).toBe(send);
+    // The button keeps its name; what it is doing is said beside it.
+    expect(screen.getByTestId("send-working").textContent).toBe("Preparing layout");
+    fireEvent.click(send);
     await act(async () => {
       if (outcome === "error") rejectRequest?.(new Error("Preparation failed"));
       else resolveRequest?.(outcome === "ready");
       await pending.catch(() => undefined);
     });
     expect(send.querySelector("[data-activity-indicator]")).toBeNull();
+    expect(send.getAttribute("aria-disabled")).toBeNull();
+    expect(send.getAttribute("aria-busy")).toBe("false");
+    expect(screen.getByTestId("send-working").textContent).toBe("");
     expect(send).toHaveProperty("disabled", false);
     expect(mocks.prepare).toHaveBeenCalledTimes(1);
     if (outcome === "ready") expect(screen.getByTestId("enquiry-ready")).toBeTruthy();

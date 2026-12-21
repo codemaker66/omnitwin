@@ -1,0 +1,117 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "red",
+     "tests": "own.txt",
+     "workers": 4,
+     "old": {
+      "commit": "22b7a66d66c85e9aab52530b6f53b4008426a0de",
+      "paths": [
+       "packages/web/src/App.css",
+       "packages/web/src/components/editor/MobilePlannerTopBar.tsx",
+       "packages/web/src/components/editor/SaveSendPanel.tsx",
+       "packages/web/src/components/editor/use-send-press.ts",
+       "packages/web/src/components/planner-hud/HudSheets.tsx",
+       "packages/web/src/components/planner-hud/hud.css"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "near",
+     "tests": "near.txt",
+     "workers": 4
+    },
+    {
+     "name": "eslint",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/components/editor/MobilePlannerTopBar.tsx src/components/editor/SaveSendPanel.tsx src/components/editor/__tests__/MobilePlannerTopBar.test.tsx src/components/editor/__tests__/SaveSendPanel.test.tsx src/components/editor/use-send-press.ts src/components/planner-hud/HudSheets.tsx src/components/planner-hud/__tests__/send-sheet.test.tsx"
+    },
+    {
+     "name": "web-typecheck",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/web typecheck"
+    }
+   ],
+   "faults": {
+    "against": "own.txt",
+    "workers": 4,
+    "names": [
+     "desk-send-disabled-while-it-works",
+     "desk-send-not-said-to-be-disabled",
+     "desk-send-disabled-always-said",
+     "desk-send-enabled-in-a-preview",
+     "desk-press-goes-through-in-a-preview",
+     "phone-send-disabled-while-it-works",
+     "phone-send-not-said-to-be-disabled",
+     "phone-send-disabled-always-said",
+     "phone-send-enabled-in-a-preview"
+    ]
+   }
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "wide",
+     "tests": "wide.txt",
+     "workers": 4
+    }
+   ],
+   "faults": {
+    "against": "own.txt",
+    "workers": 4,
+    "names": [
+     "press-spring-answers-a-busy-button",
+     "press-spring-ease-answers-a-busy-button",
+     "press-slips-through-before-the-page-draws-the-answer",
+     "desk-working-not-said-beside-the-button",
+     "phone-working-not-said-beside-the-button",
+     "phone-send-not-said-to-be-busy",
+     "hud-send-disabled-while-it-works",
+     "hud-send-not-said-to-be-disabled",
+     "hud-send-enabled-in-a-preview",
+     "hud-busy-key-faded",
+     "hud-press-spring-answers-a-busy-key",
+     "phone-press-goes-through-in-a-preview"
+    ]
+   }
+  },
+  "3": {
+   "steps": [
+    {
+     "name": "repeat",
+     "tests": "own.txt",
+     "workers": 4,
+     "times": 10,
+     "busy": 4
+    }
+   ]
+  },
+  "4": {
+   "steps": [
+    {
+     "name": "browser",
+     "run": "bash .checks-lab/install-browser.sh"
+    },
+    {
+     "name": "build-after",
+     "run": "bash .checks-lab/build.sh HEAD \"$RUNNER_TEMP/builds/after\""
+    },
+    {
+     "name": "journeys-after",
+     "run": "s=0; { QOL_SOFTWARE=1 node .checks-lab/keys.mjs --build \"$RUNNER_TEMP/builds/after\" --device lap-1366 --label after-lap-1366 --out \"$LAB_OUT/keys\"; } || s=1; { QOL_SOFTWARE=1 node .checks-lab/keys.mjs --build \"$RUNNER_TEMP/builds/after\" --device phone --label after-phone --out \"$LAB_OUT/keys\"; } || s=1; { QOL_SOFTWARE=1 node .checks-lab/keys.mjs --build \"$RUNNER_TEMP/builds/after\" --device phone-320 --label after-phone-320 --out \"$LAB_OUT/keys\"; } || s=1; exit $s"
+    },
+    {
+     "name": "build-before",
+     "run": "bash .checks-lab/build.sh 22b7a66d66c85e9aab52530b6f53b4008426a0de \"$RUNNER_TEMP/builds/before\""
+    },
+    {
+     "name": "journeys-before",
+     "run": "s=0; { QOL_SOFTWARE=1 node .checks-lab/keys.mjs --build \"$RUNNER_TEMP/builds/before\" --device lap-1366 --label before-lap-1366 --out \"$LAB_OUT/keys\"; } || s=1; { QOL_SOFTWARE=1 node .checks-lab/keys.mjs --build \"$RUNNER_TEMP/builds/before\" --device phone --label before-phone --out \"$LAB_OUT/keys\"; } || s=1; { QOL_SOFTWARE=1 node .checks-lab/keys.mjs --build \"$RUNNER_TEMP/builds/before\" --device phone-320 --label before-phone-320 --out \"$LAB_OUT/keys\"; } || s=1; exit $s"
+    }
+   ]
+  }
+ }
+}

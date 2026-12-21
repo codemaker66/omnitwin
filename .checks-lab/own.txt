@@ -1,0 +1,3 @@
+src/components/editor/__tests__/SaveSendPanel.test.tsx
+src/components/editor/__tests__/MobilePlannerTopBar.test.tsx
+src/components/planner-hud/__tests__/send-sheet.test.tsx
