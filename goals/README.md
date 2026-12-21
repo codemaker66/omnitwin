@@ -44,7 +44,7 @@ Take goals in the order below unless a goal says it runs in parallel. Never take
 
 | # | Goal | Why here |
 |---|---|---|
-| 00 | Protect Monday | Keep Elaine's demo working while verified improvements ship through the coordinated release path. |
+| 00 | Protect Monday | Keep the venue admin's demo working while verified improvements ship through the coordinated release path. |
 | 01 | The Sublime | Blake's non-negotiable. It is the brief every rebuilt surface is judged by, so it comes before any rebuild. It needs no production change and can run this weekend. |
 | 02 | The room, spectacular and fast | Offline and measurable now; runs alongside 00 and 01 (the ladder W1–W8). |
 | 03 | The planner | The heart of the product and the first surface rebuilt under 01. |

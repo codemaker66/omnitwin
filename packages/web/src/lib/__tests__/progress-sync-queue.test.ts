@@ -1,8 +1,11 @@
-import { afterEach, describe, it, expect } from "vitest";
+import { afterEach, describe, it, expect, vi } from "vitest";
 import {
   ackProgress,
+  ADDRESSED_TICKS_FROM,
+  adoptEarlierTicks,
   enqueueProgress,
   inRowOrder,
+  isEarlierScopeTick,
   isReplayStatusTerminal,
   isSameQueuedTick,
   listPendingProgress,
@@ -47,6 +50,118 @@ describe("queued ticks keep their event", () => {
     expect((await listPendingProgress()).map((queued) => queued.eventId)).toEqual([EVENT]);
     await ackProgress(CONFIG, ROW, EVENT);
     expect(await listPendingProgress()).toEqual([]);
+  });
+});
+
+// A tick queued by a sheet from before every request asked by the sheet's own
+// address was queued under the scope that sheet had learned from the server,
+// which is not its address whenever the layout's events decided otherwise (a
+// sheet opened with no event on a layout serving one). The sheet at the address
+// takes such a tick as its own when the server answers for the address with that
+// very scope: it moves to the sheet's address, keeping its wish and its time. A
+// tick queued after sheets asked by their address is under the address of the
+// sheet that made it, and is nobody else's.
+describe("earlier ticks taken as a sheet's own", () => {
+  const CONFIG = "cfg-earlier-ticks";
+  const OTHER_CONFIG = "cfg-another-layout";
+  const ROW = "furniture|Centre|Round table|0";
+  const OTHER_ROW = "furniture|Centre|Lectern|0";
+  const EVENT_A = "00000000-0000-4000-8000-0000000000e1";
+  const EVENT_B = "00000000-0000-4000-8000-0000000000e2";
+  // Before the change after which sheets queued their ticks under their own address.
+  const AT = "2026-12-01T10:00:00.000Z";
+  const LATER = "2026-12-01T10:05:00.000Z";
+
+  afterEach(async () => {
+    vi.useRealTimers();
+    for (const queued of await listPendingProgress()) await ackProgress(queued.configId, queued.rowKey, queued.eventId ?? null);
+  });
+
+  /** A tick queued at a given time, as an earlier sheet queued it. */
+  async function queueAt(at: string, configId: string, rowKey: string, checked: boolean, eventId: string | null): Promise<void> {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(new Date(at));
+      await enqueueProgress(configId, rowKey, checked, eventId);
+    } finally {
+      vi.useRealTimers();
+    }
+  }
+
+  function tick(configId: string, eventId: string | null | undefined, queuedAt: string = AT): QueuedProgressOp {
+    return eventId === undefined
+      ? { configId, rowKey: ROW, desiredChecked: true, queuedAt }
+      : { configId, eventId, rowKey: ROW, desiredChecked: true, queuedAt };
+  }
+
+  function whereKept(queued: readonly QueuedProgressOp[]): string[] {
+    return queued.map((op) => `${op.configId}|${op.rowKey}|${String(op.eventId ?? "none")}|${String(op.desiredChecked)}`).sort();
+  }
+
+  it("is a tick of the layout recorded under the scope the server answers for the sheet's address, and not under the address itself", () => {
+    // Opened with no event, the server kept the sheet's ticks with the one event going ahead.
+    expect(isEarlierScopeTick(tick(CONFIG, EVENT_A), CONFIG, null, EVENT_A)).toBe(true);
+    // Opened for an event not going ahead, the server answers with none.
+    expect(isEarlierScopeTick(tick(CONFIG, null), CONFIG, EVENT_A, null)).toBe(true);
+    // Under the sheet's own address already.
+    expect(isEarlierScopeTick(tick(CONFIG, null), CONFIG, null, EVENT_A)).toBe(false);
+    expect(isEarlierScopeTick(tick(CONFIG, EVENT_A), CONFIG, EVENT_A, null)).toBe(false);
+    // Under another scope than the server answers with now: another sheet's tick.
+    expect(isEarlierScopeTick(tick(CONFIG, EVENT_B), CONFIG, null, EVENT_A)).toBe(false);
+    // Under no event recorded at all: the open sheet's already.
+    expect(isEarlierScopeTick(tick(CONFIG, undefined), CONFIG, null, EVENT_A)).toBe(false);
+    // Another layout's.
+    expect(isEarlierScopeTick(tick(OTHER_CONFIG, EVENT_A), CONFIG, null, EVENT_A)).toBe(false);
+  });
+
+  it("is only a tick queued before sheets asked by their own address", () => {
+    expect(isEarlierScopeTick(tick(CONFIG, EVENT_A, ADDRESSED_TICKS_FROM), CONFIG, null, EVENT_A)).toBe(false);
+    expect(isEarlierScopeTick(tick(CONFIG, EVENT_A, "2026-12-21T10:18:32.999Z"), CONFIG, null, EVENT_A)).toBe(true);
+    expect(isEarlierScopeTick(tick(CONFIG, EVENT_A, "2026-12-21T10:18:33.001Z"), CONFIG, null, EVENT_A)).toBe(false);
+  });
+
+  it("moves such a tick to the sheet's address with its wish and its time, and leaves every other tick where it is", async () => {
+    await queueAt(AT, CONFIG, ROW, true, EVENT_A);
+    await queueAt(AT, CONFIG, OTHER_ROW, false, EVENT_B);
+    await queueAt(AT, OTHER_CONFIG, ROW, true, EVENT_A);
+    const queued = await listPendingProgress();
+
+    const taken = await adoptEarlierTicks(queued, CONFIG, null, EVENT_A);
+
+    expect(taken).toContainEqual({ configId: CONFIG, eventId: null, rowKey: ROW, desiredChecked: true, queuedAt: AT });
+    expect(taken).toHaveLength(3);
+    expect(await listPendingProgress()).toContainEqual({ configId: CONFIG, eventId: null, rowKey: ROW, desiredChecked: true, queuedAt: AT });
+    expect(whereKept(await listPendingProgress())).toEqual([
+      `${OTHER_CONFIG}|${ROW}|${EVENT_A}|true`,
+      `${CONFIG}|${OTHER_ROW}|${EVENT_B}|false`,
+      `${CONFIG}|${ROW}|none|true`,
+    ].sort());
+  });
+
+  it("answers with the queue it was given when no tick is an earlier one", async () => {
+    await queueAt(AT, CONFIG, ROW, true, null);
+    await enqueueProgress(CONFIG, OTHER_ROW, true, EVENT_A);
+    const queued = await listPendingProgress();
+
+    expect(await adoptEarlierTicks(queued, CONFIG, null, EVENT_A)).toBe(queued);
+    expect(whereKept(await listPendingProgress())).toEqual([`${CONFIG}|${OTHER_ROW}|${EVENT_A}|true`, `${CONFIG}|${ROW}|none|true`].sort());
+  });
+
+  it("keeps the newer of an earlier tick and the sheet's own tick for one row, whichever is newer", async () => {
+    // The sheet's own tick is the newer: the earlier one is dropped.
+    await queueAt(AT, CONFIG, ROW, true, EVENT_A);
+    await queueAt(LATER, CONFIG, ROW, false, null);
+    const ownNewer = await adoptEarlierTicks(await listPendingProgress(), CONFIG, null, EVENT_A);
+    expect(whereKept(ownNewer)).toEqual([`${CONFIG}|${ROW}|none|false`]);
+    expect(whereKept(await listPendingProgress())).toEqual([`${CONFIG}|${ROW}|none|false`]);
+
+    // The earlier tick is the newer: it takes the sheet's address, over the sheet's own.
+    await ackProgress(CONFIG, ROW, null);
+    await queueAt(AT, CONFIG, ROW, false, null);
+    await queueAt(LATER, CONFIG, ROW, true, EVENT_A);
+    const earlierNewer = await adoptEarlierTicks(await listPendingProgress(), CONFIG, null, EVENT_A);
+    expect(whereKept(earlierNewer)).toEqual([`${CONFIG}|${ROW}|none|true`]);
+    expect(whereKept(await listPendingProgress())).toEqual([`${CONFIG}|${ROW}|none|true`]);
   });
 });
 

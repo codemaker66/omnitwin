@@ -152,7 +152,7 @@ function confirmedAnswer(startMs: number, endMs: number): { readonly booking: Re
 function seedUser(role: string, platformRole: "none" | "admin" = "none"): void {
   useAuthStore.getState().setUser({
     id: "00000000-0000-4000-8000-0000000000ff",
-    email: "user@tradeshall.co.uk",
+    email: "user@example.test",
     role,
     platformRole,
     venueId: VENUE,
