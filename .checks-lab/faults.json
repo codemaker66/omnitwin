@@ -86,7 +86,7 @@
  },
  "gangway-words-back": {
   "file": "packages/web/src/components/editor/SubmitForReviewPanel.tsx",
-  "from": "const AISLE_CHECK_NOT_SAVED = \"Saving the aisle check failed. Try again before sending.\";",
+  "from": "const AISLE_CHECK_NOT_SAVED = \"The aisle check was not saved. Try again before sending.\";",
   "to": "const AISLE_CHECK_NOT_SAVED = \"Saving the gangway review failed. Retry before submitting the layout.\";"
  },
  "aisle-check-failure-said-twice": {
