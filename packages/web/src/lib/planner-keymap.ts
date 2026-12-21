@@ -498,6 +498,16 @@ function afterEdit(deps: Pick<SceneKeyDeps, "invalidate">, done: boolean): false
   return undefined;
 }
 
+/**
+ * A key that edits the selection runs through here. A carry in the hand is closed first: the key's edit is a new undo
+ * step, which would leave the carry's gesture stale, and a stale carry is closed by the next move of the pointer without
+ * the set-back that a piece stored outside the room is owed (SelectionSystem setBackIfOutside).
+ */
+function closingTheCarryFirst<Result>(deps: Pick<SceneKeyDeps, "cancelGesture">, edit: () => Result): Result {
+  deps.cancelGesture();
+  return edit();
+}
+
 /** Keys that edit the selection (spec 11). */
 export function selectionKeyBindings(deps: SceneKeyDeps): KeyBinding[] {
   const priority = KEY_PRIORITY.selection;
@@ -507,8 +517,7 @@ export function selectionKeyBindings(deps: SceneKeyDeps): KeyBinding[] {
       run: (event) => {
         const delta = turnForKey(event);
         if (delta === null) return false;
-        deps.cancelGesture();
-        return afterEdit(deps, turnSelection(delta));
+        return closingTheCarryFirst(deps, () => afterEdit(deps, turnSelection(delta)));
       },
     },
     {
@@ -516,36 +525,32 @@ export function selectionKeyBindings(deps: SceneKeyDeps): KeyBinding[] {
       run: (event) => {
         const direction = arrowFloorDirection(event.code, deps.screenUp());
         if (direction === null) return false;
-        deps.cancelGesture();
-        return afterEdit(deps, nudgeSelection(direction, nudgeMetres(event)));
+        return closingTheCarryFirst(deps, () => afterEdit(deps, nudgeSelection(direction, nudgeMetres(event))));
       },
     },
     {
       keys: [{ code: "Delete" }, { code: "Backspace" }], priority, when: hasSelection, mutates: true,
-      run: () => { deps.cancelGesture(); return afterEdit(deps, removeSelection()); },
+      run: () => closingTheCarryFirst(deps, () => afterEdit(deps, removeSelection())),
     },
     {
-      // A seat key closes a carry in the hand first, as every key that edits the selection does: its edit is a new undo
-      // step, which would leave the carry's gesture stale, and a stale carry is closed by the next pointer move without
-      // the set-back that a piece stored outside the room is owed (SelectionSystem setBackIfOutside).
       keys: [{ key: "+" }, { key: "=" }, { code: "NumpadAdd" }], priority, when: hasSelection, mutates: true, repeat: true,
-      run: () => { deps.cancelGesture(); return afterEdit(deps, changeSeatsAtSelectedTables(1)); },
+      run: () => closingTheCarryFirst(deps, () => afterEdit(deps, changeSeatsAtSelectedTables(1))),
     },
     {
       keys: [{ key: "-" }, { code: "NumpadSubtract" }], priority, when: hasSelection, mutates: true, repeat: true,
-      run: () => { deps.cancelGesture(); return afterEdit(deps, changeSeatsAtSelectedTables(-1)); },
+      run: () => closingTheCarryFirst(deps, () => afterEdit(deps, changeSeatsAtSelectedTables(-1))),
     },
     {
       keys: letter("c"), priority, when: hasSelection, mutates: true,
-      run: () => { deps.cancelGesture(); return afterEdit(deps, toggleClothOnSelection()); },
+      run: () => closingTheCarryFirst(deps, () => afterEdit(deps, toggleClothOnSelection())),
     },
     {
       keys: letter("g", { mod: true }), priority, when: hasSelection, mutates: true,
-      run: () => { deps.cancelGesture(); return afterEdit(deps, groupSelection()); },
+      run: () => closingTheCarryFirst(deps, () => afterEdit(deps, groupSelection())),
     },
     {
       keys: shiftedLetter("g", { mod: true }), priority, when: hasSelection, mutates: true,
-      run: () => { deps.cancelGesture(); return afterEdit(deps, ungroupSelection()); },
+      run: () => closingTheCarryFirst(deps, () => afterEdit(deps, ungroupSelection())),
     },
     {
       keys: letter("g"), priority: KEY_PRIORITY.planner,
@@ -555,8 +560,9 @@ export function selectionKeyBindings(deps: SceneKeyDeps): KeyBinding[] {
       // Taken even when refused (the notice says why), so the browser never bookmarks the page instead.
       keys: letter("d", { mod: true }), priority, when: () => editingKeys() && hasSelection() && !placing(), mutates: true,
       run: () => {
-        deps.cancelGesture();
-        if (duplicateSelection()) deps.invalidate();
+        closingTheCarryFirst(deps, () => {
+          if (duplicateSelection()) deps.invalidate();
+        });
       },
     },
     {
@@ -565,7 +571,7 @@ export function selectionKeyBindings(deps: SceneKeyDeps): KeyBinding[] {
     },
     {
       keys: letter("v", { mod: true }), priority, when: () => editingKeys() && !placing(), mutates: true,
-      run: () => afterEdit(deps, pasteAt(deps.pointerFloor?.() ?? null)),
+      run: () => closingTheCarryFirst(deps, () => afterEdit(deps, pasteAt(deps.pointerFloor?.() ?? null))),
     },
     {
       keys: letter("a", { mod: true }), priority, when: () => editingKeys() && !placing(),
