@@ -108,6 +108,9 @@
 - Two Sends in flight at once: if the first arrives and its thank-you is showing when the second is refused, the
   refusal is not shown there, and a reload no longer knows the second may have gone. A late answer shown in a form
   opened from another of the planner's screens tells only the screen the Send came from that it arrived.
+  If the first arrives while the form is put away and the second is then refused, the form opened again shows the
+  refusal alone: it says the layout did not reach the venue when the first one did. A third Send at worst, never a
+  lost enquiry.
 - The enquiry route keeps, but emails nobody about, a Send made under 3 seconds after its form opened. A form filled
   by the browser and sent at once could meet that, and the sentence above Send would then be untrue. That threshold
   is the API's to decide, not this form's.
