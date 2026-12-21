@@ -21,9 +21,11 @@ import { InventoryIdSchema, InventoryQuantitySchema } from "./venue-inventory.js
 // 0 is a known zero. `withheld` names what this reader is not shown, so a null
 // stock never has to be guessed at; `unavailable` names what this reader may
 // see but could not be given this time. `digest` is the SHA-256 of the canonical
-// JSON of `data`: a reader that compares two digests learns whether anything
-// in the answer changed, a removed phase or booking included. Instants are UTC;
-// the venue's IANA time zone turns them into wall times.
+// JSON of `{ withheld, data }`: a reader that compares two digests learns
+// whether anything in the answer changed, a removed phase or booking included,
+// or whether it is now shown more or less than before. The server's time and
+// the reason a part is unavailable are outside it. Instants are UTC; the
+// venue's IANA time zone turns them into wall times.
 //
 // Never in the answer: another event's or another commitment's identity, the
 // assessment's sources, issues or remedies, who changed what, guests, notes,
@@ -208,10 +210,15 @@ export const EventPlanningContextDataSchema = z.object({
 });
 export type EventPlanningContextData = z.infer<typeof EventPlanningContextDataSchema>;
 
-/** SHA-256 of the canonical JSON of the answer's data: keys sorted, numbers as
- *  JavaScript writes them, no domain prefix. The bridge recomputes it. */
-export function eventPlanningContextDigest(data: EventPlanningContextData): string {
-  return sha256Hex(stableCanonicalJson(CanonicalJsonValueSchema.parse(data)));
+/** SHA-256 of the canonical JSON of `{ withheld, data }`: keys sorted, numbers
+ *  as JavaScript writes them, no domain prefix. What is withheld is covered, so
+ *  equal data sent to two readers who are shown different parts has two
+ *  digests. The bridge recomputes it. */
+export function eventPlanningContextDigest(
+  data: EventPlanningContextData,
+  withheld: readonly EventPlanningContextWithheld[],
+): string {
+  return sha256Hex(stableCanonicalJson(CanonicalJsonValueSchema.parse({ withheld: [...withheld], data })));
 }
 
 export const EventPlanningContextSchema = z.object({
@@ -228,8 +235,8 @@ export const EventPlanningContextSchema = z.object({
   if (withheld.size !== answer.withheld.length || canonicalOrder.some((part, index) => answer.withheld[index] !== part)) {
     context.addIssue({ code: "custom", path: ["withheld"], message: "Withheld parts are named once, in order" });
   }
-  if (answer.digest !== eventPlanningContextDigest(answer.data)) {
-    context.addIssue({ code: "custom", path: ["digest"], message: "The digest must be the data's own" });
+  if (answer.digest !== eventPlanningContextDigest(answer.data, answer.withheld)) {
+    context.addIssue({ code: "custom", path: ["digest"], message: "The digest must be the answer's own" });
   }
   const stock = answer.data.stock;
   const unassessed = answer.unavailable.length > 0;

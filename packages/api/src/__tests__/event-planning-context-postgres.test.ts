@@ -330,6 +330,12 @@ describe.skipIf(target === undefined)("one event's planning context on disposabl
     const refusals = logged.slice(before).map((line) => JSON.parse(line) as { level?: number; code?: string; eventId?: string })
       .filter((line) => line.code === "INVENTORY_SCOPE_INTEGRITY");
     expect(refusals).toEqual([expect.objectContaining({ level: 50, eventId: f.eventIds[0] })]);
+    // Staff, who are not shown assessments, get the same data. The digest
+    // covers what is withheld, so the two answers still differ by it.
+    const staff = await context(f, "staff");
+    expect(staff.withheld).toEqual(["assessments"]);
+    expect(staff.data).toEqual(answer.data);
+    expect(staff.digest).not.toBe(answer.digest);
     // An event of the same venue that the refusal does not reach is assessed as before.
     expect((await context(f, "admin", f.eventIds[1])).unavailable).toEqual([]);
   });

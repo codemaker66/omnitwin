@@ -244,7 +244,7 @@ export async function loadEventPlanningContext(
     return EventPlanningContextSchema.parse({
       envelope: EVENT_PLANNING_CONTEXT_ENVELOPE,
       serverNow: now.toISOString(),
-      digest: eventPlanningContextDigest(data),
+      digest: eventPlanningContextDigest(data, withheld),
       withheld,
       unavailable,
       data,

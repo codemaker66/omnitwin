@@ -42,14 +42,15 @@ function data(overrides: Partial<EventPlanningContextData> = {}): EventPlanningC
 
 function answer(body: EventPlanningContextData, withheld: EventPlanningContext["withheld"] = [],
   unavailable: readonly unknown[] = []): unknown {
-  return { envelope: EVENT_PLANNING_CONTEXT_ENVELOPE, serverNow: at(4), digest: eventPlanningContextDigest(body), withheld,
+  return { envelope: EVENT_PLANNING_CONTEXT_ENVELOPE, serverNow: at(4), digest: eventPlanningContextDigest(body, withheld), withheld,
     unavailable, data: body };
 }
 
 describe("the event planning context", () => {
-  it("accepts a house reader's full answer and binds its digest to its data", () => {
+  it("accepts a house reader's full answer and binds its digest to what is withheld and its data", () => {
     const parsed = EventPlanningContextSchema.parse(answer(data()));
-    expect(parsed.digest).toBe(sha256Hex(stableCanonicalJson(JSON.parse(JSON.stringify(parsed.data)) as never)));
+    expect(parsed.digest).toBe(sha256Hex(stableCanonicalJson(
+      JSON.parse(JSON.stringify({ withheld: parsed.withheld, data: parsed.data })) as never)));
     expect(() => EventPlanningContextSchema.parse({ ...(answer(data()) as object), digest: "0".repeat(64) })).toThrow();
   });
 
@@ -64,13 +65,31 @@ describe("the event planning context", () => {
   it("changes the digest when a booked room, a phase or a holding changes, and only then", () => {
     const base = data();
     const same = data();
-    expect(eventPlanningContextDigest(same)).toBe(eventPlanningContextDigest(base));
+    expect(eventPlanningContextDigest(same, [])).toBe(eventPlanningContextDigest(base, []));
     const movedSlot = data({ slots: base.slots.map((slot) => slot.kind === "ink" ? { ...slot, endsAt: at(22) } : slot) });
     const removedPhase = data({ phases: base.phases.slice(1) });
     const holding = data({ stock: { holdings: [{ assetDefinitionId: "88888888-8888-4888-8888-888888888888", revision: 4, ownedQuantity: 190 }], assessments: [] } });
     for (const changed of [movedSlot, removedPhase, holding]) {
-      expect(eventPlanningContextDigest(changed)).not.toBe(eventPlanningContextDigest(base));
+      expect(eventPlanningContextDigest(changed, [])).not.toBe(eventPlanningContextDigest(base, []));
     }
+  });
+
+  it("covers what is withheld, so equal data shown to two readers has two digests", () => {
+    const inkOnly = data({ slots: data().slots.filter((slot) => slot.kind === "ink") });
+    expect(eventPlanningContextDigest(inkOnly, ["rank"])).not.toBe(eventPlanningContextDigest(inkOnly, []));
+    // Staff are not shown assessments; an administrator's could not be made.
+    // The data is the same, the answers are not.
+    const unassessed = data({ stock: { holdings: [], assessments: null } });
+    const staff = EventPlanningContextSchema.parse(answer(unassessed, ["assessments"]));
+    const administrator = EventPlanningContextSchema.parse(answer(unassessed, [], [{ part: "assessments", code: "INVENTORY_SOURCE_LIMIT" }]));
+    expect(staff.data).toEqual(administrator.data);
+    expect(staff.digest).not.toBe(administrator.digest);
+    // A digest taken over the data alone is not the answer's own.
+    const overDataAlone = sha256Hex(stableCanonicalJson(JSON.parse(JSON.stringify(inkOnly)) as never));
+    expect(() => EventPlanningContextSchema.parse({ ...(answer(inkOnly) as object), digest: overDataAlone })).toThrow();
+    // The reason a part is unavailable is outside the digest, as the server's time is.
+    const otherReason = EventPlanningContextSchema.parse(answer(unassessed, [], [{ part: "assessments", code: "INVENTORY_SCOPE_INTEGRITY" }]));
+    expect(otherReason.digest).toBe(administrator.digest);
   });
 
   it("names what is withheld, and a withheld part is null or absent, never guessed", () => {
