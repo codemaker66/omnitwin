@@ -493,6 +493,27 @@ describe("authoritative account access", () => {
     expect(screen.getByRole<HTMLTextAreaElement>("textbox").value).toBe("");
   });
 
+  it("leaves the next person's note alone when the last person's request is answered after they have gone", async () => {
+    mocks.getCurrentAuthUser.mockRejectedValue(new ApiError(403, "Invitation required", "INVITATION_REQUIRED"));
+    const sending = deferred<unknown>();
+    mocks.submitGuestEnquiry.mockReturnValueOnce(sending.promise);
+    const view = render(<Flow />);
+    await screen.findByRole("heading", { name: "Venue access pending" });
+    fireEvent.click(screen.getByRole("button", { name: "Request access" }));
+    fireEvent.click(screen.getByRole("button", { name: "Send request" }));
+
+    mocks.identity.user.id = "clerk_finlay";
+    mocks.identity.user.primaryEmailAddress.emailAddress = "finlay@example.test";
+    view.rerender(<Flow />);
+    await screen.findByText("finlay@example.test");
+    fireEvent.click(await screen.findByRole("button", { name: "Request access" }));
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "I lead the Thursday choir." } });
+
+    await act(async () => { sending.resolve({ id: "enq-9" }); await sending.promise; });
+    expect(screen.getByRole<HTMLTextAreaElement>("textbox").value).toBe("I lead the Thursday choir.");
+    expect(screen.queryByText(/Request recorded/)).toBeNull();
+  });
+
   it("opens account settings for an unverified email and waits for API access after verification", async () => {
     mocks.identity.user.primaryEmailAddress.verification.status = "unverified";
     mocks.getCurrentAuthUser.mockRejectedValueOnce(new ApiError(403, "Verify your email", "EMAIL_UNVERIFIED"));
