@@ -3,7 +3,10 @@
 # switched on, and installs the browser meanwhile.   bash build-frames.sh <commit or HEAD> <folder>
 set -eu
 bash .checks-lab/install-browser.sh > "$LAB_OUT/install-browser.log" 2>&1 & browser=$!
-if [ "$1" != HEAD ]; then
+if [ "$1" = WAS ]; then
+  cp .checks-lab/was-EventLinkedPlannerBootstrap.tsx packages/web/src/components/editor/EventLinkedPlannerBootstrap.tsx
+  cp .checks-lab/was-ShareLensPanel.tsx packages/web/src/components/editor/cockpit/ShareLensPanel.tsx
+elif [ "$1" != HEAD ]; then
   git fetch --quiet --depth=1 origin "$1"
   rm -rf packages/web/src packages/web/public packages/types/src
   git checkout --quiet FETCH_HEAD -- packages

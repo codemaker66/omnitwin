@@ -1,8 +1,8 @@
 // The planner's event link for a room with no layout yet, as venue staff and as a client see it, starting one, and
-// each way a start can stop (after only); and the Share lens's client link before the press, refused, made with its
-// copy refused, and stopped at a step. At a 1366 laptop's window and on a phone of 390 by 844; phones have no Share
-// lens, so the lens is taken at 1366 and at 980, where the right-hand dock is at its narrowest. Taken on the code
-// before the change too, which lacks the new parts: they are looked for with count(), never waited for.
+// each way a start can stop, with where the keyboard is after each, as Chromium moves it; and the Share lens's client
+// link before the press, at work, refused, made with its copy refused, and stopped at a step. At a 1366 laptop's window
+// and on a phone of 390 by 844; phones have no Share lens, so the lens is taken at 1366 and at 980, where the right-hand
+// dock is at its narrowest. "before" is the branch's earlier head: its checks are only recorded, never required.
 import { photograph, roundsOfTen, PEOPLE, PLAN, GRAND_HALL, VENUE } from "./frames-lib.mjs";
 const { DEVICES } = await import("./planner-lib.mjs");
 
@@ -30,6 +30,9 @@ const MADE_ROW = { data: { id: MADE, spaceId: GRAND_HALL.id, venueId: VENUE.id, 
 const LINK_ROW = { data: { id: "00000000-0000-4000-8000-00000000e011", eventId: EVENT, configurationId: MADE, layoutVariantId: null,
   linkType: "source_configuration", createdAt: STAMP } };
 const HOME = { data: { events: [], plans: [], planTotal: 0 } };
+// The API's own refusals, as its routes send them: the limit of requests a minute (index.ts), a room gone (configurations.ts).
+const LIMITED = { statusCode: 429, error: "Too many requests — please slow down.", code: "RATE_LIMITED", retryAfterSeconds: 42 };
+const SPACE_GONE = { error: "Space not found", code: "NOT_FOUND" };
 
 const PROPOSAL = { id: "00000000-0000-4000-8000-00000000c001", venueId: VENUE.id, opportunityId: null, enquiryId: null, configurationId: PLAN,
   title: "Wedding dinner", status: "draft", currentVersion: 0, shareCode: null, sentAt: null, createdBy: PEOPLE.staff.id,
@@ -54,29 +57,47 @@ const eventScreen = async (page) => {
   await page.getByText(/^(No linked layout for this room|Choose a saved layout|Could not open this event's layouts)$/u).waitFor({ state: "visible", timeout: 120000 });
   await page.waitForFunction(() => document.querySelector("[data-testid=planner-threshold]") === null, null, { timeout: 120000, polling: 250 });
 };
-/** What a person reads and can press: every paragraph (the hidden status too), and each control with its size. */
+/** What a person reads and can press: every paragraph (the hidden regions too), and each control with its size. */
 const said = (panel) => panel.evaluate((node) => ({
   heading: node.querySelector("h1")?.textContent ?? null,
   words: [...node.querySelectorAll("p")].map((p) => `${p.classList.contains("vv-sr-only") ? "[read aloud] " : ""}${p.textContent.replace(/\s+/gu, " ").trim()}`),
   buttons: [...node.querySelectorAll("a, button")].map((one) => {
     const box = one.getBoundingClientRect();
     const off = one.disabled === true || one.getAttribute("aria-disabled") === "true";
-    return `${one.textContent.replace(/\s+/gu, " ").trim()} [${String(Math.round(box.width))}x${String(Math.round(box.height))}${off ? ", unavailable" : ""}]`;
+    const named = one.getAttribute("aria-label");
+    return `${one.textContent.replace(/\s+/gu, " ").trim()}${named === null ? "" : ` (named "${named}")`} [${String(Math.round(box.width))}x${String(Math.round(box.height))}${off ? ", unavailable" : ""}${one.disabled === true ? ", switched off" : ""}]`;
   }),
 }));
+/** Where the keyboard is, as the browser has moved it: the bare page, or a control by its kind and name. */
+const keyboardOn = (page) => page.evaluate(() => {
+  const at = document.activeElement;
+  if (at === null || at === document.body || at === document.documentElement) return "the page";
+  const name = at.getAttribute("aria-label") ?? (at instanceof HTMLInputElement ? `field holding ${at.value.slice(0, 30)}` : at.textContent ?? "");
+  return `${at.tagName.toLowerCase()} "${name.replace(/\s+/gu, " ").trim()}"`;
+});
+/** The screen's news of a stop, once it has said it (its region may be there, empty, from the start). */
+const stopSaid = (page) => page.waitForFunction(() => (document.querySelector(".vv-state-panel [role=alert]")?.textContent ?? "") !== "",
+  null, { timeout: 30000, polling: 100 });
 const startNamed = (page) => page.getByRole("button", { name: "Start a layout for this event" });
+/** Pressed as a keyboard presses it: the keyboard on the start, then Enter. */
+const pressStart = async (page) => {
+  await startNamed(page).focus();
+  await page.keyboard.press("Enter");
+};
 
 await photograph(async (session) => {
   const after = session.label === "after";
+  /** After the change the keyboard must be where it says; before, where it was is only written down. */
+  const keyboardMustBe = (where, expected) => { if (after && where !== expected) throw new Error(`the keyboard is on ${where}, not ${expected}`); };
 
   for (const [size, window] of SIZES) {
-    // No layout yet, as venue staff: the way to start one is offered (after), or only the operations and Check again (before).
+    // No layout yet, as venue staff: the way to start one is offered.
     await session.open({ name: `no-layout-staff-${size}`, as: "staff", ...window, path: LINK, ready: eventScreen,
       answers: { "GET /events/*/phase-graph": { json: GRAPH } } }, async (shot) => {
       const panel = shot.page.locator(".vv-state-panel");
       const facts = await said(panel);
       const offered = await startNamed(shot.page).count();
-      if (after && offered !== 1) throw new Error(`staff are offered ${String(offered)} starts`);
+      if (offered !== 1) throw new Error(`staff are offered ${String(offered)} starts`);
       await shot.take(`no-layout-staff-${size}`, { panel, facts });
     });
 
@@ -88,8 +109,6 @@ await photograph(async (session) => {
       if ((await startNamed(shot.page).count()) !== 0) throw new Error("a client is offered a start");
       await shot.take(`no-layout-client-${size}`, { panel, facts });
     });
-
-    if (!after) continue;
 
     // Starting one: the work under way, then (on the phone) the new layout open in the planner with the event carried.
     // The desk's planner opens the Diary's live socket for an event, which the stand-in cannot answer, so the desk
@@ -106,14 +125,13 @@ await photograph(async (session) => {
       api.seed({ id: MADE, name: EVENT_NAME, space: GRAND_HALL });
       Object.assign(api.layouts.get(MADE), { userId: PEOPLE.staff.id, isPublicPreview: false });
       const panel = page.locator(".vv-state-panel");
-      const start = startNamed(page);
-      await start.focus();
-      await start.click();
-      const working = page.getByRole("button", { name: "Starting the layout…" });
+      await pressStart(page);
+      const working = page.locator(".vv-state-panel button[aria-busy='true']");
       await working.waitFor({ state: "visible", timeout: 20000 });
-      const focused = await working.evaluate((button) => document.activeElement === button);
-      if (!focused) throw new Error("the start lost the focus while it works");
-      await shot.take(`starting-${size}-working`, { panel, facts: { ...await said(panel), focused } });
+      const keyboard = await keyboardOn(page);
+      // The button keeps its name while it works; before, it took the working words as its name too.
+      keyboardMustBe(keyboard, "button \"Start a layout for this event\"");
+      await shot.take(`starting-${size}-working`, { panel, facts: { ...await said(panel), keyboard } });
       if (!opens) return;
       await page.getByTestId(shot.run.touch ? "mobile-planner-topbar" : "cockpit-shell").waitFor({ state: "visible", timeout: 120000 });
       await page.waitForFunction(() => document.querySelector("[data-testid=planner-threshold]") === null
@@ -123,7 +141,8 @@ await photograph(async (session) => {
       await shot.take(`starting-${size}-opened`, { facts: { address: `${address.pathname}${address.search}` } });
     });
 
-    // A press whose answer is lost: it says the layout may be made, and Try again opens it rather than making a second.
+    // A press whose answer failed: it may have been made, so Try again waits for it rather than making a second; the
+    // keyboard stays on the button.
     await session.open({ name: `answer-lost-${size}`, as: "staff", ...window, path: LINK, ready: eventScreen,
       answers: {
         "GET /events/*/phase-graph": { json: GRAPH },
@@ -131,52 +150,94 @@ await photograph(async (session) => {
         "POST /configurations": { status: 503, times: 1 },
       } }, async (shot) => {
       const panel = shot.page.locator(".vv-state-panel");
-      await startNamed(shot.page).click();
+      await pressStart(shot.page);
       await shot.page.getByRole("button", { name: "Try again" }).waitFor({ state: "visible", timeout: 20000 });
-      await shot.take(`answer-lost-${size}`, { panel, facts: await said(panel) });
+      await stopSaid(shot.page);
+      const keyboard = await keyboardOn(shot.page);
+      keyboardMustBe(keyboard, "button \"Try again\"");
+      await shot.take(`answer-lost-${size}`, { panel, facts: { ...await said(panel), keyboard } });
     });
 
-    // A session that has run out partway: it says so, and Sign in leads back to this event link.
+    // The API's limit of requests a minute: said as such, and the same press offered; the keyboard stays on it.
+    await session.open({ name: `limited-${size}`, as: "staff", ...window, path: LINK, ready: eventScreen,
+      answers: {
+        "GET /events/*/phase-graph": { json: GRAPH },
+        "GET /client-home": { json: HOME },
+        "POST /configurations": { status: 429, json: LIMITED, times: 1 },
+      } }, async (shot) => {
+      const panel = shot.page.locator(".vv-state-panel");
+      await pressStart(shot.page);
+      await stopSaid(shot.page);
+      const keyboard = await keyboardOn(shot.page);
+      keyboardMustBe(keyboard, "button \"Try again\"");
+      const facts = await said(panel);
+      if (after && facts.words.some((words) => /too many requests|slow down/iu.test(words))) throw new Error("the API's own words are shown");
+      await shot.take(`limited-${size}`, { panel, facts: { ...facts, keyboard } });
+    });
+
+    // The room gone from the venue since the page opened: nothing made, no start offered, the keyboard on the way on.
+    await session.open({ name: `room-gone-${size}`, as: "staff", ...window, path: LINK, ready: eventScreen,
+      answers: {
+        "GET /events/*/phase-graph": { json: GRAPH },
+        "GET /client-home": { json: HOME },
+        "POST /configurations": { status: 404, json: SPACE_GONE, times: 1 },
+      } }, async (shot) => {
+      const panel = shot.page.locator(".vv-state-panel");
+      await pressStart(shot.page);
+      await stopSaid(shot.page);
+      const keyboard = await keyboardOn(shot.page);
+      keyboardMustBe(keyboard, "a \"Open event operations\"");
+      await shot.take(`room-gone-${size}`, { panel, facts: { ...await said(panel), keyboard } });
+    });
+
+    // A session that has run out partway: it says so, Sign in leads back to this event link, and has the keyboard.
     await session.open({ name: `signed-out-${size}`, as: "staff", ...window, path: LINK, ready: eventScreen,
       answers: {
         "GET /events/*/phase-graph": { json: GRAPH },
         "GET /client-home": { status: 401, json: { error: "Session expired", code: "UNAUTHORIZED" } },
       } }, async (shot) => {
       const panel = shot.page.locator(".vv-state-panel");
-      await startNamed(shot.page).click();
+      await pressStart(shot.page);
       const signIn = shot.page.getByRole("link", { name: "Sign in" });
       await signIn.waitFor({ state: "visible", timeout: 20000 });
-      await shot.take(`signed-out-${size}`, { panel, facts: { ...await said(panel), signIn: await signIn.getAttribute("href") } });
+      const keyboard = await keyboardOn(shot.page);
+      keyboardMustBe(keyboard, "a \"Sign in\"");
+      await shot.take(`signed-out-${size}`, { panel, facts: { ...await said(panel), signIn: await signIn.getAttribute("href"), keyboard } });
     });
   }
 
-  if (after) {
-    // The layout made, and this account refused the link: it says the layout is kept, and who links it.
-    await session.open({ name: "link-refused-desk", as: "staff", viewport: [1366, 641], path: LINK, ready: eventScreen,
-      answers: {
-        "GET /events/*/phase-graph": { json: GRAPH },
-        "GET /client-home": { json: HOME },
-        "POST /configurations": { status: 201, json: MADE_ROW },
-        "POST /events/*/configuration-links": { status: 403, json: { error: "Insufficient permissions", code: "FORBIDDEN" } },
-      } }, async (shot) => {
-      const panel = shot.page.locator(".vv-state-panel");
-      await startNamed(shot.page).click();
-      await panel.getByRole("alert").waitFor({ state: "visible", timeout: 20000 });
-      await shot.take("link-refused-desk", { panel, facts: await said(panel) });
-    });
+  // The layout made, and the link refused: it says the layout is kept, and who links it; the keyboard on the way on.
+  await session.open({ name: "link-refused-desk", as: "staff", viewport: [1366, 641], path: LINK, ready: eventScreen,
+    answers: {
+      "GET /events/*/phase-graph": { json: GRAPH },
+      "GET /client-home": { json: HOME },
+      "POST /configurations": { status: 201, json: MADE_ROW },
+      "POST /events/*/configuration-links": { status: 403, json: { error: "Insufficient permissions", code: "FORBIDDEN" } },
+    } }, async (shot) => {
+    const panel = shot.page.locator(".vv-state-panel");
+    await pressStart(shot.page);
+    await stopSaid(shot.page);
+    const keyboard = await keyboardOn(shot.page);
+    keyboardMustBe(keyboard, "a \"Open event operations\"");
+    await shot.take("link-refused-desk", { panel, facts: { ...await said(panel), keyboard } });
+  });
 
-    // A start from a moment ago, on this device, with no answer yet (the page was reloaded while it asked): waited for.
-    await session.open({ name: "under-way-desk", as: "staff", viewport: [1366, 641], path: LINK, ready: eventScreen,
-      answers: { "GET /events/*/phase-graph": { json: GRAPH } } }, async (shot) => {
-      const panel = shot.page.locator(".vv-state-panel");
-      await shot.page.evaluate(({ key, userId, name }) => {
-        window.localStorage.setItem(key, JSON.stringify({ version: 1, userId, name, before: [], askedAt: Date.now() - 4000, configurationId: null }));
-      }, { key: `venviewer.eventLayoutStart.${EVENT}.${GRAND_HALL.id}`, userId: PEOPLE.staff.id, name: EVENT_NAME });
-      await startNamed(shot.page).click();
-      await shot.page.getByRole("button", { name: "Try again" }).waitFor({ state: "visible", timeout: 20000 });
-      await shot.take("under-way-desk", { panel, facts: await said(panel) });
-    });
-  }
+  // A start from a moment ago, on this device, with no answer yet (the page was reloaded while it asked): waited for.
+  await session.open({ name: "under-way-desk", as: "staff", viewport: [1366, 641], path: LINK, ready: eventScreen,
+    answers: { "GET /events/*/phase-graph": { json: GRAPH } } }, async (shot) => {
+    const panel = shot.page.locator(".vv-state-panel");
+    // As each head keeps a press: the earlier head kept no time for the press itself.
+    await shot.page.evaluate(({ key, userId, name, withSince }) => {
+      const now = Date.now();
+      window.localStorage.setItem(key, JSON.stringify({ version: 1, userId, name, ...(withSince ? { since: now - 4000 } : {}),
+        before: [], askedAt: now - 4000, configurationId: null }));
+    }, { key: `venviewer.eventLayoutStart.${EVENT}.${GRAND_HALL.id}`, userId: PEOPLE.staff.id, name: EVENT_NAME, withSince: after });
+    await pressStart(shot.page);
+    await shot.page.getByRole("button", { name: "Try again" }).waitFor({ state: "visible", timeout: 20000 });
+    const keyboard = await keyboardOn(shot.page);
+    keyboardMustBe(keyboard, "button \"Try again\"");
+    await shot.take("under-way-desk", { panel, facts: { ...await said(panel), keyboard } });
+  });
 
   // The Share lens's client link. Phones have no Share lens; 980 is where the dock is narrowest.
   const shareLens = async (shot) => {
@@ -194,22 +255,42 @@ await photograph(async (session) => {
     if (block === null) return null;
     return {
       words: block.innerText.replace(/\s+/gu, " ").trim(),
+      read: [...block.querySelectorAll("[role=alert], [role=status]")].map((one) => `${one.getAttribute("role")}: ${one.textContent.replace(/\s+/gu, " ").trim()}`),
       controls: [...block.querySelectorAll("a, button")].map((one) => {
         const box = one.getBoundingClientRect();
         const off = one.disabled === true || one.getAttribute("aria-disabled") === "true";
-        return `${one.textContent.replace(/\s+/gu, " ").trim()} [${String(Math.round(box.width))}x${String(Math.round(box.height))}${off ? ", unavailable" : ""}${one.className.includes("--ghost") ? ", calm" : ""}]`;
+        const named = one.getAttribute("aria-label");
+        return `${one.textContent.replace(/\s+/gu, " ").trim()}${named === null ? "" : ` (named "${named}")`} [${String(Math.round(box.width))}x${String(Math.round(box.height))}${off ? ", unavailable" : ""}${one.className.includes("--ghost") ? ", calm" : ""}]`;
       }),
     };
   }, at);
+  /** The lens's news of a stop, once said (its region may be there, empty, from the start). */
+  const shareStopSaid = (page) => page.waitForFunction(() => (document.querySelector("[data-testid=share-error]")?.textContent ?? "") !== "",
+    null, { timeout: 30000, polling: 100 });
+  /** Pressed as a keyboard presses it. */
+  const pressCreate = async (panel, page) => {
+    await panel.getByTestId("share-create").focus();
+    await page.keyboard.press("Enter");
+  };
   for (const viewport of [[1366, 641], [980, 641]]) {
     const size = viewport.join("x");
     await session.open({ name: `share-staff-${size}`, as: "staff", viewport, objects: roundsOfTen(12, PLAN) }, async (shot) => {
       const panel = await shareLens(shot);
       const facts = await section(panel);
-      if (after && (await panel.getByTestId("share-consequence").count()) !== 1) throw new Error("no word before the press");
+      if ((await panel.getByTestId("share-consequence").count()) !== 1) throw new Error("no word before the press");
       await shot.take(`share-staff-${size}`, { panel, facts });
     });
   }
+  // At work: the keyboard stays on the button, which keeps its name; the status beside it says the work.
+  await session.open({ name: "share-creating-1366x641", as: "staff", objects: roundsOfTen(12, PLAN),
+    answers: { "POST /proposals": { status: 201, delayMs: 40000, json: { data: PROPOSAL } } } }, async (shot) => {
+    const panel = await shareLens(shot);
+    await pressCreate(panel, shot.page);
+    await panel.locator("[data-testid=share-create][aria-disabled='true']").waitFor({ state: "visible", timeout: 20000 });
+    const keyboard = await keyboardOn(shot.page);
+    keyboardMustBe(keyboard, "button \"Create client share link\"");
+    await shot.take("share-creating-1366x641", { panel, facts: { ...await section(panel), keyboard } });
+  });
   // Someone the API would refuse: a planner signed in on their own saved plan (a hallkeeper's rail has no Share lens),
   // the lens from its top, where the fields used to be.
   await session.open({ name: "share-planner-1366x641", as: "planner", objects: roundsOfTen(12, PLAN) }, async (shot) => {
@@ -218,10 +299,10 @@ await photograph(async (session) => {
     const fields = await panel.locator("input, textarea").count();
     const offered = await panel.getByTestId("share-create").count();
     const next = await panel.getByTestId("share-next-step").count();
-    if (after && (fields !== 0 || next !== 1)) throw new Error(`a refused planner sees ${String(fields)} fields and ${String(next)} next steps`);
+    if (fields !== 0 || next !== 1) throw new Error(`a refused planner sees ${String(fields)} fields and ${String(next)} next steps`);
     await shot.take("share-planner-1366x641", { panel, facts: { ...facts, fields, offered } });
   });
-  // A link made, and the browser refusing the copy.
+  // A link made, and the browser refusing the copy: the link is selected in its box, which has the keyboard.
   await session.open({ name: "share-copy-refused-1366x641", as: "staff", objects: roundsOfTen(12, PLAN), answers: CHAIN }, async (shot) => {
     const panel = await shareLens(shot);
     await panel.getByTestId("share-create").click();
@@ -229,39 +310,54 @@ await photograph(async (session) => {
     await shot.page.evaluate(() => {
       Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: () => Promise.reject(new Error("The browser refused.")) } });
     });
-    await panel.getByTestId("share-copy").click();
-    if (after) await panel.getByTestId("share-copy-refused").waitFor({ state: "visible", timeout: 10000 });
-    else await shot.page.waitForTimeout(1500);
+    await panel.getByTestId("share-copy").focus();
+    await shot.page.keyboard.press("Enter");
+    await shot.page.waitForFunction(() => (document.querySelector("[data-testid=share-copy-refused]")?.textContent ?? "") !== "", null, { timeout: 10000, polling: 100 });
     await panel.getByTestId("share-result").evaluate((node) => { node.scrollIntoView({ block: "end" }); });
     const selected = await shot.page.evaluate(() => {
       const at = document.activeElement;
       if (at instanceof HTMLInputElement) return `field: ${at.value.slice(at.selectionStart ?? 0, at.selectionEnd ?? 0)}`;
       return `page: ${String(window.getSelection() ?? "")}`;
     });
+    if (!selected.startsWith("field: ") || !selected.endsWith("/proposal-share/frames-token")) throw new Error(`selected ${selected}`);
     const facts = await section(panel);
     await panel.getByTestId("share-result").evaluate((node) => { node.scrollIntoView({ block: "end" }); });
-    if (after) {
-      const short = facts.controls.filter((one) => /^(Copy link|Preview as the client) /u.test(one) && Number(/x(\d+)/u.exec(one)?.[1] ?? 0) < 44);
-      if (short.length > 0) throw new Error(`under 44 px: ${short.join("; ")}`);
-    }
+    const short = facts.controls.filter((one) => /^(Copy link|Preview as the client) /u.test(one) && Number(/x(\d+)\b/u.exec(one)?.[1] ?? 0) < 44);
+    if (short.length > 0) throw new Error(`under 44 px: ${short.join("; ")}`);
     await shot.take("share-copy-refused-1366x641", { panel, facts: { ...facts, selected } });
   });
-  // The link stopped at its last step: the proposal is sent, its link is not made.
+  // The link stopped at its last step: the proposal is sent, its link is not made; the keyboard stays on the button.
   await session.open({ name: "share-link-step-failed-1366x641", as: "staff", objects: roundsOfTen(12, PLAN),
     answers: { ...CHAIN, "POST /proposals/*/share-token": { status: 422, json: { error: "Refused", code: "PROPOSAL_HAS_NO_VERSION" } } } }, async (shot) => {
     const panel = await shareLens(shot);
-    await panel.getByTestId("share-create").click();
-    await panel.getByTestId("share-error").waitFor({ state: "visible", timeout: 30000 });
+    await pressCreate(panel, shot.page);
+    await shareStopSaid(shot.page);
     const facts = await section(panel);
-    if (after && (await panel.getByTestId("share-open-proposals").count()) !== 1) throw new Error("no way to Proposals after a proposal was made");
-    await shot.take("share-link-step-failed-1366x641", { panel, facts });
+    if ((await panel.getByTestId("share-open-proposals").count()) !== 1) throw new Error("no way to Proposals after a proposal was made");
+    const keyboard = await keyboardOn(shot.page);
+    keyboardMustBe(keyboard, "button \"Make a new proposal\"");
+    await shot.take("share-link-step-failed-1366x641", { panel, facts: { ...facts, keyboard } });
   });
-  // No answer came back from marking it sent: it may be sent, so the words say "may" and lead to Proposals.
+  // The answer to marking it sent failed: it may be sent, so the words say it is not known, and lead to Proposals.
   await session.open({ name: "share-sent-unanswered-1366x641", as: "staff", objects: roundsOfTen(12, PLAN),
     answers: { ...UP_TO_SENT, "POST /proposals/*/transition": { status: 503 } } }, async (shot) => {
     const panel = await shareLens(shot);
-    await panel.getByTestId("share-create").click();
-    await panel.getByTestId("share-error").waitFor({ state: "visible", timeout: 30000 });
-    await shot.take("share-sent-unanswered-1366x641", { panel, facts: await section(panel) });
+    await pressCreate(panel, shot.page);
+    await shareStopSaid(shot.page);
+    const keyboard = await keyboardOn(shot.page);
+    keyboardMustBe(keyboard, "button \"Make a new proposal\"");
+    await shot.take("share-sent-unanswered-1366x641", { panel, facts: { ...await section(panel), keyboard } });
+  });
+  // The proposal refused by the API's limit of requests a minute: said in the lens's words, never the API's.
+  await session.open({ name: "share-limited-1366x641", as: "staff", objects: roundsOfTen(12, PLAN),
+    answers: { "POST /proposals": { status: 429, json: LIMITED } } }, async (shot) => {
+    const panel = await shareLens(shot);
+    await pressCreate(panel, shot.page);
+    await shareStopSaid(shot.page);
+    const facts = await section(panel);
+    if (after && /too many requests|slow down/iu.test(facts.words)) throw new Error("the API's own words are shown");
+    const keyboard = await keyboardOn(shot.page);
+    keyboardMustBe(keyboard, "button \"Create client share link\"");
+    await shot.take("share-limited-1366x641", { panel, facts: { ...facts, keyboard } });
   });
 });

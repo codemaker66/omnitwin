@@ -17,30 +17,45 @@
 - The press reads the event and its venue again, checks the person against the event's venue, makes the layout in
   the link's room under the event's name with the signed-in create route (`POST /configurations`), links it with
   the link route (`POST /events/:id/configuration-links`, idempotent on the server) and opens it with the event
-  carried. While it works the button reads "Starting the layout…" with the shared activity mark and keeps the focus
-  (it is marked unavailable rather than disabled), a polite status says the same once to a screen reader, and Check
-  again waits.
+  carried. While it works the button shows "Starting the layout…" with the shared activity mark, says it is busy
+  and takes no press (`aria-busy`, `aria-disabled`, never switched off), keeps the keyboard, and keeps the name it
+  was pressed by, so the one news a screen reader hears is a polite status beside it saying "Starting the layout…".
+  Check again is marked unavailable the same way, never switched off.
 - One press makes one layout, wherever it is pressed again:
   - In one tab, every screen for the same person, event and room follows the one press under way: a screen left
-    and opened again shows the work and opens what it made. A press on another event's screen is its own.
+    and opened again shows the work and opens what it made. The same screen shown under a newer address or after
+    Check again follows it too, and the press ends there, opening what it made or saying why it stopped. A press on
+    another event's screen is its own.
   - In the browser's other tabs, a press waits for it (Web Locks, one lock per event and room) and then reads what
-    it did: the layout now linked is opened.
+    it did: the layout now linked is opened. A press kept waiting a minute says a start is under way.
   - What a press asked for is kept on the device (`localStorage`, with a copy in the tab's memory when storage
-    refuses) until its layout is linked, with the time it asked for the layout until that answer comes back. A press
-    that finds a recent ask with no answer (the page was reloaded, or the browser has no Web Locks) says "A start
-    from a moment ago is still waiting for its answer. Try again in a minute: it will not make a second layout."
-    After a minute (the API ends a request by then), or once the asking press has heard back, an answer that never
-    came is settled from the person's own plans (`GET /client-home`, newest first), where a plan that was not there
-    before the press, in this room, under the name it was given and linked to no other event, is the one it made. A
-    link whose answer was lost links the same layout again.
+    refuses) until its layout is linked, with the time it asked for the layout. That time is cleared when the API
+    answers the ask; an ask whose answer was lost or failed keeps it, as the API may still be making the layout. A
+    press that finds an ask from the last minute with no answer (the page was reloaded, the answer was lost, or
+    another tab asked) says "A start from a moment ago is still waiting for its answer. Try again in a minute: it
+    will not make a second layout." A minute covers the API: a person's request waits for the database 10 s at a
+    time at most, never in its queue past 20 s from its arrival, and its socket closes after 30 s of silence. After
+    that, an answer that never came is settled from the person's own plans (`GET /client-home`, newest first), where
+    a plan that was not there before the press, in this room, under the name it was given and linked to no other
+    event, is the one it made. A link whose answer was lost links the same layout again.
   - A layout linked to the event since the screen was read, by a colleague or another tab, is opened instead.
-- When a press stops, the screen says which is true: nothing was made; the layout may have been made and Try again
-  opens it rather than making a second; it was made and is not linked yet; a start from a moment ago is still
-  waiting; the session has run out ("You have been signed out. Sign in again, then start the layout.", with a Sign
-  in link back to the event link); the layout was made but this account may not link it (kept on the device, and
-  "ask the events team to link it"); or this account cannot start one. The line is in the screen's own ink and a
-  step heavier than the description above it, so it reads first. A press whose screen shows another event when it
+- What is kept on the device, and for how long: the event's name, the person's account id, the ids of their plans
+  before the press, the time of the ask and the layout made. It is kept until the layout is linked, and a day at
+  most: a press kept longer is not used, and the next event link opened in the browser removes it. Signing out does
+  not remove it.
+- When a press stops, the screen says which is true, in its own words from the status the routes answer (401, 403,
+  404, 429), never the API's: nothing was made; it is not known whether the layout was made, and Try again in a
+  minute opens it if it was rather than making a second; this account has made more requests in the last minute
+  than Venviewer takes, and nothing will be made twice; the event or its room has changed since the page opened; it
+  was made and is not linked yet; a start from a moment ago is still waiting; the session has run out ("You have
+  been signed out. Sign in again, then start the layout.", with a Sign in link back to the event link); the layout
+  was made but could not be linked (kept on the device, and "ask the events team to link it"); or this account
+  cannot start one. The line is in the screen's own ink and a step heavier than the description above it, so it
+  reads first, in one region there from the start of the screen. A press whose screen shows another event when it
   stops leaves no work showing there: coming back shows what is true.
+- Where the start goes away when its press ends (refused, signed out, link refused, the room gone, or a choice of
+  layouts linked meanwhile), the keyboard that was on it goes to the first control on the screen (Sign in, Open
+  event operations, or the first layout), never the bare page, and is never taken from a control that has it.
 - `ShareLensPanel.tsx`: the client link is offered by the API's own rules. The four requests answer only
   `canManageCommercial` at the proposal's venue (a platform administrator anywhere, or the venue's admin, manager,
   staff or sales at their own venue), and the move to sent also asks the person's own role (`canTransitionProposal`:
@@ -52,19 +67,25 @@
   which would go nowhere; what the layout holds, and the seat shortfall's way forward, stay. An invited planner or
   the client also reads "To have them look at this plan, use Submit for Approval."
 - Before the press: "Makes a proposal from this layout and marks it as sent. Nothing is emailed: you send the link."
-- A failure names the step it stopped at and what is true after it. When the API refused the step, it did nothing:
-  the layout's changes did not save, the proposal could not be made, it was made without its layout or could not be
-  marked as sent and waits in Proposals as a draft, or it is marked as sent and its link is made from Proposals.
-  When no answer came back (or the server failed partway), the step may have been done, and the words say "may":
-  for instance "No answer came back, so the proposal may already be marked as sent: check it in Proposals before
-  making another."
+- A failure names the step it stopped at and what is true after it. When the API refused the step (a 4xx), it did
+  nothing: the proposal could not be made, it was made without its layout or could not be marked as sent and waits
+  in Proposals as a draft, or it is marked as sent and its link is made from Proposals. Where the proposal itself
+  was refused, the words say why from the route's status: signed out, an account that does not make client links,
+  or the API's limit of requests a minute; never the API's own words. When the answer was lost, failed or came in a
+  shape the app does not know, it is not known whether the step was done, and the words say so: for instance "No
+  link was made. It is not known whether the proposal was marked as sent: check it in Proposals before making
+  another." When the layout's latest changes did not save, it says so and names no cause: the planner shows why
+  where it shows saving.
 - Once a proposal waits, or may wait, in Proposals, "Open Proposals" leads (to the proposal itself when its id is
   known) and the button reads "Make a new proposal" in the calm style, so nothing bright invites a second proposal as
   if it were a retry. When nothing was made, the same press is offered again.
-- "Creating link…" is heard once by a screen reader, and the button keeps the focus while it works.
-- When the browser refuses a copy, or the page has no clipboard, the link is selected in its box and the panel says
-  "The browser did not allow copying. The link is selected: copy it from the box." "Copy link" no longer stays as if
-  nothing had failed. The lens's buttons, Copy link and Preview as the client among them, are at least 44 px tall.
+- While it works the button shows "Creating link…", says it is busy and takes no press, keeps the keyboard and the
+  name it was pressed by, and a polite status beside it says "Creating link…" once. A stop's words are in one region,
+  there from the start.
+- When the browser refuses a copy, or the page has no clipboard, the link is selected in its box, which takes the
+  keyboard, and the panel says "The browser did not allow copying. The link is selected: copy it from the box." in a
+  region there from when the link is made. "Copy link" no longer stays as if nothing had failed. The lens's buttons,
+  Copy link and Preview as the client among them, are at least 44 px tall.
 - No change to the API or the types.
 
 ## Decisions
@@ -73,7 +94,12 @@
   event and room (in the tab, and across tabs by Web Locks), keeps what a press asked for, and settles a lost answer
   from the person's own plans before making anything again. A server-side key on the create route would close the
   last gap below.
-- A minute is how long an unanswered ask is waited for: the API ends a request after a minute.
+- A minute is how long an unanswered ask is waited for, here and by another tab: the API's own limits on the same
+  request (a 10 s wait for the database at a time, none queued past 20 s, a socket closed after 30 s of silence;
+  `db/connection-wait.ts`, `index.ts`) end it well inside that. Its `requestTimeout` of 60 s bounds receiving a
+  request, not answering it, so it is not the reason.
+- A kept press lasts a day at most: a lost answer is settled on the next press, which comes within minutes, and an
+  older record could take a plan made later under the same name for the one it made.
 - The room is the one the link names. The event itself has no room, and a new event's phases have none until set.
 - The new layout is named as the event is shown and laid out as "custom", as a new planner draft is.
 - Who may make a client link is written once (`makesClientLinks`) from the web's mirror of `canManageCommercial`
@@ -116,11 +142,21 @@
 
 ## Open
 
-- Two people pressing Start at the same moment on two computers can still make two layouts: nothing on one device
-  can see the other. Only a key on the create route closes that.
+- A press on another device (a second computer, or a phone beside a desk) while a start is still out can make a
+  second layout: nothing on one device can see the other, and the window lasts as long as the first create is out,
+  seconds on a slow link. Only a key on the create route closes that.
+- Where the browser has no Web Locks (a page not served securely, so not production), the kept time covers a press
+  only from its ask: two tabs pressing during the reads before it can both make one.
+- A tab frozen in the background while it holds a start's lock (a phone may freeze one) keeps every other tab's
+  press at "still waiting for its answer" until it runs again. Nothing is made twice. Not tried in a real browser.
 - An event link without a room offers no start; the Diary's link names the booking's room.
-- While a start is under way Check again is disabled but looks as it does when it is not: the house button has no
-  disabled look. The press is held either way.
+- While a start is under way Check again is marked unavailable but looks as it does when it is not: the house
+  button has no unavailable look. The press is held either way.
+- The Share lens's button, while it works, still brightens and presses down under the pointer: `LensPanel.css` keeps
+  its hover and press feedback off `:disabled` buttons only. The press is held.
+- A session that runs out while a client link is made is told to sign in again, with no link on the lens to do so.
+- No screen reader has read these screens. Where a start goes away, its stop's words and the keyboard's move to the
+  way on come together; whether every screen reader reads both is not known.
 - A signed-in client or planner on their own saved plan still gets the staff lens, now with the line about who makes
   client links and the way to Submit for Approval, and not the visitor's PDF and view-only link. Which lens a
   customer gets is a separate question.

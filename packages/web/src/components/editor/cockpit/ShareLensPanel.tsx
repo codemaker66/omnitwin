@@ -89,30 +89,42 @@ export function makesClientLinks(user: Person | null, planVenueId: string | null
 /** The step a client link stopped at. */
 type ShareStep = "save" | "proposal" | "version" | "sent" | "link";
 /**
- * What is true after each step stops: when the API refused it, the step did
- * nothing; when no answer came back, it may have been done.
+ * What is true after each step stops: when the API refused it (a 4xx), the
+ * step did nothing; when its answer was lost or failed, it is not known
+ * whether it was done.
  */
 const SHARE_STEP_ERRORS: Readonly<Record<ShareStep, { readonly refused: string; readonly unanswered: string }>> = {
+  // The save says nothing of its cause here: the planner shows why a save did not land, where it shows saving.
   save: {
-    refused: "No link was made: the layout's latest changes did not save. Check the connection and try again.",
-    unanswered: "No link was made: the layout's latest changes did not save. Check the connection and try again.",
+    refused: "No link was made: the layout's latest changes did not save. Once they have saved, try again.",
+    unanswered: "No link was made: the layout's latest changes did not save. Once they have saved, try again.",
   },
   proposal: {
-    refused: "No link was made: the proposal could not be made. Check the connection and try again.",
-    unanswered: "No link was made. No answer came back, so a proposal may have been made: check Proposals before making another.",
+    refused: "No link was made: the proposal could not be made from this layout.",
+    unanswered: "No link was made. It is not known whether a proposal was made: check Proposals before making another.",
   },
   version: {
     refused: "No link was made. The proposal was made without its layout and waits in Proposals as a draft.",
-    unanswered: "No link was made. The proposal waits in Proposals as a draft; no answer came back, so it may be without its layout.",
+    unanswered: "No link was made. The proposal waits in Proposals as a draft; it is not known whether its layout was added.",
   },
   sent: {
     refused: "No link was made. The proposal waits in Proposals as a draft: it could not be marked as sent.",
-    unanswered: "No link was made. No answer came back, so the proposal may already be marked as sent: check it in Proposals before making another.",
+    unanswered: "No link was made. It is not known whether the proposal was marked as sent: check it in Proposals before making another.",
   },
   link: {
     refused: "The proposal is marked as sent, but its link could not be made. Make the link from Proposals.",
-    unanswered: "The proposal is marked as sent, but no answer came back for its link. Make the link from Proposals.",
+    unanswered: "The proposal is marked as sent, but it is not known whether its link was made. Make the link from Proposals.",
   },
+};
+/**
+ * Why the proposal itself was refused, where its route's status says
+ * (POST /proposals, and the API's limit of requests a minute): nothing was
+ * made, and the same press is offered again.
+ */
+const PROPOSAL_REFUSED_BECAUSE: Readonly<Record<number, string>> = {
+  401: "No link was made: you have been signed out. Sign in again, then make the link.",
+  403: "No link was made: this account cannot make client links for this plan.",
+  429: "No link was made: this account has made more requests in the last minute than Venviewer takes. Try again in a minute.",
 };
 
 /** A link that stopped: what to say, and whether a proposal now waits, or may wait, in Proposals. */
@@ -211,6 +223,8 @@ function StaffShareLens(): ReactElement {
   const setLastShareUrl = useShareStore((state) => state.setLastShareUrl);
 
   const [phase, setPhase] = useState<SharePhase>("idle");
+  /** The button's name while it works: the one it had when pressed, so the status beside it is the one news a screen reader hears. */
+  const [pressedAs, setPressedAs] = useState("Create client share link");
   const [failure, setFailure] = useState<ShareFailure | null>(null);
   const [copied, setCopied] = useState(false);
   const [copyRefused, setCopyRefused] = useState(false);
@@ -264,6 +278,9 @@ function StaffShareLens(): ReactElement {
   );
 
   const canShare = configId !== null && planVenueId !== null && makesClientLinks(user, planVenueId);
+  // After a stop that left a proposal (or may have), its own place is the way on, and a press is plainly a new proposal.
+  const inProposals = failure?.inProposals === true;
+  const createName = inProposals ? "Make a new proposal" : lastShareUrl !== null ? "Create another link" : "Create client share link";
   // Before the plan is saved its room says whose venue it is, so a refusal is not put off until then.
   const judgedVenueId = planVenueId ?? roomVenueId;
   const refusedHere = judgedVenueId !== null && !makesClientLinks(user, judgedVenueId);
@@ -275,6 +292,7 @@ function StaffShareLens(): ReactElement {
   const handleCreate = (): void => {
     if (phase === "creating" || !canShare) return;
     setPhase("creating");
+    setPressedAs(createName);
     setFailure(null);
     setCopied(false);
     setCopyRefused(false);
@@ -322,11 +340,12 @@ function StaffShareLens(): ReactElement {
     };
 
     run().catch((error: unknown) => {
-      // Refused, the step did nothing; with no answer it may have been done, and nothing says it was not.
+      // Refused, the step did nothing; with its answer lost or failed it may have been done, and nothing says it was not.
       const refused = error instanceof ApiError && error.status >= 400 && error.status < 500;
       const words = SHARE_STEP_ERRORS[step];
+      const because = refused && step === "proposal" ? PROPOSAL_REFUSED_BECAUSE[error.status] : undefined;
       setFailure({
-        words: refused ? words.refused : words.unanswered,
+        words: !refused ? words.unanswered : because ?? words.refused,
         inProposals: step !== "save" && !(step === "proposal" && refused),
         proposalId,
       });
@@ -361,8 +380,6 @@ function StaffShareLens(): ReactElement {
   const onMessage = (event: ChangeEvent<HTMLTextAreaElement>): void => { setClientMessage(event.target.value); };
 
   const creating = phase === "creating";
-  // After a stop that left a proposal (or may have), its own place is the way on, and a press is plainly a new proposal.
-  const inProposals = failure?.inProposals === true;
   const proposalsHref = `/dashboard?view=proposals${failure === null || failure.proposalId === null ? "" : `&proposal=${encodeURIComponent(failure.proposalId)}`}`;
 
   return (
@@ -443,8 +460,9 @@ function StaffShareLens(): ReactElement {
           </p>
         )}
 
-        {failure !== null && (
-          <p className="lens-panel__error" role="alert" data-testid="share-error">{failure.words}</p>
+        {/* One region, there from the start: a notice put in already holding its words is not reliably read out. */}
+        {canShare && (
+          <p className={failure === null ? "vv-sr-only" : "lens-panel__error"} role="alert" data-testid="share-error">{failure?.words ?? ""}</p>
         )}
 
         {canShare && (
@@ -455,17 +473,18 @@ function StaffShareLens(): ReactElement {
                 Open Proposals
               </a>
             )}
-            {/* The button keeps the focus while it works; a screen reader hears the work once, below. */}
+            {/* The button keeps the keyboard and its name while it works; a screen reader hears the work once, below. */}
             <button
               type="button"
               className={inProposals ? "lens-panel__button lens-panel__button--ghost" : "lens-panel__button"}
               onClick={handleCreate}
               aria-disabled={creating}
+              aria-label={creating ? pressedAs : undefined}
               style={creating ? { minHeight: 44, opacity: 0.45, cursor: "default" } : { minHeight: 44 }}
               data-testid="share-create"
             >
               {creating && <ActivityIndicator size={18} />}
-              {creating ? "Creating link…" : inProposals ? "Make a new proposal" : lastShareUrl !== null ? "Create another link" : "Create client share link"}
+              {creating ? "Creating link…" : createName}
             </button>
           </div>
         )}
@@ -506,11 +525,10 @@ function StaffShareLens(): ReactElement {
                 </a>
               )}
             </div>
-            {copyRefused && (
-              <p className="lens-panel__note" role="status" data-testid="share-copy-refused">
-                The browser did not allow copying. The link is selected: copy it from the box.
-              </p>
-            )}
+            {/* There, empty, from when the link is made, so a refused copy is read out when it is said. */}
+            <p className={copyRefused ? "lens-panel__note" : "vv-sr-only"} role="status" data-testid="share-copy-refused">
+              {copyRefused ? "The browser did not allow copying. The link is selected: copy it from the box." : ""}
+            </p>
           </div>
         )}
       </LensPanelSection>
