@@ -383,7 +383,9 @@ export function EventLinkedPlannerBootstrap({ eventId, venueSlug, spaceSlug, car
     if (!handBack.current) return;
     handBack.current = false;
     if (startButton.current?.isConnected === true) return;
-    panel.current?.querySelector<HTMLElement>("a[href], button")?.focus();
+    // The control its words name, where they name one; otherwise the first on the screen.
+    const wayOn = panel.current?.querySelector<HTMLElement>("[data-way-on]") ?? panel.current?.querySelector<HTMLElement>("a[href], button");
+    wayOn?.focus();
   });
   const search = carriedSearch.length === 0 ? "" : `?${carriedSearch}`;
   const signInPath = authRouteWithReturnTo("/login", `${venueSlug === undefined ? "/plan" : `/v/${encodeURIComponent(venueSlug)}/plan`}${search}`);
@@ -543,14 +545,14 @@ export function EventLinkedPlannerBootstrap({ eventId, venueSlug, spaceSlug, car
         {data.layouts.length === 0 && startOffered && <p className="vv-sr-only" role="status" aria-live="polite">{working ? "Starting the layout…" : ""}</p>}
         <div className="vv-state-actions">
           {data.layouts.length === 0 && startOffered && <button ref={startButton} className="vv-button primary" type="button" onClick={startLayout}
-            aria-disabled={working} aria-busy={working} aria-label={working ? startHere?.name : undefined} style={{ gap: 8, flex: "1 1 100%" }}>
+            aria-disabled={working} aria-busy={working} aria-label={working ? startHere.name : undefined} style={{ gap: 8, flex: "1 1 100%" }}>
             {working && <ActivityIndicator size={18} />}
             {working ? WORKING_NAME : stoppedWhy !== null ? "Try again" : START_NAME}
           </button>}
           {data.layouts.length === 0 && signInAgain && <Link className="vv-button primary" to={signInPath} style={{ flex: "1 1 100%" }}>Sign in</Link>}
           <Link className="vv-button" to={opsPath} style={shared}>{customer ? "View event schedule" : "Open event operations"}</Link>
           {/* Marked unavailable while the start works, never switched off: a switched-off control drops the keyboard. */}
-          {(!startOffered || stoppedWhy === null) && !signInAgain && <button className="vv-button" type="button" aria-disabled={working || undefined} style={shared}
+          {(!startOffered || stoppedWhy === null) && !signInAgain && <button className="vv-button" type="button" aria-disabled={working || undefined} data-way-on={stoppedWhy === "gone" || undefined} style={shared}
             onClick={() => { if (!working) setRetry((value) => value + 1); }}>Check again</button>}
         </div>
       </>}

@@ -389,6 +389,26 @@ describe("what a link made here does", () => {
     }
   });
 
+  it.each([
+    ["the event title", () => { useShareStore.getState().setEventTitle("Fire approved dinner"); },
+      "No link was made: the event title says \"fire approved\", a certainty the venue cannot show a client. Reword it, then make the link."],
+    ["the message to the client", () => { useShareStore.getState().setClientMessage("The room is certified safe for 300."); },
+      "No link was made: the message to the client says \"certified safe\", a certainty the venue cannot show a client. Reword it, then make the link."],
+  ] as const)("names %s and the phrase in it when it holds a certainty the venue cannot show a client, and sends nothing", async (_field, type, words) => {
+    signIn({ role: "staff" });
+    openPlan();
+    answerTheChain();
+    act(type);
+    render(<ShareLensPanel />);
+    fireEvent.click(screen.getByTestId("share-create"));
+    const said = await stopSaid();
+    expect(said).toBe(words);
+    // The shared schema's own sentence is not a person's.
+    expect(said).not.toMatch(/unsupported claim phrase|client-facing proposal text/iu);
+    expect(mocks.createProposal).not.toHaveBeenCalled();
+    expect(screen.getByTestId("share-create").textContent).toBe("Create client share link");
+  });
+
   it("reads every refusal it answers from the route that sends it", () => {
     expect(route('server.post("/", { preHandler: [authenticate] }'))
       .toContain('return reply.status(403).send({ error: "Only venue staff or admin can create proposals for this venue", code: "FORBIDDEN" });');

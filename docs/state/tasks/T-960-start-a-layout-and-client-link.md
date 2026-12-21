@@ -53,9 +53,10 @@
   cannot start one. The line is in the screen's own ink and a step heavier than the description above it, so it
   reads first, in one region there from the start of the screen. A press whose screen shows another event when it
   stops leaves no work showing there: coming back shows what is true.
-- Where the start goes away when its press ends (refused, signed out, link refused, the room gone, or a choice of
-  layouts linked meanwhile), the keyboard that was on it goes to the first control on the screen (Sign in, Open
-  event operations, or the first layout), never the bare page, and is never taken from a control that has it.
+- Where the start goes away when its press ends, the keyboard that was on it goes to the way on the words name, never
+  the bare page: Sign in when signed out, Check again when the event or its room has changed, Open event operations
+  when the account is refused or the link was refused, and the first layout when a choice was linked meanwhile. It
+  is never taken from a control that has it.
 - `ShareLensPanel.tsx`: the client link is offered by the API's own rules. The four requests answer only
   `canManageCommercial` at the proposal's venue (a platform administrator anywhere, or the venue's admin, manager,
   staff or sales at their own venue), and the move to sent also asks the person's own role (`canTransitionProposal`:
@@ -67,6 +68,9 @@
   which would go nowhere; what the layout holds, and the seat shortfall's way forward, stay. An invited planner or
   the client also reads "To have them look at this plan, use Submit for Approval."
 - Before the press: "Makes a proposal from this layout and marks it as sent. Nothing is emailed: you send the link."
+- A title or message holding a certainty the venue cannot show a client is named, with its phrase, before anything
+  is sent ("No link was made: the event title says "fire approved", a certainty the venue cannot show a client.
+  Reword it, then make the link."), as the venue's other proposal screens say it, not in the shared check's words.
 - A failure names the step it stopped at and what is true after it. When the API refused the step (a 4xx), it did
   nothing: the proposal could not be made, it was made without its layout or could not be marked as sent and waits
   in Proposals as a draft, or it is marked as sent and its link is made from Proposals. Where the proposal itself

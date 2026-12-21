@@ -175,7 +175,7 @@ await photograph(async (session) => {
       await shot.take(`limited-${size}`, { panel, facts: { ...facts, keyboard } });
     });
 
-    // The room gone from the venue since the page opened: nothing made, no start offered, the keyboard on the way on.
+    // The room gone from the venue since the page opened: nothing made, no start offered, the keyboard on Check again, which its words name.
     await session.open({ name: `room-gone-${size}`, as: "staff", ...window, path: LINK, ready: eventScreen,
       answers: {
         "GET /events/*/phase-graph": { json: GRAPH },
@@ -186,7 +186,7 @@ await photograph(async (session) => {
       await pressStart(shot.page);
       await stopSaid(shot.page);
       const keyboard = await keyboardOn(shot.page);
-      keyboardMustBe(keyboard, "a \"Open event operations\"");
+      keyboardMustBe(keyboard, "button \"Check again\"");
       await shot.take(`room-gone-${size}`, { panel, facts: { ...await said(panel), keyboard } });
     });
 
@@ -347,6 +347,18 @@ await photograph(async (session) => {
     const keyboard = await keyboardOn(shot.page);
     keyboardMustBe(keyboard, "button \"Make a new proposal\"");
     await shot.take("share-sent-unanswered-1366x641", { panel, facts: { ...await section(panel), keyboard } });
+  });
+  // A title holding a certainty the venue cannot show a client: named with its phrase, before anything is sent.
+  await session.open({ name: "share-claim-1366x641", as: "staff", objects: roundsOfTen(12, PLAN) }, async (shot) => {
+    const panel = await shareLens(shot);
+    await panel.getByTestId("share-title").fill("Fire approved dinner");
+    await pressCreate(panel, shot.page);
+    await shareStopSaid(shot.page);
+    const facts = await section(panel);
+    if (after && /unsupported claim phrase|client-facing proposal text/iu.test(facts.words)) throw new Error("the shared check's own words are shown");
+    const keyboard = await keyboardOn(shot.page);
+    keyboardMustBe(keyboard, "button \"Create client share link\"");
+    await shot.take("share-claim-1366x641", { panel, facts: { ...facts, keyboard } });
   });
   // The proposal refused by the API's limit of requests a minute: said in the lens's words, never the API's.
   await session.open({ name: "share-limited-1366x641", as: "staff", objects: roundsOfTen(12, PLAN),
