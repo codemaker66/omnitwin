@@ -2910,6 +2910,26 @@ describe("the next version", () => {
     expect(note.value).not.toContain("147");
   });
 
+  it("inserting capacity guidance keeps a capacity note the booker already typed", async () => {
+    mocks.listSpaces.mockResolvedValue([SEEDED_GRAND_HALL]);
+    render(<ProposalsDesk />);
+    const panel = within(await openProposal());
+    const note = await panel.findByTestId<HTMLInputElement>("composer-capacity");
+    fireEvent.change(note, { target: { value: "Dinner for 160 with a dance floor, confirmed by Jo." } });
+    await waitFor(() => { expect(panel.getByTestId<HTMLButtonElement>("capacity-insert").disabled).toBe(false); });
+    fireEvent.click(panel.getByTestId("capacity-insert"));
+    expect(note.value).toBe(
+      "Dinner for 160 with a dance floor, confirmed by Jo. "
+      + "The venue publishes 180 for dinner in the Grand Hall (Published guide · Trades Hall · 9 Jul 2026). "
+      + "Final numbers depend on the layout and are confirmed by the venue team.",
+    );
+    // Words that leave no room for the guidance stay as they are, and the desk says why.
+    fireEvent.change(note, { target: { value: "y".repeat(480) } });
+    fireEvent.click(panel.getByTestId("capacity-insert"));
+    expect(note.value).toBe("y".repeat(480));
+    expect(panel.getByTestId("capacity-insert-problem").textContent).toMatch(/^Nothing was put in: the note holds 500 characters/u);
+  });
+
   it("never tells the client the 339 standing worked out from floor area, only the published 250", async () => {
     mocks.listSpaces.mockResolvedValue([SEEDED_GRAND_HALL]);
     render(<ProposalsDesk />);

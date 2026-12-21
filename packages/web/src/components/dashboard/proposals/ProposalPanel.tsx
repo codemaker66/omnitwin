@@ -12,7 +12,7 @@ import { ActivityIndicator, ActivityStatus } from "../../shared/Activity.js";
 import { commentAuthor } from "../../proposal/proposal-document-format.js";
 import { eventDateParts, eventLead, eventWeekday, venueMoment } from "../enquiries/enquiry-desk-format.js";
 import {
-  EMPTY_LINE, aiWordsWatch, checkIsFor, lineHasWords, composerLayoutLine, composerStartWords, draftChanges, draftDiffers, draftFromVersion, droppedChanges, dueSentences,
+  CAPACITY_NOTE_LIMIT, EMPTY_LINE, aiWordsWatch, checkIsFor, lineHasWords, noteWithGuidance, composerLayoutLine, composerStartWords, draftChanges, draftDiffers, draftFromVersion, droppedChanges, dueSentences,
   dueStillStanding, historyMoments, latestVersionWords, layoutChoice, layoutFact, linkOpenedSentence, linkVersionWords, notCarriedWords, putAsideWords, recordsShown, savedLayoutWords,
   type ComposerDraft, type KeptVersion, type LayoutChoice, type QuoteLineDraft, type SectionDue, type TakenCheck,
 } from "./proposals-desk-format.js";
@@ -1095,10 +1095,11 @@ function ComposerForm(props: ComposerFormProps): ReactElement {
         <AIMessageDraft proposalId={proposal.id} canUse={!held} onUse={takeAIDraft} onShown={seeAI} />
         <label className="pr-field">
           <span>Capacity note</span>
-          <input data-testid="composer-capacity" maxLength={500} value={draft.capacityNote} disabled={saving}
+          <input data-testid="composer-capacity" maxLength={CAPACITY_NOTE_LIMIT} value={draft.capacityNote} disabled={saving}
             onChange={(event) => { setDraft((current) => ({ ...current, capacityNote: event.target.value })); }} />
         </label>
-        <CapacityGuidance spaces={spaces} disabled={saving} onInsert={(note) => { setDraft((current) => ({ ...current, capacityNote: note })); }} />
+        <CapacityGuidance spaces={spaces} disabled={saving} note={draft.capacityNote}
+          onInsert={(note) => { setDraft((current) => ({ ...current, capacityNote: note })); }} />
 
         <div className="pr-quote">
           <p className="pr-quote__title">Quote</p>
@@ -1177,15 +1178,18 @@ function ComposerForm(props: ComposerFormProps): ReactElement {
  *  docs/engineering/planner-honest-numbers.md). Floor area ÷ generic spacing
  *  (339 standing in a Grand Hall published at 250) stays on this staff
  *  screen as an estimate and is never put in the note. */
-function CapacityGuidance({ spaces, disabled, onInsert }: {
+function CapacityGuidance({ spaces, disabled, note, onInsert }: {
   readonly spaces: PartRead<readonly Space[]>;
   readonly disabled: boolean;
+  /** The note as the booker has it: the guidance goes after their words, never over them. */
+  readonly note: string;
   readonly onInsert: (note: string) => void;
 }): ReactElement | null {
   const rooms = spaces.value ?? [];
   const [spaceId, setSpaceId] = useState("");
   const [guests, setGuests] = useState("");
   const [style, setStyle] = useState<LayoutStyle>("dinner-rounds");
+  const [insertProblem, setInsertProblem] = useState<string | null>(null);
   const space = rooms.find((room) => room.id === spaceId) ?? rooms[0] ?? null;
   // Only Trades Hall's own rooms carry its figures, read by venue, not by room name.
   const venueStatus = useTradesHallVenueStatus(space?.venueId ?? null);
@@ -1230,10 +1234,16 @@ function CapacityGuidance({ spaces, disabled, onInsert }: {
       {clientNote === null && <ActivityStatus>Reading the venue's published figures…</ActivityStatus>}
       <div className="enq-actions">
         <button type="button" className="enq-quiet" data-testid="capacity-insert" disabled={disabled || clientNote === null}
-          onClick={() => { if (clientNote !== null) onInsert(clientNote); }}>
+          onClick={() => {
+            if (clientNote === null) return;
+            const inserted = noteWithGuidance(note, clientNote);
+            setInsertProblem(inserted.ok ? null : inserted.problem);
+            if (inserted.ok) onInsert(inserted.note);
+          }}>
           Insert into the capacity note
         </button>
       </div>
+      {insertProblem !== null && <p className="enq-confirm__error" role="alert" data-testid="capacity-insert-problem">{insertProblem}</p>}
     </div>
   );
 }
