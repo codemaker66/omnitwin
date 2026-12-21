@@ -3,9 +3,9 @@
 - Status: in review. Test-only pull request.
 - Impact: 1. Effort: under a day. Dependencies: none.
 - Source: the case "holds a booking saved from the drawer until the board has read it again, so reopened at once it
-  says what was saved" in `DiaryBoardPage.test.tsx` failed once in a CI run under load, at its first check
-  (`expected null not to be null`, from `queryByRole` on the booking as saved), and passed 30 of 30 on its own on
-  hosted runners. A reader of the test found two weaknesses in how it is written.
+  says what was saved" in `DiaryBoardPage.test.tsx` failed in two CI runs of pull requests that change no Diary file
+  (20 and 21 December), both times at line 630, column 115 of the file as on the default branch: its last wait, for
+  the board to show what it read (`expected null not to be null`). On its own it passed 30 of 30 on hosted runners.
 
 ## Cause
 
@@ -13,10 +13,10 @@
   had collected so far. A read the board starts after that loop reached the case too late and was never answered, so
   the board never showed what it read and the last wait ran out. The board starts a read after a save from an effect,
   and a loaded machine can put that effect after the case has moved on.
-- Its first check read the board with `queryByRole` straight after the "Saved" notice, without waiting. A board that
-  shows the booking a tick after its notice failed it. The page sets the notice and the booking as saved in one
-  update, so a late read does not explain it. The cause of that one failure was not reproduced; the case no longer
-  depends on the board being there at that instant.
+- That is the only cause seen: both failures were at the last wait. The case's first check also read the board
+  straight after the "Saved" notice without waiting. No failure was ever there, and the page sets the notice and the
+  booking as saved in one update, so it is not a cause. The case now waits there too, as the case beside it already
+  does, as tolerance only; the run on a board made 40 ms late shows that tolerance, not a fault of the page.
 - Both are in the case's own wording. The page is unchanged.
 
 ## What has changed
@@ -33,7 +33,7 @@
 
 ## Checked
 
-- The pull request's description lists the runs: the case before the change failing under a late read and under a board
+- The pull request's description lists the runs, with their figures: the case before the change failing under a late read and under a board
   a tick behind its notice, the changed case passing both, three planted faults in the page each failing it, the file
   run thirty times on its own and thirty times beside two other vitest processes on hosted runners, the web suite's
   second half, and the web package's typecheck and lint.
