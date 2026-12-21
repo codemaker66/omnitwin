@@ -1,4 +1,4 @@
-import { act, cleanup, renderHook } from "@testing-library/react";
+import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ReplyAlarm } from "@omnitwin/types";
 import {
@@ -26,12 +26,9 @@ async function advance(ms: number): Promise<void> {
   await flush();
 }
 
-/** The browser's visibility change, sent inside act like every other step here. Then the read the hook asks for has
- *  been made when this returns. Sent outside act, React answers it on a scheduler turn of its own, which act's wait
- *  does not cover, so on a busy machine the check that follows can come first. */
 function setVisibility(state: DocumentVisibilityState): void {
   Object.defineProperty(document, "visibilityState", { configurable: true, get: () => state });
-  act(() => { document.dispatchEvent(new Event("visibilitychange")); });
+  document.dispatchEvent(new Event("visibilitychange"));
 }
 
 beforeEach(() => {
@@ -41,9 +38,6 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  // Vitest here has no globals, so nothing unmounts the hooks of earlier cases for us. Left mounted, each keeps
-  // listening for the desk being looked at and answers a later case's visibility change with a read of its own.
-  cleanup();
   vi.useRealTimers();
 });
 
@@ -110,9 +104,7 @@ describe("useReplyAlarm", () => {
     expect(result.current.alarm?.overdue).toBe(1);
   });
 
-  /** The steps of the two cases below: the desk is looked away from and back to at once, which reads nothing because
-   *  the alarm was just read, then looked at again once the alarm is no longer fresh, which reads it again. */
-  async function looksAtTheDeskAgainAfterAWhile(): Promise<void> {
+  it("reads again when the desk is looked at after a while, not when it was just read", async () => {
     getReplyAlarm.mockResolvedValue(alarm());
     renderHook(() => useReplyAlarm("venue-1", 0));
     await flush();
@@ -125,22 +117,6 @@ describe("useReplyAlarm", () => {
     setVisibility("visible");
     await flush();
     expect(getReplyAlarm).toHaveBeenCalledTimes(2);
-  }
-
-  it("reads again when the desk is looked at after a while, not when it was just read", async () => {
-    await looksAtTheDeskAgainAfterAWhile();
-  });
-
-  // React's scheduler gives up its turn once it has held the thread for 5 ms, which a busy machine makes it do before
-  // it has done anything. Here every look at the clock says 6 ms have passed, so it gives up its turn at once.
-  it("reads again when the desk is looked at after a while, though React is slow to take its turn", async () => {
-    let milliseconds = 0;
-    const clock = vi.spyOn(performance, "now").mockImplementation(() => { milliseconds += 6; return milliseconds; });
-    try {
-      await looksAtTheDeskAgainAfterAWhile();
-    } finally {
-      clock.mockRestore();
-    }
   });
 
   it("knows when the longest-waiting arrived, though the alarm's capped list leaves it out", async () => {

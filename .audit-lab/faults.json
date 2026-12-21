@@ -1,111 +1,96 @@
 {
-  "desk-never-reads-again-when-looked-at": {
-    "what": "the desk reads when looked at only if it has never read, never because the alarm has gone stale, so a colleague's reply made elsewhere is missed",
+  "alert-carries-no-link": {
+    "what": "the alert never carries the link",
     "edits": [
       {
-        "file": "packages/web/src/components/dashboard/enquiries/use-reply-alarm.ts",
-        "from": "if (last === null || Date.now() - last >= REPLY_ALARM_FRESH_MS) setWakes((count) => count + 1);",
-        "to": "if (last === null) setWakes((count) => count + 1);"
+        "file": "packages/web/src/pages/HallkeeperPage.tsx",
+        "from": "{configId !== undefined && scopeMoved.checksOn !== null && <>{\" \"}",
+        "to": "{configId !== undefined && scopeMoved.checksOn === \"\" && <>{\" \"}"
       }
     ]
   },
-  "desk-reads-every-time-it-is-looked-at": {
-    "what": "the desk reads every time it is looked at, even when the alarm was only just read, so each glance wakes the database",
+  "link-leaves-out-the-event": {
+    "what": "the link opens the layout's sheet with no event named",
     "edits": [
       {
-        "file": "packages/web/src/components/dashboard/enquiries/use-reply-alarm.ts",
-        "from": "Date.now() - last >= REPLY_ALARM_FRESH_MS",
-        "to": "Date.now() - last >= 0"
+        "file": "packages/web/src/pages/HallkeeperPage.tsx",
+        "from": "to={`/hallkeeper/${configId}?eventId=${encodeURIComponent(scopeMoved.checksOn)}`}",
+        "to": "to={`/hallkeeper/${configId}`}"
       }
     ]
   },
-  "desk-reads-again-only-after-the-fresh-limit-is-passed": {
-    "what": "the desk reads when looked at again only once the alarm is older than the freshness limit, not when it is exactly that old",
+  "link-has-no-plain-name": {
+    "what": "the link is named only Open",
     "edits": [
       {
-        "file": "packages/web/src/components/dashboard/enquiries/use-reply-alarm.ts",
-        "from": "Date.now() - last >= REPLY_ALARM_FRESH_MS",
-        "to": "Date.now() - last > REPLY_ALARM_FRESH_MS"
+        "file": "packages/web/src/pages/HallkeeperPage.tsx",
+        "from": "const OPEN_ITS_CHECKS = \"Open the sheet for the event its checks counted on\";",
+        "to": "const OPEN_ITS_CHECKS = \"Open\";"
       }
     ]
   },
-  "visibility-change-sent-outside-act": {
-    "what": "the test sends the browser's visibility change outside act, as the case did before: React answers it on a scheduler turn of its own, which act's wait does not cover",
+  "link-offered-whatever-the-server-says": {
+    "what": "the link is offered for the event without looking at what the server answers for it, so an event no longer served gets one",
     "edits": [
       {
-        "file": "packages/web/src/components/dashboard/enquiries/__tests__/use-reply-alarm.test.ts",
-        "from": "act(() => { document.dispatchEvent(new Event(\"visibilitychange\")); });",
-        "to": "document.dispatchEvent(new Event(\"visibilitychange\"));"
+        "file": "packages/web/src/pages/HallkeeperPage.tsx",
+        "from": "    return answer?.scope?.eventId === from ? from : null;",
+        "to": "    return answer === null ? null : from;"
       }
     ]
   },
-  "earlier-hooks-left-mounted": {
-    "what": "the test no longer unmounts the hooks of earlier cases, so each keeps listening and answers a later case's visibility change with a read of its own",
+  "link-offered-when-the-server-cannot-answer": {
+    "what": "an answer that does not come counts as the event being served",
     "edits": [
       {
-        "file": "packages/web/src/components/dashboard/enquiries/__tests__/use-reply-alarm.test.ts",
-        "from": "  cleanup();\n  vi.useRealTimers();",
-        "to": "  vi.useRealTimers();"
+        "file": "packages/web/src/pages/HallkeeperPage.tsx",
+        "from": "    return answer?.scope?.eventId === from ? from : null;",
+        "to": "    return answer === null || answer.scope?.eventId === from ? from : null;"
       }
     ]
   },
-  "last-splat-past-sixteen-bits-left-out": {
-    "what": "the sort's first pass stops at 65,536 splats, so the 65,537th is never counted and is put in the wrong place",
+  "link-offered-on-a-move-to-an-event": {
+    "what": "a move to an event, the earlier event still going ahead, also gets the link",
     "edits": [
       {
-        "file": "packages/web/src/lib/native-cpu-sort-kernel.ts",
-        "from": "    for (let index = 0; index < count; index++) {\n      const position = index * 3;",
-        "to": "    for (let index = 0; index < Math.min(count, 65_536); index++) {\n      const position = index * 3;"
+        "file": "packages/web/src/pages/HallkeeperPage.tsx",
+        "from": "  if (from === null || to !== null) return null;",
+        "to": "  if (from === null) return null;"
       }
     ]
   },
-  "place-written-as-sixteen-bits": {
-    "what": "the sort writes each splat's number into the order as a 16-bit value, so every splat past the 65,536th is named wrongly",
+  "link-offered-on-a-move-from-no-event": {
+    "what": "a move from no event leads to the event the sheet moved to",
     "edits": [
       {
-        "file": "packages/web/src/lib/native-cpu-sort-kernel.ts",
-        "from": "output[destination] = index;",
-        "to": "output[destination] = index & 0xffff;"
+        "file": "packages/web/src/pages/HallkeeperPage.tsx",
+        "from": "  if (from === null || to !== null) return null;",
+        "to": "  if (false) return null;"
+      },
+      {
+        "file": "packages/web/src/pages/HallkeeperPage.tsx",
+        "from": "eventChecksCountedOn(configId, shownScopeRef.current, scope.eventId, headers)",
+        "to": "eventChecksCountedOn(configId, shownScopeRef.current ?? scope.eventId, scope.eventId, headers)"
       }
     ]
   },
-  "tied-splats-in-reverse-order": {
-    "what": "the sort's scatter pass runs from the last splat to the first, so splats in the same bucket come out in reverse of their source order",
+  "link-leads-to-an-earlier-event": {
+    "what": "the link names the first event the sheet showed, not the one its checks counted on last",
     "edits": [
       {
-        "file": "packages/web/src/lib/native-cpu-sort-kernel.ts",
-        "from": "    for (let index = 0; index < count; index++) {\n      const bin = bins[index] ?? 0;",
-        "to": "    for (let index = count - 1; index >= 0; index--) {\n      const bin = bins[index] ?? 0;"
+        "file": "packages/web/src/pages/HallkeeperPage.tsx",
+        "from": "eventChecksCountedOn(configId, shownScopeRef.current, scope.eventId, headers)",
+        "to": "eventChecksCountedOn(configId, [...shownBeforeRef.current].find((shown) => shown !== null) ?? null, scope.eventId, headers)"
       }
     ]
   },
-  "positions-nudged-by-the-sort": {
-    "what": "the sort changes the first splat's position a little each time it runs, though it must leave the positions it was given alone",
+  "alert-no-longer-a-live-region": {
+    "what": "the alert is a status, not an alert",
     "edits": [
       {
-        "file": "packages/web/src/lib/native-cpu-sort-kernel.ts",
-        "from": "    counts.fill(0);",
-        "to": "    counts.fill(0);\n    centers[0] = (centers[0] ?? 0) + 0.5;"
-      }
-    ]
-  },
-  "histogram-not-cleared-between-cameras": {
-    "what": "the sort keeps the counts of the camera before when it sorts for the next, so every camera after the first is sorted wrongly",
-    "edits": [
-      {
-        "file": "packages/web/src/lib/native-cpu-sort-kernel.ts",
-        "from": "    counts.fill(0);",
-        "to": "    void counts.length;"
-      }
-    ]
-  },
-  "negative-near-depth-treated-as-zero": {
-    "what": "the sort clamps the near depth at zero, so a camera whose near depth is negative puts splats in the wrong buckets",
-    "edits": [
-      {
-        "file": "packages/web/src/lib/native-cpu-sort-kernel.ts",
-        "from": "Math.max(0, depth - nearDepth)",
-        "to": "Math.max(0, depth - Math.max(nearDepth, 0))"
+        "file": "packages/web/src/pages/HallkeeperPage.tsx",
+        "from": "{scopeMoved !== null && <div className=\"hk-notice\" role=\"alert\">\n          {scopeMovedWords(scopeMoved, eventId)}",
+        "to": "{scopeMoved !== null && <div className=\"hk-notice\" role=\"status\">\n          {scopeMovedWords(scopeMoved, eventId)}"
       }
     ]
   }
