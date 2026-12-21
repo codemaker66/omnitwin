@@ -994,7 +994,7 @@ the office.
 - Whether the venue's time zone in production is the default. Not read.
 - Whether #247's nightly pass reads a person's bookings through the event's client account: inferred from its
   description, not read in its code.
-- How long the staged rows may be kept after the switch: piece I, after a solicitor's reading.
+- How long the staged rows may lawfully be kept after the switch: piece I and the solicitor.
 
 ## 19. Left to the builder
 
