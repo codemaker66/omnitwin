@@ -658,6 +658,20 @@ describe("AdminPanel pricing rule windows", () => {
     });
   });
 
+  it("sends one end of the window alone when only that end changed, so a colleague's other end is not sent back", async () => {
+    mocks.listPricingRules.mockResolvedValue([
+      pricingRuleFixture({ appliesFrom: "09:00:00", appliesUntil: "13:00:00" }),
+    ]);
+    await renderOpenedVenue();
+    fireEvent.click(screen.getByRole("button", { name: "Edit pricing rule Grand Hall Half Day" }));
+    const dialog = screen.getByRole("dialog", { name: "Edit Pricing Rule" });
+    fireEvent.change(within(dialog).getByLabelText("Applies until"), { target: { value: "14:00" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save Changes" }));
+    await waitFor(() => {
+      expect(mocks.updatePricingRule).toHaveBeenCalledWith(VENUE_ID, RULE_ID, { appliesUntil: "14:00" });
+    });
+  });
+
   it("holds Save Changes until something is changed, and a stray click closes only an untouched edit", async () => {
     await renderOpenedVenue();
     fireEvent.click(screen.getByRole("button", { name: "Edit pricing rule Grand Hall Half Day" }));

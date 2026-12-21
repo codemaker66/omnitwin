@@ -579,14 +579,16 @@ export function AdminPanel(): ReactElement {
       if (ruleForm.mode === "edit") {
         // Only what changed goes: a field left as it was is not re-sent,
         // so a rule whose room has since left the venue can still be renamed.
+        // Each end of the window goes alone; the API keeps the stored other
+        // end under the rule's lock and judges the pair as it will be stored.
         const opened = ruleFormOpened;
-        const windowChanged = ruleFrom !== opened.from || ruleUntil !== opened.until;
         const change: pricingApi.UpdatePricingRuleInput = {
           ...(ruleName !== opened.name ? { name: body.name } : {}),
           ...(ruleType !== opened.type ? { type: body.type } : {}),
           ...(ruleAmount !== opened.amount ? { amount: body.amount } : {}),
           ...(ruleSpaceId !== opened.spaceId ? { spaceId: body.spaceId } : {}),
-          ...(windowChanged ? { appliesFrom: body.appliesFrom, appliesUntil: body.appliesUntil } : {}),
+          ...(ruleFrom !== opened.from ? { appliesFrom: body.appliesFrom } : {}),
+          ...(ruleUntil !== opened.until ? { appliesUntil: body.appliesUntil } : {}),
         };
         await pricingApi.updatePricingRule(selectedVenue.id, ruleForm.rule.id, change);
         addToast("Pricing rule saved", "success");
