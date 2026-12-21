@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { TRADES_HALL_ROOMS, placementsOutsideFloor, positionUnchanged } from "@omnitwin/types";
 import type { Space } from "../api/spaces.js";
 import { getCatalogueItemBySlug } from "../lib/catalogue.js";
@@ -143,7 +143,7 @@ describe("a save refused for a piece outside the room", () => {
 });
 
 describe("a save refused for a piece outside the room, the piece since brought back in", () => {
-  const BACK_INSIDE = "The next save can go: every piece it would have refused is back inside the room's walls. Your changes are held in this tab until they save: press Retry, or your next change will try again.";
+  const BACK_INSIDE = "The next save can go: no piece would be refused now for standing outside the room's walls. Your changes are held in this tab until they save: press Retry, or your next change will try again.";
 
   it("no longer says that anything stands outside, and offers to try again", () => {
     // The run's table, refused at -11, 1, then taken back to -2, 1 before the next save has landed.
@@ -173,6 +173,44 @@ describe("a save refused for a piece outside the room, the piece since brought b
     expect(text).not.toMatch(/every piece stands inside/iu);
     expect(text).toContain(BACK_INSIDE);
     expect(screen.getByRole("button", { name: "Retry" })).toBeTruthy();
+  });
+
+  /** The words must not say a piece is back inside when it is not: the line holds for the layout, whatever stands where. */
+  function neverSaysInside(text: string): void {
+    expect(text).toContain(BACK_INSIDE);
+    expect(text).not.toMatch(/back inside|every piece/iu);
+    expect(text).not.toMatch(/stands? outside|fall outside/u);
+    expect(screen.getByRole("button", { name: "Retry" })).toBeTruthy();
+  }
+
+  it("does not say that a piece is back inside when it was dragged to another place outside and the move was undone", () => {
+    // Table 5 is stored outside the west wall. Dragged in the 2D plan to another place outside, the save is refused and names it.
+    const stored = table("t5", "Table 5", -11, 2);
+    const dragged = table("t5", "Table 5", -11.6, 2);
+    useEditorStore.setState({
+      configId: "plan", space: GRAND_HALL, objects: [dragged], baseObjects: [stored],
+      isDirty: true, saveError: REFUSAL, saveErrorCode: "PLACEMENT_OUT_OF_BOUNDS",
+    });
+    render(<SaveErrorToast message={REFUSAL} isAuthenticated conflict={null} />);
+    expect(screen.getByRole("status").textContent).toContain("Table 5 stands outside the room's walls");
+    // Ctrl+Z puts it back where it is stored, which is outside still: a save re-sends it where it is stored and does not judge it.
+    act(() => { useEditorStore.setState({ objects: [stored] }); });
+    neverSaysInside(screen.getByRole("status").textContent ?? "");
+  });
+
+  it("does not say that a piece is back inside when it was dragged to another place outside and then removed", () => {
+    const stored = table("t5", "Table 5", -11, 2);
+    const dragged = table("t5", "Table 5", -11.6, 2);
+    const inside = table("t3", "Table 3", -2, 1);
+    useEditorStore.setState({
+      configId: "plan", space: GRAND_HALL, objects: [dragged, inside], baseObjects: [stored, inside],
+      isDirty: true, saveError: REFUSAL, saveErrorCode: "PLACEMENT_OUT_OF_BOUNDS",
+    });
+    render(<SaveErrorToast message={REFUSAL} isAuthenticated conflict={null} />);
+    expect(screen.getByRole("status").textContent).toContain("Table 5 stands outside the room's walls");
+    // Removed: no piece stands outside the layout the next save sends, though the stored one stood there.
+    act(() => { useEditorStore.setState({ objects: [inside] }); });
+    neverSaysInside(screen.getByRole("status").textContent ?? "");
   });
 });
 

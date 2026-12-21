@@ -263,7 +263,12 @@ describe("a turn of a table with its chairs beside a wall", () => {
 });
 
 describe("the + and - keys and the chair dialog beside a wall", () => {
-  const NOT_SEATED = "Seats not changed: a chair would stand outside the room's walls.";
+  const NOT_SEATED = "Seats not changed at Table 4: a chair would stand outside the room's walls.";
+
+  /** The table of a group, named, so the line that names it is the same whatever the numbering switch says. */
+  function named(group: readonly PlacedItem[], label: string): readonly PlacedItem[] {
+    return group.map((piece, index) => (index === 0 ? { ...piece, label } : piece));
+  }
 
   /** The pieces a save would refuse for standing outside the room: the API's own rule, on each piece's centre. */
   function refusedBySave(room: Room): readonly string[] {
@@ -275,7 +280,7 @@ describe("the + and - keys and the chair dialog beside a wall", () => {
   /** A 6 ft round with one chair, selected, and walked west by the keys until the wall stops it. */
   function roundAtTheWestWall(): PlacedItem {
     openRoom(HALL);
-    const group = createTableGroup(catalogueId("round-table-6ft"), -3, 0, 0, 1);
+    const group = named(createTableGroup(catalogueId("round-table-6ft"), -3, 0, 0, 1), "Table 4");
     const [table] = group;
     if (table === undefined) throw new Error("Missing the table");
     usePlacementStore.setState({ placedItems: group, snapEnabled: false });
@@ -313,6 +318,27 @@ describe("the + and - keys and the chair dialog beside a wall", () => {
     expect(changeSeatsAtSelectedTables(1)).toBe(true);
     expect(usePlacementStore.getState().placedItems.filter((piece) => piece.id !== table.id)).toHaveLength(3);
     expect(refusedBySave(HALL)).toEqual([]);
+  });
+
+  it("with two tables selected, one at the wall and one free: the free one takes its chair, and the line names the table left as it was and says the other changed", () => {
+    const atTheWall = roundAtTheWestWall();
+    const free = named(createTableGroup(catalogueId("round-table-6ft"), 3, 2, 0, 1), "Table 7");
+    const [freeTable] = free;
+    if (freeTable === undefined) throw new Error("Missing the free table");
+    usePlacementStore.setState({ placedItems: [...usePlacementStore.getState().placedItems, ...free], snapEnabled: false });
+    useSelectionStore.getState().selectMultiple([atTheWall.id, freeTable.id]);
+    const chairsAt = (table: PlacedItem): number => usePlacementStore.getState().placedItems.filter((piece) => piece.groupId === table.groupId && piece.id !== table.id).length;
+    // One chair more at both: the wall's table takes its second, as it does alone.
+    expect(changeSeatsAtSelectedTables(1)).toBe(true);
+    expect(chairsAt(atTheWall)).toBe(2);
+    expect(chairsAt(freeTable)).toBe(2);
+    expect(usePlacementNoticeStore.getState().notice).toBeNull();
+    // A third: the wall's table would put one past the stored wall and is left as it is; the free table takes it.
+    expect(changeSeatsAtSelectedTables(1)).toBe(true);
+    expect(chairsAt(atTheWall)).toBe(2);
+    expect(chairsAt(freeTable)).toBe(3);
+    expect(refusedBySave(HALL)).toEqual([]);
+    expect(usePlacementNoticeStore.getState().notice?.text).toBe("Seats changed at Table 7. Seats not changed at Table 4: a chair would stand outside the room's walls.");
   });
 
   it("the chair dialog, asked for seats that would stand past the wall, changes nothing and says why", () => {

@@ -619,3 +619,72 @@ describe("a piece already standing outside the room, where a save refuses it", (
     });
   }
 });
+
+/**
+ * A seat key pressed during a carry. The + and - keys edit the selection as the arrows, R, Delete and the other keys
+ * do, so a carry in the hand is closed first, and set back where it was taken up if it stands where a save refuses it.
+ * The key's own edit starts a new undo step, which makes the carry's gesture stale: a carry left open is closed by the
+ * next move of the pointer without the set-back, and the table stays at a new place outside the room.
+ */
+describe("a seat key pressed while a table stored outside the room is carried", () => {
+  const top = 0.74;
+
+  /** A round with four chairs stored 0.23 m past the Grand Hall's west wall, in a scene with the camera above it. */
+  function setUpTable(): { readonly table: PlacedItem; readonly stored: readonly PlacedItem[] } {
+    useRoomDimensionsStore.getState().setDimensions(HALL_WALLS);
+    useEditorStore.setState({ space: GRAND_HALL });
+    const round = catalogue("round-table-6ft");
+    const stored = createTableGroup(round.id, -10.8, 0, 0, 4);
+    const table = stored.find((piece) => piece.catalogueItemId === round.id);
+    if (table === undefined) throw new Error("Missing the round");
+    usePlacementStore.setState({ placedItems: stored, snapEnabled: false, ghostPosition: null });
+    useSelectionStore.getState().clearSelection();
+    camera.position.set(-6, 4, 3);
+    camera.lookAt(-10, 0, 0);
+    camera.updateMatrixWorld();
+    camera.updateProjectionMatrix();
+    standPickBox(table, round, top);
+    return { table, stored };
+  }
+
+  /** Takes the table up and carries it further out, past the west wall, then presses `key`, moves on and lets go. */
+  function carryAndPress(key: { readonly key: string; readonly code: string; readonly shiftKey?: boolean }): { readonly table: PlacedItem; readonly stored: readonly PlacedItem[] } {
+    const { table, stored } = setUpTable();
+    render(<SelectionSystem />);
+    pointer("pointerDown", "mouse", screenOf(-10.8, top, 0), 2_000);
+    for (let step = 1; step <= 6; step += 1) {
+      pointer("pointerMove", "mouse", screenOf(-10.8 - 0.4 * (step / 6), top, 0.6 * (step / 6)), 2_000 + step * 16);
+    }
+    // Carried, still outside: somewhere else than where it was taken up.
+    expect(placedNow(table.id).x).toBeLessThan(-10.9);
+    act(() => { fireEvent.keyDown(window, key); });
+    pointer("pointerMove", "mouse", screenOf(-11.3, top, 0.9), 2_200);
+    pointer("pointerUp", "mouse", screenOf(-11.3, top, 0.9), 2_300);
+    return { table, stored };
+  }
+
+  /** The pieces that stand outside the room, where a save refuses them, at a place other than the one the layout was stored at. */
+  function movedOutside(stored: readonly PlacedItem[]): readonly string[] {
+    const placed = usePlacementStore.getState().placedItems;
+    const refused = new Set(placementsOutsideFloor(placed.map((piece) => ({ positionX: piece.x, positionZ: piece.z })), GRAND_HALL.floorPlanOutline).map(({ index }) => index));
+    return placed.flatMap((piece, index) => {
+      const was = stored.find((candidate) => candidate.id === piece.id);
+      const moved = was === undefined || Math.abs(was.x - piece.x) > 1e-9 || Math.abs(was.z - piece.z) > 1e-9;
+      return refused.has(index) && moved ? [`${piece.id} at ${piece.x.toFixed(3)}, ${piece.z.toFixed(3)}`] : [];
+    });
+  }
+
+  it("pressing plus during the carry sets the table back where it was taken up, and no piece is left at a new place outside", () => {
+    const { table, stored } = carryAndPress({ key: "+", code: "Equal", shiftKey: true });
+    expect(placedNow(table.id).x).toBeCloseTo(-10.8, 9);
+    expect(placedNow(table.id).z).toBeCloseTo(0, 9);
+    expect(movedOutside(stored)).toEqual([]);
+  });
+
+  it("pressing minus during the carry sets the table back where it was taken up, and no piece is left at a new place outside", () => {
+    const { table, stored } = carryAndPress({ key: "-", code: "Minus" });
+    expect(placedNow(table.id).x).toBeCloseTo(-10.8, 9);
+    expect(placedNow(table.id).z).toBeCloseTo(0, 9);
+    expect(movedOutside(stored)).toEqual([]);
+  });
+});

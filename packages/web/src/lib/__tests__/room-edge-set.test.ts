@@ -80,4 +80,31 @@ describe("a set of 200 chairs carried west past the Grand Hall's wall", () => {
     // Each piece is asked once whether a save keeps it where it stands. Of the east ones, nothing more.
     expect(all.asked).toBe(west.asked + rest.length);
   });
+
+  it("asks no more with the hand a room-width or three room-widths past the wall than with it 3 m past: the move is cut to what the floor allows the set", () => {
+    const pieces = banquet();
+    // From the lowest orbit a pointer near the horizon puts the hand tens of metres away. The set stands on the floor, so
+    // it can go no further than the floor's bounds allow whatever the hand does: the hand 21.1 m or 63.4 m past the wall
+    // is the hand a hand's breadth past it, and costs the same.
+    const near = carried(pieces, -3, -0.3);
+    const roomWidth = carried(pieces, -HALL_WALLS.width, -0.3);
+    const threeRoomWidths = carried(pieces, -3 * HALL_WALLS.width, -0.3);
+    expect(roomWidth.asked, "a room-width past the wall").toBe(near.asked);
+    expect(threeRoomWidths.asked, "three room-widths past the wall").toBe(near.asked);
+    // The set goes where it went: flush with the wall, and along it as far as the hand asked.
+    expect(roomWidth.move).toEqual(near.move);
+    expect(threeRoomWidths.move).toEqual(near.move);
+    if (near.move === null) throw new Error("The set stands in the room: it can be moved");
+    expect(near.move.held).toBe(true);
+    expect(near.move.dx).toBeCloseTo(-10.5675 + 0.226 + 9.9, 5);
+    expect(near.move.dz).toBeCloseTo(-0.3, 9);
+    // A hand far past a corner is held at the corner, in the room.
+    const { move: atTheCorner } = carried(pieces, -3 * HALL_WALLS.width, -3 * HALL_WALLS.length);
+    if (atTheCorner === null) throw new Error("The set stands in the room: it can be moved");
+    expect(atTheCorner.held).toBe(true);
+    const moved = pieces.map((piece) => ({ ...piece, x: piece.x + atTheCorner.dx, z: piece.z + atTheCorner.dz }));
+    expect(placementsOutsideFloor(moved.map((piece) => ({ positionX: piece.x, positionZ: piece.z })), TRADES_HALL_ROOMS[0].floorPlanOutline)).toEqual([]);
+    if (CHAIR === undefined) throw new Error("Missing the chair");
+    expect(moved.filter((piece) => !isWithinRoomBounds(piece.x, piece.z, CHAIR, piece.rotationY, HALL_WALLS, piece.scale))).toEqual([]);
+  });
 });
