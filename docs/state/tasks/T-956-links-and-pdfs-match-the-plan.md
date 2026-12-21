@@ -73,7 +73,38 @@
 
 ## Checked
 
-CHECKED-PENDING
+- On GitHub's hosted runners, run 50708069019 at the branch's code: the new and changed cases fail on master
+  22b7a66d6's code (the links 27 of 35; the enquiry form's sent screen 1 of 39; the PDF 2 of 17 and 4 of 6; the types
+  2 of 9; the API, on the runner's own PostgreSQL, 3 of 19: no zone in the list, no zone on a new link, and a server
+  error for a room of 4,000 points) and pass on this branch: 109 web, 9 types and 19 API cases, and again ten times
+  each beside three busy processes, with no failure. Every web test file that imports a changed module (12 files, 227
+  cases), both PostgreSQL suites on the visitor plan's database (29 cases, none skipped), the whole types package, and
+  lint and typecheck of the web (its source and its browser tests), the types and the API: all pass.
+- `savedAsDrawn`'s new cases fail on its earlier form, checked on this computer one file at a time: two callers waiting
+  on one save were answered "saved" and "not saved" while the plan was saved, and a caller that had stopped waiting
+  went on saving. The PDF's Cancel case fails when the PDF does not pass its signal (a second save is asked for).
+- 51 planted faults, each one decision changed in the source, all caught: among them the PDF's signature taken from
+  the screen, the list read again only on success, one save taken as enough, the flush's answer trusted over the
+  store, a save on its way taken for a failure, the helper going on after its caller stops, no bound on the saves, no
+  time limit, a refusal or the time limit answered as saved, a save answered for a plan opened meanwhile, the zone
+  dropped or made required, a room cut to 1,000 points, a claimed plan listing its links, Stop without asking, Escape
+  passed on to the sheet, the line after a stop naming no link or said twice, the seconds lost after a stop, the box
+  selected to the token's end, the refused copy selected after the screen is drawn, and the enquiry screen pointed to
+  a list it does not show.
+- An earlier run, 50638637127, under load showed the refused-copy sentence reading "Copy the link from the box." for a
+  moment before the link was selected: the selection ran after the screen was drawn. It now runs before, and a case with
+  a slow render catches the old order every time.
+- As drawn: a production build opened as a guest against a stand-in API (run 50712642480), at 1366 by 641 and on a
+  390 by 844 phone: the working links with two made in the same minute; Stop asking; Escape on the question, after
+  which the Share lens and the phone's sheet are still open and the keyboard is on that row's Stop; the list after a
+  stop (the line names the link, the link left keeps its seconds, the keyboard is on the line and the polite region is
+  empty); a refused copy (the link selected from its end back to its start, the box showing the address; in the dock
+  the sentence in the row's own colour and size); a make whose answer never came; and the PDF being prepared with its
+  Cancel, and after it. The frames before the change are from master 7b07ca035 (run 50639824142); no file this batch
+  changes has changed on master since.
+- Old and new builds together were checked at the contract each reads (the shared types; the API's answers as a page
+  from before the zone parses them; the web reading a link without a zone), not by running a built old page against
+  the new API.
 
 ## Open
 
