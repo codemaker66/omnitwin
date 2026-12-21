@@ -16,8 +16,13 @@
      "expect": "fail"
     },
     {
+     "name": "new-cases-on-the-head-before",
+     "run": "set -u; cp .checks-lab/was-EventLinkedPlannerBootstrap.tsx packages/web/src/components/editor/EventLinkedPlannerBootstrap.tsx; cp .checks-lab/was-ShareLensPanel.tsx packages/web/src/components/editor/cockpit/ShareLensPanel.tsx; ( cd packages/web && node node_modules/vitest/vitest.mjs run src/components/editor/__tests__/EventLinkedPlannerBootstrap.start.test.tsx src/components/editor/cockpit/__tests__/ShareLensPanel.client-link.test.tsx src/components/editor/cockpit/__tests__/ShareLensPanel.test.tsx --maxWorkers=4 --reporter=default --reporter=json --outputFile.json=\"$LAB_OUT/new-cases-on-the-head-before.json\" ); s=$?; git checkout --quiet -- packages/web/src/components/editor/EventLinkedPlannerBootstrap.tsx packages/web/src/components/editor/cockpit/ShareLensPanel.tsx; if [ -n \"$(git status --porcelain -- packages)\" ]; then echo 'the head could not be put back'; exit 99; fi; echo \"cases exit $s\"; exit $s",
+     "expect": "fail"
+    },
+    {
      "name": "new-cases",
-     "tests": "new.txt",
+     "tests": "lane.txt",
      "pkg": "web"
     },
     {
@@ -37,11 +42,14 @@
      "make-button-small",
      "next-step-for-anyone-refused",
      "one-message-for-every-step",
-     "retry-after-a-proposal-was-made",
-     "new-proposal-looks-like-a-retry",
-     "creating-unannounced",
-     "copy-chip-small",
-     "refused-copy-not-selected"
+     "lost-answer-said-as-no-answer",
+     "proposal-refusal-without-its-cause",
+     "retry-after-nothing-was-made-calmed",
+     "proposal-not-named",
+     "focus-dropped-while-creating",
+     "pressed-as-the-first-name",
+     "copy-refusal-put-in-with-its-words",
+     "refused-copy-silent"
     ]
    }
   },
@@ -65,10 +73,14 @@
      "planner-next-step-missing",
      "consequence-unsaid",
      "no-answer-said-as-refused",
-     "retry-after-nothing-was-made-calmed",
-     "proposal-not-named",
-     "focus-dropped-while-creating",
-     "refused-copy-silent"
+     "save-blames-the-connection",
+     "retry-after-a-proposal-was-made",
+     "new-proposal-looks-like-a-retry",
+     "creating-unannounced",
+     "name-changes-while-creating",
+     "lens-news-put-in-with-its-words",
+     "copy-chip-small",
+     "refused-copy-not-selected"
     ]
    }
   },
@@ -94,15 +106,22 @@
      "event-venue-unchecked",
      "not-the-events-name",
      "screen-opened-again-not-joined",
+     "other-tabs-not-held",
      "recent-ask-not-waited-for",
-     "stopped-elsewhere-left-working",
-     "linked-meanwhile-made-again",
-     "older-plan-taken-as-made",
-     "lost-answer-forgotten",
-     "press-kept-in-memory-only",
-     "signed-out-said-refused",
-     "link-refusal-said-cannot-start",
-     "focus-dropped-while-starting"
+     "clock-set-back-holds-the-ask",
+     "one-press-holds-every-event",
+     "lost-answer-made-again",
+     "made-layout-forgotten",
+     "lost-answer-said-as-nothing-made",
+     "anothers-press-taken",
+     "old-presses-left-on-the-device",
+     "gone-said-as-nothing-made",
+     "limit-said-as-nothing-made",
+     "lost-answer-said-as-no-answer",
+     "no-way-back-to-sign-in",
+     "name-changes-while-starting",
+     "focus-dropped-while-starting",
+     "keyboard-left-on-the-page"
     ]
    }
   },
@@ -110,7 +129,7 @@
    "steps": [
     {
      "name": "under-load",
-     "tests": "new.txt",
+     "tests": "lane.txt",
      "pkg": "web",
      "times": 10,
      "busy": 3
@@ -124,15 +143,23 @@
      "offered-without-a-room",
      "made-in-another-room",
      "second-press-not-joined",
-     "other-tabs-not-held",
-     "answered-ask-still-waited-for",
-     "one-press-holds-every-event",
-     "lost-answer-made-again",
-     "made-layout-forgotten",
-     "lost-answer-said-as-nothing-made",
-     "anothers-press-taken",
-     "no-way-back-to-sign-in",
-     "working-unannounced"
+     "newest-screen-not-followed",
+     "lock-wait-never-gives-up",
+     "lost-ask-not-waited-for",
+     "stopped-elsewhere-left-working",
+     "linked-meanwhile-made-again",
+     "older-plan-taken-as-made",
+     "lost-answer-forgotten",
+     "press-kept-in-memory-only",
+     "kept-past-its-day-used",
+     "signed-out-said-refused",
+     "gone-offered-again",
+     "link-refusal-said-cannot-start",
+     "nothing-made-blames-the-connection",
+     "working-unannounced",
+     "stop-news-put-in-with-its-words",
+     "check-again-switched-off",
+     "keyboard-taken-from-a-control"
     ]
    }
   }

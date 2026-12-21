@@ -66,8 +66,23 @@
  },
  "no-answer-said-as-refused": {
   "file": "packages/web/src/components/editor/cockpit/ShareLensPanel.tsx",
-  "from": "words: refused ? words.refused : words.unanswered,",
-  "to": "words: words.refused,"
+  "from": "words: !refused ? words.unanswered : because ?? words.refused,",
+  "to": "words: because ?? words.refused,"
+ },
+ "lost-answer-said-as-no-answer": {
+  "file": "packages/web/src/components/editor/EventLinkedPlannerBootstrap.tsx",
+  "from": "\"answer-lost\": \"It is not known whether the layout was made.",
+  "to": "\"answer-lost\": \"No answer came back, so the layout may have been made."
+ },
+ "save-blames-the-connection": {
+  "file": "packages/web/src/components/editor/cockpit/ShareLensPanel.tsx",
+  "from": "unanswered: \"No link was made: the layout's latest changes did not save. Once they have saved, try again.\",",
+  "to": "unanswered: \"No link was made: the layout's latest changes did not save. Check the connection and try again.\","
+ },
+ "proposal-refusal-without-its-cause": {
+  "file": "packages/web/src/components/editor/cockpit/ShareLensPanel.tsx",
+  "from": "const because = refused && step === \"proposal\" ? PROPOSAL_REFUSED_BECAUSE[error.status] : undefined;",
+  "to": "const because = undefined;"
  },
  "retry-after-a-proposal-was-made": {
   "file": "packages/web/src/components/editor/cockpit/ShareLensPanel.tsx",
@@ -98,6 +113,26 @@
   "file": "packages/web/src/components/editor/cockpit/ShareLensPanel.tsx",
   "from": "aria-disabled={creating}",
   "to": "disabled={creating}"
+ },
+ "name-changes-while-creating": {
+  "file": "packages/web/src/components/editor/cockpit/ShareLensPanel.tsx",
+  "from": "aria-label={creating ? pressedAs : undefined}",
+  "to": "aria-label={undefined}"
+ },
+ "pressed-as-the-first-name": {
+  "file": "packages/web/src/components/editor/cockpit/ShareLensPanel.tsx",
+  "from": "    setPressedAs(createName);\n",
+  "to": ""
+ },
+ "lens-news-put-in-with-its-words": {
+  "file": "packages/web/src/components/editor/cockpit/ShareLensPanel.tsx",
+  "from": "{canShare && (\n          <p className={failure === null ? \"vv-sr-only\" : \"lens-panel__error\"}",
+  "to": "{failure !== null && (\n          <p className={failure === null ? \"vv-sr-only\" : \"lens-panel__error\"}"
+ },
+ "copy-refusal-put-in-with-its-words": {
+  "file": "packages/web/src/components/editor/cockpit/ShareLensPanel.tsx",
+  "from": "<p className={copyRefused ? \"lens-panel__note\" : \"vv-sr-only\"} role=\"status\" data-testid=\"share-copy-refused\">\n              {copyRefused ? \"The browser did not allow copying. The link is selected: copy it from the box.\" : \"\"}\n            </p>",
+  "to": "{copyRefused && <p className=\"lens-panel__note\" role=\"status\" data-testid=\"share-copy-refused\">The browser did not allow copying. The link is selected: copy it from the box.</p>}"
  },
  "copy-chip-small": {
   "file": "packages/web/src/components/editor/cockpit/ShareLensPanel.tsx",
@@ -151,33 +186,48 @@
  },
  "second-press-not-joined": {
   "file": "packages/web/src/components/editor/EventLinkedPlannerBootstrap.tsx",
-  "from": "    if (underWay !== undefined) {\n      follow(underWay, requestKey);\n      return;\n    }\n",
+  "from": "    if (underWay !== undefined) {\n      follow(underWay, requestKey, pressedAs);\n      return;\n    }\n",
   "to": ""
  },
  "screen-opened-again-not-joined": {
   "file": "packages/web/src/components/editor/EventLinkedPlannerBootstrap.tsx",
-  "from": "if (underWay !== undefined) follow(underWay, requestKey);",
+  "from": "if (underWay !== undefined) follow(underWay, requestKey, WORKING_NAME);",
   "to": "void underWay;"
+ },
+ "newest-screen-not-followed": {
+  "file": "packages/web/src/components/editor/EventLinkedPlannerBootstrap.tsx",
+  "from": "    followed.current.set(press, { key, auth: authorizationKey, search });\n    if (already) return;",
+  "to": "    if (already) return;\n    followed.current.set(press, { key, auth: authorizationKey, search });"
  },
  "other-tabs-not-held": {
   "file": "packages/web/src/components/editor/EventLinkedPlannerBootstrap.tsx",
   "from": "if (locks === null) return work();",
   "to": "return work();"
  },
+ "lock-wait-never-gives-up": {
+  "file": "packages/web/src/components/editor/EventLinkedPlannerBootstrap.tsx",
+  "from": "const limit = window.setTimeout(() => { waiting.abort(); }, ASK_LIMIT_MS);",
+  "to": "const limit = window.setTimeout(() => undefined, ASK_LIMIT_MS);"
+ },
  "recent-ask-not-waited-for": {
   "file": "packages/web/src/components/editor/EventLinkedPlannerBootstrap.tsx",
-  "from": "if (earlier !== null && earlier.askedAt !== null && Date.now() - earlier.askedAt < ASK_LIMIT_MS) throw new StartStopped(\"under-way\");",
+  "from": "if (earlier !== null && earlier.askedAt !== null && within(earlier.askedAt, ASK_LIMIT_MS)) throw new StartStopped(\"under-way\");",
   "to": ""
  },
- "answered-ask-still-waited-for": {
+ "lost-ask-not-waited-for": {
   "file": "packages/web/src/components/editor/EventLinkedPlannerBootstrap.tsx",
-  "from": "writeStartRecord(key, refused ? null : { ...asked, askedAt: null });",
-  "to": "writeStartRecord(key, refused ? null : asked);"
+  "from": "writeStartRecord(key, refused ? null : asked);",
+  "to": "writeStartRecord(key, refused ? null : { ...asked, askedAt: null });"
+ },
+ "clock-set-back-holds-the-ask": {
+  "file": "packages/web/src/components/editor/EventLinkedPlannerBootstrap.tsx",
+  "from": "const within = (at: number, span: number): boolean => Math.abs(Date.now() - at) < span;",
+  "to": "const within = (at: number, span: number): boolean => Date.now() - at < span;"
  },
  "stopped-elsewhere-left-working": {
   "file": "packages/web/src/components/editor/EventLinkedPlannerBootstrap.tsx",
-  "from": "setStart((state) => (state?.key === key ? next : state));",
-  "to": "if (here()) setStart(next);"
+  "from": "if (shown !== null) setStart((state) => (state?.key === shown.key ? next(shown) : state));",
+  "to": "if (shown !== null && here(shown)) setStart(next(shown));"
  },
  "one-press-holds-every-event": {
   "file": "packages/web/src/components/editor/EventLinkedPlannerBootstrap.tsx",
@@ -206,7 +256,7 @@
  },
  "lost-answer-forgotten": {
   "file": "packages/web/src/components/editor/EventLinkedPlannerBootstrap.tsx",
-  "from": "writeStartRecord(key, refused ? null : { ...asked, askedAt: null });",
+  "from": "writeStartRecord(key, refused ? null : asked);",
   "to": "writeStartRecord(key, null);"
  },
  "lost-answer-said-as-nothing-made": {
@@ -221,32 +271,87 @@
  },
  "anothers-press-taken": {
   "file": "packages/web/src/components/editor/EventLinkedPlannerBootstrap.tsx",
-  "from": "return parsed.success && parsed.data.userId === userId ? parsed.data : null;",
+  "from": "return kept !== null && kept.userId === userId ? kept : null;",
+  "to": "return kept;"
+ },
+ "kept-past-its-day-used": {
+  "file": "packages/web/src/components/editor/EventLinkedPlannerBootstrap.tsx",
+  "from": "return parsed.success && within(parsed.data.since, KEPT_FOR_MS) ? parsed.data : null;",
   "to": "return parsed.success ? parsed.data : null;"
+ },
+ "old-presses-left-on-the-device": {
+  "file": "packages/web/src/components/editor/EventLinkedPlannerBootstrap.tsx",
+  "from": "  useEffect(() => { forgetOldStarts(); }, []);\n",
+  "to": ""
  },
  "signed-out-said-refused": {
   "file": "packages/web/src/components/editor/EventLinkedPlannerBootstrap.tsx",
-  "from": "error.status === 401 ? \"signed-out\" : error.status === 403 ? \"refused\" : null",
-  "to": "error.status === 401 || error.status === 403 ? \"refused\" : null"
+  "from": "    case 401: return \"signed-out\";\n",
+  "to": "    case 401: return \"refused\";\n"
+ },
+ "gone-said-as-nothing-made": {
+  "file": "packages/web/src/components/editor/EventLinkedPlannerBootstrap.tsx",
+  "from": "    case 404: return \"gone\";\n",
+  "to": ""
+ },
+ "gone-offered-again": {
+  "file": "packages/web/src/components/editor/EventLinkedPlannerBootstrap.tsx",
+  "from": "[\"refused\", \"link-refused\", \"signed-out\", \"gone\"]",
+  "to": "[\"refused\", \"link-refused\", \"signed-out\"]"
+ },
+ "limit-said-as-nothing-made": {
+  "file": "packages/web/src/components/editor/EventLinkedPlannerBootstrap.tsx",
+  "from": "    case 429: return \"busy\";\n",
+  "to": ""
+ },
+ "link-refusal-said-cannot-start": {
+  "file": "packages/web/src/components/editor/EventLinkedPlannerBootstrap.tsx",
+  "from": "why === \"signed-out\" || why === \"busy\" ? why : isRefusal(error)",
+  "to": "why !== null ? why : isRefusal(error)"
+ },
+ "nothing-made-blames-the-connection": {
+  "file": "packages/web/src/components/editor/EventLinkedPlannerBootstrap.tsx",
+  "from": "\"nothing-made\": \"No layout was made. Try again; if it stops again, check the connection.\"",
+  "to": "\"nothing-made\": \"No layout was made. Check the connection and try again.\""
  },
  "no-way-back-to-sign-in": {
   "file": "packages/web/src/components/editor/EventLinkedPlannerBootstrap.tsx",
   "from": "{data.layouts.length === 0 && signInAgain && <Link",
   "to": "{false && <Link"
  },
- "link-refusal-said-cannot-start": {
-  "file": "packages/web/src/components/editor/EventLinkedPlannerBootstrap.tsx",
-  "from": "refused === \"refused\" ? \"link-refused\" : refused ?? \"not-linked\"",
-  "to": "refused ?? \"not-linked\""
- },
  "working-unannounced": {
   "file": "packages/web/src/components/editor/EventLinkedPlannerBootstrap.tsx",
   "from": "{working ? \"Starting the layout…\" : \"\"}</p>}",
   "to": "{\"\"}</p>}"
  },
+ "name-changes-while-starting": {
+  "file": "packages/web/src/components/editor/EventLinkedPlannerBootstrap.tsx",
+  "from": "aria-label={working ? startHere?.name : undefined}",
+  "to": "aria-label={undefined}"
+ },
+ "stop-news-put-in-with-its-words": {
+  "file": "packages/web/src/components/editor/EventLinkedPlannerBootstrap.tsx",
+  "from": "{data.layouts.length === 0 && offersStart && <p role=\"alert\"",
+  "to": "{data.layouts.length === 0 && offersStart && stoppedWhy !== null && <p role=\"alert\""
+ },
  "focus-dropped-while-starting": {
   "file": "packages/web/src/components/editor/EventLinkedPlannerBootstrap.tsx",
   "from": "aria-disabled={working} aria-busy={working}",
   "to": "disabled={working} aria-busy={working}"
+ },
+ "check-again-switched-off": {
+  "file": "packages/web/src/components/editor/EventLinkedPlannerBootstrap.tsx",
+  "from": "aria-disabled={working || undefined} style={shared}",
+  "to": "disabled={working} style={shared}"
+ },
+ "keyboard-left-on-the-page": {
+  "file": "packages/web/src/components/editor/EventLinkedPlannerBootstrap.tsx",
+  "from": "    panel.current?.querySelector<HTMLElement>(\"a[href], button\")?.focus();\n",
+  "to": ""
+ },
+ "keyboard-taken-from-a-control": {
+  "file": "packages/web/src/components/editor/EventLinkedPlannerBootstrap.tsx",
+  "from": "const holdsKeyboard = (shown: Shown): boolean => here(shown) && startButton.current !== null && document.activeElement === startButton.current;",
+  "to": "const holdsKeyboard = (shown: Shown): boolean => here(shown);"
  }
 }

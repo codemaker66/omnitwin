@@ -26,7 +26,7 @@ vi.mock("../../../../api/proposals.js", async (importOriginal) => ({
 }));
 
 import { ShareLensPanel, makesClientLinks } from "../ShareLensPanel.js";
-import { ApiError } from "../../../../api/client.js";
+import { ApiError, api } from "../../../../api/client.js";
 import { useEditorStore } from "../../../../stores/editor-store.js";
 import { useAuthStore, type AuthUser } from "../../../../stores/auth-store.js";
 import { useShareStore } from "../../../../stores/share-store.js";
@@ -125,6 +125,31 @@ describe("who may make a client link is the API's own rule", () => {
     expect(makesClientLinks({ role: "staff", platformRole: "admin", venueId: null }, null)).toBe(false);
   });
 });
+
+// The bodies the proposal route and the API's limit send when they refuse, pinned to their source in "reads every refusal".
+const NOT_COMMERCIAL = { error: "Only venue staff or admin can create proposals for this venue", code: "FORBIDDEN" };
+const LIMITED = { statusCode: 429, error: "Too many requests — please slow down.", code: "RATE_LIMITED", retryAfterSeconds: 42 };
+/** What the app's own client makes of a route's answer, its status and body read through api/client.ts. */
+async function answered(status: number, body: unknown): Promise<ApiError> {
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } })));
+  try {
+    await api.get("/as-the-route-answers");
+  } catch (error) {
+    if (error instanceof ApiError) return error;
+    throw error;
+  } finally {
+    vi.unstubAllGlobals();
+  }
+  throw new Error(`${String(status)} was not a refusal`);
+}
+/** What the lens says of a stop, once it has said it: its region is there, empty, from the start. */
+async function stopSaid(): Promise<string> {
+  return vi.waitFor(() => {
+    const words = screen.getByTestId("share-error").textContent ?? "";
+    if (words === "") throw new Error("nothing said yet");
+    return words;
+  });
+}
 
 function signIn(user: Partial<AuthUser>): void {
   useAuthStore.getState().setUser({ id: "u1", email: "person@venue.test", name: "Person", role: "staff", platformRole: "none", venueId: PLAN_VENUE, ...user });
@@ -245,7 +270,7 @@ describe("what a link made here does", () => {
     expect(useShareStore.getState().lastShareProposalId).toBe(PROPOSAL_ID);
   });
 
-  it("shows the work under way on the button, which keeps the focus, and says it once to a screen reader", async () => {
+  it("shows the work under way on the button, which keeps the keyboard and its name, and says it once to a screen reader", async () => {
     signIn({ role: "staff" });
     openPlan();
     answerTheChain();
@@ -261,6 +286,8 @@ describe("what a link made here does", () => {
     fireEvent.click(button);
     await waitFor(() => { expect(button.textContent).toBe("Creating link…"); });
     expect(working.textContent).toBe("Creating link…");
+    // The status is the news: the button keeps the name it was pressed by, so it is not heard twice.
+    expect(button.getAttribute("aria-label")).toBe("Create client share link");
     expect(button.hasAttribute("disabled")).toBe(false);
     expect(button.getAttribute("aria-disabled")).toBe("true");
     expect(document.activeElement).toBe(button);
@@ -270,12 +297,56 @@ describe("what a link made here does", () => {
     await act(async () => { land?.({ id: PROPOSAL_ID, title: "Event plan" }); await Promise.resolve(); });
     await waitFor(() => { expect(screen.getByTestId("share-url")).toBeTruthy(); });
     expect(screen.getByTestId("share-working").textContent).toBe("");
+    expect(button.hasAttribute("aria-label")).toBe(false);
     expect(mocks.createProposal).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the name it was pressed by while it works, when that was Make a new proposal", async () => {
+    signIn({ role: "staff" });
+    openPlan();
+    answerTheChain();
+    mocks.createProposalVersion.mockRejectedValueOnce(new ApiError(422, "Refused", "NOT_EDITABLE"));
+    render(<ShareLensPanel />);
+    const button = screen.getByTestId("share-create");
+    fireEvent.click(button);
+    await waitFor(() => { expect(button.textContent).toBe("Make a new proposal"); });
+    let land: ((value: unknown) => void) | undefined;
+    mocks.createProposal.mockImplementation(() => new Promise((done) => { land = done; }));
+    button.focus();
+    fireEvent.click(button);
+    await waitFor(() => { expect(button.textContent).toBe("Creating link…"); });
+    expect(button.getAttribute("aria-label")).toBe("Make a new proposal");
+    expect(document.activeElement).toBe(button);
+    await act(async () => { land?.({ id: PROPOSAL_ID, title: "Event plan" }); await Promise.resolve(); });
+    await waitFor(() => { expect(screen.getByTestId("share-url")).toBeTruthy(); });
+  });
+
+  it("says each piece of news in a region there from the start, empty until it has news", async () => {
+    clipboard({ writeText: vi.fn().mockRejectedValue(new Error("denied")) });
+    signIn({ role: "staff" });
+    openPlan();
+    answerTheChain();
+    mocks.createProposal.mockRejectedValueOnce(new ApiError(0, "Network error — check your connection", "NETWORK_ERROR"));
+    render(<ShareLensPanel />);
+    const error = screen.getByTestId("share-error");
+    expect([error.getAttribute("role"), error.textContent]).toEqual(["alert", ""]);
+    fireEvent.click(screen.getByTestId("share-create"));
+    await stopSaid();
+    // The same region, now holding its news: never a new one put in already holding it.
+    expect(screen.getByTestId("share-error")).toBe(error);
+    expect(error.className).toBe("lens-panel__error");
+    fireEvent.click(screen.getByTestId("share-create"));
+    await waitFor(() => { expect(screen.getByTestId("share-url")).toBeTruthy(); });
+    const refused = screen.getByTestId("share-copy-refused");
+    expect([refused.getAttribute("role"), refused.textContent]).toEqual(["status", ""]);
+    fireEvent.click(screen.getByTestId("share-copy"));
+    await waitFor(() => { expect(refused.textContent).toBe("The browser did not allow copying. The link is selected: copy it from the box."); });
+    expect(screen.getByTestId("share-copy-refused")).toBe(refused);
   });
 
   const chain = [mocks.createProposal, mocks.createProposalVersion, mocks.transitionProposal, mocks.createProposalShareToken];
   it.each([
-    ["making the proposal", "createProposal", 0, "No link was made: the proposal could not be made. Check the connection and try again."],
+    ["making the proposal", "createProposal", 0, "No link was made: the proposal could not be made from this layout."],
     ["adding the layout", "createProposalVersion", 1, "No link was made. The proposal was made without its layout and waits in Proposals as a draft."],
     ["marking it sent", "transitionProposal", 2, "No link was made. The proposal waits in Proposals as a draft: it could not be marked as sent."],
     ["making the link", "createProposalShareToken", 3, "The proposal is marked as sent, but its link could not be made. Make the link from Proposals."],
@@ -293,26 +364,57 @@ describe("what a link made here does", () => {
   });
 
   it.each([
-    ["making the proposal", "createProposal", 0, "No link was made. No answer came back, so a proposal may have been made: check Proposals before making another."],
-    ["adding the layout", "createProposalVersion", 1, "No link was made. The proposal waits in Proposals as a draft; no answer came back, so it may be without its layout."],
-    ["marking it sent", "transitionProposal", 2, "No link was made. No answer came back, so the proposal may already be marked as sent: check it in Proposals before making another."],
-    ["making the link", "createProposalShareToken", 3, "The proposal is marked as sent, but no answer came back for its link. Make the link from Proposals."],
-  ] as const)("says what may now be true when no answer came back from %s", async (_step, failing, at, words) => {
+    ["making the proposal", "createProposal", 0, "No link was made. It is not known whether a proposal was made: check Proposals before making another."],
+    ["adding the layout", "createProposalVersion", 1, "No link was made. The proposal waits in Proposals as a draft; it is not known whether its layout was added."],
+    ["marking it sent", "transitionProposal", 2, "No link was made. It is not known whether the proposal was marked as sent: check it in Proposals before making another."],
+    ["making the link", "createProposalShareToken", 3, "The proposal is marked as sent, but it is not known whether its link was made. Make the link from Proposals."],
+  ] as const)("says what may now be true when the answer to %s was lost or failed, and no cause it cannot know", async (_step, failing, at, words) => {
+    // No answer at all; a server that failed partway, as the app's client reports it; an answer in a shape the app does not know.
+    const ways: readonly ApiError[] = [
+      new ApiError(0, "Network error — check your connection", "NETWORK_ERROR"),
+      await answered(503, {}),
+      new ApiError(0, "Server returned an unexpected response shape", "RESPONSE_VALIDATION_ERROR"),
+    ];
+    for (const way of ways) {
+      cleanup();
+      for (const mock of chain) mock.mockReset();
+      signIn({ role: "staff" });
+      openPlan();
+      answerTheChain();
+      mocks[failing].mockRejectedValue(way);
+      render(<ShareLensPanel />);
+      fireEvent.click(screen.getByTestId("share-create"));
+      expect(await stopSaid(), way.code).toBe(words);
+      chain.forEach((mock, index) => { expect(mock).toHaveBeenCalledTimes(index <= at ? 1 : 0); });
+    }
+  });
+
+  it("reads every refusal it answers from the route that sends it", () => {
+    expect(route('server.post("/", { preHandler: [authenticate] }'))
+      .toContain('return reply.status(403).send({ error: "Only venue staff or admin can create proposals for this venue", code: "FORBIDDEN" });');
+    const index = source("index.ts");
+    expect(index).toContain('error: "Too many requests — please slow down.",\n      code: "RATE_LIMITED",\n      retryAfterSeconds: Math.ceil(context.ttl / 1000),');
+    expect(index).toMatch(/await server\.register\(rateLimit, \{\n {4}max: 100,\n {4}timeWindow: "1 minute",/u);
+  });
+
+  it.each([
+    ["the session has run out", 401, { error: "Unauthorized", code: "UNAUTHORIZED" }, "No link was made: you have been signed out. Sign in again, then make the link."],
+    ["the account is not one that makes them", 403, NOT_COMMERCIAL, "No link was made: this account cannot make client links for this plan."],
+    ["the API's limit of requests a minute", 429, LIMITED,
+      "No link was made: this account has made more requests in the last minute than Venviewer takes. Try again in a minute."],
+  ] as const)("says why the proposal was refused when %s, in the lens's own words, and offers the same press", async (_why, status, body, words) => {
     signIn({ role: "staff" });
     openPlan();
     answerTheChain();
-    mocks[failing].mockRejectedValue(new ApiError(0, "Network error — check your connection", "NETWORK_ERROR"));
+    mocks.createProposal.mockRejectedValue(await answered(status, body));
     render(<ShareLensPanel />);
     fireEvent.click(screen.getByTestId("share-create"));
-    await waitFor(() => { expect(screen.getByTestId("share-error").textContent).toBe(words); });
-    chain.forEach((mock, index) => { expect(mock).toHaveBeenCalledTimes(index <= at ? 1 : 0); });
-    // A server that failed partway may have done the step too.
-    cleanup();
-    for (const mock of chain) mock.mockClear();
-    mocks[failing].mockRejectedValue(new ApiError(503, "Unavailable", "SERVICE_UNAVAILABLE"));
-    render(<ShareLensPanel />);
-    fireEvent.click(screen.getByTestId("share-create"));
-    await waitFor(() => { expect(screen.getByTestId("share-error").textContent).toBe(words); });
+    const said = await stopSaid();
+    expect(said).toBe(words);
+    expect(said).not.toMatch(/only venue staff|too many requests|slow down|session expired/iu);
+    expect(mocks.createProposalVersion).not.toHaveBeenCalled();
+    expect(screen.queryByTestId("share-open-proposals")).toBeNull();
+    expect(screen.getByTestId("share-create").textContent).toBe("Create client share link");
   });
 
   it.each([
@@ -346,7 +448,7 @@ describe("what a link made here does", () => {
     mocks.createProposal.mockRejectedValue(new ApiError(422, "Refused", "VENUE_MISMATCH"));
     render(<ShareLensPanel />);
     fireEvent.click(screen.getByTestId("share-create"));
-    await screen.findByTestId("share-error");
+    await stopSaid();
     expect(screen.queryByTestId("share-open-proposals")).toBeNull();
     expect(screen.getByTestId("share-create").textContent).toBe("Create client share link");
     expect(screen.getByTestId("share-create").className).toBe("lens-panel__button");
@@ -400,6 +502,6 @@ describe("copying the link", () => {
     fireEvent.click(copy);
     await waitFor(() => { expect(copy.textContent).toBe("Copied"); });
     expect(writeText).toHaveBeenCalledWith("https://venue.test/proposal-share/tok");
-    expect(screen.queryByTestId("share-copy-refused")).toBeNull();
+    expect(screen.getByTestId("share-copy-refused").textContent).toBe("");
   });
 });

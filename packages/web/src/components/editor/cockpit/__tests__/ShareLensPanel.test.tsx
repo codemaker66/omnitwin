@@ -343,13 +343,14 @@ describe("ShareLensPanel", () => {
     render(<ShareLensPanel />);
     fireEvent.click(screen.getByTestId("share-create"));
 
-    await waitFor(() => { expect(screen.getByTestId("share-error")).toBeTruthy(); });
+    await waitFor(() => { expect(screen.getByTestId("share-error").textContent).not.toBe(""); });
     expect(save).toHaveBeenCalledTimes(1);
     expect(mocks.createProposal).not.toHaveBeenCalled();
     expect(mocks.createProposalVersion).not.toHaveBeenCalled();
     expect(mocks.transitionProposal).not.toHaveBeenCalled();
+    // The planner shows why the save did not land; the lens names no cause of its own.
     expect(screen.getByTestId("share-error").textContent)
-      .toBe("No link was made: the layout's latest changes did not save. Check the connection and try again.");
+      .toBe("No link was made: the layout's latest changes did not save. Once they have saved, try again.");
     expect(screen.queryByTestId("share-url")).toBeNull();
   });
 
@@ -361,10 +362,10 @@ describe("ShareLensPanel", () => {
     render(<ShareLensPanel />);
     fireEvent.click(screen.getByTestId("share-create"));
 
-    await waitFor(() => { expect(screen.getByTestId("share-error")).toBeTruthy(); });
-    // No answer came back, so the proposal may exist: never said as not made.
+    await waitFor(() => { expect(screen.getByTestId("share-error").textContent).not.toBe(""); });
+    // It is not known whether the proposal was made: never said as not made.
     expect(screen.getByTestId("share-error").textContent)
-      .toBe("No link was made. No answer came back, so a proposal may have been made: check Proposals before making another.");
+      .toBe("No link was made. It is not known whether a proposal was made: check Proposals before making another.");
     expect(screen.queryByTestId("share-url")).toBeNull();
   });
 
@@ -520,6 +521,7 @@ describe("share state belongs to the layout it was made in", () => {
       refuseToken?.(new Error("network"));
       await Promise.resolve();
     });
-    expect(screen.queryByTestId("share-error")).toBeNull();
+    // The lens's region for news is there, and says nothing.
+    expect(screen.getByTestId("share-error").textContent).toBe("");
   });
 });

@@ -1,0 +1,519 @@
+import { useMemo, useRef, useState, type ChangeEvent, type ReactElement } from "react";
+import { Share2 } from "lucide-react";
+import { ActivityIndicator } from "../../shared/Activity.js";
+import { ProposalVersionPayloadSchema, TRADES_HALL_DATABASE_VENUE_SLUG, isTradesHallRoomSizeWithheld, polygonAreaM2 } from "@omnitwin/types";
+import { LensPanel, LensPanelSection, LensPanelMetric } from "./LensPanel.js";
+import { SeatShortfallFix } from "./SeatShortfallFix.js";
+import { usePlacementStore } from "../../../stores/placement-store.js";
+import { useRoomDimensionsStore } from "../../../stores/room-dimensions-store.js";
+import { useCockpitStore } from "../../../stores/cockpit-store.js";
+import { useEditorStore } from "../../../stores/editor-store.js";
+import { useAuthStore } from "../../../stores/auth-store.js";
+import { useShareStore } from "../../../stores/share-store.js";
+import { usePlannerTruth } from "../../../hooks/use-planner-truth.js";
+import { useVenueSlug } from "../../../hooks/use-trades-hall-venue.js";
+import { RENDER_SCALE } from "../../../constants/scale.js";
+import { plannerLayoutStyle, publishedFormatForStyle } from "../../../lib/planner-truth.js";
+import { seatingCountsFromPlacedItems } from "../../../lib/seating-counts.js";
+import { occasionPhrase } from "../../../lib/auto-fill.js";
+import {
+  buildShareProposalDraft,
+  buildShareVersionPayloadCandidate,
+  coversSourceLabel,
+} from "../../../lib/cockpit-share-model.js";
+import {
+  createProposal,
+  createProposalShareToken,
+  createProposalVersion,
+  transitionProposal,
+} from "../../../api/proposals.js";
+import { useVisitorPlanPdf } from "../../../hooks/use-visitor-plan-pdf.js";
+import { useVisitorPlanLinks } from "../../../hooks/use-visitor-plan-links.js";
+import { VisitorPlanPdfActions } from "../VisitorPlanPdfActions.js";
+import { VisitorPlanLinkActions } from "../VisitorPlanLinkActions.js";
+import { flushAutoSave } from "../EditorBridge.js";
+import { ApiError } from "../../../api/client.js";
+import { CLIENT_SIDE_ROLES, COMMERCIAL_ROLES, hasRole } from "../../../lib/role-capabilities.js";
+
+// ---------------------------------------------------------------------------
+// ShareLensPanel — hand this layout off to a client as a shareable proposal
+// (Epic 0 Share lens, third real lens panel).
+//
+// The preview is built LIVE from the placed layout by cockpit-share-model: an
+// honest title, room + layout summary, and a capacity note stating the venue's
+// published figure for the layout with who stated it and when (never floor
+// area ÷ generic spacing). "Create client share link"
+// runs the proven proposal chain (createProposal → version → send → share
+// token) so the planner gets a real, sendable /proposal-share link — the same
+// surface the dashboard uses — without leaving the cockpit. The server captures
+// the layout SVG from the linked configuration, so a SAVED layout is required.
+// The proposal is the PLAN's venue's, and only someone the API lets make one
+// there is offered the button (makesClientLinks). Both are gated honestly.
+// SAFE: figures are planning estimates; no quote is attached (the Costs lens's
+// example rates are not a client price), and the footer keeps that visible.
+//
+// VISITORS (fix-first item 11, 16 Oct 2026 brief). An organiser with no venue
+// account used to meet "Sign in as venue staff" here: a dead end on the one
+// job they came to do, sending the plan to someone. They now get the plan as
+// a PDF to send themselves and, beside it, a view-only link of its own
+// (VisitorShareLens). The proposal chain stays staff-only, and nothing a
+// visitor shares carries the planner address, which is the edit capability
+// of an anonymous plan. The visitor's counts are what is placed: a guest
+// count is the organiser's hope, not seating, so it is never stated as such.
+// ---------------------------------------------------------------------------
+
+type SharePhase = "idle" | "creating" | "error";
+
+interface Person {
+  readonly role: string;
+  readonly venueId: string | null;
+  readonly platformRole: string;
+}
+
+/**
+ * Who may make a client link for a plan. Every request the button makes
+ * (POST /proposals, then the version, the move to sent and the share token in
+ * routes/proposals.ts) answers only `canManageCommercial` at the proposal's
+ * venue, which is the plan's: a platform administrator at any venue, or the
+ * venue's own commercial team (COMMERCIAL_ROLES) at theirs. The move to sent
+ * also asks the person's own role, whoever they are (canTransitionProposal,
+ * state-machines/proposal.ts): one of the same commercial roles. So a platform
+ * administrator needs a commercial role as well. Judged by the plan's venue,
+ * never the account's.
+ */
+export function makesClientLinks(user: Person | null, planVenueId: string | null): boolean {
+  if (user === null || planVenueId === null || !hasRole(COMMERCIAL_ROLES, user.role)) return false;
+  return user.platformRole === "admin" || user.venueId === planVenueId;
+}
+
+/** The step a client link stopped at. */
+type ShareStep = "save" | "proposal" | "version" | "sent" | "link";
+/**
+ * What is true after each step stops: when the API refused it, the step did
+ * nothing; when no answer came back, it may have been done.
+ */
+const SHARE_STEP_ERRORS: Readonly<Record<ShareStep, { readonly refused: string; readonly unanswered: string }>> = {
+  save: {
+    refused: "No link was made: the layout's latest changes did not save. Check the connection and try again.",
+    unanswered: "No link was made: the layout's latest changes did not save. Check the connection and try again.",
+  },
+  proposal: {
+    refused: "No link was made: the proposal could not be made. Check the connection and try again.",
+    unanswered: "No link was made. No answer came back, so a proposal may have been made: check Proposals before making another.",
+  },
+  version: {
+    refused: "No link was made. The proposal was made without its layout and waits in Proposals as a draft.",
+    unanswered: "No link was made. The proposal waits in Proposals as a draft; no answer came back, so it may be without its layout.",
+  },
+  sent: {
+    refused: "No link was made. The proposal waits in Proposals as a draft: it could not be marked as sent.",
+    unanswered: "No link was made. No answer came back, so the proposal may already be marked as sent: check it in Proposals before making another.",
+  },
+  link: {
+    refused: "The proposal is marked as sent, but its link could not be made. Make the link from Proposals.",
+    unanswered: "The proposal is marked as sent, but no answer came back for its link. Make the link from Proposals.",
+  },
+};
+
+/** A link that stopped: what to say, and whether a proposal now waits, or may wait, in Proposals. */
+interface ShareFailure {
+  readonly words: string;
+  /** A proposal is, or may be, in Proposals: the next step is there, and another press makes a new one. */
+  readonly inProposals: boolean;
+  readonly proposalId: string | null;
+}
+
+
+export function ShareLensPanel(): ReactElement {
+  const venueId = useAuthStore((state) => state.user?.venueId ?? null);
+  const isAuthenticated = useAuthStore((state) => state.isAuthenticated);
+  const isPublicPreview = useEditorStore((state) => state.isPublicPreview);
+  const configId = useEditorStore((state) => state.configId);
+  // No venue account, and the plan is a guest plan (or not saved yet).
+  const isVisitor = venueId === null && (isPublicPreview || !isAuthenticated);
+  // One lens per layout: a request under way, or its error, never shows on
+  // the next layout opened in this tab (audit editor-cockpit-2-1).
+  return isVisitor ? <VisitorShareLens /> : <StaffShareLens key={configId ?? ""} />;
+}
+
+function VisitorShareLens(): ReactElement {
+  const placedItems = usePlacementStore((state) => state.placedItems);
+  const configId = useEditorStore((state) => state.configId);
+  const spaceName = useEditorStore((state) => state.space?.name ?? null);
+  const roomName = spaceName ?? "Room";
+  const hasSavedObjects = useEditorStore((state) => state.objects.length > 0);
+  const pdf = useVisitorPlanPdf(configId, roomName);
+  const links = useVisitorPlanLinks(configId);
+
+  // What is placed, as the PDF and the link show it.
+  const seating = useMemo(() => seatingCountsFromPlacedItems(placedItems), [placedItems]);
+  const totalTables = seating.roundTables + seating.banquetTables;
+  const unavailableReason = configId === null
+    ? "Your plan saves as you work. Once it has saved, it can be sent as a PDF."
+    : !hasSavedObjects
+      ? "Place some furniture first; the PDF shows your layout."
+      : null;
+  const linkUnavailableReason = configId === null
+    ? "Once your plan has saved, it can be sent as a view-only link."
+    : !hasSavedObjects
+      ? "Place some furniture first; the link shows your layout."
+      : null;
+
+  return (
+    <LensPanel
+      title="Share this plan"
+      icon={<Share2 size={18} />}
+      source="PDF · link"
+      testId="share-lens-panel"
+      footer="Planning estimates require human review; no safety, occupancy, or compliance approval."
+    >
+      <LensPanelSection label={spaceName === null ? "Placed in the room" : `Placed in the ${spaceName}`}>
+        <LensPanelMetric label="Tables" value={String(totalTables)} />
+        <LensPanelMetric label="Chairs" value={String(seating.chairs)} />
+      </LensPanelSection>
+
+      <LensPanelSection label="Send it to someone">
+        <p className="lens-panel__paragraph" data-testid="visitor-share-explainer">
+          A one-page PDF of the room and your layout to scale, for anyone you are planning with. It shows
+          no prices, and says it was drawn by a visitor and not reviewed by the venue.
+        </p>
+        <VisitorPlanPdfActions pdf={pdf} tone="dock" unavailableReason={unavailableReason} />
+      </LensPanelSection>
+
+      <LensPanelSection label="Or send a link">
+        <VisitorPlanLinkActions links={links} tone="dock" unavailableReason={linkUnavailableReason} />
+      </LensPanelSection>
+
+      <LensPanelSection label="Ask the venue">
+        <p className="lens-panel__note" data-testid="visitor-share-venue">
+          To have the events team look at this plan, use Send to Events Team.
+        </p>
+      </LensPanelSection>
+    </LensPanel>
+  );
+}
+
+function StaffShareLens(): ReactElement {
+  const placedItems = usePlacementStore((state) => state.placedItems);
+  const dimensions = useRoomDimensionsStore((state) => state.dimensions);
+  const plannedGuestCount = useCockpitStore((state) => state.plannedGuestCount);
+  const configId = useEditorStore((state) => state.configId);
+  // The plan's venue, as the layout was read: the proposal is that venue's.
+  const planVenueId = useEditorStore((state) => state.venueId);
+  const user = useAuthStore((state) => state.user);
+
+  const eventTitle = useShareStore((state) => state.eventTitle);
+  const clientMessage = useShareStore((state) => state.clientMessage);
+  const lastShareUrl = useShareStore((state) => state.lastShareUrl);
+  const lastShareProposalId = useShareStore((state) => state.lastShareProposalId);
+  const setEventTitle = useShareStore((state) => state.setEventTitle);
+  const setClientMessage = useShareStore((state) => state.setClientMessage);
+  const setLastShareUrl = useShareStore((state) => state.setLastShareUrl);
+
+  const [phase, setPhase] = useState<SharePhase>("idle");
+  const [failure, setFailure] = useState<ShareFailure | null>(null);
+  const [copied, setCopied] = useState(false);
+  const [copyRefused, setCopyRefused] = useState(false);
+  const shareUrlField = useRef<HTMLInputElement>(null);
+  // The capacity line states the venue's published figure, never a computed one.
+  const { published, roomName, ask } = usePlannerTruth();
+  // A Trades Hall room whose size is withheld (the Reception Room) gets no size
+  // line, keyed by the venue's database slug as the API keys it, and none until
+  // the venue read names another venue: this is a preview, and the API decides
+  // what a version stores (it stores no room line for that room).
+  const roomSlug = useEditorStore((state) => state.space?.slug ?? null);
+  const roomVenueId = useEditorStore((state) => state.space?.venueId ?? state.venueId);
+  const roomVenue = useVenueSlug(roomVenueId);
+  const roomSizeWithheld = roomSlug !== null && isTradesHallRoomSizeWithheld(roomSlug)
+    && !(roomVenue.status === "read" && roomVenue.slug !== TRADES_HALL_DATABASE_VENUE_SLUG);
+  // When the tables are full and there is no room for another, the shortfall
+  // fix names the person to ask; the capacity note above already gives the
+  // published figure.
+  const shortfallAsk = useMemo(() => {
+    if (plannedGuestCount === null) return null;
+    const format = publishedFormatForStyle(plannerLayoutStyle(placedItems));
+    return ask({
+      kind: "layout",
+      guests: plannedGuestCount,
+      seatsPlaced: seatingCountsFromPlacedItems(placedItems).chairs,
+      occasion: format === null ? "our event" : occasionPhrase(format),
+    });
+  }, [ask, placedItems, plannedGuestCount]);
+
+  // A shaped room's line gives its drawn floor's area, not its bounds' (the
+  // Robert Adam Room's two sections are 110 m², its bounds 145 m²).
+  const floorAreaM2 = useMemo(() => {
+    const floor = dimensions.floor;
+    if (floor === undefined) return null;
+    return polygonAreaM2(floor.outline.map(([x, z]) => ({ x, y: z }))) / (RENDER_SCALE * RENDER_SCALE);
+  }, [dimensions]);
+
+  const draft = useMemo(
+    () => buildShareProposalDraft({
+      placedItems,
+      roomWidthM: dimensions.width / RENDER_SCALE,
+      roomLengthM: dimensions.length / RENDER_SCALE,
+      roomFloorAreaM2: floorAreaM2,
+      plannedGuestCount,
+      titleOverride: eventTitle,
+      roomName,
+      published,
+      roomSizeWithheld,
+    }),
+    [placedItems, dimensions, floorAreaM2, plannedGuestCount, eventTitle, roomName, published, roomSizeWithheld],
+  );
+
+  const canShare = configId !== null && planVenueId !== null && makesClientLinks(user, planVenueId);
+  // Before the plan is saved its room says whose venue it is, so a refusal is not put off until then.
+  const judgedVenueId = planVenueId ?? roomVenueId;
+  const refusedHere = judgedVenueId !== null && !makesClientLinks(user, judgedVenueId);
+  // Refused, an invited planner or the client is shown their own way to the events team.
+  const asksTheTeam = refusedHere && hasRole(CLIENT_SIDE_ROLES, user?.role);
+  const totalTables = draft.summary.roundTables + draft.summary.banquetTables;
+  const features = draft.summary.features.length > 0 ? draft.summary.features.join(", ") : "Open layout";
+
+  const handleCreate = (): void => {
+    if (phase === "creating" || !canShare) return;
+    setPhase("creating");
+    setFailure(null);
+    setCopied(false);
+    setCopyRefused(false);
+
+    const candidate = buildShareVersionPayloadCandidate(draft, configId, clientMessage);
+    const parsed = ProposalVersionPayloadSchema.safeParse(candidate);
+    if (!parsed.success) {
+      // The claim guard runs here, client-side, so unsupported certainty
+      // wording in the title/message is explained before anything is posted.
+      setFailure({
+        words: parsed.error.issues[0]?.message ?? "The proposal content isn't valid. Adjust the title or message and retry.",
+        inProposals: false,
+        proposalId: null,
+      });
+      setPhase("error");
+      return;
+    }
+
+    let step: ShareStep = "save";
+    let proposalId: string | null = null;
+    const run = async (): Promise<void> => {
+      // The server draws the version's layout from the layout as saved
+      // (routes/proposals.ts, takenAtSave) and takes its words from this
+      // draft, read from the layout on screen. So the changes the autosave is
+      // still waiting to send go first, as on every other send path, and
+      // nothing is frozen or sent unless they landed (audit web-lib-state-2).
+      if (!await flushAutoSave()) throw new Error("The layout's latest changes did not save.");
+      step = "proposal";
+      const proposal = await createProposal({ venueId: planVenueId, title: draft.title, configurationId: configId });
+      proposalId = proposal.id;
+      step = "version";
+      await createProposalVersion(proposal.id, parsed.data);
+      step = "sent";
+      await transitionProposal(proposal.id, "sent");
+      step = "link";
+      const token = await createProposalShareToken(proposal.id);
+      const url = token.shareUrl.startsWith("http")
+        ? token.shareUrl
+        : `${window.location.origin}${token.shareUrl}`;
+      // Another layout opened while the link was being made: it is this
+      // layout's proposal, kept in Proposals, and never offered on the other.
+      if (useEditorStore.getState().configId !== configId) return;
+      setLastShareUrl(url, proposal.id);
+      setPhase("idle");
+    };
+
+    run().catch((error: unknown) => {
+      // Refused, the step did nothing; with no answer it may have been done, and nothing says it was not.
+      const refused = error instanceof ApiError && error.status >= 400 && error.status < 500;
+      const words = SHARE_STEP_ERRORS[step];
+      setFailure({
+        words: refused ? words.refused : words.unanswered,
+        inProposals: step !== "save" && !(step === "proposal" && refused),
+        proposalId,
+      });
+      setPhase("error");
+    });
+  };
+
+  // A refused copy (blocked, or no clipboard outside a secure page) selects
+  // the link in its box and says so, never leaving "Copy link" as if it had.
+  // The box is a field because the planner's shell lets nothing else be
+  // selected (user-select: none), so words outside one cannot be copied.
+  const handleCopy = (): void => {
+    if (lastShareUrl === null) return;
+    setCopied(false);
+    setCopyRefused(false);
+    const refused = (): void => {
+      const field = shareUrlField.current;
+      if (field !== null) {
+        field.focus();
+        field.select();
+      }
+      setCopyRefused(true);
+    };
+    try {
+      void navigator.clipboard.writeText(lastShareUrl).then(() => { setCopied(true); }, refused);
+    } catch {
+      refused();
+    }
+  };
+
+  const onTitle = (event: ChangeEvent<HTMLInputElement>): void => { setEventTitle(event.target.value); };
+  const onMessage = (event: ChangeEvent<HTMLTextAreaElement>): void => { setClientMessage(event.target.value); };
+
+  const creating = phase === "creating";
+  // After a stop that left a proposal (or may have), its own place is the way on, and a press is plainly a new proposal.
+  const inProposals = failure?.inProposals === true;
+  const proposalsHref = `/dashboard?view=proposals${failure === null || failure.proposalId === null ? "" : `&proposal=${encodeURIComponent(failure.proposalId)}`}`;
+
+  return (
+    <LensPanel
+      title="Share this plan"
+      icon={<Share2 size={18} />}
+      source="Proposal"
+      testId="share-lens-panel"
+      footer="Planning estimates require human review; no safety, occupancy, or compliance approval."
+    >
+      {!refusedHere && <LensPanelSection label="Event details">
+        <label className="lens-panel__field">
+          <span className="lens-panel__field-label">Event title</span>
+          <input
+            className="lens-panel__input"
+            type="text"
+            value={eventTitle}
+            onChange={onTitle}
+            placeholder={draft.title}
+            maxLength={200}
+            data-testid="share-title"
+            aria-label="Event title"
+          />
+        </label>
+        <p className="lens-panel__note" data-testid="share-effective-title">Shared as “{draft.title}”.</p>
+        {draft.roomSummary !== null && <p className="lens-panel__paragraph lens-panel__paragraph--muted">{draft.roomSummary}</p>}
+      </LensPanelSection>}
+
+      <LensPanelSection label="What the client sees">
+        <p className="lens-panel__paragraph" data-testid="share-layout-summary">{draft.layoutSummary}</p>
+        {draft.seatingShortfall !== null && (
+          <p className="lens-panel__note lens-panel__note--warn" data-testid="share-seating-short">
+            {draft.seatingShortfall.next}
+          </p>
+        )}
+        <p className="lens-panel__paragraph lens-panel__paragraph--muted">{draft.capacityNote}</p>
+        <SeatShortfallFix statement={false} testId="share-seat-fix" ask={shortfallAsk} />
+        {/* Someone who cannot make the link is not given fields that would go nowhere. */}
+        {!refusedHere && <label className="lens-panel__field">
+          <span className="lens-panel__field-label">Message to the client (optional)</span>
+          <textarea
+            className="lens-panel__input lens-panel__input--area"
+            value={clientMessage}
+            onChange={onMessage}
+            placeholder="Add a message…"
+            maxLength={4000}
+            rows={3}
+            data-testid="share-message"
+            aria-label="Message to the client"
+          />
+        </label>}
+      </LensPanelSection>
+
+      <LensPanelSection label="From the layout">
+        <LensPanelMetric label="Covers" value={`${String(draft.summary.covers)} · ${coversSourceLabel(draft.summary.coversSource)}`} />
+        <LensPanelMetric label="Tables" value={String(totalTables)} />
+        <LensPanelMetric label="Chairs" value={String(draft.summary.chairs)} />
+        <LensPanelMetric label="Features" value={features} />
+      </LensPanelSection>
+
+      <LensPanelSection label="Client share link">
+        {!canShare && (
+          <p className="lens-panel__note lens-panel__note--warn" data-testid="share-precondition">
+            {refusedHere
+              ? "Client links for this plan are made by its venue's events team."
+              : "Save this layout first so the shared proposal shows your plan."}
+          </p>
+        )}
+        {asksTheTeam && (
+          <p className="lens-panel__note" data-testid="share-next-step">
+            To have them look at this plan, use Submit for Approval.
+          </p>
+        )}
+
+        {canShare && (
+          <p className="lens-panel__note" data-testid="share-consequence">
+            Makes a proposal from this layout and marks it as sent. Nothing is emailed: you send the link.
+          </p>
+        )}
+
+        {failure !== null && (
+          <p className="lens-panel__error" role="alert" data-testid="share-error">{failure.words}</p>
+        )}
+
+        {canShare && (
+          <div className="lens-panel__actions">
+            {inProposals && (
+              <a className="lens-panel__button" href={proposalsHref} target="_blank" rel="noopener noreferrer"
+                style={{ minHeight: 44, textDecoration: "none" }} data-testid="share-open-proposals">
+                Open Proposals
+              </a>
+            )}
+            {/* The button keeps the focus while it works; a screen reader hears the work once, below. */}
+            <button
+              type="button"
+              className={inProposals ? "lens-panel__button lens-panel__button--ghost" : "lens-panel__button"}
+              onClick={handleCreate}
+              aria-disabled={creating}
+              style={creating ? { minHeight: 44, opacity: 0.45, cursor: "default" } : { minHeight: 44 }}
+              data-testid="share-create"
+            >
+              {creating && <ActivityIndicator size={18} />}
+              {creating ? "Creating link…" : inProposals ? "Make a new proposal" : lastShareUrl !== null ? "Create another link" : "Create client share link"}
+            </button>
+          </div>
+        )}
+        {canShare && <p className="vv-sr-only" role="status" aria-live="polite" data-testid="share-working">{creating ? "Creating link…" : ""}</p>}
+
+        {canShare && lastShareUrl !== null && (
+          <p className="lens-panel__hint" data-testid="share-another-hint">
+            Another link starts a new proposal. This one stays in Proposals.
+          </p>
+        )}
+
+        {lastShareUrl !== null && (
+          <div className="lens-panel__share-result" data-testid="share-result">
+            {/* Nothing is emailed: the link exists, and staff send it (T-635 N5,
+                item 3; it used to read "Client link — sent"). */}
+            <span className="lens-panel__share-result-label">Link ready. Not emailed; copy it into your message.</span>
+            <input
+              className="lens-panel__input"
+              type="text"
+              readOnly
+              value={lastShareUrl}
+              aria-label="Client link"
+              onFocus={(event) => { event.currentTarget.select(); }}
+              ref={shareUrlField}
+              style={{ minHeight: 44, fontSize: 14, fontWeight: 500 }}
+              data-testid="share-url"
+            />
+            <div className="lens-panel__share-buttons">
+              <button type="button" className="lens-panel__chip-link" onClick={handleCopy} style={{ minHeight: 44 }} data-testid="share-copy">
+                {copied ? "Copied" : "Copy link"}
+              </button>
+              {/* Opening the client's own link would count as the client
+                  opening it; the preview shows the same page and stamps nothing. */}
+              {lastShareProposalId !== null && (
+                <a className="lens-panel__chip-link" href={`/proposal-preview/${encodeURIComponent(lastShareProposalId)}`}
+                  target="_blank" rel="noopener noreferrer" style={{ minHeight: 44 }} data-testid="share-preview">
+                  Preview as the client
+                </a>
+              )}
+            </div>
+            {copyRefused && (
+              <p className="lens-panel__note" role="status" data-testid="share-copy-refused">
+                The browser did not allow copying. The link is selected: copy it from the box.
+              </p>
+            )}
+          </div>
+        )}
+      </LensPanelSection>
+    </LensPanel>
+  );
+}

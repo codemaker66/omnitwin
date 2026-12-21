@@ -37,7 +37,6 @@ src/components/editor/cockpit/__tests__/CockpitRightDock.test.tsx
 src/components/editor/cockpit/__tests__/LensSheet.test.tsx
 src/components/editor/cockpit/__tests__/PlannerCockpit.lenses.test.tsx
 src/components/editor/cockpit/__tests__/PlannerCockpit.test.tsx
-src/components/editor/cockpit/__tests__/ShareLensPanel.test.tsx
 src/components/planner-chrome/__tests__/house-rules.test.ts
 src/components/planner-chrome/__tests__/placement-line.test.tsx
 src/components/shared/__tests__/arrival-media.test.ts
