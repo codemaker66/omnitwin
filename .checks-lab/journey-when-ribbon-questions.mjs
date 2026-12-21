@@ -1,0 +1,453 @@
+// The When ribbon's question about a move, at 1366 by 641 on an ordinary day: where the bar really stands, in pixels, in every
+// frame the browser paints, from the moment it is let go until the question is answered and the bar is at rest (as venue
+// staff and as a client, with the spring and with less motion asked for); and what a screen reader is given (the live
+// region's words, the focused control) when the question is opened by Undo from the keys and by a typed time; and where the keys
+// are after Escape is pressed in the time field while a question stands.
+import { photograph, roundsOfTen, GRAND_HALL, PLAN, VENUE } from "./frames-lib.mjs";
+
+const EVENT = "00000000-0000-4000-8000-00000000a0e1";
+const BOOKING = "00000000-0000-4000-8000-00000000a0b1";
+const MADE = "2026-12-01T09:00:00.000Z";
+const HOUR = 3_600_000;
+const iso = (ms) => new Date(ms).toISOString();
+const at = (time) => `2027-01-16T${time}:00.000Z`;
+const later = (span, hours) => span.map((one) => iso(Date.parse(one) + hours * HOUR));
+const PHASES = [["arrival", "Arrival", 30], ["ceremony", "Ceremony", 45], ["dinner", "Dinner", 90], ["breakdown", "Breakdown", 45]];
+const AFTERNOON = [at("13:00"), at("17:00")];
+const BREAKFAST = { title: "Craft breakfast", from: at("07:00"), to: at("10:00") };
+
+const entry = (id, title, kind, startsAt, endsAt, eventId) => ({
+  entryType: "booking", id, spaceId: GRAND_HALL.id, kind, status: "active", state: kind, title, eventType: "dinner", startsAt, endsAt,
+  rank: kind === "hold" ? 1 : null, jointFlag: false, decisionAt: null, ownerUserId: null, nextAction: null, nextActionDueAt: null, eventId, seriesId: null,
+});
+const calendar = (kind, span) => ({ data: {
+  venueId: VENUE.id, range: { from: iso(Date.parse(AFTERNOON[0]) - 168 * HOUR), to: iso(Date.parse(AFTERNOON[0]) + 168 * HOUR) },
+  rooms: [{ id: GRAND_HALL.id, name: "Grand Hall", slug: "grand-hall", sortOrder: 0 }],
+  entries: [entry(BOOKING, "Chamber dinner", kind, span[0], span[1], EVENT), entry("00000000-0000-4000-8000-00000000a0c1", BREAKFAST.title, "ink", BREAKFAST.from, BREAKFAST.to, null)],
+  conflicts: { conflicts: [], checks: { inkDoubleBook: { status: "checked" }, holdOverlap: { status: "checked" }, turnaround: { status: "checked", uncoveredPairCount: 0, detail: "All gaps covered." } } },
+  turnaroundRules: [{ spaceId: null, eventType: null, name: "House default", minutes: 90, isActive: true }],
+} });
+
+/** What staff's planner reads. With `moved`, the Diary takes one move of the booking, and then shows it there as `thenKind`. */
+function forStaff({ kind = "ink", moved = null, thenKind = kind }) {
+  return {
+    [`GET /events/${EVENT}/phase-graph`]: { json: { data: {
+      event: { id: EVENT, venueId: VENUE.id, createdBy: null, name: "Chamber dinner", eventType: "dinner", status: "in_planning", startsAt: AFTERNOON[0], endsAt: AFTERNOON[1], guestCount: 80, clientName: null, notes: null, createdAt: MADE, updatedAt: MADE },
+      phases: PHASES.map(([templateKey, name, durationMinutes], index) => ({
+        id: `00000000-0000-4000-8000-00000000a1f${String(index)}`, eventId: EVENT, spaceId: null, templateKey, name, sortOrder: index, startsAt: null, durationMinutes,
+        guestCount: null, opsTasksCount: 0, reviewGatesCount: 0, densityStatus: "not_checked", densityLabel: "Density not checked",
+        staffConflictsStatus: "not_checked", staffConflictsLabel: "Staff conflicts not checked", notes: null, createdAt: MADE, updatedAt: MADE,
+      })), scenarios: [], layoutVariants: [], configurationLinks: [], phaseLayoutSnapshots: [],
+    } } },
+    "GET /calendar": { json: calendar(kind, AFTERNOON), ...(moved === null ? {} : { times: 1 }) },
+    ...(moved === null ? {} : {
+      "GET /calenda*": { json: calendar(thenKind, moved) },
+      "PATCH /bookings/*": { json: { data: {
+        id: BOOKING, venueId: VENUE.id, spaceId: GRAND_HALL.id, eventId: EVENT, kind, status: "active", state: kind, title: "Chamber dinner", eventType: "dinner", startsAt: moved[0], endsAt: moved[1],
+        rank: 1, jointFlag: false, decisionAt: null, ownerUserId: null, nextAction: null, nextActionDueAt: null, seriesId: null, notes: null, createdBy: null, enquiryId: null, createdAt: MADE, updatedAt: MADE,
+      } } },
+    }),
+    "POST /venues/*/pricing/estimate": { json: { data: { lineItems: [], subtotal: 0, modifiers: [], total: 0, currency: "GBP" } } },
+  };
+}
+
+/** What a client's planner reads: their own slot by name, everyone else's as a busy time. */
+function forClient() {
+  const space = { id: GRAND_HALL.id, name: "Grand Hall" };
+  return {
+    "GET /events/*/client-schedule": { json: { data: {
+      event: { id: EVENT, venueId: VENUE.id, name: "Chamber dinner", eventType: "dinner", status: "in_planning", startsAt: AFTERNOON[0], endsAt: AFTERNOON[1], guestCount: 80 },
+      venue: { id: VENUE.id, name: "Trades Hall", timezone: "Europe/London" }, scheduleState: "working", phases: [],
+      layouts: [{ id: PLAN, name: "Wedding dinner", space }],
+      slots: [{ bookingId: BOOKING, kind: "hold", title: "Chamber dinner", space, startsAt: AFTERNOON[0], endsAt: AFTERNOON[1] }],
+    } } },
+    [`GET /events/${EVENT}/room-day`]: { json: { data: {
+      eventId: EVENT, space, day: "2027-01-16", timezone: "Europe/London", range: { startsAt: at("04:00"), endsAt: "2027-01-17T04:00:00.000Z" }, turnaroundMinutes: 90,
+      spans: [{ kind: "busy", startsAt: BREAKFAST.from, endsAt: BREAKFAST.to }, { kind: "yours", bookingId: BOOKING, title: "Chamber dinner", startsAt: AFTERNOON[0], endsAt: AFTERNOON[1] }],
+    } } },
+  };
+}
+
+const round = (value) => Math.round(value * 10) / 10;
+
+/** In the page: notes where the bar is in every frame, as it is about to be painted (a size observer reports after the
+ *  frame's own scripts and layout, so a frame that is only passing is seen too), and every word the live region is given. */
+const WATCH = () => {
+  const ribbon = document.querySelector("[data-testid=when-ribbon]");
+  const seen = { frames: [], words: [], on: true };
+  const probe = document.createElement("div");
+  probe.style.cssText = "position:fixed;left:0;top:0;width:1px;height:1px;opacity:0;pointer-events:none";
+  document.body.append(probe);
+  const watcher = new ResizeObserver(() => {
+    const strip = ribbon.querySelector("[data-testid=when-ribbon-strip]");
+    const bar = ribbon.querySelector("[data-testid=when-ribbon-ingot]");
+    if (strip === null || bar === null) return;
+    const inner = strip.getBoundingClientRect().left + strip.clientLeft;
+    const box = bar.getBoundingClientRect();
+    seen.frames.push({ ms: performance.now(), left: box.left - inner, right: box.right - inner, asked: ribbon.querySelector("[data-testid=when-ribbon-confirm]") !== null });
+  });
+  watcher.observe(probe);
+  const turn = () => {
+    if (!seen.on) { watcher.disconnect(); probe.remove(); return; }
+    probe.style.width = probe.style.width === "1px" ? "2px" : "1px";
+    requestAnimationFrame(turn);
+  };
+  requestAnimationFrame(turn);
+  const line = ribbon.querySelector(".when-ribbon__sr");
+  new MutationObserver(() => { seen.words.push(line.textContent); }).observe(line, { childList: true, characterData: true, subtree: true });
+  // What each press of the pointer landed on, so that the instrument can tell its own miss from the ribbon's.
+  window.addEventListener("pointerdown", (event) => { seen.pressed = event.target; }, true);
+  window.__ribbon = seen;
+};
+
+async function ribbonOf(shot, summary = "Booking time") {
+  const { api, page } = shot;
+  // The Diary's live channel has no stand-in: the planner goes on without it, as on a poor line, so its refusal is taken off
+  // the list of things nobody was told about.
+  const refuse = api.refuse.bind(api);
+  const diaryLine = (what) => what.method === "SOCKET" && what.path.endsWith("/ws/diary");
+  api.unknown = api.unknown.filter((one) => !diaryLine(one));
+  api.refuse = (what) => { if (!diaryLine(what)) refuse(what); };
+  await page.getByText(summary, { exact: true }).click();
+  const ribbon = page.getByTestId("when-ribbon");
+  const strip = ribbon.getByTestId("when-ribbon-strip");
+  const bar = ribbon.getByTestId("when-ribbon-ingot");
+  await bar.waitFor({ state: "visible", timeout: 30000 });
+  await ribbon.getByText("Refreshing event times…").waitFor({ state: "detached", timeout: 30000 });
+  await page.evaluate(WATCH);
+  // The fold is a <details>: shut, it is as narrow as its summary, and the ribbon inside has measured its strip at that
+  // width (76 px). For a few milliseconds after the fold opens the bar is still drawn at that scale (34 px wide, far left),
+  // and visible, until the strip's real width is reported and the bar is drawn again. A box read in that moment is pressed
+  // where no bar stands (the first screen of run 50686705585). Nothing is read or pressed until the bar has
+  // stood still for twelve painted frames.
+  await atRest(page);
+  return { page, ribbon, strip, bar, question: ribbon.getByTestId("when-ribbon-confirm") };
+}
+
+/** Where the bar stands now: its left and right edges from the strip's inner left edge, and the two parts its left is made of. */
+const standing = (strip) => strip.evaluate((node) => {
+  const bar = node.querySelector("[data-testid=when-ribbon-ingot]");
+  const inner = node.getBoundingClientRect().left + node.clientLeft;
+  const box = bar.getBoundingClientRect();
+  const short = (value) => Math.round(value * 10) / 10;
+  return { left: short(box.left - inner), right: short(box.right - inner), styleLeft: short(Number.parseFloat(bar.style.left)), offset: bar.style.transform === "" ? 0 : short(Number.parseFloat(bar.style.transform.slice(11))), says: node.querySelector(".when-ribbon__ingot-time").textContent, stripWidth: node.clientWidth };
+});
+
+/** Takes one end of the bar, or its middle, pulls it along and does not let go. */
+async function pull(page, handle, travelPx) {
+  const box = await handle.boundingBox();
+  const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  // A press that did not land on what it meant to take is the instrument's miss, and is said to be: never "no question".
+  const took = await handle.evaluate((node) => window.__ribbon.pressed instanceof Node && node.contains(window.__ribbon.pressed));
+  if (!took) {
+    const on = await page.evaluate(() => { const at = window.__ribbon.pressed; return at instanceof Element ? `${at.tagName.toLowerCase()}.${String(at.className).trim().split(/\s+/u).join(".")}` : String(at); });
+    throw new Error(`INSTRUMENT: the press at ${String(Math.round(x))}, ${String(Math.round(y))} landed on ${on}, not on what it meant to take`);
+  }
+  await page.mouse.move(x + travelPx / 2, y, { steps: 6 });
+  await page.mouse.move(x + travelPx, y, { steps: 6 });
+}
+
+/** Waits until the bar has not moved for twelve frames. */
+const atRest = (page) => page.waitForFunction(() => {
+  const last = window.__ribbon.frames.slice(-12);
+  return last.length === 12 && last.every((one) => Math.abs(one.left - last[0].left) < 0.01 && Math.abs(one.right - last[0].right) < 0.01);
+}, null, { timeout: 60000 });
+
+/** The path of the bar's left edge over the frames painted since `from`: how far it strayed outside the stretch between its
+ *  first and last place, and its longest step between two frames painted one after the other, with the time between them. */
+async function pathSince(page, from) {
+  const frames = await page.evaluate((since) => window.__ribbon.frames.filter((one) => one.ms >= since), from);
+  if (frames.length < 2) return { frames: frames.length };
+  const lefts = frames.map((one) => one.left);
+  const [first, last] = [lefts[0], lefts[lefts.length - 1]];
+  let longest = { px: 0, ms: 0 };
+  frames.forEach((one, index) => { if (index > 0 && Math.abs(one.left - lefts[index - 1]) > Math.abs(longest.px)) longest = { px: one.left - lefts[index - 1], ms: one.ms - frames[index - 1].ms, from: lefts[index - 1] }; });
+  return {
+    frames: frames.length, first: round(first), last: round(last), leftmost: round(Math.min(...lefts)), rightmost: round(Math.max(...lefts)),
+    longestStep: `${String(round(longest.px))} px in ${String(Math.round(longest.ms))} ms${longest.from === undefined ? "" : ` from ${String(round(longest.from))}`}`,
+    path: frames.filter((one, index) => index === 0 || Math.abs(one.left - lefts[index - 1]) > 0.05).slice(0, 40).map((one) => `${String(Math.round(one.ms - from))}:${String(round(one.left))}${one.asked ? "?" : ""}`).join(" "),
+  };
+}
+const now = (page) => page.evaluate(() => performance.now());
+
+/** The control that has the keys, as the browser's own accessibility tree gives it, and all the live region has said. */
+async function heard(page) {
+  const session = await page.context().newCDPSession(page);
+  const { result } = await session.send("Runtime.evaluate", { expression: "document.activeElement" });
+  const { nodes } = await session.send("Accessibility.getPartialAXTree", { objectId: result.objectId, fetchRelatives: false });
+  await session.detach();
+  const words = await page.evaluate(() => window.__ribbon.words.splice(0));
+  return { focusOn: nodes[0]?.role?.value === undefined ? "nothing" : `${nodes[0].role.value} "${String(nodes[0].name?.value ?? "").slice(0, 60)}"`, liveRegion: words };
+}
+
+await photograph(async (session) => {
+  const objects = roundsOfTen(8, PLAN);
+  const path = `/plan/${PLAN}?eventId=${EVENT}`;
+  const screen = { viewport: [1366, 641], objects, path };
+  const open = (more, work, summary) => session.open({ ...screen, ...more }, async (shot) => {
+    const wrong = [];
+    // Every line is printed whatever it says; what is not as it should be fails the screen at its end.
+    const must = (what, right) => { if (!right) wrong.push(what); };
+    const say = (what, facts) => { session.say(`  ${more.name} | ${what}: ${JSON.stringify(facts)}`); };
+    await work(shot, await ribbonOf(shot, summary), must, say);
+    for (const one of wrong) session.say(`  ${more.name} | NOT SO: ${one}`);
+    if (wrong.length > 0 && session.label === "after") throw new Error(`${String(wrong.length)} things are not so: ${wrong.join("; ")}`.slice(0, 500));
+  });
+  const near = (got, wanted, within = 0.7) => Math.abs(got - wanted) <= within;
+
+  /** Pulls the bar by `hours`, lets it go, and says where it stands and how it got there once the question is up. */
+  const askByHand = async (r, must, say, what, hours, askedHours = hours) => {
+    const { page, strip, bar, question } = r;
+    const rest = await standing(strip);
+    const hour = rest.stripWidth / 24;
+    await pull(page, bar, hours * hour);
+    const held = await standing(strip);
+    const from = await now(page);
+    await page.mouse.up();
+    // Should no question come, where the bar stands and what the live region said are printed before the screen fails.
+    await question.waitFor({ state: "visible", timeout: 30000 }).catch(async (error) => {
+      say(`${what}: no question came`, { atRest: rest.left, inTheHand: held.left, now: await standing(strip), words: await page.evaluate(() => window.__ribbon.words.slice(-6)), path: await pathSince(page, from) });
+      throw error;
+    });
+    await atRest(page);
+    const asked = await standing(strip);
+    const way = await pathSince(page, from);
+    const wanted = round(rest.left + askedHours * hour);
+    say(what, { atRest: rest.left, pulledPx: round(hours * hour), inTheHand: held.left, askedHoursStandAt: wanted, whileAsked: asked.left, madeOf: `${String(asked.styleLeft)} + ${String(asked.offset)}`, says: asked.says, ...way });
+    must(`${what}: the bar stands where the asked hours are`, near(asked.left, wanted) && near(asked.right - asked.left, rest.right - rest.left));
+    const low = Math.min(held.left, wanted) - 12;
+    const high = Math.max(held.left, wanted) + 12;
+    must(`${what}: between the hand and the asked place the bar never leaves their neighbourhood`, way.leftmost >= low && way.rightmost <= high);
+    return { rest, hour, asked, wanted };
+  };
+  const answer = async (r, must, say, what, button, from, to) => {
+    const { page, ribbon, strip } = r;
+    await page.waitForTimeout(700); // the line takes no press of a pointer in its first half second
+    const began = await now(page);
+    await ribbon.getByRole("button", { name: button, exact: true }).click();
+    await r.question.waitFor({ state: "detached", timeout: 20000 });
+    await page.mouse.move(683, 20);
+    await page.waitForTimeout(300);
+    await atRest(page);
+    const way = await pathSince(page, began);
+    const stands = await standing(strip);
+    say(what, { from: round(from), shouldEndAt: round(to), standsAt: stands.left, madeOf: `${String(stands.styleLeft)} + ${String(stands.offset)}`, says: stands.says, ...way });
+    must(`${what}: the bar ends where it should`, near(stands.left, to) && stands.offset === 0);
+    must(`${what}: the bar starts from where it stood and takes no path outside`, near(way.first, from, 1.5) && way.leftmost >= Math.min(from, to) - 14 && way.rightmost <= Math.max(from, to) + 14);
+  };
+
+  const moved = later(AFTERNOON, 3);
+  await open({ name: "pulled-by-staff", answers: forStaff({ moved }) }, async (shot, r, must, say) => {
+    const first = await askByHand(r, must, say, "pulled 3 hours along", 3);
+    await shot.page.mouse.move(683, 20);
+    await shot.take("question-open", { panel: r.ribbon, facts: { rest: first.rest.left, bar: await standing(r.strip), question: (await r.question.innerText()).replace(/\s+/gu, " ") } });
+    await answer(r, must, say, "\"Leave it\"", "Leave it", first.asked.left, first.rest.left);
+    await shot.take("after-leave-it", { panel: r.ribbon, facts: await standing(r.strip) });
+    const second = await askByHand(r, must, say, "the same pull again", 3);
+    must("the same pull twice stands at the same place", near(first.asked.left, second.asked.left, 0.2));
+    await answer(r, must, say, "\"Move it\"", "Move it", second.asked.left, second.wanted);
+    await r.ribbon.getByText("Moved to 16:00 – 20:00.", { exact: false }).waitFor({ state: "visible", timeout: 20000 });
+    await r.ribbon.getByText("Refreshing event times…").waitFor({ state: "detached", timeout: 30000 });
+    await atRest(r.page);
+    const told = await standing(r.strip);
+    say("once the Diary has answered", told);
+    must("the bar stays there once the Diary has answered", near(told.left, second.wanted) && told.offset === 0);
+    await shot.take("after-move-it", { panel: r.ribbon, facts: told });
+  });
+
+  await open({ name: "bounced-off-a-wall", answers: forStaff({}) }, async (shot, r, must, say) => {
+    // The breakfast ends at 10:00: pulled five hours back, the bar stops three hours back, against it.
+    const bounced = await askByHand(r, must, say, "pulled 5 hours back, stopped at 10:00", -5, -3);
+    await shot.page.mouse.move(683, 20);
+    await shot.take("question-at-the-wall", { panel: r.ribbon, facts: await standing(r.strip) });
+    await answer(r, must, say, "\"Leave it\" at the wall", "Leave it", bounced.asked.left, bounced.rest.left);
+  });
+
+  await open({ name: "less-motion", answers: forStaff({}) }, async (shot, r, must, say) => {
+    await shot.page.emulateMedia({ reducedMotion: "reduce" });
+    const asked = await askByHand(r, must, say, "pulled 3 hours along with less motion", 3);
+    await answer(r, must, say, "\"Leave it\" with less motion", "Leave it", asked.asked.left, asked.rest.left);
+    await askByHand(r, must, say, "the same pull again with less motion", 3);
+  });
+
+  await open({ name: "pulled-by-a-client", as: "client", answers: forClient() }, async (shot, r, must, say) => {
+    const asked = await askByHand(r, must, say, "a client pulls 2 hours along", 2);
+    await shot.page.mouse.move(683, 20);
+    await shot.take("question-of-a-client", { panel: r.ribbon, facts: { bar: await standing(r.strip), question: (await r.question.innerText()).replace(/\s+/gu, " ") } });
+    await answer(r, must, say, "a client's \"Leave it\"", "Leave it", asked.asked.left, asked.rest.left);
+  }, "Your time");
+
+  await open({ name: "an-end-pulled", answers: forStaff({}) }, async (_shot, r, must, say) => {
+    const { page, ribbon, strip, question } = r;
+    const rest = await standing(strip);
+    const hour = rest.stripWidth / 24;
+    for (const [end, hours] of [["start", -1], ["end", 2]]) {
+      await pull(page, ribbon.getByTestId(`when-ribbon-handle-${end}`), hours * hour);
+      await page.mouse.up();
+      await question.waitFor({ state: "visible", timeout: 20000 });
+      await page.mouse.move(683, 20);
+      const asked = await standing(strip);
+      say(`its ${end} pulled ${String(hours)} hours`, { rest, asked });
+      must(`its ${end} pulled: both edges stand at the asked hours`, near(asked.left, rest.left + (end === "start" ? hours * hour : 0)) && near(asked.right, rest.right + (end === "end" ? hours * hour : 0)) && asked.offset === 0);
+      await page.waitForTimeout(700);
+      await ribbon.getByRole("button", { name: "Leave it", exact: true }).click();
+      await question.waitFor({ state: "detached", timeout: 20000 });
+      await page.mouse.move(683, 20);
+      await atRest(page);
+      const left = await standing(strip);
+      must(`its ${end} pulled, then "Leave it": both edges are back`, near(left.left, rest.left) && near(left.right, rest.right) && left.offset === 0);
+    }
+  });
+
+  await open({ name: "a-window-made-narrower", answers: forStaff({}) }, async (shot, r, must, say) => {
+    const { page, strip } = r;
+    await askByHand(r, must, say, "pulled 3 hours along, the window then to be made narrower", 3);
+    await page.setViewportSize({ width: 1280, height: 641 });
+    await page.waitForTimeout(500);
+    await atRest(page);
+    const stands = await standing(strip);
+    const wanted = round(16 * stands.stripWidth / 24);
+    say("the window made 1280 wide with the question open", { ...stands, askedHoursStandAt: wanted });
+    must("the bar stands at the asked hours on the new scale", near(stands.left, wanted) && stands.offset === 0);
+    await shot.page.setViewportSize({ width: 1366, height: 641 });
+  });
+
+  // No question: a provisional booking let go is moved at once.
+  await open({ name: "a-drop-that-asks-nothing", answers: forStaff({ kind: "hold", moved }) }, async (_shot, r, must, say) => {
+    const { page, ribbon, strip, bar } = r;
+    const rest = await standing(strip);
+    const hour = rest.stripWidth / 24;
+    await pull(page, bar, 3 * hour);
+    const held = await standing(strip);
+    const from = await now(page);
+    await page.mouse.up();
+    await ribbon.getByText("Moved to 16:00 – 20:00.", { exact: false }).waitFor({ state: "visible", timeout: 30000 });
+    await atRest(page);
+    const stands = await standing(strip);
+    const way = await pathSince(page, from);
+    say("a provisional booking pulled 3 hours along and let go", { atRest: rest.left, inTheHand: held.left, standsAt: stands.left, ...way });
+    must("it stands at its new hours", near(stands.left, rest.left + 3 * hour) && stands.offset === 0);
+    must("it went there from the hand, never by way of where it began", way.leftmost >= held.left - 12);
+  });
+
+  await open({ name: "undo-from-the-keys", answers: forStaff({ kind: "hold", moved: later(AFTERNOON, 1), thenKind: "ink" }) }, async (shot, r, must, say) => {
+    const { page, ribbon, strip, bar, question } = r;
+    await bar.focus();
+    for (let step = 0; step < 4; step += 1) await page.keyboard.press("ArrowRight");
+    await page.keyboard.press("Enter");
+    // The Diary takes the move; the read after it shows a colleague has confirmed the time meanwhile.
+    await ribbon.getByText("Moved to 14:00 – 18:00.", { exact: false }).waitFor({ state: "visible", timeout: 20000 });
+    await ribbon.getByText("Refreshing event times…").waitFor({ state: "detached", timeout: 30000 });
+    const undo = ribbon.getByRole("button", { name: "Undo", exact: true });
+    for (let step = 0; step < 12 && !(await undo.evaluate((node) => node === document.activeElement)); step += 1) await page.keyboard.press("Shift+Tab");
+    say("before Undo", await heard(page));
+    await page.keyboard.press("Enter");
+    await question.waitFor({ state: "visible", timeout: 20000 });
+    const asked = await heard(page);
+    say("Undo pressed with Enter", { ...asked, bar: await standing(strip) });
+    must("the question is said once, with its choices", JSON.stringify(asked.liveRegion) === JSON.stringify(["Move the confirmed booking to 13:00 – 17:00? Move it, or Leave it."]));
+    must("the keys are on \"Move it\"", asked.focusOn === "button \"Move it\"");
+    await shot.take("undo-asks", { panel: ribbon, facts: { ...asked } });
+    if (asked.focusOn !== "button \"Move it\"") return; // the keys are not in the question: nothing to walk through
+    await page.keyboard.press("Tab");
+    say("Tab", await heard(page));
+    await page.keyboard.press("Enter");
+    await question.waitFor({ state: "detached", timeout: 20000 });
+    say("Enter on \"Leave it\"", await heard(page));
+    // The same Undo again: the same words must be heard again.
+    for (let step = 0; step < 12 && !(await undo.evaluate((node) => node === document.activeElement)); step += 1) await page.keyboard.press("Shift+Tab");
+    await page.keyboard.press("Enter");
+    await question.waitFor({ state: "visible", timeout: 20000 });
+    const again = await heard(page);
+    say("the same Undo again", again);
+    must("asked again, it is said again", again.liveRegion.includes("Move the confirmed booking to 13:00 – 17:00? Move it, or Leave it."));
+    await page.keyboard.press("Escape");
+    await question.waitFor({ state: "detached", timeout: 20000 });
+    say("Escape", await heard(page));
+  });
+
+  await open({ name: "a-typed-time", answers: forStaff({}) }, async (shot, r, must, say) => {
+    const { page, ribbon, strip, question } = r;
+    const field = ribbon.getByTestId("when-ribbon-entry");
+    await field.click();
+    await page.keyboard.type("6pm-10pm");
+    await page.keyboard.press("Enter");
+    await question.waitFor({ state: "visible", timeout: 20000 });
+    const asked = await heard(page);
+    say("6pm-10pm typed, and Enter", { ...asked, bar: await standing(strip) });
+    must("the question is said once, with its choices", JSON.stringify(asked.liveRegion) === JSON.stringify(["Move the confirmed booking to 18:00 – 22:00? Move it, or Leave it."]));
+    must("the keys stay in the time field", asked.focusOn === "textbox \"Type a time\"");
+    await shot.take("typed-asks", { panel: ribbon, facts: { ...asked } });
+    await page.keyboard.press("Shift+Tab");
+    const back = await heard(page);
+    say("Shift+Tab", back);
+    must("\"Leave it\" is one Shift+Tab back", back.focusOn === "button \"Leave it\"");
+    await page.keyboard.press("Enter");
+    await question.waitFor({ state: "detached", timeout: 20000 });
+    say("Enter on \"Leave it\"", { ...await heard(page), bar: await standing(strip) });
+    // Typed again, and sent with "Set" from the keys.
+    await field.click();
+    await page.keyboard.type("6pm-10pm");
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Enter");
+    await question.waitFor({ state: "visible", timeout: 20000 });
+    const set = await heard(page);
+    say("typed again, then Tab to \"Set\" and Enter", set);
+    must("from \"Set\" the question takes the keys", set.focusOn === "button \"Move it\"");
+    must("asked again, it is said again", set.liveRegion.includes("Move the confirmed booking to 18:00 – 22:00? Move it, or Leave it."));
+  });
+
+  // Escape pressed in the time field while a question stands: answered no, and the keys stay in the field, so the arrows
+  // pressed next are the field's and move no booking.
+  await open({ name: "escape-in-the-field", answers: forStaff({}) }, async (shot, r, must, say) => {
+    const { page, ribbon, strip, question } = r;
+    const field = ribbon.getByTestId("when-ribbon-entry");
+    const rest = await standing(strip);
+    await field.click();
+    await page.keyboard.type("6pm-10pm");
+    await page.keyboard.press("Enter");
+    await question.waitFor({ state: "visible", timeout: 20000 });
+    say("6pm-10pm typed, and Enter", await heard(page));
+    await page.keyboard.press("Escape");
+    await question.waitFor({ state: "detached", timeout: 20000 });
+    const after = await heard(page);
+    say("Escape in the field", { ...after, bar: await standing(strip) });
+    must("Escape answers no and the keys stay in the time field", after.focusOn === "textbox \"Type a time\"");
+    await shot.take("escape-in-the-field", { panel: ribbon, facts: { ...after } });
+    await page.keyboard.press("ArrowLeft");
+    await page.keyboard.press("ArrowLeft");
+    const arrows = await heard(page);
+    const stands = await standing(strip);
+    say("ArrowLeft twice", { ...arrows, bar: stands });
+    must("the arrows stay in the field and move no booking", arrows.focusOn === "textbox \"Type a time\"" && stands.says === rest.says && near(stands.left, rest.left));
+    await shot.take("escape-in-the-field-then-arrows", { panel: ribbon, facts: { focusOn: arrows.focusOn, says: stands.says, left: stands.left } });
+  });
+
+  // The same over a question the mouse opened: the bar pulled three hours while the keys are in the time field.
+  await open({ name: "escape-in-the-field-over-a-pull", answers: forStaff({}) }, async (shot, r, must, say) => {
+    const { page, ribbon, strip, bar, question } = r;
+    const field = ribbon.getByTestId("when-ribbon-entry");
+    const rest = await standing(strip);
+    await field.click();
+    await pull(page, bar, 3 * (rest.stripWidth / 24));
+    await page.mouse.up();
+    await question.waitFor({ state: "visible", timeout: 30000 });
+    await atRest(page);
+    const asked = await heard(page);
+    say("the bar pulled 3 hours by the mouse, the keys in the time field before", { ...asked, bar: await standing(strip) });
+    await page.mouse.move(683, 20);
+    await page.keyboard.press("Escape");
+    await question.waitFor({ state: "detached", timeout: 20000 });
+    await page.waitForTimeout(300); // frames painted since Escape, so the bar is seen setting off
+    await atRest(page);
+    const after = await heard(page);
+    const stands = await standing(strip);
+    say("Escape", { ...after, bar: stands });
+    must("the bar is home", near(stands.left, rest.left) && stands.offset === 0);
+    // Where the mouse left the keys, Escape leaves them: in the field if they stayed there, on the bar if the press took them.
+    if (asked.focusOn === "textbox \"Type a time\"") must("Escape in the field leaves the keys there", after.focusOn === "textbox \"Type a time\"");
+    await shot.take("escape-in-the-field-over-a-pull", { panel: ribbon, facts: { keysWhileAsked: asked.focusOn, keysAfterEscape: after.focusOn, left: stands.left } });
+  });
+});
