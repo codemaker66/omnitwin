@@ -7,7 +7,7 @@
      "tests": "old-words.txt",
      "pkg": "web",
      "old": {
-      "commit": "c025c6ef1c3bdb2b26852b263415f597d57952c8",
+      "commit": "35aaf10c1d4becc1a99c110358b6d5a36b733d07",
       "paths": [
        "packages/web/src/api/client.ts"
       ]
@@ -19,7 +19,7 @@
      "tests": "old-guests.txt",
      "pkg": "web",
      "old": {
-      "commit": "c025c6ef1c3bdb2b26852b263415f597d57952c8",
+      "commit": "35aaf10c1d4becc1a99c110358b6d5a36b733d07",
       "paths": [
        "packages/web/src/components/editor/cockpit/GuestsLensPanel.tsx",
        "packages/web/src/components/editor/cockpit/FlowLensPanel.tsx",
@@ -34,7 +34,7 @@
      "tests": "old-flow.txt",
      "pkg": "web",
      "old": {
-      "commit": "c025c6ef1c3bdb2b26852b263415f597d57952c8",
+      "commit": "35aaf10c1d4becc1a99c110358b6d5a36b733d07",
       "paths": [
        "packages/web/src/lib/guest-flow-layout-input.ts"
       ]
@@ -46,7 +46,7 @@
      "tests": "old-standing.txt",
      "pkg": "web",
      "old": {
-      "commit": "c025c6ef1c3bdb2b26852b263415f597d57952c8",
+      "commit": "35aaf10c1d4becc1a99c110358b6d5a36b733d07",
       "paths": [
        "packages/web/src/lib/cockpit-guests-model.ts",
        "packages/web/src/components/editor/cockpit/GuestsLensPanel.tsx"
@@ -59,7 +59,7 @@
      "tests": "old-chairs.txt",
      "pkg": "web",
      "old": {
-      "commit": "c025c6ef1c3bdb2b26852b263415f597d57952c8",
+      "commit": "35aaf10c1d4becc1a99c110358b6d5a36b733d07",
       "paths": [
        "packages/web/src/lib/auto-fill.ts",
        "packages/web/src/components/editor/cockpit/AutoFillPrompt.tsx"
@@ -72,7 +72,7 @@
      "tests": "old-room.txt",
      "pkg": "web",
      "old": {
-      "commit": "c025c6ef1c3bdb2b26852b263415f597d57952c8",
+      "commit": "35aaf10c1d4becc1a99c110358b6d5a36b733d07",
       "paths": [
        "packages/web/src/pages/PlanViewPage.tsx",
        "packages/web/src/pages/fresh/FreshEnquiry.tsx",
