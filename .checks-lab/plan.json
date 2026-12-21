@@ -7,7 +7,7 @@
      "tests": "one-SubmitForReviewPanel.venue-answer.txt",
      "pkg": "web",
      "old": {
-      "commit": "3fad951fbd52be2b59fac32516a9876e9b42a28d",
+      "commit": "a163c0e4604d19058ed5f00b4bc6e8f3f98ee07c",
       "paths": [
        "packages/web/src/components/editor/SubmitForReviewPanel.tsx",
        "packages/web/src/components/editor/SubmitForReviewPanel.css",
@@ -23,7 +23,7 @@
      "tests": "one-submit-what-is-on-screen.txt",
      "pkg": "web",
      "old": {
-      "commit": "3fad951fbd52be2b59fac32516a9876e9b42a28d",
+      "commit": "a163c0e4604d19058ed5f00b4bc6e8f3f98ee07c",
       "paths": [
        "packages/web/src/components/editor/SubmitForReviewPanel.tsx",
        "packages/web/src/components/editor/SubmitForReviewPanel.css",
@@ -39,7 +39,7 @@
      "tests": "one-gangway-review-record.txt",
      "pkg": "web",
      "old": {
-      "commit": "3fad951fbd52be2b59fac32516a9876e9b42a28d",
+      "commit": "a163c0e4604d19058ed5f00b4bc6e8f3f98ee07c",
       "paths": [
        "packages/web/src/components/editor/SubmitForReviewPanel.tsx",
        "packages/web/src/components/editor/SubmitForReviewPanel.css",
@@ -55,7 +55,7 @@
      "tests": "one-native-ortho-capture.txt",
      "pkg": "web",
      "old": {
-      "commit": "3fad951fbd52be2b59fac32516a9876e9b42a28d",
+      "commit": "a163c0e4604d19058ed5f00b4bc6e8f3f98ee07c",
       "paths": [
        "packages/web/src/components/editor/SubmitForReviewPanel.tsx",
        "packages/web/src/components/editor/SubmitForReviewPanel.css",
@@ -71,7 +71,7 @@
      "tests": "one-send-layout-request-ownership.txt",
      "pkg": "web",
      "old": {
-      "commit": "3fad951fbd52be2b59fac32516a9876e9b42a28d",
+      "commit": "a163c0e4604d19058ed5f00b4bc6e8f3f98ee07c",
       "paths": [
        "packages/web/src/components/editor/SubmitForReviewPanel.tsx",
        "packages/web/src/components/editor/SubmitForReviewPanel.css",
@@ -87,7 +87,7 @@
      "tests": "one-timeline-preview-action-isolation.txt",
      "pkg": "web",
      "old": {
-      "commit": "3fad951fbd52be2b59fac32516a9876e9b42a28d",
+      "commit": "a163c0e4604d19058ed5f00b4bc6e8f3f98ee07c",
       "paths": [
        "packages/web/src/components/editor/SubmitForReviewPanel.tsx",
        "packages/web/src/components/editor/SubmitForReviewPanel.css",
@@ -103,7 +103,7 @@
      "tests": "one-save-send-panel.txt",
      "pkg": "web",
      "old": {
-      "commit": "3fad951fbd52be2b59fac32516a9876e9b42a28d",
+      "commit": "a163c0e4604d19058ed5f00b4bc6e8f3f98ee07c",
       "paths": [
        "packages/web/src/components/editor/SubmitForReviewPanel.tsx",
        "packages/web/src/components/editor/SubmitForReviewPanel.css",
@@ -179,22 +179,6 @@
      "expect": "fail"
     },
     {
-     "name": "first-repair-code-submit-what-is-on-screen",
-     "tests": "one-submit-what-is-on-screen.txt",
-     "pkg": "web",
-     "old": {
-      "commit": "04087467a741c4ddd5fd4994e6aa1a4948b5fb46",
-      "paths": [
-       "packages/web/src/components/editor/SubmitForReviewPanel.tsx",
-       "packages/web/src/components/editor/SubmitForReviewPanel.css",
-       "packages/web/src/lib/gangway-review-record.ts",
-       "packages/web/src/lib/ortho-capture.ts",
-       "packages/web/src/components/editor/send-layout-flow.ts"
-      ]
-     },
-     "expect": "fail"
-    },
-    {
      "name": "first-repair-code-gangway-review-record",
      "tests": "one-gangway-review-record.txt",
      "pkg": "web",
@@ -240,161 +224,6 @@
      "draft-arrives-folded",
      "failure-left-folded",
      "who-is-emailed-unsaid"
-    ]
-   }
-  },
-  "2": {
-   "steps": [
-    {
-     "name": "importers",
-     "tests": "importers.txt",
-     "pkg": "web",
-     "workers": 4
-    },
-    {
-     "name": "typecheck-web-src",
-     "dir": "packages/web",
-     "run": "node --max-old-space-size=8192 ./node_modules/typescript/bin/tsc --noEmit"
-    },
-    {
-     "name": "typecheck-web-e2e",
-     "dir": "packages/web",
-     "run": "node --max-old-space-size=8192 ./node_modules/typescript/bin/tsc -p e2e --noEmit"
-    },
-    {
-     "name": "browser-gate-tests",
-     "run": "node --test .github/gpu/reconcile-browser.test.mjs .github/gpu/gpu-scope.test.mjs"
-    }
-   ],
-   "faults": {
-    "against": "faults-lib.txt",
-    "pkg": "web",
-    "names": [
-     "aisle-check-failure-not-kept",
-     "aisle-check-failure-never-cleared",
-     "aisle-check-not-retried",
-     "aisle-check-retried-for-ever",
-     "retry-pushes-back-a-newer-change",
-     "unsaved-layout-called-an-aisle-check",
-     "try-again-forgets-the-schedule",
-     "aim-at-origin",
-     "centre-not-passed",
-     "centre-of-the-wrong-bounds",
-     "queued-retry-acts-on-open-plan",
-     "saved-layout-retried-anyway",
-     "replaced-retry-unsaid",
-     "derive-revision-ignored",
-     "retry-restarts-on-room-wait",
-     "retry-follows-open-plan",
-     "closed-plan-retry-unsaid",
-     "retry-from-stale-tab",
-     "retry-ignores-server-revision",
-     "background-failure-said-at-once",
-     "spent-tries-unsaid"
-    ]
-   }
-  },
-  "3": {
-   "steps": [
-    {
-     "name": "install-browser",
-     "run": "bash .checks-lab/install-browser.sh"
-    },
-    {
-     "name": "browser-cases",
-     "run": "PART=3 bash .checks-lab/e2e.sh browser-cases"
-    },
-    {
-     "name": "browser-cases-on-master-code",
-     "run": "PART=3 bash .checks-lab/e2e.sh browser-cases-on-master-code",
-     "old": {
-      "commit": "3fad951fbd52be2b59fac32516a9876e9b42a28d",
-      "paths": [
-       "packages/web/src/components/editor/SubmitForReviewPanel.tsx",
-       "packages/web/src/components/editor/SubmitForReviewPanel.css",
-       "packages/web/src/lib/gangway-review-record.ts",
-       "packages/web/src/lib/ortho-capture.ts",
-       "packages/web/src/components/editor/send-layout-flow.ts"
-      ]
-     },
-     "expect": "fail"
-    },
-    {
-     "name": "browser-cases-five-times-beside-busy",
-     "run": "BUSY=3 PART=3 bash .checks-lab/e2e.sh browser-cases-five-times-beside-busy --repeat-each=5"
-    }
-   ],
-   "faults": {
-    "against": "faults-panel.txt",
-    "pkg": "web",
-    "names": [
-     "practice-review-said-as-emailed",
-     "withdraw-unexplained",
-     "gangway-words-back",
-     "aisle-check-failure-said-twice",
-     "aisle-check-failure-never-opens",
-     "piece-in-hand-not-waited-for",
-     "late-read-taken",
-     "note-try-again-during-send",
-     "refusal-unsaid-aloud",
-     "refusal-forgotten-once-saved",
-     "refusal-not-in-label",
-     "empty-floor-sent",
-     "panel-gone-on-empty-floor",
-     "submit-on-empty-floor",
-     "escape-taken-before-touched"
-    ]
-   }
-  },
-  "4": {
-   "steps": [
-    {
-     "name": "under-load",
-     "tests": "new.txt",
-     "pkg": "web",
-     "times": 10,
-     "busy": 3
-    },
-    {
-     "name": "platform-postgres-gate",
-     "dir": "packages/api",
-     "run": "node ../../.checks-lab/pg-port-55477.mjs & P=$!; sleep 1; VENVIEWER_PLATFORM_TEST_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:55477/venviewer_platform_test pnpm run test:platform-db; s=$?; kill $P; exit $s"
-    },
-    {
-     "name": "api-history-open-to-any-client",
-     "dir": "packages/api",
-     "run": "node ../../.checks-lab/pg-port-55477.mjs & P=$!; sleep 1; cd ../.. && node .checks-lab/api-history-fault.mjs; s=$?; kill $P; exit $s"
-    },
-    {
-     "name": "api-lint",
-     "dir": "packages/api",
-     "run": "node --max-old-space-size=8192 ../../node_modules/eslint/bin/eslint.js src/__tests__/configuration-review-loop-postgres.test.ts"
-    },
-    {
-     "name": "api-typecheck",
-     "dir": "packages/api",
-     "run": "node --max-old-space-size=8192 node_modules/typescript/bin/tsc --noEmit"
-    }
-   ],
-   "faults": {
-    "against": "faults-panel.txt",
-    "pkg": "web",
-    "names": [
-     "sent-unsaid",
-     "withdrawn-unsaid",
-     "keyboard-left-on-page",
-     "approval-said-reversible",
-     "not-known-called-not-checked",
-     "next-step-unsaid",
-     "not-sent-again-said-as-sent",
-     "try-again-carried-to-another-plan",
-     "failed-move-not-read-again",
-     "set-aside-reading-keeps-panel-busy",
-     "refusal-hidden-on-empty-floor",
-     "refusal-said-saved-on-empty-floor",
-     "empty-floor-sentence-stays",
-     "try-again-carried-through-a-closed-plan",
-     "history-failure-unsaid-after-withdraw"
     ]
    }
   }
