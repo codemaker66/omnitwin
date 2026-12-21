@@ -196,7 +196,7 @@
   },
   "list-keys-free-while-held": {
     "file": "packages/web/src/components/editor/GuestEnquiryModal.tsx",
-    "from": "onKeyDown={(e) => { if (isSubmitting && e.key !== \"Tab\" && e.key !== \"Escape\") e.preventDefault(); }}",
+    "from": "onKeyDown={(e) => { if (isSubmitting && e.key !== \"Tab\") e.preventDefault(); }}",
     "to": "onKeyDown={() => undefined}"
   },
   "limit-said-as-any-refusal": {

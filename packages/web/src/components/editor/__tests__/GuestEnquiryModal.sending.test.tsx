@@ -380,6 +380,7 @@ describe("the keyboard stays where it is while the enquiry is on its way", () =>
     expect(eventType().getAttribute("aria-disabled"), "it says it takes no choice").toBe("true");
     type(eventType(), "ceremony");
     expect(eventType().value).toBe("wedding");
+    act(() => { eventType().focus(); });
     expect(fireEvent.keyDown(eventType(), { key: "ArrowDown" }), "the key does nothing").toBe(false);
     expect(fireEvent.keyDown(eventType(), { key: "Tab" }), "Tab still moves on").toBe(true);
   });

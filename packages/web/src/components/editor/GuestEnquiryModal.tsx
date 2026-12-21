@@ -1179,13 +1179,15 @@ export function GuestEnquiryModal({ configId, onClose, onSubmitted }: GuestEnqui
                 </label>
                 {/* A list has no read-only state: held, it says it takes no
                     choice (aria-disabled), keeps the keyboard, does not open
-                    (the held style), and a key that would choose does nothing. */}
+                    (the held style), and a key that would choose does nothing.
+                    Tab still moves on; the form cannot be put away while it is
+                    held, so no other key is lost. */}
                 <select
                   id="ge-type"
                   className="omni-enq-input omni-enq-select"
                   value={eventType}
                   aria-disabled={isSubmitting || undefined}
-                  onKeyDown={(e) => { if (isSubmitting && e.key !== "Tab" && e.key !== "Escape") e.preventDefault(); }}
+                  onKeyDown={(e) => { if (isSubmitting && e.key !== "Tab") e.preventDefault(); }}
                   onChange={(e) => { if (!isSubmitting) setChosenType(e.target.value); }}
                 >
                   <option value="">What are you planning?</option>
