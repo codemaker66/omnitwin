@@ -112,16 +112,20 @@ function screenToFloor(
  * and the screen offset from the pointer to the point it is held by (client
  * pixels). The point grabbed itself, with no offset, while the camera stands
  * well above it; else the point on its own vertical at the plane's height
- * (lib/furniture-drag holdHeight).
+ * (lib/furniture-drag holdHeight). `above`: the camera stood above the plane
+ * when the piece was taken up, so that a camera brought down to the plane
+ * during the carry (moveDragTo) is one that came down, not one that looks up at
+ * a piece taller than itself.
  */
 interface Hold {
   readonly height: number;
   readonly shiftX: number;
   readonly shiftY: number;
+  readonly above: boolean;
 }
 
 /** Held on the floor, under the pointer: where nothing was met. */
-const FLOOR_HOLD: Hold = { height: 0, shiftX: 0, shiftY: 0 };
+const FLOOR_HOLD: Hold = { height: 0, shiftX: 0, shiftY: 0, above: false };
 
 const _eye = new Vector3();
 const _look = new Vector3();
@@ -455,7 +459,7 @@ export function SelectionSystem(): null {
       if (point === null) return FLOOR_HOLD;
       camera.getWorldPosition(_eye);
       const height = holdHeight(point.y, _eye.y);
-      const exact: Hold = { height: point.y, shiftX: 0, shiftY: 0 };
+      const exact: Hold = { height: point.y, shiftX: 0, shiftY: 0, above: _eye.y > point.y };
       // A camera at or below the floor (a pan can take it there) has no plane below it to hold a piece on.
       if (height === point.y || height >= _eye.y) return exact;
       // Looking up at a tall piece close by, the point below the one grabbed can stand beside the eye or behind it,
@@ -468,7 +472,7 @@ export function SelectionSystem(): null {
       _worldPos.set(point.x, height, point.z).project(camera);
       const heldX = cachedRect.left + (_worldPos.x * 0.5 + 0.5) * cachedRect.width;
       const heldY = cachedRect.top + (-_worldPos.y * 0.5 + 0.5) * cachedRect.height;
-      return { height, shiftX: heldX - clientX, shiftY: heldY - clientY };
+      return { height, shiftX: heldX - clientX, shiftY: heldY - clientY, above: true };
     }
 
     function selectionToolsAreIdle(): boolean {
@@ -481,15 +485,21 @@ export function SelectionSystem(): null {
     // Cancellation retains the last real placement as one undoable gesture.
     // No synthetic snap is introduced on blur, pointer cancellation or preview.
     /**
-     * A carried set let go, or cut off (Esc, the window losing focus, the browser cancelling the pointer, a save
-     * that replaced the gesture), where a save would refuse it: it was taken up already outside the room and not
-     * brought back in. It goes back where it was taken up, where it is kept, in the gesture's own undo step, and the
-     * notice says so. True when it went back.
+     * A carried set let go, or cut off (Esc, the window losing focus, the browser cancelling the pointer), where a
+     * save would refuse it: it was taken up already outside the room and not brought back in. It goes back where it
+     * was taken up, where it is kept, in the gesture's own undo step, and the notice says so. True when it went back.
+     *
+     * Only while the gesture still belongs to the plan it began on. Where the plan was replaced under the hand
+     * (Ctrl+Z, a reload after a conflict, another plan loaded) or a history preview holds the layout still, the
+     * gesture is closed and writes nothing: the scene's bridge carries a placement write to the editor at once, so the
+     * old scene would land over the new plan, marked unsaved, and the notice would say a set-back nobody asked for.
      */
     function setBackIfOutside(): boolean {
       const origin = dragOrigin.current;
       const primaryId = dragItemId.current;
       if (!isDragging.current || gestureKind.current !== "move" || origin === null || primaryId === null) return false;
+      const token = historyGesture.current;
+      if (token === null || !useEditorStore.getState().isHistoryGestureCurrent(token)) return false;
       const placement = usePlacementStore.getState();
       const primary = placement.placedItems.find((item) => item.id === primaryId);
       const moving = placement.placedItems.filter((item) => lastMovingIds.current.has(item.id));
@@ -540,6 +550,12 @@ export function SelectionSystem(): null {
     function moveDragTo(clientX: number, clientY: number): void {
       // The point grabbed follows the pointer at the height it was grabbed.
       const hold = dragHold.current;
+      // A camera that stood above the plane when the piece was taken up, and has come down to it or below it since (a
+      // wheel zoom in the lowest orbit), meets that plane only above the horizon, where moving the pointer down sends
+      // the piece away: it stays where it is until the camera is above the plane again. A piece taken up from a camera
+      // already at or below its plane (looking up at a tall piece close by) is held where it was grabbed, as before.
+      camera.getWorldPosition(_eye);
+      if (hold.above && _eye.y <= hold.height) return;
       const grabHit = screenToFloor(clientX + hold.shiftX, clientY + hold.shiftY, cachedRect, camera, raycaster, hold.height);
       const primaryId = dragItemId.current;
       if (grabHit === null || primaryId === null) return;

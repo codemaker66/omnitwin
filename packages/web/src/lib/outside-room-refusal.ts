@@ -62,11 +62,13 @@ export function outsideRoomLine(pieces: readonly EditorObject[], among: readonly
 }
 
 /**
- * The line for a save refused for a piece outside the room once every piece
- * stands inside again, until the next save lands: nothing outside is named,
- * and trying again would now save.
+ * The line for a save refused for a piece outside the room once the pieces it
+ * would refuse are back inside, until the next save lands: nothing is named,
+ * and trying again would now save. It says that the next save can go, and no
+ * more: a piece stored outside and left where it is stored is not judged by a
+ * save, so it can still stand outside while the next save goes.
  */
-export const BACK_INSIDE_LINE = "Every piece stands inside the room's walls now. Your changes are held in this tab until they save: press Retry, or your next change will try again.";
+export const BACK_INSIDE_LINE = "The next save can go: every piece it would have refused is back inside the room's walls. Your changes are held in this tab until they save: press Retry, or your next change will try again.";
 
 /** A sentence ended once: the API's own sentences end in a full stop, and a line built on one must not add another. */
 export function endedOnce(sentence: string): string {

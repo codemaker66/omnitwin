@@ -1,5 +1,5 @@
-import { distanceToEdge, placementInFloor, placementsOutsideFloor, pointInPolygon, positionUnchanged, type FloorPlanPoint } from "@omnitwin/types";
-import { toRealWorld } from "../constants/scale.js";
+import { placementInFloor, placementsOutsideFloor, positionUnchanged, type FloorPlanPoint } from "@omnitwin/types";
+import { toRealWorld, toRenderSpace } from "../constants/scale.js";
 import { getCatalogueItem } from "./catalogue.js";
 import { computeRotatedFootprint } from "./placement.js";
 import { resolveRoomGeometry, type SpaceLike } from "../data/room-geometries.js";
@@ -204,18 +204,28 @@ function keptAt(edge: RoomEdge, moving: readonly MovingPiece[], dx: number, dz: 
 }
 
 /**
- * Whether no move of up to `reach` can take this piece out of the room, so a
- * move need not ask about it: its footprint grown by `reach` on every side
- * stands on the floor (so does every place the footprint can reach), and its
- * centre is further than `reach` inside the saved outline. A large selection
- * dragged along a wall then asks only about the pieces near it.
+ * Whether no place this move can bring the piece to is one the edge would
+ * refuse, so the move need not ask about it. The move, and every slide of it
+ * (which stays inside the move's box), takes the piece's centre across the box
+ * from where it stands to where it is asked to go. The piece is clear of the
+ * move when its footprint, swept across that box, stands wholly on the floor,
+ * and the box its centre crosses stands wholly inside the saved outline: then
+ * every place it can reach is kept. A move toward the west wall asks only about
+ * the pieces it can bring to the west wall, and the north and south walls where
+ * it drifts toward them; a piece of the set far from them, or in the east, is
+ * not asked.
+ *
+ * `saved` is the saved outline as a floor, null where no room is loaded, and
+ * undefined where its outline encloses nothing (no piece is then clear).
  */
-function clearBy(edge: RoomEdge, piece: MovingPiece, reach: number): boolean {
-  if (piece.depth !== 0 || !piece.saved) return false;
-  if (!footprintOnFloor(edge, piece.x, piece.z, piece.halfW + reach, piece.halfD + reach)) return false;
-  if (edge.saved === null) return true;
-  const centre = { x: toRealWorld(piece.x), y: toRealWorld(piece.z) };
-  return pointInPolygon(centre, edge.saved) && distanceToEdge(centre, edge.saved) > toRealWorld(reach);
+function clearOfMove(edge: RoomEdge, saved: RoomFloor | null | undefined, piece: MovingPiece, dx: number, dz: number): boolean {
+  if (piece.depth !== 0 || !piece.saved || saved === undefined) return false;
+  const halfX = Math.abs(dx) / 2;
+  const halfZ = Math.abs(dz) / 2;
+  const midX = piece.x + dx / 2;
+  const midZ = piece.z + dz / 2;
+  if (!footprintOnFloor(edge, midX, midZ, piece.halfW + halfX, piece.halfD + halfZ)) return false;
+  return saved === null || rectWithinFloor(saved, midX, midZ, halfX, halfZ);
 }
 
 /** The longest stride a move is checked in, render space, so a piece does not pass a pier between two checks. */
@@ -261,10 +271,19 @@ function furthest(kept: (dx: number, dz: number) => boolean, ax: number, az: num
 export function keepInRoom(edge: RoomEdge, pieces: readonly EdgePiece[], dx: number, dz: number): RoomMove | null {
   // A move that is no number goes nowhere.
   if (!Number.isFinite(dx) || !Number.isFinite(dz)) return { dx: 0, dz: 0, held: true };
-  // Every place the move and its slides reach lies within its length of where the pieces stand.
-  const reach = Math.hypot(dx, dz);
-  const moving = movingPieces(edge, pieces).filter((piece) => !clearBy(edge, piece, reach));
-  const kept = (x: number, z: number): boolean => keptAt(edge, moving, x, z);
+  // The pieces the move cannot bring near a wall are not asked about (clearOfMove): each is asked once, whether a save
+  // keeps it where it stands, and no more. The rest are asked at each place the move and its slides try, once.
+  const saved = edge.saved === null ? null : floorOfOutline(edge.saved.map(({ x, y }) => [toRenderSpace(x), toRenderSpace(y)] as const));
+  const moving = movingPieces(edge, pieces).filter((piece) => !clearOfMove(edge, saved, piece, dx, dz));
+  const tried = new Map<string, boolean>();
+  const kept = (x: number, z: number): boolean => {
+    const key = `${String(x)},${String(z)}`;
+    const known = tried.get(key);
+    if (known !== undefined) return known;
+    const verdict = keptAt(edge, moving, x, z);
+    tried.set(key, verdict);
+    return verdict;
+  };
   if (kept(dx, dz)) return { dx, dz, held: false };
   if (moving.some((piece) => !piece.saved)) return null;
   const [sx, sz] = furthest(kept, 0, 0, dx, dz);
