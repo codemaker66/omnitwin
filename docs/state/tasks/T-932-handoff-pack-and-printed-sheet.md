@@ -1,10 +1,12 @@
-# T-932: the handoff pack and the printed sheet give nothing away
+# T-932: the handoff pack keeps the floor's marks, and a printed sheet's code stops naming a guest plan by its id
 
 - Status: in review. Built from 19 to 21 December 2026, as a draft pull request; not merged, not deployed.
 - Impact: 3. Effort: 1 day. Dependencies: none.
 - Source: three points from the December 2026 review of the Event Day board and the hallkeeper sheet, each read again
   against master `120703d46` before any change. Two are fixed here; the third is a product question, held by a test as
-  it stands. An independent review of the branch on 21 December asked for more; its points are answered below.
+  it stands. An independent review of the branch on 21 December asked for more; its points are answered below. A
+  final review the same day found that the words about printed sheets said more than the change does: they now say
+  what a sheet printed from the browser still carries.
 
 ## What has changed
 
@@ -41,8 +43,12 @@
   - A sheet whose code cannot be encoded prints no code and no caption, as the browser print already did; it used to
     print a code for the sheet's own address, which names the layout by its id.
   - The downloaded PDF is named `hallkeeper-sheet.pdf`, not after the layout's id.
-  - Limits: copies printed before the change carry the id; they are still answered, and the id on them still opens a
-    guest's preview layout to whoever holds that paper. Nothing recalls printed paper.
+  - Limits. This takes the id out of the code, the PDF and the downloaded file's name, and out of nothing else. A
+    sheet printed from the browser is the page itself, whose address is `/hallkeeper/<layout id>`: a browser that
+    prints the page's address in its own header or footer, as desktop browsers do unless the reader turns that off,
+    still shows the id on every page, as before this change. The PDF carries no address. A code printed before the
+    change carries the id; it is still answered. The id on either paper still opens a guest's preview layout to
+    whoever holds it. Nothing recalls printed paper.
   - `packages/api/src/services/sheet-paper-check.ts`, `services/hallkeeper-pdf-v2.ts`,
     `packages/web/src/pages/HallkeeperPage.tsx`; `docs/engineering/paper-version-check.md`.
 - **Who may compile and read a handoff pack is held by a test.** No behaviour changes. The rule as it stands, and as
@@ -88,11 +94,17 @@ time limit than CI's; the full suites, the typecheck and lint of the merged bran
   code that cannot be encoded; the download name; the concurrent replacement case; the access test's sign-in
   reading, second venue's layout and event, owning planner, platform operator and no-write case) is listed with what
   ran of it in the pull request's text. What did not run locally runs in the pull request's CI.
+- No print preview of a sheet has been taken: that a browser prints the page's address is read from the code and the
+  browsers' default header and footer.
 - The handle lookup measured with `EXPLAIN ANALYZE` on the test database: 5,187 layouts scanned, 34.8 ms, when no
   layout matches.
 
 ## Open
 
+- A sheet printed from the browser still shows the page's address, which holds the layout's id, wherever the browser
+  prints addresses in its own header or footer. Printing from an address that does not hold the id, or sending Print
+  to the PDF, closes it; a print preview in each browser then proves it, and this limit comes out of the record and
+  the engineering note.
 - Whether a layout's owner (a client or planner) may compile and read a handoff pack bound to no event, or only the
   venue's floor. The present rule is written down as intended; the recommended default is to keep it until the founder
   decides.

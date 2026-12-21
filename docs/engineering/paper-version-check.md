@@ -30,10 +30,21 @@ upgrade brief (`final__judge.json`,
   they are still answered, and the id on that paper still opens a guest's
   preview layout to whoever holds it: nothing here recalls paper already
   printed. A sheet whose code cannot be encoded prints no code at all, never
-  its own address (`/hallkeeper/<configuration id>`). The paper check says
-  nothing about who may read a layout's internal handoff pack: the layout's
-  owner still compiles and reads a pack bound to no event
+  a code for its own address (`/hallkeeper/<configuration id>`). The paper
+  check says nothing about who may read a layout's internal handoff pack: the
+  layout's owner still compiles and reads a pack bound to no event
   (`docs/engineering/event-client-access.md`).
+- The browser print still shows the page's address. The sheet's Print button
+  prints the page itself, whose address is `/hallkeeper/<configuration id>`,
+  and the print rules (`hallkeeper-workspace.css`, a 12 mm page margin) leave
+  the browser's own header and footer alone. A browser that prints the page's
+  address there, as desktop browsers do unless the reader turns that off, puts
+  the configuration id on every page in plain text; for a guest's preview
+  layout that is the id that reads and saves the plan. The handle keeps the
+  id out of the code, and the PDF, which prints no address, keeps it off the
+  page; a browser print does not. This is read from the code and the
+  browsers' default header and footer: no print preview has been taken to
+  see it on a page.
 - On the PDF the line sits in the header under the event's name, as
   `Approved by <name> · v7, issued 16 Oct 14:02, printed 17 Oct 06:02` (a draft
   reads `Draft, printed 17 Oct 06:02 · not yet approved. Check with the duty
