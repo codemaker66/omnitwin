@@ -2,7 +2,7 @@ import Fastify, { type FastifyInstance } from "fastify";
 import { randomUUID } from "node:crypto";
 import { Pool } from "pg";
 import { drizzle } from "drizzle-orm/node-postgres";
-import { eq, inArray } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { EVENT_PLANNING_CONTEXT_NOT_FOUND, EventPlanningContextSchema, type EventPlanningContext } from "@omnitwin/types";
 import * as schema from "../db/schema.js";
@@ -11,8 +11,7 @@ import { eventPlanningContextRoutes } from "../routes/event-planning-context.js"
 import { requireEventAccessTestDatabaseUrl } from "../scripts/run-event-access-postgres-tests.js";
 
 // Real, fully migrated disposable PostgreSQL through the route. Only this
-// invocation's UUID fixtures are written, and removed afterwards. Never
-// DATABASE_URL or an env file.
+// invocation's UUID fixtures are written. Never DATABASE_URL or an env file.
 const target = process.env["VENVIEWER_EVENT_ACCESS_TEST_DATABASE_URL"];
 if (target !== undefined) requireEventAccessTestDatabaseUrl(target);
 
@@ -24,7 +23,6 @@ describe.skipIf(target === undefined)("one event's planning context on disposabl
   let pool: Pool;
   let db: ReturnType<typeof drizzle<typeof schema>>;
   let server: FastifyInstance;
-  const fixtures: Fixture[] = [];
 
   const roles = ["admin", "manager", "staff", "hallkeeper", "sales", "caterer", "client", "unlinkedClient", "planner",
     "platform", "otherAdmin", "otherStaff"] as const;
@@ -61,22 +59,11 @@ describe.skipIf(target === undefined)("one event's planning context on disposabl
   });
 
   afterAll(async () => {
+    // Approved reservations are frozen decision history: the schema refuses to
+    // update or delete them (migration 0066), and they pin the venue, events,
+    // rooms and user they name. The fixtures therefore stay in this disposable
+    // database, as in the stock decision suites; no trigger is bypassed.
     await server?.close();
-    if (db !== undefined) {
-      for (const f of fixtures) {
-        await db.delete(schema.inventoryReservationReleases).where(inArray(schema.inventoryReservationReleases.id, f.releaseIds));
-        await db.delete(schema.bookings).where(inArray(schema.bookings.eventId, f.eventIds));
-        await db.delete(schema.eventConfigurationLinks).where(inArray(schema.eventConfigurationLinks.eventId, f.eventIds));
-        await db.delete(schema.eventPhases).where(inArray(schema.eventPhases.eventId, f.eventIds));
-        await db.delete(schema.configurations).where(inArray(schema.configurations.id, f.configIds));
-        await db.delete(schema.events).where(inArray(schema.events.id, f.eventIds));
-        await db.delete(schema.venueInventoryStock).where(inArray(schema.venueInventoryStock.venueId, f.venueIds));
-        await db.delete(schema.assetDefinitions).where(eq(schema.assetDefinitions.id, f.assetId));
-        await db.delete(schema.spaces).where(inArray(schema.spaces.id, f.roomIds));
-        await db.delete(schema.users).where(inArray(schema.users.id, Object.values(f.actor).map((actor) => actor.id)));
-        await db.delete(schema.venues).where(inArray(schema.venues.id, f.venueIds));
-      }
-    }
     await pool?.end();
     vi.unstubAllEnvs();
   }, 30000);
@@ -107,7 +94,6 @@ describe.skipIf(target === undefined)("one event's planning context on disposabl
         neighbour: randomUUID(), underWay: randomUUID() },
       releaseIds: [randomUUID(), randomUUID()],
     };
-    fixtures.push(f);
     const at = (hour: number) => new Date(day + hour * HOUR);
     await db.insert(schema.venues).values(venueIds.map((id, index) => ({ id, name: `Context venue ${String(index)}`,
       slug: id, address: "INTERNAL_ADDRESS", timezone: "Europe/London" })));
