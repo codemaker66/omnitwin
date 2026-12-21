@@ -130,3 +130,5 @@ lab_note "the line a removal given up is told by, not raised: the step below fai
 lab_step removal-given-up-not-told a-removal-given-up-is-not-told packages/web npx vitest run --reporter=verbose "$NAMED" -t "$TOLD"
 lab_note "the choice that shows the newer version giving the tables up and keeping the notes of what was changed later and put back: the step below fails, two tests"
 lab_step newer-version-keeps-the-notes the-newer-version-shown-keeps-what-was-changed-later packages/web npx vitest run --reporter=verbose $S/stores/__tests__/editor-store-conflict-choice.test.ts
+lab_note "the same choice still knowing what this page's unanswered saves sent: the step below fails, one test"
+lab_step newer-version-keeps-what-was-sent the-newer-version-shown-keeps-what-was-sent-unheard packages/web npx vitest run --reporter=verbose $S/stores/__tests__/editor-store-conflict-choice.test.ts

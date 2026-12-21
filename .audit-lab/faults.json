@@ -374,8 +374,18 @@
     "edits": [
       {
         "file": "packages/web/src/stores/editor-store.ts",
-        "from": "      activeHistoryGesture = null;\n      changedOverColleague.clear();\n      putBackMarks.clear();\n      actionEmitter.flush(before.history);\n",
-        "to": "      activeHistoryGesture = null;\n      actionEmitter.flush(before.history);\n"
+        "from": "      activeHistoryGesture = null;\n      yieldedIds.clear();\n      changedOverColleague.clear();\n      healedCopies.clear();\n      putBackMarks.clear();\n      unheardSaves().forget();\n      pieceIdentities = { session: configurationSession, ids: new Map(), minted: new Set(), broughtBack: new Set() };\n",
+        "to": "      yieldedIds.clear();\n      healedCopies.clear();\n      unheardSaves().forget();\n      pieceIdentities = { session: configurationSession, ids: new Map(), minted: new Set(), broughtBack: new Set() };\n"
+      }
+    ]
+  },
+  "the-newer-version-shown-keeps-what-was-sent-unheard": {
+    "what": "the choice that shows the newer version gives the tables up and still knows what this page's unanswered saves sent, so a save of its own that was stored after all has its tables taken off the plan",
+    "edits": [
+      {
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "      activeHistoryGesture = null;\n      yieldedIds.clear();\n      changedOverColleague.clear();\n      healedCopies.clear();\n      putBackMarks.clear();\n      unheardSaves().forget();\n      pieceIdentities = { session: configurationSession, ids: new Map(), minted: new Set(), broughtBack: new Set() };\n",
+        "to": "      activeHistoryGesture = null;\n      yieldedIds.clear();\n      changedOverColleague.clear();\n      healedCopies.clear();\n      putBackMarks.clear();\n"
       }
     ]
   }

@@ -2139,10 +2139,18 @@ export const useEditorStore = create<EditorStore>()(withSaveFacts((set, get) => 
       // The note about another layout's work is not this one's to put away.
       // What says a table here is the person's later change, or was put back by
       // them, goes too: a colleague's change that arrives before the read lands,
-      // or after it failed, would else have the confirmed copy sent over it.
+      // or after it failed, would else have the confirmed copy sent over it. So
+      // does what their unanswered saves sent, and under which identities: one
+      // that was stored after all is the newest version, to be shown as it is.
+      // Known still for this page's, its tables, gone from this document, would
+      // be taken for ones the person took away, and be taken off the plan.
       activeHistoryGesture = null;
+      yieldedIds.clear();
       changedOverColleague.clear();
+      healedCopies.clear();
       putBackMarks.clear();
+      unheardSaves().forget();
+      pieceIdentities = { session: configurationSession, ids: new Map(), minted: new Set(), broughtBack: new Set() };
       actionEmitter.flush(before.history);
       set({
         saveError: null,
