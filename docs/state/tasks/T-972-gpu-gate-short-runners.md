@@ -20,7 +20,11 @@
 
 ## Checked
 
-- To be filled in from the proof run.
+- **Old against new, in one real run.** Run 50817340526, on a throwaway branch, held a job on a runner label nobody has, so GitHub read the whole run as `queued` from its start at 14:02 to its end at 14:11 while its GPU job ran. In it the gate as it was on the default branch gave up after 300.2 seconds. The gate as changed went on after 0.6 seconds, and prepared its request in 4.1 with the source check included. For the evidence wait, each version was given four polls: the old one read the run four times and nothing else, and the new one looked the status up on every poll.
+- **The natural case.** A read-only recorder of the CI runs in flight found run 50813467022, a pull request's, reading `queued` from 14:03:55 to 14:04:31 with its GPU job in progress. GitHub's own answers for it, and for run 50809652355 just after its GPU job gave up, are replayed in the gate's tests.
+- **Tests.** The gate folder's tests cover a run that reads `queued` at every reading in preparation, in the evidence wait (also with evidence arriving ten minutes in) and in the publisher, and refuse every other state of the job. The older cases keep their meaning: in them the GPU job has not started, so a `queued` reading still holds.
+- **Planted faults.** 23 in the new code, each noticed by a failing test.
+- **Not proven by these:** a request issued, measured, published and accepted inside a run that reads `queued`. The first live run in which that happens is to be noted here.
 
 ## Open
 

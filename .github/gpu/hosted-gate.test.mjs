@@ -366,6 +366,22 @@ for (const [name, jobs, pattern, run] of [
   ['a page longer than was asked for', () => ({ jobs: Array(101).fill(gpuJob('queued')) }), /Invalid job page/u],
 ]) test(`a queued run is refused on ${name}`, () => assert.rejects(askJobs(jobs, run), pattern));
 
+// GitHub's own answers from the day runners were short: two runs that read queued, one whose GPU
+// job was running and one whose GPU job had that moment given up on the reading.
+test("GitHub's own answers from a real shortage: the running GPU job goes on, and the ended one is refused", async () => {
+  const seen = parseJson(readFileSync(new URL('./fixtures/queued-runs-2026-12-21.json', import.meta.url)));
+  for (const [state, waiting] of [['running', true], ['ended', true]]) {
+    assert.equal(seen[state].run.status, 'queued');
+    assert.equal(seen[state].jobs.jobs.some((job) => job.status === 'queued'), waiting);
+    assert.equal(seen[state].jobs.jobs.length, seen[state].jobs.total_count);
+  }
+  const prepare = ({ run, jobs }) => waitForRunStart({ api: { get: async () => run, jobs: ({ run: id, attempt }) => {
+    assert.deepEqual([id, attempt], [String(run.id), String(run.run_attempt)]); return jobs; } }, note: () => { throw new Error('nothing is waited for'); },
+  assignment: { runId: String(run.id), runAttempt: String(run.run_attempt), repositoryId: run.repository.id } });
+  await prepare(seen.running);
+  await assert.rejects(prepare(seen.ended), /The GPU job of the assigned attempt is no longer active/u);
+});
+
 test('the GPU job is found on a later page, a second one there is still refused, and the pages have an end', async () => {
   const full = Array(100).fill(otherJob('E2E CPU (1/8)', 'queued'));
   assert.equal(await askJobs((page) => ({ jobs: page === 1 ? full : [gpuJob('in_progress')] })), true);
