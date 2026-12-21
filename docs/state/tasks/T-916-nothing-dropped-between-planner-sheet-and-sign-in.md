@@ -239,9 +239,9 @@ router stand-in gained useSearchParams). The pull request's own run carries the 
   keeps it where it would keep a tap made then, which can be another event's checks, and nothing is said on that device
   at that moment. Since T-974 the device is told when it next opens the sheet at that address: that the events changed
   after it last showed the sheet, where the checks count now, where the earlier ones are, and, if a tick of that address
-  is still waiting then, that it counts there. A tick sent before the sheet was opened shows among the new place's
-  checks, and is not mentioned. Nothing is said on a device that never showed that address, to a reader who may not
-  tick, or once the device has shown the new place
+  is still waiting when the sheet reads its checks, that it counts there. A tick sent before then shows among the new
+  place's checks, and is not mentioned. Nothing is said on a device that never showed that address, to a reader who may
+  not tick, or once the device has shown the new place
   (docs/state/tasks/T-974-away-tablet-told-where-checks-went.md).
 - The tick that finds the change lands on the new scope before the sheet can say so; it says so as soon as the answer
   to that tick comes back and the shared checks are read. If that read fails, the notice waits for the next read that
