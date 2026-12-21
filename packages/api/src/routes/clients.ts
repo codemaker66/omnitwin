@@ -97,6 +97,9 @@ export async function clientRoutes(
   // it on its own route; another venue's person is not found. A platform
   // admin names the venue (?venueId=), or reads a person at their own venue.
   server.get("/file/:kind/:id", { preHandler: [authenticate] }, async (request, reply) => {
+    // A client's requests and conversations, as their own reads keep them:
+    // never stored by a browser or a shared cache.
+    reply.header("Cache-Control", "private, no-store");
     const params = PersonFileParams.safeParse(request.params);
     const query = PersonFileQuery.safeParse(request.query);
     if (!params.success || !query.success) {

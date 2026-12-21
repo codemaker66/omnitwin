@@ -77,6 +77,8 @@ describe.skipIf(target === undefined)("one person, one file, on the migrated dis
   async function file(ref: string, role = "staff"): Promise<LiveFile> {
     const response = await open(ref, role);
     expect(response.statusCode, `${role} ${ref}`).toBe(200);
+    // Every file is a client's history: never kept by a browser or a shared cache.
+    expect(response.headers["cache-control"], `${role} ${ref}`).toBe("private, no-store");
     const body = response.json<{ data: LiveFile }>().data;
     expect(body.status).toBe("live");
     return body;
