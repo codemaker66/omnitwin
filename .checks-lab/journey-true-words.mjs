@@ -2,7 +2,9 @@
 // finger: a view-only plan someone was sent, with its "Ask about a date"; the front door's form that button opens; and
 // the planner's Guests lens for a standing reception of 200, with poseur tables and no chairs. Then the front door's form
 // arriving from a plan of the Robert Adam Room at its own 100 wedding guests, too many for that room, and the Guests lens
-// for a wedding of 600 at rounds, more than the guest-flow simulation's 500.
+// for a wedding of 600 at rounds, more than the guest-flow simulation's 500. Then the front door's Send, pressed from the
+// keyboard, while the API takes five seconds and then fails; answered 201 in a shape the page cannot read; and refused for
+// the hour: where the keyboard is, in a real browser, while it works and after, and what the guest is told.
 import { join } from "node:path";
 import { photograph, PLAN, roundsOfTen } from "./frames-lib.mjs";
 
@@ -25,6 +27,8 @@ const VIEW = {
 /** A stand-in for the two public pages: the plan the link shows, and nothing else from anywhere but this build. */
 class PublicStandIn extends FakeApi {
   refused = [];
+  /** How the enquiry route answers this screen ({ status, json, delayMs }), or null for the stand-in's own answer. */
+  enquiry = null;
   async attach(context) {
     await context.addInitScript(() => {
       Object.defineProperty(window, "__OMNITWIN_E2E__", { value: true, writable: false });
@@ -42,6 +46,13 @@ class PublicStandIn extends FakeApi {
         this.log.push({ at: Date.now() - this.startedAt, method: "GET", path: url.pathname, status: 200 });
         return route.fulfill({ status: 200, headers: { "access-control-allow-origin": "*" }, json: { data: VIEW } });
       }
+      if (request.method() === "POST" && url.pathname === "/public/enquiries" && this.enquiry !== null) {
+        const { status, json, delayMs = 0 } = this.enquiry;
+        await new Promise((wake) => { setTimeout(wake, delayMs); });
+        this.log.push({ at: Date.now() - this.startedAt, method: "POST", path: url.pathname, status });
+        const headers = { "access-control-allow-origin": "*", ...(json === undefined ? {} : { "content-type": "application/json" }) };
+        return route.fulfill({ status, headers, body: json === undefined ? "" : JSON.stringify(json) });
+      }
       return this.answer(route);
     }
     if (url.protocol === "data:" || url.protocol === "blob:") return route.continue();
@@ -51,8 +62,9 @@ class PublicStandIn extends FakeApi {
 }
 
 /** Opens a public page in a browser of its own, runs `work`, and reports it as the planner's screens are reported. */
-async function openPublic(session, { name, device, path }, work) {
+async function openPublic(session, { name, device, path, enquiry = null }, work) {
   const api = new PublicStandIn();
+  api.enquiry = enquiry;
   const run = await Run.start({ build: session.build, device, out: session.out, label: `${session.label}-${name}`, video: false, api });
   let failed = null;
   const take = async (frame, facts) => {
@@ -80,6 +92,31 @@ async function openPublic(session, { name, device, path }, work) {
   for (const one of unknown) session.say(`    ${name}: the API was asked ${one}, answered 404 by the stand-in`);
   session.say(`${session.label} ${name} (visitor, ${device}): ${failed === null && api.refused.length + errors.length === 0 ? "ok" : "NOT OK"}`);
 }
+
+/** Where the keyboard is: the element that has it, by its role and words, or "the page" when nothing does. */
+function focusNow(page) {
+  return page.evaluate(() => {
+    const at = document.activeElement;
+    if (at === null || at === document.body || at === document.documentElement) return "the page";
+    const words = (at.getAttribute("aria-label") ?? at.textContent ?? "").replace(/\s+/gu, " ").trim().slice(0, 40);
+    const type = at.getAttribute("type");
+    const flags = [at.getAttribute("aria-disabled") === "true" ? "aria-disabled" : "", at.getAttribute("aria-busy") === "true" ? "aria-busy" : "", at.hasAttribute("disabled") ? "disabled" : ""].filter((one) => one !== "");
+    return `${at.tagName.toLowerCase()}${type === null ? "" : `[${type}]`} "${words}"${flags.length === 0 ? "" : ` ${flags.join(" ")}`}`;
+  });
+}
+
+/** The front door's form, with an address typed and Send pressed from the keyboard: the keyboard on Send, then Enter. */
+async function sendFromTheKeyboard(page) {
+  await page.locator(".fr-enq-body").waitFor({ state: "visible", timeout: 60000 });
+  await page.waitForTimeout(1500);
+  await page.getByLabel("Your email").fill("couple@example.test");
+  const send = page.getByRole("button", { name: "Send enquiry" });
+  await send.evaluate((node) => { node.scrollIntoView({ block: "center" }); });
+  await send.focus();
+  await page.keyboard.press("Enter");
+}
+
+const ON_SEND = /^button\[submit\] "(Send enquiry|Sending…)"/u;
 
 /** Poseur tables for a standing reception: five rows of four down the hall, clear of its doors. */
 function poseurs() {
@@ -130,6 +167,47 @@ await photograph(async (session) => {
       await take(`front-door-room-${size}-answer`, facts);
       await letter.evaluate((node) => { node.scrollIntoView({ block: "center" }); });
       await take(`front-door-room-${size}-letter`, { roomLine: facts.roomLine });
+    });
+
+    // Send pressed from the keyboard while the API takes five seconds, then fails with a bare 503, as a proxy does while
+    // the API restarts: where the keyboard is while it works and after, and what the guest is told.
+    await openPublic(session, { name: `send-busy-${size}`, device, path: "/#enquire", enquiry: { status: 503, delayMs: 5000 } }, async (page, take) => {
+      await sendFromTheKeyboard(page);
+      const whileSending = [];
+      for (const wait of [200, 600, 1200]) { await page.waitForTimeout(wait); whileSending.push(await focusNow(page)); }
+      const submit = page.locator(".fr-enq-actions button[type=\"submit\"]");
+      const working = { whileSending, words: (await submit.innerText()).trim(), ariaBusy: await submit.getAttribute("aria-busy"), ariaDisabled: await submit.getAttribute("aria-disabled"), disabled: await submit.isDisabled() };
+      await take(`send-busy-${size}-working`, working);
+      const alert = page.getByRole("alert");
+      await alert.waitFor({ state: "visible", timeout: 20000 });
+      const refused = { said: (await alert.innerText()).trim(), keyboard: await focusNow(page) };
+      await take(`send-busy-${size}-refused`, refused);
+      if (session.label === "after" && (!whileSending.every((one) => ON_SEND.test(one)) || !ON_SEND.test(refused.keyboard) || working.disabled)) {
+        throw new Error(`the keyboard left Send: ${JSON.stringify({ working, refused })}`);
+      }
+    });
+
+    // Send answered 201, the enquiry stored, in a shape this page cannot read (as an older page meets a newer API).
+    await openPublic(session, { name: `send-unread-${size}`, device, path: "/#enquire", enquiry: { status: 201, json: { data: { enquiryId: "00000000-0000-4000-8000-0000000000e7" } } } }, async (page, take) => {
+      await sendFromTheKeyboard(page);
+      const told = page.locator(".fr-enq-sent, .fr-enq-problem-send");
+      await told.first().waitFor({ state: "visible", timeout: 20000 });
+      const facts = { said: (await told.first().innerText()).replace(/\s+/gu, " ").trim(), keyboard: await focusNow(page) };
+      await told.first().evaluate((node) => { node.scrollIntoView({ block: "center" }); });
+      await take(`send-unread-${size}`, facts);
+      if (session.label === "after" && !facts.said.startsWith("Enquiry sent")) throw new Error(`the guest is told ${facts.said}`);
+    });
+
+    // Send refused for the hour, with the API's own count of seconds until the next is taken.
+    const hour = { statusCode: 429, error: "Too many requests — please slow down.", code: "RATE_LIMITED", retryAfterSeconds: 720 };
+    await openPublic(session, { name: `send-hour-${size}`, device, path: "/#enquire", enquiry: { status: 429, json: hour } }, async (page, take) => {
+      await sendFromTheKeyboard(page);
+      const alert = page.getByRole("alert");
+      await alert.waitFor({ state: "visible", timeout: 20000 });
+      const facts = { said: (await alert.innerText()).trim(), keyboard: await focusNow(page) };
+      await alert.evaluate((node) => { node.scrollIntoView({ block: "center" }); });
+      await take(`send-hour-${size}`, facts);
+      if (session.label === "after" && !facts.said.includes("Send it again in 12 minutes, or call the hall.")) throw new Error(`the guest is told ${facts.said}`);
     });
 
     // A wedding of 600 at rounds in the Guests lens, as venue staff see it: the count and the question to the venue.

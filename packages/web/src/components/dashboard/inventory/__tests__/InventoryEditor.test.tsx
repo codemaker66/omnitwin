@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { VenueInventoryWriteInputSchema, type InventoryStock, type VenueInventoryWriteInput } from "@omnitwin/types";
 import { ApiError } from "../../../../api/client.js";
+import { bareAnswer, clientFailure, unreadableAnswer } from "../../../../test/client-failure.js";
 import type { VenueInventoryItem, VenueInventoryResult } from "../../../../api/venue-inventory.js";
 import { InventoryEditor, type InventoryEditorHandle } from "../InventoryEditor.js";
 import { inventoryPendingKey, readInventoryPending, writeInventoryPending } from "../inventory-pending.js";
@@ -162,6 +163,17 @@ describe("InventoryEditor presentations and requested navigation", () => {
     await screen.findByText("Stock saved");
     expect(screen.queryByText("Keep these changes?")).toBeNull();
     expect(target).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["the API took it and only its answer could not be read", () => clientFailure(unreadableAnswer(), "PUT"), "The result is not confirmed. Retry this save before making another change."],
+    ["a bare 502", () => clientFailure(bareAnswer(502), "PUT"), "The result is not confirmed. Retry this save before making another change. That did not work (error 502)."],
+  ])("gives its own safe step alone when %s", async (_case, failure, said) => {
+    mocks.write.mockRejectedValueOnce(await failure());
+    render(<InventoryEditor actorId={actorId} venueId={venueId} item={item} presentation="inline" onClose={vi.fn()} onSaved={vi.fn()} />);
+    fireEvent.change(screen.getByLabelText("Reason"), { target: { value: "Stocktake" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save stock correction" }));
+    expect((await screen.findByText(/The result is not confirmed/u)).textContent).toBe(said);
   });
 
   it("retains an uncertain command when switching away and retries the same write after reopening", async () => {

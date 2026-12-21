@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { DIETARY_MEMORY_CONSENT, DIETARY_NOTE_RETENTION, type RememberedDietaryNote } from "@omnitwin/types";
 import { ActivityIndicator, ActivityStatus } from "../components/shared/Activity.js";
+import { withoutAnotherGo } from "../api/client.js";
 import { listRememberedDietaryNotes, removeRememberedDietaryNote } from "../api/dietary-memory.js";
 import { longDate } from "../lib/dietary-memory.js";
 import "./RememberedNotesPage.css";
@@ -98,6 +99,16 @@ export function RememberedNotesPage(): React.ReactElement {
   );
 }
 
+/** Why a removal did not go, as a sentence of its own before the page's own
+ *  next step ("Try again, or ask…"): without the client's own "Try again in a
+ *  moment.", so the guest is not asked twice, and closed with a full stop
+ *  where the words brought none. */
+function whyNotRemoved(error: unknown): string {
+  const words = error instanceof Error ? withoutAnotherGo(error.message.trim()) : "";
+  if (words === "") return "The request did not finish.";
+  return /[.!?]$/u.test(words) ? words : `${words}.`;
+}
+
 function NoteCard({ note, onRemoved }: {
   readonly note: RememberedDietaryNote;
   readonly onRemoved: (note: RememberedDietaryNote) => void;
@@ -113,7 +124,7 @@ function NoteCard({ note, onRemoved }: {
       await removeRememberedDietaryNote(note.id);
       onRemoved(note);
     } catch (error) {
-      setProblem(error instanceof Error ? error.message : "The request did not finish.");
+      setProblem(whyNotRemoved(error));
       setRemoving(false);
     }
   };

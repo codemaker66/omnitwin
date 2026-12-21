@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { Venue, VenueDetail } from "../../../api/spaces.js";
 import { ApiError } from "../../../api/client.js";
+import { clientFailure, unreadableAnswer } from "../../../test/client-failure.js";
 import { VenueSettings } from "../VenueSettings.js";
 
 const VENUE_ID = "00000000-0000-4000-8000-000000005001";
@@ -199,6 +200,16 @@ describe("VenueSettings", () => {
     fireEvent.change(await screen.findByLabelText("Venue name"), { target: { value: "Trades Hall" } });
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
     expect((await screen.findByRole("alert")).textContent).toBe("The venue's administrators, managers and office staff set these details. Nothing has changed.");
+  });
+
+  it("never says the save failed when the API took it and only its answer could not be read", async () => {
+    mocks.updateVenue.mockRejectedValue(await clientFailure(unreadableAnswer(), "PATCH"));
+    render(<VenueSettings />);
+    fireEvent.change(await screen.findByLabelText("Venue name"), { target: { value: "Trades Hall" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    expect((await screen.findByRole("alert")).textContent)
+      .toBe("It reached us, but the answer could not be read. Reload to see where it stands before you try again.");
+    expect(mocks.addToast).not.toHaveBeenCalled();
   });
 
   it("surfaces load failures with a retry action", async () => {

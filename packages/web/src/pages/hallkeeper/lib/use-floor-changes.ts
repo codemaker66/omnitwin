@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { z } from "zod";
 import type { EventAwaitingAcknowledgement, FloorChange } from "@omnitwin/types";
-import { ApiError } from "../../../api/client.js";
+import { ApiError, reachedButUnread } from "../../../api/client.js";
 import { acknowledgeEventPlanChange } from "../../../api/notifications.js";
 import { getAwaitingAcknowledgement, type BoardDayWindow } from "../../../api/plan-changes.js";
 
@@ -211,6 +211,13 @@ export function useFloorChanges(eventIds: readonly string[], enabled: boolean, d
         await acknowledgeEventPlanChange(eventId, { changeId: change.id });
         acknowledged.add(change.id);
       } catch (err) {
+        // The API answered 2xx, so the Got it went through, though its answer
+        // could not be read: the next change is sent, and the floor's answer
+        // below shows what stands now.
+        if (reachedButUnread(err)) {
+          acknowledged.add(change.id);
+          continue;
+        }
         const elsewhere = settledElsewhere(err);
         if (elsewhere === null) {
           const words = failureWords(err);

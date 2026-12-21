@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } 
 import { useState, type ReactElement } from "react";
 import type { CreateSupplierArrival, SupplierArrival, SupplierArrivalStep, SupplierArrivalsOfBooking, UpdateSupplierArrival } from "@omnitwin/types";
 import { ApiError } from "../../../../api/client.js";
+import { clientFailure, unreadableAnswer } from "../../../../test/client-failure.js";
 import { SuppliersSection, useSupplierForms, type SupplierTaps } from "../../DayBoardSuppliers.js";
 import type { DayBoardSlot } from "../day-board-state.js";
 import { newArrivalKey, useSupplierArrivals, type AddOutcome, type ArrivalOutcome } from "../use-supplier-arrivals.js";
@@ -167,6 +168,26 @@ describe("useSupplierArrivals", () => {
     rerender({ range: SUN });
     await waitFor(() => { expect(result.current.status).toBe("ready"); });
     expect(result.current.answered.size).toBe(0);
+  });
+
+  it("never says a tap failed when the API took it and only its answer could not be read", async () => {
+    api.list.mockResolvedValue([arrival()]);
+    api.step.mockRejectedValue(await clientFailure(unreadableAnswer(), "POST"));
+    const { result } = renderHook(() => useSupplierArrivals(VENUE, SAT, true));
+    await waitFor(() => { expect(result.current.status).toBe("ready"); });
+    await act(async () => { await result.current.step(arrival(), "arrived"); });
+    expect([...result.current.failures]).toEqual([[BAND, "It reached us, but the answer could not be read. Reload to see where it stands before you try again."]]);
+  });
+
+  it("says beside its booking, naming the supplier, a change the API took whose answer could not be read", async () => {
+    api.list.mockResolvedValue([arrival()]);
+    api.update.mockRejectedValue(await clientFailure(unreadableAnswer(), "PATCH"));
+    const { result } = renderHook(() => useSupplierArrivals(VENUE, SAT, true));
+    await waitFor(() => { expect(result.current.status).toBe("ready"); });
+    await act(async () => { await result.current.change(arrival(), 1, { note: "Six players" }); });
+    expect(result.current.failures.get(BAND)).toBe("It reached us, but the answer could not be read. Reload to see where it stands before you try again.");
+    act(() => { result.current.sayAgainstBooking(BAND); });
+    expect(result.current.failures.get(newArrivalKey(BOOKING))).toBe("For The Kelvin Reelers: It reached us, but the answer could not be read. Reload to see where it stands before you try again.");
   });
 
   it("says a refusal beside its booking, naming the supplier, once the panel no longer draws them", async () => {

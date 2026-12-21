@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import type { BuildingCheck, BuildingCheckKind, BuildingChecksDay, ReplaceBuildingChecks } from "@omnitwin/types";
 import { ApiError } from "../../../../api/client.js";
+import { clientFailure, unreadableAnswer } from "../../../../test/client-failure.js";
 import { listKey, useBuildingChecks, type CheckOutcome } from "../use-building-checks.js";
 
 // ---------------------------------------------------------------------------
@@ -124,6 +125,15 @@ describe("useBuildingChecks", () => {
     await act(async () => { again.resolve(day("2026-11-14", [check(DOORS, "Fire doors shut"), check(KEYS, "Keys back in the safe")])); await again.promise; });
     expect(result.current.rereading.size).toBe(0);
     expect(result.current.day?.lockup.map((item) => item.label)).toEqual(["Fire doors shut", "Keys back in the safe"]);
+  });
+
+  it("never says a tick failed when the API took it and only its answer could not be read", async () => {
+    api.get.mockResolvedValue(day("2026-11-14", [check(ALARM, "Alarm set")]));
+    api.mark.mockRejectedValue(await clientFailure(unreadableAnswer(), "PUT"));
+    const { result } = renderHook(() => useBuildingChecks(VENUE, "2026-11-14", true));
+    await waitFor(() => { expect(result.current.status).toBe("ready"); });
+    await act(async () => { await result.current.tick(check(ALARM, "Alarm set"), true); });
+    expect([...result.current.failures]).toEqual([[ALARM, "It reached us, but the answer could not be read. Reload to see where it stands before you try again."]]);
   });
 
   it("keeps why a tick failed against its own check, and forgets it on another day", async () => {

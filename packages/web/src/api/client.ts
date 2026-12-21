@@ -114,9 +114,12 @@ function readableString(value: unknown): string | undefined {
 // shows an error's message as it comes, so it is never the request's own text,
 // and it asks for another go only where another go can help.
 
+/** How these words ask for another go, where waiting can mend the failure. */
+const ANOTHER_GO = "Try again in a moment.";
+
 /** An answer to a read that this page cannot read: nothing changed, so asking
  *  again is safe. */
-const UNREADABLE_ANSWER = "Something went wrong at our end. Try again in a moment.";
+const UNREADABLE_ANSWER = `Something went wrong at our end. ${ANOTHER_GO}`;
 
 /** An answer that this page cannot read to a change the API took (it answered
  *  2xx): the API has it, so sending it again could make it twice. */
@@ -134,7 +137,27 @@ function waitingMayMend(status: number): boolean {
 /** The words for a failure that came with nothing but its status. */
 function bareStatusWords(status: number): string {
   const failed = `That did not work (error ${String(status)}).`;
-  return waitingMayMend(status) ? `${failed} Try again in a moment.` : failed;
+  return waitingMayMend(status) ? `${failed} ${ANOTHER_GO}` : failed;
+}
+
+/**
+ * Whether the API took a change (it answered 2xx) and only its answer could
+ * not be read. A screen then shows the error's own words alone: never its own
+ * "Couldn't…" or "was not…" before them, and never its own next step after
+ * them, as the change may well have gone through.
+ */
+export function reachedButUnread(error: unknown): error is ApiError {
+  return error instanceof ApiError && error.code === "RESPONSE_VALIDATION_ERROR" && error.message === UNREADABLE_CHANGE;
+}
+
+/**
+ * A failure's words for a screen that says its own next step after them
+ * ("Save again to try once more"): without these words' own "Try again in a
+ * moment.", so that nobody is asked twice. Any other words come back as they
+ * are.
+ */
+export function withoutAnotherGo(words: string): string {
+  return words.endsWith(` ${ANOTHER_GO}`) ? words.slice(0, words.length - ANOTHER_GO.length - 1) : words;
 }
 
 /** Error bodies are untrusted too; never coerce an object into visible copy. */

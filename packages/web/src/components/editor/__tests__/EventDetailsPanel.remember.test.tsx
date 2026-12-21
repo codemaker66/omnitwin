@@ -11,6 +11,7 @@ import { EventDetailsPanel } from "../EventDetailsPanel.js";
 import { useEditorStore } from "../../../stores/editor-store.js";
 import { useAuthStore, type AuthUser } from "../../../stores/auth-store.js";
 import { ApiError } from "../../../api/client.js";
+import { bareAnswer, clientFailure, unreadableAnswer } from "../../../test/client-failure.js";
 
 // "Ask once, then remember" in the planner's Event details sheet: the box
 // beside a client's allergy note starts unticked, a tick remembers the note
@@ -158,6 +159,26 @@ describe("the first ask", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toBe("Your layout is saved, but the note was not remembered. The service is busy. Save again to try once more.");
+  });
+
+  it("says once how to try again after a bare 502, in the sheet's own words", async () => {
+    getConfigMock.mockResolvedValue(layout());
+    rememberMock.mockRejectedValue(await clientFailure(bareAnswer(502), "PUT"));
+    await openWithNote(NOTE);
+    fireEvent.click(box());
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect((await screen.findByRole("alert")).textContent)
+      .toBe("Your layout is saved, but the note was not remembered. That did not work (error 502). Save again to try once more.");
+  });
+
+  it("never says the note was not remembered when the API took it and only its answer could not be read", async () => {
+    getConfigMock.mockResolvedValue(layout());
+    rememberMock.mockRejectedValue(await clientFailure(unreadableAnswer(), "PUT"));
+    await openWithNote(NOTE);
+    fireEvent.click(box());
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect((await screen.findByRole("alert")).textContent)
+      .toBe("Your layout is saved. It reached us, but the answer could not be read. Reload to see where it stands before you try again.");
   });
 
   it("saving again after that tries the note once more without writing the layout a second time", async () => {

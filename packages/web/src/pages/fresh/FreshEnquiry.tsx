@@ -12,8 +12,10 @@ import {
   GUEST_ENQUIRY_LIMITS,
   TRADES_HALL_ENQUIRY_VENUE_SLUG,
 } from "@omnitwin/types";
+import { z } from "zod";
 import { ActivityIndicator } from "../../components/shared/Activity.js";
 import { EnquiryTrapField, useEnquiryTrap } from "../../components/shared/EnquiryTrap.js";
+import { ApiError, reachedButUnread } from "../../api/client.js";
 import { submitGuestEnquiry } from "../../api/configurations.js";
 import { isValidEmail } from "../../lib/email-validation.js";
 import { guestToday } from "../../lib/guest-today.js";
@@ -41,10 +43,12 @@ import {
   FRESH_ENQUIRY_PRIVACY_HREF,
   FRESH_ENQUIRY_PRIVACY_LINK,
   FRESH_ENQUIRY_PRIVACY_NOTE,
+  FRESH_ENQUIRY_REFUSED,
   FRESH_ENQUIRY_SENDING,
   FRESH_ENQUIRY_SENT_LINE,
   FRESH_ENQUIRY_SENT_TITLE,
   FRESH_ENQUIRY_SUBMIT,
+  freshEnquiryTooMany,
 } from "./fresh-copy.js";
 import {
   ENQUIRY_EVENT_TYPES,
@@ -77,6 +81,25 @@ import { roomFromQuery } from "./enquiry-room.js";
 // -----------------------------------------------------------------------------
 
 type EnquirySendState = "idle" | "sending" | "sent" | "error";
+
+/** The API's answer when the form has taken all it takes from one place in an
+ *  hour: how long until it takes another. */
+const HourlyLimitSchema = z.object({ retryAfterSeconds: z.number().int().positive() });
+
+/** What the front door says when its Send did not go, in its own words and
+ *  never the API's: another go is offered only where one can help (no answer,
+ *  the server's own failure, a timeout), a refusal another Send would meet
+ *  again points to the hall's telephone, and the hourly limit says when the
+ *  next will be taken. */
+function sendFailureWords(error: unknown): string {
+  if (!(error instanceof ApiError)) return FRESH_ENQUIRY_ERROR;
+  if (error.status === 429) {
+    const limit = HourlyLimitSchema.safeParse(error.body);
+    return freshEnquiryTooMany(limit.success ? limit.data.retryAfterSeconds : null);
+  }
+  const refused = error.status >= 400 && error.status < 500 && error.status !== 408 && error.status !== 425;
+  return refused ? FRESH_ENQUIRY_REFUSED : FRESH_ENQUIRY_ERROR;
+}
 
 /** A Craft's name as the quiz sends it: words of letters joined by spaces,
  *  ampersands, apostrophes or hyphens ("THE BONNETMAKERS & DYERS"). */
@@ -154,6 +177,12 @@ export function FreshEnquiry(): ReactElement {
   const [phone, setPhone] = useState("");
   const [emailTouched, setEmailTouched] = useState(false);
   const [sendState, setSendState] = useState<EnquirySendState>("idle");
+  /** What the last Send that did not go is told, while sendState is "error". */
+  const [sendProblem, setSendProblem] = useState(FRESH_ENQUIRY_ERROR);
+  /** Whether a Send is under way: set as it starts, before the page draws
+   *  it, so a second Enter or press while it works sends nothing more. Send
+   *  stays a button the keyboard holds meanwhile, only said to be busy. */
+  const sending = useRef(false);
   /** Counts the sends that found no usable address since the guest last
    *  edited it; each takes focus to the field and says the problem again. */
   const [emailFocusRequests, setEmailFocusRequests] = useState(0);
@@ -272,7 +301,7 @@ export function FreshEnquiry(): ReactElement {
   const sendEnquiry = useCallback(
     (event: FormEvent<HTMLFormElement>) => {
       event.preventDefault();
-      if (composed === null || guests === null) return;
+      if (sending.current || composed === null || guests === null) return;
       // The date comes before the email in the form, so it is named first. A
       // date the control could not read has no value to check: its validity
       // says so (dateUnreadable).
@@ -288,6 +317,7 @@ export function FreshEnquiry(): ReactElement {
         setEmailFocusRequests((count) => count + 1);
         return;
       }
+      sending.current = true;
       setSendState("sending");
       void submitGuestEnquiry({
         // The DATABASE slug, never the asset slug: the two namespaces differ
@@ -309,7 +339,15 @@ export function FreshEnquiry(): ReactElement {
         .then(() => {
           setSendState("sent");
         })
-        .catch(() => {
+        .catch((error: unknown) => {
+          // Answered 2xx, though in a shape this page cannot read: the API
+          // has stored the enquiry, so it is sent, and never asked for again.
+          if (reachedButUnread(error)) {
+            setSendState("sent");
+            return;
+          }
+          sending.current = false;
+          setSendProblem(sendFailureWords(error));
           setSendState("error");
         });
     },
@@ -527,14 +565,14 @@ export function FreshEnquiry(): ReactElement {
             <>
               {sendState === "error" && (
                 <p className="fr-enq-problem fr-enq-problem-send" role="alert">
-                  {FRESH_ENQUIRY_ERROR}
+                  {sendProblem}
                 </p>
               )}
               <div className="fr-enq-actions">
                 <button
                   type="submit"
                   className="fr-cta"
-                  disabled={sendState === "sending"}
+                  aria-disabled={sendState === "sending" || undefined}
                   aria-busy={sendState === "sending"}
                 >
                   {sendState === "sending" && <ActivityIndicator size={20} />}
