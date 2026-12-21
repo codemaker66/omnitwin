@@ -34,7 +34,7 @@ Grand Hall: the furniture flies in from the windows. Seven things in it are repa
 - **A 3D view built again.** An older show that leaves late, while the newer one holds the room or plays, touches
   nothing the newer holds: it publishes nothing, hands no camera back, returns none of the planner's layers and takes
   up no request.
-- **The plan's work.** The plan flies a piece on at its place for about 0.64 s after it lands only where that is
+- **The plan's work.** The plan flies a piece on at its place for about 0.66 s after it lands only where that is
   compared with a piece let out, and only once the two meet in time. A layout with no piece let out plans in the steps
   it always took. The search for a clear start is bounded by the end of the last flight already scheduled. Planning 180
   seats takes [[PLAN TIMES]].

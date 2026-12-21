@@ -545,7 +545,7 @@ describe("Accio, second pass", () => {
     const alone = planWork(assemblyPieces([byTheWall("alone", 2.5)]), SEED);
     expect(alone.model.flight("alone")?.limitedAtItsPlace).toBe(true);
     const tail = alone.afterLanding;
-    expect(tail, "a tail of about 0.64 s at 240 Hz").toBeGreaterThan(100);
+    expect(tail, "a tail of about 0.66 s at 240 Hz").toBeGreaterThan(100);
     // The same trestle with the dinner: its own tail, and those of the flights that share its moments, and no more.
     const dinner = assemblyPieces([...layout, byTheWall("alone", 2.5)]);
     const busy = planWork(dinner, SEED);
