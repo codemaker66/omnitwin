@@ -75,16 +75,18 @@ import {
 // hears of a newer version only when a save of theirs is refused.
 //
 // Told as well, for every session of every family, by the moments of its story and
-// not by how it ends: which of four orders it met, each one an order some planner
+// not by how it ends: which of five orders it met, each one an order some planner
 // has got wrong. A removal stored with its answer lost, a colleague's put-back of
 // the table stored with no mark, and the person's page reading a copy two or more
-// revisions on. A put-back taken away again, the colleague's put-back read, and
-// then a step back with the colleague's row standing on the screen. The same
-// without that step, the person's next save storing the table under a mark of
-// their own and the colleague, who kept it, taking it away before reading that
-// save. And, on one page, a removal sent, the table put back with a step and worked
+// revisions on, the first such copy holding the table with no mark. A put-back
+// taken away again, the colleague's put-back read, and then a step back that
+// returns the table, nothing else of theirs between, with the colleague's row
+// standing on the screen. The same without that step, the person's next save
+// carrying the table and the colleague, who kept it, taking it away before reading
+// that save (told again, as a fifth, where that save stored the table under a mark of
+// its own). And, on one page, a removal sent, the table put back with a step and worked
 // on, the page reloaded over it, the version kept, and a step pressed while a save is
-// out. The counts say how many sessions meet each and how many of those end losing
+// out that changes the kept table. The counts say how many sessions meet each and how many of those end losing
 // the table or work (told, never judged). The first sessions with a removal given
 // up to a change since are told whole, and the tag says what the change was.
 //
@@ -349,6 +351,8 @@ type Moment =
     readonly whileSaving: boolean;
     /** The tables their last act took away that stand on their screen as it is pressed. */
     readonly standing: readonly string[];
+    /** The tables the step changed on their screen, filled once it has run: a step that returns nothing changes none. */
+    readonly changes: readonly string[];
   }
   | {
     readonly kind: "sent"; readonly person: number; readonly at: number; readonly held: number;
@@ -368,7 +372,11 @@ type Moment =
     /** Each table standing in it, and the mark of the put-back it stands by. */
     readonly marks: ReadonlyMap<string, string | null>;
   }
-  | { readonly kind: "read"; readonly person: number; readonly at: number; readonly revision: number };
+  | {
+    readonly kind: "read"; readonly person: number; readonly at: number; readonly revision: number;
+    /** Each table standing in the copy read, and the mark of the put-back it stands by (null for none). */
+    readonly marks: ReadonlyMap<string, string | null>;
+  };
 
 /** One step of an order: the moment that comes next, and the moment that undoes what the steps so far stand for. */
 interface OrderStep {
@@ -427,13 +435,16 @@ const ORDERS: readonly Order[] = [
   {
     // A removal stored with its answer lost; the colleague stores the table again with no mark (a page of the previous
     // release, or its mark dropped); the person's page reads a copy two or more revisions on, and has done nothing to the table since.
+    // The first copy read from there on is the one that settles the removal, whatever a later one holds: it must hold the table with no mark.
     name: "removal read against a put-back left unmarked",
     steps: (who, table) => {
       const acts = (moment: Moment): boolean => (moment.kind === "worked" || moment.kind === "put back") && moment.person === who && moment.table === table;
+      const settlesIt = (moment: Moment, met: readonly Moment[]): boolean => moment.kind === "read" && moment.person === who && moment.revision >= revisionOf(met[0]) + 2;
+      const holdsItBare = (moment: Moment): boolean => moment.kind === "read" && moment.marks.has(table) && moment.marks.get(table) === null;
       return [
         { is: (moment) => moment.kind === "stored" && moment.person === who && !moment.heard && moment.tookAway.includes(table) },
         { is: (moment) => moment.kind === "stored" && moment.person !== who && moment.bare.includes(table), breaks: acts },
-        { is: (moment, met) => moment.kind === "read" && moment.person === who && moment.revision >= revisionOf(met[0]) + 2, breaks: acts },
+        { is: (moment, met) => settlesIt(moment, met) && holdsItBare(moment), breaks: (moment, met) => acts(moment) || (settlesIt(moment, met) && !holdsItBare(moment)) },
       ];
     },
   },
@@ -444,11 +455,29 @@ const ORDERS: readonly Order[] = [
       ...colleaguePutBackSteps(who, table, other),
       { is: (moment) => moment.kind === "pressed" && moment.person === who && moment.step === "undo" && moment.standing.includes(table) },
     ],
+    // An Undo takes back the person's last act: the step returns the table only if nothing else of theirs came after taking it away.
+    also: (story, met, who) => {
+      const from = story.indexOf(met[3] as Moment);
+      const to = story.indexOf(met[met.length - 1] as Moment);
+      return !story.slice(from + 1, to).some((moment) => (moment.kind === "worked" || moment.kind === "removed" || moment.kind === "put back") && moment.person === who);
+    },
   },
   {
-    // The same, but no step is pressed: the person's next save stores the table under a mark of their own, and the colleague,
-    // who kept it, takes it away before reading that save.
+    // The same, but no step is pressed: the person's next save carries the table, and the colleague, who kept it, takes it away
+    // before reading that save: their removal is stale. Whether that save changed the table's mark is told in the order below.
     name: "mark lent to a colleague's row",
+    steps: (who, table, other) => [
+      ...colleaguePutBackSteps(who, table, other),
+      {
+        is: (moment) => moment.kind === "stored" && moment.person === who && moment.marks.has(table),
+        breaks: (moment) => moment.kind === "pressed" && moment.person === who,
+      },
+      { is: (moment, met) => moment.kind === "removed" && moment.person === other && moment.table === table && moment.held < revisionOf(met[7]) },
+    ],
+  },
+  {
+    // The order above where that save stored the table under a mark of the person's own, other than the colleague's.
+    name: "mark lent to a colleague's row, the mark changed",
     steps: (who, table, other) => [
       ...colleaguePutBackSteps(who, table, other),
       {
@@ -476,7 +505,8 @@ const ORDERS: readonly Order[] = [
       },
       { is: (moment) => moment.kind === "kept" && moment.person === who },
       { is: (moment) => moment.kind === "stored" && moment.person === who && moment.keptAll },
-      { is: (moment) => moment.kind === "pressed" && moment.person === who && moment.whileSaving },
+      // A step that returns nothing (a Redo with an empty future) or another entry (another table's move) does not traverse it.
+      { is: (moment) => moment.kind === "pressed" && moment.person === who && moment.whileSaving && moment.changes.includes(table) },
     ],
     also: (story, met, who, table) => story.some((moment) => moment.kind === "stored" && moment.person === who && !moment.heard
       && moment.tookAway.includes(table) && moment.at >= (met[0]?.at ?? Number.POSITIVE_INFINITY)),
@@ -702,10 +732,11 @@ class ActsJudge {
     const held = page();
     const before = pageByName(held.objects);
     for (const name of this.#tablesAt.get(held.configRevision ?? -1) ?? []) this.#heldAsStored[person]?.add(name);
+    const changes: string[] = [];
     if (step !== false) {
       this.#story.push({
         kind: "pressed", person, at: Date.now(), held: held.configRevision ?? -1, step, whileSaving: held.isSaving,
-        standing: [...this.#tookAway[person]?.keys() ?? []].filter((name) => before.has(name)),
+        standing: [...this.#tookAway[person]?.keys() ?? []].filter((name) => before.has(name)), changes,
       });
     }
     run();
@@ -717,6 +748,7 @@ class ActsJudge {
       if (sameStates(was, now)) continue;
       const seen = now[0] ?? null;
       changed.push([name, seen]);
+      changes.push(name);
       this.#actedAt[person]?.set(name, Date.now());
       this.#reachesOthers(person, name, seen);
       // Taken away by them last, standing again by someone else's doing, and changed by their step: it came to put it back.
@@ -792,7 +824,10 @@ class ActsJudge {
    * person's page came to read (`held`, as the planner records them) among them: how the session ends is told elsewhere.
    */
   orders(held: readonly (readonly { readonly atMs: number; readonly revision: number }[])[]): string[] {
-    const reads = held.flatMap((own, person) => own.map((read): Moment => ({ kind: "read", person, at: read.atMs, revision: read.revision })));
+    const marksAt = new Map(this.#story.flatMap((moment): [number, ReadonlyMap<string, string | null>][] => (moment.kind === "stored" ? [[moment.revision, moment.marks]] : [])));
+    const reads = held.flatMap((own, person) => own.map((read): Moment => ({
+      kind: "read", person, at: read.atMs, revision: read.revision, marks: marksAt.get(read.revision) ?? new Map(),
+    })));
     const story = [...this.#story, ...reads].sort((a, b) => a.at - b.at);
     const tables = new Set([...this.#everStored, ...this.#stored.keys(), ...story.flatMap((moment) => ("table" in moment ? [moment.table] : []))]);
     const found: string[] = [];
