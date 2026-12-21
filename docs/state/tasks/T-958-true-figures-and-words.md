@@ -34,12 +34,36 @@
   - an answer to a read that the page cannot read: "Something went wrong at our end. Try again in a moment.";
   - an answer to a change (POST, PUT, PATCH, DELETE) that the page cannot read: the API answered 2xx, so it has the
     change, and the words never ask for it blind: "It reached us, but the answer could not be read. Reload to see where
-    it stands before you try again." An enquiry form whose Send went through is no longer told to send it again.
+    it stands before you try again."
 
   The request's method and address leave the sentence and stay on the error as `request`, which no screen shows; its
   status, code and details are as they were, so every screen that reads them reads the same. A failure that brings its
-  own words is shown with them, as before. The hallkeeper board's "Couldn’t send that: …" adds its own "Try again."
-  only when those words do not already ask for one, so it no longer says it twice after "Try again in a moment".
+  own words is shown with them, as before.
+- **Screens that put those words inside their own sentence agree with them.** The client says whether the API took a
+  change whose answer could not be read (`reachedButUnread`), and gives its words without their own "Try again in a
+  moment." (`withoutAnotherGo`) to a screen that says its own next step after them.
+  - A change the API took is never told as failed. The front door says "Enquiry sent" over an enquiry the API stored
+    (it answers 201 only once it has), where it said "Enquiry not sent. Try again, or call the hall.", so a guest who
+    did as told sent it twice. That happens only when a page meets an answer of a shape newer than it knows: the live
+    API sends what the page reads. The hallkeeper board counts such a Got it as taken and goes on to send the change
+    after it, where it stopped at it and said "Couldn’t send that: …" of the change it had not sent. The building
+    checks, the supplier arrivals, the dietary note ("Your layout is saved." before it) and venue settings say the
+    client's sentence in place of their own "Couldn’t tick that:", "the note was not remembered … Save again to try
+    once more" and "Failed to save venue settings". The stock desks keep their own step, a retry of the same command,
+    and add nothing after it.
+  - Where a screen says its own next step, it is the only one: "The note was not removed. That did not work (error 502).
+    Try again, or ask the venue's events team to remove it.", "…the note was not remembered. That did not work (error
+    502). Save again to try once more.", "The result is not confirmed. Retry this save before making another change.
+    That did not work (error 502).", and on the hallkeeper board "Couldn’t send that: That did not work (error 502). Try
+    again in a moment." On the notes page, words that came without a full stop are given one.
+- **The front door's Send keeps the keyboard while it works, and a refusal says what will help.** Send was switched off
+  while the enquiry went, and a switched-off button that has the keyboard drops it to the page. It now says it is busy
+  (`aria-busy`) and takes no press (`aria-disabled`), as the planner's Send has since T-950, and the form takes one Send
+  at a time whatever is pressed. A refusal another Send would meet again (what it was sent, or the venue it names) says
+  "Enquiry not sent. Please call the hall." with the telephone beside it, instead of "Try again". The hourly limit says
+  when the next will be taken, from the API's own count: "Enquiry not sent: too many enquiries have come from here in
+  the last hour. Send it again in 12 minutes, or call the hall." No answer, the server's own failure and a timeout still
+  say "Enquiry not sent. Try again, or call the hall."
 - **Asking about a date from a shared plan names the room, and answers for it.** "Ask about a date" on a view-only plan
   of a Trades Hall room opens the front door's form at `/?room=grand-hall#enquire`. The form takes only one of the six
   rooms the venue publishes from the address, never free text, and the enquiry is filed under that room. The line
@@ -59,6 +83,12 @@
 - The client knows the request's method, so the words for an answer it cannot read follow it: a read can safely be
   asked again, a change cannot. The status, code and details are unchanged, so the screens that already treat
   `RESPONSE_VALIDATION_ERROR` as recorded (the requests desk, the slot observations) behave as before.
+- A screen that frames the client's words keeps its own next step and drops the client's, rather than the other way
+  round: its own step says how (Save again, Retry this save, ask the events team), and the stock desks' retry of the
+  same command is the safe one. A change the API took is said in the client's sentence alone, with the screen's own
+  facts before it ("Your layout is saved.") and nothing after it.
+- The front door says its own words for every failure and never the API's. Which a refusal is comes from the status:
+  408, 425 and 5xx are offered another go, 429 says when, any other 4xx points to the telephone.
 - "Try again in a moment" only where waiting can mend the failure (408, 425, 429, 5xx), never after a refusal.
 - The method and address stay on the error, out of the sentence, in a field of their own rather than in `details`,
   which screens read as the API's own details.
@@ -75,29 +105,45 @@
 On GitHub's hosted Linux runners, on this change as one commit on master `35aaf10c1`:
 
 - The new and changed cases, finding by finding, with master's own source files put back: they fail, each for its
-  finding (the failure words, the client's and the hallkeeper board's, 25 of 75; the guest figure 13 of 36; the Flow
-  lens's assumption 3 of 10; the standing reception 4 of 48; the chairs 4 of 14; the room and the front door's answer
-  12 of 74). With the change: 14 files, 281 cases, none failing.
-- Every web test file that imports a changed module or names its words: 161 files, 4,742 cases, none failing.
+  finding (the failure words, the client's and the hallkeeper board's, 42 of 92; the guest figure 13 of 36; the Flow
+  lens's assumption 3 of 10; the standing reception 4 of 48; the chairs 4 of 14; the room, the front door's answer and
+  its Send 20 of 86).
+- The cases for the screens that frame the client's words and for the front door's Send, with the source files of this
+  change's earlier version put back: the client's two new readings of an error and the hallkeeper board's Got it 18 of
+  92, the front door's Send and its words 9 of 53, the desks that frame the client's words 13 of 122. Cases that held
+  already (a bare 502 or a timeout on the front door is offered another go) pass on both.
+- With the change: 21 files, 432 cases, none failing.
+- Every web test file that imports a changed module or names its words: 202 files, 5,549 cases, none failing.
 - Lint of the changed files; the web typecheck of `src` and of `e2e`: clean.
-- The guest-figure cases ten times over beside three busy processes: no failure in any run.
-- Forty planted faults, one decision each: a field cutting the count to 500 again, the planner's limit one short of
-  the enquiry's, the simulation losing its own limit or its assumption giving the 500 as the event's count, a
+- The lane's cases (12 files, 289 cases) ten times over beside three busy processes: no failure in any run.
+- Sixty-one planted faults, one decision each: a field cutting the count to 500 again, the planner's limit one short
+  of the enquiry's, the simulation losing its own limit or its assumption giving the 500 as the event's count, a
   standing reception read as seated, the chairs blamed on the room and the other way round, the chairs blamed where the
   room is short as well, a stock figure in the chairs' line, the request's address back in the sentence, its number,
-  issues, code or request lost, a change told to try again blind, a read told it reached us, a refusal told to try
-  again, a timeout not told to wait, the board asking twice, free text taken as a room, the link's token in the
+  issues, code or request lost, a change told to try again blind, a read told it reached us or taken for a change the
+  API took, the client's own ask left on, a refusal told to try again, a timeout not told to wait, the board asking
+  twice, stopping at a Got it the API took or leaving it waiting, the front door telling a stored enquiry it was not
+  sent, a refusal or the hour told to try again, the hour without its time or rounded down, Send switched off, taking
+  a second press or staying busy after a refusal, a busy Send drawn pressed, the notes page, the dietary note or the
+  stock desks asking twice, the dietary note, a tick or an arrival said to have failed when the API took it, the stock
+  desks giving two steps, venue settings toasting a failure, free text taken as a room, the link's token in the
   address, another venue's room carried, the room not filed or not named, the front door answering for another room
   or calling the plan's room big enough, the letter dropping or misplacing the size sentence, the plan page's private
   head lost: every one caught.
-- As drawn: a production build opened in Chromium against a stand-in API, before and after, at 1366 by 641 and at 390
-  by 844 (on master `c025c6ef1`, which differs from `35aaf10c1` only in the sales desks). From a plan of the Robert
-  Adam Room the form said "The Grand Hall is the right scale" and wrote "The Grand Hall looks the right scale for our
-  numbers."; it now says "the Robert Adam Room is published for 60, fewer than your number.", "The Grand Hall (180)
-  would hold you." and writes "We've been looking at a plan of the Robert Adam Room. We know we're beyond its published
-  capacity and would value your advice." A wedding of 600 typed in the Guests lens became 500 and asked the venue about
-  500; it now stays 600. A standing reception of 200 at poseur tables read "Short 200 seats for 200 guests — add seating
-  or reduce the count."; it now reads "Standing reception for 200 guests, with no seats placed." under a "Standing" chip.
+- As drawn: a production build opened in Chromium against a stand-in API, before (master `35aaf10c1`) and after, at
+  1366 by 641 and at 390 by 844. From a plan of the Robert Adam Room the form said "The Grand Hall is the right scale"
+  and wrote "The Grand Hall looks the right scale for our numbers."; it now says "the Robert Adam Room is published
+  for 60, fewer than your number.", "The Grand Hall (180) would hold you." and writes "We've been looking at a plan of
+  the Robert Adam Room. We know we're beyond its published capacity and would value your advice." A wedding of 600
+  typed in the Guests lens became 500 and asked the venue about 500; it now stays 600. A standing reception of 200 at
+  poseur tables read "Short 200 seats for 200 guests — add seating or reduce the count."; it now reads "Standing
+  reception for 200 guests, with no seats placed." under a "Standing" chip.
+- The front door's Send, pressed from the keyboard, in the same browser at both sizes. While the API took five seconds
+  and then failed with a bare 503, the keyboard was on the bare page at every reading before the change, and after the
+  refusal too; it now stays on Send ("Sending…", busy, not switched off) and is still there beside "Enquiry not sent.
+  Try again, or call the hall.". Answered 201 in a shape the page could not read, the guest was told "Enquiry not sent.
+  Try again, or call the hall."; now "Enquiry sent", with the keyboard on the confirmation. Refused for the hour, the
+  guest was told to try again; now "…Send it again in 12 minutes, or call the hall."
 
 ## Open
 
@@ -107,8 +153,19 @@ On GitHub's hosted Linux runners, on this change as one commit on master `35aaf1
   set elsewhere a press of "more guests" lowers it to 500. That file is held by another open pull request.
 - The planner's failed-save notice (`pages/EditorPage.tsx`, held by other open pull requests) builds "Couldn't save —
   {message}. Your changes are held in this tab until they save: press Retry, …", so a message that ends in a full stop
-  shows two, as every message the API words itself already did, and for a save whose answer could not be read it says
-  "Couldn't save" though the API has the save. Its holder can drop the second stop as the Ops lens does (`/[.!?]$/`).
+  shows two, as every message the API words itself already did. For a save whose answer could not be read it reads
+  "Couldn't save — It reached us, but the answer could not be read. Reload to see where it stands before you try
+  again.. Your changes are held in this tab until they save: press Retry, …": "Couldn't save" though the API has the
+  save, and "Reload" beside "press Retry". Its holder can say the client's sentence alone when `reachedButUnread`, as
+  the screens above do, and drop the second stop as the Ops lens does (`/[.!?]$/`).
+- A 2xx answer that is not JSON at all (a page of HTML from a proxy) is not caught by the client, so a screen that shows
+  an error's message shows the browser's own "Unexpected token '<' …". It was so before this change.
+- The Slate (the planner's second and heads-up chromes, behind `?chrome=`; not the default) still reads 20 poseur tables
+  for 200 guests as a dinner 200 short of seats: `slate-facts.ts` does not read poseurs as the Guests lens now does.
+- Controls on screens this change touches that are still switched off while they work, so the keyboard falls to the
+  page, as Send did: the notes page's "Remove this note", and the stock editor's Close and Cancel. The front door's
+  confirmation is a status region inserted with its words and then given the keyboard, which some screen readers may
+  say twice. Each was so before this change.
 - The question drafted to the venue writes a large count without a thousands separator ("10000 guests") where the
   quote beside it writes "10,000".
 - Attaching the shared plan itself to the enquiry needs the public enquiry route and comes with the platform's share

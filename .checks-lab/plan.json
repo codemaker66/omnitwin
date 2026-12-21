@@ -210,6 +210,7 @@
      "flow-row-gives-the-simulations-count",
      "flow-row-at-the-limit-says-simulated",
      "notes-page-asks-twice",
+     "notes-page-loses-the-stop",
      "dietary-note-asks-twice",
      "dietary-note-said-not-remembered-when-unread",
      "tick-said-couldnt-when-unread",

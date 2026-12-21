@@ -303,5 +303,10 @@
   "file": "packages/web/src/components/dashboard/VenueSettings.tsx",
   "from": "if (!reachedButUnread(error)) addToast(",
   "to": "addToast("
+ },
+ "notes-page-loses-the-stop": {
+  "file": "packages/web/src/pages/RememberedNotesPage.tsx",
+  "from": "return /[.!?]$/u.test(words) ? words : `${words}.`;",
+  "to": "return words;"
  }
 }
