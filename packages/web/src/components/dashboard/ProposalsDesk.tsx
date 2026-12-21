@@ -21,7 +21,9 @@ import { deskGreeting, venueYear, type SummaryPart } from "./enquiries/enquiry-d
 import {
   COMPOSABLE, ProposalPanel, type DraftMemory, type ReplyMemory, type PartRead, type ProposalFailure, type ProposalPanelProps, type ProposalWork, type Said,
 } from "./proposals/ProposalPanel.js";
-import { recallDraft, recallKept, recallReply, rememberDraft, rememberReply, replyPosted, subscribeKept, updateKept, type KeptCopies } from "./proposals/proposal-memory.js";
+import {
+  markReplySending, recallDraft, recallKept, recallReply, rememberDraft, rememberReply, replyPosted, replySending, subscribeKept, updateKept, type KeptCopies,
+} from "./proposals/proposal-memory.js";
 import { ProposalsLedger } from "./proposals/ProposalsLedger.js";
 import { ProposalsStages } from "./proposals/ProposalsStages.js";
 import {
@@ -266,6 +268,8 @@ function PersonalDesk({ proposalId = null, onProposalShown, onOpenDeal, person }
     recall: () => recallReply(person, openId),
     remember: (words) => { rememberReply(person, openId, words); },
     posted: (words) => { replyPosted(person, openId, words); },
+    sending: () => replySending(person, openId),
+    markSending: (sending) => { markReplySending(person, openId, sending); },
   }, [person, openId]);
 
   /** Reads the list from its start; `keep` rows keeps as many as are shown.

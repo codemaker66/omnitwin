@@ -96,6 +96,10 @@ export interface ReplyMemory {
   readonly remember: (words: string) => void;
   /** The reply posted: forgets its words, unless others were written since. */
   readonly posted: (words: string) => void;
+  /** Whether a reply on this proposal is on its way, from this desk or one
+   *  that was left while it travelled. */
+  readonly sending: () => boolean;
+  readonly markSending: (sending: boolean) => void;
 }
 
 export interface ProposalPanelProps {
@@ -1314,17 +1318,19 @@ function Conversation({ comments, working, failure, onReply, onRetryComments, re
     else replyMemory.remember(words);
   };
   const rows = comments.value ?? [];
-  const posting = working === "reply";
+  const sendingKept = useSyncExternalStore(replyMemory?.subscribe ?? NO_SUBSCRIPTION, () => replyMemory?.sending() ?? false);
+  const posting = working === "reply" || sendingKept;
   const post = (): void => {
     const sent = reply;
-    // Bound to this proposal: a reply that posts after another was opened is
-    // forgotten here, and never offered again on its return.
+    // Bound to this proposal: a reply that posts after another was opened, or
+    // after the desk was left, is forgotten here, and never offered again.
     const memory = replyMemory;
+    memory?.markSending(true);
     void onReply(sent).then((posted) => {
       if (!posted) return;
       if (memory === null) setUnkept((current) => current === sent ? "" : current);
       else memory.posted(sent);
-    });
+    }).finally(() => { memory?.markSending(false); });
   };
   return (
     <section className="enq-section" aria-labelledby={headingId} data-testid="proposal-conversation">
@@ -1360,7 +1366,7 @@ function Conversation({ comments, working, failure, onReply, onRetryComments, re
       </label>
       {failure?.where === "reply" && <p className="enq-confirm__error" role="alert" data-testid="reply-error">{failure.message}</p>}
       <div className="enq-actions">
-        <button type="button" className="enq-quiet" data-testid="reply-submit" disabled={working !== null || reply.trim() === ""} aria-busy={posting} onClick={post}>
+        <button type="button" className="enq-quiet" data-testid="reply-submit" disabled={working !== null || posting || reply.trim() === ""} aria-busy={posting} onClick={post}>
           {posting && <ActivityIndicator size={18} />}
           {posting ? "Posting…" : "Post the reply"}
         </button>

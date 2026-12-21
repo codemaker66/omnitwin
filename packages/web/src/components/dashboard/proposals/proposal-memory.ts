@@ -27,6 +27,7 @@ const NONE: KeptCopies = {};
 const drafts = new Map<string, WrittenDraft>();
 const kept = new Map<string, KeptCopies>();
 const replies = new Map<string, string>();
+const replySends = new Set<string>();
 const listeners = new Set<() => void>();
 
 function key(person: string, proposalId: string): string {
@@ -96,6 +97,21 @@ export function rememberReply(person: string, proposalId: string, words: string)
   for (const listener of listeners) listener();
 }
 
+/** Whether a reply on this proposal is on its way. It outlives the desk that
+ *  sent it, so a desk opened again meanwhile offers no second press. */
+export function replySending(person: string, proposalId: string): boolean {
+  return replySends.has(key(person, proposalId));
+}
+
+/** Marks a reply as on its way, or as answered, telling any desk. */
+export function markReplySending(person: string, proposalId: string, sending: boolean): void {
+  const at = key(person, proposalId);
+  if (replySends.has(at) === sending) return;
+  if (sending) replySends.add(at);
+  else replySends.delete(at);
+  for (const listener of listeners) listener();
+}
+
 /** A reply posted: its words are forgotten, unless others were written there since. */
 export function replyPosted(person: string, proposalId: string, posted: string): void {
   if (recallReply(person, proposalId) === posted) rememberReply(person, proposalId, "");
@@ -132,6 +148,7 @@ export function forgetProposalMemory(): void {
   drafts.clear();
   kept.clear();
   replies.clear();
+  replySends.clear();
   guardUnload();
   for (const listener of listeners) listener();
 }

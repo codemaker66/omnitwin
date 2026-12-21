@@ -3039,6 +3039,27 @@ describe("the conversation and the history", () => {
     expect(reloadHeld()).toBe(false);
   });
 
+  it("offers no second press of a reply still on its way when the desk is left and opened again", async () => {
+    let settle: ((value: unknown) => void) | undefined;
+    const posting = new Promise<unknown>((resolve) => { settle = resolve; });
+    mocks.postProposalComment.mockReturnValue(posting);
+    const first = render(<ProposalsDesk />);
+    let panel = within(await openProposal());
+    fireEvent.change(panel.getByTestId("reply-input"), { target: { value: "We can hold the date until Friday." } });
+    fireEvent.click(panel.getByTestId("reply-submit"));
+    await waitFor(() => { expect(mocks.postProposalComment).toHaveBeenCalledTimes(1); });
+    // Another part of the dashboard, and back, while the reply travels.
+    first.unmount();
+    render(<ProposalsDesk />);
+    panel = within(await openProposal());
+    expect(panel.getByTestId<HTMLButtonElement>("reply-submit").disabled).toBe(true);
+    expect(panel.getByTestId<HTMLTextAreaElement>("reply-input").disabled).toBe(true);
+    await act(async () => { settle?.(clientComment({ id: "c2", authorType: "staff" })); await posting; });
+    await waitFor(() => { expect(panel.getByTestId<HTMLTextAreaElement>("reply-input").value).toBe(""); });
+    expect(panel.getByTestId<HTMLTextAreaElement>("reply-input").disabled).toBe(false);
+    expect(mocks.postProposalComment).toHaveBeenCalledTimes(1);
+  });
+
   it("names who wrote each message as it was recorded, never by the name the client typed", async () => {
     mocks.getProposalComments.mockResolvedValue([
       clientComment({ id: "signed-as-venue", authorName: "Venue team", body: "Please hold the date for us." }),
