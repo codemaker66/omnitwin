@@ -5,13 +5,15 @@ import { useAuthStore, type AuthUser } from "../../../stores/auth-store.js";
 import { DashboardLayout, forgetKnownVenueNames } from "../../dashboard/DashboardLayout.js";
 import { ProtectedRoute } from "../ProtectedRoute.js";
 import { WorkspaceAccessGate } from "../WorkspaceAccessGate.js";
+import { ClientHomePage } from "../../../pages/ClientHomePage.js";
 import { letPageGo } from "../../../lib/page-leave.js";
 import type { PushBrowser, PushSubscriptionLike } from "../../../lib/push-worker.js";
 
 // ---------------------------------------------------------------------------
 // Every way a signed-in person leaves a shared device forgets that device's
 // alerts first: the staff header's Sign Out, a refusal's "Use another
-// account" inside the staff shell and outside it, and the access card's.
+// account" inside the staff shell and outside it, the access card's, and the
+// client home's own Sign out.
 // Left subscribed, the desk would go on showing the next person alerts meant
 // for the last (a request landed for them, a reply to their request).
 //
@@ -28,6 +30,7 @@ const mocks = vi.hoisted(() => ({
   removePushSubscription: vi.fn<(endpoint: string) => Promise<void>>(),
   venue: vi.fn(),
   unreadCount: vi.fn(),
+  clientHome: vi.fn(),
   /** The browser this case runs on. */
   device: { current: null as PushBrowser | null },
 }));
@@ -53,6 +56,7 @@ vi.mock("../../../lib/push-worker.js", async (importOriginal) => {
 });
 vi.mock("../../../api/spaces.js", () => ({ getVenue: mocks.venue }));
 vi.mock("../../../api/notifications.js", () => ({ getUnreadNotificationCount: mocks.unreadCount }));
+vi.mock("../../../api/client-home.js", () => ({ getClientHome: mocks.clientHome }));
 vi.mock("../../../lib/requests-live.js", async () => {
   const actual = await vi.importActual<typeof import("../../../lib/requests-live.js")>("../../../lib/requests-live.js");
   return { listensForFloorRequests: actual.listensForFloorRequests, subscribeRequestsLive: () => () => undefined };
@@ -158,6 +162,17 @@ describe("leaving a shared device forgets its alerts before the account signs ou
       <ProtectedRoute allowedRoles={["hallkeeper"]}><h1>Sheet</h1></ProtectedRoute>
     </MemoryRouter>);
     fireEvent.click(await findRefusalExit());
+    await waitFor(() => { expect(mocks.order).toEqual([SERVER_FORGETS, BROWSER_DROPS, SIGNS_OUT]); });
+    expect(mocks.signOut).toHaveBeenCalledWith({ redirectUrl: "/login" });
+    expect(useAuthStore.getState().user).toBeNull();
+  });
+
+  it("from the client home's own Sign out", async () => {
+    // A client signs out at a desk a staff session left subscribed.
+    useAuthStore.getState().setUser({ ...admin, id: "client-1", name: "Struan Bell", role: "client", venueId: null });
+    mocks.clientHome.mockResolvedValue({ events: [], plans: [], planTotal: 0 });
+    render(<MemoryRouter initialEntries={["/events"]}><ClientHomePage /></MemoryRouter>);
+    fireEvent.click(await screen.findByRole("button", { name: "Sign out" }));
     await waitFor(() => { expect(mocks.order).toEqual([SERVER_FORGETS, BROWSER_DROPS, SIGNS_OUT]); });
     expect(mocks.signOut).toHaveBeenCalledWith({ redirectUrl: "/login" });
     expect(useAuthStore.getState().user).toBeNull();

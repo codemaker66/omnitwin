@@ -3,8 +3,9 @@ import type { AskBeforeSignOut } from "../dashboard/staff-shell.js";
 
 // ---------------------------------------------------------------------------
 // The one way a signed-in person leaves this device. The staff header's Sign
-// Out, a refusal's "Use another account" and the access card's all go through
-// here, so what a sign-out takes off a shared screen is decided in one place:
+// Out, a refusal's "Use another account", the access card's and the client
+// home's Sign out all go through here, so what a sign-out takes off a shared
+// screen is decided in one place:
 //
 //   1. `askFirst` asks about what the person would lose, and removes what is
 //      kept here under their name: layout changes kept on the device and the
