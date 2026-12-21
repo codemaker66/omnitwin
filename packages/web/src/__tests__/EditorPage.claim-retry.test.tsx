@@ -415,6 +415,32 @@ describe("a signed-in guest whose plan did not reach their account", () => {
     await waitFor(() => { expect(document.activeElement).toBe(again); });
   });
 
+  // The person is on Try again, goes to another tab (to sign in to the right
+  // account, say) and comes back: the page is shown again and the claim is
+  // asked again by itself. The working line takes both buttons, so focus must
+  // be in the notice already, or it falls to the page and a second failure
+  // has nowhere to bring it back to.
+  it("keeps focus with the notice when the claim is asked again by itself, and puts it on Try again when that fails too", async () => {
+    await openWithFailedClaim(NO_CONNECTION);
+    const shown = await notice();
+    let answer: (outcome: Error) => void = () => undefined;
+    configApi.claimConfig.mockImplementation(() => new Promise<Configuration>((_resolve, reject) => {
+      answer = (outcome) => { reject(outcome); };
+    }));
+    const tryAgain = within(shown).getByRole("button", { name: "Try again" });
+    act(() => { tryAgain.focus(); });
+    expect(document.activeElement).toBe(tryAgain);
+
+    showPageAgain();
+    expect(configApi.claimConfig).toHaveBeenCalledTimes(2);
+    expect(within(shown).getByRole("status").textContent).toBe("Adding this layout to your account…");
+    expect(shown.contains(document.activeElement)).toBe(true);
+
+    await act(async () => { answer(NO_CONNECTION); await Promise.resolve(); });
+    const again = await within(shown).findByRole("button", { name: "Try again" });
+    await waitFor(() => { expect(document.activeElement).toBe(again); });
+  });
+
   it.each([
     ["the plan is added", "Try again"],
     ["the notice is put away", "Dismiss"],

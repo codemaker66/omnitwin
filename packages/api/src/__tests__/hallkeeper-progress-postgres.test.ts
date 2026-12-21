@@ -406,6 +406,63 @@ describe.skipIf(target === undefined)("a setup sheet's ticks belong to the event
     expect(await progress(alone, only)).toMatchObject({ eventId: null, linkedEvents: 0 });
   });
 
+  // A sheet opened with no event names none to the server, which chooses the
+  // layout's scope again on every read and every write. Cancelling one of two
+  // events going ahead moves it under a sheet that is open: the same request
+  // is now answered for the event left, with the colleague's tick under it; a
+  // write lands there, and says so; and what the sheet ticked before stays
+  // with no event, in no read. The sheet says all this in words (the page's
+  // cases); here the server's decision is held to what those words say.
+  it("moves a no-event sheet to the event left when one of two is cancelled: its colleague's tick shows, its write lands there, its earlier tick stays with no event", async () => {
+    const f = await layout(2);
+    const [left, cancelled] = f.eventIds as [string, string];
+    await tick(f, null, true);
+    expect(await progress(f, null)).toMatchObject({ eventId: null, linkedEvents: 2 });
+    expect(await storedEvents(f)).toEqual([null]);
+
+    await db.update(schema.events).set({ status: "cancelled" }).where(eq(schema.events.id, cancelled));
+    // The same request, now: the event left, and none of the earlier tick.
+    expect(await progress(f, null)).toEqual({ configId: f.configId, eventId: left, linkedEvents: 1, checked: {} });
+
+    // A colleague's sheet, opened for the event left, ticks the row: this sheet reads it.
+    await tick(f, left, true);
+    const read = await progress(f, null);
+    expect(read).toMatchObject({ eventId: left, linkedEvents: 1 });
+    expect(Object.keys(read.checked)).toEqual([f.rowKey]);
+    const stored = await storedEvents(f);
+    expect(stored).toHaveLength(2);
+    expect(stored).toContain(null);
+    expect(stored).toContain(left);
+
+    // This sheet unticks the row it now shows: the write lands on the event left, and says so.
+    const write = await server.inject({ method: "PATCH", url: `/hallkeeper/${f.configId}/progress`,
+      headers: f.headers, payload: { rowKey: f.rowKey, checked: false } });
+    expect(write.statusCode, write.body).toBe(200);
+    expect(write.json<{ data: { eventId: string | null; checked: boolean } }>().data).toMatchObject({ eventId: left, checked: false });
+    expect(await storedEvents(f)).toEqual([null]);
+  });
+
+  it("moves a no-event sheet to the event booked again when the layout's only event, cancelled, is booked again: its colleague's tick shows, its earlier tick stays with no event", async () => {
+    const f = await layout(1);
+    const [only] = f.eventIds as [string];
+    await db.update(schema.events).set({ status: "cancelled" }).where(eq(schema.events.id, only));
+    expect(await progress(f, null)).toMatchObject({ eventId: null, linkedEvents: 0 });
+    await tick(f, null, true);
+    expect(await storedEvents(f)).toEqual([null]);
+
+    await db.update(schema.events).set({ status: "confirmed" }).where(eq(schema.events.id, only));
+    expect(await progress(f, null)).toEqual({ configId: f.configId, eventId: only, linkedEvents: 1, checked: {} });
+
+    await tick(f, only, true);
+    const read = await progress(f, null);
+    expect(read).toMatchObject({ eventId: only, linkedEvents: 1 });
+    expect(Object.keys(read.checked)).toEqual([f.rowKey]);
+    const stored = await storedEvents(f);
+    expect(stored).toHaveLength(2);
+    expect(stored).toContain(null);
+    expect(stored).toContain(only);
+  });
+
   it("removes an event's ticks with the event", async () => {
     const f = await layout(2);
     const [kept, removed] = f.eventIds as [string, string];

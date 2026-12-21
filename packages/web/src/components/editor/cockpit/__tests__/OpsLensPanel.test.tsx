@@ -439,6 +439,8 @@ describe("OpsLensPanel", () => {
   });
 });
 
+const EVENT_UNREAD_WORDS = "Event unavailable. The pack compiles without the event, so it won't reach the event day board.";
+
 describe("OpsLensPanel: the event the planner was opened from", () => {
   function signInHallkeeper(): void {
     useAuthStore.getState().setUser({ id: "u2", email: "", role: "hallkeeper", platformRole: "none", venueId: VENUE_ID, name: "Hallkeeper" });
@@ -513,7 +515,7 @@ describe("OpsLensPanel: the event the planner was opened from", () => {
     read.fail(new ApiError(503, "Service unavailable", "UNAVAILABLE"));
 
     const note = await screen.findByTestId("ops-event-unread");
-    expect(note.textContent).toBe("Event unavailable. The pack compiles without the event, so it won't reach the event day board.Try again");
+    expect(note.textContent).toBe(EVENT_UNREAD_WORDS);
     expect(note.className).toMatch(/lens-panel__note--warn/);
     expect(mocks.compileOpsHandoffPack).not.toHaveBeenCalled();
 
@@ -536,8 +538,50 @@ describe("OpsLensPanel: the event the planner was opened from", () => {
     read.fail(new ApiError(503, "Service unavailable", "UNAVAILABLE"));
 
     const note = await screen.findByTestId("ops-event-unread");
-    expect(note.getAttribute("role")).toBe("status");
+    expect(note.closest("[role=status]")).toBe(screen.getByTestId("ops-event-status"));
     expect(screen.getByTestId("ops-compile")).toHaveProperty("disabled", false);
+  });
+
+  // A screen reader says what is put into a status region that is already on
+  // the page, and often nothing of one that arrives full. So the region is on
+  // the page, empty, before the read fails or runs out of time, the words go
+  // into that same element, and the button that reads again stays outside it
+  // (its name would be read with the words).
+  async function expectTheWordsPutIntoTheRegion(finishTheRead: () => Promise<void>): Promise<void> {
+    const region = screen.getByTestId("ops-event-status");
+    expect(region.getAttribute("role")).toBe("status");
+    expect(region.textContent).toBe("");
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+
+    await finishTheRead();
+    await waitFor(() => { expect(region.textContent).toBe(EVENT_UNREAD_WORDS); });
+    expect(screen.getByTestId("ops-event-status")).toBe(region);
+    expect(region.querySelector("button")).toBeNull();
+    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+  }
+
+  it("keeps one status region on the page before its words, and puts them into it when the read fails", async () => {
+    signInHallkeeper();
+    const read = held();
+    renderPanel(`?eventId=${EVENT_ID}`);
+    await expectTheWordsPutIntoTheRegion(async () => {
+      read.fail(new ApiError(503, "Service unavailable", "UNAVAILABLE"));
+      await Promise.resolve();
+    });
+  });
+
+  it("keeps one status region on the page before its words, and puts them into it when the read runs out of time", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      signInHallkeeper();
+      held();
+      renderPanel(`?eventId=${EVENT_ID}`);
+      await expectTheWordsPutIntoTheRegion(async () => {
+        await act(async () => { vi.advanceTimersByTime(LINKED_EVENT_READ_WAIT_MS); await Promise.resolve(); });
+      });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("compiles without the event only once that has been said, when the event cannot be read", async () => {
@@ -587,8 +631,7 @@ describe("OpsLensPanel: the event the planner was opened from", () => {
       expect(screen.getByTestId("ops-compile").textContent).toBe("Loading event…");
 
       await act(async () => { vi.advanceTimersByTime(LINKED_EVENT_READ_WAIT_MS); await Promise.resolve(); });
-      expect(screen.getByTestId("ops-event-unread").textContent)
-        .toBe("Event unavailable. The pack compiles without the event, so it won't reach the event day board.Try again");
+      expect(screen.getByTestId("ops-event-unread").textContent).toBe(EVENT_UNREAD_WORDS);
       expect(screen.getByTestId("ops-compile")).toHaveProperty("disabled", false);
 
       mocks.getEventPhaseGraph.mockResolvedValue(linkedGraph());
