@@ -1,6 +1,6 @@
 import type { FastifyInstance, FastifyReply } from "fastify";
 import { z } from "zod";
-import { eq, and, isNotNull, isNull, sql } from "drizzle-orm";
+import { eq, and, isNotNull, isNull } from "drizzle-orm";
 import { CreatePricingRuleSchema, PricingAdviceKeySchema } from "@omnitwin/types";
 import { pricingRules, spaces, venues } from "../db/schema.js";
 import type { Database } from "../db/client.js";
@@ -11,9 +11,11 @@ import { calculatePrice } from "../services/price-calculator.js";
 import type { PricingRuleInput } from "../services/price-calculator.js";
 import {
   findRateAddedFromAdvice,
+  holdSuggestion,
   listPricingRuleHistory,
   pricingWriteRefusal,
   recordPricingRuleChange,
+  suggestionRateWasAddedFrom,
   type PricingRuleRow,
 } from "../services/pricing-rule-audit.js";
 
@@ -116,6 +118,10 @@ const ADVICE_KEY_MESSAGE = "That suggestion is not one of this venue's";
 const SUGGESTION_ALREADY_FOLLOWED = "SUGGESTION_ALREADY_FOLLOWED";
 function alreadyFollowedWords(standing: PricingRuleRow): string {
   return `“${standing.name}” is already on the price list from this suggestion, so nothing was added. Change that rate if it should be different.`;
+}
+/** An Undo of a rate whose suggestion has been accepted again since. */
+function notBroughtBackWords(standing: PricingRuleRow): string {
+  return `“${standing.name}” is on the price list from the same suggestion, so this rate was not brought back. Change that rate if it should be different.`;
 }
 
 /** The fields a person sets on a new rule, as the insert writes them. */
@@ -313,7 +319,7 @@ export async function pricingRuleRoutes(
         // A second press, another tab, or a colleague accepting the same
         // suggestion at the same moment waits here, then finds the rate the
         // first made.
-        await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`pricing-advice:${params.data.venueId}:${adviceKey}`}, 0))`);
+        await holdSuggestion(tx, params.data.venueId, adviceKey);
         const standing = await findRateAddedFromAdvice(tx, params.data.venueId, adviceKey);
         if (standing !== undefined) {
           return isSameRate(standing, asked) ? { kind: "already" as const, rule: standing } : { kind: "differs" as const, rule: standing };
@@ -481,19 +487,31 @@ export async function pricingRuleRoutes(
         .limit(1)
         .for("update");
       if (existing === undefined) return null;
+      // A rate added from a suggestion comes back only while no other rate
+      // from that suggestion is on the list: it may have been accepted again
+      // since this rate was deleted, and both would be charged.
+      const adviceKey = await suggestionRateWasAddedFrom(tx, existing.id);
+      if (adviceKey !== null) {
+        await holdSuggestion(tx, existing.venueId, adviceKey);
+        const standing = await findRateAddedFromAdvice(tx, existing.venueId, adviceKey);
+        if (standing !== undefined) return { kind: "followed_since" as const, rule: standing };
+      }
       const [back] = await tx.update(pricingRules)
         .set({ deletedAt: null, isActive: parsed.data.isActive, updatedAt: new Date() })
         .where(eq(pricingRules.id, existing.id))
         .returning();
       if (back === undefined) throw new Error("Pricing rule restore returned no row");
       await recordPricingRuleChange(tx, { kind: "restored", actorUserId: request.user.id, before: existing, after: back });
-      return back;
+      return { kind: "restored" as const, rule: back };
     });
     if (restored === null) {
       return reply.status(404).send({ error: "Deleted pricing rule not found", code: "NOT_FOUND" });
     }
+    if (restored.kind === "followed_since") {
+      return reply.status(409).send({ error: notBroughtBackWords(restored.rule), code: SUGGESTION_ALREADY_FOLLOWED });
+    }
 
-    return { data: restored };
+    return { data: restored.rule };
   });
 
   // POST /venues/:venueId/pricing/estimate — the venue's commercial team only.

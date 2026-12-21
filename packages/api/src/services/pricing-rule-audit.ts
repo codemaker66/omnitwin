@@ -165,6 +165,32 @@ export async function findRateAddedFromAdvice(
   return found?.rule;
 }
 
+/**
+ * Holds a suggestion until the transaction ends. Everything that could put
+ * a rate from it on the price list (accepting it, or bringing back a rate
+ * added from it) takes this first, so a second waits for the first and then
+ * finds what the first left there.
+ */
+export async function holdSuggestion(conn: Conn, venueId: string, adviceKey: string): Promise<void> {
+  await conn.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`pricing-advice:${venueId}:${adviceKey}`}, 0))`);
+}
+
+/** The suggestion a rate was added from, read from its record of being
+ *  added; null for a rate added by hand. */
+export async function suggestionRateWasAddedFrom(conn: Conn, ruleId: string): Promise<string | null> {
+  const [added] = await conn
+    .select({ adviceKey: sql<string | null>`${generalAuditLog.metadata}->>'followedAdvice'` })
+    .from(generalAuditLog)
+    .where(and(
+      eq(generalAuditLog.targetType, PRICING_RULE_AUDIT_TARGET),
+      eq(generalAuditLog.action, PRICING_RULE_AUDIT_ACTIONS.created),
+      eq(generalAuditLog.targetId, ruleId),
+    ))
+    .orderBy(asc(generalAuditLog.createdAt), asc(generalAuditLog.id))
+    .limit(1);
+  return added?.adviceKey ?? null;
+}
+
 export interface PricingRuleHistoryEntry {
   readonly action: PricingRuleAuditKind;
   readonly at: string;

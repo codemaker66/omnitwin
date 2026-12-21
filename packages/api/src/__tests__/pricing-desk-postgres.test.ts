@@ -399,9 +399,21 @@ describe.skipIf(testUrl === undefined)("the Pricing desk on isolated PostgreSQL"
     expect(await eveningTotal()).toBe(3150);
   });
 
+  function retire(id: string, who: { authorization: string } = asManager) {
+    return server.inject({ method: "DELETE", url: `/venues/${VENUE}/pricing/${id}`, headers: who });
+  }
+  /** The Pricing desk's Undo of a deleted rate. */
+  function undo(id: string, who: { authorization: string } = asManager) {
+    return server.inject({ method: "POST", url: `/venues/${VENUE}/pricing/${id}/restore`, headers: who, payload: {} });
+  }
+  const NOT_BROUGHT_BACK = {
+    error: `“Grand Hall — Evening, ${dates.target}” is on the price list from the same suggestion, so this rate was not brought back. Change that rate if it should be different.`,
+    code: "SUGGESTION_ALREADY_FOLLOWED",
+  };
+
   it("adds a rate again from a suggestion whose earlier rate was retired", async () => {
     const first = await accept(asManager);
-    const retired = await server.inject({ method: "DELETE", url: `/venues/${VENUE}/pricing/${idOf(first)}`, headers: asManager });
+    const retired = await retire(idOf(first));
     expect(retired.statusCode).toBe(204);
     expect(await eveningTotal()).toBe(2800);
     const again = await accept(asAdmin);
@@ -409,6 +421,39 @@ describe.skipIf(testUrl === undefined)("the Pricing desk on isolated PostgreSQL"
     expect(idOf(again)).not.toBe(idOf(first));
     expect(await ratesForTheDate()).toEqual([{ id: idOf(again), amount: "3150.00" }]);
     expect(await eveningTotal()).toBe(3150);
+
+    // The first rate's Undo, pressed in a tab still open from before, would
+    // put the suggestion on the list twice and both would be charged: it is
+    // refused with the rate that stands named, and the first stays deleted.
+    const undone = await undo(idOf(first));
+    expect(undone.statusCode, undone.body).toBe(409);
+    expect(undone.json()).toEqual(NOT_BROUGHT_BACK);
+    expect(await ratesForTheDate()).toEqual([{ id: idOf(again), amount: "3150.00" }]);
+    expect(await eveningTotal()).toBe(3150);
+    expect((await pool.query("SELECT 1 FROM general_audit_log WHERE action = 'pricing_rule.restored'")).rowCount).toBe(0);
+
+    // Once the rate that stands is deleted too, the first comes back.
+    expect((await retire(idOf(again), asAdmin)).statusCode).toBe(204);
+    const back = await undo(idOf(first));
+    expect(back.statusCode, back.body).toBe(200);
+    expect(await ratesForTheDate()).toEqual([{ id: idOf(first), amount: "3150.00" }]);
+    expect(await eveningTotal()).toBe(3150);
+  });
+
+  it("brings back one rate when the Undo of two deleted rates from one suggestion is pressed at the same moment", async () => {
+    const first = await accept(asManager);
+    expect((await retire(idOf(first))).statusCode).toBe(204);
+    const second = await accept(asAdmin);
+    expect(second.statusCode).toBe(201);
+    expect((await retire(idOf(second), asAdmin)).statusCode).toBe(204);
+    expect(await eveningTotal()).toBe(2800);
+
+    const [one, other] = await bothHeldThenLetGo(() => undo(idOf(first)), () => undo(idOf(second), asAdmin));
+    expect([one.statusCode, other.statusCode].sort()).toEqual([200, 409]);
+    expect([one, other].find((res) => res.statusCode === 409)?.json()).toEqual(NOT_BROUGHT_BACK);
+    expect(await ratesForTheDate()).toHaveLength(1);
+    expect(await eveningTotal()).toBe(3150);
+    expect((await pool.query("SELECT 1 FROM general_audit_log WHERE action = 'pricing_rule.restored'")).rowCount).toBe(1);
   });
 
   it("still adds two rates that follow no suggestion: they are two charges, as before", async () => {
