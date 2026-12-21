@@ -69,6 +69,46 @@
     "from": "    landingRef.current = null;\n    setSettling(false);\n    springRef.current.state = { value: offsetPx, velocity: 0 };",
     "to": "    landingRef.current = null;\n    springRef.current.state = { value: offsetPx, velocity: 0 };"
   },
+  "a-move-press-takes-the-bar-from-home": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "const keptPx = mode === \"move\" ? springRef.current.state.value : 0;",
+    "to": "const keptPx = 0;"
+  },
+  "the-pull-measured-from-the-press": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "startClientX: event.clientX - keptPx,",
+    "to": "startClientX: event.clientX,"
+  },
+  "a-tap-goes-home": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "        ? session.heading ?? {",
+    "to": "        ? {"
+  },
+  "an-end-taken-at-the-bookings-hours": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "          : { ...booking, startMs: landing.proposedStartMs, endMs: landing.proposedEndMs };",
+    "to": "          : booking;"
+  },
+  "a-drop-judged-against-where-it-was-landing": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "dropRibbonDrag({ ...finalDrag, originStartMs: self.startMs, originEndMs: self.endMs }, day)",
+    "to": "dropRibbonDrag(finalDrag, day)"
+  },
+  "an-end-from-a-landing-jumps-home": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "carried: finalDrag.mode === \"move\" || fromLanding",
+    "to": "carried: finalDrag.mode === \"move\""
+  },
+  "keys-hold-while-it-settles": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "      if (landingRef.current !== null) return;\n",
+    "to": ""
+  },
+  "a-cancelled-press-goes-home": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "      if (session.heading !== null) settleDrop(session.heading);\n      else animateOffsetTo(0, INGOT_SETTLE);",
+    "to": "      animateOffsetTo(0, INGOT_SETTLE);"
+  },
   "undo-from-the-keys-says-nothing": {
     "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
     "from": "fromKeys ? \"keys\" : \"pointer\"",
@@ -116,23 +156,23 @@
   },
   "a-proposal-takes-the-keys-on-the-yes": {
     "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
-    "from": "if (opened === \"keys\") focusQuestionRef.current = variant.kind === \"client\" ? \"propose\" : \"move\";",
-    "to": "if (opened === \"keys\") focusQuestionRef.current = \"move\";"
+    "from": "on: variant.kind === \"client\" ? \"propose\" : \"move\"",
+    "to": "on: \"move\""
   },
   "a-move-takes-the-keys-on-the-no": {
     "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
-    "from": "if (opened === \"keys\") focusQuestionRef.current = variant.kind === \"client\" ? \"propose\" : \"move\";",
-    "to": "if (opened === \"keys\") focusQuestionRef.current = \"propose\";"
+    "from": "on: variant.kind === \"client\" ? \"propose\" : \"move\"",
+    "to": "on: \"propose\""
   },
   "said-without-its-choices": {
     "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
-    "from": "setAnnouncement(RIBBON_COPY.askAloud(ask.question(rangeLabel(Date.parse(asked.startsAt), Date.parse(asked.endsAt), timeZone)), ask.yes, ask.no));",
-    "to": "setAnnouncement(ask.question(rangeLabel(Date.parse(asked.startsAt), Date.parse(asked.endsAt), timeZone)));"
+    "from": "const words = RIBBON_COPY.askAloud(ask.question(rangeLabel(Date.parse(asked.startsAt), Date.parse(asked.endsAt), timeZone)), ask.yes, ask.no);",
+    "to": "const words = ask.question(rangeLabel(Date.parse(asked.startsAt), Date.parse(asked.endsAt), timeZone));"
   },
   "said-when-the-pointer-opens-it": {
     "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
-    "from": "if (opened !== \"pointer\") {",
-    "to": "if (opened !== \"nothing\") {"
+    "from": "} else if (opened === \"time field\") {",
+    "to": "} else if (opened !== \"keys\") {"
   },
   "the-bars-own-keys-say-nothing": {
     "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
@@ -158,6 +198,31 @@
     "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
     "from": "(): boolean => fieldRef.current !== null && document.activeElement === fieldRef.current, []);",
     "to": "(): boolean => true, []);"
+  },
+  "the-bar-focused-on-the-way-to-the-question": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "    if (asked !== null && answerTakingKeys(sayRef.current, asked) !== null) return;\n",
+    "to": ""
+  },
+  "the-question-said-twice": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "      setAnnouncement(\"\");\n    } else if (opened === \"time field\") {",
+    "to": "      setAnnouncement(words);\n    } else if (opened === \"time field\") {"
+  },
+  "a-confirmation-said-twice": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "                setAnnouncement(\"\");\n              }\n              setConfirming(",
+    "to": "                setAnnouncement(focusQuestionRef.current.words);\n              }\n              setConfirming("
+  },
+  "doors-said-twice-from-the-keys": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "          focusQuestionRef.current = { on: \"doors\", words };\n          setAnnouncement(\"\");",
+    "to": "          focusQuestionRef.current = { on: \"doors\", words };\n          setAnnouncement(words);"
+  },
+  "doors-unsaid-by-the-pointer": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "        } else {\n          setAnnouncement(words);\n        }\n        return;",
+    "to": "        }\n        return;"
   },
   "scale-always-24": {
     "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
@@ -216,8 +281,8 @@
   },
   "tap-counts-as-a-pull": {
     "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
-    "from": "Math.abs(rawDeltaPx) <= DRAG_THRESHOLD_PX",
-    "to": "Math.abs(rawDeltaPx) < 0"
+    "from": "Math.abs(travelledPx) <= DRAG_THRESHOLD_PX",
+    "to": "Math.abs(travelledPx) < 0"
   },
   "bar-follows-the-hand-on-the-old-scale": {
     "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",

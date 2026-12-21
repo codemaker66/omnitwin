@@ -3,11 +3,11 @@
     "1": {
       "steps": [
         {
-          "name": "place-cases-on-old-code",
+          "name": "place-cases-on-the-reviewed-head",
           "tests": "place.txt",
           "pkg": "web",
           "old": {
-            "commit": "22b7a66d66c85e9aab52530b6f53b4008426a0de",
+            "commit": "4c9676747b62afcee72ea29e29c7585607487725",
             "paths": [
               "packages/web/src/components/editor/cockpit/WhenRibbon.tsx"
             ]
@@ -15,11 +15,11 @@
           "expect": "fail"
         },
         {
-          "name": "keys-cases-on-old-code",
+          "name": "keys-cases-on-the-reviewed-head",
           "tests": "keys.txt",
           "pkg": "web",
           "old": {
-            "commit": "22b7a66d66c85e9aab52530b6f53b4008426a0de",
+            "commit": "4c9676747b62afcee72ea29e29c7585607487725",
             "paths": [
               "packages/web/src/components/editor/cockpit/WhenRibbon.tsx"
             ]
@@ -27,11 +27,11 @@
           "expect": "fail"
         },
         {
-          "name": "clock-cases-on-old-code",
-          "tests": "clock.txt",
+          "name": "older-ribbon-cases-on-the-reviewed-head",
+          "tests": "older.txt",
           "pkg": "web",
           "old": {
-            "commit": "22b7a66d66c85e9aab52530b6f53b4008426a0de",
+            "commit": "4c9676747b62afcee72ea29e29c7585607487725",
             "paths": [
               "packages/web/src/components/editor/cockpit/WhenRibbon.tsx"
             ]
@@ -137,7 +137,15 @@
           "offset-kept-when-the-move-goes-out",
           "move-not-watched",
           "a-settling-drop-goes-on",
-          "waits-for-a-drop-set-aside"
+          "waits-for-a-drop-set-aside",
+          "a-move-press-takes-the-bar-from-home",
+          "the-pull-measured-from-the-press",
+          "a-tap-goes-home",
+          "an-end-taken-at-the-bookings-hours",
+          "a-drop-judged-against-where-it-was-landing",
+          "an-end-from-a-landing-jumps-home",
+          "keys-hold-while-it-settles",
+          "a-cancelled-press-goes-home"
         ]
       }
     },
@@ -172,7 +180,12 @@
           "escape-in-the-field-gives-a-move-question-the-bar",
           "escape-in-the-field-gives-a-confirmation-the-bar",
           "escape-in-the-field-gives-doors-lives-marker",
-          "the-field-counts-wherever-the-keys-are"
+          "the-field-counts-wherever-the-keys-are",
+          "the-bar-focused-on-the-way-to-the-question",
+          "the-question-said-twice",
+          "a-confirmation-said-twice",
+          "doors-said-twice-from-the-keys",
+          "doors-unsaid-by-the-pointer"
         ]
       }
     }
