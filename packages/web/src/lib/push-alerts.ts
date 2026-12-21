@@ -1,5 +1,5 @@
 import { getVapidPublicKey, listMyPushSubscriptions, removePushSubscription, savePushSubscription, type PushDeviceKind } from "../api/push.js";
-import { browserPush, type PushBrowser, type PushSubscriptionLike } from "./push-worker.js";
+import { browserPush, type PushBrowser, type PushRegistrationLike, type PushSubscriptionLike } from "./push-worker.js";
 
 // The browser surface and the worker registration live in push-worker.ts (no
 // API import, so the entry script may load it); re-exported here for callers.
@@ -20,8 +20,10 @@ export { PUSH_WORKER_PATH, browserPush, registerPushWorker, type PushBrowser, ty
 //                subscription is saved against somebody else (a shared PC)
 //   on           this device is subscribed, for the person signed in
 //
-// Signing out forgets the device on both sides, so the next person at the
-// same screen hears nothing meant for the last until they switch it on.
+// Signing out attempts to forget the device on both sides and closes the
+// alerts it still shows, so the next person at the same screen is not shown
+// what was meant for the last until they switch it on. Each step is tried
+// once, within a short limit; none is confirmed.
 // ---------------------------------------------------------------------------
 
 export type PushAlertsState = "unsupported" | "off-server" | "denied" | "off" | "on";
@@ -59,6 +61,13 @@ const SIGN_OUT_FORGET_MS = 1500;
 
 function stillTheSamePerson(): boolean { return true; }
 
+/** Closes the alerts this device still shows: a reply's opening words can sit
+ *  on a shared screen long after the person who was sent them has gone. */
+async function closeShownAlerts(registration: PushRegistrationLike): Promise<void> {
+  const shown = await registration.getNotifications?.() ?? [];
+  for (const notice of shown) notice.close();
+}
+
 /** Runs the sign-out once this device's alerts are forgotten; where push is
  *  unsupported there is nothing to forget and the sign-out runs at once.
  *  `stillLeaving` says whether the person who chose to leave is still the
@@ -92,11 +101,14 @@ export async function forgetPushAlertsOnSignOut(
 ): Promise<void> {
   let expired = false;
   const forget = async (): Promise<void> => {
-    const subscription = await currentSubscription(browser);
-    if (subscription === null || expired || !stillLeaving()) return;
+    if (!browser.pushSupported || browser.serviceWorker === undefined) return;
+    const registration = await browser.serviceWorker.ready;
+    if (expired || !stillLeaving()) return;
+    const subscription = await registration.pushManager.getSubscription();
+    if (expired || !stillLeaving()) return;
     await Promise.allSettled([
-      removePushSubscription(subscription.endpoint),
-      subscription.unsubscribe(),
+      closeShownAlerts(registration),
+      ...(subscription === null ? [] : [removePushSubscription(subscription.endpoint), subscription.unsubscribe()]),
     ]);
   };
   const deadline = new Promise<void>((resolve) => {

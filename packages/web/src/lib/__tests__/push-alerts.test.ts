@@ -134,6 +134,23 @@ describe("alerts on this device", () => {
     }
   });
 
+  it("closes the alerts the device still shows, subscribed or not, so the next person does not read the last one's", async () => {
+    for (const existing of [subscriptionFixture(), null]) {
+      const shown = [{ close: vi.fn() }, { close: vi.fn() }];
+      const registration: PushRegistrationLike = {
+        pushManager: { getSubscription: () => Promise.resolve(existing), subscribe: () => Promise.reject(new Error("unused")) },
+        getNotifications: () => Promise.resolve(shown),
+      };
+      const browser: PushBrowser = {
+        ...fakeBrowser({}).browser,
+        serviceWorker: { register: () => Promise.resolve(undefined), ready: Promise.resolve(registration) },
+      };
+      await forgetPushAlertsOnSignOut(browser);
+      for (const notice of shown) expect(notice.close).toHaveBeenCalledOnce();
+    }
+    expect(mocks.removePushSubscription).toHaveBeenCalledOnce();
+  });
+
   it("removes nothing when the worker answers after the time limit, since the next person may be signed in by then", async () => {
     let answer: ((registration: PushRegistrationLike) => void) | undefined;
     const unsubscribe = vi.fn().mockResolvedValue(true);
