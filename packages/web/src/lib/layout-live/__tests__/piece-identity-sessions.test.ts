@@ -556,6 +556,8 @@ class ActsJudge {
   readonly #tookAway: Map<string, number>[];
   /** Each person's saves that were never answered, so that they may have been stored: their revision, the tables they sent, and what they carried. */
   readonly #unanswered: { readonly revision: number; readonly tables: ReadonlySet<string>; readonly carried: Carried }[][];
+  /** Attempts among those whose answer never came that cannot have been stored: another writer stored the next revision. */
+  readonly #cannotLand = new WeakSet<object>();
   /** Each save not answered yet, while it is out: whose, the revision it was sent on, and what it carried. */
   readonly #out = new Set<{ readonly person: number; readonly revision: number; readonly carried: Carried }>();
   /** Each person and revision a save of that person's was stored on, as "person|revision": no other save of theirs on it was. */
@@ -681,6 +683,10 @@ class ActsJudge {
       if (answer.status >= 500 || sentTwice) unanswered();
       else if (answer.status >= 400) {
         this.#story.push({ kind: "refused", person, at: Date.now(), held: revision });
+        // Another writer stored the revision after this one: no save of this person's on this revision can have been stored,
+        // not even one of their earlier attempts whose answer never came, and their page can tell (the refusal names that writer).
+        const next = this.#server.commits.find((commit) => commit.revision === revision + 1);
+        if (answer.status === 409 && next !== undefined && next.by !== token) this.#settleAttemptsOn(person, revision);
         this.#withdrawStepBacks(person, carried);
       }
     }, () => {
@@ -957,6 +963,13 @@ class ActsJudge {
     return true;
   }
 
+  /** The attempts of this person's on this revision whose answer never came can no longer be stored: another writer stored the next one. */
+  #settleAttemptsOn(person: number, revision: number): void {
+    for (const attempt of this.#unanswered[person] ?? []) {
+      if (attempt.revision === revision) this.#cannotLand.add(attempt);
+    }
+  }
+
   /**
    * A save of this person's was refused: nothing it carried was stored, and their page can tell. A step back made while
    * it was out, which leaves a table it carried as their own reference has it, was counted as an act because that save
@@ -978,7 +991,7 @@ class ActsJudge {
   #carriedMayBeStored(person: number, name: string, heldRevision: number): boolean {
     const notStored = (revision: number): boolean => !this.#storedFrom.has(`${String(person)}|${String(revision)}`);
     return [...this.#out].some((out) => out.person === person && notStored(out.revision) && out.carried.unsent.has(name))
-      || (this.#unanswered[person] ?? []).some((save) => save.revision === heldRevision && notStored(save.revision)
+      || (this.#unanswered[person] ?? []).some((save) => save.revision === heldRevision && notStored(save.revision) && !this.#cannotLand.has(save)
         && save.carried.unsent.has(name));
   }
 
