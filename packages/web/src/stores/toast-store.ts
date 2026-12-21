@@ -31,9 +31,11 @@ export interface ToastOptions {
    * is signed in (a request made by someone who has since signed out answers
    * late), it is dropped too, for the same reason. The notice area lives inside
    * the signed-in dashboard, so nobody could have read it there; kept, it would
-   * only be handed to whoever signs in next. Stamp the person for a notice that
-   * stays or that holds what they typed, so it is also kept from another person
-   * who has signed in by the time it is raised.
+   * only be handed to whoever signs in next. A notice that names a person's work
+   * (a deal, a layout, an enquiry, a room, a file) takes the person's id as the
+   * request that raises it starts, so a late answer is kept from another person
+   * who has signed in by the time it lands; a message of the desk's own, which
+   * names no one's work, leaves it out.
    */
   readonly person?: string | null;
 }
