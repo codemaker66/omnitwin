@@ -967,9 +967,14 @@ describe.skipIf(target === undefined)("API hot paths through real routes and Pos
     });
 
     // A pass sends one reminder after another, and each send takes time. The
-    // owner is read again just before their reminder goes, by the same rule.
-    it("tells no owner removed from the venue while the pass was sending earlier reminders", async () => {
-      const a = await venue("reminder owner removed mid-pass");
+    // owner is read again just before their reminder goes, by the same rule:
+    // moved to another venue, or out of the roles that own holds, each alone.
+    it.each([
+      ["moved to another venue", "venue"],
+      ["no longer in a role that owns holds", "role"],
+    ] as const)("tells no owner %s while the pass was sending earlier reminders", async (_what, removal) => {
+      const a = await venue(`reminder owner removed mid-pass: ${removal}`);
+      const elsewhere = await venue(`reminder owner removed mid-pass: ${removal}, elsewhere`);
       const now = Date.now();
       const stays = await a.actor("staff");
       const removed = await a.actor("staff");
@@ -985,10 +990,11 @@ describe.skipIf(target === undefined)("API hot paths through real routes and Pos
         db, dryRun: false, now: new Date(now + 60_000),
         send: async (payload) => {
           sentTo.push(payload.to);
-          // While the first reminder is on its way, the second hold's owner is
-          // removed from the venue, as removal from its team leaves them.
+          // While the first reminder is on its way, the second hold's owner
+          // moves to another venue, or out of the roles that own holds.
           if (payload.to === `${stays.id}@hot-paths.invalid`) {
-            await db.update(schema.users).set({ role: "client", venueId: null }).where(eq(schema.users.id, removed.id));
+            await db.update(schema.users).set(removal === "venue" ? { venueId: elsewhere.venueId } : { role: "client" })
+              .where(eq(schema.users.id, removed.id));
           }
           return true;
         },
