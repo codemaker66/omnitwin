@@ -43,7 +43,7 @@ class ExitButtonBoundary extends Component<{ readonly children: ReactNode }, { r
  */
 function LocalExitButton({ onLocalSignOut }: ExitButtonProps): React.ReactElement {
   const navigate = useNavigate();
-  // Under the E2E auth bypass there is no Clerk to sign out of. Inside the
+  // Under the E2E auth bypass there is no sign-in provider to sign out of. Inside the
   // staff shell this asks as the shell does. What a real sign-out takes off
   // the device (kept layout changes, this device's alerts) is
   // ClerkExitButton's work, and loads with it.
