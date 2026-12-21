@@ -1419,7 +1419,7 @@ export function EventDayOpsPage(): ReactElement {
           // Already on the device from before the send, as the very row the
           // queue keeps: it waits as it is. Written again, a write that did
           // not commit would let the kept one go below.
-          return keeping.then((row) => (row === null ? enqueueEventDayIssueCreate(eventId, input, author) : row))
+          return keeping.then((row) => (row === null ? enqueueEventDayIssueCreate(eventId, input, author) : undefined))
             .then(() => {
               clearIfStillSent();
               refreshPendingCount();
