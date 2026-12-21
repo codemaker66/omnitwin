@@ -47,7 +47,7 @@ The first push of this change also took a tick queued before T-916 (kept under t
 
 ## Checked
 
-By reading, on a machine that ran nothing of the repository. The cases were written before the repair, in their own commit. The run's figures are in the pull request's description, not here.
+By reading, on a machine that ran nothing of the repository. The cases were written before the repair, in their own commit; one, the tablet told once Reload checks brings its checks, was added after it. The run's figures are in the pull request's description, not here.
 
 ## Open
 
