@@ -3,12 +3,8 @@
   "1": {
    "steps": [
     {
-     "name": "build-after",
-     "run": "bash .checks-lab/build-frames.sh HEAD \"$RUNNER_TEMP/builds/after\""
-    },
-    {
-     "name": "frames-after",
-     "run": "QOL_SOFTWARE=1 FRAMES_RESULTS=\"$LAB_OUT/results-1.txt\" node .checks-lab/journey-blueprint-bar.mjs --build \"$RUNNER_TEMP/builds/after\" --label after --out \"$LAB_OUT/frames\""
+     "name": "install-browser",
+     "run": "bash .checks-lab/install-browser.sh"
     },
     {
      "name": "case-once",
@@ -30,20 +26,12 @@
      "name": "case-on-old-stylesheet",
      "run": "PART=2 bash .checks-lab/e2e.sh case-on-old-stylesheet",
      "old": {
-      "commit": "3216a3f3f2b994e74bbdbc2c1a51180c0a1547f7",
+      "commit": "780be7e16c1148ef5dcd233080673c3c5f7fa0b4",
       "paths": [
        "packages/web/src/pages/BlueprintPage.css"
       ]
      },
      "expect": "fail"
-    },
-    {
-     "name": "build-before",
-     "run": "bash .checks-lab/build-frames.sh 3216a3f3f2b994e74bbdbc2c1a51180c0a1547f7 \"$RUNNER_TEMP/builds/before\""
-    },
-    {
-     "name": "frames-before",
-     "run": "QOL_SOFTWARE=1 FRAMES_RESULTS=\"$LAB_OUT/results-2.txt\" node .checks-lab/journey-blueprint-bar.mjs --build \"$RUNNER_TEMP/builds/before\" --label before --out \"$LAB_OUT/frames\""
     }
    ]
   },

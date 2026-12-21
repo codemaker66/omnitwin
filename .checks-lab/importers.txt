@@ -1,6 +1,7 @@
 src/__tests__/EditorPage.arrival-curtain.test.tsx
 src/__tests__/EditorPage.chrome-hud.test.tsx
 src/__tests__/EditorPage.chrome-v2.test.tsx
+src/__tests__/EditorPage.claim-retry.test.tsx
 src/__tests__/EditorPage.cockpit.test.tsx
 src/__tests__/EditorPage.event-kind.test.tsx
 src/__tests__/EditorPage.load-failure-bridge.test.tsx
