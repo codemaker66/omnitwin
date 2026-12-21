@@ -442,6 +442,17 @@ describe("CreatePricingRuleSchema", () => {
     }
   });
 
+  it("holds a tier's price to the same limits as the rate's own amount", () => {
+    const tiered = { name: "Room hire by size", type: "tiered", amount: 0 } as const;
+    expect(refusal({ ...tiered, tiers: [{ upTo: 50, amount: 500 }, { upTo: 100, amount: 1_000_000 }] })).toBeNull();
+    expect(refusal({ ...tiered, tiers: [{ upTo: 50, amount: 500 }, { upTo: 100, amount: 10_000_000 }] })).toEqual([
+      { path: ["tiers", 1, "amount"], message: "A price can be at most £1,000,000." },
+    ]);
+    expect(refusal({ ...tiered, tiers: [{ upTo: 100, amount: 12.345 }] })).toEqual([
+      { path: ["tiers", 0, "amount"], message: "A price is in pounds and pence: at most two figures after the point." },
+    ]);
+  });
+
   it("refuses any currency but pounds, in plain words", () => {
     for (const currency of ["USD", "EUR", "gbp", "XXX", ""]) {
       expect(refusal({ ...hire, currency }), currency).toEqual([

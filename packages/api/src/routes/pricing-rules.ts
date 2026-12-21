@@ -1,7 +1,7 @@
 import type { FastifyInstance, FastifyReply } from "fastify";
 import { z } from "zod";
 import { eq, and, isNotNull, isNull } from "drizzle-orm";
-import { CreatePricingRuleSchema, PricingAdviceKeySchema } from "@omnitwin/types";
+import { CreatePricingRuleSchema, PricingAdviceKeySchema, SavedPriceSchema } from "@omnitwin/types";
 import { pricingRules, spaces, venues } from "../db/schema.js";
 import type { Database } from "../db/client.js";
 import { authenticate } from "../middleware/auth.js";
@@ -57,7 +57,9 @@ const EstimateBody = z.object({
   guestCount: z.number().int().min(1).max(10000),
 });
 
-const TierSchema = z.object({ upTo: z.number().positive(), amount: z.number().nonnegative() });
+// A tier's price is a price: whole pence, and no more than the most a price
+// can be, as the rule's own amount.
+const TierSchema = z.object({ upTo: z.number().positive(), amount: SavedPriceSchema });
 
 /**
  * A calendar date that exists and a PostgreSQL date can hold: "2027-02-30",

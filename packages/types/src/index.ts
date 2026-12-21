@@ -1143,6 +1143,7 @@ export {
   TierSchema,
   PricingRuleSchema,
   CreatePricingRuleSchema,
+  SavedPriceSchema,
   PriceEstimateRequestSchema,
   PriceEstimateResponseSchema,
   LineItemSchema,

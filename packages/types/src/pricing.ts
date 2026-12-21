@@ -68,6 +68,10 @@ function isWholePence(amount: number): boolean {
   return Number(amount.toFixed(2)) === amount;
 }
 
+/** A price as a rule is saved with it, the rule's own amount or a tier's:
+ *  whole pence, and no more than the most a price can be. */
+export const SavedPriceSchema = z.number().nonnegative().max(MAX_PRICE, PRICE_TOO_HIGH).refine(isWholePence, WHOLE_PENCE);
+
 /** Date string in YYYY-MM-DD format. */
 const DateStringSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Date must be YYYY-MM-DD");
 
@@ -100,19 +104,19 @@ export type PricingRule = z.infer<typeof PricingRuleSchema>;
 // schema (routes/pricing-rules.ts), so these are the limits enforced: an
 // amount, least hours and least guests no greater than their columns hold
 // (numeric(10,2) and integer; the price list reads an amount of up to seven
-// digits of pounds) and in whole pence, and pounds only, as every estimate
-// and quote is.
+// digits of pounds) and in whole pence, a tier's price held to the same, and
+// pounds only, as every estimate and quote is.
 // ---------------------------------------------------------------------------
 
 export const CreatePricingRuleSchema = z.object({
   spaceId: z.uuid().nullable().optional(),
   name: z.string().trim().min(1).max(200),
   type: PricingTypeSchema,
-  amount: z.number().nonnegative().max(MAX_PRICE, PRICE_TOO_HIGH).refine(isWholePence, WHOLE_PENCE),
+  amount: SavedPriceSchema,
   currency: z.enum(SUPPORTED_CURRENCIES, { error: POUNDS_ONLY }).default("GBP"),
   minHours: z.number().int().positive().max(MAX_HOURS, LEAST_HOURS_TOO_HIGH).nullable().optional(),
   minGuests: z.number().int().positive().max(MAX_GUESTS, LEAST_GUESTS_TOO_HIGH).nullable().optional(),
-  tiers: z.array(TierSchema).nullable().optional(),
+  tiers: z.array(TierSchema.extend({ amount: SavedPriceSchema })).nullable().optional(),
   dayOfWeekModifiers: z.record(z.string(), z.number().positive()).nullable().optional(),
   seasonalModifiers: z.record(z.string(), z.number().positive()).nullable().optional(),
   validFrom: DateStringSchema.nullable().optional(),

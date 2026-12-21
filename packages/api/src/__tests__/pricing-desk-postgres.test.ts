@@ -534,6 +534,9 @@ describe.skipIf(testUrl === undefined)("the Pricing desk on isolated PostgreSQL"
     // The column would keep £1.13; a repeat of the same £1.125 would then be
     // judged a different price.
     [{ amount: 1.125 }, "amount: A price is in pounds and pence: at most two figures after the point."],
+    // A tier's price is a price: the estimate charged £10,000,000 that the
+    // proposal's price list could not read.
+    [{ type: "tiered", tiers: [{ upTo: 100, amount: 10_000_000 }] }, `tiers: ${PRICE_TOO_HIGH}`],
     [{ type: "per_hour", minHours: 3_000_000_000 }, "minHours: The least hours a rate charges for can be at most 168, one week."],
     [{ type: "per_head", minGuests: 3_000_000_000 }, "minGuests: The least guests a rate charges for can be at most 10,000."],
     [{ currency: "USD" }, `currency: ${POUNDS_ONLY}`],
