@@ -199,16 +199,16 @@ function watchHands(input: WatchInput): void {
   window.addEventListener("copy", wrote, true);
   window.addEventListener("cut", wrote, true);
   if (typeof Clipboard === "function") {
-    const writeText = Clipboard.prototype.writeText;
-    Clipboard.prototype.writeText = function (this: Clipboard, text: string): Promise<void> {
-      wrote();
-      return writeText.call(this, text);
-    };
-    const write = Clipboard.prototype.write;
-    Clipboard.prototype.write = function (this: Clipboard, items: ClipboardItems): Promise<void> {
-      wrote();
-      return write.call(this, items);
-    };
+    const prototype: Clipboard = Clipboard.prototype;
+    for (const name of ["writeText", "write"] as const) {
+      const original: unknown = Reflect.get(prototype, name);
+      if (typeof original !== "function") continue;
+      Reflect.set(prototype, name, function (this: Clipboard, ...args: unknown[]): unknown {
+        wrote();
+        const result: unknown = Reflect.apply(original, this, args);
+        return result;
+      });
+    }
   }
 }
 
