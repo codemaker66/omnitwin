@@ -125,7 +125,7 @@ describe("the registration a module makes", () => {
 
   it("is nothing but the module's own code when no hook is installed", () => {
     const script = toScript(instrument("stores/sample.ts", SAMPLE, true).code);
-    expect(() => runInNewContext(script.outputText, {})).not.toThrow();
+    expect(() => { runInNewContext(script.outputText, {}); }).not.toThrow();
   });
 });
 
