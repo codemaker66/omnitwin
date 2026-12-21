@@ -1,24 +1,20 @@
 import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent, type ReactElement } from "react";
-import { isValidOpportunityStageTransition, type OpportunityLostTo, type OpportunitySeen } from "@omnitwin/types";
+import { isValidOpportunityStageTransition, type OpportunityLostTo } from "@omnitwin/types";
 import { Plus, X } from "lucide-react";
 import {
-  addFollowUpTask, addOpportunityActivity, createOpportunity, dealChangedSinceSeen, getOpportunity, getPipeline, updateFollowUpTaskStatus,
+  addFollowUpTask, addOpportunityActivity, createOpportunity, getOpportunity, getPipeline, updateFollowUpTaskStatus,
   updateOpportunity, type FollowUpTask, type Opportunity, type PipelineOpportunity, type PipelineSummary,
 } from "../../api/crm.js";
-import { failedAwayWords, notChangedWords, notSavedWords, refusedAwayWords } from "./changed-elsewhere.js";
 import { ApiError } from "../../api/client.js";
 import { createProposal } from "../../api/proposals.js";
 import { useMediaQuery } from "../../hooks/use-media-query.js";
 import { useLatestRequest } from "../../hooks/use-latest-request.js";
-import { formatMinorAsCurrency, parsePoundsToMinor } from "../../lib/money-input.js";
+import { parsePoundsToMinor } from "../../lib/money-input.js";
 import { useAuthStore } from "../../stores/auth-store.js";
-import { useToastStore } from "../../stores/toast-store.js";
 import { useBoardClock } from "../../pages/hallkeeper/lib/use-board-clock.js";
 import { ActivityIndicator, ActivityStatus } from "../shared/Activity.js";
-import { deskGreeting, venueCalendarDate, venueDate, venueYear, type SummaryPart } from "./enquiries/enquiry-desk-format.js";
-import {
-  DealPanel, type DealDetail, type DealPanelProps, type DealSaving, type NextStepChange, type SeenSave,
-} from "./pipeline/DealPanel.js";
+import { deskGreeting, venueCalendarDate, venueYear, type SummaryPart } from "./enquiries/enquiry-desk-format.js";
+import { DealPanel, type DealDetail, type DealPanelProps, type DealSaving } from "./pipeline/DealPanel.js";
 import { PipelineLedger } from "./pipeline/PipelineLedger.js";
 import { PipelineOverview } from "./pipeline/PipelineOverview.js";
 import { PipelineStages } from "./pipeline/PipelineStages.js";
@@ -122,24 +118,10 @@ export function PipelineDesk({ opportunityId = null, onOpportunityShown, onOpenP
   const reportedRef = useRef<string | null>(null);
   const onShownRef = useRef(onOpportunityShown);
   useEffect(() => { onShownRef.current = onOpportunityShown; });
-  // The deal open now, for an answer that lands after the person has moved
-  // to another: what it says belongs to the deal it was for.
-  const openIdRef = useRef<string | null>(null);
-  // Each opening of a panel (see below): the panel a save was made in is gone
-  // once another has been opened, even if it was this deal that was opened.
-  const openingRef = useRef(0);
-  // The desk leaves the page when the person moves to another view: an answer
-  // that lands after that finds no deal open here, and is said in a notice.
-  useEffect(() => () => { openIdRef.current = null; }, []);
-  // The changes out, by deal: one deal takes one change at a time, in whichever
-  // panel it is open, and the spinner of the deal open is its own change's.
-  const outRef = useRef(new Map<string, DealSaving>());
-  const addToast = useToastStore((state) => state.addToast);
 
   const rows = list.status === "ready" ? list.rows : list.status === "error" ? list.previous?.rows ?? [] : [];
   const summary = list.status === "ready" ? list.summary : list.status === "error" ? list.previous?.summary ?? null : null;
   const openId = target?.id ?? null;
-  useEffect(() => { openIdRef.current = openId; });
 
   /** Reads the pipeline from its start; `keep` rows keeps as many as are shown. */
   const readList = useCallback((keep = PAGE): void => {
@@ -213,13 +195,6 @@ export function PipelineDesk({ opportunityId = null, onOpportunityShown, onOpenP
 
   // The address follows the deal that is open.
   const targetId = target?.id ?? null;
-  // Each opening of a panel, counted: a deal left and opened again is a new
-  // panel with its editors closed and what was typed gone, so a save made in
-  // the first is away from it though the same deal is open.
-  useEffect(() => {
-    openingRef.current += 1;
-    return () => { openingRef.current += 1; };
-  }, [targetId]);
   useEffect(() => {
     if (reportedRef.current === targetId) return;
     reportedRef.current = targetId;
@@ -231,8 +206,7 @@ export function PipelineDesk({ opportunityId = null, onOpportunityShown, onOpenP
     setFailure(null);
     setAnnouncement(null);
     setStampKey(null);
-    // A deal with a change still out is shown saving, wherever it was left.
-    setSaving(outRef.current.get(id) ?? null);
+    setSaving(null);
     setTarget((current) => {
       if (current?.id === id) {
         if (byReader) panelHeadingRef.current?.focus();
@@ -304,8 +278,6 @@ export function PipelineDesk({ opportunityId = null, onOpportunityShown, onOpenP
   const attempt = async (where: NonNullable<Failure>["where"], busy: DealSaving, work: () => Promise<void>): Promise<boolean> => {
     if (current === null || saving !== null) return false;
     const id = current.opportunity.id;
-    if (outRef.current.has(id)) return false;
-    outRef.current.set(id, busy);
     setSaving(busy);
     setFailure(null);
     try {
@@ -323,8 +295,7 @@ export function PipelineDesk({ opportunityId = null, onOpportunityShown, onOpenP
       if (movedOn) afterChange(id);
       return false;
     } finally {
-      outRef.current.delete(id);
-      if (openIdRef.current === id) setSaving(null);
+      setSaving(null);
     }
   };
 
@@ -365,79 +336,17 @@ export function PipelineDesk({ opportunityId = null, onOpportunityShown, onOpenP
     setAnnouncement("A proposal draft is made. Open it under Proposals to write it.");
   });
 
-  /**
-   * A value or a next step, saved as the person saw it. Refused because a
-   * colleague changed one of its fields since, nothing is written: the panel
-   * takes the deal as it stands, says so where the save was made, and the
-   * editor keeps what was typed beside what was saved.
-   */
-  const saveAsSeen = async (
-    where: "value" | "next",
-    change: { readonly estimatedValueMinor?: number; readonly nextAction?: string; readonly nextActionDueAt?: string | null },
-    seen: OpportunitySeen,
-    typed: boolean,
-    said: string,
-    /** What the person typed, for a notice if they have moved on by then. */
-    typedWords: string,
-  ): Promise<SeenSave> => {
-    if (current === null || saving !== null) return { kind: "failed" };
-    const id = current.opportunity.id;
-    // A second save waits for the first, though the person left the deal and
-    // came back while it was out.
-    if (outRef.current.has(id)) return { kind: "failed" };
-    // Taken now: the person may have moved to another deal when it answers.
-    const title = current.opportunity.title;
-    // The person it is made for, taken now: a notice that holds their words is
-    // shown to them alone, though they may have signed out when it answers.
-    const person = user?.id ?? null;
-    const opening = openingRef.current;
-    outRef.current.set(id, where);
-    setSaving(where);
-    setFailure(null);
-    try {
-      applyDeal(await updateOpportunity(id, { ...change, seen }));
-      if (openIdRef.current === id) setAnnouncement(said);
-      afterChange(id);
-      return { kind: "saved" };
-    } catch (error: unknown) {
-      const changed = await dealChangedSinceSeen(error, id, seen, change, getOpportunity).catch(() => null);
-      // The panel it was made in has gone: the person moved to another deal,
-      // or left the desk, or came back to this deal in a panel opened anew,
-      // where nothing is typed. Nothing is said on the panel open now beside
-      // words it does not hold; a notice naming the deal says its save did
-      // not land, and the deal is read afresh if it is open.
-      if (openingRef.current !== opening) {
-        // It stays until it is dismissed: their words went with the panel.
-        const away = { what: where === "value" ? "value" as const : "next step" as const, typed: typedWords };
-        addToast(changed === null ? failedAwayWords(title, away) : refusedAwayWords(title, away), "error", { stay: true, person });
-        if (changed !== null && openIdRef.current === id) readAgain(id, true);
-        return { kind: "failed" };
-      }
-      if (changed === null) {
-        setFailure({ where, message: FAILURE_WORDS[where] });
-        return { kind: "failed" };
-      }
-      applyDeal(changed.opportunity);
-      const at = changed.opportunity.updatedAt;
-      setFailure({ where, message: typed ? notSavedWords("deal", at, nowMs) : notChangedWords("deal", at, nowMs) });
-      afterChange(id);
-      return { kind: "changed", fields: changed.fields, standing: changed.opportunity };
-    } finally {
-      outRef.current.delete(id);
-      if (openIdRef.current === id) setSaving(null);
-    }
-  };
+  const onSaveValue = (minor: number): Promise<boolean> => attempt("value", "value", async () => {
+    if (current === null) return;
+    applyDeal(await updateOpportunity(current.opportunity.id, { estimatedValueMinor: minor }));
+    setAnnouncement("The value is saved.");
+  });
 
-  const onSaveValue = (minor: number, seen: number, typed: boolean): Promise<SeenSave> =>
-    saveAsSeen("value", { estimatedValueMinor: minor }, { estimatedValueMinor: seen }, typed, "The value is saved.",
-      formatMinorAsCurrency(minor, current?.opportunity.currency ?? "GBP").replace(/\.00$/u, ""));
-
-  const onSaveNext = (change: NextStepChange, seen: NextStepChange): Promise<SeenSave> =>
-    saveAsSeen("next", change, seen, true, "The next step is saved.", [
-      change.nextAction === undefined ? null : `"${change.nextAction}"`,
-      change.nextActionDueAt === undefined ? null
-        : change.nextActionDueAt === null ? "with no due date" : `due ${venueDate(change.nextActionDueAt) ?? change.nextActionDueAt}`,
-    ].filter((part): part is string => part !== null).join(" "));
+  const onSaveNext = (nextAction: string, dueAt: string | null): Promise<boolean> => attempt("next", "next", async () => {
+    if (current === null) return;
+    applyDeal(await updateOpportunity(current.opportunity.id, { nextAction, nextActionDueAt: dueAt }));
+    setAnnouncement("The next step is saved.");
+  });
 
   const onAddTask = (title: string, dueAt: string | null): Promise<boolean> => attempt("task", "task", async () => {
     if (current === null) return;
@@ -558,7 +467,6 @@ export function PipelineDesk({ opportunityId = null, onOpportunityShown, onOpenP
           onAddTask={onAddTask}
           onCompleteTask={onCompleteTask}
           onAddNote={onAddNote}
-          onDismissFailure={(where) => { setFailure((shown) => shown?.where === where ? null : shown); }}
           onOpenProposal={(id) => { onOpenProposal?.(id); }}
           onOpenClient={onOpenClient}
         />
