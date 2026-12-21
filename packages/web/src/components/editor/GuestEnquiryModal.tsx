@@ -546,10 +546,13 @@ const UNANSWERED_WORDS = "We have not heard back, so your layout may or may not 
   + "Check your connection and send it again, and the team may then get it twice. Or ring the venue";
 /** Beside the refusal of the last Send, of an earlier one still waiting: it alone may have arrived. */
 const EARLIER_UNANSWERED_WORDS = "We have not heard back about an earlier enquiry from this plan, so it may or may not have arrived.";
-/** Once an enquiry from the plan has arrived, of another with no answer. The team opens the plan itself, as last saved,
- *  as the sent screen says, so whether this one went changes nothing they see. */
+/** Once an enquiry from the plan has arrived, of another with no answer. The team has the one that arrived, and opens
+ *  the plan itself, as last saved, as the sent screen says. What only the other one said (a corrected address, a new
+ *  date) is with nobody if it did not arrive, so this never says that nothing is lost: it says what to do, and ends
+ *  with the venue's number where it publishes one (Unanswered, below). */
 const ANOTHER_UNANSWERED_WORDS = "We have not heard back about another enquiry from this plan, so it may or may not have arrived. "
-  + "The team already has your enquiry and opens your layout as last saved, so nothing is lost if it did not.";
+  + "The team already has the one that arrived, and opens your layout as last saved. "
+  + "If the other one said anything new, send it again or ring the venue";
 /** What a form opened on a plan whose enquiry has arrived says first, and last. */
 const arrivedWords = (venueName: string | null): string =>
   `The enquiry you sent before has arrived, and ${venueName ?? "the venue's events team"} will reply to the address you gave.`;
@@ -564,10 +567,11 @@ interface VenuePhone {
 /**
  * The words for Sends with no answer. Until an enquiry from the plan has arrived: that the layout may have arrived,
  * with the venue's number where it publishes one, or, beside the refusal of a later Send, that an earlier one may
- * have. Once one has arrived: that another may have, and that nothing is lost if it did not.
+ * have. Once one has arrived: that another may have, what the team has all the same, and to send it again or ring
+ * the venue, with its number, if the other one said anything new.
  */
 function Unanswered({ arrived, besideRefusal, phone }: { readonly arrived: boolean; readonly besideRefusal: boolean; readonly phone: VenuePhone | null }): React.ReactElement {
-  if (arrived) return <>{ANOTHER_UNANSWERED_WORDS}</>;
+  if (arrived) return <RingTheVenue phone={phone} opening={ANOTHER_UNANSWERED_WORDS} />;
   if (besideRefusal) return <>{EARLIER_UNANSWERED_WORDS}</>;
   return (
     <>
