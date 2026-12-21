@@ -473,11 +473,16 @@ export function DiaryBoardPage(): ReactElement {
     return override === undefined || !standsHere(override) ? held : { ...held, ...override };
   }, [overrides, rangeKey, readSinceCount, savedCopies]);
 
-  const entries: readonly CalendarEntry[] = useMemo(() => {
-    const raw = data?.entries ?? [];
-    const withOverrides = raw.map((entry) => (entry.entryType === "booking" ? heldCopy(entry) : entry));
-    return filterBoardEntries(withOverrides, { showExited });
-  }, [data, heldCopy, showExited]);
+  // This range's read as the board holds it, every booking in it, shown or
+  // not: what the board draws, and what speaks for this range's bookings.
+  const heldEntries: readonly CalendarEntry[] = useMemo(
+    () => (data?.entries ?? []).map((entry) => (entry.entryType === "booking" ? heldCopy(entry) : entry)),
+    [data, heldCopy],
+  );
+  const entries: readonly CalendarEntry[] = useMemo(
+    () => filterBoardEntries(heldEntries, { showExited }),
+    [heldEntries, showExited],
+  );
 
   const bookingById = useMemo(() => {
     const map = new Map<string, CalendarBookingEntry>();
@@ -494,11 +499,12 @@ export function DiaryBoardPage(): ReactElement {
   // past the range's edge, an evening across midnight on the Day view, meets
   // what lies there too: the neighbours' own reads, which the board reads
   // ahead, hold the next morning. This range's read speaks first: a booking
-  // it shows cancelled or provisional is not counted from a neighbour's copy.
+  // it holds cancelled or provisional is not counted from a neighbour's copy,
+  // whether or not released and cancelled bookings are shown.
   const inksByLane = useMemo(() => {
     const map = new Map<string, InkSpan[]>();
     const judged = new Set<string>();
-    for (const entry of [...entries, ...ahead.flatMap((read) => read.entries)]) {
+    for (const entry of [...heldEntries, ...ahead.flatMap((read) => read.entries)]) {
       if (entry.entryType !== "booking" || judged.has(entry.id)) continue;
       judged.add(entry.id);
       if (entry.kind !== "ink" || entry.status !== "active") continue;
@@ -512,7 +518,7 @@ export function DiaryBoardPage(): ReactElement {
       map.set(entry.spaceId, spans);
     }
     return map;
-  }, [ahead, entries]);
+  }, [ahead, heldEntries]);
 
   const conflictSeverity = useMemo(() => {
     const map = new Map<string, ConflictSeverity>();

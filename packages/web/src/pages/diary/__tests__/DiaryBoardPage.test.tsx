@@ -2471,6 +2471,9 @@ describe("DiaryBoardPage — a booking dragged past midnight meets the next morn
       "2026-12-20T00:00:00.000Z": [late],
     });
     const block = await dayOnScreen("2026-12-19", /^Christmas dinner — Provisional/u, "2026-12-20T00:00:00.000Z");
+    // As the board opens, released and cancelled bookings are not drawn: the
+    // day shown still speaks for the one it holds cancelled.
+    expect(screen.queryByRole("button", { name: /^Late party — /u })).toBeNull();
 
     fireEvent.keyDown(block, { key: " " });
     for (let quarter = 0; quarter < 8; quarter += 1) fireEvent.keyDown(block, { key: "ArrowRight" });
