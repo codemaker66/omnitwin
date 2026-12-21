@@ -4,6 +4,7 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { HallkeeperSheetV2Schema, type HallkeeperSheetV2 } from "@omnitwin/types";
 import { HallkeeperPage } from "../HallkeeperPage.js";
 import { ackProgress, enqueueProgress, listPendingProgress } from "../../lib/progress-sync-queue.js";
+import { useAuthStore } from "../../stores/auth-store.js";
 
 // ---------------------------------------------------------------------------
 // A tablet that was away when its layout's events changed, and a tick that was
@@ -45,6 +46,9 @@ const ROW_KEY = "furniture|Centre|Round table|0";
 const OTHER_ROW_KEY = "furniture|Centre|Lectern|0";
 const ONE_PENDING = "1 offline edit pending sync";
 const NOT_FOUND = "Configuration not found.";
+/** Times before the change after which sheets queued their ticks under their own address: a tick queued then was queued under the scope its sheet had learned. */
+const EARLIER_TICK = "2026-12-01T09:00:00.000Z";
+const LATER_EARLIER_TICK = "2026-12-01T09:05:00.000Z";
 
 const CHANGED = "The events on this layout changed after this sheet was opened.";
 const ON_THE_ONLY_EVENT = "Its checks now count on the only event going ahead, and show what has been checked for it.";
@@ -86,6 +90,8 @@ interface Call {
   readonly asked: string | null;
   readonly rowKey: string | null;
   readonly checked: boolean | null;
+  /** For a read: whether the send of the queue made it (its requests carry a JSON content type; the sheet's own reads do not). */
+  readonly fromQueue: boolean;
 }
 
 interface Venue {
@@ -150,7 +156,7 @@ function venueServer(events: Record<string, Standing>): Venue {
     const asked = new URLSearchParams(search).get("eventId");
     if (init?.method === "PATCH") {
       const body = JSON.parse(typeof init.body === "string" ? init.body : "{}") as { rowKey: string; checked: boolean };
-      const call: Call = { method: "PATCH", asked, rowKey: body.rowKey, checked: body.checked };
+      const call: Call = { method: "PATCH", asked, rowKey: body.rowKey, checked: body.checked, fromQueue: false };
       calls.push(call);
       if (venue.down) return new Response(null, { status: 503 });
       await venue.holdWrite?.(call);
@@ -160,7 +166,7 @@ function venueServer(events: Record<string, Standing>): Venue {
       else rowsOf(scope.eventId).delete(body.rowKey);
       return json({ configId: CONFIG, eventId: scope.eventId, rowKey: body.rowKey, checked: body.checked });
     }
-    const read: Call = { method: "GET", asked, rowKey: null, checked: null };
+    const read: Call = { method: "GET", asked, rowKey: null, checked: null, fromQueue: new Headers(init?.headers).get("Content-Type") !== null };
     calls.push(read);
     if (venue.unreadable) return new Response(null, { status: 503 });
     await venue.holdRead?.(read);
@@ -210,6 +216,17 @@ function installStorage(storage: Storage): void {
 function restoreStorage(): void {
   if (realStorage === undefined) Reflect.deleteProperty(window, "localStorage");
   else Object.defineProperty(window, "localStorage", realStorage);
+}
+
+/** A tick queued at a given time, as an earlier sheet queued it. */
+async function queueAt(at: string, rowKey: string, checked: boolean, eventId: string | null): Promise<void> {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  try {
+    vi.setSystemTime(new Date(at));
+    await enqueueProgress(CONFIG, rowKey, checked, eventId);
+  } finally {
+    vi.useRealTimers();
+  }
 }
 
 /** One visit to the sheet at its address: opened for the event a search names, or for none. */
@@ -271,6 +288,7 @@ afterEach(async () => {
   cleanup();
   vi.unstubAllGlobals();
   restoreStorage();
+  useAuthStore.setState({ user: null });
   for (const queued of await listPendingProgress()) await ackProgress(queued.configId, queued.rowKey, queued.eventId ?? null);
 });
 
@@ -496,23 +514,22 @@ describe("a tick queued by a sheet from before every request asked by the sheet'
     const venue = venueServer({ [EVENT_A]: "going ahead", [EVENT_B]: "cancelled" });
     venue.down = true;
     // The sheet was opened with no event and the server kept its ticks with the one event going ahead: that is what the earlier sheet queued the tick under.
-    await enqueueProgress(CONFIG, ROW_KEY, true, EVENT_A);
-    const seeded = (await listPendingProgress())[0];
-    if (seeded === undefined) throw new Error("The earlier tick was not queued");
+    await queueAt(EARLIER_TICK, ROW_KEY, true, EVENT_A);
 
     const device = visit();
     expect((await device.row(true)).getAttribute("aria-checked")).toBe("true");
     await screen.findByRole("status", { name: ONE_PENDING });
     expect(await listPendingProgress()).toEqual([
-      { configId: CONFIG, eventId: null, rowKey: ROW_KEY, desiredChecked: true, queuedAt: seeded.queuedAt },
+      { configId: CONFIG, eventId: null, rowKey: ROW_KEY, desiredChecked: true, queuedAt: EARLIER_TICK },
     ]);
+    await settle();
   });
 
   it("is taken as the sheet's own when the shared checks are read again with Reload checks", async () => {
     const venue = venueServer({ [EVENT_A]: "going ahead", [EVENT_B]: "cancelled" });
     venue.down = true;
     venue.unreadable = true;
-    await enqueueProgress(CONFIG, ROW_KEY, true, EVENT_A);
+    await queueAt(EARLIER_TICK, ROW_KEY, true, EVENT_A);
 
     // The first read of the shared checks fails: the sheet says so, and offers to read them again.
     const device = visit();
@@ -523,12 +540,13 @@ describe("a tick queued by a sheet from before every request asked by the sheet'
     expect((await device.row(true)).getAttribute("aria-checked")).toBe("true");
     await screen.findByRole("status", { name: ONE_PENDING });
     expect((await listPendingProgress()).map((queued) => [queued.eventId ?? null, queued.desiredChecked])).toEqual([[null, true]]);
+    await settle();
   });
 
   it("is replaced by a tap made on its row while the server is down, not left beside it", async () => {
     const venue = venueServer({ [EVENT_A]: "going ahead", [EVENT_B]: "cancelled" });
     venue.down = true;
-    await enqueueProgress(CONFIG, ROW_KEY, true, EVENT_A);
+    await queueAt(EARLIER_TICK, ROW_KEY, true, EVENT_A);
 
     const device = visit();
     fireEvent.click(await device.row(true));
@@ -536,11 +554,12 @@ describe("a tick queued by a sheet from before every request asked by the sheet'
       expect((await listPendingProgress()).map((queued) => [queued.eventId ?? null, queued.desiredChecked])).toEqual([[null, false]]);
     });
     expect((await device.row(false)).getAttribute("aria-checked")).toBe("false");
+    await settle();
   });
 
   it("is never sent over an untick made on its row while it is being sent", async () => {
     const venue = venueServer({ [EVENT_A]: "going ahead", [EVENT_B]: "cancelled" });
-    await enqueueProgress(CONFIG, ROW_KEY, true, EVENT_A);
+    await queueAt(EARLIER_TICK, ROW_KEY, true, EVENT_A);
     // The sheet's own read waits, so the earlier tick is already on its way when the sheet takes it as its own.
     const sheetMayRead = deferred<undefined>();
     venue.holdRead = (call) => (call.asked === null ? sheetMayRead.promise.then(() => undefined) : undefined);
@@ -569,7 +588,7 @@ describe("a tick queued by a sheet from before every request asked by the sheet'
     const venue = venueServer({ [EVENT_A]: "going ahead", [EVENT_B]: "going ahead" });
     venue.down = true;
     // Opened with no event on a layout serving two, the server answers with none: a tick under an event is another sheet's.
-    await enqueueProgress(CONFIG, ROW_KEY, true, EVENT_B);
+    await queueAt(EARLIER_TICK, ROW_KEY, true, EVENT_B);
 
     const device = visit();
     expect((await device.row(false)).getAttribute("aria-checked")).toBe("false");
@@ -578,29 +597,63 @@ describe("a tick queued by a sheet from before every request asked by the sheet'
     expect((await listPendingProgress()).map((queued) => queued.eventId)).toEqual([EVENT_B]);
   });
 
-  it("gives way to a newer tick of the sheet's own for the same row", async () => {
+  it("is left alone when it was queued after sheets asked by their own address, though the server answers for this address with the same scope", async () => {
     const venue = venueServer({ [EVENT_A]: "going ahead", [EVENT_B]: "cancelled" });
     venue.down = true;
+    // The sheet for the event, opened from the Day Board, queued this under its own address; the sheet with no event is answered with the same event.
     await enqueueProgress(CONFIG, ROW_KEY, true, EVENT_A);
-    await pause(5);
-    await enqueueProgress(CONFIG, ROW_KEY, false, null);
 
     const device = visit();
     expect((await device.row(false)).getAttribute("aria-checked")).toBe("false");
     await settle();
+    expect(screen.queryByRole("status", { name: ONE_PENDING })).toBeNull();
+    expect((await listPendingProgress()).map((queued) => queued.eventId)).toEqual([EVENT_A]);
+  });
+
+  it("is left alone for a reader who may not tick: the queue is the venue team's", async () => {
+    const venue = venueServer({ [EVENT_A]: "going ahead", [EVENT_B]: "cancelled" });
+    venue.down = true;
+    await queueAt(EARLIER_TICK, ROW_KEY, true, EVENT_A);
+    useAuthStore.setState({ user: { id: "00000000-0000-4000-8000-0000000000u1", email: "reader@example.test",
+      role: "client", platformRole: "none", venueId: null, name: "Reader" } });
+
+    const device = visit();
+    expect((await device.row(false)).getAttribute("aria-checked")).toBe("false");
+    await settle();
+    expect((await listPendingProgress()).map((queued) => queued.eventId)).toEqual([EVENT_A]);
+  });
+
+  it("gives way to a newer tick of the sheet's own for the same row", async () => {
+    const venue = venueServer({ [EVENT_A]: "going ahead", [EVENT_B]: "cancelled" });
+    venue.down = true;
+    // The send of the queue waits at its first read, so the sheet lists the queue first.
+    const sendMayRead = deferred<undefined>();
+    venue.holdRead = (call) => (call.fromQueue ? sendMayRead.promise.then(() => undefined) : undefined);
+    await queueAt(EARLIER_TICK, ROW_KEY, true, EVENT_A);
+    await queueAt(LATER_EARLIER_TICK, ROW_KEY, false, null);
+
+    const device = visit();
+    expect((await device.row(false)).getAttribute("aria-checked")).toBe("false");
     expect((await listPendingProgress()).map((queued) => [queued.eventId ?? null, queued.desiredChecked])).toEqual([[null, false]]);
+    expect(venue.writes()).toEqual([]);
+
+    await act(async () => { sendMayRead.resolve(undefined); await sendMayRead.promise; });
+    await settle();
   });
 
   it("stands over an older tick of the sheet's own for the same row", async () => {
     const venue = venueServer({ [EVENT_A]: "going ahead", [EVENT_B]: "cancelled" });
     venue.down = true;
-    await enqueueProgress(CONFIG, ROW_KEY, false, null);
-    await pause(5);
-    await enqueueProgress(CONFIG, ROW_KEY, true, EVENT_A);
+    const sendMayRead = deferred<undefined>();
+    venue.holdRead = (call) => (call.fromQueue ? sendMayRead.promise.then(() => undefined) : undefined);
+    await queueAt(EARLIER_TICK, ROW_KEY, false, null);
+    await queueAt(LATER_EARLIER_TICK, ROW_KEY, true, EVENT_A);
 
     const device = visit();
     expect((await device.row(true)).getAttribute("aria-checked")).toBe("true");
-    await settle();
     expect((await listPendingProgress()).map((queued) => [queued.eventId ?? null, queued.desiredChecked])).toEqual([[null, true]]);
+
+    await act(async () => { sendMayRead.resolve(undefined); await sendMayRead.promise; });
+    await settle();
   });
 });
