@@ -71,6 +71,37 @@ import { doorsBlockedBy } from "../lib/keep-doors-clear.js";
 import type { LayoutRect } from "../lib/auto-layout.js";
 import { useDoorClearSpaceStore } from "./door-clear-space-store.js";
 import { piecesLabel } from "../lib/pieces-label.js";
+import { keepInRoom, roomEdgeOf, saveKeeps, type RoomEdge, type RoomMove } from "../lib/room-edge.js";
+import { useEditorStore } from "./editor-store.js";
+
+/**
+ * The open room's edge (lib/room-edge): the floor the room store holds, and
+ * the outline the open space's saves are judged on.
+ */
+export function currentRoomEdge(): RoomEdge {
+  return roomEdgeOf(useRoomDimensionsStore.getState().dimensions, useEditorStore.getState().space?.floorPlanOutline ?? null);
+}
+
+/** No move, nothing held: a move that cannot be made now (the layout held still, nothing chosen). */
+const NO_MOVE: RoomMove = { dx: 0, dz: 0, held: false };
+
+/** Said when a change of seats would put a chair where a save would refuse it, and the seats are left as they are. */
+export const NOT_SEATED_OUTSIDE_ROOM = "Seats not changed: a chair would stand outside the room's walls.";
+
+/**
+ * Whether re-seating a table would put a piece where a save refuses it (lib/room-edge saveKeeps): a chair new to the
+ * layout, or one that moves, with its centre off the room's stored outline. The chairs are set round the table afresh,
+ * so one can come to stand past a wall that the table was set beside. A piece that stays where it stands is not
+ * judged, as a save does not judge it.
+ */
+function seatsLeaveRoom(edge: RoomEdge, before: readonly PlacedItem[], after: readonly PlacedItem[]): boolean {
+  const standing = new Map(before.map((piece) => [piece.id, piece]));
+  return after.some((piece) => {
+    const was = standing.get(piece.id);
+    if (was !== undefined && was.x === piece.x && was.z === piece.z) return false;
+    return !saveKeeps(edge, piece.x, piece.z);
+  });
+}
 
 // ---------------------------------------------------------------------------
 // Placement store — manages placed furniture and ghost state. Undo/redo for
@@ -238,6 +269,15 @@ export interface PlacementState {
   readonly moveGroup: (itemId: string, dx: number, dz: number) => void;
   /** Move a set of items by a uniform delta (no per-item snapping). Recomputes surface height. */
   readonly moveItemsByDelta: (ids: ReadonlySet<string>, dx: number, dz: number) => void;
+  /**
+   * A person's move of a set of items by a uniform delta, held to the room's
+   * edge (lib/room-edge keepInRoom): the delta nearest the one asked for at
+   * which every piece is still in the room, stopped at the edge and slid along
+   * it. The move made, or null when a piece already stands where a save
+   * would refuse it and this move does not bring every piece back, in which
+   * case nothing moves.
+   */
+  readonly moveItemsInRoom: (ids: ReadonlySet<string>, dx: number, dz: number) => RoomMove | null;
   /** Group selected items and any existing group members under a new shared groupId. */
   readonly groupItems: (ids: ReadonlySet<string>) => void;
   /** Ungroup selected item groups as whole sets (set groupId to null). */
@@ -1045,6 +1085,9 @@ export const usePlacementStore = create<PlacementState>()((set, get) => ({
     let changed = false;
     // The tables that keep their seats for a held note, said once at the end (review of #388, D2).
     const kept: ChangedPiece[] = [];
+    // Whether a table's seats were left as they are for the room's walls, said once at the end.
+    let heldByWalls = false;
+    const edge = currentRoomEdge();
     for (const change of changes) {
       const newItems = rearrangeTableGroup(change.tableId, change.seats, placed);
       // Recompute individual surface heights for rearranged chairs
@@ -1065,6 +1108,11 @@ export const usePlacementStore = create<PlacementState>()((set, get) => ({
         kept.push(heldNotePieceNamed(going, placed));
         continue;
       }
+      // A chair set where a save would refuse it is not set, as a turn of a table with its chairs is not made there.
+      if (seatsLeaveRoom(edge, placed, adjusted)) {
+        heldByWalls = true;
+        continue;
+      }
       if (refusedByStore(placed, adjusted)) continue;
       placed = numberEdited(adjusted, new Set([change.tableId]));
       changed = true;
@@ -1078,6 +1126,7 @@ export const usePlacementStore = create<PlacementState>()((set, get) => ({
     // Another table lost a seat, or several kept theirs: say which stayed, as a removal of several does.
     const stayed = stayedForNotesLine(kept);
     if (stayed !== null) postPlacementNotice(stayed, { namesNoPiece: namesNoPiece(kept) });
+    else if (heldByWalls) postPlacementNotice(NOT_SEATED_OUTSIDE_ROOM);
   },
 
   autoArrangeBanquet: (catalogueItemId: string, targetGuests: number, chairsPerTable: number, exits: readonly RoomExit[] | null = null) => {
@@ -1259,6 +1308,14 @@ export const usePlacementStore = create<PlacementState>()((set, get) => ({
         return { ...item, x: newX, z: newZ, y: surfaceY };
       }), ids),
     });
+  },
+
+  moveItemsInRoom: (ids: ReadonlySet<string>, dx: number, dz: number) => {
+    if (isLayoutTimelineMutationLocked() || ids.size === 0) return NO_MOVE;
+    const moving = get().placedItems.filter((item) => ids.has(item.id));
+    const move = keepInRoom(currentRoomEdge(), moving, dx, dz);
+    if (move !== null && (move.dx !== 0 || move.dz !== 0)) get().moveItemsByDelta(ids, move.dx, move.dz);
+    return move;
   },
 
   groupItems: (ids: ReadonlySet<string>) => {
