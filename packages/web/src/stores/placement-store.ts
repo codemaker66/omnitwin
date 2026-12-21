@@ -85,8 +85,15 @@ export function currentRoomEdge(): RoomEdge {
 /** No move, nothing held: a move that cannot be made now (the layout held still, nothing chosen). */
 const NO_MOVE: RoomMove = { dx: 0, dz: 0, held: false };
 
-/** Said when a change of seats would put a chair where a save would refuse it, and the seats are left as they are. */
-export const NOT_SEATED_OUTSIDE_ROOM = "Seats not changed: a chair would stand outside the room's walls.";
+/**
+ * Said when a change of seats would put a chair where a save would refuse it. The tables left as they were are named
+ * as the planner names a piece anywhere ("Table 4", "Tables 3 and 9", "a table"), and where other tables did change,
+ * which: "Seats changed at Table 7. Seats not changed at Table 4: a chair would stand outside the room's walls."
+ */
+export function seatsNotChangedLine(left: readonly ChangedPiece[], changed: readonly ChangedPiece[]): string {
+  const refusal = `Seats not changed at ${describePieces(left)}: a chair would stand outside the room's walls.`;
+  return changed.length === 0 ? refusal : `Seats changed at ${describePieces(changed)}. ${refusal}`;
+}
 
 /**
  * Whether re-seating a table would put a piece where a save refuses it (lib/room-edge saveKeeps): a chair new to the
@@ -1085,8 +1092,9 @@ export const usePlacementStore = create<PlacementState>()((set, get) => ({
     let changed = false;
     // The tables that keep their seats for a held note, said once at the end (review of #388, D2).
     const kept: ChangedPiece[] = [];
-    // Whether a table's seats were left as they are for the room's walls, said once at the end.
-    let heldByWalls = false;
+    // The tables whose seats were left as they are for the room's walls, and those that changed, said once at the end.
+    const heldByWalls: ChangedPiece[] = [];
+    const reseated: ChangedPiece[] = [];
     const edge = currentRoomEdge();
     for (const change of changes) {
       const newItems = rearrangeTableGroup(change.tableId, change.seats, placed);
@@ -1110,11 +1118,14 @@ export const usePlacementStore = create<PlacementState>()((set, get) => ({
       }
       // A chair set where a save would refuse it is not set, as a turn of a table with its chairs is not made there.
       if (seatsLeaveRoom(edge, placed, adjusted)) {
-        heldByWalls = true;
+        const table = placed.find((piece) => piece.id === change.tableId);
+        heldByWalls.push(table === undefined ? { label: null, noun: "table" } : heldNotePieceNamed(table, placed));
         continue;
       }
       if (refusedByStore(placed, adjusted)) continue;
       placed = numberEdited(adjusted, new Set([change.tableId]));
+      const seated = placed.find((piece) => piece.id === change.tableId);
+      reseated.push(seated === undefined ? { label: null, noun: "table" } : heldNotePieceNamed(seated, placed));
       changed = true;
     }
     if (changed) set({ placedItems: placed });
@@ -1126,7 +1137,7 @@ export const usePlacementStore = create<PlacementState>()((set, get) => ({
     // Another table lost a seat, or several kept theirs: say which stayed, as a removal of several does.
     const stayed = stayedForNotesLine(kept);
     if (stayed !== null) postPlacementNotice(stayed, { namesNoPiece: namesNoPiece(kept) });
-    else if (heldByWalls) postPlacementNotice(NOT_SEATED_OUTSIDE_ROOM);
+    else if (heldByWalls.length > 0) postPlacementNotice(seatsNotChangedLine(heldByWalls, reseated), { namesNoPiece: namesNoPiece([...heldByWalls, ...reseated]) });
   },
 
   autoArrangeBanquet: (catalogueItemId: string, targetGuests: number, chairsPerTable: number, exits: readonly RoomExit[] | null = null) => {
