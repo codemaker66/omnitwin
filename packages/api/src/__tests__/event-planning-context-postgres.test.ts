@@ -294,6 +294,22 @@ describe.skipIf(target === undefined)("one event's planning context on disposabl
     expect(unauthenticated.statusCode).toBe(401);
   });
 
+  it("leaves out a phase tied to another venue's room or a room taken out of use, and names neither room", async () => {
+    const f = await fixture();
+    await db.update(schema.eventPhases).set({ spaceId: f.roomIds[2] }).where(eq(schema.eventPhases.id, f.phaseIds.dinner));
+    await db.update(schema.spaces).set({ deletedAt: new Date() }).where(eq(schema.spaces.id, f.roomIds[1]));
+    // Staff: the venue's stock assessment itself refuses a phase recorded in
+    // another venue's room, so this case reads without assessments.
+    const response = await read(f, "staff");
+    expect(response.statusCode, response.body).toBe(200);
+    const answer = EventPlanningContextSchema.parse(response.json());
+    expect(answer.data.phases.map((phase) => phase.id)).toEqual([f.phaseIds.setup, f.phaseIds.clearDown, f.phaseIds.untimed]);
+    // The hold in the room taken out of use is no longer a booked room.
+    expect(answer.data.slots.map((slot) => slot.bookingId)).toEqual([f.bookingIds.ink]);
+    expect(response.body).not.toContain(f.roomIds[2]);
+    expect(response.body).not.toContain(f.roomIds[1]);
+  });
+
   it("reads an event with no timed occupation honestly: no rooms, no phases, no windows, no stated headcount", async () => {
     const f = await fixture();
     const answer = await context(f, "admin", f.eventIds[1]);
