@@ -15,10 +15,11 @@ import { ActivityStatus } from "../shared/Activity.js";
 // problem; a claim asked again by itself goes on, and a different problem it
 // meets (the plan now on another account) is said.
 //
-// Focus stays with it: Try again gives way to the working line, so the notice
-// itself holds focus meanwhile, and hands it to Try again if the claim fails
-// again. When it goes, the plan added or the notice put away, focus goes back
-// to where the person was before they came into it.
+// Focus stays with it: Try again gives way to the working line, whether it was
+// pressed or the claim was asked again by itself, so the notice itself holds
+// focus meanwhile, and hands it to Try again if the claim fails again. When it
+// goes, the plan added or the notice put away, focus goes back to where the
+// person was before they came into it.
 //
 // The planner page mounts it beside the arrival's curtain, not behind it: the
 // planner is inert while the curtain covers, and an alert put there is not
@@ -78,6 +79,17 @@ function ClaimNoticeBox({ problem, working, onPutAway }: {
   // Where focus was before it came into the notice, to give it back there.
   const cameFrom = useRef<HTMLElement | null>(null);
 
+  // The buttons give way to the working line whenever a claim starts or waits,
+  // whether Try again was pressed or the page asked again by itself (the
+  // connection came back, the page was shown again). Focus on one of them goes
+  // to the notice first, before they leave the page, or it falls to the
+  // document. The store says so as it is set, before anything is redrawn.
+  useLayoutEffect(() => usePlannerClaimTrouble.subscribe((state, before) => {
+    const node = box.current;
+    const starting = (state.trying || state.waiting) && !(before.trying || before.waiting);
+    if (starting && node !== null && node.contains(document.activeElement)) node.focus();
+  }), []);
+
   // A claim that failed again while the notice held focus: on to its first
   // control, Try again where there is one, else Dismiss.
   useEffect(() => {
@@ -113,13 +125,7 @@ function ClaimNoticeBox({ problem, working, onPutAway }: {
         <>
           <p role="alert" style={{ margin: 0, flex: 1 }}>{problem.message}</p>
           {problem.retryable && (
-            <button type="button" style={actionStyle} onClick={() => {
-              // Try again gives way to the working line: the notice keeps the
-              // focus its button had, rather than letting it fall to the page.
-              const node = box.current;
-              if (node !== null && node.contains(document.activeElement)) node.focus();
-              retryPlannerClaim(false);
-            }}>Try again</button>
+            <button type="button" style={actionStyle} onClick={() => { retryPlannerClaim(false); }}>Try again</button>
           )}
           <button type="button" aria-label="Dismiss" style={dismissStyle} onClick={onPutAway}>✕</button>
         </>
