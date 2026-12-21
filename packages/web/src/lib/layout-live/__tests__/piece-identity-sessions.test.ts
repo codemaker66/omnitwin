@@ -88,7 +88,8 @@ import {
 // its own). And, on one page, a removal sent, the table put back with a step and worked
 // on, the page reloaded over it, the version kept, and a step pressed while a save is
 // out that changes the kept table. The counts say how many sessions meet each and how many of those end losing
-// the table or work (told, never judged). The first sessions with a removal given
+// the table or work (told, never judged), and how many of the others got as far as half of an order's steps, or all
+// but its last, so that none can be told from a near miss. The first sessions with a removal given
 // up to a change since are told whole, and the tag says what the change was.
 //
 // The wide family (LAB_WIDE_SESSIONS, none unless asked for) plays the same two
