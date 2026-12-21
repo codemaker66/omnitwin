@@ -1066,6 +1066,31 @@ describe.skipIf(target === undefined)("API hot paths through real routes and Pos
       expect(summary.changed).toBe(summary.reminders.filter((row) => row.outcome === "changed").length);
     });
 
+    // A send the provider may yet take is tried again after a pause. Before
+    // each retry the mailer asks whether the reminder is still to go: an owner
+    // removed during the pause is not told.
+    it("hands the mailer a check, for each retry, that answers no once the owner is removed", async () => {
+      const a = await venue("reminder owner removed during a retry");
+      const now = Date.now();
+      const owner = await a.actor("staff");
+      const [row] = await insertBoundBookings(db, [{
+        venueId: a.venueId, spaceId: a.rooms[0] ?? "", kind: "hold", title: "Owner removed during a retry", rank: 1, ownerUserId: owner.id,
+        decisionAt: new Date(now + 3 * DAY), startsAt: new Date(now + 10 * DAY), endsAt: new Date(now + 10 * DAY + 4 * HOUR),
+      }]);
+      const answers: (boolean | undefined)[] = [];
+      await runHoldReminderPass({
+        db, dryRun: false, now: new Date(now + 60_000),
+        send: async (_payload, options) => {
+          if (row === undefined || !options.idempotencyKey.startsWith(`hold-reminder:${row.id}:`)) return true;
+          answers.push(await options.stillWanted?.());
+          await db.update(schema.users).set({ role: "client" }).where(eq(schema.users.id, owner.id));
+          answers.push(await options.stillWanted?.());
+          return false;
+        },
+      });
+      expect(answers).toEqual([true, false]);
+    });
+
     it("lets one replay retry a failed reminder send, dedupes the others, and never reclaims a sent one", async () => {
       // No provider in this gate: a reclaimed send ends as dev_mode, which is
       // how the test sees that the provider step was reached again.

@@ -315,7 +315,15 @@ export async function runHoldReminderPassOnHolds(
         // The week the hold sits in, so the link opens where the booking is.
         diaryUrl: `${frontendUrl}/diary?view=week&date=${londonDay(reminder.hold.startsAt)}`,
       });
-      const ok = await send({ to: owner.email, subject, html }, { db, idempotencyKey, logger });
+      // A send the provider may yet take is tried again after a pause: before
+      // each try, the hold and its owner are read again, and one no longer
+      // theirs to be told about is not sent.
+      const told = owner.email;
+      const stillWanted = holdNow === undefined ? undefined : async (): Promise<boolean> => {
+        const standing = await holdNow(reminder.hold);
+        return standing !== "changed" && standing !== null && standing.email === told;
+      };
+      const ok = await send({ to: told, subject, html }, { db, idempotencyKey, logger, ...(stillWanted === undefined ? {} : { stillWanted }) });
       outcome = ok ? "sent" : "failed";
     } catch (err) {
       logger?.error(
