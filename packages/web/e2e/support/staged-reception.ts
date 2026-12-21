@@ -9,30 +9,9 @@ if (bundle === undefined) throw new Error("Reception Room capture descriptor is 
 const tiles = stagedFixtureTiles(bundle);
 const assetPrefix = capturePathPrefix(bundle.roomSlug);
 
-/** A link's limits as the browser's network emulation takes them. */
-export interface LinkLimits {
-  /** Added to every request that crosses the network, ms. */
-  readonly latencyMs: number;
-  readonly bytesPerSecond: number;
-}
-
-/** What `limitFromFirstChunk` has done so far. */
-export interface ChunkLimit {
-  /** When (Date.now) the limit began, or null while no chunk has been asked for. */
-  readonly beganAt: () => number | null;
-}
-
 interface StagedReception {
   readonly files: readonly string[];
   readonly requestedFiles: ReadonlySet<string>;
-  /**
-   * Holds the page to `link` from the moment the first chunk is asked for, and not before. The browser's emulation
-   * is the whole page's, the planner's own requests included: switched on at the navigation it also holds the
-   * development server's some nine hundred modules to its latency, which is no part of the capture's transfer the limit
-   * is there for. Chunks are served over HTTP so that it applies to them (see below); the request that begins it
-   * waits, and goes out under the limit.
-   */
-  readonly limitFromFirstChunk: (link: LinkLimits) => ChunkLimit;
 }
 
 export const test = base.extend<{ stagedReception: StagedReception; workerEventLoop: WorkerLoopWatch }>({
@@ -67,18 +46,6 @@ export const test = base.extend<{ stagedReception: StagedReception; workerEventL
     const directory = captureCacheDirectory();
     const bytes = new Map(await Promise.all(tiles.map(async (tile) => [tile.file, await readStagedTile(directory, tile)] as const)));
     const requestedFiles = new Set<string>();
-    const limit: { link: LinkLimits | null; beginning: Promise<void> | null; beganAt: number | null } = { link: null, beginning: null, beganAt: null };
-    const beginLimit = async (link: LinkLimits): Promise<void> => {
-      const session = await page.context().newCDPSession(page);
-      await session.send("Network.enable");
-      await session.send("Network.emulateNetworkConditions", {
-        offline: false,
-        latency: link.latencyMs,
-        downloadThroughput: link.bytesPerSecond,
-        uploadThroughput: link.bytesPerSecond / 5,
-      });
-      limit.beganAt = Date.now();
-    };
     // Serve over actual HTTP so CDP network throttling still applies. A route
     // fulfilled with an in-memory body would bypass the streaming workload.
     const server = createServer((request, response) => {
@@ -103,16 +70,6 @@ export const test = base.extend<{ stagedReception: StagedReception; workerEventL
       if (source.origin !== appUrl.origin) throw new Error("Capture fixture request escaped the owned app origin");
       const file = source.pathname.slice(assetPrefix.length);
       if (!bytes.has(file)) throw new Error(`Unexpected capture tile: ${file}`);
-      if (limit.link !== null) {
-        // Every chunk asked for at once waits for the same beginning, and none goes out before it.
-        limit.beginning ??= beginLimit(limit.link);
-        try {
-          await limit.beginning;
-        } catch (error) {
-          await route.abort("failed");
-          throw error;
-        }
-      }
       const address = server.address();
       if (address === null || typeof address === "string") throw new Error("Capture fixture server did not bind");
       await route.continue({ url: `http://127.0.0.1:${String(address.port)}/${file}` });
@@ -123,14 +80,7 @@ export const test = base.extend<{ stagedReception: StagedReception; workerEventL
         server.listen(0, "127.0.0.1", () => { server.off("error", reject); resolve(); });
       });
       await page.route(routePattern, handler);
-      await use({
-        files: tiles.map((tile) => tile.file),
-        requestedFiles,
-        limitFromFirstChunk: (link) => {
-          limit.link = link;
-          return { beganAt: () => limit.beganAt };
-        },
-      });
+      await use({ files: tiles.map((tile) => tile.file), requestedFiles });
     } finally {
       try {
         if (!page.isClosed()) await page.unroute(routePattern, handler);

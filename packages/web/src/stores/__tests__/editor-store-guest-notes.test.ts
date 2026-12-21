@@ -1197,6 +1197,20 @@ describe("Undo and Redo of a step that would take a piece which has come to hold
     store().undo();
     expect(notice()).toMatch(/^Nothing was undone: 2 \S.* have notes that cannot be shown here\.$/u);
   });
+
+  it("changes nothing under a carry in the hand, which stays open", async () => {
+    const server: PlanOnServer = { revision: 4, notes: new Map() };
+    const [placedPiece] = await placeThenTheyNoteThem(server, ["Table 3"]);
+    if (placedPiece === undefined) throw new Error("nothing placed");
+    store().undo();
+    const token = store().beginHistoryGesture();
+    if (token === null) throw new Error("Expected gesture");
+
+    store().undo();
+    expect(pieceIds()).toContain(placedPiece);
+    expect(notice()).toBe("Nothing was undone: Table 3 has a note that cannot be shown here.");
+    expect(store().isHistoryGestureCurrent(token)).toBe(true);
+  });
 });
 
 describe("Undo of a removal the server has not had", () => {
@@ -1263,6 +1277,25 @@ describe("Undo of a removal the server has not had", () => {
     expect(notice()).toBe("Nothing was redone: Table 5 has a note that cannot be shown here.");
     expect(store().history.past).toBe(past);
     expect(store().history.future).toBe(future);
+  });
+
+  it("leaves a carry in the hand open when Redo of that removal is refused", async () => {
+    const server: PlanOnServer = { revision: 4, notes: new Map() };
+    serveNotesAsTheApiDoes(server);
+    await open(plan([placed(A), placed(B, { displayLabel: "Table 5" })], false));
+    store().removeObject(B);
+    store().undo();
+    server.notes.set(B, THEIR_NOTE);
+    theyNowHave(server, [placed(A), placed(B, { noteHeld: true, displayLabel: "Table 5" })]);
+    expect(await store().saveToServer(false)).toBe(true);
+    expect(heldNoteIds(store()).has(B)).toBe(true);
+    const token = store().beginHistoryGesture();
+    if (token === null) throw new Error("Expected gesture");
+
+    store().redo();
+    expect(pieceIds()).toEqual([A, B]);
+    expect(notice()).toBe("Nothing was redone: Table 5 has a note that cannot be shown here.");
+    expect(store().isHistoryGestureCurrent(token)).toBe(true);
   });
 });
 
