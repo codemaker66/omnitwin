@@ -7,7 +7,7 @@ import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { Pool } from "pg";
 import type { JourneyPerson, JourneysManifest } from "./journeys-seed.js";
 import {
-  journeysDatabaseUrl, requireMailStandIn, requireStackDatabase, stackEnvironment,
+  journeysDatabaseUrl, requireMailStandIn, requireStackDatabase, stackEnvironment, stackMode,
   JOURNEYS_API_ORIGIN, JOURNEYS_API_PORT, JOURNEYS_CONTROL_ORIGIN, JOURNEYS_CONTROL_PORT, JOURNEYS_DATABASE,
   JOURNEYS_DATABASE_VARIABLE, JOURNEYS_HOST, JOURNEYS_WEB_ORIGIN,
 } from "./journeys-stack-target.js";
@@ -21,8 +21,8 @@ import {
 //     pnpm --filter @omnitwin/api journeys:stack --check    (checks itself, then stops)
 //
 // In order:
-//   1. the guard: the one disposable database target, or nothing runs
-//      (journeys-stack-target.ts);
+//   1. the guard: no argument but --check, and the one disposable database
+//      target, or nothing runs (journeys-stack-target.ts);
 //   2. the environment: this process keeps only what the guard's rules write,
 //      before any of the API's code is loaded, so no key or address from the
 //      machine reaches it;
@@ -299,9 +299,9 @@ async function checkStack(manifest: JourneysManifest, control: Control): Promise
 // --- Start -----------------------------------------------------------------
 
 export async function runJourneysStack(argv: readonly string[]): Promise<number> {
-  // A missing or unsafe target fails before any connection, any change and any of the API's code.
+  // A stray argument, or a missing or unsafe target, fails before any connection, any change and any of the API's code.
+  const checking = stackMode(argv) === "check";
   const target = journeysDatabaseUrl(process.env[JOURNEYS_DATABASE_VARIABLE]);
-  const checking = argv.includes("--check");
   adoptEnvironment(stackEnvironment(target, process.env, join(fileURLToPath(import.meta.url), "no-env-file")));
   requireStackDatabase(process.env);
   requireMailStandIn(process.env);

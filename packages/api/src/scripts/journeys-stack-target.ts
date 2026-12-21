@@ -71,6 +71,19 @@ export function journeysDatabaseUrl(raw: string | undefined): string {
   return raw;
 }
 
+/**
+ * What the stack was asked to do: serve the journeys (no argument) or check
+ * itself (`--check`). Every other argument is refused before anything runs:
+ * the API's env loader reads `dotenv_config_path=` and its kin from the
+ * command line, so a stray word there could load a file of the machine's own
+ * keys into the API.
+ */
+export function stackMode(argv: readonly string[]): "serve" | "check" {
+  if (argv.length === 0) return "serve";
+  if (argv.length === 1 && argv[0] === "--check") return "check";
+  throw new Error("The journeys' stack takes no argument but --check, so nothing on its command line can point its API at an env file; it was started with others and nothing was changed");
+}
+
 /** The names the stack keeps from the machine it runs on: where programs and temporary files are, and nothing else. */
 const KEPT_FROM_THE_MACHINE = new Set([
   "PATH", "PATHEXT", "SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "COMSPEC", "TEMP", "TMP", "TMPDIR",

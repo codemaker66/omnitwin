@@ -1,7 +1,7 @@
 import { Client } from "pg";
 import { describe, expect, it } from "vitest";
 import {
-  journeysDatabaseUrl, requireMailStandIn, requireStackDatabase, stackEnvironment,
+  journeysDatabaseUrl, requireMailStandIn, requireStackDatabase, stackEnvironment, stackMode,
   JOURNEYS_CONTROL_ORIGIN, JOURNEYS_DATABASE_TARGET, JOURNEYS_DATABASE_VARIABLE, JOURNEYS_WEB_ORIGIN, MAIL_STAND_IN_KEY,
 } from "../scripts/journeys-stack-target.js";
 
@@ -97,6 +97,27 @@ describe("the journeys' stack: its database target", () => {
     expect(said).not.toContain("a-real-password");
     expect(said).not.toContain("db.example.test");
   });
+});
+
+describe("the journeys' stack: what it may be asked", () => {
+  it("serves with no argument, and checks itself with --check", () => {
+    expect(stackMode([])).toBe("serve");
+    expect(stackMode(["--check"])).toBe("check");
+  });
+
+  const stray: readonly (readonly [string, readonly string[]])[] = [
+    ["an env file for the API to load", ["dotenv_config_path=/home/someone/.env"]],
+    ["an env file beside --check", ["--check", "dotenv_config_path=/home/someone/.env"]],
+    ["an env file that would override the stack's own settings", ["dotenv_config_override=true"]],
+    ["a key to decrypt an env file", ["dotenv_config_DOTENV_KEY=dotenv://:key@x"]],
+    ["--check twice", ["--check", "--check"]],
+    ["any other word", ["--serve"]],
+  ];
+  for (const [what, argv] of stray) {
+    it(`refuses ${what}, before anything runs`, () => {
+      expect(() => stackMode(argv)).toThrow("takes no argument but --check");
+    });
+  }
 });
 
 describe("the journeys' stack: what its API may see", () => {
