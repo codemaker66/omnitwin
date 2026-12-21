@@ -1,0 +1,118 @@
+# T-965 probe, a measurement on a throwaway branch, never to be merged; it gates nothing.
+# In the shape the change would give CI: one job builds the web app as the Build job does and
+# passes its dist on as an artifact; fresh machines serve that dist with vite preview and load
+# the planner as the page-load case does, printing the page's own time to its first shown canvas.
+# Odd samples load cold, as a job's first use of the browser's graphics; even samples draw once
+# in the browser's graphics first.
+name: T-965 probe
+
+on:
+  push:
+    branches: ['claude/t965-built-site-probe']
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4.4.0
+        with:
+          version: 9.15.4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build all packages
+        env:
+          VITE_CLERK_PUBLISHABLE_KEY: pk_live_localbuildcheck
+        run: pnpm build
+
+      - name: Size of the web app's dist
+        run: du -sh packages/web/dist && find packages/web/dist -type f | wc -l
+
+      - name: Upload the web app's dist
+        uses: actions/upload-artifact@v4
+        with:
+          name: t965-web-dist-${{ github.run_id }}-${{ github.run_attempt }}
+          path: packages/web/dist/
+          if-no-files-found: error
+          retention-days: 1
+
+  load:
+    name: Built site (sample ${{ matrix.sample }})
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        sample: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4.4.0
+        with:
+          version: 9.15.4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build @omnitwin/types (read by the web app's Vite config)
+        run: pnpm --filter @omnitwin/types build
+
+      - name: Download the Build job's dist
+        uses: actions/download-artifact@v4
+        with:
+          name: t965-web-dist-${{ github.run_id }}-${{ github.run_attempt }}
+          path: packages/web/dist
+
+      - name: Install Playwright browsers
+        run: pnpm --filter @omnitwin/web exec playwright install --with-deps chromium
+
+      - name: The runner
+        run: |
+          lscpu | grep -E 'Model name|^CPU\(s\)' || true
+          echo "CLOUD vendor=$(cat /sys/class/dmi/id/sys_vendor) image=${ImageOS:-?} ${ImageVersion:-?}"
+
+      - name: First load, then sixteen more, on the built site
+        working-directory: packages/web
+        env:
+          CI: "true"
+          E2E_WEB_SERVER: preview
+          # vite preview reads the same production config as the build, which asks for this build-check fixture.
+          VITE_CLERK_PUBLISHABLE_KEY: pk_live_localbuildcheck
+        run: |
+          run() { xvfb-run --auto-servernum pnpm exec playwright test e2e/t965-probe.spec.ts -g "$1" --repeat-each=$2 --workers=1 --retries=0 --reporter=list > "$3" 2>&1 || true; sed -i 's/\x1b\[[0-9;]*[A-Za-z]//g' "$3"; }
+          if [ $(( ${{ matrix.sample }} % 2 )) -eq 1 ]; then ARM=cold; run "built-site load" 1 first.txt; run "warm the graphics" 1 warm.txt;
+          else ARM=warmed; run "warm the graphics" 1 warm.txt; run "built-site load" 1 first.txt; fi
+          run "built-site load" 16 again.txt
+          xvfb-run --auto-servernum pnpm exec playwright test e2e/performance.spec.ts -g "page loads within" --repeat-each=4 --workers=1 --retries=0 --reporter=list > case.txt 2>&1 || true
+          sed -i 's/\x1b\[[0-9;]*[A-Za-z]//g' case.txt
+          echo "ARM $ARM"
+          grep -a '^T965WARM' warm.txt | sed 's/^/WARM /' || true
+          grep -a '^T965 ' first.txt | sed 's/^/FIRST /' || echo "FIRST none: $(grep -a -E 'Error|failed' first.txt | head -3 | tr '\n' ' ')"
+          grep -a '^T965 ' again.txt | sed 's/^/AGAIN /' || true
+          echo "CASE $(grep -a -E '^ +[0-9]+ (passed|failed|flaky)' case.txt | tr -s ' ' | tr '\n' ';')"
+          grep -a -E '^\s+Error:|Expected:|Received:' first.txt again.txt case.txt | head -12 || true
