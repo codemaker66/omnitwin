@@ -566,9 +566,11 @@ describe("ticks still waiting to be sent stand on the sheet", () => {
     expect((await listPendingProgress()).map((op) => op.rowKey).sort()).toEqual([ROW_KEY, OTHER_ROW_KEY].sort());
   });
 
-  it("ignores an answer about another event's ticks: the sheet's own stay where its first read put them", async () => {
+  it("follows an answer about another event's ticks, and says so: a booking linked to the layout mid-setup", async () => {
     // The layout had no event when the sheet was opened. A booking is linked
-    // to it mid-setup, and the server now answers with that event's ticks.
+    // to it mid-setup, and the server now answers with that event's ticks:
+    // the sheet shows them, and says its checks count there now, rather than
+    // go on showing its own while a colleague's never arrive.
     let linked = false;
     const server = serve({
       onRead: () => (linked ? checksAnswer([ROW_KEY], { eventId: "00000000-0000-4000-8000-0000000000e1", linkedEvents: 1 }) : "take"),
@@ -580,8 +582,9 @@ describe("ticks still waiting to be sent stand on the sheet", () => {
     const readsBefore = server.reads();
     await showAgain();
     await waitFor(() => { expect(server.reads()).toBeGreaterThan(readsBefore); });
-    await settle();
-    expect((await row(false)).getAttribute("aria-checked")).toBe("false");
+    expect((await row(true)).getAttribute("aria-checked")).toBe("true");
+    expect((await screen.findByText(/changed after this sheet was opened/u)).textContent)
+      .toContain("Its checks now count on the event that is going ahead");
   });
 });
 

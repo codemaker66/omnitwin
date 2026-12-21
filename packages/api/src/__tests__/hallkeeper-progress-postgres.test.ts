@@ -6,6 +6,7 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { USER_ROLES } from "@omnitwin/types";
 import * as schema from "../db/schema.js";
 import { hallkeeperSheetRoutes } from "../routes/hallkeeper-sheet.js";
 
@@ -299,6 +300,179 @@ describe.skipIf(target === undefined)("a setup sheet's ticks belong to the event
     const response = await patchAs(f, headers, only, true);
     expect(response.statusCode, response.body).toBe(200);
     expect(await storedEvents(f)).toEqual([only]);
+  });
+
+  // The API's rule for reading a sheet: the venue's floor reads every sheet
+  // of its venue; anyone else reads a sheet only of a layout they own,
+  // whatever their role, and only the floor ticks.
+  it.each([...USER_ROLES])("a %s reads a sheet of the venue only from its floor or as the layout's owner", async (role) => {
+    const f = await layout(1);
+    const [only] = f.eventIds as [string];
+    const [{ venueId }] = await db.select({ venueId: schema.configurations.venueId }).from(schema.configurations)
+      .where(eq(schema.configurations.id, f.configId)) as [{ venueId: string }];
+    const id = randomUUID();
+    await db.insert(schema.users).values({ id, venueId, name: "Venue member", email: `member-${id}`, role });
+    const member = { authorization: `Bearer ${JSON.stringify({ id, name: "Venue member", email: `member-${id}`, role, venueId })}` };
+    const floor = ["admin", "manager", "staff", "hallkeeper"].includes(role);
+    for (const path of ["v2", "summary", "progress"]) {
+      const read = await server.inject({ method: "GET", url: `/hallkeeper/${f.configId}/${path}${query(only)}`, headers: member });
+      expect(read.statusCode, `${path}: ${read.body}`).toBe(floor ? 200 : 403);
+    }
+
+    const owner = await ownedBy(f, role, null);
+    for (const path of ["v2", "summary", "progress"]) {
+      const read = await server.inject({ method: "GET", url: `/hallkeeper/${f.configId}/${path}${query(only)}`, headers: owner });
+      expect(read.statusCode, `${path}: ${read.body}`).toBe(200);
+    }
+    // Owning it gives no tick.
+    expect((await patchAs(f, owner, only, true)).statusCode).toBe(403);
+  });
+
+  // A planner tab left open on an event since cancelled, which the layout
+  // still links, opens the sheet for it. The sheet reads it as an event the
+  // layout does not serve: the live event's hours, never the cancelled
+  // event's as though it were going ahead. Its ticks are the case below.
+  it("reads a cancelled event the layout still links as one it does not serve, in its times", async () => {
+    const f = await layout(2);
+    const [live, cancelled] = f.eventIds as [string, string];
+    const [config] = await db.select({ venueId: schema.configurations.venueId, spaceId: schema.configurations.spaceId })
+      .from(schema.configurations).where(eq(schema.configurations.id, f.configId));
+    if (config === undefined) throw new Error("fixture");
+    const booking = (eventId: string, startsAt: string, status: "active" | "released") => ({
+      venueId: config.venueId, spaceId: config.spaceId, eventId, kind: "ink" as const, status, title: "DEMO ONLY booking",
+      startsAt: new Date(startsAt), endsAt: new Date(new Date(startsAt).getTime() + 4 * 60 * 60_000),
+    });
+    await db.insert(schema.bookings).values([
+      booking(live, "2026-09-19T09:00:00.000Z", "active"),
+      booking(cancelled, "2026-09-19T16:00:00.000Z", "released"),
+    ]);
+    await db.update(schema.events).set({ status: "cancelled" }).where(eq(schema.events.id, cancelled));
+
+    const sheet = await server.inject({ method: "GET", url: `/hallkeeper/${f.configId}/v2${query(cancelled)}`, headers: f.headers });
+    expect(sheet.statusCode, sheet.body).toBe(200);
+    expect(sheet.json<{ data: { timing: { eventStart: string } | null } }>().data.timing?.eventStart).toBe("2026-09-19T09:00:00.000Z");
+    // Its own sheet, opened for the live event, is as before.
+    expect((await progress(f, live)).eventId).toBe(live);
+  });
+
+  // A layout reused for a morning event, since cancelled, whose arrival was
+  // at 09:00, and an evening event booked from 16:00 with no arrival of its
+  // own. The morning's arrival is no setup time for the evening: the sheet
+  // opened for the cancelled event, or with no event named, never prints
+  // "Setup from 09:00".
+  it("never takes a cancelled event's phase for the sheet's setup time, opened for it or with no event named", async () => {
+    const f = await layout(2);
+    const [evening, morning] = f.eventIds as [string, string];
+    const [config] = await db.select({ venueId: schema.configurations.venueId, spaceId: schema.configurations.spaceId })
+      .from(schema.configurations).where(eq(schema.configurations.id, f.configId));
+    if (config === undefined) throw new Error("fixture");
+    await db.insert(schema.bookings).values({
+      venueId: config.venueId, spaceId: config.spaceId, eventId: evening, kind: "ink", status: "active", title: "DEMO ONLY booking",
+      startsAt: new Date("2026-09-19T16:00:00.000Z"), endsAt: new Date("2026-09-19T20:00:00.000Z"),
+    });
+    await db.insert(schema.eventPhases).values({ eventId: morning, spaceId: config.spaceId, templateKey: "arrival", name: "Arrival",
+      sortOrder: 0, startsAt: new Date("2026-09-19T09:00:00.000Z"), durationMinutes: 60 });
+    await db.update(schema.events).set({ status: "cancelled" }).where(eq(schema.events.id, morning));
+
+    for (const [opened, eventId] of [["for the cancelled event", morning], ["with no event named", null]] as const) {
+      const sheet = await server.inject({ method: "GET", url: `/hallkeeper/${f.configId}/v2${query(eventId)}`, headers: f.headers });
+      expect(sheet.statusCode, sheet.body).toBe(200);
+      const timing = sheet.json<{ data: { timing: { eventStart: string; setupBy: string | null } | null } }>().data.timing;
+      expect(timing?.eventStart, opened).toBe("2026-09-19T16:00:00.000Z");
+      expect(timing?.setupBy, opened).toBeNull();
+    }
+  });
+
+  // Only events going ahead count for the ticks. The sheet opened for a
+  // cancelled event beside a live one keeps its ticks with the live event, and
+  // the layout reads as serving one event, so the sheet never says it serves
+  // more than one and was opened from none.
+  it("counts only events going ahead: a cancelled event's sheet keeps its ticks with the live event beside it", async () => {
+    const f = await layout(2);
+    const [live, cancelled] = f.eventIds as [string, string];
+    await db.update(schema.events).set({ status: "cancelled" }).where(eq(schema.events.id, cancelled));
+
+    expect(await progress(f, cancelled)).toMatchObject({ eventId: live, linkedEvents: 1 });
+    expect(await progress(f, null)).toMatchObject({ eventId: live, linkedEvents: 1 });
+    await tick(f, cancelled, true);
+    expect(await storedEvents(f)).toEqual([live]);
+    expect(await summary(f, live)).toMatchObject({ checked: 1 });
+
+    // A layout whose only event is lost serves none going ahead: its ticks are
+    // its own, eventless, as its times are none, and no board counts them.
+    const alone = await layout(1);
+    const [only] = alone.eventIds as [string];
+    await db.update(schema.events).set({ status: "lost" }).where(eq(schema.events.id, only));
+    expect(await progress(alone, only)).toMatchObject({ eventId: null, linkedEvents: 0 });
+  });
+
+  // The sheet opened for a cancelled event beside two live ones: the server
+  // answers for no event, with two linked. The page knows which event it was
+  // opened for, so it says that event is not going ahead, not that none was
+  // named (the page's cases).
+  it("answers no event, with two linked, to a sheet opened for a cancelled event beside two live ones", async () => {
+    const f = await layout(3);
+    const [cancelled] = f.eventIds as [string, string, string];
+    await db.update(schema.events).set({ status: "cancelled" }).where(eq(schema.events.id, cancelled));
+
+    expect(await progress(f, cancelled)).toEqual({ configId: f.configId, eventId: null, linkedEvents: 2, checked: {} });
+  });
+
+  // A sheet opened with no event names none to the server, which chooses the
+  // layout's scope again on every read and every write. Cancelling one of two
+  // events going ahead moves it under a sheet that is open: the same request
+  // is now answered for the event left, with the colleague's tick under it; a
+  // write lands there, and says so; and what the sheet ticked before stays
+  // with no event, in no read. The sheet says all this in words (the page's
+  // cases); here the server's decision is held to what those words say.
+  it("moves a no-event sheet to the event left when one of two is cancelled: its colleague's tick shows, its write lands there, its earlier tick stays with no event", async () => {
+    const f = await layout(2);
+    const [left, cancelled] = f.eventIds as [string, string];
+    await tick(f, null, true);
+    expect(await progress(f, null)).toMatchObject({ eventId: null, linkedEvents: 2 });
+    expect(await storedEvents(f)).toEqual([null]);
+
+    await db.update(schema.events).set({ status: "cancelled" }).where(eq(schema.events.id, cancelled));
+    // The same request, now: the event left, and none of the earlier tick.
+    expect(await progress(f, null)).toEqual({ configId: f.configId, eventId: left, linkedEvents: 1, checked: {} });
+
+    // A colleague's sheet, opened for the event left, ticks the row: this sheet reads it.
+    await tick(f, left, true);
+    const read = await progress(f, null);
+    expect(read).toMatchObject({ eventId: left, linkedEvents: 1 });
+    expect(Object.keys(read.checked)).toEqual([f.rowKey]);
+    const stored = await storedEvents(f);
+    expect(stored).toHaveLength(2);
+    expect(stored).toContain(null);
+    expect(stored).toContain(left);
+
+    // This sheet unticks the row it now shows: the write lands on the event left, and says so.
+    const write = await server.inject({ method: "PATCH", url: `/hallkeeper/${f.configId}/progress`,
+      headers: f.headers, payload: { rowKey: f.rowKey, checked: false } });
+    expect(write.statusCode, write.body).toBe(200);
+    expect(write.json<{ data: { eventId: string | null; checked: boolean } }>().data).toMatchObject({ eventId: left, checked: false });
+    expect(await storedEvents(f)).toEqual([null]);
+  });
+
+  it("moves a no-event sheet to the event booked again when the layout's only event, cancelled, is booked again: its colleague's tick shows, its earlier tick stays with no event", async () => {
+    const f = await layout(1);
+    const [only] = f.eventIds as [string];
+    await db.update(schema.events).set({ status: "cancelled" }).where(eq(schema.events.id, only));
+    expect(await progress(f, null)).toMatchObject({ eventId: null, linkedEvents: 0 });
+    await tick(f, null, true);
+    expect(await storedEvents(f)).toEqual([null]);
+
+    await db.update(schema.events).set({ status: "confirmed" }).where(eq(schema.events.id, only));
+    expect(await progress(f, null)).toEqual({ configId: f.configId, eventId: only, linkedEvents: 1, checked: {} });
+
+    await tick(f, only, true);
+    const read = await progress(f, null);
+    expect(read).toMatchObject({ eventId: only, linkedEvents: 1 });
+    expect(Object.keys(read.checked)).toEqual([f.rowKey]);
+    const stored = await storedEvents(f);
+    expect(stored).toHaveLength(2);
+    expect(stored).toContain(null);
+    expect(stored).toContain(only);
   });
 
   it("removes an event's ticks with the event", async () => {
