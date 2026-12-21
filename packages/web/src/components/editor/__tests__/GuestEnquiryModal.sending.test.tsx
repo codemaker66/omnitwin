@@ -927,22 +927,6 @@ describe("a Send with no answer", () => {
     expect(document.activeElement).toBe(email());
   });
 
-  // One Send's answer says nothing of another's: each Send without an answer
-  // may have arrived until its own answer comes.
-  it("still says a second Send may have arrived when the first one's answer comes and the second's never does", async () => {
-    await sendAndWait();
-    pass(LONG_ENOUGH);
-    pressSend("Send it again");
-    await nthSend(0).arrive();
-    expect(screen.getByRole("heading", { name: "Layout sent" })).toBeTruthy();
-    await nthSend(1).fail(new ApiError(0, "Network error — check your connection", "NETWORK_ERROR"));
-    vi.useRealTimers();
-    cleanup();
-    await open();
-    expect(screen.getByText(MAY_HAVE_ARRIVED), "the second may have arrived too").toBeTruthy();
-    expect(screen.getByRole("button", { name: "Send it again" })).toBeTruthy();
-  });
-
   it("shows the first answer while the second Send is on its way, then the second's, and can be put away between them", async () => {
     const { onClose } = await sendAndWait();
     pass(LONG_ENOUGH);

@@ -553,8 +553,9 @@ try {
 
       // A plan the route takes no enquiries for: taken out of the database while the form is open.
       await api.rows("UPDATE configurations SET deleted_at = now() WHERE id = $1", [third]);
-      await visit.press("Send to Events Team");
+      // What the field's refusal said, read before this Send, so the wait below ends only on a refusal of its own.
       const earlier20 = await page.locator("#enquiry-refusal").innerText().catch(() => "");
+      await visit.press("Send to Events Team");
       await page.waitForFunction((earlier) => { const said = document.querySelector("#enquiry-refusal"); return said !== null && said.textContent.replace(/\s+/gu, " ").trim() !== earlier.replace(/\s+/gu, " ").trim(); }, earlier20, { timeout: 20000, polling: 200 });
       await page.waitForTimeout(400);
       const answer21 = gate.last();
