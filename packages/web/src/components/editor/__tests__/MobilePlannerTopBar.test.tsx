@@ -150,6 +150,24 @@ describe("MobilePlannerTopBar activity", () => {
   });
 });
 
+describe("MobilePlannerTopBar send during a room timeline preview", () => {
+  // Nothing is being worked on during a preview, so the button is switched off then, and says why.
+  it("is switched off, with its reason, while the preview shows, and back again after", () => {
+    render(<MobilePlannerTopBar mode="3d" onModeChange={vi.fn()} />);
+    const send = screen.getByRole("button", { name: "Send to Events Team" });
+    expect(send).toHaveProperty("disabled", false);
+
+    act(() => { useLayoutTimelinePreviewStore.setState({ mode: "unavailable" }); });
+    expect(send).toHaveProperty("disabled", true);
+    expect(send.getAttribute("title")).toBe("Exit the room timeline preview before sending this saved plan.");
+    fireEvent.click(send);
+    expect(mocks.prepare).not.toHaveBeenCalled();
+
+    act(() => { useLayoutTimelinePreviewStore.getState().clear(); });
+    expect(send).toHaveProperty("disabled", false);
+  });
+});
+
 describe("MobilePlannerTopBar when the layout is not ready to send", () => {
   // The phone's bar stands in a planner that shows its save notice, which is what settles a clash.
   it("points to the save notice when a clash stopped it", async () => {
