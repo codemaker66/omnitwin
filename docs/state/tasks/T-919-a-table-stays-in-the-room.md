@@ -231,8 +231,8 @@ way to it, the hand beyond. What each version measured, on hosted runners on Mic
   against the slowest 3.52 ms printed; that probe did not measure one, so the figures do not settle it.
 - This push's version measures it: the gathered set starts 1.7 m, 3 m and 6 m from the west wall, as near as the room
   lets a block of 200 chairs stand (each line says the distance it got), in the Saloon and the Grand Hall, the hand at
-  the same distances, before (the rule file as e56444421 had it, without the cut) and after. Its figures are
-  [[PUSH 4 FIGURES]]; they are in the pull request's description and in the lane's note, and not here.
+  the same distances, before (the rule file as e56444421 had it, without the cut) and after. Its figures
+  are in the pull request's description and in the lane's note, and not here.
 
 ## What it does not do
 
@@ -296,8 +296,8 @@ piece: 71 cases, 68 passed, 0 failed, 0 passed on a later try, 3 skipped (the sp
 live stack passed on that head, 0.0 mm through every wall and the table's place mid-drag the pointer's path to within
 0.5 mm. The edge's cost on that head is in the cost section.
 
-On this push (the fourth), its own figures are [[PUSH 4 FIGURES]]: the suites, its cases, its planted faults, the browser
-cases and the probe's lines are in the pull request's description and in the lane's note. Each of its cases below is
+On this push (the fourth), its own figures (the suites, its cases, its planted faults, the browser
+cases and the probe's lines) are in the pull request's description and in the lane's note. Each of its cases below is
 written to fail on 84fc69358, by what it asserts, and to pass with the repair; nothing has run on a development machine,
 the run on hosted runners is what shows it:
 
@@ -389,7 +389,7 @@ the run on hosted runners is what shows it:
   Ctrl V without the close, the close that does nothing, a set-back line replaced by the key's own: five, each failing the
   case named for it; three older faults (the + key and the - key leave the carry open, the seats line names no table) are
   retargeted at the new code.
-- To be checked, on this head ([[PUSH 4 FIGURES]]): the cases on hosted runners, three times, on 84fc69358's sources and
+- Checked on hosted runners on this head, the figures in the pull request's description: the cases on hosted runners, three times, on 84fc69358's sources and
   on the default branch's (where each must fail); one planted fault per rule; the web and API typechecks; the web
   package's whole lint; the planner's browser specs; and the ten live cases in Chromium. No browser case was added by
   this push.
@@ -491,7 +491,7 @@ Not done, named under Limits: cutting a set with one piece through a wall (T-975
 - The edge's cost is bounded by the room and the set, not by the hand, and the bound is not small: 200 chairs gathered far
   from a wall and carried toward it, the hand beyond it, are asked about at every stride of the room's width. The
   probe's lines for the gathered sets that start 1.7 m, 3 m and 6 m from the wall show what a carry to the wall costs
-  ([[PUSH 4 FIGURES]]; the third push's probe measured only a set that started 1.7 m from the wall in the Saloon and
+  (the figures are in the pull request's description; the third push's probe measured only a set that started 1.7 m from the wall in the Saloon and
   6.3 m in the Grand Hall); making it smaller (asking each place only about the pieces near a wall at that place) is a
   change of its own.
 - A set with any piece through a wall is never cut to the floor's bounds (`lib/room-edge.ts`), so its cost still grows with
