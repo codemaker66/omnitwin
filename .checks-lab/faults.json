@@ -1,28 +1,58 @@
 {
- "sender-is-the-address-alone": {
+ "plan-key-as-typed": {
   "file": "packages/api/src/routes/public-enquiries.ts",
-  "from": "sender = { kind: \"plan\", configurationId: parsed.data.configurationId };",
-  "to": "void parsed.data.configurationId;"
+  "from": "sender = { kind: \"plan\", configurationId: planned.configurationId };",
+  "to": "sender = { kind: \"plan\", configurationId: parsed.data.configurationId };"
  },
- "network-limit-back-to-ten": {
+ "token-gets-own-posts": {
   "file": "packages/api/src/routes/public-enquiries.ts",
-  "from": "max: ENQUIRY_LIMITS.perNetwork,",
-  "to": "max: 10,"
+  "from": "keyGenerator: (request) => `ip:${request.ip}`,",
+  "to": ""
+ },
+ "network-count-per-sender": {
+  "file": "packages/api/src/services/enquiry-limits.ts",
+  "from": "const networkKey = `network:${address}`;",
+  "to": "const networkKey = `network:${ownKey}`;"
+ },
+ "refused-sends-counted": {
+  "file": "packages/api/src/services/enquiry-limits.ts",
+  "from": "if (latest !== null) return { allowed: false, ...latest };",
+  "to": "if (latest !== null) { counted(networkKey, network, at); return { allowed: false, ...latest }; }"
+ },
+ "posts-refused-for-an-hour": {
+  "file": "packages/api/src/routes/public-enquiries.ts",
+  "from": "timeWindow: ENQUIRY_LIMITS.postsWindowMs,",
+  "to": "timeWindow: ENQUIRY_LIMITS.windowMs,"
+ },
+ "posts-held-to-sixty": {
+  "file": "packages/api/src/routes/public-enquiries.ts",
+  "from": "max: ENQUIRY_LIMITS.postsPerMinute,",
+  "to": "max: ENQUIRY_LIMITS.perNetwork,"
+ },
+ "earlier-wait-named": {
+  "file": "packages/api/src/services/enquiry-limits.ts",
+  "from": "one.retryAfterSeconds > latest.retryAfterSeconds",
+  "to": "one.retryAfterSeconds < latest.retryAfterSeconds"
+ },
+ "plan-less-senders-share-the-address": {
+  "file": "packages/api/src/routes/public-enquiries.ts",
+  "from": "let sender: EnquirySender = { kind: \"email\", address: request.ip, email: parsed.data.email };",
+  "to": "let sender: EnquirySender = { kind: \"email\", address: request.ip, email: \"\" };"
+ },
+ "email-letter-case-counted-apart": {
+  "file": "packages/api/src/services/enquiry-limits.ts",
+  "from": "${sender.address}\\n${sender.email.toLowerCase()}",
+  "to": "${sender.address}\\n${sender.email}"
+ },
+ "email-counted-on-every-network": {
+  "file": "packages/api/src/services/enquiry-limits.ts",
+  "from": "${sender.address}\\n${sender.email.toLowerCase()}",
+  "to": "${sender.email.toLowerCase()}"
  },
  "secret-trusted-unchecked": {
   "file": "packages/api/src/routes/public-enquiries.ts",
   "from": "if (presented !== null && planned.claimSecretHash !== null && claimSecretMatches(planned.claimSecretHash, presented)) {",
   "to": "if (presented !== null) {"
- },
- "no-network-ceiling": {
-  "file": "packages/api/src/routes/public-enquiries.ts",
-  "from": "max: ENQUIRY_LIMITS.perNetwork,",
-  "to": "max: 100000,"
- },
- "every-unproven-request-its-own-sender": {
-  "file": "packages/api/src/routes/public-enquiries.ts",
-  "from": "let sender: EnquirySender = { kind: \"network\", address: request.ip };",
-  "to": "let sender: EnquirySender = { kind: \"network\", address: String(Math.random()) };"
  },
  "layout-not-mentioned": {
   "file": "packages/api/src/services/email-templates.tsx",
@@ -40,13 +70,13 @@
   "to": "enquiryUrl: `${enquiryDeskUrl(process.env[\"FRONTEND_URL\"] ?? \"http://localhost:5173\", enquiry.id)}&secret=${presentedClaimSecret(request.headers) ?? \"\"}`,"
  },
  "refusal-without-the-wait": {
-  "file": "packages/api/src/services/enquiry-sender-limit.ts",
-  "from": "You can send it again ${sendAgainIn(retryAfterSeconds)}.",
+  "file": "packages/api/src/services/enquiry-limits.ts",
+  "from": "You can send it again ${when}.",
   "to": "Please try again later."
  },
- "network-refusal-in-the-old-words": {
+ "posts-refusal-in-the-old-words": {
   "file": "packages/api/src/routes/public-enquiries.ts",
-  "from": "error: enquiryRefusal(\"network\", Math.ceil(context.ttl / 1000)),",
+  "from": "error: enquiryRefusal(\"posts\", Math.ceil(context.ttl / 1000)),",
   "to": "error: \"Too many requests — please slow down.\","
  },
  "refused-enquiry-kept": {
@@ -54,18 +84,18 @@
   "from": "if (taken !== null && !taken.allowed) {",
   "to": "if (taken !== null && !taken.allowed && taken.retryAfterSeconds < 0) {"
  },
- "sender-limit-off-in-the-app": {
+ "limits-off-in-the-app": {
   "file": "packages/api/src/routes/public-enquiries.ts",
-  "from": "const senders = server.hasDecorator(\"rateLimit\") ? createEnquirySenderLimit() : null;",
-  "to": "const senders = server.hasDecorator(\"rateLimit\") ? null : createEnquirySenderLimit();"
+  "from": "const limits = server.hasDecorator(\"rateLimit\") ? createEnquiryLimits() : null;",
+  "to": "const limits = server.hasDecorator(\"rateLimit\") ? null : createEnquiryLimits();"
  },
  "window-never-ends": {
-  "file": "packages/api/src/services/enquiry-sender-limit.ts",
-  "from": "held.startedAtMs + ENQUIRY_LIMITS.windowMs <= at",
-  "to": "held.startedAtMs + ENQUIRY_LIMITS.windowMs <= at && at < 0"
+  "file": "packages/api/src/services/enquiry-limits.ts",
+  "from": "held.startedAtMs + ENQUIRY_LIMITS.windowMs <= at ? null : held",
+  "to": "held.startedAtMs + ENQUIRY_LIMITS.windowMs <= at && at < 0 ? null : held"
  },
  "wait-rounded-down": {
-  "file": "packages/api/src/services/enquiry-sender-limit.ts",
+  "file": "packages/api/src/services/enquiry-limits.ts",
   "from": "const minutes = Math.ceil(retryAfterSeconds / 60);",
   "to": "const minutes = Math.floor(retryAfterSeconds / 60);"
  },
@@ -78,6 +108,11 @@
   "file": "packages/web/src/api/configurations.ts",
   "from": "const maker = input.configurationId === undefined ? {} : asMaker(input.configurationId);",
   "to": "const maker = {};"
+ },
+ "enquiry-sends-a-token": {
+  "file": "packages/web/src/api/configurations.ts",
+  "from": "return api.post(\"/public/enquiries\", input, true, GuestEnquiryResponseSchema, maker);",
+  "to": "return api.post(\"/public/enquiries\", input, false, GuestEnquiryResponseSchema, maker);"
  },
  "dashboard-ignores-the-link": {
   "file": "packages/web/src/pages/DashboardPage.tsx",
@@ -92,6 +127,36 @@
  "link-kept-on-another-desk": {
   "file": "packages/web/src/pages/DashboardPage.tsx",
   "from": "nextParams.delete(\"enquiry\");",
+  "to": ""
+ },
+ "front-door-fixed-words": {
+  "file": "packages/web/src/pages/fresh/FreshEnquiry.tsx",
+  "from": "{limitWords ?? FRESH_ENQUIRY_ERROR}",
+  "to": "{FRESH_ENQUIRY_ERROR}"
+ },
+ "pricing-fixed-words": {
+  "file": "packages/web/src/pages/PricingPage.tsx",
+  "from": "{limitWords ?? \"That enquiry did not send. Please try again.\"}",
+  "to": "That enquiry did not send. Please try again."
+ },
+ "access-request-fixed-words": {
+  "file": "packages/web/src/components/auth/WorkspaceAccessGate.tsx",
+  "from": "{limitWords ?? \"That request did not send. Please try again.\"}",
+  "to": "That request did not send. Please try again."
+ },
+ "any-failure-read-as-a-limit": {
+  "file": "packages/web/src/api/enquiry-limit-words.ts",
+  "from": "error instanceof ApiError && error.status === 429 && error.code === \"RATE_LIMITED\" ? error.message : null",
+  "to": "error instanceof ApiError ? error.message : null"
+ },
+ "walkthrough-draft-not-kept": {
+  "file": "packages/web/src/twin/twin-enquiry-draft.ts",
+  "from": "else window.sessionStorage.setItem(TWIN_DRAFT_KEY, JSON.stringify(draft));",
+  "to": "else window.sessionStorage.removeItem(TWIN_DRAFT_KEY);"
+ },
+ "walkthrough-draft-kept-after-send": {
+  "file": "packages/web/src/twin/TwinEnquiryModal.tsx",
+  "from": "storeTwinDraft(null);",
   "to": ""
  }
 }

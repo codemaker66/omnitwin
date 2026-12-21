@@ -25,7 +25,7 @@ import { reportFailureAfterWrite } from "../observability/report-failure.js";
 import { linkEnquiryToPerson, type LinkOutcome } from "../services/people-link.js";
 import { sqlStateOf } from "../utils/sql-state.js";
 import { claimSecretMatches, presentedClaimSecret } from "../services/configuration-claim-secrets.js";
-import { ENQUIRY_LIMITS, createEnquirySenderLimit, enquiryRefusal, type EnquirySender } from "../services/enquiry-sender-limit.js";
+import { ENQUIRY_LIMITS, createEnquiryLimits, enquiryRefusal, type EnquirySender } from "../services/enquiry-limits.js";
 
 // ---------------------------------------------------------------------------
 // Zod schemas
@@ -209,24 +209,28 @@ export async function publicEnquiryRoutes(
   opts: { db: Database },
 ): Promise<void> {
   const { db } = opts;
-  // Each sender's count (services/enquiry-sender-limit.ts), this server's own.
-  // It belongs to the app's rate limiting, with the network's limit below: a
-  // server built without the limiter (middleware/rate-limits.ts), as most route
-  // tests build one, keeps neither.
-  const senders = server.hasDecorator("rateLimit") ? createEnquirySenderLimit() : null;
+  // How many enquiries each sender and each network may send in an hour
+  // (services/enquiry-limits.ts), this server's own. They belong to the app's
+  // rate limiting, with the posts a minute below: a server built without the
+  // limiter (middleware/rate-limits.ts), as most route tests build one, keeps
+  // none of them.
+  const limits = server.hasDecorator("rateLimit") ? createEnquiryLimits() : null;
 
   // POST /public/enquiries — submit guest enquiry without auth.
-  // The network's limit is the plugin's, at onRequest, before the body is read;
-  // each sender's is below, once the request has said who sent it.
+  // The posts a minute are the plugin's, at onRequest, before the body is read;
+  // the hourly limits are below, once the request has said who sent it.
   server.post("/enquiries", {
     config: {
       rateLimit: {
-        max: ENQUIRY_LIMITS.perNetwork,
-        timeWindow: ENQUIRY_LIMITS.windowMs,
+        max: ENQUIRY_LIMITS.postsPerMinute,
+        timeWindow: ENQUIRY_LIMITS.postsWindowMs,
+        // By network address alone: a signed-in token (rate-limit-identity.ts
+        // keys a known one by its user) brings no allowance of its own here.
+        keyGenerator: (request) => `ip:${request.ip}`,
         // The error normaliser sends `error` and `code`; the plugin sets Retry-After.
         errorResponseBuilder: (_request, context) => ({
           statusCode: context.statusCode,
-          error: enquiryRefusal("network", Math.ceil(context.ttl / 1000)),
+          error: enquiryRefusal("posts", Math.ceil(context.ttl / 1000)),
           code: "RATE_LIMITED",
         }),
       },
@@ -256,15 +260,18 @@ export async function publicEnquiryRoutes(
       /** The venue's database slug when the path named it. */
       venueSlug: string | null;
     };
-    // Who this enquiry is counted against: its network address unless the
-    // request proves it comes from the browser that made its plan.
-    let sender: EnquirySender = { kind: "network", address: request.ip };
+    // Who this enquiry is counted against: the email address it gives, from
+    // this network address, unless the request proves it comes from the
+    // browser that made its plan.
+    let sender: EnquirySender = { kind: "email", address: request.ip, email: parsed.data.email };
 
     if (parsed.data.configurationId !== undefined) {
       // The plan's room and venue, while the venue is live: a deleted venue
       // takes no enquiry here, as it takes none on the venue path below.
       // Deleting a venue leaves its rooms and its guests' plans as they were.
       const [planned] = await db.select({
+        // The id as the database holds it: the request's may be any letter case.
+        configurationId: configurations.id,
         spaceId: spaces.id, venueId: spaces.venueId, roomName: spaces.name, roomRemovedAt: spaces.deletedAt, venueSlug: venues.slug,
         claimSecretHash: configurationClaimSecrets.secretHash,
       })
@@ -288,10 +295,13 @@ export async function publicEnquiryRoutes(
         return reply.status(404).send({ error: "Venue not found", code: "NOT_FOUND" });
       }
       // The plan's own browser holds its claim secret; nobody else was given
-      // it. One that matches makes the plan the sender, with a count of its own.
+      // it. One that matches makes the plan the sender, with a count of its
+      // own, kept under the id the database holds: PostgreSQL finds the same
+      // plan for its id in any letter case, so the id as typed would give one
+      // plan a count for each spelling.
       const presented = presentedClaimSecret(request.headers);
       if (presented !== null && planned.claimSecretHash !== null && claimSecretMatches(planned.claimSecretHash, presented)) {
-        sender = { kind: "plan", configurationId: parsed.data.configurationId };
+        sender = { kind: "plan", configurationId: planned.configurationId };
       }
       // Taking a room out of use leaves the plans guests made in it (review
       // of #404, P5). An enquiry from one is filed as the venue path files
@@ -355,14 +365,15 @@ export async function publicEnquiryRoutes(
         : { venueId: venue.id, spaceId: named.id, configurationId: null, roomName: named.name, venuePath: true, venueSlug: slug };
     }
 
-    // The sender's limit, before anything is stored. A refusal keeps nothing
-    // and says when the guest can send again; the form keeps what they typed.
-    const taken = senders === null ? null : senders.take(sender);
+    // The sender's and the network's hourly limits, before anything is
+    // stored. A refusal keeps nothing, counts nothing and says when the guest
+    // can send again; the form keeps what they typed.
+    const taken = limits === null ? null : limits.take(sender, request.ip);
     if (taken !== null && !taken.allowed) {
-      request.log.info({ event: "enquiry.sender_limited", sender: sender.kind }, "enquiry refused: its sender's hourly limit");
+      request.log.info({ event: "enquiry.limited", limit: taken.limit }, "enquiry refused: an hourly limit is full");
       return reply.status(429)
         .header("Retry-After", String(taken.retryAfterSeconds))
-        .send({ error: enquiryRefusal(sender.kind, taken.retryAfterSeconds), code: "RATE_LIMITED" });
+        .send({ error: enquiryRefusal(taken.limit, taken.retryAfterSeconds), code: "RATE_LIMITED" });
     }
 
     // Two senders ride this route without booking this venue's rooms: the

@@ -273,8 +273,8 @@ export async function publicConfigRoutes(
   // hour per address (Blake, 12 November 2026, "Plans 60/h, enquiries 10/h"):
   // the planner makes one on a new visitor's first open, so ten locked out the
   // eleventh visitor on one shared connection. A plan sends no email. An
-  // enquiry has limits of its own: ten an hour from one sender, up to sixty
-  // from one address (services/enquiry-sender-limit.ts, T-963).
+  // enquiry has limits of its own: ten an hour from one sender, sixty from one
+  // address (services/enquiry-limits.ts, T-963).
   server.post("/configurations", {
     config: { rateLimit: { max: 60, timeWindow: "1 hour" } },
   }, async (request, reply) => {

@@ -1,2 +1,6 @@
 src/api/__tests__/guest-enquiry-sender.test.ts
 src/pages/__tests__/DashboardPage.enquiry-link.test.tsx
+src/pages/fresh/__tests__/FreshEnquiry.test.tsx
+src/__tests__/pricing-dead-end.test.tsx
+src/components/auth/__tests__/WorkspaceAccess.test.tsx
+src/twin/__tests__/TwinEnquiryModal.test.tsx

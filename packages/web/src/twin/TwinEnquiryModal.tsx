@@ -19,6 +19,7 @@ import { useFocusTrap } from "../lib/use-focus-trap.js";
 import { isValidEmail } from "../lib/email-validation.js";
 import { guestToday } from "../lib/guest-today.js";
 import { messageLengthProblem } from "../lib/enquiry-message-length.js";
+import { readTwinDraft, storeTwinDraft } from "./twin-enquiry-draft.js";
 import {
   TWIN_ENQUIRE_CLOSE,
   TWIN_ENQUIRE_CTA,
@@ -43,6 +44,8 @@ import {
 // persisted lead, not a mailto). Deliberately self-contained rather than forking
 // the planner's GuestEnquiryModal, which is coupled to placement/room stores the
 // twin does not have. Focus-trapped, Escape/overlay to close, email required.
+// What the guest types is kept for the tab until it is sent, so closing the
+// form, to wait out a refusal or by a stray click, loses none of it.
 // -----------------------------------------------------------------------------
 
 export interface TwinEnquiryModalProps {
@@ -54,13 +57,14 @@ export function TwinEnquiryModal({
   venueName,
   onClose,
 }: TwinEnquiryModalProps): ReactElement {
-  const [email, setEmail] = useState("");
-  const [phone, setPhone] = useState("");
-  const [name, setName] = useState("");
-  const [eventDate, setEventDate] = useState("");
-  const [eventType, setEventType] = useState("");
-  const [guestCount, setGuestCount] = useState("");
-  const [message, setMessage] = useState("");
+  const [draft] = useState(readTwinDraft);
+  const [email, setEmail] = useState(draft.email);
+  const [phone, setPhone] = useState(draft.phone);
+  const [name, setName] = useState(draft.name);
+  const [eventDate, setEventDate] = useState(draft.eventDate);
+  const [eventType, setEventType] = useState(draft.eventType);
+  const [guestCount, setGuestCount] = useState(draft.guestCount);
+  const [message, setMessage] = useState(draft.message);
   const [error, setError] = useState<string | null>(null);
   const [emailTouched, setEmailTouched] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -80,6 +84,12 @@ export function TwinEnquiryModal({
   const trapRef = useFocusTrap<HTMLDivElement>();
   /** The hidden field no person reaches, and how long the form is open. */
   const { inputRef: hiddenFieldRef, read: readHiddenTrap } = useEnquiryTrap();
+
+  // Each change is kept for this tab until the enquiry is sent (twin-enquiry-draft.ts).
+  useEffect(() => {
+    if (submitted) return;
+    storeTwinDraft({ email, phone, name, eventDate, eventType, guestCount, message });
+  }, [submitted, email, phone, name, eventDate, eventType, guestCount, message]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -143,6 +153,7 @@ export function TwinEnquiryModal({
         ...readHiddenTrap(),
       })
         .then(() => {
+          storeTwinDraft(null);
           setSubmitted(true);
         })
         .catch((err: unknown) => {

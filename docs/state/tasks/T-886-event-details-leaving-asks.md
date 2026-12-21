@@ -1,6 +1,6 @@
 # T-886: leaving the planner with Event details unsaved asks first
 
-- Status: in-progress. In review.
+- Status: done. [#689](https://github.com/codemaker66/omnitwin/pull/689) merged on 21 December 2026 (master 1db910666) and is live on production, where a read-only check passed the same day (below).
 - Impact: 4. Effort: 2 days. Dependencies: T-817, T-881.
 - Source: found in the T-817 pass, named under Open in T-881's record, and read from the source on 19 December 2026.
 
@@ -28,6 +28,14 @@ Leaving now asks the sheet's own question, in its own words ("Save before leavin
   - In a browser (Playwright's Chromium, on the development server, against a stand-in API) at 1366 by 641, with a mouse, 393 by 852, by touch and 320 by 568, by touch: words typed and not saved, Back asks "Save before leaving?" with the question wholly in the window and the keyboard on Save and leave. Keep editing stays with the words, and the next Back asks again. Discard changes goes, and saves nothing. Save and leave saves, then goes: the stand-in holds the words. With nothing typed Back goes at once. The same on master at 1366 by 641, with a mouse and 393 by 852, by touch: Back leaves with the words typed and nothing asked.
 - The change was read twice by four independent readers each, with a second reader for each told to refute: the first form's findings are answered in the second; the second form's 15 findings (14 confirmed, 1 in part) include one must, which three readers found: under a room timeline preview the question offered a save that cannot be made. It is answered (the question says nothing can be saved until the preview ends), with the focus trap that outlived the sheet, four gaps in the cases and a lint error the hosted run found. What each found that stays is under Open.
 - Not checked: a real phone's back gesture; Safari; a real screen reader.
+
+## 21 December 2026: merged, and checked live
+
+- Live on production, 21 December 2026, between 02:01 and 02:04 UTC, read-only. The check ran in Playwright's Chromium on a GitHub-hosted runner, drawing in software, at 1366 by 641 with a mouse, as a visitor, from an instrument branch that is never merged. The draft the planner makes on opening was answered inside the browser by a stand-in, and so was everything the planner then read or saved of that draft. Any other write to the API would have been refused there, and a write to any other host would have been listed; there was neither. One visit; 10 checks of 10.
+- The press. The stand-in was made an owner's layout, since Event details is offered only on one, and the planner was opened on it. Event details was opened and "Piper at the door from six" typed into it. A link the site's own router follows (the crest, to the home page) was then followed: the planner stayed on its page, still the same document, and asked "Save before leaving?" with Save and leave, Keep editing and Discard changes. Keep editing kept the sheet and the words, and the next such move asked again. Discard changes let the move go on, and the planner was left for the home page. No save of the event's details was sent by any of it.
+- The control: against a build of master from before the fix (22b7a66d6) the same link took the planner away with the words typed and nothing asked, and the check that asks fails; the other six checks it can reach pass. Against a build of the deployed commit all 10 pass.
+- The web's production deployment at the check was e814e62ba's (21 December 2026, 01:55 UTC), which holds this change, and the page's entry script was `/assets/index-BT1Eu0tD.js`.
+- Not checked live: the browser's own Back button and a phone's back gesture, Save and leave (the check refused every write), a save in flight, and anything under Open.
 
 ## Open
 

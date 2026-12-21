@@ -13,16 +13,20 @@ import { __resetResendClientForTests } from "../services/email.js";
 
 // ---------------------------------------------------------------------------
 // An open evening on the venue's Wi-Fi (T-963): many guests, one network
-// address, each sending the plan they made on their own phone.
+// address, each sending the plan they made on their own phone, or the
+// website's own form, or the walkthrough's.
 //
-// The public enquiry form allowed ten an hour per address, so the eleventh
-// guest on one connection was refused whoever they were. Now a guest whose
-// request carries the claim secret of the plan it sends (only the browser that
-// made the plan was given it) has ten of their own, up to sixty from one
-// network; everything else shares its network's ten, as before. A refusal says
-// when the guest can send again and keeps nothing. These cases drive the route
-// with the app's own error envelope and its own rate limiter
-// (middleware/rate-limits.ts, as buildServer registers it).
+// The public enquiry form allowed ten an hour per network address, so the
+// eleventh guest on one connection was refused whoever they were. Now each
+// sender has ten an hour of their own: a plan sent with its claim secret (only
+// the browser that made the plan was given it), or else one email address from
+// one network address. One network address has sixty an hour, every sender
+// together, whatever it sends, a signed-in token included. Only enquiries the
+// limits take are counted, and posts of any kind are held to a hundred a
+// minute before the body is read. A refusal says when the guest can send again
+// and keeps nothing. These cases drive the route with the app's own error
+// envelope and its own rate limiter (middleware/rate-limits.ts, as buildServer
+// registers it), on PostgreSQL, which finds a plan by its id in any letter case.
 //
 // The team's email about a sent plan links the enquiry on the Enquiries desk,
 // where the layout opens, behind the team's sign-in: never the plan's own
@@ -193,31 +197,54 @@ describe.skipIf(testUrl === undefined)("an open evening: many guests on one netw
   }
 
   /** An enquiry from the planner about one plan, from one network address, with whatever secret it presents. */
-  function sendPlan(address: string, configurationId: string, secret: string | null): Promise<LightMyRequestResponse> {
+  function sendPlan(
+    address: string, configurationId: string, secret: string | null,
+    { email = nextGuest(), headers = {} }: { readonly email?: string; readonly headers?: Record<string, string> } = {},
+  ): Promise<LightMyRequestResponse> {
     return server.inject({
       method: "POST", url: "/public/enquiries", remoteAddress: address,
-      headers: secret === null ? {} : { "x-plan-claim-secret": secret },
-      payload: { configurationId, email: nextGuest(), eventType: "wedding", guestCount: 120 },
+      headers: secret === null ? headers : { ...headers, "x-plan-claim-secret": secret },
+      payload: { configurationId, email, eventType: "wedding", guestCount: 120 },
     });
   }
 
-  /** An enquiry from the venue's own form, which sends no plan. */
-  function sendFromFrontDoor(address: string): Promise<LightMyRequestResponse> {
+  /** An enquiry from the website's own form, which sends no plan; or the walkthrough's, which names no source. */
+  function sendFromFrontDoor(address: string, email = nextGuest(), source: "website" | null = "website"): Promise<LightMyRequestResponse> {
     return server.inject({
       method: "POST", url: "/public/enquiries", remoteAddress: address,
-      payload: { venueSlug: VENUE_SLUG, source: "website", email: nextGuest(), eventType: "wedding" },
+      payload: { venueSlug: VENUE_SLUG, ...(source === null ? {} : { source }), email, eventType: "wedding" },
     });
+  }
+
+  /** A post the route cannot read: no venue, no plan, no email. */
+  function sendNothing(address: string, headers: Record<string, string> = {}): Promise<LightMyRequestResponse> {
+    return server.inject({ method: "POST", url: "/public/enquiries", remoteAddress: address, headers, payload: {} });
   }
 
   /** What a refusal said, and the wait it named, in seconds. */
-  function refusal(response: LightMyRequestResponse): { statusCode: number; code: unknown; error: unknown; retryAfter: number } {
+  function refusal(response: LightMyRequestResponse | undefined): { statusCode: number; code: unknown; error: unknown; retryAfter: number } {
+    if (response === undefined) throw new Error("no answer to read");
     const body = response.json<{ code?: unknown; error?: unknown }>();
     return { statusCode: response.statusCode, code: body.code, error: body.error, retryAfter: Number(response.headers["retry-after"]) };
+  }
+
+  /** How many answers had each status: { 201: 10, 429: 50 }. */
+  function tally(responses: readonly LightMyRequestResponse[]): Record<number, number> {
+    const counts: Record<number, number> = {};
+    for (const response of responses) counts[response.statusCode] = (counts[response.statusCode] ?? 0) + 1;
+    return counts;
   }
 
   async function keptFor(configurationIds: readonly string[]): Promise<number> {
     const { rows } = await pool.query<{ count: number }>(
       "SELECT count(*)::int AS count FROM enquiries WHERE configuration_id = ANY($1::uuid[])", [configurationIds],
+    );
+    return rows[0]?.count ?? -1;
+  }
+
+  async function keptFrom(emails: readonly string[]): Promise<number> {
+    const { rows } = await pool.query<{ count: number }>(
+      "SELECT count(*)::int AS count FROM enquiries WHERE guest_email = ANY($1::text[])", [emails],
     );
     return rows[0]?.count ?? -1;
   }
@@ -232,26 +259,39 @@ describe.skipIf(testUrl === undefined)("an open evening: many guests on one netw
     expect(await keptFor(plans.map((plan) => plan.id))).toBe(11);
   }, 60_000);
 
-  it("takes sixty from one network in an hour, and refuses the sixty-first, a script's plans included, saying when", async () => {
+  it("takes eleven guests on one network from the website's form and the walkthrough, each with their own email address", async () => {
+    const address = "198.51.100.12";
+    const emails = Array.from({ length: 11 }, () => nextGuest());
+    const statuses: number[] = [];
+    for (const [n, email] of emails.entries()) statuses.push((await sendFromFrontDoor(address, email, n % 2 === 0 ? "website" : null)).statusCode);
+    expect(statuses).toEqual(Array.from({ length: 11 }, () => 201));
+    expect(await keptFrom(emails)).toBe(11);
+  }, 60_000);
+
+  it("takes sixty from one network in an hour, and refuses the sixty-first whoever sends it, a script's own plans included, saying when", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(NOON);
     const address = "198.51.100.60";
     const plans: Plan[] = [];
-    for (let n = 0; n < 61; n += 1) plans.push(await madePlan());
-    const statuses: number[] = [];
-    for (const plan of plans.slice(0, 60)) statuses.push((await sendPlan(address, plan.id, plan.secret)).statusCode);
-    expect({ refused: statuses.filter((status) => status !== 201).length }).toEqual({ refused: 0 });
+    for (let n = 0; n < 31; n += 1) plans.push(await madePlan());
+    const answers: LightMyRequestResponse[] = [];
+    for (const plan of plans.slice(0, 30)) answers.push(await sendPlan(address, plan.id, plan.secret));
+    for (let n = 0; n < 30; n += 1) answers.push(await sendFromFrontDoor(address));
+    expect(tally(answers)).toEqual({ 201: 60 });
 
-    // Whoever sends the sixty-first, each plan proven by its own secret: the
-    // network's limit stops a script that made sixty plans of its own as well.
+    // Whoever sends the sixty-first, a plan proven by its own secret or the
+    // website's form: the network's limit stops a script that made sixty plans
+    // of its own as well.
     vi.setSystemTime(NOON + 20 * MINUTE_MS);
-    const last = plans[60];
+    const last = plans[30];
     if (last === undefined) throw new Error("no sixty-first plan");
-    expect(refusal(await sendPlan(address, last.id, last.secret))).toEqual({
+    const networkFull = {
       statusCode: 429, code: "RATE_LIMITED", retryAfter: 40 * 60,
       error: "Many enquiries have been sent from this network in the last hour. You can send yours in 40 minutes.",
-    });
-    expect(await keptFor(plans.map((plan) => plan.id))).toBe(60);
+    };
+    expect(refusal(await sendPlan(address, last.id, last.secret))).toEqual(networkFull);
+    expect(refusal(await sendFromFrontDoor(address))).toEqual(networkFull);
+    expect(await keptFor(plans.map((plan) => plan.id))).toBe(30);
     // Another network is its own.
     expect((await sendPlan("198.51.100.61", last.id, last.secret)).statusCode).toBe(201);
   }, 120_000);
@@ -281,45 +321,161 @@ describe.skipIf(testUrl === undefined)("an open evening: many guests on one netw
     expect(await keptFor([mine.id])).toBe(11);
   }, 60_000);
 
-  it("keeps a script cycling invented or borrowed secrets to its network's ten, and a guest with their own plan still sends", async () => {
+  it("counts one plan once, however the letters of its id are written", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(NOON);
+    const address = "198.51.100.13";
+    const mine = await madePlan();
+    // PostgreSQL finds the plan, and its stored secret, for every one of these.
+    const mixed = [...mine.id].map((character, at) => (at % 2 === 0 ? character.toUpperCase() : character)).join("");
+    const spellings = [mine.id, mine.id.toUpperCase(), mixed];
+    const statuses: number[] = [];
+    for (let n = 0; n < 10; n += 1) statuses.push((await sendPlan(address, spellings[n % 3] ?? mine.id, mine.secret)).statusCode);
+    expect(statuses).toEqual(Array.from({ length: 10 }, () => 201));
+    vi.setSystemTime(NOON + 23 * MINUTE_MS);
+    for (const spelling of [mine.id.toUpperCase(), mixed]) {
+      expect(refusal(await sendPlan(address, spelling, mine.secret))).toEqual({
+        statusCode: 429, code: "RATE_LIMITED", retryAfter: 37 * 60,
+        error: "This plan has been sent 10 times in the last hour. You can send it again in 37 minutes.",
+      });
+    }
+    expect(await keptFor([mine.id])).toBe(10);
+  }, 60_000);
+
+  it("holds one email address on one network to ten when it proves no plan of its own, whatever it sends with, and leaves the rest of the network theirs", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(NOON);
     const address = "198.51.100.99";
+    const one = nextGuest();
     const real = await madePlan();
     const other = await madePlan();
     const unprotected = await madePlan(false);
     const invented = (): string => randomBytes(32).toString("base64url");
     // An invented secret on a real plan, a real plan's secret on another
-    // plan, a secret for a plan that holds none, and no secret at all.
-    const attempts: (readonly [string, string | null])[] = [
-      [real.id, invented()], [other.id, real.secret], [unprotected.id, invented()], [real.id, null], [other.id, "x".repeat(300)],
+    // plan, a secret for a plan that holds none, no secret at all, a secret
+    // too long to be one, and no plan.
+    const attempts: (readonly [string, string | null] | null)[] = [
+      [real.id, invented()], [other.id, real.secret], [unprotected.id, invented()], [real.id, null], [other.id, "x".repeat(300)], null,
     ];
     const statuses: number[] = [];
     for (let n = 0; n < 10; n += 1) {
-      const [configurationId, secret] = attempts[n % attempts.length] ?? [real.id, null];
-      statuses.push((await sendPlan(address, configurationId, secret)).statusCode);
+      const attempt = attempts[n % attempts.length] ?? null;
+      const answer = attempt === null ? await sendFromFrontDoor(address, one) : await sendPlan(address, attempt[0], attempt[1], { email: one });
+      statuses.push(answer.statusCode);
     }
     expect(statuses).toEqual(Array.from({ length: 10 }, () => 201));
 
     vi.setSystemTime(NOON + 5 * MINUTE_MS);
-    expect(refusal(await sendPlan(address, other.id, invented()))).toEqual({
+    const emailFull = {
       statusCode: 429, code: "RATE_LIMITED", retryAfter: 55 * 60,
-      error: "Many enquiries have been sent from this network in the last hour. You can send yours in 55 minutes.",
-    });
+      error: "This email address has sent 10 enquiries in the last hour. You can send another in 55 minutes.",
+    };
+    expect(refusal(await sendPlan(address, other.id, invented(), { email: one.toUpperCase() }))).toEqual(emailFull);
+    expect(refusal(await sendFromFrontDoor(address, one))).toEqual(emailFull);
+    expect(await keptFrom([one])).toBe(10);
+    // Everyone else on the network still sends, and the same address from another network is its own.
     const guest = await madePlan();
     expect((await sendPlan(address, guest.id, guest.secret)).statusCode).toBe(201);
+    expect((await sendFromFrontDoor(address)).statusCode).toBe(201);
+    expect((await sendFromFrontDoor("198.51.100.98", one)).statusCode).toBe(201);
   }, 60_000);
 
-  it("keeps the venue's own form, which sends no plan, to its network's ten", async () => {
-    const address = "198.51.100.20";
-    const statuses: number[] = [];
-    for (let n = 0; n < 10; n += 1) statuses.push((await sendFromFrontDoor(address)).statusCode);
-    expect(statuses).toEqual(Array.from({ length: 10 }, () => 201));
-    const refused = refusal(await sendFromFrontDoor(address));
-    expect(refused).toMatchObject({ statusCode: 429, code: "RATE_LIMITED" });
-    expect(refused.retryAfter).toBeGreaterThan(3500);
-    expect(refused.error).toMatch(/^Many enquiries have been sent from this network in the last hour\. You can send yours in (an hour|\d+ minutes)\.$/u);
-  }, 60_000);
+  it("holds a script cycling email addresses and invented secrets to the network's sixty", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(NOON);
+    const address = "198.51.100.97";
+    const target = await madePlan();
+    const emails = Array.from({ length: 61 }, () => nextGuest());
+    const answers: LightMyRequestResponse[] = [];
+    for (const [n, email] of emails.entries()) {
+      answers.push(n % 2 === 0
+        ? await sendPlan(address, target.id, randomBytes(32).toString("base64url"), { email })
+        : await sendFromFrontDoor(address, email));
+    }
+    expect(tally(answers)).toEqual({ 201: 60, 429: 1 });
+    expect(refusal(answers[60])).toMatchObject({
+      statusCode: 429, error: "Many enquiries have been sent from this network in the last hour. You can send yours in an hour.",
+    });
+    expect(await keptFrom(emails)).toBe(60);
+  }, 120_000);
+
+  it("leaves the network's sixty to everyone else when one guest presses Send again and again, or posts arrive that the route cannot read", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(NOON);
+    const address = "198.51.100.40";
+    const keen = await madePlan();
+    const presses: LightMyRequestResponse[] = [];
+    for (let n = 0; n < 60; n += 1) presses.push(await sendPlan(address, keen.id, keen.secret));
+    expect(tally(presses)).toEqual({ 201: 10, 429: 50 });
+    const unreadable: LightMyRequestResponse[] = [];
+    for (let n = 0; n < 30; n += 1) unreadable.push(await sendNothing(address));
+    expect(tally(unreadable)).toEqual({ 400: 30 });
+
+    // The rest of the room, in the next few minutes: fifty more guests, each with their own plan.
+    vi.setSystemTime(NOON + 2 * MINUTE_MS);
+    const room: Plan[] = [];
+    for (let n = 0; n < 51; n += 1) room.push(await madePlan());
+    const sent: LightMyRequestResponse[] = [];
+    for (const plan of room.slice(0, 50)) sent.push(await sendPlan(address, plan.id, plan.secret));
+    expect(tally(sent)).toEqual({ 201: 50 });
+    vi.setSystemTime(NOON + 3 * MINUTE_MS);
+    const lastOfThem = room[50];
+    if (lastOfThem === undefined) throw new Error("no fifty-first guest");
+    expect(refusal(await sendPlan(address, lastOfThem.id, lastOfThem.secret))).toMatchObject({
+      statusCode: 429, error: "Many enquiries have been sent from this network in the last hour. You can send yours in 57 minutes.",
+    });
+    expect(await keptFor([keen.id, ...room.map((plan) => plan.id)])).toBe(60);
+  }, 120_000);
+
+  it("refuses a flood of posts for a minute at most, before reading them", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(NOON);
+    const address = "198.51.100.41";
+    const flood: LightMyRequestResponse[] = [];
+    for (let n = 0; n < 100; n += 1) flood.push(await sendNothing(address));
+    expect(tally(flood)).toEqual({ 400: 100 });
+    const guest = await madePlan();
+    vi.setSystemTime(NOON + 20_000);
+    expect(refusal(await sendPlan(address, guest.id, guest.secret))).toEqual({
+      statusCode: 429, code: "RATE_LIMITED", retryAfter: 40,
+      error: "Too many enquiries are coming from this network just now. You can send yours in a minute.",
+    });
+    expect(await keptFor([guest.id])).toBe(0);
+    vi.setSystemTime(NOON + MINUTE_MS);
+    expect((await sendPlan(address, guest.id, guest.secret)).statusCode).toBe(201);
+  }, 120_000);
+
+  it("gives a signed-in token no allowance of its own on one network: not another sixty, nor another hundred posts a minute", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(NOON);
+    const address = "198.51.100.70";
+    // A venue account's token, as sign-in accepts it. Once the app has
+    // accepted it, its limiter counts that token's later requests by its user.
+    const token = { authorization: `Bearer ${JSON.stringify({ id: randomUUID(), email: "test-only-token@example.test", role: "sales", venueId: VENUE })}` };
+    const seen = await sendFromFrontDoor("198.51.100.71");
+    const seenId = seen.json<{ data: { enquiryId: string } }>().data.enquiryId;
+    expect((await server.inject({ method: "GET", url: `/enquiries/${seenId}`, remoteAddress: address, headers: token })).statusCode).toBe(200);
+
+    const plans: Plan[] = [];
+    for (let n = 0; n < 61; n += 1) plans.push(await madePlan());
+    const answers: LightMyRequestResponse[] = [];
+    for (const plan of plans.slice(0, 60)) answers.push(await sendPlan(address, plan.id, plan.secret));
+    expect(tally(answers)).toEqual({ 201: 60 });
+    const last = plans[60];
+    if (last === undefined) throw new Error("no sixty-first plan");
+    expect(refusal(await sendPlan(address, last.id, last.secret, { headers: token }))).toMatchObject({
+      statusCode: 429, error: "Many enquiries have been sent from this network in the last hour. You can send yours in an hour.",
+    });
+
+    // Sixty-one posts have come from this network this minute; thirty-nine
+    // that the route cannot read bring them to a hundred.
+    const flood: LightMyRequestResponse[] = [];
+    for (let n = 0; n < 39; n += 1) flood.push(await sendNothing(address));
+    expect(tally(flood)).toEqual({ 400: 39 });
+    expect(refusal(await sendNothing(address, token))).toMatchObject({
+      statusCode: 429, error: "Too many enquiries are coming from this network just now. You can send yours in a minute.",
+    });
+  }, 120_000);
 
   describe("the team's email about a sent plan", () => {
     /** The team's email about the enquiry a guest sent, as it was handed to the provider. */

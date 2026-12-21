@@ -25,7 +25,7 @@ src/__tests__/email.test.ts
 src/__tests__/enquiries-acknowledgement-postgres.test.ts
 src/__tests__/enquiries.test.ts
 src/__tests__/enquiry-funnel-postgres.test.ts
-src/__tests__/enquiry-sender-limit.test.ts
+src/__tests__/enquiry-limits.test.ts
 src/__tests__/enquiry-venue-slug.test.ts
 src/__tests__/event-day-ops.test.ts
 src/__tests__/event-plan-lifecycle-routes.test.ts
@@ -41,6 +41,7 @@ src/__tests__/hold-promotion.test.ts
 src/__tests__/integration-layer.test.ts
 src/__tests__/jobs-runtime-postgres.test.ts
 src/__tests__/layout-socket.test.ts
+src/__tests__/middleware/security-and-request-id.test.ts
 src/__tests__/not-found-requests.test.ts
 src/__tests__/notices-beside-the-request.test.ts
 src/__tests__/observability-redact.test.ts

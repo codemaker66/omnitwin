@@ -8,7 +8,7 @@
      "pkg": "api",
      "workers": 1,
      "old": {
-      "commit": "35aaf10c1d4becc1a99c110358b6d5a36b733d07",
+      "commit": "780be7e16c1148ef5dcd233080673c3c5f7fa0b4",
       "paths": [
        "packages/api/src/routes/public-enquiries.ts",
        "packages/api/src/services/email-templates.tsx"
@@ -21,10 +21,14 @@
      "tests": "web-new.txt",
      "pkg": "web",
      "old": {
-      "commit": "35aaf10c1d4becc1a99c110358b6d5a36b733d07",
+      "commit": "780be7e16c1148ef5dcd233080673c3c5f7fa0b4",
       "paths": [
        "packages/web/src/api/configurations.ts",
-       "packages/web/src/pages/DashboardPage.tsx"
+       "packages/web/src/pages/DashboardPage.tsx",
+       "packages/web/src/pages/fresh/FreshEnquiry.tsx",
+       "packages/web/src/pages/PricingPage.tsx",
+       "packages/web/src/components/auth/WorkspaceAccessGate.tsx",
+       "packages/web/src/twin/TwinEnquiryModal.tsx"
       ]
      },
      "expect": "fail"
@@ -43,17 +47,37 @@
     {
      "name": "api-lint",
      "dir": "packages/api",
-     "run": "node --max-old-space-size=8192 ../../node_modules/eslint/bin/eslint.js src/routes/public-enquiries.ts src/routes/public-configs.ts src/index.ts src/middleware/rate-limits.ts src/services/enquiry-sender-limit.ts src/services/configuration-claim-secrets.ts src/services/email-templates.tsx src/scripts/check-required-postgres-suites.ts src/__tests__/public-enquiry-open-evening-postgres.test.ts src/__tests__/enquiry-sender-limit.test.ts src/__tests__/email.test.ts src/__tests__/email-palette.test.ts src/__tests__/public-intake-limits-postgres.test.ts src/__tests__/rate-limit-identity.test.ts"
+     "run": "node --max-old-space-size=8192 ../../node_modules/eslint/bin/eslint.js src/routes/public-enquiries.ts src/routes/public-configs.ts src/index.ts src/middleware/rate-limits.ts src/services/enquiry-limits.ts src/services/configuration-claim-secrets.ts src/services/email-templates.tsx src/scripts/check-required-postgres-suites.ts src/__tests__/public-enquiry-open-evening-postgres.test.ts src/__tests__/enquiry-limits.test.ts src/__tests__/email.test.ts src/__tests__/email-palette.test.ts src/__tests__/public-intake-limits-postgres.test.ts src/__tests__/rate-limit-identity.test.ts"
     },
     {
      "name": "web-lint",
      "dir": "packages/web",
-     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/api/configurations.ts src/pages/DashboardPage.tsx src/api/__tests__/guest-enquiry-sender.test.ts src/pages/__tests__/DashboardPage.enquiry-link.test.tsx src/components/editor/__tests__/GuestEnquiryModal.refusal.test.tsx"
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/api/configurations.ts src/api/enquiry-limit-words.ts src/pages/DashboardPage.tsx src/pages/PricingPage.tsx src/pages/fresh/FreshEnquiry.tsx src/components/auth/WorkspaceAccessGate.tsx src/twin/TwinEnquiryModal.tsx src/twin/twin-enquiry-draft.ts src/api/__tests__/guest-enquiry-sender.test.ts src/pages/__tests__/DashboardPage.enquiry-link.test.tsx src/components/editor/__tests__/GuestEnquiryModal.refusal.test.tsx src/pages/fresh/__tests__/FreshEnquiry.test.tsx src/__tests__/pricing-dead-end.test.tsx src/components/auth/__tests__/WorkspaceAccess.test.tsx src/twin/__tests__/TwinEnquiryModal.test.tsx"
     },
     {
      "name": "required-suites-receipts",
      "dir": ".",
      "run": "node --test .github/scripts/api-required-suites.test.mjs"
+    },
+    {
+     "name": "api-new-cases-on-the-previous-version",
+     "tests": "api-new-previous.txt",
+     "pkg": "api",
+     "workers": 1,
+     "old": {
+      "commit": "696af1a306fdd426936b6f7bd7c7c1b6df0ba484",
+      "paths": [
+       "packages/api/src/routes/public-enquiries.ts",
+       "packages/api/src/services/enquiry-sender-limit.ts",
+       "packages/api/src/middleware/rate-limits.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "previous-version-file-removed",
+     "dir": ".",
+     "run": "rm -f packages/api/src/services/enquiry-sender-limit.ts && test -z \"$(git status --porcelain -- packages)\""
     }
    ],
    "faults": {
@@ -61,12 +85,13 @@
     "pkg": "api",
     "workers": 1,
     "names": [
-     "sender-is-the-address-alone",
-     "network-limit-back-to-ten",
-     "secret-trusted-unchecked",
-     "no-network-ceiling",
-     "every-unproven-request-its-own-sender",
-     "layout-not-mentioned"
+     "plan-key-as-typed",
+     "token-gets-own-posts",
+     "network-count-per-sender",
+     "refused-sends-counted",
+     "posts-refused-for-an-hour",
+     "posts-held-to-sixty",
+     "earlier-wait-named"
     ]
    }
   },
@@ -88,10 +113,13 @@
     "pkg": "api",
     "workers": 1,
     "names": [
+     "plan-less-senders-share-the-address",
+     "email-letter-case-counted-apart",
+     "email-counted-on-every-network",
+     "secret-trusted-unchecked",
+     "layout-not-mentioned",
      "link-to-the-public-plan",
-     "link-holds-the-secret",
-     "refusal-without-the-wait",
-     "network-refusal-in-the-old-words"
+     "link-holds-the-secret"
     ]
    }
   },
@@ -129,9 +157,16 @@
     "pkg": "web",
     "names": [
      "planner-sends-no-secret",
+     "enquiry-sends-a-token",
      "dashboard-ignores-the-link",
      "dashboard-takes-any-text",
-     "link-kept-on-another-desk"
+     "link-kept-on-another-desk",
+     "front-door-fixed-words",
+     "pricing-fixed-words",
+     "access-request-fixed-words",
+     "any-failure-read-as-a-limit",
+     "walkthrough-draft-not-kept",
+     "walkthrough-draft-kept-after-send"
     ]
    }
   },
@@ -164,8 +199,10 @@
     "pkg": "api",
     "workers": 1,
     "names": [
+     "refusal-without-the-wait",
+     "posts-refusal-in-the-old-words",
      "refused-enquiry-kept",
-     "sender-limit-off-in-the-app",
+     "limits-off-in-the-app",
      "window-never-ends",
      "wait-rounded-down",
      "no-retry-after-header"

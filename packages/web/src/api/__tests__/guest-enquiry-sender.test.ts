@@ -1,5 +1,6 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import { ApiError } from "../client.js";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ApiError, getAuthToken } from "../client.js";
+import { _resetTokenGetterForTests, setTokenGetter } from "../auth-bridge.js";
 
 // ---------------------------------------------------------------------------
 // An enquiry sent with a plan made in this browser carries the plan's claim
@@ -7,7 +8,8 @@ import { ApiError } from "../client.js";
 // guest apart from everyone else on the same network, with ten an hour of
 // their own, so an open evening on the venue's Wi-Fi is not refused after the
 // tenth guest. Any other enquiry presents nothing, and never another plan's
-// secret. A refusal's own words, which say when to send again, reach the form.
+// secret, nor a signed-in person's token. A refusal's own words, which say
+// when to send again, reach the form.
 // ---------------------------------------------------------------------------
 
 const fetchMock = vi.fn();
@@ -46,9 +48,14 @@ beforeEach(() => {
   ]));
 });
 
+afterEach(() => { _resetTokenGetterForTests(); });
+
 describe("who an enquiry says sent it", () => {
-  it("presents the plan's claim secret with an enquiry about a plan made here, in a header only", async () => {
+  it("presents the plan's claim secret with an enquiry about a plan made here, in a header only, and no sign-in", async () => {
     fetchMock.mockResolvedValue(answer(201, SENT));
+    // Somebody is signed in in this browser: the enquiry still carries no token.
+    setTokenGetter(() => Promise.resolve("test-only-signed-in-token"));
+    expect(await getAuthToken()).toBe("test-only-signed-in-token");
     await configurations.submitGuestEnquiry({ configurationId: MADE_HERE, email: "guest@example.test" });
     expect(lastHeaders()[HEADER]).toBe(SECRET);
     const [address, init] = fetchMock.mock.calls.at(-1) as [string, RequestInit];

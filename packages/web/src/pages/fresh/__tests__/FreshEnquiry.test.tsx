@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import { GUEST_ENQUIRY_LATEST_EVENT_DATE, GUEST_ENQUIRY_LIMITS, TRADES_HALL_ENQUIRY_VENUE_SLUG } from "@omnitwin/types";
 import { pressEnterIn } from "../../../test/implicit-submit.js";
 import { expectOutOfReach, hiddenTrapIn } from "../../../test/enquiry-trap.js";
+import { ApiError } from "../../../api/client.js";
 
 const mocks = vi.hoisted(() => ({
   submitGuestEnquiry: vi.fn<(input: unknown) => Promise<unknown>>(),
@@ -115,6 +116,17 @@ describe("FreshEnquiry — the enquiry it posts", () => {
     expect(mocks.submitGuestEnquiry).not.toHaveBeenCalled();
     const field = screen.getByRole("textbox", { name: /^Your email/u, description: "Enter a valid email address." });
     expect(field.getAttribute("aria-invalid")).toBe("true");
+  });
+
+  it("says when the visitor can send again, in the API's own words, when it refuses for its limits, and keeps what they typed (T-963)", async () => {
+    const words = "Many enquiries have been sent from this network in the last hour. You can send yours in 40 minutes.";
+    mocks.submitGuestEnquiry.mockRejectedValueOnce(new ApiError(429, words, "RATE_LIMITED"));
+    render(<FreshEnquiry />);
+    send("couple@example.test");
+    expect((await screen.findByRole("alert")).textContent).toBe(words);
+    expect(screen.getByLabelText<HTMLInputElement>("Your email").value).toBe("couple@example.test");
+    expect(screen.getByRole("button", { name: "Send enquiry" })).toBeTruthy();
+    expect(document.querySelector('a[href^="tel:"]')).toBeTruthy();
   });
 
   it("keeps the draft and the telephone when the post fails", async () => {

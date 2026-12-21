@@ -1,5 +1,5 @@
 src/__tests__/public-enquiry-open-evening-postgres.test.ts
-src/__tests__/enquiry-sender-limit.test.ts
+src/__tests__/enquiry-limits.test.ts
 src/__tests__/email.test.ts
 src/__tests__/email-palette.test.ts
 src/__tests__/rate-limit-identity.test.ts

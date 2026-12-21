@@ -1,4 +1,5 @@
 src/__tests__/EditorPage.arrival-curtain.test.tsx
+src/__tests__/EditorPage.claim-retry.test.tsx
 src/__tests__/EditorPage.load-failure-bridge.test.tsx
 src/__tests__/EditorPage.load-failure.test.tsx
 src/__tests__/EditorPage.save-notice.test.tsx
@@ -9,6 +10,7 @@ src/__tests__/action-log-contract.test.tsx
 src/__tests__/auth-activity.test.tsx
 src/__tests__/auth-components.test.ts
 src/__tests__/auto-fill-undo.test.tsx
+src/__tests__/bundle-splitting.test.ts
 src/__tests__/dashboard.test.ts
 src/__tests__/editor-bridge.test.ts
 src/__tests__/editor-roundtrip.test.ts
@@ -18,6 +20,8 @@ src/__tests__/held-note-layout-changes.test.tsx
 src/__tests__/lay-out-numbers-undo.test.tsx
 src/__tests__/localstorage-cap.test.ts
 src/__tests__/pricing-dead-end.test.tsx
+src/__tests__/public-copy-sweep.test.ts
+src/__tests__/removal-receipts.test.tsx
 src/__tests__/replace-notes-undo.test.tsx
 src/__tests__/save-send-panel.test.ts
 src/__tests__/send-after-a-clash.test.tsx
@@ -49,10 +53,12 @@ src/components/editor/__tests__/VerticalToolbox.test.tsx
 src/components/editor/__tests__/restored-work-autosave.test.tsx
 src/components/editor/__tests__/send-layout-request-ownership.test.ts
 src/components/editor/cockpit/__tests__/ShareLensPanel.test.tsx
+src/components/hallkeeper/__tests__/HallkeeperWorkspace.cancelled-event.test.tsx
 src/components/hallkeeper/__tests__/useHallkeeperContext.test.tsx
 src/components/meshes/crafted/__tests__/crafted-turn.test.ts
 src/components/planner-chrome/__tests__/placement-line.test.tsx
 src/components/planner-chrome/__tests__/slate-refused-clear.test.tsx
+src/hooks/__tests__/use-planner-draft-claim.gate.test.tsx
 src/lib/__tests__/event-linked-layouts.test.ts
 src/lib/__tests__/role-capabilities.test.ts
 src/lib/__tests__/rota-capabilities.test.ts
@@ -69,6 +75,8 @@ src/pages/__tests__/GuestListPage.portraits.test.tsx
 src/pages/__tests__/GuestListPage.test.tsx
 src/pages/__tests__/GuestPaperPage.test.tsx
 src/pages/fresh/__tests__/FreshEnquiry.test.tsx
+src/pages/fresh/__tests__/fresh-targets.test.ts
+src/pages/fresh/__tests__/fresh.test.tsx
 src/stores/__tests__/editor-store-action-log.test.ts
 src/stores/__tests__/editor-store-conflict-choice.test.ts
 src/stores/__tests__/editor-store-event-kind.test.ts
@@ -84,3 +92,5 @@ src/stores/__tests__/editor-store-save-facts.test.ts
 src/stores/__tests__/editor-store-startup-handoff.test.ts
 src/stores/__tests__/editor-store-whole-characters.test.ts
 src/twin/__tests__/TwinEnquiryModal.test.tsx
+src/twin/__tests__/TwinViewerControls.enquiry-load.test.tsx
+src/twin/__tests__/TwinViewerControls.test.tsx
