@@ -1,4 +1,4 @@
-import { access, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { access, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -53,6 +53,19 @@ describe("the PostgreSQL suites CI's API step must run", () => {
   it("leaves the platform and event-access suites to the gates that run them", () => {
     const gated = new Set<string>([...PLATFORM_POSTGRES_TEST_FILES, ...EVENT_ACCESS_POSTGRES_TEST_FILES]);
     expect(required.filter((file) => gated.has(file))).toEqual([]);
+  });
+
+  it("misses no suite that skips itself without its database", async () => {
+    const folder = resolve(apiRoot, "src/__tests__");
+    const suites = (await readdir(folder)).filter((name) => name.endsWith(".test.ts"));
+    const skipping = (await Promise.all(suites.map(async (name) => {
+      const source = await readFile(join(folder, name), "utf8");
+      return /VENVIEWER_[A-Z0-9_]+_TEST_DATABASE_URL/u.test(source) && source.includes("skipIf(") ? [`src/__tests__/${name}`] : [];
+    }))).flat();
+    expect(skipping.length).toBeGreaterThan(required.length);
+    // The integration suite has a gate of its own (run-integration-postgres-tests.ts).
+    const run = new Set<string>([...required, ...PLATFORM_POSTGRES_TEST_FILES, ...EVENT_ACCESS_POSTGRES_TEST_FILES, "src/__tests__/integration.test.ts"]);
+    expect(skipping.filter((file) => !run.has(file))).toEqual([]);
   });
 
   it("keeps the /health/ready refusal and the push suites on the list", () => {

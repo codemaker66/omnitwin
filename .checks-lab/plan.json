@@ -1,0 +1,218 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "new-cases-on-old-code",
+     "tests": "panel.txt",
+     "pkg": "web",
+     "old": {
+      "commit": "d4666996606526200f029a2b80523ce4e3c9c221",
+      "paths": [
+       "packages/web/src/components/editor/EventDetailsPanel.tsx",
+       "packages/web/src/lib/event-details-conflict.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "new-cases-on-the-code-as-reviewed",
+     "tests": "reviewed.txt",
+     "pkg": "web",
+     "old": {
+      "commit": "5cf954b71c997cc3c34303b6a9b3e4e4deb0b38b",
+      "paths": [
+       "packages/web/src/components/editor/EventDetailsPanel.tsx",
+       "packages/web/src/components/editor/EventDetailsConflictNotice.tsx",
+       "packages/web/src/components/editor/EventDetailsCloseQuestion.tsx",
+       "packages/web/src/lib/event-details-saved-values.ts",
+       "packages/web/src/lib/event-details-conflict.ts",
+       "packages/web/src/lib/event-details-unanswered-save.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "new-cases",
+     "tests": "new.txt",
+     "pkg": "web"
+    },
+    {
+     "name": "probe-saved-values",
+     "dir": "packages/web",
+     "run": "cp ../../.checks-lab/probe-saved-values.test.ts src/lib/__tests__/zz-probe.test.ts && node node_modules/vitest/vitest.mjs run src/lib/__tests__/zz-probe.test.ts; s=$?; rm -f src/lib/__tests__/zz-probe.test.ts; exit $s"
+    },
+    {
+     "name": "lint",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/api/configurations.ts src/components/editor/EventDetailsCloseQuestion.tsx src/components/editor/EventDetailsConflictNotice.tsx src/components/editor/EventDetailsPanel.tsx src/components/editor/__tests__/EventDetailsPanel.concurrent-save.test.tsx src/components/editor/__tests__/EventDetailsPanel.conflict-notice.test.tsx src/components/editor/__tests__/EventDetailsPanel.leaving.test.tsx src/components/editor/__tests__/EventDetailsPanel.unanswered-save.test.tsx src/lib/__tests__/event-details-saved-values.test.ts src/lib/__tests__/event-details-unanswered-save.test.ts src/lib/event-details-conflict.ts src/lib/event-details-saved-values.ts src/lib/event-details-unanswered-save.ts"
+    },
+    {
+     "name": "typecheck-web-src",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/typescript/bin/tsc --noEmit -p tsconfig.json"
+    },
+    {
+     "name": "typecheck-web-e2e",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/typescript/bin/tsc -p e2e --noEmit"
+    }
+   ]
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "importers",
+     "tests": "importers.txt",
+     "pkg": "web",
+     "workers": 4
+    }
+   ],
+   "faults": {
+    "against": "against.txt",
+    "pkg": "web",
+    "names": [
+     "base-not-sent",
+     "collision-shown-as-failure",
+     "close-ignores-collision",
+     "remember-trusts-any-save",
+     "collision-notice-stays",
+     "collision-code-misread",
+     "stored-copy-not-shown",
+     "typing-replaced-by-stored-copy",
+     "close-called-off-by-stored-copy",
+     "choice-not-sent",
+     "base-moved-by-the-choice",
+     "failure-takes-the-choice-away",
+     "second-refusal-keeps-the-first-copy",
+     "replace-without-a-name",
+     "replace-pressable-while-saving",
+     "use-saved-pressable-while-saving",
+     "notice-outlives-a-reopening",
+     "base-moved-to-a-copy-never-shown",
+     "ordinary-save-goes-over",
+     "saved-not-in-the-opening-copy",
+     "saved-not-in-the-draft",
+     "other-typing-dropped",
+     "reload-though-the-fields-would-do",
+     "no-reload-where-a-value-does-not-read",
+     "old-failure-stays",
+     "venue-note-called-remembered",
+     "venue-note-would-be-remembered",
+     "taken-words-outlive-typing",
+     "taken-words-outlive-a-save",
+     "removed-block-comes-back-blank",
+     "added-contact-without-its-name",
+     "added-contact-with-the-name-of-now",
+     "misplaced-value-taken-as-read",
+     "removed-value-left-in",
+     "put-back-still-asked-about",
+     "saved-words-typed-still-asked-about",
+     "added-block-read-as-nothing",
+     "unknown-place-called-settled"
+    ]
+   }
+  },
+  "3": {
+   "steps": [],
+   "faults": {
+    "against": "against.txt",
+    "pkg": "web",
+    "names": [
+     "a-refusal-of-nothing-shown-as-a-choice",
+     "second-change-not-said",
+     "whole-list-not-said",
+     "emptying-not-said",
+     "empty-shown-as-nothing",
+     "out-of-the-sheets-order",
+     "long-text-never-cut",
+     "long-text-never-whole",
+     "fields-answer-says-one",
+     "reload-does-not-say-so",
+     "wait-for-the-name-not-said",
+     "answers-too-small",
+     "save-beside-the-notice",
+     "closing-offers-a-save",
+     "notice-beside-the-question",
+     "keyboard-not-moved",
+     "keyboard-taken-from-the-fields",
+     "keyboard-left-behind-on-closing",
+     "notice-not-said",
+     "notice-read-twice",
+     "field-not-brought-into-view",
+     "keyboard-lost-after-the-answer",
+     "whole-value-not-focused",
+     "unanswered-not-kept",
+     "refusal-taken-as-unanswered",
+     "gateway-taken-as-refusal",
+     "no-read-before-save",
+     "unread-layout-saved-anyway",
+     "unreadable-layout-saved-anyway",
+     "read-not-saved-against",
+     "unanswered-called-saved",
+     "found-stored-not-called-saved",
+     "found-stored-not-logged",
+     "found-stored-not-shown",
+     "unanswered-outlives-reopening",
+     "read-takes-no-time-limit",
+     "unanswered-sections-not-looked-into",
+     "unanswered-stored-not-seen"
+    ]
+   }
+  },
+  "4": {
+   "steps": [
+    {
+     "name": "under-load",
+     "tests": "new.txt",
+     "pkg": "web",
+     "times": 10,
+     "busy": 3
+    }
+   ],
+   "faults": {
+    "against": "against.txt",
+    "pkg": "web",
+    "names": [
+     "unanswered-added-then-removed",
+     "unanswered-added-block-kept-blank",
+     "section-title-wrong",
+     "collision-put-on-another-sheet",
+     "unreadable-answer-taken-as-empty",
+     "keyboard-lost-after-a-failed-answer",
+     "keyboard-never-to-save",
+     "notice-beside-an-unanswered-answer",
+     "browser-not-asked-after-unanswered",
+     "closing-question-silent-on-unanswered",
+     "back-ignores-unanswered",
+     "read-settles-while-it-could-land",
+     "waits-though-it-landed",
+     "second-read-skipped",
+     "late-landing-never-said",
+     "taken-back-never-waited-for",
+     "waits-for-the-same-words",
+     "too-late-taken-as-unanswered",
+     "unsettled-not-kept",
+     "replace-from-the-fixed-copy",
+     "unsaved-from-the-fixed-copy",
+     "unsettled-kept-after-taking",
+     "unsettled-outlives-a-landed-save",
+     "unsettled-outlives-reopening",
+     "yours-not-shown",
+     "yours-from-the-saved-copy",
+     "values-not-described",
+     "answer-dropped-from-the-keyboard",
+     "answer-pressable-while-held",
+     "values-cut-short",
+     "footer-not-scrolling",
+     "close-too-small",
+     "absent-record-comes-back-in-part",
+     "absent-part-brings-back-its-neighbours",
+     "saved-copy-from-every-collision",
+     "backdrop-ignores-unanswered",
+     "read-guard-dropped"
+    ]
+   }
+  }
+ }
+}
