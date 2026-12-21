@@ -1,0 +1,16 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "build-after",
+     "run": "bash .checks-lab/build-frames.sh HEAD \"$RUNNER_TEMP/builds/after\""
+    },
+    {
+     "name": "frames-after",
+     "run": "QOL_SOFTWARE=1 FRAMES_RESULTS=\"$LAB_OUT/results-1.txt\" node .checks-lab/journey-event-details-changed-again.mjs --build \"$RUNNER_TEMP/builds/after\" --label after --out \"$LAB_OUT/frames\""
+    }
+   ]
+  }
+ }
+}
