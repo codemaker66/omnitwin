@@ -514,7 +514,7 @@ describe("recording a reply made outside Venviewer", () => {
     fireEvent.click(row("Client 1"));
     await screen.findByRole("heading", { name: "Client 1", level: 2 });
     await act(async () => { saving.reject(new ApiError(409, "The enquiry changed.", "ENQUIRY_CHANGED")); await saving.promise.catch(() => undefined); });
-    await waitFor(() => { expect(mocks.addToast).toHaveBeenCalledWith("The reply to Client 3 could not be recorded", "error", { person: "user-elaine" }); });
+    await waitFor(() => { expect(mocks.addToast).toHaveBeenCalledWith("The reply to Client 3 could not be recorded", "error"); });
   });
 
   it("gives the server's reason for a refusal, keeps the form, and Escape closes the form, not the enquiry", async () => {
