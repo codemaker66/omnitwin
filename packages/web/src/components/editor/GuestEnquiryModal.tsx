@@ -238,12 +238,13 @@ function initialDraft(configId: string): EnquiryDraft {
 
 /**
  * How long the form is held for the answer to a Send: past the API's own limit
- * on a request that says nothing, its socket's 30 seconds (SOCKET_IDLE_TIMEOUT_MS
- * in packages/api src/index.ts), by which every request has been answered or its
- * connection dropped. Its 20-second deadline for waiting on the database
- * (db/connection-wait.ts) falls inside that. So an enquiry stored in a busy
- * minute is shown as sent, never offered to be sent again, and this limit is
- * met only when the connection itself has stalled.
+ * on a request that has arrived and says nothing, its socket's 30 seconds
+ * (SOCKET_IDLE_TIMEOUT_MS in packages/api src/index.ts), by which such a request
+ * has been answered or its connection dropped; the API's 20-second deadline for
+ * waiting on the database (db/connection-wait.ts) falls inside that. So an
+ * enquiry stored in a busy minute is shown as sent, not offered to be sent
+ * again. An answer can still come later where the request itself was slow to
+ * reach the API; it is shown whenever it comes.
  */
 const ANSWER_LIMIT_MS = 35_000;
 
@@ -286,23 +287,24 @@ function storedRefusal(value: unknown): Refusal | null {
 interface PlanSends {
   /** Sends with no answer. Any of them may have arrived. */
   readonly unanswered: number;
-  /** The address given with an enquiry that arrived while the form was put away, until another is sent. */
-  readonly arrivedFor: string | null;
+  /** An enquiry arrived while the form was put away, until another is sent. Never the address it was sent with:
+   *  on a shared screen the next person to open this plan can be someone else. */
+  readonly arrived: boolean;
   /** Why the venue refused a Send while the form was put away, until another is sent. */
   readonly refusedWith: Refusal | null;
 }
 
 function readSends(configId: string): PlanSends {
-  const { unanswered, arrivedFor, refusedWith } = storedFields(SENDS_KEY_PREFIX + configId);
+  const { unanswered, arrived, refusedWith } = storedFields(SENDS_KEY_PREFIX + configId);
   return {
     unanswered: typeof unanswered === "number" ? unanswered : 0,
-    arrivedFor: typeof arrivedFor === "string" ? arrivedFor : null,
+    arrived: arrived === true,
     refusedWith: storedRefusal(refusedWith),
   };
 }
 
 function writeSends(configId: string, sends: PlanSends): void {
-  const nothing = sends.unanswered === 0 && sends.arrivedFor === null && sends.refusedWith === null;
+  const nothing = sends.unanswered === 0 && !sends.arrived && sends.refusedWith === null;
   storeJson(SENDS_KEY_PREFIX + configId, nothing ? null : sends);
 }
 
@@ -316,10 +318,14 @@ interface OpenForm {
 }
 const openForms = new Set<OpenForm>();
 
-/** An enquiry has arrived: the form open on its plan shows it, or the next one to open says so. */
+/**
+ * An enquiry has arrived: the form open on its plan shows it, or the next one to open says so. One fewer may have
+ * arrived: another Send still without an answer may have arrived too, and is still said to be so.
+ */
 function tellArrived(configId: string, sent: SentEnquiry): void {
+  const sends = readSends(configId);
   const open = [...openForms].filter((form) => form.configId === configId);
-  writeSends(configId, { unanswered: 0, arrivedFor: open.length > 0 ? null : sent.email, refusedWith: null });
+  writeSends(configId, { unanswered: Math.max(0, sends.unanswered - 1), arrived: open.length === 0, refusedWith: null });
   for (const form of open) form.show(sent);
 }
 
@@ -391,7 +397,7 @@ function Refused({ refusal, before, phone }: { readonly refusal: Refusal; readon
         <>
           {outcome}
           {"Enquiries from one internet connection are limited each hour, and this connection has reached the limit. Nothing you typed is lost. "}
-          <RingTheVenue phone={phone} opening="Send again within the hour, or ring the venue" />
+          <RingTheVenue phone={phone} opening="You can send it again when the limit clears, at most an hour from now, or ring the venue" />
         </>
       );
     case "other":
@@ -668,7 +674,7 @@ export function GuestEnquiryModal({ configId, onClose, onSubmitted }: GuestEnqui
   const eventType = chosenType ?? (planned === "wedding" || planned === "corporate" ? planned : "");
 
   /** Send's name when it is not at work. */
-  const sendName = unanswered > 0 || opened.arrivedFor !== null ? "Send it again" : "Send to Events Team";
+  const sendName = unanswered > 0 || opened.arrived ? "Send it again" : "Send to Events Team";
 
   /** Posts the enquiry. The form is held until the answer, or for ANSWER_LIMIT_MS; the answer is shown whenever it comes. */
   const send = async (pressedAs: string): Promise<void> => {
@@ -691,7 +697,7 @@ export function GuestEnquiryModal({ configId, onClose, onSubmitted }: GuestEnqui
     setIsSubmitting(true);
     // Before the answer: a page reloaded now knows no more than that it may
     // have arrived. What was known of earlier Sends is said no more.
-    writeSends(configId, { unanswered: readSends(configId).unanswered + 1, arrivedFor: null, refusedWith: null });
+    writeSends(configId, { unanswered: readSends(configId).unanswered + 1, arrived: false, refusedWith: null });
     setUnanswered((count) => count + 1);
     const limit = setTimeout(stopWaiting, ANSWER_LIMIT_MS);
     try {
@@ -856,10 +862,12 @@ export function GuestEnquiryModal({ configId, onClose, onSubmitted }: GuestEnqui
             </p>
 
             {/* An enquiry keeps no copy of the layout: the team opens the plan
-                itself, as it is saved. So a later change reaches them without a
-                word, and sending again would only make a second enquiry. */}
+                itself, as last saved, and a guest's plan can be changed until
+                the venue takes it into review. So a later change reaches them
+                when they open it, without a word, and sending again would only
+                make a second enquiry. */}
             <p style={{ fontSize: 13, color: QUIET, lineHeight: 1.5, margin: "0 0 20px" }} data-testid="enquiry-changes">
-              {"The team sees your layout as it is saved, so changes you make later reach them too. "}
+              {"The team opens your layout as last saved, so changes you make later reach them too, until it is with them for review. "}
               <RingTheVenue phone={venuePhone} opening={venuePhone === null ? "If you change something, mention it when they reply" : "If you change something, mention it when they reply, or ring the venue"} />
             </p>
 
@@ -899,8 +907,8 @@ export function GuestEnquiryModal({ configId, onClose, onSubmitted }: GuestEnqui
    *  may have arrived or did. */
   const refusedEarlier = opened.refusedWith === null ? null : <Refused refusal={opened.refusedWith} before phone={venuePhone} />;
   const goneEarlier: { readonly key: string; readonly words: React.ReactNode }[] = [];
-  if (opened.arrivedFor !== null) {
-    goneEarlier.push({ key: "arrived", words: `The enquiry you sent before has arrived, and ${venueName ?? "the venue's events team"} will reply to ${opened.arrivedFor}. Sending now sends another.` });
+  if (opened.arrived) {
+    goneEarlier.push({ key: "arrived", words: `The enquiry you sent before has arrived, and ${venueName ?? "the venue's events team"} will reply to the address you gave. Sending now sends another.` });
   }
   if (opened.unanswered > 0) goneEarlier.push({ key: "unanswered", words: <Unanswered phone={venuePhone} /> });
   const beforeShown = (refusedEarlier !== null || goneEarlier.length > 0) && outcomes === 0;
@@ -991,7 +999,7 @@ export function GuestEnquiryModal({ configId, onClose, onSubmitted }: GuestEnqui
                 pressed. It describes the dialog, so it is heard as the form
                 opens, and Send, so it is heard there too. */}
             {beforeShown && (
-              <div className="omni-enq-exact" style={{ margin: "0 0 16px" }} data-testid="enquiry-before">
+              <div style={{ margin: "0 0 16px" }} data-testid="enquiry-before">
                 {refusedEarlier !== null && (
                   <p id="enquiry-before-refused" style={{ ...PROBLEM, margin: goneEarlier.length > 0 ? "0 0 8px" : 0 }}>{refusedEarlier}</p>
                 )}

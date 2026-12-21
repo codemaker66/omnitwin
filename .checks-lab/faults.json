@@ -51,7 +51,7 @@
   },
   "send-button-reads-as-a-first-send": {
     "file": "packages/web/src/components/editor/GuestEnquiryModal.tsx",
-    "from": "unanswered > 0 || opened.arrivedFor !== null ? \"Send it again\" : \"Send to Events Team\"",
+    "from": "unanswered > 0 || opened.arrived ? \"Send it again\" : \"Send to Events Team\"",
     "to": "\"Send to Events Team\""
   },
   "sent-screen-reads-the-room-now": {
@@ -76,7 +76,7 @@
   },
   "no-word-on-changing-it": {
     "file": "packages/web/src/components/editor/GuestEnquiryModal.tsx",
-    "from": "{\"The team sees your layout as it is saved, so changes you make later reach them too. \"}",
+    "from": "{\"The team opens your layout as last saved, so changes you make later reach them too, until it is with them for review. \"}",
     "to": "{\"\"}"
   },
   "who-is-emailed-unsaid": {
@@ -154,11 +154,6 @@
     "from": "<p id=\"enquiry-before-refused\" style={{ ...PROBLEM,",
     "to": "<p id=\"enquiry-before-refused\" style={{ ...NOTICE,"
   },
-  "address-in-the-notice-drawn-otherwise": {
-    "file": "packages/web/src/components/editor/GuestEnquiryModal.tsx",
-    "from": "<div className=\"omni-enq-exact\" style={{ margin: \"0 0 16px\" }} data-testid=\"enquiry-before\">",
-    "to": "<div style={{ margin: \"0 0 16px\" }} data-testid=\"enquiry-before\">"
-  },
   "keyboard-lost-while-sending": {
     "file": "packages/web/src/components/editor/GuestEnquiryModal.tsx",
     "from": "              aria-label={busyName ?? undefined}\n              aria-disabled={isSubmitting || undefined}",
@@ -231,7 +226,7 @@
   },
   "untrue-advice": {
     "file": "packages/web/src/components/editor/GuestEnquiryModal.tsx",
-    "from": "{\"The team sees your layout as it is saved, so changes you make later reach them too. \"}",
+    "from": "{\"The team opens your layout as last saved, so changes you make later reach them too, until it is with them for review. \"}",
     "to": "{\"To change anything, send it again and say what is different. \"}"
   },
   "message-sentence-said-twice": {
@@ -258,5 +253,20 @@
     "file": "packages/web/src/components/editor/GuestEnquiryModal.tsx",
     "from": "return <>{opening}{phone !== null && <>{\" on \"}",
     "to": "return <>{opening}{phone !== null && false && <>{\" on \"}"
+  },
+  "address-on-the-sent-screen-drawn-otherwise": {
+    "file": "packages/web/src/components/editor/GuestEnquiryModal.tsx",
+    "from": "<p className=\"omni-enq-exact\" style={{ fontSize: 15,",
+    "to": "<p style={{ fontSize: 15,"
+  },
+  "arrival-address-kept": {
+    "file": "packages/web/src/components/editor/GuestEnquiryModal.tsx",
+    "from": "writeSends(configId, { unanswered: Math.max(0, sends.unanswered - 1), arrived: open.length === 0, refusedWith: null });",
+    "to": "writeSends(configId, { ...{ arrivedFor: sent.email }, unanswered: Math.max(0, sends.unanswered - 1), arrived: open.length === 0, refusedWith: null } as PlanSends);"
+  },
+  "one-arrival-clears-every-unanswered": {
+    "file": "packages/web/src/components/editor/GuestEnquiryModal.tsx",
+    "from": "writeSends(configId, { unanswered: Math.max(0, sends.unanswered - 1), arrived: open.length === 0, refusedWith: null });",
+    "to": "writeSends(configId, { unanswered: 0, arrived: open.length === 0, refusedWith: null });"
   }
 }

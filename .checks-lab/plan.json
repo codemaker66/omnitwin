@@ -49,11 +49,12 @@
           "late-refusal-forgotten-while-put-away",
           "outcome-said-twice",
           "no-number-to-ring",
-          "keyboard-lost-while-sending",
-          "press-let-through-while-held",
-          "limit-said-as-any-refusal",
-          "limit-under-the-server-deadline",
-          "message-sentence-unsaid-when-focus-stays"
+          "fields-switched-off-while-sending",
+          "press-let-through-before-the-page-shows",
+          "plan-refusal-said-as-any",
+          "limit-at-the-socket-limit",
+          "contact-details-left-behind",
+          "arrival-address-kept"
         ]
       }
     },
@@ -78,11 +79,12 @@
           "guest-sentence-left-out-of-view",
           "outcome-unsaid-when-focus-stays",
           "earlier-contact-key-kept",
-          "fields-switched-off-while-sending",
-          "press-let-through-before-the-page-shows",
-          "plan-refusal-said-as-any",
-          "limit-at-the-socket-limit",
-          "contact-details-left-behind"
+          "close-switched-off-while-sending",
+          "list-free-while-held",
+          "refused-field-unnamed",
+          "untrue-advice",
+          "thank-you-status-mounted-holding-words",
+          "one-arrival-clears-every-unanswered"
         ]
       }
     },
@@ -111,11 +113,11 @@
           "guest-sentence-said-twice",
           "notice-unheard-as-the-form-opens",
           "earlier-refusal-drawn-as-a-notice",
-          "close-switched-off-while-sending",
-          "list-free-while-held",
-          "refused-field-unnamed",
-          "untrue-advice",
-          "thank-you-status-mounted-holding-words"
+          "send-renamed-while-busy",
+          "list-keys-free-while-held",
+          "refusal-not-said-to-be-unsent",
+          "message-sentence-said-twice",
+          "no-number-with-a-refusal"
         ]
       }
     },
@@ -140,12 +142,12 @@
           "late-refusal-not-told-to-the-open-form",
           "guest-sentence-unsaid-when-focus-stays",
           "send-undescribed-by-the-notice",
-          "address-in-the-notice-drawn-otherwise",
-          "send-renamed-while-busy",
-          "list-keys-free-while-held",
-          "refusal-not-said-to-be-unsent",
-          "message-sentence-said-twice",
-          "no-number-with-a-refusal"
+          "keyboard-lost-while-sending",
+          "press-let-through-while-held",
+          "limit-said-as-any-refusal",
+          "limit-under-the-server-deadline",
+          "message-sentence-unsaid-when-focus-stays",
+          "address-on-the-sent-screen-drawn-otherwise"
         ]
       }
     }
