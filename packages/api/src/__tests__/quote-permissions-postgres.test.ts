@@ -567,9 +567,9 @@ describe.skipIf(target === undefined)("quote permissions through real routes and
     for (const status of ["issued", "draft", "accepted", "declined", "expired"]) {
       const refused = await move(f, status);
       expect(refused.statusCode, refused.body).toBe(422);
-      // The reason is the newer quote, not the person's role, and it is said so.
+      // The reason is the quote that replaced it, not the person's role, and it is said so.
       expect(refused.json()).toEqual({
-        error: "This quote was replaced by a newer one, so it stays as it is. Make any change on the newer quote.",
+        error: "This quote cannot change status because another quote replaced it.",
         code: "INVALID_TRANSITION",
       });
     }
