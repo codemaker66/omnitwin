@@ -587,7 +587,7 @@ class ActsJudge {
   /** Each person's saves that were never answered, so that they may have been stored: their revision, the tables they sent, and what they carried. */
   readonly #unanswered: { readonly revision: number; readonly tables: ReadonlySet<string>; readonly carried: Carried }[][];
   /** Attempts among those whose answer never came that cannot have been stored: another writer stored the next revision. */
-  readonly #cannotLand = new WeakSet<object>();
+  readonly #cannotLand = new WeakSet();
   /** Each save not answered yet, while it is out: whose, the revision it was sent on, and what it carried. */
   readonly #out = new Set<{ readonly person: number; readonly revision: number; readonly carried: Carried }>();
   /** Each person and revision a save of that person's was stored on, as "person|revision": no other save of theirs on it was. */
