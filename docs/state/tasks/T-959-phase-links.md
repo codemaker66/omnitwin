@@ -49,9 +49,9 @@ furniture are the plan · motion is not saved", and "Layout unavailable · … �
 the latter also while a range was only loading. A gap in the schedule reads "Nothing is scheduled in the room at this
 time. Nothing is shown in its place." where it read "Schedule gap · … · no room shell or saved layout shown".
 
-While a preview holds the stage, the caption is the one place that speaks to a screen reader. The timeline's bar shows
-the same news without saying it again; it said the phase, a missing phase, a refused sign-in or a failed read a second
-time, the last as an alert. With no preview, the bar speaks as before.
+While a preview holds the stage, its caption alone says the stage's news to a screen reader: what it shows, or why
+nothing is shown. The timeline's bar shows the same news without saying it again; it said the phase, a missing phase,
+a refused sign-in or a failed read a second time, the last as an alert. With no preview, the bar speaks as before.
 
 The reason a phase has no layout is said in the planner's own words, chosen by the reason the timeline gives: "This is
 the room's turnaround between phases." for a room flip, "No layout has been frozen for this phase.", "This phase's
@@ -65,13 +65,13 @@ not a continuous valid frozen sequence."
 saved plan to edit." and offered no way to. It now says "Your layout is unchanged. Exit the preview, or press Esc, to
 edit it." above an Exit preview button (a 44 px target), and Esc leaves the preview from it. Both end the preview as
 the timeline's own Exit preview does: its motion stops and the phase chosen before the preview is put back. Focus that
-was on a way out which goes with the preview moves where it can be seen and used, never to nothing or to something
-hidden: to the timeline's bar; with the tools hidden, to the crest, the one mark left on that screen; with the bottom
-bar folded away, to its spine, which brings the bar back; with no timeline left to show, to the crest, or to the left
-spine when the left dock, and the crest with it, is folded. The crest takes it without showing its name, as it does
-whenever the chrome moves focus there. Where it goes is read from the chrome's own state: a folded bar is hidden only
-after its fold's delay, so it can still look visible when focus moves. The panel is titled "Phase preview" while a
-phase is shown and "Room timeline" while none is.
+was on a way out which goes with the preview moves to something in sight that can be used, not to a hidden bar: to the
+timeline's bar; with the tools hidden, to the crest, the one mark left on that screen; with the bottom bar folded
+away, to its spine, which brings the bar back; with no timeline left to show, to the crest, or to the left spine when
+the left dock, and the crest with it, is folded. The crest takes it without showing its name, as it does whenever the
+chrome moves focus there. Where it goes is read from the chrome's own state: a folded bar is hidden only after its
+fold's delay, so it can still look visible when focus moves. The panel is titled "Phase preview" while a phase is
+shown and "Room timeline" while none is.
 
 **Hiding the tools during a preview.** The \ key and the crest's "Hide the tools" clear the screen but keep the
 preview's panel and its phase on it, as the cleared screen is drawn to. They ended the preview once the panel took Esc:
@@ -151,5 +151,7 @@ sent is still there when the fold is opened again. The ribbon itself is unchange
   in it and not sent is lost when a preview opens.
 - On phones and tablets there is no editing-paused panel; the way out is the timeline's Exit preview, and Esc is the
   panel's.
+- On a phone, where focus goes when leaving a preview takes the timeline away (a day's only phase, opened by a link)
+  is not checked: it goes to the crest where one is on the screen.
 - The timeline bar's Retry, shown after a failed read, is taken away while the read runs again, so keyboard focus
   falls to the page with it. This was so before the change and is not changed here.
