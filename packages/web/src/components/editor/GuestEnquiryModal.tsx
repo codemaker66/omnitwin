@@ -159,10 +159,11 @@ interface GuestEnquiryModalProps {
 
 // The guest's draft, kept for this tab (planner-qol E-08): closing the form,
 // on purpose or by a stray click, never loses what was typed. Kept under the
-// plan's own id until it is sent, and no longer: once an enquiry has gone,
-// nothing of it is kept to fill the next form, because on a shared screen the
-// next person at this plan, or at another, can be someone else. Session storage
-// only, so nothing outlives the tab, and a failure to store changes nothing else.
+// plan's own id until an answer says an enquiry from the plan has arrived, and
+// no longer: then nothing typed for it is kept to fill the next form, not even
+// what was changed after Send, because on a shared screen the next person at
+// this plan, or at another, can be someone else. Session storage only, so
+// nothing outlives the tab, and a failure to store changes nothing else.
 interface EnquiryDraft {
   readonly email: string;
   readonly phone: string;
@@ -317,12 +318,16 @@ interface OpenForm {
   readonly refuse: (reason: Refusal) => void;
 }
 const openForms = new Set<OpenForm>();
+/** How many enquiries from each plan have arrived while this page has been open. */
+const arrivals = new Map<string, number>();
+const arrivalsOf = (configId: string): number => arrivals.get(configId) ?? 0;
 
 /**
  * An enquiry has arrived: the form open on its plan shows it, or the next one to open says so. The layout has reached
  * the venue, so no earlier Send is said any more to be one that may not have arrived.
  */
 function tellArrived(configId: string, sent: SentEnquiry): void {
+  arrivals.set(configId, arrivalsOf(configId) + 1);
   const open = [...openForms].filter((form) => form.configId === configId);
   writeSends(configId, { unanswered: 0, arrived: open.length === 0, refusedWith: null });
   for (const form of open) form.show(sent);
@@ -506,8 +511,8 @@ export function GuestEnquiryModal({ configId, onClose, onSubmitted }: GuestEnqui
   const [layoutSummary] = useState(getLayoutSummary);
   // The hidden field no person reaches, and how long the form is open. A
   // form that opens with what this guest typed before in this tab (a kept
-  // draft, or the contact details of their last send) may rightly be sent at
-  // once, so it sends no time; the hidden field is sent all the same.
+  // draft) may rightly be sent at once, so it sends no time; the hidden field
+  // is sent all the same.
   const { inputRef: hiddenFieldRef, read: readHiddenTrap } = useEnquiryTrap(
     Object.values(draft).every((value) => value === "" || value === null),
   );
@@ -681,7 +686,7 @@ export function GuestEnquiryModal({ configId, onClose, onSubmitted }: GuestEnqui
     const thisSend = latestSendRef.current;
     const asSent: SentEnquiry = { email: email.trim(), layout: layoutSummary };
     const contact = { email: email.trim(), phone: phone.trim(), name: name.trim() };
-    const draftAsSent = storedText(DRAFT_KEY_PREFIX + configId);
+    const arrivedBeforeThis = arrivalsOf(configId);
     const held = { now: true };
     const stopWaiting = (): void => {
       held.now = false;
@@ -719,6 +724,14 @@ export function GuestEnquiryModal({ configId, onClose, onSubmitted }: GuestEnqui
         if (held.now) stopWaiting();
         return;
       }
+      if (arrivalsOf(configId) !== arrivedBeforeThis) {
+        // Another Send of this plan has arrived since this one was made, and
+        // what was kept of this one was cleared then. The venue has the
+        // enquiry, as the sent screen or the next opening says: this refusal
+        // is not said over it, nor taken from the count of Sends made since.
+        if (held.now) stopWaiting();
+        return;
+      }
       // Refused: told to the form open on this plan now, which may be another
       // one, or kept for the next to open.
       tellRefused(configId, reason, thisForm.current);
@@ -728,9 +741,11 @@ export function GuestEnquiryModal({ configId, onClose, onSubmitted }: GuestEnqui
       return;
     }
     clearTimeout(limit);
-    // What was changed since Send has not been sent, so it is kept. What was
-    // sent is not kept at all: the next form on this plan opens empty.
-    if (storedText(DRAFT_KEY_PREFIX + configId) === draftAsSent) storeJson(DRAFT_KEY_PREFIX + configId, null);
+    // It has arrived, so nothing typed for this plan is kept, not even what
+    // was changed after Send (a late answer): the next form on this plan opens
+    // empty. The sent screen names what went, and says how to tell the team of
+    // a change.
+    storeJson(DRAFT_KEY_PREFIX + configId, null);
     // The press stays held: the sent screen takes the form's place.
     setIsSubmitting(false);
     setBusyName(null);

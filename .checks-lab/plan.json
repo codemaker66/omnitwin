@@ -23,6 +23,18 @@
      "run": "QOL_SOFTWARE=1 FRAMES_RESULTS=\"$LAB_OUT/results-2.txt\" node .checks-lab/journey-send.mjs --build \"$RUNNER_TEMP/builds/before\" --label before --out \"$LAB_OUT/frames\""
     }
    ]
+  },
+  "3": {
+   "steps": [
+    {
+     "name": "build-round-one",
+     "run": "bash .checks-lab/build-frames.sh 32f6b6bb0dc10fc9b2477cf50d0d35db8c72a7cb \"$RUNNER_TEMP/builds/round1\""
+    },
+    {
+     "name": "frames-round-one",
+     "run": "QOL_SOFTWARE=1 FRAMES_RESULTS=\"$LAB_OUT/results-3.txt\" node .checks-lab/journey-send.mjs --build \"$RUNNER_TEMP/builds/round1\" --label round1 --out \"$LAB_OUT/frames\""
+    }
+   ]
   }
  }
 }

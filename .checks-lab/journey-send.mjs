@@ -2,7 +2,8 @@
 // production build against the product's own API on this runner. The answer to a Send is held back here, in the browser,
 // after the API has taken it, to show a slow answer and one that comes after the form has stopped waiting. Where the
 // keyboard is, and what a screen reader is given, are read from Chromium's own accessibility tree.
-//   node journey-send.mjs --build <built web folder> --label after|before --out <folder>
+//   node journey-send.mjs --build <built web folder> --label after|before|round1 --out <folder>
+// "before" is the pull request's first commit; "round1" its second, which this run's code follows.
 import { appendFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { DEVICES, Run, roundsOfTen, serveBuild } from "./planner-lib.mjs";
@@ -11,6 +12,8 @@ import { API, startApi } from "./real-api.mjs";
 const option = (name) => { const at = process.argv.indexOf(`--${name}`); if (at < 0) throw new Error(`--${name} is needed`); return process.argv[at + 1]; };
 const [BUILD, LABEL, OUT] = [option("build"), option("label"), option("out")];
 const AFTER = LABEL === "after";
+/** The pull request's first commit kept an arrival's address; later code keeps only that it arrived. */
+const FIRST = LABEL === "before";
 mkdirSync(OUT, { recursive: true });
 const faults = [];
 const say = (line) => { console.log(line); if (process.env.FRAMES_RESULTS !== undefined) appendFileSync(process.env.FRAMES_RESULTS, `${line}\n`); };
@@ -299,7 +302,7 @@ try {
     const desk = size === "1366x641";
     const twelve = (id) => roundsOfTen(12, id);
     const eight = (id) => roundsOfTen(8, id);
-    const [first, second, third, fourth] = [await api.newPlan("Dinner for 120", twelve), await api.newPlan("Another person's plan", eight), await api.newPlan("A count typed oddly", eight), await api.newPlan("Sent while the form was away", eight)];
+    const [first, second, third, fourth, fifth] = [await api.newPlan("Dinner for 120", twelve), await api.newPlan("Another person's plan", eight), await api.newPlan("A count typed oddly", eight), await api.newPlan("Sent while the form was away", eight), await api.newPlan("Changed after it was sent", eight)];
     const address = `morag.${size}@example.test`;
     const run = await Run.start({
       base: site.base, build: BUILD, device, out: OUT, label: `${LABEL}-${size}`, video: false,
@@ -577,25 +580,82 @@ try {
         await visit.dialog().waitFor({ state: "detached", timeout: 10000 });
       };
 
-      // An enquiry that arrives while the form is put away.
+      // An answer that comes after the form said it had not heard back, and after the person changed the form: the sent
+      // screen names what went, and the tab keeps nothing typed for the plan.
+      await visit.openPlan(fifth);
+      await visit.pressSend();
+      const late = `late.${size}@example.test`;
+      const changed = `late.changed.${size}@example.test`;
+      await visit.type("#ge-email", late);
+      await visit.type("#ge-name", "Morag Anderson");
+      await visit.type("#ge-phone", "0141 496 0007");
+      await visit.type("#ge-guests", "80");
+      await page.waitForTimeout(3200);
+      gate.hold();
+      await visit.press("Send to Events Team");
+      await unanswered.waitFor({ state: "visible", timeout: 50000 });
+      await visit.type("#ge-email", changed);
+      await visit.type("#ge-guests", "85");
+      const heard23 = await visit.heard();
+      await visit.take("23-changed-after-no-answer", { heard: heard23, fields: [await visit.value("#ge-email"), await visit.value("#ge-guests")] });
+      gate.letGo();
+      const shown24 = await sent.waitFor({ state: "visible", timeout: 20000 }).then(() => true, () => false);
+      await page.waitForTimeout(900);
+      const receipt24 = await visit.dialog().innerText().catch(() => "");
+      const heard24 = await visit.heard();
+      const kept24 = await visit.kept();
+      await visit.take("24-late-answer-after-a-change", { shown: shown24, names: receipt24.match(/\S+@\S+/gu), heard: heard24, kept: kept24 });
+      const held24 = await api.enquiries(fifth);
+      say(`    the venue holds: ${JSON.stringify(held24)}`);
+      check(shown24 && held24.length === 1 && held24[0].email === late && held24[0].guests === 80, "the late answer shows the sent screen, and the venue holds one enquiry, as sent");
+      check((receipt24.match(/\S+@\S+/gu) ?? []).includes(late) && !receipt24.includes(changed), "the sent screen names the address that went, not the one typed after");
+      const anyOf24 = (text) => text.includes(late) || text.includes(changed) || text.includes("Anderson") || text.includes("496 0007");
+      if (AFTER) check(!anyOf24(JSON.stringify(kept24)), `the tab keeps nothing typed for the plan: ${JSON.stringify(kept24)}`);
+      else note(`the tab keeps: ${JSON.stringify(kept24)}`);
+      await visit.hit(visit.dialog().getByRole("button", { name: "Back to layout" }));
+      await page.waitForTimeout(400);
+      await visit.pressSend();
+      const fields25 = [await visit.value("#ge-email"), await visit.value("#ge-name"), await visit.value("#ge-phone"), await visit.value("#ge-guests")];
+      const heard25 = await visit.heard();
+      await visit.take("25-same-plan-after-a-late-answer", { fields: fields25, heard: heard25 });
+      if (AFTER) check(fields25.every((one) => one === "") && heard25.send === "Send to Events Team", `the same plan's form opens empty, with a first Send: ${JSON.stringify(fields25)} ${String(heard25.send)}`);
+      else note(`the same plan's form opens with ${JSON.stringify(fields25)}, Send reading ${JSON.stringify(heard25.send)}`);
+      await page.keyboard.press("Escape");
+      await visit.dialog().waitFor({ state: "detached", timeout: 10000 });
+
+      // An enquiry that arrives while the form is put away, after the person changed the form once it said it had not
+      // heard back.
       await visit.openPlan(fourth);
       await visit.pressSend();
       await visit.type("#ge-email", `away.${size}@example.test`);
       await visit.type("#ge-name", "Morag Anderson");
       // As long as a person takes: the API keeps a Send made under 3 seconds after opening, but emails nobody.
       await page.waitForTimeout(3200);
-      await sendUnanswered("Send to Events Team");
-      await gate.letGoAndWait(recordHas(AFTER ? '"arrived":true' : '"arrivedFor":"away\\.'));
+      gate.hold();
+      await visit.press("Send to Events Team");
+      await unanswered.waitFor({ state: "visible", timeout: 50000 });
+      await visit.type("#ge-email", `away.changed.${size}@example.test`);
+      await visit.type("#ge-name", "Morag A. Anderson");
+      await page.keyboard.press("Escape");
+      await visit.dialog().waitFor({ state: "detached", timeout: 10000 });
+      await gate.letGoAndWait(recordHas(FIRST ? '"arrivedFor":"away\\.' : '"arrived":true'));
       await visit.pressSend();
       const heard17 = await visit.heard();
       const notice17 = visit.dialog().getByTestId("enquiry-before");
       const words17 = flat(await notice17.innerText().catch(() => ""));
       const shown17 = await visit.inView(notice17);
       const kept17 = await visit.kept();
-      await visit.take("17-arrived-while-away", { words: words17, noticeInView: shown17, heard: heard17, kept: kept17 });
+      const fields17 = [await visit.value("#ge-email"), await visit.value("#ge-name")];
+      await visit.take("17-arrived-while-away", { words: words17, noticeInView: shown17, heard: heard17, kept: kept17, fields: fields17 });
       check(/has arrived/u.test(words17) && /Sending now sends another\./u.test(words17) && shown17, "opened again after it arrived while away, the form says so, in the window");
-      if (AFTER) check(words17 === "The enquiry you sent before has arrived, and Trades Hall of Glasgow will reply to the address you gave. Sending now sends another." && !JSON.stringify(kept17).includes(`away.${size}`), `and the tab keeps no address for it: ${JSON.stringify(kept17)}`);
-      else note(`the tab keeps for it: ${JSON.stringify(kept17)}`);
+      const anyOf17 = (text) => text.includes(`away.${size}`) || text.includes(`away.changed.${size}`) || text.includes("Anderson");
+      if (AFTER) {
+        check(words17 === "The enquiry you sent before has arrived, and Trades Hall of Glasgow will reply to the address you gave. Sending now sends another.", `and names no address: "${words17}"`);
+        check(!anyOf17(JSON.stringify(kept17)), `the tab keeps nothing typed for the plan, neither what was sent nor what was changed after Send: ${JSON.stringify(kept17)}`);
+        check(fields17.every((one) => one === ""), `the form opened again is empty: ${JSON.stringify(fields17)}`);
+      } else {
+        note(`the tab keeps for it: ${JSON.stringify(kept17)}; the form opens with ${JSON.stringify(fields17)}`);
+      }
       check(heard17.dialogDescribed === words17 && heard17.sendDescribed === words17 && heard17.send === "Send it again", "and it is heard as the form opens and at Send");
       say(`    the venue holds: ${JSON.stringify(await api.enquiries(fourth))}`);
 
