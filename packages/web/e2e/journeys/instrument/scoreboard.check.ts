@@ -269,6 +269,41 @@ test.describe("the report", () => {
     expect(rows.find((row) => row.n === 3)?.target).toEqual(targetFor(3).target);
   });
 
+  const thisRun = (measured: readonly unknown[]): readonly Row[] =>
+    reportRows({ targets: targets(), files: FILES, cases: cases(report(FILES.map(passed))), measured, run: RUN });
+
+  test("planted: a row another run wrote is not this run's measure", () => {
+    const stale: Row = { ...measured(3, 1, 1), commit: "fedcba9876543210fedcba9876543210fedcba98", evidence: "an earlier run" };
+    expect(thisRun(butFor(stale)).find((row) => row.n === 3)).toMatchObject({ status: "fail", reasons: ["its row was written by another run, not this one"] });
+  });
+
+  test("planted: a row that says pass is judged again against the committed pin, and fails off it", () => {
+    const offItsPin: Row = { ...measured(3, 1, 1), clicks: 2 };
+    expect(offItsPin.status).toBe("pass");
+    expect(thisRun(butFor(offItsPin)).find((row) => row.n === 3)).toMatchObject({
+      status: "fail", clicks: 2, reasons: [`this path (${targetFor(3).pin?.path ?? ""}) is pinned at 1 + 1 and measured 2 + 1`],
+    });
+  });
+
+  test("planted: a row that says pass though the person left the product is a fail", () => {
+    const left: Row = { ...measured(17, 2, 0), left: ["opened mailto:"] };
+    expect(left.status).toBe("pass");
+    expect(thisRun(butFor(left)).find((row) => row.n === 17)).toMatchObject({ status: "fail", reasons: ["the job left the product: opened mailto:"] });
+  });
+
+  test("planted: two rows for one job are refused, whichever comes first", () => {
+    const rows = thisRun([...atTheirPins(), measured(3, 4, 1)]);
+    expect(rows.find((row) => row.n === 3)).toMatchObject({ status: "fail", reasons: ["its journey wrote 2 rows; a run measures each job once"] });
+  });
+
+  test("planted: a row whose count is not a whole number of 0 or more is refused", () => {
+    for (const odd of [{ clicks: -1 }, { clicks: 1.5 }, { fields: Number.NaN }, { left: [7] }]) {
+      const row: unknown = { ...measured(3, 1, 1), ...odd };
+      expect(thisRun([row, ...atTheirPins().filter((one) => one.n !== 3)]).find((one) => one.n === 3), JSON.stringify(odd))
+        .toMatchObject({ status: "fail", reasons: ["its row does not hold a whole count of clicks and typed fields"] });
+    }
+  });
+
   test("prints each job's measured count against its target", () => {
     const rows = reportRows({ targets: targets(), files: FILES, cases: cases(report(FILES.map(passed))), measured: atTheirPins(), run: RUN });
     const lines = reportTable(rows).split("\n");

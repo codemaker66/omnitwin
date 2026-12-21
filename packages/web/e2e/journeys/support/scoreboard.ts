@@ -314,18 +314,32 @@ export function completenessProblems(input: {
   return problems;
 }
 
+/** A measured row's hands, when it holds whole counts and a list of departures; otherwise null. */
+function handsOfRow(row: Readonly<Record<string, unknown>>): Hands | null {
+  const clicks = row["clicks"];
+  const fields = row["fields"];
+  const left = row["left"];
+  if (!isCount(clicks) || !isCount(fields) || !Array.isArray(left)) return null;
+  const departures = left as readonly unknown[];
+  if (!departures.every((one) => typeof one === "string")) return null;
+  return { clicks, fields, left: departures as readonly string[] };
+}
+
 /**
  * The report: one row for each of the twenty jobs. A job with no journey file
  * is "not-built", unless the targets file pins its path: a pinned job without
- * its journey is "fail". A job whose journey ran, passed and wrote a passing
- * row keeps that row. Any other job with a journey is "fail", with whatever
- * was measured before it stopped.
+ * its journey is "fail". A job whose journey ran once and passed, and wrote
+ * exactly one row in this run with whole counts that are inside the committed
+ * target when judged again here, is "pass". Any other job with a journey is
+ * "fail", with whatever was measured before it stopped. A row's own status,
+ * reasons and target are never taken on trust.
  */
 export function reportRows(input: {
   readonly targets: readonly JobTarget[];
   readonly files: readonly string[];
   readonly cases: readonly CaseRun[];
-  readonly measured: readonly Row[];
+  /** The rows the journeys wrote, as read from the run's file: checked here, row by row. */
+  readonly measured: readonly unknown[];
   readonly run: RunIdentity;
 }): readonly Row[] {
   return input.targets.map((job): Row => {
@@ -338,14 +352,22 @@ export function reportRows(input: {
     const own = input.cases.filter((one) => one.file === file);
     const passed = own.length === 1 && own.every((one) => one.outcome === "expected"
       && one.attempts.length === 1 && one.attempts.every((attempt) => attempt.status === "passed" && attempt.retry === 0));
-    const row = input.measured.find((one) => one.n === job.n);
+    const rows = input.measured.filter((one): one is Record<string, unknown> => isRecord(one) && one["n"] === job.n);
+    const [row] = rows;
     if (row === undefined) {
       return { ...blank, status: "fail", reasons: [passed ? "its journey passed without measuring its hands" : "its journey stopped before the job was finished"] };
     }
-    // The target is always the committed one, never a copy a row carried.
-    const kept = { ...row, job: job.job, target: job.target, evidence: input.run.evidence, commit: input.run.commit };
-    if (passed && row.status === "pass") return kept;
-    return { ...kept, status: "fail", reasons: row.reasons.length > 0 ? row.reasons : ["its journey did not pass"] };
+    if (rows.length > 1) return { ...blank, status: "fail", reasons: [`its journey wrote ${String(rows.length)} rows; a run measures each job once`] };
+    if (row["commit"] !== input.run.commit || row["evidence"] !== input.run.evidence) {
+      return { ...blank, status: "fail", reasons: ["its row was written by another run, not this one"] };
+    }
+    const hands = handsOfRow(row);
+    if (hands === null) return { ...blank, status: "fail", reasons: ["its row does not hold a whole count of clicks and typed fields"] };
+    // Judged again here, against the committed target and pin: the verdict the row carries is not read.
+    const verdict = judgeHands(hands, job);
+    const kept = { ...blank, clicks: hands.clicks, fields: hands.fields, left: [...hands.left] };
+    if (passed && verdict.status === "pass") return { ...kept, status: "pass", reasons: [] };
+    return { ...kept, status: "fail", reasons: verdict.reasons.length > 0 ? verdict.reasons : ["its journey did not pass"] };
   });
 }
 
