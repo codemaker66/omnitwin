@@ -1,0 +1,92 @@
+{
+ "sender-is-the-address-alone": {
+  "file": "packages/api/src/routes/public-enquiries.ts",
+  "from": "sender = { kind: \"plan\", configurationId: parsed.data.configurationId };",
+  "to": "void parsed.data.configurationId;"
+ },
+ "network-limit-back-to-ten": {
+  "file": "packages/api/src/routes/public-enquiries.ts",
+  "from": "max: ENQUIRY_LIMITS.perNetwork,",
+  "to": "max: 10,"
+ },
+ "secret-trusted-unchecked": {
+  "file": "packages/api/src/routes/public-enquiries.ts",
+  "from": "if (presented !== null && planned.claimSecretHash !== null && claimSecretMatches(planned.claimSecretHash, presented)) {",
+  "to": "if (presented !== null) {"
+ },
+ "no-network-ceiling": {
+  "file": "packages/api/src/routes/public-enquiries.ts",
+  "from": "max: ENQUIRY_LIMITS.perNetwork,",
+  "to": "max: 100000,"
+ },
+ "every-unproven-request-its-own-sender": {
+  "file": "packages/api/src/routes/public-enquiries.ts",
+  "from": "let sender: EnquirySender = { kind: \"network\", address: request.ip };",
+  "to": "let sender: EnquirySender = { kind: \"network\", address: String(Math.random()) };"
+ },
+ "layout-not-mentioned": {
+  "file": "packages/api/src/services/email-templates.tsx",
+  "from": "{props.layoutSent && (",
+  "to": "{false && ("
+ },
+ "link-to-the-public-plan": {
+  "file": "packages/api/src/routes/public-enquiries.ts",
+  "from": "enquiryUrl: enquiryDeskUrl(process.env[\"FRONTEND_URL\"] ?? \"http://localhost:5173\", enquiry.id),",
+  "to": "enquiryUrl: `${process.env[\"FRONTEND_URL\"] ?? \"http://localhost:5173\"}/plan/${anchor.configurationId ?? enquiry.id}`,"
+ },
+ "link-holds-the-secret": {
+  "file": "packages/api/src/routes/public-enquiries.ts",
+  "from": "enquiryUrl: enquiryDeskUrl(process.env[\"FRONTEND_URL\"] ?? \"http://localhost:5173\", enquiry.id),",
+  "to": "enquiryUrl: `${enquiryDeskUrl(process.env[\"FRONTEND_URL\"] ?? \"http://localhost:5173\", enquiry.id)}&secret=${presentedClaimSecret(request.headers) ?? \"\"}`,"
+ },
+ "refusal-without-the-wait": {
+  "file": "packages/api/src/services/enquiry-sender-limit.ts",
+  "from": "You can send it again ${sendAgainIn(retryAfterSeconds)}.",
+  "to": "Please try again later."
+ },
+ "network-refusal-in-the-old-words": {
+  "file": "packages/api/src/routes/public-enquiries.ts",
+  "from": "error: enquiryRefusal(\"network\", Math.ceil(context.ttl / 1000)),",
+  "to": "error: \"Too many requests — please slow down.\","
+ },
+ "refused-enquiry-kept": {
+  "file": "packages/api/src/routes/public-enquiries.ts",
+  "from": "if (!taken.allowed) {",
+  "to": "if (!taken.allowed && taken.retryAfterSeconds < 0) {"
+ },
+ "window-never-ends": {
+  "file": "packages/api/src/services/enquiry-sender-limit.ts",
+  "from": "held.startedAtMs + ENQUIRY_LIMITS.windowMs <= at",
+  "to": "held.startedAtMs + ENQUIRY_LIMITS.windowMs <= at && at < 0"
+ },
+ "wait-rounded-down": {
+  "file": "packages/api/src/services/enquiry-sender-limit.ts",
+  "from": "const minutes = Math.ceil(retryAfterSeconds / 60);",
+  "to": "const minutes = Math.floor(retryAfterSeconds / 60);"
+ },
+ "no-retry-after-header": {
+  "file": "packages/api/src/routes/public-enquiries.ts",
+  "from": ".header(\"Retry-After\", String(taken.retryAfterSeconds))",
+  "to": ".header(\"X-Retry-After\", String(taken.retryAfterSeconds))"
+ },
+ "planner-sends-no-secret": {
+  "file": "packages/web/src/api/configurations.ts",
+  "from": "const maker = input.configurationId === undefined ? {} : asMaker(input.configurationId);",
+  "to": "const maker = {};"
+ },
+ "dashboard-ignores-the-link": {
+  "file": "packages/web/src/pages/DashboardPage.tsx",
+  "from": "initialSelectedId={enquiryReturnContext?.enquiryId ?? requestedEnquiryId}",
+  "to": "initialSelectedId={enquiryReturnContext?.enquiryId ?? null}"
+ },
+ "dashboard-takes-any-text": {
+  "file": "packages/web/src/pages/DashboardPage.tsx",
+  "from": "() => configIdFromSearchValue(searchParams.get(\"enquiry\")),",
+  "to": "() => searchParams.get(\"enquiry\"),"
+ },
+ "link-kept-on-another-desk": {
+  "file": "packages/web/src/pages/DashboardPage.tsx",
+  "from": "nextParams.delete(\"enquiry\");",
+  "to": ""
+ }
+}

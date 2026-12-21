@@ -166,6 +166,26 @@ describe.skipIf(target === undefined)("how many plans and enquiries one address 
     expect((await newPlan(address)).statusCode).toBe(201);
   }, 120_000);
 
+  // T-963: an open evening on the venue's Wi-Fi. Each guest makes their plan
+  // on their own phone and sends it with the plan's claim secret, which only
+  // that browser holds; each then has ten an hour of their own, up to sixty
+  // from one address, so the eleventh guest on one connection is not refused.
+  it("lets eleven guests on one address each send the plan they made, with its secret", async () => {
+    const address = "198.51.100.111";
+    const statuses: number[] = [];
+    for (let n = 0; n < 11; n += 1) {
+      const made = await newPlan(address);
+      expect(made.statusCode).toBe(201);
+      const { id, claimSecret } = made.json<{ data: { id: string; claimSecret: string } }>().data;
+      const sent = await server.inject({
+        method: "POST", url: "/public/enquiries", remoteAddress: address, headers: { "x-plan-claim-secret": claimSecret },
+        payload: { configurationId: id, email: `test-only-limits-${run}-evening-${String(n)}@example.test`, eventType: "wedding" },
+      });
+      statuses.push(sent.statusCode);
+    }
+    expect(statuses).toEqual(Array.from({ length: 11 }, () => 201));
+  }, 120_000);
+
   it("still lets one address send ten enquiries in an hour, and refuses the eleventh", async () => {
     const address = "198.51.100.10";
     const sent: number[] = [];

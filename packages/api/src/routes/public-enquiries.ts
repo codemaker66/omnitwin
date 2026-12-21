@@ -13,7 +13,7 @@ import {
   type EnquirySource,
 } from "@omnitwin/types";
 import { eq, and, isNull, asc, inArray, like, notInArray, sql } from "drizzle-orm";
-import { enquiries, enquiryStatusHistory, configurations, emailSends, spaces, users, venues } from "../db/schema.js";
+import { enquiries, enquiryStatusHistory, configurations, configurationClaimSecrets, emailSends, spaces, users, venues } from "../db/schema.js";
 import type { Database } from "../db/client.js";
 import { besideTheRequest } from "../db/connection-wait.js";
 import { resolveEmailReplyTo, sendEmailAsync, type SendLimit } from "../services/email.js";
@@ -24,6 +24,8 @@ import { lockGuestLead } from "../services/guest-lead-lock.js";
 import { reportFailureAfterWrite } from "../observability/report-failure.js";
 import { linkEnquiryToPerson, type LinkOutcome } from "../services/people-link.js";
 import { sqlStateOf } from "../utils/sql-state.js";
+import { claimSecretMatches, presentedClaimSecret } from "../services/configuration-claim-secrets.js";
+import { ENQUIRY_LIMITS, createEnquirySenderLimit, enquiryRefusal, type EnquirySender } from "../services/enquiry-sender-limit.js";
 
 // ---------------------------------------------------------------------------
 // Zod schemas
@@ -160,6 +162,20 @@ async function flagshipRoom(db: Database, venueId: string): Promise<{ id: string
   return flagship;
 }
 
+/**
+ * Where the venue's team opens one enquiry: the Enquiries desk with it open,
+ * behind their sign-in (the web's /dashboard admits only the venue's own
+ * roles, and GET /enquiries/:id only the venue's team). It is the link the
+ * team's email carries, and through the enquiry, to the layout a guest sent
+ * with it. It holds the enquiry's id and nothing else: never the plan's own
+ * address (/plan/:id opens and edits a guest's plan for anyone holding it),
+ * a view link or a plan's claim secret, so a forwarded email opens nothing
+ * without a venue sign-in.
+ */
+export function enquiryDeskUrl(frontendUrl: string, enquiryId: string): string {
+  return `${frontendUrl}/dashboard?view=enquiries&enquiry=${encodeURIComponent(enquiryId)}`;
+}
+
 /** How a notice says where an enquiry came from, when it names no room. */
 const SOURCE_PHRASE: Readonly<Record<EnquirySource, string>> = {
   website: "from the website",
@@ -193,10 +209,25 @@ export async function publicEnquiryRoutes(
   opts: { db: Database },
 ): Promise<void> {
   const { db } = opts;
+  // Each sender's count (services/enquiry-sender-limit.ts), this server's own.
+  const senders = createEnquirySenderLimit();
 
-  // POST /public/enquiries — submit guest enquiry without auth
+  // POST /public/enquiries — submit guest enquiry without auth.
+  // The network's limit is the plugin's, at onRequest, before the body is read;
+  // each sender's is below, once the request has said who sent it.
   server.post("/enquiries", {
-    config: { rateLimit: { max: 10, timeWindow: "1 hour" } },
+    config: {
+      rateLimit: {
+        max: ENQUIRY_LIMITS.perNetwork,
+        timeWindow: ENQUIRY_LIMITS.windowMs,
+        // The error normaliser sends `error` and `code`; the plugin sets Retry-After.
+        errorResponseBuilder: (_request, context) => ({
+          statusCode: context.statusCode,
+          error: enquiryRefusal("network", Math.ceil(context.ttl / 1000)),
+          code: "RATE_LIMITED",
+        }),
+      },
+    },
   }, async (request, reply) => {
     const parsed = GuestEnquiryBody.safeParse(request.body);
     if (!parsed.success) {
@@ -222,6 +253,9 @@ export async function publicEnquiryRoutes(
       /** The venue's database slug when the path named it. */
       venueSlug: string | null;
     };
+    // Who this enquiry is counted against: its network address unless the
+    // request proves it comes from the browser that made its plan.
+    let sender: EnquirySender = { kind: "network", address: request.ip };
 
     if (parsed.data.configurationId !== undefined) {
       // The plan's room and venue, while the venue is live: a deleted venue
@@ -229,10 +263,12 @@ export async function publicEnquiryRoutes(
       // Deleting a venue leaves its rooms and its guests' plans as they were.
       const [planned] = await db.select({
         spaceId: spaces.id, venueId: spaces.venueId, roomName: spaces.name, roomRemovedAt: spaces.deletedAt, venueSlug: venues.slug,
+        claimSecretHash: configurationClaimSecrets.secretHash,
       })
         .from(configurations)
         .innerJoin(spaces, eq(spaces.id, configurations.spaceId))
         .innerJoin(venues, eq(venues.id, spaces.venueId))
+        .leftJoin(configurationClaimSecrets, eq(configurationClaimSecrets.configurationId, configurations.id))
         .where(and(
           eq(configurations.id, parsed.data.configurationId),
           eq(configurations.isPublicPreview, true),
@@ -247,6 +283,12 @@ export async function publicEnquiryRoutes(
       // not published takes no enquiry by either path.
       if (!twinPublicVenueSlugs().includes(planned.venueSlug)) {
         return reply.status(404).send({ error: "Venue not found", code: "NOT_FOUND" });
+      }
+      // The plan's own browser holds its claim secret; nobody else was given
+      // it. One that matches makes the plan the sender, with a count of its own.
+      const presented = presentedClaimSecret(request.headers);
+      if (presented !== null && planned.claimSecretHash !== null && claimSecretMatches(planned.claimSecretHash, presented)) {
+        sender = { kind: "plan", configurationId: parsed.data.configurationId };
       }
       // Taking a room out of use leaves the plans guests made in it (review
       // of #404, P5). An enquiry from one is filed as the venue path files
@@ -308,6 +350,16 @@ export async function publicEnquiryRoutes(
       anchor = named === undefined
         ? { venueId: venue.id, spaceId: flagship.id, configurationId: null, roomName: null, venuePath: true, venueSlug: slug }
         : { venueId: venue.id, spaceId: named.id, configurationId: null, roomName: named.name, venuePath: true, venueSlug: slug };
+    }
+
+    // The sender's limit, before anything is stored. A refusal keeps nothing
+    // and says when the guest can send again; the form keeps what they typed.
+    const taken = senders.take(sender);
+    if (!taken.allowed) {
+      request.log.info({ event: "enquiry.sender_limited", sender: sender.kind }, "enquiry refused: its sender's hourly limit");
+      return reply.status(429)
+        .header("Retry-After", String(taken.retryAfterSeconds))
+        .send({ error: enquiryRefusal(sender.kind, taken.retryAfterSeconds), code: "RATE_LIMITED" });
     }
 
     // Two senders ride this route without booking this venue's rooms: the
@@ -653,7 +705,8 @@ export async function publicEnquiryRoutes(
               eventDate: parsed.data.eventDate ?? null,
               guestCount: parsed.data.guestCount ?? null,
               message: parsed.data.message ?? null,
-              dashboardUrl: `${process.env["FRONTEND_URL"] ?? "http://localhost:5173"}/dashboard`,
+              enquiryUrl: enquiryDeskUrl(process.env["FRONTEND_URL"] ?? "http://localhost:5173", enquiry.id),
+              layoutSent: anchor.configurationId !== null,
             });
             // Idempotency key scoped to (enquiry, recipient) so a webhook replay
             // or retry of the POST doesn't double-notify any one hallkeeper.

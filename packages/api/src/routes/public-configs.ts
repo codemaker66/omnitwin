@@ -26,10 +26,10 @@ import { writeOrRefuse } from "../services/people-records.js";
 import { emit } from "../observability/event-bus.js";
 import { generateUniqueShortCode } from "../services/shortcode.js";
 import {
-  PLAN_CLAIM_SECRET_HEADER,
   claimSecretMatches,
   generateClaimSecret,
   hashClaimSecret,
+  presentedClaimSecret,
 } from "../services/configuration-claim-secrets.js";
 import { GuestSaveBudget } from "../services/guest-save-budget.js";
 import { placementOutOfBoundsBody, refusedPlacements } from "../lib/placement-validation.js";
@@ -124,8 +124,8 @@ function saveBytes(request: FastifyRequest): number {
 // ---------------------------------------------------------------------------
 
 async function presentsClaimSecret(db: Database, configId: string, request: FastifyRequest): Promise<boolean> {
-  const presented = request.headers[PLAN_CLAIM_SECRET_HEADER];
-  if (typeof presented !== "string" || presented.length < 16 || presented.length > 256) return false;
+  const presented = presentedClaimSecret(request.headers);
+  if (presented === null) return false;
   const [secret] = await db.select({ secretHash: configurationClaimSecrets.secretHash })
     .from(configurationClaimSecrets)
     .where(eq(configurationClaimSecrets.configurationId, configId))
@@ -272,8 +272,9 @@ export async function publicConfigRoutes(
   // POST /public/configurations — create anonymous preview config. Sixty an
   // hour per address (Blake, 12 November 2026, "Plans 60/h, enquiries 10/h"):
   // the planner makes one on a new visitor's first open, so ten locked out the
-  // eleventh visitor on one shared connection. A plan sends no email; the
-  // enquiry route keeps its ten.
+  // eleventh visitor on one shared connection. A plan sends no email. An
+  // enquiry has limits of its own: ten an hour from one sender, up to sixty
+  // from one address (services/enquiry-sender-limit.ts, T-963).
   server.post("/configurations", {
     config: { rateLimit: { max: 60, timeWindow: "1 hour" } },
   }, async (request, reply) => {

@@ -1,0 +1,175 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "api-new-cases-on-old-code",
+     "tests": "api-new.txt",
+     "pkg": "api",
+     "workers": 1,
+     "old": {
+      "commit": "e8c6dd0034667c223b6c082529c3b3bff99a0986",
+      "paths": [
+       "packages/api/src/routes/public-enquiries.ts",
+       "packages/api/src/services/email-templates.tsx"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "web-new-cases-on-old-code",
+     "tests": "web-new.txt",
+     "pkg": "web",
+     "old": {
+      "commit": "e8c6dd0034667c223b6c082529c3b3bff99a0986",
+      "paths": [
+       "packages/web/src/api/configurations.ts",
+       "packages/web/src/pages/DashboardPage.tsx"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "api-new-cases",
+     "tests": "api-cases.txt",
+     "pkg": "api",
+     "workers": 1
+    },
+    {
+     "name": "web-new-cases",
+     "tests": "web-cases.txt",
+     "pkg": "web"
+    },
+    {
+     "name": "api-lint",
+     "dir": "packages/api",
+     "run": "node --max-old-space-size=8192 ../../node_modules/eslint/bin/eslint.js src/routes/public-enquiries.ts src/routes/public-configs.ts src/index.ts src/middleware/rate-limits.ts src/services/enquiry-sender-limit.ts src/services/configuration-claim-secrets.ts src/services/email-templates.tsx src/scripts/check-required-postgres-suites.ts src/__tests__/public-enquiry-open-evening-postgres.test.ts src/__tests__/enquiry-sender-limit.test.ts src/__tests__/email.test.ts src/__tests__/email-palette.test.ts src/__tests__/public-intake-limits-postgres.test.ts"
+    },
+    {
+     "name": "web-lint",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/api/configurations.ts src/pages/DashboardPage.tsx src/api/__tests__/guest-enquiry-sender.test.ts src/pages/__tests__/DashboardPage.enquiry-link.test.tsx src/components/editor/__tests__/GuestEnquiryModal.refusal.test.tsx"
+    },
+    {
+     "name": "required-suites-receipts",
+     "dir": ".",
+     "run": "node --test .github/scripts/api-required-suites.test.mjs"
+    }
+   ],
+   "faults": {
+    "against": "api-cases.txt",
+    "pkg": "api",
+    "workers": 1,
+    "names": [
+     "sender-is-the-address-alone",
+     "network-limit-back-to-ten",
+     "secret-trusted-unchecked",
+     "no-network-ceiling",
+     "every-unproven-request-its-own-sender",
+     "layout-not-mentioned"
+    ]
+   }
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "platform-postgres-gate",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/pg-port-55477.mjs & P=$!; sleep 1; VENVIEWER_PLATFORM_TEST_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:55477/venviewer_platform_test pnpm run test:platform-db; s=$?; kill $P; exit $s"
+    },
+    {
+     "name": "integration-postgres-gate",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/pg-port-55477.mjs & P=$!; sleep 1; VENVIEWER_INTEGRATION_TEST_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:55477/venviewer_integration_test pnpm run test:integration-db; s=$?; kill $P; exit $s"
+    }
+   ],
+   "faults": {
+    "against": "api-cases.txt",
+    "pkg": "api",
+    "workers": 1,
+    "names": [
+     "link-to-the-public-plan",
+     "link-holds-the-secret",
+     "refusal-without-the-wait",
+     "network-refusal-in-the-old-words"
+    ]
+   }
+  },
+  "3": {
+   "steps": [
+    {
+     "name": "typecheck-api",
+     "dir": "packages/api",
+     "run": "node --max-old-space-size=8192 node_modules/typescript/bin/tsc --noEmit"
+    },
+    {
+     "name": "typecheck-types",
+     "dir": "packages/types",
+     "run": "node node_modules/typescript/bin/tsc --noEmit -p tsconfig.json"
+    },
+    {
+     "name": "typecheck-web-src",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/typescript/bin/tsc --noEmit"
+    },
+    {
+     "name": "typecheck-web-e2e",
+     "dir": "packages/web",
+     "run": "node ./node_modules/typescript/bin/tsc -p e2e --noEmit"
+    },
+    {
+     "name": "api-importers",
+     "tests": "api-importers.txt",
+     "pkg": "api",
+     "workers": 2
+    }
+   ],
+   "faults": {
+    "against": "web-cases.txt",
+    "pkg": "web",
+    "names": [
+     "planner-sends-no-secret",
+     "dashboard-ignores-the-link",
+     "dashboard-takes-any-text",
+     "link-kept-on-another-desk"
+    ]
+   }
+  },
+  "4": {
+   "steps": [
+    {
+     "name": "api-under-load",
+     "tests": "api-load.txt",
+     "pkg": "api",
+     "workers": 1,
+     "times": 10,
+     "busy": 3
+    },
+    {
+     "name": "web-under-load",
+     "tests": "web-cases.txt",
+     "pkg": "web",
+     "times": 10,
+     "busy": 3
+    },
+    {
+     "name": "web-importers",
+     "tests": "web-importers.txt",
+     "pkg": "web",
+     "workers": 4
+    }
+   ],
+   "faults": {
+    "against": "api-cases.txt",
+    "pkg": "api",
+    "workers": 1,
+    "names": [
+     "refused-enquiry-kept",
+     "window-never-ends",
+     "wait-rounded-down",
+     "no-retry-after-header"
+    ]
+   }
+  }
+ }
+}
