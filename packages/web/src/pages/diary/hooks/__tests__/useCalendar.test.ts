@@ -387,6 +387,30 @@ describe("useCalendar lets go of the venue's diary when the server refuses it", 
     expect(result.current.frame).toBeNull();
   });
 
+  it("keeps nothing a read ahead brings in when it lands just after the refusal, before the board renders", async () => {
+    const refusedAhead = deferred<CalendarResponse>();
+    const later = deferred<CalendarResponse>();
+    getCalendar.mockResolvedValueOnce(response("venue-a")).mockReturnValueOnce(refusedAhead.promise)
+      .mockReturnValueOnce(later.promise).mockImplementation(() => new Promise(() => undefined));
+    const { result } = renderHook(({ range, next }) => useCalendar("venue-a", range, next),
+      { initialProps: { range: first, next: [second, third] } });
+    await waitFor(() => { expect(getCalendar).toHaveBeenCalledTimes(3); });
+
+    // Both answers come before the board renders again: the refusal is
+    // handled first, and the other read ahead lands straight after it.
+    await act(async () => {
+      refusedAhead.reject(new ApiError(403, "Forbidden", "FORBIDDEN"));
+      for (let turn = 0; turn < 5; turn += 1) await Promise.resolve();
+      later.resolve(response("venue-a"));
+      await Promise.allSettled([refusedAhead.promise, later.promise]);
+      for (let turn = 0; turn < 5; turn += 1) await Promise.resolve();
+    });
+    expect(result.current.refused).toBe(403);
+    expect(result.current.data).toBeNull();
+    expect(result.current.frame).toBeNull();
+    expect(result.current.ahead).toHaveLength(0);
+  });
+
   it("reads the venue again on Try again, and shows it once allowed", async () => {
     getCalendar.mockRejectedValueOnce(new ApiError(403, "Forbidden", "FORBIDDEN")).mockResolvedValueOnce(response("venue-a"));
     const { result } = renderHook(() => useCalendar("venue-a", first));

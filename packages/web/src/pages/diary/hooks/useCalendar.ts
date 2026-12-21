@@ -172,8 +172,11 @@ export function useCalendar(
   }
 
   // The server refused the venue's diary: everything read for it goes, and
-  // the board says why on the range it is on.
+  // the board says why on the range it is on. A read ahead still on its way
+  // belongs to the reads let go: it is not kept, even when it lands before
+  // the board has rendered the refusal.
   const letGo = useCallback((key: string, message: string, refused: Refusal) => {
+    generationRef.current += 1;
     setReads(NO_READS);
     setLatest(null);
     setFailure({ key, message, atMs: Date.now(), refused });
