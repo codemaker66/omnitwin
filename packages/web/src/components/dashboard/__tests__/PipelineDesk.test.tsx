@@ -150,6 +150,11 @@ function describedBy(control: HTMLElement): string {
     .map((id) => document.getElementById(id)?.textContent ?? "").join(" ");
 }
 
+/** Lets what is already settled reach the page. */
+async function settle(): Promise<void> {
+  for (let turn = 0; turn < 6; turn += 1) await act(async () => { await Promise.resolve(); });
+}
+
 function groupLabels(): string[] {
   return [...document.querySelectorAll(".enq-group")].map((heading) => heading.firstChild?.textContent ?? "");
 }
@@ -744,11 +749,6 @@ describe("a quiet re-read that fails", () => {
     fireEvent.click(row(/^Henderson wedding,/u));
   }
 
-  /** Lets what is already settled reach the page. */
-  async function settle(): Promise<void> {
-    for (let turn = 0; turn < 6; turn += 1) await act(async () => { await Promise.resolve(); });
-  }
-
   it("says a reopened deal could not be opened, and offers Try again, when the quiet read after a refusal fails", async () => {
     useToastStore.setState({ toasts: [] });
     let refuse: (error: unknown) => void = () => undefined;
@@ -1236,6 +1236,49 @@ describe("a colleague's change to the same deal", () => {
   describe("when a move would replace a step or date a colleague changed since", () => {
     const theirs = { nextAction: "Call the client back", nextActionDueAt: "2026-10-05T12:00:00.000Z" };
     const SEEN_THEIRS = { nextAction: "Call the client back", nextActionDueAt: "2026-10-05T12:00:00.000Z" };
+    /** The deal once somebody has moved it on: every stage has a step of its own, and a move clears the date. */
+    const NEGOTIATING = {
+      stage: "negotiation", nextAction: "Resolve quote or package changes before confirming the opportunity.", nextActionDueAt: null,
+    };
+    const WON_ELSEWHERE = {
+      stage: "won", closedAt: "2026-10-02T09:32:00.000Z", nextAction: "Prepare the handoff path after proposal acceptance.", nextActionDueAt: null,
+    };
+    const LOST_TO = {
+      competitorId: "aaaaaaaa-1111-4111-8111-000000000001", otherName: null, clientFigureMinor: 1_150_000, clientFigureBasis: "fixed",
+    };
+    const FIGURE = "Their figure, if the client gave one (optional)";
+
+    /** Opens the form that marks a deal lost and gives all it takes: the reason, who won and their figure. */
+    async function giveEverythingToClose(section: HTMLElement): Promise<void> {
+      fireEvent.click(within(section).getByRole("button", { name: "Mark lost…" }));
+      const form = within(await screen.findByTestId("deal-confirm-lost"));
+      fireEvent.click(form.getByRole("button", { name: "Chose another venue" }));
+      fireEvent.click(await form.findByRole("button", { name: "voco Grand Central" }));
+      fireEvent.change(form.getByLabelText(FIGURE), { target: { value: "11,500" } });
+    }
+
+    /** Presses Mark lost in that form. */
+    function pressMarkLost(): void {
+      fireEvent.click(within(screen.getByTestId("deal-confirm-lost")).getByRole("button", { name: "Mark lost" }));
+    }
+
+    /** What that form holds, as the person sees it. */
+    function closingHolds(): { readonly reason: string; readonly venue: string | null; readonly figure: string } {
+      const form = within(screen.getByTestId("deal-confirm-lost"));
+      return {
+        reason: form.getByLabelText<HTMLTextAreaElement>("Why it was lost").value,
+        venue: form.getByRole("button", { name: "voco Grand Central" }).getAttribute("aria-pressed"),
+        figure: form.getByLabelText<HTMLInputElement>(FIGURE).value,
+      };
+    }
+    const EVERYTHING = { reason: "Chose another venue", venue: "true", figure: "11,500" };
+
+    /** Adding a follow-up reads the deal again, quietly, with no move made. */
+    function addFollowUp(section: HTMLElement): void {
+      mocks.addFollowUpTask.mockResolvedValue(followUp({ id: "task2", title: "Book the piper" }));
+      fireEvent.change(within(section).getByLabelText("A follow-up"), { target: { value: "Book the piper" } });
+      fireEvent.click(within(section).getByRole("button", { name: "Add" }));
+    }
 
     it("refuses a step on, says so, shows the colleague's step and date, and moves it once pressed again", async () => {
       // The deal is read again, slowly: what the panel shows meanwhile is the refusal's own.
@@ -1297,6 +1340,271 @@ describe("a colleague's change to the same deal", () => {
       await waitFor(() => { expect(screen.queryByTestId("deal-confirm-lost")).toBeNull(); });
     });
 
+    for (const [where, stage, standing, person] of [
+      ["Negotiation", "Negotiation", NEGOTIATING, STAFF],
+      // The API lets a platform administrator make any move, so its refusal
+      // can name a stage the desk itself would not offer the closing from.
+      ["Won and a platform administrator is closing it", "Won", WON_ELSEWHERE, { ...STAFF, platformRole: "admin" as const }],
+    ] as const) {
+      it(`keeps the closing form and everything in it when the refused deal now stands at ${where}, and closes it on the next press`, async () => {
+        useAuthStore.getState().setUser(person);
+        mocks.getOpportunity.mockResolvedValueOnce(detail({}, { stage: "proposal_sent" })).mockResolvedValue(detail({}, standing));
+        mocks.updateOpportunity
+          .mockRejectedValueOnce(changedSince(["nextAction", "nextActionDueAt"], standing))
+          .mockResolvedValueOnce(deal({ stage: "lost", closedAt: NOW }));
+        render(<PipelineDesk />);
+        const section = await openDeal();
+        const panel = within(section);
+        await giveEverythingToClose(section);
+        pressMarkLost();
+
+        expect(await panel.findByText("This deal was changed elsewhere at 10:32, so nothing was changed. It now stands as shown above. Your words are still here.")).toBeDefined();
+        expect(panel.getByText(stage, { selector: ".pl-path li[aria-current]" })).toBeDefined();
+        expect(closingHolds()).toEqual(EVERYTHING);
+        // Read again, the deal stands at the same stage and the form is still there.
+        await waitFor(() => { expect(mocks.getOpportunity).toHaveBeenCalledTimes(2); });
+        await settle();
+        expect(closingHolds()).toEqual(EVERYTHING);
+
+        pressMarkLost();
+        await waitFor(() => {
+          expect(mocks.updateOpportunity).toHaveBeenLastCalledWith("opp1", {
+            stage: "lost", note: "Chose another venue", lostTo: LOST_TO, seen: { nextAction: standing.nextAction, nextActionDueAt: null },
+          });
+        });
+        expect(await screen.findByText("Henderson wedding is now lost.")).toBeDefined();
+        await waitFor(() => { expect(screen.queryByTestId("deal-confirm-lost")).toBeNull(); });
+      });
+    }
+
+    it("keeps the closing form when the deal moves on as the press lands, says so in words that are true, and closes it on the next press", async () => {
+      mocks.getOpportunity.mockResolvedValueOnce(detail({}, { stage: "proposal_sent" })).mockResolvedValue(detail({}, NEGOTIATING));
+      mocks.updateOpportunity
+        .mockRejectedValueOnce(new ApiError(409, "The deal changed after this screen read it", "OPPORTUNITY_STAGE_CHANGED"))
+        .mockResolvedValueOnce(deal({ stage: "lost", closedAt: NOW }));
+      render(<PipelineDesk />);
+      const section = await openDeal();
+      const panel = within(section);
+      await giveEverythingToClose(section);
+      pressMarkLost();
+
+      expect(await panel.findByText("This deal moved on as you pressed, so nothing was changed. Your words are still here.")).toBeDefined();
+      expect(await panel.findByText("Negotiation", { selector: ".pl-path li" })).toBeDefined();
+      expect(closingHolds()).toEqual(EVERYTHING);
+      pressMarkLost();
+      await waitFor(() => {
+        expect(mocks.updateOpportunity).toHaveBeenLastCalledWith("opp1", {
+          stage: "lost", note: "Chose another venue", lostTo: LOST_TO, seen: { nextAction: NEGOTIATING.nextAction, nextActionDueAt: null },
+        });
+      });
+    });
+
+    for (const [given, reason, venue] of [
+      ["a reason typed", "They went quiet after the tasting.", "false"],
+      ["only the venue they chose", "", "true"],
+    ] as const) {
+      it(`keeps a closing form holding ${given} when a re-read finds the deal at a stage it can still be closed from`, async () => {
+        mocks.getOpportunity.mockResolvedValueOnce(detail({}, { stage: "proposal_sent" })).mockResolvedValue(detail({}, NEGOTIATING));
+        render(<PipelineDesk />);
+        const section = await openDeal();
+        fireEvent.click(within(section).getByRole("button", { name: "Mark lost…" }));
+        const form = within(await screen.findByTestId("deal-confirm-lost"));
+        const theirVenue = await form.findByRole("button", { name: "voco Grand Central" });
+        if (reason === "") fireEvent.click(theirVenue);
+        else fireEvent.change(form.getByLabelText("Why it was lost"), { target: { value: reason } });
+        addFollowUp(section);
+
+        // The re-read has landed once the path shows the stage the deal moved to.
+        expect(await within(section).findByText("Negotiation", { selector: ".pl-path li" })).toBeDefined();
+        const still = within(screen.getByTestId("deal-confirm-lost"));
+        expect(still.getByLabelText<HTMLTextAreaElement>("Why it was lost").value).toBe(reason);
+        expect(still.getByRole("button", { name: "voco Grand Central" }).getAttribute("aria-pressed")).toBe(venue);
+      });
+    }
+
+    for (const [when, refusal] of [
+      ["a re-read finds it won", null],
+      ["the press finds it won", new ApiError(422, "Cannot transition", "INVALID_TRANSITION")],
+      ["a re-read finds it won after a refusal kept the form", changedSince(["nextAction", "nextActionDueAt"], { stage: "proposal_sent", ...theirs })],
+    ] as const) {
+      it(`says everything that was given to close a deal lost when ${when}, and offers that closing no more`, async () => {
+        mocks.getOpportunity.mockResolvedValueOnce(detail({}, { stage: "proposal_sent" })).mockResolvedValue(detail({}, WON_ELSEWHERE));
+        if (refusal !== null) mocks.updateOpportunity.mockRejectedValueOnce(refusal);
+        render(<PipelineDesk />);
+        const section = await openDeal();
+        const panel = within(section);
+        await giveEverythingToClose(section);
+        if (refusal === null) addFollowUp(section);
+        else pressMarkLost();
+
+        expect(await panel.findByText(
+          "This deal is now Won, so the move to Lost was not made. You had given the reason \"Chose another venue\", the venue \"voco Grand Central\" and the figure \"11,500\" in total.",
+        )).toBeDefined();
+        expect(screen.queryByTestId("deal-confirm-lost")).toBeNull();
+        // Nothing beside it says the words are still in a form, or says less.
+        expect(panel.queryByText(/Your words are still here/u)).toBeNull();
+        expect(panel.queryByText(/^That move is not open/u)).toBeNull();
+      });
+    }
+
+    it("takes the refusal away with the form when Keep it open is chosen, and closes the deal from a form opened afresh", async () => {
+      const standing = { stage: "proposal_sent", ...theirs };
+      mocks.getOpportunity.mockResolvedValueOnce(detail({}, { stage: "proposal_sent" })).mockResolvedValue(detail({}, standing));
+      mocks.updateOpportunity
+        .mockRejectedValueOnce(changedSince(["nextAction", "nextActionDueAt"], standing))
+        .mockResolvedValueOnce(deal({ stage: "lost", closedAt: NOW }));
+      render(<PipelineDesk />);
+      const section = await openDeal();
+      const panel = within(section);
+      await giveEverythingToClose(section);
+      pressMarkLost();
+      expect(await panel.findByText(/Your words are still here\.$/u)).toBeDefined();
+
+      fireEvent.click(panel.getByRole("button", { name: "Keep it open" }));
+      expect(screen.queryByTestId("deal-confirm-lost")).toBeNull();
+      expect(panel.queryByText(/^This deal was changed elsewhere/u)).toBeNull();
+      expect(panel.getByText("Call the client back")).toBeDefined();
+
+      fireEvent.click(panel.getByRole("button", { name: "Mark lost…" }));
+      const afresh = within(await screen.findByTestId("deal-confirm-lost"));
+      expect(afresh.getByLabelText<HTMLTextAreaElement>("Why it was lost").value).toBe("");
+      fireEvent.click(afresh.getByRole("button", { name: "Over budget" }));
+      pressMarkLost();
+      await waitFor(() => {
+        expect(mocks.updateOpportunity).toHaveBeenLastCalledWith("opp1", { stage: "lost", note: "Over budget", seen: SEEN_THEIRS });
+      });
+    });
+
+    // While the next step's editor is open the panel draws it in place of the
+    // deal's own step, so a move says what the editor was opened on, and a
+    // refused one shows what a colleague saved beside it, as a refused save does.
+    for (const [written, words, day, shown, said] of [
+      [
+        "words typed", "Send the menus", null, { text: "Send the menus", day: "2026-10-05" },
+        "The next step \"Send the menus\" due 5 Oct 2026 was not saved. The deal took its new stage's own step.",
+      ],
+      ["nothing typed", null, null, { text: "Call the client back", day: "2026-10-05" }, null],
+      [
+        "only its date changed", null, "2026-10-09", { text: "Call the client back", day: "2026-10-09" },
+        "The next step \"Call the client back\" due 9 Oct 2026 was not saved. The deal took its new stage's own step.",
+      ],
+    ] as const) {
+      it(`shows the colleague's step and date beside an open editor with ${written} when a move is refused, and moves the deal once pressed again`, async () => {
+        mocks.getOpportunity.mockResolvedValueOnce(detail()).mockResolvedValueOnce(detail({}, theirs)).mockResolvedValue(detail({}, { stage: "qualified" }));
+        mocks.updateOpportunity
+          .mockRejectedValueOnce(changedSince(["nextAction", "nextActionDueAt"], theirs))
+          .mockResolvedValueOnce(deal({ stage: "qualified" }));
+        render(<PipelineDesk />);
+        const panel = within(await openDeal());
+        fireEvent.click(panel.getByRole("button", { name: "Change" }));
+        if (words !== null) fireEvent.change(panel.getByLabelText("What is owed next"), { target: { value: words } });
+        if (day !== null) fireEvent.change(panel.getAllByLabelText("Due on")[0] as HTMLElement, { target: { value: day } });
+        fireEvent.click(panel.getByRole("button", { name: "Mark qualified" }));
+
+        expect(mocks.updateOpportunity).toHaveBeenLastCalledWith("opp1", { stage: "qualified", note: null, seen: SEEN_STEP });
+        expect((await panel.findByTestId("deal-next-elsewhere")).textContent).toBe("Saved elsewhere: Call the client back");
+        expect(panel.getByTestId("deal-due-elsewhere").textContent).toBe("Saved elsewhere: 5 Oct 2026");
+        expect(panel.getByText("This deal was changed elsewhere at 10:32, so nothing was changed. It now stands as shown above.")).toBeDefined();
+        // What the person wrote stays as written; a field they left alone takes the colleague's.
+        expect(panel.getByLabelText<HTMLInputElement>("What is owed next").value).toBe(shown.text);
+        expect((panel.getAllByLabelText("Due on")[0] as HTMLInputElement).value).toBe(shown.day);
+
+        fireEvent.click(panel.getByRole("button", { name: "Mark qualified" }));
+        await waitFor(() => {
+          expect(mocks.updateOpportunity).toHaveBeenLastCalledWith("opp1", { stage: "qualified", note: null, seen: SEEN_THEIRS });
+        });
+        expect(await screen.findByText("Henderson wedding is now qualified.")).toBeDefined();
+        await waitFor(() => { expect(panel.queryByLabelText("What is owed next")).toBeNull(); });
+        if (said === null) expect(panel.queryByText(/was not saved/u)).toBeNull();
+        else expect(panel.getByText(said)).toBeDefined();
+      });
+    }
+
+    it("shows the colleague's step beside the open editor when closing is refused, and keeps the closing form too", async () => {
+      const standing = { stage: "proposal_sent", ...theirs };
+      mocks.getOpportunity.mockResolvedValueOnce(detail({}, { stage: "proposal_sent" })).mockResolvedValue(detail({}, standing));
+      mocks.updateOpportunity
+        .mockRejectedValueOnce(changedSince(["nextAction", "nextActionDueAt"], standing))
+        .mockReturnValueOnce(new Promise(() => undefined));
+      render(<PipelineDesk />);
+      const section = await openDeal();
+      const panel = within(section);
+      fireEvent.click(panel.getByRole("button", { name: "Change" }));
+      fireEvent.change(panel.getByLabelText("What is owed next"), { target: { value: "Send the menus" } });
+      await giveEverythingToClose(section);
+      pressMarkLost();
+
+      expect((await panel.findByTestId("deal-next-elsewhere")).textContent).toBe("Saved elsewhere: Call the client back");
+      expect(panel.getByTestId("deal-due-elsewhere").textContent).toBe("Saved elsewhere: 5 Oct 2026");
+      expect(panel.getByDisplayValue("Send the menus")).toBeDefined();
+      expect(closingHolds()).toEqual(EVERYTHING);
+      pressMarkLost();
+      await waitFor(() => {
+        expect(mocks.updateOpportunity).toHaveBeenLastCalledWith("opp1", { stage: "lost", note: "Chose another venue", lostTo: LOST_TO, seen: SEEN_THEIRS });
+      });
+    });
+
+    it("keeps words typed in the editor while a move was out, with the colleague's beside them, once it comes back refused", async () => {
+      let refuse: (error: unknown) => void = () => undefined;
+      mocks.getOpportunity.mockResolvedValueOnce(detail()).mockResolvedValue(detail({}, theirs));
+      mocks.updateOpportunity.mockReturnValueOnce(new Promise((_resolve, reject) => { refuse = reject; }));
+      render(<PipelineDesk />);
+      const panel = within(await openDeal());
+      fireEvent.click(panel.getByRole("button", { name: "Change" }));
+      fireEvent.click(panel.getByRole("button", { name: "Mark qualified" }));
+      fireEvent.change(panel.getByLabelText("What is owed next"), { target: { value: "Send the menus" } });
+      await act(async () => { refuse(changedSince(["nextAction", "nextActionDueAt"], theirs)); await Promise.resolve(); });
+
+      expect((await panel.findByTestId("deal-next-elsewhere")).textContent).toBe("Saved elsewhere: Call the client back");
+      expect(panel.getByDisplayValue("Send the menus")).toBeDefined();
+      expect((panel.getAllByLabelText("Due on")[0] as HTMLInputElement).value).toBe("2026-10-05");
+    });
+
+    it("refuses a move first when a quiet re-read brought a colleague's step under the open editor, and shows the step before one goes", async () => {
+      const reread = { ...theirs, estimatedValueMinor: 1_900_000 };
+      mocks.getOpportunity.mockResolvedValueOnce(detail()).mockResolvedValue(detail({}, reread));
+      mocks.addOpportunityActivity.mockResolvedValue({ id: "act2" });
+      // The API's rule: a step stored as other than the move says it saw refuses the move.
+      mocks.updateOpportunity.mockImplementation((_id: string, body: { readonly seen?: { readonly nextAction?: string } }) =>
+        body.seen?.nextAction === theirs.nextAction
+          ? Promise.resolve(deal({ stage: "qualified" }))
+          : Promise.reject(changedSince(["nextAction", "nextActionDueAt"], reread)));
+      render(<PipelineDesk />);
+      const panel = within(await openDeal());
+      fireEvent.click(panel.getByRole("button", { name: "Change" }));
+      fireEvent.change(panel.getByLabelText("Add a note"), { target: { value: "Wants the piper at seven." } });
+      fireEvent.click(panel.getByRole("button", { name: "Add the note" }));
+      // The re-read has landed once the panel shows the value it brought.
+      expect(await panel.findByText("£19,000")).toBeDefined();
+      await waitFor(() => { expect(panel.getByRole("button", { name: "Mark qualified" })).toHaveProperty("disabled", false); });
+
+      fireEvent.click(panel.getByRole("button", { name: "Mark qualified" }));
+      expect(mocks.updateOpportunity).toHaveBeenLastCalledWith("opp1", { stage: "qualified", note: null, seen: SEEN_STEP });
+      expect((await panel.findByTestId("deal-next-elsewhere")).textContent).toBe("Saved elsewhere: Call the client back");
+      expect(panel.getByTestId("deal-due-elsewhere").textContent).toBe("Saved elsewhere: 5 Oct 2026");
+      expect(screen.queryByText("Henderson wedding is now qualified.")).toBeNull();
+
+      fireEvent.click(panel.getByRole("button", { name: "Mark qualified" }));
+      expect(mocks.updateOpportunity).toHaveBeenLastCalledWith("opp1", { stage: "qualified", note: null, seen: SEEN_THEIRS });
+      expect(await screen.findByText("Henderson wedding is now qualified.")).toBeDefined();
+    });
+
+    it("says the next step that was typed and not saved when the person's own move puts its editor away", async () => {
+      mocks.getOpportunity.mockResolvedValueOnce(detail()).mockResolvedValue(detail({}, { stage: "qualified" }));
+      mocks.updateOpportunity.mockResolvedValueOnce(deal({ stage: "qualified" }));
+      render(<PipelineDesk />);
+      const panel = within(await openDeal());
+      fireEvent.click(panel.getByRole("button", { name: "Change" }));
+      fireEvent.change(panel.getByLabelText("What is owed next"), { target: { value: "Send the menus" } });
+      fireEvent.change(panel.getAllByLabelText("Due on")[0] as HTMLElement, { target: { value: "2026-10-09" } });
+      fireEvent.click(panel.getByRole("button", { name: "Mark qualified" }));
+
+      expect(await panel.findByText(
+        "The next step \"Send the menus\" due 9 Oct 2026 was not saved. The deal took its new stage's own step.",
+      )).toBeDefined();
+      expect(panel.queryByLabelText("What is owed next")).toBeNull();
+    });
+
     it("says the proposal draft is made and the deal was not moved when drafting one meets a colleague's step, and offers the move alone", async () => {
       const standing = { stage: "qualified", ...theirs };
       mocks.getOpportunity.mockResolvedValueOnce(detail({}, { stage: "qualified" })).mockResolvedValue(detail({ proposals: [proposal()] }, standing));
@@ -1314,8 +1622,11 @@ describe("a colleague's change to the same deal", () => {
         expect(mocks.updateOpportunity).toHaveBeenLastCalledWith("opp1", { stage: "proposal_drafting", note: "Proposal draft created", seen: SEEN_STEP });
       });
       expect(await panel.findByText(
-        "This deal was changed elsewhere at 10:32, so the deal was not moved to Proposal drafting. The proposal draft is made. It now stands as shown above.",
+        "This deal was changed elsewhere at 10:32, so it was not moved to Proposal drafting. It now stands as shown above. The proposal draft is made.",
       )).toBeDefined();
+      // Their step stands beside the words, so what the sentence says is shown is.
+      expect(panel.getByTestId("deal-next-elsewhere").textContent).toBe("Saved elsewhere: Call the client back");
+      expect(panel.getByTestId("deal-due-elsewhere").textContent).toBe("Saved elsewhere: 5 Oct 2026");
       // The draft is made once; the deal offers the move alone.
       expect(await panel.findByRole("button", { name: "Move to Proposal drafting" })).toBeDefined();
       expect(panel.queryByRole("button", { name: "Draft a proposal" })).toBeNull();
@@ -1323,11 +1634,78 @@ describe("a colleague's change to the same deal", () => {
       expect(panel.getByDisplayValue("Send the menus")).toBeDefined();
     });
 
+    for (const [why, refusal, sentence, seenNext] of [
+      [
+        "a colleague's step refused the move", changedSince(["nextAction", "nextActionDueAt"], { stage: "qualified", ...theirs }),
+        "This deal was changed elsewhere at 10:32, so it was not moved to Proposal drafting. It now stands as shown above. The proposal draft is made.",
+        SEEN_THEIRS,
+      ],
+      ["the move failed", new Error("Unavailable"), "The proposal draft is made, but the deal did not move to Proposal drafting.", SEEN_STEP],
+    ] as const) {
+      it(`makes one proposal draft however soon the button is pressed again once ${why}, and keeps the words typed for the next step`, async () => {
+        // The deal is read again, slowly: what the panel offers meanwhile is by the draft's own answer.
+        mocks.getOpportunity.mockResolvedValueOnce(detail({}, { stage: "qualified" })).mockReturnValue(new Promise(() => undefined));
+        mocks.createProposal.mockResolvedValue(proposal());
+        mocks.updateOpportunity.mockRejectedValueOnce(refusal).mockResolvedValueOnce(deal({ stage: "proposal_drafting" }));
+        render(<PipelineDesk />);
+        const panel = within(await openDeal());
+        fireEvent.click(panel.getByRole("button", { name: "Change" }));
+        fireEvent.change(panel.getByLabelText("What is owed next"), { target: { value: "Send the menus" } });
+        fireEvent.click(panel.getByRole("button", { name: "Draft a proposal" }));
+
+        const move = await panel.findByRole("button", { name: "Move to Proposal drafting" });
+        expect(panel.queryByRole("button", { name: "Draft a proposal" })).toBeNull();
+        expect(await panel.findByText(sentence)).toBeDefined();
+        expect(panel.getByDisplayValue("Send the menus")).toBeDefined();
+        expect(panel.getByRole("button", { name: /^Henderson wedding proposal/u })).toBeDefined();
+
+        fireEvent.click(move);
+        await waitFor(() => {
+          expect(mocks.updateOpportunity).toHaveBeenLastCalledWith("opp1", { stage: "proposal_drafting", note: null, seen: seenNext });
+        });
+        expect(mocks.createProposal).toHaveBeenCalledTimes(1);
+      });
+    }
+
+    it("offers the move alone after a refused draft though a re-read begun before the draft lands while its move is out", async () => {
+      let older: (read: unknown) => void = () => undefined;
+      let refuse: (error: unknown) => void = () => undefined;
+      mocks.getOpportunity
+        .mockResolvedValueOnce(detail({}, { stage: "qualified" }))
+        .mockReturnValueOnce(new Promise((resolve) => { older = resolve; }))
+        .mockReturnValue(new Promise(() => undefined));
+      mocks.addOpportunityActivity.mockResolvedValue({ id: "act2" });
+      mocks.createProposal.mockResolvedValue(proposal());
+      mocks.updateOpportunity.mockReturnValueOnce(new Promise((_resolve, reject) => { refuse = reject; }));
+      render(<PipelineDesk />);
+      const panel = within(await openDeal());
+      fireEvent.change(panel.getByLabelText("Add a note"), { target: { value: "Wants the piper at seven." } });
+      fireEvent.click(panel.getByRole("button", { name: "Add the note" }));
+      await waitFor(() => { expect(mocks.getOpportunity).toHaveBeenCalledTimes(2); });
+      await waitFor(() => { expect(panel.getByRole("button", { name: "Draft a proposal" })).toHaveProperty("disabled", false); });
+      fireEvent.click(panel.getByRole("button", { name: "Draft a proposal" }));
+      await waitFor(() => { expect(mocks.updateOpportunity).toHaveBeenCalledTimes(1); });
+
+      await act(async () => { older(detail({}, { stage: "qualified", estimatedValueMinor: 1_900_000 })); await Promise.resolve(); });
+      expect(await panel.findByText("£19,000")).toBeDefined();
+      await act(async () => {
+        refuse(changedSince(["nextAction", "nextActionDueAt"], { stage: "qualified", ...theirs }));
+        await Promise.resolve();
+      });
+      expect(await panel.findByText(/The proposal draft is made\.$/u)).toBeDefined();
+      expect(panel.queryByRole("button", { name: "Draft a proposal" })).toBeNull();
+      expect(panel.getByRole("button", { name: "Move to Proposal drafting" })).toHaveProperty("disabled", false);
+    });
+
     for (const [kind, stage, notice] of [
       ["a step on", "new", "Henderson wedding: the move to Qualified was not made. It was changed elsewhere; open the deal to see what was saved."],
       [
         "closing a deal", "proposal_sent",
         "Henderson wedding: the move to Lost, with the reason \"Chose another venue\", was not made. It was changed elsewhere; open the deal to see what was saved.",
+      ],
+      [
+        "drafting a proposal", "qualified",
+        "Henderson wedding: the proposal draft is made, but the move to Proposal drafting was not. The deal was changed elsewhere; open it to see what was saved.",
       ],
     ] as const) {
       it(`says ${kind} refused after the person moved to another deal in a notice that stays for them, naming its deal, and nothing on the deal now open`, async () => {
@@ -1338,10 +1716,15 @@ describe("a colleague's change to the same deal", () => {
           ? detail({}, { id: "opp2", title: "Merchants dinner" })
           : detail({}, { stage, ...theirs })));
         mocks.updateOpportunity.mockReturnValueOnce(new Promise((_resolve, reject) => { refuse = reject; }));
+        mocks.createProposal.mockResolvedValue(proposal());
         render(<PipelineDesk />);
         const panel = within(await openDeal());
         if (stage === "new") {
           fireEvent.click(panel.getByRole("button", { name: "Mark qualified" }));
+        } else if (stage === "qualified") {
+          fireEvent.click(panel.getByRole("button", { name: "Draft a proposal" }));
+          // The draft is made, and its move is out.
+          await waitFor(() => { expect(mocks.updateOpportunity).toHaveBeenCalledTimes(1); });
         } else {
           fireEvent.click(panel.getByRole("button", { name: "Mark lost…" }));
           const confirm = within(await screen.findByTestId("deal-confirm-lost"));
