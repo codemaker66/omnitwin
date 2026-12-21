@@ -178,12 +178,10 @@ export function useSendPress(onReady: () => void, place: SendPlace = NO_SAVE_NOT
     mounted.current = true;
     return () => { mounted.current = false; };
   }, []);
-  // One press at a time, whatever its button shows. The ref is let go in the same tick the answer comes, a moment before
-  // the page draws it: a press in between meets the last thing drawn (preparing) as well, which a switched-off
-  // button used to cover.
+  // One press at a time, whatever its button shows.
   const going = useRef(false);
   const press = (configId: string): void => {
-    if (going.current || preparing) return;
+    if (going.current) return;
     going.current = true;
     const session = captureEditorSession();
     setPreparing(true);

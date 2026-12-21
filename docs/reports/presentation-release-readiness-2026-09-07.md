@@ -35,7 +35,7 @@ with the verification guidance, account-settings action and `skipCache: true`
 retry. An earlier probe of a locally hashed filename returned the SPA fallback
 HTML; that wrong-path probe was not evidence of a deployment defect. Provider,
 signed-in reload and bounded anonymous form-arrival checks are complete. Actual
-venue admin signup, email verification and callback remain untested.
+Elaine signup, email verification and callback remain untested.
 
 ## Presentation and actual workspace
 
@@ -104,7 +104,7 @@ PSNR50, full Goal 12 or founder aesthetic acceptance claim is made.
 
 ## Remaining work
 
-Reusable Clients & access is delivered; actual venue admin verified-account access
+Reusable Clients & access is delivered; actual Elaine verified-account access
 and activation are not established. The qualified auth recovery only exposes
 real Clerk account-settings/email-verification guidance and obtains a fresh token
 on explicit access retry. It does not verify an email, send an invitation or
@@ -143,7 +143,7 @@ Canonical changed-flow reports:
 - [Furniture](furniture-planner-followup-2026-09-07.md)
 - [Navigation](t601-navigation-repair-2026-09-07.md)
 - [Activity](activity-global-live-2026-09-07.md)
-- [Showcase](showcase-2026-09-07.md)
+- [Showcase](elaine-showcase-2026-09-07.md)
 - [Hallkeeper](../design/hallkeeper-2026-09-07/live-verification.md)
 - [Onboarding owner guide](../operations/client-onboarding.md)
 - [Diary design and limits](../../design-qa.md), with actual production review at

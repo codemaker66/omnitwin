@@ -18,20 +18,20 @@ import type { Coordinator } from "./diary-live.js";
 // ---------------------------------------------------------------------------
 
 export const OFFICE: Coordinator = {
-  email: "office+clerk_test@example.com",
-  username: "isla-office-test",
+  email: "office+clerk_test@tradeshall.co.uk",
+  username: "isla-office",
   name: "Isla Office",
 };
 
 export const HALLKEEPER: Coordinator = {
-  email: "hallkeeper+clerk_test@example.com",
-  username: "callum-hallkeeper-test",
+  email: "hallkeeper+clerk_test@tradeshall.co.uk",
+  username: "callum-hallkeeper",
   name: "Callum Hallkeeper",
 };
 
 export const CLIENT: Coordinator = {
-  email: "client+clerk_test@example.com",
-  username: "morag-client-test",
+  email: "client+clerk_test@tradeshall.co.uk",
+  username: "morag-client",
   name: "Morag Client",
 };
 

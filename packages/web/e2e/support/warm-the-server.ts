@@ -1,5 +1,4 @@
 import { chromium, type Browser } from "@playwright/test";
-import { captureLaunchOptions } from "./capture-launch.js";
 
 const THIS_MACHINE = new Set(["localhost", "127.0.0.1", "[::1]"]);
 /** An empty page on the server's origin, answered here and never by the server. */
@@ -11,73 +10,6 @@ const NOWHERE = "http://127.0.0.1:1";
 const WARM_UP = "The browser shards' warm-up (E2E_WARM_UP)";
 
 const toTheLog = (line: string): void => { process.stdout.write(`${line}\n`); };
-
-/** On GitHub's runners, a warning that shows on the run's own page as well as in the job's log. */
-const warnOnTheRun = (title: string, message: string): void => {
-  if (process.env["GITHUB_ACTIONS"] !== "true") return;
-  const escaped = message.replace(/%/gu, "%25").replace(/\r/gu, "%0D").replace(/\n/gu, "%0A");
-  process.stdout.write(`::warning title=${title}::${escaped}\n`);
-};
-
-/** How long the capture browser's graphics may take to warm: they took 21 to 26 s with the disk read at 4 MB/s. */
-const GRAPHICS_LIMIT_MS = 120_000;
-
-/**
- * The capture cases' browser (captureLaunchOptions) draws through the system's OpenGL, whose libraries no other browser
- * here loads. Its GPU process reads about 83 MB of them, in some thousand scattered page faults, and its first 2D draw
- * waits for that: 2 to 6 s on a hosted runner that has never read them, once 21.9 s in CI, and 17 s with the disk read
- * at 4 MB/s (T-905). Once read, they stay in memory for the rest of the job. So one browser with those options draws
- * here first, outside every case's time. It reaches nothing: every address, this machine's included, goes to a proxy
- * where nothing listens, its context is offline and refuses every request, and its page is set from a string.
- */
-async function warmTheCaptureGraphics(): Promise<{ readonly ms: number; readonly renderer: string }> {
-  const started = Date.now();
-  const browser = await chromium.launch({ ...captureLaunchOptions, proxy: { server: NOWHERE, bypass: "<-loopback>" }, timeout: GRAPHICS_LIMIT_MS });
-  // Drawing has no limit of its own, so the browser is closed under it when the time is up.
-  const time = { up: false };
-  let renderer: string;
-  const limit = setTimeout(() => { time.up = true; void browser.close(); }, Math.max(0, GRAPHICS_LIMIT_MS - (Date.now() - started)));
-  try {
-    const context = await browser.newContext({ serviceWorkers: "block" });
-    await context.setOffline(true);
-    await context.route("**/*", (route) => route.abort());
-    const page = await context.newPage();
-    page.setDefaultTimeout(GRAPHICS_LIMIT_MS);
-    await page.setContent("<!doctype html><title>graphics warm-up</title><body></body>");
-    // It says which renderer it got, so that a change of the capture options that loads another driver shows at once.
-    renderer = await page.evaluate(async () => {
-      for (const size of [1, 64, 512]) {
-        const canvas = document.createElement("canvas");
-        canvas.width = size;
-        canvas.height = size;
-        document.body.append(canvas);
-        const drawing = canvas.getContext("2d");
-        if (drawing === null) continue;
-        drawing.fillRect(0, 0, size, size);
-        drawing.fillText("warm", 1, 12);
-        drawing.drawImage(canvas, 0, 0, size / 2, size / 2);
-        drawing.getImageData(0, 0, 1, 1);
-      }
-      const gl = document.createElement("canvas").getContext("webgl2");
-      let drawnWith = "no WebGL 2 context";
-      if (gl !== null) {
-        gl.clear(gl.COLOR_BUFFER_BIT);
-        gl.finish();
-        const named = gl.getExtension("WEBGL_debug_renderer_info");
-        drawnWith = String(gl.getParameter(named === null ? gl.RENDERER : named.UNMASKED_RENDERER_WEBGL));
-      }
-      await new Promise<void>((done) => { requestAnimationFrame(() => { requestAnimationFrame(() => { done(); }); }); });
-      return drawnWith;
-    });
-  } catch (error) {
-    if (time.up) throw new Error(`it had not drawn after ${String(GRAPHICS_LIMIT_MS / 1000)} s`, { cause: error });
-    throw error;
-  } finally {
-    clearTimeout(limit);
-    await browser.close();
-  }
-  return { ms: Date.now() - started, renderer };
-}
 
 /** The part of Playwright's resolved configuration this reads. */
 interface WithBaseUrl {
@@ -114,10 +46,6 @@ interface WithBaseUrl {
  *
  * Any failure stops the run before a case has started, and says so: a cold server is a cost, but a warm-up that
  * stopped working unnoticed would bring the cost back unseen.
- *
- * Beside it, one browser with the capture cases' launch options draws a frame, so that its graphics libraries are read
- * before any case (warmTheCaptureGraphics, above). That one does not stop the run when it fails: the first capture
- * case would then wait for them itself, as it did before, and the line this prints says so.
  *
  * e2e/warm-the-server.spec.ts holds it to this with stand-in servers. What those cases show is the route refusing
  * each request, the writes a page sends as it leaves among them, the service-worker block, the proxy stopping what the
@@ -231,15 +159,6 @@ export default async function warmTheServer(config: WithBaseUrl, report: (line: 
     overdue = setTimeout(() => { reject(new Error("it had not finished after four minutes")); }, 240_000);
   });
   let warmed: { readonly api: URL; readonly quiet: boolean };
-  // Its browser is closed on every path before this settles, so none is left running while the cases do.
-  const graphics = warmTheCaptureGraphics().then(
-    ({ ms, renderer }) => `The capture browser's graphics: warmed in ${(ms / 1000).toFixed(1)} s, drawn by ${renderer}.`,
-    (error: unknown) => {
-      const line = `The capture browser's graphics could not be warmed (${(error instanceof Error ? error.message.split("\n")[0] ?? "" : String(error)).replace(/\.$/u, "")}); the first capture case will wait for them itself.`;
-      warnOnTheRun("Graphics warm-up", line);
-      return line;
-    },
-  );
   const warming = warm();
   // Should the limit come first, the browser is closed under the rest of it: that later failure is not news.
   void warming.catch(() => undefined);
@@ -251,8 +170,6 @@ export default async function warmTheServer(config: WithBaseUrl, report: (line: 
   } finally {
     clearTimeout(overdue);
     await open.browser?.close();
-    // Its own browser is closed by itself, within its own limit; a failed warm-up still waits for that.
-    await graphics;
   }
   if (pastTheRoute.size > 0) {
     throw new Error(`${WARM_UP}, for ${target.href}, asked past its route for something other than a read of the development server: ${[...pastTheRoute].join(", ")}. No case has run.`);
@@ -262,5 +179,5 @@ export default async function warmTheServer(config: WithBaseUrl, report: (line: 
   const did = warmed.quiet
     ? `Warmed the development server at ${target.origin} before the first case`
     : `Loaded the planner's page from ${target.origin} before the first case, though its requests had not stopped after half a minute`;
-  report(`${did}: ${seconds} s; ${turnedAway}. The app's API is at ${warmed.api.href}. ${await graphics}`);
+  report(`${did}: ${seconds} s; ${turnedAway}. The app's API is at ${warmed.api.href}.`);
 }

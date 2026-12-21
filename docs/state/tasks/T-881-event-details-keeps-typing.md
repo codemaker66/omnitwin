@@ -41,7 +41,7 @@ With something not saved, those three now ask, in the sheet's own footer: Save a
 
 ## Open
 
-- The browser's Back, a phone's back gesture and following a link leave the planner with the sheet open, and what was typed went without a question. That is asked about by T-886, in review: [its record](T-886-event-details-leaving-asks.md).
+- The browser's Back, a phone's back gesture and following a link still leave the planner with the sheet open, and what was typed goes without a question, as before. That is the largest way left to lose it, and is its own change.
 - If the sheet is put away, or another layout opened, while a save is still out, and this one is then opened again, it can show the words from before that save until the next opening, as before. It no longer offers to save them over the newer ones, nor calls them saved. Someone who edits that older copy and saves still writes the older words back.
 - A save given up on, but stored by the server all the same, leaves no entry in the layout's change history unless the person saves again.
 - Signing out, a failed access check or another account signing in clears what was typed without a question, as before.
