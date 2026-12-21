@@ -172,7 +172,8 @@ export async function findRateAddedFromAdvice(
  * finds what the first left there.
  */
 export async function holdSuggestion(conn: Conn, venueId: string, adviceKey: string): Promise<void> {
-  await conn.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`pricing-advice:${venueId}:${adviceKey}`}, 0))`);
+  // One venue is one lock however its id's letters were cased.
+  await conn.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`pricing-advice:${venueId.toLowerCase()}:${adviceKey}`}, 0))`);
 }
 
 /** The suggestion a rate was added from, read from its record of being

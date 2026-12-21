@@ -289,9 +289,9 @@ describe.skipIf(testUrl === undefined)("the Pricing desk on isolated PostgreSQL"
   // date; the same suggestion accepted again, by a second press or by a
   // colleague, would add a second rate, and both would be charged.
   const suggestion = `${EVENING}:${dates.target}:raise`;
-  function accept(who: { authorization: string }, change: Record<string, unknown> = {}) {
+  function accept(who: { authorization: string }, change: Record<string, unknown> = {}, venueId: string = VENUE) {
     return server.inject({
-      method: "POST", url: `/venues/${VENUE}/pricing`, headers: who,
+      method: "POST", url: `/venues/${venueId}/pricing`, headers: who,
       payload: {
         name: `Grand Hall — Evening, ${dates.target}`, type: "flat_rate", amount: 3150, spaceId: HALL,
         appliesFrom: "19:00", appliesUntil: "00:30", validFrom: dates.target, validTo: dates.target, adviceKey: suggestion,
@@ -378,6 +378,38 @@ describe.skipIf(testUrl === undefined)("the Pricing desk on isolated PostgreSQL"
     expect([one.statusCode, other.statusCode].sort()).toEqual([200, 201]);
     expect(idOf(one)).toBe(idOf(other));
     expect((await pool.query("SELECT 1 FROM general_audit_log WHERE action = 'pricing_rule.created'")).rowCount).toBe(1);
+  });
+
+  // PostgreSQL reads an id the same however its letters are cased, so the
+  // routes do too: one venue's suggestion is held as one, a room's id in
+  // capitals is the same room, and the estimate prices it.
+  it("adds one rate when a platform administrator spells the venue's id in capitals and a manager does not, at the same moment", async () => {
+    const asPlatform = { authorization: `Bearer ${JSON.stringify({ id: randomUUID(), email: "platform@example.test", role: "admin", platformRole: "admin", venueId: null })}` };
+    const [one, other] = await bothHeldThenLetGo(() => accept(asManager), () => accept(asPlatform, {}, VENUE.toUpperCase()));
+    expect(await eveningTotal()).toBe(3150);
+    expect(await ratesForTheDate()).toHaveLength(1);
+    expect([one.statusCode, other.statusCode].sort()).toEqual([200, 201]);
+    expect(idOf(one)).toBe(idOf(other));
+  });
+
+  it("takes a room's or the venue's id in capitals as the same id: a repeat is the same rate, and the estimate prices the room", async () => {
+    const first = await accept(asManager);
+    expect(first.statusCode).toBe(201);
+    const repeat = await accept(asAdmin, { spaceId: HALL.toUpperCase() });
+    expect(repeat.statusCode, repeat.body).toBe(200);
+    expect(idOf(repeat)).toBe(idOf(first));
+    expect(await ratesForTheDate()).toEqual([{ id: idOf(first), amount: "3150.00" }]);
+
+    for (const [venueId, spaceId] of [[VENUE, HALL.toUpperCase()], [VENUE.toUpperCase(), HALL]] as const) {
+      const priced = await server.inject({
+        method: "POST", url: `/venues/${venueId}/pricing/estimate`, headers: asSales,
+        payload: { spaceId, eventDate: dates.target, startTime: "19:00", endTime: "23:00", guestCount: 120 },
+      });
+      expect(priced.statusCode, `${venueId} ${spaceId}: ${priced.body}`).toBe(200);
+      expect(priced.json<{ data: unknown }>().data).toMatchObject({
+        lineItems: [{ ruleName: `Grand Hall — Evening, ${dates.target}`, amount: 3150 }], total: 3150,
+      });
+    }
   });
 
   it("refuses a second acceptance that asks for a different price, names the rate that stands, and adds nothing", async () => {

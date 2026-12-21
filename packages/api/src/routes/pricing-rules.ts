@@ -41,11 +41,16 @@ function refusePricingRead(reply: FastifyReply): FastifyReply {
 // Zod schemas
 // ---------------------------------------------------------------------------
 
-const VenueIdParam = z.object({ venueId: z.uuid() });
-const RuleIdParam = z.object({ venueId: z.uuid(), id: z.uuid() });
+/** An id as PostgreSQL writes it, in lower case. PostgreSQL reads an id the
+ *  same however its letters are cased, and so does this route: one venue is
+ *  one suggestion to hold, and one room is one room to compare and to price. */
+const Id = z.uuid().transform((id) => id.toLowerCase());
+
+const VenueIdParam = z.object({ venueId: Id });
+const RuleIdParam = z.object({ venueId: Id, id: Id });
 
 const EstimateBody = z.object({
-  spaceId: z.uuid(),
+  spaceId: Id,
   eventDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   startTime: z.string().regex(/^\d{2}:\d{2}$/),
   endTime: z.string().regex(/^\d{2}:\d{2}$/),
@@ -74,6 +79,7 @@ const CalendarDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/)
 // route adds what is its own: at most 50 tiers, dates that exist, the time of
 // day, and the suggestion a rate follows.
 const CreateRuleBody = CreatePricingRuleSchema.extend({
+  spaceId: Id.nullable().optional(),
   tiers: z.array(TierSchema).max(50).nullable().optional(),
   validFrom: CalendarDate.nullable().optional(),
   validTo: CalendarDate.nullable().optional(),
