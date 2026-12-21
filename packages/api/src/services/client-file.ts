@@ -695,14 +695,25 @@ async function gatherFile(
   }
 
   // Deals: with the person, or made from one of their enquiries. Read only to
-  // link events, unless the caller is on the commercial team.
+  // link events, unless the caller is on the commercial team. A deal made
+  // from their enquiry that another live person now leads (a PA enquired,
+  // her director took the deal over) is that person's, as the erasure reads
+  // it (people-erasure.ts): its notes, proposals, agreements, deposits and
+  // events are theirs, and none of it is in this file.
   const dealReach: SQL[] = [];
   if (linkedContactIds.length > 0) dealReach.push(inArray(opportunities.primaryContactId, linkedContactIds));
   if (enquiryIds.length > 0) dealReach.push(inArray(opportunities.sourceEnquiryId, enquiryIds));
-  const deals = dealReach.length === 0 ? [] : await db.select({
+  const dealsReached = dealReach.length === 0 ? [] : await db.select({
     id: opportunities.id, title: opportunities.title, stage: opportunities.stage, createdAt: opportunities.createdAt,
+    lead: opportunities.primaryContactId,
   }).from(opportunities).where(and(eq(opportunities.venueId, venueId), isNull(opportunities.deletedAt), or(...dealReach)));
+  const ours = new Set(linkedContactIds);
+  const otherLeads = [...new Set(dealsReached.flatMap((deal) => (deal.lead === null || ours.has(deal.lead) ? [] : [deal.lead])))];
+  const liveOthers = new Set(otherLeads.length === 0 ? [] : (await db.select({ id: contacts.id }).from(contacts)
+    .where(and(inArray(contacts.id, otherLeads), liveContact()))).map((row) => row.id));
+  const deals = dealsReached.filter((deal) => deal.lead === null || !liveOthers.has(deal.lead));
   const dealIds = idsOf(deals);
+  const ownDeal = (dealId: string | null): boolean => dealId === null || dealIds.includes(dealId);
 
   let proposalIds: string[] = [];
   if (commercial) {
@@ -733,9 +744,12 @@ async function gatherFile(
     const proposalReach: SQL[] = [];
     if (dealIds.length > 0) proposalReach.push(inArray(proposals.opportunityId, dealIds));
     if (enquiryIds.length > 0) proposalReach.push(inArray(proposals.enquiryId, enquiryIds));
-    const proposalRows = proposalReach.length === 0 ? [] : await db.select({
+    // A proposal made for a deal is the deal's person's, whichever enquiry it names.
+    const proposalRows = (proposalReach.length === 0 ? [] : await db.select({
       id: proposals.id, title: proposals.title, status: proposals.status, createdAt: proposals.createdAt,
-    }).from(proposals).where(and(eq(proposals.venueId, venueId), isNull(proposals.deletedAt), or(...proposalReach)));
+      dealId: proposals.opportunityId,
+    }).from(proposals).where(and(eq(proposals.venueId, venueId), isNull(proposals.deletedAt), or(...proposalReach))))
+      .filter((row) => ownDeal(row.dealId));
     proposalIds = idsOf(proposalRows);
     const titleOf = new Map(proposalRows.map((row) => [row.id, row.title]));
     for (const proposal of proposalRows) {
@@ -806,9 +820,13 @@ async function gatherFile(
   if (dealIds.length > 0) eventReach.push(inArray(events.opportunityId, dealIds));
   const bookedEventIds = [...new Set(bookingsFromEnquiries.flatMap((row) => (row.eventId === null ? [] : [row.eventId])))];
   if (bookedEventIds.length > 0) eventReach.push(inArray(events.id, bookedEventIds));
-  const eventRows = eventReach.length === 0 ? [] : await db.select({
+  // An event of another person's deal is theirs, though a booking from one
+  // of these enquiries was pencilled onto it.
+  const eventRows = (eventReach.length === 0 ? [] : await db.select({
     id: events.id, name: events.name, status: events.status, startsAt: events.startsAt, createdAt: events.createdAt,
-  }).from(events).where(and(eq(events.venueId, venueId), isNull(events.deletedAt), or(...eventReach)));
+    dealId: events.opportunityId,
+  }).from(events).where(and(eq(events.venueId, venueId), isNull(events.deletedAt), or(...eventReach))))
+    .filter((row) => ownDeal(row.dealId));
   const eventIds = idsOf(eventRows);
   // Events: the venue floor (canAccessInternalEvent).
   if (floor) {
@@ -823,10 +841,12 @@ async function gatherFile(
   const bookingReach: SQL[] = [];
   if (enquiryIds.length > 0) bookingReach.push(inArray(bookings.enquiryId, enquiryIds));
   if (eventIds.length > 0) bookingReach.push(inArray(bookings.eventId, eventIds));
-  const bookingRows = bookingReach.length === 0 ? [] : await db.select({
+  // A booking from their enquiry onto someone else's event is that event's.
+  const bookingRows = (bookingReach.length === 0 ? [] : await db.select({
     id: bookings.id, title: bookings.title, kind: bookings.kind, status: bookings.status, startsAt: bookings.startsAt,
-    createdAt: bookings.createdAt,
-  }).from(bookings).where(and(eq(bookings.venueId, venueId), isNull(bookings.deletedAt), or(...bookingReach)));
+    createdAt: bookings.createdAt, eventId: bookings.eventId,
+  }).from(bookings).where(and(eq(bookings.venueId, venueId), isNull(bookings.deletedAt), or(...bookingReach))))
+    .filter((row) => row.eventId === null || eventIds.includes(row.eventId));
   const bookingIds = idsOf(bookingRows);
   // Bookings: whoever reads the Diary.
   if (diary) {

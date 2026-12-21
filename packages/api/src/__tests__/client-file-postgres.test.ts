@@ -450,6 +450,37 @@ describe.skipIf(target === undefined)("one person, one file, on the migrated dis
     expect(people).toHaveLength(3);
   });
 
+  it("leaves a deal made from someone's enquiry, and taken over by another person, in that other person's file", async () => {
+    const db = drizzle(pool, { schema });
+    const person = async (name: string): Promise<string> => only(await db.insert(schema.contacts).values({
+      venueId, name, email: `${name.split(" ")[0]?.toLowerCase() ?? "person"}-${venueId}@file.invalid`,
+    }).returning({ id: schema.contacts.id }), name).id;
+    // Callum, a PA, enquired for his director Dana, who took the deal over.
+    const callum = await person("Callum Shearer");
+    const dana = await person("Dana Strachan");
+    const asked = only(await db.insert(schema.enquiries).values({
+      venueId, spaceId: id("space"), contactId: callum, name: "Callum Shearer", email: `callum-${venueId}@file.invalid`, state: "submitted",
+    }).returning({ id: schema.enquiries.id }), "Callum's enquiry").id;
+    const deal = only(await db.insert(schema.opportunities).values({
+      venueId, title: "Strachan board dinner", primaryContactId: dana, sourceEnquiryId: asked,
+    }).returning({ id: schema.opportunities.id }), "the deal").id;
+    const note = only(await db.insert(schema.activities).values({ opportunityId: deal, type: "call", body: "Dana confirmed the menu" })
+      .returning({ id: schema.activities.id }), "note").id;
+    const proposal = only(await db.insert(schema.proposals).values({
+      venueId, opportunityId: deal, enquiryId: asked, title: "Strachan board dinner",
+    }).returning({ id: schema.proposals.id }), "proposal").id;
+    const event = only(await db.insert(schema.events).values({ venueId, name: "Strachan board dinner", opportunityId: deal })
+      .returning({ id: schema.events.id }), "event").id;
+    const booking = only(await db.insert(schema.bookings).values({
+      venueId, spaceId: id("space"), eventId: event, enquiryId: asked, kind: "ink", title: "Strachan board dinner",
+      startsAt: new Date("2027-03-05T18:00:00.000Z"), endsAt: new Date("2027-03-05T23:00:00.000Z"),
+    }).returning({ id: schema.bookings.id }), "booking").id;
+
+    const seen = async (ref: string): Promise<string[]> => (await file(ref, "admin")).entries.map((entry) => entry.id).sort();
+    expect(await seen(`contact/${callum}`)).toEqual([asked]);
+    expect(await seen(`contact/${dana}`)).toEqual([deal, note, proposal, event, booking].sort());
+  });
+
   it("answers a person merged away with where they went, and an erased one as no such person", async () => {
     const merged = await open(`contact/${id("merged")}`);
     expect(merged.statusCode).toBe(200);
