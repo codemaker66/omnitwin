@@ -30,7 +30,6 @@ import {
 } from "@omnitwin/types";
 import type { Database } from "../db/client.js";
 import { besideTheRequest } from "../db/connection-wait.js";
-import { oneAfterAnother } from "../db/one-after-another.js";
 import {
   configurations,
   events,
@@ -170,7 +169,7 @@ function serializeAcknowledgement(row: SupplierAcknowledgementRow): SupplierAckn
 }
 
 async function getSupplierCoordinationPackBundle(
-  db: Pick<Database, "select">,
+  db: Database,
   packId: string,
 ): Promise<SupplierCoordinationPackBundle | null> {
   const [packRow] = await db.select().from(supplierCoordinationPacks)
@@ -178,8 +177,7 @@ async function getSupplierCoordinationPackBundle(
     .limit(1);
   if (packRow === undefined) return null;
 
-  // One after another: `db` may be a transaction, one client (oneAfterAnother).
-  const [itemRows, shareTokenRows, acknowledgementRows] = await oneAfterAnother([
+  const [itemRows, shareTokenRows, acknowledgementRows] = await Promise.all([
     db.select().from(supplierCoordinationPackItems)
       .where(eq(supplierCoordinationPackItems.packId, packId))
       .orderBy(supplierCoordinationPackItems.sortOrder),
@@ -400,7 +398,7 @@ export async function supplierCoordinationRoutes(
     const expiresAt = passExpiryOrRefuse(reply, dateFromOptionalIso(parsed.data.expiresAt), moments.lastAt, now);
     if (expiresAt === null) return reply;
 
-    const created = await db.transaction(async (tx) => {
+    const insertedPack = await db.transaction(async (tx) => {
       const [pack] = await tx.insert(supplierCoordinationPacks).values({
         venueId: source.venueId,
         handoffPackId: source.handoffPackId,
@@ -432,15 +430,12 @@ export async function supplierCoordinationRoutes(
         sortOrder: index,
       })));
 
-      // The answer, read on the pack's own connection before it commits. Read
-      // after, it could be refused in a full pool: the pack stood but was
-      // answered 503, and sending it again made a second draft pack.
-      const bundle = await getSupplierCoordinationPackBundle(tx, pack.id);
-      if (bundle === null) throw new Error("created supplier coordination pack could not be reloaded");
-      return bundle;
+      return pack;
     });
 
-    return reply.status(201).send({ data: created });
+    const bundle = await getSupplierCoordinationPackBundle(db, insertedPack.id);
+    if (bundle === null) throw new Error("created supplier coordination pack could not be reloaded");
+    return reply.status(201).send({ data: bundle });
   });
 
   server.get("/packs/:id", { preHandler: [authenticate] }, async (request, reply) => {

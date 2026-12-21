@@ -2,7 +2,7 @@
 
 ## The /goal block
 
-Carry one real Trades Hall event through the whole commercial promise inside the product: discovery, a visual enquiry, a contact and opportunity, date options and room holds, a living proposal with a real layout, an exact quote, contract and deposit, a client workspace with its decisions, planning approval, operational release, the hallkeeper's day, close-out and actuals. A change (150 to 180 guests, dinner moved by thirty minutes) shows every affected output, preserves the old release and publishes the new one only on a venue admin's approval through the decision object. Then rehearse it, then operate a nominated real event with the venue admin. This is where "an infinitely better Cvent and Salesforce combined" is proved pain point by pain point, and every one of the twelve becomes an acceptance test.
+Carry one real Trades Hall event through the whole commercial promise inside the product: discovery, a visual enquiry, a contact and opportunity, date options and room holds, a living proposal with a real layout, an exact quote, contract and deposit, a client workspace with its decisions, planning approval, operational release, the hallkeeper's day, close-out and actuals. A change (150 to 180 guests, dinner moved by thirty minutes) shows every affected output, preserves the old release and publishes the new one only on a venue admin's approval through the decision object. Then rehearse it, then operate a nominated real event with Elaine. This is where "an infinitely better Cvent and Salesforce combined" is proved pain point by pain point, and every one of the twelve becomes an acceptance test.
 
 ## Outcome, in Blake's words
 
@@ -56,7 +56,7 @@ S8 Change impact: 150 to 180 guests, and dinner moved thirty minutes: affected s
 
 S9 Release, the day, actuals, close-out: the release feeds goal 05; observed timings, issues and outcomes are recorded; the seed of Event Memory (goal 09). Pain point 10.
 
-S10 The real event (plan 15 G7): rehearse with a multi-phase fixture, then operate a nominated event with the venue admin and a hallkeeper, including a client change, a request, a shift handoff and a poor-connectivity scenario; log and fix every critical break; repeat on a second format and a room flip.
+S10 The real event (plan 15 G7): rehearse with a multi-phase fixture, then operate a nominated event with Elaine and a hallkeeper, including a client change, a request, a shift handoff and a poor-connectivity scenario; log and fix every critical break; repeat on a second format and a room flip.
 
 S11 Exports: the venue's records and assets leave in open formats on request. Pain point 12.
 

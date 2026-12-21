@@ -8,7 +8,7 @@ production, the wall night, phone and iPad numbers, and the usability run. The w
 the exact commands, the order, and where every number goes.
 
 Agents may not sign in through Clerk. Every signed-in step below is a person's hands (Blake's,
-the hallkeeper's, the venue admin's); the local session opens the windows, runs the instruments, watches
+the hallkeeper's, Elaine's); the local session opens the windows, runs the instruments, watches
 the logs and writes the record. Nothing here changes a booking time, a layout or stock.
 
 ## 0. Before anything: what must be true
@@ -144,7 +144,7 @@ can browse the local stack. Say which day was measured.
 
 ## 5. The usability run (HUMAN.md 1)
 
-Run [living-timetable-rehearsal.md](living-timetable-rehearsal.md) section 5 with the venue admin and a
+Run [living-timetable-rehearsal.md](living-timetable-rehearsal.md) section 5 with Elaine and a
 working hallkeeper, after sections 1 and 2 are clean, on a real upcoming event. The two measures
 are:
 

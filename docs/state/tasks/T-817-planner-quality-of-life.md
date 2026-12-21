@@ -25,8 +25,6 @@ A review of every job a visitor, a client, a member of staff and a hallkeeper do
 - T-887, done ([#663](https://github.com/codemaker66/omnitwin/pull/663)): on a phone, what the planner says stands above the bottom bar, and the furniture list scrolls under a finger. Live, and checked on the live site on 19 December 2026. [Its record](T-887-phone-notices-above-the-bar.md).
 - T-884, done ([#674](https://github.com/codemaker66/omnitwin/pull/674)): Send says why a layout did not go, in one sentence beside the button, in each of the three places a guest can press it. Live, and checked on the live site on 19 December 2026. [Its record](T-884-send-says-why.md).
 - T-906, in review ([#677](https://github.com/codemaker66/omnitwin/pull/677)): removing furniture says what went, with Undo beside the words. Its record comes with it.
-- T-886, in review: leaving the planner with Event details unsaved asks first, in the sheet's own words. [Its record](T-886-event-details-leaving-asks.md).
-- T-950, in review: Send keeps the keyboard where it is while it works, in the desk's panel, the phone's top bar and the heads-up chrome. [Its record](T-950-send-keeps-the-keyboard.md).
 
 ## Open
 

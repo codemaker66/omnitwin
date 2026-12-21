@@ -61,7 +61,6 @@ import {
 } from "../../lib/dietary-memory.js";
 import { RememberDietaryNote } from "./RememberDietaryNote.js";
 import { EventDetailsCloseQuestion } from "./EventDetailsCloseQuestion.js";
-import { EventDetailsLeavingGuard } from "./EventDetailsLeavingGuard.js";
 import { GOLD, BORDER, CARD_BG, INPUT_BG, TEXT_MUT, TEXT_SEC } from "../../constants/ui-palette.js";
 
 // ---------------------------------------------------------------------------
@@ -88,8 +87,6 @@ interface CloseAsked {
   /** Asking whether to save first, or waiting for a save's answer. */
   readonly how: "asking" | "saving";
   readonly draft: EventInstructions;
-  /** Asked because the person is leaving the planner (EventDetailsLeavingGuard), not closing the sheet. */
-  readonly leaving: boolean;
 }
 
 export interface EventDetailsPanelProps {
@@ -104,6 +101,7 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
   // The trap is gated on `open` so the hook is inert while the sheet is not
   // mounted-and-visible, and its cleanup returns focus to the control that
   // opened it. Escape closes as Close does (requestClose, below).
+  const dialogRef = useFocusTrap<HTMLDivElement>(open);
   const configId = useEditorStore((s) => s.configId);
   const isPublicPreview = useEditorStore((s) => s.isPublicPreview);
   const timelinePreviewActive = useLayoutTimelinePreviewStore((state) => state.mode !== "inactive");
@@ -246,18 +244,7 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
   // So does another layout's sheet taking this one's place. (The "remember"
   // box is not part of the draft: setRememberTicked calls the close off.)
   const closing = closeAsked !== null && closeAsked.draft === state ? closeAsked.how : null;
-  const askToClose = (how: CloseAsked["how"], leaving = false): void => { if (state !== null) setCloseAsked({ how, draft: state, leaving }); };
-  // The question, or the wait for a save, is about leaving the planner (EventDetailsLeavingGuard).
-  const leavingAsked = closing !== null && closeAsked?.leaving === true;
-  // A timeline preview puts the sheet out of sight, with its words kept. A leaving that must be asked about brings it
-  // back for the question: going without one would lose the words.
-  const hidden = !open || (timelinePreviewActive && !leavingAsked);
-  // Nothing is saved while the room's timeline is previewed (handleSave returns): the question then offers no saving,
-  // and says why, instead of a Save and leave that does nothing.
-  const savingLocked = timelinePreviewActive || isLayoutTimelineMutationLocked();
-  // Tab is held inside the sheet only while it is on the page: a trap that outlived it (kept for a preview) would hold
-  // Tab for a sheet that is gone, and could not reach the answers of the question that brings it back.
-  const dialogRef = useFocusTrap<HTMLDivElement>(!hidden);
+  const askToClose = (how: CloseAsked["how"]): void => { if (state !== null) setCloseAsked({ how, draft: state }); };
 
   const allergyNote = state?.dietary?.otherAllergies ?? "";
 
@@ -280,16 +267,15 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
   const requestClose = (): void => {
     if (state === null) onClose();
     else if (closing === "asking") firstAnswerRef.current?.focus();
-    else if (saving) askToClose("saving", leavingAsked);
+    else if (saving) askToClose("saving");
     else if (unsaved) askToClose("asking");
     else onClose();
   };
-  // Escape answers the question too: back to the words. Over a leaving that waits for a save it means the same: the
-  // person stays, and the save goes on.
+  // Escape answers the question too: back to the words.
   useEscapeToClose(() => {
-    if (closing === "asking" || leavingAsked) setCloseAsked(null);
+    if (closing === "asking") setCloseAsked(null);
     else requestClose();
-  }, !hidden);
+  }, open && !timelinePreviewActive);
 
   // The save that a close was waiting for has its answer. Refused: the sheet
   // stays, and says why. Landed: it closes, unless more was typed meanwhile,
@@ -328,17 +314,7 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
     return () => { window.removeEventListener("beforeunload", ask); };
   }, [open, unsaved, onlyFilledIn]);
 
-  // Back, a back gesture or a link asks the same question, about leaving, while something could be lost: changes not
-  // saved, or a save of them not finished (its last step may yet be refused). A move held meanwhile goes on once the
-  // sheet has closed, and not before.
-  const guard = {
-    holds: open && state !== null && ((unsaved && !onlyFilledIn) || saving),
-    closed: !open,
-    asking: closing !== null,
-    onAsk: (): void => { askToClose(saving ? "saving" : "asking", true); },
-    onHoldGone: (): void => { setCloseAsked((asked) => (asked !== null && asked.leaving ? { ...asked, leaving: false } : asked)); },
-  };
-  if (hidden) return <EventDetailsLeavingGuard {...guard} />;
+  if (!open || timelinePreviewActive) return null;
 
   // After the layout is saved: remember its allergy note, or remove the
   // remembered one, as the box says. A failure here says what was not done,
@@ -724,9 +700,8 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
   const saveBlocked = computeSaveBlocked({ saving, loading, configId, state });
   // Only this layout's failure: another layout's is not this one's to show.
   const failedLoad = loadError !== null && loadError.configId === configId ? loadError : null;
-  const waitingWords = leavingAsked ? LEAVING_ONCE_SAVED : CLOSING_ONCE_SAVED;
 
-  const sheet = (
+  return (
     <div
       role="dialog"
       aria-modal="true"
@@ -994,7 +969,7 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
           padding: 18, borderTop: `1px solid ${BORDER}`, borderRadius: "0 0 12px 12px", background: "#17171a",
         }}>
           {/* In the page before it has anything to say: a region that arrives already holding its words is not reliably announced. */}
-          <p className="vv-sr-only" role="status">{closing === "saving" ? waitingWords : ""}</p>
+          <p className="vv-sr-only" role="status">{closing === "saving" ? CLOSING_ONCE_SAVED : ""}</p>
           {error !== null && (
             <div role="alert" style={{ fontSize: 12, color: "#ef4444", background: "rgba(239,68,68,0.1)", padding: 10, borderRadius: 6 }}>
               {error}
@@ -1003,9 +978,8 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
           {closing === "asking" ? (
             <EventDetailsCloseQuestion
               firstAnswerRef={firstAnswerRef}
-              blockedBy={state !== null && contactHasNoName(state.dayOfContact) ? CONTACT_NEEDS_A_NAME : savingLocked ? NO_SAVING_IN_A_PREVIEW : null}
-              leaving={leavingAsked}
-              onSave={() => { askToClose("saving", leavingAsked); void handleSave(); }}
+              blockedBy={state !== null && contactHasNoName(state.dayOfContact) ? CONTACT_NEEDS_A_NAME : null}
+              onSave={() => { askToClose("saving"); void handleSave(); }}
               onDiscard={() => { setCloseAsked(null); onClose(); }}
               onKeep={() => { setCloseAsked(null); }}
             />
@@ -1013,7 +987,7 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
               <div style={{ fontSize: 11, color: TEXT_SEC }} aria-hidden={closing === "saving"}>
                 {closing === "saving"
-                  ? waitingWords
+                  ? CLOSING_ONCE_SAVED
                   : unsaved
                     ? "Unsaved changes"
                     : savedAt !== null ? `Saved at ${savedAt.toLocaleTimeString()}` : "No unsaved changes"}
@@ -1050,15 +1024,10 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
       </div>
     </div>
   );
-  return (
-    <EventDetailsLeavingGuard {...guard}>{sheet}</EventDetailsLeavingGuard>
-  );
 }
 
 const CONTACT_NEEDS_A_NAME = "The day-of contact needs a name before this can be saved.";
-const NO_SAVING_IN_A_PREVIEW = "A room timeline preview is showing, and nothing can be saved until it ends.";
 const CLOSING_ONCE_SAVED = "Closing once this is saved.";
-const LEAVING_ONCE_SAVED = "Leaving once this is saved.";
 
 /** How long a save is waited for before the sheet says it has had no answer. */
 const SAVE_ANSWER_MS = 15_000;
