@@ -101,6 +101,12 @@ accessibility event was read.
     question with its choices, once. Sent with "Set" from the keys, the keys pass "Move it" alone, in the named
     question, and the live region is given nothing; on the head first reviewed they passed the bar first and the
     words were given as well, and before that head the keys went to the bar and nothing was given.
+  - Live's marker moved a quarter earlier from the keys and Enter pressed, then Tab back to the marker and Enter again
+    with the line standing: the keys go to "Leave it" again, in the line named "Set Doors first. …", and the live
+    region is given no words. Escape then gives the keys to Live's marker and the live region nothing, and an arrow on
+    the marker gives "Live 14:30" alone. On the branch's previous head the second Enter left the keys on the marker,
+    and Escape, or the arrow in place of Live's new time, gave the line's words with its choices after the line had
+    gone. On master the second Enter left the keys on the marker too, and nothing of the line was given again.
 
 ## Open
 
