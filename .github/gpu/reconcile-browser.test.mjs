@@ -64,7 +64,7 @@ test('full448 union requires443 CPU and all5 GPU with original54 skips and4 exec
   const result = reconcileBrowser(fixture());
   assert.equal(result.verdict, 'complete-browser-gate-passed');
   assert.deepEqual(result.gpuScope, { required: true, cases: 5, executed: 5 });
-  assert.deepEqual(result.totals, { inventory: 467, cpu: 462, gpu: 5, ordinaryPasses: 409,
+  assert.deepEqual(result.totals, { inventory: 469, cpu: 464, gpu: 5, ordinaryPasses: 411,
     expectedFailures: 4, originalSkips: 54, failed: 0, flaky: 0, retries: 0,
     missing: 0, duplicated: 0, interrupted: 0, unrun: 0 });
 });
@@ -74,9 +74,9 @@ test('outside the GPU scope the complete CPU partition passes and the five GPU c
   const result = reconcileBrowser({ ...input, gpuReport: null, gpuRequired: false });
   assert.equal(result.verdict, 'cpu-browser-gate-passed-gpu-not-in-scope');
   assert.deepEqual(result.gpuScope, { required: false, cases: 5, executed: 0 });
-  assert.equal(result.totals.cpu, 462);
+  assert.equal(result.totals.cpu, 464);
   assert.equal(result.totals.gpu, 0);
-  assert.equal(result.totals.ordinaryPasses, 404);
+  assert.equal(result.totals.ordinaryPasses, 406);
   assert.match(result.limits.at(-1), /not in scope, not passed/);
 });
 rejected('outside the GPU scope a missing CPU case still fails', (input) => {
@@ -129,7 +129,7 @@ const approvedSheetAdditions = [
   'd04ac5b0eb52f15c1dda-3381bf636d92993e3b62',
 ];
 test('the approved-sheet inventory admission adds exactly three ordinary Hallkeeper cases', () => {
-  assert.equal(baseline.inventoryAdmissions.length, 70);
+  assert.equal(baseline.inventoryAdmissions.length, 72);
   assert.deepEqual(baseline.inventoryAdmissions[0].caseIds, [...approvedSheetAdditions].sort());
   for (const id of approvedSheetAdditions) {
     const row = baseline.cases.find((entry) => entry.id === id);
@@ -1839,7 +1839,7 @@ test('the phone notices admission adds three ordinary cases to the mobile shell 
     assert.equal(row?.expectedStatus, 'passed');
   }
   // Three cases more in a spec that was in the baseline already: its other cases keep their identities.
-  assert.equal(baseline.cases.filter((entry) => entry.file === 'editor-mobile-shell.spec.ts').length, 17);
+  assert.equal(baseline.cases.filter((entry) => entry.file === 'editor-mobile-shell.spec.ts').length, 18);
   assert.equal(baseline.cases.filter((entry) => entry.expectedStatus === 'passed').length,
     BROWSER_POLICY.total - BROWSER_POLICY.skipped - BROWSER_POLICY.expectedFailures);
   assert.equal(baseline.cases.length, BROWSER_POLICY.total);
@@ -1888,7 +1888,59 @@ test('the Send says why admission adds one ordinary case to the public config fl
     assert.equal(row?.expectedStatus, 'passed');
   }
   // One case more in a spec that was in the baseline already: its other cases keep their identities.
-  assert.equal(baseline.cases.filter((entry) => entry.file === 'public-config-flow.spec.ts').length, 15);
+  assert.equal(baseline.cases.filter((entry) => entry.file === 'public-config-flow.spec.ts').length, 16);
+  assert.equal(baseline.cases.filter((entry) => entry.expectedStatus === 'passed').length,
+    BROWSER_POLICY.total - BROWSER_POLICY.skipped - BROWSER_POLICY.expectedFailures);
+  assert.equal(baseline.cases.length, BROWSER_POLICY.total);
+});
+
+const removalSaysWhatWentDeskCases = {
+  '098b539f18aead5c39f5-c6f12b6766987c588618': 'a table removed on a desk is told of clear of the planner\'s bars and columns, in a narrow window too, and the Undo beside it puts the table back',
+};
+test('the removal says what went admission adds one ordinary case to the public config flow spec', () => {
+  const admission = baseline.inventoryAdmissions[70];
+  assert.equal(admission.date, '2026-12-19');
+  assert.equal(admission.sourceFile, 'packages/web/e2e/public-config-flow.spec.ts');
+  assert.match(admission.sourceCommit, /^[0-9a-f]{40}$/u);
+  assert.match(admission.sourceFileGitBlobSha256, /^[0-9a-f]{64}$/u);
+  assert.match(admission.inventorySha256, /^[0-9a-f]{64}$/u);
+  assert.equal(admission.expectedStatus, 'passed');
+  assert.deepEqual(admission.caseIds, Object.keys(removalSaysWhatWentDeskCases).sort());
+  for (const [id, title] of Object.entries(removalSaysWhatWentDeskCases)) {
+    const row = baseline.cases.find((entry) => entry.id === id);
+    assert.equal(row?.file, 'public-config-flow.spec.ts');
+    assert.equal(row?.title, title);
+    assert.equal(row?.project, 'chromium');
+    assert.equal(row?.expectedStatus, 'passed');
+  }
+  // One case more in a spec that was in the baseline already: its other cases keep their identities.
+  assert.equal(baseline.cases.filter((entry) => entry.file === 'public-config-flow.spec.ts').length, 16);
+  assert.equal(baseline.cases.filter((entry) => entry.expectedStatus === 'passed').length,
+    BROWSER_POLICY.total - BROWSER_POLICY.skipped - BROWSER_POLICY.expectedFailures);
+  assert.equal(baseline.cases.length, BROWSER_POLICY.total);
+});
+
+const removalSaysWhatWentPhoneCases = {
+  '0566ce7e918d6e1cf20c-4d7b2d3f3387d4da8dd1': 'a table removed on a phone is told of above the bar, and the Undo beside it takes a press and puts the table back',
+};
+test('the removal says what went admission adds one ordinary case to the mobile shell spec', () => {
+  const admission = baseline.inventoryAdmissions[71];
+  assert.equal(admission.date, '2026-12-19');
+  assert.equal(admission.sourceFile, 'packages/web/e2e/editor-mobile-shell.spec.ts');
+  assert.match(admission.sourceCommit, /^[0-9a-f]{40}$/u);
+  assert.match(admission.sourceFileGitBlobSha256, /^[0-9a-f]{64}$/u);
+  assert.match(admission.inventorySha256, /^[0-9a-f]{64}$/u);
+  assert.equal(admission.expectedStatus, 'passed');
+  assert.deepEqual(admission.caseIds, Object.keys(removalSaysWhatWentPhoneCases).sort());
+  for (const [id, title] of Object.entries(removalSaysWhatWentPhoneCases)) {
+    const row = baseline.cases.find((entry) => entry.id === id);
+    assert.equal(row?.file, 'editor-mobile-shell.spec.ts');
+    assert.equal(row?.title, title);
+    assert.equal(row?.project, 'chromium');
+    assert.equal(row?.expectedStatus, 'passed');
+  }
+  // One case more in a spec that was in the baseline already: its other cases keep their identities.
+  assert.equal(baseline.cases.filter((entry) => entry.file === 'editor-mobile-shell.spec.ts').length, 18);
   assert.equal(baseline.cases.filter((entry) => entry.expectedStatus === 'passed').length,
     BROWSER_POLICY.total - BROWSER_POLICY.skipped - BROWSER_POLICY.expectedFailures);
   assert.equal(baseline.cases.length, BROWSER_POLICY.total);
