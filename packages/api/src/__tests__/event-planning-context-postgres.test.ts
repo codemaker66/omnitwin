@@ -2,7 +2,7 @@ import Fastify, { type FastifyInstance } from "fastify";
 import { randomUUID } from "node:crypto";
 import { Pool } from "pg";
 import { drizzle } from "drizzle-orm/node-postgres";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { EVENT_PLANNING_CONTEXT_NOT_FOUND, EventPlanningContextResponseSchema, type EventPlanningContext } from "@omnitwin/types";
 import * as schema from "../db/schema.js";
@@ -197,6 +197,15 @@ describe.skipIf(target === undefined)("one event's planning context on disposabl
     return EventPlanningContextResponseSchema.parse(response.json()).data;
   }
 
+  /** Nothing of another event or venue, and nothing internal. Only the working
+   *  guest count: the guaranteed, expected and set-for headcounts are stored
+   *  (130, 117, 126) but no read serves them today. */
+  function expectNothingInternal(f: Fixture, body: string, who: ActorKey): void {
+    expect(body, who).not.toMatch(/INTERNAL_|NEIGHBOUR_|OTHER_VENUE|headcount|sourceDigest|issues|remedies|commitmentIds|eventIds/u);
+    for (const hidden of [f.eventIds[3], f.eventIds[2], ...f.releaseIds, f.bookingIds.neighbourInk, f.bookingIds.released,
+      f.bookingIds.prospect, f.actor.admin.id, f.actor.staff.id, f.venueIds[1]]) expect(body, who).not.toContain(hidden);
+  }
+
   it("gives the venue's administrator the event's booked rooms, phases, holdings and its own share of stock", async () => {
     const f = await fixture();
     const response = await read(f, "admin");
@@ -236,14 +245,18 @@ describe.skipIf(target === undefined)("one event's planning context on disposabl
       { startsAt: at(15), endsAt: at(20), totalQuantity: 10, usableQuantity: 10, ownQuantity: 6, remainingQuantity: -2, shortageQuantity: 2 },
       { startsAt: at(20), endsAt: at(23), totalQuantity: 10, usableQuantity: 10, ownQuantity: 6, remainingQuantity: 4, shortageQuantity: 0 },
     ] }]);
-    // Nothing of anyone else, and nothing internal.
-    // Only the working guest count: the guaranteed, expected and set-for
-    // headcounts are stored (130, 117, 126) but no read serves them today.
-    expect(response.body).not.toMatch(/INTERNAL_|NEIGHBOUR_|OTHER_VENUE|headcount|sourceDigest|issues|remedies|commitmentIds|eventIds/u);
+    expectNothingInternal(f, response.body, "admin");
     expect(Object.keys(answer.data.event).sort()).toEqual(["endsAt", "eventType", "guestCount", "id", "name", "startsAt",
       "status", "updatedAt", "venueId"]);
-    for (const hidden of [f.eventIds[3], f.eventIds[2], ...f.releaseIds, f.bookingIds.neighbourInk, f.bookingIds.released,
-      f.bookingIds.prospect, f.actor.admin.id, f.actor.staff.id, f.venueIds[1]]) expect(response.body).not.toContain(hidden);
+  });
+
+  it("sends the client's side nothing internal either: no note, title, other headcount, other event or member of the venue's team", async () => {
+    const f = await fixture();
+    for (const who of ["client", "planner", "venuelessPlanner"] as const) {
+      const response = await read(f, who);
+      expect(response.statusCode, who).toBe(200);
+      expectNothingInternal(f, response.body, who);
+    }
   });
 
   it("gives each role today's permission and nothing wider", async () => {
@@ -297,6 +310,45 @@ describe.skipIf(target === undefined)("one event's planning context on disposabl
     }
     const unauthenticated = await server.inject({ method: "GET", url: `/events/${f.eventIds[0]}/planning-context` });
     expect(unauthenticated.statusCode).toBe(401);
+  });
+
+  it.each(["public_preview", "layout_deleted", "variant_archived"] as const)(
+    "refuses a client, exactly as it answers no event, once their layout's link is no longer live: %s", async (change) => {
+      const f = await fixture();
+      const queries = ["", `?configurationId=${f.configIds[0]}`];
+      const layout = eq(schema.configurations.id, f.configIds[0]);
+      const variantId = randomUUID();
+      if (change === "variant_archived") {
+        // The link runs through a layout variant: while the variant is live it admits.
+        await db.insert(schema.layoutVariants).values({ id: variantId, eventId: f.eventIds[0], configurationId: f.configIds[0],
+          name: "INTERNAL_VARIANT_NAME", status: "candidate" });
+        await db.update(schema.eventConfigurationLinks).set({ linkType: "variant_configuration", layoutVariantId: variantId })
+          .where(and(eq(schema.eventConfigurationLinks.eventId, f.eventIds[0]), eq(schema.eventConfigurationLinks.configurationId, f.configIds[0])));
+      }
+      for (const query of queries) expect((await read(f, "client", f.eventIds[0], query)).statusCode, `before ${query}`).toBe(200);
+      if (change === "public_preview") await db.update(schema.configurations).set({ isPublicPreview: true }).where(layout);
+      if (change === "layout_deleted") await db.update(schema.configurations).set({ deletedAt: new Date() }).where(layout);
+      if (change === "variant_archived") await db.update(schema.layoutVariants).set({ status: "archived" }).where(eq(schema.layoutVariants.id, variantId));
+      for (const query of queries) {
+        const response = await read(f, "client", f.eventIds[0], query);
+        expect(response.statusCode, `after ${query}`).toBe(404);
+        expect(response.json(), `after ${query}`).toEqual(NOT_FOUND);
+      }
+    },
+  );
+
+  it("admits a client whose own layout is linked to another event of the same venue to that event, never to this one", async () => {
+    const f = await fixture();
+    await db.insert(schema.eventConfigurationLinks).values({ eventId: f.eventIds[3], configurationId: f.configIds[2],
+      linkType: "source_configuration" });
+    for (const query of ["", `?configurationId=${f.configIds[2]}`]) {
+      const response = await read(f, "unlinkedClient", f.eventIds[0], query);
+      expect(response.statusCode, query).toBe(404);
+      expect(response.json(), query).toEqual(NOT_FOUND);
+      expect((await read(f, "unlinkedClient", f.eventIds[3], query)).statusCode, query).toBe(200);
+    }
+    // And the client linked to this event cannot borrow that layout to read it.
+    expect((await read(f, "client", f.eventIds[0], `?configurationId=${f.configIds[2]}`)).statusCode).toBe(404);
   });
 
   it("leaves out a phase tied to another venue's room or a room taken out of use, and names neither room", async () => {
