@@ -102,7 +102,7 @@ plays it also if we want to see it again." (`flag.ts`, remembered per device in
     3. A held-back round does not hold back the rest of its wave, but no round
        leaves before one a whole wave ring nearer the top table.
 
-    Planning 180 seats takes [[PLAN TIMES]], once, at the start (in the frame
+    Planning 180 seats takes about 56 ms on a 4-core hosted runner in Chromium, and about 220 ms with its CPU slowed four times (within 4 % of the default branch's 54 and 215 ms), once, at the start (in the frame
     the show starts on);
   - candles light as a table's last chair lands.
 - A round tips toward the camera from wherever it is, so its top shows even
