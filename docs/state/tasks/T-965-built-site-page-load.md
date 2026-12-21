@@ -13,7 +13,7 @@
 - The changed case passed 48 runs of 48 on those machines.
 - T-944's earlier 96 loads of the built site on six more machines, timed by the runner rather than the page, took 0.50 to 1.30 s.
 - With the change itself, on four more machines: the case passed 32 runs of 32 on the Build job's dist, and skipped on the development server. One planted fault, every canvas hidden by a style until 4 s, failed it in 12 runs of 12, the page recording 4,004 to 4,032 ms; each run first confirmed a hidden canvas was there.
-- On the same commit, a hosted runner's run of the gate's own tests passed all 490 in `.github/gpu`; the gate's listing command found 467 cases, the restated identity among them and the retired one gone.
+- On the same commit, a hosted runner's run of the gate's own tests passed all 490 in `.github/gpu`; the gate's listing command found 467 cases, the restated identity among them and the retired one gone (469 since T-906 added two, #677).
 
 ## The budget
 

@@ -1,7 +1,7 @@
 # Browser release verification
 
-The reviewed browser inventory has 467 cases. Eight hosted CPU shards execute
-461 cases, a hosted built-site job executes one, and the five Twin performance
+The reviewed browser inventory has 469 cases. Eight hosted CPU shards execute
+463 cases, a hosted built-site job executes one, and the five Twin performance
 cases execute on the existing RTX 4090 through WSL D3D12. The final hosted job
 reconciles every case against the reviewed inventory, including the original
 skips and expected failures.
@@ -17,9 +17,10 @@ each line to name one case of the reviewed inventory, and requires those cases
 from the built-site job alone: its report must record Vite's preview on
 127.0.0.1:4176, and its receipt the digest of the dist it served, hashed after
 the run by a Node copy of the Build job's pipeline (a test pins the copy to the
-pipeline's output), which must equal the digest the Build job wrote. A case missing from every job, run in two, run where no list puts
-it, or skipped in the built-site job fails the gate. The built-site job runs on
-both sides of the GPU scope.
+pipeline's output), which must equal the digest the Build job wrote. A case
+missing from every job, run in two, run where no list puts it, or skipped in
+the built-site job fails the gate. The built-site job runs on both sides of
+the GPU scope.
 
 **GPU scope (Blake, 26 September 2026).** The GPU run is required only when a
 change can reach what it measures: the renderer, the tour, the benchmark and
@@ -356,11 +357,26 @@ card folded and open (`public-config-flow.spec.ts`); this changes the
 inventory from 466 to 467 and the CPU partition from 461 to
 462.
 
+On 19 December 2026 one ordinary case is admitted to the visitor's Send spec,
+placed after that spec's own admission of the same day (T-906). A table
+removed on a desk is told of clear of the planner's bars and columns, in a
+narrow window too, and the Undo beside the words puts it back
+(`public-config-flow.spec.ts`); this changes the inventory from
+467 to 468 and the CPU partition from 462 to
+463.
+
+On 19 December 2026 one ordinary case is admitted to the phone planner's
+shell spec, placed after the desk case of the same change (T-906). A table
+removed on a phone is told of above the bar, and the Undo beside the words
+takes a press and puts it back (`editor-mobile-shell.spec.ts`); this changes
+the inventory from 468 to 469 and the CPU partition from 463
+to 464.
+
 On 21 December 2026 the page-load case is restated one for one in the
 performance spec (T-965). It times the built site in a job of its own (see
 "Built site" above), against a budget chosen from the built site's measured
 loads, so its title no longer names ten seconds (`performance.spec.ts`). The
-inventory stays at 467; the CPU partition goes from 462 to 461, and the
+inventory stays at 469; the CPU partition goes from 464 to 463, and the
 built-site partition holds the one case.
 
 The 30 September admission follows Blake's replacement of the Craft quiz with
