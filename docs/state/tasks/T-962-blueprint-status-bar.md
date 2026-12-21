@@ -79,22 +79,25 @@ the bar. The canvas itself asks for no height: it clips its drawing.
 ## Checked
 
 On 21 December 2026, on GitHub's hosted Linux runners, from an instrument branch that is never merged, with this
-change as one commit on master 3216a3f3f (rebased since onto a master that changes no file of it):
+change as one commit on master 780be7e16 (the photographs on 3216a3f3f, which differs from it in no file this change
+touches):
 
 - The browser case, run as CI's browser shards run it (Playwright's Chromium against the dev server, one worker), in
   nineteen windows: thirteen where the rows fit, five phone windows under 600 px tall where the page scrolls, and a
-  small phone 600 px tall where nothing may be painted over the bar's own box (points 6 px apart). It passed in 9.9 s
-  on a cold server and in 7.1 to 11.7 s over five more runs beside three busy processes, and fails on master's
-  stylesheet. Its scrolls are instant where it scrolls the page itself, and it waits for every scroll to settle before it
-  reads, because the page's own scrolling is smooth.
+  small phone 600 px tall where nothing may be painted over the bar's own box (points 6 px apart). It passed in 11.3 s
+  on a cold server, in 9.0 to 15.5 s over five more runs beside three busy processes, and in 15.1 to 17.0 s over three
+  more cold servers beside three busy processes, and it fails on master's stylesheet. Its scrolls are instant where it scrolls the page itself, and it waits for every scroll to settle before it
+  reads, because the page's own scrolling is smooth. It waits up to 15 s for the page's first drawing: in one later run a
+  dev server that had not yet built the page, beside three busy processes, drew it just after 5 s, and the frame taken
+  at the failure shows the page whole.
 - Ten planted faults, each failing the case: no pane scrolling; the left pane not scrolling; the right pane not
   scrolling; the right pane not scrolling between 640 and 899 px only; a row size in place of the scrolling; the bar's
   paint-order rule removed (106 points of the bar's box under the drawing at 320 by 600); the page not scrolling on a
   short phone (the bar over the drawing, the panes out of reach); the strip squeezed while the page scrolls (its last
   control out of reach at 455 by 220); the drawing not held to 80% of the window (568 by 320, 455 by 220); and the
   strip at 140 px in short tablet windows too (the drawing under half the body).
-- Lint on the spec and the web typechecks (source and browser specs): clean. The 16 test files that import or mock the
-  page: 235 cases, none failing. The browser gate's own tests: passing; its listing names the new case once.
+- Lint on the spec and the web typechecks (source and browser specs): clean. The 17 test files that import or mock the
+  page: 254 cases, none failing. The browser gate's own tests: passing; its listing names the new case once.
 - In a browser, on production builds of master and of the change, the page photographed and measured in 26 windows and
   the planner's 2D mode in 3 (Chromium drawing in software; the stand-alone page signed out and asking no server
   anything; the planner as venue staff against a stand-in API, with twelve rounds), and a finger tried by touch events
