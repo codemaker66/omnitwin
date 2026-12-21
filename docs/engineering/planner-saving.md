@@ -159,6 +159,20 @@ frozen as it hides). Nothing then guesses which stored piece is whose:
   under a new id, and the steps that took it away are forgotten. With the mark
   it knows, or none, the removal goes as any does. Someone who is asked and
   keeps their version without the table takes it away: that is their choice.
+- A removal given up is never undone in silence. As the table stands again the
+  person is told, once, on the placement channel (`postPlacementNotice`, the
+  line every chrome shows as a status that a screen reader announces:
+  `PlacementNotice`, the new chrome's receipt and the HUD's notices), by the
+  name the table has on their screen as the planner names a piece anywhere
+  (`describePieces`): "Table 2 was not removed: a colleague changed it
+  meanwhile, so it stands again." Several at once: "Tables 3 and 5 were not
+  removed: a colleague changed them meanwhile, so they stand again." A table
+  with no name of its own is "A table". The line (`removalGaveWayLine`) is
+  raised where a copy is taken in with nobody asked (`takeOwnPieces`, from
+  `adoptServerConfiguration`), in the live room and out of it, where a save of
+  theirs is refused and the page reads what a colleague changed. It is not
+  raised for a removal that stands, nor for a table the person has put back
+  themselves: nothing was given up there.
 - Two people who each put one table back: whoever did nothing else to it
   leaves it as the other has it, and the table is then marked as theirs too. If
   both changed it, the later save has it, as for any piece. The mark is never a

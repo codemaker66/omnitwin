@@ -53,7 +53,7 @@ import {
 import { holdPlannerPageLock, isPlannerPageOpen, plannerPageId } from "../lib/planner-page-lock.js";
 import { signedOutOwnerFrom } from "../lib/planner-draft-storage.js";
 import { summariseLayoutChange, type ChangedPiece, type LayoutChangeSummary } from "../lib/layout-change-summary.js";
-import { layoutNamed } from "../lib/editor-save-status.js";
+import { layoutNamed, removalGaveWayLine } from "../lib/editor-save-status.js";
 import { browserSaysOnline, readOnlineStatus, subscribeOnlineStatus } from "../lib/online-status.js";
 import { useAuthStore, type AuthUser } from "./auth-store.js";
 import { hasRole, VENUE_FLOOR_ROLES } from "../lib/role-capabilities.js";
@@ -3267,6 +3267,12 @@ function takeOwnPieces(revision: number, copy: readonly EditorObject[], merging 
     history: forgetHistoryIds(remapHistoryIds(s.history, own.renames), own.givenUp),
     selectedObjectId: s.selectedObjectId === null ? null : own.renames.get(s.selectedObjectId) ?? s.selectedObjectId,
   });
+  // A removal undone is never undone in silence: the person is told, once, which table stands again and why, on the
+  // channel every line about a piece is given, where the screen reader hears it (PlacementNotice, Receipt, HudNotices).
+  if (own.givenUp.size === 0) return;
+  const named = heldNoteObjectsNamed(own.objects.filter((piece) => own.givenUp.has(piece.id)), own.objects);
+  const line = removalGaveWayLine(named);
+  if (line !== null) postPlacementNotice(line, { namesNoPiece: namesNoPiece(named) });
 }
 
 /**
