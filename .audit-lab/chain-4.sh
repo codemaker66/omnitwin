@@ -1,9 +1,18 @@
 #!/usr/bin/env bash
-# The repository's own browser cases that open the planner in the 3D Grand Hall and work in it by mouse and by
-# touch, on a phone's screen and a desk's. Every step exits 0.
+# In Chromium on the live stack (a database of its own, the API in test mode, the development server), on the
+# candidate: a table carried by its top past each wall of the Grand Hall at a low and a high camera, by the mouse; a
+# projector screen grabbed near its top from eye height; and a save refused for a table past the wall, as an older page
+# left the run's. Every step exits 0. Chain 2 runs the same cases on master's sources, where they must fail.
+# One line per case in notes/table-in-room.txt; stills in stills/ (1280 x 720 and 390 x 844).
 set -u
 . .audit-lab/lib.sh
-export PWTEST_SHARD_WEIGHTS="117:20:37:67:31:49:97:27"
-lab_step browser-setup - . bash .audit-lab/browser-setup.sh
-lab_step browser-planner-in-the-hall - . bash .audit-lab/browser-run.sh planner-in-the-hall e2e/editor-mobile-shell.spec.ts e2e/editor.spec.ts e2e/editor-interactions.spec.ts e2e/plan-room-runtime-default.spec.ts e2e/plan-room-resolve.spec.ts
-while IFS= read -r line; do lab_note "$line"; done < <(head -n 14 "$LAB_OUT/browser/planner-in-the-hall/outcomes.txt" | cut -c1-330)
+. .audit-lab/stack-steps.sh
+SPEC=e2e/zz-lab-table-in-room.spec.ts
+
+stack_up_or_stop
+
+lab_note "the candidate: the step exits 0, all ten cases"
+lab_probe zz-lab-live-stack.ts packages/web/e2e/zz-lab-live-stack.ts
+lab_probe zz-lab-table-in-room.spec.ts packages/web/$SPEC
+lab_step table-in-room-candidate - . env PROBE_LABEL=candidate bash .audit-lab/run-browsers.sh table-in-room-candidate $SPEC
+notes_to_table table-in-room.txt "the cases wrote nothing to notes/table-in-room.txt: read logs/$LAB_CHAIN-table-in-room-candidate.log"
