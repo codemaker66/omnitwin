@@ -1208,7 +1208,7 @@ rejected('a missing built-site artifact fails the gate', (input) => { input.buil
 // own pipeline on Linux, find -type f, LC_ALL=C sort -z, sha256sum in text mode, then sha256sum.
 // The constant was made by that pipeline on these files, a hidden folder, a space, a capital,
 // a two-byte name and an empty file among them.
-const DIST_FIXTURE = { 'index.html': '<!doctype html>\n', '.well-known/security.txt': 'Contact: mailto:security@example.com\n',
+const DIST_FIXTURE = { 'index.html': '<!doctype html>\n', '.well-known/security.txt': 'Policy: https://example.com/security\n',
   'assets/a b.js': 'export {};\n', 'assets/Z.css': 'body{}\n', 'assets/\u00e9.js': '', 'nested/deeper/x.bin': Buffer.from([0, 255, 10, 13]) };
 function distFixture(files) {
   const root = mkdtempSync(join(tmpdir(), 'dist-digest-'));
@@ -1218,9 +1218,9 @@ function distFixture(files) {
 test("the receipt's dist digest is the Build job's own, file for file", () => {
   const root = distFixture(DIST_FIXTURE);
   try {
-    assert.equal(distDigest(root), '9ba5ddf43d5e34a8f892b18b319cdd48ecc563853f936c531cb98693a7046c30');
+    assert.equal(distDigest(root), '2c0eaf1151559c4ec86e1419649bf963064ed1541a57558d7a42ebf6ae90e1e4');
     writeFileSync(join(root, 'assets/a b.js'), 'export { changed };\n');
-    assert.notEqual(distDigest(root), '9ba5ddf43d5e34a8f892b18b319cdd48ecc563853f936c531cb98693a7046c30', 'one changed byte changes it');
+    assert.notEqual(distDigest(root), '2c0eaf1151559c4ec86e1419649bf963064ed1541a57558d7a42ebf6ae90e1e4', 'one changed byte changes it');
   } finally { rmSync(root, { recursive: true, force: true }); }
   const empty = distFixture({});
   try { assert.throws(() => distDigest(empty), /holds no file/); } finally { rmSync(empty, { recursive: true, force: true }); }
