@@ -12,7 +12,9 @@ import {
   type PlanPiece,
   type PlanStackMember,
 } from "../plan-document.js";
-import { PLAN_FIXTURE_NAMES, planFixture } from "./plan-fixtures/read.js";
+import {
+  DOCUMENT_FIXTURE_NAMES, PLAN_FIXTURE_NAMES, REPORTED_FIXTURE_NAMES, documentFixture, planFixture, reportedFixture,
+} from "./plan-fixtures/read.js";
 
 const TABLE = "a1ef4d89-7786-5878-bee1-87b3fac28200";
 const CHAIR = "ea8b110e-b4a6-5185-8ee3-932d77508721";
@@ -76,6 +78,27 @@ describe("the plan document", () => {
     expect(PlanDocumentV1Schema.parse(document)).toEqual(document);
   });
 
+  it.each([...REPORTED_FIXTURE_NAMES, ...DOCUMENT_FIXTURE_NAMES])("accepts the %s fixture's document", (name) => {
+    const document = name === "held-member" || name === "held-base" ? documentFixture(name).document : reportedFixture(name).document;
+    expect(PlanDocumentV1Schema.parse(document)).toEqual(document);
+  });
+
+  // A plan whose room record has no list of table sets, as every row plan, and one whose list is empty, as a plan
+  // saved in Studio with no tables can be, are two plans: the bridge writes the first with no `groups` and the second
+  // with an empty one (the contract's 3.7 and 3.9).
+  it("keeps a plan with no table sets apart from one with an empty list of them, everywhere it goes", () => {
+    const none = plan([piece(1, { notes: "By the door" })]);
+    const empty: PlanDocumentV1 = { ...none, room: { ...none.room, tableSets: [] } };
+    for (const [document, tableSets] of [[none, null], [empty, []]] as const) {
+      const sent = JSON.parse(JSON.stringify(document)) as unknown;
+      expect(PlanDocumentV1Schema.parse(sent).room.tableSets).toStrictEqual(tableSets);
+      expect(withNotesWithheld(document).room.tableSets).toStrictEqual(tableSets);
+    }
+    expect(planDocumentDigest(none)).not.toBe(planDocumentDigest(empty));
+    expect(planContentDigest(none)).not.toBe(planContentDigest(empty));
+    expect(planDocumentDigest(withNotesWithheld(none))).not.toBe(planDocumentDigest(withNotesWithheld(empty)));
+  });
+
   it("keeps absent, null and a value apart", () => {
     const parsed = PlanDocumentV1Schema.parse(plan([piece(1), piece(2, { clothed: null }), piece(3, { clothed: false })]));
     expect(parsed.room.pieces.map((one) => ("clothed" in one ? one.clothed : "absent"))).toEqual(["absent", null, false]);
@@ -90,6 +113,9 @@ describe("the plan document", () => {
     ["in the counts", { ...plan([]), counts: { plannedGuests: null, seated: 4 } }, "counts"],
     ["in a table set", plan([], { room: { pieces: [], tableSets: [{ groupId: "a", ids: [], name: "x" } as never] } }), "room.tableSets.0"],
     ["in the rigid groups", plan([], { rigidGroups: { current: [], prior: [], version: 1 } as never }), "rigidGroups"],
+    // Version 1 does not carry a lock on a piece: no writer of the platform makes one (the contract's 1.7).
+    ["on a piece, for its lock", plan([{ ...piece(1), locked: true } as PlanPiece]), "room.pieces.0"],
+    ["on a stack member, for its lock", plan([piece(1, { stacked: [{ ...member(2), locked: true } as PlanStackMember] })]), "room.pieces.0.stacked.0"],
   ])("refuses a key nobody named %s, with its path", (_where, document, path) => {
     expect(refusedAt(document)).toEqual([path]);
   });
@@ -214,6 +240,35 @@ describe("a reader who is not shown notes", () => {
       JSON.parse(JSON.stringify(document, (key, value: unknown) => (key === "notes" || key === "noteHeld" ? undefined : value)));
     expect(bare(shown)).toEqual(bare(EVERYTHING));
     expect(EVERYTHING.room.pieces[0]?.notes).toBe("By the door");
+  });
+});
+
+describe("a plan saved as a document, whose notes a reader by link is not shown", () => {
+  it.each(DOCUMENT_FIXTURE_NAMES)("%s: the reader by link sees the mark on each held piece and member, and on no other", (name) => {
+    const { document, asLink, heldForLink } = documentFixture(name);
+    expect(withNotesWithheld(document)).toEqual(asLink);
+    const everyPiece = (from: PlanDocumentV1): (PlanPiece | PlanStackMember)[] =>
+      from.room.pieces.flatMap((one) => [one, ...(one.stacked ?? [])]);
+    expect(everyPiece(asLink).filter((one) => one.noteHeld === true).map((one) => one.id)).toEqual(heldForLink);
+    expect(everyPiece(document).filter((one) => (one.notes ?? "") !== "").map((one) => one.id)).toEqual(heldForLink);
+    expect(JSON.stringify(asLink)).not.toContain("\"notes\"");
+    // Nothing else moves: the same pieces, members and order, and one content digest.
+    expect(everyPiece(asLink).map((one) => one.id)).toEqual(everyPiece(document).map((one) => one.id));
+    expect(planContentDigest(asLink)).toBe(planContentDigest(document));
+    expect(planPieceCount(asLink)).toBe(planPieceCount(document));
+    expect(PlanDocumentV1Schema.parse(asLink)).toEqual(asLink);
+  });
+
+  it("holds the third member of a stack of five in held-member, and a base and a dining table in held-base", () => {
+    const member = documentFixture("held-member");
+    const stack = member.document.room.pieces.find((one) => one.stacked !== undefined);
+    expect([stack?.stacked?.length, stack?.stacked?.[2]?.id]).toEqual([4, member.heldForLink[0]]);
+    expect(member.heldForLink).toHaveLength(1);
+    const base = documentFixture("held-base");
+    const [table] = base.document.room.pieces;
+    const held = base.document.room.pieces.find((one) => one.stacked !== undefined);
+    expect(base.heldForLink).toEqual([table?.id, held?.id]);
+    expect(table?.assetDefinitionId).toBe(TABLE);
   });
 });
 

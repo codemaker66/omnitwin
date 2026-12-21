@@ -218,8 +218,10 @@ function envelopeFor(plan: PlanRecord, rows: readonly PlanRow[], caller: PlanCal
   if (plan.space.venueId !== plan.venue.id) throw new Error(`Room ${plan.space.id} is not one of venue ${plan.venue.id}'s rooms`);
   const byLink = reader === "link";
   const status = storedValue(ConfigurationReviewStatusSchema, plan.reviewStatus, "A plan's review status");
-  const read = documentFromRows(rows);
+  const read = documentFromRows(rows, plan.id);
   const document = byLink ? withNotesWithheld(read.document) : read.document;
+  // A reader who is not shown notes is not told that a note could not be read either: to them it is withheld.
+  const decisions = read.decisions.filter(({ kind }) => !byLink || kind !== "note-unreadable");
   return {
     kind: "opened",
     unfit: read.unfit,
@@ -275,6 +277,7 @@ function envelopeFor(plan: PlanRecord, rows: readonly PlanRow[], caller: PlanCal
       },
       document,
       digest: planDocumentDigest(document),
+      decisions,
       guests: null,
       serverNow: new Date().toISOString(),
     },

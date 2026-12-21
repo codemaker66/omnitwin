@@ -54,8 +54,9 @@ function planText(min: number, max: number) {
 export const PlanIdSchema = z.string()
   .regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u, "Not an id in lower case");
 
-/** Ties a chair to a dining table. No space and no "@", so it can hold no
- *  person's name or address. */
+/** Ties a chair to a dining table. No space and no "@", so it holds no
+ *  address and no name written with a space. A row's group that is not of
+ *  this form travels under an opaque id made from it (planOpaqueGroupId). */
 export const PlanGroupIdSchema = planText(1, 120).regex(/^[^\s@]+$/u, "A group id holds no space and no @");
 
 export const PlanMetresSchema = z.number().min(-99_999.999).max(99_999.999);

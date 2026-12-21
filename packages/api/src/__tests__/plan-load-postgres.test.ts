@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import Fastify, { type FastifyInstance } from "fastify";
@@ -9,6 +9,7 @@ import {
   withNotesWithheld,
   type ConfigurationReviewStatus,
   type PlanClass,
+  type PlanDecision,
   type PlanDocumentV1,
   type PlanEnvelopeV1,
   type PlanPiece,
@@ -257,9 +258,24 @@ interface Fixture {
   readonly plan: { readonly name: string; readonly guestCount: number };
   readonly rows: readonly PlanRow[];
   readonly document: PlanDocumentV1;
+  /** In the fixtures written since the answer gained its report; for odd-values.json, in odd-values.report.json. */
+  readonly decisions?: readonly PlanDecision[];
+}
+function fixtureFile(name: string): unknown {
+  return JSON.parse(readFileSync(resolve("../types/src/__tests__/plan-fixtures", `${name}.json`), "utf8"));
 }
 function fixture(name: string): Fixture {
-  return JSON.parse(readFileSync(resolve("../types/src/__tests__/plan-fixtures", `${name}.json`), "utf8")) as Fixture;
+  return fixtureFile(name) as Fixture;
+}
+/** What the answer reports of a fixture's rows, to a reader who is shown notes. */
+function reportOf(name: string): readonly PlanDecision[] {
+  if (name === "odd-values") return (fixtureFile("odd-values.report") as { decisions: readonly PlanDecision[] }).decisions;
+  return fixture(name).decisions ?? [];
+}
+
+/** The id a group's text travels under, written here from the contract (1.8) with node's own SHA-256. */
+function opaqueGroup(planId: string, text: string): string {
+  return `g-${createHash("sha256").update(`venviewer.plan-group.v1\n${planId}\n${JSON.stringify(text)}`, "utf8").digest("hex").slice(0, 32)}`;
 }
 
 describe.skipIf(target === undefined)("opening a plan with one read, on the migrated database", () => {
@@ -531,6 +547,11 @@ describe.skipIf(target === undefined)("opening a plan with one read, on the migr
             limits: { pieces: 1000, bodyBytes: byLink || verdict === "maker" ? 1_048_576 : 2_000_000, schemas: ["plan-document.v1"] },
             document,
             digest: planDocumentDigest(document),
+            // The note that does not fit is withheld from a reader by link, who is not told it could not be read.
+            decisions: [
+              ...(byLink ? [] : [{ id: stored.pieces[2]?.id, kind: "note-unreadable", field: "notes" }]),
+              { id: stored.pieces[3]?.id, kind: "kept-on-server", field: "label" },
+            ],
             guests: null,
             serverNow: new Date(clock).toISOString(),
           });
@@ -757,11 +778,38 @@ describe.skipIf(target === undefined)("opening a plan with one read, on the migr
     });
 
     it("is never answered with the plan as it stands when a frozen version was asked for", async () => {
-      for (const query of ["?snapshot=1", "?view=approved", "?snapshot="]) {
+      for (const query of ["?snapshot=1", "?view=approved", "?snapshot=", "?snapshot=1&view=approved"]) {
         const answer = await open(`${plan("a public preview").id}${query}`);
-        expect({ query, status: answer.status, code: JSON.parse(answer.body).code }).toEqual({ query, status: 400, code: "VALIDATION_ERROR" });
+        expect({ query, ...answer, body: JSON.parse(answer.body) }).toEqual({
+          query, status: 400, body: { error: "A frozen version cannot be opened here yet", code: "VALIDATION_ERROR" }, cacheControl: "private, no-store",
+        });
       }
     });
+
+    it("refuses any other query, before the sign-in and the plan are read: the Studio planner's own page query too", async () => {
+      // Studio's page names a tab `view` (room, layouts), and carries the quality, a trial, a guest count, a draft and
+      // more (app.js, roomSelection.js). Passed on, `view` would be taken for a frozen version and the rest ignored,
+      // so the answer would hang on the page the person was on. Every key the address does not name is refused alike.
+      const OTHER = { error: "This address takes no query but snapshot or view=approved", code: "VALIDATION_ERROR" };
+      const queries = ["?view=room", "?view=layouts&quality=high", "?quality=high", "?trial=x", "?guests=120", "?draft=a7k3q9", "?snapshot=1&quality=high",
+        "?view=approved&from=order", "?arrange=1&style=dinner&activity=2"];
+      const refs = [
+        ["a public preview by id", plan("a public preview").id], ["a public preview by code", plan("a public preview").code],
+        ["a claimed plan", plan("a claimed plan").id], ["no plan", randomUUID()],
+      ] as const;
+      for (const [n, query] of queries.entries()) {
+        for (const [what, ref] of refs) {
+          for (const headers of [{}, headersFor({ user: OWNER }), { authorization: "Bearer not.a.token" }]) {
+            // An address of its own for each query, so that no allowance runs out.
+            const answer = await open(`${ref}${query}`, headers, `203.0.113.${String(150 + n)}`);
+            expect({ query, what, ...answer, body: JSON.parse(answer.body) }).toEqual({ query, what, status: 400, body: OTHER, cacheControl: "private, no-store" });
+          }
+        }
+      }
+      // And with no query the same requests open the plan, or are refused as before.
+      expect(envelopeOf(await open(plan("a public preview").id)).plan.id).toBe(plan("a public preview").id);
+      expect((await open(`${plan("a public preview").id}?`)).status).toBe(200);
+    }, 30_000);
   });
 
   describe("a sign-in that is sent", () => {
@@ -876,8 +924,9 @@ describe.skipIf(target === undefined)("opening a plan with one read, on the migr
   });
 
   describe("the document", () => {
-    it.each(["dinner", "theatre", "empty", "odd-values"])("of the %s fixture is the one written down for it, from real rows", async (name) => {
+    it.each(["dinner", "theatre", "empty", "odd-values", "group-id-odd", "numbers-replaced"])("of the %s fixture is the one written down for it, from real rows, with its report", async (name) => {
       const { rows, document, plan: about } = fixture(name);
+      const report = reportOf(name);
       const assets = [...new Set(rows.map((row) => row.assetDefinitionId))];
       if (assets.length > 0) {
         await db.insert(schema.assetDefinitions).values(assets.map((id) => ({ id, name: `TEST ONLY ${id}`, category: "other", widthM: "1", depthM: "1", heightM: "1" })))
@@ -888,16 +937,65 @@ describe.skipIf(target === undefined)("opening a plan with one read, on the migr
       const prefix = randomUUID().slice(0, 24);
       const fresh = new Map(rows.map((row) => row.id).sort().map((id, n) => [id, `${prefix}${n.toString(16).padStart(12, "0")}`]));
       const renamed = rows.map((row) => ({ ...row, id: fresh.get(row.id) ?? row.id }));
-      const expected: PlanDocumentV1 = { ...document, room: { ...document.room, pieces: document.room.pieces.map((piece) => ({ ...piece, id: fresh.get(piece.id) ?? piece.id })) } };
-
       const owned = await insertPlan({ rows: renamed, ownerId: OWNER.id, name: about.name, guestCount: about.guestCount });
+      // A group of text travels under the id made from it and this plan's own id.
+      const opaque = new Set(report.filter(({ kind }) => kind === "group-opaque").map(({ id }) => id));
+      const storedGroup = (id: string): string => {
+        const details = rows.find((row) => row.id === id)?.metadata as { groupId?: unknown } | undefined;
+        if (typeof details?.groupId !== "string") throw new Error("A group of text was named for a piece with none");
+        return details.groupId;
+      };
+      const expected: PlanDocumentV1 = { ...document, room: { ...document.room, pieces: document.room.pieces.map((piece) => ({
+        ...piece, id: fresh.get(piece.id) ?? piece.id, ...(opaque.has(piece.id) ? { groupId: opaqueGroup(owned.id, storedGroup(piece.id)) } : {}),
+      })) } };
+      const reported = report.map((one) => ({ ...one, id: fresh.get(one.id) ?? one.id }));
+
       const envelope = envelopeOf(await open(owned.id, headersFor({ user: OWNER })));
       expect(envelope.document).toEqual(expected);
+      expect(envelope.decisions).toEqual(reported);
       expect(envelope.digest).toBe(planDocumentDigest(expected));
       expect(envelope.plan).toMatchObject({ name: about.name, guestCount: about.guestCount });
 
       await db.update(schema.configurations).set({ isPublicPreview: true, userId: null }).where(eq(schema.configurations.id, owned.id));
-      expect(envelopeOf(await open(owned.id)).document).toEqual(withNotesWithheld(expected));
+      const byLink = envelopeOf(await open(owned.id));
+      expect(byLink.document).toEqual(withNotesWithheld(expected));
+      expect(byLink.decisions).toEqual(reported.filter(({ kind }) => kind !== "note-unreadable"));
+    });
+
+    it("keeps every group of text a plan's rows hold under one opaque id, for every reader and on every read, and never the text", async () => {
+      // Any text is a group to the older planner, which moves a table and its chairs together by it. A text the
+      // document cannot hold may be a person's words, so it travels as an id made from it, and is written nowhere.
+      const TEXTS = ["CANARYGROUP top table", "CANARYGROUP@north", ""];
+      const made = (prefix: string): PlanRow[] => TEXTS.flatMap((groupId, n) => [TABLE, CHAIR, CHAIR].map((asset, m): PlanRow => ({
+        id: `${prefix}${(n * 3 + m).toString(16).padStart(12, "0")}`, assetDefinitionId: asset, positionX: `${String(n * 3)}.000`, positionY: "0.000",
+        positionZ: `${String(m)}.000`, rotationX: "0", rotationY: "0", rotationZ: "0", scale: "1", sortOrder: n * 3 + m, metadata: { groupId, clothed: false },
+      })));
+      const rows = made(randomUUID().slice(0, 24));
+      const preview = await insertPlan({ rows, preview: true });
+      const again = await insertPlan({ rows: made(randomUUID().slice(0, 24)), preview: true });
+      const readers: readonly (readonly [string, string, Record<string, string>])[] = [
+        ["a link, by id", preview.id, headersFor({})], ["a link, by code", preview.code, headersFor({})],
+        ["its maker", preview.id, headersFor({ secret: "its own" }, preview)], ["the venue's staff", preview.code, headersFor({ user: STAFF })],
+      ];
+      lines.length = 0;
+      for (const [who, ref, headers] of readers) {
+        for (const read of [1, 2]) {
+          const answer = await open(ref, headers);
+          const { document, decisions } = envelopeOf(answer);
+          const where = `${who}, read ${String(read)}`;
+          expect(document.room.pieces.map((piece) => piece.groupId), where).toEqual(TEXTS.flatMap((text) => [1, 2, 3].map(() => opaqueGroup(preview.id, text))));
+          expect(decisions, where).toEqual(rows.map((row) => ({ id: row.id, kind: "group-opaque", field: "groupId" })));
+          expect(answer.body.includes("CANARYGROUP"), where).toBe(false);
+        }
+      }
+      // Another plan's same text is another id.
+      const elsewhere = envelopeOf(await open(again.id)).document.room.pieces.map((piece) => piece.groupId);
+      expect(elsewhere).toEqual(TEXTS.flatMap((text) => [1, 2, 3].map(() => opaqueGroup(again.id, text))));
+      expect(elsewhere.some((id) => id === opaqueGroup(preview.id, TEXTS[0] ?? ""))).toBe(false);
+      // Written down by field and count only.
+      expect(lines.join("").includes("CANARYGROUP")).toBe(false);
+      expect(lines.map((line) => JSON.parse(line) as Record<string, unknown>).filter((line) => line["event"] === "plan.values_do_not_fit").at(-1))
+        .toMatchObject({ fields: ["groupId"], count: 9 });
     });
 
     it("opens whole for a plan that already has more pieces than a save may hold", async () => {

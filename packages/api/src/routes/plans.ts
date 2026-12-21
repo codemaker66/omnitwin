@@ -44,11 +44,22 @@ function refOf(request: FastifyRequest): PlanRef | null {
   return planRef((request.params as { readonly ref?: unknown }).ref);
 }
 
-/** Whether a request asks for a frozen version, by either of the two names one
- *  will have. None can be opened yet, and answering with the plan as it stands
- *  now would show it as something it is not. */
-function asksForFrozenVersion(query: unknown): boolean {
-  return typeof query === "object" && query !== null && ("snapshot" in query || "view" in query);
+/**
+ * What a request's query asks for. The address names two questions, both for a
+ * frozen version: `snapshot`, with its number, and `view=approved`, the latest
+ * approved. None can be opened yet, and answering with the plan as it stands
+ * now would show it as something it is not. Any other query is refused too, for
+ * the same reason: a key this address does not name is never answered as if it
+ * were not there. So a later client's question is not answered with the live
+ * plan by a server that cannot answer it, and a page that passes its own query
+ * on (the Studio planner's names a tab `view`, among others) is refused on
+ * every page and at once, not on some pages and later.
+ */
+function queryAsked(query: unknown): "nothing" | "frozen-version" | "other" {
+  const asked: readonly (readonly [string, unknown])[] = typeof query === "object" && query !== null ? Object.entries(query) : [];
+  if (asked.length === 0) return "nothing";
+  const frozen = asked.every(([key, value]) => key === "snapshot" || (key === "view" && value === "approved"));
+  return frozen ? "frozen-version" : "other";
 }
 
 /** The seconds to wait, off what the limiter throws (index.ts). */
@@ -91,8 +102,12 @@ export async function planRoutes(server: FastifyInstance, opts: PlanRoutesOption
     if (ref === null) {
       return reply.status(400).send({ error: "Not a plan's id or code", code: "VALIDATION_ERROR" });
     }
-    if (asksForFrozenVersion(request.query)) {
+    const asked = queryAsked(request.query);
+    if (asked === "frozen-version") {
       return reply.status(400).send({ error: "A frozen version cannot be opened here yet", code: "VALIDATION_ERROR" });
+    }
+    if (asked === "other") {
+      return reply.status(400).send({ error: "This address takes no query but snapshot or view=approved", code: "VALIDATION_ERROR" });
     }
 
     const signIn = await optionalSignIn(request);

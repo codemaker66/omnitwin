@@ -23,6 +23,7 @@ const ENVELOPE: PlanEnvelopeV1 = {
   limits: { pieces: 1000, bodyBytes: 1_048_576, schemas: ["plan-document.v1"] },
   document,
   digest: planDocumentDigest(document),
+  decisions: [],
   guests: null,
   serverNow: "2026-12-19T10:00:01.000Z",
 };
@@ -44,6 +45,20 @@ describe("the answer to opening a plan", () => {
     expect(PlanLoadResponseSchema.safeParse(sent).success).toBe(true);
     const { document: _whole, ...envelope } = ENVELOPE;
     expect(readPlanLoadResponse(sent)).toEqual({ kind: "document-unreadable", envelope, schema: later.schema });
+  });
+
+  it("carries the report of each piece whose stored value is not carried as stored, and a plan's table sets as they are", () => {
+    const [first, second] = document.room.pieces;
+    const decisions = [
+      { id: first?.id ?? "", kind: "group-opaque", field: "groupId" }, { id: first?.id ?? "", kind: "number-replaced", field: "rotationY" },
+      { id: second?.id ?? "", kind: "kept-on-server", field: "details" }, { id: second?.id ?? "", kind: "note-unreadable", field: "notes" },
+    ] as const;
+    for (const tableSets of [null, []]) {
+      const sent: PlanEnvelopeV1 = { ...ENVELOPE, decisions: [...decisions], document: { ...document, room: { ...document.room, tableSets } } };
+      const read = readPlanLoadResponse(JSON.parse(JSON.stringify({ data: sent })));
+      expect(read).toEqual({ kind: "whole", envelope: sent });
+      if (read.kind === "whole") expect(read.envelope.document.room.tableSets).toStrictEqual(tableSets);
+    }
   });
 
   it("reads the document as it was sent: a key that a copy of it would leave out is still one nobody named", () => {
@@ -71,6 +86,11 @@ describe("the answer to opening a plan", () => {
     ["a reason nobody named", { ...ENVELOPE, access: { ...ENVELOPE.access, viewReason: "because" } }],
     ["a digest that is none", { ...ENVELOPE, digest: "abc" }],
     ["a document that is none", { ...ENVELOPE, document: { ...document, schema: "plan-document.v2" } }],
+    ["no report of what is not carried as stored", { ...ENVELOPE, decisions: undefined }],
+    ["a report that holds the value", { ...ENVELOPE, decisions: [{ id: ENVELOPE.plan.id, kind: "group-opaque", field: "groupId", value: "top table" }] }],
+    ["a report of a kind nobody named", { ...ENVELOPE, decisions: [{ id: ENVELOPE.plan.id, kind: "dropped", field: "groupId" }] }],
+    ["a report whose field is not of its kind", { ...ENVELOPE, decisions: [{ id: ENVELOPE.plan.id, kind: "number-replaced", field: "label" }] }],
+    ["a report of a piece by no id", { ...ENVELOPE, decisions: [{ id: "piece 4", kind: "kept-on-server", field: "label" }] }],
   ])("is refused with %s", (_what, wrong) => {
     expect(PlanEnvelopeV1Schema.safeParse(wrong).success).toBe(false);
   });

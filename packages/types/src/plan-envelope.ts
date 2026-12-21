@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { ConfigurationReviewStatusSchema } from "./configuration-review.js";
 import { PLAN_DOCUMENT_SCHEMA, PlanDocumentV1Schema, PlanIdSchema } from "./plan-document.js";
+import { PlanDecisionSchema } from "./plan-rows.js";
 import { FloorPlanOutlineSchema } from "./space.js";
 import { ShortCodeSchema } from "./url-identifiers.js";
 
@@ -109,6 +110,9 @@ const ENVELOPE_FIELDS = {
   }),
   /** Of `document` as this reader was given it (planDocumentDigest). */
   digest: z.string().regex(/^[0-9a-f]{64}$/u),
+  /** Every stored value of a piece that `document` does not carry as it is stored, in the order of its pieces: by
+   *  the piece's id, the field and why, never by the value. Empty for a plan read as it is stored. */
+  decisions: z.array(PlanDecisionSchema),
   /** Guests' names and needs, once they are kept with a plan. */
   guests: z.null(),
   serverNow: z.iso.datetime(),
@@ -123,7 +127,8 @@ export type PlanEnvelopeHead = Omit<PlanEnvelopeV1, "document">;
 const DocumentNameSchema = z.looseObject({ schema: z.string() });
 
 /** The answer as a client first reads it: the envelope whole and strict, and of the document only its name, so that
- *  a document this version cannot read does not make the rest of the answer unreadable. */
+ *  a document this version cannot read does not make the rest of the answer unreadable. It checks nothing of the
+ *  document but its name: an answer is read with readPlanLoadResponse, which reads the document too. */
 export const PlanLoadResponseSchema = z.strictObject({
   data: z.strictObject({ ...ENVELOPE_FIELDS, document: DocumentNameSchema }),
 });

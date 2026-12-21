@@ -146,8 +146,8 @@
  },
  "a-frozen-version-is-answered-with-the-live-plan": {
   "file": "packages/api/src/routes/plans.ts",
-  "from": "if (asksForFrozenVersion(request.query))",
-  "to": "if (Date.now() < 0)"
+  "from": "return frozen ? \"frozen-version\" : \"other\";",
+  "to": "return frozen ? \"nothing\" : \"other\";"
  },
  "a-log-line-names-a-public-preview": {
   "file": "packages/api/src/routes/plans.ts",
@@ -388,5 +388,105 @@
   "file": "packages/api/src/services/plan-load.ts",
   "from": "  if (Number.isFinite(measure)) return measure;\n",
   "to": "  return measure;\n"
+ },
+ "a-group-of-text-is-dropped": {
+  "file": "packages/types/src/plan-rows.ts",
+  "from": "const groupId = stated === undefined && typeof kept === \"string\" ? planOpaqueGroupId(planId, kept) : stated;",
+  "to": "const groupId = stated;"
+ },
+ "a-group-id-is-made-without-the-plan": {
+  "file": "packages/types/src/plan-rows.ts",
+  "from": "${PLAN_OPAQUE_GROUP_RULE}\\n${planId.toLowerCase()}\\n${JSON.stringify(storedText)}",
+  "to": "${PLAN_OPAQUE_GROUP_RULE}\\n${JSON.stringify(storedText)}"
+ },
+ "a-group-travels-as-its-text-made-safe": {
+  "file": "packages/types/src/plan-rows.ts",
+  "from": "  return `g-${sha256Hex(",
+  "to": "  if (storedText.length > 0 && storedText.length <= 100) return `g-${storedText.replace(/[\\s@]/gu, \"-\")}`;\n  return `g-${sha256Hex("
+ },
+ "groups-are-made-with-the-venues-id": {
+  "file": "packages/api/src/services/plan-load.ts",
+  "from": "documentFromRows(rows, plan.id)",
+  "to": "documentFromRows(rows, plan.venue.id)"
+ },
+ "a-replaced-number-is-not-said": {
+  "file": "packages/types/src/plan-rows.ts",
+  "from": "    decisions.push({ id, kind: \"number-replaced\", field });\n",
+  "to": ""
+ },
+ "a-report-holds-the-value": {
+  "file": "packages/types/src/plan-rows.ts",
+  "from": "decisions.push({ id, kind: \"number-replaced\", field });",
+  "to": "decisions.push({ id, kind: \"number-replaced\", field, value } as PlanDecision);"
+ },
+ "a-group-is-said-to-be-kept-on-the-server": {
+  "file": "packages/types/src/plan-rows.ts",
+  "from": "field === \"groupId\" && typeof value === \"string\" ?",
+  "to": "false ?"
+ },
+ "a-value-kept-on-the-server-is-not-said": {
+  "file": "packages/types/src/plan-rows.ts",
+  "from": "decisions.push(field === \"groupId\" && typeof value === \"string\" ? { id, kind: \"group-opaque\", field } : { id, kind: \"kept-on-server\", field });",
+  "to": "if (field === \"groupId\" && typeof value === \"string\") decisions.push({ id, kind: \"group-opaque\", field });"
+ },
+ "a-note-that-cannot-be-read-is-not-said": {
+  "file": "packages/types/src/plan-rows.ts",
+  "from": "  decisions.push({ id: pieceId, kind: \"note-unreadable\", field: NOTE });\n",
+  "to": ""
+ },
+ "a-link-is-told-a-note-cannot-be-read": {
+  "file": "packages/api/src/services/plan-load.ts",
+  "from": "!byLink || kind !== \"note-unreadable\"",
+  "to": "true"
+ },
+ "the-answer-says-nothing-of-what-it-replaced": {
+  "file": "packages/api/src/services/plan-load.ts",
+  "from": "      decisions,\n",
+  "to": "      decisions: [],\n"
+ },
+ "the-schema-reads-no-table-sets-as-an-empty-list": {
+  "file": "packages/types/src/plan-document.ts",
+  "from": "    \"Too many ids in the table sets\")\n  .nullable();",
+  "to": "    \"Too many ids in the table sets\")\n  .nullable().transform((sets) => sets ?? []);"
+ },
+ "the-digest-takes-no-table-sets-for-an-empty-list": {
+  "file": "packages/types/src/plan-document.ts",
+  "from": "const parsed = JSON.parse(JSON.stringify({ ...document, room: { ...document.room, pieces } })) as CanonicalJsonValue;",
+  "to": "const parsed = JSON.parse(JSON.stringify({ ...document, room: { ...document.room, tableSets: document.room.tableSets ?? [], pieces } })) as CanonicalJsonValue;"
+ },
+ "a-link-is-given-an-empty-list-for-no-table-sets": {
+  "file": "packages/types/src/plan-document.ts",
+  "from": "  return { ...document, room: { ...document.room, pieces } };",
+  "to": "  return { ...document, room: { ...document.room, tableSets: document.room.tableSets ?? [], pieces } };"
+ },
+ "a-piece-may-carry-a-lock": {
+  "file": "packages/types/src/plan-document.ts",
+  "from": "  label: PlanLabelSchema.optional(),\n} as const;",
+  "to": "  label: PlanLabelSchema.optional(),\n  locked: z.boolean().optional(),\n} as const;"
+ },
+ "an-unknown-query-is-let-through": {
+  "file": "packages/api/src/routes/plans.ts",
+  "from": "return frozen ? \"frozen-version\" : \"other\";",
+  "to": "return frozen ? \"frozen-version\" : \"nothing\";"
+ },
+ "studios-view-is-taken-for-a-frozen-version": {
+  "file": "packages/api/src/routes/plans.ts",
+  "from": "(key === \"view\" && value === \"approved\")",
+  "to": "key === \"view\""
+ },
+ "a-query-is-read-after-the-sign-in": {
+  "file": "packages/api/src/routes/plans.ts",
+  "from": "    const asked = queryAsked(request.query);\n",
+  "to": "    const asked = (await optionalSignIn(request)).kind === \"refused\" ? \"nothing\" : queryAsked(request.query);\n"
+ },
+ "a-members-mark-is-on-the-next-member": {
+  "file": "packages/types/src/plan-document.ts",
+  "from": "stacked: shown.stacked.map(noteWithheld)",
+  "to": "stacked: shown.stacked.map((member, level, all) => ({ ...noteWithheld({ ...member, notes: all[(level + 1) % all.length]?.notes }), id: member.id }))"
+ },
+ "a-held-base-keeps-its-note": {
+  "file": "packages/types/src/plan-document.ts",
+  "from": "return shown.stacked === undefined ? shown : { ...shown, stacked: shown.stacked.map(noteWithheld) };",
+  "to": "return shown.stacked === undefined ? shown : { ...piece, stacked: shown.stacked.map(noteWithheld) };"
  }
 }
