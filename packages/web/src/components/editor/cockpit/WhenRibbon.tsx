@@ -332,6 +332,19 @@ const QUESTION_FOCUS: Readonly<Record<"move" | "propose" | "confirm" | "doors", 
   doors: '[data-testid="when-ribbon-doors"] > button:last-of-type',
 };
 
+/** A question opened from the keys: the answer it gives them to, and its words
+ *  with its choices, said should that answer be unable to take them. */
+interface QuestionForKeys {
+  readonly on: keyof typeof QUESTION_FOCUS;
+  readonly words: string;
+}
+
+/** The answer of the line's question that takes the keys, if it can. */
+function answerTakingKeys(line: HTMLElement | null, asked: QuestionForKeys): HTMLButtonElement | null {
+  const answer = line?.querySelector<HTMLButtonElement>(QUESTION_FOCUS[asked.on]) ?? null;
+  return answer === null || answer.disabled ? null : answer;
+}
+
 /** The words of the question a move asks before it goes: the client's
  *  proposal to the office, or the office's move of a confirmed booking. */
 function moveQuestionCopy(kind: RibbonVariant["kind"]): { readonly question: (range: string) => string; readonly yes: string; readonly no: string } {
@@ -706,7 +719,7 @@ function RibbonBody({
   const focusedControlRef = useRef<HTMLElement | null>(null);
   // A question opened from the keys, whose button takes them in the render
   // that shows it (the layout effect below the line's own hooks).
-  const focusQuestionRef = useRef<"move" | "propose" | "confirm" | "doors" | null>(null);
+  const focusQuestionRef = useRef<QuestionForKeys | null>(null);
   const onRibbonFocus = useCallback((event: React.FocusEvent<HTMLElement>) => {
     if (event.target instanceof HTMLElement) focusedControlRef.current = event.target;
   }, []);
@@ -723,6 +736,12 @@ function RibbonBody({
     const control = focusedControlRef.current;
     if (control === null || control === ingotRef.current || (control.isConnected && !isDisabled(control))) return;
     focusedControlRef.current = null;
+    // A question opened from the keys takes them in this same commit (Undo
+    // goes as it asks, and "Set" is disabled as its field empties): the bar is
+    // not given them on the way, whose name would then carry the asked hours
+    // as if the booking had already moved.
+    const asked = focusQuestionRef.current;
+    if (asked !== null && answerTakingKeys(sayRef.current, asked) !== null) return;
     const active = document.activeElement;
     if (lastInputWasKeys() && (active === null || active === document.body || active === control)) ingotRef.current?.focus({ preventScroll: true });
   });
@@ -1201,17 +1220,23 @@ function RibbonBody({
     (drop: Extract<RibbonDrop, { effect: "commit" }>) => variant.kind === "client" || drop.needsInkConfirm || countsConfirmed,
     [countsConfirmed, variant.kind],
   );
-  /** Opens the question about a move. `opened` says from where: by the
-   *  pointer, it is neither said nor given the keys; from the keys, it is said
-   *  with its choices and takes them (the office's on "Move it", the client's
-   *  proposal, which has no Undo, on "Leave it"); from the time field, it is
-   *  said, and the keys stay in the field. */
+  /** Opens the question about a move. `opened` says from where. It is given to
+   *  a screen reader once. From the keys, it takes them (the office's on "Move
+   *  it", the client's proposal, which has no Undo, on "Leave it"): the keys
+   *  go into the question, whose name is its words, and the live region is
+   *  given nothing, so the question is not said a second time over the focus.
+   *  From the time field, the keys stay in the field, where nothing names the
+   *  question, so the live region says it, with its choices. By the pointer,
+   *  it is neither said nor given the keys. */
   const askMove = useCallback((asked: PendingCommit, opened: "pointer" | "keys" | "time field") => {
-    if (opened !== "pointer") {
-      const ask = moveQuestionCopy(variant.kind);
-      setAnnouncement(RIBBON_COPY.askAloud(ask.question(rangeLabel(Date.parse(asked.startsAt), Date.parse(asked.endsAt), timeZone)), ask.yes, ask.no));
+    const ask = moveQuestionCopy(variant.kind);
+    const words = RIBBON_COPY.askAloud(ask.question(rangeLabel(Date.parse(asked.startsAt), Date.parse(asked.endsAt), timeZone)), ask.yes, ask.no);
+    if (opened === "keys") {
+      focusQuestionRef.current = { on: variant.kind === "client" ? "propose" : "move", words };
+      setAnnouncement("");
+    } else if (opened === "time field") {
+      setAnnouncement(words);
     }
-    if (opened === "keys") focusQuestionRef.current = variant.kind === "client" ? "propose" : "move";
     setPending(asked);
   }, [timeZone, variant.kind]);
   const commitSpan = useCallback(
@@ -1939,8 +1964,17 @@ function RibbonBody({
         // goes, and whatever is said after it shows beside it.
         setNotice(null);
         setDoorsAsked(next);
-        if (fromKeys) focusQuestionRef.current = "doors";
-        setAnnouncement(RIBBON_COPY.askAloud(RIBBON_COPY.doorsFirst, RIBBON_COPY.doorsSetAt(formatWallTime(next.doorsMs, timeZone)), RIBBON_COPY.doorsLeave));
+        // Said once: from the keys, by its name as they go into it; opened by
+        // the pointer, by the live region. Unlike a question about a move, the
+        // line is said whichever way it opens: it tells that the marker let go
+        // was not saved, which the person did not ask for.
+        const words = RIBBON_COPY.askAloud(RIBBON_COPY.doorsFirst, RIBBON_COPY.doorsSetAt(formatWallTime(next.doorsMs, timeZone)), RIBBON_COPY.doorsLeave);
+        if (fromKeys) {
+          focusQuestionRef.current = { on: "doors", words };
+          setAnnouncement("");
+        } else {
+          setAnnouncement(words);
+        }
         return;
       }
       const writes = plan.writes;
@@ -2277,11 +2311,15 @@ function RibbonBody({
   // the client's proposal (it has none either); "Leave it" for Doors (the
   // line is there so that no Doors time is stored by reflex). The Enter that opened it had its own press prevented, so it
   // answers nothing; a held key's repeats are swallowed on the line (below).
+  // Should that answer be unable to take the keys, they stay where the focus
+  // rescue above left them (the bar), and the question is said in its place.
   useLayoutEffect(() => {
     const asked = focusQuestionRef.current;
     if (asked === null) return;
     focusQuestionRef.current = null;
-    sayRef.current?.querySelector<HTMLButtonElement>(QUESTION_FOCUS[asked])?.focus({ preventScroll: true });
+    const answer = answerTakingKeys(sayRef.current, asked);
+    if (answer !== null) answer.focus({ preventScroll: true });
+    else setAnnouncement(asked.words);
   });
   /** A held Enter or Space repeats; on the line its repeats press nothing. */
   const onSayKeyDown = useCallback((event: React.KeyboardEvent<HTMLDivElement>) => {
@@ -2723,10 +2761,11 @@ function RibbonBody({
             data-testid="when-ribbon-confirm-hold"
             disabled={confirmWaits}
             onClick={(event) => {
-              // Pressed from the keys, the question it opens takes them, spoken with its choices.
+              // Pressed from the keys, the question it opens takes them, and is
+              // said once, by its name as the keys go into it.
               if (pressedFromKeys(event)) {
-                focusQuestionRef.current = "confirm";
-                setAnnouncement(RIBBON_COPY.askAloud(RIBBON_COPY.confirmQuestion(rangeLabel(self.startMs, self.endMs, timeZone), self.title), RIBBON_COPY.confirmYes, RIBBON_COPY.confirmNo));
+                focusQuestionRef.current = { on: "confirm", words: RIBBON_COPY.askAloud(RIBBON_COPY.confirmQuestion(rangeLabel(self.startMs, self.endMs, timeZone), self.title), RIBBON_COPY.confirmYes, RIBBON_COPY.confirmNo) };
+                setAnnouncement("");
               }
               setConfirming({ bookingId: self.id, startMs: self.startMs, endMs: self.endMs });
             }}
