@@ -3,6 +3,18 @@
     "1": {
       "steps": [
         {
+          "name": "changed-cases-on-the-round-one-head",
+          "tests": "new.txt",
+          "pkg": "web",
+          "old": {
+            "commit": "b7a8906c3cba14d4d50d2571b286ff892b864603",
+            "paths": [
+              "packages/web/src/components/editor/GuestEnquiryModal.tsx"
+            ]
+          },
+          "expect": "fail"
+        },
+        {
           "name": "changed-cases-on-the-pull-request-head",
           "tests": "new.txt",
           "pkg": "web",
@@ -54,7 +66,8 @@
           "plan-refusal-said-as-any",
           "limit-at-the-socket-limit",
           "contact-details-left-behind",
-          "arrival-address-kept"
+          "arrival-address-kept",
+          "arrival-not-counted"
         ]
       }
     },
@@ -83,7 +96,8 @@
           "list-free-while-held",
           "refused-field-unnamed",
           "untrue-advice",
-          "thank-you-status-mounted-holding-words"
+          "thank-you-status-mounted-holding-words",
+          "changed-draft-kept-after-arrival"
         ]
       }
     },
@@ -116,7 +130,8 @@
           "list-keys-free-while-held",
           "refusal-not-said-to-be-unsent",
           "message-sentence-said-twice",
-          "no-number-with-a-refusal"
+          "no-number-with-a-refusal",
+          "draft-kept-after-a-late-arrival"
         ]
       }
     },
@@ -146,7 +161,8 @@
           "limit-said-as-any-refusal",
           "limit-under-the-server-deadline",
           "message-sentence-unsaid-when-focus-stays",
-          "address-on-the-sent-screen-drawn-otherwise"
+          "address-on-the-sent-screen-drawn-otherwise",
+          "refusal-said-over-an-arrival"
         ]
       }
     }

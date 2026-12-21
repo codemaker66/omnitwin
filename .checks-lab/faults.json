@@ -263,5 +263,25 @@
     "file": "packages/web/src/components/editor/GuestEnquiryModal.tsx",
     "from": "writeSends(configId, { unanswered: 0, arrived: open.length === 0, refusedWith: null });",
     "to": "writeSends(configId, { ...{ arrivedFor: sent.email }, unanswered: 0, arrived: open.length === 0, refusedWith: null } as PlanSends);"
+  },
+  "changed-draft-kept-after-arrival": {
+    "file": "packages/web/src/components/editor/GuestEnquiryModal.tsx",
+    "from": "    storeJson(DRAFT_KEY_PREFIX + configId, null);\n    // The press stays held",
+    "to": "    if (storedText(DRAFT_KEY_PREFIX + configId) === JSON.stringify({ email, phone, name, eventDate, eventType: chosenType, guestCount, message })) storeJson(DRAFT_KEY_PREFIX + configId, null);\n    // The press stays held"
+  },
+  "draft-kept-after-a-late-arrival": {
+    "file": "packages/web/src/components/editor/GuestEnquiryModal.tsx",
+    "from": "    storeJson(DRAFT_KEY_PREFIX + configId, null);\n    // The press stays held",
+    "to": "    if (held.now) storeJson(DRAFT_KEY_PREFIX + configId, null);\n    // The press stays held"
+  },
+  "refusal-said-over-an-arrival": {
+    "file": "packages/web/src/components/editor/GuestEnquiryModal.tsx",
+    "from": "if (arrivalsOf(configId) !== arrivedBeforeThis) {",
+    "to": "if (false) {"
+  },
+  "arrival-not-counted": {
+    "file": "packages/web/src/components/editor/GuestEnquiryModal.tsx",
+    "from": "  arrivals.set(configId, arrivalsOf(configId) + 1);\n",
+    "to": ""
   }
 }
