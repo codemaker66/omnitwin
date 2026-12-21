@@ -8,9 +8,12 @@ import type { CardParams } from "../lib/setup-cards.js";
 // The action log's contract with the API. Every kind of action the planner
 // writes (lib/action-log-intents.ts) is made here by the planner's own
 // builders, at the sizes a real plan reaches, flushed by the planner's own
-// sender, and parsed exactly as the API parses it: the JSON body the browser
-// sends, through ActionLogBatchSchema from @omnitwin/types, the schema
-// POST /configurations/:configId/actions runs before anything else.
+// sender, and parsed by the schema the API parses it with: the JSON body the
+// browser sends, through ActionLogBatchSchema from @omnitwin/types. The API's
+// route POST /configurations/:configId/actions first counts the body's list
+// of actions and looks the body over (checkJsonShape) before that schema;
+// every body refused there the schema refuses too, so the schema alone stands
+// in for both here.
 // ---------------------------------------------------------------------------
 
 const { sent, refusals } = vi.hoisted(() => ({
@@ -35,8 +38,8 @@ vi.mock("../api/spaces.js", () => ({
   listSpaces: vi.fn(),
   getSpace: vi.fn(),
 }));
-// The browser's request, answered as the API answers it: the same body, the
-// same schema, refused with the API's words when the schema refuses it.
+// The browser's request, answered as the API's schema answers it: the same
+// body, the same schema, refused with the schema's words when it refuses it.
 vi.mock("../api/action-log.js", async () => {
   const { ActionLogBatchSchema } = await import("@omnitwin/types");
   return {
