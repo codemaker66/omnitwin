@@ -1,4 +1,5 @@
 import { openCache, type CacheHandle } from "./idb-cache.js";
+import { newOperationId } from "./operation-id.js";
 
 // ---------------------------------------------------------------------------
 // progress-sync-queue — offline-resilient checkbox state syncer
@@ -50,6 +51,13 @@ export interface QueuedProgressOp {
    */
   readonly desiredChecked: boolean;
   readonly queuedAt: string;
+  /**
+   * The tap's own id, minted when it was made and never changed: what the
+   * tick is known by when it is cleared or compared. Two taps can share a
+   * millisecond and a desired state, and a clock can step back; no two taps
+   * share this. Absent on ticks queued before ticks carried one.
+   */
+  readonly opId?: string;
   /**
    * Who tapped it, when someone was signed in. A tick is sent under whoever
    * is signed in when it replays; one the server refuses for good under
@@ -122,6 +130,7 @@ export async function enqueueProgress(
     rowKey,
     desiredChecked,
     queuedAt: new Date().toISOString(),
+    opId: newOperationId(),
     ...(authorUserId === null ? {} : { authorUserId }),
   };
   await queueCache().put(keyFor(configId, rowKey, eventId), op);
@@ -151,10 +160,13 @@ export function ackProgressIf(op: QueuedProgressOp): Promise<boolean> {
  * Is `now` the very tick `then` was when it was read from the queue? False
  * once a newer tap on the row has replaced it: the queue holds one tick per
  * row, so a replay asks this of a fresh listing before it sends or clears.
+ * A tick is known by its own id (opId); only two ticks from before ticks
+ * carried one are compared by their time and desired state.
  */
 export function isSameQueuedTick(now: QueuedProgressOp, then: QueuedProgressOp): boolean {
-  return keyFor(now.configId, now.rowKey, now.eventId) === keyFor(then.configId, then.rowKey, then.eventId)
-    && now.queuedAt === then.queuedAt && now.desiredChecked === then.desiredChecked;
+  if (keyFor(now.configId, now.rowKey, now.eventId) !== keyFor(then.configId, then.rowKey, then.eventId)) return false;
+  if (now.opId !== undefined || then.opId !== undefined) return now.opId === then.opId;
+  return now.queuedAt === then.queuedAt && now.desiredChecked === then.desiredChecked;
 }
 
 /** Each row's line of writes: the last turn asked for, settled or not. */
