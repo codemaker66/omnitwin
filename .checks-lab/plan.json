@@ -3,6 +3,18 @@
     "1": {
       "steps": [
         {
+          "name": "changed-cases-on-the-pull-request-head",
+          "tests": "new.txt",
+          "pkg": "web",
+          "old": {
+            "commit": "9185e6d667daa1d85f7523610495f63f0e6ea634",
+            "paths": [
+              "packages/web/src/components/editor/GuestEnquiryModal.tsx"
+            ]
+          },
+          "expect": "fail"
+        },
+        {
           "name": "new-cases-on-old-code",
           "tests": "new.txt",
           "pkg": "web",
@@ -30,13 +42,18 @@
         "pkg": "web",
         "names": [
           "count-read-by-its-first-digits",
-          "count-past-the-limit-sent",
-          "receipt-prints-the-live-field",
-          "fields-free-while-sending",
           "contact-kept-for-every-plan",
-          "no-time-limit",
-          "late-answer-dropped",
-          "earlier-refusal-drawn-as-a-notice"
+          "dropped-connection-read-as-a-refusal",
+          "type-not-filled-from-the-planner",
+          "who-is-emailed-unsaid",
+          "late-refusal-forgotten-while-put-away",
+          "outcome-said-twice",
+          "no-number-to-ring",
+          "keyboard-lost-while-sending",
+          "press-let-through-while-held",
+          "limit-said-as-any-refusal",
+          "limit-under-the-server-deadline",
+          "message-sentence-unsaid-when-focus-stays"
         ]
       }
     },
@@ -53,14 +70,19 @@
         "against": "new.txt",
         "pkg": "web",
         "names": [
-          "silent-after-the-limit",
-          "dropped-connection-read-as-a-refusal",
+          "count-past-the-limit-sent",
+          "no-time-limit",
           "first-send-forgotten-on-opening",
-          "send-button-reads-as-a-first-send",
-          "sent-screen-reads-the-room-now",
-          "type-not-filled-from-the-planner",
           "closes-while-sending",
-          "address-in-the-notice-drawn-otherwise"
+          "send-scrolls-away",
+          "guest-sentence-left-out-of-view",
+          "outcome-unsaid-when-focus-stays",
+          "earlier-contact-key-kept",
+          "fields-switched-off-while-sending",
+          "press-let-through-before-the-page-shows",
+          "plan-refusal-said-as-any",
+          "limit-at-the-socket-limit",
+          "contact-details-left-behind"
         ]
       }
     },
@@ -81,15 +103,19 @@
         "against": "new.txt",
         "pkg": "web",
         "names": [
+          "receipt-prints-the-live-field",
+          "late-answer-dropped",
+          "send-button-reads-as-a-first-send",
           "small-words-faint-again",
-          "no-word-on-changing-it",
-          "who-is-emailed-unsaid",
-          "send-scrolls-away",
           "unlisted-error-read-as-a-refusal",
-          "late-refusal-not-told-to-the-open-form",
-          "late-refusal-forgotten-while-put-away",
-          "no-number-to-ring",
-          "earlier-contact-key-kept"
+          "guest-sentence-said-twice",
+          "notice-unheard-as-the-form-opens",
+          "earlier-refusal-drawn-as-a-notice",
+          "close-switched-off-while-sending",
+          "list-free-while-held",
+          "refused-field-unnamed",
+          "untrue-advice",
+          "thank-you-status-mounted-holding-words"
         ]
       }
     },
@@ -107,13 +133,19 @@
         "against": "new.txt",
         "pkg": "web",
         "names": [
-          "guest-sentence-left-out-of-view",
-          "guest-sentence-said-twice",
+          "fields-free-while-sending",
+          "silent-after-the-limit",
+          "sent-screen-reads-the-room-now",
+          "no-word-on-changing-it",
+          "late-refusal-not-told-to-the-open-form",
           "guest-sentence-unsaid-when-focus-stays",
-          "outcome-said-twice",
-          "outcome-unsaid-when-focus-stays",
-          "notice-unheard-as-the-form-opens",
-          "send-undescribed-by-the-notice"
+          "send-undescribed-by-the-notice",
+          "address-in-the-notice-drawn-otherwise",
+          "send-renamed-while-busy",
+          "list-keys-free-while-held",
+          "refusal-not-said-to-be-unsent",
+          "message-sentence-said-twice",
+          "no-number-with-a-refusal"
         ]
       }
     }

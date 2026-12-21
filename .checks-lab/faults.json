@@ -16,13 +16,13 @@
   },
   "fields-free-while-sending": {
     "file": "packages/web/src/components/editor/GuestEnquiryModal.tsx",
-    "from": "<fieldset className=\"omni-enq-fields\" disabled={isSubmitting}>",
-    "to": "<fieldset className=\"omni-enq-fields\" disabled={false}>"
+    "from": "                  placeholder=\"you@example.com\"\n                  readOnly={isSubmitting}",
+    "to": "                  placeholder=\"you@example.com\"\n                  readOnly={false}"
   },
   "contact-kept-for-every-plan": {
     "file": "packages/web/src/components/editor/GuestEnquiryModal.tsx",
-    "from": "const contact = readStored(CONTACT_KEY_PREFIX + configId);",
-    "to": "const contact = readStored(Array.from({ length: window.sessionStorage.length }, (_u, i) => window.sessionStorage.key(i) ?? \"\").find((key) => key.startsWith(CONTACT_KEY_PREFIX)) ?? CONTACT_KEY_PREFIX + configId);"
+    "from": "return { ...EMPTY_DRAFT, ...readStored(DRAFT_KEY_PREFIX + configId) };",
+    "to": "return { ...EMPTY_DRAFT, ...readStored(Array.from({ length: window.sessionStorage.length }, (_u, i) => window.sessionStorage.key(i) ?? \"\").find((key) => key.startsWith(DRAFT_KEY_PREFIX)) ?? DRAFT_KEY_PREFIX + configId) };"
   },
   "no-time-limit": {
     "file": "packages/web/src/components/editor/GuestEnquiryModal.tsx",
@@ -41,8 +41,8 @@
   },
   "dropped-connection-read-as-a-refusal": {
     "file": "packages/web/src/components/editor/GuestEnquiryModal.tsx",
-    "from": "return error instanceof ApiError && error.status >= 400 && error.status < 500 ? error.message : null;",
-    "to": "return error instanceof ApiError && (error.status === 0 || (error.status >= 400 && error.status < 500)) ? error.message : null;"
+    "from": "if (!(error instanceof ApiError) || error.status < 400 || error.status >= 500) return null;",
+    "to": "if (!(error instanceof ApiError) || ((error.status < 400 || error.status >= 500) && error.status !== 0)) return null;"
   },
   "first-send-forgotten-on-opening": {
     "file": "packages/web/src/components/editor/GuestEnquiryModal.tsx",
@@ -76,8 +76,8 @@
   },
   "no-word-on-changing-it": {
     "file": "packages/web/src/components/editor/GuestEnquiryModal.tsx",
-    "from": "To change anything, send it again and say what is different.",
-    "to": ""
+    "from": "{\"The team sees your layout as it is saved, so changes you make later reach them too. \"}",
+    "to": "{\"\"}"
   },
   "who-is-emailed-unsaid": {
     "file": "packages/web/src/components/editor/GuestEnquiryModal.tsx",
@@ -91,8 +91,8 @@
   },
   "unlisted-error-read-as-a-refusal": {
     "file": "packages/web/src/components/editor/GuestEnquiryModal.tsx",
-    "from": "return error instanceof ApiError && error.status >= 400 && error.status < 500 ? error.message : null;",
-    "to": "return error instanceof ApiError ? (error.status >= 400 && error.status < 500 ? error.message : null) : error instanceof Error && !(error instanceof SyntaxError) ? error.message : null;"
+    "from": "if (!(error instanceof ApiError) || error.status < 400 || error.status >= 500) return null;",
+    "to": "if (!(error instanceof ApiError)) return error instanceof Error && !(error instanceof SyntaxError) ? { kind: \"other\" } : null;\n  if (error.status < 400 || error.status >= 500) return null;"
   },
   "late-refusal-not-told-to-the-open-form": {
     "file": "packages/web/src/components/editor/GuestEnquiryModal.tsx",
@@ -141,8 +141,8 @@
   },
   "no-number-to-ring": {
     "file": "packages/web/src/components/editor/GuestEnquiryModal.tsx",
-    "from": "{phone !== null && <>{\" on \"}",
-    "to": "{phone !== null && false && <>{\" on \"}"
+    "from": "      {UNANSWERED_WORDS}\n      {phone !== null && <>{\" on \"}",
+    "to": "      {UNANSWERED_WORDS}\n      {phone !== null && false && <>{\" on \"}"
   },
   "earlier-contact-key-kept": {
     "file": "packages/web/src/components/editor/GuestEnquiryModal.tsx",
@@ -158,5 +158,105 @@
     "file": "packages/web/src/components/editor/GuestEnquiryModal.tsx",
     "from": "<div className=\"omni-enq-exact\" style={{ margin: \"0 0 16px\" }} data-testid=\"enquiry-before\">",
     "to": "<div style={{ margin: \"0 0 16px\" }} data-testid=\"enquiry-before\">"
+  },
+  "keyboard-lost-while-sending": {
+    "file": "packages/web/src/components/editor/GuestEnquiryModal.tsx",
+    "from": "              aria-label={busyName ?? undefined}\n              aria-disabled={isSubmitting || undefined}",
+    "to": "              aria-label={busyName ?? undefined}\n              disabled={isSubmitting}"
+  },
+  "fields-switched-off-while-sending": {
+    "file": "packages/web/src/components/editor/GuestEnquiryModal.tsx",
+    "from": "<fieldset className={isSubmitting ? \"omni-enq-fields omni-enq-held\" : \"omni-enq-fields\"}>",
+    "to": "<fieldset className={isSubmitting ? \"omni-enq-fields omni-enq-held\" : \"omni-enq-fields\"} disabled={isSubmitting}>"
+  },
+  "close-switched-off-while-sending": {
+    "file": "packages/web/src/components/editor/GuestEnquiryModal.tsx",
+    "from": "            aria-disabled={isSubmitting || undefined}\n            onClick={close}",
+    "to": "            disabled={isSubmitting}\n            onClick={close}"
+  },
+  "send-renamed-while-busy": {
+    "file": "packages/web/src/components/editor/GuestEnquiryModal.tsx",
+    "from": "aria-label={busyName ?? undefined}",
+    "to": "aria-label={undefined}"
+  },
+  "press-let-through-while-held": {
+    "file": "packages/web/src/components/editor/GuestEnquiryModal.tsx",
+    "from": "const pressRefused = (): boolean => pressHeld.current || isSubmitting;",
+    "to": "const pressRefused = (): boolean => false;"
+  },
+  "press-let-through-before-the-page-shows": {
+    "file": "packages/web/src/components/editor/GuestEnquiryModal.tsx",
+    "from": "const pressRefused = (): boolean => pressHeld.current || isSubmitting;",
+    "to": "const pressRefused = (): boolean => pressHeld.current;"
+  },
+  "list-free-while-held": {
+    "file": "packages/web/src/components/editor/GuestEnquiryModal.tsx",
+    "from": "onChange={(e) => { if (!isSubmitting) setChosenType(e.target.value); }}",
+    "to": "onChange={(e) => { setChosenType(e.target.value); }}"
+  },
+  "list-keys-free-while-held": {
+    "file": "packages/web/src/components/editor/GuestEnquiryModal.tsx",
+    "from": "onKeyDown={(e) => { if (isSubmitting && e.key !== \"Tab\" && e.key !== \"Escape\") e.preventDefault(); }}",
+    "to": "onKeyDown={() => undefined}"
+  },
+  "limit-said-as-any-refusal": {
+    "file": "packages/web/src/components/editor/GuestEnquiryModal.tsx",
+    "from": "if (error.code === \"RATE_LIMITED\") return { kind: \"limit\" };",
+    "to": "if (error.code === \"RATE_LIMITED\") return { kind: \"other\" };"
+  },
+  "plan-refusal-said-as-any": {
+    "file": "packages/web/src/components/editor/GuestEnquiryModal.tsx",
+    "from": "if (error.code === \"NOT_FOUND\") return { kind: \"plan\" };",
+    "to": "if (error.code === \"NOT_FOUND\") return { kind: \"other\" };"
+  },
+  "refused-field-unnamed": {
+    "file": "packages/web/src/components/editor/GuestEnquiryModal.tsx",
+    "from": "if (fields.length > 0) return { kind: \"fields\", fields };",
+    "to": "if (fields.length < 0) return { kind: \"fields\", fields };"
+  },
+  "refusal-not-said-to-be-unsent": {
+    "file": "packages/web/src/components/editor/GuestEnquiryModal.tsx",
+    "from": "const outcome = before ? \"The layout you sent before did not reach the venue. \" : \"Your layout was not sent. \";",
+    "to": "const outcome = before ? \"The layout you sent before did not reach the venue. \" : \"\";"
+  },
+  "limit-under-the-server-deadline": {
+    "file": "packages/web/src/components/editor/GuestEnquiryModal.tsx",
+    "from": "const ANSWER_LIMIT_MS = 35_000;",
+    "to": "const ANSWER_LIMIT_MS = 15_000;"
+  },
+  "limit-at-the-socket-limit": {
+    "file": "packages/web/src/components/editor/GuestEnquiryModal.tsx",
+    "from": "const ANSWER_LIMIT_MS = 35_000;",
+    "to": "const ANSWER_LIMIT_MS = 30_000;"
+  },
+  "untrue-advice": {
+    "file": "packages/web/src/components/editor/GuestEnquiryModal.tsx",
+    "from": "{\"The team sees your layout as it is saved, so changes you make later reach them too. \"}",
+    "to": "{\"To change anything, send it again and say what is different. \"}"
+  },
+  "message-sentence-said-twice": {
+    "file": "packages/web/src/components/editor/GuestEnquiryModal.tsx",
+    "from": "role={messageHolds > 0 && messageAlert ? \"alert\" : undefined}",
+    "to": "role={messageHolds > 0 ? \"alert\" : undefined}"
+  },
+  "message-sentence-unsaid-when-focus-stays": {
+    "file": "packages/web/src/components/editor/GuestEnquiryModal.tsx",
+    "from": "role={messageHolds > 0 && messageAlert ? \"alert\" : undefined}",
+    "to": "role={undefined}"
+  },
+  "contact-details-left-behind": {
+    "file": "packages/web/src/components/editor/GuestEnquiryModal.tsx",
+    "from": "    // The press stays held: the sent screen takes the form's place.",
+    "to": "    storeJson(\"venviewer.enquiry-contact.\" + configId, contact);\n    // The press stays held: the sent screen takes the form's place."
+  },
+  "thank-you-status-mounted-holding-words": {
+    "file": "packages/web/src/components/editor/GuestEnquiryModal.tsx",
+    "from": "      tabIndex={-1}\n    >\n      {sentStatus}\n      <div\n        ref={trapRef}\n        style={{\n          ...CARD, width: 480,",
+    "to": "      tabIndex={-1}\n    >\n      <div\n        ref={trapRef}\n        style={{\n          ...CARD, width: 480,"
+  },
+  "no-number-with-a-refusal": {
+    "file": "packages/web/src/components/editor/GuestEnquiryModal.tsx",
+    "from": "return <>{opening}{phone !== null && <>{\" on \"}",
+    "to": "return <>{opening}{phone !== null && false && <>{\" on \"}"
   }
 }
