@@ -19,6 +19,15 @@
   People Book person; the enquiry a person came from; the account a guest lead became. Never by a name. Every link is
   followed at the caller's venue alone: leads only where their words were given to the venue, an account only where
   it has a layout or an enquiry there.
+- An email address joins people only while it is one person's: an address two of the venue's live people hold (a
+  couple's shared inbox), or one the venue's enquiries file under two people or two accounts, joins nobody. The
+  records reached are grouped strongest link first (an enquiry's own People Book person decides whose it is), and two
+  people the venue has kept apart are never one file or one search row.
+- Whose a record is follows the erasure's rule: a deal made from someone's enquiry and led by another live person is
+  that person's, with its notes, proposals, agreements, deposits and events; a proposal goes with its deal; a booking
+  pencilled from someone's enquiry onto another person's event goes with the event.
+- Events are also reached through layouts: the person's own layouts at the venue and the layouts of their enquiries
+  and proposals, linked as the client's own events page reads a link; another person's deal's event stays out.
 - Each entry appears only for the roles that read it on its own read today: enquiries for the venue floor and the
   commercial team; deals, notes, follow-ups, proposals, versions, agreements, signatures and deposits for the
   commercial team; events for the venue floor; Diary bookings for whoever reads the Diary; a request or a conversation
@@ -28,9 +37,20 @@
 - Another venue's person answers as no such person (404), as does an erased one; a person merged away answers where
   they went, as the People Book's own read does. The file is read in one repeatable-read snapshot.
 - `GET /clients/search` finds a person by phone, however the number was typed, as well as by name and email, and
-  answers `people`: one row for each human, with the record their file opens on and every record that stands for
-  them. The lists by kind are unchanged for the desk that reads them today. A platform admin's search across every
-  venue joins nothing.
+  answers `people`: one row for each human, named by the account's display name or else its name, opened on the
+  preferred record of all that stand for them, with every record that stands for them; and `peopleComplete`, false
+  when the links ran past what one search follows. The lists and the grouping are read in one read-only snapshot. The
+  lists by kind are unchanged for the desk that reads them today, except that a lead's `convertedToUserId` is given
+  only when that account is the venue's, and a person's organisation and a deal's main contact are read at their own
+  venue only. A platform admin's search across every venue joins nothing.
+- A guest lead (which names no venue) is the venue's only while the enquiry that first wrote it is still there, and
+  words written over it later count only when they are the guest name and phone of one of the venue's own
+  enquiries: when the first venue erases the guest, a second venue that still holds an enquiry under the address no
+  longer reads the words the guest gave the first. This is the one rule every read of guest leads uses (the search,
+  the lead's profile and file, Recent and Upcoming).
+- The file answers with `Cache-Control: private, no-store`, as the reads of requests and conversations do.
+- When one read reaches its limit (1,000 enquiries, 8 rounds of links) it still asks for one row more, so a file or a
+  search that stops there says it is not whole.
 - No database change.
 
 ## Checked
@@ -48,8 +68,20 @@
   each human, for the office and for a hallkeeper. They run in this pull request's CI; they were not run on this
   computer.
 
+- A second independent review (21 December) found eight more ways the read could join or show the wrong records:
+  the guest lead after an erasure, a shared inbox, a deal another person took over, the account a lead became in the
+  search, organisation and contact names read across venues, events reached only through layouts, the walk's limit
+  not noticed at exactly 1,000 enquiries, and the missing cache header. Each has its own commit and its own
+  PostgreSQL case in `guest-lead-tenancy-postgres.test.ts`, `client-file-postgres.test.ts` or
+  `client-search-postgres.test.ts`. Planted faults are listed in the pull request and have not been run.
+
 ## Open
 
 - The client's page shows the file, each line opening its own desk, and Enter opens the best match in Find: the next
   step, which reads `people` and `/clients/file`.
 - A note or call about a person with no deal waits for notes on people; the file shows deal notes today.
+- Dates in a file's lines are the UTC day (a booking at 00:30 British Summer Time reads as the day before), stored
+  codes such as `proposal_sent` are shown as stored, and a deal's notes and follow-ups are all listed although the
+  deal's own read returns its newest 100 of each.
+- A signed-in account two people share, when the venue has kept those two apart, is placed with whichever of them its
+  links reach first; their own People Book records stay apart.
