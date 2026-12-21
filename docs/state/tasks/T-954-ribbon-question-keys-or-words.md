@@ -71,18 +71,19 @@ What was checked is what the page gives: the words of the live region, and the c
 the question it stands in, in Chromium's accessibility tree and in the page. No screen reader was run, and no
 accessibility event was read.
 
-- 22 cases read every change of the live region, in order, every control the keys pass through, and the control that
+- 23 cases read every change of the live region, in order, every control the keys pass through, and the control that
   has them with the name of the question it stands in: Undo from the keys and with the mouse, "Leave it", Escape and
   the same Undo again, a typed time sent with Enter, with "Set" from the keys and with "Set" by the mouse, the same time
   typed again after a no and after a yes, a time typed over a question the bar's Enter opened, a refused time, a kept
   Enter, a client's proposal, "Confirm this time" from the keys, the line that asks for Doors from the keys and by the
   pointer, Escape pressed in the time field over each kind of question, with an arrow and Backspace pressed next, and
   the line that asks for Doors asked again from Live's marker while it stands, then Escape, an arrow on the marker,
-  "Set Doors at …" or a time typed in the field. Of the 18 before the last four, 7 fail on the head first reviewed:
+  "Set Doors at …" or a time typed in the field. Of the 18 before the last five, 7 fail on the head first reviewed:
   the keys went by way of the bar, or the question was given twice; the 11 that pass were right before, among them
-  the Doors line opened by the pointer, which is kept. The last four fail on the branch's previous head: the keys
-  stayed on the marker, and the line's words were given after it had gone (in place of Live's new time after the
-  arrow), or the keys were taken from the field to "Leave it" at the first key typed.
+  the Doors line opened by the pointer, which is kept. The last five fail on the branch's previous head, each for the
+  reason it names: the keys stayed on the marker; the line's words were given after it had gone (after Escape, in
+  place of Live's new time after the arrow, and after "Set Doors at …"); and the keys were taken from the field to
+  "Leave it" at the first key typed.
 - Three older cases, of the bar's Enter, "Confirm this time" from the keys and the Doors line from the keys, had
   asserted the question in the live region as well as in the name the keys go into; they now assert the name alone,
   and fail on the head first reviewed.
