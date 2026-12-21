@@ -40,6 +40,7 @@ const EVENT_C = "00000000-0000-4000-8000-0000000000e3";
 const ROW_KEY = "furniture|Centre|Round table|0";
 const OTHER_ROW_KEY = "furniture|Centre|Lectern|0";
 const ONE_PENDING = "1 offline edit pending sync";
+const OPEN_ITS_CHECKS = "Open the sheet for the event its checks counted on";
 
 const CHANGED = "The events on this layout changed after this sheet was opened.";
 const ON_THE_ONLY_EVENT = "Its checks now count on the only event going ahead, and show what has been checked for it.";
@@ -87,6 +88,8 @@ interface Call {
 interface Venue {
   /** While true, a write is answered 503, as a server that is down answers it. */
   down: boolean;
+  /** A read asked by this event is answered 503, whatever else is read; null for none. */
+  unreadableFor: string | null;
   /** Told each write as it reaches the server, before the server takes it; the promise it returns holds the write. */
   holdWrite: ((call: Call) => Promise<void> | undefined) | null;
   /** One of the layout's events changes standing: cancelled, booked again, or taken out of the layout. */
@@ -119,6 +122,7 @@ function venueServer(events: Record<string, Standing>): Venue {
   const json = (data: unknown): Response => new Response(JSON.stringify({ data }), { status: 200 });
   const venue: Venue = {
     down: false,
+    unreadableFor: null,
     holdWrite: null,
     set: (eventId, state) => { standing.set(eventId, state); },
     tickOn: (eventId, rowKey) => { rowsOf(eventId).add(rowKey); },
@@ -145,6 +149,7 @@ function venueServer(events: Record<string, Standing>): Venue {
       return json({ configId: CONFIG, eventId: scope.eventId, rowKey: body.rowKey, checked: body.checked });
     }
     calls.push({ method: "GET", asked, rowKey: null, checked: null });
+    if (venue.unreadableFor !== null && asked === venue.unreadableFor) return new Response(null, { status: 503 });
     const scope = scopeFor(asked);
     const checked: Record<string, string> = {};
     for (const rowKey of rowsOf(scope.eventId)) checked[rowKey] = "2026-09-07T08:00:00.000Z";
@@ -163,10 +168,20 @@ function deferred<T>(): { readonly promise: Promise<T>; readonly resolve: (value
 interface Tablet {
   readonly row: (checked: boolean) => Promise<HTMLElement>;
   readonly lectern: (checked: boolean) => Promise<HTMLElement>;
-  /** The words of the notice that the layout's events changed, or null while there are none. */
+  /** The words of the notice that the layout's events changed (its own words, not a link in it), or null while there are none. */
   readonly notice: () => string | null;
+  /** The live region that carries the notice, or null while there is none. */
+  readonly alert: () => HTMLElement | null;
+  /** The link that opens the sheet of the event the checks counted on, or null while there is none. */
+  readonly link: () => HTMLElement | null;
   /** Whether the sheet says its checks count on no Today's rooms line. */
   readonly untied: () => boolean;
+}
+
+/** What an element says itself: its own text, not the text of a link or any other element inside it. */
+function wordsOf(element: HTMLElement | null): string | null {
+  if (element === null) return null;
+  return [...element.childNodes].filter((node) => node.nodeType === 3).map((node) => node.textContent ?? "").join("").trim();
 }
 
 function tablet(search = ""): Tablet {
@@ -177,7 +192,9 @@ function tablet(search = ""): Tablet {
   return {
     row: (checked) => inside.findByRole("checkbox", { name: /Round table/u, checked }),
     lectern: (checked) => inside.findByRole("checkbox", { name: /Lectern/u, checked }),
-    notice: () => inside.queryByText(/changed after this sheet was opened/u)?.textContent ?? null,
+    notice: () => wordsOf(inside.queryByText(/changed after this sheet was opened/u)),
+    alert: () => inside.queryByText(/changed after this sheet was opened/u),
+    link: () => inside.queryByRole("link", { name: OPEN_ITS_CHECKS }),
     untied: () => inside.queryByText(/won't count on Today's rooms/u) !== null,
   };
 }
@@ -530,5 +547,160 @@ describe("a setup sheet asks by its own address", () => {
     // The untick, the newer word, is what the server holds and the sheet shows.
     expect(venue.kept(EVENT_B)).toEqual([]);
     expect((await row(false)).getAttribute("aria-checked")).toBe("false");
+  });
+});
+
+describe("a setup sheet that followed its checks to no event", () => {
+  /** The sheet opened with no event on a layout serving one event: it shows that event's checks, a colleague's lectern tick among them. */
+  function openedOnTheOnlyEvent(): { readonly venue: Venue; readonly device: Tablet } {
+    const venue = venueServer({ [EVENT_A]: "going ahead" });
+    venue.tickOn(EVENT_A, OTHER_ROW_KEY);
+    return { venue, device: tablet() };
+  }
+
+  it("links from its alert to the sheet of the event its checks counted on", async () => {
+    const { venue, device } = openedOnTheOnlyEvent();
+    await device.lectern(true);
+
+    // A second event is booked on the layout: the sheet's checks now count on no event.
+    venue.set(EVENT_B, "going ahead");
+    await showAgain();
+    await waitFor(() => { expect(device.notice()).toBe(`${CHANGED} ${ON_NO_EVENT} ${BEFORE_AN_EVENT}`); });
+
+    const link = await screen.findByRole("link", { name: OPEN_ITS_CHECKS });
+    expect(link.tagName).toBe("A");
+    expect(link.getAttribute("href")).toBe(`/hallkeeper/${CONFIG}?eventId=${EVENT_A}`);
+    // The link sits inside the live region that carries the words, which stay as they were.
+    const alert = device.alert();
+    expect(alert?.getAttribute("role")).toBe("alert");
+    expect(alert?.contains(link)).toBe(true);
+    expect(device.untied()).toBe(true);
+    // The sheet asked the server for that event's checks before it offered the link.
+    expect(venue.calls.some((call) => call.method === "GET" && call.asked === EVENT_A)).toBe(true);
+  });
+
+  it("opens the sheet of that event, showing its checks, a colleague's tick made there since among them", async () => {
+    const { venue, device } = openedOnTheOnlyEvent();
+    await device.lectern(true);
+    venue.set(EVENT_B, "going ahead");
+    await showAgain();
+    const link = await screen.findByRole("link", { name: OPEN_ITS_CHECKS });
+    // This sheet shows no event now, and not the lectern the colleague ticked for the event.
+    await device.lectern(false);
+
+    // A colleague, on a sheet opened for the event, ticks the round table; then the link is followed.
+    venue.tickOn(EVENT_A, ROW_KEY);
+    fireEvent.click(link);
+
+    expect((await device.row(true)).getAttribute("aria-checked")).toBe("true");
+    expect((await device.lectern(true)).getAttribute("aria-checked")).toBe("true");
+    // It is the event's own sheet: nothing to say of a change, and no link back to itself.
+    await waitFor(() => { expect(device.notice()).toBeNull(); });
+    expect(device.link()).toBeNull();
+    expect(venue.calls.filter((call) => call.method === "GET").at(-1)?.asked).toBe(EVENT_A);
+  });
+
+  it("links to the event it counted on last, not to one it counted on before", async () => {
+    const venue = venueServer({ [EVENT_A]: "going ahead", [EVENT_B]: "going ahead", [EVENT_C]: "cancelled" });
+    const device = tablet();
+    await device.row(false);
+
+    // One of the two is cancelled: the sheet goes to the event left. No link: it did not go to no event.
+    venue.set(EVENT_A, "cancelled");
+    await showAgain();
+    await waitFor(() => { expect(device.notice()).toBe(`${CHANGED} ${ON_THE_ONLY_EVENT} ${BEFORE_NO_EVENT}`); });
+    expect(device.link()).toBeNull();
+
+    // That one is cancelled and another booked: it goes to the other event. Still no link.
+    venue.set(EVENT_B, "cancelled");
+    venue.set(EVENT_C, "going ahead");
+    await showAgain();
+    await waitFor(() => { expect(device.notice()).toBe(`${CHANGED} ${ON_THE_ONLY_EVENT} ${BEFORE_BOTH}`); });
+    expect(device.link()).toBeNull();
+
+    // The first is booked again: two go ahead, and the checks count on no event. The link names the last event.
+    venue.set(EVENT_A, "going ahead");
+    await showAgain();
+    await waitFor(() => { expect(device.notice()).toBe(`${CHANGED} ${ON_NO_EVENT} ${BEFORE_AN_EVENT}`); });
+    const link = await screen.findByRole("link", { name: OPEN_ITS_CHECKS });
+    expect(link.getAttribute("href")).toBe(`/hallkeeper/${CONFIG}?eventId=${EVENT_C}`);
+  });
+
+  it("offers no link when the sheet's checks counted on no event before the move", async () => {
+    const venue = venueServer({ [EVENT_A]: "going ahead", [EVENT_B]: "going ahead" });
+    const device = tablet();
+    fireEvent.click(await device.row(false));
+    await waitFor(() => { expect(venue.kept(null)).toEqual([ROW_KEY]); });
+
+    // One is cancelled: the sheet goes from no event to the event left. A sheet opened with no event
+    // would be answered with that event's checks, so it would not lead back to the checks made here.
+    venue.set(EVENT_A, "cancelled");
+    await showAgain();
+    await waitFor(() => { expect(device.notice()).toBe(`${CHANGED} ${ON_THE_ONLY_EVENT} ${BEFORE_NO_EVENT}`); });
+    await settle();
+    expect(device.link()).toBeNull();
+    expect(screen.queryAllByRole("link", { name: /Open the sheet/u })).toEqual([]);
+  });
+
+  it("offers no link when the sheet goes to the event it was opened for, though the event it left still goes ahead", async () => {
+    const venue = venueServer({ [EVENT_A]: "going ahead", [EVENT_B]: "cancelled" });
+    // Opened for an event that is cancelled: the server keeps the layout's ticks with the one going ahead.
+    venue.tickOn(EVENT_A, OTHER_ROW_KEY);
+    const device = tablet(`?eventId=${EVENT_B}`);
+    await device.lectern(true);
+
+    // That event is booked again: the sheet goes to it, and the other still goes ahead.
+    venue.set(EVENT_B, "going ahead");
+    await showAgain();
+    await waitFor(() => { expect(device.notice()).toBe(`${CHANGED} ${ON_ITS_EVENT} ${BEFORE_AN_EVENT}`); });
+    await settle();
+    expect(device.link()).toBeNull();
+  });
+
+  it("offers no link when the event it counted on is cancelled, and says what it said before", async () => {
+    const { venue, device } = openedOnTheOnlyEvent();
+    await device.lectern(true);
+
+    // The only event is cancelled: no event goes ahead, and the sheet's checks count on no event.
+    venue.set(EVENT_A, "cancelled");
+    await showAgain();
+    await waitFor(() => { expect(device.notice()).toBe(`${CHANGED} ${ON_NO_EVENT} ${BEFORE_AN_EVENT}`); });
+    await settle();
+    // The sheet asked whether the server still keeps checks for that event, and the answer was no.
+    expect(venue.calls.some((call) => call.method === "GET" && call.asked === EVENT_A)).toBe(true);
+    expect(device.link()).toBeNull();
+    expect(device.alert()?.getAttribute("role")).toBe("alert");
+  });
+
+  it("offers no link when the event it counted on left the layout's events and the layout has two others going ahead", async () => {
+    const venue = venueServer({ [EVENT_A]: "going ahead" });
+    const device = tablet();
+    await device.row(false);
+
+    // That event leaves the layout while two others are booked: the sheet's checks count on no event.
+    venue.set(EVENT_A, "left the layout");
+    venue.set(EVENT_B, "going ahead");
+    venue.set(EVENT_C, "going ahead");
+    await showAgain();
+    await waitFor(() => { expect(device.notice()).toBe(`${CHANGED} ${ON_NO_EVENT} ${BEFORE_AN_EVENT}`); });
+    await settle();
+    expect(venue.calls.some((call) => call.method === "GET" && call.asked === EVENT_A)).toBe(true);
+    expect(device.link()).toBeNull();
+  });
+
+  it("offers no link when the server cannot say whether it still keeps checks for that event, and the alert says what it said before", async () => {
+    const { venue, device } = openedOnTheOnlyEvent();
+    await device.lectern(true);
+
+    venue.unreadableFor = EVENT_A;
+    venue.set(EVENT_B, "going ahead");
+    await showAgain();
+    await waitFor(() => { expect(device.notice()).toBe(`${CHANGED} ${ON_NO_EVENT} ${BEFORE_AN_EVENT}`); });
+    await settle();
+    expect(venue.calls.some((call) => call.method === "GET" && call.asked === EVENT_A)).toBe(true);
+    expect(device.link()).toBeNull();
+    expect(device.alert()?.getAttribute("role")).toBe("alert");
+    // The sheet itself is as it was: it follows to no event and shows what is checked there.
+    await device.lectern(false);
   });
 });
