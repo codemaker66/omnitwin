@@ -34,6 +34,12 @@ function Harness({ configId = CONFIG_ID }: { readonly configId?: string | null }
   return <VisitorPlanPdfActions pdf={pdf} tone="sheet" unavailableReason={null} />;
 }
 
+/** The flush as it answers when a save lands: nothing is left unsaved, and the server holds what is on screen. */
+function saveLands(): Promise<boolean> {
+  useEditorStore.setState((state) => ({ baseObjects: state.objects, isDirty: false }));
+  return Promise.resolve(true);
+}
+
 const pdfBlob = (): Blob => new Blob(["%PDF-1.3 visitor plan"], { type: "application/pdf" });
 
 let createUrl: MockInstance<typeof URL.createObjectURL>;
@@ -42,7 +48,7 @@ let revokeUrl: MockInstance<typeof URL.revokeObjectURL>;
 beforeEach(() => {
   mocks.fetchPdf.mockReset();
   mocks.flush.mockReset();
-  mocks.flush.mockResolvedValue(true);
+  mocks.flush.mockImplementation(saveLands);
   useEditorStore.getState().reset();
   useEditorStore.setState({ configId: CONFIG_ID, isPublicPreview: true });
   useEditorStore.getState().addObject("test-chair", 0, 0, 0);
@@ -92,6 +98,48 @@ describe("visitor plan PDF hand-off", () => {
     expect(download.getAttribute("href")).toBe("blob:visitor-plan-1");
     expect(download.getAttribute("download")).toBe("Grand Hall plan.pdf");
     expect(screen.getByRole("status").textContent).toBe("PDF ready: Grand Hall plan.pdf");
+  });
+
+  it("can be given up while it is being prepared: the request stops, and the next PDF is made afresh", async () => {
+    const first = deferred<Blob>();
+    mocks.fetchPdf.mockReturnValueOnce(first.promise);
+    render(<Harness />);
+    expect(screen.queryByTestId("visitor-pdf-cancel")).toBeNull();
+    fireEvent.click(screen.getByTestId("visitor-pdf-prepare"));
+    await waitFor(() => { expect(mocks.fetchPdf).toHaveBeenCalledTimes(1); });
+    const cancel = screen.getByTestId("visitor-pdf-cancel");
+    expect(cancel.textContent).toBe("Cancel");
+    expect(cancel.getAttribute("aria-label")).toBe("Cancel preparing the PDF");
+
+    fireEvent.click(cancel);
+    const signal = mocks.fetchPdf.mock.calls[0]?.[1] as AbortSignal;
+    expect(signal.aborted).toBe(true);
+    const prepare = screen.getByTestId("visitor-pdf-prepare");
+    expect(prepare.textContent).toBe("Prepare the PDF");
+    expect(prepare.hasAttribute("disabled")).toBe(false);
+    expect(document.activeElement).toBe(prepare);
+    expect(screen.queryByTestId("visitor-pdf-cancel")).toBeNull();
+    expect(document.querySelector("[data-activity-indicator='particles']")).toBeNull();
+
+    // The stopped request says nothing more, whatever it answers.
+    await act(async () => { first.resolve(pdfBlob()); await first.promise; });
+    expect(screen.queryByTestId("visitor-pdf-download")).toBeNull();
+    expect(screen.queryByTestId("visitor-pdf-error")).toBeNull();
+
+    mocks.fetchPdf.mockResolvedValueOnce(pdfBlob());
+    fireEvent.click(prepare);
+    expect(await screen.findByTestId("visitor-pdf-download")).toBeTruthy();
+  });
+
+  it("can be given up while the plan is still saving, and no PDF is then asked for", async () => {
+    const saving = deferred<boolean>();
+    mocks.flush.mockReturnValueOnce(saving.promise);
+    render(<Harness />);
+    fireEvent.click(screen.getByTestId("visitor-pdf-prepare"));
+    fireEvent.click(await screen.findByTestId("visitor-pdf-cancel"));
+    await act(async () => { saving.resolve(await saveLands()); await saving.promise; });
+    expect(mocks.fetchPdf).not.toHaveBeenCalled();
+    expect(screen.getByTestId("visitor-pdf-consequence")).toBeTruthy();
   });
 
   it("refuses to make an out-of-date PDF when the latest change has not saved", async () => {

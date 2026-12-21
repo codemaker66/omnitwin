@@ -1,9 +1,12 @@
+import { TRADES_HALL_ROOM_FLOORS } from "@omnitwin/types";
 import { Scene } from "three";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "../../../api/client.js";
 import type { BatchSaveResponse } from "../../../api/configurations.js";
+import { plannerRoomOf } from "../../../lib/room-floor.js";
 import { useEditorStore } from "../../../stores/editor-store.js";
 import { useLayoutTimelinePreviewStore } from "../../../stores/layout-timeline-preview-store.js";
+import { useRoomDimensionsStore } from "../../../stores/room-dimensions-store.js";
 import { prepareLayoutForGuestEnquiry } from "../send-layout-flow.js";
 
 vi.mock("../../../api/configuration-conflict.js", () => ({ parseRevisionConflict: vi.fn(() => null) }));
@@ -169,5 +172,29 @@ describe("a plan image that did not reach the layout", () => {
     expect(await prepareLayoutForGuestEnquiry("A")).toBe(true);
     expect(configApi.updatePublicThumbnail).toHaveBeenCalledWith("A", "data:image/png;base64,layout-A");
     expect(reports.reportFailure).not.toHaveBeenCalled();
+  });
+});
+
+// The picture was aimed at 0,0 whatever the room. The Robert Adam Room's floor runs from z = -3.7 to +9.0: its middle,
+// where the picture must look, is 2.65 m from the origin.
+describe("the plan picture sent with a guest's layout", () => {
+  const ROBERT_ADAM = TRADES_HALL_ROOM_FLOORS["robert-adam-room"].outline.map((point) => [point.x, point.y] as const);
+
+  it("looks down on the middle of a room that is not centred on the origin", async () => {
+    await open("A");
+    useRoomDimensionsStore.setState({ dimensions: plannerRoomOf(ROBERT_ADAM, 5, []), roomId: "A-room" });
+    expect(await prepareLayoutForGuestEnquiry("A")).toBe(true);
+    const [, width, length, options] = captureApi.captureOrthographic.mock.calls[0] ?? [];
+    expect([width, length]).toEqual([11.4, 12.7].map((metres) => expect.closeTo(metres, 6)));
+    expect(options?.centre?.x).toBeCloseTo(0, 6);
+    expect(options?.centre?.z).toBeCloseTo(2.65, 6);
+    expect(options).toMatchObject({ width: 800, height: 533 });
+  });
+
+  it("looks down on the origin for a room whose walls are its size centred there", async () => {
+    await open("A");
+    useRoomDimensionsStore.setState({ dimensions: plannerRoomOf([[-5, -10], [5, -10], [5, 10], [-5, 10]], 5, []), roomId: "A-room" });
+    expect(await prepareLayoutForGuestEnquiry("A")).toBe(true);
+    expect(captureApi.captureOrthographic.mock.calls[0]?.[3]).toMatchObject({ width: 800, height: 533, centre: { x: 0, z: 0 } });
   });
 });

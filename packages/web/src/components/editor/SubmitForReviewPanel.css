@@ -56,6 +56,53 @@
 .submit-review__notification-choice span { display: block; margin-top: 5px; color: #c5bdad; font-size: 12px; }
 .submit-review__message { font-size: 12px; line-height: 1.5; }
 
+/* What to know before pressing: who is emailed, what is held, what withdrawing does. */
+.submit-review__line { margin: 0 0 -4px; color: #c5bdad; font-size: 12px; line-height: 1.5; }
+
+/* The venue's answer, its date and its note as written. */
+.submit-review__answer {
+  display: grid;
+  gap: 2px;
+  padding: 2px 0 2px 12px;
+  border-left: 2px solid #dca475;
+}
+.submit-review__answer[data-decision="approved"] { border-left-color: #8fbf9a; }
+.submit-review__answer[data-decision="rejected"] { border-left-color: #d79a8c; }
+.submit-review__answer p { margin: 0; }
+.submit-review__answer-title { color: #f2e8d5; font-size: 13px; font-weight: 600; line-height: 1.45; }
+.submit-review__answer-date { color: #c5bdad; font-size: 12px; line-height: 1.45; }
+.submit-review__answer .submit-review__answer-note {
+  margin-top: 6px;
+  color: #f2e8d5;
+  font-size: 13px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+}
+
+/* Something that could not be done, said plainly, with the way to try again. */
+.submit-review__notice { display: grid; gap: 8px; justify-items: start; }
+.submit-review__notice p { margin: 0; color: #f2e8d5; font-size: 13px; line-height: 1.5; }
+.submit-review__retry {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 16px;
+  border: 1px solid rgba(220, 164, 117, .55);
+  border-radius: 6px;
+  background: transparent;
+  color: #f2e8d5;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.submit-review__retry:hover:not(:disabled) { background: rgba(220, 164, 117, .12); }
+.submit-review__retry:active:not(:disabled) { transform: translateY(1px); }
+.submit-review__retry:disabled { opacity: .6; cursor: default; }
+.submit-review__retry:focus-visible { outline: var(--vv-focus-ring); outline-offset: var(--vv-focus-ring-offset); }
+.submit-review__checking { color: #f2e8d5; font-size: 13px; }
+
 @media (max-width: 640px) {
   .submit-review { width: min(360px, calc(100vw - 32px)); }
   .submit-review__body { padding: 12px; }

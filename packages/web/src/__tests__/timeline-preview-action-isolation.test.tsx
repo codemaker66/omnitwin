@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => ({
   getConfig: vi.fn<() => Promise<{ readonly metadata: unknown }>>(),
   patchConfigMetadata: vi.fn<() => Promise<unknown>>(),
   getAvailableTransitions: vi.fn(),
+  getReviewHistory: vi.fn(),
   submitForReview: vi.fn(),
   withdrawReview: vi.fn(),
   reportFailure: vi.fn(),
@@ -40,6 +41,7 @@ vi.mock("../api/configurations.js", () => ({
 
 vi.mock("../api/configuration-reviews.js", () => ({
   getAvailableTransitions: mocks.getAvailableTransitions,
+  getReviewHistory: mocks.getReviewHistory,
   submitForReview: mocks.submitForReview,
   withdrawReview: mocks.withdrawReview,
 }));
@@ -102,6 +104,13 @@ function deferred<T>(): { readonly promise: Promise<T>; readonly resolve: (value
   };
 }
 
+/** Opens the review panel where it has not opened by itself: it arrives open on a layout its reader can send. */
+async function openReview(name: RegExp | string = /^Review saved plan:/u): Promise<HTMLElement> {
+  const summary = await screen.findByRole("button", { name });
+  if (summary.getAttribute("aria-expanded") !== "true") fireEvent.click(summary);
+  return summary;
+}
+
 function enterCrossPhasePreview(): void {
   useLayoutTimelinePreviewStore.getState().settle({
     id: "event-b:phase-party",
@@ -141,6 +150,7 @@ beforeEach(() => {
     currentStatus: "draft",
     availableTransitions: ["submitted"],
   });
+  mocks.getReviewHistory.mockResolvedValue([]);
   mocks.submitForReview.mockResolvedValue({ reviewStatus: "submitted" });
   mocks.withdrawReview.mockResolvedValue("withdrawn");
 });
@@ -160,46 +170,49 @@ describe("timeline preview action isolation", () => {
     mocks.getAvailableTransitions.mockResolvedValue({ currentStatus: "draft", availableTransitions: ["submitted"], internalDemoReviewEligible: true });
     render(<SubmitForReviewPanel />);
     const summary = await screen.findByRole("button", { name: /^Review saved plan:/u });
+    // A draft its reader can send arrives open; folded, its controls are out of reach.
+    expect(summary.getAttribute("aria-expanded")).toBe("true");
+    fireEvent.click(summary);
     expect(summary.getAttribute("aria-expanded")).toBe("false");
-    expect(screen.queryByRole("checkbox", { name: /Notify team/u })).toBeNull();
+    expect(screen.queryByRole("checkbox", { name: /Email the venue's reviewers/u })).toBeNull();
     expect(screen.queryByRole("button", { name: "Submit for Approval" })).toBeNull();
     fireEvent.click(summary);
-    const choice = screen.getByRole("checkbox", { name: /Notify team/u });
+    const choice = screen.getByRole("checkbox", { name: /Email the venue's reviewers/u });
     fireEvent.click(choice);
     fireEvent.keyDown(choice, { key: "Escape" });
     expect(summary).toBe(document.activeElement);
     expect(summary.getAttribute("aria-expanded")).toBe("false");
-    expect(screen.queryByRole("checkbox", { name: /Notify team/u })).toBeNull();
+    expect(screen.queryByRole("checkbox", { name: /Email the venue's reviewers/u })).toBeNull();
     fireEvent.click(summary);
-    expect(screen.getByRole("checkbox", { name: /Notify team/u })).toHaveProperty("checked", false);
+    expect(screen.getByRole("checkbox", { name: /Email the venue's reviewers/u })).toHaveProperty("checked", false);
     act(() => { enterCrossPhasePreview(); });
-    expect(screen.getByRole("checkbox", { name: /Notify team/u })).toHaveProperty("disabled", true);
+    expect(screen.getByRole("checkbox", { name: /Email the venue's reviewers/u })).toHaveProperty("disabled", true);
     expect(screen.getByRole("button", { name: "Exit preview to submit" })).toHaveProperty("disabled", true);
     act(() => { useLayoutTimelinePreviewStore.getState().clear(); });
-    expect(screen.getByRole("checkbox", { name: /Notify team/u })).toHaveProperty("checked", false);
+    expect(screen.getByRole("checkbox", { name: /Email the venue's reviewers/u })).toHaveProperty("checked", false);
   });
 
   it("submits an eligible internal demo using the explicit unchecked choice", async () => {
     mocks.getAvailableTransitions.mockResolvedValue({ currentStatus: "draft", availableTransitions: ["submitted"], internalDemoReviewEligible: true });
     mocks.submitForReview.mockResolvedValue({ reviewStatus: "submitted", notificationPolicy: "suppressed_demo" });
     render(<SubmitForReviewPanel />);
-    fireEvent.click(await screen.findByRole("button", { name: /^Review saved plan:/u }));
-    const choice = await screen.findByRole("checkbox", { name: /Notify team/u });
+    await openReview();
+    const choice = await screen.findByRole("checkbox", { name: /Email the venue's reviewers/u });
     expect(choice).toHaveProperty("checked", true);
     fireEvent.click(choice);
     fireEvent.click(screen.getByRole("button", { name: "Submit for Approval" }));
     await waitFor(() => { expect(mocks.submitForReview).toHaveBeenCalledWith(CONFIG_ID, undefined, false); });
-    expect(screen.getByRole("status").textContent).toContain("notifications were suppressed");
+    expect(screen.getByRole("status").textContent).toBe("Sent for a practice review. Nobody was emailed.");
   });
 
   it("does not claim suppression when the server did not confirm it", async () => {
     mocks.getAvailableTransitions.mockResolvedValue({ currentStatus: "draft", availableTransitions: ["submitted"], internalDemoReviewEligible: true });
     render(<SubmitForReviewPanel />);
-    fireEvent.click(await screen.findByRole("button", { name: /^Review saved plan:/u }));
-    fireEvent.click(await screen.findByRole("checkbox", { name: /Notify team/u }));
+    await openReview();
+    fireEvent.click(await screen.findByRole("checkbox", { name: /Email the venue's reviewers/u }));
     fireEvent.click(screen.getByRole("button", { name: "Submit for Approval" }));
     await waitFor(() => { expect(mocks.submitForReview).toHaveBeenCalled(); });
-    expect(screen.queryByText(/notifications were suppressed/u)).toBeNull();
+    expect(screen.queryByText(/Nobody was emailed/u)).toBeNull();
   });
 
   it("clears the suppressed-submit confirmation when withdrawing before a later ordinary draft submission", async () => {
@@ -208,31 +221,31 @@ describe("timeline preview action isolation", () => {
     const withdrawal = deferred<string>();
     mocks.withdrawReview.mockReturnValueOnce(withdrawal.promise);
     const panel = render(<SubmitForReviewPanel />);
-    fireEvent.click(await screen.findByRole("button", { name: /^Review saved plan:/u }));
-    fireEvent.click(screen.getByRole("checkbox", { name: /Notify team/u }));
+    await openReview();
+    fireEvent.click(screen.getByRole("checkbox", { name: /Email the venue's reviewers/u }));
     fireEvent.click(screen.getByRole("button", { name: "Submit for Approval" }));
-    await screen.findByText(/notifications were suppressed/u);
+    await screen.findByText(/Nobody was emailed/u);
     fireEvent.click(screen.getByRole("button", { name: "Withdraw" }));
-    expect(screen.queryByText(/notifications were suppressed/u)).toBeNull();
+    expect(screen.queryByText(/Nobody was emailed/u)).toBeNull();
     await act(async () => { withdrawal.resolve("withdrawn"); await withdrawal.promise; });
     expect(screen.getByRole("button", { name: "Review saved plan: Withdrawn" })).toBeTruthy();
-    expect(screen.queryByText(/notifications were suppressed/u)).toBeNull();
+    expect(screen.queryByText(/Nobody was emailed/u)).toBeNull();
     panel.unmount();
     // A later mount reads the layout's state from the server again (a draft
     // here); a withdrawn one is sent again from where it is (the next test).
     mocks.submitForReview.mockResolvedValueOnce({ reviewStatus: "submitted", notificationPolicy: "team_requested" });
     render(<SubmitForReviewPanel />);
-    fireEvent.click(await screen.findByRole("button", { name: /^Review saved plan:/u }));
+    await openReview();
     fireEvent.click(screen.getByRole("button", { name: "Submit for Approval" }));
     await screen.findByRole("button", { name: "Withdraw" });
     expect(mocks.submitForReview).toHaveBeenLastCalledWith(CONFIG_ID, undefined, true);
-    expect(screen.queryByText(/notifications were suppressed/u)).toBeNull();
+    expect(screen.queryByText(/Nobody was emailed/u)).toBeNull();
   });
 
   it("offers a withdrawn layout to the venue again, and sends it", async () => {
     mocks.getAvailableTransitions.mockResolvedValue({ currentStatus: "submitted", availableTransitions: ["withdrawn"] });
     render(<SubmitForReviewPanel />);
-    fireEvent.click(await screen.findByRole("button", { name: /^Review saved plan:/u }));
+    await openReview();
     fireEvent.click(screen.getByRole("button", { name: "Withdraw" }));
     expect(await screen.findByRole("button", { name: "Review saved plan: Withdrawn" })).toBeTruthy();
     // Withdrawn, the layout is the planner's to edit and to send again.
@@ -247,7 +260,7 @@ describe("timeline preview action isolation", () => {
   it.each(["changes_requested", "rejected", "withdrawn"] as const)("offers Submit for Approval on a layout opened %s", async (currentStatus) => {
     mocks.getAvailableTransitions.mockResolvedValue({ currentStatus, availableTransitions: ["submitted"] });
     render(<SubmitForReviewPanel />);
-    fireEvent.click(await screen.findByRole("button", { name: /^Review saved plan:/u }));
+    await openReview();
     expect(screen.getByRole("button", { name: "Submit for Approval" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Withdraw" })).toBeNull();
   });
@@ -257,7 +270,7 @@ describe("timeline preview action isolation", () => {
     mocks.withdrawReview.mockReturnValueOnce(withdrawal.promise);
     mocks.getAvailableTransitions.mockResolvedValueOnce({ currentStatus: "submitted", availableTransitions: ["withdrawn"] });
     render(<SubmitForReviewPanel />);
-    fireEvent.click(await screen.findByRole("button", { name: /^Review saved plan:/u }));
+    await openReview();
     fireEvent.click(screen.getByRole("button", { name: "Withdraw" }));
     act(() => {
       useEditorStore.getState().reset();
@@ -268,7 +281,7 @@ describe("timeline preview action isolation", () => {
       useEditorStore.getState().reset();
       useEditorStore.setState({ configId: CONFIG_ID, objects: [object], isPublicPreview: false });
     });
-    fireEvent.click(await screen.findByRole("button", { name: "Review saved plan: Draft" }));
+    await openReview("Review saved plan: Draft");
     await act(async () => { withdrawal.resolve("withdrawn"); await withdrawal.promise; });
     expect(screen.getByRole("button", { name: "Submit for Approval" })).toHaveProperty("disabled", false);
     expect(screen.queryByRole("alert")).toBeNull();
@@ -277,7 +290,7 @@ describe("timeline preview action isolation", () => {
 
   it("does not submit a layout whose gangway review could not be saved with it", async () => {
     mocks.getConfig.mockRejectedValueOnce(new Error("network down"));
-    await expect(submitConfigurationForReview(CONFIG_ID, false)).rejects.toThrow(/gangway review failed/u);
+    await expect(submitConfigurationForReview(CONFIG_ID, false)).rejects.toThrow("Saving the aisle check failed. Try again before sending.");
     expect(mocks.submitForReview).not.toHaveBeenCalled();
   });
 
@@ -296,7 +309,7 @@ describe("timeline preview action isolation", () => {
     const pending = deferred<{ reviewStatus: string; notificationPolicy: string }>();
     mocks.submitForReview.mockReturnValueOnce(pending.promise);
     render(<SubmitForReviewPanel />);
-    fireEvent.click(await screen.findByRole("button", { name: /^Review saved plan:/u }));
+    await openReview();
     fireEvent.click(await screen.findByRole("button", { name: "Submit for Approval" }));
     await waitFor(() => { expect(mocks.submitForReview).toHaveBeenCalled(); });
     await act(async () => {
@@ -306,7 +319,7 @@ describe("timeline preview action isolation", () => {
       await pending.promise;
     });
     expect(screen.getByRole("button", { name: "Submit for Approval" })).toHaveProperty("disabled", false);
-    expect(screen.queryByText(/notifications were suppressed/u)).toBeNull();
+    expect(screen.queryByText(/Nobody was emailed/u)).toBeNull();
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
@@ -477,7 +490,7 @@ describe("timeline preview action isolation", () => {
 
   it("disables both submit and withdraw affordances during preview", async () => {
     const submitted = render(<SubmitForReviewPanel />);
-    fireEvent.click(await screen.findByRole("button", { name: /^Review saved plan:/u }));
+    await openReview();
     await screen.findByRole("button", { name: "Submit for Approval" });
     act(() => { enterCrossPhasePreview(); });
     expect(screen.getByRole("button", { name: "Exit preview to submit" }).hasAttribute("disabled"))
@@ -491,7 +504,7 @@ describe("timeline preview action isolation", () => {
       availableTransitions: ["withdrawn"],
     });
     render(<SubmitForReviewPanel />);
-    fireEvent.click(await screen.findByRole("button", { name: /^Review saved plan:/u }));
+    await openReview();
     await screen.findByRole("button", { name: "Withdraw" });
     act(() => { enterCrossPhasePreview(); });
     await waitFor(() => {
@@ -507,7 +520,7 @@ describe("timeline preview action isolation", () => {
       availableTransitions: [],
     });
     render(<SubmitForReviewPanel />);
-    fireEvent.click(await screen.findByRole("button", { name: /^Review saved plan:/u }));
+    await openReview();
     await screen.findByText("Approved");
     act(() => { enterCrossPhasePreview(); });
     expect(screen.queryByText("Approved")).toBeNull();
