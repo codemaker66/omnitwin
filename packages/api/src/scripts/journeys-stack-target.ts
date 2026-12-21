@@ -13,15 +13,29 @@
 //     unless that is where the mail provider's address points.
 // ---------------------------------------------------------------------------
 
+import { Client } from "pg";
+
 /** The stack's only input for its database. */
 export const JOURNEYS_DATABASE_VARIABLE = "VENVIEWER_JOURNEYS_DATABASE_URL";
+
+/** The pinned addresses of the stack, all on this machine. The web app's journeys know the same three. */
+export const JOURNEYS_HOST = "127.0.0.1";
 
 /** The one database the stack accepts, on the disposable cluster's loopback port. */
 export const JOURNEYS_DATABASE = "venviewer_journeys_test";
 export const JOURNEYS_DATABASE_PORT = "55477";
 
-/** The pinned addresses of the stack, all on this machine. The web app's journeys know the same three. */
-export const JOURNEYS_HOST = "127.0.0.1";
+/**
+ * The fixture's own user and password: written in the address, so the
+ * driver never looks for a password elsewhere (a password file in the home
+ * folder, an environment variable). They open only the disposable cluster.
+ */
+const JOURNEYS_DATABASE_USER = "postgres";
+const JOURNEYS_DATABASE_PASSWORD = "postgres";
+
+/** The stack's one database target, character for character. */
+export const JOURNEYS_DATABASE_TARGET =
+  `postgresql://${JOURNEYS_DATABASE_USER}:${JOURNEYS_DATABASE_PASSWORD}@${JOURNEYS_HOST}:${JOURNEYS_DATABASE_PORT}/${JOURNEYS_DATABASE}`;
 export const JOURNEYS_API_PORT = 3183;
 export const JOURNEYS_CONTROL_PORT = 3184;
 export const JOURNEYS_WEB_ORIGIN = "http://127.0.0.1:5183";
@@ -31,26 +45,27 @@ export const JOURNEYS_CONTROL_ORIGIN = `http://${JOURNEYS_HOST}:${String(JOURNEY
 /** What the stand-in mail provider is given as its key: a fixed word, not a credential. */
 export const MAIL_STAND_IN_KEY = "journeys-stand-in";
 
-const REFUSAL = `The journeys' stack requires its disposable ${JOURNEYS_HOST}:${JOURNEYS_DATABASE_PORT}/${JOURNEYS_DATABASE} target without URL parameters`;
+const REFUSAL = `The journeys' stack requires its disposable ${JOURNEYS_HOST}:${JOURNEYS_DATABASE_PORT}/${JOURNEYS_DATABASE} target, written exactly as its README gives it, with the fixture's user and password and without URL parameters`;
 
 /**
- * The stack's database target, or an error. It must be exactly a
- * `postgresql://` URL for 127.0.0.1:55477/venviewer_journeys_test with no
- * query string and no fragment: a PostgreSQL client takes its host and port
- * from the query string over the address's own, so an address that only looks
- * local is refused too. Unset is refused, not skipped. The error never repeats
- * the URL, which may carry a password.
+ * The stack's database target, or an error. It must be exactly
+ * JOURNEYS_DATABASE_TARGET, character for character: the PostgreSQL driver
+ * reads an address by rules of its own (a space before it sends the address
+ * to another host; a host or port in the query string wins over the address's
+ * own; an address with no password makes it look for one in a password file),
+ * so nothing but the one address is accepted. It is then read by the driver
+ * itself, before any connection, and must name this machine, the cluster's
+ * port, the journeys' database and the fixture's credentials. Unset is
+ * refused, not skipped. The error never repeats the address, which may carry
+ * a password.
  */
 export function journeysDatabaseUrl(raw: string | undefined): string {
   if (raw === undefined) throw new Error(`${JOURNEYS_DATABASE_VARIABLE} is required. ${REFUSAL}`);
-  let url: URL;
-  try {
-    url = new URL(raw);
-  } catch {
-    throw new Error(`${JOURNEYS_DATABASE_VARIABLE} is not a URL. ${REFUSAL}`);
-  }
-  if (url.protocol !== "postgresql:" || url.hostname !== JOURNEYS_HOST || url.port !== JOURNEYS_DATABASE_PORT
-    || url.pathname !== `/${JOURNEYS_DATABASE}` || url.search !== "" || url.hash !== "") {
+  if (raw !== JOURNEYS_DATABASE_TARGET) throw new Error(REFUSAL);
+  // Constructing a client opens nothing; it only reads the address as a connection would.
+  const driver = new Client({ connectionString: raw });
+  if (driver.host !== JOURNEYS_HOST || driver.port !== Number(JOURNEYS_DATABASE_PORT) || driver.database !== JOURNEYS_DATABASE
+    || driver.user !== JOURNEYS_DATABASE_USER || driver.password !== JOURNEYS_DATABASE_PASSWORD) {
     throw new Error(REFUSAL);
   }
   return raw;

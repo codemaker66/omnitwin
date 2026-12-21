@@ -2,7 +2,7 @@ import { Client } from "pg";
 import { describe, expect, it } from "vitest";
 import {
   journeysDatabaseUrl, requireMailStandIn, requireStackDatabase, stackEnvironment,
-  JOURNEYS_CONTROL_ORIGIN, JOURNEYS_DATABASE_VARIABLE, JOURNEYS_WEB_ORIGIN, MAIL_STAND_IN_KEY,
+  JOURNEYS_CONTROL_ORIGIN, JOURNEYS_DATABASE_TARGET, JOURNEYS_DATABASE_VARIABLE, JOURNEYS_WEB_ORIGIN, MAIL_STAND_IN_KEY,
 } from "../scripts/journeys-stack-target.js";
 
 // ---------------------------------------------------------------------------
@@ -16,15 +16,45 @@ const TARGET = "postgresql://postgres:postgres@127.0.0.1:55477/venviewer_journey
 const NO_ENV_FILE = "/nowhere/no-env-file";
 
 describe("the journeys' stack: its database target", () => {
-  it("accepts its one disposable target on this machine", () => {
+  it("accepts its one disposable target on this machine, and only as its README writes it", () => {
     expect(journeysDatabaseUrl(TARGET)).toBe(TARGET);
-    expect(journeysDatabaseUrl("postgresql://postgres@127.0.0.1:55477/venviewer_journeys_test"))
-      .toBe("postgresql://postgres@127.0.0.1:55477/venviewer_journeys_test");
+    expect(JOURNEYS_DATABASE_TARGET).toBe(TARGET);
   });
 
   it("refuses to run without a target, and never falls back to another variable", () => {
     expect(() => journeysDatabaseUrl(undefined)).toThrow(`${JOURNEYS_DATABASE_VARIABLE} is required`);
-    expect(() => journeysDatabaseUrl("")).toThrow(`${JOURNEYS_DATABASE_VARIABLE} is not a URL`);
+    expect(() => journeysDatabaseUrl("")).toThrow("requires its disposable 127.0.0.1:55477/venviewer_journeys_test target");
+  });
+
+  const unlikeItself: readonly (readonly [string, string])[] = [
+    ["a space before it, which the driver reads as an address on another host", ` ${TARGET}`],
+    ["a space after it, which the driver reads as another database's name", `${TARGET} `],
+    ["a tab inside it", TARGET.replace("venviewer_", "venviewer_\t")],
+    ["a line break after it", `${TARGET}\n`],
+    ["no password, so the driver would look for one in a password file", "postgresql://postgres@127.0.0.1:55477/venviewer_journeys_test"],
+    ["an empty password, which the driver treats as none", "postgresql://postgres:@127.0.0.1:55477/venviewer_journeys_test"],
+    ["another password", "postgresql://postgres:another@127.0.0.1:55477/venviewer_journeys_test"],
+    ["another user", "postgresql://owner:postgres@127.0.0.1:55477/venviewer_journeys_test"],
+    ["the name written with an escape", "postgresql://postgres:postgres@127.0.0.1:55477/venviewer%5Fjourneys_test"],
+    ["a trailing slash", `${TARGET}/`],
+    ["the scheme in capitals", TARGET.replace("postgresql:", "POSTGRESQL:")],
+  ];
+  for (const [what, url] of unlikeItself) {
+    it(`refuses its own address with ${what}`, () => {
+      expect(() => journeysDatabaseUrl(url)).toThrow("requires its disposable 127.0.0.1:55477/venviewer_journeys_test target");
+    });
+  }
+
+  it("the reason for refusing a space: the driver sends the address to another host, though it looks the same", () => {
+    expect(new URL(` ${TARGET}`).hostname).toBe("127.0.0.1");
+    expect(new Client({ connectionString: ` ${TARGET}` }).host).toBe("base");
+    expect(new Client({ connectionString: `${TARGET} ` }).database).toBe("venviewer_journeys_test ");
+  });
+
+  it("the one target is read by the driver itself as this machine, the cluster's port, the journeys' database and the fixture's user and password", () => {
+    const driver = new Client({ connectionString: journeysDatabaseUrl(TARGET) });
+    expect({ host: driver.host, port: driver.port, database: driver.database, user: driver.user, password: driver.password })
+      .toEqual({ host: "127.0.0.1", port: 55477, database: "venviewer_journeys_test", user: "postgres", password: "postgres" });
   });
 
   const refused: readonly (readonly [string, string])[] = [
