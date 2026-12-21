@@ -1,376 +1,191 @@
 {
-  "grabbed-on-the-floor": {
-    "what": "the drag measures the pointer on the floor again, not at the height the piece was grabbed",
+  "move-may-not-say-what-it-saw-of-the-step": {
+    "what": "a change naming a stage is not allowed to say what was seen of the step and its date",
     "edits": [
       {
-        "file": "packages/web/src/components/SelectionSystem.tsx",
-        "from": "      const grabHit = screenToFloor(clientX + hold.shiftX, clientY + hold.shiftY, cachedRect, camera, raycaster, hold.height);",
-        "to": "      const grabHit = screenToFloor(clientX, clientY, cachedRect, camera, raycaster);"
+        "file": "packages/types/src/commercial-spine.ts",
+        "from": "const replaced: readonly string[] = changes.stage === undefined ? [] : [\"nextAction\", \"nextActionDueAt\"];",
+        "to": "const replaced: readonly string[] = [];"
       }
     ]
   },
-  "hand-passes-the-wall": {
-    "what": "the drag moves the pieces wherever the hand goes, through the room's walls",
+  "move-seen-judgement-skipped": {
+    "what": "a move that says what it saw is never refused, whatever a colleague saved",
     "edits": [
       {
-        "file": "packages/web/src/components/SelectionSystem.tsx",
-        "from": "      const move = placement.moveItemsInRoom(allMovingIds, frame.dx, frame.dz);\n      if (move === null) placement.moveItemsByDelta(allMovingIds, frame.dx, frame.dz);",
-        "to": "      placement.moveItemsByDelta(allMovingIds, frame.dx, frame.dz);\n      const move = { dx: frame.dx, dz: frame.dz, held: false };\n      if (move.dx !== move.dx) placement.moveItemsByDelta(allMovingIds, 0, 0);"
+        "file": "packages/api/src/routes/opportunities.ts",
+        "from": "if (fields.length > 0) return { kind: \"changed_since_seen\"",
+        "to": "if (fields.length < 0) return { kind: \"changed_since_seen\""
       }
     ]
   },
-  "grid-snaps-through-the-wall": {
-    "what": "letting go, the grid takes the pieces whether or not that keeps them in the room",
+  "move-row-not-locked-for-judgement": {
+    "what": "what a move saw is judged on a read that does not wait for a colleague's write",
     "edits": [
       {
-        "file": "packages/web/src/components/SelectionSystem.tsx",
-        "from": "          const fits = (dx: number, dz: number): boolean => keepInRoom(edge, moving, dx, dz)?.held === false;",
-        "to": "          const fits = (_dx: number, _dz: number): boolean => true;"
+        "file": "packages/api/src/routes/opportunities.ts",
+        "from": "          .limit(1)\n          .for(\"no key update\");\n        if (locked === undefined) return { kind: \"not_found\" };",
+        "to": "          .limit(1);\n        if (locked === undefined) return { kind: \"not_found\" };"
       }
     ]
   },
-  "let-go-outside-stays-outside": {
-    "what": "a piece taken up outside the room and let go, or cut off, still outside stays there",
+  "move-step-judged-before-the-stage": {
+    "what": "the second of two moves made at once is told a colleague changed the step, not that the deal left its stage",
     "edits": [
       {
-        "file": "packages/web/src/components/SelectionSystem.tsx",
-        "from": "      if (saveKeepsAll(currentRoomEdge(), moving)) return false;",
-        "to": "      if (moving.length > 0 || saveKeepsAll(currentRoomEdge(), moving)) return false;"
+        "file": "packages/api/src/routes/opportunities.ts",
+        "from": "        if (toStage !== undefined && locked.stage !== fromStage) return { kind: \"stage_changed\" };\n",
+        "to": ""
       }
     ]
   },
-  "nudge-passes-the-wall": {
-    "what": "the arrow keys move the selection through the room's walls",
+  "move-step-not-judged": {
+    "what": "the step a move replaces is not judged, only its date",
     "edits": [
       {
-        "file": "packages/web/src/lib/planner-keymap.ts",
-        "from": "    nudged.move = usePlacementStore.getState().moveItemsInRoom(moving, toRenderSpace(direction.x * metres), toRenderSpace(direction.z * metres));",
-        "to": "    usePlacementStore.getState().moveItemsByDelta(moving, toRenderSpace(direction.x * metres), toRenderSpace(direction.z * metres));"
+        "file": "packages/api/src/routes/opportunities.ts",
+        "from": "      setting.nextAction = updateData.nextAction;",
+        "to": "      setting.nextAction = undefined;"
       }
     ]
   },
-  "turn-swings-a-chair-out": {
-    "what": "a turn of a table with its chairs is made even when it swings a chair out of the room",
+  "move-date-not-judged": {
+    "what": "the date a move clears is not judged, only the step",
     "edits": [
       {
-        "file": "packages/web/src/lib/planner-keymap.ts",
-        "from": "  if (leavesRoom) {",
-        "to": "  if (leavesRoom && Number.isNaN(delta)) {"
+        "file": "packages/api/src/routes/opportunities.ts",
+        "from": "      setting.nextActionDueAt = updateData.nextActionDueAt instanceof Date ? updateData.nextActionDueAt.toISOString() : updateData.nextActionDueAt;",
+        "to": "      setting.nextActionDueAt = undefined;"
       }
     ]
   },
-  "typed-position-passes-the-wall": {
-    "what": "a position typed in the inspector is taken as typed, past the room's walls",
+  "move-refused-over-the-step-it-brings": {
+    "what": "a colleague who set the very step the stage brings is refused as if they had set another",
     "edits": [
       {
-        "file": "packages/web/src/components/editor/cockpit/SelectedFurnitureInspector.tsx",
-        "from": "moved.move = usePlacementStore.getState().moveItemsInRoom(ids, ",
-        "to": "usePlacementStore.getState().moveItemsByDelta(ids, "
+        "file": "packages/api/src/routes/opportunities.ts",
+        "from": "      setting.nextAction = updateData.nextAction;",
+        "to": "      setting.nextAction = \"\";"
       }
     ]
   },
-  "page-judges-a-millimetre-off": {
-    "what": "the page judges a save's pieces a tenth of a millimetre per metre off the API's outline",
+  "press-on-the-same-stage-judged": {
+    "what": "a press on the stage the deal already has is judged for a step and date it does not write",
     "edits": [
       {
-        "file": "packages/web/src/lib/room-edge.ts",
-        "from": "  const placements = objects.map((object) => ({ positionX: toRealWorld(object.positionX), positionZ: toRealWorld(object.positionZ) }));",
-        "to": "  const placements = objects.map((object) => ({ positionX: toRealWorld(object.positionX) * 1.0001, positionZ: toRealWorld(object.positionZ) * 1.0001 }));"
+        "file": "packages/api/src/routes/opportunities.ts",
+        "from": "seen, setting)\n          .filter((field) => setting[field] !== undefined);",
+        "to": "seen, setting);"
       }
     ]
   },
-  "banner-names-no-piece": {
-    "what": "a save refused for a piece outside the room says why, and not which piece",
+  "move-says-nothing-of-what-it-saw": {
+    "what": "the desk sends a move without what the person saw of the step and its date",
     "edits": [
       {
-        "file": "packages/web/src/lib/outside-room-refusal.ts",
-        "from": "  if (pieces.length === 0) return null;",
-        "to": "  if (pieces.length >= 0) return null;"
+        "file": "packages/web/src/components/dashboard/PipelineDesk.tsx",
+        "from": "const input = { stage: to, note: reason, ...(lostTo === undefined ? {} : { lostTo }), seen };",
+        "to": "const input = { stage: to, note: reason, ...(lostTo === undefined ? {} : { lostTo }) };"
       }
     ]
   },
-  "full-stop-twice": {
-    "what": "the banner ends the API's own sentence with a second full stop",
+  "draft-move-says-nothing-of-what-it-saw": {
+    "what": "the move that goes with drafting a proposal is sent without what the person saw",
     "edits": [
       {
-        "file": "packages/web/src/lib/outside-room-refusal.ts",
-        "from": "  return /[.!?]$/.test(trimmed) ? trimmed : `${trimmed}.`;",
-        "to": "  return `${trimmed}.`;"
+        "file": "packages/web/src/components/dashboard/PipelineDesk.tsx",
+        "from": "note: \"Proposal draft created\", seen }, updateOpportunity)",
+        "to": "note: \"Proposal draft created\" }, updateOpportunity)"
       }
     ]
   },
-  "grab-plane-unbounded": {
-    "what": "a piece is held at the height it was grabbed however near the camera's own height, or above it",
+  "refused-move-takes-the-form-away": {
+    "what": "a move refused for a colleague's change is treated as made, so the closing form and what was typed in it go",
     "edits": [
       {
-        "file": "packages/web/src/lib/furniture-drag.ts",
-        "from": "  return Math.min(Math.max(0, grabY), Math.max(0, HOLD_SHARE_OF_CAMERA_HEIGHT * cameraY));",
-        "to": "  return Math.max(0, grabY);"
+        "file": "packages/web/src/components/dashboard/PipelineDesk.tsx",
+        "from": "        afterChange(id);\n        return false;\n      }\n      // The deal moved on since this screen read it",
+        "to": "        afterChange(id);\n        return true;\n      }\n      // The deal moved on since this screen read it"
       }
     ]
   },
-  "plan-drag-passes-the-wall": {
-    "what": "a drag in the 2D plan moves a table wherever the pointer goes, through the room's walls",
+  "refused-move-does-not-show-the-deal": {
+    "what": "a move refused for a colleague's change does not put the deal as it stands on the panel",
     "edits": [
       {
-        "file": "packages/web/src/pages/BlueprintPage.tsx",
-        "from": "    const edge = spaceRoomEdge(space, tradesHallVenue);",
-        "to": "    const edge = Number.isNaN(0) ? spaceRoomEdge(space, tradesHallVenue) : null;"
+        "file": "packages/web/src/components/dashboard/PipelineDesk.tsx",
+        "from": "      applyDeal(changed.opportunity);\n      setFailure({ where: \"step\", message: words.here(changed.opportunity.updatedAt) });",
+        "to": "      setFailure({ where: \"step\", message: words.here(changed.opportunity.updatedAt) });"
       }
     ]
   },
-  "door-move-passes-the-wall": {
-    "what": "\"Move it clear\" takes a piece as far as the door's slide asks, out of the room",
+  "refused-move-said-on-the-deal-now-open": {
+    "what": "a refused move that answers after the person has gone to another deal is said on the deal now open, not in a notice",
     "edits": [
       {
-        "file": "packages/web/src/lib/door-clear-actions.ts",
-        "from": "      const move = keepInRoom(currentRoomEdge(), pieces, toRenderSpace(slide.dx), toRenderSpace(slide.dz));",
-        "to": "      const move = { dx: toRenderSpace(slide.dx), dz: toRenderSpace(slide.dz), held: false };"
+        "file": "packages/web/src/components/dashboard/PipelineDesk.tsx",
+        "from": "      if (openingRef.current !== opening) {\n        addToast(words.away, \"error\", { stay: true, person });",
+        "to": "      if (openingRef.current === -1) {\n        addToast(words.away, \"error\", { stay: true, person });"
       }
     ]
   },
-  "held-point-behind-the-eye": {
-    "what": "a piece is held by the point below the one grabbed even where that point stands beside or behind the eye",
+  "refused-move-notice-not-stamped": {
+    "what": "the notice for a refused move is not kept for the person whose move it was",
     "edits": [
       {
-        "file": "packages/web/src/components/SelectionSystem.tsx",
-        "from": "      if (!(heldDepth >= HELD_POINT_MIN_DEPTH_SHARE * grabDepth) || !(grabDepth > 0)) return exact;",
-        "to": "      if (Number.isNaN(heldDepth) && HELD_POINT_MIN_DEPTH_SHARE > 1 && grabDepth < 0) return exact;"
+        "file": "packages/web/src/components/dashboard/PipelineDesk.tsx",
+        "from": "addToast(words.away, \"error\", { stay: true, person });",
+        "to": "addToast(words.away, \"error\", { stay: true });"
       }
     ]
   },
-  "press-off-the-floor-drops-the-hold": {
-    "what": "a mouse or pen press whose ray never comes down to the floor leaves the piece held on the floor, with no grab and no origin",
+  "refused-draft-not-said": {
+    "what": "a drafting refused for a colleague's change is said as any other failure to move",
     "edits": [
       {
-        "file": "packages/web/src/components/SelectionSystem.tsx",
-        "from": "        if (grabPos !== null && item !== undefined) {",
-        "to": "        if (floorPos !== null && grabPos !== null && item !== undefined) {"
+        "file": "packages/web/src/components/dashboard/PipelineDesk.tsx",
+        "from": "          if (await refused(caught)) {\n            stayed = true;\n            return;\n          }\n",
+        "to": ""
       }
     ]
   },
-  "cut-off-drag-leaves-it-outside": {
-    "what": "a carry cut off (Esc, the window losing focus, the pointer cancelled) leaves a piece taken up outside at a new place outside",
+  "refused-draft-puts-the-editor-away": {
+    "what": "a drafting refused for a colleague's change puts the next step's editor away with its words",
     "edits": [
       {
-        "file": "packages/web/src/components/SelectionSystem.tsx",
-        "from": "      if (setBackIfOutside()) invalidateRef.current();",
-        "to": "      if (Number.isNaN(0) && setBackIfOutside()) invalidateRef.current();"
+        "file": "packages/web/src/components/dashboard/PipelineDesk.tsx",
+        "from": ".then((done) => done && !stayed)",
+        "to": ".then((done) => done)"
       }
     ]
   },
-  "typed-field-keeps-the-typed-number": {
-    "what": "a typed X or Z the piece did not take stays in the field",
+  "closing-refusal-does-not-say-words-are-kept": {
+    "what": "the refusal of a closing does not say what was typed is still there",
     "edits": [
       {
-        "file": "packages/web/src/components/editor/cockpit/SelectedFurnitureInspector.tsx",
-        "from": "        // afresh (its key); one the piece did not take (stopped at a wall, refused) leaves this, the value it has.\n        event.currentTarget.value = String(value);",
-        "to": "        // afresh (its key); one the piece did not take (stopped at a wall, refused) leaves this, the value it has.\n        if (Number.isNaN(value)) event.currentTarget.value = String(value);"
+        "file": "packages/web/src/components/dashboard/changed-elsewhere.ts",
+        "from": "${keptWords ? \" Your words are still here.\" : \"\"}",
+        "to": ""
       }
     ]
   },
-  "typed-change-unsaid": {
-    "what": "a typed X or Z stopped at the wall changes the number without a word",
+  "older-api-refusal-not-bridged": {
+    "what": "a move an API from before refuses for naming what it saw is not sent again without it",
     "edits": [
       {
-        "file": "packages/web/src/components/editor/cockpit/SelectedFurnitureInspector.tsx",
-        "from": "    if (Math.abs(stands - metres) > 0.0005) postPlacementNotice(stoppedAtWallLine(axis, stands));",
-        "to": "    if (Math.abs(stands - metres) > 1e9) postPlacementNotice(stoppedAtWallLine(axis, stands));"
+        "file": "packages/web/src/api/crm.ts",
+        "from": "if (input.seen === undefined || !refusedWhatAMoveSaw(caught)) throw caught;",
+        "to": "throw caught;"
       }
     ]
   },
-  "door-held-short-counts-as-clear": {
-    "what": "\"Move it clear\" counts a door as kept clear though the walls stopped the piece still in front of it",
+  "any-validation-refusal-bridged": {
+    "what": "a move refused for any validation reason is sent again without what it saw",
     "edits": [
       {
-        "file": "packages/web/src/lib/door-clear-actions.ts",
-        "from": "      const cleared = slide.doors.filter((door) => !stillIn.has(door));",
-        "to": "      const cleared = slide.doors.filter((door) => door === door || !stillIn.has(door));"
-      }
-    ]
-  },
-  "hand-stops-on-the-wall-line": {
-    "what": "the hand stops a piece exactly on the wall's line, where the save's rounded answer can put it through",
-    "edits": [
-      {
-        "file": "packages/web/src/lib/room-edge.ts",
-        "from": "export const HAND_CLEARANCE = 0.001;",
-        "to": "export const HAND_CLEARANCE = 0;"
-      }
-    ]
-  },
-  "banner-says-outside-after-it-is-back": {
-    "what": "once every piece is back inside, the banner still gives the refusal's words that something stands outside",
-    "edits": [
-      {
-        "file": "packages/web/src/pages/EditorPage.tsx",
-        "from": "  const backInside = outsideRoom && space !== null && space.floorPlanOutline.length >= 3 && piecesOutside.length === 0;",
-        "to": "  const backInside = outsideRoom && space === null && piecesOutside.length === 0;"
-      }
-    ]
-  },
-  "drawn-floor-wider-than-stored": {
-    "what": "the Grand Hall is drawn a centimetre past the outline its saves are judged on",
-    "edits": [
-      {
-        "file": "packages/web/src/data/room-geometries.ts",
-        "from": "const GRAND_HALL_HW = 10.5675; // half the x extent = 21.135 m / 2",
-        "to": "const GRAND_HALL_HW = 10.58; // half the x extent = 21.135 m / 2"
-      }
-    ]
-  },
-  "set-back-onto-a-replaced-plan": {
-    "what": "a carry closed because the plan was replaced (a reload, Ctrl+Z, a history preview) sets the carried pieces back onto it",
-    "edits": [
-      {
-        "file": "packages/web/src/components/SelectionSystem.tsx",
-        "from": "      if (token === null || !useEditorStore.getState().isHistoryGestureCurrent(token)) return false;",
-        "to": "      if (token === null) return false;"
-      }
-    ]
-  },
-  "seats-set-past-the-wall": {
-    "what": "the + and - keys and the chair dialog set a chair where a save would refuse it",
-    "edits": [
-      {
-        "file": "packages/web/src/stores/placement-store.ts",
-        "from": "      if (seatsLeaveRoom(edge, placed, adjusted)) {",
-        "to": "      if (Number.isNaN(0) && seatsLeaveRoom(edge, placed, adjusted)) {"
-      }
-    ]
-  },
-  "back-inside-says-every-piece": {
-    "what": "once no piece would be refused, the line says that every piece the save would have refused is back inside the room's walls, though one stored outside, dragged to another place outside and then undone, still stands outside",
-    "edits": [
-      {
-        "file": "packages/web/src/lib/outside-room-refusal.ts",
-        "from": "export const BACK_INSIDE_LINE = \"The next save can go: no piece would be refused now for standing outside the room's walls.",
-        "to": "export const BACK_INSIDE_LINE = \"The next save can go: every piece it would have refused is back inside the room's walls."
-      }
-    ]
-  },
-  "camera-below-the-plane-reverses-the-carry": {
-    "what": "a camera brought down below the plane a piece is held on, during the carry, sends the piece the wrong way as the pointer moves down",
-    "edits": [
-      {
-        "file": "packages/web/src/components/SelectionSystem.tsx",
-        "from": "      if (hold.above && _eye.y <= hold.height) return;",
-        "to": "      if (hold.above && _eye.y <= hold.height && Number.isNaN(0)) return;"
-      }
-    ]
-  },
-  "edge-asks-about-every-piece": {
-    "what": "the edge asks about every piece of a set at each place a move tries, whether or not the move can bring it near a wall",
-    "edits": [
-      {
-        "file": "packages/web/src/lib/room-edge.ts",
-        "from": "  if (piece.depth !== 0 || !piece.saved || saved === undefined) return false;",
-        "to": "  if (piece.depth !== 0 || !piece.saved || saved === undefined || piece.halfW >= 0) return false;"
-      }
-    ]
-  },
-  "edge-clears-pieces-that-reach-the-wall": {
-    "what": "the edge leaves out of a move every piece that stands wholly on the floor where it is, though the move takes it through the wall",
-    "edits": [
-      {
-        "file": "packages/web/src/lib/room-edge.ts",
-        "from": "  if (!footprintOnFloor(edge, midX, midZ, piece.halfW + halfX, piece.halfD + halfZ)) return false;",
-        "to": "  if (!footprintOnFloor(edge, piece.x, piece.z, piece.halfW, piece.halfD)) return false;"
-      },
-      {
-        "file": "packages/web/src/lib/room-edge.ts",
-        "from": "  return saved === null || rectWithinFloor(saved, midX, midZ, halfX, halfZ);",
-        "to": "  return true;"
-      }
-    ]
-  },
-  "plus-leaves-the-carry-open": {
-    "what": "the plus key edits the seats without closing a carry in the hand, so the next pointer move closes it without the set-back",
-    "edits": [
-      {
-        "file": "packages/web/src/lib/planner-keymap.ts",
-        "from": "      run: () => closingTheCarryFirst(deps, () => afterEdit(deps, changeSeatsAtSelectedTables(1))),",
-        "to": "      run: () => afterEdit(deps, changeSeatsAtSelectedTables(1)),"
-      }
-    ]
-  },
-  "minus-leaves-the-carry-open": {
-    "what": "the minus key edits the seats without closing a carry in the hand, so the next pointer move closes it without the set-back",
-    "edits": [
-      {
-        "file": "packages/web/src/lib/planner-keymap.ts",
-        "from": "      run: () => closingTheCarryFirst(deps, () => afterEdit(deps, changeSeatsAtSelectedTables(-1))),",
-        "to": "      run: () => afterEdit(deps, changeSeatsAtSelectedTables(-1)),"
-      }
-    ]
-  },
-  "seats-line-names-no-table": {
-    "what": "the line for seats a wall left as they were names no table and does not say that other tables changed",
-    "edits": [
-      {
-        "file": "packages/web/src/stores/placement-store.ts",
-        "from": "postPlacementNotice(seatsNotChangedLine(heldByWalls, reseated, heldByStock), ",
-        "to": "postPlacementNotice(\"Seats not changed: a chair would stand outside the room's walls.\", "
-      }
-    ]
-  },
-  "edge-asks-by-where-the-hand-is": {
-    "what": "the move is not cut to what the floor's bounds leave the set, so a hand far past a wall puts every piece back in play",
-    "edits": [
-      {
-        "file": "packages/web/src/lib/room-edge.ts",
-        "from": "  const [toX, toZ] = cutToBounds(edge, everyone, dx, dz);",
-        "to": "  const [toX, toZ] = [dx, dz];"
-      }
-    ]
-  },
-  "walls-line-replaces-the-stock-line": {
-    "what": "the closing seats line is said without the tables the store's stock held, so it takes the stock's line's place",
-    "edits": [
-      {
-        "file": "packages/web/src/stores/placement-store.ts",
-        "from": "postPlacementNotice(seatsNotChangedLine(heldByWalls, reseated, heldByStock), ",
-        "to": "postPlacementNotice(seatsNotChangedLine(heldByWalls, reseated), "
-      }
-    ]
-  },
-  "stock-sentence-names-no-table": {
-    "what": "the seats line gives the store's words for a table the stock held, and does not say which table",
-    "edits": [
-      {
-        "file": "packages/web/src/stores/placement-store.ts",
-        "from": "    sentences.push(`Seats not changed at ${describePieces(tables)}. ${words}.`);",
-        "to": "    sentences.push(`${words}.`);"
-      }
-    ]
-  },
-  "paste-leaves-the-carry-open": {
-    "what": "Ctrl V sets its copies down without closing a carry in the hand first",
-    "edits": [
-      {
-        "file": "packages/web/src/lib/planner-keymap.ts",
-        "from": "      run: () => closingTheCarryFirst(deps, () => afterEdit(deps, pasteAt(deps.pointerFloor?.() ?? null))),",
-        "to": "      run: () => afterEdit(deps, pasteAt(deps.pointerFloor?.() ?? null)),"
-      }
-    ]
-  },
-  "closing-the-carry-does-nothing": {
-    "what": "the one place every editing key closes a carry through no longer closes it",
-    "edits": [
-      {
-        "file": "packages/web/src/lib/planner-keymap.ts",
-        "from": "  deps.cancelGesture();\n  const closing = notices.getState().notice;",
-        "to": "  const closing = notices.getState().notice;"
-      }
-    ]
-  },
-  "set-back-line-replaced": {
-    "what": "a key's own line takes the place of the set-back line the closed carry said, as it did before the two were joined",
-    "edits": [
-      {
-        "file": "packages/web/src/lib/planner-keymap.ts",
-        "from": "now !== null && now !== said",
-        "to": "now !== null && now === said"
+        "file": "packages/web/src/api/crm.ts",
+        "from": "\n    && \"code\" in issue && issue.code === \"custom\"\n    && \"path\" in issue && Array.isArray(issue.path) && issue.path.includes(\"seen\"));",
+        "to": ");"
       }
     ]
   }

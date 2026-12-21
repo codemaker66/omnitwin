@@ -1,14 +1,13 @@
 import { useEditorStore } from "../stores/editor-store.js";
 import { useToolStore } from "../stores/tool-store.js";
 import { useCatalogueStore } from "../stores/catalogue-store.js";
-import { currentRoomEdge, usePlacementStore, type SeatChange } from "../stores/placement-store.js";
-import { saveKeeps, type RoomMove } from "./room-edge.js";
+import { usePlacementStore, type SeatChange } from "../stores/placement-store.js";
 import { useSelectionStore } from "../stores/selection-store.js";
 import { useMeasurementStore } from "../stores/measurement-store.js";
 import { useMarkupStore } from "../stores/markup-store.js";
 import { useLayoutTimelinePreviewStore } from "../stores/layout-timeline-preview-store.js";
 import { useCockpitStore } from "../stores/cockpit-store.js";
-import { postPlacementNotice, usePlacementNoticeStore } from "../stores/placement-notice-store.js";
+import { postPlacementNotice } from "../stores/placement-notice-store.js";
 import { useRoomDimensionsStore } from "../stores/room-dimensions-store.js";
 import { toRenderSpace } from "../constants/scale.js";
 import { getCatalogueItem } from "./catalogue.js";
@@ -189,29 +188,11 @@ export function turnedAboutTheirTables(
   return turned;
 }
 
-/** Said when a turn would swing a piece out of the room, where a save would refuse it. */
-export const NOT_TURNED_OUTSIDE_ROOM = "Not turned: a piece would stand outside the room's walls.";
-/** Said when a nudge would leave a piece standing outside the room, where a save would refuse it. */
-export const NOT_MOVED_OUTSIDE_ROOM = "Not moved: it would still stand outside the room's walls.";
-
-/**
- * Turns the selection, each table with its chairs. False when nothing turnable is selected. A turn that would
- * swing a piece (a chair round its table) to where a save refuses it is not made, and the notice says so
- * (lib/room-edge); a piece turned where it stands keeps its centre, so it saves wherever it saved.
- */
+/** Turns the selection, each table with its chairs. False when nothing turnable is selected. */
 export function turnSelection(delta: number): boolean {
   const placed = usePlacementStore.getState().placedItems;
   const turned = turnedAboutTheirTables(placed, selectedIds(), delta);
   if (turned.size === 0) return false;
-  const edge = currentRoomEdge();
-  const leavesRoom = placed.some((item) => {
-    const next = turned.get(item.id);
-    return next !== undefined && (next.x !== item.x || next.z !== item.z) && !saveKeeps(edge, next.x, next.z);
-  });
-  if (leavesRoom) {
-    postPlacementNotice(NOT_TURNED_OUTSIDE_ROOM);
-    return true;
-  }
   asOneUndoStep(() => {
     usePlacementStore.setState({
       placedItems: usePlacementStore.getState().placedItems.map((item) => {
@@ -223,21 +204,14 @@ export function turnSelection(delta: number): boolean {
   return true;
 }
 
-/**
- * Moves the selection, with each table's chairs, across the floor: stopped at the room's edge, where it slides
- * along it (lib/room-edge). A selection standing outside the room where a save refuses it moves only by a nudge
- * that brings it back in; any other stays where it is, and the notice says why.
- */
+/** Moves the selection, with each table's chairs, across the floor. */
 export function nudgeSelection(direction: FloorDirection, metres: number): boolean {
   const ids = selectedIds();
   if (ids.size === 0) return false;
   const moving = expandIdsToGroupMembers(ids, usePlacementStore.getState().placedItems);
-  // Undefined while a preview holds the layout still: then nothing was asked of the room.
-  const nudged: { move: RoomMove | null | undefined } = { move: undefined };
   asOneUndoStep(() => {
-    nudged.move = usePlacementStore.getState().moveItemsInRoom(moving, toRenderSpace(direction.x * metres), toRenderSpace(direction.z * metres));
+    usePlacementStore.getState().moveItemsByDelta(moving, toRenderSpace(direction.x * metres), toRenderSpace(direction.z * metres));
   });
-  if (nudged.move === null) postPlacementNotice(NOT_MOVED_OUTSIDE_ROOM);
   return true;
 }
 
@@ -441,7 +415,7 @@ export function pasteAt(at: { readonly x: number; readonly z: number } | null): 
   }
   const plan = planPaste(copied, at, editWorld());
   if (landEdit(plan) === null || !plan.ok) return false;
-  // A receipt one Undo takes back: v2's receipt host offers Undo beside it.
+  // A receipt one Undo takes back: each chrome offers Undo beside it.
   if (from.spaceId !== here.spaceId && from.roomName !== null) postPlacementNotice(`Pasted ${pastedWords(plan.items)} from the ${from.roomName}`, { undo: true });
   return true;
 }
@@ -498,29 +472,6 @@ function afterEdit(deps: Pick<SceneKeyDeps, "invalidate">, done: boolean): false
   return undefined;
 }
 
-/**
- * A key that edits the selection runs through here. A carry in the hand is closed first: the key's edit is a new undo
- * step, which would leave the carry's gesture stale, and a stale carry is closed by the next move of the pointer without
- * the set-back that a piece stored outside the room is owed (SelectionSystem setBackIfOutside).
- *
- * The planner says one line at a time. Where closing the carry said something (the set-back), what the edit then says
- * follows it in the same line, so the person is told both: the piece went back, and why the key did less than it was
- * asked. An edit that says nothing leaves the carry's line as it was.
- */
-function closingTheCarryFirst<Result>(deps: Pick<SceneKeyDeps, "cancelGesture">, edit: () => Result): Result {
-  const notices = usePlacementNoticeStore;
-  const before = notices.getState().notice;
-  deps.cancelGesture();
-  const closing = notices.getState().notice;
-  const said = closing !== before ? closing : null;
-  const result = edit();
-  const now = notices.getState().notice;
-  if (said !== null && now !== null && now !== said) {
-    postPlacementNotice(`${said.text} ${now.text}`, { undo: now.undo === true, namesNoPiece: now.namesNoPiece === true });
-  }
-  return result;
-}
-
 /** Keys that edit the selection (spec 11). */
 export function selectionKeyBindings(deps: SceneKeyDeps): KeyBinding[] {
   const priority = KEY_PRIORITY.selection;
@@ -530,7 +481,8 @@ export function selectionKeyBindings(deps: SceneKeyDeps): KeyBinding[] {
       run: (event) => {
         const delta = turnForKey(event);
         if (delta === null) return false;
-        return closingTheCarryFirst(deps, () => afterEdit(deps, turnSelection(delta)));
+        deps.cancelGesture();
+        return afterEdit(deps, turnSelection(delta));
       },
     },
     {
@@ -538,32 +490,33 @@ export function selectionKeyBindings(deps: SceneKeyDeps): KeyBinding[] {
       run: (event) => {
         const direction = arrowFloorDirection(event.code, deps.screenUp());
         if (direction === null) return false;
-        return closingTheCarryFirst(deps, () => afterEdit(deps, nudgeSelection(direction, nudgeMetres(event))));
+        deps.cancelGesture();
+        return afterEdit(deps, nudgeSelection(direction, nudgeMetres(event)));
       },
     },
     {
       keys: [{ code: "Delete" }, { code: "Backspace" }], priority, when: hasSelection, mutates: true,
-      run: () => closingTheCarryFirst(deps, () => afterEdit(deps, removeSelection())),
+      run: () => { deps.cancelGesture(); return afterEdit(deps, removeSelection()); },
     },
     {
       keys: [{ key: "+" }, { key: "=" }, { code: "NumpadAdd" }], priority, when: hasSelection, mutates: true, repeat: true,
-      run: () => closingTheCarryFirst(deps, () => afterEdit(deps, changeSeatsAtSelectedTables(1))),
+      run: () => afterEdit(deps, changeSeatsAtSelectedTables(1)),
     },
     {
       keys: [{ key: "-" }, { code: "NumpadSubtract" }], priority, when: hasSelection, mutates: true, repeat: true,
-      run: () => closingTheCarryFirst(deps, () => afterEdit(deps, changeSeatsAtSelectedTables(-1))),
+      run: () => afterEdit(deps, changeSeatsAtSelectedTables(-1)),
     },
     {
       keys: letter("c"), priority, when: hasSelection, mutates: true,
-      run: () => closingTheCarryFirst(deps, () => afterEdit(deps, toggleClothOnSelection())),
+      run: () => { deps.cancelGesture(); return afterEdit(deps, toggleClothOnSelection()); },
     },
     {
       keys: letter("g", { mod: true }), priority, when: hasSelection, mutates: true,
-      run: () => closingTheCarryFirst(deps, () => afterEdit(deps, groupSelection())),
+      run: () => { deps.cancelGesture(); return afterEdit(deps, groupSelection()); },
     },
     {
       keys: shiftedLetter("g", { mod: true }), priority, when: hasSelection, mutates: true,
-      run: () => closingTheCarryFirst(deps, () => afterEdit(deps, ungroupSelection())),
+      run: () => { deps.cancelGesture(); return afterEdit(deps, ungroupSelection()); },
     },
     {
       keys: letter("g"), priority: KEY_PRIORITY.planner,
@@ -573,9 +526,8 @@ export function selectionKeyBindings(deps: SceneKeyDeps): KeyBinding[] {
       // Taken even when refused (the notice says why), so the browser never bookmarks the page instead.
       keys: letter("d", { mod: true }), priority, when: () => editingKeys() && hasSelection() && !placing(), mutates: true,
       run: () => {
-        closingTheCarryFirst(deps, () => {
-          if (duplicateSelection()) deps.invalidate();
-        });
+        deps.cancelGesture();
+        if (duplicateSelection()) deps.invalidate();
       },
     },
     {
@@ -584,7 +536,7 @@ export function selectionKeyBindings(deps: SceneKeyDeps): KeyBinding[] {
     },
     {
       keys: letter("v", { mod: true }), priority, when: () => editingKeys() && !placing(), mutates: true,
-      run: () => closingTheCarryFirst(deps, () => afterEdit(deps, pasteAt(deps.pointerFloor?.() ?? null))),
+      run: () => afterEdit(deps, pasteAt(deps.pointerFloor?.() ?? null)),
     },
     {
       keys: letter("a", { mod: true }), priority, when: () => editingKeys() && !placing(),
