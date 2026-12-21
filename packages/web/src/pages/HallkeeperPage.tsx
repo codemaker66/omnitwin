@@ -2,7 +2,6 @@ import { z } from "zod";
 import { useEffect, useState, useCallback, useRef, useMemo } from "react";
 import {
   ackProgress,
-  adoptEarlierTicks,
   enqueueProgress,
   inRowOrder,
   isReplayStatusTerminal,
@@ -15,7 +14,6 @@ import {
   type QueuedProgressOp,
   type ReplayResult,
 } from "../lib/progress-sync-queue.js";
-import { forgetShownScope, recallShownScope, rememberShownScope } from "../lib/sheet-scope-memory.js";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import type {
   HallkeeperSheetV2,
@@ -86,10 +84,6 @@ const NO_PERMISSION = "You don't have permission to view this event's sheet.";
 /** A sheet opened without an event, on a layout that serves several, keeps
  *  checks no Day Board line counts; it says so rather than look like tonight's. */
 const UNTIED_CHECKS = "This layout serves more than one event and this sheet wasn't opened from one, so these checks won't count on Today's rooms. To check off a room for an event, open it from";
-/** The same, for a sheet that was opened from an event: the server's "no
- *  event" then means that event is not going ahead, or is not one of the
- *  layout's, never that none was named. */
-const UNTIED_CHECKS_FOR_EVENT = "This layout serves more than one event, and the event this sheet was opened for isn't going ahead or isn't one this layout serves, so these checks won't count on Today's rooms. To check off a room for an event, open it from";
 const ApprovedSnapshotErrorSchema = z.object({ code: z.literal("APPROVED_SNAPSHOT_UNAVAILABLE") });
 
 async function isApprovedSnapshotUnavailable(response: Response): Promise<boolean> {
@@ -119,17 +113,14 @@ async function progressHeaders(): Promise<Record<string, string>> {
   return headers;
 }
 
-/** The address a queued tick was made at: the event its sheet's link named, or
- *  none. A tick queued before ticks carried an event has none recorded; it was
- *  made on the sheet now open, so it is that sheet's. */
+/** The event a queued tick belongs to. A tick queued before ticks carried an
+ *  event has none recorded; it was made on the sheet now open, so it is that
+ *  sheet's. */
 function eventOf(op: QueuedProgressOp, sheetEventId: string | null): string | null {
   return op.eventId === undefined ? sheetEventId : op.eventId;
 }
 
-/** A queued tick made on this sheet: the same layout and the same address.
- *  Where the server keeps the tick is its choice when it takes it, so a tick
- *  still waiting to be sent stays the sheet's own however the layout's events
- *  change in the meantime. */
+/** A queued tick made on this sheet: the same layout and the same event. */
 function onSheet(op: QueuedProgressOp, configId: string, sheetEventId: string | null): boolean {
   return op.configId === configId && eventOf(op, sheetEventId) === sheetEventId;
 }
@@ -194,63 +185,12 @@ interface TickScope {
   readonly linkedEvents: number;
 }
 
-/** The server moved this layout's ticks to another scope while the sheet was
- *  open: every scope the sheet showed before, other than the one it shows now
- *  (`earlier`; null is no event), and where its checks count now (`to`). */
-interface ScopeMoved {
-  readonly earlier: readonly (string | null)[];
-  readonly to: TickScope;
-}
-
-const EVENTS_CHANGED = "The events on this layout changed after this sheet was opened.";
-const COUNT_ON_NO_EVENT = "Its checks now count on no event.";
-const COUNT_ON_ITS_EVENT = "Its checks now count on the event this sheet was opened for, and show what has been checked for it.";
-const COUNT_ON_THE_ONLY_EVENT = "Its checks now count on the only event going ahead, and show what has been checked for it.";
-const EARLIER_WITH_NO_EVENT = "while it counted on no event stay with no event";
-const EARLIER_WITH_AN_EVENT = "while it counted on an event stay with that event";
-
-/**
- * Where the sheet's checks count now, and where the earlier ones are, said
- * when the server's scope for the layout is no longer the sheet's.
- *
- * The words say only what the sheet knows. A scope other than the sheet's own
- * address is the layout's only event going ahead: the server falls back to
- * that one alone (progressEventFor). Whether an earlier event is still going
- * ahead is not known (it may have been cancelled, or have left the layout's
- * events while still going ahead: an archived variant, a phase frozen on
- * another layout), so it is called an event, never one that is no longer going
- * ahead. Every scope the sheet showed is accounted for, not only the last.
- */
-function scopeMovedWords(moved: ScopeMoved, address: string | null): string {
-  const to = moved.to.eventId;
-  const now = to === null ? COUNT_ON_NO_EVENT : to === address ? COUNT_ON_ITS_EVENT : COUNT_ON_THE_ONLY_EVENT;
-  const withNoEvent = moved.earlier.includes(null);
-  const withEvents = moved.earlier.some((scope) => scope !== null);
-  const before = withNoEvent && withEvents
-    ? `Checks made here ${EARLIER_WITH_NO_EVENT}, and those made ${EARLIER_WITH_AN_EVENT}; none are shown here.`
-    : `Checks made here ${withNoEvent ? EARLIER_WITH_NO_EVENT : EARLIER_WITH_AN_EVENT}, and aren't shown here.`;
-  return `${EVENTS_CHANGED} ${now} ${before}`;
-}
-
 const ProgressResponseSchema = z.object({ data: z.object({
   checked: z.record(z.string(), z.string()),
   // Absent from an API older than ticks per event.
   eventId: z.uuid().nullable().optional(),
   linkedEvents: z.number().int().nonnegative().optional(),
 }) });
-
-const WriteAnswerSchema = z.object({ data: z.object({ eventId: z.uuid().nullable().optional() }) });
-
-/** Where the server kept a tick it took: an event, or none (null); undefined
- *  when its answer does not say (an API older than ticks per event). */
-async function landedIn(res: Response): Promise<string | null | undefined> {
-  try {
-    const parsed = WriteAnswerSchema.safeParse(await res.json());
-    return parsed.success ? parsed.data.data.eventId : undefined;
-  } catch {
-    return undefined;
-  }
-}
 
 /** The sheet's shared checks and their scope (null from an older API), or
  *  null when the server would not give them. */
@@ -357,47 +297,13 @@ export function HallkeeperPage(): React.ReactElement {
   const [checksReloading, setChecksReloading] = useState(false);
   // A reload that also failed says so: otherwise the retry looks like it did nothing.
   const [checksReloadFailed, setChecksReloadFailed] = useState(false);
-  // Where the server said this sheet's ticks are kept: what the sheet shows,
-  // and what its words and its notices speak of. It is never what a request
-  // asks by. Every read, write and queued tick asks by the sheet's own address
-  // (`eventId`: the event its link names, or none), and the server chooses the
-  // scope from that and the layout's events going ahead, again each time. So
-  // every sheet at one address is answered alike, and the answer changes only
-  // when the layout's events do: an event cancelled or booked again, or left
-  // out of the layout, a booking linked. When an answer's scope is not the one
-  // shown, the sheet follows it and says so (refreshChecks), in either
-  // direction, rather than keep a checklist of its own beside the other
-  // sheets'. Until the first read (or from an older API) the address stands.
+  // Where the server said this sheet's ticks are kept, pinned for its writes
+  // and queued ticks, so a link added mid-setup cannot move them. Until the
+  // first read (or from an older API) the sheet's own ?eventId= stands.
   const [tickScope, setTickScope] = useState<TickScope | null>(null);
-  const shownScope = tickScope === null ? eventId : tickScope.eventId;
-  const shownScopeRef = useRef(shownScope);
-  shownScopeRef.current = shownScope;
-  // Set when the sheet followed the server to another scope: where its checks
-  // count now, and every scope it showed before.
-  const [scopeMoved, setScopeMoved] = useState<ScopeMoved | null>(null);
-  // Every scope the sheet has shown, so a second move can say where all the
-  // earlier checks are, not only the last.
-  const shownBeforeRef = useRef<ReadonlySet<string | null>>(new Set());
-  // The scope the server first gave this sheet, or null from an older API (the
-  // sheet then shows its address).
-  //
-  // The device remembers the scope it showed last at this address
-  // (sheet-scope-memory). A tablet that was away while the layout's events
-  // changed is given another scope now, and the sheet says so as it does for a
-  // move it sees, naming where the earlier checks are. A device that never
-  // showed the address says nothing.
-  const learnScope = useCallback((scope: TickScope | null): void => {
-    const shown = scope === null ? eventId : scope.eventId;
-    setTickScope(scope);
-    shownScopeRef.current = shown;
-    shownBeforeRef.current = new Set<string | null>([shown]);
-    if (scope === null || configId === undefined) return;
-    const last = recallShownScope(configId, eventId);
-    rememberShownScope(configId, eventId, shown);
-    if (last === null || last.scope === shown) return;
-    shownBeforeRef.current = new Set<string | null>([last.scope, shown]);
-    setScopeMoved({ earlier: [last.scope], to: scope });
-  }, [configId, eventId]);
+  const writeEventId = tickScope === null ? eventId : tickScope.eventId;
+  const writeEventRef = useRef(writeEventId);
+  writeEventRef.current = writeEventId;
 
   // What the queue holds, as the open sheet shows it: its own ticks on the
   // badge, and whether anything on the device still waits. Read through refs,
@@ -407,7 +313,7 @@ export function HallkeeperPage(): React.ReactElement {
     setQueueWaiting(pending.length > 0);
     const openSheet = activeConfigRef.current;
     if (openSheet === undefined) return;
-    setPendingCount(pending.filter((op) => onSheet(op, openSheet, activeEventRef.current)).length);
+    setPendingCount(pending.filter((op) => onSheet(op, openSheet, writeEventRef.current)).length);
   }, []);
 
   // What a server's answer to a progress request says of the session. No
@@ -418,10 +324,8 @@ export function HallkeeperPage(): React.ReactElement {
   }, []);
 
   // The rows this device is writing or has just written, keyed by sheet,
-  // address and row (the address is what its writes ask by, so they stand over
-  // an answer whichever scope the server then keeps them in), and a count of
-  // its writes that have settled. A read of the shared checks leaves such rows
-  // as this device left them (`standOver`).
+  // event and row, and a count of its writes that have settled. A read of the
+  // shared checks leaves such rows as this device left them (`standOver`).
   const ownRowsRef = useRef(new Map<string, OwnRow>());
   const settledWritesRef = useRef(0);
   const checksReadOnlyRef = useRef(checksReadOnly);
@@ -462,8 +366,6 @@ export function HallkeeperPage(): React.ReactElement {
     setChecksReloading(false);
     setChecksReloadFailed(false);
     setTickScope(null);
-    setScopeMoved(null);
-    shownBeforeRef.current = new Set<string | null>([eventId]);
     setHighlightedRowKey(null);
     setPendingCount(0);
     sharedReadWantedRef.current = false;
@@ -484,12 +386,7 @@ export function HallkeeperPage(): React.ReactElement {
         if (!isCurrent()) return;
 
         if (sheetRes.status === 403) { setError(NO_PERMISSION); return; }
-        if (sheetRes.status === 404) {
-          // The layout is gone: this device has nothing to compare its address with.
-          forgetShownScope(configId, eventId);
-          setError("Configuration not found.");
-          return;
-        }
+        if (sheetRes.status === 404) { setError("Configuration not found."); return; }
         if (!sheetRes.ok) {
           const snapshotUnavailable = await isApprovedSnapshotUnavailable(sheetRes);
           if (!isCurrent()) return;
@@ -514,16 +411,10 @@ export function HallkeeperPage(): React.ReactElement {
           } else {
             // Ticks still waiting to be sent stand on the sheet: it is this
             // hallkeeper's work, and the badge beside it says it is not saved.
-            // Among them, those queued by a sheet from before every request
-            // asked by the sheet's own address (under the scope it had learned)
-            // are taken as this sheet's own, unless the reader may not tick: the
-            // queue is then the venue team's, and is left as it is.
-            const own = loaded.scope === null || checksReadOnlyRef.current ? queued : await adoptEarlierTicks(queued, configId, eventId, loaded.scope.eventId);
-            if (!isCurrent()) return;
-            checksRef.current = shownChecks(loaded.checks, own, configId, eventId, Number.POSITIVE_INFINITY);
+            const sheetEventId = loaded.scope === null ? eventId : loaded.scope.eventId;
+            checksRef.current = shownChecks(loaded.checks, queued, configId, sheetEventId, Number.POSITIVE_INFINITY);
             setChecks(checksRef.current);
-            learnScope(loaded.scope);
-            if (own !== queued) void queuedTicks().then(showPending);
+            setTickScope(loaded.scope);
           }
         } catch {
           if (isCurrent()) setProgressUnavailable(true);
@@ -537,7 +428,7 @@ export function HallkeeperPage(): React.ReactElement {
         if (isCurrent()) setLoading(false);
       }
     })();
-  }, [configId, eventId, eventQuery, shownChecks, learnScope, showPending]);
+  }, [configId, eventId, eventQuery, shownChecks]);
 
   useEffect(() => {
     loadData();
@@ -570,12 +461,10 @@ export function HallkeeperPage(): React.ReactElement {
         // Still unavailable: the sheet and the notice stay, and the notice
         // says the reload failed too.
         if (loaded === null) { setChecksReloadFailed(true); return; }
-        const own = loaded.scope === null || checksReadOnlyRef.current ? queued : await adoptEarlierTicks(queued, configId, eventId, loaded.scope.eventId);
-        if (!isCurrent()) return;
-        checksRef.current = shownChecks(loaded.checks, own, configId, eventId, Number.POSITIVE_INFINITY);
+        const sheetEventId = loaded.scope === null ? eventId : loaded.scope.eventId;
+        checksRef.current = shownChecks(loaded.checks, queued, configId, sheetEventId, Number.POSITIVE_INFINITY);
         setChecks(checksRef.current);
-        learnScope(loaded.scope);
-        if (own !== queued) void queuedTicks().then(showPending);
+        setTickScope(loaded.scope);
         setProgressUnavailable(false);
         setChecksReloadFailed(false);
       } catch {
@@ -584,7 +473,7 @@ export function HallkeeperPage(): React.ReactElement {
         if (isCurrent()) setChecksReloading(false);
       }
     })();
-  }, [configId, eventId, shownChecks, learnScope, showPending]);
+  }, [configId, eventId, shownChecks]);
 
   // --- Read the shared checks again ---
   //
@@ -597,12 +486,9 @@ export function HallkeeperPage(): React.ReactElement {
   // own unsettled work (`shownChecks`), so it never undoes a tap. A read that
   // fails changes nothing: the checks on screen stand until the next one.
   //
-  // The read asks by the sheet's own address, as every write does, so every
-  // sheet at one address is answered alike. When the answer's scope is not the
-  // one the sheet shows (an event cancelled or booked again, left out of the
-  // layout, a booking linked mid-setup), in either direction, the sheet follows
-  // it, never silently: it shows what is ticked there and says where its
-  // checks count now and where the earlier ones are.
+  // The sheet's ticks stay where its first read put them, so an answer about
+  // another event's ticks (a booking linked to the layout mid-setup) is left
+  // alone, as the writes are.
   const checksLive = !loading && data !== null && !progressUnavailable;
   const checksLiveRef = useRef(checksLive);
   checksLiveRef.current = checksLive;
@@ -614,13 +500,11 @@ export function HallkeeperPage(): React.ReactElement {
     sharedReadRef.current += 1;
     const thisRead = sharedReadRef.current;
     const sheetFetch = fetchCountRef.current;
-    const shownAtStart = shownScopeRef.current;
     const since = settledWritesRef.current;
-    // The newest read wins, and only on the sheet it was made for, showing
-    // the scope it began under.
+    // The newest read wins, and only on the sheet it was made for.
     const isCurrent = (): boolean => mountedRef.current && thisRead === sharedReadRef.current
       && sheetFetch === fetchCountRef.current && activeConfigRef.current === configId
-      && shownScopeRef.current === shownAtStart;
+      && writeEventRef.current === writeEventId;
     void (async () => {
       try {
         const token = await getAuthToken();
@@ -630,27 +514,10 @@ export function HallkeeperPage(): React.ReactElement {
         // The token and the queue take a moment. A sheet closed since, or a
         // newer read begun, would throw the answer away: do not ask for it.
         if (!isCurrent()) return;
-        const loaded = await readProgress(configId, eventId, headers);
+        const loaded = await readProgress(configId, writeEventId, headers);
         if (loaded === null || !isCurrent()) return;
-        const scope = loaded.scope;
-        if (scope !== null && scope.eventId !== shownScopeRef.current) {
-          // The server keeps this layout's ticks somewhere else now. The sheet
-          // goes with it, and says so: it shows what is ticked there, and the
-          // ticks made here before stay where they were made (named in the
-          // notice). Any it had waiting to send are still its own: they ask by
-          // its address, as everything it sends does.
-          const shownBefore = shownBeforeRef.current;
-          shownBeforeRef.current = new Set(shownBefore).add(scope.eventId);
-          const followed = shownChecks(loaded.checks, queued, configId, eventId, since);
-          checksRef.current = followed;
-          setChecks(followed);
-          shownScopeRef.current = scope.eventId;
-          rememberShownScope(configId, eventId, scope.eventId);
-          setTickScope(scope);
-          setScopeMoved({ earlier: [...shownBefore].filter((earlier) => earlier !== scope.eventId), to: scope });
-          return;
-        }
-        const shown = shownChecks(loaded.checks, queued, configId, eventId, since);
+        if (loaded.scope !== null && loaded.scope.eventId !== writeEventId) return;
+        const shown = shownChecks(loaded.checks, queued, configId, writeEventId, since);
         if (sameChecks(shown, checksRef.current)) return;
         checksRef.current = shown;
         setChecks(shown);
@@ -658,7 +525,7 @@ export function HallkeeperPage(): React.ReactElement {
         // No signal, or no answer: the checks on screen stand.
       }
     })();
-  }, [configId, eventId, shownChecks]);
+  }, [configId, writeEventId, shownChecks]);
   const refreshChecksRef = useRef(refreshChecks);
   refreshChecksRef.current = refreshChecks;
 
@@ -695,14 +562,11 @@ export function HallkeeperPage(): React.ReactElement {
   //
   // A row's writes go out one at a time, in tap order (`inRowOrder`): the
   // server keeps the last one it hears, so two sent side by side, or a
-  // replay sent beside a tap, could leave it holding the older. The turn is
-  // the row's at the sheet's address, what every write and replay asks by, so
-  // it holds however the server's scope moves while they wait: a replay still
-  // waiting from before the move and a tap made after it share the one turn.
+  // replay sent beside a tap, could leave it holding the older.
   const handleToggle = useCallback((rowKey: string) => {
     if (configId === undefined || progressUnavailable || checksReadOnly) return;
     const wasChecked = checksRef.current[rowKey] === true;
-    const operationKey = `${configId}|${eventId ?? ""}|${rowKey}`;
+    const operationKey = `${configId}|${writeEventId ?? ""}|${rowKey}`;
     const operationVersion = (operationVersions.current.get(operationKey) ?? 0) + 1;
     operationVersions.current.set(operationKey, operationVersion);
     const isCurrent = (): boolean => activeConfigRef.current === configId && activeEventRef.current === eventId
@@ -735,19 +599,16 @@ export function HallkeeperPage(): React.ReactElement {
     };
 
     const finishWrite = beginProgressWrite(configId);
-    void inRowOrder(configId, rowKey, eventId, async () => {
+    void inRowOrder(configId, rowKey, writeEventId, async () => {
       let result: ReplayResult;
-      // Where the server kept the tick, when it took it and said where.
-      let landed: string | null | undefined;
       try {
         const token = await getAuthToken();
         const headers: Record<string, string> = { "Content-Type": "application/json" };
         if (token !== null) headers["Authorization"] = `Bearer ${token}`;
-        const res = await fetch(progressUrl(configId, eventId), {
+        const res = await fetch(progressUrl(configId, writeEventId), {
           method: "PATCH", headers, body: JSON.stringify({ rowKey, checked: desiredChecked }),
         });
         result = { ok: res.ok, status: res.status };
-        if (res.ok) landed = await landedIn(res);
       } catch {
         // No response at all — treat as offline / retriable.
         result = { ok: false, status: null };
@@ -755,17 +616,12 @@ export function HallkeeperPage(): React.ReactElement {
       noteAnswer(result.status);
 
       if (result.ok) {
-        // The server chooses where the tick is kept, from the sheet's address
-        // and the layout's events. If it kept it somewhere else than the sheet
-        // shows, the layout's events have changed since: read the shared
-        // checks now, so the sheet follows and says so at once.
-        if (landed !== undefined && landed !== shownScopeRef.current) refreshChecksRef.current();
         // The server holds this tap, the newest word on the row. A tick still
         // queued for the row is older: left there, the next sync would send
         // it over this one.
         try {
           const pending = await listPendingProgress();
-          const older = pending.filter((op) => op.rowKey === rowKey && onSheet(op, configId, eventId));
+          const older = pending.filter((op) => op.rowKey === rowKey && onSheet(op, configId, writeEventId));
           if (older.length === 0) return;
           for (const op of older) await ackProgress(op.configId, op.rowKey, op.eventId ?? null);
           showPending(await listPendingProgress());
@@ -793,7 +649,7 @@ export function HallkeeperPage(): React.ReactElement {
       try {
         // A newer tap on the row is already waiting its turn and will speak for it.
         if (operationVersions.current.get(operationKey) !== operationVersion) return;
-        await enqueueProgress(configId, rowKey, desiredChecked, eventId);
+        await enqueueProgress(configId, rowKey, desiredChecked, writeEventId);
         showPending(await listPendingProgress());
       } catch {
         // IDB unreachable — last-resort rollback so the UI doesn't
@@ -804,7 +660,7 @@ export function HallkeeperPage(): React.ReactElement {
       settleRow();
       finishWrite();
     });
-  }, [configId, eventId, progressUnavailable, checksReadOnly, beginProgressWrite, showPending, noteAnswer]);
+  }, [configId, eventId, writeEventId, progressUnavailable, checksReadOnly, beginProgressWrite, showPending, noteAnswer]);
 
   // One drain per sheet at a time, while another sheet's drain goes ahead
   // even when this one still has a request in flight.
@@ -825,8 +681,8 @@ export function HallkeeperPage(): React.ReactElement {
   // that lapsed), stay queued for the next try. Every request asks for its
   // own token (progressHeaders).
   //
-  // `untaggedEventId` is the address a tick queued before ticks carried an
-  // event goes by: the open sheet's, and such a tick is only ever drained there.
+  // `untaggedEventId` is the event a tick queued before ticks carried one
+  // goes to: the open sheet's, and such a tick is only ever drained there.
   const drainSheet = useCallback(async (
     sheetId: string, queued: readonly QueuedProgressOp[], untaggedEventId: string | null,
   ): Promise<void> => {
@@ -845,12 +701,9 @@ export function HallkeeperPage(): React.ReactElement {
     try {
       if (mountedRef.current) setSyncingConfigs((previous) => new Set(previous).add(sheetId));
 
-      // A tick is sent by the address of the sheet it was made on, as a tap
-      // is, so each address's queued ticks are reconciled against what the
-      // server holds for that address and replayed asking by it — including
-      // ops queued on another of this layout's sheets. The server chooses
-      // where each is kept when it takes it, so a tick queued before the
-      // layout's events changed lands where a tap made now would.
+      // Ticks belong to an event, so each event's queued ticks are
+      // reconciled against that event's own server truth and replayed
+      // into it — including ops queued on another of this layout's sheets.
       const byEvent = new Map<string, { readonly eventId: string | null; readonly ops: QueuedProgressOp[] }>();
       for (const op of queued) {
         const opEventId = eventOf(op, untaggedEventId);
@@ -861,12 +714,6 @@ export function HallkeeperPage(): React.ReactElement {
 
       for (const { eventId: scopeEventId, ops } of byEvent.values()) {
         if (personRefused()) break;
-        // A tick of the open sheet's layout takes its row's turn at the open
-        // sheet's address, whatever it is sent by: a tap on the row waits behind
-        // it. A tick queued before every request asked by the sheet's own
-        // address was queued under the scope its sheet had learned, and may be
-        // on its way when the sheet takes it as its own (adoptEarlierTicks).
-        const turnAddress = sheetId === activeConfigRef.current ? untaggedEventId : scopeEventId;
         // Authoritative server truth. If we can't read it, leave this
         // event's ops queued rather than guessing and dropping edits.
         let serverChecked: Set<string>;
@@ -889,7 +736,7 @@ export function HallkeeperPage(): React.ReactElement {
 
         // Server already satisfies these — safe to drop, no network.
         for (const op of converged) {
-          await inRowOrder(op.configId, op.rowKey, turnAddress, async () => {
+          await inRowOrder(op.configId, op.rowKey, scopeEventId, async () => {
             if (await stillQueued(op)) await ackProgress(op.configId, op.rowKey, op.eventId ?? null);
           });
         }
@@ -897,7 +744,7 @@ export function HallkeeperPage(): React.ReactElement {
         // Server still differs — replay each desired checked state.
         for (const op of replay) {
           if (personRefused()) break;
-          await inRowOrder(op.configId, op.rowKey, turnAddress, async () => {
+          await inRowOrder(op.configId, op.rowKey, scopeEventId, async () => {
             if (!(await stillQueued(op))) return;
             let result: ReplayResult;
             try {
@@ -962,7 +809,7 @@ export function HallkeeperPage(): React.ReactElement {
         ops.push(op);
         bySheet.set(op.configId, ops);
       }
-      for (const [sheetId, ops] of bySheet) void drainSheet(sheetId, ops, activeEventRef.current);
+      for (const [sheetId, ops] of bySheet) void drainSheet(sheetId, ops, writeEventRef.current);
     })();
   }, [drainSheet, showPending]);
 
@@ -985,7 +832,7 @@ export function HallkeeperPage(): React.ReactElement {
       window.removeEventListener("online", drainQueue);
       document.removeEventListener("visibilitychange", onShown);
     };
-  }, [configId, eventId, shownScope, checksReadOnly, drainQueue]);
+  }, [configId, eventId, writeEventId, checksReadOnly, drainQueue]);
 
   useEffect(() => {
     if (!queueWaiting || checksReadOnly) return;
@@ -1105,9 +952,8 @@ export function HallkeeperPage(): React.ReactElement {
           {checksReloading && <ActivityIndicator size={14} />}
           {checksReloading ? "Reloading checks…" : "Reload checks"}
         </button></div>}
-        {scopeMoved !== null && <div className="hk-notice" role="alert">{scopeMovedWords(scopeMoved, eventId)}</div>}
         {tickScope !== null && tickScope.eventId === null && tickScope.linkedEvents > 0 && <div className="hk-notice" role="status">
-          {eventId === null ? UNTIED_CHECKS : UNTIED_CHECKS_FOR_EVENT} <Link className="hk-text-button" to="/hallkeeper/today">{"Today's rooms"}</Link>.
+          {UNTIED_CHECKS} <Link className="hk-text-button" to="/hallkeeper/today">{"Today's rooms"}</Link>.
         </div>}
         {progressNotice !== null && <div className="hk-notice" role="alert">{progressNotice}</div>}
         {downloadNotice !== null && <div className={`hk-notice hk-notice-${downloadNotice.kind}`} role={downloadNotice.kind === "error" ? "alert" : "status"}>{downloadNotice.message}</div>}
