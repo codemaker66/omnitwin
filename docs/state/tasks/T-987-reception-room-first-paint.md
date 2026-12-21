@@ -22,9 +22,16 @@ The 9 s is the development server's: some nine hundred separate module requests,
 - The case uses it. Its page's own requests go over the development server as they are and the capture's chunks over the 50 Mbps limit as before; its 15 s window is unchanged. It prints how fast the page's own requests were answered and requires the quickest to be under the emulation's 20 ms latency, which the emulation never allows, so the limit going back to the navigation fails it. Once the stage reads developing it waits for the limit to have begun, so a limit that never began fails it at once.
 - The file's other cases, which hold the page to the limit from the navigation, are as they were. No case's title changes, so the browser inventory is as it was. The spec imports types from `three`, so a change to it is in the GPU run's scope.
 
+## Also here: four cases that pressed the room by hand under the arrival's curtain
+
+- `editor.spec.ts`, "right-clicking the planner creates a camera POV reference", needed a second try on 13 December (run 49163995359) and on 21 December (run 50808747822). It waited for the tool pill to be visible, a quarter of a second, and the canvas's box, then pressed with `page.mouse`. The pill is mounted under the arrival's curtain and counts as visible there. In the second run's passing try the page still read `data-threshold="covering"`, with the planner inert, as the pill's check passed; that try pressed 3.9 s later, the curtain gone by then. A press that meets the curtain is lost, and the case waits for a form that never opens. The first tries kept no trace, so that they met the curtain is inferred.
+- Its neighbour, "right-drag orbit does not open the camera POV composer", had the same opening. It holds that nothing opens, so under the curtain it passed and showed nothing.
+- Two more pressed by hand after waits that cannot see the curtain: `planner-touch-arbiter.spec.ts` (touches sent to the browser's own input, after a wait for the shell and the canvas, which mount under it) and `grand-assembly.spec.ts`, the reduced-motion case (a double-click sent to Present after a fixed three seconds).
+- Each now waits for the curtain to go, with `waitForCurtainGone` (`e2e/support/plan-bootstrap.ts`), written for this by T-866. The other cases that press the planner by hand already wait, or first click or tap something by its locator, which waits until the curtain lets the pointer through. No case's title or limit changes.
+
 ## How it is checked
 
-- Hosted runs of the case in the order that failed it, before and after, and ten or more repeats after, each printing the page's clock beside the runner's. Planted faults, each of which must fail the case: the limit back at the navigation, the limit never beginning, and the page's first module held past the window. The pull request's description has the figures.
+- Hosted runs of the case in the order that failed it, before and after, and ten or more repeats after, each printing the page's clock beside the runner's. Planted faults, each of which must fail the case: the limit back at the navigation, the limit never beginning, and the page's first module held past the window. For the four cases: each on its own, repeated; then with the curtain held eight seconds longer, where each case as it was fails and each as it is passes, but for the drag, which as it was passes even with a drag taken for a click and as it is fails there. The pull request's description has the figures.
 
 ## Open
 
