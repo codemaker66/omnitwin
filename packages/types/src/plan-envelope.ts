@@ -133,13 +133,19 @@ export type PlanLoadRead =
    *  opened to look at, the planner says it needs reloading, and it is never saved. */
   | { readonly kind: "document-unreadable"; readonly envelope: PlanEnvelopeHead; readonly schema: string };
 
+function field(value: unknown, key: string): unknown {
+  return typeof value === "object" && value !== null ? (value as Readonly<Record<string, unknown>>)[key] : undefined;
+}
+
 /**
  * Reads the answer to a load: the envelope, which is refused whole (a ZodError) when it is not one this version
  * reads, and then its document on its own.
  */
 export function readPlanLoadResponse(answer: unknown): PlanLoadRead {
   const { document, ...envelope } = PlanLoadResponseSchema.parse(answer).data;
-  const read = PlanDocumentV1Schema.safeParse(document);
+  // The document as it was sent, and not the first step's copy of it, which leaves out a key it cannot copy
+  // ("__proto__"), so that a document holding one would be taken as whole.
+  const read = PlanDocumentV1Schema.safeParse(field(field(answer, "data"), "document"));
   return read.success
     ? { kind: "whole", envelope: { ...envelope, document: read.data } }
     : { kind: "document-unreadable", envelope, schema: document.schema };

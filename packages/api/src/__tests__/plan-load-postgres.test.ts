@@ -337,7 +337,8 @@ describe.skipIf(target === undefined)("opening a plan with one read, on the migr
 
   function envelopeOf(answer: Answer): PlanEnvelopeV1 {
     expect(answer.status, answer.body.slice(0, 300)).toBe(200);
-    // Strict at every level, the document too: a field nobody named fails here.
+    // Strict at every level, the document too, but for the points of a room's
+    // outline, whose schema is today's rooms' own: a field nobody named fails here.
     const read = readPlanLoadResponse(JSON.parse(answer.body));
     if (read.kind !== "whole") throw new Error(`A document this version cannot read: ${read.schema}`);
     return read.envelope;
@@ -625,11 +626,10 @@ describe.skipIf(target === undefined)("opening a plan with one read, on the migr
       }
     });
 
-    it("opens a plan in a room since closed, or at a venue since taken out of use, with what the venue published of both", async () => {
+    it("opens a plan in a room since closed, or at a venue since taken out of use, with both as they are kept", async () => {
       // Their plans still open, so the room and the venue are given (the contract's 3.4), to whoever may open the
       // plan: whoever holds a public preview's id or code too. Today's venue and room reads hide both once they are
-      // out of use; the facts are those every reader of the plan could read when it was made, and nothing else of the
-      // venue is given.
+      // out of use. They are given as they are kept now, and nothing else of the venue is given.
       const outOfUse = [
         { where: "a room since closed", venue: { id: venueId, slug: "trades-hall-glasgow", name: "TEST ONLY plan load venue" },
           space: { id: closedRoomId, slug: "closed-room", name: "A room since closed" } },
@@ -657,36 +657,49 @@ describe.skipIf(target === undefined)("opening a plan with one read, on the migr
       }
     });
 
-    it("is a failure of the server, written down with its room, for a plan whose room has an outline no writer makes", async () => {
-      // Every writer holds a room's outline to three points or more; the column does not. Such a room is the venue's
-      // to put right, so it is named in the log. The request is not wrong, so it is never answered as a bad one.
+    it("is a failure of the server, written down with its room, for a plan whose room holds what no writer makes", async () => {
+      // Every writer holds a room's outline to three points or more and its measures to numbers, and takes a plan's
+      // venue from its room; the database holds none of this. Such a room is the venue's to put right, so it is named
+      // in the log. The request is not wrong, so it is never answered as a bad one, and a room is never shown as
+      // another venue's.
       const INTERNAL = { error: "Internal server error.", code: "INTERNAL_ERROR" };
-      const unreadable = [["two points", HALL_OUTLINE.slice(0, 2)], ["no outline", null], ["a point with no y", [...HALL_OUTLINE.slice(0, 3), { x: 1 }]]] as const;
-      for (const [what, outline] of unreadable) {
+      // A value no log line may hold: the room's own points are the venue's, not the log's.
+      const MARK = 4242.4242;
+      const outline = (roomId: string): string => `The outline of room ${roomId} cannot be read`;
+      const unreadable: readonly (readonly [string, { readonly outline: unknown; readonly width?: string; readonly at?: string }, (roomId: string) => string])[] = [
+        ["an outline of two points", { outline: [{ x: MARK, y: MARK }, { x: 1, y: MARK }] }, outline],
+        ["no outline", { outline: null }, outline],
+        ["an outline with a point with no y", { outline: [...HALL_OUTLINE.slice(0, 3), { x: MARK }] }, outline],
+        ["a width that is no number", { outline: HALL_OUTLINE, width: "NaN" }, (roomId) => `The width of room ${roomId} cannot be read`],
+        ["a room of another venue", { outline: HALL_OUTLINE, at: otherVenueId }, (roomId) => `Room ${roomId} is not one of venue ${venueId}'s rooms`],
+      ];
+      for (const [what, room, written] of unreadable) {
         const roomId = randomUUID();
         await pool.query(
-          "INSERT INTO spaces (id, venue_id, name, slug, width_m, length_m, height_m, floor_plan_outline) VALUES ($1, $2, 'TEST ONLY room', $3, 21.14, 10.59, 6.70, $4::jsonb)",
-          [roomId, venueId, `odd-${roomId}`, JSON.stringify(outline)],
+          "INSERT INTO spaces (id, venue_id, name, slug, width_m, length_m, height_m, floor_plan_outline) VALUES ($1, $2, 'TEST ONLY room', $3, $5::numeric, 10.59, 6.70, $4::jsonb)",
+          [roomId, room.at ?? venueId, `odd-${roomId}`, JSON.stringify(room.outline), room.width ?? "21.14"],
         );
         const preview = await insertPlan({ preview: true, spaceId: roomId });
         const owned = await insertPlan({ ownerId: OWNER.id, spaceId: roomId });
         const readers: readonly (readonly [string, string, Record<string, string>])[] = [
           ["a link, by id", preview.id, headersFor({})], ["a link, by code", preview.code, headersFor({})], ["its maker", preview.id, headersFor({ secret: "its own" }, preview)],
           ["the owner", owned.id, headersFor({ user: OWNER })], ["the venue's staff", owned.code, headersFor({ user: STAFF })],
+          ["a platform administrator", owned.id, headersFor({ user: PLATFORM })],
         ];
         for (const [who, ref, headers] of readers) {
           const where = `${who}, ${what}`;
           lines.length = 0;
           const answer = await open(ref, headers);
           expect({ ...answer, body: JSON.parse(answer.body) }, where).toEqual({ status: 500, body: INTERNAL, cacheControl: "private, no-store" });
-          const written = lines.map((line) => JSON.parse(line) as { level: number; msg: string; err?: { message?: string } });
-          expect(written.filter((line) => line.level >= 50).map((line) => [line.msg, line.err?.message]), where)
-            .toEqual([["request errored", `The outline of room ${roomId} cannot be read`]]);
-          for (const word of [preview.id, preview.code, preview.secret, owned.id, owned.code]) expect(lines.join("").includes(word), `${where}: ${word}`).toBe(false);
+          const logged = lines.map((line) => JSON.parse(line) as { level: number; msg: string; err?: { message?: string } });
+          expect(logged.filter((line) => line.level >= 50).map((line) => [line.msg, line.err?.message]), where)
+            .toEqual([["request errored", written(roomId)]]);
+          for (const word of [preview.id, preview.code, preview.secret, owned.id, owned.code, String(MARK)]) expect(lines.join("").includes(word), `${where}: ${word}`).toBe(false);
         }
-        // Whoever may not open the plan learns nothing of it or its room.
+        // Whoever may not open the plan learns nothing of it or its room: the other venue's floor neither.
         expect(JSON.parse((await open(owned.id)).body), what).toEqual(SIGNED_OUT_404);
         expect(JSON.parse((await open(owned.id, headersFor({ user: STRANGER }))).body), what).toEqual(REFUSALS[403]);
+        expect(JSON.parse((await open(owned.code, headersFor({ user: OTHER_STAFF }))).body), what).toEqual(REFUSALS[403]);
       }
     });
 

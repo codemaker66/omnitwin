@@ -85,6 +85,7 @@ async function readPlan(tx: Transaction, ref: PlanRef) {
     venue: { id: venues.id, slug: venues.slug, name: venues.name },
     space: {
       id: spaces.id,
+      venueId: spaces.venueId,
       slug: spaces.slug,
       name: spaces.name,
       widthM: spaces.widthM,
@@ -95,9 +96,9 @@ async function readPlan(tx: Transaction, ref: PlanRef) {
   })
     .from(configurations)
     // A venue or a room taken out of use keeps its plans, and they still open,
-    // with the facts the venue published of both when the plan was made: the
-    // contract's 3.4. Today's venue and room reads hide them once out of use;
-    // nothing else of the venue is read here.
+    // with both as they are kept now (the contract's 3.4), though today's venue
+    // and room reads hide them once out of use. Nothing else of the venue is
+    // read here.
     .innerJoin(venues, eq(venues.id, configurations.venueId))
     .innerJoin(spaces, eq(spaces.id, configurations.spaceId))
     .where(and(named, isNull(configurations.deletedAt)))
@@ -202,7 +203,19 @@ function storedValue<T>(schema: z.ZodType<T>, value: unknown, what: string): T {
   throw new Error(`${what} cannot be read`, { cause: read.error });
 }
 
+/** A room's measure as stored, or the server's failure, as above: a numeric column also holds NaN, which no writer
+ *  makes and which the answer would carry as a null that no reader takes. */
+function storedMeasure(value: string, what: string): number {
+  const measure = Number(value);
+  if (Number.isFinite(measure)) return measure;
+  throw new Error(`${what} cannot be read`);
+}
+
 function envelopeFor(plan: PlanRecord, rows: readonly PlanRow[], caller: PlanCaller, reader: PlanReader): Extract<PlanLoad, { kind: "opened" }> {
+  // Who may open the plan is decided by its venue, so its room must be one of
+  // that venue's, as every writer of a plan makes it: the database does not
+  // hold the two together. Another venue's room is never shown as this one's.
+  if (plan.space.venueId !== plan.venue.id) throw new Error(`Room ${plan.space.id} is not one of venue ${plan.venue.id}'s rooms`);
   const byLink = reader === "link";
   const status = storedValue(ConfigurationReviewStatusSchema, plan.reviewStatus, "A plan's review status");
   const read = documentFromRows(rows);
@@ -230,9 +243,9 @@ function envelopeFor(plan: PlanRecord, rows: readonly PlanRow[], caller: PlanCal
         id: plan.space.id,
         slug: plan.space.slug,
         name: plan.space.name,
-        widthM: Number(plan.space.widthM),
-        lengthM: Number(plan.space.lengthM),
-        heightM: Number(plan.space.heightM),
+        widthM: storedMeasure(plan.space.widthM, `The width of room ${plan.space.id}`),
+        lengthM: storedMeasure(plan.space.lengthM, `The length of room ${plan.space.id}`),
+        heightM: storedMeasure(plan.space.heightM, `The height of room ${plan.space.id}`),
         // Every writer of an outline holds it to three points or more. One that
         // is not is the room's to put right, so the room is named in the log.
         floorPlanOutline: storedValue(FloorPlanOutlineSchema, plan.space.floorPlanOutline, `The outline of room ${plan.space.id}`),

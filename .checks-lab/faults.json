@@ -363,5 +363,30 @@
   "file": "packages/types/src/plan-envelope.ts",
   "from": "  return read.success\n",
   "to": "  return read.success || document.schema !== \"\"\n"
+ },
+ "table-numbers-before-sort-order": {
+  "file": "packages/types/src/plan-rows.ts",
+  "from": "  if (one.sortOrder !== other.sortOrder) return one.sortOrder < other.sortOrder ? -1 : 1;\n  if (oneTable !== otherTable) return (oneTable ?? Number.POSITIVE_INFINITY) < (otherTable ?? Number.POSITIVE_INFINITY) ? -1 : 1;\n",
+  "to": "  if (oneTable !== otherTable) return (oneTable ?? Number.POSITIVE_INFINITY) < (otherTable ?? Number.POSITIVE_INFINITY) ? -1 : 1;\n  if (one.sortOrder !== other.sortOrder) return one.sortOrder < other.sortOrder ? -1 : 1;\n"
+ },
+ "tables-that-wear-one-number-keep-the-order-they-came-in": {
+  "file": "packages/types/src/plan-rows.ts",
+  "from": "  if (oneTable !== otherTable) return (oneTable ?? Number.POSITIVE_INFINITY) < (otherTable ?? Number.POSITIVE_INFINITY) ? -1 : 1;\n  return one.id < other.id ? -1 : one.id > other.id ? 1 : 0;\n",
+  "to": "  if (oneTable !== otherTable) return (oneTable ?? Number.POSITIVE_INFINITY) < (otherTable ?? Number.POSITIVE_INFINITY) ? -1 : 1;\n  if (oneTable !== null) return 0;\n  return one.id < other.id ? -1 : one.id > other.id ? 1 : 0;\n"
+ },
+ "a-document-is-read-from-its-copy": {
+  "file": "packages/types/src/plan-envelope.ts",
+  "from": "PlanDocumentV1Schema.safeParse(field(field(answer, \"data\"), \"document\"))",
+  "to": "PlanDocumentV1Schema.safeParse(document)"
+ },
+ "a-room-of-another-venue-is-shown": {
+  "file": "packages/api/src/services/plan-load.ts",
+  "from": "if (plan.space.venueId !== plan.venue.id) throw",
+  "to": "if (plan.space.venueId === \"\") throw"
+ },
+ "a-measure-that-is-no-number-is-sent": {
+  "file": "packages/api/src/services/plan-load.ts",
+  "from": "  if (Number.isFinite(measure)) return measure;\n",
+  "to": "  return measure;\n"
  }
 }

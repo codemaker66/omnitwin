@@ -35,6 +35,19 @@
      "expect": "fail"
     },
     {
+     "name": "api-new-on-the-second-build",
+     "tests": "api-new.txt",
+     "pkg": "api",
+     "workers": 1,
+     "old": {
+      "commit": "170cbffd70f4ca5988d7b424b671d9ed4fd1a897",
+      "paths": [
+       "packages/api/src/services/plan-load.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
      "name": "api-new",
      "tests": "api-new.txt",
      "pkg": "api",
@@ -101,6 +114,19 @@
       "commit": "0f99842a5e7154f1d533d0f83b3e23fa5075514f",
       "paths": [
        "packages/types/src/plan-rows.ts",
+       "packages/types/src/plan-envelope.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "types-new-on-the-second-build",
+     "tests": "types-new.txt",
+     "pkg": "types",
+     "workers": 2,
+     "old": {
+      "commit": "170cbffd70f4ca5988d7b424b671d9ed4fd1a897",
+      "paths": [
        "packages/types/src/plan-envelope.ts"
       ]
      },
@@ -184,7 +210,10 @@
      "tied-tables-go-by-id",
      "a-table-number-in-one-case-only",
      "a-later-document-refuses-the-answer",
-     "a-later-document-is-taken-for-this-one"
+     "a-later-document-is-taken-for-this-one",
+     "table-numbers-before-sort-order",
+     "tables-that-wear-one-number-keep-the-order-they-came-in",
+     "a-document-is-read-from-its-copy"
     ]
    }
   },
@@ -266,7 +295,9 @@
      "a-link-has-the-general-body-limit",
      "the-maker-has-the-general-body-limit",
      "an-unreadable-room-is-a-bad-request",
-     "an-unreadable-room-is-not-named"
+     "an-unreadable-room-is-not-named",
+     "a-room-of-another-venue-is-shown",
+     "a-measure-that-is-no-number-is-sent"
     ]
    }
   }

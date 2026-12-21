@@ -87,9 +87,20 @@ describe("the document a plan's rows give", () => {
     expect(documentFromRows([...tables].reverse()).document.room.pieces.map((piece) => planTableNumber(piece.label))).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
   });
 
+  it("keeps the sort order before a table's number, and puts tables that wear one number in id order", () => {
+    const at = (n: number, sortOrder: number, displayLabel: string): PlanRow =>
+      row({ id: `00000000-0000-4000-8000-00000000000${String(n)}`, sortOrder, metadata: { displayLabel } });
+    // "Table 07" wears 7, as "Table 7" does; "Table 1" at a later sort order comes after every table before it.
+    const rows = [at(9, 0, "Table 7"), at(1, 1, "Table 1"), at(5, 0, "Table 07"), at(3, 0, "Table 2")];
+    const ids = (from: readonly PlanRow[]): string[] => documentFromRows(from).document.room.pieces.map((piece) => piece.id.slice(-1));
+    expect(ids(rows)).toEqual(["3", "5", "9", "1"]);
+    expect(ids([...rows].reverse())).toEqual(["3", "5", "9", "1"]);
+  });
+
   it.each<[unknown, number | null]>([
-    ["Table 7", 7], ["table 7", 7], [" TABLE 12 ", 12], ["Table 0", null], ["Table", null], ["Table 4 \u00b7 Round", null], ["Tables 4", null],
-    ["Table -1", null], ["Table 1.5", null], ["Table 99999999999999999999", null], [7, null], [null, null], [undefined, null],
+    ["Table 7", 7], ["table 7", 7], [" TABLE 12 ", 12], ["Table 07", 7], ["Table 0", null], ["Table", null], ["Table 4 \u00b7 Round", null],
+    ["Tables 4", null], ["Table  4", null], ["Table -1", null], ["Table 1.5", null], ["Table 9007199254740991", 9_007_199_254_740_991],
+    ["Table 9007199254740992", null], ["Table 99999999999999999999", null], [7, null], [null, null], [undefined, null],
   ])("reads %j as the number %j", (label, number) => {
     expect(planTableNumber(label)).toBe(number);
   });
@@ -201,6 +212,8 @@ function generate(seed: number): Generated {
         () => text(size), () => text(size), () => `${text(12)} with a space`, () => `${text(12)}@hall`, () => `${text(12)}\u{1F33F}`,
         () => `${text(12)}\u0000`, () => `${text(12)}\ud83c`, () => ({ inside: text(20) }), () => [text(20)],
         () => null, () => true, () => false, () => upTo(70), () => one(TABLE_SETTING_TOKENS), () => "service-64", () => "Dinner", () => "white", () => "black", () => "red",
+        // A table's number, often one that another piece wears too, which orders pieces of one sort order.
+        () => `${one(["Table", "table", " TABLE", "Table 0"])} ${String(upTo(4))}`,
       ])();
       const word = /w\d+-/u.exec(JSON.stringify(value))?.[0];
       if (word !== undefined) words.set(word, { key, row: id, value });

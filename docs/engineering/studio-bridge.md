@@ -198,7 +198,7 @@ The brief is stored with the plan its holder has. It is not a platform event: th
 | any other key, and a known key other than `notes` whose value does not fit | `carried` |
 | nothing | `tableSets`, `rigidGroups`, `plannedGuests` and `brief` are null. The stored `guest_count` stays where it is and travels as `plan.guestCount`, so it never stands in front of a number the organiser types later. |
 
-The older planner stores a piece placed in the room at `sort_order` 0 (E45), so in a row plan many pieces tie. Studio numbers the dining tables in piece order (E44), and the older planner wrote "Table N" on each (E42), so tied tables go by that number: the number a table wears is the one Studio gives it. Revised on 21 December 2026 from "then id", before any digest of a row plan is stored (S2), since the order is in every digest.
+The older planner stores a piece placed in the room at `sort_order` 0 (E45), so in a row plan many pieces tie. Studio numbers the dining tables in piece order (E44), and the older planner wrote "Table N" on each (E42), so tied tables go by that number, and two that wear the same number go by id. Tables that wear Table 1 to N, each number once, keep their numbers when Studio first saves the plan; where a number is missing or worn twice, Studio renumbers them in this order (1.9). A different `sort_order` still comes first. Revised on 21 December 2026 from "then id", before any digest of a row plan is stored (S2), since the order is in every digest.
 
 ### 1.9 The projection, and facts beside the document
 
@@ -352,7 +352,8 @@ Who may change it: a plan is editable in the review states it is editable in tod
 - `access.mode` is `edit` exactly when a save from this caller would be accepted now. The bridge never finds out what a person may do by trying it. A row plan that could not be adopted now (8.5) is `view`, with `saving-not-open` or `room-not-furnished`. In S1 every plan is `view`.
 - `viewReason` is the first of these that holds: `snapshot`; the review state, as `sent`, `in-review`, `approved` or `archived`; `room-not-furnished`; `saving-not-open`.
 - `can.send` is null and `can.claim` false until slice S3 brings them.
-- The room and the venue are given even when they have since been taken out of use, because their plans still open.
+- The room and the venue are given even when they have since been taken out of use, because their plans still open. They are given as they are kept now, to every reader who may open the plan, a reader by link too.
+- A stored value that no writer makes and the answer cannot carry (a room's outline of fewer than three points, a room's measure that is not a number, a plan whose room is another venue's) is the server's failure: 500 `{ error, code }`, with the room named in the error log. It is never a 400, which would tell the person their request was wrong.
 - `withheld` names the sections this class of reader is not shown, whether or not the plan holds them. From S1 it is `["notes", "brief"]` for `link` and empty for the others.
 - The revision is in the body. The `ETag` header is not used: the cross-origin policy does not expose it (E24).
 

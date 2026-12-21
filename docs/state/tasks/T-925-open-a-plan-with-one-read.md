@@ -37,8 +37,9 @@ Whoever opens a public preview by its link is not shown the notes on its pieces,
 venue's note with a review. Guest counts, names of tables and how they are dressed are shown to all, as today.
 
 A plan in a room since closed, or at a venue since taken out of use, opens as any other, with the room's name, size
-and outline and the venue's name and slug, to every reader who may open it, a reader by link included (the
-contract's 3.4). Today's venue and room reads hide both once they are out of use; nothing else of the venue is given.
+and outline and the venue's name and slug as they are kept now, to every reader who may open it, a reader by link
+included (the contract's 3.4). Today's venue and room reads hide both once they are out of use; nothing else of the
+venue is given. A room is never shown as another venue's: a plan whose room is not one of its venue's does not open.
 
 A claim secret opens only the public preview it was given for: another plan's secret, or one that is made up, is a
 link. Somebody not signed in learns nothing from a plan they may not open: its answer, its headers and the work the
@@ -59,11 +60,13 @@ server does for it are those of a plan that is not there.
 - A save that commits between the load's statements is wholly in the answer or wholly out of it.
 - One allowance of thirty codes a minute over this route and the resolver; a request by id has the general limit.
 - A plan in a room since closed and at a venue since taken out of use, for a reader by link, by id and by code, its
-  maker, somebody signed in and the owner. A plan whose room's stored outline no writer makes is a failure of the
-  server, with the room named in the log, for every reader who may open it, and nothing to anybody else.
-- `documentFromRows` over generated rows (`packages/types`), tied pieces in the order of their tables' numbers, and
-  an answer whose document is of a later shape read but for its document. A planted fault for each rule of access,
-  of what is withheld and of these, each of which the cases catch.
+  maker, somebody signed in and the owner. A plan whose room holds what no writer makes (an outline that is not a
+  polygon, a measure that is not a number, a room of another venue) is a failure of the server, with the room named
+  in the log and none of its points, for every reader who may open it, and nothing to anybody else.
+- `documentFromRows` over generated rows (`packages/types`), with tables' numbers that repeat; tied pieces in the
+  order of their tables' numbers, after the sort order; and an answer whose document is of a later shape, or holds a
+  key a copy of it would leave out, read but for its document. A planted fault for each rule of access, of what is
+  withheld and of these, each of which the cases catch.
 
 ## Decisions
 
@@ -83,18 +86,25 @@ server does for it are those of a plan that is not there.
 - 21 December 2026. That failure is the server's: a 500 with the API's two fields, and the room named in the error
   log and report. As first built it was a 400 with the schema's complaints in `details` and nothing written down,
   which told a person their request was wrong and nobody that a room needs putting right.
-- 21 December 2026. A plan in a room since closed or at a venue since taken out of use opens with that room's and
-  venue's facts, for a reader by link as well (the contract's 3.4). A plan can be made only in a room that is open,
-  so whoever holds the plan could read the same facts when it was made; they are the venue's published facts and
-  nobody's words, and today's public read opens such a plan too. For the release lead to confirm.
+- 21 December 2026. A plan in a room since closed or at a venue since taken out of use opens with that room and
+  venue as they are kept now, for a reader by link as well (the contract's 3.4). They are the venue's facts of its
+  rooms and nobody's words, and today's public read opens such a plan too. A plan is made only in a room that is
+  open, but a room can still be changed after its venue is taken out of use, and a reader then sees it as changed.
+  For the release lead to confirm.
+- 21 December 2026. Who may open a plan is decided by its venue, so its room must be one of that venue's. Every
+  writer of a plan takes its venue from its room; the database does not hold the two together. A plan whose room is
+  another venue's, or whose room's measure is not a number, is the server's failure as the outline is, and the room
+  is never shown.
 - 21 December 2026. Tied pieces go by the number of a "Table N" label, then by id (the contract's 1.8, revised).
   The older planner stores a piece placed in its 3D room at sort order 0, so most stored plans tie, and Studio
   numbers dining tables by their order. By id, tied tables came in the order of their random ids, and Studio's first
-  save would have renumbered them; by number, tables that wear Table 1 to 12 keep every number. Settled now because
-  from slice S2 the order is in every stored digest. For the release lead to confirm.
-- 21 December 2026. The answer is read in two steps, the envelope and then its document (the contract's 1.10, item
-  7). With the document inside the envelope's schema, a brief or a later name made the whole answer unreadable to an
-  earlier bridge, which then could not open the plan to look at.
+  save would have renumbered them; by number, tables that wear Table 1 to 12, each number once, keep every number.
+  Where a number is missing or worn twice, Studio's first save renumbers them in this order, and a different sort
+  order still comes first. Settled now because from slice S2 the order is in every stored digest. For the release
+  lead to confirm.
+- 21 December 2026. The answer is read in two steps, the envelope and then its document as it was sent (the
+  contract's 1.10, item 7). With the document inside the envelope's schema, a brief or a later name made the whole
+  answer unreadable to an earlier bridge, which then could not open the plan to look at.
 
 ## Open
 

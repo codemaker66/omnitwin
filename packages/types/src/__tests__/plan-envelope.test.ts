@@ -46,6 +46,14 @@ describe("the answer to opening a plan", () => {
     expect(readPlanLoadResponse(sent)).toEqual({ kind: "document-unreadable", envelope, schema: later.schema });
   });
 
+  it("reads the document as it was sent: a key that a copy of it would leave out is still one nobody named", () => {
+    const text = JSON.stringify({ data: ENVELOPE });
+    expect(text.split('"document":{').length).toBe(2);
+    const sent = JSON.parse(text.replace('"document":{', '"document":{"__proto__":{"seats":10},')) as unknown;
+    const { document: _whole, ...envelope } = ENVELOPE;
+    expect(readPlanLoadResponse(sent)).toEqual({ kind: "document-unreadable", envelope, schema: document.schema });
+  });
+
   it.each<[string, unknown]>([
     ["of a later name", { ...ENVELOPE, envelope: "plan-envelope.v2" }],
     ["with a key nobody named", { ...ENVELOPE, owner: "someone" }],

@@ -193,8 +193,9 @@ interface OrderedRow {
 /**
  * By sort order; among rows of one sort order, a piece labelled with a table's number first, by that number, and
  * then the rest; then by id. Today's 3D planner stores every piece it places at sort order 0, so in most stored
- * plans every piece ties, and the Studio planner numbers dining tables by their order: this keeps the number each
- * table wears.
+ * plans every piece ties, and the Studio planner numbers dining tables by their order. So tables that wear Table 1
+ * to N, each number once, keep their numbers; where a number is missing or worn twice, Studio's first save
+ * renumbers them in this order.
  */
 function inOrder({ row: one, table: oneTable }: OrderedRow, { row: other, table: otherTable }: OrderedRow): number {
   if (one.sortOrder !== other.sortOrder) return one.sortOrder < other.sortOrder ? -1 : 1;
