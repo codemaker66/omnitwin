@@ -58,7 +58,8 @@ export default defineConfig({
     command: `pnpm dev --host 127.0.0.1 --port ${String(WEB_PORT)} --strictPort`,
     url: WEB_ORIGIN,
     env: { VITE_API_URL: API_ORIGIN },
-    reuseExistingServer: !IS_CI,
+    // Never a server already on that port: it could be another checkout's, and the journeys would measure it.
+    reuseExistingServer: false,
     timeout: 180_000,
     ...(IS_CI ? { stdout: "pipe" as const } : {}),
   },
