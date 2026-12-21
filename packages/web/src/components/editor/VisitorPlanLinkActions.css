@@ -50,6 +50,16 @@
 .visitor-link--dock .visitor-link__stop[aria-disabled="true"]:hover { background: rgba(255, 247, 232, 0.06); }
 .visitor-link--sheet .visitor-link__stop[aria-disabled="true"]:hover { background: transparent; }
 .visitor-link__stop[aria-disabled="true"]:active { transform: none; }
+/* The Stop at work that has the keyboard is not dimmed: its ring and "Stopping…" stay at full strength. */
+.visitor-link__stop[aria-disabled="true"]:focus-visible { opacity: 1; }
+
+/* The line after a stop takes the keyboard (it is not a control), so its ring stands clear of the words. */
+.visitor-link__stop-note:focus-visible {
+  outline: var(--vv-focus-ring);
+  outline-offset: calc(var(--vv-focus-ring-offset) + 2px);
+  border-radius: 4px;
+}
+.visitor-link__stop-note:focus:not(:focus-visible) { outline: none; }
 
 /* Stopping asks first, under the link it is about, across the whole row, in
    the row's own words' colour: it is the question on screen, not a hint. */

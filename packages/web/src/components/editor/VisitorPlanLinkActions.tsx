@@ -209,7 +209,7 @@ export function VisitorPlanLinkActions({ links, tone, unavailableReason }: Visit
   };
 
   const stopLine = stopNote === null ? null : (
-    <p className={c.note} ref={noteRef} tabIndex={-1} data-testid="visitor-link-stop-note">{stopNote}</p>
+    <p className={`${c.note} visitor-link__stop-note`} ref={noteRef} tabIndex={-1} data-testid="visitor-link-stop-note">{stopNote}</p>
   );
 
   return (
@@ -247,11 +247,12 @@ export function VisitorPlanLinkActions({ links, tone, unavailableReason }: Visit
       )}
 
       {state.phase === "error" && (
-        <p className={c.error} role="alert" data-testid="visitor-link-error">{state.message}</p>
-      )}
-      {/* Outside the alert, so the alert is said once, and only once the list read since the failure has answered. */}
-      {state.phase === "error" && madeMayBeListed && (
-        <p className={c.error} data-testid="visitor-link-may-be-listed">{PLAN_LINK_MAY_BE_LISTED}</p>
+        // One line on screen, but only its first part is the alert. The pointer to the list joins it once the list
+        // read since the failure has answered, outside the alert, so the alert is not said again.
+        <p className={c.error}>
+          <span role="alert" data-testid="visitor-link-error">{state.message}</span>
+          {madeMayBeListed && <>{" "}<span data-testid="visitor-link-may-be-listed">{PLAN_LINK_MAY_BE_LISTED}</span></>}
+        </p>
       )}
 
       {made !== null && (

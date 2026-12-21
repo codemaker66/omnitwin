@@ -122,7 +122,9 @@ await photograph(async (session) => {
       };
       expect("the keyboard while the link stops", stopping.keyboard, { on: "Stopping the link made 19 Dec, 18:42:07", inside: true });
       expect("the stopping row's Stop", stopping.looks?.switchedOff, false);
+      expect("the busy Stop that has the keyboard, undimmed", stopping.looks?.opacity, "1");
       expect("another row's Stop while one stops", stopping.others?.takesNoPress, "true");
+      expect("another row's Stop, dimmed as before", stopping.others?.opacity, "0.6");
       await shot.take(`links-${size}-stopping`, { panel, facts: stopping });
 
       const note = panel.getByTestId("visitor-link-stop-note");
@@ -133,6 +135,7 @@ await photograph(async (session) => {
         rows: await rowWords(),
         keyboard: await keyboard(page, panel),
         spoken: await text(panel.getByTestId("visitor-link").locator("[role=status]")),
+        ring: await note.evaluate((node) => `${getComputedStyle(node).outlineStyle} ${getComputedStyle(node).outlineOffset}`),
       };
       expect("the line after stopping", stopped.note, "Stopped the link made 19 Dec, 18:42:07. Anyone holding it now sees that it no longer works.");
       expect("the link left", stopped.rows[0], "Made 19 Dec, 18:42:31 · works until 18 January 2027 Stop");
@@ -166,6 +169,7 @@ await photograph(async (session) => {
       const making = { words: await text(make), keyboard: await keyboard(page, panel), looks: await busyLooks(make) };
       expect("the keyboard while the link is made", making.keyboard, { on: "visitor-link-make", inside: true });
       expect("Make while it works", making.looks.switchedOff, false);
+      expect("Make while it works, with the keyboard, undimmed", making.looks.opacity, "1");
       await shot.take(`links-${size}-making`, { panel, facts: making });
 
       const result = panel.getByTestId("visitor-link-result");
@@ -261,6 +265,7 @@ await photograph(async (session) => {
       expect("Cancel", facts.cancel, "Cancel");
       expect("the keyboard while the PDF is prepared", facts.keyboard, { on: "visitor-pdf-prepare", inside: true });
       expect("Prepare while it works", facts.looks.switchedOff, false);
+      expect("Prepare while it works, with the keyboard, undimmed", facts.looks.opacity, "1");
       await shot.take(`pdf-${size}-preparing`, { panel, facts });
       await page.keyboard.press("Tab");
       const onCancel = { keyboard: await keyboard(page, panel) };
