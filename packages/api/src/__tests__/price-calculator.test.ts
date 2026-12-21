@@ -317,6 +317,16 @@ describe("calculatePrice — an uplift raises its own rate only", () => {
     expect(result.total).toBe(1000);
   });
 
+  it("names a lower price on a day a reduction, not a surcharge", () => {
+    const technician = makeRule({ name: "Technician", type: "per_hour", amount: 18.33, dayOfWeekModifiers: { tuesday: 0.8 } });
+    // Tuesday 8 June 2027: 1,833p × 0.8 = 1,466.4p → 1,466p an hour, × 4 hours.
+    const result = calculatePrice({
+      rules: [technician], spaceId: SPACE_ID, eventDate: "2027-06-08", startTime: "10:00", endTime: "14:00", guestCount: 80,
+    });
+    expect(result.modifiers).toEqual([{ name: "Technician: tuesday reduction", multiplier: 0.8 }]);
+    expect(result.total).toBe(58.64);
+  });
+
   it("an uplift for another day or month, or of exactly 1, changes nothing and is not listed", () => {
     const hire = makeRule({
       name: "Hall hire", type: "flat_rate", amount: 1000,

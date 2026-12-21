@@ -70,8 +70,8 @@ export interface PriceResult {
   readonly lineItems: readonly LineItem[];
   /** What the rates come to before any day or month uplift. */
   readonly subtotal: number;
-  /** Each uplift applied, named for the one rate it raises
-   *  ("Hall hire: saturday surcharge"). */
+  /** Each uplift applied, named for the one rate it changes
+   *  ("Hall hire: saturday surcharge", "Technician: tuesday reduction"). */
   readonly modifiers: readonly Modifier[];
   /** The lines added up. */
   readonly total: number;
@@ -230,7 +230,8 @@ function upliftOn(rule: PricingRuleInput, dayOfWeek: string, month: string): Upl
   const day = rule.dayOfWeekModifiers?.[dayOfWeek];
   if (day !== undefined && day !== 1) {
     factor *= day;
-    applied.push({ name: `${rule.name}: ${dayOfWeek} surcharge`, multiplier: day });
+    // A lower price on the day is a reduction, not a surcharge.
+    applied.push({ name: `${rule.name}: ${dayOfWeek} ${day > 1 ? "surcharge" : "reduction"}`, multiplier: day });
   }
   const season = rule.seasonalModifiers?.[month];
   if (season !== undefined && season !== 1) {
