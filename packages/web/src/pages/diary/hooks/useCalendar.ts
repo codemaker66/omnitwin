@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { CalendarResponse } from "@omnitwin/types";
 import { ApiError } from "../../../api/client.js";
 import { getCalendar } from "../../../api/diary.js";
@@ -65,6 +65,11 @@ export interface UseCalendarResult {
   readonly readNumber: number | null;
   /** The number of the latest read to have set out, landed or not. */
   readonly latestReadNumber: () => number;
+  /** The neighbours' own reads the board holds for this venue, read ahead or
+   *  visited. Never shown as this range: what lies just past its edges is
+   *  judged from them (the next morning, for a booking dragged across
+   *  midnight on the Day view). */
+  readonly ahead: readonly CalendarResponse[];
   /** The venue's latest read of any range. Its rooms, changeover rules and
    *  decisions due stay on screen while another range loads; its entries
    *  and conflicts belong to that other range and are never shown as this
@@ -105,6 +110,7 @@ function settleWaiters(waiters: { current: readonly Waiter[] }, upTo: number): v
 
 const NO_READS: ReadonlyMap<string, StoredRead> = new Map();
 const NO_NEIGHBOURS: readonly BoardRange[] = [];
+const NO_AHEAD: readonly CalendarResponse[] = [];
 
 export function calendarKey(venueId: string | null, range: BoardRange): string {
   return `${venueId ?? "none"}:${String(range.fromMs)}:${String(range.toMs)}`;
@@ -257,6 +263,12 @@ export function useCalendar(
   }, [venueId, settledAtMs, neighbourKey, letGo]);
 
   const frame = venueId !== null && latest !== null && latest.venueId === venueId ? latest.response : null;
+  // The neighbours' reads, by the keys made for this venue above: another
+  // venue's reads never match them.
+  const ahead = useMemo(() => (neighbourKey === "" ? NO_AHEAD : neighbourKey.split("|").flatMap((key) => {
+    const kept = reads.get(key);
+    return kept === undefined ? [] : [kept.response];
+  })), [reads, neighbourKey]);
 
   const refetch = useCallback(() => {
     generationRef.current += 1;
@@ -287,6 +299,7 @@ export function useCalendar(
     readAtMs: data === null ? null : stored?.readAtMs ?? null,
     readNumber: data === null ? null : stored?.readNumber ?? null,
     latestReadNumber,
+    ahead,
     frame,
     status: data !== null ? "ready" : currentFailure !== null ? "error" : "loading",
     error: data === null && currentFailure !== null ? currentFailure.message : null,

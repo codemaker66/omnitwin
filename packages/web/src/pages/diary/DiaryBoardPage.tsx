@@ -181,7 +181,7 @@ export function DiaryBoardPage(): ReactElement {
 
   // Later first: the way a booker usually steps.
   const neighbours = useMemo(() => [shiftRange(range, 1), shiftRange(range, -1)], [range]);
-  const { data, frame, status, error, refused, refetch, refetchAndWait, isRefreshing, refreshFailedAtMs, readAtMs } = useCalendar(venueId, range, neighbours);
+  const { data, frame, ahead, status, error, refused, refetch, refetchAndWait, isRefreshing, refreshFailedAtMs, readAtMs } = useCalendar(venueId, range, neighbours);
   // What the board stands on: this range's read, or while it is on its way,
   // the venue's rooms, rules and decisions from the last range read. Only
   // `data` speaks for this range's bookings and conflicts.
@@ -490,11 +490,17 @@ export function DiaryBoardPage(): ReactElement {
   const rooms = shown?.rooms ?? [];
   const laneOrder = useMemo(() => rooms.map((room) => room.id), [rooms]);
 
+  // Confirmed bookings a dragged block may not share a room with. One dragged
+  // past the range's edge, an evening across midnight on the Day view, meets
+  // what lies there too: the neighbours' own reads, which the board reads
+  // ahead, hold the next morning. This range's read speaks first.
   const inksByLane = useMemo(() => {
     const map = new Map<string, InkSpan[]>();
-    for (const entry of entries) {
+    const counted = new Set<string>();
+    for (const entry of [...entries, ...ahead.flatMap((read) => read.entries)]) {
       if (entry.entryType !== "booking") continue;
-      if (entry.kind !== "ink" || entry.status !== "active") continue;
+      if (entry.kind !== "ink" || entry.status !== "active" || counted.has(entry.id)) continue;
+      counted.add(entry.id);
       const spans = map.get(entry.spaceId) ?? [];
       spans.push({
         id: entry.id,
@@ -505,7 +511,7 @@ export function DiaryBoardPage(): ReactElement {
       map.set(entry.spaceId, spans);
     }
     return map;
-  }, [entries]);
+  }, [ahead, entries]);
 
   const conflictSeverity = useMemo(() => {
     const map = new Map<string, ConflictSeverity>();

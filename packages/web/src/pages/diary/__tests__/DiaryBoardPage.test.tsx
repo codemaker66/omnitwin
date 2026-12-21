@@ -2374,3 +2374,78 @@ describe("DiaryBoardPage — a diary the server refuses shows nothing read befor
     expect(screen.getByText(said)).toBeDefined();
   });
 });
+
+// ---------------------------------------------------------------------------
+// The Day view reads one day, and the next day ahead. A booking dragged across
+// midnight is judged against the next morning's bookings in that room too.
+// ---------------------------------------------------------------------------
+
+describe("DiaryBoardPage — a booking dragged past midnight meets the next morning's", () => {
+  const EVENING_ID = "00000000-0000-4000-8000-0000000000d1";
+  const LATE_ID = "00000000-0000-4000-8000-0000000000d2";
+
+  function booking(id: string, title: string, kind: "ink" | "hold", startsAt: string, endsAt: string): CalendarBookingEntry {
+    const model = fixture().entries.find((entry) => entry.id === (kind === "ink" ? INK_ID : HOLD_ID));
+    if (model?.entryType !== "booking") throw new Error("fixture changed");
+    return { ...model, id, title, spaceId: GRAND_HALL, startsAt, endsAt };
+  }
+
+  /** Each day's own read: the day shown, and the next morning, which the
+   *  board reads ahead. */
+  function readsByDay(days: Readonly<Record<string, readonly CalendarEntry[]>>): void {
+    const base = fixture();
+    getCalendarMock.mockImplementation((_venue: string, from: string, to: string) => Promise.resolve({
+      ...base, range: { from, to }, entries: [...(days[from] ?? [])], conflicts: { ...base.conflicts, conflicts: [] },
+    }));
+  }
+
+  async function dayOnScreen(date: string, title: RegExp, nextFrom: string): Promise<HTMLElement> {
+    render(
+      <MemoryRouter initialEntries={[`/diary?view=day&date=${date}`]}>
+        <DiaryBoardPage />
+      </MemoryRouter>,
+    );
+    const block = await screen.findByRole("button", { name: title });
+    // The next morning's read, ahead, is in.
+    await waitFor(() => { expect(getCalendarMock.mock.calls.some((call) => call[1] === nextFrom)).toBe(true); });
+    await act(async () => { await Promise.resolve(); });
+    return block;
+  }
+
+  it("says a provisional evening moved to 19:00 to 02:00 lands under a confirmed booking at 00:30 the next morning", async () => {
+    // Saturday 19 December 2026, GMT.
+    readsByDay({
+      "2026-12-19T00:00:00.000Z": [booking(EVENING_ID, "Christmas dinner", "hold", "2026-12-19T17:00:00.000Z", "2026-12-20T00:00:00.000Z")],
+      "2026-12-20T00:00:00.000Z": [booking(LATE_ID, "Late party", "ink", "2026-12-20T00:30:00.000Z", "2026-12-20T03:30:00.000Z")],
+    });
+    const block = await dayOnScreen("2026-12-19", /^Christmas dinner — Provisional/u, "2026-12-20T00:00:00.000Z");
+
+    fireEvent.keyDown(block, { key: " " });
+    // Two hours later, a quarter at a time: 19:00 to 02:00.
+    for (let quarter = 0; quarter < 8; quarter += 1) fireEvent.keyDown(block, { key: "ArrowRight" });
+    expect(screen.getByText('Lands under "Late party" — a provisional hold here cannot be confirmed while that booking stands.')).toBeDefined();
+    expect(screen.getByText(/^Christmas dinner, 19:00 to 02:00\. Lands under "Late party"/u)).toBeDefined();
+  });
+
+  it("refuses a confirmed evening moved to 19:00 to 02:00 over a confirmed booking at 00:30, on the night the clocks go back", async () => {
+    // Saturday 24 October 2026: 19:00 BST is 18:00Z, and the clocks go back at
+    // 02:00 BST, so 02:00 is 02:00Z and the evening is eight hours long. The
+    // late party, 00:30 BST to 03:00 GMT, begins after the shown day's last
+    // instant (23:00Z), so only the next day's read holds it.
+    readsByDay({
+      "2026-10-23T23:00:00.000Z": [booking(EVENING_ID, "Harvest ball", "ink", "2026-10-24T14:00:00.000Z", "2026-10-24T22:00:00.000Z")],
+      "2026-10-24T23:00:00.000Z": [booking(LATE_ID, "Late party", "ink", "2026-10-24T23:30:00.000Z", "2026-10-25T03:00:00.000Z")],
+    });
+    updateBookingAsSeenMock.mockReset().mockResolvedValue({});
+    const block = await dayOnScreen("2026-10-24", /^Harvest ball — Confirmed/u, "2026-10-24T23:00:00.000Z");
+
+    fireEvent.keyDown(block, { key: " " });
+    // Four hours later: 18:00Z to 02:00Z, 19:00 BST to 02:00 GMT.
+    for (let quarter = 0; quarter < 16; quarter += 1) fireEvent.keyDown(block, { key: "ArrowRight" });
+    expect(screen.getByText('Overlaps "Late party" — two confirmed bookings cannot share a room.')).toBeDefined();
+    expect(screen.getByText(/^Harvest ball, 19:00 to 02:00\. Overlaps "Late party"/u)).toBeDefined();
+    fireEvent.keyDown(block, { key: " " });
+    expect(await screen.findByText("That placement is blocked — the block returned to its slot.")).toBeDefined();
+    expect(updateBookingAsSeenMock).not.toHaveBeenCalled();
+  });
+});
