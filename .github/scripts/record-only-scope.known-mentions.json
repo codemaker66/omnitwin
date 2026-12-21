@@ -49,6 +49,14 @@
         "expect(withoutQuery(\"/docs#section\")).toBe(\"/docs#section\");"
       ]
     },
+    "packages/studio/check/manifest.json": {
+      "why": "The list of the files that were left out when Studio's code was copied in. Three of them are Studio's own working notes, named by their path in Studio's folder. The check beside it compares listed paths with packages/studio and opens no file outside that folder.",
+      "lines": [
+        "{\"path\": \"docs/sessions/2026-12-15.md\", \"bytes\": 8843, \"sha256\": \"9148a070edafe5246d8269450a365750266751224dd661c6510b9a49e29e66bc\"},",
+        "{\"path\": \"docs/sessions/2026-12-16.md\", \"bytes\": 13044, \"sha256\": \"4c67acaad62ccbb8e44063867b7262249081beb5fa93fe5632c8ef5016ccebd7\"},",
+        "{\"path\": \"docs/state/tasks.md\", \"bytes\": 12574, \"sha256\": \"4398d96d2282363a8a008a953c9d599153444ea70614d14c1394bc63c1af354a\"}"
+      ]
+    },
     "packages/web/e2e/living-timetable-three-identities.spec.ts": {
       "why": "The message of a case that is skipped by default, pointing its reader at a session log.",
       "lines": [
