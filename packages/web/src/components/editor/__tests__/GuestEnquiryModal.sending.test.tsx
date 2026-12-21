@@ -7,7 +7,8 @@ import type { VenueDetail } from "../../../api/spaces.js";
 
 // What a guest sends to the venue and what they are told of it: the count is
 // the one they typed, the sent screen is what was sent, the next person in the
-// tab is shown nobody's details, a refusal is said in the form's own words, the
+// tab is shown nothing of an enquiry that has arrived, a refusal is said in the
+// form's own words, an arrival is not contradicted by a later refusal, the
 // keyboard stays where it is while the enquiry is on its way, and a Send with no
 // answer is never repeated without saying that the first may have arrived.
 
@@ -177,6 +178,9 @@ function nthSend(index: number): HeldSend {
 const posted = (): Record<string, unknown> => mocks.submit.mock.calls.at(-1)?.[0] as Record<string, unknown>;
 /** What this tab keeps of the plan's Sends. */
 const record = (configId = PLAN): string | null => sessionStorage.getItem(`venviewer.enquiry-sends.${configId}`);
+/** Everything this tab keeps, key by key. */
+const keptInTheTab = (): string => Array.from({ length: sessionStorage.length }, (_unused, index) => sessionStorage.key(index) ?? "")
+  .map((key) => `${key}=${sessionStorage.getItem(key) ?? ""}`).join("\n");
 /** How many of the plan's Sends this tab keeps as unanswered. */
 function unansweredInRecord(): number {
   const kept: unknown = JSON.parse(record() ?? "{}");
@@ -430,7 +434,7 @@ describe("the keyboard stays where it is while the enquiry is on its way", () =>
   });
 });
 
-describe("the next person in the tab is shown nobody's details", () => {
+describe("the next person in the tab is shown nothing of an enquiry that has arrived", () => {
   it("removes the details an earlier build kept for every plan in the tab, and shows none of them", async () => {
     sessionStorage.setItem("venviewer.enquiry-contact", JSON.stringify({ email: "earlier.person@example.test", name: "Earlier Person", phone: "0141 496 0001" }));
     await open();
@@ -440,7 +444,9 @@ describe("the next person in the tab is shown nobody's details", () => {
 
   // On a shared screen the next person at this plan can be someone else. What
   // planner-qol E-08 asked for, that closing the form never loses what was
-  // typed, holds until it is sent; nothing of a sent enquiry is kept.
+  // typed, holds until an answer says an enquiry from the plan has arrived;
+  // from then nothing typed for it is kept (late answers: "a Send with no
+  // answer", below).
   it("opens the next plan's form empty, and the same plan's too once its enquiry has gone", async () => {
     await open();
     type(email(), "first.person@example.test");
@@ -687,23 +693,60 @@ describe("a Send with no answer", () => {
     expect(screen.queryByText(MAY_HAVE_ARRIVED)).toBeNull();
   });
 
-  it("shows the sent screen when the answer comes late, with what was sent, and keeps what was changed since", async () => {
+  // On a shared screen the next person at this plan can be someone else. Once
+  // the answer says the enquiry arrived, nothing typed for the plan is kept, not
+  // even what was changed after Send: the sent screen names what went.
+  it("shows the sent screen when the answer comes late, with what was sent, and keeps nothing typed for the plan, though it was changed since", async () => {
     const { onSubmitted } = await sendAndWait();
     pass(LONG_ENOUGH);
     type(email(), "corrected@example.test");
+    type(screen.getByLabelText("Your name"), "Corrected Name");
     type(guests(), "130");
     await nthSend(0).arrive();
     const heading = screen.getByRole("heading", { name: "Layout sent" });
     expect(document.activeElement).toBe(heading);
     expect(screen.getByText("guest@example.test")).toBeTruthy();
     expect(onSubmitted).toHaveBeenCalledTimes(1);
+    expect(keptInTheTab(), "neither what was sent nor what was changed since").not.toMatch(/guest@example|corrected|Corrected Name|"130"|"120"/u);
     vi.useRealTimers();
     cleanup();
 
     await open();
-    expect([email().value, guests().value], "never sent, so not lost").toEqual(["corrected@example.test", "130"]);
+    expect([email().value, screen.getByLabelText<HTMLInputElement>("Your name").value, guests().value]).toEqual(["", "", ""]);
     expect(screen.queryByText(MAY_HAVE_ARRIVED), "it is known to have arrived").toBeNull();
     expect(screen.getByRole("button", { name: SEND })).toBeTruthy();
+  });
+
+  it("keeps nothing typed for the plan once it has arrived while the form was put away, though it was changed after Send", async () => {
+    const { putAway } = await sendAndWait();
+    pass(LONG_ENOUGH);
+    type(email(), "corrected@example.test");
+    type(screen.getByLabelText("Your name"), "Corrected Name");
+    putAway();
+    await nthSend(0).arrive();
+    vi.useRealTimers();
+    expect(keptInTheTab()).not.toMatch(/guest@example|corrected|Corrected Name/u);
+
+    await open();
+    expect(screen.getByTestId("enquiry-before").textContent).toMatch(/^The enquiry you sent before has arrived/u);
+    expect([email().value, screen.getByLabelText<HTMLInputElement>("Your name").value, guests().value]).toEqual(["", "", ""]);
+  });
+
+  it("keeps nothing typed for the plan when the answer reaches a form opened again and typed in since", async () => {
+    const { putAway } = await sendAndWait();
+    pass(LONG_ENOUGH);
+    vi.useRealTimers();
+    putAway();
+    await open();
+    type(email(), "next.person@example.test");
+    type(screen.getByLabelText(/^Phone/u), "0141 496 0009");
+    await nthSend(0).arrive();
+    expect(screen.getByRole("heading", { name: "Layout sent" })).toBeTruthy();
+    expect(keptInTheTab()).not.toMatch(/guest@example|next\.person|496 0009/u);
+    cleanup();
+
+    await open();
+    expect([email().value, screen.getByLabelText<HTMLInputElement>(/^Phone/u).value]).toEqual(["", ""]);
   });
 
   it("forgets the sent draft, and keeps nothing of it, when the answer comes late and nothing was changed", async () => {
@@ -899,6 +942,57 @@ describe("a Send with no answer", () => {
     await open();
     expect(describedAs(screen.getByRole("dialog"))).toBe(`${REFUSED_BEFORE} ${UNANSWERED}`);
     expect(describedAs(screen.getByRole("button", { name: "Send it again" }))).toBe(`${REFUSED_BEFORE} ${UNANSWERED}`);
+  });
+
+  // Two Sends of one layout: the first arrives, and the second, made before it
+  // arrived, is then refused. The venue has the enquiry, so the form goes on
+  // saying that, as it does when the refusal comes first.
+  async function twoSendsThenPutAway(): Promise<void> {
+    await sendAndWait();
+    pass(LONG_ENOUGH);
+    pressSend("Send it again");
+    pass(LONG_ENOUGH);
+    vi.useRealTimers();
+    cleanup();
+  }
+  const ARRIVED_BEFORE = "The enquiry you sent before has arrived, and Sending Rooms will reply to the address you gave. Sending now sends another.";
+
+  it("says on opening only that it arrived, when a Send made before the arrival is refused after it", async () => {
+    await twoSendsThenPutAway();
+    await nthSend(0).arrive();
+    await nthSend(1).fail(LIMITED);
+    await open();
+    expect(screen.getByTestId("enquiry-before").textContent).toBe(ARRIVED_BEFORE);
+    expect(screen.queryByText(/did not reach the venue/u)).toBeNull();
+    expect(describedAs(screen.getByRole("button", { name: "Send it again" }))).toBe(ARRIVED_BEFORE);
+  });
+
+  it("goes on saying that it arrived in a form opened since, when a Send made before the arrival is refused", async () => {
+    await twoSendsThenPutAway();
+    await nthSend(0).arrive();
+    await open();
+    act(() => { email().focus(); });
+    await nthSend(1).fail(LIMITED);
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.queryByText(/did not reach the venue/u)).toBeNull();
+    expect(screen.getByTestId("enquiry-before").textContent).toBe(ARRIVED_BEFORE);
+    expect(screen.getByRole("button", { name: "Send it again" })).toBeTruthy();
+    expect(document.activeElement).toBe(email());
+  });
+
+  it("does not let a refusal of a Send made before the arrival speak over, or uncount, a Send made since", async () => {
+    await twoSendsThenPutAway();
+    await nthSend(0).arrive();
+    await open();
+    type(email(), "guest@example.test");
+    holdTheClock();
+    pressSend("Send it again");
+    pass(LONG_ENOUGH);
+    expect(screen.getByRole("alert").textContent).toBe(UNANSWERED);
+    await nthSend(1).fail(LIMITED);
+    expect(screen.queryByText(/did not reach the venue/u)).toBeNull();
+    expect(screen.getByRole("alert").textContent, "the Send made since may still have arrived").toBe(UNANSWERED);
+    expect(unansweredInRecord(), "and is still kept as unanswered").toBe(1);
   });
 
   it("draws an earlier refusal as it draws a refusal beside Send", async () => {
