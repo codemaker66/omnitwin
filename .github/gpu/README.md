@@ -1,7 +1,7 @@
 # Browser release verification
 
-The reviewed browser inventory has 467 cases. Eight hosted CPU shards execute
-462 cases; the five Twin performance cases execute on the existing RTX 4090
+The reviewed browser inventory has 469 cases. Eight hosted CPU shards execute
+464 cases; the five Twin performance cases execute on the existing RTX 4090
 through WSL D3D12. The final hosted job reconciles every case against the
 reviewed inventory, including the original skips and expected failures.
 
@@ -339,6 +339,21 @@ the save notice's Retry and the schedule card's key still taking a press, the
 card folded and open (`public-config-flow.spec.ts`); this changes the
 inventory from 466 to 467 and the CPU partition from 461 to
 462.
+
+On 19 December 2026 one ordinary case is admitted to the visitor's Send spec,
+placed after that spec's own admission of the same day (T-906). A table
+removed on a desk is told of clear of the planner's bars and columns, in a
+narrow window too, and the Undo beside the words puts it back
+(`public-config-flow.spec.ts`); this changes the inventory from
+467 to 468 and the CPU partition from 462 to
+463.
+
+On 19 December 2026 one ordinary case is admitted to the phone planner's
+shell spec, placed after the desk case of the same change (T-906). A table
+removed on a phone is told of above the bar, and the Undo beside the words
+takes a press and puts it back (`editor-mobile-shell.spec.ts`); this changes
+the inventory from 468 to 469 and the CPU partition from 463
+to 464.
 
 The 30 September admission follows Blake's replacement of the Craft quiz with
 The Amissing Book (T-641). The old quiz's 26 threshold, questionnaire and result
