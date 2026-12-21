@@ -316,6 +316,32 @@ describe("the access card's way out, after a person was confirmed in this tab", 
     expect(localStorage.getItem(theirs)).not.toBeNull();
   });
 
+  it("asks again, with the new count, when more layouts were kept while the question was open, and removes nothing until then", async () => {
+    const another = "venviewer:planner-draft:admin-1:cfg-2";
+    try {
+      confirmedThenNotConfirmed();
+      fireEvent.click(screen.getByRole("button", { name: "Use another account" }));
+      const question = await screen.findByRole("dialog", { name: "Sign out with layout changes not saved?" });
+      expect(question.textContent).toContain("Your changes to one layout are not saved yet.");
+      // The same person keeps changes to another layout in another tab meanwhile.
+      localStorage.setItem(another, keptNow());
+      fireEvent.click(within(question).getByRole("button", { name: "Discard and sign out" }));
+      const askedAgain = await screen.findByRole("dialog", { name: "Sign out with layout changes not saved?" });
+      expect(askedAgain.textContent).toContain("Your changes to 2 layouts are not saved yet.");
+      expect(localStorage.getItem(mine)).not.toBeNull();
+      expect(localStorage.getItem(another)).not.toBeNull();
+      expect(mocks.order).toEqual([]);
+
+      fireEvent.click(within(askedAgain).getByRole("button", { name: "Discard and sign out" }));
+      await waitFor(() => { expect(mocks.order).toEqual([SERVER_FORGETS, BROWSER_DROPS, SIGNS_OUT]); });
+      expect(localStorage.getItem(mine)).toBeNull();
+      expect(localStorage.getItem(another)).toBeNull();
+      expect(localStorage.getItem(theirs)).not.toBeNull();
+    } finally {
+      localStorage.removeItem(another);
+    }
+  });
+
   it("keeps everything, and the account, when the person chooses to stay", async () => {
     confirmedThenNotConfirmed();
     fireEvent.click(screen.getByRole("button", { name: "Use another account" }));
