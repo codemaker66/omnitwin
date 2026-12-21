@@ -578,6 +578,28 @@ describe("AdminPanel pricing rule windows", () => {
     expect(screen.getByLabelText<HTMLInputElement>("Applies from").value).toBe("09:00");
   });
 
+  it("says a new rule whose answer was lost may have been created, reads the list again and keeps the form", async () => {
+    mocks.createPricingRule.mockRejectedValueOnce(Object.assign(new Error("Network error — check your connection"), { status: 0, code: "NETWORK_ERROR" }));
+    await renderOpenedVenue();
+    await waitFor(() => { expect(mocks.listPricingRules).toHaveBeenCalledTimes(1); });
+    fireEvent.click(screen.getByRole("button", { name: "New Rule" }));
+    fireEvent.change(screen.getByLabelText("Rule Name"), { target: { value: "Reception Room Evening" } });
+    fireEvent.change(screen.getByLabelText("Amount (GBP)"), { target: { value: "500" } });
+    fireEvent.click(screen.getByRole("button", { name: "Create Rule" }));
+
+    await waitFor(() => {
+      expect(mocks.addToast).toHaveBeenCalledWith(
+        "The answer did not come back, so the pricing rule may have been created. The list has been read again: check it before creating the rule again. The form is kept as you typed it.",
+        "error",
+      );
+    });
+    // The list is read again, so a rule that did arrive shows before anyone presses again.
+    await waitFor(() => { expect(mocks.listPricingRules).toHaveBeenCalledTimes(2); });
+    expect(screen.getByRole("dialog", { name: "New Pricing Rule" })).toBeTruthy();
+    expect(screen.getByLabelText<HTMLInputElement>("Rule Name").value).toBe("Reception Room Evening");
+    expect(mocks.createPricingRule).toHaveBeenCalledTimes(1);
+  });
+
   it("holds the save while a clock is only partly typed, which the browser reports as empty", async () => {
     await renderOpenedVenue();
     fireEvent.click(screen.getByRole("button", { name: "New Rule" }));

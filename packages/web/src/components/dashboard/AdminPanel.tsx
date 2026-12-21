@@ -37,6 +37,18 @@ function actionError(error: unknown, fallback: string): string {
   return error instanceof Error && error.message.trim().length > 0 ? error.message : fallback;
 }
 
+/** A new rule whose answer never came back, came back broken, or was a
+ *  failure of the server's own: it may have been created, so it is not said
+ *  that it was not. A refusal (4xx) created nothing. */
+function createMayHaveSaved(error: unknown): boolean {
+  const status: unknown = typeof error === "object" && error !== null ? Reflect.get(error, "status") : undefined;
+  return !(typeof status === "number" && status >= 400 && status < 500);
+}
+
+/** Said when a new rule may have been created: the list is read again, and
+ *  the form stays as typed, so nothing is created twice by a second press. */
+const RULE_MAY_HAVE_SAVED = "The answer did not come back, so the pricing rule may have been created. The list has been read again: check it before creating the rule again. The form is kept as you typed it.";
+
 function formatCurrency(amount: string): string {
   const parsed = Number.parseFloat(amount);
   return Number.isFinite(parsed) ? `£${parsed.toFixed(2)}` : amount;
@@ -585,6 +597,13 @@ export function AdminPanel(): ReactElement {
       closeRuleForm();
       loadPricingRules(selectedVenue.id);
     } catch (error: unknown) {
+      if (ruleForm.mode === "create" && createMayHaveSaved(error)) {
+        // The create carries no key the API could answer a repeat with, so a
+        // second press could add the rule twice: the list is read again first.
+        addToast(RULE_MAY_HAVE_SAVED, "error");
+        loadPricingRules(selectedVenue.id);
+        return;
+      }
       addToast(ruleSaveError(error, ruleForm.mode === "edit" ? "Failed to save pricing rule" : "Failed to create pricing rule"), "error");
     } finally {
       setSavingRule(false);
