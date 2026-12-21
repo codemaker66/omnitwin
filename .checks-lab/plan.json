@@ -42,14 +42,15 @@
      "make-button-small",
      "next-step-for-anyone-refused",
      "one-message-for-every-step",
-     "lost-answer-said-as-no-answer",
-     "proposal-refusal-without-its-cause",
-     "retry-after-nothing-was-made-calmed",
-     "proposal-not-named",
-     "focus-dropped-while-creating",
-     "pressed-as-the-first-name",
-     "copy-refusal-put-in-with-its-words",
-     "refused-copy-silent"
+     "lens-lost-answer-said-as-no-answer",
+     "claim-said-in-the-schemas-words",
+     "retry-after-a-proposal-was-made",
+     "new-proposal-looks-like-a-retry",
+     "creating-unannounced",
+     "name-changes-while-creating",
+     "lens-news-put-in-with-its-words",
+     "copy-chip-small",
+     "refused-copy-not-selected"
     ]
    }
   },
@@ -74,13 +75,13 @@
      "consequence-unsaid",
      "no-answer-said-as-refused",
      "save-blames-the-connection",
-     "retry-after-a-proposal-was-made",
-     "new-proposal-looks-like-a-retry",
-     "creating-unannounced",
-     "name-changes-while-creating",
-     "lens-news-put-in-with-its-words",
-     "copy-chip-small",
-     "refused-copy-not-selected"
+     "proposal-refusal-without-its-cause",
+     "retry-after-nothing-was-made-calmed",
+     "proposal-not-named",
+     "focus-dropped-while-creating",
+     "pressed-as-the-first-name",
+     "copy-refusal-put-in-with-its-words",
+     "refused-copy-silent"
     ]
    }
   },
@@ -121,7 +122,8 @@
      "no-way-back-to-sign-in",
      "name-changes-while-starting",
      "focus-dropped-while-starting",
-     "keyboard-left-on-the-page"
+     "keyboard-left-on-the-page",
+     "keyboard-taken-from-a-control"
     ]
    }
   },
@@ -159,7 +161,7 @@
      "working-unannounced",
      "stop-news-put-in-with-its-words",
      "check-again-switched-off",
-     "keyboard-taken-from-a-control"
+     "keyboard-not-where-the-words-point"
     ]
    }
   }

@@ -377,16 +377,18 @@ describe("starting a layout", () => {
     signIn();
     show();
     const button = await startButton();
-    let refuse: ((reason: unknown) => void) | undefined;
-    mocks.post.mockImplementation(() => new Promise((_resolve, reject) => { refuse = reject; }));
+    let read: ((value: unknown) => void) | undefined;
+    mocks.getEventPhaseGraph.mockImplementation(() => new Promise((resolve) => { read = resolve; }));
     fireEvent.click(button);
-    await vi.waitFor(() => { expect(mocks.post).toHaveBeenCalledTimes(1); });
-    const ops = screen.getByRole("link", { name: "Open event operations" });
-    ops.focus();
-    const space = await answered(404, SPACE_GONE);
-    await act(async () => { refuse?.(space); await Promise.resolve(); });
-    await news();
-    expect(document.activeElement).toBe(ops);
+    await vi.waitFor(() => { expect(read).toBeDefined(); });
+    // The person has moved on to Check again (marked unavailable while the start works, but there to reach).
+    const checkAgain = screen.getByRole("button", { name: "Check again" });
+    checkAgain.focus();
+    // The event has moved to a venue this account does not work at: the start is withdrawn, and Check again stays.
+    await act(async () => { read?.({ ...graph(), event: { ...graph().event, venueId: OTHER_VENUE } }); await Promise.resolve(); });
+    expect(await news()).toBe("This account cannot start a layout for this event.");
+    expect(screen.getByRole("button", { name: "Check again" })).toBe(checkAgain);
+    expect(document.activeElement).toBe(checkAgain);
   });
 
   it("says the layout was made and kept when it may not be linked, offers no second start, and the keyboard goes to the way on", async () => {
@@ -419,15 +421,18 @@ describe("a stop is told in this screen's own words, from the status the route a
     expect(index).toMatch(/await server\.register\(rateLimit, \{\n {4}max: 100,\n {4}timeWindow: "1 minute",/u);
   });
 
-  it("says the room has changed when the create route no longer finds it, makes nothing, and offers no start", async () => {
+  it("says the room has changed when the create route no longer finds it, makes nothing, offers no start, and the keyboard goes to Check again", async () => {
     signIn();
     mocks.post.mockRejectedValueOnce(await answered(404, SPACE_GONE));
     show();
-    fireEvent.click(await startButton());
+    const button = await startButton();
+    button.focus();
+    fireEvent.click(button);
     expect(await news()).toBe("No layout was made: this event or its room has changed since this page opened. Check again to see it as it is now.");
     expect(window.localStorage.getItem(KEY)).toBeNull();
     expect(screen.queryByRole("button", { name: /^(Try again|Start a layout for this event)$/u })).toBeNull();
-    expect(screen.getByRole("button", { name: "Check again" })).toBeTruthy();
+    // The words name Check again, so the keyboard goes there.
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Check again" }));
     expect(mocks.post).toHaveBeenCalledTimes(1);
   });
 

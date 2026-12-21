@@ -1,7 +1,7 @@
 import { useMemo, useRef, useState, type ChangeEvent, type ReactElement } from "react";
 import { Share2 } from "lucide-react";
 import { ActivityIndicator } from "../../shared/Activity.js";
-import { ProposalVersionPayloadSchema, TRADES_HALL_DATABASE_VENUE_SLUG, isTradesHallRoomSizeWithheld, polygonAreaM2 } from "@omnitwin/types";
+import { ProposalVersionPayloadSchema, TRADES_HALL_DATABASE_VENUE_SLUG, findUnsupportedProposalClaim, isTradesHallRoomSizeWithheld, polygonAreaM2 } from "@omnitwin/types";
 import { LensPanel, LensPanelSection, LensPanelMetric } from "./LensPanel.js";
 import { SeatShortfallFix } from "./SeatShortfallFix.js";
 import { usePlacementStore } from "../../../stores/placement-store.js";
@@ -126,6 +126,19 @@ const PROPOSAL_REFUSED_BECAUSE: Readonly<Record<number, string>> = {
   403: "No link was made: this account cannot make client links for this plan.",
   429: "No link was made: this account has made more requests in the last minute than Venviewer takes. Try again in a minute.",
 };
+
+/**
+ * Why the proposal's words cannot go to a client, before anything is sent:
+ * the field a person can change and the phrase in it, as the venue's other
+ * proposal screens say it.
+ */
+function wordingRefused(title: string, message: string | null): string {
+  const inTitle = findUnsupportedProposalClaim(title);
+  if (inTitle !== null) return `No link was made: the event title says "${inTitle}", a certainty the venue cannot show a client. Reword it, then make the link.`;
+  const inMessage = message === null ? null : findUnsupportedProposalClaim(message);
+  if (inMessage !== null) return `No link was made: the message to the client says "${inMessage}", a certainty the venue cannot show a client. Reword it, then make the link.`;
+  return "No link was made: this layout's proposal could not be put together. Adjust the title or message and try again.";
+}
 
 /** A link that stopped: what to say, and whether a proposal now waits, or may wait, in Proposals. */
 interface ShareFailure {
@@ -301,12 +314,9 @@ function StaffShareLens(): ReactElement {
     const parsed = ProposalVersionPayloadSchema.safeParse(candidate);
     if (!parsed.success) {
       // The claim guard runs here, client-side, so unsupported certainty
-      // wording in the title/message is explained before anything is posted.
-      setFailure({
-        words: parsed.error.issues[0]?.message ?? "The proposal content isn't valid. Adjust the title or message and retry.",
-        inProposals: false,
-        proposalId: null,
-      });
+      // wording in the title/message is explained before anything is posted,
+      // in the lens's own words and naming the field: never the schema's.
+      setFailure({ words: wordingRefused(candidate.title, candidate.clientMessage), inProposals: false, proposalId: null });
       setPhase("error");
       return;
     }

@@ -69,15 +69,20 @@
   "from": "words: !refused ? words.unanswered : because ?? words.refused,",
   "to": "words: because ?? words.refused,"
  },
- "lost-answer-said-as-no-answer": {
-  "file": "packages/web/src/components/editor/EventLinkedPlannerBootstrap.tsx",
-  "from": "\"answer-lost\": \"It is not known whether the layout was made.",
-  "to": "\"answer-lost\": \"No answer came back, so the layout may have been made."
+ "lens-lost-answer-said-as-no-answer": {
+  "file": "packages/web/src/components/editor/cockpit/ShareLensPanel.tsx",
+  "from": "unanswered: \"No link was made. It is not known whether the proposal was marked as sent:",
+  "to": "unanswered: \"No link was made. No answer came back, so the proposal may already be marked as sent:"
  },
  "save-blames-the-connection": {
   "file": "packages/web/src/components/editor/cockpit/ShareLensPanel.tsx",
   "from": "unanswered: \"No link was made: the layout's latest changes did not save. Once they have saved, try again.\",",
   "to": "unanswered: \"No link was made: the layout's latest changes did not save. Check the connection and try again.\","
+ },
+ "claim-said-in-the-schemas-words": {
+  "file": "packages/web/src/components/editor/cockpit/ShareLensPanel.tsx",
+  "from": "setFailure({ words: wordingRefused(candidate.title, candidate.clientMessage), inProposals: false, proposalId: null });",
+  "to": "setFailure({ words: parsed.error.issues[0]?.message ?? \"\", inProposals: false, proposalId: null });"
  },
  "proposal-refusal-without-its-cause": {
   "file": "packages/web/src/components/editor/cockpit/ShareLensPanel.tsx",
@@ -309,6 +314,11 @@
   "from": "why === \"signed-out\" || why === \"busy\" ? why : isRefusal(error)",
   "to": "why !== null ? why : isRefusal(error)"
  },
+ "lost-answer-said-as-no-answer": {
+  "file": "packages/web/src/components/editor/EventLinkedPlannerBootstrap.tsx",
+  "from": "\"answer-lost\": \"It is not known whether the layout was made.",
+  "to": "\"answer-lost\": \"No answer came back, so the layout may have been made."
+ },
  "nothing-made-blames-the-connection": {
   "file": "packages/web/src/components/editor/EventLinkedPlannerBootstrap.tsx",
   "from": "\"nothing-made\": \"No layout was made. Try again; if it stops again, check the connection.\"",
@@ -326,7 +336,7 @@
  },
  "name-changes-while-starting": {
   "file": "packages/web/src/components/editor/EventLinkedPlannerBootstrap.tsx",
-  "from": "aria-label={working ? startHere?.name : undefined}",
+  "from": "aria-label={working ? startHere.name : undefined}",
   "to": "aria-label={undefined}"
  },
  "stop-news-put-in-with-its-words": {
@@ -341,13 +351,18 @@
  },
  "check-again-switched-off": {
   "file": "packages/web/src/components/editor/EventLinkedPlannerBootstrap.tsx",
-  "from": "aria-disabled={working || undefined} style={shared}",
-  "to": "disabled={working} style={shared}"
+  "from": "aria-disabled={working || undefined} data-way-on=",
+  "to": "disabled={working} data-way-on="
  },
  "keyboard-left-on-the-page": {
   "file": "packages/web/src/components/editor/EventLinkedPlannerBootstrap.tsx",
-  "from": "    panel.current?.querySelector<HTMLElement>(\"a[href], button\")?.focus();\n",
+  "from": "    wayOn?.focus();\n",
   "to": ""
+ },
+ "keyboard-not-where-the-words-point": {
+  "file": "packages/web/src/components/editor/EventLinkedPlannerBootstrap.tsx",
+  "from": "data-way-on={stoppedWhy === \"gone\" || undefined}",
+  "to": "data-way-on={undefined}"
  },
  "keyboard-taken-from-a-control": {
   "file": "packages/web/src/components/editor/EventLinkedPlannerBootstrap.tsx",
