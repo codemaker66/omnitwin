@@ -38,8 +38,9 @@
   opens it rather than making a second; it was made and is not linked yet; a start from a moment ago is still
   waiting; the session has run out ("You have been signed out. Sign in again, then start the layout.", with a Sign
   in link back to the event link); the layout was made but this account may not link it (kept on the device, and
-  "ask the events team to link it"); or this account cannot start one. A press whose screen shows another event
-  when it stops leaves no work showing there: coming back shows what is true.
+  "ask the events team to link it"); or this account cannot start one. The line is in the screen's own ink and a
+  step heavier than the description above it, so it reads first. A press whose screen shows another event when it
+  stops leaves no work showing there: coming back shows what is true.
 - `ShareLensPanel.tsx`: the client link is offered by the API's own rules. The four requests answer only
   `canManageCommercial` at the proposal's venue (a platform administrator anywhere, or the venue's admin, manager,
   staff or sales at their own venue), and the move to sent also asks the person's own role (`canTransitionProposal`:
@@ -48,7 +49,7 @@
   and the proposal is made for the plan's venue.
 - Anyone else reads "Client links for this plan are made by its venue's events team." in place of the button, never
   "Sign in as venue staff" when they are signed in, and is not shown the event title and client message fields,
-  which would go nowhere. An invited planner or the client also reads "To have them look at this plan, use Submit
+  which would go nowhere; what the layout holds, and the seat shortfall's way forward, stay. An invited planner or the client also reads "To have them look at this plan, use Submit
   for Approval."
 - Before the press: "Makes a proposal from this layout and marks it as sent. Nothing is emailed: you send the link."
 - A failure names the step it stopped at and what is true after it. When the API refused the step, it did nothing:
@@ -63,7 +64,7 @@
 - "Creating link…" is heard once by a screen reader, and the button keeps the focus while it works.
 - When the browser refuses a copy, or the page has no clipboard, the link is selected in its box and the panel says
   "The browser did not allow copying. The link is selected: copy it from the box." "Copy link" no longer stays as if
-  nothing had failed. Copy link and Preview as the client are 44 px tall.
+  nothing had failed. The lens's buttons, Copy link and Preview as the client among them, are at least 44 px tall.
 - No change to the API or the types.
 
 ## Decisions

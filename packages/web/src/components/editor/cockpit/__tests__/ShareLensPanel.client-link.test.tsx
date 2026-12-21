@@ -194,6 +194,8 @@ describe("the button is offered where the API would make the link", () => {
     expect(screen.getByTestId("share-lens-panel").textContent).not.toMatch(/sign in as venue staff/iu);
     expect(screen.queryByTestId("share-title")).toBeNull();
     expect(screen.queryByTestId("share-message")).toBeNull();
+    // What the plan holds is still there to read.
+    expect(screen.getByTestId("share-layout-summary")).toBeTruthy();
     // The lens ends on the step that is theirs: the client's side sends the plan for approval; anyone else, the sentence alone.
     const next = screen.queryByTestId("share-next-step");
     if (asksTheTeam) expect(next?.textContent).toBe("To have them look at this plan, use Submit for Approval.");
@@ -330,6 +332,7 @@ describe("what a link made here does", () => {
     expect(desk.textContent).toBe("Open Proposals");
     expect(desk.getAttribute("href")).toBe(`/dashboard?view=proposals${opens}`);
     expect(desk.className).toBe("lens-panel__button");
+    expect(desk.style.minHeight).toBe("44px");
     // The button that would make another proposal says so, and is the calm one.
     const again = screen.getByTestId("share-create");
     expect(again.textContent).toBe("Make a new proposal");
@@ -365,8 +368,9 @@ describe("copying the link", () => {
     return field.value.slice(field.selectionStart ?? 0, field.selectionEnd ?? 0);
   };
 
-  it("gives copying and the preview a finger's height", () => {
+  it("gives making, copying and the preview a finger's height", () => {
     const copy = linkReady();
+    expect(screen.getByTestId("share-create").style.minHeight).toBe("44px");
     expect(copy.style.minHeight).toBe("44px");
     expect(screen.getByTestId("share-preview").style.minHeight).toBe("44px");
   });

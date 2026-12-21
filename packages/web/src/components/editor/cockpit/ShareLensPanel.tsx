@@ -391,8 +391,7 @@ function StaffShareLens(): ReactElement {
         {draft.roomSummary !== null && <p className="lens-panel__paragraph lens-panel__paragraph--muted">{draft.roomSummary}</p>}
       </LensPanelSection>}
 
-      {/* Someone who cannot make the link is not given fields that would go nowhere. */}
-      {!refusedHere && <LensPanelSection label="What the client sees">
+      <LensPanelSection label="What the client sees">
         <p className="lens-panel__paragraph" data-testid="share-layout-summary">{draft.layoutSummary}</p>
         {draft.seatingShortfall !== null && (
           <p className="lens-panel__note lens-panel__note--warn" data-testid="share-seating-short">
@@ -401,7 +400,8 @@ function StaffShareLens(): ReactElement {
         )}
         <p className="lens-panel__paragraph lens-panel__paragraph--muted">{draft.capacityNote}</p>
         <SeatShortfallFix statement={false} testId="share-seat-fix" ask={shortfallAsk} />
-        <label className="lens-panel__field">
+        {/* Someone who cannot make the link is not given fields that would go nowhere. */}
+        {!refusedHere && <label className="lens-panel__field">
           <span className="lens-panel__field-label">Message to the client (optional)</span>
           <textarea
             className="lens-panel__input lens-panel__input--area"
@@ -413,8 +413,8 @@ function StaffShareLens(): ReactElement {
             data-testid="share-message"
             aria-label="Message to the client"
           />
-        </label>
-      </LensPanelSection>}
+        </label>}
+      </LensPanelSection>
 
       <LensPanelSection label="From the layout">
         <LensPanelMetric label="Covers" value={`${String(draft.summary.covers)} · ${coversSourceLabel(draft.summary.coversSource)}`} />
@@ -451,7 +451,7 @@ function StaffShareLens(): ReactElement {
           <div className="lens-panel__actions">
             {inProposals && (
               <a className="lens-panel__button" href={proposalsHref} target="_blank" rel="noopener noreferrer"
-                style={{ textDecoration: "none" }} data-testid="share-open-proposals">
+                style={{ minHeight: 44, textDecoration: "none" }} data-testid="share-open-proposals">
                 Open Proposals
               </a>
             )}
@@ -461,7 +461,7 @@ function StaffShareLens(): ReactElement {
               className={inProposals ? "lens-panel__button lens-panel__button--ghost" : "lens-panel__button"}
               onClick={handleCreate}
               aria-disabled={creating}
-              style={creating ? { opacity: 0.45, cursor: "default" } : undefined}
+              style={creating ? { minHeight: 44, opacity: 0.45, cursor: "default" } : { minHeight: 44 }}
               data-testid="share-create"
             >
               {creating && <ActivityIndicator size={18} />}
