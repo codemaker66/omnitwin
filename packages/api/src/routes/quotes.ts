@@ -534,7 +534,9 @@ export async function quoteRoutes(
           code: "SUPERSEDED_REQUIRES_SUCCESSOR",
         });
       }
-      if (parsed.data.supersededByQuoteId === params.data.id) {
+      // One id however its letters are cased, as PostgreSQL reads it and
+      // quotes_superseded_not_self compares it.
+      if (parsed.data.supersededByQuoteId.toLowerCase() === params.data.id.toLowerCase()) {
         return reply.status(422).send({ error: "A quote cannot supersede itself", code: "SUPERSEDED_SELF" });
       }
       const [successor] = await db.select({ venueId: quotes.venueId })

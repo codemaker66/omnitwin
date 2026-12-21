@@ -576,6 +576,21 @@ describe.skipIf(target === undefined)("quote permissions through real routes and
     expect((await stored(f)).quote).toMatchObject({ status: "superseded", supersededByQuoteId: successor.id });
   });
 
+  // The database refuses a quote named as its own successor
+  // (quotes_superseded_not_self), so the route says no first, however the
+  // id's letters are cased: PostgreSQL reads them as one id.
+  it("refuses a quote named as its own successor, its id in capitals or not, without a server error", async () => {
+    const f = await fixture("admin");
+    expect((await issue(f)).statusCode).toBe(200);
+    for (const named of [f.quote.id, f.quote.id.toUpperCase()]) {
+      const refused = await server.inject({ method: "POST", url: `/quotes/${f.quote.id}/transition`, headers: f.headers,
+        payload: { status: "superseded", supersededByQuoteId: named } });
+      expect(refused.statusCode, `${named}: ${refused.body}`).toBe(422);
+      expect(refused.json()).toEqual({ error: "A quote cannot supersede itself", code: "SUPERSEDED_SELF" });
+    }
+    expect((await stored(f)).quote).toMatchObject({ status: "issued", supersededByQuoteId: null });
+  });
+
   // Whether a platform admin keeps this override is Blake's open decision 4
   // (docs/state/goal-ledger-2026-10-24.md); until then it stands.
   it("keeps the platform admin's override on an accepted quote while that decision is open", async () => {
