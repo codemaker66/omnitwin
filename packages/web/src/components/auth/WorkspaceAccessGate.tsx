@@ -99,6 +99,28 @@ function failedRequestState(error: unknown): RequestState {
   return "unconfirmed";
 }
 
+/** One venue's request form, as one sign-in left it. */
+interface RequestMemory {
+  readonly open: boolean;
+  readonly note: string;
+  readonly state: RequestState;
+}
+
+const FRESH_REQUEST: RequestMemory = { open: false, note: "", state: "idle" };
+
+/** The request forms of the sign-in at the card, one for each venue. */
+interface RequestsOfSignIn {
+  readonly signIn: string;
+  readonly byVenue: Readonly<Partial<Record<string, RequestMemory>>>;
+}
+
+type RememberRequest = (signIn: string, venueSlug: string, change: Partial<RequestMemory>) => void;
+
+/** The sign-in a request form belongs to: the identity and the email the card shows. */
+function signInAt(state: { readonly accessIdentity: string | null; readonly accessEmail: string | null }): string {
+  return `${state.accessIdentity ?? ""} ${state.accessEmail ?? ""}`;
+}
+
 /**
  * The public dead end, closed.
  *
@@ -107,23 +129,31 @@ function failedRequestState(error: unknown): RequestState {
  * route the site's own enquiry form uses, tagged as a venue-access request so
  * the inbox can tell it from a booking. The email is the one already being
  * refused, so the venue answers the identity it is actually looking at.
+ *
+ * The form's note, a request on its way and the receipt are kept by the card
+ * for each sign-in and venue (RequestsOfSignIn), not by this form: the
+ * planner's addresses share one page, so browser Back or Forward can move the
+ * same card to another venue's address. A note typed for one venue is never
+ * offered for another, and an answer that comes after such a move is kept with
+ * the venue it was sent for.
  */
-function RequestAccessForm({ email }: { readonly email: string }): React.ReactElement {
-  const desk = accessDeskFor(addressVenueSlug(useParams<{ venueSlug?: string }>().venueSlug));
-  const [open, setOpen] = useState(false);
-  const [note, setNote] = useState("");
-  const [state, setState] = useState<RequestState>("idle");
-  // The receipt names where the request was recorded, not where this address
-  // would send to now: the planner's addresses share one page, so the card and
-  // its receipt stay through a move to another venue's address.
-  const [sentTo, setSentTo] = useState("");
+function RequestAccessForm({ desk, email, signIn, memory, remember }: {
+  readonly desk: AccessDesk;
+  readonly email: string;
+  readonly signIn: string;
+  readonly memory: RequestMemory;
+  readonly remember: RememberRequest;
+}): React.ReactElement {
+  const { open, note, state } = memory;
+  const venueSlug = desk.venueSlug;
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>): Promise<void> => {
     event.preventDefault();
-    setState("sending");
+    remember(signIn, venueSlug, { state: "sending" });
+    let answered: RequestState;
     try {
       await submitGuestEnquiry({
-        venueSlug: desk.venueSlug,
+        venueSlug,
         // Sent from the website, not the walkthrough.
         source: "website",
         email,
@@ -132,18 +162,20 @@ function RequestAccessForm({ email }: { readonly email: string }): React.ReactEl
           ? `Venue access request from ${email}. ${note.trim()}`
           : `Venue access request from ${email}.`,
       });
-      setSentTo(desk.venue);
-      setState("sent");
+      answered = "sent";
     } catch (error) {
       // Nothing is sent for another venue in its place, whatever the failure.
-      setState(failedRequestState(error));
+      answered = failedRequestState(error);
     }
+    // An answer that comes once another sign-in has the card belongs to nobody here now.
+    if (signInAt(useAuthStore.getState()) !== signIn) return;
+    remember(signIn, venueSlug, { state: answered });
   };
 
   if (state === "sent") {
     return (
       <p role="status" className="workspace-access__request-sent">
-        Request recorded for {sentTo}, with {email}.
+        Request recorded for {desk.venue}, with {email}.
       </p>
     );
   }
@@ -151,7 +183,7 @@ function RequestAccessForm({ email }: { readonly email: string }): React.ReactEl
   if (!open) {
     return (
       <p>
-        <button type="button" className="workspace-access__request-open" onClick={() => { setOpen(true); }}>
+        <button type="button" className="workspace-access__request-open" onClick={() => { remember(signIn, venueSlug, { open: true }); }}>
           Request access
         </button>
       </p>
@@ -165,7 +197,7 @@ function RequestAccessForm({ email }: { readonly email: string }): React.ReactEl
       <label htmlFor="workspace-access-note">A note with your request (optional)</label>
       <textarea id="workspace-access-note" name="note" rows={3} maxLength={500} value={note}
         aria-describedby="workspace-access-desk"
-        disabled={sending} onChange={(event) => { setNote(event.target.value); }} />
+        disabled={sending} onChange={(event) => { remember(signIn, venueSlug, { note: event.target.value }); }} />
       {/* Once the venue is known to take no requests, sending again cannot help, and each try would spend one of
           the few requests an hour the public route allows this connection. The note stays, to copy. */}
       {state !== "unreachable" && (
@@ -227,6 +259,8 @@ export function WorkspaceAccessGate({ children }: { readonly children: ReactNode
   const [signingOut, setSigningOut] = useState(false);
   const [signOutError, setSignOutError] = useState<string | null>(null);
   const [profileError, setProfileError] = useState<string | null>(null);
+  const [requests, setRequests] = useState<RequestsOfSignIn>({ signIn: "", byVenue: {} });
+  const desk = accessDeskFor(addressVenueSlug(useParams<{ venueSlug?: string }>().venueSlug));
 
   if (accessStatus !== "checking" && accessStatus !== "pending" && accessStatus !== "error") {
     return <>{children}</>;
@@ -254,6 +288,13 @@ export function WorkspaceAccessGate({ children }: { readonly children: ReactNode
     } finally {
       setSigningOut(false);
     }
+  };
+  const signIn = signInAt({ accessIdentity, accessEmail });
+  const remember: RememberRequest = (forSignIn, venueSlug, change) => {
+    setRequests((all) => {
+      const byVenue: RequestsOfSignIn["byVenue"] = all.signIn === forSignIn ? all.byVenue : {};
+      return { signIn: forSignIn, byVenue: { ...byVenue, [venueSlug]: { ...(byVenue[venueSlug] ?? FRESH_REQUEST), ...change } } };
+    });
   };
   const handleLeaving = (): void => {
     setSigningOut(true);
@@ -289,13 +330,14 @@ export function WorkspaceAccessGate({ children }: { readonly children: ReactNode
             </>}
           </>
         )}
-        {/* The request form belongs to the sign-in being refused. It stays in the page, out of sight, while
-            access is checked again or cannot be confirmed, so a note typed and the receipt of a request sent
-            are still there when the answer comes back. Another sign-in gets a form of its own. */}
-        {accessEmail !== null && accessEmail !== "" && (
-          <div hidden={!(pending && !needsVerification)}>
-            <RequestAccessForm key={`${accessIdentity ?? ""} ${accessEmail}`} email={accessEmail} />
-          </div>
+        {/* The request form belongs to the sign-in being refused and to the venue it is for. The card keeps
+            it while access is checked again or cannot be confirmed, so a note typed and the receipt of a request
+            sent are still there when the answer comes back. Another sign-in, or another venue, gets a form of
+            its own. */}
+        {pending && !needsVerification && accessEmail !== null && accessEmail !== "" && (
+          <RequestAccessForm key={`${signIn} ${desk.venueSlug}`} desk={desk} email={accessEmail} signIn={signIn}
+            memory={(requests.signIn === signIn ? requests.byVenue[desk.venueSlug] : undefined) ?? FRESH_REQUEST}
+            remember={remember} />
         )}
         <div className="workspace-access__actions">
           {!checking && needsVerification && <button type="button" onClick={handleOpenProfile} disabled={signingOut}>Open account settings</button>}

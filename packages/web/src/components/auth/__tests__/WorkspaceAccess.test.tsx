@@ -276,29 +276,91 @@ describe("authoritative account access", () => {
     });
   });
 
-  it("names on its receipt who the request went to, after a move to another venue's planner address", async () => {
-    mocks.getCurrentAuthUser.mockRejectedValue(new ApiError(403, "Invitation required", "INVITATION_REQUIRED"));
-    mocks.submitGuestEnquiry.mockResolvedValueOnce({ id: "enq-4" });
-    render(
-      <MemoryRouter initialEntries={["/plan"]}>
-        <GoTo path="/v/city-rooms/plan" />
-        <Routes>
-          <Route path="/v/:venueSlug/plan" element={<Flow />} />
-          <Route path="*" element={<Flow />} />
-        </Routes>
-      </MemoryRouter>,
-    );
-    await screen.findByRole("heading", { name: "Venue access pending" });
-    fireEvent.click(screen.getByRole("button", { name: "Request access" }));
-    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Send request" })); await Promise.resolve(); });
-    expect(mocks.submitGuestEnquiry).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ venueSlug: "trades-hall-glasgow" }));
-    await screen.findByText(/Request recorded/);
+  describe("after a move between the planner's addresses, which keep the same card", () => {
+    /** The planner at `path`, with the browser's own way to the other addresses (Back, Forward, a typed address). */
+    function plannerAt(path: string): void {
+      render(
+        <MemoryRouter initialEntries={[path]}>
+          <GoTo path="/plan" />
+          <GoTo path="/v/city-rooms/plan" />
+          <GoTo path="/v/corn-exchange/plan" />
+          <Routes>
+            <Route path="/v/:venueSlug/plan" element={<Flow />} />
+            <Route path="*" element={<Flow />} />
+          </Routes>
+        </MemoryRouter>,
+      );
+    }
+    const goTo = (path: string): void => { fireEvent.click(screen.getByRole("button", { name: `Go to ${path}` })); };
 
-    // The planner's addresses share one page: the card, and its receipt, stay.
-    fireEvent.click(screen.getByRole("button", { name: "Go to /v/city-rooms/plan" }));
-    expect((await screen.findByText(/Request recorded/)).textContent)
-      .toBe("Request recorded for Trades Hall Glasgow, with elaine@example.test.");
-    expect(mocks.submitGuestEnquiry).toHaveBeenCalledOnce();
+    it("keeps each venue's note to that venue, and offers it again on the way back", async () => {
+      mocks.getCurrentAuthUser.mockRejectedValue(new ApiError(403, "Invitation required", "INVITATION_REQUIRED"));
+      mocks.submitGuestEnquiry.mockResolvedValueOnce({ id: "enq-8" });
+      plannerAt("/v/city-rooms/plan");
+      await screen.findByRole("heading", { name: "Venue access pending" });
+      fireEvent.click(screen.getByRole("button", { name: "Request access" }));
+      fireEvent.change(screen.getByRole("textbox"), { target: { value: "I book the Tuesday dance class." } });
+
+      goTo("/v/corn-exchange/plan");
+      // Another venue: its own form, closed and empty, naming that venue.
+      fireEvent.click(await screen.findByRole("button", { name: "Request access" }));
+      expect(screen.getByRole<HTMLTextAreaElement>("textbox").value).toBe("");
+      expect(screen.getByText(/^A request sent here is recorded for the venue at \/v\/corn-exchange\/plan,/u)).toBeDefined();
+
+      goTo("/v/city-rooms/plan");
+      expect(screen.getByRole<HTMLTextAreaElement>("textbox").value).toBe("I book the Tuesday dance class.");
+      await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Send request" })); await Promise.resolve(); });
+      expect(mocks.submitGuestEnquiry).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+        venueSlug: "city-rooms",
+        message: "Venue access request from elaine@example.test. I book the Tuesday dance class.",
+      }));
+    });
+
+    it("keeps an answer that comes after the move with the venue the request was sent for", async () => {
+      mocks.getCurrentAuthUser.mockRejectedValue(new ApiError(403, "Invitation required", "INVITATION_REQUIRED"));
+      const sending = deferred<unknown>();
+      mocks.submitGuestEnquiry.mockReturnValueOnce(sending.promise);
+      plannerAt("/v/city-rooms/plan");
+      await screen.findByRole("heading", { name: "Venue access pending" });
+      fireEvent.click(screen.getByRole("button", { name: "Request access" }));
+      fireEvent.click(screen.getByRole("button", { name: "Send request" }));
+
+      goTo("/v/corn-exchange/plan");
+      await act(async () => {
+        sending.reject(new ApiError(404, "Venue not found", "NOT_FOUND"));
+        await sending.promise.catch(() => undefined);
+      });
+      // That answer was about the city rooms: this venue's form is untouched and still offers to send.
+      expect(screen.queryByText(/It takes no requests here\./)).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: "Request access" }));
+      expect(screen.getByRole("button", { name: "Send request" })).toBeDefined();
+
+      goTo("/v/city-rooms/plan");
+      expect((await screen.findByText(/It takes no requests here\./)).textContent)
+        .toBe("To reach the venue at /v/city-rooms/plan, ask your contact there to invite elaine@example.test. It takes no requests here.");
+      expect(mocks.submitGuestEnquiry).toHaveBeenCalledOnce();
+    });
+
+    it("shows a receipt only at the venue the request was recorded for, and names it there", async () => {
+      mocks.getCurrentAuthUser.mockRejectedValue(new ApiError(403, "Invitation required", "INVITATION_REQUIRED"));
+      mocks.submitGuestEnquiry.mockResolvedValueOnce({ id: "enq-4" });
+      plannerAt("/plan");
+      await screen.findByRole("heading", { name: "Venue access pending" });
+      fireEvent.click(screen.getByRole("button", { name: "Request access" }));
+      await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Send request" })); await Promise.resolve(); });
+      expect(mocks.submitGuestEnquiry).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ venueSlug: "trades-hall-glasgow" }));
+      await screen.findByText(/Request recorded/);
+
+      goTo("/v/city-rooms/plan");
+      // Nothing was recorded for this venue: no receipt here, and a form of its own.
+      expect(await screen.findByRole("button", { name: "Request access" })).toBeDefined();
+      expect(screen.queryByText(/Request recorded/)).toBeNull();
+
+      goTo("/plan");
+      expect((await screen.findByText(/Request recorded/)).textContent)
+        .toBe("Request recorded for Trades Hall Glasgow, with elaine@example.test.");
+      expect(mocks.submitGuestEnquiry).toHaveBeenCalledOnce();
+    });
   });
 
   it("says so when the house's own venue takes no requests, as for any other venue", async () => {
