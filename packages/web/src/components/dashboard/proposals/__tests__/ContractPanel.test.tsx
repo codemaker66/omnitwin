@@ -69,6 +69,25 @@ describe("the contract on the desk", () => {
     expect(screen.getByTestId("contract-save").textContent).toBe("Save as version 2");
   });
 
+  it("holds the terms still while a version is being prepared, and gives them back as typed when it does not save", async () => {
+    mockGet.mockResolvedValue(view([VERSION]));
+    let refuse: (error: unknown) => void = () => undefined;
+    mockPrepare.mockReturnValue(new Promise((_resolve, reject) => { refuse = reject; }));
+    render(<ContractPanel proposal={PROPOSAL} />);
+    fireEvent.click(await screen.findByTestId("contract-change"));
+    const terms = screen.getByTestId("contract-terms");
+    if (!(terms instanceof HTMLTextAreaElement)) throw new Error("the terms are a text area");
+    fireEvent.change(terms, { target: { value: "1. Deposit 30%." } });
+    fireEvent.click(screen.getByTestId("contract-save"));
+    await waitFor(() => { expect(mockPrepare).toHaveBeenCalledWith(PROPOSAL.id, { terms: "1. Deposit 30%.", version: 1 }); });
+    // What is on its way is what the field shows: nothing can be added that the version would not carry.
+    expect(terms.disabled).toBe(true);
+    refuse(new Error("offline"));
+    await waitFor(() => { expect(terms.disabled).toBe(false); });
+    expect(terms.value).toBe("1. Deposit 30%.");
+    expect(screen.getByRole("alert").textContent).toBe("The contract did not save. Please try again.");
+  });
+
   it("asks for the client's email first, when there is none", async () => {
     mockGet.mockResolvedValue(view([], { clientEmail: null }));
     render(<ContractPanel proposal={PROPOSAL} />);

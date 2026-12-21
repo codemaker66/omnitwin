@@ -185,8 +185,10 @@ function PrepareContract({ proposal, acceptedVersion, latest, onDone, onCancel }
     <form onSubmit={save} noValidate data-testid="contract-prepare">
       <label className="pr-field" htmlFor={termsId}>
         {latest === null ? "The venue's terms" : `Terms for version ${String(next)}`}
-        <textarea id={termsId} value={terms} rows={8} maxLength={MAX_CONTRACT_TERMS_LENGTH} onChange={(event) => { setTerms(event.target.value); }}
-          data-testid="contract-terms" />
+        {/* Held while a version is prepared: the version carries the terms as
+            pressed, and words added meanwhile would go with the form when it closes. */}
+        <textarea id={termsId} value={terms} rows={8} maxLength={MAX_CONTRACT_TERMS_LENGTH} disabled={working}
+          onChange={(event) => { setTerms(event.target.value); }} data-testid="contract-terms" />
       </label>
       <p className="enq-next__hint">
         The contract takes the event, the quote the client accepted in version {String(acceptedVersion)}, and the client's name and email from the proposal; only the terms are written here.
