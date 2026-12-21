@@ -1,16 +1,16 @@
 // A guest the public enquiry route refuses for its hourly limits (T-963), as the forms show it: the website's own form
-// on /fresh and the pricing page's, on a phone and on a laptop, and the planner's form on a phone. The stand-in API
-// answers the send with the route's own refusal (429, its words, Retry-After); each screen is photographed with what was
-// typed still in its fields. The two public pages are opened here with a stand-in of this file's own, which answers only
-// the enquiry and lets the page's other reads fail as missing: they are listed, never answered. The planner opens through
-// frames-lib, whose stand-in refuses anything it was not told about.
+// on /fresh on a phone and on a laptop, and the planner's form on a phone. (The pricing page's form is not shown to a
+// visitor: /pricing says subscriptions are not yet public.) The stand-in API answers the send with the route's own
+// refusal (429, its words, Retry-After); each screen is photographed with what was typed still in its fields. /fresh is
+// opened here with a stand-in of this file's own, which answers only the enquiry and lets the page's other reads fail as
+// missing: they are listed, never answered. The planner opens through frames-lib, whose stand-in refuses anything it
+// was not told about.
 import { appendFileSync, existsSync, mkdirSync, statSync } from "node:fs";
 import { extname, join } from "node:path";
 import { photograph, roundsOfTen, PLAN } from "./frames-lib.mjs";
 import { API, DEVICES, FakeApi, Run } from "./planner-lib.mjs";
 
 const NETWORK = "Many enquiries have been sent from this network in the last hour. You can send yours in 40 minutes.";
-const EMAIL = "This email address has sent 10 enquiries in the last hour. You can send another in 37 minutes.";
 const PLANNED = "This plan has been sent 10 times in the last hour. You can send it again in 37 minutes.";
 const CORS = { "access-control-allow-origin": "*", "access-control-allow-headers": "*", "access-control-allow-methods": "*", "access-control-expose-headers": "Retry-After" };
 
@@ -105,27 +105,11 @@ const freshForm = {
   alert: "Enquiry not sent",
 };
 
-/** The pricing page's form. */
-const pricingForm = {
-  fill: async (page) => {
-    const email = page.getByLabel("Your email");
-    await email.scrollIntoViewIfNeeded({ timeout: 30000 });
-    const note = page.getByLabel("Which rooms do you let? (optional)");
-    const values = { email: "venue@example.test", note: "Two halls and a garden room." };
-    await email.fill(values.email);
-    await note.fill(values.note);
-    return { values, read: async () => ({ email: await email.inputValue(), note: await note.inputValue() }) };
-  },
-  send: async (page) => { await page.getByRole("button", { name: "Send enquiry" }).click(); },
-  alert: "did not send",
-};
-
 await photograph(async (session) => {
   mkdirSync(session.out, { recursive: true });
   for (const device of ["phone-390", "desk-1366"]) {
     await publicPage(session, { name: `fresh-${device}`, path: "/fresh", device, words: NETWORK, retryAfter: 2400, ...freshForm });
   }
-  await publicPage(session, { name: "pricing-phone-390", path: "/pricing", device: "phone-390", words: EMAIL, retryAfter: 2220, ...pricingForm });
 
   // The planner's form on a phone, a visitor's own plan, refused for the plan's ten.
   await session.open({

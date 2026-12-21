@@ -19,7 +19,7 @@ import { useFocusTrap } from "../lib/use-focus-trap.js";
 import { isValidEmail } from "../lib/email-validation.js";
 import { guestToday } from "../lib/guest-today.js";
 import { messageLengthProblem } from "../lib/enquiry-message-length.js";
-import { readTwinDraft, storeTwinDraft } from "./twin-enquiry-draft.js";
+import { forgetTwinDraftIfSent, readTwinDraft, storeTwinDraft, type TwinEnquiryDraft } from "./twin-enquiry-draft.js";
 import {
   TWIN_ENQUIRE_CLOSE,
   TWIN_ENQUIRE_CTA,
@@ -69,6 +69,8 @@ export function TwinEnquiryModal({
   const [emailTouched, setEmailTouched] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
+  /** The address the enquiry went to, as sent: the field may have changed while it was on its way. */
+  const [sentTo, setSentTo] = useState("");
   /** Counts Sends; the alert below is a new one each Send (review of #405, F1). */
   const [sends, setSends] = useState(0);
   /** Whether a Send has held the message for its length; from then on the
@@ -82,8 +84,13 @@ export function TwinEnquiryModal({
   const messageProblemRef = useRef<HTMLParagraphElement>(null);
   const dateRef = useRef<HTMLInputElement>(null);
   const trapRef = useFocusTrap<HTMLDivElement>();
-  /** The hidden field no person reaches, and how long the form is open. */
-  const { inputRef: hiddenFieldRef, read: readHiddenTrap } = useEnquiryTrap();
+  // The hidden field no person reaches, and how long the form is open. A form
+  // that opens with what this guest typed before in this tab (a kept draft,
+  // perhaps after waiting out a refusal) may rightly be sent at once, so it
+  // sends no time, as the planner's does; the hidden field is sent all the same.
+  const { inputRef: hiddenFieldRef, read: readHiddenTrap } = useEnquiryTrap(
+    Object.values(draft).every((value) => value === ""),
+  );
 
   // Each change is kept for this tab until the enquiry is sent (twin-enquiry-draft.ts).
   useEffect(() => {
@@ -139,6 +146,7 @@ export function TwinEnquiryModal({
           ? parsedGuests
           : undefined;
       setIsSubmitting(true);
+      const sending: TwinEnquiryDraft = { email, phone, name, eventDate, eventType, guestCount, message };
       void submitGuestEnquiry({
         // The DATABASE slug, never the twin manifest's asset slug — the two
         // namespaces differ and the asset slug 404s. See TRADES_HALL_ASSET_SLUG.
@@ -153,7 +161,10 @@ export function TwinEnquiryModal({
         ...readHiddenTrap(),
       })
         .then(() => {
-          storeTwinDraft(null);
+          // What was sent is let go; anything typed since, here or in the form
+          // opened again meanwhile, is kept.
+          forgetTwinDraftIfSent(sending);
+          setSentTo(sending.email.trim());
           setSubmitted(true);
         })
         .catch((err: unknown) => {
@@ -200,7 +211,7 @@ export function TwinEnquiryModal({
             {TWIN_ENQUIRE_SUCCESS_TITLE}
           </h2>
           <p className="vv-twin-enq-sub">{twinEnquireSuccessBody(venueName)}</p>
-          <p className="vv-twin-enq-email">{email}</p>
+          <p className="vv-twin-enq-email">{sentTo}</p>
           <button type="button" className="vv-twin-enq-submit" onClick={onClose}>
             {TWIN_ENQUIRE_DONE}
           </button>

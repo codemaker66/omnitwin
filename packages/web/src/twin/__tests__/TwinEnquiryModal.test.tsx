@@ -334,14 +334,55 @@ describe("TwinEnquiryModal", () => {
     renderModal();
     expect(typed()).toEqual(asTyped);
 
+    // Sent at once from what was kept: no time is sent, so the hidden trap's
+    // shortest time cannot hold back its emails; the hidden field still is.
     // Sent, the draft is let go: the next form starts empty.
     submitMock.mockResolvedValueOnce({ enquiryId: "e2", message: "ok" });
     fireEvent.submit(screen.getByTestId("twin-enquiry-form"));
-    await waitFor(() => { expect(submitMock).toHaveBeenLastCalledWith(expect.objectContaining({ email: "guest@example.test", message: "Ceilidh after dinner." })); });
+    await waitFor(() => { expect(submitMock).toHaveBeenCalledTimes(2); });
+    const resent: unknown = submitMock.mock.calls[1]?.[0];
+    expect(resent).toMatchObject({ email: "guest@example.test", message: "Ceilidh after dinner.", trap: "" });
+    expect(resent).not.toHaveProperty("openMs");
     await screen.findByText("guest@example.test");
     cleanup();
     renderModal();
     expect(typed()).toEqual({ email: "", name: "", guests: "", message: "" });
+  });
+
+  it("names on its thank-you the address the enquiry went to, whatever the field holds by then (T-963)", async () => {
+    let answer: (value: unknown) => void = () => undefined;
+    submitMock.mockReset();
+    submitMock.mockReturnValueOnce(new Promise((resolve) => { answer = resolve; }));
+    renderModal();
+    fireEvent.change(screen.getByLabelText(/^email/i), { target: { value: "guest@example.test" } });
+    fireEvent.submit(screen.getByTestId("twin-enquiry-form"));
+    await waitFor(() => { expect(submitMock).toHaveBeenCalledTimes(1); });
+    fireEvent.change(screen.getByLabelText(/^email/i), { target: { value: "someone-else@example.test" } });
+    await act(async () => { answer({ enquiryId: "e4", message: "ok" }); await Promise.resolve(); });
+    expect(await screen.findByText("guest@example.test")).toBeDefined();
+    expect(screen.queryByText("someone-else@example.test")).toBeNull();
+  });
+
+  it("keeps what was typed in a form opened again while an earlier send was on its way (T-963)", async () => {
+    let answer: (value: unknown) => void = () => undefined;
+    submitMock.mockReset();
+    submitMock.mockReturnValueOnce(new Promise((resolve) => { answer = resolve; }));
+    renderModal();
+    const message = (): HTMLTextAreaElement => screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Anything else?" });
+    fireEvent.change(screen.getByLabelText(/^email/i), { target: { value: "guest@example.test" } });
+    fireEvent.change(message(), { target: { value: "Ceilidh after dinner." } });
+    fireEvent.submit(screen.getByTestId("twin-enquiry-form"));
+    await waitFor(() => { expect(submitMock).toHaveBeenCalledTimes(1); });
+
+    // Closed while it is on its way, opened again, and a second thought typed.
+    cleanup();
+    renderModal();
+    fireEvent.change(message(), { target: { value: "Ceilidh after dinner, and a piper." } });
+    await act(async () => { answer({ enquiryId: "e3", message: "ok" }); await Promise.resolve(); });
+
+    cleanup();
+    renderModal();
+    expect(message().value).toBe("Ceilidh after dinner, and a piper.");
   });
 
   it("shows work during submission and removes it on failure", async () => {

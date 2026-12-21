@@ -1,4 +1,4 @@
-import type { FastifyInstance } from "fastify";
+import type { FastifyInstance, FastifyRequest } from "fastify";
 import {
   ENQUIRY_OCCASION_KEYS,
   GuestEnquirySchema,
@@ -215,6 +215,9 @@ export async function publicEnquiryRoutes(
   // limiter (middleware/rate-limits.ts), as most route tests build one, keeps
   // none of them.
   const limits = server.hasDecorator("rateLimit") ? createEnquiryLimits() : null;
+  /** A refusal of too many posts whose network's hour is also full waits for
+   *  the hour, not the minute: the wait it names, for its Retry-After. */
+  const hourBeforeMinute = new WeakMap<FastifyRequest, number>();
 
   // POST /public/enquiries — submit guest enquiry without auth.
   // The posts a minute are the plugin's, at onRequest, before the body is read;
@@ -227,13 +230,26 @@ export async function publicEnquiryRoutes(
         // By network address alone: a signed-in token (rate-limit-identity.ts
         // keys a known one by its user) brings no allowance of its own here.
         keyGenerator: (request) => `ip:${request.ip}`,
-        // The error normaliser sends `error` and `code`; the plugin sets Retry-After.
-        errorResponseBuilder: (_request, context) => ({
-          statusCode: context.statusCode,
-          error: enquiryRefusal("posts", Math.ceil(context.ttl / 1000)),
-          code: "RATE_LIMITED",
-        }),
+        // The error normaliser sends `error` and `code`; the plugin sets
+        // Retry-After to the minute's wait. When the network's sixty for the
+        // hour are taken as well, nothing is taken from it before the hour
+        // ends, so that later wait is named, and sent as Retry-After below.
+        errorResponseBuilder: (request, context) => {
+          const minute = Math.ceil(context.ttl / 1000);
+          const hour = limits?.networkWait(request.ip) ?? null;
+          if (hour !== null && hour > minute) hourBeforeMinute.set(request, hour);
+          return {
+            statusCode: context.statusCode,
+            error: hour !== null && hour > minute ? enquiryRefusal("network", hour) : enquiryRefusal("posts", minute),
+            code: "RATE_LIMITED",
+          };
+        },
       },
+    },
+    onSend: async (request, reply, payload) => {
+      const hour = hourBeforeMinute.get(request);
+      if (hour !== undefined) reply.header("Retry-After", String(hour));
+      return payload;
     },
   }, async (request, reply) => {
     const parsed = GuestEnquiryBody.safeParse(request.body);
@@ -423,6 +439,9 @@ export async function publicEnquiryRoutes(
     // People Book's backfill (0098) leaves those out.
     const displayName = parsed.data.name ?? parsed.data.email;
     const engagement = browserSignals ? parsed.data.engagement ?? [] : [];
+    // An enquiry that cannot be kept gives its sender's and its network's
+    // counts back: only enquiries kept are counted.
+    const giveBack = (): void => { if (taken?.allowed === true) taken.release(); };
     const stored = await db.transaction(async (tx) => {
       const [enquiry] = await tx.insert(enquiries).values({
         configurationId: anchor.configurationId,
@@ -519,9 +538,13 @@ export async function publicEnquiryRoutes(
         }
       }
       return { enquiry, link, linkFailure, engagementFailure };
+    }).catch((error: unknown) => {
+      giveBack();
+      throw error;
     });
 
     if (stored === null) {
+      giveBack();
       return reply.status(500).send({ error: "Failed to create enquiry", code: "INTERNAL_ERROR" });
     }
     const { enquiry, link, linkFailure, engagementFailure } = stored;

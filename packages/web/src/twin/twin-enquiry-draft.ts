@@ -42,12 +42,20 @@ export function readTwinDraft(): TwinEnquiryDraft {
   }
 }
 
-/** Keeps the draft, or forgets it (null) once the enquiry is sent. Nothing is kept for an empty form. */
-export function storeTwinDraft(draft: TwinEnquiryDraft | null): void {
+/** Keeps the draft. Nothing is kept for an empty form. */
+export function storeTwinDraft(draft: TwinEnquiryDraft): void {
   try {
-    if (draft === null || FIELDS.every((field) => draft[field] === "")) window.sessionStorage.removeItem(TWIN_DRAFT_KEY);
+    if (FIELDS.every((field) => draft[field] === "")) window.sessionStorage.removeItem(TWIN_DRAFT_KEY);
     else window.sessionStorage.setItem(TWIN_DRAFT_KEY, JSON.stringify(draft));
   } catch {
     // Best effort: private browsing or a full store keeps the form working.
   }
+}
+
+/** Once an enquiry is sent, forgets the draft if it is what was sent. A draft
+ *  changed while the enquiry was on its way (the form closed and opened again,
+ *  and typed in) is newer work, and is kept. */
+export function forgetTwinDraftIfSent(sent: TwinEnquiryDraft): void {
+  const held = readTwinDraft();
+  if (FIELDS.every((field) => held[field] === sent[field])) storeTwinDraft(EMPTY_TWIN_DRAFT);
 }

@@ -26,19 +26,23 @@ import { createHash } from "node:crypto";
 //     address, every sender together.
 //
 // The two hourly limits count only the enquiries they take. A post the route
-// cannot read, a plan or venue it cannot find, and an enquiry either limit
-// refuses change no count, so one guest pressing Send again and again uses up
-// their own ten and never the network's sixty.
+// cannot read, a plan or venue it cannot find, an enquiry either limit refuses,
+// and one taken but then not kept (the write failed) change no count, so one
+// guest pressing Send again and again uses up their own ten and never the
+// network's sixty.
 //
 // So on one connection each guest sends up to ten, and everyone together sixty
 // in an hour. Whatever one address sends (plans it made itself, invented
-// secrets or email addresses, a signed-in token), at most sixty enquiries an
-// hour are kept from it, and at most ten from one plan or one email address.
+// secrets or email addresses, a signed-in token), at most sixty enquiries are
+// kept from it in each hour counted from the first, and at most ten from one
+// plan or one email address. As with any count in fixed windows, the end of
+// one window and the start of the next can fall within the same sixty minutes.
 //
 // The hourly counts are kept here, in this process, by the plugin's own
-// store's rule: a fixed window from the first enquiry taken, at most
-// MAX_COUNTS at once, the one used longest ago dropped first. An email address
-// is held only as a digest, with the network address it came from.
+// store's rule: a fixed window from the first enquiry taken, read from the
+// same wall clock, at most MAX_COUNTS at once, the one used longest ago dropped
+// first. An email address is held only as a digest, with the network address
+// it came from.
 // ---------------------------------------------------------------------------
 
 export const ENQUIRY_LIMITS = {
@@ -72,11 +76,16 @@ interface FullLimit {
   readonly retryAfterSeconds: number;
 }
 
-export type EnquiryDecision = { readonly allowed: true } | ({ readonly allowed: false } & FullLimit);
+export type EnquiryDecision =
+  /** `release` gives both counts back when the enquiry taken could not be kept after all. */
+  | { readonly allowed: true; readonly release: () => void }
+  | ({ readonly allowed: false } & FullLimit);
 
 export interface EnquiryLimits {
   /** Takes one enquiry from a sender at a network address, or refuses it and changes nothing. */
   readonly take: (sender: EnquirySender, address: string) => EnquiryDecision;
+  /** Seconds until a network address may send again, when its sixty for the hour are taken; otherwise null. */
+  readonly networkWait: (address: string) => number | null;
 }
 
 interface CountWindow {
@@ -106,10 +115,19 @@ export function createEnquiryLimits(now: () => number = () => Date.now(), maxCou
     return Math.min(Math.max(left, 1), windowSeconds);
   }
 
-  function counted(key: string, held: CountWindow | null, at: number): void {
+  /** Counts one against a key; returns when its window began. */
+  function counted(key: string, held: CountWindow | null, at: number): number {
     // Map order is the order of last use: the first key is the one used longest ago.
+    const window = held === null ? { count: 1, startedAtMs: at } : { count: held.count + 1, startedAtMs: held.startedAtMs };
     windows.delete(key);
-    windows.set(key, held === null ? { count: 1, startedAtMs: at } : { count: held.count + 1, startedAtMs: held.startedAtMs });
+    windows.set(key, window);
+    return window.startedAtMs;
+  }
+
+  /** Gives one back to a key, while the window it was counted in still holds it. */
+  function givenBack(key: string, startedAtMs: number): void {
+    const held = windows.get(key);
+    if (held !== undefined && held.startedAtMs === startedAtMs && held.count > 0) windows.set(key, { count: held.count - 1, startedAtMs });
   }
 
   return {
@@ -126,14 +144,29 @@ export function createEnquiryLimits(now: () => number = () => Date.now(), maxCou
       let latest: FullLimit | null = null;
       for (const one of full) if (latest === null || one.retryAfterSeconds > latest.retryAfterSeconds) latest = one;
       if (latest !== null) return { allowed: false, ...latest };
-      counted(ownKey, own, at);
-      counted(networkKey, network, at);
+      const ownStarted = counted(ownKey, own, at);
+      const networkStarted = counted(networkKey, network, at);
       while (windows.size > maxCounts) {
         const oldest = windows.keys().next();
         if (oldest.done === true) break;
         windows.delete(oldest.value);
       }
-      return { allowed: true };
+      let released = false;
+      return {
+        allowed: true,
+        release: () => {
+          if (released) return;
+          released = true;
+          givenBack(ownKey, ownStarted);
+          givenBack(networkKey, networkStarted);
+        },
+      };
+    },
+
+    networkWait(address) {
+      const at = now();
+      const network = running(`network:${address}`, at);
+      return network !== null && network.count >= ENQUIRY_LIMITS.perNetwork ? waitFor(network, at) : null;
     },
   };
 }
