@@ -399,6 +399,20 @@ describe.skipIf(target === undefined)("one person, one file, on the migrated dis
     expect(opened.entries.map((entry) => entry.id)).toEqual([id("kenzieEnquiry")]);
   });
 
+  it("never names that other venue's account in the search either", async () => {
+    for (const query of ["Kenzie", "Kenzie Ross"]) {
+      const response = await server.inject({ method: "GET", url: `/clients/search?q=${encodeURIComponent(query)}`, headers: bearer("staff") });
+      expect(response.statusCode, query).toBe(200);
+      const found = response.json<{ data: { guestLeads: { id: string; convertedToUserId: string | null }[] } }>().data;
+      expect(found.guestLeads.map((row) => row.id), query).toEqual([id("kenzieLead")]);
+      expect(found.guestLeads[0]?.convertedToUserId, query).toBeNull();
+      // Nothing anywhere in the answer names the account, its phone or its address.
+      expect(response.body).not.toContain(id("kenzieUser"));
+      expect(response.body).not.toContain("900999");
+      expect(response.body).not.toContain("kenzie-account");
+    }
+  });
+
   it("keeps two people who share an inbox, and whom the venue keeps apart, in two files", async () => {
     const db = drizzle(pool, { schema });
     const inbox = `gilmours-${venueId}@file.invalid`;

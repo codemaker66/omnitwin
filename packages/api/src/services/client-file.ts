@@ -1,5 +1,4 @@
 import { and, eq, inArray, isNull, notInArray, or, sql, type SQL } from "drizzle-orm";
-import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import { normaliseEmail, threadAudienceAdmits } from "@omnitwin/types";
 import type { Database } from "../db/client.js";
 import {
@@ -26,7 +25,7 @@ import {
 import type { JwtUser } from "../middleware/auth.js";
 import { outerColumn } from "../utils/outer-column.js";
 import { canManageCommercial, canManageVenue, canReadDiary } from "../utils/query.js";
-import { leadGivenToVenue, OUTER_GUEST_LEAD, type ClientSearchResults } from "./client-search.js";
+import { leadGivenToVenue, OUTER_GUEST_LEAD, userAtVenue, type ClientSearchResults } from "./client-search.js";
 import { storedDocument } from "./contracts.js";
 import { paymentView } from "./deposits.js";
 import { liveContact, readPersonProfile, type PeopleConn } from "./people-records.js";
@@ -107,15 +106,6 @@ function pairKey(a: string, b: string): string {
 
 function nodeOf(kind: PersonKind | "enquiry", id: string): LinkNode {
   return `${kind}:${id}`;
-}
-
-/** A user belongs to the venue's record when they have a layout or an
- *  enquiry there, as the Clients desk's user profile requires. */
-function userAtVenue(userId: AnyPgColumn | SQL, venueId: string): SQL {
-  return sql`(
-    EXISTS (SELECT 1 FROM configurations c WHERE c.user_id = ${userId} AND c.venue_id = ${venueId} AND c.deleted_at IS NULL)
-    OR EXISTS (SELECT 1 FROM enquiries e WHERE e.user_id = ${userId} AND e.venue_id = ${venueId})
-  )`;
 }
 
 /**

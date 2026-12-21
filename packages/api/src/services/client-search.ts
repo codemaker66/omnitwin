@@ -139,6 +139,15 @@ export function leadGivenToVenue(lead: GuestLeadColumns, venueId: SQL | string):
   )`;
 }
 
+/** A user belongs to the venue's record when they have a layout or an
+ *  enquiry there, as the Clients desk's user profile requires. */
+export function userAtVenue(userId: AnyPgColumn | SQL, venueId: string): SQL {
+  return sql`(
+    EXISTS (SELECT 1 FROM configurations c WHERE c.user_id = ${userId} AND c.venue_id = ${venueId} AND c.deleted_at IS NULL)
+    OR EXISTS (SELECT 1 FROM enquiries e WHERE e.user_id = ${userId} AND e.venue_id = ${venueId})
+  )`;
+}
+
 /**
  * A stored phone as the People Book keeps one (normalisePhone): digits only,
  * a leading +44 or 0044 read as the national 0. Users and guest leads keep
@@ -237,7 +246,12 @@ export async function searchClients(db: Database, query: string, scope: ClientSe
     enquiryCount: venueId === null
       ? sql<number>`(SELECT count(*)::int FROM enquiries e WHERE e.guest_email = ${outerColumn(guestLeads.email)})`
       : sql<number>`(SELECT count(*)::int FROM enquiries e WHERE e.guest_email = ${outerColumn(guestLeads.email)} AND e.venue_id = ${venueId})`,
-    convertedToUserId: guestLeads.convertedToUserId,
+    // The account a lead became is named only when it is the venue's too: an
+    // account that only ever dealt with another venue is not this one's to show.
+    convertedToUserId: venueId === null
+      ? guestLeads.convertedToUserId
+      : sql<string | null>`(CASE WHEN ${userAtVenue(outerColumn(guestLeads.convertedToUserId), venueId)}
+          THEN ${outerColumn(guestLeads.convertedToUserId)} END)`,
     rank: leadRank,
   })
     .from(guestLeads)
