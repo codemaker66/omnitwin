@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { WEB_ORIGIN } from "./support/addresses.js";
 import { countHands, expectInsideTarget } from "./support/hands.js";
 import { asMemberOfStaff, exactly, journeyStack, landAfterSignIn, readDiary, signIn, venueDay, venueTime } from "./support/stack.js";
 import { targetFor } from "./support/targets.js";
@@ -18,7 +19,7 @@ import { targetFor } from "./support/targets.js";
 test("job 3: a date typed into Find is answered room by room, from the first screen", async ({ context, page }, testInfo) => {
   const stack = await journeyStack();
   const { checkADate, people, venue } = stack;
-  await countHands(context);
+  await countHands(context, WEB_ORIGIN);
   // The job reads a date, so the day it is asked on is fixed.
   await context.clock.setFixedTime(new Date(checkADate.clock));
   await signIn(context, people.sales);

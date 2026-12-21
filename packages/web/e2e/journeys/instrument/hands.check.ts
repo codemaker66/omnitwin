@@ -15,6 +15,8 @@ import { countHands, expectInsideTarget, refusedOrigins, settledHands, type JobT
 /** An address on this machine where nothing listens: every page here is answered below, from a string. */
 const HOME = "http://127.0.0.1:5199";
 const ELSEWHERE = "https://elsewhere.example.test";
+/** Another program on this machine: the browser may reach it, but opening it is leaving the app. */
+const OTHER_APP = "http://127.0.0.1:5198";
 
 async function open(context: BrowserContext, page: Page, body: string): Promise<void> {
   await context.route(`${HOME}/**`, async (route) => {
@@ -31,7 +33,8 @@ function job(clicks: number | null, fields: number | null): JobTarget {
 const BUTTON = `<button type="button" onclick="this.dataset.pressed = String(Number(this.dataset.pressed || 0) + 1)">Save</button>`;
 
 test.beforeEach(async ({ context }) => {
-  await countHands(context);
+  // HOME is the app here: a page opened anywhere else is leaving it.
+  await countHands(context, HOME);
 });
 
 test.describe("what a click is", () => {
@@ -158,6 +161,18 @@ test.describe("what leaving the product is", () => {
     await open(context, page, `<a href="${ELSEWHERE}/mail">Open the mail app</a>`);
     await page.getByRole("link", { name: "Open the mail app" }).click();
     await expect.poll(async () => (await settledHands(context)).left).toEqual([`opened ${ELSEWHERE}`]);
+  });
+
+  test("planted: a link to another program on this machine is recorded as leaving, though the browser may reach it", async ({ context, page }) => {
+    await open(context, page, `<a href="${OTHER_APP}/">Open the other program</a>`);
+    await page.getByRole("link", { name: "Open the other program" }).click();
+    await expect.poll(async () => (await settledHands(context)).left).toEqual([`opened ${OTHER_APP}`]);
+  });
+
+  test("planted: a page sent by script to another program on this machine is recorded as leaving", async ({ context, page }) => {
+    await open(context, page, `<button type="button" onclick="window.location.assign('${OTHER_APP}/inbox')">Go to the other program</button>`);
+    await page.getByRole("button", { name: "Go to the other program" }).click();
+    await expect.poll(async () => (await settledHands(context)).left).toEqual([`opened ${OTHER_APP}`]);
   });
 
   test("a new window on another origin is recorded as leaving", async ({ context, page }) => {

@@ -27,14 +27,15 @@ import { countsSaid, judgeHands, measuredRow, type Hands, type JobTarget, type R
 // same field edited twice is one. A date or a time field counts when its value
 // is set, because a browser under test can fill those in no other way.
 //
-// Leaving the product is any attempt to open an address the product does not
-// serve (a mailto: or tel: address, another origin) and any write to the
-// clipboard. A journey that left has not finished the job inside the product,
-// so it fails whatever its count.
+// Leaving the product is any attempt to open an address that is not the app's
+// own origin (a mailto: or tel: address, another site, or another program on
+// this machine) and any write to the clipboard. A journey that left has not
+// finished the job inside the product, so it fails whatever its count.
 //
-// The browser is also stopped from reaching anywhere but this machine and the
-// app's own origin: every other request and socket is refused before it leaves,
-// and so is every redirect that would lead there. The browser follows a
+// Apart from that, and whatever it counts as leaving, the browser is stopped
+// from reaching anywhere but this machine and the app's own origin: every
+// other request and socket is refused before it leaves, and so is every
+// redirect that would lead there. The browser follows a
 // redirect without asking Playwright's routing again, so a request this
 // machine answers is fetched here without following its redirects, and a
 // redirect is handed back to the browser only once every address it leads
@@ -56,7 +57,8 @@ interface Tally {
   readonly left: string[];
   /** Origins the browser was stopped from reaching for something other than opening a page. */
   readonly refused: Set<string>;
-  readonly app: string | null;
+  /** The app's own origin: opening a page anywhere else is leaving the product. */
+  readonly app: string;
 }
 
 const tallies = new WeakMap<BrowserContext, Tally>();
@@ -67,8 +69,9 @@ function tallyOf(context: BrowserContext): Tally {
   return tally;
 }
 
-function inside(url: URL, app: string | null): boolean {
-  return LOOPBACK.has(url.hostname) || (app !== null && url.origin === app);
+/** Whether the browser may reach this address at all: this machine, or the app's own origin. Not whether it is inside the product. */
+function reachable(url: URL, app: string): boolean {
+  return LOOPBACK.has(url.hostname) || url.origin === app;
 }
 
 function noteLeft(tally: Tally, how: string): void {
@@ -142,12 +145,14 @@ async function passOn(context: BrowserContext, route: Route, url: URL, openingAP
       const app = tally.app;
       const walk = context.request;
       for (let hops = 1; hop !== null; hops += 1) {
-        if (hop === "unreadable" || hops > MOST_REDIRECTS || (hop.protocol !== "http:" && hop.protocol !== "https:") || !inside(hop, app)) {
+        if (hop === "unreadable" || hops > MOST_REDIRECTS || (hop.protocol !== "http:" && hop.protocol !== "https:") || !reachable(hop, app)) {
           if (hop === "unreadable" || hops > MOST_REDIRECTS) tally.refused.add("a redirect that could not be followed safely");
           else stopped(tally, hop, openingAPage);
           await route.abort(openingAPage ? "aborted" : "blockedbyclient").catch(() => undefined);
           return;
         }
+        // The browser goes there itself once handed the redirect, unseen by the route: a page opened away from the app is leaving.
+        if (openingAPage && hop.origin !== app) noteLeft(tally, `opened ${hop.origin}`);
         const next = await walk.get(hop.href, { maxRedirects: 0, timeout: 0 }).catch(() => null);
         if (next === null) break;
         const after = redirectOf(next, hop);
@@ -163,8 +168,8 @@ async function passOn(context: BrowserContext, route: Route, url: URL, openingAP
 
 interface WatchInput {
   readonly binding: string;
-  readonly app: string | null;
-  readonly loopback: readonly string[];
+  /** The app's own origin. */
+  readonly app: string;
 }
 
 /**
@@ -214,10 +219,8 @@ function watchHands(input: WatchInput): void {
     } catch {
       return null;
     }
-    if (url.protocol === "http:" || url.protocol === "https:") {
-      if (input.loopback.includes(url.hostname) || url.origin === input.app || url.origin === window.location.origin) return null;
-      return `opened ${url.origin}`;
-    }
+    // Any origin but the app's own is leaving, another program on this machine among them.
+    if (url.protocol === "http:" || url.protocol === "https:") return url.origin === input.app ? null : `opened ${url.origin}`;
     if (url.protocol === "blob:" || url.protocol === "data:" || url.protocol === "about:" || url.protocol === "javascript:") return null;
     // mailto:, tel:, sms: and any other address another program answers. Its query (a subject, a body) is left out.
     return `opened ${url.protocol}${url.pathname.slice(0, 80)}`;
@@ -305,15 +308,16 @@ function watchHands(input: WatchInput): void {
 
 /**
  * Starts counting in this browser context. Call it before the first page is
- * opened. `app` is the app's own origin when it is not on this machine; this
- * machine's own addresses are always inside.
+ * opened. `app` is the app's own origin: opening a page anywhere else is
+ * leaving the product, even another program on this machine, which the
+ * browser may still reach.
  */
-export async function countHands(context: BrowserContext, app: string | null = null): Promise<void> {
+export async function countHands(context: BrowserContext, app: string): Promise<void> {
   if (tallies.has(context)) throw new Error("countHands(context) was already called for this context");
   if (context.pages().some((page) => page.url() !== "about:blank")) {
     throw new Error("countHands(context) must be called before the first page is opened");
   }
-  const appOrigin = app === null ? null : new URL(app).origin;
+  const appOrigin = new URL(app).origin;
   const tally: Tally = { clicks: 0, fields: new Set(), left: [], refused: new Set(), app: appOrigin };
   tallies.set(context, tally);
 
@@ -338,7 +342,9 @@ export async function countHands(context: BrowserContext, app: string | null = n
       return;
     }
     const openingAPage = opensAPage(request);
-    if (inside(url, appOrigin)) {
+    if (reachable(url, appOrigin)) {
+      // Allowed to travel, but a page opened away from the app's own origin is still the person leaving.
+      if (openingAPage && url.origin !== appOrigin) noteLeft(tally, `opened ${url.origin}`);
       await passOn(context, route, url, openingAPage, tally);
       return;
     }
@@ -353,7 +359,7 @@ export async function countHands(context: BrowserContext, app: string | null = n
     } catch {
       url = null;
     }
-    if (url !== null && inside(url, appOrigin)) {
+    if (url !== null && reachable(url, appOrigin)) {
       socket.connectToServer();
       return;
     }
@@ -361,7 +367,7 @@ export async function countHands(context: BrowserContext, app: string | null = n
     void socket.close();
   });
 
-  await context.addInitScript(watchHands, { binding: BINDING, app: appOrigin, loopback: [...LOOPBACK] });
+  await context.addInitScript(watchHands, { binding: BINDING, app: appOrigin });
 }
 
 function snapshot(tally: Tally): Hands {

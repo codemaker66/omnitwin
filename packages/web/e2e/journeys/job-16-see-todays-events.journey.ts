@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { WEB_ORIGIN } from "./support/addresses.js";
 import { countHands, expectInsideTarget } from "./support/hands.js";
 import { asMemberOfStaff, exactly, journeyStack, landAfterSignIn, readDiary, signIn } from "./support/stack.js";
 import { targetFor } from "./support/targets.js";
@@ -22,7 +23,7 @@ import { targetFor } from "./support/targets.js";
 test("job 16: today's events are on the Day Board, one click from the first screen", async ({ context, page }, testInfo) => {
   const stack = await journeyStack();
   const { today, people, venue } = stack;
-  await countHands(context);
+  await countHands(context, WEB_ORIGIN);
   await signIn(context, people.manager);
   await landAfterSignIn(page, "/dashboard");
 

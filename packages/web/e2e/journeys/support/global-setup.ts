@@ -40,7 +40,7 @@ export default async function beforeTheJourneys(): Promise<void> {
   try {
     const context = await browser.newContext({ baseURL: WEB_ORIGIN, serviceWorkers: "block", timezoneId: "Europe/London" });
     // The same fence as a journey's browser: nothing leaves for anywhere but this machine. Its count is not read.
-    await countHands(context);
+    await countHands(context, WEB_ORIGIN);
     await signIn(context, stack.people.admin, { metTheDiaryBefore: true });
     const page = await context.newPage();
     for (const screen of FIRST_SCREENS) {

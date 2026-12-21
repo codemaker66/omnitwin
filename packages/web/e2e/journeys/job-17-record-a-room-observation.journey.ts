@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { WEB_ORIGIN } from "./support/addresses.js";
 import { countHands, expectInsideTarget } from "./support/hands.js";
 import { asMemberOfStaff, exactly, journeyStack, landAfterSignIn, readObservations, signIn } from "./support/stack.js";
 import { targetFor } from "./support/targets.js";
@@ -22,7 +23,7 @@ test("job 17: a hallkeeper records that a room is set in two clicks, from the fi
   const stack = await journeyStack();
   const { today, people, venue } = stack;
   const dinner = today.confirmed;
-  await countHands(context);
+  await countHands(context, WEB_ORIGIN);
   await signIn(context, people.hallkeeper);
   await landAfterSignIn(page, "/hallkeeper/today");
 

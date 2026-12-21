@@ -1,4 +1,5 @@
 import { expect, test, type Locator } from "@playwright/test";
+import { WEB_ORIGIN } from "./support/addresses.js";
 import { countHands, expectInsideTarget } from "./support/hands.js";
 import { asMemberOfStaff, exactly, journeyStack, landAfterSignIn, readBooking, signIn, venueTime } from "./support/stack.js";
 import { targetFor } from "./support/targets.js";
@@ -37,7 +38,7 @@ test("job 5: a hold dragged on the Diary's timeline is saved at its new time, fr
   const { hold, moveMinutes } = moveAHold;
   const time = (instant: string): string => venueTime(instant, venue.timeZone);
   const later = (instant: string): string => new Date(Date.parse(instant) + moveMinutes * 60_000).toISOString();
-  await countHands(context);
+  await countHands(context, WEB_ORIGIN);
   // The Diary opens on the week of today, so the day it is opened on is fixed: the Monday of the hold's week.
   await context.clock.setFixedTime(new Date(moveAHold.clock));
   await signIn(context, people.staff, { metTheDiaryBefore: true });
