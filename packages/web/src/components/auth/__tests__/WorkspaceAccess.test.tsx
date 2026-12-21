@@ -192,15 +192,37 @@ describe("authoritative account access", () => {
     expect(screen.queryByRole("button", { name: "Send request" })).toBeNull();
   });
 
-  it("keeps a request to the venue of the address retryable when it fails for another reason", async () => {
+  it("keeps a request retryable when a \"not found\" comes from something other than the enquiry route", async () => {
+    // A proxy or a missing deployment answers 404 without the route's own code: the venue is not known to be closed.
     mocks.getCurrentAuthUser.mockRejectedValueOnce(new ApiError(403, "Invitation required", "INVITATION_REQUIRED"));
-    mocks.submitGuestEnquiry.mockRejectedValueOnce(new ApiError(503, "Unavailable", "SERVER_ERROR"));
+    mocks.submitGuestEnquiry.mockRejectedValueOnce(new ApiError(404, "Not Found", "UNKNOWN"));
     render(<FlowAt path="/v/city-rooms/plan" />);
     await screen.findByRole("heading", { name: "Venue access pending" });
     fireEvent.click(screen.getByRole("button", { name: "Request access" }));
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Send request" })); await Promise.resolve(); });
     expect((await screen.findByText(/did not send/)).textContent).toBe("That request did not send. Please try again.");
     expect(screen.queryByText(/It takes no requests here\./)).toBeNull();
+    expect(screen.getByRole("button", { name: "Send request" })).toBeDefined();
+  });
+
+  it.each([
+    ["no answer came", new ApiError(0, "Network error", "NETWORK_ERROR")],
+    ["the server failed", new ApiError(503, "Unavailable", "SERVER_ERROR")],
+  ])("says a request may have arrived when %s, since sending again may record it twice", async (_case, failure) => {
+    mocks.getCurrentAuthUser.mockRejectedValueOnce(new ApiError(403, "Invitation required", "INVITATION_REQUIRED"));
+    mocks.submitGuestEnquiry.mockRejectedValueOnce(failure).mockResolvedValueOnce({ id: "enq-5" });
+    render(<FlowAt path="/v/city-rooms/plan" />);
+    await screen.findByRole("heading", { name: "Venue access pending" });
+    fireEvent.click(screen.getByRole("button", { name: "Request access" }));
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Send request" })); await Promise.resolve(); });
+    expect((await screen.findByText(/could not confirm/)).textContent)
+      .toBe("We could not confirm that this request arrived. Sending it again may record it twice.");
+    expect(screen.queryByText(/did not send/)).toBeNull();
+    expect(screen.queryByText(/It takes no requests here\./)).toBeNull();
+    // The choice stays the person's.
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Send request" })); await Promise.resolve(); });
+    expect(mocks.submitGuestEnquiry).toHaveBeenCalledTimes(2);
+    await screen.findByText(/Request recorded/);
   });
 
   it.each(["/v/trades-hall-glasgow/plan", "/v/trades-hall/plan"])("files a request made at %s with Trades Hall, under the slug the enquiry route knows", async (path) => {
@@ -242,20 +264,22 @@ describe("authoritative account access", () => {
     expect(mocks.submitGuestEnquiry).toHaveBeenCalledOnce();
   });
 
-  it("treats a refusal of the house's own desk as a failure to send, not as a venue out of reach", async () => {
+  it("says so when the house's own venue takes no requests, as for any other venue", async () => {
     mocks.getCurrentAuthUser.mockRejectedValueOnce(new ApiError(403, "Invitation required", "INVITATION_REQUIRED"));
     mocks.submitGuestEnquiry.mockRejectedValueOnce(new ApiError(404, "Venue not found", "NOT_FOUND"));
     render(<Flow />);
     await screen.findByRole("heading", { name: "Venue access pending" });
     fireEvent.click(screen.getByRole("button", { name: "Request access" }));
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Send request" })); await Promise.resolve(); });
-    expect((await screen.findByText(/did not send/)).textContent).toBe("That request did not send. Please try again.");
-    expect(screen.queryByText(/It takes no requests here\./)).toBeNull();
+    expect((await screen.findByText(/It takes no requests here\./)).textContent)
+      .toBe("To reach Trades Hall Glasgow, ask your contact there to invite elaine@example.test. It takes no requests here.");
+    expect(screen.queryByText(/did not send/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Send request" })).toBeNull();
   });
 
   it("keeps a failed access request retryable", async () => {
     mocks.getCurrentAuthUser.mockRejectedValueOnce(new ApiError(403, "Invitation required", "INVITATION_REQUIRED"));
-    mocks.submitGuestEnquiry.mockRejectedValueOnce(new ApiError(500, "Unavailable", "SERVER_ERROR"));
+    mocks.submitGuestEnquiry.mockRejectedValueOnce(new ApiError(429, "Too many requests", "RATE_LIMITED"));
     render(<Flow />);
     await screen.findByRole("heading", { name: "Venue access pending" });
     fireEvent.click(screen.getByRole("button", { name: "Request access" }));

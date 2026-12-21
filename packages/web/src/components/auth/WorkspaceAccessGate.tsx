@@ -26,8 +26,6 @@ interface AccessDesk {
   readonly venue: string;
   /** Said before sending: where it is recorded, and what goes with it. */
   readonly goesTo: string;
-  /** The page's own address named this venue, and it is not the house's. */
-  readonly byAddress: boolean;
 }
 
 const HOUSE_VENUE = "Trades Hall Glasgow";
@@ -51,7 +49,6 @@ function accessDeskFor(addressVenueSlug: string | undefined): AccessDesk {
       // requests only for the venues it publishes, so this promises no delivery.
       goesTo: `A request sent here is recorded for ${venue}, with this email address. `
         + "If that venue takes no requests here, you are told when you send, and nothing is sent for another venue instead.",
-      byAddress: true,
     };
   }
   return {
@@ -61,8 +58,23 @@ function accessDeskFor(addressVenueSlug: string | undefined): AccessDesk {
     goesTo: addressVenueSlug === undefined
       ? `A request sent here is recorded for ${HOUSE_VENUE}, with this email address. For another venue, ask your contact there to invite this email.`
       : `A request sent here is recorded for ${HOUSE_VENUE}, with this email address.`,
-    byAddress: false,
   };
+}
+
+type RequestState = "idle" | "sending" | "sent" | "error" | "unconfirmed" | "unreachable";
+
+/** What a failed request means for the person:
+ *  - the enquiry route's own "not found" (its code, not only the status): the
+ *    venue takes no requests here, for the house's venue as for any other, and
+ *    trying again cannot help;
+ *  - any other refusal: nothing was recorded, and trying again may work;
+ *  - no answer, a server failure, or an answer that could not be read: the
+ *    request may have been recorded, so sending again may record it twice. */
+function failedRequestState(error: unknown): RequestState {
+  if (!(error instanceof ApiError)) return "unconfirmed";
+  if (error.status === 404 && error.code === "NOT_FOUND") return "unreachable";
+  if (error.status >= 400 && error.status < 500) return "error";
+  return "unconfirmed";
 }
 
 /**
@@ -78,7 +90,7 @@ function RequestAccessForm({ email }: { readonly email: string }): React.ReactEl
   const desk = accessDeskFor(useParams<{ venueSlug?: string }>().venueSlug);
   const [open, setOpen] = useState(false);
   const [note, setNote] = useState("");
-  const [state, setState] = useState<"idle" | "sending" | "sent" | "error" | "unreachable">("idle");
+  const [state, setState] = useState<RequestState>("idle");
   // The receipt names where the request was recorded, not where this address
   // would send to now: the planner's addresses share one page, so the card and
   // its receipt stay through a move to another venue's address.
@@ -101,9 +113,8 @@ function RequestAccessForm({ email }: { readonly email: string }): React.ReactEl
       setSentTo(desk.venue);
       setState("sent");
     } catch (error) {
-      // The venue of the address takes no requests (the route answers "not
-      // found" for it): trying again cannot help, and nothing goes elsewhere.
-      setState(desk.byAddress && error instanceof ApiError && error.status === 404 ? "unreachable" : "error");
+      // Nothing is sent for another venue in its place, whatever the failure.
+      setState(failedRequestState(error));
     }
   };
 
@@ -142,6 +153,9 @@ function RequestAccessForm({ email }: { readonly email: string }): React.ReactEl
         </button>
       )}
       {state === "error" && <p role="alert">That request did not send. Please try again.</p>}
+      {state === "unconfirmed" && (
+        <p role="alert">We could not confirm that this request arrived. Sending it again may record it twice.</p>
+      )}
       {state === "unreachable" && (
         <p role="alert">
           To reach {desk.venue}, ask your contact there to invite {email}. It takes no requests here.
