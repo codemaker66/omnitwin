@@ -1,14 +1,15 @@
 # T-893: the production receipt's browser pass runs every day
 
-- Status: in review.
+- Status: done. Merged as #658, 17 December 2026.
 - Impact: 2. Effort: half a day. Dependencies: T-762's route pass folder change (same workflow), T-892.
 - Source: T-762's proof runs, 16 December 2026. The browser pass had last run on the default branch on 8 November, so
   a broken live page went unseen for five weeks.
 
 ## What has changed
 
-- `production-receipt.yml` also runs every day at about 05:30 UTC, with the browser pass on. It can still be
-  dispatched by hand with the same inputs.
+- `production-receipt.yml` is also scheduled every day at 05:30 UTC (`30 5 * * *`), with the browser pass on; GitHub
+  created its first three scheduled runs between 10:54 and 11:29 UTC. It can still be dispatched by hand with the
+  same inputs.
 - A first job chooses the commit the receipt reads. A scheduled run reads the commit of the web's newest successful
   production deployment, so the route pass is the spec the live pages were built with. A dispatch can ask for the same
   with `sha: deployed`; otherwise it reads the commit it names, or the head of the chosen branch, as before.
@@ -26,6 +27,18 @@
   built from changes.
 - The receipt reads no repository secret, so its actions keep their version tags.
 
-## Open
+## Watching the daily run
 
-- The first scheduled run after the merge is the end check.
+- The merges chat reads each morning's run and logs it, green, red or missed, in its queue.
+- GitHub mails a failed scheduled run to whoever last changed the workflow's schedule line, which after a squash merge is
+  the merging account.
+- A known browser flake can turn a day red without a live fault, so a red day starts with reading the run's log.
+- Scheduled runs can start hours late. 18 December 2026, the release lead: the schedule counts as broken only when no
+  scheduled run of the workflow is created in the 24 hours after a slot; a run by hand stands in only for a day with none,
+  and a late scheduled run is read like any receipt.
+
+## End check
+
+- The first scheduled run, 50285936695 for the 18 December slot (created about six hours late), read the deployed commit
+  and passed. Earlier that morning, before it arrived, a run by hand (50249345532) read the same deployed commit and passed
+  too.

@@ -37,6 +37,8 @@ afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
+  // What a device remembers of the scopes its sheets showed does not carry into the next case.
+  window.localStorage.clear();
 });
 
 function deferred<T>(): { readonly promise: Promise<T>; readonly resolve: (value: T) => void; readonly reject: (reason: Error) => void } {
@@ -588,7 +590,8 @@ describe("HallkeeperPage carries the corridor's event", () => {
     expect(ackProgress).toHaveBeenCalledWith(CONFIG_A, ROW_KEY, lastNight);
   });
 
-  function openWithoutEvent(progressBody: Record<string, unknown>) {
+  /** The sheet at its address, opened for the event a search names, or for none. */
+  function openWithoutEvent(progressBody: Record<string, unknown>, search = "") {
     const fetchMock = vi.fn((input: string | URL | Request, init?: RequestInit): Promise<Response> => {
       const url = requestUrl(input);
       if (url.includes(`/${CONFIG_A}/v2`)) return Promise.resolve(jsonResponse(sheet(CONFIG_A, "Shared layout")));
@@ -598,22 +601,28 @@ describe("HallkeeperPage carries the corridor's event", () => {
       throw new Error(`Unexpected request: ${url}`);
     });
     vi.stubGlobal("fetch", fetchMock);
-    render(<MemoryRouter initialEntries={[`/hallkeeper/${CONFIG_A}`]}>
+    render(<MemoryRouter initialEntries={[`/hallkeeper/${CONFIG_A}${search}`]}>
       <Routes><Route path="/hallkeeper/:configId" element={<HallkeeperPage />} /></Routes>
     </MemoryRouter>);
     return fetchMock;
   }
 
-  // A link added to the layout mid-setup must not move the ticks: the sheet
-  // writes to the event the server said its ticks belong to.
-  it("pins its writes to the event the server keeps its ticks in", async () => {
+  // A sheet asks by its own address on every request: the event its link
+  // names, or none. Where the server keeps its ticks is the server's to choose
+  // again each time (a link added to the layout mid-setup moves them, and the
+  // sheet then follows and says so: HallkeeperPage.scope-moved), so the sheet
+  // never asks by the scope it learned.
+  it("asks by its own address, not by the event the server keeps its ticks in", async () => {
     const only = "00000000-0000-4000-8000-0000000000e1";
     const fetchMock = openWithoutEvent({ eventId: only, linkedEvents: 1, checked: {} });
 
     fireEvent.click(await screen.findByRole("checkbox", { name: /Round table/u, checked: false }));
     await waitFor(() => { expect(fetchMock.mock.calls.some(([, init]) => init?.method === "PATCH")).toBe(true); });
     const write = fetchMock.mock.calls.find(([, init]) => init?.method === "PATCH");
-    expect(requestUrl(write?.[0] ?? "")).toContain(`/hallkeeper/${CONFIG_A}/progress?eventId=${only}`);
+    expect(requestUrl(write?.[0] ?? "")).toContain(`/hallkeeper/${CONFIG_A}/progress`);
+    const asked = fetchMock.mock.calls.map(([input]) => requestUrl(input)).filter((url) => url.includes("/progress"));
+    expect(asked.length).toBeGreaterThanOrEqual(2);
+    for (const url of asked) expect(url).not.toContain("eventId=");
     expect(screen.queryByText(/won't count on Today's rooms/u)).toBeNull();
   });
 
@@ -622,6 +631,25 @@ describe("HallkeeperPage carries the corridor's event", () => {
 
     const notice = await screen.findByText(/won't count on Today's rooms/u);
     expect(within(notice).getByRole("link", { name: "Today's rooms" }).getAttribute("href")).toBe("/hallkeeper/today");
+  });
+
+  // The sheet knows which event it was opened for. A cancelled event beside
+  // two live ones makes the server answer "no event" with two linked: the
+  // sheet was opened from an event, so it never says it was not.
+  it("says what is true when the event it was opened for is not going ahead and the layout serves several", async () => {
+    const cancelled = "00000000-0000-4000-8000-0000000000c1";
+    openWithoutEvent({ eventId: null, linkedEvents: 2, checked: {} }, `?eventId=${cancelled}`);
+
+    const notice = await screen.findByText(/won't count on Today's rooms/u);
+    expect(notice.textContent).toBe("This layout serves more than one event, and the event this sheet was opened for isn't going ahead or isn't one this layout serves, so these checks won't count on Today's rooms. To check off a room for an event, open it from Today's rooms.");
+    expect(within(notice).getByRole("link", { name: "Today's rooms" }).getAttribute("href")).toBe("/hallkeeper/today");
+  });
+
+  it("still says it was not opened from an event when none was named", async () => {
+    openWithoutEvent({ eventId: null, linkedEvents: 2, checked: {} });
+
+    const notice = await screen.findByText(/won't count on Today's rooms/u);
+    expect(notice.textContent).toBe("This layout serves more than one event and this sheet wasn't opened from one, so these checks won't count on Today's rooms. To check off a room for an event, open it from Today's rooms.");
   });
 
   it("says nothing of the kind for a layout no event uses", async () => {
