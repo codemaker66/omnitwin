@@ -884,6 +884,22 @@ describe("AdminPanel pricing rule windows", () => {
     });
   });
 
+  it("shows an old tiered rate's guest bands, and holds its amount and type, which do not set its price", async () => {
+    mocks.listPricingRules.mockResolvedValue([
+      pricingRuleFixture({ type: "tiered", amount: "0.00", tiers: [{ upTo: 200, amount: 1500 }, { upTo: 100, amount: 950 }] }),
+    ]);
+    await renderOpenedVenue();
+    const edit = await screen.findByRole("button", { name: "Edit pricing rule Grand Hall Half Day" });
+    expect(edit.closest("tr")?.textContent).toContain("Up to 100 guests: £950.00; up to 200 guests: £1500.00");
+    expect(edit.closest("tr")?.textContent).not.toContain("£0.00");
+
+    fireEvent.click(edit);
+    const dialog = screen.getByRole("dialog", { name: "Edit Pricing Rule" });
+    expect(within(dialog).getByLabelText<HTMLInputElement>("Amount (GBP)").disabled).toBe(true);
+    expect(within(dialog).getByLabelText<HTMLSelectElement>("Type").disabled).toBe(true);
+    expect(within(dialog).getByText(/This rate charges by its guest bands, not this amount: Up to 100 guests: £950\.00; up to 200 guests: £1500\.00/u)).toBeTruthy();
+  });
+
   it("explains the window in the form without a word of compliance", async () => {
     await renderOpenedVenue();
     fireEvent.click(screen.getByRole("button", { name: "New Rule" }));

@@ -85,6 +85,15 @@ function formatCurrency(amount: string, currency: string): string {
   return currency === "GBP" ? `£${parsed.toFixed(2)}` : `${currency} ${parsed.toFixed(2)}`;
 }
 
+/** A tiered rate's guest bands, lowest first, as the estimate charges them:
+ *  the band a party's size falls in, and the last band above it. */
+function tierBandsWords(rule: Pick<PricingRule, "tiers" | "currency">): string {
+  if (rule.tiers === null || rule.tiers === undefined || rule.tiers.length === 0) return "Its guest bands could not be read.";
+  const bands = [...rule.tiers].sort((a, b) => a.upTo - b.upTo)
+    .map((tier, index) => `${index === 0 ? "Up" : "up"} to ${String(tier.upTo)} guests: ${formatCurrency(String(tier.amount), rule.currency)}`);
+  return `${bands.join("; ")}. More guests pay the last band.`;
+}
+
 function labelize(value: string): string {
   return value.replace(/_/g, " ");
 }
@@ -360,10 +369,16 @@ export function AdminPanel(): ReactElement {
   // Rates are kept in pounds only: one held in another currency is shown in
   // it, and its amount is not changed here, where the figure would be read
   // as pounds.
+  // An old tiered rate is priced by its guest bands, which cannot be entered
+  // here: the bands are shown, and its amount and type are held, since either
+  // changed would charge a figure no one set.
   const ruleCurrency = ruleForm?.mode === "edit" ? ruleForm.rule.currency : "GBP";
-  const ruleAmountNote = ruleCurrency === "GBP"
-    ? null
-    : `This rate is held in ${ruleCurrency}. Rates are kept in pounds only, so its amount cannot be changed here. Its name, room and hours can.`;
+  const ruleTiered = ruleForm?.mode === "edit" && ruleForm.rule.type === "tiered";
+  const ruleAmountNote = ruleForm?.mode === "edit" && ruleCurrency !== "GBP"
+    ? `This rate is held in ${ruleCurrency}. Rates are kept in pounds only, so its amount cannot be changed here. Its name, room and hours can.`
+    : ruleForm?.mode === "edit" && ruleTiered
+      ? `This rate charges by its guest bands, not this amount: ${tierBandsWords(ruleForm.rule)} The bands, its amount and its type cannot be changed here. Its name, room and hours can.`
+      : null;
   // A rule's room may have left the venue since; it is named so the office
   // can keep it or move the rule, instead of reading as venue-wide.
   const ruleRoomMissing = ruleForm?.mode === "edit" && ruleFormOpened.spaceId !== ""
@@ -928,7 +943,7 @@ export function AdminPanel(): ReactElement {
                   {pricingRules.map((rule) => (
                     <tr key={rule.id}>
                       <td>{rule.name}</td>
-                      <td>{formatCurrency(rule.amount, rule.currency)}</td>
+                      <td>{rule.type === "tiered" ? tierBandsWords(rule) : formatCurrency(rule.amount, rule.currency)}</td>
                       <td>{labelize(rule.type)}</td>
                       <td className="admin-panel-hours">{describeWindow(rule)}</td>
                       <td>
@@ -1104,7 +1119,7 @@ export function AdminPanel(): ReactElement {
             <SelectField
               label="Type"
               value={ruleType}
-              disabled={savingRule}
+              disabled={savingRule || ruleTiered}
               onChange={(value) => {
                 setRuleType(value as PricingRule["type"]);
               }}
