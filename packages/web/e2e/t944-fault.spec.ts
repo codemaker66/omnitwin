@@ -83,16 +83,33 @@ async function mockEditorConfig(page: import("@playwright/test").Page): Promise<
 // must fail.
 test("page loads within 10 seconds, with the canvas held back past 10 s", async ({ page }) => {
     await mockEditorConfig(page);
-    // The planted fault: the canvas is held back past 10 s by a style that hides it until 11 s after the start.
+    // The planted fault: every canvas is hidden by a style until 11 s after the start. A constructed sheet is adopted
+    // by the document itself, which exists before any element does (an element appended to <html> at this point would
+    // fail: there is no <html> yet).
     await page.addInitScript(() => {
-      const style = document.createElement("style");
-      style.textContent = "canvas { visibility: hidden !important; }";
-      document.documentElement.append(style);
-      window.setTimeout(() => { style.remove(); }, Math.max(0, 11_000 - performance.now()));
+      if (window.top !== window) return;
+      const sheet = new CSSStyleSheet();
+      sheet.replaceSync("canvas { visibility: hidden !important; }");
+      document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+      (window as unknown as { __t944Fault: string }).__t944Fault = "planted";
+      window.setTimeout(() => {
+        document.adoptedStyleSheets = document.adoptedStyleSheets.filter((one) => one !== sheet);
+        (window as unknown as { __t944Fault: string }).__t944Fault = "lifted";
+      }, Math.max(0, 11_000 - performance.now()));
     });
     await recordFirstCanvasShown(page);
+    const started = Date.now();
     await page.goto(`/plan/${CONFIG_ID}`);
+    // The fault is in place: a canvas is there and hidden, well before 10 s.
+    await page.waitForSelector("canvas", { state: "attached", timeout: 15_000 });
+    const hiddenSeen = await page.evaluate(() => ({
+      fault: (window as unknown as { __t944Fault?: string }).__t944Fault ?? "absent",
+      hidden: [...document.querySelectorAll("canvas")].some((one) => window.getComputedStyle(one).visibility === "hidden"),
+      at: Math.round(performance.now()),
+    }));
     await page.waitForSelector("canvas", { timeout: 15_000 });
+    // eslint-disable-next-line no-console -- the measurement's output
+    console.log(`T944FAULT fault=${hiddenSeen.fault} hiddenCanvasAt=${String(hiddenSeen.hidden ? hiddenSeen.at : -1)} runner=${String(Date.now() - started)} page=${String(Math.round((await page.evaluate(() => window.__firstCanvasShownAt ?? -1))))}`);
     // The page's mark is taken as the canvas is shown, so it is there once the runner sees the canvas, or very soon after.
     await expect.poll(() => page.evaluate(() => window.__firstCanvasShownAt ?? null), { timeout: 5_000 }).not.toBeNull();
     const shownAt = await page.evaluate(() => window.__firstCanvasShownAt ?? null);
