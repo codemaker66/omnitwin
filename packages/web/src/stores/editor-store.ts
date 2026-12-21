@@ -2137,7 +2137,12 @@ export const useEditorStore = create<EditorStore>()(withSaveFacts((set, get) => 
       // drag still in progress ends, the gestures are sealed into the action
       // log as the load's boundary seals them, and the timeline starts again.
       // The note about another layout's work is not this one's to put away.
+      // What says a table here is the person's later change, or was put back by
+      // them, goes too: a colleague's change that arrives before the read lands,
+      // or after it failed, would else have the confirmed copy sent over it.
       activeHistoryGesture = null;
+      changedOverColleague.clear();
+      putBackMarks.clear();
       actionEmitter.flush(before.history);
       set({
         saveError: null,

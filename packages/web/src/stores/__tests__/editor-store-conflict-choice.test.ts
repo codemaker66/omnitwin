@@ -6,6 +6,7 @@ import { persistAnonymousPlannerDraft, signedInPlannerDraftKey } from "../../lib
 import { useAuthStore, type AuthUser } from "../auth-store.js";
 import {
   currentPieceId,
+  noteChangedOverColleague,
   placedObjectToEditor,
   setEditorAutosaveRequester,
   setEditorConflictPolicy,
@@ -337,6 +338,51 @@ describe("Keep mine never overwrites a third version without asking (finding 3)"
     });
     expect(store().objects.map((object) => object.label)).toEqual(["Table 1", "Table 2", "Table 3"]);
     expect(store().isDirty).toBe(true);
+  });
+});
+
+describe("Show their version gives up everything of mine at once", () => {
+  // The read of their version fails (the connection drops as it goes out), so the page goes on with the document it had
+  // confirmed. A colleague's next change then arrives in the live room: nothing given up may be left to write over it.
+  async function showTheirsUnread(): Promise<void> {
+    vi.mocked(configApi.getConfig).mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    await store().showTheirVersion(true);
+    expect(store()).toMatchObject({ saveConflict: null, isDirty: false });
+    requestedSaves.mockReset();
+  }
+
+  it("a table I had changed over a colleague's change takes their next one, and nothing is sent", async () => {
+    await meetElaine();
+    // Table 2 went back where the confirmed copy has it, over Elaine's live move: mine was the later change until now.
+    noteChangedOverColleague([T2]);
+    await showTheirsUnread();
+
+    store().adoptServerConfiguration(serverConfig(4, [wire(T1, 1, "Table 1"), wire(T2, 24, "Table 2"), wire(T4, 4, "Table 4")]));
+
+    expect(store().objects.find((object) => object.id === T2)?.positionX).toBe(24);
+    expect(store().isDirty).toBe(false);
+    expect(requestedSaves).not.toHaveBeenCalled();
+  });
+
+  it("a table my choice had put back again is no longer waiting to be stored as put back", async () => {
+    // In Elaine's version somebody has put Table 2 back since; keeping mine puts it back too, and the save is refused.
+    const putBack = { ...wire(T2, 20, "Table 2"), metadata: { displayLabel: "Table 2", putBackAs: "elaine-1" } };
+    const third = [wire(T1, 1, "Table 1"), putBack, wire(T4, 4, "Table 4")];
+    open(MINE, true);
+    vi.mocked(configApi.authBatchSave).mockRejectedValueOnce(conflictError(2, 3, ELAINE));
+    vi.mocked(configApi.getConfig).mockResolvedValueOnce(serverConfig(3, third));
+    expect(await store().saveToServer(true)).toBe(false);
+    vi.mocked(configApi.authBatchSave).mockRejectedValueOnce(conflictError(3, 4, MORAG));
+    vi.mocked(configApi.getConfig).mockResolvedValueOnce(serverConfig(4, third));
+    expect(await store().keepMine(true)).toBe(false);
+    expect(store().saveConflict?.currentRevision).toBe(4);
+    await showTheirsUnread();
+
+    store().adoptServerConfiguration(serverConfig(5, [wire(T1, 1, "Table 1"), { ...putBack, positionX: "24" }, wire(T4, 4, "Table 4")]));
+
+    expect(store().objects.find((object) => object.id === T2)?.positionX).toBe(24);
+    expect(store().isDirty).toBe(false);
+    expect(requestedSaves).not.toHaveBeenCalled();
   });
 });
 
