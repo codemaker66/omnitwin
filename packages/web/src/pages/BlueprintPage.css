@@ -124,10 +124,10 @@
   touch-action: pan-y;
   -webkit-overflow-scrolling: touch;
   background:
-    linear-gradient(#eee4cf 40%, rgba(238, 228, 207, 0)) top / 100% 32px no-repeat local,
-    linear-gradient(rgba(238, 228, 207, 0), #eee4cf 60%) bottom / 100% 32px no-repeat local,
-    linear-gradient(rgba(140, 133, 121, 0.22), rgba(140, 133, 121, 0)) top / 100% 12px no-repeat scroll,
-    linear-gradient(rgba(140, 133, 121, 0), rgba(140, 133, 121, 0.22)) bottom / 100% 12px no-repeat scroll,
+    linear-gradient(#eee4cf 50%, rgba(238, 228, 207, 0)) top / 100% 40px no-repeat local,
+    linear-gradient(rgba(238, 228, 207, 0), #eee4cf 50%) bottom / 100% 40px no-repeat local,
+    linear-gradient(rgba(140, 133, 121, 0.38), rgba(140, 133, 121, 0)) top / 100% 16px no-repeat scroll,
+    linear-gradient(rgba(140, 133, 121, 0), rgba(140, 133, 121, 0.38)) bottom / 100% 16px no-repeat scroll,
     #eee4cf !important;
 }
 

@@ -179,8 +179,11 @@ const SHAPES = () => {
     if (pane === null) continue;
     const edge = pane.getBoundingClientRect().left + pane.clientLeft + pane.clientWidth;
     const items = [...pane.querySelectorAll("*")].filter((one) => [...one.childNodes].some((child) => child.nodeType === 3 && child.textContent.trim() !== ""));
+    // Rows that wrap: each wrapping flex row's children, counted by where they start.
+    const flexRows = [...pane.querySelectorAll("*")].filter((one) => getComputedStyle(one).display.includes("flex") && getComputedStyle(one).flexWrap === "wrap" && one.children.length > 1)
+      .map((one) => ({ text: one.textContent.trim().replace(/\s+/gu, " ").slice(0, 40), rows: new Set([...one.children].map((child) => Math.round(child.getBoundingClientRect().top))).size }));
     out[name] = {
-      clientWidth: pane.clientWidth, scrollWidth: pane.scrollWidth,
+      clientWidth: pane.clientWidth, scrollWidth: pane.scrollWidth, flexRows,
       items: items.map((one) => { const b = one.getBoundingClientRect(); return { text: one.textContent.trim().replace(/\s+/gu, " ").slice(0, 32), height: Math.round(b.height), past: Math.max(0, Math.round(b.right - edge)) }; }),
     };
   }
@@ -215,7 +218,9 @@ async function scrollbars(session, base) {
         for (const pane of ["left", "right"]) {
           const was = none[pane]; const now = seen[pane];
           if (was === undefined || now === undefined) continue;
-          const changed = now.items.map((one, i) => ({ one, was: was.items[i] })).filter(({ one, was: before }) => before !== undefined && (one.height > before.height + 2 || one.past > 0));
+          const changed = now.items.map((one, i) => ({ one, was: was.items[i] })).filter(({ one, was: before }) => before !== undefined && (one.height > before.height + 2 || one.past > before.past));
+          const rowsChanged = now.flexRows.map((one, i) => ({ one, was: was.flexRows[i] })).filter(({ one, was: before }) => before !== undefined && one.rows !== before.rows);
+          session.say(`  scrollbar ${size} ${label} ${pane}: wrapping rows changed: ${rowsChanged.length === 0 ? "none" : rowsChanged.map(({ one, was: before }) => `"${one.text}" ${String(before.rows)}->${String(one.rows)} rows`).join("; ")}`);
           session.say(`  scrollbar ${size} ${label} ${pane}: width ${String(was.clientWidth)} -> ${String(now.clientWidth)}, runs past ${String(now.scrollWidth > now.clientWidth)}; wraps or runs past: ${changed.length === 0 ? "none" : changed.map(({ one, was: before }) => `"${one.text}" ${String(before.height)}->${String(one.height)}${one.past > 0 ? ` past ${String(one.past)}` : ""}`).join("; ")}`);
         }
       }

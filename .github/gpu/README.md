@@ -343,13 +343,16 @@ inventory from 466 to 467 and the CPU partition from 461 to
 On 20 December 2026 one ordinary case is admitted in a spec of its own,
 placed after the Send spec's admission of the day before (T-962). On the
 stand-alone 2D room page every word of the status bar, "Escape routes and
-maximum: Not recorded" among them, is the bar's own at its centre, and each
-side pane's last control scrolls into view above the bar and takes a press
-while the page itself does not scroll: in six windows where the drawing of
-the room covered the bar (laptops at 1024 by 768, 1366 by 650 and 1440 by 780,
-a desk at 900 by 700, a tablet's short window at 640 by 700 and a phone on its
-side at 667 by 375) and in four where it was whole already (900 by 1024,
-tablets at 768 by 1024 and 640 by 960, and a phone at 390 by 844)
+maximum: Not recorded" among them, is the bar's own at its centre, in
+eighteen windows. In thirteen, where the rows have room, each side pane's
+last control also scrolls into view above the bar and takes a press while the
+page itself does not scroll: laptops at 1024 by 768, 1366 by 650 and 1440 by
+780, desks at 900 by 700 and 900 by 1024, tablets at 768 by 1024, 640 by 960
+and 640 by 700, a phone at 390 by 844, and four short windows of the tablet's
+layout (667 by 375, 640 by 360, 683 by 330 and 700 by 300), where the drawing's
+row must also hold at least half the body. In five phone-width windows too
+short for the rows beside the wrapped bar (568 by 320, 390 by 420, 320 by 480,
+455 by 220 and 320 by 640) only the bar's words are asked
 (`blueprint-status-bar.spec.ts`); this changes the inventory from 467 to 468
 and the CPU partition from 462 to 463.
 
