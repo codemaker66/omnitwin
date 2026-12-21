@@ -36,13 +36,16 @@
   While the time waits, the ribbon says "The time you typed is not sent yet: it waits for the Diary to answer." Set
   aside, the time stays in the field and a line of its own says it was not sent, and why where there is a why to tell:
   the booking has since moved (to these hours, with the day when that changed too; Set sends it from there), said only
-  when it stands somewhere other than where the bar showed it at the press and where the person's own moves of it went
-  from or to; the ribbon now shows another booking of the event (its day and hours, to be checked before Set); or there
-  is no bar left. Found where the person saw it at the press or moved it from or to (where it stood before the bar's
-  own move or Undo that was refused or never landed, or where that move, an earlier move of theirs still unanswered,
-  or a later one put it), the line says only "The time you typed was not sent. Press Set to send it." The line goes
-  once the field no longer holds that time. Beside it, a refusal over a change made since gives only its first
-  sentence, so the two lines ask one thing.
+  when it stands somewhere other than where the person knows it to be; the ribbon now shows another booking of the
+  event (its day and hours, to be checked before Set); or there is no bar left. The person knows the booking where the
+  bar showed it at the press, and where their own moves of it that were not yet told when Enter was pressed, or that
+  they made since, went from or to. Once one of those moves is told as made (by its answer, or by a read that shows the
+  booking where it asked), where it put the booking takes the place of the press and of their moves before it. Found
+  at one of those places (where it stood before the bar's own move or Undo that was refused or never landed, or where
+  that move, an earlier move of theirs still unanswered, or a later one put it), the line says only "The time you
+  typed was not sent. Press Set to send it." So a colleague who puts the booking back after the person's own move or
+  Undo was told as made is said to have moved it. The line goes once the field no longer holds that time. Beside it, a
+  refusal over a change made since gives only its first sentence, so the two lines ask one thing.
 - A move or Undo goes through the Diary's own bridge for an API from before that rule (sent once more without the
   word), now with the ribbon's request time bound.
 - The refusal's sentence keeps the ribbon's rules for the keyboard and for what is said aloud, as #618 set them. It
@@ -75,12 +78,18 @@
 - A kept Enter waits while the bar's own move has had no answer: the read that tells that move also tells whether the
   booking stands where the person saw it. What the ribbon says of a waiting time promises neither that it will be
   sent nor that it will not.
-- A time set aside is said to have been moved past only when the booking stands somewhere other than where the bar
-  showed it at the press and where the person's own moves of it went from or to. The calendar under the bar while the
-  bar's own write is out does not count: a read that lands then is kept there unseen, and may hold a colleague's move.
-  An earlier move still unanswered when a later one was sent counts among the person's own, since it may have landed.
-  The places of the bar's own move count for an Enter pressed until a read has shown where that move left the booking:
-  while it is out, has had no answer, or was refused and the read after the refusal is still owed.
+- A time set aside is said to have been moved past only when the booking stands somewhere other than where the person
+  knows it to be: where the bar showed it at the press, and where the person's own moves of it that were not yet told
+  when Enter was pressed, or that they made since, went from or to. The calendar under the bar while the bar's own write
+  is out does not count: a read that lands then is kept there unseen, and may hold a colleague's move. An earlier move
+  still unanswered when a later one was sent counts among the person's own, since it may have landed. The places of the
+  bar's own move count for an Enter pressed until a read has shown where that move left the booking: while it is out,
+  has had no answer, or was refused and the read after the refusal is still owed. A move told before the press is in
+  the bar as drawn, so a colleague's move back to where it went from is said.
+- Once one of the person's own moves or Undos is told as made, by its answer or by a read that shows the booking where
+  it asked, the person knows the booking stood there: that place takes the place of the bar at the press and of the
+  places of their moves before it. A colleague who then puts the booking back, even to where it stood before that move
+  or where the bar stood at the press, is said to have moved it.
 - With no bar left, the keyboard goes to the note and not to its link "Open the Diary": an Enter meant for the bar
   would otherwise leave the planner.
 
@@ -112,6 +121,9 @@
   then stands, which is where the booking stood before that move unless a read has landed since. If that move had
   landed and no read has shown it, the Diary refuses the new one and the ribbon says the booking has been moved since
   the person saw it, though the move was theirs. Only a typed time waits for the answer.
+- A drop that settles in the moment between a calendar read and the ribbon's telling of its own untold move can still
+  count that move's places for a time typed meanwhile; at worst the line then says only that the time was not sent
+  where it should say the booking has moved.
 - The spoken line keeps what it last said when the bar goes (a marker's time nudged from the keys, for example), so the
   bar's live region holds it again when the booking returns. Whether a screen reader says it again was not checked.
 - Seen in a browser against a stand-in Diary only: not yet against the real API, with a screen reader, or on the live

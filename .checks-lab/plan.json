@@ -41,7 +41,7 @@
           "tests": "new.txt",
           "pkg": "web",
           "old": {
-            "commit": "fc3a4eb3001f20cc2f2b2065a16089a493e4827a",
+            "commit": "aad12dc103ef0b9530c3f8a508b762f436006db9",
             "paths": [
               "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
               "packages/web/src/components/editor/cockpit/when-ribbon-model.ts",
@@ -90,7 +90,8 @@
           "kept-enter-any-place",
           "kept-enter-start-alone",
           "kept-enter-dropped-unsaid",
-          "kept-enter-before-the-move-is-told"
+          "kept-enter-before-the-move-is-told",
+          "refusal-not-held"
         ]
       }
     },
@@ -107,7 +108,6 @@
         "against": "faults.txt",
         "pkg": "web",
         "names": [
-          "refusal-not-held",
           "refusal-read-but-bar-free",
           "undo-state-always-hold",
           "refusal-sentence-untied",
@@ -124,7 +124,9 @@
           "note-takes-the-pointers-focus",
           "note-not-waited-for",
           "note-gives-arrows-away",
-          "note-always-a-stop"
+          "note-always-a-stop",
+          "note-stays-a-stop",
+          "left-room-sentence-dropped"
         ]
       }
     },
@@ -152,8 +154,6 @@
         "against": "faults.txt",
         "pkg": "web",
         "names": [
-          "note-stays-a-stop",
-          "left-room-sentence-dropped",
           "left-room-sentence-kept-on-return",
           "room-and-confirmed-loses-its-sentence",
           "kept-enter-outlives-the-bar",
@@ -169,7 +169,10 @@
           "typed-line-outlives-the-field",
           "typed-other-booking-unsaid",
           "typed-back-told-as-moved",
-          "typed-day-unsaid"
+          "typed-day-unsaid",
+          "typed-gone-unsaid",
+          "two-instructions-in-one-line",
+          "what-to-do-dropped"
         ]
       }
     },
@@ -187,9 +190,6 @@
         "against": "faults.txt",
         "pkg": "web",
         "names": [
-          "typed-gone-unsaid",
-          "two-instructions-in-one-line",
-          "what-to-do-dropped",
           "typed-aside-takes-the-moved-place",
           "elsewhere-not-the-soonest",
           "disabled-button-looks-live",
@@ -201,7 +201,13 @@
           "own-move-after-set-aside-told-as-moved",
           "own-move-while-kept-told-as-moved",
           "earlier-untold-move-forgotten",
-          "typed-known-from-the-calendar"
+          "typed-known-from-the-calendar",
+          "landed-move-keeps-where-it-went-from",
+          "landed-undo-keeps-where-it-went-from",
+          "told-landed-move-keeps-where-it-went-from",
+          "made-move-keeps-its-earlier-places",
+          "made-move-keeps-the-moves-before-it",
+          "made-move-keeps-the-press"
         ]
       }
     }

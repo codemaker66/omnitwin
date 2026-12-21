@@ -261,7 +261,7 @@
   },
   "typed-back-told-as-moved": {
     "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
-    "from": "    } else if (typedAside.known.some((at) => at.startMs === self.startMs && at.endMs === self.endMs)) {",
+    "from": "    } else if (knownPlaces(typedAside).some((at) => at.startMs === self.startMs && at.endMs === self.endMs)) {",
     "to": "    } else if (self.id === \"\") {"
   },
   "typed-day-unsaid": {
@@ -341,7 +341,37 @@
   },
   "typed-known-from-the-calendar": {
     "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
-    "from": "known: [{ startMs: self.startMs, endMs: self.endMs }] };",
-    "to": "known: [{ startMs: self.startMs, endMs: self.endMs }, ...(day === null ? [] : [{ startMs: day.self.startMs, endMs: day.self.endMs }])] };"
+    "from": "at: { startMs: self.startMs, endMs: self.endMs }, writes: [] };",
+    "to": "at: { startMs: self.startMs, endMs: self.endMs }, writes: day === null ? [] : [{ bookingId: self.id, from: { startMs: day.self.startMs, endMs: day.self.endMs }, to: { startMs: day.self.startMs, endMs: day.self.endMs }, earlier: [] }] };"
+  },
+  "landed-move-keeps-where-it-went-from": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "            setNotice(landed);\n            ownWriteMade(write);\n",
+    "to": "            setNotice(landed);\n"
+  },
+  "landed-undo-keeps-where-it-went-from": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "          ownWriteMade(write);\n          lastBookingKeyRef.current = bookingKeyOf(undo.bookingId,",
+    "to": "          lastBookingKeyRef.current = bookingKeyOf(undo.bookingId,"
+  },
+  "told-landed-move-keeps-where-it-went-from": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "      setNotice(tell.landed);\n      ownWriteMade(tell.write);\n",
+    "to": "      setNotice(tell.landed);\n"
+  },
+  "made-move-keeps-its-earlier-places": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "  return made < 0 ? press : { ...press, at: write.to, writes: press.writes.slice(made + 1) };",
+    "to": "  return made < 0 ? press : { ...press, at: write.to, writes: [{ ...write, from: write.to }, ...press.writes.slice(made + 1)] };"
+  },
+  "made-move-keeps-the-moves-before-it": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "  return made < 0 ? press : { ...press, at: write.to, writes: press.writes.slice(made + 1) };",
+    "to": "  return made < 0 ? press : { ...press, at: write.to, writes: press.writes.filter((known) => known !== write) };"
+  },
+  "made-move-keeps-the-press": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "  return made < 0 ? press : { ...press, at: write.to, writes: press.writes.slice(made + 1) };",
+    "to": "  return made < 0 ? press : { ...press, writes: [{ ...write, from: write.to, earlier: [] }, ...press.writes.slice(made + 1)] };"
   }
 }
