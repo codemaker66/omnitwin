@@ -25,14 +25,21 @@ Every journey reads its target there. There are twenty jobs; a job with no journ
 What counts (`support/hands.ts` says it in full):
 
 - **A click**: one press of a pointer (a drag is one press); Enter, or Space on a control, without counting the click
-  the browser raises from it again; a key pressed with Ctrl or Cmd; a bare shortcut key outside any field; a choice
-  in a select.
+  the browser raises from it again; a key pressed with Ctrl or Cmd; a bare shortcut key outside any field; an arrow
+  key on a radio button; a choice in a select.
 - **A typed field**: one distinct field that took text, typed or pasted. The same field edited twice is one.
-- **Leaving the product**: any attempt to open a `mailto:` or `tel:` address or another origin, and any write to the
-  clipboard. A journey that left fails whatever its count.
+- Only what the browser says a person's device did counts: a click, an input or a change a script raises counts
+  nothing. Playwright sets a select's choice and a date or a time by script, so a journey makes those through
+  `chooseOption` and `typeDateOrTime` in `support/hands.ts`, which count them; done any other way they count nothing.
+- **Leaving the product**: any attempt to open an address that is not the app's own origin (a `mailto:` or `tel:`
+  address, another site, another program on this machine), and any write to the clipboard. A journey that left fails
+  whatever its count. The report keeps the kind of a mail or phone link, not its address.
 
-The browser in a journey reaches only this machine and the app's own origin; every other request is refused before it
-leaves.
+The browser in a journey is refused every request and socket for anywhere but this machine and the app's own origin.
+The browser follows a redirect without asking Playwright's routing again, so the fence fetches each allowed request
+itself without following redirects, and hands a redirect to the browser only after walking every hop it leads
+through. A server on this machine that answered the browser's own follow differently from that walk would not be
+seen.
 
 A job's entry may also carry a `pin`: the exact count of the path its journey walks. A pinned path that grows or
 shrinks by one click fails, even while it is still inside the target, so a change to the path is seen.
@@ -41,6 +48,10 @@ shrinks by one click fails, even while it is still inside the target, so a chang
 
 - Exactly one case, which runs once and passes: no `.only`, `.skip`, `.fixme`, `.fail` or retries. The report tool
   reads the run and the files and fails the run otherwise.
+- Each journey file sits in this folder itself, never in a folder inside it, and every job whose path `targets.json`
+  pins has its journey: deleting a pinned journey fails the run.
+- The report judges each job's row again against the committed target, and takes only one row per job, written by
+  the same run.
 - No import of `three` or `@react-three/*`, and no change to `playwright.config.ts` or `vite.config.ts`: each of those
   puts a change in the scope of the GPU run.
 - Journeys are not part of the browser suite. Playwright's default configuration lists only `*.spec.ts` and
@@ -49,13 +60,16 @@ shrinks by one click fails, even while it is still inside the target, so a chang
 
 ## Running them
 
-The workflow `.github/workflows/journeys.yml` runs them on every pull request that changes the API, the web app or the
-shared types, and on every push to master. Its run's summary prints each job measured against its target, and the
+The workflow `.github/workflows/journeys.yml` runs them on pull requests into master or a release branch that change
+the API, the web app or the shared types, once they are ready for review (drafts are skipped), and on every push to
+master. Its run's summary prints each job measured against its target, and the
 report is kept with the run.
 
-To run them on a computer of your own you need a disposable PostgreSQL server listening on `127.0.0.1:55477` with an
-empty database named `venviewer_journeys_test`. The stack accepts that one address and refuses any other, so it can
-never reach a database that matters. It empties that database each time it starts.
+The stack empties its database each time it starts. To run the journeys on a computer of your own, give it a
+disposable PostgreSQL server on `127.0.0.1:55477` with a database named `venviewer_journeys_test`, user `postgres` and
+password `postgres`. The stack takes that one address, written exactly as below, and refuses any other before it
+connects; it takes no argument but `--check`. One stack runs at a time: a second is refused before it changes
+anything. `--check` never says it is ready, so no journey can start against the records it changes.
 
 ```sh
 pnpm --filter @omnitwin/types build

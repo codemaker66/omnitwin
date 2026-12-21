@@ -1,8 +1,9 @@
 # T-940: the journeys
 
-- Status: built on its branch, master merged on 21 December; in review as a draft pull request. The journeys
-  themselves run in a browser only in the Journeys workflow, which skips drafts: it first runs when the pull request
-  is marked ready.
+- Status: built on its branch, master merged on 21 December, then changed on 21 December in answer to an
+  independent review (section "Changed after review"). Not yet pushed. The journeys themselves run in a browser only
+  in the Journeys workflow, which skips drafts: it first runs when the pull request is marked ready. Every count
+  below is the count each journey is pinned at: expected, to be measured by that first run.
 - Impact and effort: not set. Dependencies: none. Part of T-924 (goal 23), which counts a job only when its
   journey passes.
 - Source: goal 23, [the house behind the room](../../../goals/23-the-house-behind-the-room.md): a job counts only
@@ -42,6 +43,31 @@
   the stack's check, then the journeys on the pull request's own head, and uploads the report.
 - `packages/web/e2e/journeys/README.md`: what a journey is, how to run them, how a target is changed, and that, until
   the workflow is a required check, a pull request that says a job passes links the Journeys run on its own head.
+
+## Changed after review (21 December)
+
+- The stack's guard takes its database only as one exact address with the fixture's user and password
+  (`postgresql://postgres:postgres@127.0.0.1:55477/venviewer_journeys_test`), and has the PostgreSQL driver itself
+  read it as this machine, the cluster's port and the journeys' database before any connection. A space before the
+  address had sent the driver to another host, a space after it named another database, and an address with no
+  password let the driver look in a password file.
+- The stack refuses any argument but `--check`: the API's env loader reads `dotenv_config_*` words from the command
+  line.
+- The stack claims its control port before it touches its environment or database and holds it until it stops, so
+  a second stack is refused with nothing changed; `--check` never says it is ready.
+- The browser fence fetches each allowed request without following redirects; a redirect is handed to the browser
+  only after every hop it leads through has been checked. The journeys' own reads from the stack and the API do not
+  follow redirects.
+- Leaving the product is opening any origin but the app's own, another program on this machine included; the
+  browser may still reach this machine.
+- Only a person's own input counts: an input, a change or a click a script raises counts nothing; an arrow key on a
+  radio button is one click. `chooseOption` and `typeDateOrTime` count the two values Playwright sets by script.
+- A mail or phone link is recorded by its kind, not its address.
+- The report fails a run without a journey for every pinned job, refuses journey files in nested folders, matches
+  cases by path, takes one row per job from the same run, and judges each row again against the committed target.
+- Job 3 checks the cursor is in Find's field and types at the keyboard, checks each room's visible answer, and reads
+  back status and times; job 17 checks the stored fact was observed at the tap.
+- The workflow also runs on pull requests into `release/**`, as CI does; the journeys' web server is never reused.
 
 ## Decisions
 
@@ -84,13 +110,20 @@ Not run here: the hand counter's own checks and the four journeys, which need a 
 test suites after the merge of 21 December. The Journeys workflow runs the first two once the pull request is ready
 for review; the job's duration on that run belongs in the pull request.
 
+Not run anywhere yet, for the changes after review: the new unit cases of the stack (the guard's exact address,
+the refused arguments, the lock), the new checks of the hand counter and of the report, and the journeys as
+changed. Two attempts to run the new cases against this branch's earlier code on the machine this was built on
+never started (the shared test queue was quiet, then full); the pull request's CI runs the unit cases and the
+Journeys workflow runs the rest.
+
 ## Open
 
 - Making the Journeys workflow a required check.
 - The journeys of the other sixteen jobs: each arrives with the change that completes its job.
-- The browser fence sees a request's first address only: a page on this machine that redirects to another origin
-  is followed by the browser without passing the fence again (Playwright routes the first address of a redirect).
-  The journeys' own stack serves no such redirect. Closing it means fetching inside the fence without following
-  redirects, with a check of its own.
+- Job 16 checks that today's two bookings are on the Day Board in their rooms, both under way; it does not yet
+  check an event that is not under way, the times shown, or that a hold is shown as provisional, and its read-back
+  covers eight hours, not the venue's whole day.
+- A redirect is walked by the fence and then followed by the browser itself; a server on this machine that answered
+  the second time differently would not be seen. The journeys' own servers never redirect.
 - The run summary states the job's duration only when the journeys step ran; a run that failed before it shows the
   job's time in the workflow's own timing instead.
