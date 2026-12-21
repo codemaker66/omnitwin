@@ -167,7 +167,7 @@ describe("ShareLensPanel", () => {
     expect(screen.getByTestId("visitor-link-make").textContent).toBe("Copy a view-only link");
     expect(screen.getByTestId("visitor-link-consequence").textContent).toMatch(/without prices, and cannot change it/u);
     expect(screen.getByTestId("visitor-link-retention").textContent)
-      .toBe("It works for 30 days unless you stop it, and the plan is kept while it works.");
+      .toBe("It works for 30 days, unless you stop it or save the plan to an account. The plan is kept while it works.");
     await waitFor(() => { expect(mocks.listPlanViewLinks).toHaveBeenCalledWith(CONFIG_ID, expect.any(AbortSignal)); });
   });
 

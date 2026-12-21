@@ -1,0 +1,218 @@
+import { Scene } from "three";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import * as configApi from "../../../api/configurations.js";
+import type { BatchObjectInput, BatchSaveResponse, Configuration, PlacedObject } from "../../../api/configurations.js";
+import type { Space } from "../../../api/spaces.js";
+import { resetGangwayReviewRecordForTesting } from "../../../lib/gangway-review-record.js";
+import { useAuthStore } from "../../../stores/auth-store.js";
+import { useEditorStore } from "../../../stores/editor-store.js";
+import { useRoomDimensionsStore } from "../../../stores/room-dimensions-store.js";
+import { SEND_ROUNDS_AT_MOST, submitConfigurationForReview } from "../SubmitForReviewPanel.js";
+
+// ---------------------------------------------------------------------------
+// What the venue is sent is what is on screen. A submit snapshots the layout
+// as the server holds it, after a save, the layout's aisle check and (for a
+// guest's preview) its picture, each a request that takes time. A chair moved
+// while one of them was out was left out of what went: the save had been
+// answered and nothing looked again. The editor store, the bridge's flush, the
+// aisle check's record and the submit flow are real here; a stand-in server
+// keeps what was saved, and the submit notes what it held at that moment.
+// ---------------------------------------------------------------------------
+
+const mocks = vi.hoisted(() => ({ submitForReview: vi.fn(), captureOrthographic: vi.fn() }));
+vi.mock("../../../api/configurations.js", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../../../api/configurations.js")>(),
+  authBatchSave: vi.fn(),
+  publicBatchSave: vi.fn(),
+  getConfig: vi.fn(),
+  patchConfigMetadata: vi.fn(),
+  updatePublicThumbnail: vi.fn(),
+}));
+vi.mock("../../../api/configuration-reviews.js", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../../../api/configuration-reviews.js")>(),
+  submitForReview: mocks.submitForReview,
+}));
+vi.mock("../../../lib/ortho-capture.js", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../../../lib/ortho-capture.js")>(),
+  captureOrthographic: mocks.captureOrthographic,
+}));
+vi.mock("../../../observability/failure-reports.js", () => ({ reportFailure: vi.fn() }));
+
+const CONFIG_ID = "11111111-1111-4111-8111-111111111111";
+const ROOM: Space = {
+  id: "space-robert-adam", venueId: "venue-1", name: "Robert Adam Room", slug: "robert-adam-room",
+  widthM: "11.4", lengthM: "12.7", heightM: "5", floorPlanOutline: [],
+};
+
+interface Server {
+  revision: number;
+  pieces: readonly PlacedObject[];
+  /** Where every piece stood, as the server had them, at each submit. */
+  readonly submitted: string[];
+}
+
+const decimal = (value: number): string => value.toFixed(3);
+
+/** Where every piece stands, as the server holds them: what the venue's snapshot is made from. */
+function heldBy(server: Server): string {
+  return server.pieces.map((piece) => `${piece.positionX},${piece.positionZ}`).join(" ");
+}
+
+/** Where every piece stands on screen, written as the server holds it. */
+function onScreen(): string {
+  return useEditorStore.getState().objects.map((piece) => `${decimal(piece.positionX)},${decimal(piece.positionZ)}`).join(" ");
+}
+
+function serve(): Server {
+  const server: Server = { revision: 1, pieces: [], submitted: [] };
+  const commit = (batch: readonly BatchObjectInput[]): BatchSaveResponse => {
+    server.revision += 1;
+    server.pieces = batch.map((piece, index): PlacedObject => ({
+      id: piece.id ?? `99999999-0000-4000-8000-${String(index + 1).padStart(12, "0")}`,
+      configurationId: CONFIG_ID, assetDefinitionId: piece.assetDefinitionId,
+      positionX: decimal(piece.positionX), positionY: decimal(piece.positionY), positionZ: decimal(piece.positionZ),
+      rotationX: decimal(piece.rotationX), rotationY: decimal(piece.rotationY), rotationZ: decimal(piece.rotationZ),
+      scale: decimal(piece.scale), sortOrder: piece.sortOrder, metadata: piece.metadata ?? null,
+    }));
+    return { objects: [...server.pieces], revision: server.revision };
+  };
+  const save = (_configId: string, batch: readonly BatchObjectInput[]): Promise<BatchSaveResponse> => Promise.resolve(commit(batch));
+  vi.mocked(configApi.authBatchSave).mockImplementation(save);
+  vi.mocked(configApi.publicBatchSave).mockImplementation(save);
+  mocks.submitForReview.mockImplementation(() => {
+    server.submitted.push(heldBy(server));
+    return Promise.resolve({ created: true, reviewStatus: "submitted", notificationPolicy: "team_requested" });
+  });
+  return server;
+}
+
+/** The layout as the API answers a read of it. */
+function layoutRead(): Configuration {
+  return { id: CONFIG_ID, revision: 2, spaceId: ROOM.id, venueId: ROOM.venueId, userId: "user-1", name: "Wedding breakfast", isPublicPreview: false, objects: [], metadata: null };
+}
+
+/** Moves the chair, as a person does on the plan: a new place, unsaved. */
+function moveChair(x: number): void {
+  const chair = useEditorStore.getState().objects[0];
+  if (chair === undefined) throw new Error("there is no chair to move");
+  useEditorStore.getState().updateObject(chair.id, { positionX: x });
+}
+
+let server: Server;
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  resetGangwayReviewRecordForTesting();
+  server = serve();
+  useAuthStore.setState({ isAuthenticated: true, isLoading: false });
+  useEditorStore.getState().reset();
+  useEditorStore.setState({ configId: CONFIG_ID, configRevision: 1, isPublicPreview: false, isOnline: true, spaceId: ROOM.id });
+  useEditorStore.getState().addObject("test-chair", 1, 0, 0);
+  // The layout's own room has been read, so its aisle check is worked out from it.
+  useRoomDimensionsStore.getState().setRoomId(ROOM.id);
+  vi.mocked(configApi.getConfig).mockResolvedValue(layoutRead());
+  vi.mocked(configApi.patchConfigMetadata).mockResolvedValue({});
+  vi.mocked(configApi.updatePublicThumbnail).mockResolvedValue(layoutRead());
+  mocks.captureOrthographic.mockResolvedValue("data:image/jpeg;base64,plan");
+});
+
+afterEach(() => {
+  resetGangwayReviewRecordForTesting();
+  useEditorStore.getState().reset();
+  useAuthStore.setState({ isAuthenticated: false });
+});
+
+describe("a layout sent for approval", () => {
+  it("goes as it stands when nothing moves: one save, one aisle check, one submit", async () => {
+    await expect(submitConfigurationForReview(CONFIG_ID)).resolves.toBe("submitted");
+    expect(server.submitted).toEqual(["1.000,0.000"]);
+    expect(vi.mocked(configApi.authBatchSave)).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(configApi.getConfig)).toHaveBeenCalledTimes(1);
+  });
+
+  it("carries a chair moved while the first save was on its way", async () => {
+    let first = true;
+    vi.mocked(configApi.authBatchSave).mockImplementation((_configId, batch) => {
+      const answer = vi.mocked(configApi.publicBatchSave)(CONFIG_ID, batch, 0);
+      if (first) { first = false; moveChair(4); }
+      return answer;
+    });
+    await expect(submitConfigurationForReview(CONFIG_ID)).resolves.toBe("submitted");
+    expect(onScreen()).toBe("4.000,0.000");
+    expect(server.submitted).toEqual([onScreen()]);
+    // Saved again before its aisle check was worked out, so the check, read once, names saved pieces only.
+    expect(vi.mocked(configApi.authBatchSave)).toHaveBeenCalledTimes(2);
+    expect(vi.mocked(configApi.getConfig)).toHaveBeenCalledTimes(1);
+  });
+
+  it("waits for a chair still in the hand to be put down, and sends it where it was put", async () => {
+    const gesture = useEditorStore.getState().beginHistoryGesture();
+    if (gesture === null) throw new Error("the chair could not be picked up");
+    moveChair(6);
+    const sending = submitConfigurationForReview(CONFIG_ID);
+    await new Promise((resolve) => { setTimeout(resolve, 300); });
+    // Nothing is saved or sent in the middle of a move.
+    expect(mocks.submitForReview).not.toHaveBeenCalled();
+    moveChair(7);
+    useEditorStore.getState().endHistoryGesture(gesture);
+    await expect(sending).resolves.toBe("submitted");
+    expect(server.submitted).toEqual(["7.000,0.000"]);
+  });
+
+  it("carries a chair moved while the aisle check was being saved", async () => {
+    let first = true;
+    vi.mocked(configApi.getConfig).mockImplementation(() => {
+      if (first) { first = false; moveChair(4); }
+      return Promise.resolve(layoutRead());
+    });
+    await expect(submitConfigurationForReview(CONFIG_ID)).resolves.toBe("submitted");
+    expect(onScreen()).toBe("4.000,0.000");
+    expect(server.submitted).toEqual([onScreen()]);
+    expect(useEditorStore.getState().isDirty).toBe(false);
+  });
+
+  it("waits for a chair picked up while the aisle check was being saved, and sends it where it was put", async () => {
+    let gesture: symbol | null = null;
+    vi.mocked(configApi.getConfig).mockImplementation(() => {
+      gesture ??= useEditorStore.getState().beginHistoryGesture();
+      return Promise.resolve(layoutRead());
+    });
+    const sending = submitConfigurationForReview(CONFIG_ID);
+    await new Promise((resolve) => { setTimeout(resolve, 300); });
+    expect(mocks.submitForReview).not.toHaveBeenCalled();
+    if (gesture === null) throw new Error("the chair was not picked up");
+    moveChair(7);
+    useEditorStore.getState().endHistoryGesture(gesture);
+    await expect(sending).resolves.toBe("submitted");
+    expect(server.submitted).toEqual(["7.000,0.000"]);
+  });
+
+  it("carries a chair moved while the plan's picture was drawn, and sends the picture drawn after it", async () => {
+    useEditorStore.setState({ isPublicPreview: true, scene: new Scene(), space: ROOM });
+    let pictures = 0;
+    mocks.captureOrthographic.mockImplementation(() => {
+      pictures += 1;
+      if (pictures === 1) moveChair(4);
+      return Promise.resolve(`data:image/jpeg;base64,plan-${String(pictures)}`);
+    });
+    await expect(submitConfigurationForReview(CONFIG_ID)).resolves.toBe("submitted");
+    expect(server.submitted).toEqual(["4.000,0.000"]);
+    expect(vi.mocked(configApi.updatePublicThumbnail)).toHaveBeenLastCalledWith(CONFIG_ID, "data:image/jpeg;base64,plan-2");
+  });
+
+  it("stops, and says so, when the layout changes every time it is checked, sending nothing", async () => {
+    let x = 1;
+    vi.mocked(configApi.getConfig).mockImplementation(() => {
+      x += 1;
+      moveChair(x);
+      return Promise.resolve(layoutRead());
+    });
+    await expect(submitConfigurationForReview(CONFIG_ID)).rejects.toThrow(
+      "The layout was changed while it was being sent, so it has not gone to the venue. Send it again when you have finished.",
+    );
+    expect(vi.mocked(configApi.getConfig)).toHaveBeenCalledTimes(SEND_ROUNDS_AT_MOST);
+    expect(mocks.submitForReview).not.toHaveBeenCalled();
+    // Nothing on screen is lost: the last move waits for the planner's own save.
+    expect(onScreen()).toBe(`${decimal(x)},0.000`);
+  });
+});

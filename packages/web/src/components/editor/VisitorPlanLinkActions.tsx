@@ -1,9 +1,9 @@
-import type { ReactElement } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactElement } from "react";
 import { PLAN_VIEW_LINK_DAYS } from "@omnitwin/types";
 import { ActivityIndicator } from "../shared/Activity.js";
 import {
-  formatLinkMade,
   formatLinkUntil,
+  linkMadeLabels,
   type VisitorPlanLinks,
 } from "../../hooks/use-visitor-plan-links.js";
 import "./VisitorPlanPdfActions.css";
@@ -18,6 +18,10 @@ import "./VisitorPlanLinkActions.css";
 // what the link does and does not do; after, it gives the link (once), when
 // it stops working, and a way to stop it. The planner address never appears:
 // the link is its own token, and it can only read.
+//
+// Stopping asks once first, in the row, because a stopped link cannot be
+// started again. When the browser will not copy, the link is selected in its
+// box and the sentence says how to copy it on this device.
 // ---------------------------------------------------------------------------
 
 interface ToneClasses {
@@ -59,8 +63,28 @@ const TONES: Readonly<Record<"dock" | "sheet", ToneClasses>> = {
 
 export const PLAN_LINK_CONSEQUENCE =
   "Saves your latest change, then copies a link. Whoever opens it sees this plan as it is saved, including later changes, without prices, and cannot change it.";
+// Saving the plan to an account ends its links: they read guest plans only.
 export const PLAN_LINK_RETENTION =
-  `It works for ${String(PLAN_VIEW_LINK_DAYS)} days unless you stop it, and the plan is kept while it works.`;
+  `It works for ${String(PLAN_VIEW_LINK_DAYS)} days, unless you stop it or save the plan to an account. The plan is kept while it works.`;
+export const PLAN_LINK_STOP_QUESTION = "Stop this link? Whoever has it can no longer open the plan.";
+const COPY_REFUSED = "The browser did not allow copying.";
+
+/** How to copy selected text here: a key only where there is a keyboard to press it on. */
+export function copyByHand(): string {
+  const keyboard = typeof window !== "undefined" && typeof window.matchMedia === "function"
+    && window.matchMedia("(hover: hover) and (pointer: fine)").matches;
+  if (!keyboard) return "copy it from the box.";
+  const apple = typeof navigator !== "undefined" && /Macintosh|Mac OS X|iPad|iPhone/u.test(navigator.userAgent);
+  return apple ? "press ⌘C to copy it." : "press Ctrl C to copy it.";
+}
+
+/** Someone typing in another field keeps the keyboard. */
+function typingElsewhere(field: HTMLElement): boolean {
+  const active = document.activeElement;
+  if (!(active instanceof HTMLElement) || active === field) return false;
+  return active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement
+    || active instanceof HTMLSelectElement || active.isContentEditable;
+}
 
 interface VisitorPlanLinkActionsProps {
   readonly links: VisitorPlanLinks;
@@ -77,6 +101,58 @@ export function VisitorPlanLinkActions({ links, tone, unavailableReason }: Visit
   const announcement = made === null
     ? stopNote ?? ""
     : made.copied ? "View-only link copied" : "View-only link made";
+
+  // A refused copy: the link is selected in its box, unless the person is
+  // typing somewhere else, and the sentence says which of the two happened.
+  const fieldRef = useRef<HTMLInputElement>(null);
+  const refusedId = useId();
+  const [selectedForCopy, setSelectedForCopy] = useState(false);
+  const refusals = made?.copyRefusals ?? 0;
+  const madeUrl = made?.url ?? null;
+  const refused = made !== null && !made.copied;
+  // Before the screen is painted, so the sentence never shows one state for a
+  // frame and then the other.
+  useLayoutEffect(() => {
+    const field = fieldRef.current;
+    if (refusals === 0 || field === null) return;
+    if (typingElsewhere(field)) {
+      setSelectedForCopy(false);
+      return;
+    }
+    field.focus();
+    field.select();
+    setSelectedForCopy(true);
+  }, [refusals, madeUrl]);
+
+  // One question at a time, in the row of the link it is about.
+  const [asking, setAsking] = useState<string | null>(null);
+  const keepRef = useRef<HTMLButtonElement>(null);
+  const stopButtons = useRef(new Map<string, HTMLButtonElement>());
+  const askedId = useId();
+  const noteRef = useRef<HTMLParagraphElement>(null);
+  const stopAsked = useRef(false);
+  // Kept: the keyboard goes back to that row's Stop, once it is there again.
+  const keptId = useRef<string | null>(null);
+  useEffect(() => {
+    if (asking !== null) {
+      keepRef.current?.focus();
+      return;
+    }
+    const kept = keptId.current;
+    keptId.current = null;
+    if (kept !== null) stopButtons.current.get(kept)?.focus();
+  }, [asking]);
+  // The row's Stop has gone (or is busy) once it is answered: the keyboard goes to what happened.
+  useEffect(() => {
+    if (stopNote === null || !stopAsked.current) return;
+    stopAsked.current = false;
+    noteRef.current?.focus();
+  }, [stopNote]);
+  const keep = (linkId: string): void => {
+    keptId.current = linkId;
+    setAsking(null);
+  };
+  const madeLabels = list.phase === "ready" ? linkMadeLabels(list.links) : new Map<string, string>();
 
   return (
     <div className={`visitor-link visitor-link--${tone} visitor-pdf--${tone}`} data-testid="visitor-link">
@@ -114,16 +190,24 @@ export function VisitorPlanLinkActions({ links, tone, unavailableReason }: Visit
         <div className={c.result} data-testid="visitor-link-result">
           <span className={c.resultLabel}>{made.copied ? "Link copied" : "Your view-only link"}</span>
           <input
+            ref={fieldRef}
             className="visitor-link__url visitor-pdf__target"
             type="text"
             readOnly
             value={made.url}
             aria-label="View-only link"
+            aria-describedby={refused ? refusedId : undefined}
             onFocus={(event) => { event.currentTarget.select(); }}
             data-testid="visitor-link-url"
           />
+          {refused && (
+            <p className={c.note} id={refusedId} data-testid="visitor-link-copy-refused">
+              {COPY_REFUSED} {selectedForCopy ? `The link is selected: ${copyByHand()}` : "Copy the link from the box."}
+            </p>
+          )}
           <p className={c.detail} data-testid="visitor-link-until">
-            Works until {formatLinkUntil(made.expiresAt)} unless you stop it. Nobody can change the plan through it.
+            Works until {formatLinkUntil(made.expiresAt, made.timezone)}, unless you stop it or save the plan to an
+            account. Nobody can change the plan through it.
           </p>
           <div className={c.actions}>
             <button type="button" className={c.chip} onClick={copyAgain} data-testid="visitor-link-copy">
@@ -134,7 +218,6 @@ export function VisitorPlanLinkActions({ links, tone, unavailableReason }: Visit
             </button>
           </div>
           <p className={c.hint}>
-            {made.copied ? "" : "Copy it from the box above. "}
             This link can&apos;t be shown again once you leave; you can stop it below or make another.
           </p>
         </div>
@@ -145,30 +228,60 @@ export function VisitorPlanLinkActions({ links, tone, unavailableReason }: Visit
           <span className={c.resultLabel}>Working links</span>
           <ul className="visitor-link__list">
             {list.links.map((link) => {
-              const madeAt = formatLinkMade(link.createdAt);
+              const madeAt = madeLabels.get(link.id) ?? "";
               const stopping = stoppingId === link.id;
               return (
                 <li key={link.id} className="visitor-link__row">
                   <span className="visitor-link__row-text">
-                    Made {madeAt} · works until {formatLinkUntil(link.expiresAt)}
+                    Made {madeAt} · works until {formatLinkUntil(link.expiresAt, link.timezone)}
                   </span>
-                  <button
-                    type="button"
-                    className={`${c.chip} visitor-link__stop`}
-                    onClick={() => { stop(link.id); }}
-                    disabled={stoppingId !== null}
-                    aria-busy={stopping}
-                    aria-label={stopping ? `Stopping the link made ${madeAt}` : `Stop the link made ${madeAt}`}
-                    data-testid="visitor-link-stop"
-                  >
-                    {stopping && <ActivityIndicator size={14} />}
-                    {stopping ? "Stopping…" : "Stop"}
-                  </button>
+                  {asking === link.id ? (
+                    <div
+                      className="visitor-link__ask"
+                      role="group"
+                      aria-labelledby={askedId}
+                      onKeyDown={(event) => { if (event.key === "Escape") keep(link.id); }}
+                    >
+                      <p className="visitor-link__question" id={askedId}>{PLAN_LINK_STOP_QUESTION}</p>
+                      <div className={c.actions}>
+                        <button
+                          type="button"
+                          className={c.chip}
+                          onClick={() => {
+                            setAsking(null);
+                            stopAsked.current = true;
+                            stop(link.id);
+                          }}
+                        >
+                          Stop it
+                        </button>
+                        <button type="button" ref={keepRef} className={c.chip} onClick={() => { keep(link.id); }}>
+                          Keep it
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      ref={(button) => {
+                        if (button === null) stopButtons.current.delete(link.id);
+                        else stopButtons.current.set(link.id, button);
+                      }}
+                      className={`${c.chip} visitor-link__stop`}
+                      onClick={() => { setAsking(link.id); }}
+                      disabled={stoppingId !== null}
+                      aria-busy={stopping}
+                      aria-label={stopping ? `Stopping the link made ${madeAt}` : `Stop the link made ${madeAt}`}
+                      data-testid="visitor-link-stop"
+                    >
+                      {stopping && <ActivityIndicator size={14} />}
+                      {stopping ? "Stopping…" : "Stop"}
+                    </button>
+                  )}
                 </li>
               );
             })}
           </ul>
-          <p className={c.hint}>Stopping a link is immediate: whoever holds it sees that it no longer works.</p>
         </div>
       )}
 
@@ -180,7 +293,7 @@ export function VisitorPlanLinkActions({ links, tone, unavailableReason }: Visit
       )}
 
       {stopNote !== null && (
-        <p className={c.note} data-testid="visitor-link-stop-note">{stopNote}</p>
+        <p className={c.note} ref={noteRef} tabIndex={-1} data-testid="visitor-link-stop-note">{stopNote}</p>
       )}
     </div>
   );

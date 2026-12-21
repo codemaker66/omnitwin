@@ -1,4 +1,4 @@
-import type { ReactElement } from "react";
+import { useEffect, useRef, type ReactElement } from "react";
 import { ActivityIndicator } from "../shared/Activity.js";
 import {
   formatFileSize,
@@ -17,6 +17,7 @@ import "./VisitorPlanPdfActions.css";
 // Every state tells the truth about the file: it is made from the saved plan,
 // it stays on this device until the organiser sends it, and if the plan
 // changes afterwards the old file is withdrawn rather than offered stale.
+// While it is being prepared the wait can be given up with Cancel.
 // ---------------------------------------------------------------------------
 
 interface ToneClasses {
@@ -70,8 +71,17 @@ interface VisitorPlanPdfActionsProps {
 
 export function VisitorPlanPdfActions({ pdf, tone, unavailableReason }: VisitorPlanPdfActionsProps): ReactElement {
   const c = TONES[tone];
-  const { state, stale, canShareFile, shareNote, prepare, share } = pdf;
+  const { state, stale, canShareFile, shareNote, prepare, cancel, share } = pdf;
   const preparing = state.phase === "preparing";
+  const prepareRef = useRef<HTMLButtonElement>(null);
+  const cancelledRef = useRef(false);
+  // Cancel goes with the wait it ended, so the keyboard goes back to the
+  // button that started it instead of nowhere.
+  useEffect(() => {
+    if (preparing || !cancelledRef.current) return;
+    cancelledRef.current = false;
+    prepareRef.current?.focus();
+  }, [preparing]);
   // A file is offered only while it still matches the plan on screen.
   const readyState = state.phase === "ready" && !stale ? state : null;
   const announcement = readyState !== null ? `PDF ready: ${readyState.file.name}` : "";
@@ -89,6 +99,7 @@ export function VisitorPlanPdfActions({ pdf, tone, unavailableReason }: VisitorP
             <p className={c.note} data-testid="visitor-pdf-stale">The plan has changed since this PDF was made.</p>
           )}
           <button
+            ref={prepareRef}
             type="button"
             className={c.button}
             onClick={prepare}
@@ -102,6 +113,17 @@ export function VisitorPlanPdfActions({ pdf, tone, unavailableReason }: VisitorP
               : state.phase === "error" ? "Try again"
                 : state.phase === "ready" ? "Prepare it again" : "Prepare the PDF"}
           </button>
+          {preparing && (
+            <button
+              type="button"
+              className={`${c.chip} visitor-pdf__cancel`}
+              onClick={() => { cancelledRef.current = true; cancel(); }}
+              aria-label="Cancel preparing the PDF"
+              data-testid="visitor-pdf-cancel"
+            >
+              Cancel
+            </button>
+          )}
           {state.phase === "idle" && (
             <p className={c.hint} data-testid="visitor-pdf-consequence">
               Saves your latest change, then makes the PDF. {NOTHING_SENT}

@@ -23,6 +23,9 @@
 /* Dock tone: lens chips are a little short for a thumb; give them a row. */
 .visitor-pdf--dock .lens-panel__chip-link { justify-content: center; padding-inline: 16px; }
 
+/* Cancel, while the PDF is prepared: a quiet way out, never as wide as the work. */
+.visitor-pdf__cancel { justify-self: start; min-width: 120px; }
+
 /* Sheet tone (ivory, phones). */
 .visitor-pdf--sheet { color: var(--vv-forest); font-family: "Inter", system-ui, sans-serif; }
 
