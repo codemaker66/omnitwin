@@ -3,9 +3,19 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { FileUploader } from "../FileUploader.js";
 import { ConfirmModal } from "../ConfirmModal.js";
 import { uploadFile, type UploadProgress } from "../../../api/uploads.js";
+import { useAuthStore } from "../../../stores/auth-store.js";
+import { useToastStore } from "../../../stores/toast-store.js";
 
 vi.mock("../../../api/uploads.js", () => ({ uploadFile: vi.fn() }));
-afterEach(() => { cleanup(); vi.clearAllMocks(); });
+afterEach(() => {
+  cleanup();
+  vi.clearAllMocks();
+  act(() => { useAuthStore.getState().logout(); });
+  useToastStore.setState({ toasts: [] });
+});
+
+const UPLOADER = { id: "u1", email: "", role: "staff", platformRole: "none" as const, venueId: "venue-1", name: "Catherine Tait" };
+const NEXT_PERSON = { ...UPLOADER, id: "u2", name: "Fiona Grant" };
 
 describe("shared operation feedback", () => {
   it("tracks upload bytes and removes activity when the request succeeds", async () => {
@@ -41,6 +51,39 @@ describe("shared operation feedback", () => {
     expect(screen.queryByRole("status")).toBeNull();
     expect(screen.getByRole("alert").textContent).toBe("Connection lost");
     expect(screen.getByRole("button", { name: "Retry" })).toBeTruthy();
+  });
+
+  describe("a failed upload says so in a notice naming the file, for the person who made it alone", () => {
+    /** Picks a photograph; its upload stays out until the returned function fails it. */
+    function startUpload(): (error: Error) => Promise<void> {
+      let fail: (error: Error) => void = () => undefined;
+      vi.mocked(uploadFile).mockImplementation(() => new Promise((_resolve, reject) => { fail = reject; }));
+      const { container } = render(<FileUploader context="venue" contextId="venue-1" onUploaded={vi.fn()} />);
+      const input = container.querySelector("input");
+      if (input === null) throw new Error("Upload input missing");
+      fireEvent.change(input, { target: { files: [new File(["image"], "hall.jpg", { type: "image/jpeg" })] } });
+      return async (error) => {
+        for (let turn = 0; turn < 6; turn += 1) {
+          await act(async () => { if (turn === 0) fail(error); await Promise.resolve(); });
+        }
+      };
+    }
+
+    it("shows it to the person still signed in, stamped with them", async () => {
+      act(() => { useAuthStore.getState().setUser(UPLOADER); });
+      const failIt = startUpload();
+      await failIt(new Error("Connection lost"));
+      expect(useToastStore.getState().toasts.map((toast) => [toast.message, toast.person])).toEqual([["Failed to upload hall.jpg", "u1"]]);
+    });
+
+    it("shows it to nobody once another person has signed in by the time it fails", async () => {
+      act(() => { useAuthStore.getState().setUser(UPLOADER); });
+      const failIt = startUpload();
+      act(() => { useAuthStore.getState().logout(); });
+      act(() => { useAuthStore.getState().setUser(NEXT_PERSON); });
+      await failIt(new Error("Connection lost"));
+      expect(useToastStore.getState().toasts).toEqual([]);
+    });
   });
 
   it("marks confirmation work busy and clears the indicator after settling", () => {

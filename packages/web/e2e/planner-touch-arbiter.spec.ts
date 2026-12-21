@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import type { BatchObjectInput } from "../src/api/configurations.js";
-import { API, CONFIG_ID, GRAND_HALL_SPACE, RECEPTION_ROOM_SPACE, VENUE, settleCockpit, stubPlannerBootstrap, waitForCurtainGone } from "./support/plan-bootstrap.js";
+import { API, CONFIG_ID, GRAND_HALL_SPACE, RECEPTION_ROOM_SPACE, VENUE, settleCockpit, stubPlannerBootstrap } from "./support/plan-bootstrap.js";
 
 // ---------------------------------------------------------------------------
 // The touch arbiter on a phone (spec-card-dock §10.1, Q-01).
@@ -140,8 +140,6 @@ test.describe("the touch arbiter on a phone", () => {
     await page.addInitScript(() => { window.localStorage.setItem("omnitwin_onboarding_seen", "1"); });
     await page.goto("/plan?pf=touchArbiter,seatsOnTheCard");
     await settleCockpit(page);
-    // The shell and the canvas are mounted under the arrival's curtain, which would take the touches below.
-    await waitForCurtainGone(page);
     await expect
       .poll(() => page.evaluate(() => document.querySelector(".cockpit-stage")?.getAttribute("data-resolve-phase") ?? "missing"),
         { timeout: 90_000, message: "waiting for the room resolve to settle" })

@@ -25,11 +25,8 @@ const FIRST_PAINT_LIMIT_MS = 15_000;
 // First paint is the architecture linework/proxy (procedural, no network);
 // the captured splat streams in over it coarse-to-fine with a quiet caption.
 // Shared Activity feedback stays honest; chrome remains usable during streaming.
-// The capture's transfer is held to 50 Mbps via CDP. The staged fixture serves real
-// descriptor-verified Reception bytes over HTTP rather than bypassing transfer. The
-// first case holds it from the capture's first chunk, so that the first paint it times
-// is the planner's own over the development server (staged-reception.ts); the second
-// holds the whole page to it from the navigation, and times no first paint.
+// Network is throttled to 50 Mbps via CDP. The staged fixture serves real
+// descriptor-verified Reception bytes over HTTP rather than bypassing transfer.
 //
 // The stage exposes `data-resolve-phase` (ink | developing | resolved |
 // fallback) as the choreography's honesty surface — assertions key off it.
@@ -60,15 +57,13 @@ declare global {
 }
 
 const FIFTY_MBPS_BYTES_PER_SECOND = (50 * 1000 * 1000) / 8;
-/** The latency the emulation adds to a request that crosses the network: none is answered sooner. */
-const EMULATED_LATENCY_MS = 20;
 
 async function throttleTo50Mbps(page: Page): Promise<void> {
   const session = await page.context().newCDPSession(page);
   await session.send("Network.enable");
   await session.send("Network.emulateNetworkConditions", {
     offline: false,
-    latency: EMULATED_LATENCY_MS,
+    latency: 20,
     downloadThroughput: FIFTY_MBPS_BYTES_PER_SECOND,
     uploadThroughput: FIFTY_MBPS_BYTES_PER_SECOND / 5,
   });
@@ -181,33 +176,6 @@ async function attachStageScreenshot(page: Page, testInfo: TestInfo, name: strin
   await testInfo.attach(name, { body: screenshot, contentType: "image/png" });
 }
 
-/** How the page's own requests, the ones its development server answers, were answered, in ms. */
-interface OwnRequests {
-  /** Requests that crossed the network: a request the browser's cache answered is not one. */
-  readonly count: number;
-  readonly fastestMs: number;
-  /** The slowest of the fastest tenth, and the median: where the bulk of the requests were answered. */
-  readonly tenthMs: number;
-  readonly medianMs: number;
-}
-
-/**
- * Reads, from the page's own resource timing, how fast its own requests were answered: every request to its own
- * origin that crossed the network, but the capture's chunks, which the emulated link is there for. Under that link
- * none is answered in less than its latency, so one answered sooner did not cross it.
- */
-async function readOwnRequests(page: Page): Promise<OwnRequests> {
-  return page.evaluate(() => {
-    const durations = performance.getEntriesByType("resource")
-      .filter((entry): entry is PerformanceResourceTiming => entry instanceof PerformanceResourceTiming)
-      .filter((entry) => entry.name.startsWith(`${window.location.origin}/`) && !entry.name.includes("/splats/") && entry.transferSize > 0)
-      .map((entry) => entry.duration)
-      .sort((a, b) => a - b);
-    const at = (fraction: number): number => Math.round((durations[Math.floor(fraction * (durations.length - 1))] ?? Number.NaN) * 10) / 10;
-    return { count: durations.length, fastestMs: at(0), tenthMs: at(0.1), medianMs: at(0.5) };
-  });
-}
-
 /**
  * Reads the live stage's resolve phase. The planner tree can remount once
  * (~15 s in on local preview: the Clerk-JS failure flip re-renders the
@@ -257,11 +225,7 @@ test.describe("CARD A2: the room resolves over the blueprint", () => {
 
     await recordStageTimeline(page);
     await stubPlannerBootstrap(page);
-    // Not at the navigation: the emulation is the whole page's, and from there it also holds the planner's own
-    // requests, some nine hundred modules, to its latency, which is no part of the capture's transfer the limit
-    // is for. On master's runs the first paint timed below read about 9 s with it held from the navigation, and
-    // the reduced-motion case's, on the same route with no emulation in the same shard, 2.6 to 3.9 s.
-    const chunkLimit = stagedReception.limitFromFirstChunk({ latencyMs: EMULATED_LATENCY_MS, bytesPerSecond: FIFTY_MBPS_BYTES_PER_SECOND });
+    await throttleTo50Mbps(page);
 
     const startedAt = Date.now();
     // Only the navigation's commit: the document's `load` is not part of first paint.
@@ -284,27 +248,10 @@ test.describe("CARD A2: the room resolves over the blueprint", () => {
     expect(firstPaintMs).toBeLessThan(FIRST_PAINT_LIMIT_MS);
     await expect(page.locator(".cockpit-stage canvas").last()).toBeVisible();
 
-    // The first paint is the planner's own work and the development server's: the emulated link is for the
-    // capture's chunks, so the page's own requests must not have crossed it. The emulation answers none of its
-    // requests in less than its latency, so the quickest of them says which link they were on.
-    const own = await readOwnRequests(page);
-    // eslint-disable-next-line no-console -- deliberate: CARD-A2 timing evidence in the runner output
-    console.log(`[CARD-A2] the page's own requests by its first paint: ${String(own.count)} crossed the network, answered in ${String(own.fastestMs)}ms at the quickest, ${String(own.tenthMs)}ms for the quickest tenth, ${String(own.medianMs)}ms at the median; the emulated link's latency is ${String(EMULATED_LATENCY_MS)}ms`);
-    expect(own.count, "the page's resource timing recorded none of its own requests that crossed the network").toBeGreaterThan(0);
-    expect(own.fastestMs, `the page's own requests were held to the emulated link: the quickest took ${String(own.fastestMs)} ms and that link answers none in less than ${String(EMULATED_LATENCY_MS)} ms`).toBeLessThan(EMULATED_LATENCY_MS);
-
     // The develop begins: caption appears with honest chunk progress.
     await expect
       .poll(() => readPhase(page), { timeout: 90_000, message: "waiting for developing" })
       .toBe("developing");
-    // The chunks stream under the limit: it begins with the first one asked for, and a limit that never began
-    // would leave them unthrottled and the pending-state checks below to pass or fail by chance.
-    await expect
-      .poll(() => chunkLimit.beganAt() !== null, { timeout: 30_000, message: "waiting for the capture's first chunk to be asked for under the 50 Mbps limit" })
-      .toBe(true);
-    const limitBeganAt = chunkLimit.beganAt();
-    // eslint-disable-next-line no-console -- deliberate: CARD-A2 timing evidence in the runner output
-    console.log(`[CARD-A2] the 50 Mbps limit began ${limitBeganAt === null ? "(not recorded)" : `${String(limitBeganAt - startedAt)}ms after the navigation`} on the runner's clock, with the capture's first chunk`);
     const caption = page.getByTestId("room-resolve-caption").last();
     await expect(caption).toBeVisible();
     await expect(caption).toContainText("Loading captured room · Reception Room ·");
