@@ -95,7 +95,7 @@ describe("earlier ticks taken as a sheet's own", () => {
   }
 
   function whereKept(queued: readonly QueuedProgressOp[]): string[] {
-    return queued.map((op) => `${op.configId}|${op.rowKey}|${String(op.eventId ?? "none")}|${String(op.desiredChecked)}`).sort();
+    return queued.map((op) => `${op.configId}|${op.rowKey}|${op.eventId ?? "none"}|${String(op.desiredChecked)}`).sort();
   }
 
   it("is a tick of the layout recorded under the scope the server answers for the sheet's address, and not under the address itself", () => {
