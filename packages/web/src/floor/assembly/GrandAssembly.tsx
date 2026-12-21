@@ -471,7 +471,9 @@ export function GrandAssembly({ onCamera }: GrandAssemblyProps): ReactElement {
     const move = (event: PointerEvent): void => {
       // A pointer the show took is the show's until it lets go. Its moves reach nothing of the planner's: from a press
       // the planner never heard, a move would start a box selection from wherever the last press was, and the lift
-      // kept here would never end it.
+      // kept here would never end it. A mouse that moves with no button down let go where the page did not see it
+      // (a context menu took the release): its press is over, and its moves are the planner's again.
+      if (event.pointerType === "mouse" && event.buttons === 0) owned.delete(event.pointerId);
       if (owned.has(event.pointerId)) swallow(event);
     };
     const up = (event: PointerEvent): void => {

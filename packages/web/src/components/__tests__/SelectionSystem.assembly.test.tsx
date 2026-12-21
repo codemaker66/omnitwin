@@ -373,6 +373,27 @@ describe.each(ORDERS)("a finger on a landed table during the Grand Hall's openin
     expect(tableAt().x).not.toBeCloseTo(before.x, 2);
   });
 
+  it("hears a mouse's moves again once it moves with no button down: its release happened where the page did not see it", () => {
+    startTheShow();
+    const heard = vi.fn();
+    canvas.addEventListener("pointermove", heard);
+    const at = tableOnScreen();
+    mouse("pointerDown", at.x, at.y);
+    mouse("pointerMove", at.x + 10, at.y + 10);
+    // Held by the show: the canvas does not hear it.
+    expect(heard).not.toHaveBeenCalled();
+    act(() => {
+      const hover = createEvent.pointerMove(canvas, { pointerId: 1, pointerType: "mouse", isPrimary: true, button: -1, buttons: 0, clientX: at.x + 20, clientY: at.y + 20 });
+      Object.defineProperty(hover, "timeStamp", { value: now });
+      fireEvent(canvas, hover);
+    });
+    // No button is down: the press is over, and the planner hears the mouse as it always does.
+    expect(heard).toHaveBeenCalledTimes(1);
+    canvas.removeEventListener("pointermove", heard);
+    afterTheFrame();
+    expectThePlannerUntouched();
+  });
+
   it("keeps each of two fingers on the room from the planner, the first one's moves too once the second is down", () => {
     startTheShow();
     const at = tableOnScreen();
