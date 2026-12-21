@@ -342,23 +342,31 @@ export async function onboardingRoutes(
     }
 
     const now = new Date();
-    const [updated] = await db.update(onboardingProjects).set({
-      ...parsed.data,
-      updatedAt: now,
-      completedAt: parsed.data.status === "ready" ? now : undefined,
-    }).where(eq(onboardingProjects.id, params.data.projectId)).returning();
+    // The change and its audit row in one transaction: the row is written
+    // exactly when the change stands. Written after the change's own commit, it
+    // could be refused in a full pool: the change stood without its row, and
+    // the administrator was told 503.
+    const updated = await db.transaction(async (tx) => {
+      const [project] = await tx.update(onboardingProjects).set({
+        ...parsed.data,
+        updatedAt: now,
+        completedAt: parsed.data.status === "ready" ? now : undefined,
+      }).where(eq(onboardingProjects.id, params.data.projectId)).returning();
+      if (project === undefined) return null;
 
-    if (updated === undefined) {
+      await tx.insert(onboardingAuditEvents).values({
+        workspaceId: project.workspaceId,
+        projectId: project.id,
+        eventType: "operator_review_updated",
+        summary: `Operator review ${project.operatorReviewState}; project status ${project.status}`,
+        actorUserId: request.user.id,
+      });
+      return project;
+    });
+
+    if (updated === null) {
       return reply.status(404).send({ error: "Onboarding project not found", code: "NOT_FOUND" });
     }
-
-    await db.insert(onboardingAuditEvents).values({
-      workspaceId: updated.workspaceId,
-      projectId: updated.id,
-      eventType: "operator_review_updated",
-      summary: `Operator review ${updated.operatorReviewState}; project status ${updated.status}`,
-      actorUserId: request.user.id,
-    });
 
     return { data: updated };
   });
@@ -375,29 +383,34 @@ export async function onboardingRoutes(
     }
 
     const now = new Date();
-    const [updated] = await db.update(workspaceEntitlements).set({
-      billingProvider: parsed.data.billingProvider,
-      providerCustomerRef: parsed.data.providerCustomerRef ?? null,
-      providerEntitlementRef: parsed.data.providerEntitlementRef ?? null,
-      providerEvidenceRef: parsed.data.providerEvidenceRef ?? null,
-      providerVerificationStatus: parsed.data.providerVerificationStatus,
-      providerVerifiedAt: providerVerifiedAtFor(parsed.data.providerVerificationStatus, now),
-      accessEnforced: parsed.data.accessEnforced,
-      status: parsed.data.providerVerificationStatus === "provider_verified" ? "active" : "pending_provider_verification",
-      updatedAt: now,
-    }).where(eq(workspaceEntitlements.id, params.data.entitlementId)).returning();
+    // The change and its audit row in one transaction, as the project's above.
+    const updated = await db.transaction(async (tx) => {
+      const [entitlement] = await tx.update(workspaceEntitlements).set({
+        billingProvider: parsed.data.billingProvider,
+        providerCustomerRef: parsed.data.providerCustomerRef ?? null,
+        providerEntitlementRef: parsed.data.providerEntitlementRef ?? null,
+        providerEvidenceRef: parsed.data.providerEvidenceRef ?? null,
+        providerVerificationStatus: parsed.data.providerVerificationStatus,
+        providerVerifiedAt: providerVerifiedAtFor(parsed.data.providerVerificationStatus, now),
+        accessEnforced: parsed.data.accessEnforced,
+        status: parsed.data.providerVerificationStatus === "provider_verified" ? "active" : "pending_provider_verification",
+        updatedAt: now,
+      }).where(eq(workspaceEntitlements.id, params.data.entitlementId)).returning();
+      if (entitlement === undefined) return null;
 
-    if (updated === undefined) {
+      await tx.insert(onboardingAuditEvents).values({
+        workspaceId: entitlement.workspaceId,
+        projectId: null,
+        eventType: "provider_verification_updated",
+        summary: `Provider verification state set to ${entitlement.providerVerificationStatus}`,
+        actorUserId: request.user.id,
+      });
+      return entitlement;
+    });
+
+    if (updated === null) {
       return reply.status(404).send({ error: "Workspace entitlement not found", code: "NOT_FOUND" });
     }
-
-    await db.insert(onboardingAuditEvents).values({
-      workspaceId: updated.workspaceId,
-      projectId: null,
-      eventType: "provider_verification_updated",
-      summary: `Provider verification state set to ${updated.providerVerificationStatus}`,
-      actorUserId: request.user.id,
-    });
 
     return { data: updated };
   });
