@@ -543,6 +543,34 @@ describe.skipIf(target === undefined)("one person, one file, on the migrated dis
     expect((await file(`user/${ruaridh}`)).entries.map((entry) => entry.id).sort()).toEqual([asked, dinner].sort());
   });
 
+  it("says a file, and a search, is not whole when the person has more enquiries than one read follows", async () => {
+    const db = drizzle(pool, { schema });
+    const busy = randomUUID();
+    const inbox = `busyfield-${venueId}@file.invalid`;
+    await db.insert(schema.users).values({ id: busy, email: `${busy}@file.invalid`, name: "Morven Busyfield", role: "client" });
+    // A thousand enquiries from her account, exactly what one read gathers;
+    // the first also gave her guest address, which leads past them.
+    await pool.query(
+      `INSERT INTO enquiries (venue_id, space_id, user_id, name, email, guest_email, state, created_at)
+       SELECT $1, $2, $3, 'Morven Busyfield', $4, CASE WHEN n = 1 THEN $5 END, 'submitted', timestamptz '2026-01-01 00:00Z' + n * interval '1 minute'
+       FROM generate_series(1, 1000) AS n`,
+      [venueId, id("space"), busy, `${busy}@file.invalid`, inbox],
+    );
+    const first = (await pool.query<{ id: string }>("SELECT id FROM enquiries WHERE user_id = $1 AND guest_email = $2", [busy, inbox])).rows[0]?.id;
+    await db.insert(schema.guestLeads).values({ email: inbox, name: "Morven Busyfield", firstEnquiryId: first });
+    // One more under that address, sent as a guest.
+    await db.insert(schema.enquiries).values({
+      venueId, spaceId: id("space"), name: "Morven Busyfield", email: inbox, guestEmail: inbox, state: "submitted",
+    });
+
+    const opened = await open(`user/${busy}`);
+    expect(opened.statusCode).toBe(200);
+    expect(opened.json<{ data: { complete: boolean } }>().data.complete).toBe(false);
+    const found = await server.inject({ method: "GET", url: "/clients/search?q=busyfield", headers: bearer("staff") });
+    expect(found.statusCode).toBe(200);
+    expect(found.json<{ data: { peopleComplete: boolean } }>().data.peopleComplete).toBe(false);
+  }, 60_000);
+
   it("answers a person merged away with where they went, and an erased one as no such person", async () => {
     const merged = await open(`contact/${id("merged")}`);
     expect(merged.statusCode).toBe(200);

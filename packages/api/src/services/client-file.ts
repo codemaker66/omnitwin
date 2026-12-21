@@ -226,8 +226,10 @@ export async function linkPeople(
     if (leadEmails.size > 0) reach.push(inArray(enquiries.guestEmail, [...leadEmails]));
     if (contactIds.size > 0) reach.push(inArray(enquiries.contactId, [...contactIds]));
     if (sourcedBy.size > 0) reach.push(inArray(enquiries.id, [...sourcedBy.keys()]));
-    const room = MAX_ENQUIRIES - enquiryIds.size;
-    const found = reach.length === 0 || room <= 0 ? [] : await db.select({
+    // At the limit the read still asks for one more row, so a link left to
+    // follow is known, never taken for the end of the history.
+    const room = Math.max(MAX_ENQUIRIES - enquiryIds.size, 0);
+    const found = reach.length === 0 ? [] : await db.select({
       id: enquiries.id,
       userId: enquiries.userId,
       guestEmail: enquiries.guestEmail,
@@ -447,6 +449,13 @@ interface Candidate {
   readonly rank: number;
 }
 
+export interface PeopleFound {
+  readonly rows: readonly PersonSearchRow[];
+  /** False when the links ran past what one search follows: two rows may
+   *  then be one human the search could not join. */
+  readonly complete: boolean;
+}
+
 /**
  * The search's people, users and leads as one row for each human: records
  * the stored links join (linkPeople) are one row. Across every venue (a
@@ -457,7 +466,7 @@ export async function onePerHuman(
   venueId: string | null,
   commercial: boolean,
   found: Pick<ClientSearchResults, "contacts" | "users" | "guestLeads">,
-): Promise<PersonSearchRow[]> {
+): Promise<PeopleFound> {
   const candidates: Candidate[] = [
     ...(commercial ? found.contacts : []).map((row) => ({
       ref: { kind: "contact" as const, id: row.id }, name: row.name, email: row.email, phone: row.phone, rank: row.rank,
@@ -472,10 +481,12 @@ export async function onePerHuman(
   const byNode = new Map<LinkNode, Candidate>(candidates.map((candidate) => [nodeOf(candidate.ref.kind, candidate.ref.id), candidate]));
 
   let groups: LinkNode[][];
+  let complete = true;
   if (venueId === null || candidates.length === 0) {
     groups = [...byNode.keys()].map((node) => [node]);
   } else {
     const links = await linkPeople(db, venueId, candidates.map((candidate) => candidate.ref));
+    complete = links.complete;
     const nodes: LinkNode[] = [
       ...byNode.keys(),
       ...[...links.contacts].map((id) => nodeOf("contact", id)),
@@ -508,8 +519,11 @@ export async function onePerHuman(
       rank: Math.max(...members.map((member) => member.rank)),
     });
   }
-  return rows.sort((a, b) => b.rank - a.rank || (a.name ?? "").localeCompare(b.name ?? "") || a.ref.id.localeCompare(b.ref.id))
-    .slice(0, PEOPLE_ROWS_LIMIT);
+  return {
+    rows: rows.sort((a, b) => b.rank - a.rank || (a.name ?? "").localeCompare(b.name ?? "") || a.ref.id.localeCompare(b.ref.id))
+      .slice(0, PEOPLE_ROWS_LIMIT),
+    complete,
+  };
 }
 
 /** The links that let a layout's person see its event, as the client's own

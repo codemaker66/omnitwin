@@ -85,9 +85,10 @@ export async function clientRoutes(
     const commercial = canManageCommercial(request.user, request.user.venueId ?? "");
     const results = await searchClients(db, query.data.q, { venueId, commercial });
     // One row for each human: the person, user and lead the records join
-    // (services/client-file.ts), beside the lists by kind the desk shows.
+    // (services/client-file.ts), beside the lists by kind the desk shows;
+    // peopleComplete is false when the links ran past what one search follows.
     const people = await onePerHuman(db, venueId, commercial, results);
-    return { data: { ...results, people } };
+    return { data: { ...results, people: people.rows, peopleComplete: people.complete } };
   });
 
   // GET /clients/file/:kind/:id — one person's whole history at the venue,
