@@ -59,12 +59,12 @@
    Press only — no hover transform — and the global reduced-motion block in
    global.css still neutralises it. */
 @media (prefers-reduced-motion: no-preference) {
-  .venviewer-planner-shell button:not(:disabled),
+  .venviewer-planner-shell button:not(:disabled):not([aria-disabled="true"]),
   .venviewer-planner-shell [role="button"]:not([aria-disabled="true"]) {
     transition: transform 140ms cubic-bezier(0.34, 1.4, 0.64, 1);
   }
 
-  .venviewer-planner-shell button:not(:disabled):active,
+  .venviewer-planner-shell button:not(:disabled):not([aria-disabled="true"]):active,
   .venviewer-planner-shell [role="button"]:not([aria-disabled="true"]):active {
     transform: scale(0.97);
   }
