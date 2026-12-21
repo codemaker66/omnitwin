@@ -47,10 +47,10 @@
      "retry-after-a-proposal-was-made",
      "new-proposal-looks-like-a-retry",
      "creating-unannounced",
-     "name-changes-while-creating",
-     "lens-news-put-in-with-its-words",
-     "copy-chip-small",
-     "refused-copy-not-selected"
+     "busy-unsaid-while-creating",
+     "pressed-as-the-first-name",
+     "copy-refusal-put-in-with-its-words",
+     "refused-copy-silent"
     ]
    }
   },
@@ -79,9 +79,10 @@
      "retry-after-nothing-was-made-calmed",
      "proposal-not-named",
      "focus-dropped-while-creating",
-     "pressed-as-the-first-name",
-     "copy-refusal-put-in-with-its-words",
-     "refused-copy-silent"
+     "name-changes-while-creating",
+     "lens-news-put-in-with-its-words",
+     "copy-chip-small",
+     "refused-copy-not-selected"
     ]
    }
   },

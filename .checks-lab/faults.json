@@ -119,6 +119,11 @@
   "from": "aria-disabled={creating}",
   "to": "disabled={creating}"
  },
+ "busy-unsaid-while-creating": {
+  "file": "packages/web/src/components/editor/cockpit/ShareLensPanel.tsx",
+  "from": "              aria-busy={creating}\n",
+  "to": ""
+ },
  "name-changes-while-creating": {
   "file": "packages/web/src/components/editor/cockpit/ShareLensPanel.tsx",
   "from": "aria-label={creating ? pressedAs : undefined}",
