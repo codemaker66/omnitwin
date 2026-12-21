@@ -1,0 +1,360 @@
+import Fastify, { type FastifyInstance } from "fastify";
+import { randomUUID } from "node:crypto";
+import { Pool } from "pg";
+import { drizzle } from "drizzle-orm/node-postgres";
+import { eq, inArray } from "drizzle-orm";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { EVENT_PLANNING_CONTEXT_NOT_FOUND, EventPlanningContextSchema, type EventPlanningContext } from "@omnitwin/types";
+import * as schema from "../db/schema.js";
+import type { JwtUser } from "../middleware/auth.js";
+import { eventPlanningContextRoutes } from "../routes/event-planning-context.js";
+import { requireEventAccessTestDatabaseUrl } from "../scripts/run-event-access-postgres-tests.js";
+
+// Real, fully migrated disposable PostgreSQL through the route. Only this
+// invocation's UUID fixtures are written, and removed afterwards. Never
+// DATABASE_URL or an env file.
+const target = process.env["VENVIEWER_EVENT_ACCESS_TEST_DATABASE_URL"];
+if (target !== undefined) requireEventAccessTestDatabaseUrl(target);
+
+const HOUR = 3_600_000;
+const MINUTE = 60_000;
+const NOT_FOUND = { error: "Event not found", code: EVENT_PLANNING_CONTEXT_NOT_FOUND };
+
+describe.skipIf(target === undefined)("one event's planning context on disposable PostgreSQL", () => {
+  let pool: Pool;
+  let db: ReturnType<typeof drizzle<typeof schema>>;
+  let server: FastifyInstance;
+  const fixtures: Fixture[] = [];
+
+  const roles = ["admin", "manager", "staff", "hallkeeper", "sales", "caterer", "client", "unlinkedClient", "planner",
+    "platform", "otherAdmin", "otherStaff"] as const;
+  type ActorKey = typeof roles[number];
+  interface Fixture {
+    venueIds: [string, string];
+    roomIds: [string, string, string];
+    /** 0 the event read; 1 a venue event with no timed occupation; 2 another
+     *  venue's event; 3 a neighbour event in the same venue; 4 an event under way. */
+    eventIds: [string, string, string, string, string];
+    configIds: [string, string, string, string];
+    bookingIds: { hold: string; ink: string; released: string; prospect: string; neighbourInk: string; underWayInk: string };
+    phaseIds: { setup: string; dinner: string; clearDown: string; untimed: string; neighbour: string; underWay: string };
+    releaseIds: [string, string];
+    assetId: string;
+    actor: Record<ActorKey, JwtUser>;
+    /** Event 0's day, hour 0, two days ahead. */
+    day: number;
+    /** The minute the fixture was made, for the event under way. */
+    minute: number;
+  }
+
+  beforeAll(async () => {
+    if (target === undefined) throw new Error("Explicit disposable target required");
+    vi.stubEnv("NODE_ENV", "test");
+    vi.stubEnv("VENVIEWER_APPROVED_AUTH_DOMAINS", "");
+    pool = new Pool({ connectionString: target, application_name: `event-planning-context-${randomUUID()}`, max: 4 });
+    expect((await pool.query<{ database: string }>("SELECT current_database() AS database")).rows[0]?.database)
+      .toBe(new URL(target).pathname.slice(1));
+    db = drizzle(pool, { schema });
+    server = Fastify();
+    await server.register(eventPlanningContextRoutes, { db, prefix: "/events" });
+    await server.ready();
+  });
+
+  afterAll(async () => {
+    await server?.close();
+    if (db !== undefined) {
+      for (const f of fixtures) {
+        await db.delete(schema.inventoryReservationReleases).where(inArray(schema.inventoryReservationReleases.id, f.releaseIds));
+        await db.delete(schema.bookings).where(inArray(schema.bookings.eventId, f.eventIds));
+        await db.delete(schema.eventConfigurationLinks).where(inArray(schema.eventConfigurationLinks.eventId, f.eventIds));
+        await db.delete(schema.eventPhases).where(inArray(schema.eventPhases.eventId, f.eventIds));
+        await db.delete(schema.configurations).where(inArray(schema.configurations.id, f.configIds));
+        await db.delete(schema.events).where(inArray(schema.events.id, f.eventIds));
+        await db.delete(schema.venueInventoryStock).where(inArray(schema.venueInventoryStock.venueId, f.venueIds));
+        await db.delete(schema.assetDefinitions).where(eq(schema.assetDefinitions.id, f.assetId));
+        await db.delete(schema.spaces).where(inArray(schema.spaces.id, f.roomIds));
+        await db.delete(schema.users).where(inArray(schema.users.id, Object.values(f.actor).map((actor) => actor.id)));
+        await db.delete(schema.venues).where(inArray(schema.venues.id, f.venueIds));
+      }
+    }
+    await pool?.end();
+    vi.unstubAllEnvs();
+  }, 30000);
+
+  async function fixture(): Promise<Fixture> {
+    const now = Date.now();
+    const day = Math.ceil(now / HOUR) * HOUR + 48 * HOUR;
+    const minute = Math.floor(now / MINUTE) * MINUTE;
+    const venueIds: Fixture["venueIds"] = [randomUUID(), randomUUID()];
+    const roomIds: Fixture["roomIds"] = [randomUUID(), randomUUID(), randomUUID()];
+    const eventIds: Fixture["eventIds"] = [randomUUID(), randomUUID(), randomUUID(), randomUUID(), randomUUID()];
+    const configIds: Fixture["configIds"] = [randomUUID(), randomUUID(), randomUUID(), randomUUID()];
+    const actor = Object.fromEntries(roles.map((key) => {
+      const id = randomUUID();
+      const role = key === "unlinkedClient" ? "client" : key === "platform" || key === "otherAdmin" ? "admin"
+        : key === "otherStaff" ? "staff" : key;
+      const venueId = key === "client" || key === "unlinkedClient" || key === "platform" ? null
+        : key === "otherAdmin" || key === "otherStaff" ? venueIds[1] : venueIds[0];
+      const value: JwtUser = { id, email: `${id}@event-context.invalid`, name: `Fixture ${key}`, role, venueId,
+        platformRole: key === "platform" ? "admin" : "none" };
+      return [key, value];
+    })) as Record<ActorKey, JwtUser>;
+    const f: Fixture = {
+      venueIds, roomIds, eventIds, configIds, actor, day, minute, assetId: randomUUID(),
+      bookingIds: { hold: randomUUID(), ink: randomUUID(), released: randomUUID(), prospect: randomUUID(),
+        neighbourInk: randomUUID(), underWayInk: randomUUID() },
+      phaseIds: { setup: randomUUID(), dinner: randomUUID(), clearDown: randomUUID(), untimed: randomUUID(),
+        neighbour: randomUUID(), underWay: randomUUID() },
+      releaseIds: [randomUUID(), randomUUID()],
+    };
+    fixtures.push(f);
+    const at = (hour: number) => new Date(day + hour * HOUR);
+    await db.insert(schema.venues).values(venueIds.map((id, index) => ({ id, name: `Context venue ${String(index)}`,
+      slug: id, address: "INTERNAL_ADDRESS", timezone: "Europe/London" })));
+    await db.insert(schema.spaces).values(roomIds.map((id, index) => ({ id, venueId: index === 2 ? venueIds[1] : venueIds[0],
+      name: `Room ${String(index)}`, slug: `room-${String(index)}-${id.slice(0, 8)}`, widthM: "10", lengthM: "20", heightM: "5",
+      floorPlanOutline: [] })));
+    await db.insert(schema.users).values(Object.values(actor).map((value) => ({ ...value, clerkId: `user_${value.id.replaceAll("-", "")}` })));
+    await db.insert(schema.events).values([
+      { id: eventIds[0], venueId: venueIds[0], createdBy: actor.staff.id, name: "Spring dinner", eventType: "dinner",
+        status: "in_planning", startsAt: at(14), endsAt: at(23), guestCount: 120, headcountGuaranteed: 130,
+        notes: "INTERNAL_EVENT_NOTES", clientName: "INTERNAL_CLIENT_NAME" },
+      { id: eventIds[1], venueId: venueIds[0], name: "Nothing booked yet", status: "draft" },
+      { id: eventIds[2], venueId: venueIds[1], name: "OTHER_VENUE_EVENT", status: "in_planning" },
+      { id: eventIds[3], venueId: venueIds[0], name: "NEIGHBOUR_EVENT", status: "confirmed" },
+      { id: eventIds[4], venueId: venueIds[0], name: "Under way", status: "confirmed" },
+    ]);
+    await db.insert(schema.configurations).values(configIds.map((id, index) => ({ id,
+      venueId: index === 3 ? venueIds[1] : venueIds[0], spaceId: index === 3 ? roomIds[2] : roomIds[0],
+      userId: index === 1 ? actor.planner.id : index === 2 ? actor.unlinkedClient.id : actor.client.id,
+      name: `Layout ${String(index)}`, layoutStyle: "dinner-rounds", visibility: "private", slug: id })));
+    await db.insert(schema.eventConfigurationLinks).values([
+      { eventId: eventIds[0], configurationId: configIds[0], linkType: "source_configuration" },
+      { eventId: eventIds[0], configurationId: configIds[1], linkType: "source_configuration" },
+      { eventId: eventIds[2], configurationId: configIds[3], linkType: "source_configuration" },
+    ]);
+    const internal = { title: "INTERNAL_BOOKING_TITLE", notes: "INTERNAL_BOOKING_NOTES", nextAction: "INTERNAL_NEXT_ACTION",
+      ownerUserId: actor.staff.id, createdBy: actor.staff.id };
+    await db.insert(schema.bookings).values([
+      { id: f.bookingIds.hold, venueId: venueIds[0], spaceId: roomIds[1], eventId: eventIds[0], kind: "hold", status: "active",
+        startsAt: at(9), endsAt: at(12), rank: 2, jointFlag: true, ...internal },
+      { id: f.bookingIds.ink, venueId: venueIds[0], spaceId: roomIds[0], eventId: eventIds[0], kind: "ink", status: "active",
+        startsAt: at(14), endsAt: at(23), ...internal },
+      { id: f.bookingIds.released, venueId: venueIds[0], spaceId: roomIds[1], eventId: eventIds[0], kind: "hold",
+        status: "released", startsAt: at(1), endsAt: at(2), rank: 1, ...internal },
+      { id: f.bookingIds.prospect, venueId: venueIds[0], spaceId: roomIds[1], eventId: eventIds[0], kind: "prospect",
+        status: "active", startsAt: at(3), endsAt: at(4), ...internal },
+      { id: f.bookingIds.neighbourInk, venueId: venueIds[0], spaceId: roomIds[1], eventId: eventIds[3], kind: "ink",
+        status: "active", startsAt: at(15), endsAt: at(20), ...internal },
+      { id: f.bookingIds.underWayInk, venueId: venueIds[0], spaceId: roomIds[0], eventId: eventIds[4], kind: "ink",
+        status: "active", startsAt: new Date(minute - 120 * MINUTE), endsAt: new Date(minute + 360 * MINUTE), ...internal },
+    ]);
+    await db.insert(schema.eventPhases).values([
+      { id: f.phaseIds.setup, eventId: eventIds[0], spaceId: roomIds[0], templateKey: null, name: "Setup", sortOrder: 0,
+        startsAt: at(14), durationMinutes: 180, notes: "INTERNAL_PHASE_NOTES" },
+      { id: f.phaseIds.dinner, eventId: eventIds[0], spaceId: roomIds[0], templateKey: "dinner", name: "Dinner", sortOrder: 1,
+        startsAt: at(18), durationMinutes: 240, staffConflictsLabel: "INTERNAL_STAFF_CONFLICT" },
+      { id: f.phaseIds.clearDown, eventId: eventIds[0], spaceId: roomIds[0], templateKey: "breakdown", name: "Clear-down",
+        sortOrder: 2, startsAt: at(22), durationMinutes: 60 },
+      { id: f.phaseIds.untimed, eventId: eventIds[0], spaceId: null, templateKey: "speeches", name: "Speeches", sortOrder: 3,
+        durationMinutes: 15 },
+      { id: f.phaseIds.neighbour, eventId: eventIds[3], spaceId: roomIds[1], name: "NEIGHBOUR_PHASE", sortOrder: 0,
+        startsAt: at(15), durationMinutes: 300 },
+      { id: f.phaseIds.underWay, eventId: eventIds[4], spaceId: roomIds[0], templateKey: "dinner", name: "Dinner", sortOrder: 0,
+        startsAt: new Date(minute - 120 * MINUTE), durationMinutes: 150 },
+    ]);
+    await db.insert(schema.assetDefinitions).values({ id: f.assetId, name: `Fixture chair ${f.assetId}`, category: "chair",
+      widthM: "0.450", depthM: "0.450", heightM: "0.900" });
+    await db.insert(schema.venueInventoryStock).values(venueIds.map((venueId, index) => ({ venueId, assetDefinitionId: f.assetId,
+      revision: 1, ownedQuantity: index === 0 ? 10 : 50, damagedQuantity: 0, unavailableQuantity: 0, hires: [],
+      storageLocation: "INTERNAL_STORE", status: "active", effectiveAt: new Date(now - 24 * HOUR),
+      updatedBy: index === 0 ? actor.admin.id : actor.otherAdmin.id })));
+    // Two approved reservations of six chairs each: the event's own in room 0
+    // over its booked day, and its neighbour's in room 1 from 15:00 to 20:00.
+    for (const [index, owner] of [[0, { eventId: eventIds[0], spaceId: roomIds[0], bookingId: f.bookingIds.ink, from: 14, to: 23 }],
+      [1, { eventId: eventIds[3], spaceId: roomIds[1], bookingId: f.bookingIds.neighbourInk, from: 15, to: 20 }]] as const) {
+      const releaseId = f.releaseIds[index];
+      const window = { startsAt: at(owner.from).toISOString(), endsAt: at(owner.to).toISOString() };
+      await db.insert(schema.inventoryReservationReleases).values({ id: releaseId, venueId: venueIds[0], eventId: owner.eventId,
+        spaceId: owner.spaceId, revision: 1, actorUserId: actor.admin.id, recordedAt: new Date(now), payload: {
+          id: releaseId, venueId: venueIds[0], eventId: owner.eventId, spaceId: owner.spaceId, revision: 1, action: "approved",
+          supersedesReleaseId: null, sourceDigest: "a".repeat(64), occupiedWindow: window, occupiedWindowConfirmed: true,
+          demands: [{ assetDefinitionId: f.assetId, name: "Fixture chair", category: "chair", quantity: 6 }],
+          bookings: [{ id: owner.bookingId, window, updatedAt: new Date(now).toISOString() }],
+          phases: [{ phaseId: randomUUID(), name: "Fixture layout", window, mode: "frozen_layout", snapshotId: randomUUID(),
+            canonicalSnapshotId: randomUUID(), proofDigest: "b".repeat(64), snapshotDigest: "c".repeat(64),
+            objects: Array.from({ length: 6 }, () => ({ objectId: randomUUID(), assetDefinitionId: f.assetId })) }],
+          actorUserId: actor.admin.id, actorRole: "admin", recordedAt: new Date(now).toISOString(), reason: "Fixture approval",
+        } });
+    }
+    return f;
+  }
+
+  function read(f: Fixture, who: ActorKey | JwtUser, eventId = f.eventIds[0], query = "") {
+    const actor = typeof who === "string" ? f.actor[who] : who;
+    return server.inject({ method: "GET", url: `/events/${eventId}/planning-context${query}`,
+      headers: { authorization: `Bearer ${JSON.stringify(actor)}` } });
+  }
+
+  async function context(f: Fixture, who: ActorKey, eventId = f.eventIds[0]): Promise<EventPlanningContext> {
+    const response = await read(f, who, eventId);
+    expect(response.statusCode, response.body).toBe(200);
+    expect(response.headers["cache-control"]).toBe("private, no-store");
+    return EventPlanningContextSchema.parse(response.json());
+  }
+
+  it("gives the venue's administrator the event's booked rooms, phases, holdings and its own share of stock", async () => {
+    const f = await fixture();
+    const response = await read(f, "admin");
+    expect(response.statusCode, response.body).toBe(200);
+    const answer = EventPlanningContextSchema.parse(response.json());
+    const at = (hour: number) => new Date(f.day + hour * HOUR).toISOString();
+    expect(answer.withheld).toEqual([]);
+    expect(answer.data.venue).toMatchObject({ id: f.venueIds[0], slug: f.venueIds[0], name: "Context venue 0", timezone: "Europe/London" });
+    expect(answer.data.event).toMatchObject({ id: f.eventIds[0], name: "Spring dinner", guestCount: 120,
+      headcountExpected: null, headcountSetFor: null, startsAt: at(14), endsAt: at(23) });
+    // Holds and ink only, earliest first: no released hold, no prospect.
+    expect(answer.data.slots).toEqual([
+      { kind: "hold", bookingId: f.bookingIds.hold, room: { id: f.roomIds[1], slug: expect.any(String), name: "Room 1" },
+        startsAt: at(9), endsAt: at(12), updatedAt: expect.any(String), rank: 2, jointFlag: true },
+      { kind: "ink", bookingId: f.bookingIds.ink, room: { id: f.roomIds[0], slug: expect.any(String), name: "Room 0" },
+        startsAt: at(14), endsAt: at(23), updatedAt: expect.any(String), rank: null, jointFlag: null },
+    ]);
+    expect(answer.data.phases.map((phase) => [phase.id, phase.templateKey, phase.startsAt, phase.endsAt, phase.room?.id ?? null])).toEqual([
+      [f.phaseIds.setup, null, at(14), at(17), f.roomIds[0]],
+      [f.phaseIds.dinner, "dinner", at(18), at(22), f.roomIds[0]],
+      [f.phaseIds.clearDown, "breakdown", at(22), at(23), f.roomIds[0]],
+      [f.phaseIds.untimed, "speeches", null, null, null],
+    ]);
+    expect(answer.data.stock?.holdings).toEqual([{ assetDefinitionId: f.assetId, revision: 1, ownedQuantity: 10 }]);
+    // The booked rooms and timed phases make two windows: 09:00-12:00 and 14:00-23:00.
+    const assessments = answer.data.stock?.assessments ?? [];
+    expect(assessments.map((row) => [row.window.startsAt, row.window.endsAt, row.coverage])).toEqual([
+      [at(9), at(12), "complete"], [at(14), at(23), "partial"],
+    ]);
+    expect(assessments[0]?.items).toEqual([{ assetDefinitionId: f.assetId, stockRevision: 1, unavailableReason: null,
+      segments: [{ startsAt: at(9), endsAt: at(12), totalQuantity: 10, usableQuantity: 10, ownQuantity: 0, remainingQuantity: 10, shortageQuantity: 0 }] }]);
+    // Ten chairs; this event takes six all day, its neighbour six from 15:00 to
+    // 20:00: two short then, and the event's own six counted once, not per room.
+    expect(assessments[1]?.items).toEqual([{ assetDefinitionId: f.assetId, stockRevision: 1, unavailableReason: null, segments: [
+      { startsAt: at(14), endsAt: at(15), totalQuantity: 10, usableQuantity: 10, ownQuantity: 6, remainingQuantity: 4, shortageQuantity: 0 },
+      { startsAt: at(15), endsAt: at(20), totalQuantity: 10, usableQuantity: 10, ownQuantity: 6, remainingQuantity: -2, shortageQuantity: 2 },
+      { startsAt: at(20), endsAt: at(23), totalQuantity: 10, usableQuantity: 10, ownQuantity: 6, remainingQuantity: 4, shortageQuantity: 0 },
+    ] }]);
+    // Nothing of anyone else, and nothing internal.
+    expect(response.body).not.toMatch(/INTERNAL_|NEIGHBOUR_|OTHER_VENUE|headcountGuaranteed|sourceDigest|issues|remedies|commitmentIds|eventIds/u);
+    for (const hidden of [f.eventIds[3], f.eventIds[2], ...f.releaseIds, f.bookingIds.neighbourInk, f.bookingIds.released,
+      f.bookingIds.prospect, f.actor.admin.id, f.actor.staff.id, f.venueIds[1]]) expect(response.body).not.toContain(hidden);
+  });
+
+  it("gives each role today's permission and nothing wider", async () => {
+    const f = await fixture();
+    const expected: [ActorKey, EventPlanningContext["withheld"]][] = [
+      ["platform", ["assessments"]], ["admin", []], ["manager", []], ["staff", ["assessments"]], ["hallkeeper", ["assessments"]],
+      ["client", ["rank", "stock", "assessments"]],
+      // A legacy planner with a venue reads that venue's stock today (canReadInventory), and so here.
+      ["planner", ["rank", "assessments"]],
+    ];
+    for (const [who, withheld] of expected) {
+      const answer = await context(f, who);
+      expect(answer.withheld, who).toEqual(withheld);
+      expect(answer.data.stock === null, who).toBe(withheld.includes("stock"));
+      expect(answer.data.stock?.assessments === null, who).toBe(withheld.includes("assessments") && !withheld.includes("stock"));
+      const hold = answer.data.slots.find((slot) => slot.kind === "hold");
+      expect(hold === undefined ? undefined : [hold.rank, hold.jointFlag], who)
+        .toEqual(withheld.includes("rank") ? [null, null] : [2, true]);
+    }
+    const client = await read(f, "client");
+    expect(client.body).not.toMatch(/"rank":2|"jointFlag":true|ownedQuantity|assessmentDigest/u);
+    for (const who of ["sales", "caterer", "unlinkedClient", "otherAdmin", "otherStaff"] as const) {
+      const refused = await read(f, who);
+      expect(refused.statusCode, who).toBe(404);
+      expect(refused.json(), who).toEqual(NOT_FOUND);
+    }
+  });
+
+  it("answers another venue's event, an unknown event and an unlinked layout exactly as it answers no event", async () => {
+    const f = await fixture();
+    for (const [who, eventId, query] of [["admin", f.eventIds[2], ""], ["admin", randomUUID(), ""], ["otherAdmin", f.eventIds[0], ""],
+      ["platform", randomUUID(), ""], ["admin", f.eventIds[0], `?configurationId=${f.configIds[3]}`],
+      ["client", f.eventIds[0], `?configurationId=${f.configIds[2]}`], ["client", f.eventIds[1], ""]] as const) {
+      const response = await read(f, who, eventId, query);
+      expect(response.statusCode, `${who} ${eventId}`).toBe(404);
+      expect(response.json()).toEqual(NOT_FOUND);
+      expect(response.headers["cache-control"]).toBe("private, no-store");
+    }
+    expect((await read(f, "admin", f.eventIds[0], `?configurationId=${f.configIds[0]}`)).statusCode).toBe(200);
+    expect((await read(f, "client", f.eventIds[0], `?configurationId=${f.configIds[0]}`)).statusCode).toBe(200);
+    for (const [eventId, query] of [["not-a-uuid", ""], [f.eventIds[0], `?venueId=${f.venueIds[0]}`], [f.eventIds[0], "?configurationId=x"]] as const) {
+      const response = await read(f, "admin", eventId, query);
+      expect(response.statusCode).toBe(400);
+      expect(response.json<{ code: string }>().code).toBe("VALIDATION_ERROR");
+    }
+    const unauthenticated = await server.inject({ method: "GET", url: `/events/${f.eventIds[0]}/planning-context` });
+    expect(unauthenticated.statusCode).toBe(401);
+  });
+
+  it("reads an event with no timed occupation honestly: no rooms, no phases, no windows, no stated headcount", async () => {
+    const f = await fixture();
+    const answer = await context(f, "admin", f.eventIds[1]);
+    expect(answer.data.event).toMatchObject({ guestCount: null, headcountExpected: null, headcountSetFor: null, startsAt: null, endsAt: null });
+    expect(answer.data.slots).toEqual([]);
+    expect(answer.data.phases).toEqual([]);
+    expect(answer.data.stock).toEqual({ holdings: [{ assetDefinitionId: f.assetId, revision: 1, ownedQuantity: 10 }], assessments: [] });
+  });
+
+  it("cuts an event under way at its next own phase boundary: the part begun is labelled, the rest still assessed", async () => {
+    const f = await fixture();
+    const first = await context(f, "admin", f.eventIds[4]);
+    const minute = (offset: number) => new Date(f.minute + offset * MINUTE).toISOString();
+    const assessments = first.data.stock?.assessments ?? [];
+    expect(assessments.map((row) => [row.window.startsAt, row.window.endsAt, row.coverage])).toEqual([
+      [minute(-120), minute(30), "historical_unsupported"],
+      [minute(30), minute(360), "partial"],
+    ]);
+    expect(assessments[0]?.items).toEqual([{ assetDefinitionId: f.assetId, stockRevision: 1,
+      unavailableReason: "historical_unsupported", segments: null }]);
+    expect(assessments[1]?.items[0]?.segments).toEqual([{ startsAt: minute(30), endsAt: minute(360), totalQuantity: 10,
+      usableQuantity: 10, ownQuantity: 0, remainingQuantity: 10, shortageQuantity: 0 }]);
+    // The cut is the dinner's end, not the clock: a later read agrees.
+    const second = await context(f, "admin", f.eventIds[4]);
+    expect(second.digest).toBe(first.digest);
+  });
+
+  it("changes the digest when a booked room, a phase or a holding changes, and not otherwise", async () => {
+    const f = await fixture();
+    const digest = async (who: ActorKey = "admin") => (await context(f, who)).digest;
+    const start = await digest();
+    const staffStart = await digest("staff");
+    expect(await digest()).toBe(start);
+    // Not otherwise: another venue's stock and event, and a note on the event's own booking.
+    await db.update(schema.venueInventoryStock).set({ ownedQuantity: 40, revision: 2 }).where(eq(schema.venueInventoryStock.venueId, f.venueIds[1]));
+    await db.update(schema.events).set({ name: "OTHER_VENUE_RENAMED" }).where(eq(schema.events.id, f.eventIds[2]));
+    await db.update(schema.bookings).set({ notes: "INTERNAL_NEW_NOTE", nextAction: "INTERNAL_NEW_ACTION" }).where(eq(schema.bookings.id, f.bookingIds.ink));
+    expect(await digest()).toBe(start);
+    expect(await digest("staff")).toBe(staffStart);
+    // A neighbour's phase in the same hours is part of the stock assessment's
+    // own digest, so it moves the answer only for a reader shown assessments.
+    await db.update(schema.eventPhases).set({ name: "NEIGHBOUR_MOVED" }).where(eq(schema.eventPhases.id, f.phaseIds.neighbour));
+    expect(await digest("staff")).toBe(staffStart);
+    const neighbourMoved = await digest();
+    expect(neighbourMoved).not.toBe(start);
+    // A booked room moves.
+    await db.update(schema.bookings).set({ endsAt: new Date(f.day + 22 * HOUR) }).where(eq(schema.bookings.id, f.bookingIds.ink));
+    const slotMoved = await digest();
+    expect(slotMoved).not.toBe(neighbourMoved);
+    expect(await digest("staff")).not.toBe(staffStart);
+    // A phase changes, then one goes.
+    await db.update(schema.eventPhases).set({ durationMinutes: 200 }).where(eq(schema.eventPhases.id, f.phaseIds.dinner));
+    const phaseChanged = await digest();
+    expect(phaseChanged).not.toBe(slotMoved);
+    await db.delete(schema.eventPhases).where(eq(schema.eventPhases.id, f.phaseIds.untimed));
+    const phaseGone = await digest();
+    expect(phaseGone).not.toBe(phaseChanged);
+    // A holding changes, for a stock reader without assessments too.
+    const staffBefore = await digest("staff");
+    await db.update(schema.venueInventoryStock).set({ ownedQuantity: 12, revision: 2 }).where(eq(schema.venueInventoryStock.venueId, f.venueIds[0]));
+    expect(await digest()).not.toBe(phaseGone);
+    expect(await digest("staff")).not.toBe(staffBefore);
+  });
+});
