@@ -1,0 +1,22 @@
+{
+  "a-refused-save-drops-the-work": {
+    "what": "a save the API refuses for what it holds (a table off the room's floor) puts the page back to the stored layout: the person's work is gone",
+    "edits": [
+      {
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "    set({\n      isSaving: false,\n      // A refusal for a held note says, beside it, a refused clear still standing.\n",
+        "to": "    set({\n      isSaving: false, objects: get().baseObjects, isDirty: false,\n      // A refusal for a held note says, beside it, a refused clear still standing.\n"
+      }
+    ]
+  },
+  "a-refused-save-forgets-its-identities": {
+    "what": "a save the API refuses for what it holds forgets the identities of the new pieces it sent: the next save sends them under new ones",
+    "edits": [
+      {
+        "file": "packages/web/src/stores/editor-store.ts",
+        "from": "    set({\n      isSaving: false,\n      // A refusal for a held note says, beside it, a refused clear still standing.\n",
+        "to": "    identities().clear();\n    set({\n      isSaving: false,\n      // A refusal for a held note says, beside it, a refused clear still standing.\n"
+      }
+    ]
+  }
+}
