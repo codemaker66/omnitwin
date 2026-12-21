@@ -11,6 +11,7 @@ import { doorSlideForPieces } from "../keep-doors-clear.js";
 import { useDoorClearSpaceStore } from "../../stores/door-clear-space-store.js";
 import { changeSeatsAtSelectedTables, nudgeSelection, turnSelection, turnedAboutTheirTables } from "../planner-keymap.js";
 import { answerChairQuestion } from "../chair-question.js";
+import { registerStoreStock, stockIdentity } from "../card-stock.js";
 import { NO_PIER_RUNS, plannerRoomOf, type PlannerRoomDimensions } from "../room-floor.js";
 import { createTableGroup } from "../table-group.js";
 import { useChairDialogStore } from "../../stores/chair-dialog-store.js";
@@ -339,6 +340,66 @@ describe("the + and - keys and the chair dialog beside a wall", () => {
     expect(chairsAt(freeTable)).toBe(3);
     expect(refusedBySave(HALL)).toEqual([]);
     expect(usePlacementNoticeStore.getState().notice?.text).toBe("Seats changed at Table 7. Seats not changed at Table 4: a chair would stand outside the room's walls.");
+  });
+
+  describe("and the store's stock", () => {
+    let unregister: () => void = () => undefined;
+    afterEach(() => {
+      unregister();
+      unregister = () => undefined;
+    });
+
+    /** The chair the tables are seated with, and the stock identity the store counts it under. */
+    function chairKind(): { readonly identity: string; readonly name: string } {
+      const chair = usePlacementStore.getState().placedItems.find((piece) => getCatalogueItem(piece.catalogueItemId)?.category === "chair");
+      if (chair === undefined) throw new Error("No chair on the floor");
+      const identity = stockIdentity(chair.catalogueItemId);
+      return { identity, name: getCatalogueItem(identity)?.name ?? "This piece" };
+    }
+
+    /** Table 4 at the west wall with two chairs, which a third would put past the wall, and a free table beside it for each name given. */
+    function wallTableAndFreeTables(frees: readonly { readonly label: string; readonly z: number }[]): readonly PlacedItem[] {
+      const atTheWall = roundAtTheWestWall();
+      // One chair more, in the room: the next press is the one the wall refuses.
+      expect(changeSeatsAtSelectedTables(1)).toBe(true);
+      expect(usePlacementNoticeStore.getState().notice).toBeNull();
+      const tables = [atTheWall];
+      for (const free of frees) {
+        const group = named(createTableGroup(catalogueId("round-table-6ft"), 3, free.z, 0, 1), free.label);
+        usePlacementStore.setState({ placedItems: [...usePlacementStore.getState().placedItems, ...group], snapEnabled: false });
+        const [table] = group;
+        if (table === undefined) throw new Error("Missing the free table");
+        tables.push(table);
+      }
+      useSelectionStore.getState().selectMultiple(tables.map((table) => table.id));
+      usePlacementNoticeStore.getState().dismiss();
+      return tables;
+    }
+
+    it("with one table held by the walls and another by the stock, the line names the table that changed, the one the walls held and the one the stock held", () => {
+      wallTableAndFreeTables([{ label: "Table 7", z: 2 }, { label: "Table 9", z: -2 }]);
+      const { identity, name } = chairKind();
+      // Four chairs stand (two at Table 4, one at each of the others): the store has one more than that.
+      const stock = new Map([[identity, 5]]);
+      unregister = registerStoreStock(() => stock);
+      expect(changeSeatsAtSelectedTables(1)).toBe(true);
+      // Table 7 takes the fifth chair; Table 9 would need a sixth; Table 4 is held by the wall before the stock is asked.
+      expect(usePlacementNoticeStore.getState().notice?.text).toBe(
+        `Seats changed at Table 7. Seats not changed at Table 4: a chair would stand outside the room's walls. Seats not changed at Table 9. ${name}: 5 in store, this needs 6.`,
+      );
+    });
+
+    it("with no table changed, the line still names the one the walls held and the one the stock held", () => {
+      wallTableAndFreeTables([{ label: "Table 9", z: -2 }]);
+      const { identity, name } = chairKind();
+      // Three chairs stand (two at Table 4, one at Table 9): the store has no more.
+      const stock = new Map([[identity, 3]]);
+      unregister = registerStoreStock(() => stock);
+      expect(changeSeatsAtSelectedTables(1)).toBe(true);
+      expect(usePlacementNoticeStore.getState().notice?.text).toBe(
+        `Seats not changed at Table 4: a chair would stand outside the room's walls. Seats not changed at Table 9. ${name}: 3 in store, this needs 4.`,
+      );
+    });
   });
 
   it("the chair dialog, asked for seats that would stand past the wall, changes nothing and says why", () => {

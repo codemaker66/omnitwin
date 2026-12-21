@@ -8,6 +8,7 @@ import { getCatalogueItem, getCatalogueItemBySlug, type CatalogueItem } from "..
 import { computeRotatedFootprint, createPlacedItem, isWithinRoomBounds, type PlacedItem } from "../../lib/placement.js";
 import { createTableGroup } from "../../lib/table-group.js";
 import { setPlannerFeaturesForTesting } from "../../lib/planner-features.js";
+import { copySelection, resetEditingMemoryForTesting } from "../../lib/planner-keymap.js";
 import { LIFT_HOLD_MS, ghostRaisePx } from "../../lib/touch-arbiter.js";
 import { useCatalogueStore } from "../../stores/catalogue-store.js";
 import { useCockpitStore } from "../../stores/cockpit-store.js";
@@ -35,6 +36,13 @@ import { useLayoutTimelinePreviewStore } from "../../stores/layout-timeline-prev
 
 const renderer = vi.hoisted(() => ({ value: {} as Record<string, unknown> }));
 vi.mock("@react-three/fiber", () => ({ useThree: () => renderer.value }));
+// Where Ctrl V would set a copy down: the floor point under the pointer, which a case says outright when it needs one.
+// Everywhere else the planner's own reading of the floor stands.
+const pasteSpot = vi.hoisted(() => ({ at: null as { readonly x: number; readonly z: number } | null }));
+vi.mock("../../lib/planner-interaction-floor.js", async (original) => {
+  const actual = await original<typeof import("../../lib/planner-interaction-floor.js")>();
+  return { ...actual, placementFloorPoint: (...args: Parameters<typeof actual.placementFloorPoint>) => pasteSpot.at ?? actual.placementFloorPoint(...args) };
+});
 vi.mock("../../lib/reduced-motion.js", () => ({ prefersReducedMotion: () => true }));
 
 const CANVAS = 400;
@@ -686,5 +694,100 @@ describe("a seat key pressed while a table stored outside the room is carried", 
     expect(placedNow(table.id).x).toBeCloseTo(-10.8, 9);
     expect(placedNow(table.id).z).toBeCloseTo(0, 9);
     expect(movedOutside(stored)).toEqual([]);
+  });
+});
+
+/**
+ * Keys that edit, pressed while a table stored outside the room is carried further out. Each closes the carry first, so
+ * the table goes back where it was taken up, and the line says so beside whatever the key's own edit then says: the
+ * planner says one line at a time, and the key's own line must not take the set-back's place.
+ */
+describe("a key pressed while a table stored outside the room is carried", () => {
+  const top = 0.74;
+  const SET_BACK = "Set back where it was. A piece cannot be set down outside the room's walls.";
+  const SEATS_HELD = "Seats not changed at Table 4: a chair would stand outside the room's walls.";
+  const pointDescriptor = Object.getOwnPropertyDescriptor(document, "elementFromPoint");
+
+  beforeEach(() => {
+    setPlannerFeaturesForTesting({ touchArbiter: true, editingKeys: true });
+    resetEditingMemoryForTesting();
+    Object.defineProperty(document, "elementFromPoint", { configurable: true, value: vi.fn(() => canvas) });
+  });
+
+  afterEach(() => {
+    pasteSpot.at = null;
+    resetEditingMemoryForTesting();
+    if (pointDescriptor === undefined) Reflect.deleteProperty(document, "elementFromPoint");
+    else Object.defineProperty(document, "elementFromPoint", pointDescriptor);
+  });
+
+  /**
+   * Table 4, a round with four chairs stored 0.23 m past the Grand Hall's west wall, taken up and carried further out
+   * past it (the hand stays on the canvas). A chair stands free in the room, copied beforehand, when `copied` is set.
+   */
+  function carryTableFurtherOut(copied: boolean): { readonly table: PlacedItem; readonly stored: readonly PlacedItem[] } {
+    useRoomDimensionsStore.getState().setDimensions(HALL_WALLS);
+    useEditorStore.setState({ space: GRAND_HALL });
+    const round = catalogue("round-table-6ft");
+    const stored = createTableGroup(round.id, -10.8, 0, 0, 4).map((piece) => (piece.catalogueItemId === round.id ? { ...piece, label: "Table 4" } : piece));
+    const table = stored.find((piece) => piece.catalogueItemId === round.id);
+    if (table === undefined) throw new Error("Missing the round");
+    const free = createPlacedItem(catalogue("banquet-chair").id, -3, 2);
+    usePlacementStore.setState({ placedItems: copied ? [...stored, free] : stored, snapEnabled: false, ghostPosition: null });
+    useSelectionStore.getState().clearSelection();
+    if (copied) {
+      useSelectionStore.getState().select(free.id);
+      expect(copySelection()).toBe(true);
+      useSelectionStore.getState().clearSelection();
+    }
+    camera.position.set(-6, 4, 3);
+    camera.lookAt(-10, 0, 0);
+    camera.updateMatrixWorld();
+    camera.updateProjectionMatrix();
+    standPickBox(table, round, top);
+    render(<SelectionSystem />);
+    pointer("pointerDown", "mouse", screenOf(-10.8, top, 0), 2_000);
+    for (let step = 1; step <= 6; step += 1) {
+      pointer("pointerMove", "mouse", screenOf(-10.8 - 0.4 * (step / 6), top, 0.6 * (step / 6)), 2_000 + step * 16);
+    }
+    // Carried, still outside: somewhere else than where it was taken up.
+    expect(placedNow(table.id).x).toBeLessThan(-10.9);
+    return { table, stored };
+  }
+
+  /** Moves the pointer on and lets go, as a person does after pressing a key mid-carry. */
+  function moveOnAndLetGo(): void {
+    pointer("pointerMove", "mouse", screenOf(-11.3, top, 0.9), 2_200);
+    pointer("pointerUp", "mouse", screenOf(-11.3, top, 0.9), 2_300);
+  }
+
+  it("Ctrl V during the carry sets the table back where it was taken up, and the copy is set down in the room", () => {
+    const { table, stored } = carryTableFurtherOut(true);
+    pasteSpot.at = { x: 2, z: 2 };
+    act(() => { fireEvent.keyDown(window, { key: "v", code: "KeyV", ctrlKey: true }); });
+    moveOnAndLetGo();
+    expect(placedNow(table.id).x).toBeCloseTo(-10.8, 9);
+    expect(placedNow(table.id).z).toBeCloseTo(0, 9);
+    // The copy of the free chair stands where the pointer was: the paste was made, as one step after the set-back.
+    const placed = usePlacementStore.getState().placedItems;
+    expect(placed).toHaveLength(stored.length + 2);
+    expect(placed.some((piece) => Math.abs(piece.x - 2) < 0.2 && Math.abs(piece.z - 2) < 0.2)).toBe(true);
+    expect(usePlacementNoticeStore.getState().notice?.text).toBe(SET_BACK);
+  });
+
+  it("plus during the carry says both: the table set back and the seats the wall left as they were", () => {
+    const { table } = carryTableFurtherOut(false);
+    act(() => { fireEvent.keyDown(window, { key: "+", code: "Equal", shiftKey: true }); });
+    expect(placedNow(table.id).x).toBeCloseTo(-10.8, 9);
+    expect(usePlacementNoticeStore.getState().notice?.text).toBe(`${SET_BACK} ${SEATS_HELD}`);
+    moveOnAndLetGo();
+  });
+
+  it("minus during the carry says both: the table set back and the seats the wall left as they were", () => {
+    const { table } = carryTableFurtherOut(false);
+    act(() => { fireEvent.keyDown(window, { key: "-", code: "Minus" }); });
+    expect(placedNow(table.id).x).toBeCloseTo(-10.8, 9);
+    expect(usePlacementNoticeStore.getState().notice?.text).toBe(`${SET_BACK} ${SEATS_HELD}`);
+    moveOnAndLetGo();
   });
 });
