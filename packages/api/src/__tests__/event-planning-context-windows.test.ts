@@ -29,8 +29,33 @@ describe("the windows an event's stock is assessed over", () => {
     expect(assessmentWindows(spans, at(16.99))).toEqual(at15);
     expect(assessmentWindows(spans, at(17))).toEqual(at15);
     expect(assessmentWindows(spans, at(17.01))).toEqual([{ startsAt: iso(14), endsAt: iso(18) }, { startsAt: iso(18), endsAt: iso(23) }]);
-    // Past the last boundary inside the window, the whole window has begun.
+    // Past its last boundary and inside its last hour, the whole window has begun.
     expect(assessmentWindows(spans, at(22.5))).toEqual([{ startsAt: iso(14), endsAt: iso(23) }]);
+  });
+
+  it("cuts a window under way with none of the event's own times ahead at the next whole hour UTC", () => {
+    // One booking from 09:00 to 23:00 and no timed phase: at 09:01 everything
+    // from 10:00 is still assessed, not lost with the hour that has begun.
+    const MINUTE = HOUR / 60;
+    const booking = [span(9, 23)];
+    const from10 = [{ startsAt: iso(9), endsAt: iso(10) }, { startsAt: iso(10), endsAt: iso(23) }];
+    expect(assessmentWindows(booking, at(9) + MINUTE)).toEqual(from10);
+    // The cut holds for the rest of the hour and moves when the hour passes.
+    expect(assessmentWindows(booking, at(10) - 1)).toEqual(from10);
+    expect(assessmentWindows(booking, at(10))).toEqual(from10);
+    expect(assessmentWindows(booking, at(10) + 1)).toEqual([{ startsAt: iso(9), endsAt: iso(11) }, { startsAt: iso(11), endsAt: iso(23) }]);
+    // After the event's last own time, the rest of its booking is cut on the hour too.
+    expect(assessmentWindows([span(9, 23), span(9, 12)], at(12) + MINUTE))
+      .toEqual([{ startsAt: iso(9), endsAt: iso(13) }, { startsAt: iso(13), endsAt: iso(23) }]);
+    // One of the event's own times ahead still comes before the hour.
+    expect(assessmentWindows([span(9, 23), span(9, 9.5)], at(9) + MINUTE))
+      .toEqual([{ startsAt: iso(9), endsAt: iso(9.5) }, { startsAt: iso(9.5), endsAt: iso(23) }]);
+    // The hour is the clock's, not counted from the window's own start.
+    expect(assessmentWindows([span(9.25, 12.25)], at(9.5)))
+      .toEqual([{ startsAt: iso(9.25), endsAt: iso(10) }, { startsAt: iso(10), endsAt: iso(12.25) }]);
+    // In the window's last hour there is nothing left to cut off.
+    expect(assessmentWindows(booking, at(22) + MINUTE)).toEqual([{ startsAt: iso(9), endsAt: iso(23) }]);
+    expect(assessmentWindows([span(9.25, 12.25)], at(12) + MINUTE)).toEqual([{ startsAt: iso(9.25), endsAt: iso(12.25) }]);
   });
 
   it("cuts a long window into stretches of at most 31 days from its own start", () => {

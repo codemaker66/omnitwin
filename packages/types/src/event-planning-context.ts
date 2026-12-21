@@ -154,9 +154,9 @@ export const EventPlanningStockItemSchema = z.object({
 /** One window of the event's occupied time. Windows are the event's booked
  *  rooms and timed phases, merged, cut into stretches of at most 31 days, and
  *  cut once more where the event is under way: at the first start or end of
- *  one of its bookings or phases still ahead, so the part already begun is
- *  labelled and the rest is still assessed. The cut moves only when that
- *  point is passed. */
+ *  one of its bookings or phases still ahead, or, where none is ahead, at the
+ *  next whole hour UTC, so the part already begun is labelled and the rest is
+ *  still assessed. The cut moves only when that point is passed. */
 export const EventPlanningAssessmentSchema = z.object({
   window: z.object({ startsAt: Instant, endsAt: Instant }).strict().refine(ordered, { message: "A window ends after it starts" }),
   coverage: z.enum(["complete", "partial", "historical_unsupported"]),

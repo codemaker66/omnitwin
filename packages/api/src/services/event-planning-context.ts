@@ -25,6 +25,7 @@ interface Span { readonly start: number; readonly end: number }
 
 /** The stock assessment's own limit on one window (InventoryAssessmentQuerySchema). */
 const ASSESSMENT_WINDOW_LIMIT_MS = 31 * 86_400_000;
+const HOUR_MS = 3_600_000;
 
 /** The event's occupied time: its booked rooms and timed phases, merged where
  *  they touch or overlap. */
@@ -42,17 +43,20 @@ function mergedSpans(spans: readonly Span[]): Span[] {
  * Stock is assessed forward from now only: a window that has begun is wholly
  * "historical" to the assessment. A window the event is part-way through is
  * cut at the first start or end of one of its own bookings or phases that is
- * still ahead, so what is left of the event is still assessed. The cut is one
- * of the event's own instants, not the clock, so repeated reads give the same
- * windows (and digests) until that instant passes. Each part is then cut into
- * stretches the assessment accepts.
+ * still ahead, so what is left of the event is still assessed. Where none is
+ * ahead (one booking with no timed phases, or the stretch after the last
+ * phase), it is cut at the next whole hour UTC instead. Either cut is a fixed
+ * instant, not the clock, so repeated reads give the same windows (and
+ * digests) until that instant passes; the hour's cut holds for up to an hour.
+ * Each part is then cut into stretches the assessment accepts.
  */
 export function assessmentWindows(spans: readonly Span[], now: number): InventoryWindow[] {
   const boundaries = [...new Set(spans.flatMap((span) => [span.start, span.end]))].sort((left, right) => left - right);
   const parts = mergedSpans(spans).flatMap((span): Span[] => {
     if (span.start >= now || span.end <= now) return [span];
-    const cut = boundaries.find((instant) => instant >= now && instant < span.end) ?? span.end;
-    return cut === span.end ? [span] : [{ start: span.start, end: cut }, { start: cut, end: span.end }];
+    const cut = boundaries.find((instant) => instant >= now && instant < span.end) ?? Math.ceil(now / HOUR_MS) * HOUR_MS;
+    // In the window's last hour nothing is left to cut off.
+    return cut >= span.end ? [span] : [{ start: span.start, end: cut }, { start: cut, end: span.end }];
   });
   return parts.flatMap((part) => {
     const windows: InventoryWindow[] = [];
