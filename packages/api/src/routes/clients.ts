@@ -83,11 +83,15 @@ export async function clientRoutes(
     // by the roles that work it (services/client-search.ts).
     const venueId = isPlatformAdmin(request.user) ? null : request.user.venueId;
     const commercial = canManageCommercial(request.user, request.user.venueId ?? "");
-    const results = await searchClients(db, query.data.q, { venueId, commercial });
-    // One row for each human: the person, user and lead the records join
-    // (services/client-file.ts), beside the lists by kind the desk shows;
-    // peopleComplete is false when the links ran past what one search follows.
-    const people = await onePerHuman(db, venueId, commercial, results);
+    // One snapshot for the lists and the grouping, so a merge or an erasure
+    // committed meanwhile is seen by both or by neither.
+    const { results, people } = await db.transaction(async (tx) => {
+      const found = await searchClients(tx, query.data.q, { venueId, commercial });
+      // One row for each human: the person, user and lead the records join
+      // (services/client-file.ts), beside the lists by kind the desk shows;
+      // peopleComplete is false when the links ran past what one search follows.
+      return { results: found, people: await onePerHuman(tx, venueId, commercial, found) };
+    }, { isolationLevel: "repeatable read", accessMode: "read only" });
     return { data: { ...results, people: people.rows, peopleComplete: people.complete } };
   });
 

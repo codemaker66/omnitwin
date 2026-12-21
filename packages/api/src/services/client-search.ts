@@ -1,6 +1,7 @@
 import { and, desc, eq, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import type { Database } from "../db/client.js";
+import type { PeopleConn } from "./people-records.js";
 import { outerColumn } from "../utils/outer-column.js";
 import { normalisePhone } from "@omnitwin/types";
 import { dealWasWonSql } from "./commercial-pipeline.js";
@@ -198,7 +199,7 @@ export interface ClientSearchResults {
   }[];
 }
 
-export async function searchClients(db: Database, query: string, scope: ClientSearchScope): Promise<ClientSearchResults> {
+export async function searchClients(db: PeopleConn, query: string, scope: ClientSearchScope): Promise<ClientSearchResults> {
   const match = matcher(query);
   // A query that is a phone number also finds whoever holds it.
   const digits = phoneDigits(query);
