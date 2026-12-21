@@ -204,12 +204,11 @@ as it stands; the API's ran on the API and its types as they stand, which this c
   merge and the list, each with one decision removed or inverted: all caught.
 - The sheet: 248 web cases in seven files (the notice, its saves, the save after one with no answer, closing, leaving,
   and the two helpers). On the sheet as it was before the notice, 50 of the 57 cases of the notice and its saves fail.
-  On the sheet as it stood before its last answers, 21 cases fail: the footer brought back to the notice's sentence
+  On the sheet as it stood before its last answers, 22 cases fail: the footer brought back to the notice's sentence
   when a save is refused again, for someone typing too; the keyboard given to the notice without the browser's own
   scroll; the refusal from before a lost "Replace with mine" not shown again, while the next save is on its way or
   after it fails for another reason; Save keeping the keyboard while it works; "Replace with mine" held over a value the
-  page cannot show; and a refusal said in the sheet's own words, for each of the route's own answers, naming the field
-  the route names.
+  page cannot show; and a refusal said in the sheet's own words, not the API's, naming the field the route names.
 - Every web test file that imports the sheet, its modules or the planner page (90 files, 1,973 cases), lint on the
   changed files, and the typecheck of the app and its browser tests: clean. 128 copies of the sheet and its helpers,
   each with one decision removed or inverted, each against the new cases after a control run with nothing changed: all
