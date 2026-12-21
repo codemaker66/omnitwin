@@ -1648,6 +1648,32 @@ describe("a table someone put back after it was taken away", () => {
     });
   }
 
+  it("goes when the person takes it away again, their first removal having never reached the store and the put-back they made after that having been stored unheard with a mark of its own", async () => {
+    const server = new StandInServer();
+    const here = await open(server, ["dropped-before-commit", "dropped-after-commit"]);
+    server.dropRoom(ME.userId);
+    // Their removal never reaches the store. After that failure they put it back with Undo and move another table: that save
+    // is stored, its answer lost, the table with it under the mark of their own put-back.
+    takeTableAway(here);
+    await until(startMs, 4_000);
+    here.state.undo();
+    await until(startMs, 4_200);
+    here.move(FIRST, 4);
+    await until(startMs, 8_000);
+    expect({ stored: tableStored(server), first: depthsAt(server, 1), revision: server.revision })
+      .toEqual({ stored: [AS_OPENED], first: [4], revision: START_REVISION + 1 });
+    expect(tableMarked(server)).not.toEqual([null]);
+    // A colleague who read that moves a third table, and the person takes the table away again: their save is refused, as
+    // their page still holds the revision before both, and it reads the colleague's copy, which holds their own mark.
+    server.colleagueMoves(COLLEAGUE, THIRD, 7);
+    takeTableAway(here);
+    await until(startMs, 12_000);
+    await backInTheRoom(server);
+    expect({ stored: tableStored(server), here: tableOn(here) }).toEqual({ stored: [], here: [] });
+    expect({ first: depthsAt(server, 1), third: depthsAt(server, 3) }).toEqual({ first: [4], third: [7] });
+    expectSettled(here, server);
+  });
+
   it("stands once when the person's own removal of it was given up, somebody having put it back, and they then press Undo", async () => {
     const server = new StandInServer();
     const here = await open(server, ["dropped-after-commit"]);
