@@ -29,5 +29,33 @@ Local checks passed for the page, room rows and stylesheet, 174 tests
 in total. They cover a change of lead booking at doors, a late supplier
 across clear-down, overlapping requests, printing, the wall’s wording,
 and stopping on disconnect. The browser cases check the coloured edges
-on the wall and with reduced motion. Browser, release and live checks
-remain pending.
+on the wall and with reduced motion. The live check
+remains pending.
+
+## 21 December 2026
+
+The release review of 17 December asked for one more push. What changed:
+
+- An edge pulses only for an instruction that was not standing when the
+  board last looked. Before, it pulsed again whenever a stronger one went:
+  a request taken, a supplier marked in. It does not pulse for the first
+  read of the suppliers or the rota, or for a booking that has just
+  appeared.
+- A frozen board keeps its edges and words. Before, it dropped them.
+  What changed meanwhile pulses once when the board is live again.
+- The setup-rota line and the day's sentence now follow one rule for when
+  nobody is on setup, and a late supplier is said of a provisional booking
+  in both places.
+- Under a request or a risk, the line keeps its own colour and icon.
+- The edge is drawn at full strength at rest. At the earlier 65 per cent
+  most colours stood at 2.1 to 2.8:1 against the sheet, under the 3:1 the
+  design document promises. The two new colours are in that document and in
+  the contrast test.
+- Heather was suggested for suppliers and is not used: since 4 October 2026
+  it marks where something came from, never how it stands.
+
+The browser cases now read the instruction lines on the office board, the
+wall and a 1280 by 720 wall, and cross 13:05 on a running clock with and
+without reduced motion.
+
+To do later: say a new instruction to screen readers (WCAG 4.1.3).

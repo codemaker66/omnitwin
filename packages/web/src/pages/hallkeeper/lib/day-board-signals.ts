@@ -1,59 +1,99 @@
 import type { SupplierArrival } from "@omnitwin/types";
-import type { DayBoardLane, DayBoardSlot } from "./day-board-state.js";
+import type { DayBoardException, DayBoardLane, DayBoardSlot } from "./day-board-state.js";
 import { ARRIVAL_LATE_AFTER_MS, isLateAtDoor, LATE_FOR_MS } from "./supplier-notices.js";
-import { UNSTAFFED_HORIZON_MS, type TurnRoundCrew } from "./turn-round-crew.js";
+import { isUnstaffed, UNSTAFFED_HORIZON_MS, type TurnRoundCrew } from "./turn-round-crew.js";
+
+// ---------------------------------------------------------------------------
+// What each booking asks of the floor now (pure): one edge in the colour of
+// the most pressing thing, and one line of words for the booking's own next
+// instruction, which keeps its own colour and icon whatever the edge says.
+//
+// The edge moves only for a new instruction. Every instruction that stands is
+// named here, shown or covered by a stronger one, so that falling back to one
+// (a request taken, an activity under way, a supplier marked in) is never
+// taken for a new one. Each is named by the read it came from, so that a read
+// landing for the first time is not either.
+// ---------------------------------------------------------------------------
 
 const MINUTE = 60_000;
 
 interface Desk {
+  /** As last read; undefined while no read stands. */
   readonly suppliers?: ReadonlyMap<string, readonly SupplierArrival[]> | undefined;
   readonly crew?: ReadonlyMap<string, TurnRoundCrew> | undefined;
 }
 
-type Signal = "risk" | "request" | "urgent" | "changed" | "supplier" | "staffing"
-  | "finish" | "phase" | "reset" | "green" | "amber" | "amber-deep" | "live";
+type Source = "board" | "suppliers" | "rota";
+/** One instruction, stable across countdown ticks: the read it came from, then what it says. */
+export type Instruction = `${Source}:${string}`;
 
-export interface BoardSignal {
-  readonly tone: Signal;
-  /** Stable across countdown ticks. Only a change of instruction gets a fresh pulse. */
-  readonly key: string;
-  readonly words: string | null;
+type TaskTone = "finish" | "supplier" | "staffing" | "phase";
+type StageTone = "green" | "amber" | "amber-deep" | "live" | "reset";
+export type SignalTone = TaskTone | StageTone | "urgent" | "risk" | "request" | "changed";
+
+export interface BoardTask {
+  readonly tone: TaskTone;
+  readonly words: string;
 }
 
-function signal(tone: Signal, words: string | null = null, key: string = tone): BoardSignal {
-  return { tone, words, key };
+export interface BoardSignal {
+  /** The edge: the most pressing thing about the booking. */
+  readonly tone: SignalTone;
+  /** The booking's own next instruction, in its own tone under a request or a risk. */
+  readonly task: BoardTask | null;
+  /** The instructions the edge and the words are showing. */
+  readonly shown: readonly Instruction[];
+  /** Every instruction that stands, shown or covered. */
+  readonly standing: readonly Instruction[];
+}
+
+export interface BoardSignals {
+  readonly byBooking: ReadonlyMap<string, BoardSignal>;
+  /** Every booking on the board, whether or not it asks anything yet. */
+  readonly bookings: readonly string[];
+  /** The reads these were worked out from. */
+  readonly sources: readonly Source[];
+  /** The next instant any of them changes. */
+  readonly next: number;
+}
+
+interface Standing extends BoardTask {
+  readonly instructions: readonly Instruction[];
+}
+
+function stageTone(tone: DayBoardSlot["tone"]): Exclude<StageTone, "reset"> | null {
+  return tone === "green" || tone === "amber" || tone === "amber-deep" || tone === "live" ? tone : null;
+}
+
+function riskOf(exception: DayBoardException): Instruction {
+  return `board:risk/${exception}`;
 }
 
 // Reuse the board's corrected clock. No timers on individual bookings.
-// A null desk is the corridor display. Never send it rota or supplier
-// details or free text from the running order.
+// A null desk is the wall. Never send it rota or supplier details or free
+// text from the running order.
 export function boardSignals(
   lanes: readonly DayBoardLane[],
   now: number,
   changes: ReadonlyMap<string, number>,
   desk: Desk | null,
-): { byBooking: ReadonlyMap<string, BoardSignal>; next: number } {
+): BoardSignals {
   const byBooking = new Map<string, BoardSignal>();
   let next = Infinity;
   function boundary(ms: number): void {
     if (ms > now && ms < next) next = ms;
   }
-  function duty(slot: DayBoardSlot): BoardSignal | null {
-    const id = slot.bookingId;
-    if (slot.state === "done" || slot.kind !== "ink") return null;
+
+  /** The booking's own instructions with words, the most pressing first. */
+  function tasksOf(slot: DayBoardSlot): readonly Standing[] {
     // A delivery still waiting at the door remains in the day's summary.
     // It must not mask the final handover or the end of clear-down.
-    if (slot.state === "clear-down") {
-      const left = slot.segments.clearDownEndsAtMs - now;
-      boundary(slot.segments.clearDownEndsAtMs - 5 * MINUTE);
-      return signal("reset", null, left <= 5 * MINUTE ? "last-five" : "clear");
-    }
+    if (slot.state === "done" || slot.state === "clear-down") return [];
+    const id = slot.bookingId;
     const left = Math.ceil((slot.endsAtMs - now) / MINUTE);
-    if (now >= slot.startsAtMs && now < slot.endsAtMs) {
-      boundary(slot.endsAtMs - 15 * MINUTE);
-      boundary(slot.endsAtMs - 5 * MINUTE);
-      if (left <= 5) return signal("finish", `Ends in ${String(left)} min`, "last-five");
-    }
+    const underWay = now >= slot.startsAtMs && now < slot.endsAtMs;
+    const beforeTheLast15 = now < slot.startsAtMs || left > 15;
+
     const arrivals = desk?.suppliers?.get(id) ?? [];
     for (const arrival of arrivals) {
       if (arrival.arrivedAt !== null) continue;
@@ -63,21 +103,46 @@ export function boardSignals(
       boundary(due + ARRIVAL_LATE_AFTER_MS);
       boundary(arrival.leavesBy === null ? due + LATE_FOR_MS : Date.parse(arrival.leavesBy));
     }
-    const late = arrivals.filter((a) => isLateAtDoor(a, now));
-    if (late.length > 0 && left > 15) return signal("supplier", late.length === 1 ? "Supplier late" : `${String(late.length)} suppliers late`, "late");
+    const late = beforeTheLast15 ? arrivals.filter((arrival) => isLateAtDoor(arrival, now)) : [];
+    const lateness: readonly Standing[] = late.length === 0 ? [] : [{
+      tone: "supplier",
+      words: late.length === 1 ? "Supplier late" : `${String(late.length)} suppliers late`,
+      instructions: late.map((arrival): Instruction => `suppliers:late/${arrival.id}`),
+    }];
+    // A provisional booking may not happen, so the floor is asked nothing for
+    // it but the one thing the day's sentence says of it too.
+    if (slot.kind !== "ink") return lateness;
+
+    const tasks: Standing[] = [];
+    if (underWay) {
+      boundary(slot.endsAtMs - 15 * MINUTE);
+      boundary(slot.endsAtMs - 5 * MINUTE);
+      if (left <= 5) tasks.push({ tone: "finish", words: `Ends in ${String(left)} min`, instructions: ["board:ending/5", "board:ending/15"] });
+    }
+    tasks.push(...lateness);
+
     const crew = desk?.crew?.get(id);
-    if (crew && crew.hands.length === 0 && slot.exception === null && now < slot.setupStartsAtMs) {
+    if (crew !== undefined) {
       boundary(crew.startMs - UNSTAFFED_HORIZON_MS);
       boundary(slot.setupStartsAtMs);
-      if (crew.startMs <= now + UNSTAFFED_HORIZON_MS) return signal("staffing", "Nobody on setup rota");
+      if (isUnstaffed(slot, crew, now, UNSTAFFED_HORIZON_MS)) {
+        tasks.push({ tone: "staffing", words: "Nobody on setup rota", instructions: ["rota:unstaffed"] });
+      }
     }
-    const due = arrivals.find((a) => a.arrivedAt === null && Date.parse(a.arrivesAt) <= now + 15 * MINUTE
-      && now < Date.parse(a.arrivesAt) + ARRIVAL_LATE_AFTER_MS && (a.leavesBy === null || now < Date.parse(a.leavesBy)));
-    if (due && left > 15) {
-      const minutes = Math.ceil((Date.parse(due.arrivesAt) - now) / MINUTE);
-      return minutes > 0 ? signal("supplier", `Supplier in ${String(minutes)} min`) : signal("supplier", "Supplier due", "due");
+
+    if (beforeTheLast15) {
+      for (const arrival of arrivals) {
+        const due = Date.parse(arrival.arrivesAt);
+        const until = Math.min(due + ARRIVAL_LATE_AFTER_MS, arrival.leavesBy === null ? Infinity : Date.parse(arrival.leavesBy));
+        if (arrival.arrivedAt !== null || now < due - 15 * MINUTE || now >= until) continue;
+        const minutes = Math.ceil((due - now) / MINUTE);
+        tasks.push(minutes > 0
+          ? { tone: "supplier", words: `Supplier in ${String(minutes)} min`, instructions: [`suppliers:soon/${arrival.id}`] }
+          : { tone: "supplier", words: "Supplier due", instructions: [`suppliers:due/${arrival.id}`] });
+      }
     }
-    if (now < slot.startsAtMs || now >= slot.endsAtMs) return null;
+
+    if (!underWay) return tasks;
     // A running order is shared by repeat visits to the room. Keep only
     // starts inside this booking and never treat the schedule as a sighting.
     for (const phase of slot.phases) {
@@ -90,26 +155,63 @@ export function boardSignals(
       if (now < start - 10 * MINUTE || now >= until) continue;
       const minutes = Math.ceil((start - now) / MINUTE);
       const name = desk === null ? "Phase" : phase.name.trim() || "Phase";
-      const when = minutes > 0 ? `in ${String(minutes)} min` : "due now";
-      return signal("phase", `${name} ${when}`, phase.id + (minutes > 0 ? "-soon" : "-due"));
+      tasks.push(minutes > 0
+        ? { tone: "phase", words: `${name} in ${String(minutes)} min`, instructions: [`board:phase-soon/${phase.id}`] }
+        : { tone: "phase", words: `${name} due now`, instructions: [`board:phase-due/${phase.id}`] });
     }
-    return left <= 15 ? signal("finish", `Ends in ${String(left)} min`) : null;
+    if (left <= 15 && left > 5) tasks.push({ tone: "finish", words: `Ends in ${String(left)} min`, instructions: ["board:ending/15"] });
+    return tasks;
   }
+
+  /** Where the booking is in its day, which its verb says in words. */
+  function stageOf(slot: DayBoardSlot): { readonly tone: StageTone; readonly instruction: Instruction } | null {
+    if (slot.kind !== "ink" || slot.state === "done") return null;
+    if (slot.state === "clear-down") {
+      const lastFive = slot.segments.clearDownEndsAtMs - 5 * MINUTE;
+      boundary(lastFive);
+      return { tone: "reset", instruction: now >= lastFive ? "board:clear/5" : "board:clear" };
+    }
+    const tone = stageTone(slot.tone);
+    return tone === null ? null : { tone, instruction: `board:stage/${tone}/${now >= slot.setupStartsAtMs ? "setup" : "soon"}` };
+  }
+
   for (const lane of lanes) for (const slot of lane.slots) {
-    const id = slot.bookingId;
-    const task = duty(slot);
+    const tasks = tasksOf(slot);
+    const task = tasks[0] ?? null;
+    const stage = stageOf(slot);
     const ring = slot.attention?.level;
+    const requests = (slot.attention?.unownedIds ?? []).map((id): Instruction => `board:request/${id}`);
+    if (ring === "urgent") requests.push("board:urgent");
+    const risk = slot.exception === null ? null : riskOf(slot.exception);
+    // Numbered, so one more is new and one fewer is not.
+    const changed = Array.from({ length: changes.get(slot.bookingId) ?? 0 }, (_, index): Instruction => `board:change/${String(index + 1)}`);
+
     // One moving edge. Even when a request wins it, the other instruction,
     // the booking's own clock and the request ring remain legible.
-    let cue = task;
-    if (ring === "urgent") cue = signal("urgent", task?.words, String(slot.attention?.unownedCount));
-    else if (slot.exception !== null) cue = signal("risk", task?.words, slot.exception);
-    else if (ring === "attention") cue = signal("request", task?.words, String(slot.attention?.unownedCount));
-    else if (!task && changes.has(id)) cue = signal("changed", null, String(changes.get(id)));
-    else if (!task && slot.kind === "ink" && (slot.tone === "green" || slot.tone === "amber" || slot.tone === "amber-deep" || slot.tone === "live")) {
-      cue = signal(slot.tone, null, now >= slot.setupStartsAtMs ? "setup" : "soon");
-    }
-    if (cue) byBooking.set(id, cue);
+    const edge: { readonly tone: SignalTone; readonly shown: readonly Instruction[] } | null =
+      ring === "urgent" ? { tone: "urgent", shown: requests }
+        : risk !== null ? { tone: "risk", shown: [risk] }
+          : ring === "attention" ? { tone: "request", shown: requests }
+            : task !== null ? { tone: task.tone, shown: task.instructions }
+              : changed.length > 0 && stage?.tone !== "reset" ? { tone: "changed", shown: changed }
+                : stage !== null ? { tone: stage.tone, shown: [stage.instruction] }
+                  : null;
+    if (edge === null) continue;
+    byBooking.set(slot.bookingId, {
+      tone: edge.tone,
+      task: task === null ? null : { tone: task.tone, words: task.words },
+      shown: task === null ? edge.shown : [...new Set([...edge.shown, ...task.instructions])],
+      standing: [
+        ...tasks.flatMap((one) => one.instructions),
+        ...requests,
+        ...(risk === null ? [] : [risk]),
+        ...changed,
+        ...(stage === null ? [] : [stage.instruction]),
+      ],
+    });
   }
-  return { byBooking, next };
+  const sources: Source[] = ["board"];
+  if (desk?.suppliers !== undefined) sources.push("suppliers");
+  if (desk?.crew !== undefined) sources.push("rota");
+  return { byBooking, bookings: lanes.flatMap((lane) => lane.slots.map((slot) => slot.bookingId)), sources, next };
 }

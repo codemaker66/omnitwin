@@ -41,6 +41,8 @@
   --lt-live: var(--vv-oxblood, #8e3a2c);
   --lt-sage: var(--hk-sage, #a9c3a4);
   --lt-sage-ink: var(--house-sage-text);
+  /* The two instructions the ramp has no colour for. Not the house's loch or
+     heather, which are kept for an estimate and for words an AI drafted. */
   --lt-phase: #29658b;
   --lt-supplier: #75518b;
   --lt-faded: var(--house-slate-dot);
@@ -795,6 +797,8 @@ button.dayboard-stage:hover { background: var(--house-plane-hover); }
 
 .dayboard-slab {
   position: relative;
+  /* Its own ground, so the signal edge lies on it and under every word. */
+  isolation: isolate;
   box-sizing: border-box;
   margin: 0;
   border: 0;
@@ -1214,21 +1218,24 @@ button.dayboard-slab:active { transform: translateY(1px); }
   animation: lt-arrive var(--lt-arrival) var(--db-ease-out) 1;
 }
 
-/* One luminous edge per booking. The ink, clock and focus outline stay
-   still. The existing ring and the verb keep their independent meanings. */
+/* One edge per booking, under its words and clear of the open slot's bar.
+   The ink, clock and focus outline stay still. The existing ring and the verb
+   keep their independent meanings. A new instruction dips the edge twice and
+   leaves it as it stands: no first or last frame is stated, so the pulse
+   begins and ends at the edge's own resting look and never jumps. */
 @keyframes lt-signal {
-  0%, 100% { opacity: .46; transform: scaleX(.62); }
-  50% { opacity: 1; transform: scaleX(1); }
+  50% { opacity: .4; transform: scaleX(.62); }
 }
 
 @media screen {
   .dayboard-slab[data-signal] { --signal: var(--db-tone); }
   .dayboard-slab:is([data-signal="urgent"], [data-signal="risk"]) { --signal: var(--lt-red); }
   .dayboard-slab:is([data-signal="request"], [data-signal="changed"]) { --signal: var(--lt-ring); }
-  .dayboard-slab:is([data-signal="staffing"], [data-signal="finish"]) { --signal: var(--lt-amber-deep); }
+  .dayboard-slab:is([data-signal="staffing"], [data-signal="finish"]),
+  .dayboard-duty:is([data-duty="staffing"], [data-duty="finish"]) { --signal: var(--lt-amber-deep); }
   .dayboard-slab[data-signal="reset"] { --signal: var(--lt-sage-ink); }
-  .dayboard-slab[data-signal="supplier"] { --signal: var(--lt-supplier); }
-  .dayboard-slab[data-signal="phase"] { --signal: var(--lt-phase); }
+  .dayboard-slab[data-signal="supplier"], .dayboard-duty[data-duty="supplier"] { --signal: var(--lt-supplier); }
+  .dayboard-slab[data-signal="phase"], .dayboard-duty[data-duty="phase"] { --signal: var(--lt-phase); }
   .dayboard-duty {
     display: inline-flex;
     align-items: center;
@@ -1245,16 +1252,16 @@ button.dayboard-slab:active { transform: translateY(1px); }
   .dayboard-duty svg { flex: none; color: var(--signal); }
   .dayboard-signal {
     position: absolute;
+    z-index: -1;
     pointer-events: none;
-    inset: 2px auto 2px 0;
+    inset: 2px auto 2px 3px;
     width: min(80%, 24rem);
     border-left: 5px solid var(--signal);
     border-radius: 3px;
-    background: linear-gradient(90deg, color-mix(in srgb, var(--signal) 12%, transparent), transparent);
+    background: linear-gradient(90deg, color-mix(in srgb, var(--signal) 8%, transparent), transparent);
     transform-origin: left;
-    opacity: .65;
   }
-  .is-next .dayboard-signal, .is-line .dayboard-signal { left: -3px; }
+  .is-next .dayboard-signal, .is-line .dayboard-signal { left: -5px; }
   .dayboard[data-register="wall"] .is-lead .dayboard-signal { left: -8px; }
   .dayboard-signal[data-pulse] { animation: lt-signal 2s ease-in-out 2; }
   .dayboard-slab:is([data-signal="urgent"], [data-signal="risk"]) .dayboard-signal[data-pulse] {
@@ -2685,6 +2692,8 @@ button.dayboard-rail-item:disabled { cursor: default; }
    of the line's em (about 6.2em) to stay on one line. */
 .dayboard[data-register="wall"] .dayboard-line { grid-template-columns: 6.6em minmax(0, 1fr); }
 .dayboard[data-register="wall"] .dayboard-ring { font-size: clamp(12px, 1.35vh, 15px); padding-top: 1px; padding-bottom: 1px; }
+/* What the floor is asked to do next reads as large as the verb beside it. */
+.dayboard[data-register="wall"] .dayboard-duty { font-size: clamp(13px, 1.5vh, 16px); }
 .dayboard[data-register="wall"] .dayboard-bar { height: clamp(10px, 1.4vh, 16px); margin: clamp(4px, 0.9vh, 10px) 0 2px; }
 
 .dayboard[data-register="wall"] .dayboard-free {

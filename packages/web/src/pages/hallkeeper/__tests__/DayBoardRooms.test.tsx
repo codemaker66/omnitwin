@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { cleanup, render, screen } from "@testing-library/react";
+import type { ReactElement } from "react";
 import type { CalendarResponse, SupplierArrival } from "@omnitwin/types";
 import { boardSignals } from "../lib/day-board-signals.js";
+import { useCuePulses } from "../lib/use-cue-pulses.js";
 import { boardRange } from "../../diary/lib/board-time.js";
 import { deriveDayBoard } from "../lib/day-board-state.js";
 import { roomDay } from "../lib/day-board-rooms.js";
@@ -60,6 +62,25 @@ function rules(entries: CalendarResponse["entries"]): string[] {
   return [...container.querySelectorAll<HTMLElement>(".dayboard-bar-gap")].map((rule) => `${rule.style.left} for ${rule.style.width}`);
 }
 
+/** The Grand Hall's row on the wall at an instant, its cues as the page works them out. */
+function Row({ day, now, frozen = false, requests = [] }: {
+  readonly day: CalendarResponse;
+  readonly now: number;
+  readonly frozen?: boolean;
+  readonly requests?: NonNullable<Parameters<typeof deriveDayBoard>[3]>;
+}): ReactElement {
+  const { lanes } = deriveDayBoard(day, now, TZ, requests);
+  const signals = boardSignals(lanes, now, new Map(), null);
+  const cues = useCuePulses(signals, frozen);
+  if (lanes[0] === undefined) throw new Error("missing lane");
+  return (
+    <ol>
+      <RoomRow day={roomDay(lanes[0])} view={VIEW} plaque={null} nowMs={now} venueSlug={null} selectedId={null} onOpen={() => undefined}
+        wall frozen={frozen} signals={signals.byBooking} pulses={cues.pulses} onPulseEnd={cues.ended} />
+    </ol>
+  );
+}
+
 describe("the hallkeeper's colour cues", () => {
   const at = (minutes: number): string => new Date(NOW + minutes * MIN).toISOString();
   const id = "dinner";
@@ -79,11 +100,11 @@ describe("the hallkeeper's colour cues", () => {
     expect(cue(-40)?.tone).toBe("amber-deep");
     expect(cue(-30)?.tone).toBe("live");
     expect(deskSignals(0).next).toBe(NOW + 15 * MIN);
-    expect(cue(15)?.words).toBe("Ends in 15 min");
-    expect(cue(24)?.key).toBe(cue(15)?.key);
-    expect(cue(25)?.key).not.toBe(cue(24)?.key);
+    expect(cue(15)?.task).toEqual({ tone: "finish", words: "Ends in 15 min" });
+    expect(cue(24)?.shown).toEqual(cue(15)?.shown);
+    expect(cue(25)?.shown).not.toEqual(cue(24)?.shown);
     expect(cue(30)?.tone).toBe("reset");
-    expect(cue(85)?.key).not.toBe(cue(84)?.key);
+    expect(cue(85)?.shown).not.toEqual(cue(84)?.shown);
     expect(cue(90)).toBeUndefined();
     const hold = deriveDayBoard(response([booking(id, "Provisional", -30, 10, 1)]), NOW, TZ);
     expect(boardSignals(hold.lanes, NOW, noChanges, null).byBooking.size).toBe(0);
@@ -102,9 +123,9 @@ describe("the hallkeeper's colour cues", () => {
       return boardSignals(deriveDayBoard(day, now, TZ).lanes, now, noChanges, wall ? null : {}).byBooking.get(id);
     };
     expect(signals(-1, false)?.tone).toBe("live");
-    expect(signals(0, false)?.words).toBe("Guest speaker in 10 min");
-    expect(signals(0, true)?.words).toBe("Phase in 10 min");
-    expect(signals(10, false)?.words).toBe("Guest speaker due now");
+    expect(signals(0, false)?.task?.words).toBe("Guest speaker in 10 min");
+    expect(signals(0, true)?.task?.words).toBe("Phase in 10 min");
+    expect(signals(10, false)?.task?.words).toBe("Guest speaker due now");
     expect(signals(12, false)?.tone).toBe("live");
   });
 
@@ -112,7 +133,7 @@ describe("the hallkeeper's colour cues", () => {
     const now = NOW + 25 * MIN;
     const request = { id: "tea", kind: "refreshments", bookingId: id, state: "sent", urgency: "now", quantity: 5, createdAt: at(24) } as const;
     const urgent = deriveDayBoard(meals, now, TZ, [request]);
-    expect(boardSignals(urgent.lanes, now, noChanges, null).byBooking.get(id)).toMatchObject({ tone: "urgent", words: "Ends in 5 min" });
+    expect(boardSignals(urgent.lanes, now, noChanges, null).byBooking.get(id)).toMatchObject({ tone: "urgent", task: { tone: "finish", words: "Ends in 5 min" } });
     const taken = deriveDayBoard(meals, now, TZ, [{ ...request, state: "accepted", ownerUserId: "keeper" }]);
     expect(boardSignals(taken.lanes, now, noChanges, null).byBooking.get(id)?.tone).toBe("finish");
     const past = NOW + 36 * MIN;
@@ -134,9 +155,9 @@ describe("the hallkeeper's colour cues", () => {
       const suppliers = new Map([[id, [{ ...arrival, arrivedAt }]]]);
       return boardSignals(lanes, NOW + minutes * MIN, noChanges, { suppliers }).byBooking.get(id);
     };
-    expect(supplier(0, null)?.words).toBe("Supplier in 10 min");
-    expect(supplier(10, null)?.words).toBe("Supplier due");
-    expect(supplier(20, null)?.words).toBe("Supplier late");
+    expect(supplier(0, null)?.task?.words).toBe("Supplier in 10 min");
+    expect(supplier(10, null)?.task?.words).toBe("Supplier due");
+    expect(supplier(20, null)?.task?.words).toBe("Supplier late");
     expect(supplier(20, at(18))?.tone).toBe("green");
     const missing = { suppliers: new Map([[id, [arrival]]]) };
     for (const minutes of [20, 25, 30]) {
@@ -151,41 +172,47 @@ describe("the hallkeeper's colour cues", () => {
 
   it("keeps the pulse when the next booking becomes the lead at doors", () => {
     const day = response([booking("first", "Lunch", -60, 0), booking("next", "Dinner", 0, 60)]);
-    function row(now: number) {
-      const { lanes } = deriveDayBoard(day, now, TZ);
-      if (!lanes[0]) throw new Error("missing lane");
-      return <ol><RoomRow day={roomDay(lanes[0])} view={VIEW} plaque={null} nowMs={now} venueSlug={null}
-        selectedId={null} onOpen={() => undefined} wall frozen={false} signals={boardSignals(lanes, now, noChanges, null).byBooking} /></ol>;
-    }
-    const { container, rerender } = render(row(NOW - MIN));
+    const { container, rerender } = render(<Row day={day} now={NOW - MIN} />);
     expect(container.querySelector('.is-next[data-booking="next"]')).toBeTruthy();
-    rerender(row(NOW));
+    rerender(<Row day={day} now={NOW} />);
     expect(container.querySelector('.is-lead[data-booking="next"] .dayboard-signal[data-pulse]')).toBeTruthy();
   });
 
   it("only pulses when the instruction changes and keeps the new words in the accessible name", () => {
-    function row(offset: number, frozen = false) {
-      const now = NOW + offset * MIN;
-      const lane = deriveDayBoard(meals, now, TZ).lanes[0];
-      if (!lane) throw new Error("missing lane");
-      return <ol><RoomRow day={roomDay(lane)} view={VIEW} plaque={null} nowMs={now} venueSlug={null}
-        selectedId={null} onOpen={() => undefined} wall frozen={frozen} signals={frozen ? undefined : deskSignals(offset).byBooking} /></ol>;
-    }
+    const row = (offset: number, frozen = false): ReactElement => <Row day={meals} now={NOW + offset * MIN} frozen={frozen} />;
     const { container, rerender } = render(row(14));
-    const edge = () => container.querySelector(".dayboard-signal");
-    expect(edge()?.hasAttribute("data-pulse")).toBe(false);
+    const edge = (): Element | null => container.querySelector(".dayboard-signal");
+    const moving = (): boolean => edge()?.getAttribute("data-pulse") === "true";
+    expect(moving()).toBe(false);
     rerender(row(15));
     expect(screen.getByRole("group", { name: /Ends in 15 min/u })).toBeTruthy();
     const first = edge();
-    expect(first?.getAttribute("data-pulse")).toBe("true");
+    expect(moving()).toBe(true);
+    // The countdown ticks on the same edge, which keeps the pulse it is running.
     rerender(row(16));
     expect(edge()).toBe(first);
+    // A new instruction takes a new edge, so its pulse starts from the beginning.
     rerender(row(25));
     expect(edge()).not.toBe(first);
+    expect(moving()).toBe(true);
+    // Frozen, the words and the edge stand and nothing moves; nothing is replayed after.
     rerender(row(26, true));
-    expect(edge()).toBeNull();
+    expect(screen.getByRole("group", { name: /Ends in 4 min/u })).toBeTruthy();
+    expect(edge()).not.toBeNull();
+    expect(moving()).toBe(false);
     rerender(row(27));
-    expect(edge()?.hasAttribute("data-pulse")).toBe(false);
+    expect(moving()).toBe(false);
+  });
+
+  it("keeps the instruction's own colour and icon while a request has the edge", () => {
+    const now = NOW + 20 * MIN;
+    const request = { id: "tea", kind: "refreshments", bookingId: id, state: "sent", urgency: "now", quantity: 5, createdAt: at(19) } as const;
+    const { container } = render(<Row day={meals} now={now} requests={[request]} />);
+    expect(container.querySelector(".dayboard-slab")?.getAttribute("data-signal")).toBe("urgent");
+    const duty = container.querySelector(".dayboard-duty");
+    expect(duty?.textContent).toBe("Ends in 10 min");
+    expect(duty?.getAttribute("data-duty")).toBe("finish");
+    expect(duty?.querySelector("svg")?.getAttribute("class")).toContain("lucide-hourglass");
   });
 });
 

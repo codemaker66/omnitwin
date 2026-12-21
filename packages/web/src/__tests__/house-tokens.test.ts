@@ -1000,7 +1000,7 @@ describe("the living timetable's attention tokens (goal 19 D3)", () => {
     // Dots, edges and rings. The hairline (a scheduled slot's edge, with no
     // words of its own) is audited on the ground only, and the faded edge of
     // a finished slot, whose words say Ended, is a hairline by design.
-    for (const name of ["--lt-green", "--lt-amber", "--lt-amber-deep", "--lt-live", "--lt-red", "--lt-ring", "--lt-sage-ink"]) {
+    for (const name of ["--lt-green", "--lt-amber", "--lt-amber-deep", "--lt-live", "--lt-red", "--lt-ring", "--lt-sage-ink", "--lt-phase", "--lt-supplier"]) {
       for (const [where, surface] of surfaces) {
         expect(contrastRatio(colour(name), surface), `${register} ${name} on ${where}`).toBeGreaterThanOrEqual(3);
       }

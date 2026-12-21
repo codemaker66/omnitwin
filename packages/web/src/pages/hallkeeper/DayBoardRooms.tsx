@@ -1,6 +1,5 @@
 import type { CSSProperties, ReactElement, ReactNode } from "react";
-import { useEffect, useRef } from "react";
-import type { BoardSignal } from "./lib/day-board-signals.js";
+import type { BoardSignal, BoardTask } from "./lib/day-board-signals.js";
 import {
   AlertTriangle, Bell, Check, Clock, DoorOpen, Hourglass, Link2, Radio, RotateCcw, Truck, UserCheck, Users, WifiOff, Wrench,
 } from "lucide-react";
@@ -95,6 +94,13 @@ function Ring({ ring, words, frozen }: {
   );
 }
 
+const DUTY_ICONS: Readonly<Record<BoardTask["tone"], typeof Clock>> = {
+  finish: Hourglass,
+  supplier: Truck,
+  staffing: Users,
+  phase: Clock,
+};
+
 export type SlabVariant = "lead" | "next" | "line";
 
 /** What the room was last seen doing (S5), beside the schedule; not once the
@@ -125,9 +131,13 @@ export function turnRound(slot: DayBoardSlot, nowMs: number, crew: TurnRoundCrew
 
 /** One slot on its room: the state's dot, icon and verb, the title, and for
  *  the lead its facts, what was seen, why it is at risk and the ring. */
-export function Slab({ slot, variant, nowMs, selected, onOpen, wall, frozen, changed = 0, crew = null, above = null, signal }: {
+export function Slab({ slot, variant, nowMs, selected, onOpen, wall, frozen, changed = 0, crew = null, above = null, signal, pulse, onPulseEnd }: {
   readonly slot: DayBoardSlot;
+  /** What the booking asks of the floor now: its edge and its words. */
   readonly signal?: BoardSignal | undefined;
+  /** The pulse its edge owes, while it owes one: a new number starts it afresh. */
+  readonly pulse?: number | undefined;
+  readonly onPulseEnd?: ((bookingId: string) => void) | undefined;
   readonly variant: SlabVariant;
   readonly nowMs: number;
   readonly selected: boolean;
@@ -144,12 +154,13 @@ export function Slab({ slot, variant, nowMs, selected, onOpen, wall, frozen, cha
 }): ReactElement {
   // The breath samples its phase the moment it begins: a new motion, or a
   // freeze lifting, starts a new animation and a new sample (D3 law 1).
-  const tone = signal?.tone;
   const phase = useBreathPhase(`${slot.motion}|${frozen ? "frozen" : "live"}`);
-  const key = signal ? `${signal.tone}:${signal.key}` : "";
-  const instruction = signal?.words ?? null;
-  const DutyIcon = tone === "supplier" ? Truck : tone === "staffing" ? Users : tone === "finish" ? Hourglass : Clock;
-  const duty = instruction === null ? null : <span className="dayboard-duty"><DutyIcon size={13} aria-hidden="true" />{instruction}</span>;
+  // Its own colour and icon, whatever stronger thing has the edge.
+  const task = signal?.task ?? null;
+  const DutyIcon = task === null ? null : DUTY_ICONS[task.tone];
+  const duty = task === null || DutyIcon === null ? null : (
+    <span className="dayboard-duty" data-duty={task.tone}><DutyIcon size={wall ? 17 : 13} aria-hidden="true" />{task.words}</span>
+  );
   const ring = slot.attention;
   const words = ringWords(slot, nowMs);
   const seen = seenLine(slot);
@@ -180,7 +191,7 @@ export function Slab({ slot, variant, nowMs, selected, onOpen, wall, frozen, cha
   // is heard one slot at a time.
   const spokenLinked = linked !== null && !wall ? `, ${linked}` : "";
   const label = `${slot.title}, ${slotFacts(slot)}${spokenLinked}, ${slot.countdown}${words === null ? "" : `, ${words}`}${changedWords === null ? "" : `, ${changedWords}`}${gap === null ? "" : `, ${gap}`}${shownWhy === null ? "" : `, ${shownWhy}`}${seen === null ? "" : `, ${seen}`}`;
-  const spoken = instruction === null ? label : `${label}, ${instruction}`;
+  const spoken = task === null ? label : `${label}, ${task.words}`;
   const shownSeen = wall ? null : seen;
   const shownWords = wall ? wallRingWords(slot, nowMs) : words;
   const ringed = ring !== null && shownWords !== null
@@ -189,7 +200,7 @@ export function Slab({ slot, variant, nowMs, selected, onOpen, wall, frozen, cha
   const shared = {
     className: `dayboard-slab is-${variant} dayboard-tone-${slot.tone}${selected ? " is-selected" : ""}`,
     "data-state": slot.state,
-    "data-signal": tone,
+    "data-signal": signal?.tone,
     "data-tone": slot.tone,
     "data-motion": slot.motion,
     "data-attention": ring?.level ?? "none",
@@ -198,7 +209,15 @@ export function Slab({ slot, variant, nowMs, selected, onOpen, wall, frozen, cha
   };
   const verb = (
     <span className="dayboard-verb">
-      {signal && <span key={key} className="dayboard-signal" aria-hidden="true" />}
+      {signal && (
+        <span
+          key={pulse ?? 0}
+          className="dayboard-signal"
+          data-pulse={pulse === undefined ? undefined : "true"}
+          onAnimationEnd={() => { onPulseEnd?.(slot.bookingId); }}
+          aria-hidden="true"
+        />
+      )}
       <span className="dayboard-dot" aria-hidden="true" />
       <StateIcon icon={slot.icon} size={wall ? 17 : 14} />
       <span className="dayboard-verb-words">{slot.countdown}</span>
@@ -353,9 +372,13 @@ function bookingCount(count: number): string {
 
 /** One room: its photograph, its name and its day. `children` is the open
  *  slot, when it unfolds under its own room (the narrow desk and the phone). */
-export function RoomRow({ day, view, plaque, nowMs, venueSlug, selectedId, onOpen, wall, frozen, changed, crew, signals, children }: {
+export function RoomRow({ day, view, plaque, nowMs, venueSlug, selectedId, onOpen, wall, frozen, changed, crew, signals, pulses, onPulseEnd, children }: {
   readonly day: RoomDay;
+  /** What each booking asks of the floor now, by booking. */
   readonly signals?: ReadonlyMap<string, BoardSignal> | undefined;
+  /** The pulses owed, by booking (useCuePulses). */
+  readonly pulses?: ReadonlyMap<string, number> | undefined;
+  readonly onPulseEnd?: ((bookingId: string) => void) | undefined;
   /** Changes to read, by booking. */
   readonly changed?: ReadonlyMap<string, number>;
   /** Who is on setup for each turn-round, by the booking it leads to. */
@@ -371,25 +394,6 @@ export function RoomRow({ day, view, plaque, nowMs, venueSlug, selectedId, onOpe
   readonly children?: ReactNode;
 }): ReactElement {
   const photo = venueSlug === null ? null : roomPhoto(venueSlug, day.room.slug);
-  // A booking can move from Next to the lead in the same tick as doors.
-  // Remember the room's last displayed instructions across that remount.
-  const room = useRef<HTMLElement>(null);
-  const previous = useRef(new Map<string, BoardSignal | undefined>());
-  useEffect(() => {
-    const current = new Map<string, BoardSignal | undefined>();
-    if (signals && room.current && !frozen) {
-      for (const slab of room.current.querySelectorAll<HTMLElement>(".dayboard-slab[data-booking]")) {
-        const id = slab.dataset["booking"] ?? "";
-        const before = previous.current.get(id);
-        const after = signals.get(id);
-        current.set(id, after);
-        if (!after || !previous.current.has(id) || (before?.tone === after.tone && before.key === after.key)) continue;
-        const edge = slab.querySelector<HTMLElement>(".dayboard-signal");
-        if (edge) edge.dataset["pulse"] = "true";
-      }
-    }
-    previous.current = current;
-  }, [signals, frozen, wall]);
   const slab = (slot: DayBoardSlot, variant: SlabVariant, above: string | null = null): ReactElement => (
     <Slab
       key={slot.bookingId}
@@ -402,6 +406,8 @@ export function RoomRow({ day, view, plaque, nowMs, venueSlug, selectedId, onOpe
       frozen={frozen}
       changed={changed?.get(slot.bookingId) ?? 0}
       signal={signals?.get(slot.bookingId)}
+      pulse={pulses?.get(slot.bookingId)}
+      onPulseEnd={onPulseEnd}
       crew={crew?.get(slot.bookingId) ?? null}
       above={above}
     />
@@ -424,7 +430,7 @@ export function RoomRow({ day, view, plaque, nowMs, venueSlug, selectedId, onOpe
   };
   return (
     <li className="dayboard-room-item">
-      <section ref={room} className="dayboard-room" aria-label={day.room.name} data-room={day.room.id} data-tone={day.tone}>
+      <section className="dayboard-room" aria-label={day.room.name} data-room={day.room.id} data-tone={day.tone}>
         {photo === null
           ? <span className="dayboard-room-photo is-blank" aria-hidden="true">{day.room.name.slice(0, 1)}</span>
           : (

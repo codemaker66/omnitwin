@@ -840,6 +840,115 @@ describe("DayBoardPage", () => {
     expect(await screen.findByRole("button", { name: /Private toast in 7 min/u })).toBeTruthy();
   });
 
+  describe("the pulse on a booking's edge", () => {
+    const SALOON_TALK = "00000000-0000-4000-8000-0000000000b4";
+    const ended = (minutes: number): string => new Date(Date.now() + minutes * 60_000).toISOString();
+    const edgeOf = (title: string): Element | null =>
+      screen.getByRole("button", { name: new RegExp(`^${title},`, "u") }).querySelector(".dayboard-signal");
+    const pulsing = (): readonly (string | null | undefined)[] =>
+      [...document.querySelectorAll(".dayboard-signal[data-pulse]")].map((edge) => edge.closest(".dayboard-slab")?.querySelector(".dayboard-slab-title")?.textContent);
+    const settle = async (): Promise<void> => {
+      for (let round = 0; round < 8; round += 1) await act(async () => { await Promise.resolve(); });
+    };
+
+    beforeEach(() => {
+      const today = msToWallInput(Date.now(), "Europe/London").slice(0, 10);
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"], now: wallInputToMs(`${today}T14:00`, "Europe/London") ?? Date.now() });
+    });
+    afterEach(() => { vi.useRealTimers(); });
+
+    it("stands with its words while the board is frozen, and on reconnect moves once only for what changed meanwhile", async () => {
+      getCalendarMock.mockResolvedValue(calendarFixture([
+        { ...liveBooking(), endsAt: ended(14) },
+        { ...liveBooking(), id: SALOON_TALK, spaceId: SALOON, title: "Members’ talk", endsAt: ended(17) },
+      ] as CalendarResponse["entries"]));
+      renderBoard();
+      await settle();
+      expect(screen.getByRole("button", { name: /^Chamber dinner,.*Ends in 14 min/u })).toBeTruthy();
+      expect(pulsing()).toEqual([]);
+
+      liveConnected.current = false;
+      act(() => { liveUpdate.current?.(); });
+      await settle();
+      expect(document.querySelector(".dayboard")?.getAttribute("data-frozen")).toBe("true");
+      // The words and the edge stand (D3 law 6).
+      expect(screen.getByRole("button", { name: /^Chamber dinner,.*Ends in 14 min/u })).toBeTruthy();
+      expect(edgeOf("Chamber dinner")).not.toBeNull();
+
+      // The talk comes into its last quarter hour while nothing may move.
+      await act(async () => { await vi.advanceTimersByTimeAsync(3 * 60_000); });
+      expect(document.querySelector(".dayboard")?.getAttribute("data-frozen")).toBe("true");
+      expect(screen.getByRole("button", { name: /^Members’ talk,.*Ends in 14 min/u })).toBeTruthy();
+      expect(pulsing()).toEqual([]);
+
+      liveConnected.current = true;
+      act(() => { liveUpdate.current?.(); });
+      await settle();
+      expect(document.querySelector(".dayboard")?.getAttribute("data-frozen")).toBe("false");
+      expect(pulsing()).toEqual(["Members’ talk"]);
+      // Once: the edge rests as soon as its pulse has run.
+      fireEvent.animationEnd(edgeOf("Members’ talk") as Element);
+      expect(pulsing()).toEqual([]);
+    });
+
+    it("stays still when the suppliers are first read after the day, and moves when one of them then falls late", async () => {
+      const dinner = { ...liveBooking(), startsAt: ended(55), endsAt: ended(300) } as CalendarResponse["entries"][number];
+      getCalendarMock.mockResolvedValue(calendarFixture([dinner]));
+      const read = deferred<unknown[]>();
+      arrivalsApi.list.mockImplementation(() => read.promise);
+      renderBoard();
+      await settle();
+      expect(edgeOf("Chamber dinner")).not.toBeNull();
+      await act(async () => {
+        read.resolve([{
+          id: "00000000-0000-4000-8000-0000000005a1", venueId: VENUE, bookingId: dinner.id, supplierName: "Thistle & Fern Flowers", category: null,
+          arrivesAt: ended(-8), leavesBy: null, entrance: null, contact: null, note: null, arrivedAt: null, arrivedByName: null,
+          leftAt: null, leftByName: null, revision: 1, updatedAt: ended(-600),
+        }]);
+        await Promise.resolve();
+      });
+      await settle();
+      expect(screen.getByRole("button", { name: /^Chamber dinner,.*Supplier due/u })).toBeTruthy();
+      expect(pulsing()).toEqual([]);
+      await act(async () => { await vi.advanceTimersByTimeAsync(2 * 60_000); });
+      expect(screen.getByRole("button", { name: /^Chamber dinner,.*Supplier late/u })).toBeTruthy();
+      expect(pulsing()).toEqual(["Chamber dinner"]);
+    });
+
+    it("says nobody is on setup on the slot for as long as the sentence does, and stays still when the rota fails and reads again", async () => {
+      getCalendarMock.mockResolvedValue(calendarFixture([
+        { ...liveBooking(), id: "00000000-0000-4000-8000-0000000000b7", title: "Lunch", startsAt: ended(-240), endsAt: ended(-180) },
+        { ...liveBooking(), title: "Dinner", startsAt: ended(100), endsAt: ended(300) },
+      ] as CalendarResponse["entries"]));
+      const saloonOnly = (_venueId: string, start: string | null): Promise<unknown> => Promise.resolve(rotaWeek(start ?? "", [
+        { spaceId: SALOON, spaceName: "Saloon", startsAt: ended(-60), endsAt: ended(90) },
+      ]));
+      rotaMock.mockImplementation(saloonOnly);
+      // Never connected in this case, so Refresh is offered and nothing is frozen yet.
+      liveConnected.current = false;
+      renderBoard();
+      await settle();
+      const cue = (): string | null => screen.getByRole("button", { name: /^Dinner,/u }).querySelector(".dayboard-duty")?.textContent ?? null;
+      const sentence = (): string => document.querySelector(".dayboard-summary")?.textContent ?? "";
+      expect(cue()).toBe("Nobody on setup rota");
+      expect(pulsing()).toEqual([]);
+
+      rotaMock.mockImplementation(() => Promise.reject(new Error("offline")));
+      fireEvent.click(screen.getAllByRole("button", { name: "Refresh" })[0] as HTMLElement);
+      await settle();
+      expect(screen.getByText(/^Who is on setup is as read at/u)).toBeTruthy();
+      expect(sentence()).toContain("has nobody on setup");
+      expect(cue()).toBe("Nobody on setup rota");
+
+      rotaMock.mockImplementation(saloonOnly);
+      fireEvent.click(screen.getByRole("button", { name: "Try again to read the rota" }));
+      await settle();
+      expect(screen.queryByText(/the rota could not be read/u)).toBeNull();
+      expect(cue()).toBe("Nobody on setup rota");
+      expect(pulsing()).toEqual([]);
+    });
+  });
+
   it("wears the wall register on ?register=wall, without the app shell or the day controls", async () => {
     getCalendarMock.mockResolvedValue(calendarFixture([liveBooking()]));
     const { container } = render(<MemoryRouter initialEntries={["/hallkeeper/today?register=wall"]}><DayBoardPage /></MemoryRouter>);
