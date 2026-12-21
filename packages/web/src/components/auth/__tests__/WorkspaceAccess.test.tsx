@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { MemoryRouter, Route, Routes, useNavigate } from "react-router-dom";
 import { ClerkAuthBridge } from "../ClerkAuthBridge.js";
 import { WorkspaceAccessGate } from "../WorkspaceAccessGate.js";
 import { useAuthStore } from "../../../stores/auth-store.js";
@@ -54,6 +54,12 @@ function FlowAt({ path }: { readonly path: string }): React.ReactElement {
       </Routes>
     </MemoryRouter>
   );
+}
+
+/** A way to another address that is not on the card, as the browser's own history is. */
+function GoTo({ path }: { readonly path: string }): React.ReactElement {
+  const navigate = useNavigate();
+  return <button type="button" onClick={() => { void navigate(path); }}>Go to {path}</button>;
 }
 
 beforeEach(() => {
@@ -206,6 +212,31 @@ describe("authoritative account access", () => {
     expect(mocks.submitGuestEnquiry).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ venueSlug: "trades-hall-glasgow" }));
     expect((await screen.findByText(/Request sent/)).textContent)
       .toBe("Request sent to the Trades Hall Glasgow team. They will reply to elaine@example.test.");
+  });
+
+  it("names on its receipt who the request went to, after a move to another venue's planner address", async () => {
+    mocks.getCurrentAuthUser.mockRejectedValue(new ApiError(403, "Invitation required", "INVITATION_REQUIRED"));
+    mocks.submitGuestEnquiry.mockResolvedValueOnce({ id: "enq-4" });
+    render(
+      <MemoryRouter initialEntries={["/plan"]}>
+        <GoTo path="/v/city-rooms/plan" />
+        <Routes>
+          <Route path="/v/:venueSlug/plan" element={<Flow />} />
+          <Route path="*" element={<Flow />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    await screen.findByRole("heading", { name: "Venue access pending" });
+    fireEvent.click(screen.getByRole("button", { name: "Request access" }));
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Send request" })); await Promise.resolve(); });
+    expect(mocks.submitGuestEnquiry).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ venueSlug: "trades-hall-glasgow" }));
+    await screen.findByText(/Request sent/);
+
+    // The planner's addresses share one page: the card, and its receipt, stay.
+    fireEvent.click(screen.getByRole("button", { name: "Go to /v/city-rooms/plan" }));
+    expect((await screen.findByText(/Request sent/)).textContent)
+      .toBe("Request sent to the Trades Hall Glasgow team. They will reply to elaine@example.test.");
+    expect(mocks.submitGuestEnquiry).toHaveBeenCalledOnce();
   });
 
   it("treats a refusal of the house's own desk as a failure to send, not as a venue out of reach", async () => {

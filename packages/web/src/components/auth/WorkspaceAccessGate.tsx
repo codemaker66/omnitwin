@@ -79,6 +79,10 @@ function RequestAccessForm({ email }: { readonly email: string }): React.ReactEl
   const [open, setOpen] = useState(false);
   const [note, setNote] = useState("");
   const [state, setState] = useState<"idle" | "sending" | "sent" | "error" | "unreachable">("idle");
+  // The receipt names who the request went to, not who this address would
+  // send to now: the planner's addresses share one page, so the card and its
+  // receipt stay through a move to another venue's address.
+  const [sentTo, setSentTo] = useState("");
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>): Promise<void> => {
     event.preventDefault();
@@ -94,6 +98,7 @@ function RequestAccessForm({ email }: { readonly email: string }): React.ReactEl
           ? `Venue access request from ${email}. ${note.trim()}`
           : `Venue access request from ${email}.`,
       });
+      setSentTo(desk.sentTo);
       setState("sent");
     } catch (error) {
       // The venue of the address takes no requests (the route answers "not
@@ -105,7 +110,7 @@ function RequestAccessForm({ email }: { readonly email: string }): React.ReactEl
   if (state === "sent") {
     return (
       <p role="status" className="workspace-access__request-sent">
-        {desk.sentTo} {email}.
+        {sentTo} {email}.
       </p>
     );
   }
