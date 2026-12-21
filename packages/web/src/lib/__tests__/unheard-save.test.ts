@@ -157,6 +157,13 @@ describe("the mark of the put-back a table stands by", () => {
     expect(read([piece(FIRST, 1), piece(SECOND, 2, 5)], true).changed).toBe(false);
   });
 
+  it("gives up nothing for a table the person's own document holds again, whatever the copy says of it: the removal was theirs to undo", () => {
+    const held = { objects: [piece(FIRST, 1), piece(SECOND, 2)], baseObjects: BASE };
+    const copy = [piece(FIRST, 1), marked(SECOND, 2, "new", 5)];
+    const own = ownPiecesIn(copy, held, new Map(), [save([piece(FIRST, 1)], [SECOND])], never, never, 5, new Map(), true);
+    expect(own.givenUp.size).toBe(0);
+  });
+
   it("is not learned from a copy read before it is taken in, so reading it twice still gives the removal up", () => {
     // A save that moved SECOND went unheard; the copy holds it just there, put back by somebody since.
     const held = { objects: [piece(FIRST, 1)], baseObjects: BASE };

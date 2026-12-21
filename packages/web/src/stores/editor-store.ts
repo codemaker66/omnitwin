@@ -53,7 +53,7 @@ import {
 import { holdPlannerPageLock, isPlannerPageOpen, plannerPageId } from "../lib/planner-page-lock.js";
 import { signedOutOwnerFrom } from "../lib/planner-draft-storage.js";
 import { summariseLayoutChange, type ChangedPiece, type LayoutChangeSummary } from "../lib/layout-change-summary.js";
-import { layoutNamed } from "../lib/editor-save-status.js";
+import { layoutNamed, removalGaveWayLine } from "../lib/editor-save-status.js";
 import { browserSaysOnline, readOnlineStatus, subscribeOnlineStatus } from "../lib/online-status.js";
 import { useAuthStore, type AuthUser } from "./auth-store.js";
 import { hasRole, VENUE_FLOOR_ROLES } from "../lib/role-capabilities.js";
@@ -3251,6 +3251,14 @@ function takeOwnPieces(revision: number, copy: readonly EditorObject[], merging 
     if (mayBeStored && (!rows.has(identity) || (waiting !== undefined && rows.get(identity) !== waiting.mark))) markPutBack(localId, waiting?.untouched);
   }
   if (!own.changed) return;
+  // A piece renamed onto a row while it is off the person's document hands no waiting mark on: they took that put-back
+  // away again, and the row stands by someone else's doing. Read with the copy, the mark is known; where it was stored,
+  // the confirmed document keeps it. A later step that lands on the row marks it afresh, at the press. Except where the
+  // row holds that very mark: it is the person's own, stored by a save whose answer was lost, and it stays known until
+  // the copy is taken in (settlePutBackMarks), or a removal of theirs would be taken for one made without knowing it.
+  for (const [from, to] of own.renames) {
+    if (!s.objects.some((piece) => piece.id === from) && putBackMarks.get(from)?.mark !== rows.get(to)) putBackMarks.delete(from);
+  }
   followRenames(own.renames, revision);
   // Standing again by someone else's doing: a put-back of the person's own, taken away since, is not what it stands by.
   for (const id of own.givenUp) putBackMarks.delete(id);
@@ -3261,6 +3269,12 @@ function takeOwnPieces(revision: number, copy: readonly EditorObject[], merging 
     history: forgetHistoryIds(remapHistoryIds(s.history, own.renames), own.givenUp),
     selectedObjectId: s.selectedObjectId === null ? null : own.renames.get(s.selectedObjectId) ?? s.selectedObjectId,
   });
+  // A removal undone is never undone in silence: the person is told, once, which table stands again and why, on the
+  // channel every line about a piece is given, where the screen reader hears it (PlacementNotice, Receipt, HudNotices).
+  if (own.givenUp.size === 0) return;
+  const named = heldNoteObjectsNamed(own.objects.filter((piece) => own.givenUp.has(piece.id)), own.objects);
+  const line = removalGaveWayLine(named);
+  if (line !== null) postPlacementNotice(line, { namesNoPiece: namesNoPiece(named) });
 }
 
 /**
