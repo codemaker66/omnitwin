@@ -2966,6 +2966,21 @@ describe("the next version", () => {
     );
   });
 
+  it("stops saying a refused insert once the guidance itself changes, the note left as it was", async () => {
+    mocks.listSpaces.mockResolvedValue([SEEDED_GRAND_HALL]);
+    render(<ProposalsDesk />);
+    const panel = within(await openProposal());
+    const note = await panel.findByTestId<HTMLInputElement>("composer-capacity");
+    fireEvent.change(note, { target: { value: "y".repeat(480) } });
+    await waitFor(() => { expect(panel.getByTestId<HTMLButtonElement>("capacity-insert").disabled).toBe(false); });
+    fireEvent.click(panel.getByTestId("capacity-insert"));
+    expect(panel.getByTestId("capacity-insert-problem")).toBeTruthy();
+    // Other guidance, not yet tried: the refusal said of the first no longer stands.
+    fireEvent.change(panel.getByTestId("capacity-style"), { target: { value: "theatre" } });
+    await waitFor(() => { expect(panel.queryByTestId("capacity-insert-problem")).toBeNull(); });
+    expect(note.value).toBe("y".repeat(480));
+  });
+
   it("states no figure for another venue's room of the same name", async () => {
     mocks.getVenue.mockResolvedValue({ id: "v1", slug: "another-hall", name: "Another Hall" });
     mocks.listSpaces.mockResolvedValue([SEEDED_GRAND_HALL]);
