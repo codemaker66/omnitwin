@@ -120,11 +120,12 @@ describe("authoritative account access", () => {
     expect(screen.getByRole("link", { name: "Back to Venviewer" }).getAttribute("href")).toBe("/");
 
     fireEvent.click(screen.getByRole("button", { name: "Request access" }));
-    // This page's address names no venue, so the form says who will read the
-    // request before anything is sent, and where to turn for any other venue.
-    expect(screen.getByText("Your request goes to the Trades Hall Glasgow team, with this email address. "
+    // This page's address names no venue, so the form says where the request
+    // is recorded before anything is sent, and where to turn for any other
+    // venue. It promises a record, not a reader or a reply.
+    expect(screen.getByText("A request sent here is recorded for Trades Hall Glasgow, with this email address. "
       + "For another venue, ask your contact there to invite this email.")).toBeDefined();
-    fireEvent.change(screen.getByLabelText("A note for the Trades Hall Glasgow team (optional)"),
+    fireEvent.change(screen.getByLabelText("A note with your request (optional)"),
       { target: { value: "I run the Saturday ceilidh." } });
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Send request" })); await Promise.resolve(); });
 
@@ -136,9 +137,10 @@ describe("authoritative account access", () => {
       message: "Venue access request from elaine@example.test. I run the Saturday ceilidh.",
     });
     // The gate's own pending copy is also a status region, so match the text.
-    expect((await screen.findByText(/Request sent/)).textContent)
-      .toBe("Request sent to the Trades Hall Glasgow team. They will reply to elaine@example.test.");
+    expect((await screen.findByText(/Request recorded/)).textContent)
+      .toBe("Request recorded for Trades Hall Glasgow, with elaine@example.test.");
     expect(screen.queryByRole("button", { name: "Send request" })).toBeNull();
+    expect(document.body.textContent).not.toMatch(/reply|alone/u);
   });
 
   it("sends a request made on a venue's own planner address to that venue, and never to another in its place", async () => {
@@ -147,12 +149,12 @@ describe("authoritative account access", () => {
     render(<FlowAt path="/v/city-rooms/plan" />);
     await screen.findByRole("heading", { name: "Venue access pending" });
     fireEvent.click(screen.getByRole("button", { name: "Request access" }));
-    // Said before anything is sent: whose it is, what goes with it, and no
-    // promise that this venue takes requests here (the enquiry route takes
-    // them only for the venues it publishes).
-    expect(screen.getByText("This request is for this venue's team alone, with this email address. "
-      + "If the venue does not take requests here, you will be told when you send, and it goes to nobody else.")).toBeDefined();
-    fireEvent.change(screen.getByLabelText("A note for the venue's team (optional)"), { target: { value: "I book the Tuesday dance class." } });
+    // Said before anything is sent: which venue it is recorded for, what goes
+    // with it, and no promise that this venue takes requests here (the enquiry
+    // route takes them only for the venues it publishes), nor of who reads it.
+    expect(screen.getByText("A request sent here is recorded for the venue at /v/city-rooms/plan, with this email address. "
+      + "If that venue takes no requests here, you are told when you send, and nothing is sent for another venue instead.")).toBeDefined();
+    fireEvent.change(screen.getByLabelText("A note with your request (optional)"), { target: { value: "I book the Tuesday dance class." } });
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Send request" })); await Promise.resolve(); });
 
     expect(mocks.submitGuestEnquiry).toHaveBeenCalledExactlyOnceWith({
@@ -162,8 +164,9 @@ describe("authoritative account access", () => {
       eventType: "venue-access",
       message: "Venue access request from elaine@example.test. I book the Tuesday dance class.",
     });
-    expect((await screen.findByText(/Request sent/)).textContent)
-      .toBe("Request sent to the venue this page is for. Its team will reply to elaine@example.test.");
+    expect((await screen.findByText(/Request recorded/)).textContent)
+      .toBe("Request recorded for the venue at /v/city-rooms/plan, with elaine@example.test.");
+    expect(document.body.textContent).not.toMatch(/reply|alone/u);
     // Nothing on the card names a venue the request did not go to.
     expect(document.body.textContent).not.toContain("Trades Hall");
   });
@@ -177,9 +180,9 @@ describe("authoritative account access", () => {
     fireEvent.change(screen.getByRole("textbox"), { target: { value: "I book the Tuesday dance class." } });
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Send request" })); await Promise.resolve(); });
 
-    expect((await screen.findByText(/cannot reach the venue/)).textContent)
-      .toBe("Ask your contact at the venue to invite elaine@example.test. A request from this page cannot reach the venue it is for.");
-    expect(screen.queryByText(/Request sent/)).toBeNull();
+    expect((await screen.findByText(/It takes no requests here\./)).textContent)
+      .toBe("To reach the venue at /v/city-rooms/plan, ask your contact there to invite elaine@example.test. It takes no requests here.");
+    expect(screen.queryByText(/Request recorded/)).toBeNull();
     // One attempt, to the venue of the address: no second one to a different venue.
     expect(mocks.submitGuestEnquiry).toHaveBeenCalledOnce();
     expect(mocks.submitGuestEnquiry).toHaveBeenCalledWith(expect.objectContaining({ venueSlug: "city-rooms" }));
@@ -197,7 +200,7 @@ describe("authoritative account access", () => {
     fireEvent.click(screen.getByRole("button", { name: "Request access" }));
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Send request" })); await Promise.resolve(); });
     expect((await screen.findByText(/did not send/)).textContent).toBe("That request did not send. Please try again.");
-    expect(screen.queryByText(/cannot reach the venue/)).toBeNull();
+    expect(screen.queryByText(/It takes no requests here\./)).toBeNull();
   });
 
   it.each(["/v/trades-hall-glasgow/plan", "/v/trades-hall/plan"])("files a request made at %s with Trades Hall, under the slug the enquiry route knows", async (path) => {
@@ -207,11 +210,11 @@ describe("authoritative account access", () => {
     await screen.findByRole("heading", { name: "Venue access pending" });
     fireEvent.click(screen.getByRole("button", { name: "Request access" }));
     // The address has already said which venue: no pointer to another one.
-    expect(screen.getByText("Your request goes to the Trades Hall Glasgow team, with this email address.")).toBeDefined();
+    expect(screen.getByText("A request sent here is recorded for Trades Hall Glasgow, with this email address.")).toBeDefined();
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Send request" })); await Promise.resolve(); });
     expect(mocks.submitGuestEnquiry).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ venueSlug: "trades-hall-glasgow" }));
-    expect((await screen.findByText(/Request sent/)).textContent)
-      .toBe("Request sent to the Trades Hall Glasgow team. They will reply to elaine@example.test.");
+    expect((await screen.findByText(/Request recorded/)).textContent)
+      .toBe("Request recorded for Trades Hall Glasgow, with elaine@example.test.");
   });
 
   it("names on its receipt who the request went to, after a move to another venue's planner address", async () => {
@@ -230,12 +233,12 @@ describe("authoritative account access", () => {
     fireEvent.click(screen.getByRole("button", { name: "Request access" }));
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Send request" })); await Promise.resolve(); });
     expect(mocks.submitGuestEnquiry).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ venueSlug: "trades-hall-glasgow" }));
-    await screen.findByText(/Request sent/);
+    await screen.findByText(/Request recorded/);
 
     // The planner's addresses share one page: the card, and its receipt, stay.
     fireEvent.click(screen.getByRole("button", { name: "Go to /v/city-rooms/plan" }));
-    expect((await screen.findByText(/Request sent/)).textContent)
-      .toBe("Request sent to the Trades Hall Glasgow team. They will reply to elaine@example.test.");
+    expect((await screen.findByText(/Request recorded/)).textContent)
+      .toBe("Request recorded for Trades Hall Glasgow, with elaine@example.test.");
     expect(mocks.submitGuestEnquiry).toHaveBeenCalledOnce();
   });
 
@@ -247,7 +250,7 @@ describe("authoritative account access", () => {
     fireEvent.click(screen.getByRole("button", { name: "Request access" }));
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Send request" })); await Promise.resolve(); });
     expect((await screen.findByText(/did not send/)).textContent).toBe("That request did not send. Please try again.");
-    expect(screen.queryByText(/cannot reach the venue/)).toBeNull();
+    expect(screen.queryByText(/It takes no requests here\./)).toBeNull();
   });
 
   it("keeps a failed access request retryable", async () => {
@@ -307,7 +310,7 @@ describe("authoritative account access", () => {
     await screen.findByRole("heading", { name: "Venue access pending" });
     fireEvent.click(screen.getByRole("button", { name: "Request access" }));
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Send request" })); await Promise.resolve(); });
-    await screen.findByText(/Request sent/);
+    await screen.findByText(/Request recorded/);
 
     const recheck = deferred<AuthSessionUser>();
     mocks.getCurrentAuthUser.mockReturnValueOnce(recheck.promise);
@@ -318,7 +321,7 @@ describe("authoritative account access", () => {
       await recheck.promise.catch(() => undefined);
     });
     await screen.findByRole("heading", { name: "Venue access pending" });
-    expect(screen.getByText(/Request sent/)).toBeDefined();
+    expect(screen.getByText(/Request recorded/)).toBeDefined();
     expect(screen.queryByRole("button", { name: "Request access" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Send request" })).toBeNull();
     expect(mocks.submitGuestEnquiry).toHaveBeenCalledOnce();
@@ -343,7 +346,7 @@ describe("authoritative account access", () => {
       await recheck.promise.catch(() => undefined);
     });
     await screen.findByRole("heading", { name: "Venue access pending" });
-    expect(screen.getByText(/Request sent/)).toBeDefined();
+    expect(screen.getByText(/Request recorded/)).toBeDefined();
     expect(screen.queryByRole("button", { name: "Request access" })).toBeNull();
     expect(mocks.submitGuestEnquiry).toHaveBeenCalledOnce();
   });
