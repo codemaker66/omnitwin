@@ -285,7 +285,13 @@ describe.skipIf(target === undefined)("the action log on migrated PostgreSQL: wh
 
     const tooDeep = { ...small(), payload: chain(ACTION_MAX_DEPTH - 1) };
     expect(jsonDepth(tooDeep)).toBe(ACTION_MAX_DEPTH + 1);
-    const refused = await post(planner, configId, [small(), tooDeep]);
+    // One body, byte for byte, sent by the planner and then by a stranger.
+    const refusedBody = JSON.stringify({ batchId: randomUUID(), revision: 5, actions: [small(), tooDeep] });
+    const sendRefused = (sender: Actor) => server.inject({
+      method: "POST", url: `/configurations/${configId}/actions`,
+      headers: { ...bearer(sender), "content-type": "application/json" }, payload: refusedBody,
+    });
+    const refused = await sendRefused(planner);
     expect(refused.statusCode, refused.body.slice(0, 300)).toBe(400);
     expect(refused.json()).toEqual({
       error: "Invalid action batch",
@@ -299,9 +305,9 @@ describe.skipIf(target === undefined)("the action log on migrated PostgreSQL: wh
     // body, and nothing of the layout; with a body the route takes, that the
     // layout is not theirs.
     const stranger = (await plannersLayout()).planner;
-    const toAStranger = await post(stranger, configId, [small(), tooDeep]);
+    const toAStranger = await sendRefused(stranger);
     expect(toAStranger.statusCode).toBe(400);
-    expect(toAStranger.json()).toEqual(refused.json());
+    expect(toAStranger.body).toBe(refused.body);
     expect((await post(stranger, configId, [small()])).statusCode).toBe(403);
     expect(await storedIds(configId)).toEqual([deepest.id]);
   });
