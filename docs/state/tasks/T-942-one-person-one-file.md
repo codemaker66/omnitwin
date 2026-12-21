@@ -65,8 +65,7 @@
   order; the exact entries for admin, manager, staff, sales, hallkeeper and a platform admin; client, planner and
   caterer refused; a second venue whose person shares her email sees none of her records and does not find her; an
   account of another venue kept out; a merged and an erased person; search by phone for each kind; one search row for
-  each human, for the office and for a hallkeeper. They run in this pull request's CI; they were not run on this
-  computer.
+  each human, for the office and for a hallkeeper. They run in this pull request's CI.
 
 - A second independent review (21 December) found eight more ways the read could join or show the wrong records:
   the guest lead after an erasure, a shared inbox, a deal another person took over, the account a lead became in the
@@ -74,6 +73,10 @@
   not noticed at exactly 1,000 enquiries, and the missing cache header. Each has its own commit and its own
   PostgreSQL case in `guest-lead-tenancy-postgres.test.ts`, `client-file-postgres.test.ts` or
   `client-search-postgres.test.ts`. Planted faults are listed in the pull request and have not been run.
+- Run once on a disposable migrated database while building: `client-file-postgres.test.ts` 13 of 13 passed and
+  `guest-lead-tenancy-postgres.test.ts` 5 of 5 passed; the API typecheck showed no error in the files this change
+  touches. `client-search-postgres.test.ts`, `correlated-subqueries-postgres.test.ts`, eslint after its fixes and
+  every check against the main branch were not run there: the pull request's CI runs them.
 
 ## Open
 
