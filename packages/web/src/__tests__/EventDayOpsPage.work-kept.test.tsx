@@ -348,6 +348,23 @@ describe("an issue is on the device before it is sent", () => {
     expect(screen.getByText("Synced")).toBeTruthy();
   });
 
+  it("says an issue kept before its send is saved on this device when the send fails, without writing it again", async () => {
+    const sending = deferred<EventDayIssue>();
+    api.createEventDayIssue.mockReturnValue(sending.promise);
+    renderPage();
+    await screen.findByText("Issue report");
+    typeIssue("Lift unavailable", "Use the north stair.");
+    fireEvent.click(screen.getByRole("button", { name: "Log issue" }));
+    await waitFor(() => { expect(api.createEventDayIssue).toHaveBeenCalledTimes(1); });
+    // The issue is on the device; the device's next writes to the queue fail.
+    failStoreWrites(QUEUE_STORE, true);
+
+    await act(async () => { sending.reject(noConnection()); await Promise.resolve(); });
+    expect(await screen.findByText(ISSUE_SAVED_HERE)).toBeTruthy();
+    expect(screen.queryByText(ISSUE_NOT_SAVED_HERE)).toBeNull();
+    expect((await listPendingEventDayOps()).map((op) => op.kind)).toEqual(["issue_create"]);
+  });
+
   it("leaves nothing waiting when the server refuses the issue as it is logged", async () => {
     api.createEventDayIssue.mockRejectedValue(new ApiError(400, "Validation failed", "VALIDATION_ERROR"));
     renderPage();
