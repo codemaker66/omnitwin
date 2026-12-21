@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type ReactElement, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement, type ReactNode } from "react";
 import type { FloorPlanPoint } from "@omnitwin/types";
 import * as spacesApi from "../../api/spaces.js";
 import * as pricingApi from "../../api/pricing.js";
@@ -45,9 +45,37 @@ function createMayHaveSaved(error: unknown): boolean {
   return !(typeof status === "number" && status >= 400 && status < 500);
 }
 
-/** Said when a new rule may have been created: the list is read again, and
- *  the form stays as typed, so nothing is created twice by a second press. */
-const RULE_MAY_HAVE_SAVED = "The answer did not come back, so the pricing rule may have been created. The venue's rules are being read again: check the list before creating it again. The form is kept as you typed it.";
+/** What a new rule was sent as, to find it in the venue's rules read again. */
+interface SentRule {
+  readonly name: string;
+  readonly type: PricingRule["type"];
+  readonly amount: number;
+  readonly spaceId: string | null;
+  readonly appliesFrom: string | null;
+  readonly appliesUntil: string | null;
+}
+
+/** A new rule whose answer was lost, and what the venue's rules, read again,
+ *  say of it. Create Rule is held until a read answers, and held for good
+ *  once the rule is found; the doubt is said in the form while it is open. */
+type RuleCheck =
+  | { readonly kind: "reading"; readonly sent: SentRule; readonly known: ReadonlySet<string> }
+  | { readonly kind: "found"; readonly sent: SentRule; readonly known: ReadonlySet<string>; readonly name: string }
+  | { readonly kind: "absent"; readonly sent: SentRule; readonly known: ReadonlySet<string> }
+  | { readonly kind: "unread"; readonly sent: SentRule; readonly known: ReadonlySet<string> };
+
+const RULE_UNCONFIRMED = "We could not confirm whether the pricing rule was created.";
+
+function clockOrNull(time: string | null | undefined): string | null {
+  return time === null || time === undefined ? null : clockFace(time);
+}
+
+/** A rule read back that was not in the list at the press and says what was sent. */
+function isSentRule(rule: PricingRule, sent: SentRule, known: ReadonlySet<string>): boolean {
+  return !known.has(rule.id) && rule.name === sent.name && rule.type === sent.type
+    && Number.parseFloat(rule.amount) === sent.amount && (rule.spaceId ?? null) === sent.spaceId
+    && clockOrNull(rule.appliesFrom) === sent.appliesFrom && clockOrNull(rule.appliesUntil) === sent.appliesUntil;
+}
 
 function formatCurrency(amount: string): string {
   const parsed = Number.parseFloat(amount);
@@ -302,6 +330,10 @@ export function AdminPanel(): ReactElement {
   // What the form said when it opened, so a stray click only closes an
   // untouched form.
   const [ruleFormOpened, setRuleFormOpened] = useState<RuleFormFields>(EMPTY_RULE_FIELDS);
+  // A new rule whose answer was lost, while its form is open; each opening
+  // and closing of the form is a turn, so a late read speaks to no other.
+  const [ruleCheck, setRuleCheck] = useState<RuleCheck | null>(null);
+  const ruleFormTurn = useRef(0);
 
   const generatedVenueSlug = useMemo(() => slugify(venueName), [venueName]);
   const createVenueDisabled = creatingVenue || venueName.trim() === "" || venueAddress.trim() === "";
@@ -320,7 +352,8 @@ export function AdminPanel(): ReactElement {
   const ruleFormFields: RuleFormFields = { name: ruleName, type: ruleType, amount: ruleAmount, spaceId: ruleSpaceId, from: ruleFrom, until: ruleUntil };
   const ruleFormDirty = (Object.keys(ruleFormFields) as (keyof RuleFormFields)[]).some((key) => ruleFormFields[key] !== ruleFormOpened[key]);
   const saveRuleDisabled = savingRule || ruleName.trim() === "" || ruleAmount.trim() === "" || ruleWindowNote !== null
-    || (ruleForm?.mode === "edit" && !ruleFormDirty);
+    || (ruleForm?.mode === "edit" && !ruleFormDirty)
+    || (ruleCheck !== null && ruleCheck.kind !== "absent");
   // A rule's room may have left the venue since; it is named so the office
   // can keep it or move the rule, instead of reading as venue-wide.
   const ruleRoomMissing = ruleForm?.mode === "edit" && ruleFormOpened.spaceId !== ""
@@ -545,11 +578,15 @@ export function AdminPanel(): ReactElement {
     setRuleFromPartial(false);
     setRuleUntilPartial(false);
     setRuleFormOpened(fields);
+    ruleFormTurn.current += 1;
+    setRuleCheck(null);
     setRuleForm(form);
   };
 
   const closeRuleForm = (): void => {
     setRuleForm(null);
+    ruleFormTurn.current += 1;
+    setRuleCheck(null);
     setRuleName("");
     setRuleType("flat_rate");
     setRuleAmount("");
@@ -559,6 +596,32 @@ export function AdminPanel(): ReactElement {
     setRuleFromPartial(false);
     setRuleUntilPartial(false);
     setRuleFormOpened(EMPTY_RULE_FIELDS);
+  };
+
+  /** Reads the venue's rules again after a new rule's answer was lost, and
+   *  says in the form whether the rule is among them. Create Rule waits. */
+  const checkLostCreate = async (venueId: string, sent: SentRule, known: ReadonlySet<string>): Promise<void> => {
+    const turn = ruleFormTurn.current;
+    const say = (check: RuleCheck): void => { if (ruleFormTurn.current === turn) setRuleCheck(check); };
+    say({ kind: "reading", sent, known });
+    const ownsRequest = pricingRequest.begin();
+    setPricingError(null);
+    setPricingRequests(1);
+    try {
+      const rules = await pricingApi.listPricingRules(venueId);
+      if (!ownsRequest()) {
+        say({ kind: "unread", sent, known });
+        return;
+      }
+      setPricingRules(rules);
+      const made = rules.find((rule) => isSentRule(rule, sent, known));
+      say(made === undefined ? { kind: "absent", sent, known } : { kind: "found", sent, known, name: made.name });
+    } catch (error: unknown) {
+      if (ownsRequest()) setPricingError(actionError(error, "Pricing rules could not be loaded."));
+      say({ kind: "unread", sent, known });
+    } finally {
+      if (ownsRequest()) setPricingRequests(0);
+    }
   };
 
   const handleSaveRule = async (): Promise<void> => {
@@ -579,6 +642,8 @@ export function AdminPanel(): ReactElement {
       appliesFrom: ruleWindow.appliesFrom,
       appliesUntil: ruleWindow.appliesUntil,
     };
+    // The rules as they stood at the press, so one read back can be told apart.
+    const known: ReadonlySet<string> = new Set(pricingRules.map((rule) => rule.id));
     setSavingRule(true);
     try {
       if (ruleForm.mode === "edit") {
@@ -606,9 +671,9 @@ export function AdminPanel(): ReactElement {
     } catch (error: unknown) {
       if (ruleForm.mode === "create" && createMayHaveSaved(error)) {
         // The create carries no key the API could answer a repeat with, so a
-        // second press could add the rule twice: the list is read again first.
-        addToast(RULE_MAY_HAVE_SAVED, "error");
-        loadPricingRules(selectedVenue.id);
+        // second press could add the rule twice: the list is read again
+        // first, and the form says what it found.
+        void checkLostCreate(selectedVenue.id, body, known);
         return;
       }
       addToast(ruleSaveError(error, ruleForm.mode === "edit" ? "Failed to save pricing rule" : "Failed to create pricing rule"), "error");
@@ -974,7 +1039,7 @@ export function AdminPanel(): ReactElement {
                   disabled={savingRule}
                   onClick={closeRuleForm}
                 >
-                  Cancel
+                  {ruleCheck?.kind === "found" ? "Close" : "Cancel"}
                 </button>
                 <button
                   type="button"
@@ -989,6 +1054,33 @@ export function AdminPanel(): ReactElement {
               </>
             )}
           >
+            {ruleCheck !== null ? (
+              <div className="admin-panel-inline-error" role="alert" data-testid="rule-create-unconfirmed">
+                <div>
+                  {ruleCheck.kind === "found" ? (
+                    <p>A rule with these details, &ldquo;{ruleCheck.name}&rdquo;, is now in the venue's rules, so it is not created again here.</p>
+                  ) : <p>{RULE_UNCONFIRMED}</p>}
+                  {ruleCheck.kind === "reading" ? <ActivityStatus>Reading the venue's rules again…</ActivityStatus> : null}
+                  {ruleCheck.kind === "absent" ? (
+                    <p>The venue's rules, read again just now, do not hold it. Create Rule sends it again; check the list once it has.</p>
+                  ) : null}
+                  {ruleCheck.kind === "unread" ? (
+                    <p>Create Rule waits, because the venue's rules could not be read again: it may already be among them.</p>
+                  ) : null}
+                </div>
+                {ruleCheck.kind === "unread" ? (
+                  <button
+                    type="button"
+                    className="admin-panel-link"
+                    onClick={() => {
+                      void checkLostCreate(selectedVenue.id, ruleCheck.sent, ruleCheck.known);
+                    }}
+                  >
+                    Read the rules again
+                  </button>
+                ) : null}
+              </div>
+            ) : null}
             {/* Every field is held while a save is on its way: the form closes once
                 it lands, so words typed meanwhile would go with it. */}
             <TextField label="Rule Name" value={ruleName} onChange={setRuleName} placeholder="Grand Hall Half Day" disabled={savingRule} />

@@ -578,26 +578,77 @@ describe("AdminPanel pricing rule windows", () => {
     expect(screen.getByLabelText<HTMLInputElement>("Applies from").value).toBe("09:00");
   });
 
-  it("says a new rule whose answer was lost may have been created, reads the list again and keeps the form", async () => {
-    mocks.createPricingRule.mockRejectedValueOnce(Object.assign(new Error("Network error — check your connection"), { status: 0, code: "NETWORK_ERROR" }));
-    await renderOpenedVenue();
-    await waitFor(() => { expect(mocks.listPricingRules).toHaveBeenCalledTimes(1); });
-    fireEvent.click(screen.getByRole("button", { name: "New Rule" }));
-    fireEvent.change(screen.getByLabelText("Rule Name"), { target: { value: "Reception Room Evening" } });
-    fireEvent.change(screen.getByLabelText("Amount (GBP)"), { target: { value: "500" } });
-    fireEvent.click(screen.getByRole("button", { name: "Create Rule" }));
+  describe("a new rule whose answer was lost", () => {
+    const LOST = Object.assign(new Error("Network error — check your connection"), { status: 0, code: "NETWORK_ERROR" });
+    const NEW_RULE = pricingRuleFixture({ id: "00000000-0000-4000-8000-000000006006", name: "Reception Room Evening", amount: "500.00", spaceId: null });
 
-    await waitFor(() => {
-      expect(mocks.addToast).toHaveBeenCalledWith(
-        "The answer did not come back, so the pricing rule may have been created. The venue's rules are being read again: check the list before creating it again. The form is kept as you typed it.",
-        "error",
-      );
+    async function pressCreate(): Promise<HTMLElement> {
+      await renderOpenedVenue();
+      await waitFor(() => { expect(mocks.listPricingRules).toHaveBeenCalledTimes(1); });
+      fireEvent.click(screen.getByRole("button", { name: "New Rule" }));
+      const dialog = screen.getByRole("dialog", { name: "New Pricing Rule" });
+      fireEvent.change(within(dialog).getByLabelText("Rule Name"), { target: { value: "Reception Room Evening" } });
+      fireEvent.change(within(dialog).getByLabelText("Amount (GBP)"), { target: { value: "500" } });
+      fireEvent.click(within(dialog).getByRole("button", { name: "Create Rule" }));
+      return dialog;
+    }
+
+    it("holds Create Rule while the venue's rules are read again, and says in the form that it may have been created", async () => {
+      mocks.createPricingRule.mockRejectedValueOnce(LOST);
+      let reread: (rules: PricingRule[]) => void = () => undefined;
+      mocks.listPricingRules
+        .mockResolvedValueOnce([pricingRuleFixture()])
+        .mockReturnValueOnce(new Promise<PricingRule[]>((resolve) => { reread = resolve; }));
+      const dialog = await pressCreate();
+
+      await within(dialog).findByText("We could not confirm whether the pricing rule was created.");
+      expect(within(dialog).getByText("Reading the venue's rules again…")).toBeTruthy();
+      const create = within(dialog).getByRole("button", { name: "Create Rule" });
+      expect(create).toHaveProperty("disabled", true);
+      // A second press while the list is read makes nothing.
+      fireEvent.click(create);
+      expect(mocks.createPricingRule).toHaveBeenCalledTimes(1);
+
+      await act(async () => { reread([pricingRuleFixture()]); });
+      await within(dialog).findByText(/The venue's rules, read again just now, do not hold it/u);
+      // The doubt stays said while the form is open; the rule can now be made.
+      expect(within(dialog).getByText("We could not confirm whether the pricing rule was created.")).toBeTruthy();
+      expect(within(dialog).getByLabelText<HTMLInputElement>("Rule Name").value).toBe("Reception Room Evening");
+      expect(within(dialog).getByRole("button", { name: "Create Rule" })).toHaveProperty("disabled", false);
+      expect(mocks.addToast).not.toHaveBeenCalledWith(expect.stringMatching(/Network error/u), "error");
     });
-    // The list is read again, so a rule that did arrive shows before anyone presses again.
-    await waitFor(() => { expect(mocks.listPricingRules).toHaveBeenCalledTimes(2); });
-    expect(screen.getByRole("dialog", { name: "New Pricing Rule" })).toBeTruthy();
-    expect(screen.getByLabelText<HTMLInputElement>("Rule Name").value).toBe("Reception Room Evening");
-    expect(mocks.createPricingRule).toHaveBeenCalledTimes(1);
+
+    it("says in the form that the rule was created when the list read again holds it, and makes no second", async () => {
+      mocks.createPricingRule.mockRejectedValueOnce(LOST);
+      mocks.listPricingRules
+        .mockResolvedValueOnce([pricingRuleFixture()])
+        .mockResolvedValueOnce([pricingRuleFixture(), NEW_RULE]);
+      const dialog = await pressCreate();
+
+      await within(dialog).findByText(/A rule with these details, “Reception Room Evening”, is now in the venue's rules/u);
+      const create = within(dialog).getByRole("button", { name: "Create Rule" });
+      expect(create).toHaveProperty("disabled", true);
+      fireEvent.click(create);
+      expect(mocks.createPricingRule).toHaveBeenCalledTimes(1);
+      fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
+      expect(screen.queryByRole("dialog", { name: "New Pricing Rule" })).toBeNull();
+    });
+
+    it("keeps Create Rule held when the rules cannot be read again, until they are", async () => {
+      mocks.createPricingRule.mockRejectedValueOnce(LOST);
+      mocks.listPricingRules
+        .mockResolvedValueOnce([pricingRuleFixture()])
+        .mockRejectedValueOnce(new Error("Pricing rules could not be loaded."))
+        .mockResolvedValueOnce([pricingRuleFixture()]);
+      const dialog = await pressCreate();
+
+      await within(dialog).findByText(/the venue's rules could not be read again/u);
+      expect(within(dialog).getByRole("button", { name: "Create Rule" })).toHaveProperty("disabled", true);
+      fireEvent.click(within(dialog).getByRole("button", { name: "Read the rules again" }));
+      await within(dialog).findByText(/The venue's rules, read again just now, do not hold it/u);
+      expect(within(dialog).getByRole("button", { name: "Create Rule" })).toHaveProperty("disabled", false);
+      expect(mocks.listPricingRules).toHaveBeenCalledTimes(3);
+    });
   });
 
   it("holds the save while a clock is only partly typed, which the browser reports as empty", async () => {
