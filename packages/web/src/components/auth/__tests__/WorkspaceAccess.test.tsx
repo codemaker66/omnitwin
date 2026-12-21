@@ -117,6 +117,22 @@ describe("authoritative account access", () => {
     expect(screen.queryByRole("button", { name: "Send request" })).toBeNull();
   });
 
+  it("says which limit was met and when an access request can be sent again, in its own words, when the route refuses it for its limits (T-963)", async () => {
+    const words = "This email address has sent 10 enquiries in the last hour. You can send another in 12 minutes.";
+    mocks.getCurrentAuthUser.mockRejectedValueOnce(new ApiError(403, "Invitation required", "INVITATION_REQUIRED"));
+    // The route's refusal: its details name the limit and the wait; its message is never shown.
+    mocks.submitGuestEnquiry.mockRejectedValueOnce(new ApiError(429, "Too many requests — please slow down.", "RATE_LIMITED",
+      { limit: "email", max: 10, retryAfterSeconds: 12 * 60 }));
+    render(<Flow />);
+    await screen.findByRole("heading", { name: "Venue access pending" });
+    fireEvent.click(screen.getByRole("button", { name: "Request access" }));
+    fireEvent.change(screen.getByLabelText("Anything the venue should know? (optional)"),
+      { target: { value: "I run the Saturday ceilidh." } });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Send request" })); await Promise.resolve(); });
+    expect(await screen.findByText(words)).toBeDefined();
+    expect(screen.getByLabelText<HTMLTextAreaElement>("Anything the venue should know? (optional)").value).toBe("I run the Saturday ceilidh.");
+  });
+
   it("keeps a failed access request retryable", async () => {
     mocks.getCurrentAuthUser.mockRejectedValueOnce(new ApiError(403, "Invitation required", "INVITATION_REQUIRED"));
     mocks.submitGuestEnquiry.mockRejectedValueOnce(new ApiError(500, "Unavailable", "SERVER_ERROR"));

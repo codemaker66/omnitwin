@@ -1,4 +1,4 @@
-import type { FastifyInstance } from "fastify";
+import type { FastifyInstance, FastifyRequest } from "fastify";
 import {
   ENQUIRY_OCCASION_KEYS,
   GuestEnquirySchema,
@@ -13,7 +13,7 @@ import {
   type EnquirySource,
 } from "@omnitwin/types";
 import { eq, and, isNull, asc, inArray, like, notInArray, sql } from "drizzle-orm";
-import { enquiries, enquiryStatusHistory, configurations, emailSends, spaces, users, venues } from "../db/schema.js";
+import { enquiries, enquiryStatusHistory, configurations, configurationClaimSecrets, emailSends, spaces, users, venues } from "../db/schema.js";
 import type { Database } from "../db/client.js";
 import { besideTheRequest } from "../db/connection-wait.js";
 import { resolveEmailReplyTo, sendEmailAsync, type SendLimit } from "../services/email.js";
@@ -24,6 +24,8 @@ import { lockGuestLead } from "../services/guest-lead-lock.js";
 import { reportFailureAfterWrite } from "../observability/report-failure.js";
 import { linkEnquiryToPerson, type LinkOutcome } from "../services/people-link.js";
 import { sqlStateOf } from "../utils/sql-state.js";
+import { claimSecretMatches, presentedClaimSecret } from "../services/configuration-claim-secrets.js";
+import { ENQUIRY_LIMITS, createEnquiryLimits, enquiryRefusalBody, type EnquirySender } from "../services/enquiry-limits.js";
 
 // ---------------------------------------------------------------------------
 // Zod schemas
@@ -160,6 +162,20 @@ async function flagshipRoom(db: Database, venueId: string): Promise<{ id: string
   return flagship;
 }
 
+/**
+ * Where the venue's team opens one enquiry: the Enquiries desk with it open,
+ * behind their sign-in (the web's /dashboard admits only the venue's own
+ * roles, and GET /enquiries/:id only the venue's team). It is the link the
+ * team's email carries, and through the enquiry, to the layout a guest sent
+ * with it. It holds the enquiry's id and nothing else: never the plan's own
+ * address (/plan/:id opens and edits a guest's plan for anyone holding it),
+ * a view link or a plan's claim secret, so a forwarded email opens nothing
+ * without a venue sign-in.
+ */
+export function enquiryDeskUrl(frontendUrl: string, enquiryId: string): string {
+  return `${frontendUrl}/dashboard?view=enquiries&enquiry=${encodeURIComponent(enquiryId)}`;
+}
+
 /** How a notice says where an enquiry came from, when it names no room. */
 const SOURCE_PHRASE: Readonly<Record<EnquirySource, string>> = {
   website: "from the website",
@@ -193,10 +209,47 @@ export async function publicEnquiryRoutes(
   opts: { db: Database },
 ): Promise<void> {
   const { db } = opts;
+  // How many enquiries each sender and each network may send in an hour
+  // (services/enquiry-limits.ts), this server's own. They belong to the app's
+  // rate limiting, with the posts a minute below: a server built without the
+  // limiter (middleware/rate-limits.ts), as most route tests build one, keeps
+  // none of them.
+  const limits = server.hasDecorator("rateLimit") ? createEnquiryLimits() : null;
+  /** A refusal of too many posts whose network's hour is also full waits for
+   *  the hour, not the minute: the wait it names, for its Retry-After. */
+  const hourBeforeMinute = new WeakMap<FastifyRequest, number>();
 
-  // POST /public/enquiries — submit guest enquiry without auth
+  // POST /public/enquiries — submit guest enquiry without auth.
+  // The posts a minute are the plugin's, at onRequest, before the body is read;
+  // the hourly limits are below, once the request has said who sent it.
   server.post("/enquiries", {
-    config: { rateLimit: { max: 10, timeWindow: "1 hour" } },
+    config: {
+      rateLimit: {
+        max: ENQUIRY_LIMITS.postsPerMinute,
+        timeWindow: ENQUIRY_LIMITS.postsWindowMs,
+        // By network address alone: a signed-in token (rate-limit-identity.ts
+        // keys a known one by its user) brings no allowance of its own here.
+        keyGenerator: (request) => `ip:${request.ip}`,
+        // The error normaliser sends `error`, `code` and `details`; the plugin
+        // sets Retry-After to the minute's wait. When the network's sixty for
+        // the hour are taken as well, nothing is taken from it before the hour
+        // ends, so that later wait is named, and sent as Retry-After below.
+        errorResponseBuilder: (request, context) => {
+          const minute = Math.ceil(context.ttl / 1000);
+          const hour = limits?.networkWait(request.ip) ?? null;
+          if (hour !== null && hour > minute) hourBeforeMinute.set(request, hour);
+          return {
+            statusCode: context.statusCode,
+            ...(hour !== null && hour > minute ? enquiryRefusalBody("network", hour) : enquiryRefusalBody("posts", minute)),
+          };
+        },
+      },
+    },
+    onSend: async (request, reply, payload) => {
+      const hour = hourBeforeMinute.get(request);
+      if (hour !== undefined) reply.header("Retry-After", String(hour));
+      return payload;
+    },
   }, async (request, reply) => {
     const parsed = GuestEnquiryBody.safeParse(request.body);
     if (!parsed.success) {
@@ -222,17 +275,25 @@ export async function publicEnquiryRoutes(
       /** The venue's database slug when the path named it. */
       venueSlug: string | null;
     };
+    // Who this enquiry is counted against: the email address it gives, from
+    // this network address, unless the request proves it comes from the
+    // browser that made its plan.
+    let sender: EnquirySender = { kind: "email", address: request.ip, email: parsed.data.email };
 
     if (parsed.data.configurationId !== undefined) {
       // The plan's room and venue, while the venue is live: a deleted venue
       // takes no enquiry here, as it takes none on the venue path below.
       // Deleting a venue leaves its rooms and its guests' plans as they were.
       const [planned] = await db.select({
+        // The id as the database holds it: the request's may be any letter case.
+        configurationId: configurations.id,
         spaceId: spaces.id, venueId: spaces.venueId, roomName: spaces.name, roomRemovedAt: spaces.deletedAt, venueSlug: venues.slug,
+        claimSecretHash: configurationClaimSecrets.secretHash,
       })
         .from(configurations)
         .innerJoin(spaces, eq(spaces.id, configurations.spaceId))
         .innerJoin(venues, eq(venues.id, spaces.venueId))
+        .leftJoin(configurationClaimSecrets, eq(configurationClaimSecrets.configurationId, configurations.id))
         .where(and(
           eq(configurations.id, parsed.data.configurationId),
           eq(configurations.isPublicPreview, true),
@@ -247,6 +308,15 @@ export async function publicEnquiryRoutes(
       // not published takes no enquiry by either path.
       if (!twinPublicVenueSlugs().includes(planned.venueSlug)) {
         return reply.status(404).send({ error: "Venue not found", code: "NOT_FOUND" });
+      }
+      // The plan's own browser holds its claim secret; nobody else was given
+      // it. One that matches makes the plan the sender, with a count of its
+      // own, kept under the id the database holds: PostgreSQL finds the same
+      // plan for its id in any letter case, so the id as typed would give one
+      // plan a count for each spelling.
+      const presented = presentedClaimSecret(request.headers);
+      if (presented !== null && planned.claimSecretHash !== null && claimSecretMatches(planned.claimSecretHash, presented)) {
+        sender = { kind: "plan", configurationId: planned.configurationId };
       }
       // Taking a room out of use leaves the plans guests made in it (review
       // of #404, P5). An enquiry from one is filed as the venue path files
@@ -357,6 +427,20 @@ export async function publicEnquiryRoutes(
     // People Book's backfill (0098) leaves those out.
     const displayName = parsed.data.name ?? parsed.data.email;
     const engagement = browserSignals ? parsed.data.engagement ?? [] : [];
+    // The sender's and the network's hourly limits, before anything is
+    // stored. A refusal keeps nothing and counts nothing. It says which limit
+    // was met and when the guest can send again, in its sentence and in its
+    // details, from which a form can say it in its own words. Nothing is
+    // awaited between taking an enquiry and writing it, and one that cannot
+    // be written gives its counts back: only enquiries kept are counted.
+    const taken = limits === null ? null : limits.take(sender, request.ip);
+    if (taken !== null && !taken.allowed) {
+      request.log.info({ event: "enquiry.limited", limit: taken.limit }, "enquiry refused: an hourly limit is full");
+      return reply.status(429)
+        .header("Retry-After", String(taken.retryAfterSeconds))
+        .send(enquiryRefusalBody(taken.limit, taken.retryAfterSeconds));
+    }
+    const giveBack = (): void => { if (taken?.allowed === true) taken.release(); };
     const stored = await db.transaction(async (tx) => {
       const [enquiry] = await tx.insert(enquiries).values({
         configurationId: anchor.configurationId,
@@ -453,9 +537,13 @@ export async function publicEnquiryRoutes(
         }
       }
       return { enquiry, link, linkFailure, engagementFailure };
+    }).catch((error: unknown) => {
+      giveBack();
+      throw error;
     });
 
     if (stored === null) {
+      giveBack();
       return reply.status(500).send({ error: "Failed to create enquiry", code: "INTERNAL_ERROR" });
     }
     const { enquiry, link, linkFailure, engagementFailure } = stored;
@@ -653,7 +741,8 @@ export async function publicEnquiryRoutes(
               eventDate: parsed.data.eventDate ?? null,
               guestCount: parsed.data.guestCount ?? null,
               message: parsed.data.message ?? null,
-              dashboardUrl: `${process.env["FRONTEND_URL"] ?? "http://localhost:5173"}/dashboard`,
+              enquiryUrl: enquiryDeskUrl(process.env["FRONTEND_URL"] ?? "http://localhost:5173", enquiry.id),
+              layoutSent: anchor.configurationId !== null,
             });
             // Idempotency key scoped to (enquiry, recipient) so a webhook replay
             // or retry of the POST doesn't double-notify any one hallkeeper.

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { GUEST_ENQUIRY_LATEST_EVENT_DATE, GUEST_ENQUIRY_LIMITS, TRADES_HALL_ENQUIRY_VENUE_SLUG } from "@omnitwin/types";
+import { ApiError } from "../../../api/client.js";
 import { pressEnterIn } from "../../../test/implicit-submit.js";
 import { expectOutOfReach, hiddenTrapIn } from "../../../test/enquiry-trap.js";
 
@@ -115,6 +116,19 @@ describe("FreshEnquiry — the enquiry it posts", () => {
     expect(mocks.submitGuestEnquiry).not.toHaveBeenCalled();
     const field = screen.getByRole("textbox", { name: /^Your email/u, description: "Enter a valid email address." });
     expect(field.getAttribute("aria-invalid")).toBe("true");
+  });
+
+  it("says which limit was met and when the visitor can send again, in its own words, when the route refuses for its limits, and keeps what they typed (T-963)", async () => {
+    const words = "Many enquiries have been sent from this network in the last hour. You can send yours in 40 minutes.";
+    // The route's refusal: its details name the limit and the wait; its message is never shown.
+    mocks.submitGuestEnquiry.mockRejectedValueOnce(new ApiError(429, "Too many requests — please slow down.", "RATE_LIMITED",
+      { limit: "network", max: 60, retryAfterSeconds: 40 * 60 }));
+    render(<FreshEnquiry />);
+    send("couple@example.test");
+    expect((await screen.findByRole("alert")).textContent).toBe(words);
+    expect(screen.getByLabelText<HTMLInputElement>("Your email").value).toBe("couple@example.test");
+    expect(screen.getByRole("button", { name: "Send enquiry" })).toBeTruthy();
+    expect(document.querySelector('a[href^="tel:"]')).toBeTruthy();
   });
 
   it("keeps the draft and the telephone when the post fails", async () => {

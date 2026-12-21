@@ -15,6 +15,7 @@ import {
 import { ActivityIndicator } from "../../components/shared/Activity.js";
 import { EnquiryTrapField, useEnquiryTrap } from "../../components/shared/EnquiryTrap.js";
 import { submitGuestEnquiry } from "../../api/configurations.js";
+import { enquiryLimitWords } from "../../api/enquiry-limit-words.js";
 import { isValidEmail } from "../../lib/email-validation.js";
 import { guestToday } from "../../lib/guest-today.js";
 import {
@@ -153,6 +154,8 @@ export function FreshEnquiry(): ReactElement {
   const [phone, setPhone] = useState("");
   const [emailTouched, setEmailTouched] = useState(false);
   const [sendState, setSendState] = useState<EnquirySendState>("idle");
+  /** What the last Send that did not go is told, while sendState is "error". */
+  const [sendProblem, setSendProblem] = useState(FRESH_ENQUIRY_ERROR);
   /** Counts the sends that found no usable address since the guest last
    *  edited it; each takes focus to the field and says the problem again. */
   const [emailFocusRequests, setEmailFocusRequests] = useState(0);
@@ -302,7 +305,9 @@ export function FreshEnquiry(): ReactElement {
         .then(() => {
           setSendState("sent");
         })
-        .catch(() => {
+        .catch((error: unknown) => {
+          // A refusal for the route's limits says which and when (T-963).
+          setSendProblem(enquiryLimitWords(error) ?? FRESH_ENQUIRY_ERROR);
           setSendState("error");
         });
     },
@@ -520,7 +525,7 @@ export function FreshEnquiry(): ReactElement {
             <>
               {sendState === "error" && (
                 <p className="fr-enq-problem fr-enq-problem-send" role="alert">
-                  {FRESH_ENQUIRY_ERROR}
+                  {sendProblem}
                 </p>
               )}
               <div className="fr-enq-actions">
