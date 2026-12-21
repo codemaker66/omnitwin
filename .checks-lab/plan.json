@@ -89,7 +89,8 @@
           "bridge-unbounded",
           "kept-enter-any-place",
           "kept-enter-start-alone",
-          "kept-enter-dropped-unsaid"
+          "kept-enter-dropped-unsaid",
+          "kept-enter-before-the-move-is-told"
         ]
       }
     },
@@ -106,7 +107,6 @@
         "against": "faults.txt",
         "pkg": "web",
         "names": [
-          "kept-enter-before-the-move-is-told",
           "refusal-not-held",
           "refusal-read-but-bar-free",
           "undo-state-always-hold",
@@ -122,7 +122,9 @@
           "refusal-leaves-question-spoken",
           "note-takes-no-keys",
           "note-takes-the-pointers-focus",
-          "note-not-waited-for"
+          "note-not-waited-for",
+          "note-gives-arrows-away",
+          "note-always-a-stop"
         ]
       }
     },
@@ -150,8 +152,6 @@
         "against": "faults.txt",
         "pkg": "web",
         "names": [
-          "note-gives-arrows-away",
-          "note-always-a-stop",
           "note-stays-a-stop",
           "left-room-sentence-dropped",
           "left-room-sentence-kept-on-return",
@@ -166,7 +166,10 @@
           "untold-other-booking-sentence-untied",
           "typed-kept-unsaid",
           "second-enter-not-waiting",
-          "typed-line-outlives-the-field"
+          "typed-line-outlives-the-field",
+          "typed-other-booking-unsaid",
+          "typed-back-told-as-moved",
+          "typed-day-unsaid"
         ]
       }
     },
@@ -184,9 +187,6 @@
         "against": "faults.txt",
         "pkg": "web",
         "names": [
-          "typed-other-booking-unsaid",
-          "typed-back-told-as-moved",
-          "typed-day-unsaid",
           "typed-gone-unsaid",
           "two-instructions-in-one-line",
           "what-to-do-dropped",
@@ -197,6 +197,7 @@
           "untied-sentence-back-with-the-bar",
           "typed-moved-when-back-where-it-stood",
           "untold-own-move-told-as-moved",
+          "refused-own-move-forgotten-in-the-hold",
           "own-move-after-set-aside-told-as-moved",
           "own-move-while-kept-told-as-moved",
           "earlier-untold-move-forgotten",

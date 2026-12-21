@@ -1750,7 +1750,7 @@ describe("a time set aside says the booking has moved only when it stands where 
     expect(bookingWriteMock).toHaveBeenCalledTimes(1);
   });
 
-  it("kept while the person's second move is out, made from where the bar fell back while their first move had no answer, and refused because that first move had landed: the line says only that the time was not sent", async () => {
+  it.each(["once, while that move is out", "again, while the bar is held after its refusal"] as const)("Enter pressed %s: the person's second move, made from where the bar fell back while their first had no answer, is refused because that first move had landed, and the line says only that the time was not sent", async (when) => {
     entries = [hallAt(0, 300)];
     const told = deferred<CalendarResponse>();
     let unanswered = false;
@@ -1784,8 +1784,18 @@ describe("a time set aside says the booking has moved only when it stands where 
     expect(typedSaid()).toBe("The time you typed is not sent yet: it waits for the Diary to answer.");
     // The Diary refuses the second move: the first had put the booking at 18:45, where the person had moved it.
     const hung = getCalendarMock.mock.calls.at(-1) as unknown[];
-    unanswered = false;
-    act(() => { refuse(); });
+    if (when === "once, while that move is out") {
+      unanswered = false;
+      act(() => { refuse(); });
+    } else {
+      // The read after the refusal is slow: Set is pressed again with the bar held where it stood before the first move.
+      act(() => { refuse(); });
+      await waitFor(() => { expect(alertText()).toBe(MOVED_SINCE); });
+      expect(bar()).toMatch(/^Hall dinner, 18:30/u);
+      pressSet();
+      expect(typedSaid()).toBe("The time you typed is not sent yet: it waits for the Diary to answer.");
+      unanswered = false;
+    }
     await act(async () => { told.resolve(calendarFor(String(hung[1]), String(hung[2]))); await told.promise; });
     await waitFor(() => { expect(bar()).toMatch(/^Hall dinner, 18:45 – 23:45/u); });
     await untilQuiet();

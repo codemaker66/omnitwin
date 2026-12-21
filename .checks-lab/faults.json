@@ -311,13 +311,18 @@
   },
   "typed-moved-when-back-where-it-stood": {
     "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
-    "from": "        const pressed = own !== null && own.bookingId === self.id && (movingRef.current === self.id || untoldHere)\n          ? knowingOwnWrite(shown, own)\n          : shown;\n",
-    "to": "        const pressed = shown; void own; void untoldHere;\n"
+    "from": "        const pressed = own !== null && own.bookingId === self.id && ownUnread ? knowingOwnWrite(shown, own) : shown;\n",
+    "to": "        const pressed = shown; void own; void ownUnread;\n"
   },
   "untold-own-move-told-as-moved": {
     "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
-    "from": "(movingRef.current === self.id || untoldHere)\n",
-    "to": "(movingRef.current === self.id)\n"
+    "from": "(moveCheck.tell.kind === \"move\" || (moveCheck.tell.kind === \"booking-moved\"",
+    "to": "(moveCheck.tell.kind === \"never\" || (moveCheck.tell.kind === \"booking-moved\""
+  },
+  "refused-own-move-forgotten-in-the-hold": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": " || (moveCheck.tell.kind === \"booking-moved\" && moveCheck.tell.refused?.asked === \"move\")",
+    "to": ""
   },
   "own-move-after-set-aside-told-as-moved": {
     "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",

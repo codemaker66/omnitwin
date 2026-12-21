@@ -40,8 +40,8 @@
   is no bar left. Found where the person saw it at the press or moved it from or to (where it stood before the bar's
   own move or Undo that was refused or never landed, or where that move, an earlier move of theirs still unanswered,
   or a later one put it), the line says only "The time you typed was not sent. Press Set to send it." The line goes
-  once the field no longer holds that time. Beside it, a refusal gives only its first sentence, so the two lines ask
-  one thing.
+  once the field no longer holds that time. Beside it, a refusal over a change made since gives only its first
+  sentence, so the two lines ask one thing.
 - A move or Undo goes through the Diary's own bridge for an API from before that rule (sent once more without the
   word), now with the ribbon's request time bound.
 - The refusal's sentence keeps the ribbon's rules for the keyboard and for what is said aloud, as #618 set them. It
@@ -78,6 +78,8 @@
   showed it at the press and where the person's own moves of it went from or to. The calendar under the bar while the
   bar's own write is out does not count: a read that lands then is kept there unseen, and may hold a colleague's move.
   An earlier move still unanswered when a later one was sent counts among the person's own, since it may have landed.
+  The places of the bar's own move count for an Enter pressed until a read has shown where that move left the booking:
+  while it is out, has had no answer, or was refused and the read after the refusal is still owed.
 - With no bar left, the keyboard goes to the note and not to its link "Open the Diary": an Enter meant for the bar
   would otherwise leave the planner.
 
@@ -106,8 +108,9 @@
   booking has left the Diary, answered after a read has already put the event's other booking on the bar, speaks of
   "This booking" beside that other booking until the next read replaces it.
 - As #618 left it: a move dragged or keyed while the bar's own earlier move has had no answer goes from where the bar
-  fell back to. If that earlier move had landed, the Diary refuses it and the ribbon says the booking has been moved
-  since the person saw it, though the move was theirs. Only a typed time waits for the answer.
+  then stands, which is where the booking stood before that move unless a read has landed since. If that move had
+  landed and no read has shown it, the Diary refuses the new one and the ribbon says the booking has been moved since
+  the person saw it, though the move was theirs. Only a typed time waits for the answer.
 - The spoken line keeps what it last said when the bar goes (a marker's time nudged from the keys, for example), so the
   bar's live region holds it again when the booking returns. Whether a screen reader says it again was not checked.
 - Seen in a browser against a stand-in Diary only: not yet against the real API, with a screen reader, or on the live
