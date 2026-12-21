@@ -9,7 +9,8 @@ import { isSceneFurniturePlacement } from "./table-dressing.js";
  * · Undo") and the inspector's header for a selection. A lone named table by
  * its name and the rest counted ("Table 3 and 10 chairs", "2 round tables and
  * 20 chairs", "Table 3, 10 chairs and 1 other piece"), a lone piece by its own
- * name ("6ft Trestle Table"). Dressings and unknown pieces are not counted.
+ * name ("6ft Trestle Table"), several with no table or chair among them as
+ * "3 pieces". Dressings and unknown pieces are not counted.
  */
 export function piecesLabel(pieces: readonly PlacedItem[]): string {
   const tables: { readonly piece: PlacedItem; readonly round: boolean }[] = [];
@@ -28,7 +29,7 @@ export function piecesLabel(pieces: readonly PlacedItem[]): string {
   else if (tables.length > 0) parts.push(countLabel(tables.length, tables.every((table) => table.round) ? "round table" : "table"));
   if (chairs > 0) parts.push(countLabel(chairs, "chair"));
   if (others.length === 1 && parts.length === 0) parts.push(others[0] ?? "");
-  else if (others.length > 0) parts.push(countLabel(others.length, "other piece"));
+  else if (others.length > 0) parts.push(countLabel(others.length, parts.length === 0 ? "piece" : "other piece"));
   const last = parts.pop();
   return last === undefined ? "" : parts.length === 0 ? last : `${parts.join(", ")} and ${last}`;
 }

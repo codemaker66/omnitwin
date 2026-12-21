@@ -1,1 +1,57 @@
-{}
+{
+  "limit-held-from-the-navigation": {
+    "what": "the 50 Mbps emulation is switched on before the navigation as well, so the page's own requests are held to its latency (the case fails where it checks that the quickest of them was answered under that latency)",
+    "edits": [
+      {
+        "file": "packages/web/e2e/plan-room-resolve.spec.ts",
+        "from": "    const chunkLimit = stagedReception.limitFromFirstChunk({ latencyMs: EMULATED_LATENCY_MS, bytesPerSecond: FIFTY_MBPS_BYTES_PER_SECOND });",
+        "to": "    await throttleTo50Mbps(page);\n    const chunkLimit = stagedReception.limitFromFirstChunk({ latencyMs: EMULATED_LATENCY_MS, bytesPerSecond: FIFTY_MBPS_BYTES_PER_SECOND });"
+      }
+    ]
+  },
+  "limit-never-begins": {
+    "what": "the first chunk asked for does not begin the limit, so the chunks stream unlimited (the case fails where it waits for the limit to have begun)",
+    "edits": [
+      {
+        "file": "packages/web/e2e/support/staged-reception.ts",
+        "from": "        limit.beginning ??= beginLimit(limit.link);",
+        "to": "        limit.beginning ??= Promise.resolve();"
+      }
+    ]
+  },
+  "first-module-held-past-the-window": {
+    "what": "the planner's entry module is held for sixteen seconds, so the stage cannot paint inside the case's fifteen (the case fails where it requires a first paint inside its window)",
+    "edits": [
+      {
+        "file": "packages/web/e2e/plan-room-resolve.spec.ts",
+        "from": "    const startedAt = Date.now();",
+        "to": "    await page.route(\"**/src/main.tsx\", async (route) => { await new Promise<void>((done) => { setTimeout(done, 16_000); }); await route.continue(); });\n    const startedAt = Date.now();"
+      }
+    ]
+  },
+  "curtain-held-longer": {
+    "what": "the arrival's curtain lifts eight seconds after the room is ready, as on a slower machine (a press made without waiting for it meets it)",
+    "edits": [
+      {
+        "file": "packages/web/src/components/editor/PlannerScene.tsx",
+        "from": "usePlannerArrivalStore.getState().markRevealing(thresholdSessionId, \"gate\");",
+        "to": "window.setTimeout(() => { usePlannerArrivalStore.getState().markRevealing(thresholdSessionId, \"gate\"); }, 8_000);"
+      }
+    ]
+  },
+  "curtain-held-and-drag-taken-for-a-click": {
+    "what": "the curtain is held eight seconds longer and a right-drag is taken for a right-click, so the form opens as a drag ends (the drag case must say so)",
+    "edits": [
+      {
+        "file": "packages/web/src/components/editor/PlannerScene.tsx",
+        "from": "usePlannerArrivalStore.getState().markRevealing(thresholdSessionId, \"gate\");",
+        "to": "window.setTimeout(() => { usePlannerArrivalStore.getState().markRevealing(thresholdSessionId, \"gate\"); }, 8_000);"
+      },
+      {
+        "file": "packages/web/src/lib/selection.ts",
+        "from": "export const DRAG_THRESHOLD_PX = 5;",
+        "to": "export const DRAG_THRESHOLD_PX = 5_000;"
+      }
+    ]
+  }
+}

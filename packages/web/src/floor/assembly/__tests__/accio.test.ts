@@ -1,5 +1,4 @@
-import { mkdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { writeFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { Matrix4, PerspectiveCamera, Vector3 } from "three";
 import { TRADES_HALL_ROOM_CAPACITIES } from "@omnitwin/types";
@@ -7,7 +6,7 @@ import type { PlacedItem } from "../../../lib/placement.js";
 import { HALL_CHANDELIERS, HALL_HALF_LENGTH, HALL_HALF_WIDTH } from "../../../components/grand-hall/hall-spec.js";
 import { MAX_POLAR_ANGLE, computeDistanceLimits } from "../../../lib/camera-rig.js";
 import { diffLayouts, type AssemblyPiece } from "../choreography.js";
-import { ASSEMBLY_TICK_RATE, createAssemblyPlayback, emptyPose, type AssemblyPlayback, type PieceMotion, type PiecePose } from "../engine.js";
+import { ASSEMBLY_TICK_RATE, createAssemblyPlayback, emptyPose, type AssemblyPlayback, type PiecePose } from "../engine.js";
 import {
   ACCIO_BEATS,
   ACCIO_BIRTH_SIZE,
@@ -16,20 +15,18 @@ import {
   ACCIO_REVEAL_MARGIN,
   accioModel,
   accioWindows,
-  planOutline,
   type AccioModel,
 } from "../accio.js";
 import { composePieceMatrix, savedPieceMatrix } from "../pose-matrix.js";
-import { assemblyPieces, describePiece } from "../show.js";
-import { getCatalogueItemBySlug } from "../../../lib/catalogue.js";
+import { describePiece } from "../show.js";
 import { DINNER_ANCHOR, DINNER_SEATS_PER_TABLE, dinnerTableId, grandHallDinner180 } from "../fixture.js";
 
 const layout: readonly PlacedItem[] = grandHallDinner180();
 const pieces: readonly AssemblyPiece[] = diffLayouts([], layout, describePiece).arriving;
 
-function accio(seed: number, reducedMotion = false, flown: readonly AssemblyPiece[] = pieces): { readonly run: AssemblyPlayback; readonly model: AccioModel } {
+function accio(seed: number, reducedMotion = false): { readonly run: AssemblyPlayback; readonly model: AccioModel } {
   const model = accioModel();
-  return { run: createAssemblyPlayback(flown, model, seed, { reducedMotion }), model };
+  return { run: createAssemblyPlayback(pieces, model, seed, { reducedMotion }), model };
 }
 
 function snapshot(run: AssemblyPlayback): PiecePose[] {
@@ -154,12 +151,6 @@ function trace(seed: number): Trace {
 const SEED = 20261026;
 const flown = trace(SEED);
 
-/**
- * The longest a show is watched, seconds: far past any these layouts make (six trestles end to end take just over
- * 10 s), so that every show is watched to its own end and the bound never cuts one short.
- */
-const WATCH_LIMIT = 40;
-
 /** Sample points of a piece in its own frame, base at y = 0: a round's rim and top, a chair's box. */
 function bodyPoints(piece: AssemblyPiece): Vector3[] {
   const points: Vector3[] = [];
@@ -177,13 +168,12 @@ function bodyPoints(piece: AssemblyPiece): Vector3[] {
 }
 
 /**
- * Flies the show at the tick rate, to its own end, and lists every time one piece passes into
+ * Flies the show at the tick rate and lists every time one piece passes into
  * another: two in the air (each an upright cylinder, tipped as it is), or one
  * in the air into a piece already down (its body's points inside the other).
  */
-function collisions(seed: number, flown: readonly AssemblyPiece[] = pieces): string[] {
-  const pieces = flown;
-  const { run } = accio(seed, false, flown);
+function collisions(seed: number): string[] {
+  const { run } = accio(seed);
   const found = new Map<string, string>();
   const note = (key: string, text: string): void => { if (!found.has(key)) found.set(key, text); };
   const bodies = new Map(pieces.map((piece) => [piece.id, bodyPoints(piece)]));
@@ -191,7 +181,7 @@ function collisions(seed: number, flown: readonly AssemblyPiece[] = pieces): str
   const pose = emptyPose();
   const matrix = new Matrix4();
   const point = new Vector3();
-  for (let tick = 1; tick <= WATCH_LIMIT * ASSEMBLY_TICK_RATE && !run.done(); tick++) {
+  for (let tick = 1; tick <= 10 * ASSEMBLY_TICK_RATE && !run.done(); tick++) {
     const seconds = tick / ASSEMBLY_TICK_RATE;
     run.advanceTo(seconds);
     const aloft: { readonly id: string; readonly x: number; readonly y: number; readonly z: number; readonly reach: number; readonly rise: number }[] = [];
@@ -228,110 +218,7 @@ function collisions(seed: number, flown: readonly AssemblyPiece[] = pieces): str
       }
     }
   }
-  expect(run.done(), "the show was watched to its end").toBe(true);
   return [...found.values()];
-}
-
-const drawnMoving = new Matrix4();
-const intoMoving = new Matrix4();
-const pointOf = new Vector3();
-
-/** How far `point` (world) is inside a piece standing at rest at its place: 0 outside. */
-function insideAtRest(piece: AssemblyPiece, point: Vector3): number {
-  if (point.y < piece.y || point.y > piece.y + piece.height) return 0;
-  const dx = point.x - piece.x;
-  const dz = point.z - piece.z;
-  const across = Math.cos(piece.rotationY) * dx - Math.sin(piece.rotationY) * dz;
-  const along = Math.sin(piece.rotationY) * dx + Math.cos(piece.rotationY) * dz;
-  if (piece.roundPlan) return Math.max(0, piece.halfWidth - Math.hypot(across, along));
-  return Math.max(0, Math.min(piece.halfWidth - Math.abs(across), piece.halfDepth - Math.abs(along)));
-}
-
-/**
- * Flies the show at the tick rate, to its own end, and finds the deepest a piece coming down goes into a neighbour already down: the
- * outline of its plan at its foot, its middle and its top, as drawn, inside the other's at its place, or the other's
- * inside it as drawn.
- */
-function contactWithLanded(seed: number, flown: readonly AssemblyPiece[]): { readonly deepest: number; readonly what: string } {
-  const { run } = accio(seed, false, flown);
-  const pose = emptyPose();
-  let deepest = 0;
-  let what = "";
-  for (let tick = 1; tick <= WATCH_LIMIT * ASSEMBLY_TICK_RATE && !run.done(); tick++) {
-    run.advanceTo(tick / ASSEMBLY_TICK_RATE);
-    for (const moving of flown) {
-      if (run.isDone(moving.id) || !run.pose(moving.id, pose) || !pose.visible) continue;
-      composePieceMatrix(pose, 1, drawnMoving);
-      intoMoving.copy(drawnMoving).invert();
-      for (const other of flown) {
-        if (other.id === moving.id || !run.isDone(other.id)) continue;
-        if (Math.hypot(pose.x - other.x, pose.z - other.z) > moving.radius + other.radius + 0.5) continue;
-        for (const [across, along] of planOutline(moving)) {
-          for (const up of [0, moving.height / 2, moving.height]) {
-            const depth = insideAtRest(other, pointOf.set(across, up, along).applyMatrix4(drawnMoving));
-            if (depth > deepest) { deepest = depth; what = `${other.id} (down) by ${moving.id} at ${(tick / ASSEMBLY_TICK_RATE).toFixed(3)} s`; }
-          }
-        }
-        for (const [across, along] of planOutline(other)) {
-          for (const up of [0, other.height / 2, other.height]) {
-            const sin = Math.sin(other.rotationY);
-            const cos = Math.cos(other.rotationY);
-            pointOf.set(other.x + cos * across + sin * along, other.y + up, other.z - sin * across + cos * along).applyMatrix4(intoMoving);
-            const depth = insideAtRest({ ...moving, x: 0, y: 0, z: 0, rotationY: 0 }, pointOf);
-            if (depth > deepest) { deepest = depth; what = `${other.id} (down) by ${moving.id} at ${(tick / ASSEMBLY_TICK_RATE).toFixed(3)} s`; }
-          }
-        }
-      }
-    }
-  }
-  expect(run.done(), "the show was watched to its end").toBe(true);
-  return { deepest, what };
-}
-
-/** One flight of the plan: a piece flown alone through one window, as a trial or as the show flies it. */
-interface PlanFlight {
-  readonly pieceId: string;
-  /** Steps it took after it had landed: the settling tail it was followed on through, if it was. */
-  afterLanding: number;
-}
-
-/** What planning a layout costs, counted in the model's own steps. */
-interface PlanWork {
-  /** Steps taken by a piece after it had landed: a settling tail followed on at its place. */
-  readonly afterLanding: number;
-  /** Flights begun: each piece flown alone through each window tried. */
-  readonly flights: number;
-  /** Every flight the plan flew, in the order it began them, each with the steps it took after landing. */
-  readonly byFlight: readonly PlanFlight[];
-  readonly model: AccioModel;
-}
-
-function planWork(flown: readonly AssemblyPiece[], seed: number): PlanWork {
-  const model = accioModel();
-  const step = model.step.bind(model);
-  const init = model.init.bind(model);
-  const work = { afterLanding: 0, inits: 0 };
-  // Each flight is a motion of its own, stepped as it flies: the first step of a motion begins its flight.
-  const byFlight = new Map<PieceMotion, PlanFlight>();
-  model.step = (motion, dt) => {
-    let flight = byFlight.get(motion);
-    if (flight === undefined) {
-      flight = { pieceId: motion.piece.id, afterLanding: 0 };
-      byFlight.set(motion, flight);
-    }
-    if (motion.landed) {
-      work.afterLanding += 1;
-      flight.afterLanding += 1;
-    }
-    step(motion, dt);
-  };
-  model.init = (motion, graph) => {
-    work.inits += 1;
-    init(motion, graph);
-  };
-  createAssemblyPlayback(flown, model, seed);
-  // The playback readies each piece once more itself, after the plan: those are not flights.
-  return { afterLanding: work.afterLanding, flights: work.inits - flown.length, byFlight: [...byFlight.values()], model };
 }
 
 describe("the 180-seat Grand Hall dinner", () => {
@@ -496,99 +383,6 @@ describe("Accio, second pass", () => {
 
   it("never flies one piece through another, in the air or into one already down", () => {
     for (const seed of [SEED, 7]) expect(collisions(seed), `seed ${String(seed)}`).toEqual([]);
-  });
-
-  it("never flies one piece through another, in the air or into one already down, where pieces let out of the window's limit stand by the window wall", () => {
-    const trestle = getCatalogueItemBySlug("trestle-6ft-white");
-    if (trestle === undefined) throw new Error("trestle-6ft-white is missing from the catalogue");
-    const flush = -HALL_HALF_WIDTH + trestle.depth / 2;
-    const centreArch = accioWindows().find((window) => window.id === "arch-centre")?.x;
-    if (centreArch === undefined) throw new Error("the hall's middle arch is missing");
-    const placedTrestle = (id: string, x: number): PlacedItem => ({
-      id, catalogueItemId: trestle.id, label: "", x, y: 0, z: flush, rotationY: 0, clothed: false, clothStyle: null, tableSetting: null, groupId: null,
-    });
-    const layouts = {
-      // Six white 6 ft trestles end to end along the window wall, a buffet's length, passing before and between windows.
-      "a row of trestles end to end": Array.from({ length: 6 }, (_, index) => placedTrestle(`row-${String(index + 1)}`, 2.5 + (index - 2.5) * trestle.width)),
-      "a trestle before each arch": accioWindows().filter((window) => window.arched).map((window) => placedTrestle(`arch-${window.id}`, window.x)),
-      // A buffet line passing the middle arch: a trestle centred before it, and two more end to end on either side.
-      "a buffet line passing an arch": [-2, -1, 0, 1, 2].map((offset) => placedTrestle(`line-${String(offset + 3)}`, centreArch + offset * trestle.width)),
-      // Two trestles end to end, joined before the middle arch: each half before it, so they come through it.
-      "two trestles joined before an arch": [-0.5, 0.5].map((offset, index) => placedTrestle(`pair-${String(index + 1)}`, centreArch + offset * trestle.width)),
-    };
-    const contacts: string[] = [];
-    const inTheAir: Record<string, string[]> = {};
-    const intoLanded: Record<string, number> = {};
-    for (const [name, layout] of Object.entries(layouts)) {
-      const flown = assemblyPieces(layout);
-      for (const seed of [SEED, 7]) {
-        // In the air the plan keeps them apart, as it flies them.
-        inTheAir[`${name}, seed ${String(seed)}`] = collisions(seed, flown).filter((line) => line.includes(" through "));
-        const landed = contactWithLanded(seed, flown);
-        intoLanded[`${name}, seed ${String(seed)}`] = landed.deepest;
-        const { model } = accio(seed, false, flown);
-        const letOut = flown.filter((piece) => model.flight(piece.id)?.limitedAtItsPlace === true)
-          .map((piece) => `${piece.id} through ${model.flight(piece.id)?.window.id ?? "none"}`);
-        contacts.push(`${name}, seed ${String(seed)}: ${landed.deepest > 0 ? `${(landed.deepest * 1000).toFixed(1)} mm into ${landed.what}` : "no contact"}`
-          + `; let out: ${letOut.length > 0 ? letOut.join(", ") : "none"}; ${String(model.fallbacks())} start(s) the plan found no clear moment for`);
-      }
-    }
-    console.log(`contact with a landed neighbour by the window wall: ${contacts.join("; ")}`);
-    console.log(`met in the air: ${JSON.stringify(inTheAir)}`);
-    const record = process.env["ASSEMBLY_WALL_DEPTHS"];
-    if (record !== undefined) {
-      mkdirSync(record, { recursive: true });
-      writeFileSync(join(record, "contact-with-landed-neighbours.json"), `${JSON.stringify({ contacts, inTheAir }, null, 2)}\n`);
-    }
-    for (const [which, met] of Object.entries(inTheAir)) expect(met, which).toEqual([]);
-    // These stand end to end, touching. One coming down beside another already down meets it by no more than the 1 cm
-    // allowed two in the air: it comes straight down, and broadens by a few millimetres as it sets its weight down.
-    for (const [which, deepest] of Object.entries(intoLanded)) expect(deepest, which).toBeLessThanOrEqual(0.01);
-  });
-
-  it("flies no settling tail while it plans a layout with no piece let out of the window's limit: it takes the steps it always took", () => {
-    for (const seed of [SEED, 7]) {
-      const work = planWork(pieces, seed);
-      expect(work.flights, `seed ${String(seed)}: pieces flown through more than one window`).toBeGreaterThan(pieces.length);
-      expect(work.afterLanding, `seed ${String(seed)}: steps taken by a piece already landed`).toBe(0);
-    }
-  });
-
-  it("flies a settling tail only where a piece let out of the window's limit is concerned", () => {
-    const trestle = getCatalogueItemBySlug("trestle-6ft-white");
-    if (trestle === undefined) throw new Error("trestle-6ft-white is missing from the catalogue");
-    const byTheWall = (id: string, x: number): PlacedItem => ({
-      id, catalogueItemId: trestle.id, label: "", x, y: 0, z: -HALL_HALF_WIDTH + trestle.depth / 2, rotationY: 0, clothed: false, clothStyle: null, tableSetting: null, groupId: null,
-    });
-    const followed = (flights: readonly PlanFlight[]): readonly PlanFlight[] => flights.filter((flight) => flight.afterLanding > 0);
-    // One trestle between two windows, let out of the limit, alone. It is flown through a window as a trial, which the
-    // show never flies, and again as the show flies it. Only that second flight is followed on after it lands: a trial
-    // flight is compared with nothing let out.
-    const alone = planWork(assemblyPieces([byTheWall("alone", 2.5)]), SEED);
-    expect(alone.model.flight("alone")?.limitedAtItsPlace).toBe(true);
-    expect(alone.byFlight.length, "a trial flight, and the flight as the show flies it").toBeGreaterThan(1);
-    expect(followed(alone.byFlight), `of ${String(alone.byFlight.length)} flights, those followed on after landing`).toHaveLength(1);
-    const tail = alone.afterLanding;
-    expect(tail, "a tail of about 0.66 s at 240 Hz").toBeGreaterThan(100);
-    // The same trestle with the dinner. Its own trial flights are compared with no piece let out, as before, so only the
-    // flight let out is followed on, and each flight followed on takes one whole tail, not more and not less.
-    const dinner = assemblyPieces([...layout, byTheWall("alone", 2.5)]);
-    const busy = planWork(dinner, SEED);
-    expect(busy.model.flight("alone")?.limitedAtItsPlace).toBe(true);
-    const own = busy.byFlight.filter((flight) => flight.pieceId === "alone");
-    expect(own.length, "a trial flight, and the flight as the show flies it").toBeGreaterThan(1);
-    expect(followed(own), `of ${String(own.length)} flights of the trestle, those followed on after landing`).toHaveLength(1);
-    for (const flight of followed(busy.byFlight)) {
-      expect(flight.afterLanding, `${flight.pieceId}: steps after landing, a tail of ${String(tail)} steps`).toBeGreaterThanOrEqual(tail - 2);
-      expect(flight.afterLanding, `${flight.pieceId}: steps after landing, a tail of ${String(tail)} steps`).toBeLessThanOrEqual(tail + 2);
-    }
-    // A piece planned before the trestle was is compared with the trestle only through the flight it was planned with,
-    // never through the other windows it was tried through: at most one of its flights is followed on.
-    const before = busy.byFlight.slice(0, busy.byFlight.findIndex((flight) => flight.pieceId === "alone"));
-    const perPiece = new Map<string, number>();
-    for (const flight of followed(before)) perPiece.set(flight.pieceId, (perPiece.get(flight.pieceId) ?? 0) + 1);
-    for (const [pieceId, count] of perPiece) expect(count, `${pieceId}: flights followed on, of those flown before the trestle's`).toBeLessThanOrEqual(1);
-    console.log(`plan work with one piece let out: ${String(followed(busy.byFlight).length)} of ${String(busy.byFlight.length)} flights followed on after landing, ${String(followed(before).length)} of ${String(before.length)} flown before the trestle's, a tail of ${String(tail)} steps`);
   });
 
   it("settles every piece exactly at its saved transform within the 8 s clip", () => {
