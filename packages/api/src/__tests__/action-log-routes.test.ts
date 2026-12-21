@@ -403,4 +403,21 @@ describe("action-log routes: a body's shape is checked before the schema reads i
       expect(schemaCalls).toBe(0);
     }
   });
+
+  it("counts the list of actions before it looks the body over, so an over-long list is refused for its length whatever its entries hold", async () => {
+    const ordinary = Array.from({ length: ACTION_LOG_MAX_BATCH }, (_, i) =>
+      JSON.stringify(action(`00000000-0000-4000-8000-${String(i).padStart(12, "0")}`)));
+    // The first entry holds a forbidden key: the list's length is what is refused.
+    const first = JSON.stringify(action(FIRST, "PAYLOAD")).replace('"PAYLOAD"', '{"constructor":0}');
+    const body = `{"batchId":"0d4d0b6e-3a63-4a5d-9c1e-2f6b8a7c5d4e","revision":3,"actions":[${[first, ...ordinary].join(",")}]}`;
+    const { res, schemaCalls } = await send(body);
+    expect(res.statusCode, res.body.slice(0, 300)).toBe(400);
+    expect(res.json()).toEqual({
+      error: "Invalid action batch",
+      code: "VALIDATION_ERROR",
+      details: [{ code: "too_big", path: ["actions"], message: `more than ${String(ACTION_LOG_MAX_BATCH)} actions` }],
+      limits: LIMITS,
+    });
+    expect(schemaCalls).toBe(0);
+  });
 });

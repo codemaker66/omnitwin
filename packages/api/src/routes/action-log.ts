@@ -22,9 +22,10 @@ import { sqlStateOf } from "../utils/sql-state.js";
 // read surface.
 //
 // Write: the client flushes log batches on its save/config boundaries. A
-// body's shape is looked over first (checkJsonShape: how deep it nests, the
-// keys its records hold, whether its numbers are finite), and a body refused
-// there is answered at once and never handed to the schema. The
+// body's list of actions is counted first and its shape then looked over
+// (checkJsonShape: how deep it nests, the keys its records hold, whether its
+// numbers are finite), and a body refused there is answered at once and never
+// handed to the schema. The
 // bounded ingestion contract (ActionLogBatchSchema: batch cap, per-action
 // byte cap, iterative depth cap, pollution-hardened records, and the text and
 // column bounds PostgreSQL holds) parses BEFORE any database work; inserts
@@ -190,25 +191,13 @@ export async function actionLogRoutes(
       return reply.status(400).send({ error: "Invalid configuration id", code: "VALIDATION_ERROR" });
     }
 
-    // The body's shape before anything else reads it. The answer has the
-    // form of every refusal below and names the entry and its field, the
-    // first three steps to where the look stopped: the same few bytes
-    // whatever the body held. The schema refuses every body refused here.
-    const shape = checkJsonShape(request.body, ACTION_LOG_BODY_SHAPE);
-    if (shape !== null) {
-      return reply.status(400).send({
-        error: "Invalid action batch",
-        code: "VALIDATION_ERROR",
-        details: [{ code: "custom", path: shape.path.slice(0, 3), message: shape.message }],
-        limits: ACTION_LOG_LIMITS,
-      });
-    }
-
-    // A list of more actions than a batch may hold is refused here, and the
-    // schema is never handed it. The installed zod also counts a list before
-    // it parses the members, but only while the size cap is the list's first
-    // check; this holds whatever the schema's checks become. The answer has
-    // the form of every refusal here and names the list.
+    // First the list of actions is counted, in one step whatever it holds: a
+    // list of more actions than a batch may hold is refused here, before the
+    // body is looked over, and the schema is never handed it. The installed
+    // zod also counts a list before it parses the members, but only while the
+    // size cap is the list's first check; this holds whatever the schema's
+    // checks become. The answer has the form of every refusal here and names
+    // the list.
     const sent: unknown = request.body;
     const listed: unknown = typeof sent === "object" && sent !== null && Object.hasOwn(sent, "actions")
       ? (sent as { readonly actions: unknown }).actions
@@ -218,6 +207,20 @@ export async function actionLogRoutes(
         error: "Invalid action batch",
         code: "VALIDATION_ERROR",
         details: [{ code: "too_big", path: ["actions"], message: `more than ${String(ACTION_LOG_MAX_BATCH)} actions` }],
+        limits: ACTION_LOG_LIMITS,
+      });
+    }
+
+    // Then the body's shape, before the schema reads it. The answer has the
+    // form of every refusal below and names the entry and its field, the
+    // first three steps to where the look stopped: the same few bytes
+    // whatever the body held. The schema refuses every body refused here.
+    const shape = checkJsonShape(request.body, ACTION_LOG_BODY_SHAPE);
+    if (shape !== null) {
+      return reply.status(400).send({
+        error: "Invalid action batch",
+        code: "VALIDATION_ERROR",
+        details: [{ code: "custom", path: shape.path.slice(0, 3), message: shape.message }],
         limits: ACTION_LOG_LIMITS,
       });
     }
