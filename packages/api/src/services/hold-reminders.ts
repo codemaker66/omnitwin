@@ -90,7 +90,10 @@ export function selectOwnerlessDueReminders(
   return holds.filter((hold) => hold.ownerEmail === null).flatMap((hold) => dueInstantsFor(hold, now));
 }
 
-export type ReminderOutcome = "sent" | "failed" | "dry_run" | "no_owner";
+/** `changed`: the hold was confirmed, released, deleted or given another
+ *  decision date after the pass read it and before its reminder was to go,
+ *  so the reminder as read was not sent. */
+export type ReminderOutcome = "sent" | "failed" | "dry_run" | "no_owner" | "changed";
 
 /** One due reminder as the pass reports it — everything a person checking a
  *  dry run needs, and deliberately no email address (see the module note). */
@@ -117,6 +120,9 @@ export interface HoldReminderPassSummary {
   readonly failed: number;
   /** Due reminders on holds nobody owns: listed, never sent. */
   readonly noOwner: number;
+  /** Due when the pass began, on holds changed before theirs was to go:
+   *  listed, never sent. */
+  readonly changed: number;
   readonly dryRun: boolean;
   readonly reminders: readonly ReminderRecord[];
 }
@@ -131,9 +137,10 @@ export interface ReminderOwner {
   readonly name: string | null;
 }
 
-/** Reads a hold's owner as they stand now: null when nobody at the hold's
- *  venue owns it any more. */
-export type ReminderOwnerNow = (holdId: string) => Promise<ReminderOwner | null>;
+/** Reads a hold as it stands now: its owner, null when nobody at the hold's
+ *  venue owns it any more, or "changed" when it is no longer the live hold,
+ *  with the decision date, that the pass read. */
+export type ReminderHoldNow = (hold: ReminderHold) => Promise<ReminderOwner | null | "changed">;
 
 export interface HoldReminderPassOptions {
   readonly db: Database;
@@ -208,10 +215,11 @@ export function formatVenueDay(instant: Date): string {
 export async function runHoldReminderPassOnHolds(
   holds: readonly ReminderHold[],
   options: HoldReminderPassOptions,
-  /** The owner as they stand just before each real send. A pass sends one
-   *  reminder after another, so the owners read at its start may have
-   *  changed by then. Without it, the owner as read is told. */
-  ownerNow?: ReminderOwnerNow,
+  /** The hold and its owner as they stand just before each real send. A pass
+   *  sends one reminder after another, so the holds and owners read at its
+   *  start may have changed by then. Without it, the hold as read is told
+   *  about, to its owner as read. */
+  holdNow?: ReminderHoldNow,
 ): Promise<HoldReminderPassSummary> {
   const { db, logger } = options;
   const now = options.now ?? new Date();
@@ -226,6 +234,8 @@ export async function runHoldReminderPassOnHolds(
   let failed = 0;
   // Due when the pass began, nobody's by the time theirs was to go.
   let noOwnerSince = 0;
+  // Due when the pass began, on a hold changed by the time theirs was to go.
+  let changedSince = 0;
 
   const record = (
     reminder: DueHoldReminder,
@@ -274,10 +284,18 @@ export async function runHoldReminderPassOnHolds(
         continue;
       }
 
-      // Read again just before it goes: an owner removed from the venue
-      // while earlier reminders were being sent is not told, and the hold
-      // reads as nobody's, as the pass's own read would say now.
-      const owner = ownerNow === undefined ? { email: to, name: ownerName } : await ownerNow(reminder.hold.id);
+      // Read again just before it goes. A hold confirmed, released, deleted
+      // or given another decision date while earlier reminders were being
+      // sent is not reminded about as it was; a new date earns its own
+      // reminders on a later pass. An owner removed from the venue meanwhile
+      // is not told, and the hold reads as nobody's, as the pass's own read
+      // would say now.
+      const owner = holdNow === undefined ? { email: to, name: ownerName } : await holdNow(reminder.hold);
+      if (owner === "changed") {
+        changedSince += 1;
+        reminders.push(record(reminder, idempotencyKey, "changed"));
+        continue;
+      }
       if (owner === null) {
         noOwnerSince += 1;
         reminders.push(record(reminder, idempotencyKey, "no_owner", null));
@@ -327,10 +345,11 @@ export async function runHoldReminderPassOnHolds(
 
   return {
     scanned: holds.length,
-    due: due.length - noOwnerSince,
+    due: due.length - noOwnerSince - changedSince,
     sent,
     failed,
     noOwner: ownerless.length + noOwnerSince,
+    changed: changedSince,
     dryRun,
     reminders,
   };
@@ -347,15 +366,26 @@ function ownerAtTheVenue() {
   );
 }
 
-/** A hold's owner as they stand now, by that same rule. */
-async function readOwnerNow(db: Database, holdId: string): Promise<ReminderOwner | null> {
+/** A hold as it stands now: still the live hold with the decision date the
+ *  pass read, and its owner by that same rule. The dates are compared as the
+ *  pass read them, to the millisecond. */
+async function readHoldNow(db: Database, hold: ReminderHold): Promise<ReminderOwner | null | "changed"> {
   const [row] = await db
-    .select({ email: users.email, name: userDisplayName })
+    .select({
+      kind: bookings.kind,
+      status: bookings.status,
+      deletedAt: bookings.deletedAt,
+      decisionAt: bookings.decisionAt,
+      email: users.email,
+      name: userDisplayName,
+    })
     .from(bookings)
-    .innerJoin(users, ownerAtTheVenue())
-    .where(eq(bookings.id, holdId))
+    .leftJoin(users, ownerAtTheVenue())
+    .where(eq(bookings.id, hold.id))
     .limit(1);
-  return row ?? null;
+  if (row === undefined || row.kind !== "hold" || row.status !== "active" || row.deletedAt !== null
+    || row.decisionAt?.getTime() !== hold.decisionAt.getTime()) return "changed";
+  return row.email === null ? null : { email: row.email, name: row.name };
 }
 
 /** Fetch every active hold with a decision date, then run the delivery pass
@@ -412,5 +442,5 @@ export async function runHoldReminderPass(
       decisionAt: row.decisionAt,
     }));
 
-  return runHoldReminderPassOnHolds(holds, options, (holdId) => readOwnerNow(options.db, holdId));
+  return runHoldReminderPassOnHolds(holds, options, (hold) => readHoldNow(options.db, hold));
 }
