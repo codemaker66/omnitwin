@@ -2262,6 +2262,27 @@ describe("DiaryBoardPage — a date held from the Enquiries desk (roadmap N6)", 
     expect(screen.queryByRole("dialog", { name: "Hold a date for this enquiry" })).toBeNull();
     expect(screen.getByTestId("diary-location").textContent).toBe("?view=week&date=2026-09-19");
   });
+
+  it("opens nothing for an enquiry read before the account's venue changed and the rooms came in", async () => {
+    getEnquiryMock.mockResolvedValue(linkedEnquiry());
+    // This venue's diary is still on its way when the account's venue changes.
+    getCalendarMock.mockImplementation((venue: string) => (venue === VENUE
+      ? new Promise(() => undefined)
+      : Promise.resolve({ ...fixture(), venueId: OTHER_VENUE, entries: [] })));
+    renderLinked();
+    await waitFor(() => { expect(getEnquiryMock).toHaveBeenCalledTimes(1); });
+    await act(async () => { await Promise.resolve(); });
+    act(() => {
+      const current = useAuthStore.getState().user;
+      if (current !== null) useAuthStore.setState({ user: { ...current, venueId: OTHER_VENUE } });
+    });
+
+    // The other venue's rooms are in: no drawer opens with this venue's guest.
+    expect(await screen.findByText("No bookings in this range.")).toBeDefined();
+    await act(async () => { await Promise.resolve(); });
+    expect(screen.queryByRole("dialog", { name: "Hold a date for this enquiry" })).toBeNull();
+    expect(screen.queryByText(/Elaine Fraser/u)).toBeNull();
+  });
 });
 
 // ---------------------------------------------------------------------------

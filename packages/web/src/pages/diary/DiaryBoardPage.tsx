@@ -858,10 +858,13 @@ export function DiaryBoardPage(): ReactElement {
   }, [readingEnquiryId, venueId]);
   const roomsKnown = shown !== null;
   useEffect(() => {
-    if (enquiryLink?.status !== "ready" || !roomsKnown) return;
+    if (enquiryLink?.status !== "ready" || !roomsKnown || venueId === null) return;
     setEnquiryLink(null);
+    // Checked again as it opens: an enquiry read for another venue than the
+    // one the board shows now opens nothing, and names no one here.
+    if (enquiryLink.enquiry.venueId !== venueId) return;
     openConvertFor(enquiryLink.enquiry);
-  }, [enquiryLink, openConvertFor, roomsKnown]);
+  }, [enquiryLink, openConvertFor, roomsKnown, venueId]);
 
   // --- the unplaced clipboard's drag-on (C1) ------------------------------
   // A slip dragged from the tray follows the pointer as a paper chip; over a
@@ -884,9 +887,9 @@ export function DiaryBoardPage(): ReactElement {
   // server lets it read the diary. When that changes under the open page
   // (another venue, another account, a refusal), nothing begun or said there
   // stays: the drawer and the changeover sheet close, a notice naming a
-  // booking and its Undo go, as do the board's Undo history and an enquiry
-  // being dragged. A drag or a move waiting to be confirmed is cancelled as
-  // soon as the change is drawn.
+  // booking and its Undo go, as do the board's Undo history, an enquiry being
+  // dragged and one waiting for the rooms to open a drawer. A drag or a move
+  // waiting to be confirmed is cancelled as soon as the change is drawn.
   // Decided while rendering, so none of it is ever drawn for the other venue.
   const boardOwner = refused === null ? `${userId ?? ""}|${venueId ?? ""}` : null;
   const [boardOwnerShown, setBoardOwnerShown] = useState(boardOwner);
@@ -899,6 +902,7 @@ export function DiaryBoardPage(): ReactElement {
     setToast(null);
     setUndoStack([]);
     setEnquiryDrag(null);
+    setEnquiryLink(null);
   }
 
   // Lifting a slip (T-619). A pointerdown used to call preventDefault() and
