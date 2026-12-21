@@ -477,4 +477,36 @@ describe("a tick the server refuses for good is named, never dropped", () => {
       useAuthStore.setState({ user: null, isAuthenticated: false, isLoading: true });
     }
   });
+
+  it("keeps a tick sent under someone else when its author signs back in before the refusal arrives", async () => {
+    person("first-hallkeeper");
+    try {
+      const refusal = deferred<Answer>();
+      let answer: () => Answer | Promise<Answer> = unavailable;
+      const server = serve(() => answer());
+      mount();
+      fireEvent.click(await row(false));
+      await screen.findByRole("status", { name: ONE_PENDING });
+
+      // Sent under the next person, who may not see the layout; its author
+      // signs back in while that request is still out.
+      person("second-hallkeeper");
+      answer = () => refusal.promise;
+      const writesBefore = server.writes.length;
+      act(() => { window.dispatchEvent(new Event("online")); });
+      await waitFor(() => { expect(server.writes.length).toBeGreaterThan(writesBefore); });
+      person("first-hallkeeper");
+      await act(async () => { refusal.resolve(gone()); await Promise.resolve(); });
+      await settle();
+
+      // The refusal was about the person it went under: the tick still waits.
+      expect(await listPendingProgress()).toEqual([
+        expect.objectContaining({ rowKey: ROW_KEY, desiredChecked: true, authorUserId: "first-hallkeeper" }),
+      ]);
+      expect(screen.queryByRole("group", { name: LINE })).toBeNull();
+      expect(await deviceStoreRows(REFUSED_STORE)).toEqual([]);
+    } finally {
+      useAuthStore.setState({ user: null, isAuthenticated: false, isLoading: true });
+    }
+  });
 });

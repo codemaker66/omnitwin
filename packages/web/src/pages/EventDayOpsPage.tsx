@@ -277,10 +277,12 @@ function sentByItsAuthor(authorUserId: string | undefined): boolean {
 
 /** Whether a queued change the server refused for good waits for the person
  *  who made it: sent under someone else, the refusal may be about them, not
- *  the change, and it is theirs to see. A row with no author waits for
+ *  the change, and it is theirs to see. Read as the row went
+ *  (`sentByAuthor`, sentByItsAuthor then) and again when the answer is in:
+ *  where either was someone else, it waits. A row with no author waits for
  *  nobody. */
-function waitsForItsAuthor(authorUserId: string | undefined): boolean {
-  return authorUserId !== undefined && authorUserId !== useAuthStore.getState().user?.id;
+function waitsForItsAuthor(authorUserId: string | undefined, sentByAuthor: boolean): boolean {
+  return authorUserId !== undefined && !(sentByAuthor && sentByItsAuthor(authorUserId));
 }
 
 /** Where the board sets aside queued changes the server refused for good. */
@@ -657,7 +659,7 @@ async function replayQueuedTaskStatus(
     // Refused for good. Under someone else it waits for its author; for its
     // author, or for anybody when it has none, it is set aside on the device
     // and named, never dropped without a press.
-    if (waitsForItsAuthor(op.authorUserId)) {
+    if (waitsForItsAuthor(op.authorUserId, byItsAuthor)) {
       if (press !== undefined) press.outcome = "unsent";
       return undefined;
     }
@@ -1028,7 +1030,8 @@ export function EventDayOpsPage(): ReactElement {
         // Text no API will store is never sent: refused for good before it
         // goes, set aside and named (or kept for its author).
         if (holdsUnstorableText(op)) {
-          if (!waitsForItsAuthor(op.authorUserId)) {
+          // Nothing goes out: only who is signed in now counts.
+          if (!waitsForItsAuthor(op.authorUserId, sentByItsAuthor(op.authorUserId))) {
             const key = op.kind === "task_status" ? op.input.idempotencyKey : undefined;
             await setAsideRefused(op, null, () => (key === undefined ? ackEventDayOp(op.queueKey) : ackEventDayOpIf(op.queueKey, key)));
           }
@@ -1075,7 +1078,7 @@ export function EventDayOpsPage(): ReactElement {
           heard(sessionEndedBy(err));
           // Refused for good: set aside and named, or, under someone else,
           // waiting for its author.
-          if (!keepsQueuedRow(err, byItsAuthor && sentByItsAuthor(op.authorUserId)) && !waitsForItsAuthor(op.authorUserId)) {
+          if (!keepsQueuedRow(err, byItsAuthor && sentByItsAuthor(op.authorUserId)) && !waitsForItsAuthor(op.authorUserId, byItsAuthor)) {
             await setAsideRefused(op, err, () => ackEventDayOp(op.queueKey));
           }
         }

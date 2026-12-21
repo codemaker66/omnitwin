@@ -486,6 +486,26 @@ describe("a queued change the server refuses for good is named, never dropped", 
     await waitFor(async () => { expect(await listPendingEventDayOps()).toEqual([]); });
   });
 
+  it("keeps a change sent under someone else when its author signs back in before the refusal arrives", async () => {
+    const first = { authorUserId: "00000000-0000-4000-8000-0000000000b1", authorName: "First Hallkeeper" };
+    await enqueueEventDayIssueCreate(EVENT_ID, queuedIssue, first);
+    const refusal = deferred<EventDayIssue>();
+    api.createEventDayIssue.mockReturnValue(refusal.promise);
+    signInAs("00000000-0000-4000-8000-0000000000b2", "Second Hallkeeper");
+    renderPage();
+    await waitFor(() => { expect(api.createEventDayIssue).toHaveBeenCalledTimes(1); });
+
+    // Its author signs back in while the request sent under the next person is out.
+    signInAs(first.authorUserId, first.authorName);
+    await act(async () => { refusal.reject(gone()); await Promise.resolve(); });
+    await settle();
+
+    // The refusal was about the person it went under: the issue still waits.
+    expect((await listPendingEventDayOps()).map((op) => op.kind)).toEqual(["issue_create"]);
+    expect(screen.queryByRole("group", { name: ISSUE_LINE })).toBeNull();
+    expect(await deviceStoreRows(REFUSED_STORE)).toEqual([]);
+  });
+
   it("keeps a queued issue an older API refuses for the wording of its detail: it waits, and is never set aside", async () => {
     await enqueueEventDayIssueCreate(EVENT_ID, queuedIssue, null);
     api.createEventDayIssue.mockRejectedValue(new ApiError(400, "Validation failed", "VALIDATION_ERROR", [

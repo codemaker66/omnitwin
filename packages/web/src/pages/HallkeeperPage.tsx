@@ -185,9 +185,12 @@ function refusedTickLine(row: RefusedWork<RefusedTick>, open: HallkeeperSheetV2 
 
 /** Whether a tick refused for good waits for the person who made it: sent
  *  under someone else, the refusal may be about them (a layout they may not
- *  see), not the tick. A tick with no author is nobody's to wait for. */
-function waitsForItsAuthor(op: QueuedProgressOp): boolean {
-  return op.authorUserId !== undefined && op.authorUserId !== useAuthStore.getState().user?.id;
+ *  see), not the tick. Read as it went (`sentAs`) and again when the answer is
+ *  in: where either was someone else, it waits. A tick with no author is
+ *  nobody's to wait for. */
+function waitsForItsAuthor(op: QueuedProgressOp, sentAs: string | null): boolean {
+  if (op.authorUserId === undefined) return false;
+  return op.authorUserId !== sentAs || op.authorUserId !== useAuthStore.getState().user?.id;
 }
 
 /** The device's queued ticks, or none when the queue cannot be read. */
@@ -844,6 +847,7 @@ export function HallkeeperPage(): React.ReactElement {
           if (personRefused()) break;
           await inRowOrder(op.configId, op.rowKey, scopeEventId, async () => {
             if (!(await stillQueued(op))) return;
+            const sentAs = useAuthStore.getState().user?.id ?? null;
             let result: ReplayResult;
             try {
               const res = await fetch(progressUrl(op.configId, scopeEventId), {
@@ -859,7 +863,7 @@ export function HallkeeperPage(): React.ReactElement {
             if (resolveReplayDisposition(result) === "ack") {
               if (!result.ok) {
                 // Refused for good. Under someone else it waits for its author.
-                if (waitsForItsAuthor(op)) return;
+                if (waitsForItsAuthor(op, sentAs)) return;
                 // Set aside first, then cleared from the queue: a page that
                 // dies in between leaves it in both, and the next sync sets
                 // it aside again. Not kept aside, it stays queued.
