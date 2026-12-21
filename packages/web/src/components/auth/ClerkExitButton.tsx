@@ -55,6 +55,7 @@ export function ClerkExitButton({ onLocalSignOut }: ExitButtonProps): React.Reac
     leaveThisDevice({
       askFirst: shellAsk ?? ownAsk.askFirst,
       onLeaving: () => { setSigningOut(true); setSignOutError(null); },
+      onOvertaken: () => { setSigningOut(false); },
       signOut: () => { void finishSignOut(); },
     });
   };

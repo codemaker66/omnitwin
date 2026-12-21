@@ -1,4 +1,5 @@
 import { forgetPushAlertsThen } from "../../lib/push-alerts.js";
+import { useAuthStore } from "../../stores/auth-store.js";
 import type { AskBeforeSignOut } from "../dashboard/staff-shell.js";
 
 // ---------------------------------------------------------------------------
@@ -11,13 +12,19 @@ import type { AskBeforeSignOut } from "../dashboard/staff-shell.js";
 //      kept here under their name: layout changes kept on the device and the
 //      change record's set-aside entries (sign-out-layouts.tsx) and, inside
 //      the staff shell, proposal words and an unfinished stock correction.
-//   2. This device's alerts are forgotten in the browser, and on the server
-//      when the device is saved against the person leaving (lib/push-alerts.ts),
-//      while the person's token still works.
+//   2. Removal of this device's alerts is attempted in the browser, and on
+//      the server when the device is saved against the person leaving
+//      (lib/push-alerts.ts), while the person's token still works.
 //   3. Only then does `signOut` run.
 //
 // A way out that skipped this left the next person at the same desk shown
 // alerts meant for the last one.
+//
+// The sign-in is the one in the tab when the press was made. Should another
+// sign-in take the tab before this one is gone (from another tab of the same
+// browser), nothing more is done for the earlier one: no alert of the new
+// person's is touched, the new person is not signed out, and `onOvertaken`
+// puts the way out back.
 // ---------------------------------------------------------------------------
 
 export interface LeavingThisDevice {
@@ -28,11 +35,30 @@ export interface LeavingThisDevice {
   readonly onLeaving?: () => void;
   /** Signs the account out, once this device holds nothing of theirs. */
   readonly signOut: () => void;
+  /** Another sign-in took the tab before the sign-out: undo what `onLeaving`
+   *  did, so the page holds and offers its way out again. */
+  readonly onOvertaken?: () => void;
 }
 
-export function leaveThisDevice({ askFirst, onLeaving, signOut }: LeavingThisDevice): void {
+function signInNow(): string | null {
+  return useAuthStore.getState().accessIdentity;
+}
+
+export function leaveThisDevice({ askFirst, onLeaving, signOut, onOvertaken }: LeavingThisDevice): void {
+  const leaving = signInNow();
+  const stillLeaving = (): boolean => signInNow() === leaving;
   askFirst(() => {
+    if (!stillLeaving()) {
+      onOvertaken?.();
+      return;
+    }
     onLeaving?.();
-    forgetPushAlertsThen(signOut);
+    forgetPushAlertsThen(() => {
+      if (!stillLeaving()) {
+        onOvertaken?.();
+        return;
+      }
+      signOut();
+    }, undefined, stillLeaving);
   });
 }

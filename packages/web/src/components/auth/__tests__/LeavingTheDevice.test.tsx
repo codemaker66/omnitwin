@@ -6,7 +6,7 @@ import { DashboardLayout, forgetKnownVenueNames } from "../../dashboard/Dashboar
 import { ProtectedRoute } from "../ProtectedRoute.js";
 import { WorkspaceAccessGate } from "../WorkspaceAccessGate.js";
 import { ClientHomePage } from "../../../pages/ClientHomePage.js";
-import { letPageGo } from "../../../lib/page-leave.js";
+import { letPageGo, pageLetGo } from "../../../lib/page-leave.js";
 import type { PushBrowser, PushSubscriptionLike } from "../../../lib/push-worker.js";
 
 // ---------------------------------------------------------------------------
@@ -220,6 +220,31 @@ describe("leaving a shared device forgets its alerts before the account signs ou
     expect(mocks.signOut).not.toHaveBeenCalled();
     forgotten?.();
     await waitFor(() => { expect(mocks.signOut).toHaveBeenCalledOnce(); });
+  });
+
+  it("signs nobody out when another sign-in takes the tab while the device is being forgotten, and offers the way out again", async () => {
+    let forgotten: (() => void) | undefined;
+    mocks.removePushSubscription.mockImplementation((endpoint) => {
+      mocks.order.push(`the server forgets ${endpoint}`);
+      return new Promise<void>((resolve) => { forgotten = resolve; });
+    });
+    showAccessCard("error");
+    fireEvent.click(screen.getByRole("button", { name: "Use another account" }));
+    await waitFor(() => { expect(mocks.order).toEqual([SERVER_FORGETS, BROWSER_DROPS]); });
+    expect(pageLetGo()).toBe(true);
+    // Another sign-in reaches this tab (from another tab of the same browser) before the earlier one is gone.
+    act(() => {
+      useAuthStore.getState().beginAccessCheck("finlay@example.test", "clerk_finlay");
+      useAuthStore.getState().failAccessCheck("Your account is ready. Venue access is waiting for an invitation.", true);
+    });
+    await act(async () => { forgotten?.(); await Promise.resolve(); });
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Use another account" }).hasAttribute("disabled")).toBe(false);
+    });
+    expect(mocks.signOut).not.toHaveBeenCalled();
+    expect(mocks.order).toEqual([SERVER_FORGETS, BROWSER_DROPS]);
+    // The page holds again for whatever it holds.
+    expect(pageLetGo()).toBe(false);
   });
 
   it("signs out at once where the browser has no push to forget", async () => {

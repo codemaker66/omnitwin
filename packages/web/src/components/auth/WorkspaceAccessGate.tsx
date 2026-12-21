@@ -163,17 +163,18 @@ function RequestAccessForm({ email }: { readonly email: string }): React.ReactEl
  * until it expires or they return. The button stays in sight, so staying needs
  * no other focus.
  */
-function UseAnotherAccount({ identity, signingOut, onLeaving, signOut }: {
+function UseAnotherAccount({ identity, signingOut, onLeaving, onOvertaken, signOut }: {
   readonly identity: string | null;
   readonly signingOut: boolean;
   readonly onLeaving: () => void;
+  readonly onOvertaken: () => void;
   readonly signOut: () => void;
 }): React.ReactElement {
   const keptWork = useSignOutLayouts(personConfirmedHere(identity), () => undefined);
   return (
     <>
       <button type="button" className="workspace-access__secondary" disabled={signingOut}
-        aria-busy={signingOut} onClick={() => { leaveThisDevice({ askFirst: keptWork.askFirst, onLeaving, signOut }); }}>
+        aria-busy={signingOut} onClick={() => { leaveThisDevice({ askFirst: keptWork.askFirst, onLeaving, onOvertaken, signOut }); }}>
         {signingOut && <ActivityIndicator size={18} />}
         {signingOut ? "Signing out…" : "Use another account"}
       </button>
@@ -221,8 +222,13 @@ export function WorkspaceAccessGate({ children }: { readonly children: ReactNode
   const handleLeaving = (): void => {
     setSigningOut(true);
     setSignOutError(null);
-    // Clerk signs out, then leaves the page: nothing on it should hold that.
+    // The sign-in provider signs out, then leaves the page: nothing on it should hold that.
     letPageGo(true);
+  };
+  // Another sign-in took the tab before this one was gone: the page holds again, and the way out is offered again.
+  const handleOvertaken = (): void => {
+    letPageGo(false);
+    setSigningOut(false);
   };
 
   return (
@@ -261,7 +267,7 @@ export function WorkspaceAccessGate({ children }: { readonly children: ReactNode
           {/* Keyed by the sign-in: a question about one person's kept layouts goes when another sign-in takes
               the card, so nobody else can discard them. */}
           <UseAnotherAccount key={accessIdentity ?? ""} identity={accessIdentity} signingOut={signingOut}
-            onLeaving={handleLeaving} signOut={() => { void finishSignOut(); }} />
+            onLeaving={handleLeaving} onOvertaken={handleOvertaken} signOut={() => { void finishSignOut(); }} />
           <a className="workspace-access__secondary" href="/">Back to Venviewer</a>
         </div>
         {profileError !== null && profileError !== "" && <p role="alert">{profileError}</p>}

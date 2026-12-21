@@ -213,6 +213,7 @@ function ClerkSignOut({ onLocalSignOut, askFirst }: SignOutProps): ReactElement 
     leaveThisDevice({
       askFirst,
       onLeaving: () => { setSigningOut(true); setFailed(false); },
+      onOvertaken: () => { setSigningOut(false); },
       signOut: () => { void finish(); },
     });
   };
