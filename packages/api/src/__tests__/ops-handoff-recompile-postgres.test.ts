@@ -509,6 +509,112 @@ describe.skipIf(target === undefined)("compiling an event's handoff pack again, 
     expect(await progressRecorded(secondPack.id)).toEqual({ fromPackId: firstPack.id, kept: 1, leftOnEarlierPack: 1 });
   });
 
+  /** The venue sends the plan back, `change` edits the layout, and the venue approves the new plan. */
+  async function approveChanged(f: Fixture, change: () => Promise<void>): Promise<void> {
+    await db.update(schema.configurations).set({ reviewStatus: "changes_requested" }).where(eq(schema.configurations.id, f.configId));
+    await change();
+    const changed = await createSnapshot(db, { configId: f.configId, createdBy: f.userId, baseUrl: "http://localhost:3009" });
+    expect(changed.created).toBe(true);
+    await approveSnapshot(db, changed.snapshot.id, f.userId);
+  }
+
+  /** The chairs set at the fixture's table. */
+  function chairsOf(f: Fixture) {
+    return and(eq(schema.placedObjects.configurationId, f.configId), ne(schema.placedObjects.id, f.tableId));
+  }
+
+  // A newly approved plan can leave a line's words and its pieces' places as
+  // they were and still change its work: the table turned round, or the
+  // chairs set at it turned, moved round it or swapped for another model (the
+  // manifest folds them into the table's line). That line starts again; the
+  // table's breakdown line, whose work did not change, keeps its mark.
+  it.each<[string, (f: Fixture) => Promise<void>]>([
+    ["the table is turned round", async (f) => {
+      await db.update(schema.placedObjects).set({ rotationY: "1.5708", coordinateWriteToken: randomUUID() })
+        .where(eq(schema.placedObjects.id, f.tableId));
+    }],
+    ["the chairs at it are turned round", async (f) => {
+      await db.update(schema.placedObjects).set({ rotationY: "3.14159", coordinateWriteToken: randomUUID() }).where(chairsOf(f));
+    }],
+    ["a chair at it is moved round the table", async (f) => {
+      const [chair] = await db.select({ id: schema.placedObjects.id }).from(schema.placedObjects).where(chairsOf(f)).limit(1);
+      if (chair === undefined) throw new Error("Chair fixture missing");
+      await db.update(schema.placedObjects).set({ positionX: "1.9", positionZ: "1", coordinateWriteToken: randomUUID() })
+        .where(eq(schema.placedObjects.id, chair.id));
+    }],
+    ["the chairs at it are swapped for another model", async (f) => {
+      const banquetId = randomUUID();
+      await db.insert(schema.assetDefinitions).values({ id: banquetId, name: "TEST ONLY banquet chair", category: "chair", widthM: "0.45", depthM: "0.45", heightM: "0.9", collisionType: "box" });
+      await db.update(schema.placedObjects).set({ assetDefinitionId: banquetId, coordinateWriteToken: randomUUID() }).where(chairsOf(f));
+    }],
+  ])("starts a seated table's line again when %s, though its words and places read the same", async (_, change) => {
+    const f = await fixture();
+    const first = await f.compile();
+    expect(first.statusCode, first.body).toBe(201);
+    const firstPack = first.json<PackBody>().data.pack;
+    const lines = await tasksOf(firstPack.id);
+    const setTable = taskOf(lines, (task) => task.kind === "setup", "set-up task");
+    const tableAway = taskOf(lines, (task) => task.title === "Break down TEST ONLY round table", "breakdown task for the table");
+    await updateOpsTaskStatus(db, { opsTaskId: setTable.id, status: "done", actorUserId: f.userId });
+    await updateOpsTaskStatus(db, { opsTaskId: tableAway.id, status: "done", actorUserId: f.userId });
+    const marks = await marksOf(firstPack.id);
+
+    await approveChanged(f, () => change(f));
+    const second = await f.compile();
+    expect(second.statusCode, second.body).toBe(201);
+    const secondPack = second.json<PackBody>().data.pack;
+
+    const after = await tasksOf(secondPack.id);
+    const setAgain = taskOf(after, (task) => task.kind === "setup", "set-up task");
+    // The same words: only what the line stands on changed.
+    expect(words(setAgain)).toBe(words(setTable));
+    expect(setAgain.status).toBe("todo");
+    expect(taskOf(after, (task) => task.title === tableAway.title, "breakdown task for the table").status).toBe("done");
+    expect(await marksOf(firstPack.id)).toEqual(marks);
+    expect(await progressRecorded(secondPack.id)).toEqual({ fromPackId: firstPack.id, kept: 1, leftOnEarlierPack: 1 });
+  });
+
+  // The row's notes are every distinct note of its pieces, so one piece's own
+  // note can change while the row's notes read the same.
+  it("starts a line again when one of its pieces' own notes changes, though the row's notes read the same", async () => {
+    const f = await fixture();
+    const [table] = await db.select({ assetId: schema.placedObjects.assetDefinitionId }).from(schema.placedObjects)
+      .where(eq(schema.placedObjects.id, f.tableId));
+    if (table === undefined) throw new Error("Table fixture missing");
+    const candlesAt = [randomUUID(), randomUUID()];
+    await approveChanged(f, async () => {
+      await db.insert(schema.placedObjects).values(candlesAt.map((id, index) => ({
+        id, configurationId: f.configId, assetDefinitionId: table.assetId, positionX: "-1", positionY: "0", positionZ: index === 0 ? "-1" : "1",
+        metadata: { notes: "TEST ONLY candles" }, coordinateSpace: "real_m_v1" as const, coordinateWriteToken: randomUUID(),
+      })));
+    });
+    const first = await f.compile();
+    expect(first.statusCode, first.body).toBe(201);
+    const firstPack = first.json<PackBody>().data.pack;
+    const lines = await tasksOf(firstPack.id);
+    const setCandleTables = taskOf(lines, (task) => task.title === "Set 2 x TEST ONLY round table", "set-up task for the two tables");
+    expect(setCandleTables.detail).toContain("Notes: TEST ONLY candles");
+    const setSeated = taskOf(lines, (task) => task.kind === "setup" && task.id !== setCandleTables.id, "set-up task for the seated table");
+    await updateOpsTaskStatus(db, { opsTaskId: setCandleTables.id, status: "done", actorUserId: f.userId });
+    await updateOpsTaskStatus(db, { opsTaskId: setSeated.id, status: "done", actorUserId: f.userId });
+
+    // One of the two tables loses its candles; the other keeps them, so the row still reads "candles".
+    await approveChanged(f, async () => {
+      await db.update(schema.placedObjects).set({ metadata: {}, coordinateWriteToken: randomUUID() })
+        .where(eq(schema.placedObjects.id, candlesAt[1] ?? ""));
+    });
+    const second = await f.compile();
+    expect(second.statusCode, second.body).toBe(201);
+    const secondPack = second.json<PackBody>().data.pack;
+
+    const after = await tasksOf(secondPack.id);
+    const again = taskOf(after, (task) => task.title === setCandleTables.title, "set-up task for the two tables");
+    expect(words(again)).toBe(words(setCandleTables));
+    expect(again.status).toBe("todo");
+    expect(taskOf(after, (task) => task.title === setSeated.title, "set-up task for the seated table").status).toBe("done");
+    expect(await progressRecorded(secondPack.id)).toEqual({ fromPackId: firstPack.id, kept: 1, leftOnEarlierPack: 1 });
+  });
+
   it("asks catering to read the dietary notes again on a new pack, and keeps the mark on the access note it quotes", async () => {
     const f = await fixture({ notes: true });
     const first = await f.compile();
