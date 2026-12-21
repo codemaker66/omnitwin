@@ -37,28 +37,11 @@
           "expect": "fail"
         },
         {
-          "name": "new-cases-on-the-reviewed-build",
+          "name": "new-cases-on-the-head-before",
           "tests": "new.txt",
           "pkg": "web",
           "old": {
-            "commit": "ea6538884992b0bd0c4c43c8674eeab97ea49ccd",
-            "paths": [
-              "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
-              "packages/web/src/components/editor/cockpit/when-ribbon-model.ts",
-              "packages/web/src/components/editor/cockpit/when-ribbon-phases.ts",
-              "packages/web/src/components/editor/cockpit/when-ribbon-copy.ts",
-              "packages/web/src/components/editor/cockpit/when-ribbon.css",
-              "packages/web/src/api/diary.ts"
-            ]
-          },
-          "expect": "fail"
-        },
-        {
-          "name": "changed-cases-on-the-reviewed-build",
-          "tests": "changed.txt",
-          "pkg": "web",
-          "old": {
-            "commit": "ea6538884992b0bd0c4c43c8674eeab97ea49ccd",
+            "commit": "fc3a4eb3001f20cc2f2b2065a16089a493e4827a",
             "paths": [
               "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
               "packages/web/src/components/editor/cockpit/when-ribbon-model.ts",
@@ -104,7 +87,9 @@
           "not-in-this-room-unsaid",
           "confirm-changed-untold",
           "bridge-unbounded",
-          "kept-enter-any-place"
+          "kept-enter-any-place",
+          "kept-enter-start-alone",
+          "kept-enter-dropped-unsaid"
         ]
       }
     },
@@ -121,8 +106,6 @@
         "against": "faults.txt",
         "pkg": "web",
         "names": [
-          "kept-enter-start-alone",
-          "kept-enter-dropped-unsaid",
           "kept-enter-before-the-move-is-told",
           "refusal-not-held",
           "refusal-read-but-bar-free",
@@ -135,7 +118,11 @@
           "room-and-confirmed-told-as-room",
           "confirmed-before-told-as-news",
           "released-told-as-moved",
-          "another-event-told-as-moved"
+          "another-event-told-as-moved",
+          "refusal-leaves-question-spoken",
+          "note-takes-no-keys",
+          "note-takes-the-pointers-focus",
+          "note-not-waited-for"
         ]
       }
     },
@@ -163,10 +150,6 @@
         "against": "faults.txt",
         "pkg": "web",
         "names": [
-          "refusal-leaves-question-spoken",
-          "note-takes-no-keys",
-          "note-takes-the-pointers-focus",
-          "note-not-waited-for",
           "note-gives-arrows-away",
           "note-always-a-stop",
           "note-stays-a-stop",
@@ -177,7 +160,13 @@
           "keys-lost-when-the-bar-returns",
           "not-active-as-refused",
           "released-sentence-goes-with-the-bar",
-          "no-booking-now-unsaid"
+          "no-booking-now-unsaid",
+          "old-sentence-back-with-the-bar",
+          "other-booking-sentence-untied",
+          "untold-other-booking-sentence-untied",
+          "typed-kept-unsaid",
+          "second-enter-not-waiting",
+          "typed-line-outlives-the-field"
         ]
       }
     },
@@ -195,21 +184,23 @@
         "against": "faults.txt",
         "pkg": "web",
         "names": [
-          "old-sentence-back-with-the-bar",
-          "other-booking-sentence-untied",
-          "untold-other-booking-sentence-untied",
-          "typed-kept-unsaid",
-          "second-enter-not-waiting",
-          "typed-line-outlives-the-field",
           "typed-other-booking-unsaid",
           "typed-back-told-as-moved",
           "typed-day-unsaid",
           "typed-gone-unsaid",
           "two-instructions-in-one-line",
           "what-to-do-dropped",
+          "typed-aside-takes-the-moved-place",
           "elsewhere-not-the-soonest",
           "disabled-button-looks-live",
-          "typed-line-on-the-bars-line"
+          "typed-line-on-the-bars-line",
+          "untied-sentence-back-with-the-bar",
+          "typed-moved-when-back-where-it-stood",
+          "untold-own-move-told-as-moved",
+          "own-move-after-set-aside-told-as-moved",
+          "own-move-while-kept-told-as-moved",
+          "earlier-untold-move-forgotten",
+          "typed-known-from-the-calendar"
         ]
       }
     }

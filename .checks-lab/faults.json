@@ -226,8 +226,8 @@
   },
   "old-sentence-back-with-the-bar": {
     "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
-    "from": "    if (barGone) setNotice((current) => (current !== null && current.kind !== \"moved\" && current.gone === true ? current : null));\n",
-    "to": ""
+    "from": "    if (barBack) setNotice((current) => (current !== null && current.about === undefined ? null : current));\n",
+    "to": "    if (barBack) setNotice((current) => (current !== null && current.kind !== \"moved\" && current.gone === true ? null : current));\n"
   },
   "other-booking-sentence-untied": {
     "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
@@ -261,7 +261,7 @@
   },
   "typed-back-told-as-moved": {
     "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
-    "from": "    } else if (self.startMs === typedAside.startMs && self.endMs === typedAside.endMs) {",
+    "from": "    } else if (typedAside.known.some((at) => at.startMs === self.startMs && at.endMs === self.endMs)) {",
     "to": "    } else if (self.id === \"\") {"
   },
   "typed-day-unsaid": {
@@ -284,6 +284,11 @@
     "from": "notice.said !== undefined && typedSetAside ? notice.said : notice.text;",
     "to": "notice.said !== undefined ? notice.said : notice.text;"
   },
+  "typed-aside-takes-the-moved-place": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "    setTypedAside({ text: queued.text, ...queued.pressed });\n  }, [barKey",
+    "to": "    setTypedAside({ text: queued.text, ...queued.pressed });\n    setNotice((current) => (current !== null && current.kind === \"moved\" ? null : current));\n  }, [barKey"
+  },
   "elsewhere-not-the-soonest": {
     "file": "packages/web/src/components/editor/cockpit/when-ribbon-model.ts",
     "from": "\n    .sort((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt));",
@@ -298,5 +303,40 @@
     "file": "packages/web/src/components/editor/cockpit/when-ribbon.css",
     "from": ".when-ribbon__aside { flex-basis: 100%; }",
     "to": ""
+  },
+  "untied-sentence-back-with-the-bar": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "    if (barBack) setNotice((current) => (current !== null && current.about === undefined ? null : current));\n",
+    "to": "    if (barBack) setNotice((current) => (current !== null && current.kind !== \"moved\" && current.gone === true ? null : current));\n    if (!hasDay) setNotice((current) => (current !== null && current.kind !== \"moved\" && current.gone === true ? current : null));\n"
+  },
+  "typed-moved-when-back-where-it-stood": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "        const pressed = own !== null && own.bookingId === self.id && (movingRef.current === self.id || untoldHere)\n          ? knowingOwnWrite(shown, own)\n          : shown;\n",
+    "to": "        const pressed = shown; void own; void untoldHere;\n"
+  },
+  "untold-own-move-told-as-moved": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "(movingRef.current === self.id || untoldHere)\n",
+    "to": "(movingRef.current === self.id)\n"
+  },
+  "own-move-after-set-aside-told-as-moved": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "    setTypedAside((aside) => (aside !== null && aside.bookingId === write.bookingId ? knowingOwnWrite(aside, write) : aside));\n",
+    "to": ""
+  },
+  "own-move-while-kept-told-as-moved": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "    if (queued !== null && queued.pressed.bookingId === write.bookingId) {\n",
+    "to": "    if (queued === undefined) {\n"
+  },
+  "earlier-untold-move-forgotten": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "    const earlier = afterUntold && before !== null && before.bookingId === bookingId ? [...before.earlier, before.from, before.to] : [];\n",
+    "to": "    const earlier: BarSpan[] = []; void before; void afterUntold;\n"
+  },
+  "typed-known-from-the-calendar": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "known: [{ startMs: self.startMs, endMs: self.endMs }] };",
+    "to": "known: [{ startMs: self.startMs, endMs: self.endMs }, ...(day === null ? [] : [{ startMs: day.self.startMs, endMs: day.self.endMs }])] };"
   }
 }
