@@ -112,7 +112,6 @@ export function ReviewsView({ reviewId = null, onReviewShown }: ReviewsViewProps
   const titleId = useId();
   const addToast = useToastStore((s) => s.addToast);
   const userName = useAuthStore((s) => s.user?.name ?? null);
-  const viewerId = useAuthStore((s) => s.user?.id ?? null);
   const [queue, setQueue] = useState<QueueState>({ status: "loading", entries: [], message: null });
   // A read the reader asked for shows it is reading; a quiet one (each minute,
   // and when the tab is looked at again) keeps the queue current unseen.
@@ -464,10 +463,6 @@ export function ReviewsView({ reviewId = null, onReviewShown }: ReviewsViewProps
     const judged = shown === null ? undefined
       : shown.status === "ready" ? shown.snapshot.id
         : shown.status === "unshown" ? shown.id : undefined;
-    // The person deciding, taken now: a notice naming the layout, said if they
-    // have moved to another review by the time it fails, is shown to them alone,
-    // though they may have signed out, or another person signed in, by then.
-    const person = viewerId;
     setSaving({ id: entry.id, move });
     setFailure(null);
     setMovedNotice(null);
@@ -514,7 +509,7 @@ export function ReviewsView({ reviewId = null, onReviewShown }: ReviewsViewProps
       } else if (selectedIdRef.current === entry.id) {
         setFailure({ id: entry.id, message: FAILURE_WORDS[move] });
       } else {
-        addToast(`${entry.name}: ${FAILURE_WORDS[move]}`, "error", { person });
+        addToast(`${entry.name}: ${FAILURE_WORDS[move]}`, "error");
       }
     } finally {
       setSaving((current) => current?.id === entry.id ? null : current);

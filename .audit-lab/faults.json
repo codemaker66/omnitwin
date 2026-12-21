@@ -1,111 +1,111 @@
 {
-  "quiet-read-failure-ignored-when-nothing-is-shown": {
-    "what": "a quiet re-read that fails is ignored even while the panel has nothing to show for the deal, so a deal opened anew stays on its loading words for good",
+  "desk-never-reads-again-when-looked-at": {
+    "what": "the desk reads when looked at only if it has never read, never because the alarm has gone stale, so a colleague's reply made elsewhere is missed",
     "edits": [
       {
-        "file": "packages/web/src/components/dashboard/PipelineDesk.tsx",
-        "from": "setDetail((state) => !quietly || (state.status === \"loading\" && state.id === id) ? failed : state);",
-        "to": "setDetail((state) => !quietly ? failed : state);"
+        "file": "packages/web/src/components/dashboard/enquiries/use-reply-alarm.ts",
+        "from": "if (last === null || Date.now() - last >= REPLY_ALARM_FRESH_MS) setWakes((count) => count + 1);",
+        "to": "if (last === null) setWakes((count) => count + 1);"
       }
     ]
   },
-  "quiet-read-failure-replaces-a-deal-already-shown": {
-    "what": "a quiet re-read that fails replaces the deal already shown with the could-not-be-opened words, instead of keeping it as it was last read",
+  "desk-reads-every-time-it-is-looked-at": {
+    "what": "the desk reads every time it is looked at, even when the alarm was only just read, so each glance wakes the database",
     "edits": [
       {
-        "file": "packages/web/src/components/dashboard/PipelineDesk.tsx",
-        "from": "setDetail((state) => !quietly || (state.status === \"loading\" && state.id === id) ? failed : state);",
-        "to": "setDetail(failed);"
+        "file": "packages/web/src/components/dashboard/enquiries/use-reply-alarm.ts",
+        "from": "Date.now() - last >= REPLY_ALARM_FRESH_MS",
+        "to": "Date.now() - last >= 0"
       }
     ]
   },
-  "notice-for-no-person-kept-while-nobody-is-signed-in": {
-    "what": "a notice that names no person is kept even when nobody is signed in, so the next person who signs in is shown it",
+  "desk-reads-again-only-after-the-fresh-limit-is-passed": {
+    "what": "the desk reads when looked at again only once the alarm is older than the freshness limit, not when it is exactly that old",
     "edits": [
       {
-        "file": "packages/web/src/stores/toast-store.ts",
-        "from": "      } else if (signedIn === null) {\n        // It names no person, and nobody is signed in: there is no one to read it\n        // now, and the next person to sign in must not be handed it.\n        return;\n      }",
-        "to": "      }"
+        "file": "packages/web/src/components/dashboard/enquiries/use-reply-alarm.ts",
+        "from": "Date.now() - last >= REPLY_ALARM_FRESH_MS",
+        "to": "Date.now() - last > REPLY_ALARM_FRESH_MS"
       }
     ]
   },
-  "notice-for-no-person-dropped-while-somebody-is-signed-in": {
-    "what": "a notice that names no person is dropped even while somebody is signed in, so the desk's own messages are shown to nobody",
+  "visibility-change-sent-outside-act": {
+    "what": "the test sends the browser's visibility change outside act, as the case did before: React answers it on a scheduler turn of its own, which act's wait does not cover",
     "edits": [
       {
-        "file": "packages/web/src/stores/toast-store.ts",
-        "from": "      } else if (signedIn === null) {",
-        "to": "      } else {"
+        "file": "packages/web/src/components/dashboard/enquiries/__tests__/use-reply-alarm.test.ts",
+        "from": "act(() => { document.dispatchEvent(new Event(\"visibilitychange\")); });",
+        "to": "document.dispatchEvent(new Event(\"visibilitychange\"));"
       }
     ]
   },
-  "reviews-failure-notice-raised-unstamped": {
-    "what": "the Reviews desk raises its failure notice, which names a layout, without the person who made the decision, so a late answer is shown to whoever has signed in by then",
+  "earlier-hooks-left-mounted": {
+    "what": "the test no longer unmounts the hooks of earlier cases, so each keeps listening and answers a later case's visibility change with a read of its own",
     "edits": [
       {
-        "file": "packages/web/src/components/dashboard/ReviewsView.tsx",
-        "from": "addToast(`${entry.name}: ${FAILURE_WORDS[move]}`, \"error\", { person });",
-        "to": "addToast(`${entry.name}: ${FAILURE_WORDS[move]}`, \"error\");"
+        "file": "packages/web/src/components/dashboard/enquiries/__tests__/use-reply-alarm.test.ts",
+        "from": "  cleanup();\n  vi.useRealTimers();",
+        "to": "  vi.useRealTimers();"
       }
     ]
   },
-  "upload-failure-notice-raised-unstamped": {
-    "what": "the file uploader raises its failed-upload notice, which names the file, without the person who picked it, so a late answer is shown to whoever has signed in by then",
+  "last-splat-past-sixteen-bits-left-out": {
+    "what": "the sort's first pass stops at 65,536 splats, so the 65,537th is never counted and is put in the wrong place",
     "edits": [
       {
-        "file": "packages/web/src/components/shared/FileUploader.tsx",
-        "from": "addToast(`Failed to upload ${file.name}`, \"error\", { person });",
-        "to": "addToast(`Failed to upload ${file.name}`, \"error\");"
+        "file": "packages/web/src/lib/native-cpu-sort-kernel.ts",
+        "from": "    for (let index = 0; index < count; index++) {\n      const position = index * 3;",
+        "to": "    for (let index = 0; index < Math.min(count, 65_536); index++) {\n      const position = index * 3;"
       }
     ]
   },
-  "reply-failure-notice-raised-unstamped": {
-    "what": "the Enquiries desk raises its could-not-be-recorded notice, which names the enquiry, without the person who recorded the reply",
+  "place-written-as-sixteen-bits": {
+    "what": "the sort writes each splat's number into the order as a 16-bit value, so every splat past the 65,536th is named wrongly",
     "edits": [
       {
-        "file": "packages/web/src/components/dashboard/enquiries/EnquiryReply.tsx",
-        "from": "addToast(`The reply to ${enquiryName(enquiry)} could not be recorded`, \"error\", { person });",
-        "to": "addToast(`The reply to ${enquiryName(enquiry)} could not be recorded`, \"error\");"
+        "file": "packages/web/src/lib/native-cpu-sort-kernel.ts",
+        "from": "output[destination] = index;",
+        "to": "output[destination] = index & 0xffff;"
       }
     ]
   },
-  "restored-room-notice-raised-unstamped": {
-    "what": "the Admin panel raises its room-is-back notice, which names the room, without the person who brought it back",
+  "tied-splats-in-reverse-order": {
+    "what": "the sort's scatter pass runs from the last splat to the first, so splats in the same bucket come out in reverse of their source order",
     "edits": [
       {
-        "file": "packages/web/src/components/dashboard/AdminPanel.tsx",
-        "from": "addToast(`\"${room.name}\" is back`, \"success\", { person });",
-        "to": "addToast(`\"${room.name}\" is back`, \"success\");"
+        "file": "packages/web/src/lib/native-cpu-sort-kernel.ts",
+        "from": "    for (let index = 0; index < count; index++) {\n      const bin = bins[index] ?? 0;",
+        "to": "    for (let index = count - 1; index >= 0; index--) {\n      const bin = bins[index] ?? 0;"
       }
     ]
   },
-  "restored-rule-notice-raised-unstamped": {
-    "what": "the Admin panel raises its pricing-rule-is-back notice, which names the rule, without the person who brought it back",
+  "positions-nudged-by-the-sort": {
+    "what": "the sort changes the first splat's position a little each time it runs, though it must leave the positions it was given alone",
     "edits": [
       {
-        "file": "packages/web/src/components/dashboard/AdminPanel.tsx",
-        "from": "addToast(`Pricing rule \"${deletedRule.name}\" is back`, \"success\", { person });",
-        "to": "addToast(`Pricing rule \"${deletedRule.name}\" is back`, \"success\");"
+        "file": "packages/web/src/lib/native-cpu-sort-kernel.ts",
+        "from": "    counts.fill(0);",
+        "to": "    counts.fill(0);\n    centers[0] = (centers[0] ?? 0) + 0.5;"
       }
     ]
   },
-  "admin-test-stand-in-leaves-out-the-sign-in-call": {
-    "what": "the Admin panel's test file stands in for the notice store without the function the auth store calls on a sign-in, so a sign-in there throws",
+  "histogram-not-cleared-between-cameras": {
+    "what": "the sort keeps the counts of the camera before when it sorts for the next, so every camera after the first is sorted wrongly",
     "edits": [
       {
-        "file": "packages/web/src/components/dashboard/__tests__/AdminPanel.test.tsx",
-        "from": "  ...await importOriginal<typeof import(\"../../../stores/toast-store.js\")>(),\n",
-        "to": ""
+        "file": "packages/web/src/lib/native-cpu-sort-kernel.ts",
+        "from": "    counts.fill(0);",
+        "to": "    void counts.length;"
       }
     ]
   },
-  "onboarding-test-stand-in-leaves-out-the-sign-in-call": {
-    "what": "the Onboarding view's test file stands in for the notice store without the function the auth store calls on a sign-in, so a sign-in there throws",
+  "negative-near-depth-treated-as-zero": {
+    "what": "the sort clamps the near depth at zero, so a camera whose near depth is negative puts splats in the wrong buckets",
     "edits": [
       {
-        "file": "packages/web/src/components/dashboard/__tests__/OnboardingView.test.tsx",
-        "from": "  ...await importOriginal<typeof import(\"../../../stores/toast-store.js\")>(),\n",
-        "to": ""
+        "file": "packages/web/src/lib/native-cpu-sort-kernel.ts",
+        "from": "Math.max(0, depth - nearDepth)",
+        "to": "Math.max(0, depth - Math.max(nearDepth, 0))"
       }
     ]
   }

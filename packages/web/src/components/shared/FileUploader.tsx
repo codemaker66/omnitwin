@@ -1,7 +1,6 @@
 import { useState, useRef } from "react";
 import { ActivityStatus } from "./Activity.js";
 import { uploadFile, type UploadProgress } from "../../api/uploads.js";
-import { useAuthStore } from "../../stores/auth-store.js";
 import { useToastStore } from "../../stores/toast-store.js";
 
 // ---------------------------------------------------------------------------
@@ -38,17 +37,13 @@ export function FileUploader({ context, contextId, onUploaded }: FileUploaderPro
   const [dragOver, setDragOver] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const addToast = useToastStore((s) => s.addToast);
-  const viewerId = useAuthStore((s) => s.user?.id ?? null);
 
   const handleFiles = (files: FileList | null): void => {
     if (files === null) return;
-    // The person uploading, taken now: a notice naming a file, said when its upload fails,
-    // is shown to them alone, though they may have signed out by then.
-    const person = viewerId;
     const validFiles = Array.from(files).filter((f) => {
       if (!ACCEPTED_TYPES.includes(f.type)) return false;
       if (f.size > MAX_FILE_SIZE) {
-        addToast(`${f.name} exceeds 10 MB limit`, "error", { person });
+        addToast(`${f.name} exceeds 10 MB limit`, "error");
         return false;
       }
       return true;
@@ -76,7 +71,7 @@ export function FileUploader({ context, contextId, onUploaded }: FileUploaderPro
         setUploads((prev) => prev.map((u) =>
           u.file === file ? { ...u, status: "error" as const, error: message } : u,
         ));
-        addToast(`Failed to upload ${file.name}`, "error", { person });
+        addToast(`Failed to upload ${file.name}`, "error");
       });
     }
   };
