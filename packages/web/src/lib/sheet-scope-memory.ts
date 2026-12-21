@@ -13,9 +13,17 @@ import { z } from "zod";
 // shown, the scope it showed last.
 //
 // What it holds. One entry for each address: the layout's id, the event named
-// in the sheet's link (or none), the scope shown (an event's id, or none) and
-// the time it was shown. Ids and a time: no name, no row, no tick, no count, and
-// nothing about who was signed in.
+// in the sheet's link (an event's id, or none), the scope shown (an event's id,
+// or none) and the time it was shown. Ids and a time: no name, no row, no tick,
+// no count, and nothing about who was signed in. A link can carry any text where
+// the event's id belongs (the server passes over it): an address like that is
+// neither kept nor recalled, and an entry already kept with one is not read.
+//
+// Whose. The venue team's, as the offline queue is. The page neither recalls nor
+// remembers anything on the sheet of a reader who may not tick, whether the sheet
+// opens, reads its checks again or follows a move, so a reader never uses up what
+// the hallkeeper who opens the tablet next is to be told. Only forgetting an
+// address whose layout is not found is done for anyone: it is gone for everyone.
 //
 // Where. This browser's local storage, under one key, on this device only. It is
 // never sent to the server.
@@ -24,8 +32,12 @@ import { z } from "zod";
 // one for each address. An entry is forgotten SHEET_SCOPE_KEEP_DAYS after it was
 // last shown, when the layout is found to be gone (forgetShownScope), and, past
 // SHEET_SCOPE_KEEP_ADDRESSES addresses, the one shown longest ago goes first.
-// A device that never showed an address, or whose storage is blocked, full or
-// damaged, remembers nothing of it: the sheet then says nothing of a move.
+// A device that never showed an address, or whose storage is blocked or damaged,
+// remembers nothing of it: the sheet then says nothing of a move. When a write
+// fails (the storage is full), everything kept here is removed: what was kept
+// before is no longer what the device showed last, so left there it would have
+// the same move said each time the sheet opened, and could later name the wrong
+// place. The device then remembers nothing until a write succeeds again.
 // ---------------------------------------------------------------------------
 
 export const SHEET_SCOPE_KEY = "venviewer.sheet-scopes.v1";
@@ -36,7 +48,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 
 const EntrySchema = z.object({
   configId: z.string(),
-  address: z.string().nullable(),
+  address: z.uuid().nullable(),
   scope: z.uuid().nullable(),
   shownAt: z.string(),
 });
@@ -77,7 +89,13 @@ function writeEntries(entries: readonly Entry[]): void {
   try {
     window.localStorage.setItem(SHEET_SCOPE_KEY, JSON.stringify({ entries }));
   } catch {
-    // A convenience only: a device that cannot keep it says nothing of a move later.
+    // A convenience only: a device that cannot keep it says nothing of a move
+    // later. What it kept before is out of date now, so it goes too.
+    try {
+      window.localStorage.removeItem(SHEET_SCOPE_KEY);
+    } catch {
+      // Not even that can be done: the sheet goes on all the same.
+    }
   }
 }
 
@@ -91,10 +109,13 @@ export function recallShownScope(configId: string, address: string | null, now: 
   return entry === undefined ? null : { scope: entry.scope };
 }
 
-/** The device has just shown the sheet at this address with its checks in this scope. */
+/** The device has just shown the sheet at this address with its checks in this
+ *  scope. An address that is not an event's id or none is not kept. */
 export function rememberShownScope(configId: string, address: string | null, scope: string | null, now: Date = new Date()): void {
+  const shown = EntrySchema.safeParse({ configId, address, scope, shownAt: now.toISOString() });
+  if (!shown.success) return;
   const others = readEntries(now).filter((entry) => !isAddress(entry, configId, address));
-  writeEntries([...others, { configId, address, scope, shownAt: now.toISOString() }].slice(-SHEET_SCOPE_KEEP_ADDRESSES));
+  writeEntries([...others, shown.data].slice(-SHEET_SCOPE_KEEP_ADDRESSES));
 }
 
 /** The address has nothing to show: its layout is gone. */
