@@ -38,11 +38,13 @@ caller names no venue and no time range. Every answer carries `Cache-Control: pr
   - its phases in their order, with room (id, slug, name) or none, name, template key, start, end (start plus
     duration) and last change; an unscheduled phase has null start and end. Set-up is the key-less phase named
     "Setup" and clear-down the `breakdown` key, as the event keeps them;
-  - its stock, for the venue's own people who may read the venue's stock today (`canReadInventory`), else null: what
-    the venue owns of each counted item (item, stock revision, owned quantity); and, for the venue's administrators
-    and managers only (`canAdjustVenueInventory`), else null, an assessment for each window of the event's occupied
-    time. The client's side, a client or a legacy planner, is shown no stock in this read, whether or not the
-    planner's account carries a venue.
+  - its stock, for those who may read the venue's stock today (`canReadInventory`: the venue's administrators,
+    managers, staff and hallkeepers, and a platform administrator), else null: what the venue owns of each counted
+    item (item, stock revision, owned quantity); and, for the venue's administrators and managers only
+    (`canAdjustVenueInventory`), else null, an assessment for each window of the event's occupied time. A platform
+    administrator who is not one of the venue's administrators or managers is shown the holdings, as in the
+    venue's own stock read, and no assessment. The client's side, a client or a legacy planner, is shown no stock
+    in this read, whether or not the planner's account carries a venue.
 - **The assessment** reuses the venue's stock assessment (`loadInventorySources`, `buildInventoryAssessment`)
   unchanged. Windows are the event's booked rooms and timed phases, merged, cut into stretches of at most 31 days,
   and cut once more where the event is under way: at the first start or end of one of its own bookings or phases
@@ -126,6 +128,18 @@ reservation. The changes made since that run have not run yet.
   read as changed, whatever was saved. Both stand as built.
 - The reason a part is unavailable is outside the digest: a change from one refusal code to the other alone does not
   move it.
-- The cost of the assessment on a long event (one assessment for each stretch of at most 31 days) has not been
-  timed on a real venue.
+- The cost of the assessment on a long event has not been timed on a real venue, and the number of stretches one
+  read assesses has no upper limit: one assessment runs for each stretch of at most 31 days of the event's occupied
+  time, stretches already past included.
+- Holdings are what the venue owns. A retired stock record is listed with its owned count, and damaged or
+  unavailable units are inside the count. Only an assessment says what is usable, and a reader shown holdings
+  without assessments is not told the difference.
+- If the read's own check of its answer fails (a stored row the strict shape refuses), the API's general error
+  handling answers 400 `VALIDATION_ERROR`, which is neither logged nor reported as a server error. No case reaches
+  it.
+- The stock assessment's integrity refusal is logged at error level with the event's id on every read; it is not
+  sent to the error reporter.
+- Held by no case: the read's one read-only repeatable-read transaction (no case fails if its options are removed);
+  the warning-level log line for the source limit; and, in the case for a venue the assessment refuses, a second
+  event with something to assess that the refusal does not reach.
 - The bridge has no event id to ask with until the plan's own read names the events a plan is linked to.

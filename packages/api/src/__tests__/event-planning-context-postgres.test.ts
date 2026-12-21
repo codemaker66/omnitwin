@@ -399,7 +399,9 @@ describe.skipIf(target === undefined)("one event's planning context on disposabl
     expect(staff.withheld).toEqual(["assessments"]);
     expect(staff.data).toEqual(answer.data);
     expect(staff.digest).not.toBe(answer.digest);
-    // An event of the same venue that the refusal does not reach is assessed as before.
+    // An event of the same venue with no booked room and no timed phase has
+    // nothing to assess, so it names nothing as unavailable. (No case here
+    // reads an event with something to assess that the refusal does not reach.)
     expect((await context(f, "admin", f.eventIds[1])).unavailable).toEqual([]);
   });
 
