@@ -1,42 +1,58 @@
 #!/usr/bin/env bash
-# The API's own cases on PostgreSQL through the real routes, the API suites beside them, and one planted fault for
-# each rule they hold (every fault step must fail); then the repository's own browser cases that go from the Diary
-# or the planner to a sheet, or sign a guest in (every step exits 0).
+# The sales desks, chain 4: the second half of the whole web suite, as CI's web job runs it, and the web package's own
+# lint command whole. Then the cases of the notices and of the competitor form's hints; each rule taken out alone,
+# failing the case named for it; the same cases on the code of the head before these repairs and on the default
+# branch's code, each failing at its own expectation.
 set -u
 . .audit-lab/lib.sh
-export VENVIEWER_PROGRESS_TEST_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:55477/venviewer_progress_test
-export VENVIEWER_TIMING_TEST_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:55477/venviewer_timing_test
-BEFORE=ec1b59432d9f5eff9593c1ccc6c695fb2064daec
-PUSHED=e375f931cc1ae652f075ea4cdd85d037b7ea95c1
-TICKS=src/__tests__/hallkeeper-progress-postgres.test.ts
-PACK=src/__tests__/ops-handoff-recompile-postgres.test.ts
+BEFORE=6294a34227d88d241e06149f47af12daf1983c40
+MASTER=7b07ca0354fac67b3a1b54f87016b9eac00b9d67
+PIPE=src/components/dashboard/__tests__/PipelineDesk.test.tsx
+WATCH=src/components/dashboard/pricing/__tests__/CompetitorWatch.test.tsx
+BOX=src/components/shared/__tests__/ToastContainer.test.tsx
+SIGNOUT=src/stores/__tests__/auth-store-notices.test.ts
+D=packages/web/src/components/dashboard
+S=packages/web/src/stores
 
-lab_note "the candidate: every step exits 0"
-lab_step progress-database - . bash .audit-lab/progress-db.sh
-lab_step sheet-reads-and-ticks - packages/api npx vitest run --reporter=verbose $TICKS
-lab_step pack-against-its-event - packages/api npx vitest run --reporter=verbose $PACK
-lab_step sheet-times - packages/api npx vitest run --reporter=verbose src/__tests__/hallkeeper-timing-postgres.test.ts
-lab_step api-beside - packages/api npx vitest run src/__tests__/ops-handoff-routes.test.ts src/__tests__/ops-compiler.test.ts src/__tests__/events.test.ts src/__tests__/hallkeeper-sheet-v2.test.ts src/__tests__/hallkeeper-progress-gate.test.ts src/__tests__/hallkeeper-progress.test.ts src/__tests__/hallkeeper-summary.test.ts src/__tests__/claim-new-draft-postgres.test.ts src/__tests__/required-postgres-suites-check.test.ts
-lab_note "who the sheet's API admits (the venue's floor, or the layout's owner) is not changed by this change: on the default branch (${BEFORE:0:9}) its admission cases must exit 0. The planner offers its Sheet buttons by another list, the sheet's route's roles, so these cases do not hold the planner's rule"
-lab_old "$BEFORE" packages/api/src/services/hallkeeper-sheet-v2-data.ts packages/api/src/routes/hallkeeper-sheet.ts packages/api/src/lib/hallkeeper-progress.ts
-lab_step sheet-admission-api-as-on-the-default-branch - packages/api npx vitest run --reporter=verbose $TICKS -t "only from its floor or as the layout"
-lab_note "the sheet's API on the default branch (${BEFORE:0:9}) under the three cancelled-event cases (times when named, the cancelled event's phase, the events counted for ticks): it must fail"
-lab_old "$BEFORE" packages/api/src/services/hallkeeper-sheet-v2-data.ts packages/api/src/routes/hallkeeper-sheet.ts packages/api/src/lib/hallkeeper-progress.ts
-lab_step cancelled-event-sheet-api-before - packages/api npx vitest run --reporter=verbose $TICKS -t "cancelled event"
-lab_note "the sheet's API as the head pushed before the newest cases (${PUSHED:0:9}) had it: the two newest cancelled-event cases must fail"
-lab_old "$PUSHED" packages/api/src/services/hallkeeper-sheet-v2-data.ts packages/api/src/routes/hallkeeper-sheet.ts packages/api/src/lib/hallkeeper-progress.ts
-lab_step cancelled-events-api-pushed-head - packages/api npx vitest run --reporter=verbose $TICKS -t "never takes a cancelled event's phase|counts only events going ahead"
-lab_note "one fault planted for each rule: every step must fail"
-lab_step cancelled-served-fault cancelled-event-served packages/api npx vitest run --reporter=verbose $TICKS -t "cancelled event the layout still links"
-lab_step cancelled-times-fault cancelled-event-sets-the-times packages/api npx vitest run --reporter=verbose $TICKS -t "never takes a cancelled event's phase"
-lab_step cancelled-counted-fault cancelled-event-counted-for-ticks packages/api npx vitest run --reporter=verbose $TICKS -t "counts only events going ahead"
-lab_step owner-refused-fault sheet-owner-refused packages/api npx vitest run --reporter=verbose $TICKS -t "only from its floor or as the layout"
-lab_step sales-reads-fault sales-reads-the-venues-sheets packages/api npx vitest run --reporter=verbose $TICKS -t "a sales reads a sheet"
-lab_step unlinked-compile-fault compiler-takes-an-unlinked-layout packages/api npx vitest run --reporter=verbose $PACK -t "already linked to"
-lab_step hallkeeper-link-fault events-route-lets-a-hallkeeper-link packages/api npx vitest run --reporter=verbose $PACK -t "already linked to"
+lab_note "the change: every step exits 0"
+lab_step web-suite-second-half - . pnpm --filter @omnitwin/web run test --shard=2/2
+lab_step web-lint-whole - . pnpm --filter @omnitwin/web lint
+lab_step notice-and-hint-cases - packages/web npx vitest run --reporter=verbose "$SIGNOUT" "$BOX" "$WATCH"
 
-lab_note "the repository's own browser cases from the Diary or the planner to a sheet, and signing a guest in: every step exits 0"
-export PWTEST_SHARD_WEIGHTS="117:20:37:67:31:49:97:27"
-lab_step browser-setup - . bash .audit-lab/browser-setup.sh
-lab_step browser-specs - . bash .audit-lab/browser-run.sh specs e2e/public-config-flow.spec.ts e2e/hallkeeper.spec.ts e2e/day-board.spec.ts e2e/editor-interactions.spec.ts e2e/editor.spec.ts e2e/diary-timetable.spec.ts e2e/button-action-audit.spec.ts e2e/editor-mobile-shell.spec.ts e2e/plan-room-resolve.spec.ts
-while IFS= read -r line; do lab_note "$line"; done < <(head -n 20 "$LAB_OUT/browser/specs/outcomes.txt" | cut -c1-330)
+lab_note "each rule taken out alone: each step must fail, at the case named"
+lab_step fault-notice-not-stamped notice-not-stamped-with-its-person packages/web npx vitest run --reporter=verbose "$PIPE" -t "stamps a notice that stays"
+lab_step fault-notice-not-stamped-signed-out notice-not-stamped-with-its-person packages/web npx vitest run --reporter=verbose "$PIPE" -t "shows the next person who signs in nothing"
+lab_step fault-store-ignores-the-person notices-ignore-the-person-they-name packages/web npx vitest run --reporter=verbose "$SIGNOUT" -t "drops a notice that arrives after its person signed out"
+lab_step fault-store-ignores-the-person-named notices-ignore-the-person-they-name packages/web npx vitest run --reporter=verbose "$SIGNOUT" -t "shows a notice only to the person who raised it"
+lab_step fault-notices-never-told notices-never-told-who-is-signed-in packages/web npx vitest run --reporter=verbose "$SIGNOUT" -t "shows a notice only to the person who raised it"
+lab_step fault-dismiss-name-cut-at-full-stop dismiss-name-cut-at-first-full-stop packages/web npx vitest run --reporter=verbose "$BOX" -t "names each notice from its start"
+lab_step fault-competitor-hints-name-no-field competitor-hints-describe-no-field packages/web npx vitest run --reporter=verbose "$WATCH" -t "ties each Saved elsewhere hint to the field it speaks of"
+lab_step fault-competitor-tier-hint-names-no-group competitor-tier-hint-describes-no-group packages/web npx vitest run --reporter=verbose "$WATCH" -t "ties each Saved elsewhere hint to the field it speaks of"
+
+lab_note "the head before these repairs (${BEFORE:0:9}) with the new cases: each must fail, at the case's own expectation"
+lab_old "$BEFORE" "$S/toast-store.ts" "$S/auth-store.ts"
+lab_step before-notice-after-sign-out - packages/web npx vitest run --reporter=verbose "$SIGNOUT" -t "drops a notice that arrives after its person signed out"
+lab_old "$BEFORE" "$S/toast-store.ts" "$S/auth-store.ts"
+lab_step before-notice-shown-to-another - packages/web npx vitest run --reporter=verbose "$SIGNOUT" -t "shows a notice only to the person who raised it"
+lab_old "$BEFORE" "$D/PipelineDesk.tsx" "$S/toast-store.ts" "$S/auth-store.ts"
+lab_step before-notice-not-stamped - packages/web npx vitest run --reporter=verbose "$PIPE" -t "stamps a notice that stays"
+lab_old "$BEFORE" "$D/PipelineDesk.tsx" "$S/toast-store.ts" "$S/auth-store.ts"
+lab_step before-next-person-after-sign-out - packages/web npx vitest run --reporter=verbose "$PIPE" -t "shows the next person who signs in nothing"
+lab_old "$BEFORE" packages/web/src/components/shared/ToastContainer.tsx
+lab_step before-dismiss-name - packages/web npx vitest run --reporter=verbose "$BOX" -t "names each notice from its start"
+lab_old "$BEFORE" "$D/pricing/CompetitorPanels.tsx"
+lab_step before-competitor-hints - packages/web npx vitest run --reporter=verbose "$WATCH" -t "ties each Saved elsewhere hint to the field it speaks of"
+
+lab_note "the default branch's web files (${MASTER:0:9}) with the new cases: each must fail, at the case's own expectation"
+lab_old "$MASTER" "$S/toast-store.ts" "$S/auth-store.ts"
+lab_step master-notice-after-sign-out - packages/web npx vitest run --reporter=verbose "$SIGNOUT" -t "drops a notice that arrives after its person signed out"
+lab_old "$MASTER" "$S/toast-store.ts" "$S/auth-store.ts"
+lab_step master-notice-shown-to-another - packages/web npx vitest run --reporter=verbose "$SIGNOUT" -t "shows a notice only to the person who raised it"
+lab_old "$MASTER" "$D/pipeline/DealPanel.tsx" "$D/PipelineDesk.tsx" packages/web/src/api/crm.ts "$S/toast-store.ts" "$S/auth-store.ts"
+lab_step master-notice-not-stamped - packages/web npx vitest run --reporter=verbose "$PIPE" -t "stamps a notice that stays"
+lab_old "$MASTER" "$D/pipeline/DealPanel.tsx" "$D/PipelineDesk.tsx" packages/web/src/api/crm.ts "$S/toast-store.ts" "$S/auth-store.ts"
+lab_step master-next-person-after-sign-out - packages/web npx vitest run --reporter=verbose "$PIPE" -t "shows the next person who signs in nothing"
+lab_old "$MASTER" packages/web/src/components/shared/ToastContainer.tsx
+lab_step master-dismiss-name - packages/web npx vitest run --reporter=verbose "$BOX" -t "names each notice from its start"
+lab_old "$MASTER" "$D/pricing/CompetitorPanels.tsx" "$D/pricing/PricingDesk.tsx" packages/web/src/api/competitor-watch.ts
+lab_step master-competitor-hints - packages/web npx vitest run --reporter=verbose "$WATCH" -t "ties each Saved elsewhere hint to the field it speaks of"
