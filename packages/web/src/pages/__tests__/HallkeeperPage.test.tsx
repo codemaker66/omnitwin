@@ -588,7 +588,8 @@ describe("HallkeeperPage carries the corridor's event", () => {
     expect(ackProgress).toHaveBeenCalledWith(CONFIG_A, ROW_KEY, lastNight);
   });
 
-  function openWithoutEvent(progressBody: Record<string, unknown>) {
+  /** The sheet at its address, opened for the event a search names, or for none. */
+  function openWithoutEvent(progressBody: Record<string, unknown>, search = "") {
     const fetchMock = vi.fn((input: string | URL | Request, init?: RequestInit): Promise<Response> => {
       const url = requestUrl(input);
       if (url.includes(`/${CONFIG_A}/v2`)) return Promise.resolve(jsonResponse(sheet(CONFIG_A, "Shared layout")));
@@ -598,7 +599,7 @@ describe("HallkeeperPage carries the corridor's event", () => {
       throw new Error(`Unexpected request: ${url}`);
     });
     vi.stubGlobal("fetch", fetchMock);
-    render(<MemoryRouter initialEntries={[`/hallkeeper/${CONFIG_A}`]}>
+    render(<MemoryRouter initialEntries={[`/hallkeeper/${CONFIG_A}${search}`]}>
       <Routes><Route path="/hallkeeper/:configId" element={<HallkeeperPage />} /></Routes>
     </MemoryRouter>);
     return fetchMock;
@@ -622,6 +623,25 @@ describe("HallkeeperPage carries the corridor's event", () => {
 
     const notice = await screen.findByText(/won't count on Today's rooms/u);
     expect(within(notice).getByRole("link", { name: "Today's rooms" }).getAttribute("href")).toBe("/hallkeeper/today");
+  });
+
+  // The sheet knows which event it was opened for. A cancelled event beside
+  // two live ones makes the server answer "no event" with two linked: the
+  // sheet was opened from an event, so it never says it was not.
+  it("says what is true when the event it was opened for is not going ahead and the layout serves several", async () => {
+    const cancelled = "00000000-0000-4000-8000-0000000000c1";
+    openWithoutEvent({ eventId: null, linkedEvents: 2, checked: {} }, `?eventId=${cancelled}`);
+
+    const notice = await screen.findByText(/won't count on Today's rooms/u);
+    expect(notice.textContent).toBe("This layout serves more than one event, and the event this sheet was opened for isn't going ahead or isn't one this layout serves, so these checks won't count on Today's rooms. To check off a room for an event, open it from Today's rooms.");
+    expect(within(notice).getByRole("link", { name: "Today's rooms" }).getAttribute("href")).toBe("/hallkeeper/today");
+  });
+
+  it("still says it was not opened from an event when none was named", async () => {
+    openWithoutEvent({ eventId: null, linkedEvents: 2, checked: {} });
+
+    const notice = await screen.findByText(/won't count on Today's rooms/u);
+    expect(notice.textContent).toBe("This layout serves more than one event and this sheet wasn't opened from one, so these checks won't count on Today's rooms. To check off a room for an event, open it from Today's rooms.");
   });
 
   it("says nothing of the kind for a layout no event uses", async () => {

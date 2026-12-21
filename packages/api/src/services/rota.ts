@@ -47,7 +47,6 @@ import {
   venues,
 } from "../db/schema.js";
 import type { Database } from "../db/client.js";
-import { oneAfterAnother } from "../db/one-after-another.js";
 import { canManageCommercial, canManageVenue } from "../utils/query.js";
 
 // ---------------------------------------------------------------------------
@@ -250,8 +249,7 @@ export async function findingsFor(
   const contextFrom = new Date(rotaInstant(addRotaDays(firstWeek, -7 * HISTORY_WEEKS), 0, timeZone));
   const contextTo = new Date(rotaInstant(addRotaDays(lastWeek, 14), 0, timeZone));
 
-  // One after another: `conn` may be a transaction, one client (oneAfterAnother).
-  const [shifts, absences] = await oneAfterAnother([
+  const [shifts, absences] = await Promise.all([
     conn.select().from(rotaShifts).where(and(
       eq(rotaShifts.venueId, venueId),
       inArray(rotaShifts.staffMemberId, ids),
@@ -597,11 +595,7 @@ export async function createRotaShift(
   const blocked = saveBlock(refs.person, candidate, timeZone);
   if (blocked !== null) return { kind: "blocked", finding: blocked };
 
-  return db.transaction(async (tx): Promise<CreateShiftOutcome> => {
-  // The answer is read on the write's own connection before it commits. Read
-  // after, it could be refused in a full pool: the write stood, the person was
-  // told 503, and their retry made the shift a second time.
-  const [created] = await tx.insert(rotaShifts).values({
+  const [created] = await db.insert(rotaShifts).values({
     venueId,
     staffMemberId: body.staffMemberId,
     role: body.role,
@@ -618,10 +612,9 @@ export async function createRotaShift(
     updatedAt: now,
   }).returning({ id: rotaShifts.id });
   if (created === undefined) throw new Error("The shift was not saved");
-  const row = await loadShift(tx, venueId, created.id);
+  const row = await loadShift(db, venueId, created.id);
   if (row === null) throw new Error("The shift could not be read back");
-  return { kind: "created", shift: await shiftForManager(tx, venueId, timeZone, row) };
-  });
+  return { kind: "created", shift: await shiftForManager(db, venueId, timeZone, row) };
 }
 
 export type ChangeShiftOutcome =
@@ -688,12 +681,7 @@ export async function updateRotaShift(
   const moved = next.staffMemberId !== before.staffMemberId || next.spaceId !== before.spaceId;
   const now = new Date();
 
-  // The change is a step (a savepoint) inside a transaction whose answer is
-  // read before it commits. Read after, it could be refused in a full pool:
-  // the change stood, the manager was told 503, and their retry was answered
-  // "stale", as if someone else had changed the shift.
-  return db.transaction(async (conn): Promise<ChangeShiftOutcome> => {
-  const updated = await conn.transaction(async (tx): Promise<ShiftRow | RotaFinding | null> => {
+  const updated = await db.transaction(async (tx): Promise<ShiftRow | RotaFinding | null> => {
     if (newcomerId !== null) {
       // Read again under a share lock: a check cleared since the read above
       // is seen here, and none can be cleared until this commits.
@@ -768,14 +756,13 @@ export async function updateRotaShift(
   });
 
   if (updated !== null && "code" in updated) return { kind: "blocked", finding: updated };
-  const after = await loadShift(conn, venueId, shiftId);
+  const after = await loadShift(db, venueId, shiftId);
   if (after === null) return { kind: "not_found" };
   if (updated === null) {
     if (after.shift.status === "cancelled") return { kind: "cancelled", shift: serializeShift(after, []) };
-    return { kind: "stale", shift: await shiftForManager(conn, venueId, timeZone, after) };
+    return { kind: "stale", shift: await shiftForManager(db, venueId, timeZone, after) };
   }
-  return { kind: "changed", shift: await shiftForManager(conn, venueId, timeZone, after) };
-  });
+  return { kind: "changed", shift: await shiftForManager(db, venueId, timeZone, after) };
 }
 
 export type RemoveShiftOutcome =
@@ -822,10 +809,7 @@ export async function cancelPublishedShift(
   const now = new Date();
   const noticeHours = rotaNoticeHours(now.getTime(), current.shift.startsAt.getTime());
 
-  // The cancellation is a step (a savepoint) inside a transaction whose answer
-  // is read before it commits, as a change's is (updateRotaShift).
-  return db.transaction(async (conn): Promise<CancelShiftOutcome> => {
-  const result = await conn.transaction(async (tx) => {
+  const result = await db.transaction(async (tx) => {
     const [row] = await tx.update(rotaShifts).set({
       status: "cancelled",
       cancelledAt: now,
@@ -856,11 +840,10 @@ export async function cancelPublishedShift(
     return { told: told > 0 };
   });
 
-  const after = await loadShift(conn, venueId, shiftId);
+  const after = await loadShift(db, venueId, shiftId);
   if (after === null) return { kind: "not_found" };
-  if (result === null) return { kind: "stale", shift: await shiftForManager(conn, venueId, timeZone, after) };
+  if (result === null) return { kind: "stale", shift: await shiftForManager(db, venueId, timeZone, after) };
   return { kind: "cancelled", shift: serializeShift(after, []), told: result.told };
-  });
 }
 
 export type KeepWarningOutcome =
@@ -894,11 +877,7 @@ export async function keepRotaWarning(
     ...keptWarnings(current.shift).filter((entry) => entry.code !== code),
     { code, reason, byUserId: actor.id, byName: actor.name, at: now.toISOString() },
   ];
-  return db.transaction(async (tx): Promise<KeepWarningOutcome> => {
-  // The answer is read on the write's own connection before it commits. Read
-  // after, it could be refused in a full pool: the write stood, the person was
-  // told 503, and their retry was answered "stale".
-  const [row] = await tx.update(rotaShifts).set({
+  const [row] = await db.update(rotaShifts).set({
     keptWarnings: kept,
     revision: sql`${rotaShifts.revision} + 1`,
     updatedBy: actor.id,
@@ -909,11 +888,10 @@ export async function keepRotaWarning(
     eq(rotaShifts.revision, expectedRevision),
     ne(rotaShifts.status, "cancelled"),
   )).returning({ id: rotaShifts.id });
-  const after = await loadShift(tx, venueId, shiftId);
+  const after = await loadShift(db, venueId, shiftId);
   if (after === null) return { kind: "not_found" };
-  const shift = await shiftForManager(tx, venueId, timeZone, after);
+  const shift = await shiftForManager(db, venueId, timeZone, after);
   return row === undefined ? { kind: "stale", shift } : { kind: "kept", shift };
-  });
 }
 
 export type PublishOutcome =
@@ -1075,11 +1053,7 @@ export async function createStaffMember(
   if (body.userId !== null && !await accountInTeam(db, venueId, body.userId)) return { kind: "account_outside_team" };
   const now = new Date();
   try {
-    return await db.transaction(async (tx): Promise<StaffOutcome> => {
-    // The answer is read on the write's own connection before it commits. Read
-    // after, it could be refused in a full pool: the write stood, the person was
-    // told 503, and their retry added the person a second time.
-    const [created] = await tx.insert(staffMembers).values({
+    const [created] = await db.insert(staffMembers).values({
       venueId,
       userId: body.userId,
       displayName: body.displayName,
@@ -1098,10 +1072,9 @@ export async function createStaffMember(
       updatedAt: now,
     }).returning({ id: staffMembers.id });
     if (created === undefined) throw new Error("The person was not saved");
-    const row = await loadStaffMember(tx, venueId, created.id);
+    const row = await loadStaffMember(db, venueId, created.id);
     if (row === null) throw new Error("The person could not be read back");
     return { kind: "saved", record: serializeRecord(row) };
-    });
   } catch (error) {
     if (!isUniqueViolation(error) || body.userId === null) throw error;
     return linkedElsewhere(db, venueId, body.userId);
@@ -1141,11 +1114,7 @@ export async function updateStaffMember(
   }
 
   try {
-    return await db.transaction(async (tx): Promise<StaffOutcome> => {
-    // The answer is read on the write's own connection before it commits. Read
-    // after, it could be refused in a full pool: the write stood, the person was
-    // told 503, and their retry was answered "stale".
-    const [updated] = await tx.update(staffMembers).set({
+    const [updated] = await db.update(staffMembers).set({
       ...next,
       revision: sql`${staffMembers.revision} + 1`,
       updatedBy: actor.id,
@@ -1155,10 +1124,9 @@ export async function updateStaffMember(
       eq(staffMembers.venueId, venueId),
       eq(staffMembers.revision, body.expectedRevision),
     )).returning({ id: staffMembers.id });
-    const row = await loadStaffMember(tx, venueId, id);
+    const row = await loadStaffMember(db, venueId, id);
     if (row === null) return { kind: "not_found" };
     return updated === undefined ? { kind: "stale", record: serializeRecord(row) } : { kind: "saved", record: serializeRecord(row) };
-    });
   } catch (error) {
     if (!isUniqueViolation(error) || next.userId === null) throw error;
     return linkedElsewhere(db, venueId, next.userId);
