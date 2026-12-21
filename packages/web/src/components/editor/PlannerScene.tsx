@@ -105,12 +105,17 @@ import { usePlannerSurveyedRoom } from "../surveyed-room/use-planner-surveyed-ro
 import { assemblyAskedByLink, assemblyMode } from "../../floor/assembly/flag.js";
 import { hasSeenLayout, useAssemblyRecall } from "../../floor/assembly/recall.js";
 import { AssemblyReplay } from "../../floor/assembly/AssemblyReplay.js";
+import { loadOptional } from "../../route-error-boundary.js";
 
 // The Grand Assembly (goal 03, S6; floor/assembly/flag.ts): loaded only where it
 // may play, and fetched as soon as it may. It goes on its stage only once its code
-// is in hand, so a download that fails never reaches the 3D view (below).
+// is in hand, so a download that fails never reaches the 3D view (below). The show
+// is code the planner can do without, so it is loaded as optional code: a download
+// that fails (venue Wi-Fi that drops the file, a file a release replaced) never has
+// the page reload in the middle of someone's work (route-error-boundary.tsx; after
+// a real release the next chunk the planner needs still finds the stale build).
 type AssemblyCode = typeof import("../../floor/assembly/GrandAssembly.js");
-const loadGrandAssembly = (): Promise<AssemblyCode> => import("../../floor/assembly/GrandAssembly.js");
+const loadGrandAssembly = (): Promise<AssemblyCode> => loadOptional(() => import("../../floor/assembly/GrandAssembly.js"));
 
 // The planner HUD's parts of this scene (the stage's hold on the camera, the line round what is chosen): one module,
 // fetched only where a screen has asked for them, so the planner without the HUD downloads none of it.
