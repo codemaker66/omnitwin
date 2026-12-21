@@ -432,7 +432,7 @@ function onboardingCreateResultFixture(): CreateManagedOnboardingResult {
       workspaceId: ONBOARDING_WORKSPACE_ID,
       userId: null,
       invitationId: ownerInvitationId,
-      email: "owner@tradeshall.co.uk",
+      email: "owner@example.test",
       role: "owner",
       venueRole: "staff",
       status: "invited",

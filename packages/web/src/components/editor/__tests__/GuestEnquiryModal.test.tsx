@@ -7,6 +7,7 @@ import {
   GuestEnquirySchema,
 } from "@omnitwin/types";
 import type { VenueDetail } from "../../../api/spaces.js";
+import { ApiError } from "../../../api/client.js";
 
 const mocks = vi.hoisted(() => ({ getVenue: vi.fn(), submit: vi.fn(), createLink: vi.fn(), listLinks: vi.fn(), flush: vi.fn() }));
 vi.mock("../../../api/spaces.js", () => ({ getVenue: mocks.getVenue }));
@@ -269,6 +270,14 @@ describe("GuestEnquiryModal shares a view-only link after sending", () => {
     expect(written[0]).toMatch(/\/plan-view\/tokenprefix/u);
     expect(written[0]).not.toMatch(/\/plan\/cfg-1/u);
     expect(screen.getByText(/Nobody can change the plan through it\./u)).toBeTruthy();
+  });
+
+  it("says no link came back, and points to no list of working links, which this screen does not show", async () => {
+    mocks.createLink.mockRejectedValue(new ApiError(0, "dropped", "NETWORK_ERROR"));
+    await send();
+    fireEvent.click(screen.getByRole("button", { name: "Copy a view-only link" }));
+    expect(await screen.findByText("No link came back. Check the connection and try again.", { exact: true })).toBeTruthy();
+    expect(screen.queryByText(/working links|listed below/u)).toBeNull();
   });
 
   it("offers no public link for a plan already saved to an account", async () => {

@@ -1,5 +1,6 @@
 // A guest's view-only links and PDF, as the guest sees them: the list of working links (two made in the same minute),
-// stopping one, a copy the browser refuses, and the PDF being prepared with its Cancel. At a 1366 laptop's window (the
+// stopping one (Escape on the question keeps it, and the panel stays), a copy the browser refuses, a make whose answer
+// never came, and the PDF being prepared with its Cancel. At a 1366 laptop's window (the
 // Share lens) and on a 390 by 844 phone (the "Send your plan" sheet). Taken on the code before the change too, so the
 // new parts are looked for with count(), never waited for.
 import { photograph, roundsOfTen, PLAN } from "./frames-lib.mjs";
@@ -70,6 +71,22 @@ await photograph(async (session) => {
         const question = { asked: await text(asked), focused: await page.evaluate(() => document.activeElement?.textContent ?? null) };
         expect("the answer the keyboard is on", question.focused, "Keep it");
         await shot.take(`links-${size}-asking`, { panel, facts: question });
+
+        // Escape answers "Keep it" and goes no further: the panel (on a phone, the sheet) stays open.
+        await page.keyboard.press("Escape");
+        await page.waitForTimeout(300);
+        const kept = {
+          asking: await asked.count(),
+          panelOpen: await panel.isVisible(),
+          focused: await page.evaluate(() => document.activeElement?.getAttribute("aria-label") ?? null),
+          rows: await rowWords(),
+        };
+        expect("the question after Escape", kept.asking, 0);
+        expect("the panel after Escape", kept.panelOpen, true);
+        expect("the keyboard after Escape", kept.focused, "Stop the link made 19 Dec, 18:42:07");
+        await shot.take(`links-${size}-kept`, { panel, facts: kept });
+
+        await rows.nth(1).getByTestId("visitor-link-stop").click();
         await asked.getByRole("button", { name: "Stop it" }).click();
       } else if (after) {
         throw new Error("Stop did not ask first");
@@ -77,8 +94,16 @@ await photograph(async (session) => {
       const note = panel.getByTestId("visitor-link-stop-note");
       await note.waitFor({ state: "visible", timeout: 20000 });
       await into(note);
-      const stopped = { note: await text(note), rows: await rowWords() };
-      expect("the line after stopping", stopped.note, "Stopped. Anyone holding that link now sees that it no longer works.");
+      const stopped = {
+        note: await text(note),
+        rows: await rowWords(),
+        focused: await page.evaluate(() => document.activeElement?.getAttribute("data-testid") ?? null),
+        spoken: await text(panel.getByTestId("visitor-link").locator("[role=status]")),
+      };
+      expect("the line after stopping", stopped.note, "Stopped the link made 19 Dec, 18:42:07. Anyone holding it now sees that it no longer works.");
+      expect("the link left", stopped.rows[0], "Made 19 Dec, 18:42:31 · works until 18 January 2027 Stop");
+      expect("the keyboard after stopping", stopped.focused, "visitor-link-stop-note");
+      expect("the polite region after stopping", stopped.spoken, "");
       await shot.take(`links-${size}-stopped`, { panel, facts: stopped });
     });
 
@@ -100,16 +125,46 @@ await photograph(async (session) => {
       await result.waitFor({ state: "visible", timeout: 20000 });
       await into(result);
       const refused = panel.getByTestId("visitor-link-copy-refused");
+      const until = panel.getByTestId("visitor-link-until");
+      await page.waitForTimeout(300);
+      const looks = (locator) => locator.evaluate((node) => {
+        const style = getComputedStyle(node);
+        return `${style.color} ${style.fontSize}`;
+      });
       const facts = {
         label: await text(result.locator("span").first()),
         refused: await text(refused),
-        until: await text(panel.getByTestId("visitor-link-until")),
+        until: await text(until),
         selected: await panel.getByTestId("visitor-link-url").evaluate((field) => document.activeElement === field
           && field.selectionStart === 0 && field.selectionEnd === field.value.length),
+        direction: await panel.getByTestId("visitor-link-url").evaluate((field) => field.selectionDirection),
+        scrolledFrom: await panel.getByTestId("visitor-link-url").evaluate((field) => field.scrollLeft),
+        refusedLooks: (await refused.count()) > 0 ? await looks(refused) : null,
+        untilLooks: await looks(until),
       };
       expect("the refused copy", facts.refused, `The browser did not allow copying. The link is selected: ${size === "desk" ? "press Ctrl C to copy it." : "copy it from the box."}`);
       expect("the link selected", facts.selected, true);
+      expect("the selection's direction", facts.direction, "backward");
+      expect("the box's start in view", facts.scrolledFrom, 0);
       await shot.take(`links-${size}-copy-refused`, { panel, facts });
+    });
+
+    // A make whose answer never came: the link may exist, and the list is read again.
+    await screen("no-answer", {
+      ...LIST, "POST /public/configurations/*/view-tokens": { status: 502 },
+    }, async (shot) => {
+      const { page } = shot;
+      const panel = await openPanel(page);
+      await panel.getByTestId("visitor-link-list").waitFor({ state: "visible", timeout: 20000 });
+      await panel.getByTestId("visitor-link-make").click();
+      const error = panel.getByTestId("visitor-link-error");
+      await error.waitFor({ state: "visible", timeout: 20000 });
+      await page.waitForTimeout(500);
+      await into(error);
+      const facts = { error: await text(error), button: await text(panel.getByTestId("visitor-link-make")) };
+      expect("the line when no answer came", facts.error,
+        "No link came back. Check the connection and try again. If one was made, it is listed below, where you can stop it.");
+      await shot.take(`links-${size}-no-answer`, { panel, facts });
     });
 
     // The PDF being prepared, with its Cancel, and the panel after Cancel.

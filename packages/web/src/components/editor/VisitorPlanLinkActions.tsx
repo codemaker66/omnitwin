@@ -3,7 +3,7 @@ import { PLAN_VIEW_LINK_DAYS } from "@omnitwin/types";
 import { ActivityIndicator } from "../shared/Activity.js";
 import {
   formatLinkUntil,
-  linkMadeLabels,
+  PLAN_LINK_MAY_BE_LISTED,
   type VisitorPlanLinks,
 } from "../../hooks/use-visitor-plan-links.js";
 import "./VisitorPlanPdfActions.css";
@@ -20,13 +20,16 @@ import "./VisitorPlanLinkActions.css";
 // the link is its own token, and it can only read.
 //
 // Stopping asks once first, in the row, because a stopped link cannot be
-// started again. When the browser will not copy, the link is selected in its
-// box and the sentence says how to copy it on this device.
+// started again; Escape answers "Keep it" there and goes no further. When the
+// browser will not copy, the link is selected in its box, its address in
+// view, and the sentence says how to copy it on this device.
 // ---------------------------------------------------------------------------
 
 interface ToneClasses {
   readonly button: string;
   readonly note: string;
+  /** What to do now: never fainter than the routine lines beside it. */
+  readonly instruction: string;
   readonly hint: string;
   readonly error: string;
   readonly result: string;
@@ -40,6 +43,7 @@ const TONES: Readonly<Record<"dock" | "sheet", ToneClasses>> = {
   dock: {
     button: "lens-panel__button lens-panel__button--ghost visitor-pdf__target",
     note: "lens-panel__note",
+    instruction: "visitor-link__instruction",
     hint: "lens-panel__note",
     error: "lens-panel__error",
     result: "lens-panel__share-result",
@@ -51,6 +55,7 @@ const TONES: Readonly<Record<"dock" | "sheet", ToneClasses>> = {
   sheet: {
     button: "visitor-pdf__button visitor-link__button--quiet visitor-pdf__target",
     note: "visitor-pdf__note",
+    instruction: "visitor-pdf__note",
     hint: "visitor-pdf__hint",
     error: "visitor-pdf__error",
     result: "visitor-pdf__result",
@@ -78,6 +83,12 @@ export function copyByHand(): string {
   return apple ? "press ⌘C to copy it." : "press Ctrl C to copy it.";
 }
 
+/** Selects the whole link with its start in view: the address, not the end of its token. */
+function selectWhole(field: HTMLInputElement): void {
+  field.setSelectionRange(0, field.value.length, "backward");
+  field.scrollLeft = 0;
+}
+
 /** Someone typing in another field keeps the keyboard. */
 function typingElsewhere(field: HTMLElement): boolean {
   const active = document.activeElement;
@@ -95,11 +106,13 @@ interface VisitorPlanLinkActionsProps {
 
 export function VisitorPlanLinkActions({ links, tone, unavailableReason }: VisitorPlanLinkActionsProps): ReactElement {
   const c = TONES[tone];
-  const { state, list, stoppingId, stopNote, make, copyAgain, stop, reloadList } = links;
+  const { state, list, madeLabels, stoppingId, stopNote, make, copyAgain, stop, reloadList } = links;
   const making = state.phase === "making";
   const made = state.phase === "made" ? state : null;
+  // The line after a stop is not announced here: the keyboard is taken to it,
+  // which reads it once.
   const announcement = made === null
-    ? stopNote ?? ""
+    ? ""
     : made.copied ? "View-only link copied" : "View-only link made";
 
   // A refused copy: the link is selected in its box, unless the person is
@@ -120,7 +133,7 @@ export function VisitorPlanLinkActions({ links, tone, unavailableReason }: Visit
       return;
     }
     field.focus();
-    field.select();
+    selectWhole(field);
     setSelectedForCopy(true);
   }, [refusals, madeUrl]);
 
@@ -152,7 +165,6 @@ export function VisitorPlanLinkActions({ links, tone, unavailableReason }: Visit
     keptId.current = linkId;
     setAsking(null);
   };
-  const madeLabels = list.phase === "ready" ? linkMadeLabels(list.links) : new Map<string, string>();
 
   return (
     <div className={`visitor-link visitor-link--${tone} visitor-pdf--${tone}`} data-testid="visitor-link">
@@ -183,7 +195,10 @@ export function VisitorPlanLinkActions({ links, tone, unavailableReason }: Visit
       )}
 
       {state.phase === "error" && (
-        <p className={c.error} role="alert" data-testid="visitor-link-error">{state.message}</p>
+        <p className={c.error} role="alert" data-testid="visitor-link-error">
+          {state.message}
+          {state.mayExist && list.phase === "ready" ? ` ${PLAN_LINK_MAY_BE_LISTED}` : ""}
+        </p>
       )}
 
       {made !== null && (
@@ -197,11 +212,11 @@ export function VisitorPlanLinkActions({ links, tone, unavailableReason }: Visit
             value={made.url}
             aria-label="View-only link"
             aria-describedby={refused ? refusedId : undefined}
-            onFocus={(event) => { event.currentTarget.select(); }}
+            onFocus={(event) => { selectWhole(event.currentTarget); }}
             data-testid="visitor-link-url"
           />
           {refused && (
-            <p className={c.note} id={refusedId} data-testid="visitor-link-copy-refused">
+            <p className={c.instruction} id={refusedId} data-testid="visitor-link-copy-refused">
               {COPY_REFUSED} {selectedForCopy ? `The link is selected: ${copyByHand()}` : "Copy the link from the box."}
             </p>
           )}
@@ -240,7 +255,13 @@ export function VisitorPlanLinkActions({ links, tone, unavailableReason }: Visit
                       className="visitor-link__ask"
                       role="group"
                       aria-labelledby={askedId}
-                      onKeyDown={(event) => { if (event.key === "Escape") keep(link.id); }}
+                      onKeyDown={(event) => {
+                        if (event.key !== "Escape") return;
+                        // Answered here, so the planner's own Escape (which would close
+                        // the sheet, and the link shown once with it) waits for another press.
+                        event.preventDefault();
+                        keep(link.id);
+                      }}
                     >
                       <p className="visitor-link__question" id={askedId}>{PLAN_LINK_STOP_QUESTION}</p>
                       <div className={c.actions}>
