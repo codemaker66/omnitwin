@@ -116,7 +116,8 @@ plays it also if we want to see it again." (`flag.ts`, remembered per device in
   there, so every show comes to rest. It comes straight down onto its place
   (a chair apart, which is set down as chairs are): levelled on its way and
   let go only once over it, without the leaf's swing, so it goes neither
-  into the wall nor into a neighbour set end to end with it. It is drawn
+  into the wall nor, by more than a centimetre, into a neighbour set end to
+  end with it. It is drawn
   clear of the face of every wall it stands by (the window wall, and an end
   wall where it stands in a corner) as it tips and turns (a round by its rim,
   not its box), never into their plaster, nor further in than it stands where
@@ -139,9 +140,15 @@ plays it also if we want to see it again." (`flag.ts`, remembered per device in
   search for a clear start goes on until one is found: at the latest the first
   step past the end of the last flight already scheduled (followed on while it
   settles, where it is compared), when nothing is left to meet, so at most
-  (that end - the earliest start) / 20 ms + 2 starts are tried, and the piece
-  never meets a neighbour (a show with none let out stops after 1.5 s and keeps
-  its earliest, as it always did).
+  (that end - the earliest start) / 20 ms + 2 starts are tried. In the plan's
+  model, where every piece is an upright cylinder (tipped, in the air), the
+  piece then meets no neighbour. The outlines as drawn are not held to that:
+  6 ft trestles end to end meet by 4.8 mm at most (held to a centimetre by a
+  case), but in the dinner with trestles and lecterns before the arches a
+  dinner chair comes down 130.5 mm into a lectern already standing at one seed
+  and into none at the other (the task record, `T-902`, has the figures). A
+  show with none let out stops after 1.5 s and keeps its earliest, as it
+  always did.
 
 ## Skip, cancel, reduced motion
 
@@ -158,8 +165,14 @@ plays it also if we want to see it again." (`flag.ts`, remembered per device in
   mouse that moves with no button down has let go, out of the page's sight): its
   moves and its lift reach nothing of the planner either, though the show has
   ended meanwhile, so no box selection starts from a press the planner never
-  heard, to select pieces nobody chose and hold the camera's keys. Once the
-  show is over the next press lifts a piece as always.
+  heard, to select pieces nobody chose and hold the camera's keys. A pointer
+  that went down while the show held the room or played, but not on the room
+  (on the Skip, or on a control of the planner's chrome beside it), is
+  remembered the same way: the planner never heard its press either, so what it
+  does on the room, its moves and its lift, is kept from the planner until it
+  lets go. Its press, its moves anywhere else, its lift on the Skip and the
+  Skip's own click are not kept: the Skip still hurries the show, and ends it.
+  Once the show is over the next press lifts a piece as always.
 - **A doubled press is one press:** the second click of a double-click on
   Present, or a doubled Enter, is still the press that asked for the show. For
   half a second (`SAME_PRESS_MS`, measured between the presses' own times,
@@ -279,7 +292,9 @@ on a device that asks for reduced motion), gone at rest.
     and the same hold moving it after the show, and a finger moved 6 px, a
     long swipe, a mouse drag, a finger that goes on moving after the show has
     ended and a pinch starting no selection box, nothing selected and the
-    camera's keys free after the frame and after the show
+    camera's keys free after the frame and after the show, and the same for a
+    mouse pressed on the Skip, or on the planner's chrome, and dragged onto
+    the room, with the Skip still answering its own press
     (`components/__tests__/SelectionSystem.assembly.test.tsx`); a floor that
     empties under the hold giving the room back; and on a device that asks for
     reduced motion, a request

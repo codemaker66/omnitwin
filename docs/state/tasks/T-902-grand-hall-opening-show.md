@@ -4,7 +4,7 @@
   GPU gate. Not merged, not deployed.
 - Impact and effort: not set.
 - Dependencies: T-798.
-- Source: the December audit (T-798), and the release review of #690's first head, 21 December 2026.
+- Source: the December audit (T-798), and the release reviews of #690's heads, 21 December 2026.
 
 ## What changes
 
@@ -15,8 +15,9 @@ Grand Hall: the furniture flies in from the windows. Seven things in it are repa
   every time until a reload. The hall now stands as placed with nothing held, the camera stays the person's own, and
   Present does what it does without the show. The file is loaded as optional code, so a failed download never has
   the planner reload in the middle of work: before, a build's preload error reached the stale-file rule, which
-  reloaded the whole page where the server answered. After a real release the next chunk the planner needs still
-  finds the stale build.
+  reloaded the whole page where the server answered. After a real release a chunk the planner asks for once the
+  show's own file has finished downloading still finds the stale build; while that file is on its way every script
+  failure is exempt (T-980, below).
 - **A long piece by the window wall.** A piece set against the window wall away from a window, or too large for the
   window it stands before, never grew to its full size: one away from a window stayed a dot, so the show never ended
   and the camera stayed held until someone pressed Skip twice or Escape. Such a piece is now let out of the window's
@@ -27,7 +28,13 @@ Grand Hall: the furniture flies in from the windows. Seven things in it are repa
   and its lift belong to the show too, for as long as the pointer is down, even if the show has ended meanwhile (a
   pinch's two fingers each). Before, a finger that moved started a box selection from wherever the last press had
   been, which selected pieces nobody chose and held the camera's keyboard pan; and a finger held on a landed table
-  lifted it and carried it (the audit's finding, read from the code).
+  lifted it and carried it (the audit's finding, read from the code). A mouse that goes down during the show on the
+  Skip, or on a control of the planner's chrome, not on the room, is not the show's to answer, but the planner never
+  heard its press either: what it does on the room, dragged onto it, its moves and its lift there, is kept from the
+  planner the same way, until it lets go. Its press, its moves anywhere else, its lift on the Skip and the Skip's click
+  are not kept, so the Skip still hurries the show and then ends it. Before, such a drag started a box selection from
+  the last press the planner had heard, and its lift over the room kept the selection (read from the code by the
+  review of 070a834fa).
 - **The first autosave.** The show goes on when the save's answer only renames pieces or rounds them to the stored
   precision. A real edit, down to a nudge of a centimetre, still ends it.
 - **An emptied floor.** A floor emptied under the hold (an undo, a co-editor) gives the room back.
@@ -60,3 +67,14 @@ No migration, no dependency and no new words on screen.
 - The centimetre by which a piece may meet a neighbour already standing is held for 6 ft trestles end to end. It is
   not held where a dinner chair comes down beside a lectern already standing (130.5 mm at one seed), for a taller
   piece set close beside another tall one, or for single chairs in a row by the wall.
+- The show's remaining pointer edges (T-979). The pointers the show took, and those that went down off the room, are
+  kept by the show: if the show is removed mid-gesture (a room change, Walk, the 3D view built again) the rest of the
+  gesture reaches the planner. A finger already down before the show starts is not the show's, and its hold timer can
+  lift a piece the show has hidden. A pen whose lift was never seen stays taken until its next press (only a mouse is
+  freed by a move with no button down). An older show leaving during the newer one's 1.2 s held ending still cuts that
+  ending short.
+- The exemption window of `loadOptional` (T-980). While the show's file downloads, every script failure is exempt from
+  the stale-file reload, not only the show's own: after a release, a needed chunk that fails in that window does not
+  reload the page, and the planner can then come up without the camera's stage hold and the selection outline (a race
+  the review of 070a834fa inferred from the code, not reproduced). The exemption should be scoped to the optional
+  import's own failure.
