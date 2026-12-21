@@ -212,8 +212,8 @@ describe.skipIf(target === undefined)("paper that knows its version, on PostgreS
     expect(onPaper).toMatch(/^[0-9a-f-]{36}$/u);
     expect(link).not.toContain(plan.id);
     // The PDF's code is this link with the minute it was printed, and nothing more.
-    expect(sheetQrTarget(sheet).url.startsWith(link)).toBe(true);
-    expect(sheetQrTarget(sheet).url).not.toContain(plan.id);
+    expect(sheetQrTarget(sheet)?.url.startsWith(link)).toBe(true);
+    expect(sheetQrTarget(sheet)?.url).not.toContain(plan.id);
 
     // What the paper carries opens no plan and saves over none, and is no sheet's address.
     expect((await server.inject({ method: "GET", url: `/public/configurations/${onPaper}` })).statusCode).toBe(404);

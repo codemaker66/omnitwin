@@ -236,7 +236,8 @@ export interface SheetIssue {
  * The paper check a served sheet carries: its check link and that link as a
  * QR matrix for renderers without an encoder (the web print). A working copy
  * is named by its layout's handle, never by the layout's id (workingCopyHandle).
- * Returns null if the QR cannot be encoded; the sheet then prints its sign-in link as before.
+ * Returns null if the QR cannot be encoded; the sheet then prints no code at all
+ * (hallkeeper-pdf-v2.ts sheetQrTarget), never its own address, which names the layout by its id.
  */
 export async function buildSheetPaperCheck(
   baseUrl: string,

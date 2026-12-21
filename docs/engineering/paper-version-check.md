@@ -18,12 +18,22 @@ upgrade brief (`final__judge.json`,
   a draft copy encodes `/sheet-check?c=<working-copy handle>&p=…`. The PDF adds
   its own printed minute; the browser print's QR comes from the payload
   (`paperCheck.qr`, a module matrix) and carries no printed minute.
-- A draft copy never carries the configuration id: a guest's preview layout is
-  read and saved by whoever holds its id, and paper leaves the building. The
-  handle is a one-way SHA-256 digest of the id, shaped as a version-8 UUID
-  (`workingCopyHandle` in `services/sheet-paper-check.ts`); only the check
-  resolves it, by working out each layout's handle in PostgreSQL. Draft copies
-  printed before the handle carry `c=<configuration id>` and are still answered.
+- A draft copy printed now carries a working-copy handle, not the
+  configuration id: a guest's preview layout is read and saved by whoever holds
+  its id, and paper leaves the building. The handle is a one-way SHA-256 digest
+  of the id, shaped as a version-8 UUID (`workingCopyHandle` in
+  `services/sheet-paper-check.ts`); only the check resolves it, by working out
+  each layout's handle in PostgreSQL. What a newly printed code lets its reader
+  do: ask whether the copy is current, and nothing else; the handle opens no
+  layout, saves over none and is no sheet's address.
+- Limits. Draft copies printed before the handle carry `c=<configuration id>`;
+  they are still answered, and the id on that paper still opens a guest's
+  preview layout to whoever holds it: nothing here recalls paper already
+  printed. A sheet whose code cannot be encoded prints no code at all, never
+  its own address (`/hallkeeper/<configuration id>`). The paper check says
+  nothing about who may read a layout's internal handoff pack: the layout's
+  owner still compiles and reads a pack bound to no event
+  (`docs/engineering/event-client-access.md`).
 - On the PDF the line sits in the header under the event's name, as
   `Approved by <name> · v7, issued 16 Oct 14:02, printed 17 Oct 06:02` (a draft
   reads `Draft, printed 17 Oct 06:02 · not yet approved. Check with the duty
