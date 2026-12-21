@@ -82,7 +82,34 @@
 
 ## Checked
 
-CHECKED
+On hosted runners (Linux, Node 22, a disposable PostgreSQL 16), 21 December 2026, on this branch over master
+`780be7e16`:
+
+- The new cases fail on the code before the change, each for the reason it names: 16 API cases (the eleventh guest on
+  one network refused, from the planner and from the website's form; ten from one network and then the old words, with
+  no wait; posts the route cannot read using up the network's ten; the email's link to `/dashboard` alone) and 13 web
+  cases (the planner sending no secret, the dashboard opening no enquiry from the address, the front door, pricing page
+  and access request showing fixed words, the walkthrough losing what was typed).
+- 10 of them also fail on an earlier version of this change, each showing a gap it had: one plan's id written in
+  capitals counted as another plan; a signed-in token taking a sixty of its own; one guest's refused sends and
+  unreadable posts using up the network's share; the website's form still held to its network's ten.
+- With the change: 103 API cases in five files, on the route test database behind the app's own limiter and error
+  envelope, and 94 web cases in seven files pass; so do all 90 API test files (1,549 cases) and 96 web test files
+  (1,950 cases) that import the changed modules, the platform PostgreSQL gate (77 files, 1,167 cases, the whole app
+  among them) and the integration gate (49 cases).
+- Ten repeats of the new API cases and ten of the web cases beside three busy processes: no failure.
+- Lint of every changed file; typecheck of the API, the shared types, the web app and its browser specs.
+- 41 planted faults, each changing one decision, all caught: among them the plan counted by its id as typed, a
+  signed-in token given its own posts, the network counted per sender, refused or unkept enquiries counted, the posts
+  refused for an hour or held to sixty, the earlier of two waits named, the minute named when the hour is full,
+  plan-less senders sharing one count, an email counted by letter case or on every network, a secret trusted without
+  its hash, a refused enquiry kept, the limits off in the app, the email linking `/plan/<id>` or holding a secret, every
+  form's fixed words, the walkthrough's draft not kept, kept after sending, or timed by the trap, and the dashboard
+  ignoring the link.
+- Photographs of a production build in Chromium, against a stand-in API that refuses the send: the website's form on
+  a phone and a laptop shows the network's words in its own error line, above Send and the hall's number, with what
+  was typed kept; the planner's form on a phone shows the plan's words with the email and message kept. The pricing
+  page's form is not shown to a visitor, and the walkthrough was not photographed: it needs the hall's captured rooms.
 
 ## Open
 

@@ -381,17 +381,6 @@ export async function publicEnquiryRoutes(
         : { venueId: venue.id, spaceId: named.id, configurationId: null, roomName: named.name, venuePath: true, venueSlug: slug };
     }
 
-    // The sender's and the network's hourly limits, before anything is
-    // stored. A refusal keeps nothing, counts nothing and says when the guest
-    // can send again; the form keeps what they typed.
-    const taken = limits === null ? null : limits.take(sender, request.ip);
-    if (taken !== null && !taken.allowed) {
-      request.log.info({ event: "enquiry.limited", limit: taken.limit }, "enquiry refused: an hourly limit is full");
-      return reply.status(429)
-        .header("Retry-After", String(taken.retryAfterSeconds))
-        .send({ error: enquiryRefusal(taken.limit, taken.retryAfterSeconds), code: "RATE_LIMITED" });
-    }
-
     // Two senders ride this route without booking this venue's rooms: the
     // workspace gate's "Request access" (someone asking to be let into the
     // venue's Venviewer workspace) and the pricing page's "Talk to us about
@@ -439,8 +428,18 @@ export async function publicEnquiryRoutes(
     // People Book's backfill (0098) leaves those out.
     const displayName = parsed.data.name ?? parsed.data.email;
     const engagement = browserSignals ? parsed.data.engagement ?? [] : [];
-    // An enquiry that cannot be kept gives its sender's and its network's
-    // counts back: only enquiries kept are counted.
+    // The sender's and the network's hourly limits, before anything is
+    // stored. A refusal keeps nothing, counts nothing and says when the guest
+    // can send again; the form keeps what they typed. Nothing is awaited
+    // between taking an enquiry and writing it, and one that cannot be
+    // written gives its counts back: only enquiries kept are counted.
+    const taken = limits === null ? null : limits.take(sender, request.ip);
+    if (taken !== null && !taken.allowed) {
+      request.log.info({ event: "enquiry.limited", limit: taken.limit }, "enquiry refused: an hourly limit is full");
+      return reply.status(429)
+        .header("Retry-After", String(taken.retryAfterSeconds))
+        .send({ error: enquiryRefusal(taken.limit, taken.retryAfterSeconds), code: "RATE_LIMITED" });
+    }
     const giveBack = (): void => { if (taken?.allowed === true) taken.release(); };
     const stored = await db.transaction(async (tx) => {
       const [enquiry] = await tx.insert(enquiries).values({
