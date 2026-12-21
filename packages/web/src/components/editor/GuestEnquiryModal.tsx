@@ -91,7 +91,7 @@ if (typeof document !== "undefined" && document.getElementById(STYLE_ID) === nul
       border-color: rgba(201, 138, 91,0.4); background: rgba(255,255,255,0.06);
       box-shadow: 0 0 0 3px rgba(201, 138, 91,0.08);
     }
-    .omni-enq-input:hover:not(:focus, :disabled) { border-color: rgba(255,255,255,0.18); }
+    .omni-enq-input:hover:not(:focus, [readonly], [aria-disabled="true"]) { border-color: rgba(255,255,255,0.18); }
     /* A field Send held: its edge says so too, beside the sentence that says why. */
     .omni-enq-input[aria-invalid="true"] { border-color: rgba(248,113,113,0.45); }
     /* An address is drawn exactly as typed: Inter's alternates draw a digit, x and a digit as a times sign. */
@@ -102,8 +102,10 @@ if (typeof document !== "undefined" && document.getElementById(STYLE_ID) === nul
       color: ${GOLD_LIGHT}; text-decoration: underline; text-underline-offset: 2px; white-space: nowrap;
     }
     .omni-enq-phone:focus-visible { outline: 2px solid ${GOLD_LIGHT}; outline-offset: -6px; }
-    /* Held while the enquiry is on its way: what was typed stays readable (a phone's own style fades it). */
-    .omni-enq-input:disabled { opacity: 1; color: rgba(255,255,255,0.72); -webkit-text-fill-color: rgba(255,255,255,0.72); cursor: default; }
+    /* Held while the enquiry is on its way, never switched off: a switched-off field that has the keyboard drops it.
+       What was typed stays readable, and the event type's list does not open. */
+    .omni-enq-held .omni-enq-input { color: rgba(255,255,255,0.72); -webkit-text-fill-color: rgba(255,255,255,0.72); cursor: default; }
+    .omni-enq-held .omni-enq-select { pointer-events: none; }
     .omni-enq-select { cursor: pointer; appearance: none;
       background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23c98a5b' stroke-width='2'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");
       background-repeat: no-repeat; background-position: right 12px center; padding-right: 32px;
@@ -115,9 +117,9 @@ if (typeof document !== "undefined" && document.getElementById(STYLE_ID) === nul
       background: transparent; border: 0; border-radius: 12px; color: rgba(255,255,255,0.72); cursor: pointer;
       transition: background 0.2s, color 0.2s;
     }
-    .omni-enq-close:hover:not(:disabled) { background: rgba(255,255,255,0.08); color: #f0f0f0; }
+    .omni-enq-close:hover:not([aria-disabled="true"]) { background: rgba(255,255,255,0.08); color: #f0f0f0; }
     .omni-enq-close:focus-visible { outline: 2px solid ${GOLD_LIGHT}; outline-offset: -2px; }
-    .omni-enq-close:disabled { color: rgba(255,255,255,0.3); cursor: default; }
+    .omni-enq-close[aria-disabled="true"] { color: rgba(255,255,255,0.3); cursor: default; }
   `;
   document.head.appendChild(s);
 }
@@ -156,11 +158,11 @@ interface GuestEnquiryModalProps {
 }
 
 // The guest's draft, kept for this tab (planner-qol E-08): closing the form,
-// on purpose or by a stray click, never loses what was typed, and the next
-// send of the same plan starts from the name and email given last time. Kept
-// under the plan's own id: the next plan in this tab can be another person's,
-// who is never shown the last one's details. Session storage only, so nothing
-// outlives the tab, and a failure to store changes nothing else.
+// on purpose or by a stray click, never loses what was typed. Kept under the
+// plan's own id until it is sent, and no longer: once an enquiry has gone,
+// nothing of it is kept to fill the next form, because on a shared screen the
+// next person at this plan, or at another, can be someone else. Session storage
+// only, so nothing outlives the tab, and a failure to store changes nothing else.
 interface EnquiryDraft {
   readonly email: string;
   readonly phone: string;
@@ -174,7 +176,6 @@ interface EnquiryDraft {
 
 const EMPTY_DRAFT: EnquiryDraft = { email: "", phone: "", name: "", eventDate: "", eventType: null, guestCount: "", message: "" };
 const DRAFT_KEY_PREFIX = "venviewer.enquiry-draft.";
-const CONTACT_KEY_PREFIX = "venviewer.enquiry-contact.";
 const SENDS_KEY_PREFIX = "venviewer.enquiry-sends.";
 /** Where an earlier build kept the last sender's details for every plan in the tab. Nothing reads it now. */
 const LEGACY_CONTACT_KEY = "venviewer.enquiry-contact";
@@ -217,11 +218,10 @@ function storeJson(key: string, value: object | null): void {
   }
 }
 
-/** The draft for this plan, over the contact details of its last send. */
+/** What this plan's form holds as it opens: its unsent draft, or nothing. */
 function initialDraft(configId: string): EnquiryDraft {
   storeJson(LEGACY_CONTACT_KEY, null);
-  const contact = readStored(CONTACT_KEY_PREFIX + configId);
-  return { ...EMPTY_DRAFT, email: contact.email ?? "", phone: contact.phone ?? "", name: contact.name ?? "", ...readStored(DRAFT_KEY_PREFIX + configId) };
+  return { ...EMPTY_DRAFT, ...readStored(DRAFT_KEY_PREFIX + configId) };
 }
 
 // ---------------------------------------------------------------------------
@@ -236,8 +236,17 @@ function initialDraft(configId: string): EnquiryDraft {
 // the form says it when it opens again.
 // ---------------------------------------------------------------------------
 
-/** How long the form is held for the answer to a Send. */
-const ANSWER_LIMIT_MS = 15_000;
+/**
+ * How long the form is held for the answer to a Send: past the API's own limit
+ * on a request that has arrived and says nothing, its socket's 30 seconds
+ * (SOCKET_IDLE_TIMEOUT_MS in packages/api src/index.ts), by which such a request
+ * has been answered or its connection dropped; the API's 20-second deadline for
+ * waiting on the database (db/connection-wait.ts) falls inside that. So an
+ * enquiry stored in a busy minute is shown as sent, not offered to be sent
+ * again. An answer can still come later where the request itself was slow to
+ * reach the API; it is shown whenever it comes.
+ */
+const ANSWER_LIMIT_MS = 35_000;
 
 /** An enquiry as it was sent: the sent screen reads this, never the fields, which can be changed after Send. */
 interface SentEnquiry {
@@ -245,26 +254,57 @@ interface SentEnquiry {
   readonly layout: string;
 }
 
+/** The fields of this form the enquiry route can name in a refusal, in the form's order, as a person would say them. */
+const FIELDS_SAID: readonly (readonly [string, string])[] = [
+  ["email", "the email address"], ["name", "the name"], ["phone", "the phone number"], ["eventDate", "the event date"],
+  ["guestCount", "the guest count"], ["eventType", "the event type"], ["message", "the message"],
+];
+
+/**
+ * Why the venue's system refused a Send, by the codes the public enquiries route
+ * answers with before it stores anything (packages/api routes/public-enquiries.ts,
+ * the rate limit in src/index.ts): a field it could not take (VALIDATION_ERROR,
+ * whose details name it), a plan it takes no enquiries for (NOT_FOUND, for the
+ * plan or its venue), its hourly limit (RATE_LIMITED), or anything else.
+ */
+type Refusal =
+  | { readonly kind: "fields"; readonly fields: readonly string[] }
+  | { readonly kind: "plan" }
+  | { readonly kind: "limit" }
+  | { readonly kind: "other" };
+
+/** A refusal kept in this tab, read back as one, or null. */
+function storedRefusal(value: unknown): Refusal | null {
+  if (typeof value !== "object" || value === null || !("kind" in value)) return null;
+  const { kind } = value;
+  if (kind === "plan" || kind === "limit" || kind === "other") return { kind };
+  const raw: unknown = "fields" in value ? value.fields : null;
+  const listed: readonly unknown[] = Array.isArray(raw) ? raw : [];
+  const fields = FIELDS_SAID.map(([field]) => field).filter((field) => listed.includes(field));
+  return kind === "fields" && fields.length > 0 ? { kind, fields } : null;
+}
+
 interface PlanSends {
   /** Sends with no answer. Any of them may have arrived. */
   readonly unanswered: number;
-  /** The address given with an enquiry that arrived while the form was put away, until another is sent. */
-  readonly arrivedFor: string | null;
+  /** An enquiry arrived while the form was put away, until another is sent. Never the address it was sent with:
+   *  on a shared screen the next person to open this plan can be someone else. */
+  readonly arrived: boolean;
   /** Why the venue refused a Send while the form was put away, until another is sent. */
-  readonly refusedWith: string | null;
+  readonly refusedWith: Refusal | null;
 }
 
 function readSends(configId: string): PlanSends {
-  const { unanswered, arrivedFor, refusedWith } = storedFields(SENDS_KEY_PREFIX + configId);
+  const { unanswered, arrived, refusedWith } = storedFields(SENDS_KEY_PREFIX + configId);
   return {
     unanswered: typeof unanswered === "number" ? unanswered : 0,
-    arrivedFor: typeof arrivedFor === "string" ? arrivedFor : null,
-    refusedWith: typeof refusedWith === "string" ? refusedWith : null,
+    arrived: arrived === true,
+    refusedWith: storedRefusal(refusedWith),
   };
 }
 
 function writeSends(configId: string, sends: PlanSends): void {
-  const nothing = sends.unanswered === 0 && sends.arrivedFor === null && sends.refusedWith === null;
+  const nothing = sends.unanswered === 0 && !sends.arrived && sends.refusedWith === null;
   storeJson(SENDS_KEY_PREFIX + configId, nothing ? null : sends);
 }
 
@@ -274,14 +314,17 @@ interface OpenForm {
   /** An enquiry from this plan arrived. */
   readonly show: (sent: SentEnquiry) => void;
   /** A Send from this plan was refused, for this reason, so it never reached the venue. */
-  readonly refuse: (reason: string) => void;
+  readonly refuse: (reason: Refusal) => void;
 }
 const openForms = new Set<OpenForm>();
 
-/** An enquiry has arrived: the form open on its plan shows it, or the next one to open says so. */
+/**
+ * An enquiry has arrived: the form open on its plan shows it, or the next one to open says so. The layout has reached
+ * the venue, so no earlier Send is said any more to be one that may not have arrived.
+ */
 function tellArrived(configId: string, sent: SentEnquiry): void {
   const open = [...openForms].filter((form) => form.configId === configId);
-  writeSends(configId, { unanswered: 0, arrivedFor: open.length > 0 ? null : sent.email, refusedWith: null });
+  writeSends(configId, { unanswered: 0, arrived: open.length === 0, refusedWith: null });
   for (const form of open) form.show(sent);
 }
 
@@ -290,7 +333,7 @@ function tellArrived(configId: string, sent: SentEnquiry): void {
  * arrived. Every form open on its plan says why, except the one that sent it,
  * which says so beside its own Send; with none open, the next one to open does.
  */
-function tellRefused(configId: string, reason: string, sender: OpenForm | null): void {
+function tellRefused(configId: string, reason: Refusal, sender: OpenForm | null): void {
   const sends = readSends(configId);
   const open = [...openForms].filter((form) => form.configId === configId);
   writeSends(configId, { ...sends, unanswered: Math.max(0, sends.unanswered - 1), refusedWith: open.length > 0 ? sends.refusedWith : reason });
@@ -301,15 +344,64 @@ function tellRefused(configId: string, reason: string, sender: OpenForm | null):
  * The venue's reason, when it refused a Send: an answer in the 400s, which the
  * API gives before it stores anything. Anything else may have reached the
  * venue all the same, and is not a refusal: no answer, an answer cut off part
- * way, or one that says nothing of the enquiry.
+ * way, or one that says nothing of the enquiry. The API's own words ("Validation
+ * failed", "Configuration not found") are never shown: the form says it in its own.
  */
-function refusalOf(error: unknown): string | null {
-  return error instanceof ApiError && error.status >= 400 && error.status < 500 ? error.message : null;
+function refusalOf(error: unknown): Refusal | null {
+  if (!(error instanceof ApiError) || error.status < 400 || error.status >= 500) return null;
+  if (error.code === "RATE_LIMITED") return { kind: "limit" };
+  if (error.code === "NOT_FOUND") return { kind: "plan" };
+  if (error.code === "VALIDATION_ERROR") {
+    // The route's details are zod's issues, each with the path of the field it could not take.
+    const issues: readonly unknown[] = Array.isArray(error.details) ? error.details : [];
+    const named = issues.map(fieldOfIssue);
+    const fields = FIELDS_SAID.map(([field]) => field).filter((field) => named.includes(field));
+    if (fields.length > 0) return { kind: "fields", fields };
+  }
+  return { kind: "other" };
 }
 
-/** What a form says of a refusal that came for a Send made before it was opened. */
-function refusedBefore(reason: string): string {
-  return `The layout you sent before did not reach the venue: ${reason}`;
+/** The field a validation issue names: the first part of its path. */
+function fieldOfIssue(issue: unknown): unknown {
+  if (typeof issue !== "object" || issue === null || !("path" in issue)) return null;
+  const path: unknown = issue.path;
+  return Array.isArray(path) ? (path as readonly unknown[])[0] : null;
+}
+
+/** "the name", "the name and the event date", "the name, the phone number and the event date". */
+function fieldsSaid(fields: readonly string[]): string {
+  const said = FIELDS_SAID.filter(([field]) => fields.includes(field)).map(([, words]) => words);
+  return said.length < 2 ? said.join("") : `${said.slice(0, -1).join(", ")} and ${said.at(-1) ?? ""}`;
+}
+
+/** "Ring the venue on <its number>.", where it publishes one. */
+function RingTheVenue({ phone, opening }: { readonly phone: VenuePhone | null; readonly opening: string }): React.ReactElement {
+  return <>{opening}{phone !== null && <>{" on "}<a href={phone.dial} className="omni-enq-phone">{phone.shown}</a></>}{"."}</>;
+}
+
+/**
+ * What the form says of a refusal: first that the layout did not go, then why, in
+ * words a person can act on, and what they can do now. `before`: the Send was made
+ * before this form was opened.
+ */
+function Refused({ refusal, before, phone }: { readonly refusal: Refusal; readonly before: boolean; readonly phone: VenuePhone | null }): React.ReactElement {
+  const outcome = before ? "The layout you sent before did not reach the venue. " : "Your layout was not sent. ";
+  switch (refusal.kind) {
+    case "fields":
+      return <>{outcome}{`The venue's system could not take ${fieldsSaid(refusal.fields)}. Check ${refusal.fields.length > 1 ? "them" : "it"} and send again.`}</>;
+    case "plan":
+      return <>{outcome}{"The venue is not taking enquiries for this plan. "}<RingTheVenue phone={phone} opening="Ring the venue" /></>;
+    case "limit":
+      return (
+        <>
+          {outcome}
+          {"Enquiries from one internet connection are limited each hour, and this connection has reached the limit. Nothing you typed is lost. "}
+          <RingTheVenue phone={phone} opening="You can send it again when the limit clears, at most an hour from now, or ring the venue" />
+        </>
+      );
+    case "other":
+      return <>{outcome}{"The venue's system did not accept it. "}<RingTheVenue phone={phone} opening="Ring the venue" /></>;
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -428,10 +520,16 @@ export function GuestEnquiryModal({ configId, onClose, onSubmitted }: GuestEnqui
   const [message, setMessage] = useState(draft.message);
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  /** Whether a Send is held for its answer: Send then takes no press, and Enter in a field sends nothing. Let go in
+   *  the same moment as `isSubmitting`; a press before the page shows that meets the last thing drawn as well. */
+  const pressHeld = useRef(false);
+  /** Send's name as it was pressed: it keeps it while it works, so a screen reader that has it hears the work once,
+   *  from the status beside it, and not again as a new name. */
+  const [busyName, setBusyName] = useState<string | null>(null);
   const [sent, setSent] = useState<SentEnquiry | null>(null);
   const submitted = sent !== null;
-  /** The venue's refusal of the last Send, in the API's words. */
-  const [refusal, setRefusal] = useState<string | null>(null);
+  /** The venue's refusal of the last Send, and whether that Send was made before this form was opened. */
+  const [refusal, setRefusal] = useState<{ readonly reason: Refusal; readonly before: boolean } | null>(null);
   const [unanswered, setUnanswered] = useState(opened.unanswered);
   /** Counts what became of Sends without the sent screen: each is said beside Send. */
   const [outcomes, setOutcomes] = useState(0);
@@ -448,6 +546,9 @@ export function GuestEnquiryModal({ configId, onClose, onSubmitted }: GuestEnqui
   /** Counts the Sends that held the message since the guest last edited it:
    *  each says the sentence again and takes focus there. */
   const [messageHolds, setMessageHolds] = useState(0);
+  /** Whether the message's sentence is an alert: as for the guest count, only when Send was pressed from the message
+   *  itself, where focus stays and its description is not read again. Otherwise moving focus there reads it. */
+  const [messageAlert, setMessageAlert] = useState(false);
   const messageProblemRef = useRef<HTMLParagraphElement>(null);
   /** The same two counts for the guest count's sentence. */
   const [guestsChecked, setGuestsChecked] = useState(false);
@@ -495,7 +596,7 @@ export function GuestEnquiryModal({ configId, onClose, onSubmitted }: GuestEnqui
       show: setSent,
       refuse: (reason) => {
         setUnanswered((count) => Math.max(0, count - 1));
-        setRefusal(refusedBefore(reason));
+        setRefusal({ reason, before: true });
         tellOutcome();
       },
     };
@@ -522,9 +623,10 @@ export function GuestEnquiryModal({ configId, onClose, onSubmitted }: GuestEnqui
     guestsProblemRef.current?.scrollIntoView({ block: "nearest" });
   }, [guestHolds]);
 
-  // Holding the fields while the enquiry is on its way drops the focus. What
-  // became of it is brought into view, and takes the focus unless the person
-  // had put it somewhere since.
+  // The fields and Send are held while the enquiry is on its way, never
+  // switched off, so the keyboard stays where the person put it. What became
+  // of it is brought into view, and takes the focus only where focus had left
+  // the form (a click on the page behind it); otherwise it is an alert.
   useEffect(() => {
     if (outcomes === 0) return;
     outcomeRef.current?.scrollIntoView({ block: "nearest" });
@@ -570,8 +672,11 @@ export function GuestEnquiryModal({ configId, onClose, onSubmitted }: GuestEnqui
   const planned = useEventKindQuestion((state) => state.configId === configId ? state.answer : undefined);
   const eventType = chosenType ?? (planned === "wedding" || planned === "corporate" ? planned : "");
 
+  /** Send's name when it is not at work. */
+  const sendName = unanswered > 0 || opened.arrived ? "Send it again" : "Send to Events Team";
+
   /** Posts the enquiry. The form is held until the answer, or for ANSWER_LIMIT_MS; the answer is shown whenever it comes. */
-  const send = async (): Promise<void> => {
+  const send = async (pressedAs: string): Promise<void> => {
     latestSendRef.current += 1;
     const thisSend = latestSendRef.current;
     const asSent: SentEnquiry = { email: email.trim(), layout: layoutSummary };
@@ -581,13 +686,17 @@ export function GuestEnquiryModal({ configId, onClose, onSubmitted }: GuestEnqui
     const stopWaiting = (): void => {
       held.now = false;
       if (latestSendRef.current !== thisSend) return;
+      pressHeld.current = false;
       setIsSubmitting(false);
+      setBusyName(null);
       tellOutcome();
     };
+    pressHeld.current = true;
+    setBusyName(pressedAs);
     setIsSubmitting(true);
     // Before the answer: a page reloaded now knows no more than that it may
     // have arrived. What was known of earlier Sends is said no more.
-    writeSends(configId, { unanswered: readSends(configId).unanswered + 1, arrivedFor: null, refusedWith: null });
+    writeSends(configId, { unanswered: readSends(configId).unanswered + 1, arrived: false, refusedWith: null });
     setUnanswered((count) => count + 1);
     const limit = setTimeout(stopWaiting, ANSWER_LIMIT_MS);
     try {
@@ -614,21 +723,32 @@ export function GuestEnquiryModal({ configId, onClose, onSubmitted }: GuestEnqui
       // one, or kept for the next to open.
       tellRefused(configId, reason, thisForm.current);
       setUnanswered((count) => Math.max(0, count - 1));
-      if (latestSendRef.current === thisSend) setRefusal(reason);
+      if (latestSendRef.current === thisSend) setRefusal({ reason, before: false });
       stopWaiting();
       return;
     }
     clearTimeout(limit);
-    // What was changed since Send has not been sent, so it is kept.
+    // What was changed since Send has not been sent, so it is kept. What was
+    // sent is not kept at all: the next form on this plan opens empty.
     if (storedText(DRAFT_KEY_PREFIX + configId) === draftAsSent) storeJson(DRAFT_KEY_PREFIX + configId, null);
-    storeJson(CONTACT_KEY_PREFIX + configId, contact);
+    // The press stays held: the sent screen takes the form's place.
     setIsSubmitting(false);
+    setBusyName(null);
     tellArrived(configId, asSent);
     onSubmitted?.();
   };
 
+  /**
+   * Send says it takes no press while the enquiry is on its way (aria-disabled)
+   * and keeps the keyboard: a press, or Enter in a held field, sends nothing
+   * more. What was last drawn counts too, for a press in the moment between the
+   * answer and the page showing it.
+   */
+  const pressRefused = (): boolean => pressHeld.current || isSubmitting;
+
   const handleSubmit = (e: React.FormEvent): void => {
     e.preventDefault();
+    if (pressRefused()) return;
     setError(null);
     setRefusal(null);
     setSends((count) => count + 1);
@@ -653,11 +773,12 @@ export function GuestEnquiryModal({ configId, onClose, onSubmitted }: GuestEnqui
     // with the reason beside it (review of #405, F5, Q1).
     if (messageLengthProblem(message) !== null) {
       setMessageChecked(true);
+      setMessageAlert(document.activeElement === messageRef.current);
       setMessageHolds((count) => count + 1);
       return;
     }
 
-    void send();
+    void send(sendName);
   };
 
   // Escape closes it wherever focus is, through the planner's one keyboard
@@ -667,6 +788,16 @@ export function GuestEnquiryModal({ configId, onClose, onSubmitted }: GuestEnqui
   // says so beside Close. The draft is kept either way.
   const close = useCallback((): void => { if (!isSubmitting || submitted) onClose(); }, [isSubmitting, submitted, onClose]);
   useEscapeLayer("modal", { open: true, onEscape: close });
+
+  // The sent screen's news, in a polite status that is in the page, empty, from
+  // the moment the form opens: one put into the page already holding its words
+  // is not reliably read out. It is the dialog's first child on both screens, so
+  // it is the same region when the sent screen takes the form's place.
+  const sentStatus = (
+    <span role="status" aria-live="polite" aria-atomic="true" style={VISUALLY_HIDDEN} data-testid="enquiry-sent-status">
+      {sent === null ? "" : `Layout sent. ${venueName ?? "The venue's events team"} will reply to ${sent.email}.`}
+    </span>
+  );
 
   // -----------------------------------------------------------------------
   // Success state
@@ -682,6 +813,7 @@ export function GuestEnquiryModal({ configId, onClose, onSubmitted }: GuestEnqui
         aria-labelledby="enquiry-success-title"
         tabIndex={-1}
       >
+        {sentStatus}
         <div
           ref={trapRef}
           style={{
@@ -705,9 +837,6 @@ export function GuestEnquiryModal({ configId, onClose, onSubmitted }: GuestEnqui
               </svg>
             </div>
 
-            <span role="status" aria-live="polite" aria-atomic="true" style={VISUALLY_HIDDEN}>
-              {`Layout sent. ${venueName ?? "The venue's events team"} will reply to ${sent.email}.`}
-            </span>
             <h2 id="enquiry-success-title" ref={successHeadingRef} tabIndex={-1} style={{ outline: "none",
               fontSize: 26, fontWeight: 700, color: "#f5f5f5",
               fontFamily: "'Playfair Display', serif", margin: "0 0 8px",
@@ -731,9 +860,14 @@ export function GuestEnquiryModal({ configId, onClose, onSubmitted }: GuestEnqui
               {sent.layout}
             </p>
 
-            {/* An enquiry cannot be taken back or changed once it is sent. */}
-            <p style={{ fontSize: 13, color: QUIET, lineHeight: 1.5, margin: "0 0 20px" }}>
-              To change anything, send it again and say what is different.
+            {/* An enquiry keeps no copy of the layout: the team opens the plan
+                itself, as last saved, and a guest's plan can be changed until
+                the venue takes it into review. So a later change reaches them
+                when they open it, without a word, and sending again would only
+                make a second enquiry. */}
+            <p style={{ fontSize: 13, color: QUIET, lineHeight: 1.5, margin: "0 0 20px" }} data-testid="enquiry-changes">
+              {"The team opens your layout as last saved, so changes you make later reach them too, until it is with them for review. "}
+              <RingTheVenue phone={venuePhone} opening={venuePhone === null ? "If you change something, mention it when they reply" : "If you change something, mention it when they reply, or ring the venue"} />
             </p>
 
             {/* A view-only link to share the plan: it can only read */}
@@ -770,10 +904,10 @@ export function GuestEnquiryModal({ configId, onClose, onSubmitted }: GuestEnqui
 
   /** What this plan's earlier Sends came to, known before this form was opened: a refusal, drawn as one, and what
    *  may have arrived or did. */
-  const refusedEarlier = opened.refusedWith === null ? null : refusedBefore(opened.refusedWith);
+  const refusedEarlier = opened.refusedWith === null ? null : <Refused refusal={opened.refusedWith} before phone={venuePhone} />;
   const goneEarlier: { readonly key: string; readonly words: React.ReactNode }[] = [];
-  if (opened.arrivedFor !== null) {
-    goneEarlier.push({ key: "arrived", words: `The enquiry you sent before has arrived, and ${venueName ?? "the venue's events team"} will reply to ${opened.arrivedFor}. Sending now sends another.` });
+  if (opened.arrived) {
+    goneEarlier.push({ key: "arrived", words: `The enquiry you sent before has arrived, and ${venueName ?? "the venue's events team"} will reply to the address you gave. Sending now sends another.` });
   }
   if (opened.unanswered > 0) goneEarlier.push({ key: "unanswered", words: <Unanswered phone={venuePhone} /> });
   const beforeShown = (refusedEarlier !== null || goneEarlier.length > 0) && outcomes === 0;
@@ -794,6 +928,7 @@ export function GuestEnquiryModal({ configId, onClose, onSubmitted }: GuestEnqui
       aria-describedby={beforeShown ? beforeIds : undefined}
       tabIndex={-1}
     >
+      {sentStatus}
       <div
         ref={trapRef}
         style={{
@@ -832,12 +967,14 @@ export function GuestEnquiryModal({ configId, onClose, onSubmitted }: GuestEnqui
               {isSubmitting ? `Please wait, ${String(ANSWER_LIMIT_MS / 1000)} seconds at most.` : "No account needed."}
             </p>
           </div>
+          {/* Held while the enquiry is on its way, never switched off: it keeps
+              the keyboard, says it takes no press, and close() refuses one. */}
           <button
             type="button"
             className="omni-enq-close"
             aria-label="Close"
             aria-describedby={isSubmitting ? "enquiry-form-note" : undefined}
-            disabled={isSubmitting}
+            aria-disabled={isSubmitting || undefined}
             onClick={close}
           >
             <X size={20} aria-hidden="true" />
@@ -861,7 +998,7 @@ export function GuestEnquiryModal({ configId, onClose, onSubmitted }: GuestEnqui
                 pressed. It describes the dialog, so it is heard as the form
                 opens, and Send, so it is heard there too. */}
             {beforeShown && (
-              <div className="omni-enq-exact" style={{ margin: "0 0 16px" }} data-testid="enquiry-before">
+              <div style={{ margin: "0 0 16px" }} data-testid="enquiry-before">
                 {refusedEarlier !== null && (
                   <p id="enquiry-before-refused" style={{ ...PROBLEM, margin: goneEarlier.length > 0 ? "0 0 8px" : 0 }}>{refusedEarlier}</p>
                 )}
@@ -882,8 +1019,10 @@ export function GuestEnquiryModal({ configId, onClose, onSubmitted }: GuestEnqui
               </div>
             )}
 
-            {/* Held while the enquiry is on its way, so the fields go on saying what was sent. */}
-            <fieldset className="omni-enq-fields" disabled={isSubmitting}>
+            {/* Held while the enquiry is on its way, so the fields go on saying
+                what was sent: read-only, never switched off, so the keyboard stays
+                where it is, and the focus trap counts only what can take it. */}
+            <fieldset className={isSubmitting ? "omni-enq-fields omni-enq-held" : "omni-enq-fields"}>
               {/* Email — required */}
               <div style={{ marginBottom: 16 }}>
                 <label htmlFor="ge-email" style={{
@@ -901,6 +1040,7 @@ export function GuestEnquiryModal({ configId, onClose, onSubmitted }: GuestEnqui
                   onChange={(e) => { setEmail(e.target.value); if (!emailTouched) setEmailTouched(true); }}
                   onBlur={() => { setEmailTouched(true); }}
                   placeholder="you@example.com"
+                  readOnly={isSubmitting}
                   required
                   autoComplete="email"
                   style={showEmailHint ? { borderColor: "rgba(201,138,91,0.4)" } : undefined}
@@ -932,6 +1072,7 @@ export function GuestEnquiryModal({ configId, onClose, onSubmitted }: GuestEnqui
                     value={name}
                     onChange={(e) => { setName(e.target.value); }}
                     placeholder="Name or organisation"
+                    readOnly={isSubmitting}
                     autoComplete="name"
                     maxLength={GUEST_ENQUIRY_LIMITS.nameLength}
                   />
@@ -950,6 +1091,7 @@ export function GuestEnquiryModal({ configId, onClose, onSubmitted }: GuestEnqui
                     value={phone}
                     onChange={(e) => { setPhone(e.target.value); }}
                     placeholder="+44 7700 900000"
+                    readOnly={isSubmitting}
                     autoComplete="tel"
                     maxLength={GUEST_ENQUIRY_LIMITS.phoneLength}
                   />
@@ -975,6 +1117,7 @@ export function GuestEnquiryModal({ configId, onClose, onSubmitted }: GuestEnqui
                     max={GUEST_ENQUIRY_LATEST_EVENT_DATE}
                     className="omni-enq-input"
                     value={eventDate}
+                    readOnly={isSubmitting}
                     onChange={(e) => { setEventDate(e.target.value); }}
                   />
                 </div>
@@ -997,6 +1140,7 @@ export function GuestEnquiryModal({ configId, onClose, onSubmitted }: GuestEnqui
                     aria-describedby={guestsProblem !== null ? "ge-guests-problem" : undefined}
                     onChange={(e) => { setGuestCount(e.target.value); setGuestHolds(0); }}
                     placeholder="e.g. 120"
+                    readOnly={isSubmitting}
                   />
                   {/* Beside the field, and its description: focus on the field
                       reads it at each Send that holds it. An alert only when
@@ -1040,11 +1184,18 @@ export function GuestEnquiryModal({ configId, onClose, onSubmitted }: GuestEnqui
                 }}>
                   Event type
                 </label>
+                {/* A list has no read-only state: held, it says it takes no
+                    choice (aria-disabled), keeps the keyboard, does not open
+                    (the held style), and a key that would choose does nothing.
+                    Tab still moves on; the form cannot be put away while it is
+                    held, so no other key is lost. */}
                 <select
                   id="ge-type"
                   className="omni-enq-input omni-enq-select"
                   value={eventType}
-                  onChange={(e) => { setChosenType(e.target.value); }}
+                  aria-disabled={isSubmitting || undefined}
+                  onKeyDown={(e) => { if (isSubmitting && e.key !== "Tab") e.preventDefault(); }}
+                  onChange={(e) => { if (!isSubmitting) setChosenType(e.target.value); }}
                 >
                   <option value="">What are you planning?</option>
                   <option value="wedding">Wedding</option>
@@ -1066,14 +1217,16 @@ export function GuestEnquiryModal({ configId, onClose, onSubmitted }: GuestEnqui
                 </label>
                 {/* Beside the message, where focus lands, never only above the
                     form, which a phone has scrolled out of view (review of #405,
-                    Q1). An alert at each Send that holds it; a plain line, its
-                    number following the message, once the guest edits (Q2). */}
+                    Q1), and its description: focus moving to the message reads
+                    it at each Send that holds it. An alert only when focus was
+                    in the message already; a plain line, its number following
+                    the message, once the guest edits (Q2). */}
                 {messageProblem !== null && (
                   <p
                     key={messageHolds}
                     ref={messageProblemRef}
                     id="ge-message-problem"
-                    role={messageHolds > 0 ? "alert" : undefined}
+                    role={messageHolds > 0 && messageAlert ? "alert" : undefined}
                     style={{ ...PROBLEM, margin: "0 0 8px" }}
                   >
                     {messageProblem}
@@ -1089,6 +1242,7 @@ export function GuestEnquiryModal({ configId, onClose, onSubmitted }: GuestEnqui
                   aria-describedby={messageProblem !== null ? "ge-message-problem" : undefined}
                   onChange={(e) => { setMessage(e.target.value); setMessageHolds(0); }}
                   placeholder="Event details"
+                  readOnly={isSubmitting}
                 />
               </div>
 
@@ -1108,7 +1262,11 @@ export function GuestEnquiryModal({ configId, onClose, onSubmitted }: GuestEnqui
                 tabIndex={-1}
                 style={{ outline: "none", marginBottom: 14, scrollMarginBottom: 14 }}
               >
-                {refusal !== null && <p id="enquiry-refusal" style={{ ...PROBLEM, margin: 0 }}>{refusal}</p>}
+                {refusal !== null && (
+                  <p id="enquiry-refusal" style={{ ...PROBLEM, margin: 0 }}>
+                    <Refused refusal={refusal.reason} before={refusal.before} phone={venuePhone} />
+                  </p>
+                )}
                 {unanswered > 0 && (
                   <p id="enquiry-unanswered-words" style={{ ...NOTICE, margin: refusal === null ? 0 : "8px 0 0" }} data-testid="enquiry-unanswered">
                     <Unanswered phone={venuePhone} />
@@ -1133,16 +1291,25 @@ export function GuestEnquiryModal({ configId, onClose, onSubmitted }: GuestEnqui
               {" "}They get an email when you send. You get one too, to say it arrived, at most once a day.
             </p>
 
+            {/* While the enquiry is on its way Send is never switched off (T-950):
+                a switched-off button that has the keyboard drops it to the page.
+                It says it is busy and takes no press, keeps the name it was
+                pressed by, and a press, or Enter in a field, sends nothing. */}
             <button
               type="submit"
-              disabled={isSubmitting}
-              onClick={() => {
+              onClick={(e) => {
+                if (pressRefused()) {
+                  e.preventDefault();
+                  return;
+                }
                 // Today is read as Send checks the form, never only when it was
                 // drawn: a form left open past midnight takes the new day. The
                 // click comes before the browser checks the fields (Enter in a
                 // field clicks this button too).
                 if (dateRef.current !== null) dateRef.current.min = guestToday();
               }}
+              aria-label={busyName ?? undefined}
+              aria-disabled={isSubmitting || undefined}
               aria-busy={isSubmitting}
               aria-describedby={sendWarnings === "" ? undefined : sendWarnings}
               style={{
@@ -1163,12 +1330,11 @@ export function GuestEnquiryModal({ configId, onClose, onSubmitted }: GuestEnqui
               onMouseLeave={(e) => { e.currentTarget.style.boxShadow = `0 4px 24px rgba(201, 138, 91,0.25)`; }}
             >
               {isSubmitting && <ActivityIndicator size={20} />}
-              {isSubmitting ? SENDING_WORDS : unanswered > 0 || opened.arrivedFor !== null ? "Send it again" : "Send to Events Team"}
+              {isSubmitting ? SENDING_WORDS : sendName}
             </button>
-            {/* A screen reader does not reliably read the button's new words once
-                it is pressed and disabled, so the work is said in one polite status beside it,
-                the one the activity convention asks for. Always mounted, so a
-                screen reader hears the words arrive. */}
+            {/* Send keeps its name while it works, so the work is said once, in
+                one polite status beside it, the one the activity convention asks
+                for. Always mounted, so a screen reader hears the words arrive. */}
             <span role="status" aria-live="polite" aria-atomic="true" style={VISUALLY_HIDDEN}>
               {isSubmitting ? SENDING_WORDS : ""}
             </span>
