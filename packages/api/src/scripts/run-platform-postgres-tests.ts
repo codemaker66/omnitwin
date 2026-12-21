@@ -314,7 +314,10 @@ function runVitest(target: string, outputFile: string): Promise<{ code: number |
       cwd: apiRoot, env, shell: false, windowsHide: true, stdio: ["ignore", "inherit", "inherit"],
     });
     let timedOut = false;
-    const timer = setTimeout(() => { timedOut = true; child.kill(); }, 5 * 60 * 1000);
+    // Eight minutes. On hosted runners this suite took 201 to 299 seconds while the limit here was
+    // 300, so a slow runner failed a change that had no failing test. The CI step round this script
+    // allows ten minutes, so the script still stops first and says why (T-989).
+    const timer = setTimeout(() => { timedOut = true; child.kill(); }, 8 * 60 * 1000);
     const interrupt = () => { child.kill("SIGINT"); };
     const terminate = () => { child.kill("SIGTERM"); };
     process.once("SIGINT", interrupt);
