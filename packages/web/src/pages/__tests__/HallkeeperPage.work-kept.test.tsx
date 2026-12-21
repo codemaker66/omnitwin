@@ -447,6 +447,21 @@ describe("a tick the server refuses for good is named, never dropped", () => {
     expect(await screen.findByRole("group", { name: "Clearing the check on “Round table” was not accepted" })).toBeTruthy();
   });
 
+  it("names the ticks of a layout that is gone, on its own sheet that cannot load, instead of skipping them at every sync", async () => {
+    await enqueueProgress(CONFIG_A, ROW_KEY, true, null);
+    // The layout was deleted: the server finds no such configuration for any read.
+    vi.stubGlobal("fetch", vi.fn(() => Promise.resolve(new Response(
+      JSON.stringify({ error: "Configuration not found", code: "NOT_FOUND" }), { status: 404 },
+    ))));
+    mount();
+
+    const line = await screen.findByRole("group", { name: LINE });
+    expect(within(line).getByRole("button", { name: /^Copy/u })).toBeTruthy();
+    expect(within(line).getByRole("button", { name: /^Discard/u })).toBeTruthy();
+    await waitFor(async () => { expect(await listPendingProgress()).toEqual([]); });
+    expect(await deviceStoreRows(REFUSED_STORE)).toHaveLength(1);
+  });
+
   it("keeps a tick the server refuses for good for someone who did not make it, and names it once its author is signed in", async () => {
     person("first-hallkeeper");
     try {

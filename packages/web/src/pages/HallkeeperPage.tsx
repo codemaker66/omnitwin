@@ -169,12 +169,13 @@ function rowItem(sheet: HallkeeperSheetV2, rowKey: string): string | null {
 /** A tick the server refused for good, as its line names it: the item from
  *  the open sheet when the tick is that sheet's, else as it was kept, else
  *  from its row key (phase|zone|item|n). */
-function refusedTickLine(row: RefusedWork<RefusedTick>, open: HallkeeperSheetV2 | null): RefusedLine {
+function refusedTickLine(row: RefusedWork<RefusedTick>, open: HallkeeperSheetV2 | null, routeConfigId: string | undefined): RefusedLine {
   const { op } = row.work;
   const onOpen = open !== null && open.config.id === op.configId;
   const item = (onOpen ? rowItem(open, op.rowKey) : null) ?? row.work.item ?? op.rowKey.split("|")[2] ?? op.rowKey;
   const sheet = onOpen ? open.config.name : row.work.sheet;
-  const where = onOpen ? "" : sheet === null ? " on another sheet" : ` on “${sheet}”`;
+  // On its own sheet's page, loaded or not (a layout that is gone), it is no other sheet's.
+  const where = onOpen || op.configId === routeConfigId ? "" : sheet === null ? " on another sheet" : ` on “${sheet}”`;
   return {
     key: row.key,
     item: `${op.desiredChecked ? "The check" : "Clearing the check"} on “${item}”${where}`,
@@ -385,7 +386,7 @@ export function HallkeeperPage(): React.ReactElement {
   sheetRef.current = data;
   const refusedLines = useMemo(() => (checksReadOnly ? [] : refusedTicks
     .filter((row) => row.work.op.authorUserId === undefined || row.work.op.authorUserId === signedInId)
-    .map((row) => refusedTickLine(row, data))), [checksReadOnly, refusedTicks, signedInId, data]);
+    .map((row) => refusedTickLine(row, data, configId))), [checksReadOnly, refusedTicks, signedInId, data, configId]);
 
   // What the queue holds, as the open sheet shows it: its own ticks on the
   // badge, and whether anything on the device still waits. Read through refs,
@@ -801,6 +802,23 @@ export function HallkeeperPage(): React.ReactElement {
     const person = { refused: false };
     /** Asked afresh before each read and each tick: an answer in between may have refused them. */
     const personRefused = (): boolean => person.refused;
+    // A tick the server refused for good, set aside on the device first, then
+    // cleared from the queue: a page that dies in between leaves it in both,
+    // and the next sync sets it aside again. Not kept aside, it stays queued.
+    // Resolves whether it left the queue.
+    const setAsideThenClear = async (op: QueuedProgressOp, status: number): Promise<boolean> => {
+      const open = sheetRef.current;
+      const named = open !== null && open.config.id === op.configId;
+      try {
+        await refusedStore.setAside(progressQueueKey(op.configId, op.rowKey, op.eventId), {
+          op, item: named ? rowItem(open, op.rowKey) : null, sheet: named ? open.config.name : null,
+        }, status);
+      } catch {
+        return false;
+      }
+      await ackProgressIf(op);
+      return true;
+    };
     try {
       if (mountedRef.current) setSyncingConfigs((previous) => new Set(previous).add(sheetId));
 
@@ -821,8 +839,22 @@ export function HallkeeperPage(): React.ReactElement {
         // event's ops queued rather than guessing and dropping edits.
         let serverChecked: Set<string>;
         try {
+          const sentAs = useAuthStore.getState().user?.id ?? null;
           const stateRes = await fetch(progressUrl(sheetId, scopeEventId), { headers: await progressHeaders() });
           noteAnswer(stateRes.status);
+          if (stateRes.status === 404) {
+            // The layout is gone (the server finds no such configuration,
+            // whoever asks): none of its ticks can ever land. Each is refused
+            // for good and named, as a refused write is, rather than left
+            // waiting unseen for a read that will never come.
+            for (const op of ops) {
+              await inRowOrder(op.configId, op.rowKey, scopeEventId, async () => {
+                if (!(await stillQueued(op)) || waitsForItsAuthor(op, sentAs)) return;
+                if (await setAsideThenClear(op, 404)) replays.answered = true;
+              });
+            }
+            continue;
+          }
           if (!stateRes.ok) continue;
           const stateJson = (await stateRes.json()) as { data: { checked: Record<string, string> } };
           serverChecked = new Set(Object.keys(stateJson.data.checked));
@@ -864,18 +896,8 @@ export function HallkeeperPage(): React.ReactElement {
               if (!result.ok) {
                 // Refused for good. Under someone else it waits for its author.
                 if (waitsForItsAuthor(op, sentAs)) return;
-                // Set aside first, then cleared from the queue: a page that
-                // dies in between leaves it in both, and the next sync sets
-                // it aside again. Not kept aside, it stays queued.
-                const open = sheetRef.current;
-                const named = open !== null && open.config.id === op.configId;
-                try {
-                  await refusedStore.setAside(progressQueueKey(op.configId, op.rowKey, op.eventId), {
-                    op, item: named ? rowItem(open, op.rowKey) : null, sheet: named ? open.config.name : null,
-                  }, result.status ?? 0);
-                } catch {
-                  return;
-                }
+                if (await setAsideThenClear(op, result.status ?? 0)) replays.answered = true;
+                return;
               }
               // Cleared only while the row still holds this tick: a newer one
               // written over it while it was on its way is sent next.
@@ -1057,6 +1079,9 @@ export function HallkeeperPage(): React.ReactElement {
           : "Check that the handoff link is current, then try again."}</p>
         {/* Trying again cannot grant access: the way out is the navigation above. */}
         {isPermissionError ? null : <button type="button" className="hk-button hk-button-primary hk-retry-btn" onClick={loadData}>Try Again</button>}
+        {/* Ticks refused for good stay named where the sheet cannot load: a
+            sheet whose layout is gone is the one place its ticks are looked for. */}
+        <RefusedWorkLines lines={refusedLines} onDiscard={discardRefused} lineClassName="hk-notice" buttonClassName="hk-button" />
       </section>
     </main>;
   }
