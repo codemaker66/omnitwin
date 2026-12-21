@@ -337,4 +337,47 @@ describe.skipIf(target === undefined)("client search on the migrated disposable 
       .map(({ id, objectCount }) => ({ id, objectCount }));
     expect(layouts).toEqual(expect.arrayContaining([{ id: kirstyFirst, objectCount: 3 }, { id: kirstySecond, objectCount: 0 }]));
   });
+  async function seedRoom(): Promise<string> {
+    const db = drizzle(pool, { schema });
+    const [room] = await db.insert(schema.spaces).values({
+      venueId, name: "Phone room", slug: `phone-${randomUUID()}`, widthM: "10", lengthM: "10", heightM: "3", floorPlanOutline: [],
+    }).returning({ id: schema.spaces.id });
+    if (room === undefined) throw new Error("No room");
+    return room.id;
+  }
+
+  it("finds a person by their phone however it was typed", async () => {
+    const db = drizzle(pool, { schema });
+    const spaceId = await seedRoom();
+    // A People Book person holds a phone point, stored normalised.
+    const [shona] = await db.insert(schema.contacts).values({ venueId, name: "Shona Callwell", phone: "07700900456" }).returning();
+    if (shona === undefined) throw new Error("No person");
+    await db.insert(schema.contactPoints).values({
+      venueId, contactId: shona.id, kind: "phone", value: "07700900456", displayValue: "07700 900456", isPrimary: true,
+    });
+    // A signed-in client and a guest lead keep the number as they typed it.
+    const gregor = randomUUID();
+    await db.insert(schema.users).values({ id: gregor, email: `gregor-${gregor}@search.invalid`, name: "Gregor Callwell", phone: "+44 (0)7700 900457", role: "client" });
+    await pool.query(
+      "INSERT INTO enquiries (venue_id, space_id, user_id, name, email, state) VALUES ($1, $2, $3, 'Gregor Callwell', $4, 'submitted')",
+      [venueId, spaceId, gregor, `gregor-${gregor}@search.invalid`],
+    );
+    const leadEmail = `catriona-${randomUUID()}@search.invalid`;
+    const { rows: [asked] } = await pool.query<{ id: string }>(
+      "INSERT INTO enquiries (venue_id, space_id, name, email, guest_email, state) VALUES ($1, $2, 'Catriona Callwell', $3, $4, 'submitted') RETURNING id",
+      [venueId, spaceId, leadEmail, leadEmail],
+    );
+    await pool.query("INSERT INTO guest_leads (email, phone, name, first_enquiry_id) VALUES ($1, '0044 7700 900458', 'Catriona Callwell', $2)",
+      [leadEmail, asked?.id]);
+
+    expect((await search("07700 900456")).contacts.map((row) => row.name)).toEqual(["Shona Callwell"]);
+    expect((await search("+447700900456")).contacts.map((row) => row.name)).toEqual(["Shona Callwell"]);
+    const user = await search("07700 900457");
+    expect((user.users as readonly { id: string }[]).map((row) => row.id)).toEqual([gregor]);
+    const lead = await search("7700 900458");
+    expect((lead.guestLeads as readonly { email: string }[]).map((row) => row.email)).toEqual([leadEmail]);
+    // A hallkeeper finds the user by phone, never the People Book.
+    expect((await search("07700 900456", "hallkeeper")).contacts).toEqual([]);
+    expect(((await search("07700 900457", "hallkeeper")).users as readonly { id: string }[]).map((row) => row.id)).toEqual([gregor]);
+  });
 });
