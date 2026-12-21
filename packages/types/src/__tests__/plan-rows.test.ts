@@ -90,11 +90,14 @@ describe("the document a plan's rows give", () => {
   it("keeps the sort order before a table's number, and puts tables that wear one number in id order", () => {
     const at = (n: number, sortOrder: number, displayLabel: string): PlanRow =>
       row({ id: `00000000-0000-4000-8000-00000000000${String(n)}`, sortOrder, metadata: { displayLabel } });
-    // "Table 07" wears 7, as "Table 7" does; "Table 1" at a later sort order comes after every table before it.
-    const rows = [at(9, 0, "Table 7"), at(1, 1, "Table 1"), at(5, 0, "Table 07"), at(3, 0, "Table 2")];
+    // "Table 07" wears 7, as "Table 7" does, and the two go by id, not by how the label is written, whichever has the
+    // lower id; "Table 1" at a later sort order comes after every table before it.
     const ids = (from: readonly PlanRow[]): string[] => documentFromRows(from).document.room.pieces.map((piece) => piece.id.slice(-1));
-    expect(ids(rows)).toEqual(["3", "5", "9", "1"]);
-    expect(ids([...rows].reverse())).toEqual(["3", "5", "9", "1"]);
+    for (const [lower, higher] of [["Table 07", "Table 7"], ["Table 7", "Table 07"]] as const) {
+      const rows = [at(9, 0, higher), at(1, 1, "Table 1"), at(5, 0, lower), at(3, 0, "Table 2")];
+      expect(ids(rows), lower).toEqual(["3", "5", "9", "1"]);
+      expect(ids([...rows].reverse()), lower).toEqual(["3", "5", "9", "1"]);
+    }
   });
 
   it.each<[unknown, number | null]>([
@@ -212,8 +215,6 @@ function generate(seed: number): Generated {
         () => text(size), () => text(size), () => `${text(12)} with a space`, () => `${text(12)}@hall`, () => `${text(12)}\u{1F33F}`,
         () => `${text(12)}\u0000`, () => `${text(12)}\ud83c`, () => ({ inside: text(20) }), () => [text(20)],
         () => null, () => true, () => false, () => upTo(70), () => one(TABLE_SETTING_TOKENS), () => "service-64", () => "Dinner", () => "white", () => "black", () => "red",
-        // A table's number, often one that another piece wears too, which orders pieces of one sort order.
-        () => `${one(["Table", "table", " TABLE", "Table 0"])} ${String(upTo(4))}`,
       ])();
       const word = /w\d+-/u.exec(JSON.stringify(value))?.[0];
       if (word !== undefined) words.set(word, { key, row: id, value });
@@ -241,7 +242,9 @@ function generate(seed: number): Generated {
 
 const PLANS = 500;
 
-describe("over generated rows", () => {
+// The first case reads every value of 500 plans and takes about four seconds on a desktop, close to the five a case
+// is given by default, which a busy machine can pass. The work is fixed, so the time it is given says so.
+describe("over generated rows", { timeout: 30_000 }, () => {
   it("always gives a document the schema accepts, one piece for each row, and loses nothing", () => {
     let typedSeen = 0;
     let carriedSeen = 0;
@@ -340,16 +343,33 @@ describe("over generated rows", () => {
   });
 
   it("gives one document, and one digest, for one set of rows in any order", () => {
+    let repeated = 0;
     for (let seed = 1; seed <= 100; seed += 1) {
-      const { rows } = generate(seed);
-      const next = randomFrom(seed);
-      const shuffled = rows.map((one) => ({ one, at: next() })).sort((left, right) => left.at - right.at).map(({ one }) => one);
-      const { document } = documentFromRows(rows);
-      expect(documentFromRows(shuffled).document).toEqual(document);
-      expect(planDocumentDigest(documentFromRows(shuffled).document)).toBe(planDocumentDigest(document));
-      expect(planContentDigest(withNotesWithheld(document))).toBe(planContentDigest(document));
-      // What a device parses has the digest the server said.
-      expect(planDocumentDigest(JSON.parse(JSON.stringify(document)))).toBe(planDocumentDigest(document));
+      const generated = generate(seed).rows;
+      // And the same plan with half its pieces wearing a table's number, written one of three ways, often one that
+      // another piece of the same sort order wears too.
+      const label = randomFrom(seed + 1_000_000);
+      const worn: string[] = [];
+      const numbered = generated.map((one): PlanRow => {
+        if (label() < 0.5) return one;
+        const details = typeof one.metadata === "object" && one.metadata !== null && !Array.isArray(one.metadata) ? one.metadata : {};
+        const number = 1 + Math.floor(label() * 3);
+        worn.push(`${String(one.sortOrder)} ${String(number)}`);
+        const written = `${["Table", "table", " TABLE"][Math.floor(label() * 3)] ?? "Table"} ${String(number)}`;
+        return { ...one, metadata: { ...details, displayLabel: written } };
+      });
+      if (new Set(worn).size < worn.length) repeated += 1;
+      for (const rows of [generated, numbered]) {
+        const next = randomFrom(seed);
+        const shuffled = rows.map((one) => ({ one, at: next() })).sort((left, right) => left.at - right.at).map(({ one }) => one);
+        const { document } = documentFromRows(rows);
+        expect(documentFromRows(shuffled).document).toEqual(document);
+        expect(planDocumentDigest(documentFromRows(shuffled).document)).toBe(planDocumentDigest(document));
+        expect(planContentDigest(withNotesWithheld(document))).toBe(planContentDigest(document));
+        // What a device parses has the digest the server said.
+        expect(planDocumentDigest(JSON.parse(JSON.stringify(document)))).toBe(planDocumentDigest(document));
+      }
     }
+    expect(repeated).toBeGreaterThan(30);
   });
 });

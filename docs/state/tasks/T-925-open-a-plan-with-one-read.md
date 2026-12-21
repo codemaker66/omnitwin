@@ -96,12 +96,13 @@ server does for it are those of a plan that is not there.
   another venue's, or whose room's measure is not a number, is the server's failure as the outline is, and the room
   is never shown.
 - 21 December 2026. Tied pieces go by the number of a "Table N" label, then by id (the contract's 1.8, revised).
-  The older planner stores a piece placed in its 3D room at sort order 0, so most stored plans tie, and Studio
+  The older planner stores a piece placed in its 3D room at sort order 0, so most stored plans will tie, and Studio
   numbers dining tables by their order. By id, tied tables came in the order of their random ids, and Studio's first
-  save would have renumbered them; by number, tables that wear Table 1 to 12, each number once, keep every number.
-  Where a number is missing or worn twice, Studio's first save renumbers them in this order, and a different sort
-  order still comes first. Settled now because from slice S2 the order is in every stored digest. For the release
-  lead to confirm.
+  save would have renumbered them; by number, when all a plan's dining tables share one sort order and wear Table 1
+  to 12, each number once, they keep every number. Otherwise (a number missing or worn twice, a dining table with no
+  number, a lower number at a later sort order) Studio's first save renumbers them in this order. That most stored
+  plans tie is inferred from the planner's source; no stored plan was read. Settled now because from slice S2 the
+  order is in every stored digest. For the release lead to confirm.
 - 21 December 2026. The answer is read in two steps, the envelope and then its document as it was sent (the
   contract's 1.10, item 7). With the document inside the envelope's schema, a brief or a later name made the whole
   answer unreadable to an earlier bridge, which then could not open the plan to look at.

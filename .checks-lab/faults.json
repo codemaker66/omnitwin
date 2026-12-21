@@ -356,13 +356,13 @@
  },
  "a-later-document-refuses-the-answer": {
   "file": "packages/types/src/plan-envelope.ts",
-  "from": "document: z.looseObject({ schema: z.string() })",
-  "to": "document: PlanDocumentV1Schema"
+  "from": "{ ...ENVELOPE_FIELDS, document: z.unknown() }",
+  "to": "{ ...ENVELOPE_FIELDS, document: PlanDocumentV1Schema }"
  },
  "a-later-document-is-taken-for-this-one": {
   "file": "packages/types/src/plan-envelope.ts",
   "from": "  return read.success\n",
-  "to": "  return read.success || document.schema !== \"\"\n"
+  "to": "  return read.success || schema !== \"\"\n"
  },
  "table-numbers-before-sort-order": {
   "file": "packages/types/src/plan-rows.ts",
@@ -376,8 +376,8 @@
  },
  "a-document-is-read-from-its-copy": {
   "file": "packages/types/src/plan-envelope.ts",
-  "from": "PlanDocumentV1Schema.safeParse(field(field(answer, \"data\"), \"document\"))",
-  "to": "PlanDocumentV1Schema.safeParse(document)"
+  "from": "PlanDocumentV1Schema.safeParse(sent)",
+  "to": "PlanDocumentV1Schema.safeParse(DocumentNameSchema.parse(sent))"
  },
  "a-room-of-another-venue-is-shown": {
   "file": "packages/api/src/services/plan-load.ts",

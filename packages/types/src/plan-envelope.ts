@@ -119,12 +119,18 @@ export const PlanEnvelopeV1Schema = z.strictObject({ ...ENVELOPE_FIELDS, documen
 export type PlanEnvelopeV1 = z.infer<typeof PlanEnvelopeV1Schema>;
 export type PlanEnvelopeHead = Omit<PlanEnvelopeV1, "document">;
 
+/** A document's name, which a client reads whatever the shape of the rest. */
+const DocumentNameSchema = z.looseObject({ schema: z.string() });
+
 /** The answer as a client first reads it: the envelope whole and strict, and of the document only its name, so that
  *  a document this version cannot read does not make the rest of the answer unreadable. */
 export const PlanLoadResponseSchema = z.strictObject({
-  data: z.strictObject({ ...ENVELOPE_FIELDS, document: z.looseObject({ schema: z.string() }) }),
+  data: z.strictObject({ ...ENVELOPE_FIELDS, document: DocumentNameSchema }),
 });
 export type PlanLoadResponse = z.infer<typeof PlanLoadResponseSchema>;
+
+/** As PlanLoadResponseSchema, but the document is passed on as it was sent, for the reader to read once. */
+const SentEnvelopeSchema = z.strictObject({ data: z.strictObject({ ...ENVELOPE_FIELDS, document: z.unknown() }) });
 
 /** What a client has of an answer. */
 export type PlanLoadRead =
@@ -133,22 +139,19 @@ export type PlanLoadRead =
    *  opened to look at, the planner says it needs reloading, and it is never saved. */
   | { readonly kind: "document-unreadable"; readonly envelope: PlanEnvelopeHead; readonly schema: string };
 
-function field(value: unknown, key: string): unknown {
-  return typeof value === "object" && value !== null ? (value as Readonly<Record<string, unknown>>)[key] : undefined;
-}
-
 /**
  * Reads the answer to a load: the envelope, which is refused whole (a ZodError) when it is not one this version
- * reads, and then its document on its own.
+ * reads or its document has no name, and then its document on its own.
  */
 export function readPlanLoadResponse(answer: unknown): PlanLoadRead {
-  const { document, ...envelope } = PlanLoadResponseSchema.parse(answer).data;
-  // The document as it was sent, and not the first step's copy of it, which leaves out a key it cannot copy
-  // ("__proto__"), so that a document holding one would be taken as whole.
-  const read = PlanDocumentV1Schema.safeParse(field(field(answer, "data"), "document"));
+  const { document: sent, ...envelope } = SentEnvelopeSchema.parse(answer).data;
+  const { schema } = DocumentNameSchema.parse(sent);
+  // The document as it was sent, the one value both steps read, and not a copy of it: a copy leaves out a key it
+  // cannot copy ("__proto__"), so that a document holding one would be taken as whole.
+  const read = PlanDocumentV1Schema.safeParse(sent);
   return read.success
     ? { kind: "whole", envelope: { ...envelope, document: read.data } }
-    : { kind: "document-unreadable", envelope, schema: document.schema };
+    : { kind: "document-unreadable", envelope, schema };
 }
 
 /** The document schemas this version of the platform reads. */

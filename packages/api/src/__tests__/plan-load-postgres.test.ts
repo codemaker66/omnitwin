@@ -665,19 +665,23 @@ describe.skipIf(target === undefined)("opening a plan with one read, on the migr
       const INTERNAL = { error: "Internal server error.", code: "INTERNAL_ERROR" };
       // A value no log line may hold: the room's own points are the venue's, not the log's.
       const MARK = 4242.4242;
+      const MARKED = [{ x: MARK, y: MARK }, ...HALL_OUTLINE.slice(1)];
       const outline = (roomId: string): string => `The outline of room ${roomId} cannot be read`;
-      const unreadable: readonly (readonly [string, { readonly outline: unknown; readonly width?: string; readonly at?: string }, (roomId: string) => string])[] = [
-        ["an outline of two points", { outline: [{ x: MARK, y: MARK }, { x: 1, y: MARK }] }, outline],
+      interface OddRoom { readonly outline: unknown; readonly width?: string; readonly length?: string; readonly height?: string; readonly at?: string }
+      const unreadable: readonly (readonly [string, OddRoom, (roomId: string) => string])[] = [
+        ["an outline of two points", { outline: MARKED.slice(0, 2) }, outline],
         ["no outline", { outline: null }, outline],
-        ["an outline with a point with no y", { outline: [...HALL_OUTLINE.slice(0, 3), { x: MARK }] }, outline],
-        ["a width that is no number", { outline: HALL_OUTLINE, width: "NaN" }, (roomId) => `The width of room ${roomId} cannot be read`],
-        ["a room of another venue", { outline: HALL_OUTLINE, at: otherVenueId }, (roomId) => `Room ${roomId} is not one of venue ${venueId}'s rooms`],
+        ["an outline with a point with no y", { outline: [...MARKED.slice(0, 3), { x: MARK }] }, outline],
+        ["a width that is no number", { outline: MARKED, width: "NaN" }, (roomId) => `The width of room ${roomId} cannot be read`],
+        ["a length that is no number", { outline: MARKED, length: "NaN" }, (roomId) => `The length of room ${roomId} cannot be read`],
+        ["a height that is no number", { outline: MARKED, height: "NaN" }, (roomId) => `The height of room ${roomId} cannot be read`],
+        ["a room of another venue", { outline: MARKED, at: otherVenueId }, (roomId) => `Room ${roomId} is not one of venue ${venueId}'s rooms`],
       ];
       for (const [what, room, written] of unreadable) {
         const roomId = randomUUID();
         await pool.query(
-          "INSERT INTO spaces (id, venue_id, name, slug, width_m, length_m, height_m, floor_plan_outline) VALUES ($1, $2, 'TEST ONLY room', $3, $5::numeric, 10.59, 6.70, $4::jsonb)",
-          [roomId, room.at ?? venueId, `odd-${roomId}`, JSON.stringify(room.outline), room.width ?? "21.14"],
+          "INSERT INTO spaces (id, venue_id, name, slug, width_m, length_m, height_m, floor_plan_outline) VALUES ($1, $2, 'TEST ONLY room', $3, $5::numeric, $6::numeric, $7::numeric, $4::jsonb)",
+          [roomId, room.at ?? venueId, `odd-${roomId}`, JSON.stringify(room.outline), room.width ?? "21.14", room.length ?? "10.59", room.height ?? "6.70"],
         );
         const preview = await insertPlan({ preview: true, spaceId: roomId });
         const owned = await insertPlan({ ownerId: OWNER.id, spaceId: roomId });
@@ -696,10 +700,19 @@ describe.skipIf(target === undefined)("opening a plan with one read, on the migr
             .toEqual([["request errored", written(roomId)]]);
           for (const word of [preview.id, preview.code, preview.secret, owned.id, owned.code, String(MARK)]) expect(lines.join("").includes(word), `${where}: ${word}`).toBe(false);
         }
-        // Whoever may not open the plan learns nothing of it or its room: the other venue's floor neither.
-        expect(JSON.parse((await open(owned.id)).body), what).toEqual(SIGNED_OUT_404);
-        expect(JSON.parse((await open(owned.id, headersFor({ user: STRANGER }))).body), what).toEqual(REFUSALS[403]);
-        expect(JSON.parse((await open(owned.code, headersFor({ user: OTHER_STAFF }))).body), what).toEqual(REFUSALS[403]);
+        // Whoever may not open the plan learns nothing of it or its room, the other venue's floor neither, and their
+        // refusal is no failure of the server.
+        const refused: readonly (readonly [string, string, Record<string, string>, number, unknown])[] = [
+          ["nobody signed in", owned.id, headersFor({}), 404, SIGNED_OUT_404], ["somebody signed in", owned.id, headersFor({ user: STRANGER }), 403, REFUSALS[403]],
+          ["the other venue's staff", owned.code, headersFor({ user: OTHER_STAFF }), 403, REFUSALS[403]],
+        ];
+        for (const [who, ref, headers, status, body] of refused) {
+          lines.length = 0;
+          const answer = await open(ref, headers);
+          expect({ ...answer, body: JSON.parse(answer.body) }, `${who}, ${what}`).toEqual({ status, body, cacheControl: "private, no-store" });
+          expect(lines.filter((line) => (JSON.parse(line) as { level: number }).level >= 50), `${who}, ${what}`).toEqual([]);
+          expect(lines.join("").includes(String(MARK)), `${who}, ${what}`).toBe(false);
+        }
       }
     });
 
