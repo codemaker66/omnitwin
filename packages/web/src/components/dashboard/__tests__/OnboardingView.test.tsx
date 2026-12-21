@@ -24,7 +24,10 @@ vi.mock("../../../api/onboarding.js", () => ({
   verifyWorkspaceEntitlement: mocks.verifyWorkspaceEntitlement,
 }));
 
-vi.mock("../../../stores/toast-store.js", () => ({
+// Only the store's hook is stood in for; everything else it exports (the auth store calls noticesBelongTo on a
+// sign-in) is the store's own, so this stand-in cannot fall behind the store's surface.
+vi.mock("../../../stores/toast-store.js", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../../../stores/toast-store.js")>(),
   useToastStore: (selector: (state: { addToast: typeof mocks.addToast }) => unknown): unknown =>
     selector({ addToast: mocks.addToast }),
 }));

@@ -25,6 +25,15 @@ export interface ToastOptions {
    * after they signed out (a save still out answers late), or while another
    * person is signed in, it is dropped, never shown to another person or to
    * nobody. Null says nobody was signed in.
+   *
+   * Left out, the notice is for whoever is signed in when it is raised: a
+   * message of the desk's own, such as a read that failed. Raised while nobody
+   * is signed in (a request made by someone who has since signed out answers
+   * late), it is dropped too, for the same reason. The notice area lives inside
+   * the signed-in dashboard, so nobody could have read it there; kept, it would
+   * only be handed to whoever signs in next. Stamp the person for a notice that
+   * stays or that holds what they typed, so it is also kept from another person
+   * who has signed in by the time it is raised.
    */
   readonly person?: string | null;
 }
@@ -65,7 +74,8 @@ function forgetNotices(): void {
  * confirmed changes). A person signing out, or replaced by another, takes
  * their notices with them: one that stays holds their own work, and on a
  * shared computer the next person must never see it. A notice raised for a
- * person (ToastOptions.person) is kept only while they are the one signed in.
+ * person (ToastOptions.person) is kept only while they are the one signed in;
+ * one that names no person is kept only while somebody is.
  */
 export function noticesBelongTo(person: string | null): void {
   const before = signedIn;
@@ -90,6 +100,10 @@ export const useToastStore = create<ToastState>((set, get) => {
       if (person !== undefined) {
         // It holds a person's work: nobody else, and nobody at all, is shown it.
         if (person === null || person !== signedIn) return;
+      } else if (signedIn === null) {
+        // It names no person, and nobody is signed in: there is no one to read it
+        // now, and the next person to sign in must not be handed it.
+        return;
       }
       const id = `toast-${String(++toastCounter)}`;
       const stays = options?.stay === true;
