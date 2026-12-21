@@ -4,7 +4,8 @@ import { SignIn } from "@clerk/react";
 import { isClerkGoogleSignInEnabled, VENVIEWER_CLERK_APPEARANCE } from "../auth/clerk-appearance.js";
 import { useAuthStore } from "../../stores/auth-store.js";
 import { useEditorStore } from "../../stores/editor-store.js";
-import { claimOpenDraft, claimProblemFor, NOT_CREATED_HERE, type ClaimProblem } from "../../hooks/use-planner-draft-claim.js";
+import { ApiError } from "../../api/client.js";
+import { claimOpenDraft } from "../../hooks/use-planner-draft-claim.js";
 import { getSafeReturnTo } from "../../lib/auth-return.js";
 import { useFocusTrap } from "../../lib/use-focus-trap.js";
 import { useEscapeLayer } from "../../lib/planner-keys.js";
@@ -33,7 +34,23 @@ function plannerReturnAddress(): string {
   return getSafeReturnTo(`${window.location.pathname}${window.location.search}`) ?? "/plan";
 }
 
-// Its words for a failed claim (claimProblemFor) are the page's notice's too.
+interface ClaimProblem {
+  readonly message: string;
+  readonly retryable: boolean;
+}
+
+const NOT_CREATED_HERE: ClaimProblem = {
+  message: "This layout was started in another browser, so it can’t be added to your account from here. It is still open as a preview.",
+  retryable: false,
+};
+
+function claimProblemFor(error: unknown): ClaimProblem {
+  if (error instanceof ApiError && error.code === "NOT_PLAN_CREATOR") return NOT_CREATED_HERE;
+  if (error instanceof ApiError && error.code === "CONFIGURATION_IN_VENUE_WORK") {
+    return { message: "The venue is already using this layout for an event, so it stays with the venue. It is still open as a preview.", retryable: false };
+  }
+  return { message: "Couldn't add this layout to your account. Your preview is still available.", retryable: true };
+}
 
 export function AuthModal({ onClose }: AuthModalProps): React.ReactElement {
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);

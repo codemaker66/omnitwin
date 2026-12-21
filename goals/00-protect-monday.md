@@ -32,7 +32,7 @@ Protect Monday 7 September's demo for the venue admin. Complete and measure the 
 
 ## Outcome, in Blake's words
 
-"I have a goal of having an impressive workable demo to show [her] (trade's hall venue admin) on monday" (2026-09-03). The plan is docs/plan/12: three acts, the breaks and fixes in §3, the weekend in §4, never click in §5.
+"I have a goal of having an impressive workable demo to show elaine (trade's hall venue admin) on monday" (2026-09-03). The plan is docs/plan/12: three acts, the breaks and fixes in §3, the weekend in §4, never click in §5.
 
 ## Where we are (GOAL.md §3, measured 2026-09-04)
 
