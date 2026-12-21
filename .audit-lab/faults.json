@@ -1,191 +1,111 @@
 {
-  "move-may-not-say-what-it-saw-of-the-step": {
-    "what": "a change naming a stage is not allowed to say what was seen of the step and its date",
+  "quiet-read-failure-ignored-when-nothing-is-shown": {
+    "what": "a quiet re-read that fails is ignored even while the panel has nothing to show for the deal, so a deal opened anew stays on its loading words for good",
     "edits": [
       {
-        "file": "packages/types/src/commercial-spine.ts",
-        "from": "const replaced: readonly string[] = changes.stage === undefined ? [] : [\"nextAction\", \"nextActionDueAt\"];",
-        "to": "const replaced: readonly string[] = [];"
+        "file": "packages/web/src/components/dashboard/PipelineDesk.tsx",
+        "from": "setDetail((state) => !quietly || (state.status === \"loading\" && state.id === id) ? failed : state);",
+        "to": "setDetail((state) => !quietly ? failed : state);"
       }
     ]
   },
-  "move-seen-judgement-skipped": {
-    "what": "a move that says what it saw is never refused, whatever a colleague saved",
+  "quiet-read-failure-replaces-a-deal-already-shown": {
+    "what": "a quiet re-read that fails replaces the deal already shown with the could-not-be-opened words, instead of keeping it as it was last read",
     "edits": [
       {
-        "file": "packages/api/src/routes/opportunities.ts",
-        "from": "if (fields.length > 0) return { kind: \"changed_since_seen\"",
-        "to": "if (fields.length < 0) return { kind: \"changed_since_seen\""
+        "file": "packages/web/src/components/dashboard/PipelineDesk.tsx",
+        "from": "setDetail((state) => !quietly || (state.status === \"loading\" && state.id === id) ? failed : state);",
+        "to": "setDetail(failed);"
       }
     ]
   },
-  "move-row-not-locked-for-judgement": {
-    "what": "what a move saw is judged on a read that does not wait for a colleague's write",
+  "notice-for-no-person-kept-while-nobody-is-signed-in": {
+    "what": "a notice that names no person is kept even when nobody is signed in, so the next person who signs in is shown it",
     "edits": [
       {
-        "file": "packages/api/src/routes/opportunities.ts",
-        "from": "          .limit(1)\n          .for(\"no key update\");\n        if (locked === undefined) return { kind: \"not_found\" };",
-        "to": "          .limit(1);\n        if (locked === undefined) return { kind: \"not_found\" };"
+        "file": "packages/web/src/stores/toast-store.ts",
+        "from": "      } else if (signedIn === null) {\n        // It names no person, and nobody is signed in: there is no one to read it\n        // now, and the next person to sign in must not be handed it.\n        return;\n      }",
+        "to": "      }"
       }
     ]
   },
-  "move-step-judged-before-the-stage": {
-    "what": "the second of two moves made at once is told a colleague changed the step, not that the deal left its stage",
+  "notice-for-no-person-dropped-while-somebody-is-signed-in": {
+    "what": "a notice that names no person is dropped even while somebody is signed in, so the desk's own messages are shown to nobody",
     "edits": [
       {
-        "file": "packages/api/src/routes/opportunities.ts",
-        "from": "        if (toStage !== undefined && locked.stage !== fromStage) return { kind: \"stage_changed\" };\n",
+        "file": "packages/web/src/stores/toast-store.ts",
+        "from": "      } else if (signedIn === null) {",
+        "to": "      } else {"
+      }
+    ]
+  },
+  "reviews-failure-notice-raised-unstamped": {
+    "what": "the Reviews desk raises its failure notice, which names a layout, without the person who made the decision, so a late answer is shown to whoever has signed in by then",
+    "edits": [
+      {
+        "file": "packages/web/src/components/dashboard/ReviewsView.tsx",
+        "from": "addToast(`${entry.name}: ${FAILURE_WORDS[move]}`, \"error\", { person });",
+        "to": "addToast(`${entry.name}: ${FAILURE_WORDS[move]}`, \"error\");"
+      }
+    ]
+  },
+  "upload-failure-notice-raised-unstamped": {
+    "what": "the file uploader raises its failed-upload notice, which names the file, without the person who picked it, so a late answer is shown to whoever has signed in by then",
+    "edits": [
+      {
+        "file": "packages/web/src/components/shared/FileUploader.tsx",
+        "from": "addToast(`Failed to upload ${file.name}`, \"error\", { person });",
+        "to": "addToast(`Failed to upload ${file.name}`, \"error\");"
+      }
+    ]
+  },
+  "reply-failure-notice-raised-unstamped": {
+    "what": "the Enquiries desk raises its could-not-be-recorded notice, which names the enquiry, without the person who recorded the reply",
+    "edits": [
+      {
+        "file": "packages/web/src/components/dashboard/enquiries/EnquiryReply.tsx",
+        "from": "addToast(`The reply to ${enquiryName(enquiry)} could not be recorded`, \"error\", { person });",
+        "to": "addToast(`The reply to ${enquiryName(enquiry)} could not be recorded`, \"error\");"
+      }
+    ]
+  },
+  "restored-room-notice-raised-unstamped": {
+    "what": "the Admin panel raises its room-is-back notice, which names the room, without the person who brought it back",
+    "edits": [
+      {
+        "file": "packages/web/src/components/dashboard/AdminPanel.tsx",
+        "from": "addToast(`\"${room.name}\" is back`, \"success\", { person });",
+        "to": "addToast(`\"${room.name}\" is back`, \"success\");"
+      }
+    ]
+  },
+  "restored-rule-notice-raised-unstamped": {
+    "what": "the Admin panel raises its pricing-rule-is-back notice, which names the rule, without the person who brought it back",
+    "edits": [
+      {
+        "file": "packages/web/src/components/dashboard/AdminPanel.tsx",
+        "from": "addToast(`Pricing rule \"${deletedRule.name}\" is back`, \"success\", { person });",
+        "to": "addToast(`Pricing rule \"${deletedRule.name}\" is back`, \"success\");"
+      }
+    ]
+  },
+  "admin-test-stand-in-leaves-out-the-sign-in-call": {
+    "what": "the Admin panel's test file stands in for the notice store without the function the auth store calls on a sign-in, so a sign-in there throws",
+    "edits": [
+      {
+        "file": "packages/web/src/components/dashboard/__tests__/AdminPanel.test.tsx",
+        "from": "  ...await importOriginal<typeof import(\"../../../stores/toast-store.js\")>(),\n",
         "to": ""
       }
     ]
   },
-  "move-step-not-judged": {
-    "what": "the step a move replaces is not judged, only its date",
+  "onboarding-test-stand-in-leaves-out-the-sign-in-call": {
+    "what": "the Onboarding view's test file stands in for the notice store without the function the auth store calls on a sign-in, so a sign-in there throws",
     "edits": [
       {
-        "file": "packages/api/src/routes/opportunities.ts",
-        "from": "      setting.nextAction = updateData.nextAction;",
-        "to": "      setting.nextAction = undefined;"
-      }
-    ]
-  },
-  "move-date-not-judged": {
-    "what": "the date a move clears is not judged, only the step",
-    "edits": [
-      {
-        "file": "packages/api/src/routes/opportunities.ts",
-        "from": "      setting.nextActionDueAt = updateData.nextActionDueAt instanceof Date ? updateData.nextActionDueAt.toISOString() : updateData.nextActionDueAt;",
-        "to": "      setting.nextActionDueAt = undefined;"
-      }
-    ]
-  },
-  "move-refused-over-the-step-it-brings": {
-    "what": "a colleague who set the very step the stage brings is refused as if they had set another",
-    "edits": [
-      {
-        "file": "packages/api/src/routes/opportunities.ts",
-        "from": "      setting.nextAction = updateData.nextAction;",
-        "to": "      setting.nextAction = \"\";"
-      }
-    ]
-  },
-  "press-on-the-same-stage-judged": {
-    "what": "a press on the stage the deal already has is judged for a step and date it does not write",
-    "edits": [
-      {
-        "file": "packages/api/src/routes/opportunities.ts",
-        "from": "seen, setting)\n          .filter((field) => setting[field] !== undefined);",
-        "to": "seen, setting);"
-      }
-    ]
-  },
-  "move-says-nothing-of-what-it-saw": {
-    "what": "the desk sends a move without what the person saw of the step and its date",
-    "edits": [
-      {
-        "file": "packages/web/src/components/dashboard/PipelineDesk.tsx",
-        "from": "const input = { stage: to, note: reason, ...(lostTo === undefined ? {} : { lostTo }), seen };",
-        "to": "const input = { stage: to, note: reason, ...(lostTo === undefined ? {} : { lostTo }) };"
-      }
-    ]
-  },
-  "draft-move-says-nothing-of-what-it-saw": {
-    "what": "the move that goes with drafting a proposal is sent without what the person saw",
-    "edits": [
-      {
-        "file": "packages/web/src/components/dashboard/PipelineDesk.tsx",
-        "from": "note: \"Proposal draft created\", seen }, updateOpportunity)",
-        "to": "note: \"Proposal draft created\" }, updateOpportunity)"
-      }
-    ]
-  },
-  "refused-move-takes-the-form-away": {
-    "what": "a move refused for a colleague's change is treated as made, so the closing form and what was typed in it go",
-    "edits": [
-      {
-        "file": "packages/web/src/components/dashboard/PipelineDesk.tsx",
-        "from": "        afterChange(id);\n        return false;\n      }\n      // The deal moved on since this screen read it",
-        "to": "        afterChange(id);\n        return true;\n      }\n      // The deal moved on since this screen read it"
-      }
-    ]
-  },
-  "refused-move-does-not-show-the-deal": {
-    "what": "a move refused for a colleague's change does not put the deal as it stands on the panel",
-    "edits": [
-      {
-        "file": "packages/web/src/components/dashboard/PipelineDesk.tsx",
-        "from": "      applyDeal(changed.opportunity);\n      setFailure({ where: \"step\", message: words.here(changed.opportunity.updatedAt) });",
-        "to": "      setFailure({ where: \"step\", message: words.here(changed.opportunity.updatedAt) });"
-      }
-    ]
-  },
-  "refused-move-said-on-the-deal-now-open": {
-    "what": "a refused move that answers after the person has gone to another deal is said on the deal now open, not in a notice",
-    "edits": [
-      {
-        "file": "packages/web/src/components/dashboard/PipelineDesk.tsx",
-        "from": "      if (openingRef.current !== opening) {\n        addToast(words.away, \"error\", { stay: true, person });",
-        "to": "      if (openingRef.current === -1) {\n        addToast(words.away, \"error\", { stay: true, person });"
-      }
-    ]
-  },
-  "refused-move-notice-not-stamped": {
-    "what": "the notice for a refused move is not kept for the person whose move it was",
-    "edits": [
-      {
-        "file": "packages/web/src/components/dashboard/PipelineDesk.tsx",
-        "from": "addToast(words.away, \"error\", { stay: true, person });",
-        "to": "addToast(words.away, \"error\", { stay: true });"
-      }
-    ]
-  },
-  "refused-draft-not-said": {
-    "what": "a drafting refused for a colleague's change is said as any other failure to move",
-    "edits": [
-      {
-        "file": "packages/web/src/components/dashboard/PipelineDesk.tsx",
-        "from": "          if (await refused(caught)) {\n            stayed = true;\n            return;\n          }\n",
+        "file": "packages/web/src/components/dashboard/__tests__/OnboardingView.test.tsx",
+        "from": "  ...await importOriginal<typeof import(\"../../../stores/toast-store.js\")>(),\n",
         "to": ""
-      }
-    ]
-  },
-  "refused-draft-puts-the-editor-away": {
-    "what": "a drafting refused for a colleague's change puts the next step's editor away with its words",
-    "edits": [
-      {
-        "file": "packages/web/src/components/dashboard/PipelineDesk.tsx",
-        "from": ".then((done) => done && !stayed)",
-        "to": ".then((done) => done)"
-      }
-    ]
-  },
-  "closing-refusal-does-not-say-words-are-kept": {
-    "what": "the refusal of a closing does not say what was typed is still there",
-    "edits": [
-      {
-        "file": "packages/web/src/components/dashboard/changed-elsewhere.ts",
-        "from": "${keptWords ? \" Your words are still here.\" : \"\"}",
-        "to": ""
-      }
-    ]
-  },
-  "older-api-refusal-not-bridged": {
-    "what": "a move an API from before refuses for naming what it saw is not sent again without it",
-    "edits": [
-      {
-        "file": "packages/web/src/api/crm.ts",
-        "from": "if (input.seen === undefined || !refusedWhatAMoveSaw(caught)) throw caught;",
-        "to": "throw caught;"
-      }
-    ]
-  },
-  "any-validation-refusal-bridged": {
-    "what": "a move refused for any validation reason is sent again without what it saw",
-    "edits": [
-      {
-        "file": "packages/web/src/api/crm.ts",
-        "from": "\n    && \"code\" in issue && issue.code === \"custom\"\n    && \"path\" in issue && Array.isArray(issue.path) && issue.path.includes(\"seen\"));",
-        "to": ");"
       }
     ]
   }

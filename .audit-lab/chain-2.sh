@@ -1,14 +1,20 @@
 #!/usr/bin/env bash
-# A deal moved to another stage, chain 2: the API typecheck and the API package's own lint command whole; the
-# shared types' suites, typecheck and lint; the repository's tooling tests; the whole API suite as CI's API job runs
-# it, with the gate on its report, on a PostgreSQL server of its own. Every step exits 0.
+# The Pipeline desk's loading deal and the notices' people, chain 2: the second half of the whole web suite as CI's web
+# job runs it, then the touched files twice more, the last time in another order. Every step exits 0.
 set -u
 . .audit-lab/lib.sh
+PIPE=src/components/dashboard/__tests__/PipelineDesk.test.tsx
+REV=src/components/dashboard/__tests__/ReviewsView.test.tsx
+ADMIN=src/components/dashboard/__tests__/AdminPanel.test.tsx
+ONB=src/components/dashboard/__tests__/OnboardingView.test.tsx
+REPLY=src/components/dashboard/__tests__/EnquiriesReplyAlarm.test.tsx
+UPLOAD=src/components/shared/__tests__/ActivityFlows.test.tsx
+BOX=src/components/shared/__tests__/ToastContainer.test.tsx
+TOASTS=src/stores/__tests__/toast-store.test.ts
+SIGNOUT=src/stores/__tests__/auth-store-notices.test.ts
+DASH=src/__tests__/dashboard.test.ts
+
 lab_note "the change: every step exits 0"
-lab_step api-typecheck - . pnpm --filter @omnitwin/api typecheck
-lab_step api-lint-whole - . pnpm --filter @omnitwin/api lint
-lab_step types-tests - . pnpm --filter @omnitwin/types test
-lab_step types-typecheck - . pnpm --filter @omnitwin/types typecheck
-lab_step types-lint - . pnpm --filter @omnitwin/types lint
-lab_step tooling-tests - . node --test .github/scripts/*.test.mjs
-lab_step api-whole - . bash .audit-lab/api-whole.sh
+lab_step web-suite-second-half - . pnpm --filter @omnitwin/web run test --shard=2/2
+lab_step touched-files-run-3 - packages/web npx vitest run --reporter=verbose "$PIPE" "$REV" "$ADMIN" "$ONB" "$REPLY" "$UPLOAD" "$BOX" "$TOASTS" "$SIGNOUT" "$DASH"
+lab_step touched-files-run-4-shuffled - packages/web npx vitest run --reporter=verbose --sequence.shuffle --sequence.seed=968 "$DASH" "$SIGNOUT" "$TOASTS" "$BOX" "$UPLOAD" "$REPLY" "$ONB" "$ADMIN" "$REV" "$PIPE"
