@@ -39,6 +39,27 @@ function storedEntries(): unknown[] {
 
 const realStorage = Object.getOwnPropertyDescriptor(window, "localStorage");
 
+/**
+ * The device's storage has no room left: what it holds can still be read, and
+ * nothing can be written. What it holds can be removed too, unless `removable`
+ * is false.
+ */
+function fillStorage(removable: boolean): void {
+  const held = window.localStorage;
+  const full: Storage = {
+    get length() { return held.length; },
+    clear: () => { held.clear(); },
+    key: (index) => held.key(index),
+    getItem: (key) => held.getItem(key),
+    setItem: () => { throw new DOMException("The quota has been exceeded.", "QuotaExceededError"); },
+    removeItem: (key) => {
+      if (!removable) throw new DOMException("The operation is insecure.", "SecurityError");
+      held.removeItem(key);
+    },
+  };
+  Object.defineProperty(window, "localStorage", { configurable: true, value: full });
+}
+
 beforeEach(() => {
   window.localStorage.clear();
 });
@@ -81,6 +102,33 @@ describe("what a device last showed on each setup sheet's address", () => {
     expect(recallShownScope(CONFIG, null, NOON)).toEqual({ scope: null });
   });
 
+  it("neither keeps nor recalls an address that is not an event's id or none, whatever a link's address holds", () => {
+    rememberShownScope(CONFIG, "tonight at seven", EVENT_A, NOON);
+
+    expect(storedEntries()).toEqual([]);
+    expect(recallShownScope(CONFIG, "tonight at seven", NOON)).toBeNull();
+  });
+
+  it("does not read an entry already kept with an address that is not an event's id or none, and drops it when it next writes", () => {
+    window.localStorage.setItem(SHEET_SCOPE_KEY, JSON.stringify({ entries: [
+      { configId: CONFIG, address: "tonight at seven", scope: EVENT_A, shownAt: NOON.toISOString() },
+    ] }));
+
+    expect(recallShownScope(CONFIG, "tonight at seven", NOON)).toBeNull();
+    rememberShownScope(CONFIG, null, EVENT_B, NOON);
+    expect(storedEntries()).toEqual([{ configId: CONFIG, address: null, scope: EVENT_B, shownAt: NOON.toISOString() }]);
+  });
+
+  it("does not read an entry whose remembered scope is not an event's id or none", () => {
+    window.localStorage.setItem(SHEET_SCOPE_KEY, JSON.stringify({ entries: [
+      { configId: CONFIG, address: null, scope: "the first dinner", shownAt: NOON.toISOString() },
+      { configId: OTHER_CONFIG, address: null, scope: null, shownAt: NOON.toISOString() },
+    ] }));
+
+    expect(recallShownScope(CONFIG, null, NOON)).toBeNull();
+    expect(recallShownScope(OTHER_CONFIG, null, NOON)).toEqual({ scope: null });
+  });
+
   it("holds nothing but ids and the time it was shown", () => {
     rememberShownScope(CONFIG, EVENT_A, EVENT_B, NOON);
 
@@ -116,6 +164,20 @@ describe("what a device last showed on each setup sheet's address", () => {
     expect(recallShownScope(`layout-${String(SHEET_SCOPE_KEEP_ADDRESSES)}`, null, NOON)).toEqual({ scope: EVENT_A });
   });
 
+  it("counts an address shown again as the newest of the forty, so the one shown longest ago since is the first to go", () => {
+    for (let layout = 0; layout < SHEET_SCOPE_KEEP_ADDRESSES; layout += 1) {
+      rememberShownScope(`layout-${String(layout)}`, null, EVENT_A, new Date(NOON.getTime() + layout * 60_000));
+    }
+    // The forty are full. The first of them is shown again, and then an address the device never showed.
+    rememberShownScope("layout-0", null, EVENT_B, new Date(NOON.getTime() + 60 * 60_000));
+    rememberShownScope("one-more-layout", null, EVENT_A, new Date(NOON.getTime() + 61 * 60_000));
+
+    expect(storedEntries()).toHaveLength(SHEET_SCOPE_KEEP_ADDRESSES);
+    expect(recallShownScope("layout-0", null, NOON)).toEqual({ scope: EVENT_B });
+    expect(recallShownScope("layout-1", null, NOON)).toBeNull();
+    expect(recallShownScope("layout-2", null, NOON)).toEqual({ scope: EVENT_A });
+  });
+
   it("forgets one address when asked, and only that one", () => {
     rememberShownScope(CONFIG, null, EVENT_A, new Date());
     rememberShownScope(CONFIG, EVENT_B, EVENT_B, new Date());
@@ -143,6 +205,24 @@ describe("what a device last showed on each setup sheet's address", () => {
     expect(recallShownScope(CONFIG, null, NOON)).toBeNull();
     expect(() => { rememberShownScope(CONFIG, null, EVENT_A, NOON); }).not.toThrow();
     expect(recallShownScope(CONFIG, null, NOON)).toEqual({ scope: EVENT_A });
+  });
+
+  it("remembers nothing once its storage is full: what an address showed before is not left to be read again", () => {
+    rememberShownScope(CONFIG, null, EVENT_A, NOON);
+    fillStorage(true);
+
+    rememberShownScope(CONFIG, null, null, new Date(NOON.getTime() + 1000));
+
+    expect(recallShownScope(CONFIG, null, NOON)).toBeNull();
+    expect(window.localStorage.getItem(SHEET_SCOPE_KEY)).toBeNull();
+  });
+
+  it("breaks nothing when its storage is full and what it holds cannot be removed either", () => {
+    rememberShownScope(CONFIG, null, EVENT_A, NOON);
+    fillStorage(false);
+
+    expect(() => { rememberShownScope(CONFIG, null, null, new Date(NOON.getTime() + 1000)); }).not.toThrow();
+    expect(() => { forgetShownScope(CONFIG, null); }).not.toThrow();
   });
 
   it("remembers nothing, and breaks nothing, when the device's storage is blocked", () => {
