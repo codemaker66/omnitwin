@@ -1,8 +1,10 @@
 // The When ribbon's question about a move, at 1366 by 641 on an ordinary day: where the bar really stands, in pixels, in every
 // frame the browser paints, from the moment it is let go until the question is answered and the bar is at rest (as venue
-// staff and as a client, with the spring and with less motion asked for); and what a screen reader is given (the live
-// region's words, the focused control) when the question is opened by Undo from the keys and by a typed time; and where the keys
-// are after Escape is pressed in the time field while a question stands.
+// staff and as a client, with the spring and with less motion asked for), and when the hand takes it again while it settles
+// (what is drawn, asked and sent); what a screen reader is given (the live region's words, the control the keys go to and
+// the question it stands in, from the browser's accessibility tree; no screen reader is run) when the question is opened by
+// Undo from the keys and by a typed time; and where the keys are after Escape is pressed in the time field while a question
+// stands. On every screen, how long the bar takes to stand still after its fold opens, against a stated bound.
 import { photograph, roundsOfTen, GRAND_HALL, PLAN, VENUE } from "./frames-lib.mjs";
 
 const EVENT = "00000000-0000-4000-8000-00000000a0e1";
@@ -70,18 +72,20 @@ function forClient() {
 
 const round = (value) => Math.round(value * 10) / 10;
 
-/** In the page: notes where the bar is in every frame, as it is about to be painted (a size observer reports after the
- *  frame's own scripts and layout, so a frame that is only passing is seen too), and every word the live region is given. */
+/** In the page, before the fold is opened: notes where the bar is in every frame, as it is about to be painted (a size
+ *  observer reports after the frame's own scripts and layout, so a frame that is only passing is seen too; a frame with no
+ *  bar drawn is noted with no place), when the fold's summary is clicked, every control the keys go to, and what each press
+ *  of the pointer landed on, so that the instrument can tell its own miss from the ribbon's. */
 const WATCH = () => {
-  const ribbon = document.querySelector("[data-testid=when-ribbon]");
-  const seen = { frames: [], words: [], on: true };
+  const seen = { frames: [], words: [], keys: [], on: true, opened: null, pressed: null };
   const probe = document.createElement("div");
   probe.style.cssText = "position:fixed;left:0;top:0;width:1px;height:1px;opacity:0;pointer-events:none";
   document.body.append(probe);
   const watcher = new ResizeObserver(() => {
-    const strip = ribbon.querySelector("[data-testid=when-ribbon-strip]");
-    const bar = ribbon.querySelector("[data-testid=when-ribbon-ingot]");
-    if (strip === null || bar === null) return;
+    const ribbon = document.querySelector("[data-testid=when-ribbon]");
+    const strip = ribbon?.querySelector("[data-testid=when-ribbon-strip]") ?? null;
+    const bar = ribbon?.querySelector("[data-testid=when-ribbon-ingot]") ?? null;
+    if (strip === null || bar === null) { seen.frames.push({ ms: performance.now(), left: null, right: null, asked: false }); return; }
     const inner = strip.getBoundingClientRect().left + strip.clientLeft;
     const box = bar.getBoundingClientRect();
     seen.frames.push({ ms: performance.now(), left: box.left - inner, right: box.right - inner, asked: ribbon.querySelector("[data-testid=when-ribbon-confirm]") !== null });
@@ -93,10 +97,24 @@ const WATCH = () => {
     requestAnimationFrame(turn);
   };
   requestAnimationFrame(turn);
-  const line = ribbon.querySelector(".when-ribbon__sr");
-  new MutationObserver(() => { seen.words.push(line.textContent); }).observe(line, { childList: true, characterData: true, subtree: true });
+  document.addEventListener("click", (event) => { if (seen.opened === null && event.target instanceof Element && event.target.closest("summary") !== null) seen.opened = event.timeStamp; }, true);
+  const nameOf = (node) => (node.getAttribute("data-testid") === "when-ribbon-ingot" ? "the bar" : (node.getAttribute("aria-label") ?? node.textContent ?? node.tagName).trim().slice(0, 60));
+  document.addEventListener("focusin", (event) => { if (event.target instanceof Element) seen.keys.push(nameOf(event.target)); }, true);
+  window.addEventListener("pointerdown", (event) => { seen.pressed = event.target; }, true);
   window.__ribbon = seen;
 };
+/** Once the ribbon is drawn: every word its live region is given. */
+const LISTEN = () => {
+  const line = document.querySelector("[data-testid=when-ribbon] .when-ribbon__sr");
+  new MutationObserver(() => { window.__ribbon.words.push(line.textContent); }).observe(line, { childList: true, characterData: true, subtree: true });
+};
+
+/** How long the bar may take, from the click that opens its fold, to stand where it then stays. Measured before this bound
+ *  was set: the bar drawn again at the opened strip's width 4.0 to 19.2 ms after the click on ordinary runners (48 first pulls,
+ *  both sides), within 84 ms with the page's processor slowed six times, and the slowest runner seen held its first frame
+ *  after the click back about 270 ms. Half a second is above all of those; a settle that became a movement of its own (an
+ *  ordinary drop of the bar takes about three quarters of a second) or a second redrawing would pass it. */
+const SETTLE_BOUND_MS = 500;
 
 async function ribbonOf(shot, summary = "Booking time") {
   const { api, page } = shot;
@@ -106,14 +124,41 @@ async function ribbonOf(shot, summary = "Booking time") {
   const diaryLine = (what) => what.method === "SOCKET" && what.path.endsWith("/ws/diary");
   api.unknown = api.unknown.filter((one) => !diaryLine(one));
   api.refuse = (what) => { if (!diaryLine(what)) refuse(what); };
+  await page.evaluate(WATCH);
   await page.getByText(summary, { exact: true }).click();
   const ribbon = page.getByTestId("when-ribbon");
   const strip = ribbon.getByTestId("when-ribbon-strip");
   const bar = ribbon.getByTestId("when-ribbon-ingot");
   await bar.waitFor({ state: "visible", timeout: 30000 });
   await ribbon.getByText("Refreshing event times…").waitFor({ state: "detached", timeout: 30000 });
-  await page.evaluate(WATCH);
-  return { page, ribbon, strip, bar, question: ribbon.getByTestId("when-ribbon-confirm") };
+  await page.evaluate(LISTEN);
+  // The fold is a <details>: shut, it is as narrow as its summary, and the ribbon inside has measured its strip at that
+  // width (76 px). For a few milliseconds after the fold opens the bar is still drawn at that scale (34 px wide, far left),
+  // and visible, until the strip's real width is reported and the bar is drawn again. A box read in that moment is pressed
+  // where no bar stands (the first screen of run 50686705585). Nothing is read or pressed until the bar has
+  // stood still for twelve painted frames.
+  await atRest(page);
+  // And how long that took is measured and bounded, so that this wait cannot hide a settle that became slower.
+  const opened = await page.evaluate(() => {
+    const { frames, opened: at } = window.__ribbon;
+    const after = frames.filter((one) => at !== null && one.ms >= at);
+    const drawn = after.filter((one) => one.left !== null);
+    let settled = drawn[0] ?? null;
+    let moves = 0;
+    after.forEach((one, index) => {
+      const was = after[index - 1];
+      if (index === 0 || one.left === null) return;
+      if (was.left === null || Math.abs(one.left - was.left) >= 0.01 || Math.abs(one.right - was.right) >= 0.01) { settled = one; moves += 1; }
+    });
+    const short = (value) => Math.round(value * 10) / 10;
+    const before = frames.filter((one) => at !== null && one.ms < at).at(-1) ?? null;
+    return {
+      clicked: at !== null, framesBefore: frames.filter((one) => at !== null && one.ms < at).length, beforeLeft: before?.left === null || before === null ? null : short(before.left),
+      firstFrameMs: after[0] === undefined ? null : short(after[0].ms - at), firstLeft: drawn[0] === undefined ? null : short(drawn[0].left), firstWidth: drawn[0] === undefined ? null : short(drawn[0].right - drawn[0].left),
+      settledMs: settled === null ? null : short(settled.ms - at), moves, restLeft: drawn.at(-1) === undefined ? null : short(drawn.at(-1).left), framesToRest: after.length,
+    };
+  });
+  return { page, ribbon, strip, bar, question: ribbon.getByTestId("when-ribbon-confirm"), opened };
 }
 
 /** Where the bar stands now: its left and right edges from the strip's inner left edge, and the two parts its left is made of. */
@@ -131,20 +176,26 @@ async function pull(page, handle, travelPx) {
   const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
   await page.mouse.move(x, y);
   await page.mouse.down();
+  // A press that did not land on what it meant to take is the instrument's miss, and is said to be: never "no question".
+  const took = await handle.evaluate((node) => window.__ribbon.pressed instanceof Node && node.contains(window.__ribbon.pressed));
+  if (!took) {
+    const on = await page.evaluate(() => { const at = window.__ribbon.pressed; return at instanceof Element ? `${at.tagName.toLowerCase()}.${String(at.className).trim().split(/\s+/u).join(".")}` : String(at); });
+    throw new Error(`INSTRUMENT: the press at ${String(Math.round(x))}, ${String(Math.round(y))} landed on ${on}, not on what it meant to take`);
+  }
   await page.mouse.move(x + travelPx / 2, y, { steps: 6 });
   await page.mouse.move(x + travelPx, y, { steps: 6 });
 }
 
-/** Waits until the bar has not moved for twelve frames. */
+/** Waits until the bar has been drawn, and not moved, for twelve frames. */
 const atRest = (page) => page.waitForFunction(() => {
   const last = window.__ribbon.frames.slice(-12);
-  return last.length === 12 && last.every((one) => Math.abs(one.left - last[0].left) < 0.01 && Math.abs(one.right - last[0].right) < 0.01);
+  return last.length === 12 && last.every((one) => one.left !== null && Math.abs(one.left - last[0].left) < 0.01 && Math.abs(one.right - last[0].right) < 0.01);
 }, null, { timeout: 60000 });
 
 /** The path of the bar's left edge over the frames painted since `from`: how far it strayed outside the stretch between its
  *  first and last place, and its longest step between two frames painted one after the other, with the time between them. */
-async function pathSince(page, from) {
-  const frames = await page.evaluate((since) => window.__ribbon.frames.filter((one) => one.ms >= since), from);
+async function pathSince(page, from, until = Infinity) {
+  const frames = await page.evaluate(({ since, to }) => window.__ribbon.frames.filter((one) => one.ms >= since && one.ms <= to && one.left !== null), { since: from, to: until });
   if (frames.length < 2) return { frames: frames.length };
   const lefts = frames.map((one) => one.left);
   const [first, last] = [lefts[0], lefts[lefts.length - 1]];
@@ -158,15 +209,27 @@ async function pathSince(page, from) {
 }
 const now = (page) => page.evaluate(() => performance.now());
 
-/** The control that has the keys, as the browser's own accessibility tree gives it, and all the live region has said. */
+/** What a screen reader is given, as the browser's own accessibility tree has it: the control that has the keys, the name of
+ *  the alert dialog it stands in, every control the keys went to since the last reading, and every word the live region was
+ *  given since then. No screen reader is run. */
 async function heard(page) {
   const session = await page.context().newCDPSession(page);
   const { result } = await session.send("Runtime.evaluate", { expression: "document.activeElement" });
   const { nodes } = await session.send("Accessibility.getPartialAXTree", { objectId: result.objectId, fetchRelatives: false });
+  const { nodes: around } = await session.send("Accessibility.getPartialAXTree", { objectId: result.objectId, fetchRelatives: true });
   await session.detach();
-  const words = await page.evaluate(() => window.__ribbon.words.splice(0));
-  return { focusOn: nodes[0]?.role?.value === undefined ? "nothing" : `${nodes[0].role.value} "${String(nodes[0].name?.value ?? "").slice(0, 60)}"`, liveRegion: words };
+  const focused = nodes[0];
+  const byId = new Map(around.map((node) => [node.nodeId, node]));
+  let question = null;
+  const start = around.find((node) => node.nodeId === focused?.nodeId) ?? around.find((node) => focused?.backendDOMNodeId !== undefined && node.backendDOMNodeId === focused.backendDOMNodeId);
+  for (let at = start; at !== undefined; at = byId.get(at.parentId)) {
+    if (at.role?.value === "alertdialog") { question = String(at.name?.value ?? ""); break; }
+  }
+  const { words, keys } = await page.evaluate(() => ({ words: window.__ribbon.words.splice(0), keys: window.__ribbon.keys.splice(0) }));
+  return { focusOn: focused?.role?.value === undefined ? "nothing" : `${focused.role.value} "${String(focused.name?.value ?? "").slice(0, 60)}"`, inQuestion: question, keysWent: keys, liveRegion: words };
 }
+/** The live region was given no words: at most it was emptied. */
+const noWords = (words) => words.every((one) => one === "");
 
 await photograph(async (session) => {
   const objects = roundsOfTen(8, PLAN);
@@ -177,7 +240,13 @@ await photograph(async (session) => {
     // Every line is printed whatever it says; what is not as it should be fails the screen at its end.
     const must = (what, right) => { if (!right) wrong.push(what); };
     const say = (what, facts) => { session.say(`  ${more.name} | ${what}: ${JSON.stringify(facts)}`); };
-    await work(shot, await ribbonOf(shot, summary), must, say);
+    const r = await ribbonOf(shot, summary);
+    // On every side, not only after: a settle past the bound fails the screen, whichever code was built.
+    say(`opened: the bar stood still (bound ${String(SETTLE_BOUND_MS)} ms)`, r.opened);
+    if (!r.opened.clicked || r.opened.settledMs === null || r.opened.settledMs > SETTLE_BOUND_MS) {
+      throw new Error(`SETTLE: the bar stood still ${String(r.opened.settledMs)} ms after its fold was opened, past the bound of ${String(SETTLE_BOUND_MS)} ms`);
+    }
+    await work(shot, r, must, say);
     for (const one of wrong) session.say(`  ${more.name} | NOT SO: ${one}`);
     if (wrong.length > 0 && session.label === "after") throw new Error(`${String(wrong.length)} things are not so: ${wrong.join("; ")}`.slice(0, 500));
   });
@@ -318,6 +387,98 @@ await photograph(async (session) => {
     must("it went there from the hand, never by way of where it began", way.leftmost >= held.left - 12);
   });
 
+  // The bar taken again by the hand while it settles: pulled two hours and a little under half a quarter more, let go, and
+  // pressed again two frames later where the hand is, then pulled half an hour on. It must be taken where it stands, follow
+  // the hand from there, and land, or ask, at two hours and a half (15:30): what the person aimed at.
+  const AIMED = later(AFTERNOON, 2.5);
+  const takeAgain = async (shot, r, must, say, what) => {
+    const { page, strip, bar } = r;
+    const sent = [];
+    page.on("request", (request) => {
+      if (request.method() === "PATCH" && new URL(request.url()).pathname.startsWith("/bookings/")) {
+        const body = request.postDataJSON();
+        sent.push({ startsAt: body?.startsAt ?? null, endsAt: body?.endsAt ?? null });
+      }
+    });
+    const rest = await standing(strip);
+    const hour = rest.stripWidth / 24;
+    const quarter = hour / 4;
+    const pullPx = 2 * hour + 0.45 * quarter;
+    const box = await bar.boundingBox();
+    const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+    await pull(page, bar, pullPx);
+    const held = await standing(strip);
+    const from = await now(page);
+    await page.mouse.up();
+    await page.evaluate(() => new Promise((wake) => { requestAnimationFrame(() => { requestAnimationFrame(wake); }); }));
+    const caught = await standing(strip);
+    const pressedAt = await now(page);
+    await page.mouse.down();
+    // The press must land on the bar while it is still settling; otherwise nothing is measured, and it is the instrument's miss.
+    const took = await bar.evaluate((node) => window.__ribbon.pressed instanceof Node && node.contains(window.__ribbon.pressed));
+    const settling = await page.evaluate(({ since, at }) => {
+      const frames = window.__ribbon.frames.filter((one) => one.left !== null && one.ms >= since && one.ms <= at);
+      const [a, b] = frames.slice(-2);
+      return { frames: frames.length, moving: a !== undefined && b !== undefined && Math.abs(a.left - b.left) >= 0.01, asked: frames.at(-1)?.asked ?? false };
+    }, { since: from, at: pressedAt });
+    if (!took || !settling.moving || settling.asked || sent.length > 0) {
+      throw new Error(`INSTRUMENT: the second press did not take the bar while it settled (took ${String(took)}, ${JSON.stringify(settling)}, sent ${String(sent.length)}); nothing is measured`);
+    }
+    await page.evaluate(() => new Promise((wake) => { requestAnimationFrame(() => { requestAnimationFrame(wake); }); }));
+    const atPress = await standing(strip);
+    await page.mouse.move(x + pullPx + 2 * quarter, y, { steps: 6 });
+    const moved = await standing(strip);
+    await page.mouse.up();
+    const wanted = round(rest.left + 2.5 * hour);
+    say(`${what}: taken again`, { atRest: rest.left, letGoAt: held.left, caughtAt: caught.left, settlingAtThePress: settling, twoFramesAfterThePress: atPress.left, madeOf: `${String(atPress.styleLeft)} + ${String(atPress.offset)}`, afterHalfAnHourMore: moved.left, aimedAt: wanted });
+    must(`${what}: at the second press the bar stays where it stood (it moved ${String(round(atPress.left - caught.left))} px)`, Math.abs(atPress.left - caught.left) <= 4.5);
+    must(`${what}: it follows the hand from there`, near(moved.left, atPress.left + 2 * quarter, 1.5));
+    return { rest, hour, from, held, wanted, sent };
+  };
+  // Every frame from the first let-go until `until` (the moment the move is told, before the calendar is read again), and
+  // where the last of them drew the bar.
+  const pathMust = async (r, must, say, what, taken, to, until = Infinity) => {
+    const way = await pathSince(r.page, taken.from, until);
+    const last = way.last;
+    say(`${what}: every frame from the first let-go`, way);
+    must(`${what}: it ends where the hand aimed it (${String(last)})`, near(last, to));
+    must(`${what}: in no frame is it drawn back towards where it began`, way.leftmost >= Math.min(taken.held.left, to) - 12 && way.rightmost <= Math.max(taken.held.left, to) + 20);
+    must(`${what}: in no frame does it jump (${String(way.longestStep)})`, Number.parseFloat(String(way.longestStep)) > -20 && Number.parseFloat(String(way.longestStep)) < 20);
+  };
+
+  await open({ name: "taken-again-provisional", answers: forStaff({ kind: "hold", moved: AIMED }) }, async (shot, r, must, say) => {
+    const taken = await takeAgain(shot, r, must, say, "a provisional booking");
+    const told = r.ribbon.getByText(/^Moved to /u);
+    await told.waitFor({ state: "visible", timeout: 30000 });
+    const toldAt = await now(r.page);
+    const notice = (await told.innerText()).replace(/\s+/gu, " ");
+    await pathMust(r, must, say, "a provisional booking", taken, taken.wanted, toldAt);
+    say("a provisional booking: sent", { sent: taken.sent, notice });
+    must("a provisional booking: it says it moved to 15:30 – 19:30", notice.startsWith("Moved to 15:30 – 19:30."));
+    must("a provisional booking: one move is sent, to 15:30 – 19:30", JSON.stringify(taken.sent) === JSON.stringify([{ startsAt: AIMED[0], endsAt: AIMED[1] }]));
+    await shot.page.mouse.move(683, 20);
+    await shot.take("taken-again-provisional", { panel: r.ribbon, facts: { sent: taken.sent, bar: await standing(r.strip) } });
+  });
+
+  await open({ name: "taken-again-confirmed", answers: forStaff({ moved: AIMED }) }, async (shot, r, must, say) => {
+    const taken = await takeAgain(shot, r, must, say, "a confirmed booking");
+    await r.question.waitFor({ state: "visible", timeout: 30000 });
+    const asked = (await r.question.innerText()).replace(/\s+/gu, " ");
+    await atRest(r.page);
+    await pathMust(r, must, say, "a confirmed booking", taken, taken.wanted);
+    const stands = await standing(r.strip);
+    must("a confirmed booking: while it asks, the bar stands at the asked hours, with no offset", near(stands.left, taken.wanted) && stands.offset === 0);
+    say("a confirmed booking: asked", { asked, sentBeforeTheAnswer: [...taken.sent] });
+    must("a confirmed booking: it asks about 15:30 – 19:30, and sends nothing before the answer", asked.includes("Move the confirmed booking to 15:30 – 19:30?") && taken.sent.length === 0);
+    await shot.page.mouse.move(683, 20);
+    await shot.take("taken-again-confirmed", { panel: r.ribbon, facts: { asked, bar: await standing(r.strip) } });
+    await shot.page.waitForTimeout(700); // the line takes no press of a pointer in its first half second
+    await r.ribbon.getByRole("button", { name: "Move it", exact: true }).click();
+    await r.ribbon.getByText(/^Moved to /u).waitFor({ state: "visible", timeout: 30000 });
+    say("a confirmed booking: sent on \"Move it\"", taken.sent);
+    must("a confirmed booking: \"Move it\" sends one move, to 15:30 – 19:30", JSON.stringify(taken.sent) === JSON.stringify([{ startsAt: AIMED[0], endsAt: AIMED[1] }]));
+  });
+
   await open({ name: "undo-from-the-keys", answers: forStaff({ kind: "hold", moved: later(AFTERNOON, 1), thenKind: "ink" }) }, async (shot, r, must, say) => {
     const { page, ribbon, strip, bar, question } = r;
     await bar.focus();
@@ -331,10 +492,12 @@ await photograph(async (session) => {
     say("before Undo", await heard(page));
     await page.keyboard.press("Enter");
     await question.waitFor({ state: "visible", timeout: 20000 });
+    await page.waitForTimeout(300); // anything the live region is given after the question opens is heard too
     const asked = await heard(page);
     say("Undo pressed with Enter", { ...asked, bar: await standing(strip) });
-    must("the question is said once, with its choices", JSON.stringify(asked.liveRegion) === JSON.stringify(["Move the confirmed booking to 13:00 – 17:00? Move it, or Leave it."]));
-    must("the keys are on \"Move it\"", asked.focusOn === "button \"Move it\"");
+    must("the keys are on \"Move it\", in the question named with its words", asked.focusOn === "button \"Move it\"" && asked.inQuestion === "Move the confirmed booking to 13:00 – 17:00?");
+    must("the keys go straight from Undo to \"Move it\", never by way of the bar", JSON.stringify(asked.keysWent) === JSON.stringify(["Move it"]));
+    must("the question is given once: the live region is given no words over the focus that names it", noWords(asked.liveRegion));
     await shot.take("undo-asks", { panel: ribbon, facts: { ...asked } });
     if (asked.focusOn !== "button \"Move it\"") return; // the keys are not in the question: nothing to walk through
     await page.keyboard.press("Tab");
@@ -346,9 +509,10 @@ await photograph(async (session) => {
     for (let step = 0; step < 12 && !(await undo.evaluate((node) => node === document.activeElement)); step += 1) await page.keyboard.press("Shift+Tab");
     await page.keyboard.press("Enter");
     await question.waitFor({ state: "visible", timeout: 20000 });
+    await page.waitForTimeout(300);
     const again = await heard(page);
     say("the same Undo again", again);
-    must("asked again, it is said again", again.liveRegion.includes("Move the confirmed booking to 13:00 – 17:00? Move it, or Leave it."));
+    must("asked again, the keys go into it again, named again, and the live region is given no words", again.focusOn === "button \"Move it\"" && again.inQuestion === "Move the confirmed booking to 13:00 – 17:00?" && JSON.stringify(again.keysWent) === JSON.stringify(["Move it"]) && noWords(again.liveRegion));
     await page.keyboard.press("Escape");
     await question.waitFor({ state: "detached", timeout: 20000 });
     say("Escape", await heard(page));
@@ -361,10 +525,11 @@ await photograph(async (session) => {
     await page.keyboard.type("6pm-10pm");
     await page.keyboard.press("Enter");
     await question.waitFor({ state: "visible", timeout: 20000 });
+    await page.waitForTimeout(300);
     const asked = await heard(page);
     say("6pm-10pm typed, and Enter", { ...asked, bar: await standing(strip) });
-    must("the question is said once, with its choices", JSON.stringify(asked.liveRegion) === JSON.stringify(["Move the confirmed booking to 18:00 – 22:00? Move it, or Leave it."]));
-    must("the keys stay in the time field", asked.focusOn === "textbox \"Type a time\"");
+    must("the question is said once, by the live region, with its choices", JSON.stringify(asked.liveRegion) === JSON.stringify(["Move the confirmed booking to 18:00 – 22:00? Move it, or Leave it."]));
+    must("the keys stay in the time field, in no question", asked.focusOn === "textbox \"Type a time\"" && asked.inQuestion === null && asked.keysWent.length === 0);
     await shot.take("typed-asks", { panel: ribbon, facts: { ...asked } });
     await page.keyboard.press("Shift+Tab");
     const back = await heard(page);
@@ -377,12 +542,14 @@ await photograph(async (session) => {
     await field.click();
     await page.keyboard.type("6pm-10pm");
     await page.keyboard.press("Tab");
+    say("Tab to \"Set\"", await heard(page));
     await page.keyboard.press("Enter");
     await question.waitFor({ state: "visible", timeout: 20000 });
+    await page.waitForTimeout(300);
     const set = await heard(page);
-    say("typed again, then Tab to \"Set\" and Enter", set);
-    must("from \"Set\" the question takes the keys", set.focusOn === "button \"Move it\"");
-    must("asked again, it is said again", set.liveRegion.includes("Move the confirmed booking to 18:00 – 22:00? Move it, or Leave it."));
+    say("Enter on \"Set\"", set);
+    must("from \"Set\" the question takes the keys, straight, in the question named with its words", set.focusOn === "button \"Move it\"" && set.inQuestion === "Move the confirmed booking to 18:00 – 22:00?" && JSON.stringify(set.keysWent) === JSON.stringify(["Move it"]));
+    must("from \"Set\" the live region is given no words over the focus that names it", noWords(set.liveRegion));
   });
 
   // Escape pressed in the time field while a question stands: answered no, and the keys stay in the field, so the arrows

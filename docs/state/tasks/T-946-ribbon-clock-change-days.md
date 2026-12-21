@@ -15,14 +15,18 @@
 - The strip is now as long as its day. One scale, the strip's width over the day's real hours, serves the hour labels,
   the line at now, the other bookings, their turnaround, the bar, its markers and the place it would land, and it serves
   the sums of a drag of the bar, of either end and of a marker.
-- The hour labels are every third hour of the venue's own clock: 00:00, 03:00 and so on to 21:00, on every day of the
-  year. They were every third tick by count, which read 00:00, 02:00, 05:00 in October and 00:00, 04:00, 07:00 in March.
+- The hour labels are every third hour of the clock the ribbon is given (the venue's on the client's ribbon, London's on
+  the staff ribbon; see Decisions): 00:00, 03:00 and so on to 21:00, on every day of the year. They were every third tick by count, which read 00:00, 02:00, 05:00 in October and 00:00, 04:00, 07:00 in March.
   On those two days the gap that holds the change is four hours wide, or two.
 - An ordinary day is as it was, to the pixel.
 
 ## Decisions
 
-- The day's length is the venue's, from its own time zone, never the computer's.
+- The day's length is never the computer's. On the client's ribbon it is the venue's, from the venue's own time zone
+  as the client's schedule gives it. On the staff ribbon it is London's: that ribbon is given the London zone
+  (`VENUE_TIME_ZONE` in `WhenRibbon.tsx`), and its day is built by `boardRange` with no zone, which falls back to
+  London (`buildRibbonDay` in `when-ribbon-model.ts`). London is the venue's own zone for the one venue there is today.
+  T-978 gives the staff ribbon the venue's own time zone.
 - The scale is worked out from the stretch of time the strip shows, so a strip that shows another stretch (T-945, nights
   that run past midnight) needs no other sum.
 - As in the Diary, the two 01:30s of October are both written "01:30".
@@ -51,3 +55,5 @@
 - Worked out, not seen: on 28 March the first gap is two hours wide, so in a window between about 900 and 1,030 px wide
   "00:00" and "03:00" would touch on that one day.
 - Bookings that run past midnight are T-945.
+- Follow-up: T-978, the staff When ribbon shows the venue's own time zone. Until then the staff ribbon's day, labels and
+  scale are London's, whatever the venue's zone.
