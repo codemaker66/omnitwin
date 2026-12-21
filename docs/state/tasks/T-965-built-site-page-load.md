@@ -18,7 +18,7 @@
 ## The budget
 
 - 3 s, on the page's own clock, which is the clock the case reads. The slowest of the 204 loads on that clock took 0.947 s, so 3 s is 3.2 times it.
-- Why not 2 s, about twice the slowest: the kinds of hosted runner already differed by more than that (0.42 s on the fastest load, 0.95 s on the slowest), a kind not yet sampled could be slower again, and a retried case fails the browser release gate. The margin is against flaking.
+- Why not 2 s, about twice the slowest: loads already ranged over more than twofold between kinds of machine (0.42 s on the fastest, 0.95 s on the slowest, both on Azure machines), the two clouds' slowest loads differed about 1.5 times (0.63 s on Amazon, 0.95 s on Azure), a kind not yet sampled could be slower again, and a retried case fails the browser release gate. The margin is against flaking.
 - What that costs: the budget catches a regression of about three times or more on the slowest runner seen, not a smaller one. Each run's report carries the case's own page-clock time as an annotation, so a drift towards the budget shows before it fails.
 - The runner's clock, which T-944 showed can trail the page by seconds, is not the measure; T-944's 96 runner-clock loads (0.50 to 1.30 s) only bound it from above.
 

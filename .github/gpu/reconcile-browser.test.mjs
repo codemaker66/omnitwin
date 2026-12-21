@@ -1191,11 +1191,12 @@ rejected('a built-site result whose page was sent to another address fails the g
   input.builtSite.results.config.webServer.url = 'http://localhost:5173';
 }, /not run against a preview of the built site/);
 // The likeliest quiet failure: the job without E2E_WEB_SERVER=preview, where the case skips and Playwright exits 0.
+// Planted as Playwright writes a test.skip() called in the case: its expected status becomes skipped too.
 rejected('the page-load case skipping in the built-site job fails the gate', (input) => {
   const test = specs(input.builtSite.results)[0].tests[0];
-  test.results[0].status = 'skipped'; test.status = 'skipped';
+  test.expectedStatus = 'skipped'; test.results[0].status = 'skipped'; test.status = 'skipped';
   input.builtSite.results.stats.expected--; input.builtSite.results.stats.skipped++;
-}, /built-site job: failed, flaky, interrupted, or unrun case/);
+}, /built-site job: skip\/expected-failure policy changed/);
 rejected("a built-site result on a dist other than this run's Build job's fails the gate", (input) => {
   input.builtSite.identity.distSha256 = '8'.repeat(64);
 }, /not the dist this run's Build job made/);

@@ -16,8 +16,8 @@ one list of cases to leave out, so the shards join this list to
 each line to name one case of the reviewed inventory, and requires those cases
 from the built-site job alone: its report must record Vite's preview on
 127.0.0.1:4176, and its receipt the digest of the dist it served, hashed after
-the run by the Build job's own pipeline, which must equal the digest the Build
-job wrote. A case missing from every job, run in two, run where no list puts
+the run by a Node copy of the Build job's pipeline (a test pins the copy to the
+pipeline's output), which must equal the digest the Build job wrote. A case missing from every job, run in two, run where no list puts
 it, or skipped in the built-site job fails the gate. The built-site job runs on
 both sides of the GPU scope.
 
