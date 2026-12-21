@@ -231,9 +231,11 @@ router stand-in gained useSearchParams). The pull request's own run carries the 
   opened again.
 - A device with no sheet open. A tick queued offline for an event since cancelled is sent when the device's queue next
   drains (a sheet of the app opened on it, the connection coming back), by the address it was made at, so the server
-  keeps it where it would keep a tap made then, which can be another event's checks, and nothing is said on that device
-  at that moment. A sheet for that address opened afterwards says where the checks went when the device had shown that
-  address before, and says nothing on a device that never did (T-974: docs/state/tasks/T-974-away-tablet-told-where-checks-went.md).
+  keeps it where it would keep a tap made then, which can be another event's checks, and nothing is said on that device.
+  A sheet for that address opened afterwards shows what the server holds, with no word of the move. Saying so on the
+  next open was not built: it needs the device to remember, for each sheet's address, where its checks were last shown,
+  which it has no store for, and a move seen by a device that was away may be a colleague's cancellation as well as its
+  own tick, so the words could not be sure. Follow-up: T-974.
 - The tick that finds the change lands on the new scope before the sheet can say so; it says so as soon as the answer
   to that tick comes back and the shared checks are read. If that read fails, the notice waits for the next read that
   succeeds (the sheet reads again each minute while it is in view, and when it comes back online or is shown again).

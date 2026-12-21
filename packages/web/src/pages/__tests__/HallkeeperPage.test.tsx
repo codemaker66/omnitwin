@@ -37,8 +37,6 @@ afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
-  // What a device remembers of the scopes its sheets showed does not carry into the next case.
-  window.localStorage.clear();
 });
 
 function deferred<T>(): { readonly promise: Promise<T>; readonly resolve: (value: T) => void; readonly reject: (reason: Error) => void } {
