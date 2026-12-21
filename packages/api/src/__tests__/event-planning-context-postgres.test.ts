@@ -27,7 +27,7 @@ describe.skipIf(target === undefined)("one event's planning context on disposabl
   const logged: string[] = [];
 
   const roles = ["admin", "manager", "staff", "hallkeeper", "sales", "caterer", "client", "unlinkedClient", "planner",
-    "platform", "otherAdmin", "otherStaff"] as const;
+    "venuelessPlanner", "platform", "otherAdmin", "otherStaff"] as const;
   type ActorKey = typeof roles[number];
   interface Fixture {
     venueIds: [string, string];
@@ -35,7 +35,10 @@ describe.skipIf(target === undefined)("one event's planning context on disposabl
     /** 0 the event read; 1 a venue event with no timed occupation; 2 another
      *  venue's event; 3 a neighbour event in the same venue; 4 an event under way. */
     eventIds: [string, string, string, string, string];
-    configIds: [string, string, string, string];
+    /** 0 the client's, 1 the planner's and 4 the venue-less planner's, each
+     *  linked to event 0; 2 the unlinked client's, linked to nothing; 3 the
+     *  client's in the other venue, linked to that venue's event. */
+    configIds: [string, string, string, string, string];
     bookingIds: { hold: string; ink: string; released: string; prospect: string; neighbourInk: string; underWayInk: string };
     phaseIds: { setup: string; dinner: string; clearDown: string; untimed: string; neighbour: string; underWay: string };
     releaseIds: [string, string];
@@ -77,12 +80,12 @@ describe.skipIf(target === undefined)("one event's planning context on disposabl
     const venueIds: Fixture["venueIds"] = [randomUUID(), randomUUID()];
     const roomIds: Fixture["roomIds"] = [randomUUID(), randomUUID(), randomUUID()];
     const eventIds: Fixture["eventIds"] = [randomUUID(), randomUUID(), randomUUID(), randomUUID(), randomUUID()];
-    const configIds: Fixture["configIds"] = [randomUUID(), randomUUID(), randomUUID(), randomUUID()];
+    const configIds: Fixture["configIds"] = [randomUUID(), randomUUID(), randomUUID(), randomUUID(), randomUUID()];
     const actor = Object.fromEntries(roles.map((key) => {
       const id = randomUUID();
-      const role = key === "unlinkedClient" ? "client" : key === "platform" || key === "otherAdmin" ? "admin"
-        : key === "otherStaff" ? "staff" : key;
-      const venueId = key === "client" || key === "unlinkedClient" || key === "platform" ? null
+      const role = key === "unlinkedClient" ? "client" : key === "venuelessPlanner" ? "planner"
+        : key === "platform" || key === "otherAdmin" ? "admin" : key === "otherStaff" ? "staff" : key;
+      const venueId = key === "client" || key === "unlinkedClient" || key === "venuelessPlanner" || key === "platform" ? null
         : key === "otherAdmin" || key === "otherStaff" ? venueIds[1] : venueIds[0];
       const value: JwtUser = { id, email: `${id}@event-context.invalid`, name: `Fixture ${key}`, role, venueId,
         platformRole: key === "platform" ? "admin" : "none" };
@@ -114,12 +117,14 @@ describe.skipIf(target === undefined)("one event's planning context on disposabl
     ]);
     await db.insert(schema.configurations).values(configIds.map((id, index) => ({ id,
       venueId: index === 3 ? venueIds[1] : venueIds[0], spaceId: index === 3 ? roomIds[2] : roomIds[0],
-      userId: index === 1 ? actor.planner.id : index === 2 ? actor.unlinkedClient.id : actor.client.id,
+      userId: index === 1 ? actor.planner.id : index === 2 ? actor.unlinkedClient.id
+        : index === 4 ? actor.venuelessPlanner.id : actor.client.id,
       name: `Layout ${String(index)}`, layoutStyle: "dinner-rounds", visibility: "private", slug: id })));
     await db.insert(schema.eventConfigurationLinks).values([
       { eventId: eventIds[0], configurationId: configIds[0], linkType: "source_configuration" },
       { eventId: eventIds[0], configurationId: configIds[1], linkType: "source_configuration" },
       { eventId: eventIds[2], configurationId: configIds[3], linkType: "source_configuration" },
+      { eventId: eventIds[0], configurationId: configIds[4], linkType: "source_configuration" },
     ]);
     const internal = { title: "INTERNAL_BOOKING_TITLE", notes: "INTERNAL_BOOKING_NOTES", nextAction: "INTERNAL_NEXT_ACTION",
       ownerUserId: actor.staff.id, createdBy: actor.staff.id };
@@ -246,8 +251,11 @@ describe.skipIf(target === undefined)("one event's planning context on disposabl
     const expected: [ActorKey, EventPlanningContext["withheld"]][] = [
       ["platform", ["assessments"]], ["admin", []], ["manager", []], ["staff", ["assessments"]], ["hallkeeper", ["assessments"]],
       ["client", ["rank", "stock", "assessments"]],
-      // A legacy planner with a venue reads that venue's stock today (canReadInventory), and so here.
-      ["planner", ["rank", "assessments"]],
+      // A legacy planner is the client's side, whether or not the account
+      // carries a venue: no stock here, though the venue's own stock read
+      // admits a planner whose account carries it.
+      ["planner", ["rank", "stock", "assessments"]],
+      ["venuelessPlanner", ["rank", "stock", "assessments"]],
     ];
     for (const [who, withheld] of expected) {
       const answer = await context(f, who);
@@ -259,8 +267,10 @@ describe.skipIf(target === undefined)("one event's planning context on disposabl
       expect(hold === undefined ? undefined : [hold.rank, hold.jointFlag], who)
         .toEqual(withheld.includes("rank") ? [null, null] : [2, true]);
     }
-    const client = await read(f, "client");
-    expect(client.body).not.toMatch(/"rank":2|"jointFlag":true|ownedQuantity|assessmentDigest/u);
+    // The client's side is sent no rank and no stock figure of any kind.
+    for (const who of ["client", "planner", "venuelessPlanner"] as const) {
+      expect((await read(f, who)).body, who).not.toMatch(/"rank":2|"jointFlag":true|ownedQuantity|assessmentDigest/u);
+    }
     for (const who of ["sales", "caterer", "unlinkedClient", "otherAdmin", "otherStaff"] as const) {
       const refused = await read(f, who);
       expect(refused.statusCode, who).toBe(404);

@@ -12,10 +12,11 @@ import { InventoryIdSchema, InventoryQuantitySchema } from "./venue-inventory.js
 //
 // For one event, in one read: the venue and its time zone, the event, its
 // booked rooms (holds and confirmed bookings) with their start and end, its
-// phases, and, for those who may read stock today, the venue's holdings and,
-// for its administrators and managers, what remains of each item while the
-// event occupies its rooms. Everything is read in one database snapshot. The
-// read writes nothing.
+// phases, and, for the venue's own people who may read stock today, the
+// venue's holdings and, for its administrators and managers, what remains of
+// each item while the event occupies its rooms. The client's side (a client or
+// a legacy planner) is shown no stock. Everything is read in one database
+// snapshot. The read writes nothing.
 //
 // Values keep their meaning: null is unknown or not shown, [] is no rows, and
 // 0 is a known zero. `withheld` names what this reader is not shown, so a null

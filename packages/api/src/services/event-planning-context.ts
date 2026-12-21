@@ -15,7 +15,7 @@ import {
 } from "@omnitwin/types";
 import type { Database } from "../db/client.js";
 import { bookings, eventPhases, events, spaces, venueInventoryStock, venues } from "../db/schema.js";
-import { canReadInventory } from "../utils/query.js";
+import { canReadInventory, isClientSideRole } from "../utils/query.js";
 import { readEventScheduleGrant } from "./client-event-schedule.js";
 import { InventoryDecisionError, loadInventorySources } from "./inventory-reservation-source.js";
 import { buildInventoryAssessment, commitmentsFor } from "./inventory-reservations.js";
@@ -113,8 +113,9 @@ async function readStockAssessments(tx: Reader, venueId: string, eventId: string
  *
  * What each reader gets is today's permission, nothing wider: the house
  * (canManageVenue) sees a hold's rank and joint flag, the client's side does
- * not; stock holdings follow canReadInventory; stock assessments follow
- * canAdjustVenueInventory (the venue's administrators and managers).
+ * not; stock holdings follow canReadInventory, except that the client's side
+ * (a client or a legacy planner) is shown no stock here; stock assessments
+ * follow canAdjustVenueInventory (the venue's administrators and managers).
  *
  * When the venue's stock assessment refuses to assess (more source records
  * than it verifies, or a stored reservation scope that does not add up), the
@@ -170,7 +171,10 @@ export async function loadEventPlanningContext(
       .orderBy(asc(eventPhases.sortOrder), asc(eventPhases.id));
 
     const showsRank = grant.managesVenue;
-    const readsStock = canReadInventory(grant.actor, venueId);
+    // The client's side is shown no stock in this read. The venue's stock
+    // read admits a legacy planner whose account carries the venue; a planner
+    // and a client are meant to be alike, so here neither reads it.
+    const readsStock = !isClientSideRole(grant.actor.role) && canReadInventory(grant.actor, venueId);
     const assesses = readsStock && canAdjustVenueInventory({ userId, role: grant.actor.role, venueId: grant.actor.venueId }, venueId);
     const withheld: EventPlanningContextWithheld[] = [
       ...(showsRank ? [] : ["rank" as const]),
