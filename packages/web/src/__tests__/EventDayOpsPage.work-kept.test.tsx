@@ -486,6 +486,22 @@ describe("a queued change the server refuses for good is named, never dropped", 
     await waitFor(async () => { expect(await listPendingEventDayOps()).toEqual([]); });
   });
 
+  it("names a queued task status the server refuses because the task was changed elsewhere first", async () => {
+    await enqueueEventDayTaskStatus(TASK_ID, { status: "done", idempotencyKey: "queued-on-an-earlier-visit", expectedStatus: "todo" }, null);
+    api.updateOpsTaskStatus.mockRejectedValue(new ApiError(409, "This task moved on before this status arrived.", "TASK_STATUS_CONFLICT", {
+      task: { ...task("blocked"), updatedAt: "2026-06-12T09:30:00.000Z" },
+    }));
+    renderPage();
+
+    const line = await screen.findByRole("group", { name: "“Set 12 x Round Table” set to Done was not accepted" });
+    expect(within(line).getByText("“Set 12 x Round Table” set to Done was not applied, because the task was changed elsewhere first. It is not saved, and stays on this device until it is discarded.")).toBeTruthy();
+    expect(within(line).getByRole("button", { name: /^Copy/u })).toBeTruthy();
+    expect(within(line).getByRole("button", { name: /^Discard/u })).toBeTruthy();
+    // It is not sent again: the later word on the server stands.
+    await waitFor(async () => { expect(await listPendingEventDayOps()).toEqual([]); });
+    expect(await deviceStoreRows(REFUSED_STORE)).toHaveLength(1);
+  });
+
   it("keeps a refused task status unsent, and names it at the next sync, when the device could not set it aside", async () => {
     api.updateOpsTaskStatus.mockRejectedValue(noConnection());
     renderPage();

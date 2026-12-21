@@ -323,7 +323,11 @@ function copyable(text: string): string {
 /** A refused change, as its line names it. */
 function refusedChangeLine(row: RefusedWork<RefusedChange>, board: EventDayOpsBoard | null): RefusedLine {
   const { op } = row.work;
-  const why = holdsUnstorableText(op) ? { why: "holds a character that cannot be stored" } : {};
+  const why = holdsUnstorableText(op)
+    ? { why: "holds a character that cannot be stored" }
+    : op.kind === "task_status" && row.status === 409
+      ? { why: "was not applied, because the task was changed elsewhere first" }
+      : {};
   if (op.kind === "issue_create") {
     const title = copyable(op.input.title);
     return { key: row.key, item: `Issue “${title}”`, notDone: "logged", words: `${title}\n${copyable(op.input.detail)}`, ...why };
@@ -652,10 +656,18 @@ async function replayQueuedTaskStatus(
       return undefined;
     }
     if (err instanceof ApiError && err.status === 409) {
-      await ack();
-      // A later word stands on the server; nothing here takes the word back.
+      // A later word stands on the server, and the board shows it as it is;
+      // nothing here takes it back. This change was not applied: it is set
+      // aside and named to whoever made it (the refusal is about the task,
+      // not the person it went under), never dropped without a press. Not
+      // kept aside, it stays queued and unsent.
+      const standing = movedOnTo(err) ?? undefined;
+      if (!(await setAside(op, err, ack))) {
+        if (press !== undefined) press.outcome = "unsent";
+        return standing;
+      }
       if (press !== undefined) press.outcome = "refused";
-      return movedOnTo(err) ?? undefined;
+      return standing;
     }
     // Refused for good. Under someone else it waits for its author; for its
     // author, or for anybody when it has none, it is set aside on the device
