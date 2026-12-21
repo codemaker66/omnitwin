@@ -80,10 +80,22 @@ async function mockEditorConfig(page: import("@playwright/test").Page): Promise<
   });
 }
 
+/**
+ * How soon the built site must show the planner's canvas, on the page's own clock (T-965). Chosen from the built site's
+ * measured loads on hosted runners, served by Vite's preview of the Build job's dist as CI's built-site job serves it:
+ * on the page's clock, 204 loads on 12 fresh machines of both clouds took 0.42 to 0.95 s, a machine's first load no
+ * slower than its later ones; 96 earlier loads on six more, timed by the runner, took 0.50 to 1.30 s. 3 s is more than
+ * three times the slowest load on the page's clock and twice the slowest on either, so a slower runner does not fail the
+ * case, and a site that has slowed past 3 s does. docs/state/tasks/T-965-built-site-page-load.md has the figures.
+ */
+const BUILT_SITE_LOAD_BUDGET_MS = 3_000;
+
 test.describe("Performance", () => {
-  // It times the development server, as CI's browser shards serve the app, not the built site a visitor loads. The built
-  // site showed the canvas in 0.5 to 1.3 s on hosted runners, and the development server in 1.8 to 3.6 s (T-944).
-  test("page loads within 10 seconds", async ({ page }) => {
+  // It times the built site a visitor loads. CI's built-site job serves the Build job's own dist with Vite's preview and
+  // runs this case there alone (.github/gpu/built-site-tests.txt); the development server the other cases use is not
+  // what it measures, so it skips there. To run it: build the web app, then run it with E2E_WEB_SERVER=preview.
+  test("page loads within its budget, on the built site", async ({ page }) => {
+    test.skip(process.env["E2E_WEB_SERVER"] !== "preview", "it times the built site, served by Vite's preview (E2E_WEB_SERVER=preview)");
     await mockEditorConfig(page);
     await recordFirstCanvasShown(page);
     await page.goto(`/plan/${CONFIG_ID}`);
@@ -91,7 +103,7 @@ test.describe("Performance", () => {
     // The page's mark is taken as the canvas is shown, so it is there once the runner sees the canvas, or very soon after.
     await expect.poll(() => page.evaluate(() => window.__firstCanvasShownAt ?? null), { timeout: 5_000 }).not.toBeNull();
     const shownAt = await page.evaluate(() => window.__firstCanvasShownAt ?? null);
-    expect(shownAt, "when the page first showed a canvas, on its own clock").toBeLessThan(10_000);
+    expect(shownAt, "when the page first showed a canvas, on its own clock").toBeLessThan(BUILT_SITE_LOAD_BUDGET_MS);
   });
 
   test("no uncaught JavaScript errors on load", async ({ page }) => {
