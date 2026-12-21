@@ -51,8 +51,9 @@ import { compilesHandoffPack } from "../../../lib/role-capabilities.js";
 //    by the compiler's own test (eventGraphBindsConfiguration in the API).
 //  * while the event is still being read, Compile waits for it, for a bounded
 //    time (LINKED_EVENT_READ_WAIT_MS); when the read failed or went unanswered,
-//    the note says, as a status a screen reader hears, that the pack will
-//    compile without the event, and offers to read it again, so no pack is
+//    the note says, in a status region kept on the page before its words so a
+//    screen reader hears it, that the pack will compile without the event,
+//    and a button outside that region offers to read it again, so no pack is
 //    made without its event unannounced.
 //  * a guard, not a path anyone meets today: should the compiler answer
 //    EVENT_CONFIGURATION_BINDING_REQUIRED for a link the panel read, the panel
@@ -275,13 +276,19 @@ export function OpsLensPanel(): ReactElement {
       </LensPanelSection>
 
       <LensPanelSection label="Handoff pack">
-        {/* A status: Compile comes free as the read fails or its time runs out, and this says why. */}
-        {canCompile && linkedEvent.status === "error" && (
-          <div className="lens-panel__note lens-panel__note--warn" role="status" data-testid="ops-event-unread">
-            <span>{EVENT_UNREAD}</span>
-            {linkedEvent.retry !== undefined && (
-              <button type="button" className="lens-panel__button" onClick={linkedEvent.retry}>Try again</button>
-            )}
+        {/* One status region, on the page before its words: a screen reader says
+            what is put into a region already there, and often nothing of one that
+            arrives full. Compile comes free as the read fails or its time runs
+            out, and the words go in then, to say why. The button that reads
+            again stays outside it, or its name would be read with the words. */}
+        <div className="lens-panel__status" role="status" data-testid="ops-event-status">
+          {canCompile && linkedEvent.status === "error" && (
+            <p className="lens-panel__note lens-panel__note--warn" data-testid="ops-event-unread">{EVENT_UNREAD}</p>
+          )}
+        </div>
+        {canCompile && linkedEvent.status === "error" && linkedEvent.retry !== undefined && (
+          <div className="lens-panel__actions">
+            <button type="button" className="lens-panel__button" onClick={linkedEvent.retry}>Try again</button>
           </div>
         )}
 
