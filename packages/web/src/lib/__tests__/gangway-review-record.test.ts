@@ -374,6 +374,82 @@ describe("a review that could not be saved with the layout", () => {
     stop();
   });
 
+  it("does nothing by itself to a layout opened while its try waited behind another record", async () => {
+    vi.useFakeTimers();
+    const api = refusingWrites(1);
+    scheduleGangwayReviewRecord({ ...api, flush });
+    await vi.advanceTimersByTimeAsync(GANGWAY_RECORD_DELAY_MS);
+    expect(api.tried()).toBe(1);
+    // A record the person asked for holds the queue (its save is slow) when the try by itself comes due.
+    let saved: (done: boolean) => void = () => undefined;
+    const slowSave = new Promise<boolean>((resolve) => { saved = resolve; });
+    const asked = recordGangwayReview({ ...api, flush: () => slowSave });
+    await vi.advanceTimersByTimeAsync(GANGWAY_RECORD_RETRY_MS);
+    // Before either runs on, the person opens cfg-2 in the same room.
+    useEditorStore.setState({ configId: "cfg-2" });
+    saved(true);
+    await asked;
+    await vi.advanceTimersByTimeAsync(GANGWAY_RECORD_RETRY_MS * 2);
+    expect(api.readFor).toEqual(["cfg-1"]);
+    expect(api.writes).toHaveLength(0);
+  });
+
+  it("owes nothing more once a record of the layout succeeds: a try still waiting is called off", async () => {
+    vi.useFakeTimers();
+    const api = refusingWrites(1);
+    scheduleGangwayReviewRecord({ ...api, flush });
+    await vi.advanceTimersByTimeAsync(GANGWAY_RECORD_DELAY_MS);
+    // The submit's own record saves it.
+    await recordGangwayReview(api);
+    expect(api.writes).toHaveLength(1);
+    // The person opens another layout before the try would have come due: nothing is said of the saved one.
+    useEditorStore.setState({ configId: "cfg-2" });
+    await vi.advanceTimersByTimeAsync(GANGWAY_RECORD_RETRY_MS * (GANGWAY_RECORD_RETRIES + 1));
+    expect(gangwayReviewNotSavedFor()).toBeNull();
+    expect(api.readFor).toEqual(["cfg-1", "cfg-1"]);
+  });
+
+  it("names the layout whose try is still owed when another layout's change takes its place", async () => {
+    vi.useFakeTimers();
+    const api = refusingWrites(1);
+    scheduleGangwayReviewRecord({ ...api, flush });
+    await vi.advanceTimersByTimeAsync(GANGWAY_RECORD_DELAY_MS);
+    useEditorStore.setState({ configId: "cfg-2" });
+    // A change on cfg-2 asks for cfg-2's record before cfg-1's try came due.
+    scheduleGangwayReviewRecord({ ...api, flush });
+    expect(gangwayReviewNotSavedFor()).toBe("cfg-1");
+    await vi.advanceTimersByTimeAsync(GANGWAY_RECORD_DELAY_MS);
+    expect(api.writes.map((write) => write.configId)).toEqual(["cfg-2"]);
+  });
+
+  it("writes nothing by itself when a newer layout arrived while the stored one was read", async () => {
+    vi.useFakeTimers();
+    const api = refusingWrites(1);
+    let first = true;
+    const read: typeof api.read = (configId) => {
+      if (first) { first = false; return api.read(configId); }
+      // The pinches were worked out from this tab's pieces; another tab's save arrives here while they are read.
+      useEditorStore.setState({ configRevision: REVISION + 1 });
+      return Promise.resolve({ metadata: null, revision: REVISION + 1 });
+    };
+    scheduleGangwayReviewRecord({ ...api, read, flush });
+    await vi.advanceTimersByTimeAsync(GANGWAY_RECORD_DELAY_MS + GANGWAY_RECORD_RETRY_MS);
+    expect([api.tried(), api.writes.length]).toEqual([1, 0]);
+  });
+
+  it("does not start again from the beginning when its layout's room is no longer the one it holds: it names the layout", async () => {
+    vi.useFakeTimers();
+    const api = refusingWrites(1);
+    scheduleGangwayReviewRecord({ ...api, flush });
+    await vi.advanceTimersByTimeAsync(GANGWAY_RECORD_DELAY_MS);
+    useRoomDimensionsStore.setState({ roomId: "space-saloon" });
+    await vi.advanceTimersByTimeAsync(GANGWAY_RECORD_RETRY_MS);
+    expect(gangwayReviewNotSavedFor()).toBe("cfg-1");
+    useRoomDimensionsStore.setState({ roomId: GRAND_HALL_SPACE.id });
+    await vi.advanceTimersByTimeAsync(GANGWAY_RECORD_DELAY_MS + GANGWAY_RECORD_RETRY_MS * 3);
+    expect(api.reads()).toBe(1);
+  });
+
   it("writes nothing by itself while the tab has a change unsaved: that change asks for its own record", async () => {
     vi.useFakeTimers();
     const api = refusingWrites(1);
