@@ -1,8 +1,10 @@
+import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { GUEST_ENQUIRY_LATEST_EVENT_DATE, GUEST_ENQUIRY_LIMITS, TRADES_HALL_ENQUIRY_VENUE_SLUG } from "@omnitwin/types";
 import { pressEnterIn } from "../../../test/implicit-submit.js";
 import { expectOutOfReach, hiddenTrapIn } from "../../../test/enquiry-trap.js";
+import type * as Configurations from "../../../api/configurations.js";
 
 const mocks = vi.hoisted(() => ({
   submitGuestEnquiry: vi.fn<(input: unknown) => Promise<unknown>>(),
@@ -18,6 +20,7 @@ const {
   FRESH_ENQUIRY_DATE_NOT_A_DATE,
   FRESH_ENQUIRY_EMAIL_INVALID,
   FRESH_ENQUIRY_EMAIL_REQUIRED,
+  FRESH_ENQUIRY_SENDING,
   FRESH_ENQUIRY_SENT_LINE,
   FRESH_ENQUIRY_SENT_TITLE,
 } = await import("../fresh-copy.js");
@@ -173,6 +176,122 @@ describe("FreshEnquiry — the enquiry it posts", () => {
     expect(screen.getByRole("button", { name: "Send enquiry" })).toBeTruthy();
     expect(document.querySelector('a[href^="tel:"]')).toBeTruthy();
     expect(document.querySelector('a[href^="mailto:"]')).toBeNull();
+  });
+});
+
+// What a guest is told when Send does not go, or goes and its answer cannot be
+// read. Each answer is the one the API's enquiry route, or a proxy in front of
+// it, sends, taken by the real client and the real enquiry call; only the
+// network is stood in for.
+describe("FreshEnquiry — what a Send that did not plainly go is told", () => {
+  /** The real enquiry call, answered once with `answer`. */
+  async function answeredWith(answer: Response): Promise<void> {
+    const real = await vi.importActual<typeof Configurations>("../../../api/configurations.js");
+    mocks.submitGuestEnquiry.mockImplementationOnce(async (input) => {
+      const before = globalThis.fetch;
+      globalThis.fetch = () => Promise.resolve(answer);
+      try {
+        return await real.submitGuestEnquiry(input as Configurations.GuestEnquiryInput);
+      } finally {
+        globalThis.fetch = before;
+      }
+    });
+  }
+
+  function json(body: unknown, status: number): Response {
+    return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+  }
+
+  it("tells a guest whose enquiry the API stored that it is sent, though its answer could not be read, and never asks for it again", async () => {
+    // A 201 the API sends only once the enquiry is stored, in a shape this page does not know.
+    await answeredWith(json({ data: { enquiryId: "00000000-0000-4000-8000-0000000000e7" } }, 201));
+    render(<FreshEnquiry />);
+    send();
+    const confirmation = await screen.findByRole("status", { name: FRESH_ENQUIRY_SENT_TITLE });
+    expect(confirmation.textContent).toContain(FRESH_ENQUIRY_SENT_LINE);
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Send enquiry" })).toBeNull();
+    await waitFor(() => { expect(document.activeElement).toBe(confirmation); });
+    expect(mocks.submitGuestEnquiry).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["what it was sent (400)", json({ error: "Validation failed", code: "VALIDATION_ERROR", details: [{ code: "too_big", maximum: 254, path: ["email"], message: "Too big" }] }, 400)],
+    ["the venue it names (404)", json({ error: "Venue not found", code: "NOT_FOUND" }, 404)],
+  ])("points to the telephone, without asking for another Send, when the API refuses %s", async (_what, answer) => {
+    await answeredWith(answer);
+    render(<FreshEnquiry />);
+    send();
+    expect((await screen.findByRole("alert")).textContent).toBe("Enquiry not sent. Please call the hall.");
+    expect(document.querySelector('a[href^="tel:"]')).toBeTruthy();
+  });
+
+  it.each([
+    [720, "in 12 minutes"],
+    [59, "in 1 minute"],
+    [61, "in 2 minutes"],
+  ])("says when the next enquiry will be taken once the hour's are used (%i seconds)", async (seconds, when) => {
+    await answeredWith(json({ statusCode: 429, error: "Too many requests — please slow down.", code: "RATE_LIMITED", retryAfterSeconds: seconds }, 429));
+    render(<FreshEnquiry />);
+    send();
+    expect((await screen.findByRole("alert")).textContent)
+      .toBe(`Enquiry not sent: too many enquiries have come from here in the last hour. Send it again ${when}, or call the hall.`);
+  });
+
+  it("says an hour at most when the limit's answer gives no time", async () => {
+    await answeredWith(json({ error: "Too many requests.", code: "RATE_LIMITED" }, 429));
+    render(<FreshEnquiry />);
+    send();
+    expect((await screen.findByRole("alert")).textContent)
+      .toBe("Enquiry not sent: too many enquiries have come from here in the last hour. Send it again in an hour, or call the hall.");
+  });
+
+  it.each([
+    ["the server's own failure (500)", () => json({ error: "Failed to create enquiry", code: "INTERNAL_ERROR" }, 500)],
+    ["a bare 502 from the proxy in front of it", () => new Response(null, { status: 502 })],
+    ["a timeout (408)", () => new Response(null, { status: 408 })],
+  ])("offers another go, or the telephone, after %s", async (_what, answer) => {
+    await answeredWith(answer());
+    render(<FreshEnquiry />);
+    send();
+    expect((await screen.findByRole("alert")).textContent).toBe("Enquiry not sent. Try again, or call the hall.");
+  });
+
+  it("says Send is busy while it works, leaves it a button that keeps the keyboard, and sends once however often it is pressed", async () => {
+    let refuse: (error: Error) => void = () => undefined;
+    mocks.submitGuestEnquiry.mockImplementationOnce(() => new Promise((_resolve, reject: (error: Error) => void) => { refuse = reject; }));
+    render(<FreshEnquiry />);
+    fireEvent.change(screen.getByLabelText("Your email"), { target: { value: "couple@example.test" } });
+    const sendButton = screen.getByRole("button", { name: "Send enquiry" });
+    sendButton.focus();
+    fireEvent.click(sendButton);
+    await screen.findByText(FRESH_ENQUIRY_SENDING);
+    expect(sendButton.hasAttribute("disabled")).toBe(false);
+    expect(sendButton.getAttribute("aria-disabled")).toBe("true");
+    expect(sendButton.getAttribute("aria-busy")).toBe("true");
+    expect(document.activeElement).toBe(sendButton);
+    // Pressed again, and Enter in a field, while it works.
+    fireEvent.click(sendButton);
+    const form = sendButton.closest("form");
+    if (form === null) throw new Error("Send stands outside its form");
+    fireEvent.submit(form);
+    expect(mocks.submitGuestEnquiry).toHaveBeenCalledTimes(1);
+    // It does not go: Send takes a press again, and the keyboard is still on it.
+    refuse(new Error("offline"));
+    expect((await screen.findByRole("alert")).textContent).toBe("Enquiry not sent. Try again, or call the hall.");
+    expect(sendButton.getAttribute("aria-disabled")).toBeNull();
+    expect(sendButton.getAttribute("aria-busy")).toBe("false");
+    expect(document.activeElement).toBe(sendButton);
+    mocks.submitGuestEnquiry.mockResolvedValueOnce({ enquiryId: "enq-again", message: "Your enquiry has been sent to the events team" });
+    fireEvent.click(sendButton);
+    expect(await screen.findByRole("status", { name: FRESH_ENQUIRY_SENT_TITLE })).toBeTruthy();
+    expect(mocks.submitGuestEnquiry).toHaveBeenCalledTimes(2);
+  });
+
+  it("draws no press on a busy Send, which takes none", () => {
+    const css = readFileSync("src/pages/fresh/fresh.css", "utf8");
+    expect(css).toMatch(/\.fr-cta:active:not\(\[aria-disabled="true"\]\)\s*\{\s*transform: scale\(0\.97\);/u);
+    expect(css).not.toMatch(/\.fr-cta:active\s*\{/u);
   });
 });
 

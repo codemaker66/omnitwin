@@ -42,7 +42,7 @@ import { isLayoutTimelineMutationLocked } from "../../lib/layout-timeline-previe
 import { cutToLength } from "../../lib/whole-characters.js";
 import { logPlannerAction } from "../../stores/planner-action-log.js";
 import { patchConfigMetadata, getConfig } from "../../api/configurations.js";
-import { ApiError } from "../../api/client.js";
+import { ApiError, reachedButUnread, withoutAnotherGo } from "../../api/client.js";
 import {
   listRememberedDietaryNotes,
   rememberDietaryNote,
@@ -368,7 +368,13 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
       }
       return null;
     } catch (err) {
-      const reason = err instanceof Error ? err.message : "";
+      // Answered 2xx, so the note's change went through, though its answer
+      // could not be read: said in the client's words alone, which say to look
+      // before trying again, never "was not" nor "Save again".
+      if (reachedButUnread(err)) return unwrittenNote !== null ? err.message : `Your layout is saved. ${err.message}`;
+      // The client's own "Try again in a moment." is left off: "Save again"
+      // below says how.
+      const reason = err instanceof Error ? withoutAnotherGo(err.message) : "";
       const retry = !(err instanceof ApiError) || err.status === 0 || err.status >= 500;
       const next = retry ? " Save again to try once more." : "";
       // With no answer, it may have gone through all the same.

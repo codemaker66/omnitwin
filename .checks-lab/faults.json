@@ -136,8 +136,8 @@
  },
  "refusal-told-to-try-again": {
   "file": "packages/web/src/api/client.ts",
-  "from": "return waitingMayMend(status) ? `${failed} Try again in a moment.` : failed;",
-  "to": "return `${failed} Try again in a moment.`;"
+  "from": "return waitingMayMend(status) ? `${failed} ${ANOTHER_GO}` : failed;",
+  "to": "return `${failed} ${ANOTHER_GO}`;"
  },
  "timeout-not-told-to-wait": {
   "file": "packages/web/src/api/client.ts",
@@ -198,5 +198,110 @@
   "file": "packages/web/src/lib/auto-fill.ts",
   "from": " && plan.roomForSeats >= plan.guests\n",
   "to": "\n"
+ },
+ "a-read-taken-for-a-change": {
+  "file": "packages/web/src/api/client.ts",
+  "from": "error.code === \"RESPONSE_VALIDATION_ERROR\" && error.message === UNREADABLE_CHANGE;",
+  "to": "error.code === \"RESPONSE_VALIDATION_ERROR\";"
+ },
+ "client-ask-left-on": {
+  "file": "packages/web/src/api/client.ts",
+  "from": "return words.endsWith(` ${ANOTHER_GO}`) ? words.slice(0, words.length - ANOTHER_GO.length - 1) : words;",
+  "to": "return words;"
+ },
+ "unread-got-it-stops-the-rest": {
+  "file": "packages/web/src/pages/hallkeeper/lib/use-floor-changes.ts",
+  "from": "        if (reachedButUnread(err)) {\n          acknowledged.add(change.id);\n          continue;\n        }\n",
+  "to": ""
+ },
+ "unread-got-it-left-waiting": {
+  "file": "packages/web/src/pages/hallkeeper/lib/use-floor-changes.ts",
+  "from": "          acknowledged.add(change.id);\n          continue;",
+  "to": "          continue;"
+ },
+ "front-door-unread-told-not-sent": {
+  "file": "packages/web/src/pages/fresh/FreshEnquiry.tsx",
+  "from": "if (reachedButUnread(error)) {",
+  "to": "if (error === null) {"
+ },
+ "front-door-refusal-told-to-try-again": {
+  "file": "packages/web/src/pages/fresh/FreshEnquiry.tsx",
+  "from": "return refused ? FRESH_ENQUIRY_REFUSED : FRESH_ENQUIRY_ERROR;",
+  "to": "return FRESH_ENQUIRY_ERROR;"
+ },
+ "front-door-timeout-called-a-refusal": {
+  "file": "packages/web/src/pages/fresh/FreshEnquiry.tsx",
+  "from": " && error.status !== 408 && error.status !== 425;",
+  "to": ";"
+ },
+ "front-door-hour-without-its-time": {
+  "file": "packages/web/src/pages/fresh/FreshEnquiry.tsx",
+  "from": "return freshEnquiryTooMany(limit.success ? limit.data.retryAfterSeconds : null);",
+  "to": "return freshEnquiryTooMany(null);"
+ },
+ "front-door-minutes-rounded-down": {
+  "file": "packages/web/src/pages/fresh/fresh-copy.ts",
+  "from": "Math.ceil(retryAfterSeconds / 60)",
+  "to": "Math.floor(retryAfterSeconds / 60)"
+ },
+ "send-switched-off-while-it-works": {
+  "file": "packages/web/src/pages/fresh/FreshEnquiry.tsx",
+  "from": "aria-disabled={sendState === \"sending\" || undefined}",
+  "to": "disabled={sendState === \"sending\"}"
+ },
+ "send-takes-a-second-press": {
+  "file": "packages/web/src/pages/fresh/FreshEnquiry.tsx",
+  "from": "if (sending.current || composed === null",
+  "to": "if (composed === null"
+ },
+ "send-stays-busy-after-a-refusal": {
+  "file": "packages/web/src/pages/fresh/FreshEnquiry.tsx",
+  "from": "          sending.current = false;\n",
+  "to": ""
+ },
+ "busy-send-drawn-pressed": {
+  "file": "packages/web/src/pages/fresh/fresh.css",
+  "from": ".fr-cta:active:not([aria-disabled=\"true\"]) {",
+  "to": ".fr-cta:active {"
+ },
+ "notes-page-asks-twice": {
+  "file": "packages/web/src/pages/RememberedNotesPage.tsx",
+  "from": "withoutAnotherGo(error.message.trim())",
+  "to": "error.message.trim()"
+ },
+ "dietary-note-asks-twice": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "withoutAnotherGo(err.message)",
+  "to": "err.message"
+ },
+ "dietary-note-said-not-remembered-when-unread": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "if (reachedButUnread(err)) return",
+  "to": "if (err === null) return"
+ },
+ "tick-said-couldnt-when-unread": {
+  "file": "packages/web/src/pages/hallkeeper/lib/use-building-checks.ts",
+  "from": "reachedButUnread(error) ? error.message : ",
+  "to": ""
+ },
+ "arrival-said-couldnt-when-unread": {
+  "file": "packages/web/src/pages/hallkeeper/lib/use-supplier-arrivals.ts",
+  "from": "if (reachedButUnread(error)) {",
+  "to": "if (error === null) {"
+ },
+ "stock-gives-two-steps-when-unread": {
+  "file": "packages/web/src/components/dashboard/inventory/inventory-form.ts",
+  "from": "reachedButUnread(error) ? \"\" : ",
+  "to": ""
+ },
+ "stock-asks-twice": {
+  "file": "packages/web/src/components/dashboard/inventory/inventory-form.ts",
+  "from": "withoutAnotherGo(inventoryErrorMessage(error))",
+  "to": "inventoryErrorMessage(error)"
+ },
+ "settings-toast-says-failed-when-unread": {
+  "file": "packages/web/src/components/dashboard/VenueSettings.tsx",
+  "from": "if (!reachedButUnread(error)) addToast(",
+  "to": "addToast("
  }
 }

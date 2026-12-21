@@ -82,6 +82,52 @@
      "expect": "fail"
     },
     {
+     "name": "words-on-start-head",
+     "tests": "start-words.txt",
+     "pkg": "web",
+     "old": {
+      "commit": "237c27b52e0f0ae881aef06420b0793423d6fd30",
+      "paths": [
+       "packages/web/src/api/client.ts",
+       "packages/web/src/pages/hallkeeper/lib/use-floor-changes.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "front-door-on-start-head",
+     "tests": "start-door.txt",
+     "pkg": "web",
+     "old": {
+      "commit": "237c27b52e0f0ae881aef06420b0793423d6fd30",
+      "paths": [
+       "packages/web/src/pages/fresh/FreshEnquiry.tsx",
+       "packages/web/src/pages/fresh/fresh-copy.ts",
+       "packages/web/src/pages/fresh/fresh.css"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "desks-on-start-head",
+     "tests": "start-desks.txt",
+     "pkg": "web",
+     "old": {
+      "commit": "237c27b52e0f0ae881aef06420b0793423d6fd30",
+      "paths": [
+       "packages/web/src/pages/RememberedNotesPage.tsx",
+       "packages/web/src/components/editor/EventDetailsPanel.tsx",
+       "packages/web/src/pages/hallkeeper/lib/use-building-checks.ts",
+       "packages/web/src/pages/hallkeeper/lib/use-supplier-arrivals.ts",
+       "packages/web/src/components/dashboard/inventory/InventoryEditor.tsx",
+       "packages/web/src/components/dashboard/inventory/InventoryDemand.tsx",
+       "packages/web/src/components/dashboard/inventory/inventory-form.ts",
+       "packages/web/src/components/dashboard/VenueSettings.tsx"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
      "name": "new-cases",
      "tests": "new.txt",
      "pkg": "web"
@@ -89,7 +135,7 @@
     {
      "name": "lint",
      "dir": "packages/web",
-     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/api/client.ts src/components/editor/cockpit/AutoFillPrompt.tsx src/components/editor/cockpit/FlowLensPanel.tsx src/components/editor/cockpit/GuestsLensPanel.tsx src/components/planner-hud/HudSheets.tsx src/lib/auto-fill.ts src/lib/cockpit-guests-model.ts src/lib/guest-flow-layout-input.ts src/lib/planned-guests.ts src/pages/PlanViewPage.tsx src/pages/fresh/FreshEnquiry.tsx src/pages/fresh/enquiry-fit.ts src/pages/fresh/enquiry-room.ts src/pages/hallkeeper/lib/use-floor-changes.ts src/__tests__/api-client.test.ts src/components/editor/cockpit/__tests__/AutoFillFlow.test.tsx src/components/editor/cockpit/__tests__/AutoFillPrompt.chairs-run-out.test.tsx src/components/editor/cockpit/__tests__/GuestsLensPanel.test.tsx src/components/editor/cockpit/__tests__/guest-count-as-typed.test.tsx src/lib/__tests__/auto-fill-chair-order.test.ts src/lib/__tests__/cockpit-evidence-model.test.ts src/lib/__tests__/cockpit-guests-model.test.ts src/lib/__tests__/planned-guests.test.ts src/pages/__tests__/PlanViewPage.test.tsx src/pages/fresh/__tests__/FreshEnquiry.test.tsx src/pages/fresh/__tests__/enquiry-fit.test.ts src/pages/fresh/__tests__/enquiry-room.test.ts src/pages/hallkeeper/lib/__tests__/use-floor-changes.test.ts"
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/api/client.ts src/components/editor/cockpit/AutoFillPrompt.tsx src/components/editor/cockpit/FlowLensPanel.tsx src/components/editor/cockpit/GuestsLensPanel.tsx src/components/planner-hud/HudSheets.tsx src/lib/auto-fill.ts src/lib/cockpit-guests-model.ts src/lib/guest-flow-layout-input.ts src/lib/planned-guests.ts src/pages/PlanViewPage.tsx src/pages/fresh/FreshEnquiry.tsx src/pages/fresh/enquiry-fit.ts src/pages/fresh/enquiry-room.ts src/pages/hallkeeper/lib/use-floor-changes.ts src/__tests__/api-client.test.ts src/components/editor/cockpit/__tests__/AutoFillFlow.test.tsx src/components/editor/cockpit/__tests__/AutoFillPrompt.chairs-run-out.test.tsx src/components/editor/cockpit/__tests__/GuestsLensPanel.test.tsx src/components/editor/cockpit/__tests__/guest-count-as-typed.test.tsx src/lib/__tests__/auto-fill-chair-order.test.ts src/lib/__tests__/cockpit-evidence-model.test.ts src/lib/__tests__/cockpit-guests-model.test.ts src/lib/__tests__/planned-guests.test.ts src/pages/__tests__/PlanViewPage.test.tsx src/pages/fresh/__tests__/FreshEnquiry.test.tsx src/pages/fresh/__tests__/enquiry-fit.test.ts src/pages/fresh/__tests__/enquiry-room.test.ts src/pages/hallkeeper/lib/__tests__/use-floor-changes.test.ts src/components/dashboard/VenueSettings.tsx src/components/dashboard/inventory/InventoryDemand.tsx src/components/dashboard/inventory/InventoryEditor.tsx src/components/dashboard/inventory/inventory-form.ts src/components/editor/EventDetailsPanel.tsx src/pages/RememberedNotesPage.tsx src/pages/fresh/fresh-copy.ts src/pages/hallkeeper/lib/use-building-checks.ts src/pages/hallkeeper/lib/use-supplier-arrivals.ts src/test/client-failure.ts src/components/dashboard/__tests__/VenueSettings.test.tsx src/components/dashboard/inventory/__tests__/InventoryDemand.test.tsx src/components/dashboard/inventory/__tests__/InventoryEditor.test.tsx src/components/editor/__tests__/EventDetailsPanel.remember.test.tsx src/pages/__tests__/RememberedNotesPage.test.tsx src/pages/hallkeeper/lib/__tests__/use-building-checks.test.tsx src/pages/hallkeeper/lib/__tests__/use-supplier-arrivals.test.tsx"
     }
    ],
    "faults": {
@@ -105,7 +151,11 @@
      "read-told-it-reached-us",
      "refusal-told-to-try-again",
      "timeout-not-told-to-wait",
-     "board-asks-twice"
+     "board-asks-twice",
+     "a-read-taken-for-a-change",
+     "client-ask-left-on",
+     "unread-got-it-stops-the-rest",
+     "unread-got-it-left-waiting"
     ]
    }
   },
@@ -147,7 +197,7 @@
     }
    ],
    "faults": {
-    "against": "guests.txt",
+    "against": "guests-desks.txt",
     "pkg": "web",
     "names": [
      "guests-lens-cuts-to-the-simulation",
@@ -158,14 +208,22 @@
      "planner-limit-one-short-of-the-enquirys",
      "simulation-loses-its-own-limit",
      "flow-row-gives-the-simulations-count",
-     "flow-row-at-the-limit-says-simulated"
+     "flow-row-at-the-limit-says-simulated",
+     "notes-page-asks-twice",
+     "dietary-note-asks-twice",
+     "dietary-note-said-not-remembered-when-unread",
+     "tick-said-couldnt-when-unread",
+     "arrival-said-couldnt-when-unread",
+     "stock-gives-two-steps-when-unread",
+     "stock-asks-twice",
+     "settings-toast-says-failed-when-unread"
     ]
    }
   },
   "4": {
    "steps": [
     {
-     "name": "guest-figure-under-load",
+     "name": "lane-cases-under-load",
      "tests": "load.txt",
      "pkg": "web",
      "times": 10,
@@ -188,7 +246,16 @@
      "form-shows-the-suggestion",
      "too-small-room-said-to-hold",
      "others-called-also-when-the-room-is-too-small",
-     "plans-room-offered-again"
+     "plans-room-offered-again",
+     "front-door-unread-told-not-sent",
+     "front-door-refusal-told-to-try-again",
+     "front-door-timeout-called-a-refusal",
+     "front-door-hour-without-its-time",
+     "front-door-minutes-rounded-down",
+     "send-switched-off-while-it-works",
+     "send-takes-a-second-press",
+     "send-stays-busy-after-a-refusal",
+     "busy-send-drawn-pressed"
     ]
    }
   }

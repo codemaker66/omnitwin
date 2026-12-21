@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState, type ReactElement } from "re
 import { AI_USAGE_READ_ROLES, FORWARD_BOOK_RECORD_ROLES } from "@omnitwin/types";
 import * as spacesApi from "../../api/spaces.js";
 import type { VenueDetail } from "../../api/spaces.js";
-import { ApiError } from "../../api/client.js";
+import { ApiError, reachedButUnread } from "../../api/client.js";
 import { administersVenue, diaryVenueOf, hasRole } from "../../lib/role-capabilities.js";
 import { useAuthStore } from "../../stores/auth-store.js";
 import { useToastStore } from "../../stores/toast-store.js";
@@ -172,7 +172,9 @@ export function VenueSettings(): ReactElement {
         ? `${VENUE_DETAILS_SETTERS} Nothing has changed.`
         : error instanceof Error ? error.message : "Venue settings could not be saved.";
       setSaveError(message);
-      addToast("Failed to save venue settings", "error");
+      // Answered 2xx, though its answer could not be read: the save may well
+      // have gone through, and the alert says to look before saving again.
+      if (!reachedButUnread(error)) addToast("Failed to save venue settings", "error");
     } finally {
       setSaving(false);
     }

@@ -1,8 +1,21 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { z } from "zod";
+import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import type { EventAwaitingAcknowledgement, FloorChange } from "@omnitwin/types";
-import { ApiError, api } from "../../../../api/client.js";
-import { changesForDay, failureWords, floorChangesBySlot, movedOffDay, seenWith, unsentWords } from "../use-floor-changes.js";
+import { ApiError } from "../../../../api/client.js";
+import { bareAnswer, clientFailure, unreadableAnswer } from "../../../../test/client-failure.js";
+import { changesForDay, failureWords, floorChangesBySlot, movedOffDay, seenWith, unsentWords, useFloorChanges, type FloorChangesApi } from "../use-floor-changes.js";
+
+// The floor's two calls, answered case by case: the read of what waits, and a Got it.
+const floor = vi.hoisted(() => ({
+  awaiting: vi.fn<(eventIds: readonly string[]) => Promise<EventAwaitingAcknowledgement[]>>(),
+  acknowledge: vi.fn<(eventId: string, input: { readonly changeId: string }) => Promise<unknown>>(),
+}));
+vi.mock("../../../../api/plan-changes.js", () => ({
+  getAwaitingAcknowledgement: (eventIds: readonly string[]) => floor.awaiting(eventIds),
+}));
+vi.mock("../../../../api/notifications.js", () => ({
+  acknowledgeEventPlanChange: (eventId: string, input: { readonly changeId: string }) => floor.acknowledge(eventId, input),
+}));
 
 // ---------------------------------------------------------------------------
 // Which slot a change belongs to. A wedding across three rooms is one event;
@@ -145,31 +158,10 @@ describe("a function that has left the day", () => {
 // then asks for another go, once: never a second "Try again" after words that
 // already ask for one, as the client's own words for a failure with none do.
 
-const fetchMock = vi.fn<typeof fetch>();
-
-afterEach(() => {
-  vi.unstubAllGlobals();
-  fetchMock.mockReset();
-});
-
-/** What the real client makes of an answer, as the board is handed it. */
-async function clientFailure(answer: Response, method: "GET" | "POST"): Promise<unknown> {
-  vi.stubGlobal("fetch", fetchMock);
-  fetchMock.mockResolvedValueOnce(answer);
-  const schema = z.object({ acknowledged: z.literal(true) });
-  const call = method === "GET" ? api.get("/events/awaiting", schema) : api.post("/events/acknowledge", {}, false, schema);
-  return call.then(() => null, (error: unknown) => error);
-}
-
-function json(body: unknown, status: number): Response {
-  return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
-}
-
 describe("a Got it that did not go", () => {
   it.each([
-    ["a bare 502, as a proxy gives while the API restarts", () => clientFailure(new Response(null, { status: 502 }), "POST"), "Couldn’t send that: That did not work (error 502). Try again in a moment."],
-    ["an answer to a read it cannot read", () => clientFailure(json({ data: { acknowledged: "yes" } }, 200), "GET"), "Couldn’t send that: Something went wrong at our end. Try again in a moment."],
-    ["an answer to the Got it itself it cannot read", () => clientFailure(json({ data: { acknowledged: "yes" } }, 200), "POST"), "Couldn’t send that: It reached us, but the answer could not be read. Reload to see where it stands before you try again."],
+    ["a bare 502, as a proxy gives while the API restarts", () => clientFailure(bareAnswer(502), "POST"), "Couldn’t send that: That did not work (error 502). Try again in a moment."],
+    ["an answer to a read it cannot read", () => clientFailure(unreadableAnswer(), "GET"), "Couldn’t send that: Something went wrong at our end. Try again in a moment."],
   ])("asks for another go once after %s", async (_case, failure, said) => {
     const error = await failure();
     expect(error).toBeInstanceOf(ApiError);
@@ -183,5 +175,51 @@ describe("a Got it that did not go", () => {
   it("leaves the server's own ask as it came", () => {
     expect(unsentWords(failureWords(new ApiError(409, "Someone else changed this at the same moment. Please try again.", "RETRY_ANSWER"))))
       .toBe("Couldn’t send that: Someone else changed this at the same moment. Please try again.");
+  });
+});
+
+// A Got it answered 2xx went through, though the board could not read the
+// answer: it is never told of as not sent, and the changes after it are sent.
+
+describe("a Got it whose answer cannot be read", () => {
+  afterEach(() => {
+    cleanup();
+    floor.awaiting.mockReset();
+    floor.acknowledge.mockReset();
+  });
+
+  /** The wedding's two changes waiting, newest first as the floor answers: c1 is sent first. */
+  const twoWaiting: EventAwaitingAcknowledgement[] = [{ eventId: WEDDING, changes: [change("c2", WEDDING), change("c1", WEDDING)], lastAcknowledgement: null }];
+  const noneWaiting: EventAwaitingAcknowledgement[] = [{ eventId: WEDDING, changes: [], lastAcknowledgement: null }];
+
+  /** The board, read once with both changes waiting, then Got it pressed for both from one slot. */
+  async function pressGotItForBoth(): Promise<{ readonly current: FloorChangesApi }> {
+    const unreadable = await clientFailure(unreadableAnswer(201), "POST");
+    floor.awaiting.mockResolvedValueOnce(twoWaiting);
+    floor.acknowledge.mockRejectedValueOnce(unreadable).mockResolvedValueOnce({});
+    const { result } = renderHook(() => useFloorChanges([WEDDING], true, null));
+    await waitFor(() => { expect(result.current.status).toBe("ready"); });
+    expect(result.current.byEvent.get(WEDDING)?.changes.map((item) => item.id)).toEqual(["c2", "c1"]);
+    return result;
+  }
+
+  it("sends the change after it, and says nothing failed, when the floor's answer shows both taken", async () => {
+    const result = await pressGotItForBoth();
+    floor.awaiting.mockResolvedValueOnce(noneWaiting);
+    await act(async () => { await result.current.acknowledge("slot-dinner", WEDDING, ["c1", "c2"]); });
+    expect(floor.acknowledge.mock.calls.map(([, input]) => input.changeId)).toEqual(["c1", "c2"]);
+    expect(result.current.notes.get("slot-dinner")).toBeUndefined();
+    expect(result.current.byEvent.get(WEDDING)?.changes).toEqual([]);
+  });
+
+  it("takes both off the board as acknowledged, and says nothing failed, when the floor cannot be read after", async () => {
+    const result = await pressGotItForBoth();
+    floor.awaiting.mockRejectedValueOnce(await clientFailure(bareAnswer(503), "GET"));
+    await act(async () => { await result.current.acknowledge("slot-dinner", WEDDING, ["c1", "c2"]); });
+    expect(floor.acknowledge.mock.calls.map(([, input]) => input.changeId)).toEqual(["c1", "c2"]);
+    expect(result.current.notes.get("slot-dinner")).toBeUndefined();
+    const entry = result.current.byEvent.get(WEDDING);
+    expect(entry?.changes).toEqual([]);
+    expect(entry?.lastAcknowledgement?.by).toBe("you");
   });
 });

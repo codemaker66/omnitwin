@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { CreateSupplierArrival, SupplierArrival, SupplierArrivalStep, UpdateSupplierArrival } from "@omnitwin/types";
-import { ApiError } from "../../../api/client.js";
+import { ApiError, reachedButUnread } from "../../../api/client.js";
 import {
   createSupplierArrival,
   listBookingSupplierArrivals,
@@ -299,8 +299,14 @@ export function useSupplierArrivals(
         note(newArrivalKey(about.bookingId), `Couldn’t ${verb}: ${about.name} is no longer on the board.`);
         return "gone";
       }
-      note(id, `Couldn’t ${verb}: ${reason(error)}.`,
-        about === null ? undefined : { bookingId: about.bookingId, words: `Couldn’t ${verb} for ${about.name}: ${reason(error)}.` });
+      // Answered 2xx, though its answer could not be read: it may well have
+      // gone through, so it is said in the client's words alone, never "Couldn’t".
+      if (reachedButUnread(error)) {
+        note(id, error.message, about === null ? undefined : { bookingId: about.bookingId, words: `For ${about.name}: ${error.message}` });
+      } else {
+        note(id, `Couldn’t ${verb}: ${reason(error)}.`,
+          about === null ? undefined : { bookingId: about.bookingId, words: `Couldn’t ${verb} for ${about.name}: ${reason(error)}.` });
+      }
       return error instanceof ApiError && error.status === 409 ? "stale" : "failed";
     } finally {
       setBusy((current) => new Set([...current].filter((item) => item !== id)));

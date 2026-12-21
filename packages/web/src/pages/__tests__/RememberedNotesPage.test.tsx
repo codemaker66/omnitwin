@@ -4,6 +4,7 @@ import { MemoryRouter } from "react-router-dom";
 import { DIETARY_MEMORY_CONSENT, DIETARY_NOTE_RETENTION, type RememberedDietaryNote } from "@omnitwin/types";
 import { RememberedNotesPage } from "../RememberedNotesPage.js";
 import { ApiError } from "../../api/client.js";
+import { bareAnswer, clientFailure } from "../../test/client-failure.js";
 
 // The client's own page for remembered allergy notes: they can see what is
 // kept, from which layout, what they agreed to and when, and remove it at
@@ -73,9 +74,21 @@ describe("remembered allergy notes", () => {
     renderPage();
     fireEvent.click(await screen.findByRole("button", { name: "Remove this note" }));
     const alert = await screen.findByRole("alert");
-    expect(alert.textContent).toContain("The note was not removed. Network error — check your connection Try again, or ask the venue's events team to remove it.");
+    expect(alert.textContent).toContain("The note was not removed. Network error — check your connection. Try again, or ask the venue's events team to remove it.");
     expect(screen.getByText("Two guests: sesame, severe.")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Remove this note" })).toBeTruthy();
+  });
+
+  it.each([
+    [502, "That did not work (error 502). Try again, or ask the venue's events team to remove it."],
+    [429, "That did not work (error 429). Try again, or ask the venue's events team to remove it."],
+  ])("asks for another go once after a bare %i, in the page's own words", async (status, said) => {
+    listMock.mockResolvedValue([note()]);
+    removeMock.mockRejectedValue(await clientFailure(bareAnswer(status), "DELETE"));
+    renderPage();
+    fireEvent.click(await screen.findByRole("button", { name: "Remove this note" }));
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toBe(`The note was not removed. ${said}`);
   });
 
   it("says plainly when nothing is remembered, and that nothing is kept without a tick", async () => {

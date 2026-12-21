@@ -13,7 +13,7 @@ const NameSchema = z.object({ name: z.string() });
 const OkSchema = z.object({ ok: z.boolean() });
 
 // Must import AFTER stubbing fetch
-const { api, ApiError } = await import("../api/client.js");
+const { api, ApiError, reachedButUnread, withoutAnotherGo } = await import("../api/client.js");
 const { setTokenGetter, _resetTokenGetterForTests } = await import("../api/auth-bridge.js");
 
 function jsonResponse(data: unknown, status = 200): Response {
@@ -271,6 +271,52 @@ describe("a failure in plain words", () => {
   ])("leaves the API's own sentence as it came (%i)", async (status, error) => {
     fetchMock.mockResolvedValue(jsonResponse({ error, code: "TOLD" }, status));
     expect(await failureOf(api.get("/test"))).toMatchObject({ message: error, status, code: "TOLD" });
+  });
+});
+
+// A screen that puts these words inside its own sentence reads two things off
+// the error: whether the API took the change, so the screen never says it
+// failed, and the words without their own ask for another go, so a screen that
+// says its own next step after them does not ask twice.
+describe("the words inside a screen's own sentence", () => {
+  async function failureOf(call: Promise<unknown>): Promise<unknown> {
+    return call.then(() => null, (error: unknown) => error);
+  }
+
+  it.each([
+    ["POST", () => api.post("/test", {}, false, OkSchema)],
+    ["PUT", () => api.put("/test", {}, OkSchema)],
+    ["PATCH", () => api.patch("/test", {}, OkSchema)],
+    ["DELETE", () => api.delete("/test", OkSchema)],
+  ])("knows a %s the API took whose answer could not be read", async (_method, call) => {
+    fetchMock.mockResolvedValue(jsonResponse({ data: { ok: "yes" } }));
+    expect(reachedButUnread(await failureOf(call()))).toBe(true);
+  });
+
+  it.each([
+    ["a read whose answer could not be read", () => { fetchMock.mockResolvedValue(jsonResponse({ data: { ok: "yes" } })); return api.get("/test", OkSchema); }],
+    ["a bare 502 to a change", () => { fetchMock.mockResolvedValue(jsonResponse(null, 502)); return api.post("/test", {}, false, OkSchema); }],
+    ["the API's own refusal of a change", () => { fetchMock.mockResolvedValue(jsonResponse({ error: "Layout changed on the server.", code: "STALE" }, 409)); return api.post("/test", {}, false, OkSchema); }],
+    ["no answer at all", () => { fetchMock.mockRejectedValue(new TypeError("Failed to fetch")); return api.post("/test", {}, false, OkSchema); }],
+  ])("never takes %s for a change the API took", async (_case, call) => {
+    expect(reachedButUnread(await failureOf(call()))).toBe(false);
+  });
+
+  it("never takes a test's own error of the same code for one", () => {
+    expect(reachedButUnread(new ApiError(0, "Server returned an unexpected response shape", "RESPONSE_VALIDATION_ERROR"))).toBe(false);
+    expect(reachedButUnread(new Error("It reached us, but the answer could not be read. Reload to see where it stands before you try again."))).toBe(false);
+  });
+
+  it.each([
+    ["That did not work (error 502). Try again in a moment.", "That did not work (error 502)."],
+    ["That did not work (error 429). Try again in a moment.", "That did not work (error 429)."],
+    ["Something went wrong at our end. Try again in a moment.", "Something went wrong at our end."],
+    ["That did not work (error 403).", "That did not work (error 403)."],
+    ["It reached us, but the answer could not be read. Reload to see where it stands before you try again.", "It reached us, but the answer could not be read. Reload to see where it stands before you try again."],
+    ["Someone else changed this at the same moment. Please try again.", "Someone else changed this at the same moment. Please try again."],
+    ["Try again in a moment.", "Try again in a moment."],
+  ])("leaves its own ask off %j for a screen that says its own next step", (words, left) => {
+    expect(withoutAnotherGo(words)).toBe(left);
   });
 });
 

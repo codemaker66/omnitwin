@@ -1,4 +1,5 @@
 import { VenueInventoryWriteInputSchema, type InventoryStock, type VenueInventoryWriteInput } from "@omnitwin/types";
+import { reachedButUnread, withoutAnotherGo } from "../../../api/client.js";
 
 export interface InventoryDraft {
   readonly ownedQuantity: string;
@@ -49,4 +50,13 @@ export function inventoryWriteInput(draft: InventoryDraft, stock: InventoryStock
 
 export function inventoryErrorMessage(error: unknown): string {
   return error instanceof Error && error.message.length > 0 ? error.message : "Inventory could not be saved. Please try again.";
+}
+
+/** What a failure adds after a result that is not confirmed, whose own next
+ *  step (the same command again, which the API answers once) is said first:
+ *  nothing when the API took the change and only its answer could not be read,
+ *  as that step asks for the recorded result; otherwise its words, without the
+ *  client's own "Try again in a moment.", so nobody is asked twice. */
+export function afterOwnStep(error: unknown): string {
+  return reachedButUnread(error) ? "" : ` ${withoutAnotherGo(inventoryErrorMessage(error))}`;
 }

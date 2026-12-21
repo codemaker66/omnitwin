@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { BuildingCheck, BuildingCheckKind, BuildingChecksDay } from "@omnitwin/types";
-import { ApiError } from "../../../api/client.js";
+import { ApiError, reachedButUnread } from "../../../api/client.js";
 import { getBuildingChecks, markBuildingCheck, replaceBuildingChecks, unmarkBuildingCheck } from "../../../api/building-checks.js";
 
 // ---------------------------------------------------------------------------
@@ -175,7 +175,9 @@ export function useBuildingChecks(venueId: string | null, day: string, enabled: 
       landed.current += 1;
       return "saved";
     } catch (error) {
-      note(`Couldn’t ${verb}: ${reason(error)}.`);
+      // Answered 2xx, though its answer could not be read: it may well have
+      // gone through, so it is said in the client's words alone, never "Couldn’t".
+      note(reachedButUnread(error) ? error.message : `Couldn’t ${verb}: ${reason(error)}.`);
       const stale = error instanceof ApiError && error.status === 409;
       // Refused as stale: the day held is the one refused, until a read made after this lands.
       if (stale) {

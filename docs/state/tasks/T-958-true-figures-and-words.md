@@ -72,7 +72,32 @@
 
 ## Checked
 
-CHECKED-PLACEHOLDER
+On GitHub's hosted Linux runners, on this change as one commit on master `35aaf10c1`:
+
+- The new and changed cases, finding by finding, with master's own source files put back: they fail, each for its
+  finding (the failure words, the client's and the hallkeeper board's, 25 of 75; the guest figure 13 of 36; the Flow
+  lens's assumption 3 of 10; the standing reception 4 of 48; the chairs 4 of 14; the room and the front door's answer
+  12 of 74). With the change: 14 files, 281 cases, none failing.
+- Every web test file that imports a changed module or names its words: 161 files, 4,742 cases, none failing.
+- Lint of the changed files; the web typecheck of `src` and of `e2e`: clean.
+- The guest-figure cases ten times over beside three busy processes: no failure in any run.
+- Forty planted faults, one decision each: a field cutting the count to 500 again, the planner's limit one short of
+  the enquiry's, the simulation losing its own limit or its assumption giving the 500 as the event's count, a
+  standing reception read as seated, the chairs blamed on the room and the other way round, the chairs blamed where the
+  room is short as well, a stock figure in the chairs' line, the request's address back in the sentence, its number,
+  issues, code or request lost, a change told to try again blind, a read told it reached us, a refusal told to try
+  again, a timeout not told to wait, the board asking twice, free text taken as a room, the link's token in the
+  address, another venue's room carried, the room not filed or not named, the front door answering for another room
+  or calling the plan's room big enough, the letter dropping or misplacing the size sentence, the plan page's private
+  head lost: every one caught.
+- As drawn: a production build opened in Chromium against a stand-in API, before and after, at 1366 by 641 and at 390
+  by 844 (on master `c025c6ef1`, which differs from `35aaf10c1` only in the sales desks). From a plan of the Robert
+  Adam Room the form said "The Grand Hall is the right scale" and wrote "The Grand Hall looks the right scale for our
+  numbers."; it now says "the Robert Adam Room is published for 60, fewer than your number.", "The Grand Hall (180)
+  would hold you." and writes "We've been looking at a plan of the Robert Adam Room. We know we're beyond its published
+  capacity and would value your advice." A wedding of 600 typed in the Guests lens became 500 and asked the venue about
+  500; it now stays 600. A standing reception of 200 at poseur tables read "Short 200 seats for 200 guests — add seating
+  or reduce the count."; it now reads "Standing reception for 200 guests, with no seats placed." under a "Standing" chip.
 
 ## Open
 

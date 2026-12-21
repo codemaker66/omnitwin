@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { InventoryDemand } from "../InventoryDemand.js";
 import { ApiError } from "../../../../api/client.js";
+import { bareAnswer, clientFailure, unreadableAnswer } from "../../../../test/client-failure.js";
 import { inventoryActionKey, writeInventoryAction } from "../inventory-action-pending.js";
 import { demandAssessment, demandRelease, demandRemedy, demandIds } from "./inventory-demand-fixtures.js";
 
@@ -227,6 +228,22 @@ describe("InventoryDemand", () => {
     expect(await screen.findByText("Facts changed. Prepare a fresh request before approval.")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Approve internal request" })).toBeNull();
     expect(mocks.approve).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["the API took it and only its answer could not be read", () => clientFailure(unreadableAnswer(), "POST"), "The result is not confirmed."],
+    ["a bare 502", () => clientFailure(bareAnswer(502), "POST"), "The result is not confirmed. That did not work (error 502)."],
+  ])("leaves the next step to its own Check recorded result when %s", async (_case, failure, said) => {
+    mocks.assess.mockResolvedValue(demandAssessment);
+    mocks.reserve.mockRejectedValueOnce(await failure());
+    render(<InventoryDemand actorId={actorId} venueId={venueId} refreshKey={0} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Review reservation · McLaren wedding · Grand Hall" }));
+    fireEvent.change(screen.getByLabelText("Reason for reservation decision"), { target: { value: "Reviewed" } });
+    fireEvent.click(screen.getByLabelText(/recorded times cover equipment setup through return/u));
+    fireEvent.click(screen.getByRole("button", { name: "Approve reservation" }));
+    await screen.findByText("Result not confirmed");
+    expect(screen.getByRole("alert").textContent).toBe(said);
+    expect(screen.getByRole("button", { name: "Check recorded result" })).toBeTruthy();
   });
 
   it("restores a pending action and its observation window after leaving inventory", async () => {

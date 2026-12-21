@@ -5,7 +5,7 @@ import { ActivityStatus } from "../../shared/Activity.js";
 import { assessVenueInventory, getInventoryRemedy } from "../../../api/venue-inventory-demand.js";
 import { InventoryWindowForm } from "./InventoryWindowForm.js";
 import { defaultInventoryWindow, inventoryClockLabel, inventoryWindowInput, localInventoryInstant } from "./inventory-window.js";
-import { inventoryErrorMessage } from "./inventory-form.js";
+import { afterOwnStep, inventoryErrorMessage } from "./inventory-form.js";
 import { InventoryDemandEvidence } from "./InventoryDemandEvidence.js";
 import { InventoryActionDialog } from "./InventoryActionDialog.js";
 import { InventoryReservationReview, ReservationReceipt } from "./InventoryReservationReview.js";
@@ -138,7 +138,7 @@ export function InventoryDemand({ actorId, venueId, refreshKey, children }: {
           setNotice("Facts changed. Review a fresh assessment before choosing an action.");
           setRetry((value) => value + 1);
         } else setNotice(inventoryErrorMessage(failure));
-      } else setError(`The result is not confirmed. ${inventoryErrorMessage(failure)}`);
+      } else setError(`The result is not confirmed.${afterOwnStep(failure)}`);
     } finally {
       busyRef.current = false; if (mounted.current) setBusy(false);
     }

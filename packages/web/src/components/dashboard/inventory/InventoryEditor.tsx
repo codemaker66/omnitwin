@@ -7,7 +7,7 @@ import { ApiError } from "../../../api/client.js";
 import { recentVenueInventoryHistory, writeVenueInventory, type VenueInventoryItem,
   type VenueInventoryResult } from "../../../api/venue-inventory.js";
 import { useFocusTrap } from "../../../lib/use-focus-trap.js";
-import { inventoryDraft, inventoryErrorMessage, inventoryWriteInput, rebaseInventoryDraft, type InventoryDraft } from "./inventory-form.js";
+import { afterOwnStep, inventoryDraft, inventoryErrorMessage, inventoryWriteInput, rebaseInventoryDraft, type InventoryDraft } from "./inventory-form.js";
 import { InventoryReceipt } from "./InventoryReceipt.js";
 import { inventoryPendingKey, readInventoryPending, writeInventoryPending } from "./inventory-pending.js";
 import { ActivityIndicator, ActivityStatus } from "../../shared/Activity.js";
@@ -143,7 +143,7 @@ export const InventoryEditor = forwardRef<InventoryEditorHandle, EditorProps>(fu
       } else if (failure instanceof ApiError && failure.status >= 400 && failure.status < 500) {
         setPending(null); writeInventoryPending(pendingKey, null); setError(inventoryErrorMessage(failure));
       } else {
-        setError(`The result is not confirmed. Retry this save before making another change. ${inventoryErrorMessage(failure)}`);
+        setError(`The result is not confirmed. Retry this save before making another change.${afterOwnStep(failure)}`);
       }
     } finally { busyRef.current = false; setBusy(false); }
   };
