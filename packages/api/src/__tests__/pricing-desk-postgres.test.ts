@@ -316,6 +316,40 @@ describe.skipIf(testUrl === undefined)("the Pricing desk on isolated PostgreSQL"
   }
   const idOf = (res: Awaited<ReturnType<typeof accept>>): string => res.json<{ data: { id: string } }>().data.id;
 
+  /**
+   * Two requests held inside the database before either can finish, so
+   * neither can have seen what the other wrote: a table both must read or
+   * write is locked from a third connection until both are waiting, then let
+   * go. The waits are read from a fourth connection outside any transaction,
+   * so each look is fresh: inside one transaction PostgreSQL answers
+   * pg_stat_activity from the first look it took.
+   */
+  async function bothHeldThenLetGo<A, B>(one: () => Promise<A>, other: () => Promise<B>): Promise<readonly [A, B]> {
+    const gate = new Client({ connectionString: testUrl, options: `-c search_path=${fixtureSchema}` });
+    const watcher = new Client({ connectionString: testUrl });
+    await gate.connect();
+    await watcher.connect();
+    try {
+      await gate.query("BEGIN");
+      await gate.query("LOCK TABLE general_audit_log IN ACCESS EXCLUSIVE MODE");
+      const both = Promise.all([one(), other()]);
+      const waiting = async (): Promise<number> => Number((await watcher.query<{ count: string }>(
+        "SELECT count(*) FROM pg_stat_activity WHERE application_name = $1 AND wait_event_type = 'Lock'", [fixtureSchema],
+      )).rows[0]?.count ?? 0);
+      const deadline = Date.now() + 8_000;
+      while (await waiting() < 2) {
+        if (Date.now() > deadline) throw new Error(`only ${String(await waiting())} of the two requests reached the database`);
+        await new Promise((resolve) => setTimeout(resolve, 25));
+      }
+      await gate.query("COMMIT");
+      return await both;
+    } finally {
+      await gate.query("ROLLBACK").catch(() => undefined);
+      await gate.end();
+      await watcher.end();
+    }
+  }
+
   it("adds one rate when a colleague accepts a suggestion already accepted, and answers with the rate that stands", async () => {
     const first = await accept(asManager);
     expect(first.statusCode).toBe(201);
@@ -338,33 +372,7 @@ describe.skipIf(testUrl === undefined)("the Pricing desk on isolated PostgreSQL"
   });
 
   it("adds one rate when two managers accept the same suggestion at the same moment", async () => {
-    // Both requests are held inside the database before either can finish,
-    // so neither can have seen a rate the other made: a table every
-    // acceptance must read or write is locked from a third connection until
-    // both are waiting, then let go.
-    async function bothHeldThenLetGo(): Promise<readonly [Awaited<ReturnType<typeof accept>>, Awaited<ReturnType<typeof accept>>]> {
-      const gate = new Client({ connectionString: testUrl, options: `-c search_path=${fixtureSchema}` });
-      await gate.connect();
-      try {
-        await gate.query("BEGIN");
-        await gate.query("LOCK TABLE general_audit_log IN ACCESS EXCLUSIVE MODE");
-        const both = Promise.all([accept(asManager), accept(asAdmin)]);
-        const waiting = async (): Promise<number> => Number((await gate.query<{ count: string }>(
-          "SELECT count(*) FROM pg_stat_activity WHERE application_name = $1 AND wait_event_type = 'Lock'", [fixtureSchema],
-        )).rows[0]?.count ?? 0);
-        const deadline = Date.now() + 8_000;
-        while (await waiting() < 2) {
-          if (Date.now() > deadline) throw new Error(`only ${String(await waiting())} of the two acceptances reached the database`);
-          await new Promise((resolve) => setTimeout(resolve, 25));
-        }
-        await gate.query("COMMIT");
-        return await both;
-      } finally {
-        await gate.query("ROLLBACK").catch(() => undefined);
-        await gate.end();
-      }
-    }
-    const [one, other] = await bothHeldThenLetGo();
+    const [one, other] = await bothHeldThenLetGo(() => accept(asManager), () => accept(asAdmin));
     expect(await eveningTotal()).toBe(3150);
     expect(await ratesForTheDate()).toHaveLength(1);
     expect([one.statusCode, other.statusCode].sort()).toEqual([200, 201]);
