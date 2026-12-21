@@ -947,8 +947,8 @@ describe("a failed decision that answers after the person has gone", () => {
     return (mocks.notices?.getState().toasts ?? []).map((toast) => toast.message);
   }
 
-  /** Presses Approve and email on the first review, then opens the second: the approval is still out. */
-  async function approveThenOpenAnother(): Promise<{ readonly failApproval: () => Promise<void> }> {
+  /** Holds the first review's approval out and lists a second review, so a case can approve the first and open the second while the approval is still out. */
+  function approveThenOpenAnother(): { readonly failApproval: () => Promise<void> } {
     const approval = deferred<{ reviewStatus: string; notificationPolicy: string }>();
     mocks.approveLayout.mockReturnValueOnce(approval.promise);
     mocks.listPendingReviews.mockResolvedValue([
@@ -978,7 +978,7 @@ describe("a failed decision that answers after the person has gone", () => {
   });
 
   it("shows it to nobody once the person has signed out, the next person who signs in included", async () => {
-    const { failApproval } = await approveThenOpenAnother();
+    const { failApproval } = approveThenOpenAnother();
     const desk = render(<ReviewsView />);
     await openReview();
     fireEvent.click(await screen.findByRole("button", { name: "Approve…" }));
@@ -997,7 +997,7 @@ describe("a failed decision that answers after the person has gone", () => {
   });
 
   it("shows it to nobody when the next person has already signed in by the time it fails", async () => {
-    const { failApproval } = await approveThenOpenAnother();
+    const { failApproval } = approveThenOpenAnother();
     const desk = render(<ReviewsView />);
     await openReview();
     fireEvent.click(await screen.findByRole("button", { name: "Approve…" }));
@@ -1014,7 +1014,7 @@ describe("a failed decision that answers after the person has gone", () => {
   });
 
   it("says it to the person who is still signed in", async () => {
-    const { failApproval } = await approveThenOpenAnother();
+    const { failApproval } = approveThenOpenAnother();
     render(<ReviewsView />);
     await openReview();
     fireEvent.click(await screen.findByRole("button", { name: "Approve…" }));
