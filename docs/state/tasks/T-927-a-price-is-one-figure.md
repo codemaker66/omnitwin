@@ -88,6 +88,14 @@ Planted faults, each put back afterwards: adding a rate in another currency to t
 tests failed), taking the estimate's currency from the first rate (4 failed), and the replaced quote's refusal naming
 the role again (2 PostgreSQL cases failed).
 
+In the pull request's own checks at `b2e200a1b` (after the merge with master `3216a3f3f`, before the review round):
+typecheck and lint passed; the API suites with PostgreSQL passed, among them the pricing desk (18 cases, the second
+acceptance's included), opportunities (18), the pipeline (31) and rule restore (10); quote permissions passed on the
+migrated database (43, the replaced quote's words included); the engine (57), the shared table through the estimate
+(8) and through the price list (7), and the types tests for pricing (92), contracts (25) and the commercial spine (9)
+passed. The scope rule's own test failed on the two new lines that read the shared table across packages; that is
+fixed in the review round.
+
 Not run on this computer: anything after the merge with master `3216a3f3f`, and every test of the review round of
 21 December (Undo, ids in capitals, whole pence, tier limits, the penny after an uplift, prices the list cannot read,
 the reduction's name, a quote as its own successor, the deal routes' currency refusal, the shared-table scope rule).
