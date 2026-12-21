@@ -440,6 +440,23 @@ describe("the decision", () => {
     expect(await screen.findByText("Your changes went to the venue team. This version is on hold until they send the next one.")).toBeTruthy();
   });
 
+  it("holds the request for changes still while it sends, and gives it back as typed when it does not arrive", async () => {
+    mockGetProposalShare.mockResolvedValue(fixtureProposal());
+    let refuse: (error: unknown) => void = () => undefined;
+    mockCommentOnProposalShare.mockReturnValue(new Promise((_resolve, reject) => { refuse = reject; }));
+    renderTokenPage();
+    fireEvent.click(await screen.findByRole("button", { name: "Ask for changes…" }));
+    const note = screen.getByTestId<HTMLTextAreaElement>("changes-note");
+    fireEvent.change(note, { target: { value: "Could we seat 130?" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send to the venue team" }));
+    await waitFor(() => { expect(mockCommentOnProposalShare).toHaveBeenCalledWith("client-token", { body: "Could we seat 130?", kind: "request_changes", version: 1 }); });
+    // What is on its way is what the box shows; the form closes once it is in.
+    expect(note.readOnly).toBe(true);
+    refuse(new Error("network"));
+    await waitFor(() => { expect(screen.getByTestId<HTMLTextAreaElement>("changes-note").readOnly).toBe(false); });
+    expect(screen.getByTestId<HTMLTextAreaElement>("changes-note").value).toBe("Could we seat 130?");
+  });
+
   it("drops its answer at once when the answer's own read finds the version sent again", async () => {
     mockGetProposalShare
       .mockResolvedValueOnce(fixtureProposal())

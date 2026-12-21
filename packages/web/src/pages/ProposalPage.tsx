@@ -389,7 +389,9 @@ function Decision({ proposal, token, shareCode, onAnswered }: DecisionProps): Re
           <form onSubmit={requestChanges} className="pd-decision__step" noValidate>
             <label className="pd-field" htmlFor={noteId}>
               What would you like changed?
-              <textarea ref={noteRef} id={noteId} value={note} maxLength={1000} rows={4}
+              {/* Held while an answer is on its way: the form closes once the
+                  request is in, so words added meanwhile would go with it. */}
+              <textarea ref={noteRef} id={noteId} value={note} maxLength={1000} rows={4} readOnly={working !== null}
                 onChange={(event) => { setNote(event.target.value); }} data-testid="changes-note" />
             </label>
             <p className="pd-decision__hint">This version is put on hold until the venue team sends the next one.</p>
