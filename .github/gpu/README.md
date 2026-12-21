@@ -366,9 +366,10 @@ scroll, the drawing's toolbar and coordinates stand over none of the room,
 and each side pane's last control scrolls into view above the bar and takes a
 press. Just outside each limit (1100 by 548, 1366 by 634, 800 by 738, 800 by
 862 and 640 by 668), at 640 by 360, 640 by 960 and 768 by 1024 the panes do
-not scroll; at 568 by 320 and 320 by 568 the page keeps the window's height
-(`blueprint-status-bar.spec.ts`); this changes the inventory from 469 to 470
-and the CPU partition from 464 to 465.
+not scroll; at 568 by 320 and 320 by 568 the page keeps the window's height;
+and a copy of the page in a shell, as the planner's 2D mode places it, keeps
+panes that do not scroll (`blueprint-status-bar.spec.ts`); this changes the
+inventory from 469 to 470 and the CPU partition from 464 to 465.
 
 The 30 September admission follows Blake's replacement of the Craft quiz with
 The Amissing Book (T-641). The old quiz's 26 threshold, questionnaire and result

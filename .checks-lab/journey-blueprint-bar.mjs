@@ -27,10 +27,19 @@ const TOUCH = ["phone", "phone-land"];
  *  Grand Hall, and in the Saloon (a squarer room) at the desk windows nearest a limit. */
 DEVICES["phone-568x320"] = { ...DEVICES["phone-land"], viewport: { width: 568, height: 320 } };
 const PLANNER = [
-  { viewport: [1366, 650] }, { viewport: [1366, 636] }, { viewport: [1366, 634] }, { viewport: [1100, 550] },
+  { viewport: [1366, 650] }, { viewport: [1366, 636] }, { viewport: [1366, 634] }, { viewport: [1100, 550] }, { viewport: [1100, 548] },
   { viewport: [1366, 636], room: "saloon" }, { viewport: [1100, 550], room: "saloon" }, { viewport: [1024, 768], room: "saloon" },
   { device: "phone-568x320" }, { device: "phone-320" },
+  // The Reception Room (13.4 by 11.2 m, the venue's deepest room for its width), with 24 rounds, so that the panes
+  // hold more than the body at laptop sizes.
+  { viewport: [1366, 650], room: "reception", tables: 24 }, { viewport: [1440, 780], room: "reception", tables: 24 },
+  { viewport: [1100, 550], room: "reception", tables: 24 }, { viewport: [1024, 768], room: "reception", tables: 24 },
 ];
+/** What the desk rule would do in the planner without its scope to the stand-alone page. */
+const UNSCOPED = "@media (min-width: 900px) and (max-aspect-ratio: 2/1), (min-width: 1280px) and (max-aspect-ratio: 43/20) { .bp-left, .bp-right { overflow-y: auto !important; } }";
+/** The Reception Room, served in the Saloon's place for one pass (this journey's own copy of the fixture). */
+const RECEPTION = { name: "Reception Room", slug: "reception-room", widthM: "13.4", lengthM: "11.2",
+  floorPlanOutline: [{ x: -6.7, y: -5.6 }, { x: 6.7, y: -5.6 }, { x: 6.7, y: 5.6 }, { x: -6.7, y: 5.6 }] };
 
 /** Everything measured in one browser task. Runs in the page. */
 const MEASURE = () => {
@@ -78,6 +87,7 @@ const MEASURE = () => {
     page: { scrollHeight: scroller.scrollHeight, scrollWidth: scroller.scrollWidth, innerHeight, innerWidth },
     words: words.length,
     covered,
+    rootParent: (() => { const p = q(".bp-root")?.parentElement ?? null; return p === null ? null : p.id !== "" ? `#${p.id}` : p.getAttribute("data-testid") ?? p.tagName.toLowerCase(); })(),
     tool: (() => {
       // The room's outline, and how much of it the drawing's toolbar (14 px in from the canvas's top left) and its
       // coordinates (14 px in from its top right) stand over, within what the canvas shows.
@@ -311,7 +321,17 @@ async function fingers(session, base) {
         left: [document.querySelector(".bp-left").scrollLeft, document.querySelector(".bp-left").scrollTop],
         right: document.querySelector(".bp-right").scrollTop, ...window.__fingers,
       }));
-      const spot = (selector, fx, fy) => page.evaluate(([s, ax, ay]) => { const b = document.querySelector(s).getBoundingClientRect(); return [Math.round(b.left + b.width * ax), Math.round(b.top + b.height * ay)]; }, [selector, fx, fy]);
+      const spot = async (selector, fx, fy) => {
+        const found = await page.evaluate(([s, ax, ay]) => {
+          const b = document.querySelector(s).getBoundingClientRect();
+          const x = Math.round(b.left + b.width * ax); const y = Math.round(b.top + b.height * ay);
+          const hit = document.elementFromPoint(x, y);
+          const name = hit === null ? "nothing" : `${hit.tagName.toLowerCase()}${hit.className && typeof hit.className === "string" ? `.${hit.className.split(" ")[0]}` : ""} in ${hit.closest(".bp-left, .bp-right, .bp-canvas, .bp-status-bar, .bp-chrome")?.className.split(" ")[0] ?? "none"}`;
+          return { at: [x, y], hit: name, page: [document.scrollingElement.scrollTop, document.scrollingElement.scrollHeight, innerHeight] };
+        }, [selector, fx, fy]);
+        session.say(`    finger ${size} ${selector} at ${JSON.stringify(found.at)}: ${found.hit}; page scrollTop/height/window ${JSON.stringify(found.page)}`);
+        return found.at;
+      };
       const said = [];
       const s0 = await state();
       if (width >= 900) {
@@ -351,10 +371,13 @@ await photograph(async (session) => {
   }
 
   // The planner's own 2D mode, as staff, on a layout of twelve rounds (four in the Saloon).
+  const saloon = { ...SALOON };
   for (const one of PLANNER) {
     const size = one.device ?? one.viewport.join("x");
     const name = `planner-2d-${one.room ?? "grand"}-${size}`;
-    await session.open({ name, as: "staff", ...(one.device === undefined ? { viewport: one.viewport } : { device: one.device }), ...(one.room === "saloon" ? { room: SALOON, objects: roundsOfTen(4, PLAN) } : { objects: roundsOfTen(12, PLAN) }) }, async (shot) => {
+    Object.assign(SALOON, one.room === "reception" ? RECEPTION : saloon);
+    const where = one.room === undefined ? { objects: roundsOfTen(12, PLAN) } : { room: SALOON, objects: roundsOfTen(one.tables ?? 4, PLAN) };
+    await session.open({ name, as: "staff", ...(one.device === undefined ? { viewport: one.viewport } : { device: one.device }), ...where }, async (shot) => {
       const { page } = shot;
       await page.getByRole("group", { name: "View mode", exact: true }).getByRole("button", { name: "2D", exact: true }).click();
       await page.locator(".bp-status-bar").waitFor({ state: "attached", timeout: 20000 });
@@ -363,6 +386,15 @@ await photograph(async (session) => {
       session.say(`  ${name}: rows ${String(facts.rows)}; words ${String(facts.words)}, covered ${String(facts.covered.length)}; page ${String(facts.page.scrollHeight)}/${String(facts.page.innerHeight)}; room top ${String(facts.tool?.roomTop)}, under the toolbar or coordinates ${String(facts.tool?.overlap)} px²; root ${JSON.stringify(facts.boxes.root)}, bar ${JSON.stringify(facts.boxes.bar)}`);
       for (const covered of facts.covered) session.say(`    bar word covered: ${covered}`);
       await shot.take(name, { facts: { measured: facts } });
+      const reach = await page.evaluate(LAST_CONTROLS);
+      session.say(`    reach ${JSON.stringify(reach)}; the page's root sits in ${String(facts.rootParent)}`);
+      session.frames.at(-1).reach = reach;
+      await page.evaluate((rule) => { const style = document.createElement("style"); style.id = "unscoped-rule"; style.textContent = rule; document.head.append(style); }, UNSCOPED);
+      const unscoped = await page.evaluate(MEASURE);
+      await page.evaluate(() => { document.getElementById("unscoped-rule")?.remove(); });
+      session.say(`    without the scope: rows ${String(unscoped.rows)}; covered ${String(unscoped.covered.length)}; room top ${String(unscoped.tool?.roomTop)}, under the toolbar or coordinates ${String(unscoped.tool?.overlap)} px²`);
+      session.frames.at(-1).unscoped = { rows: unscoped.rows, covered: unscoped.covered.length, tool: unscoped.tool };
     });
   }
+  Object.assign(SALOON, saloon);
 });

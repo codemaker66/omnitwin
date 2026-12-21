@@ -104,31 +104,38 @@
   -webkit-overflow-scrolling: touch;
 }
 
-/* The side panes scroll where the page then has room for its rows. A grid
- * item that does not scroll is never shorter than what it holds, so a pane
- * that did not scroll held the drawing's row taller than the body: on a desk
- * the left pane's controls (about 800 px), on a tablet the right pane's
+/* On the stand-alone page the side panes scroll, in the windows below. A
+ * grid item that does not scroll is never shorter than what it holds, so a
+ * pane that did not scroll held the drawing's row taller than the body: on a
+ * desk the left pane's controls (about 800 px), on a tablet the right pane's
  * (about 750 px). The canvas, stretched to that row and positioned, was then
  * painted over the middle of the status bar, and "Escape routes and maximum:
  * Not recorded" could not be read. A pane that scrolls asks for no height of
  * its own, so the rows fit between the chrome and the bar.
  *
- * Only where that costs nothing the page showed before. A shorter row also
- * draws the room smaller and higher, and in a window too short for its width
- * the drawing's toolbar would stand over the top of the room; there, and on a
- * phone, the page is left as it was. On a tablet the top strip would also take
- * room from the right pane in a tall window where the bar was whole anyway, so
- * the rule stops at 860 px tall. The limits were measured for every width at
- * 10 px steps and given 20 px or more to spare: on a desk, windows at most
- * twice as wide as they are tall (from 1280 px wide, 2.15 times); on a tablet,
- * from 740 to 860 px tall (below 768 px wide, from 670 px).
+ * Only where that costs nothing the page showed before. A shorter row draws
+ * the room higher, and in a window too short for its width the drawing's
+ * toolbar would stand over the top of the room; on a tablet in a tall window,
+ * where the bar was whole, the top strip would take room from the right
+ * pane. There, and on a phone, the page is left as it was. The limits were
+ * measured at every 10 px of height for each width and keep 20 px or more to
+ * spare: on a desk, windows at most twice as wide as they are tall (from
+ * 1280 px wide, 2.15 times); on a tablet, from 740 to 860 px tall (below
+ * 768 px wide, from 670 px).
+ *
+ * Only the stand-alone page, whose root is the app's own (#root > .bp-root):
+ * it always draws its demo hall, for which the limits were measured. The
+ * planner's 2D mode draws the same page inside its own shell with whichever
+ * room the plan is in, and is left as it was: in a deep room such as the
+ * Reception Room (13.4 by 11.2 m) a shorter row would put the room's top
+ * under the toolbar.
  *
  * A pane that holds more than it shows has a soft shade at its top or foot
  * where more lies. Two paper bands move with the content and cover the
  * shades at its ends, so a pane that does not scroll shows none. */
 @media (min-width: 900px) and (max-aspect-ratio: 2/1), (min-width: 1280px) and (max-aspect-ratio: 43/20) {
-  .bp-left,
-  .bp-right {
+  #root > .bp-root .bp-left,
+  #root > .bp-root .bp-right {
     overflow-y: auto;
     background:
       linear-gradient(#eee4cf 50%, rgba(238, 228, 207, 0)) top / 100% 40px no-repeat local,
@@ -141,7 +148,7 @@
 
 @media (min-width: 640px) and (max-width: 899px) and (min-height: 740px) and (max-height: 860px),
   (min-width: 640px) and (max-width: 767px) and (min-height: 670px) and (max-height: 860px) {
-  .bp-right {
+  #root > .bp-root .bp-right {
     overflow-y: auto;
     background:
       linear-gradient(#eee4cf 50%, rgba(238, 228, 207, 0)) top / 100% 40px no-repeat local,

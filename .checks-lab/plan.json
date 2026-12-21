@@ -30,7 +30,7 @@
      "name": "case-on-old-stylesheet",
      "run": "PART=2 bash .checks-lab/e2e.sh case-on-old-stylesheet",
      "old": {
-      "commit": "3fad951fbd52be2b59fac32516a9876e9b42a28d",
+      "commit": "a163c0e4604d19058ed5f00b4bc6e8f3f98ee07c",
       "paths": [
        "packages/web/src/pages/BlueprintPage.css"
       ]
@@ -51,7 +51,7 @@
     },
     {
      "name": "build-before",
-     "run": "bash .checks-lab/build-frames.sh 3fad951fbd52be2b59fac32516a9876e9b42a28d \"$RUNNER_TEMP/builds/before\""
+     "run": "bash .checks-lab/build-frames.sh a163c0e4604d19058ed5f00b4bc6e8f3f98ee07c \"$RUNNER_TEMP/builds/before\""
     },
     {
      "name": "frames-before",
@@ -106,6 +106,11 @@
     {
      "name": "fault-tablet-rule-removed",
      "run": "node .checks-lab/plant.mjs tablet-rule-removed || exit 0; PART=4 bash .checks-lab/e2e.sh fault-tablet-rule-removed; s=$?; git checkout -- packages/web/src/pages/BlueprintPage.css; exit $s",
+     "expect": "fail"
+    },
+    {
+     "name": "fault-planner-scope-removed",
+     "run": "node .checks-lab/plant.mjs planner-scope-removed || exit 0; PART=4 bash .checks-lab/e2e.sh fault-planner-scope-removed; s=$?; git checkout -- packages/web/src/pages/BlueprintPage.css; exit $s",
      "expect": "fail"
     },
     {

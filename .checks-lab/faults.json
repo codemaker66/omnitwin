@@ -1,13 +1,18 @@
 {
  "desk-rule-removed": {
   "file": "packages/web/src/pages/BlueprintPage.css",
-  "from": "@media (min-width: 900px) and (max-aspect-ratio: 2/1), (min-width: 1280px) and (max-aspect-ratio: 43/20) {\n  .bp-left,\n  .bp-right {\n    overflow-y: auto;",
-  "to": "@media (min-width: 900px) and (max-aspect-ratio: 2/1), (min-width: 1280px) and (max-aspect-ratio: 43/20) {\n  .bp-left,\n  .bp-right {"
+  "from": "@media (min-width: 900px) and (max-aspect-ratio: 2/1), (min-width: 1280px) and (max-aspect-ratio: 43/20) {\n  #root > .bp-root .bp-left,\n  #root > .bp-root .bp-right {\n    overflow-y: auto;",
+  "to": "@media (min-width: 900px) and (max-aspect-ratio: 2/1), (min-width: 1280px) and (max-aspect-ratio: 43/20) {\n  #root > .bp-root .bp-left,\n  #root > .bp-root .bp-right {"
  },
  "tablet-rule-removed": {
   "file": "packages/web/src/pages/BlueprintPage.css",
-  "from": "@media (min-width: 640px) and (max-width: 899px) and (min-height: 740px) and (max-height: 860px),\n  (min-width: 640px) and (max-width: 767px) and (min-height: 670px) and (max-height: 860px) {\n  .bp-right {\n    overflow-y: auto;",
-  "to": "@media (min-width: 640px) and (max-width: 899px) and (min-height: 740px) and (max-height: 860px),\n  (min-width: 640px) and (max-width: 767px) and (min-height: 670px) and (max-height: 860px) {\n  .bp-right {"
+  "from": "@media (min-width: 640px) and (max-width: 899px) and (min-height: 740px) and (max-height: 860px),\n  (min-width: 640px) and (max-width: 767px) and (min-height: 670px) and (max-height: 860px) {\n  #root > .bp-root .bp-right {\n    overflow-y: auto;",
+  "to": "@media (min-width: 640px) and (max-width: 899px) and (min-height: 740px) and (max-height: 860px),\n  (min-width: 640px) and (max-width: 767px) and (min-height: 670px) and (max-height: 860px) {\n  #root > .bp-root .bp-right {"
+ },
+ "planner-scope-removed": {
+  "file": "packages/web/src/pages/BlueprintPage.css",
+  "from": "@media (min-width: 900px) and (max-aspect-ratio: 2/1), (min-width: 1280px) and (max-aspect-ratio: 43/20) {\n  #root > .bp-root .bp-left,\n  #root > .bp-root .bp-right {",
+  "to": "@media (min-width: 900px) and (max-aspect-ratio: 2/1), (min-width: 1280px) and (max-aspect-ratio: 43/20) {\n  .bp-left,\n  .bp-right {"
  },
  "desk-limit-removed": {
   "file": "packages/web/src/pages/BlueprintPage.css",

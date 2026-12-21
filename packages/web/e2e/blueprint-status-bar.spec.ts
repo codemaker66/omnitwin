@@ -15,7 +15,9 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 // scroll, the drawing's toolbar and coordinates stand over none of the room,
 // and each side pane's last control scrolls into view above the bar and takes
 // a press. Outside: the panes do not scroll, and on a short phone the page
-// keeps the window's height.
+// keeps the window's height. The planner's 2D mode draws the same page inside
+// its own shell and is left as it was: a copy of the page placed in a shell,
+// as the planner places it, keeps panes that do not scroll.
 // ---------------------------------------------------------------------------
 
 /** Inside the windows the change reaches, or outside them on a desk, a tablet or a phone. */
@@ -187,12 +189,26 @@ test("the 2D room's status bar can be read whole in a laptop's window, and each 
     });
   }
 
+  // The planner's shell: a copy of the page inside it, in a window where the stand-alone page's panes scroll.
+  await page.setViewportSize({ width: 1366, height: 650 });
+  readings.push({ size: "1366x650 in a shell", panes: await page.evaluate(() => {
+    const original = document.querySelector(".bp-root");
+    const root = document.getElementById("root");
+    if (original === null || root === null) throw new Error("the page has no root");
+    const shell = document.createElement("div");
+    shell.append(original.cloneNode(true));
+    root.append(shell);
+    const panes = [...shell.querySelectorAll(".bp-left, .bp-right")].map((pane) => getComputedStyle(pane).overflowY);
+    shell.remove();
+    return panes;
+  }) });
+
   const inReach = { inView: true, onTop: true, pageScrolled: false, pressed: true };
-  expect(readings).toEqual(WINDOWS.map((view) => {
+  expect(readings).toEqual([...WINDOWS.map((view) => {
     const size = `${String(view.width)}x${String(view.height)}`;
     if (view.where === "desk") return { size, leftScrolls: false, rightScrolls: false };
     if (view.where === "tablet") return { size, rightScrolls: false };
     if (view.where === "phone") return { size, pageScrolls: false };
     return { size, covered: [], pageScrolls: false, toolClear: true, left: inReach, right: inReach };
-  }));
+  }), { size: "1366x650 in a shell", panes: ["visible", "visible"] }]);
 });
