@@ -406,6 +406,18 @@ describe.skipIf(target === undefined)("a setup sheet's ticks belong to the event
     expect(await progress(alone, only)).toMatchObject({ eventId: null, linkedEvents: 0 });
   });
 
+  // The sheet opened for a cancelled event beside two live ones: the server
+  // answers for no event, with two linked. The page knows which event it was
+  // opened for, so it says that event is not going ahead, not that none was
+  // named (the page's cases).
+  it("answers no event, with two linked, to a sheet opened for a cancelled event beside two live ones", async () => {
+    const f = await layout(3);
+    const [cancelled] = f.eventIds as [string, string, string];
+    await db.update(schema.events).set({ status: "cancelled" }).where(eq(schema.events.id, cancelled));
+
+    expect(await progress(f, cancelled)).toEqual({ configId: f.configId, eventId: null, linkedEvents: 2, checked: {} });
+  });
+
   // A sheet opened with no event names none to the server, which chooses the
   // layout's scope again on every read and every write. Cancelling one of two
   // events going ahead moves it under a sheet that is open: the same request
