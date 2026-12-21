@@ -93,8 +93,8 @@ async function openAsStaff(kind: "hold" | "ink" = "ink", hours: readonly [string
   return await render960();
 }
 
-/** What the calendar answers from now on: the event's booking at these hours, and the breakfast, with these turnaround guidelines. */
-function diaryHolds(kind: "hold" | "ink", hours: readonly [string, string], turnaroundRules: CalendarResponse["turnaroundRules"] = []): void {
+/** What the calendar answers from now on: the event's booking at these hours, and the breakfast. */
+function diaryHolds(kind: "hold" | "ink", hours: readonly [string, string]): void {
   getCalendarMock.mockImplementation((_venue: string, from: string, to: string) => Promise.resolve({
     venueId: VENUE,
     range: { from, to },
@@ -107,7 +107,7 @@ function diaryHolds(kind: "hold" | "ink", hours: readonly [string, string], turn
       inkDoubleBook: { status: "checked" }, holdOverlap: { status: "checked" },
       turnaround: { status: "checked", uncoveredPairCount: 0, detail: "All gaps covered." },
     } },
-    turnaroundRules,
+    turnaroundRules: [],
   }));
 }
 
@@ -618,7 +618,7 @@ describe("the bar taken again by the hand while it settles, or goes home", () =>
     expect(bookingWriteMock).not.toHaveBeenCalled();
   });
 
-  it("by its end, a confirmed booking: asks about the moved and lengthened hours, and \"Leave it\" takes it home in one movement", async () => {
+  it("by its end, a confirmed booking: asks about the moved and lengthened hours; \"Leave it\" takes its left edge home in one movement, and its length back at once", async () => {
     await openAsStaff("ink");
     letGoAndCatch();
     const end = screen.getByTestId("when-ribbon-handle-end");
@@ -630,6 +630,8 @@ describe("the bar taken again by the hand while it settles, or goes home", () =>
     expectNoJump(HOME + 79, HOME + 83);
     from(() => { fireEvent.click(button("Leave it")); });
     expect(painted).toEqual([HOME + 80, HOME + 80]);
+    // The offset carries the left edge only: the bar is its booking's length again in the commit that closes the question.
+    expect(width()).toBe(160);
     untilAtRest();
     expect([standsAt(), offsetPx(), width()]).toEqual([HOME, 0, 160]);
     expectNoJump(HOME - 8, HOME + 80);
@@ -783,7 +785,7 @@ describe("the bar taken again by the hand while it settles, or goes home", () =>
     expect(sent()).toMatchObject([{ startsAt: "2026-12-19T14:00:00.000Z", endsAt: "2026-12-19T19:00:00.000Z" }]);
   });
 
-  it("held two hours from the keys and taken by its end, a confirmed booking: asks about the moved and lengthened hours, and \"Leave it\" takes it home in one movement", async () => {
+  it("held two hours from the keys and taken by its end, a confirmed booking: asks about the moved and lengthened hours; \"Leave it\" takes its left edge home in one movement, and its length back at once", async () => {
     await openAsStaff("ink");
     holdTwoHoursFromTheKeys();
     const end = screen.getByTestId("when-ribbon-handle-end");
@@ -794,6 +796,7 @@ describe("the bar taken again by the hand while it settles, or goes home", () =>
     expect([standsAt(), offsetPx(), width()]).toEqual([HOME + 80, 0, 200]);
     from(() => { fireEvent.click(button("Leave it")); });
     expect(painted).toEqual([HOME + 80, HOME + 80]);
+    expect(width()).toBe(160);
     untilAtRest();
     expect([standsAt(), offsetPx(), width()]).toEqual([HOME, 0, 160]);
     expectNoJump(HOME - 8, HOME + 80);
@@ -929,6 +932,102 @@ describe("the bar taken again by the hand while it settles, or goes home", () =>
     expect(question()?.textContent).toContain(`Move the confirmed booking to ${clock(HOME + landed)} – ${clock(HOME + landed + 160)}?`);
     expect([standsAt(), offsetPx()]).toEqual([HOME + landed, 0]);
     expectNoJump(Math.min(again, HOME + landed) - 1, again + 41);
+    expect(bookingWriteMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("a time typed with Enter in the moment a drop's question is asked, before it is drawn", () => {
+  // The spring's last frame asks the drop's question, and React draws it a moment later, at default priority. An Enter in
+  // the time field is a discrete event, drawn first: it can come in between. These cases send it there, inside the act
+  // that runs the spring's last frame, so React draws the Enter's own changes before the frame's.
+  /** Puts `text` in the time field while the bar let go settles, and sends it with Enter in the moment the spring's last
+   *  frame asks about the drop, before the question is drawn. */
+  function enterAsTheQuestionIsAsked(text: string): void {
+    const field = screen.getByTestId("when-ribbon-entry");
+    fireEvent.change(field, { target: { value: text } });
+    const form = field.closest("form");
+    if (form === null) throw new Error("the time field stands in no form");
+    const spring = { lastFrame: false };
+    for (let count = 0; !spring.lastFrame; count += 1) {
+      if (count > 1_200) throw new Error("the bar was still moving after twenty seconds");
+      act(() => {
+        vi.advanceTimersToNextFrame();
+        if (vi.getTimerCount() === 0) {
+          spring.lastFrame = true;
+          fireEvent.submit(form);
+        }
+      });
+    }
+  }
+  /** Pulls the bar 83 px and lets it go, and sends `text` as its question is asked. */
+  function typedAsTheQuestionIsAsked(text: string): void {
+    pull(bar(), 83);
+    letGo(bar(), 83);
+    enterAsTheQuestionIsAsked(text);
+  }
+  const say = (): string => screen.queryByTestId("when-ribbon-say")?.textContent ?? "";
+
+  /** A time typed that asks nothing, and what it is told (nothing, for the booking's own hours). */
+  const asksNothing: [what: string, text: string, told: string | null][] = [
+    ["that cannot be read", "sometime after lunch", "Try something like"],
+    ["refused at the breakfast", "8am-11am", "That time is already booked in this room."],
+    ["at the booking's own hours", "12pm-4pm", null],
+  ];
+  it.each(asksNothing)("%s leaves the drop's question to be drawn, with the bar under it, and the hand takes the bar again once it is answered", async (_what, text, told) => {
+    await openAsStaff("ink");
+    typedAsTheQuestionIsAsked(text);
+    // Before this was mended the Enter closed the question before it was ever drawn: the bar stood 80 px off its hours
+    // with nothing asked, and every press after it was refused.
+    expect(question()?.textContent).toContain("Move the confirmed booking to 14:00 – 18:00?");
+    expect([standsAt(), offsetPx()]).toEqual([HOME + 80, 0]);
+    expect(bookingWriteMock).not.toHaveBeenCalled();
+    from(() => { fireEvent.click(button("Leave it")); });
+    // What the typed time was told stands behind the question, and is read once it is answered.
+    if (told !== null) expect(say()).toContain(told);
+    untilAtRest();
+    expect([standsAt(), offsetPx(), question()]).toEqual([HOME, 0, null]);
+    expectNoJump(HOME - 8, HOME + 80);
+    // Taken again by the hand, pulled an hour and let go: it asks about that hour.
+    pullAndLetGo(40);
+    expect(question()?.textContent).toContain("Move the confirmed booking to 13:00 – 17:00?");
+    expect([standsAt(), offsetPx()]).toEqual([HOME + 40, 0]);
+    expect(bookingWriteMock).not.toHaveBeenCalled();
+  });
+
+  it("that asks takes the drop's place: its own question stands, with the bar at its hours, and the drop's is never asked (a control)", async () => {
+    await openAsStaff("ink");
+    typedAsTheQuestionIsAsked("6pm-10pm");
+    expect(question()?.textContent).toContain("Move the confirmed booking to 18:00 – 22:00?");
+    expect([standsAt(), offsetPx()]).toEqual([720, 0]);
+    untilAtRest();
+    expect(question()?.textContent).toContain("Move the confirmed booking to 18:00 – 22:00?");
+    expect(standsAt()).toBe(720);
+    fireEvent.click(button("Leave it"));
+    untilAtRest();
+    expect([standsAt(), offsetPx(), question()]).toEqual([HOME, 0, null]);
+    pullAndLetGo(40);
+    expect(question()?.textContent).toContain("Move the confirmed booking to 13:00 – 17:00?");
+    expect(bookingWriteMock).not.toHaveBeenCalled();
+  });
+
+  it("that cannot be read, over a question a time typed while the hand held the bar had opened: the drop's question is drawn in that one's place, with the bar under it", async () => {
+    await openAsStaff("ink");
+    pull(bar(), 83);
+    // A time typed while the hand holds the bar asks about itself at once, and the hand still has the bar.
+    typeTime("6pm-10pm");
+    expect(question()?.textContent).toContain("Move the confirmed booking to 18:00 – 22:00?");
+    letGo(bar(), 83);
+    enterAsTheQuestionIsAsked("sometime after lunch");
+    // The question the Enter could close is the one drawn, and by then the drop's has been asked in its place: closing
+    // it would close the drop's too, which was never drawn, and leave the bar 80 px off its hours with nothing asked.
+    expect(question()?.textContent).toContain("Move the confirmed booking to 14:00 – 18:00?");
+    expect([standsAt(), offsetPx()]).toEqual([HOME + 80, 0]);
+    expect(bookingWriteMock).not.toHaveBeenCalled();
+    fireEvent.click(button("Leave it"));
+    untilAtRest();
+    expect([standsAt(), offsetPx(), question()]).toEqual([HOME, 0, null]);
+    pullAndLetGo(40);
+    expect(question()?.textContent).toContain("Move the confirmed booking to 13:00 – 17:00?");
     expect(bookingWriteMock).not.toHaveBeenCalled();
   });
 });
