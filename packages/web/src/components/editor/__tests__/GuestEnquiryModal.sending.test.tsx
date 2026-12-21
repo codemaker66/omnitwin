@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import { GUEST_ENQUIRY_LIMITS, type PlanViewLink } from "@omnitwin/types";
+import { GUEST_ENQUIRY_LIMITS, TRADES_HALL_PUBLIC_PROFILE, type PlanViewLink } from "@omnitwin/types";
 import type { VenueDetail } from "../../../api/spaces.js";
 
 // What a guest sends to the venue and what they are told of it: the count is
@@ -24,6 +24,7 @@ vi.mock("../EditorBridge.js", async (importOriginal) => ({
 
 const { GuestEnquiryModal } = await import("../GuestEnquiryModal.js");
 import { ApiError } from "../../../api/client.js";
+import { resetTradesHallVenueReads } from "../../../hooks/use-trades-hall-venue.js";
 import { resetEventKindQuestionForTesting, useEventKindQuestion, type EventKindAnswer } from "../../../lib/event-kind-record.js";
 import { CATALOGUE_ITEMS } from "../../../lib/catalogue.js";
 import type { PlacedItem } from "../../../lib/placement.js";
@@ -37,6 +38,10 @@ const rooms: VenueDetail = {
 const PLAN = "cfg-sending";
 const SEND = "Send to Events Team";
 const MAY_HAVE_ARRIVED = /We have not heard back, so your layout may or may not have arrived\./u;
+const UNANSWERED = "We have not heard back, so your layout may or may not have arrived. Nothing you typed is lost. "
+  + "Check your connection and send it again, and the team may then get it twice. Or ring the venue.";
+const LIMITED = new ApiError(429, "Too many enquiries. Try again in an hour.", "RATE_LIMITED");
+const REFUSED_BEFORE = "The layout you sent before did not reach the venue: Too many enquiries. Try again in an hour.";
 
 /** One Send, answered when the case says so. */
 interface HeldSend {
@@ -58,6 +63,7 @@ const roundName = (): string => CATALOGUE_ITEMS.find((item) => item.category ===
 beforeEach(() => {
   sessionStorage.clear();
   resetEventKindQuestionForTesting();
+  resetTradesHallVenueReads();
   heldSends = [];
   for (const mock of Object.values(mocks)) mock.mockReset();
   mocks.getVenue.mockResolvedValue(rooms);
@@ -100,6 +106,18 @@ function nthSend(index: number): HeldSend {
   return send;
 }
 const posted = (): Record<string, unknown> => mocks.submit.mock.calls.at(-1)?.[0] as Record<string, unknown>;
+/** What this tab keeps of the plan's Sends. */
+const record = (configId = PLAN): string | null => sessionStorage.getItem(`venviewer.enquiry-sends.${configId}`);
+/** How many of the plan's Sends this tab keeps as unanswered. */
+function unansweredInRecord(): number {
+  const kept: unknown = JSON.parse(record() ?? "{}");
+  return typeof kept === "object" && kept !== null && "unanswered" in kept && typeof kept.unanswered === "number" ? kept.unanswered : 0;
+}
+/** The words a screen reader gives for an element's description. */
+function describedAs(element: Element): string {
+  return (element.getAttribute("aria-describedby") ?? "").split(" ").filter((id) => id !== "")
+    .map((id) => document.getElementById(id)?.textContent ?? "").join(" ");
+}
 /** Time passes for the form's own clock only. The form has stopped waiting by 20 s. */
 function holdTheClock(): void { vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] }); }
 function pass(ms: number): void { act(() => { vi.advanceTimersByTime(ms); }); }
@@ -112,13 +130,38 @@ describe("the guest count reaches the venue as it was typed", () => {
     type(guests(), typed);
     pressSend();
     expect(mocks.submit).not.toHaveBeenCalled();
-    const said = screen.getByRole("alert");
-    expect(said.textContent).toBe("Enter a whole number, such as 120.");
+    const said = screen.getByText("Enter a whole number, such as 120.");
     expect(said.previousElementSibling, "beside the field").toBe(guests());
     expect(guests().value, "what was typed is kept").toBe(typed);
     expect(guests().getAttribute("aria-invalid")).toBe("true");
-    expect(guests().getAttribute("aria-describedby")).toBe(said.id);
     expect(document.activeElement, "focus after Send").toBe(guests());
+    expect(describedAs(guests()), "focus on the field reads it").toBe("Enter a whole number, such as 120.");
+    expect(screen.queryByRole("alert"), "and so it is not an alert as well").toBeNull();
+  });
+
+  it("says it as an alert when Send was pressed from the field itself, where focus does not move", async () => {
+    await open();
+    type(email(), "guest@example.test");
+    type(guests(), "about 120");
+    guests().focus();
+    pressSend();
+    expect(screen.getByRole("alert").textContent).toBe("Enter a whole number, such as 120.");
+    expect(document.activeElement).toBe(guests());
+  });
+
+  // On a laptop's short window the field sits at the foot of what scrolls,
+  // with its sentence below it, out of sight.
+  it("brings the sentence under the field into view", async () => {
+    await open();
+    type(email(), "guest@example.test");
+    type(guests(), "about 120");
+    const scrolled = vi.spyOn(HTMLElement.prototype, "scrollIntoView");
+    try {
+      pressSend();
+      expect(scrolled.mock.contexts).toContain(screen.getByText("Enter a whole number, such as 120."));
+    } finally {
+      scrolled.mockRestore();
+    }
   });
 
   it.each([["120", 120], ["0012", 12], [" 80 ", 80], ["0", 0], [String(GUEST_ENQUIRY_LIMITS.guestCount), GUEST_ENQUIRY_LIMITS.guestCount]])("sends %s as %i", async (typed, count) => {
@@ -141,7 +184,7 @@ describe("the guest count reaches the venue as it was typed", () => {
     type(email(), "guest@example.test");
     type(guests(), String(GUEST_ENQUIRY_LIMITS.guestCount + 1));
     pressSend();
-    expect(screen.getByRole("alert").textContent).toBe("Enter a number up to 10,000.");
+    expect(describedAs(guests())).toBe("Enter a number up to 10,000.");
     type(guests(), "1e2");
     expect(screen.queryByRole("alert"), "no alert at each key").toBeNull();
     expect(screen.getByText("Enter a whole number, such as 120.")).toBeTruthy();
@@ -204,6 +247,13 @@ describe("the sent screen says what was sent", () => {
 });
 
 describe("the next person in the tab is shown nobody's details", () => {
+  it("removes the details an earlier build kept for every plan in the tab, and shows none of them", async () => {
+    sessionStorage.setItem("venviewer.enquiry-contact", JSON.stringify({ email: "earlier.person@example.test", name: "Earlier Person", phone: "0141 496 0001" }));
+    await open();
+    expect(sessionStorage.getItem("venviewer.enquiry-contact")).toBeNull();
+    expect(email().value).toBe("");
+  });
+
   it("opens the next plan's form empty, and the same plan's with the details given last time", async () => {
     await open();
     type(email(), "first.person@example.test");
@@ -346,10 +396,11 @@ describe("a Send with no answer", () => {
     expect(screen.getByRole("button", { name: "Sending your layout…" })).toBeTruthy();
     expect(screen.queryByText(MAY_HAVE_ARRIVED)).toBeNull();
     pass(200);
-    const said = screen.getByRole("alert");
-    expect(said.textContent).toBe("We have not heard back, so your layout may or may not have arrived. Nothing you typed is lost. "
-      + "Check your connection and send it again, and the team may then get it twice. Or ring the venue.");
+    const said = screen.getByRole("group", { name: UNANSWERED });
+    expect(said.textContent).toBe(UNANSWERED);
     expect(document.activeElement, "the place held by Send is not lost").toBe(said);
+    expect(screen.queryByRole("alert"), "focus reads it, so it is not an alert as well").toBeNull();
+    expect(screen.getByRole("button", { name: "Send it again" }).getAttribute("aria-describedby"), "heard again at Send").toBe("enquiry-unanswered-words");
     expect(screen.queryByRole("heading", { name: "Layout sent" })).toBeNull();
     expect(onSubmitted).not.toHaveBeenCalled();
     expect(email().value).toBe("guest@example.test");
@@ -410,7 +461,8 @@ describe("a Send with no answer", () => {
     const { onSubmitted } = await open();
     const said = screen.getByText(MAY_HAVE_ARRIVED);
     expect(said.compareDocumentPosition(email()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Send it again" })).toBeTruthy();
+    expect(describedAs(screen.getByRole("dialog")), "heard as the form opens").toBe(UNANSWERED);
+    expect(describedAs(screen.getByRole("button", { name: "Send it again" })), "and at Send").toBe(UNANSWERED);
     expect(guests().value).toBe("120");
     // The first Send's answer reaches the form that is open now.
     await nthSend(0).arrive();
@@ -442,6 +494,8 @@ describe("a Send with no answer", () => {
     await open();
     expect(screen.getByTestId("enquiry-before").textContent)
       .toBe("The enquiry you sent before has arrived, and Sending Rooms will reply to guest@example.test. Sending now sends another.");
+    expect(describedAs(screen.getByRole("dialog"))).toBe(screen.getByTestId("enquiry-before").textContent);
+    expect(describedAs(screen.getByRole("button", { name: "Send it again" }))).toBe(screen.getByTestId("enquiry-before").textContent);
     expect(screen.queryByText(MAY_HAVE_ARRIVED)).toBeNull();
     expect(screen.queryByRole("heading", { name: "Layout sent" }), "nothing has been sent by this form").toBeNull();
     cleanup();
@@ -459,10 +513,15 @@ describe("a Send with no answer", () => {
     ["a gateway gave up", new ApiError(502, "Request failed (HTTP 502).", "UNKNOWN")],
     ["the answer could not be read", new ApiError(0, "Server returned an unexpected response shape for POST /public/enquiries", "RESPONSE_VALIDATION_ERROR")],
     ["the answer was not one at all", new SyntaxError("Unexpected token '<'")],
+    // The API stored it and answered, and the connection dropped part way through the answer.
+    ["the answer was cut off part way", new TypeError("network error")],
+    ["something nobody foresaw went wrong", new Error("Something unexpected")],
   ])("may have arrived when %s, and says so at once", async (_case, reason) => {
     const { onSubmitted } = await sendAndWait();
     await nthSend(0).fail(reason);
     expect(screen.getByRole("alert").textContent).toMatch(MAY_HAVE_ARRIVED);
+    expect(document.activeElement, "focus was left where it was, so the alert says it").toBe(email());
+    expect(unansweredInRecord(), "kept for the next opening").toBe(1);
     expect(screen.getByRole("alert").textContent).not.toContain(reason.message);
     expect(screen.getByRole("button", { name: "Send it again" })).toBeTruthy();
     expect(onSubmitted).not.toHaveBeenCalled();
@@ -472,7 +531,7 @@ describe("a Send with no answer", () => {
 
   it("did not arrive when the API refused it, and says only why", async () => {
     const { putAway } = await sendAndWait();
-    await nthSend(0).fail(new ApiError(429, "Too many enquiries. Try again in an hour.", "RATE_LIMITED"));
+    await nthSend(0).fail(LIMITED);
     const said = screen.getByRole("alert");
     expect(said.textContent).toBe("Too many enquiries. Try again in an hour.");
     expect(said.compareDocumentPosition(screen.getByRole("button", { name: SEND })) & Node.DOCUMENT_POSITION_FOLLOWING, "beside the button that was pressed").toBeTruthy();
@@ -502,6 +561,60 @@ describe("a Send with no answer", () => {
     await nthSend(0).fail(new ApiError(400, "Validation failed", "VALIDATION_ERROR"));
     expect(screen.getByRole("alert").textContent).toBe("Validation failed");
     expect(screen.getByRole("button", { name: SEND })).toBeTruthy();
+  });
+
+  it("is said not to have arrived when its refusal comes after the form was put away and opened again", async () => {
+    const { putAway } = await sendAndWait();
+    pass(LONG_ENOUGH);
+    vi.useRealTimers();
+    putAway();
+    await open();
+    expect(screen.getByText(MAY_HAVE_ARRIVED)).toBeTruthy();
+    await nthSend(0).fail(LIMITED);
+    expect(screen.getByRole("alert").textContent, "said in the form open now").toBe(REFUSED_BEFORE);
+    expect(screen.queryByText(MAY_HAVE_ARRIVED)).toBeNull();
+    expect(document.activeElement, "the place the person is at is kept").toBe(email());
+    expect(screen.getByRole("button", { name: SEND }), "nothing has gone, so the button is a first Send").toBeTruthy();
+    expect(describedAs(screen.getByRole("button", { name: SEND }))).toBe(REFUSED_BEFORE);
+    expect(record(), "said, so not kept").toBeNull();
+    cleanup();
+    await open();
+    expect(screen.queryByTestId("enquiry-before")).toBeNull();
+    expect(screen.getByRole("button", { name: SEND })).toBeTruthy();
+  });
+
+  it("is said not to have arrived on the next opening when its refusal came while the form was put away", async () => {
+    const { putAway } = await sendAndWait();
+    pass(LONG_ENOUGH);
+    vi.useRealTimers();
+    putAway();
+    await nthSend(0).fail(LIMITED);
+    await open();
+    expect(screen.getByTestId("enquiry-before").textContent).toBe(REFUSED_BEFORE);
+    expect(describedAs(screen.getByRole("dialog"))).toBe(REFUSED_BEFORE);
+    expect(screen.queryByText(MAY_HAVE_ARRIVED)).toBeNull();
+    expect(screen.getByRole("button", { name: SEND })).toBeTruthy();
+    cleanup();
+    await open();
+    expect(screen.getByTestId("enquiry-before").textContent, "said until another is sent").toBe(REFUSED_BEFORE);
+    pressSend();
+    await nthSend(1).arrive();
+    cleanup();
+    await open();
+    expect(screen.queryByTestId("enquiry-before")).toBeNull();
+  });
+
+  it("says both on opening when one Send was refused while put away and another is still unanswered", async () => {
+    await sendAndWait();
+    pass(LONG_ENOUGH);
+    pressSend("Send it again");
+    pass(LONG_ENOUGH);
+    vi.useRealTimers();
+    cleanup();
+    await nthSend(0).fail(LIMITED);
+    await open();
+    expect(screen.getByTestId("enquiry-before").textContent).toBe(`${REFUSED_BEFORE} ${UNANSWERED}`);
+    expect(screen.getByRole("button", { name: "Send it again" })).toBeTruthy();
   });
 
   it("leaves the place alone when its connection fails long after the form stopped waiting", async () => {
@@ -541,6 +654,31 @@ describe("a Send with no answer", () => {
     } finally {
       for (const spy of spies) spy.mockRestore();
     }
+  });
+});
+
+describe("the venue's number, for a Send with no answer", () => {
+  it("is given, to ring, where the venue publishes one", async () => {
+    mocks.getVenue.mockResolvedValue({ ...rooms, id: "venue-trades-hall", name: "Trades Hall", slug: TRADES_HALL_PUBLIC_PROFILE.dbSlug });
+    useEditorStore.setState({ venueId: "venue-trades-hall" });
+    render(<GuestEnquiryModal configId={PLAN} onClose={vi.fn()} />);
+    await screen.findByText("Your details are shared only with the Trades Hall of Glasgow events team.");
+    type(email(), "guest@example.test");
+    holdTheClock();
+    pressSend();
+    pass(LONG_ENOUGH);
+    expect(screen.getByRole("alert").textContent).toBe(UNANSWERED.replace("Or ring the venue.", "Or ring the venue on +44 141 552 2418."));
+    expect(screen.getByRole("link", { name: "+44 141 552 2418" }).getAttribute("href")).toBe("tel:+441415522418");
+  });
+
+  it("is left out where the venue publishes none", async () => {
+    await open();
+    type(email(), "guest@example.test");
+    holdTheClock();
+    pressSend();
+    pass(LONG_ENOUGH);
+    expect(screen.getByRole("alert").textContent).toBe(UNANSWERED);
+    expect(screen.queryByRole("link")).toBeNull();
   });
 });
 

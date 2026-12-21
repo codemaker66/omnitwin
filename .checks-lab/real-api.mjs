@@ -65,6 +65,16 @@ export async function startApi(site, logs) {
       return plan.id;
     },
     makeLink: (planId) => post(`/public/configurations/${planId}/view-tokens`, {}),
+    /** Uses up the enquiry route's hourly allowance for one address, with requests it refuses before reading them:
+     *  how many it took until the API answered 429. Nothing is stored. */
+    exhaust: async (from) => {
+      for (let n = 1; n <= 20; n += 1) {
+        const answer = await fetch(`${API}/public/enquiries`, { method: "POST", headers: { "content-type": "application/json", "x-forwarded-for": from }, body: "{}" });
+        await answer.arrayBuffer();
+        if (answer.status === 429) return n;
+      }
+      throw new Error(`the enquiry route never refused ${from}`);
+    },
     /** What the venue holds of the enquiries made from a plan, oldest first. */
     enquiries: (planId) => rows("SELECT guest_email AS email, estimated_guests AS guests, event_type AS type, message FROM enquiries WHERE configuration_id = $1 ORDER BY created_at", [planId]),
     /** Every email the API decided on, oldest first, by whom it is for and what became of it. */

@@ -89,7 +89,7 @@ const CUT = () => {
     if (node.scrollWidth > node.clientWidth + 1 && style.overflowX !== "visible" && node.clientWidth > 1) found.push(`cut sideways: ${(node.value ?? node.textContent).trim().slice(0, 60)}`);
     if (style.webkitLineClamp !== "none" && node.scrollHeight > node.clientHeight + 1) found.push(`cut at its last line: ${node.textContent.trim().slice(0, 60)}`);
   }
-  for (const control of dialog.querySelectorAll("button, input, select, textarea")) {
+  for (const control of dialog.querySelectorAll("button, input, select, textarea, a[href]")) {
     const box = control.getBoundingClientRect();
     if (control.closest("[aria-hidden=true]") === null && box.height > 0 && (box.height < 43.5 || box.width < 43.5)) found.push(`under 44 px: ${(control.getAttribute("aria-label") ?? control.id) || control.textContent.trim().slice(0, 30)} ${String(Math.round(box.width))}x${String(Math.round(box.height))}`);
   }
@@ -166,20 +166,45 @@ class Visit {
     }).catch(() => false);
   }
   said() { return this.page.evaluate(() => [...document.querySelectorAll("[role=dialog] [role=alert]")].map((node) => node.textContent.trim())); }
+  /** What a screen reader is given: the alerts, where focus is with the words that name and describe it, what describes
+   *  the dialog (heard as focus enters it) and what describes Send. Read from the page's own markup. */
+  heard() {
+    return this.page.evaluate(() => {
+      const words = (ids) => (ids ?? "").split(" ").filter((id) => id !== "").map((id) => document.getElementById(id)?.textContent.trim() ?? "").join(" ");
+      const dialog = document.querySelector("[role=dialog]");
+      const at = document.activeElement;
+      const send = dialog?.querySelector("button[type=submit]") ?? null;
+      return {
+        alerts: [...document.querySelectorAll("[role=dialog] [role=alert]")].map((node) => node.textContent.trim()),
+        focus: at === null || at === document.body ? "page" : at.id || `${at.tagName.toLowerCase()}${at.getAttribute("role") === null ? "" : ` role=${at.getAttribute("role")}`}`,
+        focusNamed: words(at?.getAttribute("aria-labelledby")),
+        focusDescribed: words(at?.getAttribute("aria-describedby")),
+        dialogDescribed: words(dialog?.getAttribute("aria-describedby")),
+        send: send === null ? null : send.textContent.trim(),
+        sendDescribed: words(send?.getAttribute("aria-describedby")),
+      };
+    });
+  }
+  /** How many times the given words reach a screen reader at this moment: in an alert, or as what names where focus is. */
+  static times(heard, pattern) { return heard.alerts.filter((one) => pattern.test(one)).length + (pattern.test(heard.focusNamed) ? 1 : 0); }
+  /** What this tab keeps of a plan's Sends. */
+  record(plan) { return this.page.evaluate((id) => sessionStorage.getItem(`venviewer.enquiry-sends.${id}`), plan); }
 }
 
 /** The API's answers to a Send are held back from the page until let go, though the API has already taken the enquiry. */
-async function holdAnswers(page) {
+async function holdAnswers(page, from) {
   const gate = { open: true, waiting: [], taken: 0 };
   await page.route(`${API}/public/enquiries`, async (route) => {
     if (route.request().method() !== "POST") return route.continue();
-    const answer = await route.fetch();
+    const answer = await route.fetch({ headers: { ...route.request().headers(), "x-forwarded-for": from } });
     gate.taken += 1;
     if (!gate.open) await new Promise((wake) => { gate.waiting.push(wake); });
     return route.fulfill({ response: answer }).catch(() => undefined);
   });
   gate.hold = () => { gate.open = false; };
   gate.letGo = () => { gate.open = true; for (const wake of gate.waiting.splice(0)) wake(); };
+  /** Lets the answers go, and waits until the page has taken them. */
+  gate.letGoAndWait = async (until) => { gate.letGo(); await page.waitForFunction(until.check, until.arg, { timeout: 20000, polling: 200 }); };
   return gate;
 }
 
@@ -187,10 +212,11 @@ const site = await serveBuild(BUILD);
 let api = null;
 try {
   api = await startApi(site.base, process.env.LAB_OUT ?? OUT);
-  for (const [size, device] of [["1366x641", "desk-1366"], ["390x844", "phone-390"]]) {
+  for (const [size, device, from] of [["1366x641", "desk-1366", "10.88.0.1"], ["390x844", "phone-390", "10.88.0.2"]]) {
     const twelve = (id) => roundsOfTen(12, id);
     const eight = (id) => roundsOfTen(8, id);
     const [first, second, third] = [await api.newPlan("Dinner for 120", twelve), await api.newPlan("Another person's plan", eight), await api.newPlan("A count typed oddly", eight)];
+    const fourth = AFTER ? await api.newPlan("Sent while the form was away", eight) : null;
     const address = `morag.${size}@example.test`;
     const run = await Run.start({
       base: site.base, build: BUILD, device, out: OUT, label: `${LABEL}-${size}`, video: false,
@@ -222,7 +248,7 @@ try {
     const { page } = run;
     say(`${LABEL} ${size}`);
     try {
-      const gate = await holdAnswers(page);
+      const gate = await holdAnswers(page, from);
       await visit.openPlan(first);
       await visit.pressSend();
       await visit.take("01-form", { eventType: await visit.value("#ge-type"), focus: await page.evaluate(() => document.activeElement?.id ?? "") });
@@ -241,9 +267,12 @@ try {
         await visit.type("#ge-guests", "about 120");
         await visit.press("Send to Events Team");
         await page.waitForTimeout(300);
-        const held = { said: await visit.said(), focus: await page.evaluate(() => document.activeElement?.id ?? ""), taken: gate.taken };
-        await visit.take("03-guests-held", held);
-        check(held.taken === 0 && held.focus === "ge-guests", "a count that is not a number is held, with the place taken to it");
+        const heard = await visit.heard();
+        const shown = await visit.inView(page.locator("#ge-guests-problem"));
+        await visit.take("03-guests-held", { heard, sentenceInView: shown, taken: gate.taken });
+        check(gate.taken === 0 && heard.focus === "ge-guests", "a count that is not a number is held, with the place taken to it");
+        check(shown, "the sentence under the count is wholly in the window");
+        check(heard.focusDescribed === "Enter a whole number, such as 120." && heard.alerts.length === 0, "the sentence is heard once, as the field's description where focus lands");
       }
       await visit.type("#ge-guests", "120");
       await page.locator("#ge-date").fill("2027-05-14");
@@ -261,9 +290,14 @@ try {
       check(editable === !AFTER, `while sending the email ${editable ? "can" : "cannot"} be changed`);
       const limit = page.getByText(/We have not heard back/u);
       const came = await limit.waitFor({ state: "visible", timeout: AFTER ? 25000 : 24000 }).then(() => true, () => false);
-      await visit.take("06-no-answer", { said: await visit.said(), emailCanBeChanged: await page.locator("#ge-email").isEditable(), enquiriesTaken: gate.taken });
+      const heardAt6 = await visit.heard();
+      await visit.take("06-no-answer", { heard: heardAt6, emailCanBeChanged: await page.locator("#ge-email").isEditable(), enquiriesTaken: gate.taken });
       check(came === AFTER, `after the wait the form ${came ? "says it has not heard back" : "still says it is sending"}`);
       if (AFTER) {
+        check(Visit.times(heardAt6, /We have not heard back/u) === 1, `what became of the Send reaches a screen reader once (${String(Visit.times(heardAt6, /We have not heard back/u))})`);
+        check(/heard back/u.test(heardAt6.sendDescribed), "and Send is described by it");
+        const ring = visit.dialog().getByRole("link", { name: "+44 141 552 2418" });
+        check(await ring.getAttribute("href").catch(() => null) === "tel:+441415522418" && await visit.inView(ring), "the venue's published number is there to ring, in the window");
         const both = [await visit.inView(visit.dialog().getByTestId("enquiry-unanswered")), await visit.inView(visit.dialog().getByRole("button", { name: "Send it again", exact: true }))];
         check(both.every(Boolean), `what became of the Send and the button to send again are both in the window: ${JSON.stringify(both)}`);
       }
@@ -273,8 +307,13 @@ try {
       check(left === AFTER, `the form ${left ? "can" : "cannot"} then be closed`);
       if (left) {
         await visit.pressSend();
+        const heard = await visit.heard();
+        const shown = await visit.inView(visit.dialog().getByTestId("enquiry-before"));
+        await visit.take("07-opened-again", { heard, noticeInView: shown, email: await visit.value("#ge-email"), guests: await visit.value("#ge-guests") });
+        check(shown, "opened again, the notice that the Send may have arrived is wholly in the window");
+        check(/heard back/u.test(heard.dialogDescribed) && /heard back/u.test(heard.sendDescribed) && heard.send === "Send it again", "it describes the dialog, heard as the form opens, and Send, which reads \"Send it again\"");
         await visit.foot();
-        await visit.take("07-opened-again", { said: await visit.said(), words: await page.evaluate(() => document.querySelector("[role=dialog]").innerText.match(/[^\n]*heard back[^\n]*/gu)), email: await visit.value("#ge-email"), guests: await visit.value("#ge-guests") });
+        await visit.take("07b-opened-again-foot");
       }
       // The answer comes at last, long after the Send it belongs to.
       gate.letGo();
@@ -344,6 +383,69 @@ try {
       const counted = await api.enquiries(third);
       say(`    "1e2" typed: ${gone ? "sent" : "held"}; the venue holds ${JSON.stringify(counted)}`);
       check(AFTER ? !gone && counted.length === 0 : counted[0]?.guests === 1, AFTER ? "1e2 is held" : "1e2 reaches the venue as 1");
+
+      if (AFTER) {
+        const unanswered = page.getByText(/We have not heard back/u);
+        const recordHas = (words) => ({ check: ({ id, has }) => (sessionStorage.getItem(`venviewer.enquiry-sends.${id}`) ?? "").includes(has), arg: { id: fourth, has: words } });
+        const sendUnanswered = async (name) => {
+          gate.hold();
+          await visit.press(name);
+          await unanswered.waitFor({ state: "visible", timeout: 25000 });
+          await page.keyboard.press("Escape");
+          await visit.dialog().waitFor({ state: "detached", timeout: 10000 });
+        };
+
+        // An enquiry that arrives while the form is put away.
+        await visit.openPlan(fourth);
+        await visit.pressSend();
+        await visit.type("#ge-email", `away.${size}@example.test`);
+        await visit.type("#ge-name", "Morag Anderson");
+        // As long as a person takes: the API keeps a Send made under 3 seconds after opening, but emails nobody.
+        await page.waitForTimeout(3200);
+        await sendUnanswered("Send to Events Team");
+        await gate.letGoAndWait(recordHas("\"arrivedFor\":\"away."));
+        await visit.pressSend();
+        const heard17 = await visit.heard();
+        const notice17 = visit.dialog().getByTestId("enquiry-before");
+        const words17 = await notice17.innerText().catch(() => "");
+        const shown17 = await visit.inView(notice17);
+        await visit.take("17-arrived-while-away", { words: words17, noticeInView: shown17, heard: heard17 });
+        check(/has arrived/u.test(words17) && /Sending now sends another\./u.test(words17) && shown17, "opened again after it arrived while away, the form says so, in the window");
+        check(heard17.dialogDescribed === words17 && heard17.sendDescribed === words17 && heard17.send === "Send it again", "and it is heard as the form opens and at Send");
+        say(`    the venue holds: ${JSON.stringify(await api.enquiries(fourth))}`);
+
+        // From here the API refuses this browser's Sends: its hourly limit, used up by other requests from the same address.
+        say(`    the hour's allowance for ${from} used up after ${String(await api.exhaust(from))} more requests`);
+
+        // Refused after the form was put away and opened again.
+        await sendUnanswered("Send it again");
+        await visit.pressSend();
+        const before18 = await visit.dialog().getByTestId("enquiry-before").innerText().catch(() => "");
+        check(/We have not heard back/u.test(before18), "opened again before the answer, the form says the Send may have arrived");
+        await gate.letGoAndWait({ check: () => /did not reach the venue/u.test(document.querySelector("[role=dialog]")?.textContent ?? ""), arg: null });
+        await page.waitForTimeout(400);
+        const heard18 = await visit.heard();
+        const came18 = visit.dialog().getByText(/did not reach the venue/u);
+        const shown18 = await visit.inView(came18);
+        await visit.take("18-refused-after-opening-again", { heard: heard18, inView: shown18, record: await visit.record(fourth) });
+        check(shown18 && heard18.send === "Send to Events Team" && await unanswered.count() === 0, "the late refusal is said in the form open now, in the window; it no longer says the Send may have arrived, and Send is a first Send");
+        check(Visit.times(heard18, /did not reach the venue/u) === 1 && /did not reach the venue/u.test(heard18.sendDescribed), "the refusal reaches a screen reader once, and describes Send");
+
+        // Refused while the form was put away.
+        await sendUnanswered("Send to Events Team");
+        await gate.letGoAndWait(recordHas("\"refusedWith\":\""));
+        await visit.pressSend();
+        const heard19 = await visit.heard();
+        const notice19 = visit.dialog().getByTestId("enquiry-before");
+        const words19 = await notice19.innerText().catch(() => "");
+        const shown19 = await visit.inView(notice19);
+        await visit.take("19-refused-while-away", { words: words19, noticeInView: shown19, heard: heard19 });
+        check(/^The layout you sent before did not reach the venue: /u.test(words19) && shown19 && heard19.send === "Send to Events Team", "opened again after a refusal while away, the form says it did not reach the venue, in the window, and Send is a first Send");
+        check(heard19.dialogDescribed === words19 && heard19.sendDescribed === words19, "and it is heard as the form opens and at Send");
+        const fourthHolds = await api.enquiries(fourth);
+        say(`    the venue holds: ${JSON.stringify(fourthHolds)}`);
+        check(fourthHolds.length === 1, "the venue holds the one enquiry that arrived, and none of the refused");
+      }
     } catch (error) {
       faults.push(`${size}: ${String(error?.message ?? error).slice(0, 500)}`);
       await page.screenshot({ path: join(OUT, `FAILED-${LABEL}-${size}.png`), timeout: 30000 }).catch(() => undefined);
