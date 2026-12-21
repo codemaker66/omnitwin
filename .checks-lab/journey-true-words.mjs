@@ -176,13 +176,14 @@ await photograph(async (session) => {
       const whileSending = [];
       for (const wait of [200, 600, 1200]) { await page.waitForTimeout(wait); whileSending.push(await focusNow(page)); }
       const submit = page.locator(".fr-enq-actions button[type=\"submit\"]");
-      const working = { whileSending, words: (await submit.innerText()).trim(), ariaBusy: await submit.getAttribute("aria-busy"), ariaDisabled: await submit.getAttribute("aria-disabled"), disabled: await submit.isDisabled() };
+      // The attribute itself: Playwright's own isDisabled() counts aria-disabled as switched off too.
+      const working = { whileSending, words: (await submit.innerText()).trim(), ariaBusy: await submit.getAttribute("aria-busy"), ariaDisabled: await submit.getAttribute("aria-disabled"), disabledAttribute: await submit.evaluate((node) => node.hasAttribute("disabled")) };
       await take(`send-busy-${size}-working`, working);
       const alert = page.getByRole("alert");
       await alert.waitFor({ state: "visible", timeout: 20000 });
       const refused = { said: (await alert.innerText()).trim(), keyboard: await focusNow(page) };
       await take(`send-busy-${size}-refused`, refused);
-      if (session.label === "after" && (!whileSending.every((one) => ON_SEND.test(one)) || !ON_SEND.test(refused.keyboard) || working.disabled)) {
+      if (session.label === "after" && (!whileSending.every((one) => ON_SEND.test(one)) || !ON_SEND.test(refused.keyboard) || working.disabledAttribute)) {
         throw new Error(`the keyboard left Send: ${JSON.stringify({ working, refused })}`);
       }
     });
