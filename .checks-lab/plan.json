@@ -127,6 +127,11 @@
      "expect": "fail"
     },
     {
+     "name": "fault-page-scroll-drawing-uncapped",
+     "run": "node .checks-lab/plant.mjs page-scroll-drawing-uncapped || exit 0; PART=4 bash .checks-lab/e2e.sh fault-page-scroll-drawing-uncapped; s=$?; git checkout -- packages/web/src/pages/BlueprintPage.css; exit $s",
+     "expect": "fail"
+    },
+    {
      "name": "fault-strip-cap-removed",
      "run": "node .checks-lab/plant.mjs strip-cap-removed || exit 0; PART=4 bash .checks-lab/e2e.sh fault-strip-cap-removed; s=$?; git checkout -- packages/web/src/pages/BlueprintPage.css; exit $s",
      "expect": "fail"

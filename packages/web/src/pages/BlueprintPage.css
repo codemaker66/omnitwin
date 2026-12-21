@@ -82,10 +82,11 @@
 /* A phone-width window under 600 px tall has no room for the rows beside the
  * bar, which wraps to 174 to 246 px there. Rather than lay the bar over the
  * drawing, the page scrolls: it grows to what it holds, the drawing keeps its
- * own height (at least 45% of the window), the top strip its 140 px, and the
- * bar follows the body, whole. A finger on the drawing still moves what it
- * touches (the canvas takes every touch); a finger anywhere else scrolls the
- * page. Taller windows keep the page's fixed height. */
+ * own height (at least 45% of the window, at most 80%), the top strip its
+ * 140 px, and the bar follows the body, whole. A finger on the drawing still
+ * moves what it touches (the canvas takes every touch); a finger anywhere
+ * else scrolls the page, and at most 80% the drawing always leaves a fifth of
+ * the window to put it on. Taller windows keep the page's fixed height. */
 @media (max-width: 639px) and (max-height: 599px) {
   .bp-root {
     height: auto !important;
@@ -93,6 +94,9 @@
   }
   .bp-left {
     max-height: 140px;
+  }
+  .bp-canvas {
+    max-height: 80vh;
   }
 }
 

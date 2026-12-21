@@ -31,13 +31,18 @@
  },
  "page-scroll-removed": {
   "file": "packages/web/src/pages/BlueprintPage.css",
-  "from": "@media (max-width: 639px) and (max-height: 599px) {\n  .bp-root {\n    height: auto !important;\n    min-height: 100vh;\n  }\n  .bp-left {\n    max-height: 140px;\n  }\n}\n",
+  "from": "@media (max-width: 639px) and (max-height: 599px) {\n  .bp-root {\n    height: auto !important;\n    min-height: 100vh;\n  }\n  .bp-left {\n    max-height: 140px;\n  }\n  .bp-canvas {\n    max-height: 80vh;\n  }\n}\n",
   "to": ""
  },
  "page-scroll-strip-squeezed": {
   "file": "packages/web/src/pages/BlueprintPage.css",
   "from": "    min-height: 100vh;\n  }\n  .bp-left {\n    max-height: 140px;\n  }\n",
   "to": "    min-height: 100vh;\n  }\n"
+ },
+ "page-scroll-drawing-uncapped": {
+  "file": "packages/web/src/pages/BlueprintPage.css",
+  "from": "  .bp-canvas {\n    max-height: 80vh;\n  }\n",
+  "to": ""
  },
  "strip-cap-removed": {
   "file": "packages/web/src/pages/BlueprintPage.css",

@@ -255,7 +255,7 @@ async function scrollbars(session, base) {
 async function fingers(session, base) {
   const browser = await chromium.launch({ headless: true, args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"] });
   try {
-    for (const [width, height] of [[568, 320], [390, 420], [455, 220], [390, 844]]) {
+    for (const [width, height] of [[568, 320], [390, 420], [320, 480], [455, 220], [320, 568], [390, 844]]) {
       const size = `${String(width)}x${String(height)}`;
       const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, timezoneId: "Europe/London", locale: "en-GB" });
       await context.route(() => true, (route) => (new URL(route.request().url()).origin === new URL(base).origin || route.request().url().startsWith("data:") ? route.continue() : route.abort("blockedbyclient")));
@@ -289,11 +289,19 @@ async function fingers(session, base) {
       const before = await page.evaluate(() => document.scrollingElement.scrollTop);
       await drag(spot.x, spot.y, -Math.min(100, Math.max(20, spot.seen - 4)));
       const onDrawing = await page.evaluate(() => ({ scrollTop: document.scrollingElement.scrollTop, ...window.__fingers }));
-      const barSpot = await page.evaluate(() => { const b = document.querySelector(".bp-status-bar").getBoundingClientRect(); return { x: Math.round(b.left + 6), y: Math.round(Math.min(b.top + 8, innerHeight - 8)) }; });
-      await drag(barSpot.x, barSpot.y, -80);
-      const onBar = await page.evaluate(() => document.scrollingElement.scrollTop);
-      session.say(`  finger ${size}: on the drawing (${String(spot.seen)} px of it in view) the page went ${String(before)} -> ${String(onDrawing.scrollTop)}, the drawing had ${String(onDrawing.move)} pointer moves and ${String(onDrawing.cancel)} cancels; on the bar the page went ${String(onDrawing.scrollTop)} -> ${String(onBar)}`);
-      session.frames.push({ file: `finger-${size}`, finger: { spot, before, onDrawing, onBar } });
+      // The page's own chrome at its top: a finger there scrolls the page where the page scrolls.
+      const chromeSpot = await page.evaluate(() => { const b = document.querySelector(".bp-chrome").getBoundingClientRect(); return { x: Math.round(b.left + b.width * 0.3), y: Math.round(b.top + b.height / 2) }; });
+      await drag(chromeSpot.x, chromeSpot.y, -80);
+      const onChrome = await page.evaluate(() => document.scrollingElement.scrollTop);
+      // With the drawing's top at the window's top, how much of the window is not the drawing.
+      const free = await page.evaluate(() => {
+        const scroller = document.scrollingElement;
+        scroller.scrollTo({ top: scroller.scrollTop + document.querySelector(".bp-canvas").getBoundingClientRect().top, behavior: "instant" });
+        const canvas = document.querySelector(".bp-canvas").getBoundingClientRect();
+        return Math.round(innerHeight - Math.min(Math.max(canvas.bottom, 0), innerHeight) + Math.max(canvas.top, 0));
+      });
+      session.say(`  finger ${size}: on the drawing (${String(spot.seen)} px of it in view) the page went ${String(before)} -> ${String(onDrawing.scrollTop)}, the drawing had ${String(onDrawing.move)} pointer moves and ${String(onDrawing.cancel)} cancels; on the chrome the page went ${String(onDrawing.scrollTop)} -> ${String(onChrome)}; with the drawing at the window's top, ${String(free)} px of the window are not the drawing`);
+      session.frames.push({ file: `finger-${size}`, finger: { spot, before, onDrawing, onChrome, free } });
       await context.close();
     }
   } finally {

@@ -15,10 +15,10 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 // Where the rows fit, each side pane's last control scrolls into view above
 // the bar and takes a press while the page itself does not scroll, and in a
 // short window the drawing keeps at least half the body. On a phone in a
-// window under 600 px tall the page scrolls instead: the drawing keeps its
-// height, clear of the bar, and both last controls are still in reach. On a
-// small phone 600 px tall, where the rows still do not quite fit, nothing is
-// painted anywhere over the bar's own box.
+// window under 600 px tall the page scrolls instead: the drawing keeps between
+// 45% and 80% of the window, clear of the bar, and both last controls are
+// still in reach. On a small phone 600 px tall, where the rows still do not
+// quite fit, nothing is painted anywhere over the bar's own box.
 // ---------------------------------------------------------------------------
 
 /** How a window holds the page: the rows fit, the page scrolls, or only the bar's words are asked. */
@@ -60,7 +60,8 @@ interface BarReading {
   readonly pageScrolls: boolean;
   /** The drawing's row holds at least half the body. */
   readonly drawingHalf: boolean;
-  /** The drawing ends before the bar begins and keeps at least 45% of the window's height. */
+  /** The drawing ends before the bar begins and takes between 45% and 80% of the window's height, so a finger always
+   *  has somewhere beside it to scroll the page from. */
   readonly drawingClear: boolean;
   /** Points of the bar's own box, every 6 px, where something else is on top: none should be. */
   readonly strays: number;
@@ -118,7 +119,8 @@ const readBar = (page: Page): Promise<BarReading> => page.evaluate(() => {
   return {
     words: words.join(" "), covered, pageScrolls: scroller.scrollHeight > innerHeight + 1,
     drawingHalf: drawing.height >= body.getBoundingClientRect().height / 2 - 1,
-    drawingClear: drawing.bottom <= bar.getBoundingClientRect().top + 1 && drawing.height >= innerHeight * 0.45 - 1,
+    drawingClear: drawing.bottom <= bar.getBoundingClientRect().top + 1 && drawing.height >= innerHeight * 0.45 - 1
+      && drawing.height <= innerHeight * 0.8 + 1,
     strays,
   };
 });
