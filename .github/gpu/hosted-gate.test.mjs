@@ -616,11 +616,16 @@ test('evidence whose second reading GitHub does not answer is accepted on nothin
   }
 });
 
-test('a GitHub that answers nothing to the end lapses as evidence not received, with the reason', async () => {
-  const f = fixture(); const { outcome, asked, notes, endedAt } = await scriptedWait(f, [unread()]);
-  assert.deepEqual(outcome, { refusal: 'Error: GPU evidence was not received before expiry; the last poll was not answered: GitHub read failed (403)' });
-  assert.ok(asked.length > 60 && asked.every((call) => call === 'run'));
-  assert.deepEqual({ notes, endedAt }, { notes: [unreadNote()], endedAt: Date.parse(f.request.expiresAt) + 1 });
+test('a GitHub that answers nothing to the end lapses as evidence not accepted, with the reason, whether or not it had come', async () => {
+  const f = fixture(); const refusal = 'Error: GPU evidence was not accepted before expiry; the last poll was not answered: GitHub read failed (403)';
+  // The second time, the first poll fetches the evidence and verifies it, and no read is answered after that.
+  for (const [readings, first] of [[[unread()], []], [['in_progress', unread()], ONE_POLL]]) {
+    const { outcome, asked, notes, endedAt } = await scriptedWait(f, readings);
+    assert.deepEqual(outcome, { refusal });
+    assert.deepEqual(asked.slice(0, first.length), first);
+    assert.ok(asked.length > 60 && asked.slice(first.length).every((call) => call === 'run'));
+    assert.deepEqual({ notes, endedAt }, { notes: [unreadNote()], endedAt: Date.parse(f.request.expiresAt) + 1 });
+  }
 });
 
 test('evidence verified while the GPU job was running is refused when that job has ended by the second reading', async () => {

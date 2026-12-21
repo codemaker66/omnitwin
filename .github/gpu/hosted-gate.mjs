@@ -140,10 +140,11 @@ export function verifyEvidenceBundle({ request, requestBytes, trusted, status, b
   return { ...pointer, resultsBytes, receipt: bundle.receipt, verification };
 }
 
-// A read that GitHub did not answer: refused for its rate (403, 429), failed on GitHub's side (5xx),
-// timed out or cut off. It says nothing of what was asked, so a wait accepts nothing on it, ends
-// nothing on it, and reads again within its own limit (T-972). Every other answer is a reading,
-// and what is wrong with a reading ends the wait at once.
+// A read that GitHub did not answer: refused (403, 429), most often for its rate, failed on GitHub's
+// side (5xx), redirected, timed out or cut off. A redirect is never followed, and it reaches the
+// reader as a connection that failed. Such a read says nothing of what was asked, so a wait accepts
+// nothing on it, ends nothing on it, and reads again within its own limit (T-972). Every other
+// answer is a reading, and what is wrong with a reading ends the wait at once.
 export class ReadFailed extends Error {}
 
 export class GitHubReader {
@@ -171,7 +172,7 @@ export class GitHubReader {
 }
 
 // After a read that GitHub did not answer, any wait here pauses this long before it reads again:
-// a refusal for the rate is not hurried.
+// a refusal, which is most often for the rate, is not hurried.
 const FAILED_READ_PAUSE_MS = 20_000;
 const pause = (ms) => new Promise((done) => setTimeout(done, ms));
 const say = (line) => { process.stdout.write(`${line}\n`); };
@@ -370,7 +371,9 @@ export async function waitForEvidence({ api, request, requestBytes, trusted, now
     await sleep(Math.min(EVIDENCE_POLL_MS, Math.max(1, instant(request.expiresAt) - now())));
   }
   assert(held !== 'queued', 'The CI run read queued, and its GPU job not in progress, on the last poll before expiry; GPU evidence was not accepted');
-  throw new Error(`GPU evidence was not received before expiry${held === null ? '' : `; the last poll was not answered: ${failure}`}`);
+  // Evidence may have been read and verified on an earlier poll, so an unanswered last one does not say that none came.
+  throw new Error(held === null ? 'GPU evidence was not received before expiry'
+    : `GPU evidence was not accepted before expiry; the last poll was not answered: ${failure}`);
 }
 
 async function main(argv = process.argv.slice(2), env = process.env) {

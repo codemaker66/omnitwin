@@ -38,8 +38,8 @@ GPU jobs that were running gave up on that reading after the five minutes then
 allowed. Where the job is not listed as started, preparation reads both again for
 up to five minutes, says once in the job's log that it is waiting, and fails
 after them; an ended GPU job, another attempt's or another commit's is refused at
-once. A read that GitHub does not answer (403, 429, a 5xx, a timeout or a broken
-connection) is made again within the same five minutes. The window, the limit of the step that waits for
+once. A read that GitHub does not answer (403, 429, a 5xx, a redirect, a timeout or
+a broken connection) is made again within the same five minutes. The window, the limit of the step that waits for
 evidence and two minutes for the rest must fit in the GPU job's time limit; a
 test holds that sum.
 
