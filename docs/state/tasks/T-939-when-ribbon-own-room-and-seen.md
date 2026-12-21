@@ -23,10 +23,11 @@
   confirmed, left the Diary, moved to another event, or changed) and what the person can do, sends nothing more,
   holds the bar and reads the Diary again until a read lands. Undo says it saw the booking where the move put it, so
   a colleague's later move is never put back over.
-- After a refusal, or a confirmation that got no answer, a bar that has gone to another booking of the same event in
-  this room says so, with its day and hours. Two options can have the same title and hours, and the same question would
-  otherwise be asked of the wrong one, word for word. With nothing of the event left in this room, the sentence stays
-  beside the note that takes the bar's place, and that note says "This plan has no booking in the Diary now", not
+- After such a refusal, or a confirmation that got no answer, a bar that has gone to another booking of the same event
+  in this room says so, with its day and hours. Two options can have the same title and hours, and the same question
+  would otherwise be asked of the wrong one, word for word. With nothing of the event left in this room, the sentence
+  stays beside the note that takes the bar's place. That note names the room and day where the calendar read shows the
+  event still booked, or, with none of it shown in another room, says "This plan has no booking in the Diary now", not
   that it "isn't in the Diary yet".
 - An Enter in the time field that the ribbon keeps while another write is out, the bar is held, or the bar's own move
   has had no answer (from #618) is sent only if the bar still stands where it stood at the press. It used to go from
