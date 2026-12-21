@@ -200,6 +200,9 @@ interface TickScope {
 interface ScopeMoved {
   readonly earlier: readonly (string | null)[];
   readonly to: TickScope;
+  /** When the move is to no event: the event the checks counted on until then,
+   *  if the server still keeps checks for it, so the alert can lead there. */
+  readonly checksOn: string | null;
 }
 
 const EVENTS_CHANGED = "The events on this layout changed after this sheet was opened.";
@@ -208,6 +211,7 @@ const COUNT_ON_ITS_EVENT = "Its checks now count on the event this sheet was ope
 const COUNT_ON_THE_ONLY_EVENT = "Its checks now count on the only event going ahead, and show what has been checked for it.";
 const EARLIER_WITH_NO_EVENT = "while it counted on no event stay with no event";
 const EARLIER_WITH_AN_EVENT = "while it counted on an event stay with that event";
+const OPEN_ITS_CHECKS = "Open the sheet for the event its checks counted on";
 
 /**
  * Where the sheet's checks count now, and where the earlier ones are, said
@@ -268,6 +272,32 @@ async function readProgress(
   }
   const scope = data.eventId === undefined ? null : { eventId: data.eventId, linkedEvents: data.linkedEvents ?? 0 };
   return { checks: loaded, scope };
+}
+
+/**
+ * The event to lead back to when a sheet's checks move to no event: the one
+ * they counted on until then, `from`, when the server still keeps checks for
+ * it. The server answers by the address it is asked, so asking by that event
+ * is what the sheet it leads to will be asked too: it is served when the
+ * answer's scope is the event itself, and not when the layout's events changed
+ * so that it answers with another event or none (an event cancelled, or left
+ * out of the layout), or when it cannot answer. Only a move to no event leads
+ * back: a sheet opened with no event is answered with the only event going
+ * ahead, so an address for no event would not lead to the checks made there.
+ */
+async function eventChecksCountedOn(
+  configId: string,
+  from: string | null,
+  to: string | null,
+  headers: Readonly<Record<string, string>>,
+): Promise<string | null> {
+  if (from === null || to !== null) return null;
+  try {
+    const answer = await readProgress(configId, from, headers);
+    return answer?.scope?.eventId === from ? from : null;
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -396,7 +426,7 @@ export function HallkeeperPage(): React.ReactElement {
     rememberShownScope(configId, eventId, shown);
     if (last === null || last.scope === shown) return;
     shownBeforeRef.current = new Set<string | null>([last.scope, shown]);
-    setScopeMoved({ earlier: [last.scope], to: scope });
+    setScopeMoved({ earlier: [last.scope], to: scope, checksOn: null });
   }, [configId, eventId]);
 
   // What the queue holds, as the open sheet shows it: its own ticks on the
@@ -638,7 +668,11 @@ export function HallkeeperPage(): React.ReactElement {
           // goes with it, and says so: it shows what is ticked there, and the
           // ticks made here before stay where they were made (named in the
           // notice). Any it had waiting to send are still its own: they ask by
-          // its address, as everything it sends does.
+          // its address, as everything it sends does. A move to no event also
+          // asks by the event the checks counted on until now, once, to know
+          // whether the notice can lead there.
+          const checksOn = await eventChecksCountedOn(configId, shownScopeRef.current, scope.eventId, headers);
+          if (!isCurrent()) return;
           const shownBefore = shownBeforeRef.current;
           shownBeforeRef.current = new Set(shownBefore).add(scope.eventId);
           const followed = shownChecks(loaded.checks, queued, configId, eventId, since);
@@ -647,7 +681,7 @@ export function HallkeeperPage(): React.ReactElement {
           shownScopeRef.current = scope.eventId;
           rememberShownScope(configId, eventId, scope.eventId);
           setTickScope(scope);
-          setScopeMoved({ earlier: [...shownBefore].filter((earlier) => earlier !== scope.eventId), to: scope });
+          setScopeMoved({ earlier: [...shownBefore].filter((earlier) => earlier !== scope.eventId), to: scope, checksOn });
           return;
         }
         const shown = shownChecks(loaded.checks, queued, configId, eventId, since);
@@ -1105,7 +1139,12 @@ export function HallkeeperPage(): React.ReactElement {
           {checksReloading && <ActivityIndicator size={14} />}
           {checksReloading ? "Reloading checks…" : "Reload checks"}
         </button></div>}
-        {scopeMoved !== null && <div className="hk-notice" role="alert">{scopeMovedWords(scopeMoved, eventId)}</div>}
+        {scopeMoved !== null && <div className="hk-notice" role="alert">
+          {scopeMovedWords(scopeMoved, eventId)}
+          {configId !== undefined && scopeMoved.checksOn !== null && <>{" "}
+            <Link className="hk-text-button" to={`/hallkeeper/${configId}?eventId=${encodeURIComponent(scopeMoved.checksOn)}`}>{OPEN_ITS_CHECKS}</Link>
+          </>}
+        </div>}
         {tickScope !== null && tickScope.eventId === null && tickScope.linkedEvents > 0 && <div className="hk-notice" role="status">
           {eventId === null ? UNTIED_CHECKS : UNTIED_CHECKS_FOR_EVENT} <Link className="hk-text-button" to="/hallkeeper/today">{"Today's rooms"}</Link>.
         </div>}
