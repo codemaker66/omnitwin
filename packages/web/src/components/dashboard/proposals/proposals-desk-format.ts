@@ -290,13 +290,14 @@ export type GuidanceInsert =
  *  would not fit in the note, nothing changes and the reason is given. */
 export function noteWithGuidance(current: string, guidance: string, limit = CAPACITY_NOTE_LIMIT): GuidanceInsert {
   const written = current.trimEnd();
-  if (written.trim() === "") return { ok: true, note: guidance };
-  if (written.includes(guidance)) return { ok: true, note: current };
-  const note = `${written} ${guidance}`;
+  if (written.trim() !== "" && written.includes(guidance)) return { ok: true, note: current };
+  const note = written.trim() === "" ? guidance : `${written} ${guidance}`;
   if (note.length > limit) {
     return {
       ok: false,
-      problem: `Nothing was put in: the note holds ${String(limit)} characters, and the guidance after the words already there would come to ${String(note.length)}. Shorten the note first.`,
+      problem: written.trim() === ""
+        ? `Nothing was put in: the note holds ${String(limit)} characters, and the guidance comes to ${String(note.length)}.`
+        : `Nothing was put in: the note holds ${String(limit)} characters, and the guidance after the words already there would come to ${String(note.length)}. Shorten the note first.`,
     };
   }
   return { ok: true, note };

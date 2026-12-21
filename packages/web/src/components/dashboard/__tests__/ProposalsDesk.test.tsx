@@ -2928,6 +2928,9 @@ describe("the next version", () => {
     fireEvent.click(panel.getByTestId("capacity-insert"));
     expect(note.value).toBe("y".repeat(480));
     expect(panel.getByTestId("capacity-insert-problem").textContent).toMatch(/^Nothing was put in: the note holds 500 characters/u);
+    // Shortened, the note no longer stands as it was said of.
+    fireEvent.change(note, { target: { value: "y".repeat(40) } });
+    expect(panel.queryByTestId("capacity-insert-problem")).toBeNull();
   });
 
   it("never tells the client the 339 standing worked out from floor area, only the published 250", async () => {

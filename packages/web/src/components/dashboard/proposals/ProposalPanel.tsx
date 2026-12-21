@@ -1204,7 +1204,8 @@ function CapacityGuidance({ spaces, disabled, note, onInsert }: {
   const [spaceId, setSpaceId] = useState("");
   const [guests, setGuests] = useState("");
   const [style, setStyle] = useState<LayoutStyle>("dinner-rounds");
-  const [insertProblem, setInsertProblem] = useState<string | null>(null);
+  // Said for the note as it stood at the press; once the note changes, it no longer stands.
+  const [insertProblem, setInsertProblem] = useState<{ readonly note: string; readonly problem: string } | null>(null);
   const space = rooms.find((room) => room.id === spaceId) ?? rooms[0] ?? null;
   // Only Trades Hall's own rooms carry its figures, read by venue, not by room name.
   const venueStatus = useTradesHallVenueStatus(space?.venueId ?? null);
@@ -1252,13 +1253,15 @@ function CapacityGuidance({ spaces, disabled, note, onInsert }: {
           onClick={() => {
             if (clientNote === null) return;
             const inserted = noteWithGuidance(note, clientNote);
-            setInsertProblem(inserted.ok ? null : inserted.problem);
+            setInsertProblem(inserted.ok ? null : { note, problem: inserted.problem });
             if (inserted.ok) onInsert(inserted.note);
           }}>
           Insert into the capacity note
         </button>
       </div>
-      {insertProblem !== null && <p className="enq-confirm__error" role="alert" data-testid="capacity-insert-problem">{insertProblem}</p>}
+      {insertProblem !== null && insertProblem.note === note && (
+        <p className="enq-confirm__error" role="alert" data-testid="capacity-insert-problem">{insertProblem.problem}</p>
+      )}
     </div>
   );
 }

@@ -534,6 +534,10 @@ describe("putting the venue's capacity guidance into the note", () => {
     expect(once.ok && noteWithGuidance(once.note, GUIDANCE)).toEqual({ ok: true, note: `${typed} ${GUIDANCE}` });
   });
 
+  it("puts nothing in an empty note that the guidance alone would overfill", () => {
+    expect(noteWithGuidance("", "z".repeat(501))).toEqual({ ok: false, problem: "Nothing was put in: the note holds 500 characters, and the guidance comes to 501." });
+  });
+
   it("changes nothing, and says why, when the words and the guidance would not fit in the note", () => {
     const typed = "x".repeat(450);
     const answer = noteWithGuidance(typed, GUIDANCE);
