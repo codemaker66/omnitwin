@@ -1,5 +1,5 @@
 {
- "about": "GitHub's own answers for two pull requests' CI runs on 21 December 2026, while runners were short, cut to the fields the gate reads and the times (T-972).",
+ "about": "GitHub's own answers for two pull requests' CI runs on 21 December 2026, while runners were short, cut to the fields the gate reads and to three jobs each: the GPU job, one that had finished and one that waited (T-972).",
  "running": {
   "what": "The run reads queued and its GPU job is in progress.",
   "run": {
@@ -12,7 +12,6 @@
    }
   },
   "jobs": {
-   "total_count": 26,
    "jobs": [
     {
      "id": 156817302735,
@@ -21,248 +20,7 @@
      "run_attempt": 1,
      "head_sha": "0823aaa08ef2830d52c9bbae3439ea6f4baad8ab",
      "status": "completed",
-     "conclusion": "success",
-     "started_at": "2026-12-21T13:41:44Z"
-    },
-    {
-     "id": 156818160355,
-     "name": "API Native Image",
-     "run_id": 50813467022,
-     "run_attempt": 1,
-     "head_sha": "0823aaa08ef2830d52c9bbae3439ea6f4baad8ab",
-     "status": "completed",
-     "conclusion": "success",
-     "started_at": "2026-12-21T13:58:37Z"
-    },
-    {
-     "id": 156818160424,
-     "name": "Security Audit",
-     "run_id": 50813467022,
-     "run_attempt": 1,
-     "head_sha": "0823aaa08ef2830d52c9bbae3439ea6f4baad8ab",
-     "status": "completed",
-     "conclusion": "success",
-     "started_at": "2026-12-21T13:53:11Z"
-    },
-    {
-     "id": 156818160437,
-     "name": "Test (web 2/2)",
-     "run_id": 50813467022,
-     "run_attempt": 1,
-     "head_sha": "0823aaa08ef2830d52c9bbae3439ea6f4baad8ab",
-     "status": "completed",
-     "conclusion": "success",
-     "started_at": "2026-12-21T13:57:21Z"
-    },
-    {
-     "id": 156818160473,
-     "name": "Lint",
-     "run_id": 50813467022,
-     "run_attempt": 1,
-     "head_sha": "0823aaa08ef2830d52c9bbae3439ea6f4baad8ab",
-     "status": "in_progress",
-     "conclusion": null,
-     "started_at": "2026-12-21T14:01:29Z"
-    },
-    {
-     "id": 156818160479,
-     "name": "Test (web 1/2)",
-     "run_id": 50813467022,
-     "run_attempt": 1,
-     "head_sha": "0823aaa08ef2830d52c9bbae3439ea6f4baad8ab",
-     "status": "completed",
-     "conclusion": "success",
-     "started_at": "2026-12-21T13:57:00Z"
-    },
-    {
-     "id": 156818160506,
-     "name": "Typecheck",
-     "run_id": 50813467022,
-     "run_attempt": 1,
-     "head_sha": "0823aaa08ef2830d52c9bbae3439ea6f4baad8ab",
-     "status": "in_progress",
-     "conclusion": null,
-     "started_at": "2026-12-21T14:01:33Z"
-    },
-    {
-     "id": 156818160546,
-     "name": "Build",
-     "run_id": 50813467022,
-     "run_attempt": 1,
-     "head_sha": "0823aaa08ef2830d52c9bbae3439ea6f4baad8ab",
-     "status": "completed",
-     "conclusion": "success",
-     "started_at": "2026-12-21T14:01:08Z"
-    },
-    {
-     "id": 156818160555,
-     "name": "Test (database gates)",
-     "run_id": 50813467022,
-     "run_attempt": 1,
-     "head_sha": "0823aaa08ef2830d52c9bbae3439ea6f4baad8ab",
-     "status": "in_progress",
-     "conclusion": null,
-     "started_at": "2026-12-21T14:02:01Z"
-    },
-    {
-     "id": 156818160556,
-     "name": "Browser gate tooling",
-     "run_id": 50813467022,
-     "run_attempt": 1,
-     "head_sha": "0823aaa08ef2830d52c9bbae3439ea6f4baad8ab",
-     "status": "completed",
-     "conclusion": "success",
-     "started_at": "2026-12-21T13:56:40Z"
-    },
-    {
-     "id": 156818160575,
-     "name": "Test (packages)",
-     "run_id": 50813467022,
-     "run_attempt": 1,
-     "head_sha": "0823aaa08ef2830d52c9bbae3439ea6f4baad8ab",
-     "status": "in_progress",
-     "conclusion": null,
-     "started_at": "2026-12-21T14:00:32Z"
-    },
-    {
-     "id": 156818160627,
-     "name": "Survey tools",
-     "run_id": 50813467022,
-     "run_attempt": 1,
-     "head_sha": "0823aaa08ef2830d52c9bbae3439ea6f4baad8ab",
-     "status": "completed",
-     "conclusion": "success",
-     "started_at": "2026-12-21T14:01:17Z"
-    },
-    {
-     "id": 156818160675,
-     "name": "Test (API 1/4)",
-     "run_id": 50813467022,
-     "run_attempt": 1,
-     "head_sha": "0823aaa08ef2830d52c9bbae3439ea6f4baad8ab",
-     "status": "in_progress",
-     "conclusion": null,
-     "started_at": "2026-12-21T14:00:00Z"
-    },
-    {
-     "id": 156818160680,
-     "name": "Test (API 2/4)",
-     "run_id": 50813467022,
-     "run_attempt": 1,
-     "head_sha": "0823aaa08ef2830d52c9bbae3439ea6f4baad8ab",
-     "status": "in_progress",
-     "conclusion": null,
-     "started_at": "2026-12-21T14:00:20Z"
-    },
-    {
-     "id": 156818160704,
-     "name": "Test (API 3/4)",
-     "run_id": 50813467022,
-     "run_attempt": 1,
-     "head_sha": "0823aaa08ef2830d52c9bbae3439ea6f4baad8ab",
-     "status": "in_progress",
-     "conclusion": null,
-     "started_at": "2026-12-21T14:01:55Z"
-    },
-    {
-     "id": 156818160726,
-     "name": "Test (API 4/4)",
-     "run_id": 50813467022,
-     "run_attempt": 1,
-     "head_sha": "0823aaa08ef2830d52c9bbae3439ea6f4baad8ab",
-     "status": "in_progress",
-     "conclusion": null,
-     "started_at": "2026-12-21T13:58:47Z"
-    },
-    {
-     "id": 156818160795,
-     "name": "GPU scope",
-     "run_id": 50813467022,
-     "run_attempt": 1,
-     "head_sha": "0823aaa08ef2830d52c9bbae3439ea6f4baad8ab",
-     "status": "completed",
-     "conclusion": "success",
-     "started_at": "2026-12-21T14:01:25Z"
-    },
-    {
-     "id": 156827380888,
-     "name": "E2E CPU (4/8)",
-     "run_id": 50813467022,
-     "run_attempt": 1,
-     "head_sha": "0823aaa08ef2830d52c9bbae3439ea6f4baad8ab",
-     "status": "in_progress",
-     "conclusion": null,
-     "started_at": "2026-12-21T14:03:24Z"
-    },
-    {
-     "id": 156827380920,
-     "name": "E2E CPU (1/8)",
-     "run_id": 50813467022,
-     "run_attempt": 1,
-     "head_sha": "0823aaa08ef2830d52c9bbae3439ea6f4baad8ab",
-     "status": "in_progress",
-     "conclusion": null,
-     "started_at": "2026-12-21T14:02:51Z"
-    },
-    {
-     "id": 156827380963,
-     "name": "E2E CPU (3/8)",
-     "run_id": 50813467022,
-     "run_attempt": 1,
-     "head_sha": "0823aaa08ef2830d52c9bbae3439ea6f4baad8ab",
-     "status": "in_progress",
-     "conclusion": null,
-     "started_at": "2026-12-21T14:02:55Z"
-    },
-    {
-     "id": 156827380964,
-     "name": "E2E CPU (8/8)",
-     "run_id": 50813467022,
-     "run_attempt": 1,
-     "head_sha": "0823aaa08ef2830d52c9bbae3439ea6f4baad8ab",
-     "status": "queued",
-     "conclusion": null,
-     "started_at": "2026-12-21T13:57:16Z"
-    },
-    {
-     "id": 156827380970,
-     "name": "E2E CPU (5/8)",
-     "run_id": 50813467022,
-     "run_attempt": 1,
-     "head_sha": "0823aaa08ef2830d52c9bbae3439ea6f4baad8ab",
-     "status": "queued",
-     "conclusion": null,
-     "started_at": "2026-12-21T13:57:16Z"
-    },
-    {
-     "id": 156827381026,
-     "name": "E2E CPU (7/8)",
-     "run_id": 50813467022,
-     "run_attempt": 1,
-     "head_sha": "0823aaa08ef2830d52c9bbae3439ea6f4baad8ab",
-     "status": "queued",
-     "conclusion": null,
-     "started_at": "2026-12-21T13:57:16Z"
-    },
-    {
-     "id": 156827381045,
-     "name": "E2E CPU (6/8)",
-     "run_id": 50813467022,
-     "run_attempt": 1,
-     "head_sha": "0823aaa08ef2830d52c9bbae3439ea6f4baad8ab",
-     "status": "queued",
-     "conclusion": null,
-     "started_at": "2026-12-21T13:57:16Z"
-    },
-    {
-     "id": 156827381186,
-     "name": "E2E CPU (2/8)",
-     "run_id": 50813467022,
-     "run_attempt": 1,
-     "head_sha": "0823aaa08ef2830d52c9bbae3439ea6f4baad8ab",
-     "status": "queued",
-     "conclusion": null,
-     "started_at": "2026-12-21T13:57:16Z"
+     "conclusion": "success"
     },
     {
      "id": 156830271742,
@@ -271,8 +29,16 @@
      "run_attempt": 1,
      "head_sha": "0823aaa08ef2830d52c9bbae3439ea6f4baad8ab",
      "status": "in_progress",
-     "conclusion": null,
-     "started_at": "2026-12-21T14:03:46Z"
+     "conclusion": null
+    },
+    {
+     "id": 156827380964,
+     "name": "E2E CPU (8/8)",
+     "run_id": 50813467022,
+     "run_attempt": 1,
+     "head_sha": "0823aaa08ef2830d52c9bbae3439ea6f4baad8ab",
+     "status": "queued",
+     "conclusion": null
     }
    ]
   }
@@ -289,7 +55,6 @@
    }
   },
   "jobs": {
-   "total_count": 29,
    "jobs": [
     {
      "id": 156804209276,
@@ -298,258 +63,7 @@
      "run_attempt": 1,
      "head_sha": "de4f05c0d0dd2a77688014bae39b45e4fc8131a8",
      "status": "completed",
-     "conclusion": "success",
-     "started_at": "2026-12-21T13:20:18Z"
-    },
-    {
-     "id": 156804837690,
-     "name": "Build",
-     "run_id": 50809652355,
-     "run_attempt": 1,
-     "head_sha": "de4f05c0d0dd2a77688014bae39b45e4fc8131a8",
-     "status": "completed",
-     "conclusion": "success",
-     "started_at": "2026-12-21T13:22:10Z"
-    },
-    {
-     "id": 156804837805,
-     "name": "Typecheck",
-     "run_id": 50809652355,
-     "run_attempt": 1,
-     "head_sha": "de4f05c0d0dd2a77688014bae39b45e4fc8131a8",
-     "status": "completed",
-     "conclusion": "success",
-     "started_at": "2026-12-21T13:22:14Z"
-    },
-    {
-     "id": 156804837808,
-     "name": "Browser gate tooling",
-     "run_id": 50809652355,
-     "run_attempt": 1,
-     "head_sha": "de4f05c0d0dd2a77688014bae39b45e4fc8131a8",
-     "status": "completed",
-     "conclusion": "success",
-     "started_at": "2026-12-21T13:23:54Z"
-    },
-    {
-     "id": 156804837855,
-     "name": "Lint",
-     "run_id": 50809652355,
-     "run_attempt": 1,
-     "head_sha": "de4f05c0d0dd2a77688014bae39b45e4fc8131a8",
-     "status": "completed",
-     "conclusion": "success",
-     "started_at": "2026-12-21T13:21:38Z"
-    },
-    {
-     "id": 156804837903,
-     "name": "Security Audit",
-     "run_id": 50809652355,
-     "run_attempt": 1,
-     "head_sha": "de4f05c0d0dd2a77688014bae39b45e4fc8131a8",
-     "status": "completed",
-     "conclusion": "success",
-     "started_at": "2026-12-21T13:21:11Z"
-    },
-    {
-     "id": 156804838013,
-     "name": "GPU scope",
-     "run_id": 50809652355,
-     "run_attempt": 1,
-     "head_sha": "de4f05c0d0dd2a77688014bae39b45e4fc8131a8",
-     "status": "completed",
-     "conclusion": "success",
-     "started_at": "2026-12-21T13:37:15Z"
-    },
-    {
-     "id": 156804838059,
-     "name": "Test (web 2/2)",
-     "run_id": 50809652355,
-     "run_attempt": 1,
-     "head_sha": "de4f05c0d0dd2a77688014bae39b45e4fc8131a8",
-     "status": "completed",
-     "conclusion": "success",
-     "started_at": "2026-12-21T13:28:05Z"
-    },
-    {
-     "id": 156804838074,
-     "name": "Test (database gates)",
-     "run_id": 50809652355,
-     "run_attempt": 1,
-     "head_sha": "de4f05c0d0dd2a77688014bae39b45e4fc8131a8",
-     "status": "completed",
-     "conclusion": "success",
-     "started_at": "2026-12-21T13:25:07Z"
-    },
-    {
-     "id": 156804838097,
-     "name": "API Native Image",
-     "run_id": 50809652355,
-     "run_attempt": 1,
-     "head_sha": "de4f05c0d0dd2a77688014bae39b45e4fc8131a8",
-     "status": "completed",
-     "conclusion": "success",
-     "started_at": "2026-12-21T13:39:12Z"
-    },
-    {
-     "id": 156804838140,
-     "name": "Test (web 1/2)",
-     "run_id": 50809652355,
-     "run_attempt": 1,
-     "head_sha": "de4f05c0d0dd2a77688014bae39b45e4fc8131a8",
-     "status": "completed",
-     "conclusion": "success",
-     "started_at": "2026-12-21T13:27:35Z"
-    },
-    {
-     "id": 156804838157,
-     "name": "Survey tools",
-     "run_id": 50809652355,
-     "run_attempt": 1,
-     "head_sha": "de4f05c0d0dd2a77688014bae39b45e4fc8131a8",
-     "status": "completed",
-     "conclusion": "success",
-     "started_at": "2026-12-21T13:37:17Z"
-    },
-    {
-     "id": 156804838176,
-     "name": "Test (API 4/4)",
-     "run_id": 50809652355,
-     "run_attempt": 1,
-     "head_sha": "de4f05c0d0dd2a77688014bae39b45e4fc8131a8",
-     "status": "completed",
-     "conclusion": "success",
-     "started_at": "2026-12-21T13:32:09Z"
-    },
-    {
-     "id": 156804838180,
-     "name": "Test (packages)",
-     "run_id": 50809652355,
-     "run_attempt": 1,
-     "head_sha": "de4f05c0d0dd2a77688014bae39b45e4fc8131a8",
-     "status": "completed",
-     "conclusion": "success",
-     "started_at": "2026-12-21T13:24:12Z"
-    },
-    {
-     "id": 156804838215,
-     "name": "Test (API 1/4)",
-     "run_id": 50809652355,
-     "run_attempt": 1,
-     "head_sha": "de4f05c0d0dd2a77688014bae39b45e4fc8131a8",
-     "status": "completed",
-     "conclusion": "success",
-     "started_at": "2026-12-21T13:21:39Z"
-    },
-    {
-     "id": 156804838267,
-     "name": "Test (API 3/4)",
-     "run_id": 50809652355,
-     "run_attempt": 1,
-     "head_sha": "de4f05c0d0dd2a77688014bae39b45e4fc8131a8",
-     "status": "completed",
-     "conclusion": "success",
-     "started_at": "2026-12-21T13:35:12Z"
-    },
-    {
-     "id": 156804838471,
-     "name": "Test (API 2/4)",
-     "run_id": 50809652355,
-     "run_attempt": 1,
-     "head_sha": "de4f05c0d0dd2a77688014bae39b45e4fc8131a8",
-     "status": "completed",
-     "conclusion": "success",
-     "started_at": "2026-12-21T13:34:08Z"
-    },
-    {
-     "id": 156807117547,
-     "name": "E2E built site",
-     "run_id": 50809652355,
-     "run_attempt": 1,
-     "head_sha": "de4f05c0d0dd2a77688014bae39b45e4fc8131a8",
-     "status": "completed",
-     "conclusion": "success",
-     "started_at": "2026-12-21T13:49:17Z"
-    },
-    {
-     "id": 156807117712,
-     "name": "E2E CPU (6/8)",
-     "run_id": 50809652355,
-     "run_attempt": 1,
-     "head_sha": "de4f05c0d0dd2a77688014bae39b45e4fc8131a8",
-     "status": "completed",
-     "conclusion": "success",
-     "started_at": "2026-12-21T13:43:28Z"
-    },
-    {
-     "id": 156807117728,
-     "name": "E2E CPU (7/8)",
-     "run_id": 50809652355,
-     "run_attempt": 1,
-     "head_sha": "de4f05c0d0dd2a77688014bae39b45e4fc8131a8",
-     "status": "completed",
-     "conclusion": "success",
-     "started_at": "2026-12-21T13:41:25Z"
-    },
-    {
-     "id": 156807117733,
-     "name": "E2E CPU (4/8)",
-     "run_id": 50809652355,
-     "run_attempt": 1,
-     "head_sha": "de4f05c0d0dd2a77688014bae39b45e4fc8131a8",
-     "status": "completed",
-     "conclusion": "success",
-     "started_at": "2026-12-21T13:43:56Z"
-    },
-    {
-     "id": 156807117736,
-     "name": "E2E CPU (1/8)",
-     "run_id": 50809652355,
-     "run_attempt": 1,
-     "head_sha": "de4f05c0d0dd2a77688014bae39b45e4fc8131a8",
-     "status": "completed",
-     "conclusion": "success",
-     "started_at": "2026-12-21T13:38:41Z"
-    },
-    {
-     "id": 156807117775,
-     "name": "E2E CPU (2/8)",
-     "run_id": 50809652355,
-     "run_attempt": 1,
-     "head_sha": "de4f05c0d0dd2a77688014bae39b45e4fc8131a8",
-     "status": "completed",
-     "conclusion": "success",
-     "started_at": "2026-12-21T13:44:44Z"
-    },
-    {
-     "id": 156807117817,
-     "name": "E2E CPU (8/8)",
-     "run_id": 50809652355,
-     "run_attempt": 1,
-     "head_sha": "de4f05c0d0dd2a77688014bae39b45e4fc8131a8",
-     "status": "completed",
-     "conclusion": "success",
-     "started_at": "2026-12-21T13:41:32Z"
-    },
-    {
-     "id": 156807117827,
-     "name": "E2E CPU (5/8)",
-     "run_id": 50809652355,
-     "run_attempt": 1,
-     "head_sha": "de4f05c0d0dd2a77688014bae39b45e4fc8131a8",
-     "status": "queued",
-     "conclusion": null,
-     "started_at": "2026-12-21T13:24:30Z"
-    },
-    {
-     "id": 156807117828,
-     "name": "E2E CPU (3/8)",
-     "run_id": 50809652355,
-     "run_attempt": 1,
-     "head_sha": "de4f05c0d0dd2a77688014bae39b45e4fc8131a8",
-     "status": "completed",
-     "conclusion": "success",
-     "started_at": "2026-12-21T13:33:25Z"
+     "conclusion": "success"
     },
     {
      "id": 156815353393,
@@ -558,28 +72,16 @@
      "run_attempt": 1,
      "head_sha": "de4f05c0d0dd2a77688014bae39b45e4fc8131a8",
      "status": "completed",
-     "conclusion": "failure",
-     "started_at": "2026-12-21T13:47:25Z"
+     "conclusion": "failure"
     },
     {
-     "id": 156818217083,
-     "name": "Test (API required suites)",
-     "run_id": 50809652355,
-     "run_attempt": 1,
-     "head_sha": "de4f05c0d0dd2a77688014bae39b45e4fc8131a8",
-     "status": "completed",
-     "conclusion": "success",
-     "started_at": "2026-12-21T13:52:22Z"
-    },
-    {
-     "id": 156824443998,
-     "name": "Test",
+     "id": 156807117827,
+     "name": "E2E CPU (5/8)",
      "run_id": 50809652355,
      "run_attempt": 1,
      "head_sha": "de4f05c0d0dd2a77688014bae39b45e4fc8131a8",
      "status": "queued",
-     "conclusion": null,
-     "started_at": "2026-12-21T13:52:32Z"
+     "conclusion": null
     }
    ]
   }

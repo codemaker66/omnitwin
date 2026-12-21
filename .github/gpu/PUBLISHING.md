@@ -85,13 +85,13 @@ No pause between queued readings goes on past the request's expiry, nor past
 30 minutes after the publisher started, the longest lifetime a request may have:
 the second bound matters at the first point, which comes before the local
 request is validated. What is under way at that moment still ends. At each of
-the three points the wait's last read of the run finishes. At the first point
+the three points the wait's last read of the run, and of its jobs, finishes. At the first point
 the publisher's own checks then run (the independent source, the request's
 validation, a read of the commit) before it refuses with `Request expired before
 publication preparation`. Before the intent, and before a status send, a second
-reading of the statuses and one more read of the run follow; only before a send
-are these read again when a read fails, and the second reading kept as
-`status-recheck-N.json`. That can take about seven minutes if every read is
+reading of the statuses and one more read of the run and of its jobs follow; only
+before a send are these read again when a read fails, and the second reading kept
+as `status-recheck-N.json`. That can take about eleven minutes if every read is
 slow. No intent is written and no status is sent after the limit.
 A GPU job still not in progress at the limit ends publication with `Request
 expired while the GPU job was not in progress ...`.
