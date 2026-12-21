@@ -44,7 +44,7 @@ import type { CameraPose } from "./engine.js";
 import {
   EMPTY_ROOM, consumeAssemblyRequest, markLayoutSeen, notePressOverShow, pressBelongsToTheAsking, pressEndsAssembly, releaseHold,
   goOnStage, speedUpAssembly, takeHold, takePressForTheShow, useAssemblyRecallStore,
-  type AssemblyRequest,
+  type AssemblyRequest, type StagePlace,
 } from "./recall.js";
 
 /** A beat of the empty hall before the first piece comes, ms. */
@@ -513,21 +513,40 @@ export function GrandAssembly({ onCamera }: GrandAssemblyProps): ReactElement {
   // Leaving (another room, walking, the timeline, a route change): the true state at once.
   const cancelOnLeave = useRef(cancel);
   cancelOnLeave.current = cancel;
+  /** What an older Assembly puts back when it leaves while a newer one has the room: only what is its own. */
+  const putOwnBack = useCallback((): void => {
+    stage.current = { kind: "idle" };
+    ending.current = null;
+    handback.current = null;
+    moveGroups(null);
+    setLights(null);
+  }, [moveGroups, setLights]);
+  const putOwnBackOnLeave = useRef(putOwnBack);
+  putOwnBackOnLeave.current = putOwnBack;
   const returnOnLeave = useRef(returnPlanner);
   returnOnLeave.current = returnPlanner;
   const mounted = useRef(false);
+  const stagePlace = useRef<StagePlace | null>(null);
   useEffect(() => {
     mounted.current = true;
     // On its stage until it leaves: a replay asked for meanwhile (Present) is taken up here. While the show holds the
     // room or plays, a press on the room is the show's alone, by touch as by mouse. Leaving takes it off its stage only
     // if no newer Assembly has gone on since (recall.ts, goOnStage).
-    const leave = goOnStage(() => stage.current.kind !== "idle");
+    const place = goOnStage(() => stage.current.kind !== "idle");
+    stagePlace.current = place;
     return () => {
       mounted.current = false;
-      leave();
+      place.leave();
     };
   }, []);
   useEffect(() => () => {
+    // An older Assembly that leaves after a newer one has taken the room (a 3D view built again) goes quietly: the
+    // room, the camera, the planner's layers and the request are the newer show's now, and giving any of them back
+    // here would take them from it. What is its own, the furniture it moved and its windows' light, it puts back.
+    if (stagePlace.current?.newerShowHasTheRoom() === true) {
+      putOwnBackOnLeave.current();
+      return;
+    }
     const pending = useAssemblyRecallStore.getState().request;
     cancelOnLeave.current(true);
     // A held ending still under way: its layers come back with the planner.

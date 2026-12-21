@@ -250,22 +250,39 @@ let pressesTheShowTook = new WeakSet<Event>();
 /** The Assembly on its stage now: the last to go on it. */
 let onStageNow: symbol | null = null;
 
+/** An Assembly's place on its stage, and what it asks of a newer one. */
+export interface StagePlace {
+  /**
+   * Takes it off its stage, only if no Assembly has gone on since: a 3D view built again can mount the new Assembly
+   * before the old one has left, and the old one's leaving must not take the new one off its stage, nor drop its
+   * say over a press on the room.
+   */
+  readonly leave: () => void;
+  /**
+   * Whether a newer Assembly than this one has gone on its stage and its show holds the room or plays now. An older
+   * Assembly that leaves meanwhile touches nothing of what that show holds: the empty room, the camera, the planner's
+   * stepped-back layers, the request it has taken up.
+   */
+  readonly newerShowHasTheRoom: () => boolean;
+}
+
 /**
  * The Assembly goes on its stage (it is mounted over the drawn hall): a replay asked for from now is taken up, and
- * `hasTheRoom` tells whether its show holds the room or plays. The returned leave() takes it off its stage only if no
- * Assembly has gone on since: a 3D view built again can mount the new Assembly before the old one has left, and the
- * old one's leaving must not take the new one off its stage, nor drop its say over a press on the room.
+ * `hasTheRoom` tells whether its show holds the room or plays.
  */
-export function goOnStage(hasTheRoom: () => boolean): () => void {
+export function goOnStage(hasTheRoom: () => boolean): StagePlace {
   const mine = Symbol("on stage");
   onStageNow = mine;
   showHasTheRoom = hasTheRoom;
   useAssemblyRecallStore.setState({ onStage: true });
-  return () => {
-    if (onStageNow !== mine) return;
-    onStageNow = null;
-    showHasTheRoom = () => false;
-    useAssemblyRecallStore.setState({ onStage: false });
+  return {
+    leave: () => {
+      if (onStageNow !== mine) return;
+      onStageNow = null;
+      showHasTheRoom = () => false;
+      useAssemblyRecallStore.setState({ onStage: false });
+    },
+    newerShowHasTheRoom: () => onStageNow !== null && onStageNow !== mine && showHasTheRoom(),
   };
 }
 
