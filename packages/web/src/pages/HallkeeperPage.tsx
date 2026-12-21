@@ -84,6 +84,10 @@ const NO_PERMISSION = "You don't have permission to view this event's sheet.";
 /** A sheet opened without an event, on a layout that serves several, keeps
  *  checks no Day Board line counts; it says so rather than look like tonight's. */
 const UNTIED_CHECKS = "This layout serves more than one event and this sheet wasn't opened from one, so these checks won't count on Today's rooms. To check off a room for an event, open it from";
+/** The same, for a sheet that was opened from an event: the server's "no
+ *  event" then means that event is not going ahead, or is not one of the
+ *  layout's, never that none was named. */
+const UNTIED_CHECKS_FOR_EVENT = "This layout serves more than one event, and the event this sheet was opened for isn't going ahead or isn't one this layout serves, so these checks won't count on Today's rooms. To check off a room for an event, open it from";
 const ApprovedSnapshotErrorSchema = z.object({ code: z.literal("APPROVED_SNAPSHOT_UNAVAILABLE") });
 
 async function isApprovedSnapshotUnavailable(response: Response): Promise<boolean> {
@@ -953,7 +957,7 @@ export function HallkeeperPage(): React.ReactElement {
           {checksReloading ? "Reloading checks…" : "Reload checks"}
         </button></div>}
         {tickScope !== null && tickScope.eventId === null && tickScope.linkedEvents > 0 && <div className="hk-notice" role="status">
-          {UNTIED_CHECKS} <Link className="hk-text-button" to="/hallkeeper/today">{"Today's rooms"}</Link>.
+          {eventId === null ? UNTIED_CHECKS : UNTIED_CHECKS_FOR_EVENT} <Link className="hk-text-button" to="/hallkeeper/today">{"Today's rooms"}</Link>.
         </div>}
         {progressNotice !== null && <div className="hk-notice" role="alert">{progressNotice}</div>}
         {downloadNotice !== null && <div className={`hk-notice hk-notice-${downloadNotice.kind}`} role={downloadNotice.kind === "error" ? "alert" : "status"}>{downloadNotice.message}</div>}
