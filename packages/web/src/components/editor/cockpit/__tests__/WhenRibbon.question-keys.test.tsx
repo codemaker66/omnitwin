@@ -475,26 +475,32 @@ describe("\"Confirm this time\" and the line that asks for Doors", () => {
     expect(noWords(words)).toBe(true);
   });
 
-  /** The line opened from Live's marker by the keys, and then asked again from the marker while it stands. */
-  async function doorsAskedTwiceFromTheKeys(): Promise<void> {
+  /** The line opened from Live's marker by the keys, and then asked again from the marker while it stands: back to the
+   *  marker, and Enter again, with the same draft, so nothing else changes. Returns the controls the keys passed through at
+   *  that second Enter, and what the live region was given. */
+  async function doorsAskedTwiceFromTheKeys(): Promise<{ readonly path: readonly string[]; readonly words: readonly string[] }> {
     await openAsStaff("ink");
     act(() => { live().focus(); });
     fireEvent.keyDown(live(), { key: "ArrowLeft" });
     fireEvent.keyDown(live(), { key: "Enter" });
     expect(keysAt()).toEqual({ on: "Leave it", question: DOORS_FIRST });
-    // Back to Live's marker, and Enter again, with the same draft: nothing else changes.
     act(() => { live().focus(); });
     let path: string[] = [];
     const words = await given(() => { path = keysPassThrough(() => { fireEvent.keyDown(live(), { key: "Enter" }); }); });
     expect(screen.queryByTestId("when-ribbon-doors")).not.toBeNull();
-    // Before this was mended the keys stayed on the marker, and the ask was left for whatever was drawn next.
-    expect(path).toEqual(["Leave it"]);
-    expect(keysAt()).toEqual({ on: "Leave it", question: DOORS_FIRST });
-    expect(noWords(words)).toBe(true);
+    return { path, words };
   }
   const doorsWords = (words: readonly string[]): readonly string[] => words.filter((one) => one.includes(DOORS_FIRST));
 
-  it("the line that asks for Doors, asked again from Live's marker by the keys while it stands, takes them again on \"Leave it\"; Escape then closes it and nothing of it is given again", async () => {
+  it("the line that asks for Doors, asked again from Live's marker by the keys while it stands, takes them again on \"Leave it\", named, with no words", async () => {
+    const again = await doorsAskedTwiceFromTheKeys();
+    // Before this was mended the keys stayed on the marker, and the ask was left for whatever was drawn next.
+    expect(again.path).toEqual(["Leave it"]);
+    expect(keysAt()).toEqual({ on: "Leave it", question: DOORS_FIRST });
+    expect(noWords(again.words)).toBe(true);
+  });
+
+  it("the line that asks for Doors, asked again from Live's marker by the keys: Escape after it closes it, and nothing of it is given again", async () => {
     await doorsAskedTwiceFromTheKeys();
     const words = await given(() => { fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape", code: "Escape" }); });
     expect(screen.queryByTestId("when-ribbon-doors")).toBeNull();

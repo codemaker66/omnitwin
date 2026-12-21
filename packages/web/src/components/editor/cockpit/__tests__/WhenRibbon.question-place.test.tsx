@@ -822,18 +822,17 @@ describe("the bar taken again by the hand while it settles, or goes home", () =>
     await openAsStaff("ink");
     pull(bar(), 83);
     letGo(bar(), 83);
-    // The spring's last frame asks; the press comes before the question is drawn.
-    for (let count = 0; ; count += 1) {
+    // The spring's last frame asks; the press comes in that same moment, before the question is drawn.
+    const spring = { lastFrame: false };
+    for (let count = 0; !spring.lastFrame; count += 1) {
       if (count > 1_200) throw new Error("the bar was still moving after twenty seconds");
-      let last = false;
       act(() => {
         vi.advanceTimersToNextFrame();
         if (vi.getTimerCount() === 0) {
-          last = true;
+          spring.lastFrame = true;
           fireEvent.pointerDown(bar(), { pointerId: 2, clientX: 563 });
         }
       });
-      if (last) break;
     }
     expect(question()?.textContent).toContain("Move the confirmed booking to 14:00 – 18:00?");
     expect([standsAt(), offsetPx()]).toEqual([HOME + 80, 0]);
@@ -871,7 +870,7 @@ describe("the bar taken again by the hand while it settles, or goes home", () =>
     // Never further back than where the hand let it go (376.2 px: 480 less 80, less the 23.8 px it gave).
     expect(Math.min(...painted)).toBeGreaterThanOrEqual(376);
     expect(Math.max(...painted)).toBeLessThanOrEqual(409);
-    expect(Math.max(...steps.map(Math.abs))).toBeLessThan(11);
+    expect(Math.max(...steps.map((step) => Math.abs(step)))).toBeLessThan(11);
     expect(steps.filter((step) => Math.abs(step) >= 8)).toHaveLength(1);
     expect(bookingWriteMock).not.toHaveBeenCalled();
   });

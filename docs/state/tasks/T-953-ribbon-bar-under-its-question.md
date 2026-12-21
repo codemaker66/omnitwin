@@ -107,6 +107,12 @@
   on "Move it". On the head first reviewed, the press threw the bar back 65.4 px in one frame, and 13:30 – 17:30 was
   sent or asked about. Before that head, the bar had already gone back at the release; the second press threw it back
   another 11.3 px, and 13:30 – 17:30 was sent too.
+- In the same browser, the bar held two hours on from the keys (drawn at 471.3 px, where 15:00 stands), pressed where
+  it was drawn, and pulled half an hour on, measured in every painted frame. Now it stands at 471.2 px two frames after
+  the press, follows the hand to 486.9 px, where 15:30 stands, in steps of at most 2.6 px; a provisional booking is
+  sent at 15:30 – 19:30, and a confirmed one asks about 15:30 – 19:30, standing there, and sends that on "Move it". On
+  the branch's previous head and on master the press threw the bar back 62.9 px, to the booking's own 13:00, and
+  13:30 – 17:30 was sent or asked about.
 
 ## Open
 
