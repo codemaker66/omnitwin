@@ -4,7 +4,7 @@ Goal 19 ([goals/19-the-living-timetable.md](../../goals/19-the-living-timetable.
 S8, built 8 to 18 October 2026 and live on venviewer.com. This report says what is on production,
 what was measured and where, and what the "Done when" sentence still waits for. Every line names
 its evidence; a line without one is marked so. Nothing here is a demonstrated journey on
-production with real people unless it says so, and none is yet: that is S9's run with the venue admin,
+production with real people unless it says so, and none is yet: that is S9's run with Elaine,
 HUMAN.md item 1.
 
 ## 1. What is live, by slice
@@ -36,7 +36,7 @@ hand-back in PR #127). Email escalation is on (RESEND_API_KEY and EMAIL_FROM are
 | A disconnected phone's acknowledgement reconciles on reconnect | built (S5's offline queue with ordered drain) | API observation tests; web queue tests |
 | Nothing any message did changed a time, a layout or stock | by construction: requests and messages mutate no event, time, layout or stock (D4, Forbidden) | route tests; requests-postgres |
 | The frame and latency numbers in D12 are met and labelled emulated or measured | /hallkeeper/today draws under the governor on this PC's RTX 4090 (emulated phone); **no phone or iPad measurement yet** (HUMAN.md 3) | project memory; goal 19 D12 |
-| The usability targets are reported with n and every failure | **not run**: HUMAN.md 1 with the venue admin and a working hallkeeper | this report, section 4 |
+| The usability targets are reported with n and every failure | **not run**: HUMAN.md 1 with Elaine and a working hallkeeper | this report, section 4 |
 
 ## 3. Numbers, with their labels
 
@@ -59,7 +59,7 @@ hand-back in PR #127). Email escalation is on (RESEND_API_KEY and EMAIL_FROM are
    is [docs/operations/living-timetable-rehearsal.md](../operations/living-timetable-rehearsal.md).
 2. **Test ink titled "VENVIEWER TEST — delete".** Part of the same walk; the script says when to
    ink it and when to delete it.
-3. **The run with the venue admin and a working hallkeeper** (HUMAN.md 1): next action found in five
+3. **The run with Elaine and a working hallkeeper** (HUMAN.md 1): next action found in five
    seconds, a request acknowledged in fifteen; report n and every failure. The script's section 5
    is the scoring sheet.
 4. **A night on a real tablet** for S8 (the wake lock and the rollover on the device, not in a

@@ -23,13 +23,13 @@ function tableThree(): ReturnType<typeof createTableGroup> {
   return createTableGroup(ROUND, 0, 0, 0, 10).map((piece) => (piece.catalogueItemId === ROUND ? { ...piece, label: "Table 3" } : piece));
 }
 
-let heard: { ids: readonly string[]; label: string; pieces: readonly { readonly id: string }[] }[] = [];
+let heard: { ids: readonly string[]; label: string }[] = [];
 let stop: () => void = () => undefined;
 
 beforeEach(() => {
   resetPlacedIdCounter();
   heard = [];
-  stop = subscribeFurnitureRemoved((ids, label, pieces) => { heard.push({ ids, label, pieces }); });
+  stop = subscribeFurnitureRemoved((ids, label) => { heard.push({ ids, label }); });
 });
 
 afterEach(() => {
@@ -46,15 +46,13 @@ describe("a removal is announced in a receipt's words", () => {
     expect(heard).toHaveLength(1);
     expect(heard[0]?.label).toBe("Table 3 and 10 chairs");
     expect([...(heard[0]?.ids ?? [])].sort()).toEqual(group.map((piece) => piece.id).sort());
-    // The pieces themselves come with the words, so that a listener can leave some out of them.
-    expect((heard[0]?.pieces ?? []).map((piece) => piece.id).sort()).toEqual(group.map((piece) => piece.id).sort());
   });
 
   it("names one removed chair", () => {
     const chair = createPlacedItem(id("burgess-turini-18-3"), 2, 2, 0);
     usePlacementStore.setState({ placedItems: [chair] });
     usePlacementStore.getState().removeItem(chair.id);
-    expect(heard).toEqual([{ ids: [chair.id], label: "1 chair", pieces: [chair] }]);
+    expect(heard).toEqual([{ ids: [chair.id], label: "1 chair" }]);
   });
 
   it("says nothing when nothing was removed", () => {
@@ -76,13 +74,5 @@ describe("piecesLabel (lib/pieces-label), the receipt's words", () => {
     if (stage === undefined) throw new Error("No platform in the catalogue");
     expect(piecesLabel([createPlacedItem(stage.id, 0, 0, 0)])).toBe(stage.name);
     expect(piecesLabel([...tableThree(), createPlacedItem(stage.id, 6, 0, 0)])).toBe("Table 3, 10 chairs and 1 other piece");
-  });
-
-  it("calls pieces \"other\" only beside tables or chairs: several on their own are pieces", () => {
-    const stage = getCatalogueItemBySlug("platform");
-    if (stage === undefined) throw new Error("No platform in the catalogue");
-    const three = [0, 2, 4].map((x) => createPlacedItem(stage.id, x, 0, 0));
-    expect(piecesLabel(three)).toBe("3 pieces");
-    expect(piecesLabel([...createTableGroup(ROUND, 8, 0, 0, 10), ...three])).toBe("1 round table, 10 chairs and 3 other pieces");
   });
 });

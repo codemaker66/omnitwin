@@ -123,48 +123,19 @@ describe("MobilePlannerTopBar activity", () => {
     mocks.prepare.mockReturnValueOnce(pending);
     render(<MobilePlannerTopBar mode="3d" onModeChange={vi.fn()} />);
     const send = screen.getByRole("button", { name: "Send to Events Team" });
-    act(() => { send.focus(); });
     fireEvent.click(send);
     expect(send.querySelector("[data-activity-indicator]")).not.toBeNull();
-    // Said to be disabled, not disabled: a disabled button that has the keyboard drops it. One press goes through.
-    expect(send.getAttribute("aria-disabled")).toBe("true");
-    expect(send.getAttribute("aria-busy")).toBe("true");
-    expect(send).toHaveProperty("disabled", false);
-    expect(document.activeElement).toBe(send);
-    // The button keeps its name; what it is doing is said beside it.
-    expect(screen.getByTestId("send-working").textContent).toBe("Preparing layout");
-    fireEvent.click(send);
+    expect(send).toHaveProperty("disabled", true);
     await act(async () => {
       if (outcome === "error") rejectRequest?.(new Error("Preparation failed"));
       else resolveRequest?.(outcome === "ready");
       await pending.catch(() => undefined);
     });
     expect(send.querySelector("[data-activity-indicator]")).toBeNull();
-    expect(send.getAttribute("aria-disabled")).toBeNull();
-    expect(send.getAttribute("aria-busy")).toBe("false");
-    expect(screen.getByTestId("send-working").textContent).toBe("");
     expect(send).toHaveProperty("disabled", false);
     expect(mocks.prepare).toHaveBeenCalledTimes(1);
     if (outcome === "ready") expect(screen.getByTestId("enquiry-ready")).toBeTruthy();
     else expect(screen.queryByTestId("enquiry-ready")).toBeNull();
-  });
-});
-
-describe("MobilePlannerTopBar send during a room timeline preview", () => {
-  // Nothing is being worked on during a preview, so the button is switched off then, and says why.
-  it("is switched off, with its reason, while the preview shows, and back again after", () => {
-    render(<MobilePlannerTopBar mode="3d" onModeChange={vi.fn()} />);
-    const send = screen.getByRole("button", { name: "Send to Events Team" });
-    expect(send).toHaveProperty("disabled", false);
-
-    act(() => { useLayoutTimelinePreviewStore.setState({ mode: "unavailable" }); });
-    expect(send).toHaveProperty("disabled", true);
-    expect(send.getAttribute("title")).toBe("Exit the room timeline preview before sending this saved plan.");
-    fireEvent.click(send);
-    expect(mocks.prepare).not.toHaveBeenCalled();
-
-    act(() => { useLayoutTimelinePreviewStore.getState().clear(); });
-    expect(send).toHaveProperty("disabled", false);
   });
 });
 

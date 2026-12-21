@@ -177,14 +177,14 @@ async function seed(): Promise<void> {
   const insertedUsers = await db.insert(users).values([
     {
       clerkId: "clerk_seed_admin",
-      email: "admin@example.test",
+      email: "admin@tradeshall.co.uk",
       name: "Admin User",
       role: "admin",
       venueId: venue.id,
     },
     {
       clerkId: "clerk_seed_hallkeeper",
-      email: "elaine@example.test",
+      email: "elaine@tradeshall.co.uk",
       name: "Elaine MacGregor",
       role: "hallkeeper",
       venueId: venue.id,
@@ -196,14 +196,14 @@ async function seed(): Promise<void> {
     // test users: OTP 424242, no real mail ever sent.
     {
       clerkId: null,
-      email: "fiona.coordinator+clerk_test@example.com",
+      email: "fiona.coordinator+clerk_test@tradeshall.co.uk",
       name: "Fiona Coordinator",
       role: "staff",
       venueId: venue.id,
     },
     {
       clerkId: null,
-      email: "graham.coordinator+clerk_test@example.com",
+      email: "graham.coordinator+clerk_test@tradeshall.co.uk",
       name: "Graham Coordinator",
       role: "staff",
       venueId: venue.id,
@@ -214,21 +214,21 @@ async function seed(): Promise<void> {
     // holds no venue and reaches an event only through a linked plan.
     {
       clerkId: null,
-      email: "office+clerk_test@example.com",
+      email: "office+clerk_test@tradeshall.co.uk",
       name: "Isla Office",
       role: "admin",
       venueId: venue.id,
     },
     {
       clerkId: null,
-      email: "hallkeeper+clerk_test@example.com",
+      email: "hallkeeper+clerk_test@tradeshall.co.uk",
       name: "Callum Hallkeeper",
       role: "hallkeeper",
       venueId: venue.id,
     },
     {
       clerkId: null,
-      email: "client+clerk_test@example.com",
+      email: "client+clerk_test@tradeshall.co.uk",
       name: "Morag Client",
       role: "client",
       venueId: null,

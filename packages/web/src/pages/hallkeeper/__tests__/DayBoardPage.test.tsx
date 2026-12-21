@@ -369,7 +369,7 @@ beforeEach(() => {
   liveConnected.current = true;
   useAuthStore.getState().setUser({
     id: "00000000-0000-4000-8000-0000000000ff",
-    email: "keeper@example.test",
+    email: "keeper@tradeshall.co.uk",
     role: "hallkeeper",
     platformRole: "none",
     venueId: VENUE,

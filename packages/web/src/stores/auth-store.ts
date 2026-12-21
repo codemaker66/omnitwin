@@ -1,5 +1,4 @@
 import { create } from "zustand";
-import { noticesBelongTo } from "./toast-store.js";
 
 // ---------------------------------------------------------------------------
 // Auth store — Clerk compatibility shim
@@ -136,23 +135,3 @@ export const useAuthStore = create<AuthStore>((set) => ({
 
   clearError: () => { set({ error: null }); },
 }));
-
-// Whoever signs out, or is replaced by another person, takes their notices
-// with them, as their unsaved planner work leaves the device: a notice that
-// stays until dismissed holds their own work, and the next person at a
-// shared computer must never see it. The notices are told the person last
-// confirmed, not a moment with nobody signed in: an access check that fails
-// while the same person moves between pages shows no notices (its page has no
-// notice area) and keeps them for that person's return. They go when
-// sign-in becomes signed out (a sign-out button, or the provider ending the
-// session) and when a different person is confirmed. A notice raised for a
-// person after that, by a save still out when they left, is never shown to
-// anyone else (ToastOptions.person).
-useAuthStore.subscribe((state) => {
-  if (state.accessStatus === "signed_out") {
-    noticesBelongTo(null);
-    return;
-  }
-  if (state.user === null) return;
-  noticesBelongTo(state.user.id);
-});
