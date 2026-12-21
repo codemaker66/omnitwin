@@ -1171,9 +1171,9 @@ describe("a colleague's change to the same deal", () => {
       expect(await panel.findByText("This deal was changed elsewhere at 10:32, so nothing was changed. It now stands as shown above. Your words are still here.")).toBeDefined();
       // Nothing typed is lost, and the colleague's step is shown above it.
       const again = within(screen.getByTestId("deal-confirm-lost"));
-      expect((again.getByLabelText("Why it was lost") as HTMLTextAreaElement).value).toBe("Chose another venue");
+      expect(again.getByLabelText<HTMLTextAreaElement>("Why it was lost").value).toBe("Chose another venue");
       expect(again.getByRole("button", { name: "voco Grand Central" }).getAttribute("aria-pressed")).toBe("true");
-      expect((again.getByLabelText("Their figure, if the client gave one (optional)") as HTMLInputElement).value).toBe("11,500");
+      expect(again.getByLabelText<HTMLInputElement>("Their figure, if the client gave one (optional)").value).toBe("11,500");
       expect(panel.getByText("Call the client back")).toBeDefined();
 
       fireEvent.click(again.getByRole("button", { name: "Mark lost" }));
