@@ -19,7 +19,26 @@
   with nothing to retry, and with no hours the time card says "No longer going ahead"; a planner on the client's side
   makes no event read and sees neither. Before, the sheet took every event the layout links, cancelled or not, for
   its hours and for how many events it serves, and the floor's sheet showed the cancelled event's own start as
-  "Planned start".
+  "Planned start". Opened for a cancelled event beside two or more live ones, the server answers "no event" and the
+  sheet says what is true of the event it was opened for: "This layout serves more than one event, and the event this
+  sheet was opened for isn't going ahead or isn't one this layout serves, so these checks won't count on Today's
+  rooms. To check off a room for an event, open it from Today's rooms." Before, it said the sheet "wasn't opened from
+  one", which was untrue; a sheet opened with no event still says that.
+- **A sheet whose layout's events change while it is open.** A sheet opened with no event names none to the server,
+  which chooses where the layout's ticks are kept again on every read and every write: the one event going ahead, else
+  none. So the office cancelling one of a layout's two live events, or booking its only cancelled event again, moves
+  the ticks under a sheet that is open. Before, its writes landed on the event left, silently, and every re-read was
+  thrown away, so colleagues' ticks stopped arriving until a reload. Now the sheet reads where the server keeps the
+  ticks from every answer, including the answer to its own tick (which says where the tick was kept), and when that
+  is not where the sheet has been keeping them it follows, shows what is ticked there, and says, as an alert: "The
+  events on this layout changed after this sheet was opened. Its checks now count on the event that is going ahead,
+  and show what has been checked for it. Any checks made here before are kept with no event, and aren't shown." Two
+  of its words change with the case. A sheet opened for an event that has since left the layout's events going ahead
+  says its earlier checks are "kept with the event that is no longer going ahead". A sheet the server now keeps with
+  no event says "Its checks now count on no event." in place of the second sentence, and the note above says why they
+  count on no Today's rooms line. A tick the sheet had waiting to send under the earlier scope stays its own: it shows
+  as ticked, is counted on the pending badge, and goes to where the server counts the layout's ticks now. A sheet
+  opened after the change opens there already, with the same checks, and says nothing of it.
 - **The Sheet buttons go by the sheet's route.** A signed-in person whose role the sheet's route refuses (a client, a
   sales member, a caterer) is no longer offered Events Sheet or Sheet: pressing it led only to "Access needed". The
   planner reads the route's own role list. A guest is still offered it, since they may be the venue's staff not yet
@@ -28,8 +47,10 @@
   event: the pack is compiled against the event and the board shows it, and the panel says it is attached. Before, the
   panel asked the events route for the link again, which refuses hallkeepers, compiled without the event and said the
   hallkeeper lacked a permission. While the event is still being read, Compile waits ("Loading event…"), for twenty
-  seconds at most; if the read fails or goes unanswered, the panel says the pack will compile without the event, as a
-  status a screen reader hears, and offers Try again. The note speaks of the pack on screen: one compiled without the
+  seconds at most; if the read fails or goes unanswered, the panel says the pack will compile without the event, in
+  a status region that stays on the page, empty, until its words go into it (a screen reader says what is put into a
+  region already there, and often nothing of one that arrives full), and offers Try again in a button outside that
+  region, so its name is not read with the words. The note speaks of the pack on screen: one compiled without the
   event is never said to reach the board, even when the event's answer comes late and the layout is linked. As a
   guard, should the compiler answer that the layout is not linked to the event, the panel reads the event again and
   the next press does what the note then says; no route removes a link today, only deleting the event or the layout.
@@ -41,9 +62,10 @@
   not open at its address, being read again, after it failed to load, or a save under way. During a save the notice
   shows that it is working; while the plan is read again or failed to load, the page shows that instead of the
   planner. A plan another account holds says so, with no Try again. Put away, the notice stays away only for the
-  problem put away: a later, different one (the plan on another account, or kept by the venue) is said. While Try
-  again asks, the notice holds focus; if the claim fails again, focus moves to Try again, and when the notice goes,
-  the plan added or the notice put away, focus goes back to where the person was.
+  problem put away: a later, different one (the plan on another account, or kept by the venue) is said. While the
+  claim is asked, whether Try again was pressed or the page asked again by itself (the person went to another tab to
+  sign in to the right account, and came back), the notice holds focus; if the claim fails again, focus moves to Try
+  again, and when the notice goes, the plan added or the notice put away, focus goes back to where the person was.
 - **The brief kept.** When reading briefs is switched off or out of allowance, the person's own words stay on the page
   in a read-only box under the note, to read and copy into the form.
 
@@ -64,8 +86,22 @@
   still name the same event. Ticks recorded against that event while it went ahead stay stored with it and are not
   shown on the layout's own sheet.
 - The claim notice is put away for the problem put away, not for the plan and person alone: the page's own retries go
-  on after a dismissal, and a later, different refusal is still said. While Try again asks, focus stays with the notice
-  (its button gives way to the working line), and it goes back to where the person was when the notice goes.
+  on after a dismissal, and a later, different refusal is still said. While a claim is asked, focus stays with the
+  notice (its buttons give way to the working line): the notice takes it from the claim's own state as the claim
+  starts, so a press and a retry by itself are alike. It goes back to where the person was when the notice goes.
+- A sheet follows the server's scope for its layout and says so, rather than hold its first scope. A held scope would
+  keep a sheet opened with no event ticking with no event after one event is left: the Day Board counts a layout's
+  ticks only on the event going ahead, so its ticks would reach no board, and sheets opened before and after the change
+  would show different checks for one room. Following puts both on the server's scope, and the notice names where the
+  checks count now and where the earlier ones are. It does not move the earlier ones, which stay with the scope they
+  were made in. The server's rule is not changed: a write or a read with no event named is for the layout's one event
+  going ahead, else for no event; a sheet that names an event is held to it while it goes ahead. The sheet learns the
+  scope from the read of the shared checks (its own re-reads, the read after a send of waiting ticks) and from the
+  answer to its own tick, which already names where the tick was kept; the API is not changed, and no migration. A tick
+  made on the sheet when the scope has moved lands on the new scope, as it would on a sheet opened now, and the answer
+  to it makes the sheet read the shared checks and say so at once. A tick waiting in the queue under an earlier scope is
+  still the sheet's own (it shows as ticked, counts on the badge, and a newer tap on its row retires it), and is sent as
+  the server would take it from a sheet opened now.
 - A link the event already records is the binding, by the compiler's own rule (any link of the layout to the event).
   Nothing is asked of the events route, whose refusal of hallkeepers is kept.
 - A failed or unanswered read of the event does not block Compile: the panel says what compiling now would make, and the
@@ -80,7 +116,14 @@
 New: "This layout is already on another account, so it can’t be added to yours." (the claim notice and the sign-in
 dialog, for a plan another account holds), "The requested event is no longer going ahead. The setup sheet remains
 available." (the floor's sheet, for a cancelled or lost event), and "No longer going ahead" (the sheet's time card,
-where a cancelled or lost event leaves no hours). Composed from two of the product's own phrases:
+where a cancelled or lost event leaves no hours). Two for the sheet's notices: "This layout serves more than one event,
+and the event this sheet was opened for isn't going ahead or isn't one this layout serves, so these checks won't count
+on Today's rooms. To check off a room for an event, open it from Today's rooms." (a sheet opened for an event, in the
+place of "…this sheet wasn't opened from one…", which stays for a sheet opened with no event), and "The events on this
+layout changed after this sheet was opened. Its checks now count on the event that is going ahead, and show what has
+been checked for it. Any checks made here before are kept with no event, and aren't shown." (with "Its checks now count
+on no event." in place of its second sentence when the server now keeps the ticks with no event, and "kept with the
+event that is no longer going ahead" in place of "kept with no event" for a sheet opened for an event). Composed from two of the product's own phrases:
 "Event unavailable. The pack compiles without the event, so it won't reach the event day board." Reused in new
 places: "Loading event…", "Try again", "Dismiss", "Describe the event", and the sign-in dialog's claim words.
 
@@ -127,11 +170,25 @@ their own reason (among them the cancelled-event cases on the default branch's A
 faults in 47 steps, each failing the case named for it; and the repository's browser cases from the Diary or the
 planner to a sheet and a guest signing in: 146 passed, 0 failed, 4 skipped.
 
+Not yet run: the changes after that head. A sheet opened for a cancelled event says what is true of it; the claim notice
+holds focus across the retry the page makes by itself; Run of show's status region stays on the page before its words;
+and a sheet follows the server when its layout's events change, and says so. Their cases, the planted faults for them
+and the PostgreSQL cases for the two ways the layout's events change (one of two events cancelled, the only cancelled
+event booked again) are written and wait for a hosted run. The figures above are not theirs.
+
 The change is in the graphics check's scope: GrandHallRoom.test.tsx, which imports the 3D library, was edited (its
 router stand-in gained useSearchParams). The pull request's own run carries the check.
 
 ## Open
 
+- The sheet follows where its ticks are kept, and says so; it does not re-read its hours. The time card and "Setup from"
+  are read when the sheet is opened, so a sheet that followed the server to another event shows the earlier hours until
+  the sheet is opened again.
+- The tick that finds the change lands on the new scope before the sheet can say so; it says so as soon as the answer
+  to that tick comes back and the shared checks are read. If that read fails, the notice waits for the next read that
+  succeeds (the sheet reads again each minute while it is in view, and when it comes back online or is shown again).
+- Checks made on a sheet before the change stay stored with the scope they were made in, and no sheet shows them: a
+  layout whose event was cancelled keeps ticks with that event or with no event that no Day Board counts.
 - A client is still refused their own layout's sheet; the planner no longer offers them the button. Whether a client
   may read it is the owner's decision. A sales member or a caterer who owns a layout is refused in the same way, though
   the API would serve them.
