@@ -472,7 +472,7 @@ export async function onePerHuman(
       ref: { kind: "contact" as const, id: row.id }, name: row.name, email: row.email, phone: row.phone, rank: row.rank,
     })),
     ...found.users.map((row) => ({
-      ref: { kind: "user" as const, id: row.id }, name: row.displayName, email: row.email, phone: row.phone, rank: row.rank,
+      ref: { kind: "user" as const, id: row.id }, name: row.name, email: row.email, phone: row.phone, rank: row.rank,
     })),
     ...found.guestLeads.map((row) => ({
       ref: { kind: "lead" as const, id: row.id }, name: row.name, email: row.email, phone: row.phone, rank: row.rank,
@@ -510,8 +510,10 @@ export async function onePerHuman(
       if (kind === "user" || kind === "lead") return [{ kind, id }];
       return [];
     }).sort((a, b) => KIND_ORDER[a.kind] - KIND_ORDER[b.kind] || a.id.localeCompare(b.id));
+    // Opened on the preferred record of all that stand for them, though the
+    // query matched another (a phone found on the account alone).
     rows.push({
-      ref: lead.ref,
+      ref: records[0] ?? lead.ref,
       name: members.find((member) => member.name !== null)?.name ?? null,
       email: members.find((member) => member.email !== null)?.email ?? null,
       phone: members.find((member) => member.phone !== null)?.phone ?? null,

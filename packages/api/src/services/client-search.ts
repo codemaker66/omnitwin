@@ -175,6 +175,8 @@ function phoneHolds(digits: string | null, column: AnyPgColumn | SQL): SQL {
 export interface ClientSearchResults {
   readonly users: readonly {
     id: string; displayName: string | null; organizationName: string | null; email: string; phone: string | null;
+    /** The name the account goes by: its display name, else its name. */
+    name: string | null;
     configurationCount: number; enquiryCount: number;
     /** How well the row matched, 0 to 1 (a phone or a substring is 1). */
     rank: number;
@@ -220,6 +222,7 @@ export async function searchClients(db: PeopleConn, query: string, scope: Client
     organizationName: users.organizationName,
     email: users.email,
     phone: users.phone,
+    name: sql<string | null>`${userName}`,
     configurationCount: venueId === null
       ? sql<number>`(SELECT count(*)::int FROM configurations c WHERE c.user_id = ${outerColumn(users.id)} AND c.deleted_at IS NULL)`
       : sql<number>`(SELECT count(*)::int FROM configurations c WHERE c.user_id = ${outerColumn(users.id)} AND c.venue_id = ${venueId} AND c.deleted_at IS NULL)`,

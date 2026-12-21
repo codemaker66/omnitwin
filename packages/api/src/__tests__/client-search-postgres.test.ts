@@ -425,6 +425,25 @@ describe.skipIf(target === undefined)("client search on the migrated disposable 
     ]);
   });
 
+  it("names a row by the account's own name, and opens it on the person, when the phone matched the account alone", async () => {
+    const db = drizzle(pool, { schema });
+    const spaceId = await seedRoom();
+    const account = randomUUID();
+    await db.insert(schema.users).values({
+      id: account, email: `${account}@search.invalid`, name: "Morven Phonecall", phone: "07700 900777", role: "client",
+    });
+    // The People Book person her enquiry is linked to holds no phone point.
+    const [person] = await db.insert(schema.contacts).values({ venueId, name: "Morven Phonecall" }).returning({ id: schema.contacts.id });
+    await pool.query(
+      "INSERT INTO enquiries (venue_id, space_id, user_id, contact_id, name, email, state) VALUES ($1, $2, $3, $4, 'Morven Phonecall', $5, 'submitted')",
+      [venueId, spaceId, account, person?.id, `${account}@search.invalid`],
+    );
+    const response = await server.inject({ method: "GET", url: `/clients/search?q=${encodeURIComponent("07700 900777")}`, headers: bearer("staff") });
+    expect(response.statusCode).toBe(200);
+    const people = response.json<{ data: { people: { ref: { kind: string; id: string }; name: string | null }[] } }>().data.people;
+    expect(people).toEqual([expect.objectContaining({ ref: { kind: "contact", id: person?.id }, name: "Morven Phonecall" })]);
+  });
+
   it("never names another venue's organisation or client through a reference that points across venues", async () => {
     const db = drizzle(pool, { schema });
     // The database keys check the id alone, so a row can name another
