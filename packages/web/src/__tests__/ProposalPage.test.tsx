@@ -672,6 +672,22 @@ describe("the conversation", () => {
     expect(screen.getByTestId<HTMLTextAreaElement>("comment-input").value).toBe("Yesterday we agreed a later finish.");
   });
 
+  it("takes a sent message off the front of the box though it was sent with a space after it", async () => {
+    mockGetProposalShare.mockResolvedValue(fixtureProposal());
+    let posted: (value: unknown) => void = () => undefined;
+    mockCommentOnProposalShare.mockReturnValue(new Promise((resolve) => { posted = resolve; }));
+    renderTokenPage();
+    const thread = within(await screen.findByTestId("proposal-comments"));
+    const box = thread.getByTestId<HTMLTextAreaElement>("comment-input");
+    fireEvent.change(box, { target: { value: "Yes " } });
+    fireEvent.click(thread.getByTestId("comment-submit"));
+    await waitFor(() => { expect(mockCommentOnProposalShare).toHaveBeenCalledWith("client-token", { body: "Yes", kind: "comment", version: 1 }); });
+    fireEvent.change(box, { target: { value: "Yes Please confirm the menu." } });
+    posted({ kind: "comment" });
+    await waitFor(() => { expect(screen.getByTestId<HTMLButtonElement>("comment-submit").textContent).toBe("Send the message"); });
+    expect(screen.getByTestId<HTMLTextAreaElement>("comment-input").value).toBe("Please confirm the menu.");
+  });
+
   it("says whose each message is by where it came from, never by the name typed alone", async () => {
     mockGetProposalShare.mockResolvedValue(fixtureProposal({
       comments: [

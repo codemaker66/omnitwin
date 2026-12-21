@@ -426,9 +426,12 @@ function Decision({ proposal, token, shareCode, onAnswered }: DecisionProps): Re
  *  Only a message followed by a space or a new line is taken off the front:
  *  "Yes" sent and "Yesterday…" typed over it is a new message, kept whole. */
 function wordsAfterSending(current: string, sent: string): string {
-  if (current === sent) return "";
-  const after = current.slice(sent.length);
-  if (current.startsWith(sent) && /^\s/u.test(after)) return after.trimStart();
+  // The message went as its words, without the spaces around them.
+  const words = sent.trim();
+  if (current.trim() === words) return "";
+  const start = current.length - current.trimStart().length;
+  const after = current.slice(start + words.length);
+  if (current.startsWith(words, start) && /^\s/u.test(after)) return after.trimStart();
   return current;
 }
 
