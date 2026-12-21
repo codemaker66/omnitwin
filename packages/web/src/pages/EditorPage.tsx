@@ -21,8 +21,6 @@ import { useCockpitStore } from "../stores/cockpit-store.js";
 import { useLayoutTimelinePreviewStore } from "../stores/layout-timeline-preview-store.js";
 import { isLayoutTimelineMutationLocked } from "../lib/layout-timeline-preview-lock.js";
 import { NOTE_HELD_CODE, pieceNamedForRefusedSave, refusedOverHeldNote } from "../lib/guest-plan-notes.js";
-import { BACK_INSIDE_LINE, PLACEMENT_OUT_OF_BOUNDS_CODE, endedOnce, outsideRoomLine, piecesOutsideRoom } from "../lib/outside-room-refusal.js";
-import { useSelectionStore } from "../stores/selection-store.js";
 import { SaveSendPanel } from "../components/editor/SaveSendPanel.js";
 import { MobilePlannerTopBar } from "../components/editor/MobilePlannerTopBar.js";
 import { EventLinkedPlannerBootstrap } from "../components/editor/EventLinkedPlannerBootstrap.js";
@@ -1284,37 +1282,13 @@ export function SaveErrorToast({
   };
   const refusedPiece = useEditorStore((s) => (s.saveErrorCode === NOTE_HELD_CODE ? pieceNamedForRefusedSave(s) : null));
   const heldNoteRefusal = refusedPiece === null ? message : `${refusedPiece}: ${message}`;
-  // A save refused for a piece outside the room (422 PLACEMENT_OUT_OF_BOUNDS): which piece, by the API's
-  // own rule over what this page holds (lib/outside-room-refusal), and Show to select it. Retrying sends
-  // the same refusal; the change that brings the piece back inside saves.
-  const outsideRoom = useEditorStore((s) => s.saveErrorCode === PLACEMENT_OUT_OF_BOUNDS_CODE);
-  const objects = useEditorStore((s) => s.objects);
-  const baseObjects = useEditorStore((s) => s.baseObjects);
-  const space = useEditorStore((s) => s.space);
-  const piecesOutside = useMemo(
-    () => (outsideRoom ? piecesOutsideRoom({ objects, baseObjects, space }) : []),
-    [outsideRoom, objects, baseObjects, space],
-  );
-  const outsideLine = outsideRoomLine(piecesOutside, objects);
-  // No piece would be refused now, before the next save has landed (moved back inside, undone, removed): the line no
-  // longer names a piece or says that one stands outside, and says no more than that the next save can go.
-  const backInside = outsideRoom && space !== null && space.floorPlanOutline.length >= 3 && piecesOutside.length === 0;
-  const showOutside = (): void => {
-    const ids = piecesOutside.map((piece) => piece.id);
-    const [first] = ids;
-    if (first === undefined) return;
-    useSelectionStore.getState().selectMultiple(ids);
-    useEditorStore.getState().selectObject(first);
-  };
   const failure = conflict === null
     // Honest about where the changes are (T-635 N5, item 9): nothing keeps
     // them outside this tab, and the next attempt is Retry or the next change
     // (EditorBridge's autosave), not a timer. It used to say "Your layout is
-    // safe; we'll try again." The API's sentence ends in its own full stop.
-    ? outsideLine ?? (backInside
-      ? BACK_INSIDE_LINE
-      : `Couldn't save — ${endedOnce(message)} Your changes are held in this tab until they save: press Retry, or your next change will try again.`)
-    : `Couldn't save — ${endedOnce(message)} Server revision ${String(conflict.currentRevision)} is newer than this tab's revision ${String(conflict.expectedRevision)}.`;
+    // safe; we'll try again."
+    ? `Couldn't save — ${message}. Your changes are held in this tab until they save: press Retry, or your next change will try again.`
+    : `Couldn't save — ${message} Server revision ${String(conflict.currentRevision)} is newer than this tab's revision ${String(conflict.expectedRevision)}.`;
   const body = refusedForHeldNote ? heldNoteRefusal : failure;
   if (putAway && refusedForHeldNote) return null;
   return (
@@ -1338,19 +1312,7 @@ export function SaveErrorToast({
     >
       <span style={{ color: "#e88", fontSize: 15 }}>⚠</span>
       <span style={{ flex: 1 }}>{body}</span>
-      {conflict === null && refusedForHeldNote ? null : conflict === null && outsideLine !== null ? (
-        <button
-          type="button"
-          onClick={showOutside}
-          style={{
-            padding: "4px 12px", fontSize: 12, fontWeight: 600,
-            background: "#c98a5b", color: "#141311", border: "none",
-            borderRadius: 4, cursor: "pointer",
-          }}
-        >
-          Show
-        </button>
-      ) : conflict === null ? (
+      {conflict === null && refusedForHeldNote ? null : conflict === null ? (
         <button
           type="button"
           onClick={retry}
