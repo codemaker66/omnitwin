@@ -88,14 +88,20 @@ No API change and no migration.
   9 in `push-alerts.test.ts`), the shared way out (8 of 10 in `LeavingTheDevice.test.tsx`), the refusal outside the
   staff pages (2 cases in `DashboardLayout.test.tsx`), the note and receipt kept through a check (3 of 4 in
   `WorkspaceAccess.test.tsx`), and the destination by address (5 of 28 in `WorkspaceAccess.test.tsx`).
-- The later behaviours have not been run on the code before their fixes; each case asserts what that code did not
-  do, by reading. See the pull request's table for which.
-- Green on this branch: `LeavingTheDevice.test.tsx` 14 of 14 after the last merge of master, before the later
-  commits. Every later case, and the other three files since earlier merges, are left to the pull request's CI.
+- After the second review, `WorkspaceAccess.test.tsx` was run against the access card as it stood before those
+  fixes: 15 of 37 cases failed, each at a new assertion (the new words, the route's own "not found", the unconfirmed
+  answer, the sign-in page's return address, the form kept per venue). One per-venue case failed there at the
+  receipt's new words before reaching its move, so its per-venue part is not shown failing. The other new cases of
+  that round (the late alert lookup, the way out overtaken by another sign-in, Discard asking again, the header's one
+  press, shown alerts closed) have not been run on the code before their fixes; each asserts what that code did not
+  do, by reading.
+- Green at the final code: `WorkspaceAccess.test.tsx` 37 of 37 and `LeavingTheDevice.test.tsx` 18 of 18.
+  `push-alerts.test.ts` (three new cases), `DashboardLayout.test.tsx` and the other files that render these
+  components are left to the pull request's CI.
 - Planted faults (each fix undone in the smallest way, its test run, the fix restored): five run, five caught (the
   read before the time limit, the refusal outside the staff pages signing out without asking, the question never
-  drawn, the form leaving the page during a check, the form not tied to the sign-in). The others are listed in the
-  pull request and have not run.
+  drawn, the form leaving the page during a check, the form not tied to the sign-in). The last two were planted on an
+  earlier form of the request card, since replaced. The others are listed in the pull request and have not run.
 - Not run locally: the web package's typecheck and lint, the whole suites and the browser suites (the pull request's
   CI runs them), and a walk through the access card in a browser (it shows only under the real sign-in provider; the
   local stack's sign-in bypass skips it).
