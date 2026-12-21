@@ -197,6 +197,15 @@ export function GrandAssembly({ onCamera }: GrandAssemblyProps): ReactElement {
    * across the listeners being set again, which can be between a press and its lift.
    */
   const pointersTaken = useRef(new Set<number>());
+  /**
+   * Every pointer that went down while the show held the room or played, but not on the room: on the Skip, or on the
+   * planner's chrome. Its press is its own to answer, but the planner never heard it, so what it does on the room
+   * afterwards (a drag that crosses onto it) would start a box selection from the last press the planner did hear. Until
+   * it lets go, whether the show is still on or has since ended, its moves and its lift on the room are kept from the
+   * planner as a taken pointer's are; its moves and its lift anywhere else, and the click that the Skip answers, are not.
+   * Kept across the listeners being set again, like the taken pointers.
+   */
+  const pointersFromElsewhere = useRef(new Set<number>());
 
   /** The planner's chrome, working overlays and the replay control come back. */
   const returnPlanner = useCallback((): void => {
@@ -412,6 +421,12 @@ export function GrandAssembly({ onCamera }: GrandAssemblyProps): ReactElement {
   useEffect(() => {
     const canvasHost = (): HTMLElement | null => get().gl.domElement.parentElement;
     const owned = pointersTaken.current;
+    const elsewhere = pointersFromElsewhere.current;
+    /** Whether an event's target is on the room: inside the 3D view's own container, which the Skip is beside. */
+    const onTheRoom = (target: EventTarget | null): boolean => {
+      const host = canvasHost();
+      return host !== null && target instanceof Node && host.contains(target);
+    };
     let swallowClick = false;
     const swallow = (event: Event): void => {
       event.stopPropagation();
@@ -422,10 +437,14 @@ export function GrandAssembly({ onCamera }: GrandAssemblyProps): ReactElement {
       // to be kept from the planner would otherwise be the person's next tap, wherever it lands. (A pointer's id is
       // used again by its next press: whatever the last one left is forgotten.)
       owned.delete(event.pointerId);
+      elsewhere.delete(event.pointerId);
       swallowClick = false;
       // A press that goes down while the show has the room is the show's, whatever it does to the show below: the
       // touch arbiter may hear it after this, once the show is over, and must not lift a piece with it (recall.ts).
       if (stage.current.kind !== "idle") takePressForTheShow(event);
+      // One that goes down off the room (on the Skip, on the chrome, on the arrival's curtain) is not the planner's to
+      // hear, now or as it moves onto the room: it never heard the press. What it does on the room is kept from it.
+      if (stage.current.kind !== "idle" && !onTheRoom(event.target)) elsewhere.add(event.pointerId);
       // A press on the arrival's curtain (or its links) is not the show's at all (AH1).
       const phase = usePlannerArrivalStore.getState().phase;
       if (isThresholdCovering(phase)) {
@@ -436,8 +455,7 @@ export function GrandAssembly({ onCamera }: GrandAssemblyProps): ReactElement {
       // whose pieces are still hidden, but it neither hurries nor ends a show that has not begun (the lead's R3).
       if (isThresholdActive(phase) && stage.current.kind === "holding") {
         notePressOverShow(false);
-        const host = canvasHost();
-        if (host !== null && event.target instanceof Node && host.contains(event.target)) {
+        if (onTheRoom(event.target)) {
           swallow(event);
           owned.add(event.pointerId);
         }
@@ -462,8 +480,7 @@ export function GrandAssembly({ onCamera }: GrandAssemblyProps): ReactElement {
         else speedUpAssembly();
       }
       // A press on the room only skips: it does not also select or start a drag.
-      const host = canvasHost();
-      if (host !== null && event.target instanceof Node && host.contains(event.target)) {
+      if (onTheRoom(event.target)) {
         swallow(event);
         owned.add(event.pointerId);
       }
@@ -473,17 +490,28 @@ export function GrandAssembly({ onCamera }: GrandAssemblyProps): ReactElement {
       // the planner never heard, a move would start a box selection from wherever the last press was, and the lift
       // kept here would never end it. A mouse that moves with no button down let go where the page did not see it
       // (a context menu took the release): its press is over, and its moves are the planner's again.
-      if (event.pointerType === "mouse" && event.buttons === 0) owned.delete(event.pointerId);
+      if (event.pointerType === "mouse" && event.buttons === 0) {
+        owned.delete(event.pointerId);
+        elsewhere.delete(event.pointerId);
+      }
       if (owned.has(event.pointerId)) swallow(event);
+      // One that went down off the room is the planner's own wherever it moves but on the room.
+      else if (elsewhere.has(event.pointerId) && onTheRoom(event.target)) swallow(event);
     };
     const up = (event: PointerEvent): void => {
-      if (!owned.delete(event.pointerId)) return;
+      if (!owned.delete(event.pointerId)) {
+        // A pointer from elsewhere that lifts on the room is kept from the planner, which never heard its press. Its
+        // lift on the Skip or the chrome is theirs, and so is the Skip's click: nothing here keeps it.
+        if (elsewhere.delete(event.pointerId) && onTheRoom(event.target)) swallow(event);
+        return;
+      }
       swallow(event);
       swallowClick = true;
     };
     const cancelled = (event: PointerEvent): void => {
       // The browser took the gesture over (a scroll, a pinch): no release of this press is the show's to keep.
       owned.delete(event.pointerId);
+      elsewhere.delete(event.pointerId);
     };
     const click = (event: MouseEvent): void => {
       if (!swallowClick) return;
