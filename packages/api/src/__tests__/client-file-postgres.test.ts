@@ -495,6 +495,54 @@ describe.skipIf(target === undefined)("one person, one file, on the migrated dis
     expect(await seen(`contact/${dana}`)).toEqual([deal, note, proposal, event, booking].sort());
   });
 
+  it("finds the events laid out from a person's own layouts and their enquiries' layouts, never another person's deal's", async () => {
+    const db = drizzle(pool, { schema });
+    const account = async (name: string): Promise<string> => {
+      const made = randomUUID();
+      await db.insert(schema.users).values({ id: made, email: `${made}@file.invalid`, name, role: "client" });
+      return made;
+    };
+    const layout = async (userId: string | null): Promise<string> => only(await db.insert(schema.configurations).values({
+      venueId, spaceId: id("space"), userId, name: "TEST ONLY layout", layoutStyle: "custom", isPublicPreview: userId === null,
+    }).returning({ id: schema.configurations.id }), "layout").id;
+    const event = async (name: string, opportunityId: string | null = null): Promise<string> => only(await db.insert(schema.events)
+      .values({ venueId, name, opportunityId }).returning({ id: schema.events.id }), name).id;
+    const link = async (eventId: string, configurationId: string): Promise<void> => {
+      await db.insert(schema.eventConfigurationLinks).values({ eventId, configurationId, linkType: "source_configuration" });
+    };
+    // Each on a day of its own: two ink bookings of one room may not overlap.
+    const booking = async (eventId: string, day: string): Promise<string> => only(await db.insert(schema.bookings).values({
+      venueId, spaceId: id("space"), eventId, kind: "ink", title: "TEST ONLY booking",
+      startsAt: new Date(`${day}T17:00:00.000Z`), endsAt: new Date(`${day}T23:00:00.000Z`),
+    }).returning({ id: schema.bookings.id }), "booking").id;
+
+    // Ailsa is the venue's by her layouts alone: one is the source of her
+    // ceilidh, booked in the Diary; the other was laid out for a gala that is
+    // another person's deal.
+    const ailsa = await account("Ailsa Ferrier");
+    const ceilidh = await event("Ferrier ceilidh");
+    await link(ceilidh, await layout(ailsa));
+    const ceilidhBooking = await booking(ceilidh, "2027-04-10");
+    const othersDeal = only(await db.insert(schema.opportunities).values({ venueId, title: "Lindsay gala", primaryContactId: id("ewan") })
+      .returning({ id: schema.opportunities.id }), "another person's deal").id;
+    const gala = await event("Lindsay gala", othersDeal);
+    await link(gala, await layout(ailsa));
+    await booking(gala, "2027-04-11");
+    const ailsaFile = await file(`user/${ailsa}`);
+    expect(ailsaFile.entries.map((entry) => entry.id).sort()).toEqual([ceilidh, ceilidhBooking].sort());
+
+    // Ruaridh enquired with a layout drawn as a guest; the venue's event was laid out from it.
+    const ruaridh = await account("Ruaridh Ferrier");
+    const drawn = await layout(null);
+    const asked = only(await db.insert(schema.enquiries).values({
+      venueId, spaceId: id("space"), userId: ruaridh, configurationId: drawn, name: "Ruaridh Ferrier", email: `${ruaridh}@file.invalid`,
+      state: "submitted",
+    }).returning({ id: schema.enquiries.id }), "Ruaridh's enquiry").id;
+    const dinner = await event("Ferrier dinner");
+    await link(dinner, drawn);
+    expect((await file(`user/${ruaridh}`)).entries.map((entry) => entry.id).sort()).toEqual([asked, dinner].sort());
+  });
+
   it("answers a person merged away with where they went, and an erased one as no such person", async () => {
     const merged = await open(`contact/${id("merged")}`);
     expect(merged.statusCode).toBe(200);

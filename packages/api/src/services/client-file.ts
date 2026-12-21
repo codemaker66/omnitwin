@@ -1,17 +1,20 @@
-import { and, eq, inArray, isNull, notInArray, or, sql, type SQL } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, isNull, notInArray, or, sql, type SQL } from "drizzle-orm";
 import { normaliseEmail, threadAudienceAdmits } from "@omnitwin/types";
 import type { Database } from "../db/client.js";
 import {
   activities,
   bookings,
+  configurations,
   contactKeptApart,
   contactPoints,
   contacts,
   depositPayments,
   enquiries,
+  eventConfigurationLinks,
   events,
   followUpTasks,
   guestLeads,
+  layoutVariants,
   opportunities,
   proposalContractSignatures,
   proposalContractVersions,
@@ -509,6 +512,13 @@ export async function onePerHuman(
     .slice(0, PEOPLE_ROWS_LIMIT);
 }
 
+/** The links that let a layout's person see its event, as the client's own
+ *  events page reads them (client-home.ts): the layout as the event's
+ *  source, an approved sheet's source, or a live variant of that event. */
+const GRANTING_LINK_TYPES = ["source_configuration", "variant_configuration", "approved_snapshot_source"] as const;
+const DIRECT_LINK_TYPES = ["source_configuration", "approved_snapshot_source"] as const;
+const LIVE_VARIANT_STATUSES = ["draft", "candidate", "approved"] as const;
+
 /** The most people one search lists. */
 const PEOPLE_ROWS_LIMIT = 20;
 
@@ -671,7 +681,7 @@ async function gatherFile(
   const enquiryRows = enquiryIds.length === 0 ? [] : await db.select({
     id: enquiries.id, state: enquiries.state, name: enquiries.name, email: enquiries.email, guestPhone: enquiries.guestPhone,
     eventType: enquiries.eventType, preferredDate: enquiries.preferredDate, estimatedGuests: enquiries.estimatedGuests,
-    createdAt: enquiries.createdAt,
+    createdAt: enquiries.createdAt, layoutId: enquiries.configurationId,
   }).from(enquiries).where(and(inArray(enquiries.id, enquiryIds), eq(enquiries.venueId, venueId)));
   // Enquiries: the venue floor and the commercial team (canWorkEnquiry).
   if (floor || commercial) {
@@ -705,7 +715,20 @@ async function gatherFile(
   const dealIds = idsOf(deals);
   const ownDeal = (dealId: string | null): boolean => dealId === null || dealIds.includes(dealId);
 
-  let proposalIds: string[] = [];
+  // Proposals: of their deals, or naming one of their enquiries. Read only to
+  // link events through their layouts, unless the caller is on the
+  // commercial team. A proposal made for a deal is the deal's person's,
+  // whichever enquiry it names.
+  const proposalReach: SQL[] = [];
+  if (dealIds.length > 0) proposalReach.push(inArray(proposals.opportunityId, dealIds));
+  if (enquiryIds.length > 0) proposalReach.push(inArray(proposals.enquiryId, enquiryIds));
+  const proposalRows = (proposalReach.length === 0 ? [] : await db.select({
+    id: proposals.id, title: proposals.title, status: proposals.status, createdAt: proposals.createdAt,
+    dealId: proposals.opportunityId, layoutId: proposals.configurationId,
+  }).from(proposals).where(and(eq(proposals.venueId, venueId), isNull(proposals.deletedAt), or(...proposalReach))))
+    .filter((row) => ownDeal(row.dealId));
+  const proposalIds = idsOf(proposalRows);
+
   if (commercial) {
     for (const deal of deals) {
       entries.push({
@@ -731,16 +754,6 @@ async function gatherFile(
       }
     }
 
-    const proposalReach: SQL[] = [];
-    if (dealIds.length > 0) proposalReach.push(inArray(proposals.opportunityId, dealIds));
-    if (enquiryIds.length > 0) proposalReach.push(inArray(proposals.enquiryId, enquiryIds));
-    // A proposal made for a deal is the deal's person's, whichever enquiry it names.
-    const proposalRows = (proposalReach.length === 0 ? [] : await db.select({
-      id: proposals.id, title: proposals.title, status: proposals.status, createdAt: proposals.createdAt,
-      dealId: proposals.opportunityId,
-    }).from(proposals).where(and(eq(proposals.venueId, venueId), isNull(proposals.deletedAt), or(...proposalReach))))
-      .filter((row) => ownDeal(row.dealId));
-    proposalIds = idsOf(proposalRows);
     const titleOf = new Map(proposalRows.map((row) => [row.id, row.title]));
     for (const proposal of proposalRows) {
       entries.push({
@@ -803,13 +816,47 @@ async function gatherFile(
     }
   }
 
-  // Events: of their deals, or holding a booking made from their enquiries.
+  // Events: of their deals, holding a booking made from their enquiries, or
+  // laid out from a layout of theirs (one they own here, or the layout of one
+  // of their enquiries or proposals), linked as the client's own events page
+  // reads a link (client-home.ts).
   const bookingsFromEnquiries = enquiryIds.length === 0 ? [] : await db.select({ eventId: bookings.eventId }).from(bookings)
     .where(and(eq(bookings.venueId, venueId), isNull(bookings.deletedAt), inArray(bookings.enquiryId, enquiryIds)));
+  const ownedLayouts = userIds.length === 0 ? [] : await db.select({ id: configurations.id }).from(configurations)
+    .where(and(inArray(configurations.userId, userIds), eq(configurations.venueId, venueId), isNull(configurations.deletedAt)));
+  const layoutIds = [...new Set([
+    ...idsOf(ownedLayouts),
+    ...enquiryRows.flatMap((row) => (row.layoutId === null ? [] : [row.layoutId])),
+    ...proposalRows.flatMap((row) => (row.layoutId === null ? [] : [row.layoutId])),
+  ])];
+  const laidOut = layoutIds.length === 0 ? [] : await db.select({ eventId: eventConfigurationLinks.eventId })
+    .from(eventConfigurationLinks)
+    .innerJoin(configurations, eq(configurations.id, eventConfigurationLinks.configurationId))
+    .innerJoin(events, eq(events.id, eventConfigurationLinks.eventId))
+    .leftJoin(layoutVariants, eq(layoutVariants.id, eventConfigurationLinks.layoutVariantId))
+    .where(and(
+      inArray(eventConfigurationLinks.configurationId, layoutIds),
+      eq(configurations.venueId, venueId),
+      isNull(configurations.deletedAt),
+      eq(events.venueId, venueId),
+      inArray(eventConfigurationLinks.linkType, [...GRANTING_LINK_TYPES]),
+      or(
+        and(isNull(eventConfigurationLinks.layoutVariantId), inArray(eventConfigurationLinks.linkType, [...DIRECT_LINK_TYPES])),
+        and(
+          isNotNull(eventConfigurationLinks.layoutVariantId),
+          eq(layoutVariants.eventId, events.id),
+          eq(layoutVariants.configurationId, configurations.id),
+          inArray(layoutVariants.status, [...LIVE_VARIANT_STATUSES]),
+        ),
+      ),
+    ));
   const eventReach: SQL[] = [];
   if (dealIds.length > 0) eventReach.push(inArray(events.opportunityId, dealIds));
-  const bookedEventIds = [...new Set(bookingsFromEnquiries.flatMap((row) => (row.eventId === null ? [] : [row.eventId])))];
-  if (bookedEventIds.length > 0) eventReach.push(inArray(events.id, bookedEventIds));
+  const reachedEventIds = [...new Set([
+    ...bookingsFromEnquiries.flatMap((row) => (row.eventId === null ? [] : [row.eventId])),
+    ...laidOut.map((row) => row.eventId),
+  ])];
+  if (reachedEventIds.length > 0) eventReach.push(inArray(events.id, reachedEventIds));
   // An event of another person's deal is theirs, though a booking from one
   // of these enquiries was pencilled onto it.
   const eventRows = (eventReach.length === 0 ? [] : await db.select({
