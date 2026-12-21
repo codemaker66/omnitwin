@@ -82,8 +82,8 @@ describe("seed assets pass CreateAssetDefinitionSchema", () => {
 
 describe("seed users pass CreateUserSchema", () => {
   const seedUsers = [
-    { email: "admin@tradeshall.co.uk", name: "Admin User", role: "admin" },
-    { email: "elaine@tradeshall.co.uk", name: "Elaine MacGregor", role: "staff" },
+    { email: "admin@example.test", name: "Admin User", role: "admin" },
+    { email: "elaine@example.test", name: "Elaine MacGregor", role: "staff" },
   ];
 
   for (const u of seedUsers) {

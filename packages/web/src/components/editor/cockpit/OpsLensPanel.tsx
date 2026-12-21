@@ -46,19 +46,6 @@ import { compilesHandoffPack } from "../../../lib/role-capabilities.js";
 //    a failed request — falls back to compiling WITHOUT the event, exactly as
 //    this panel did before the event chain existed. The note then states that
 //    the pack is not attached and why, instead of promising an attachment.
-//  * a link the event already records is the binding: nothing is asked of the
-//    events route (which refuses a hallkeeper) and the pack carries the event,
-//    by the compiler's own test (eventGraphBindsConfiguration in the API).
-//  * while the event is still being read, Compile waits for it, for a bounded
-//    time (LINKED_EVENT_READ_WAIT_MS); when the read failed or went unanswered,
-//    the note says, in a status region kept on the page before its words so a
-//    screen reader hears it, that the pack will compile without the event,
-//    and a button outside that region offers to read it again, so no pack is
-//    made without its event unannounced.
-//  * a guard, not a path anyone meets today: should the compiler answer
-//    EVENT_CONFIGURATION_BINDING_REQUIRED for a link the panel read, the panel
-//    reads the event again, and the next press does what the note then says.
-//    No route removes a link; only deleting the event or the layout does.
 // ---------------------------------------------------------------------------
 
 type OpsPhase = "idle" | "compiling" | "error";
@@ -117,10 +104,6 @@ function bindingFailure(error: unknown): EventBinding {
   return { kind: "unbound", reason: "The attachment request didn't complete — compile again to retry it." };
 }
 
-/** The planner names an event (?eventId) it could not read: the top bar's
- *  words for it, then what compiling now would make. */
-const EVENT_UNREAD = "Event unavailable. The pack compiles without the event, so it won't reach the event day board.";
-
 function bindingNote(eventName: string, binding: EventBinding): string {
   if (binding.kind === "bound") return `Attached to ${eventName}, so this pack reaches the event day board.`;
   if (binding.kind === "idle") {
@@ -139,20 +122,10 @@ export function OpsLensPanel(): ReactElement {
   const linkedEvent = useLinkedEvent(venueId);
   const linkedEventId = linkedEvent.status === "loaded" ? linkedEvent.graph?.event.id ?? null : null;
   const linkedEventName = linkedEvent.status === "loaded" ? linkedEvent.eventName : null;
-  const eventReading = linkedEvent.status === "loading";
-  // The event already records this layout, as the compiler reads a binding.
-  const eventGraph = linkedEvent.graph;
-  const linkedAlready = eventGraph !== null && configId !== null
-    && eventGraph.configurationLinks.some((link) =>
-      link.eventId === eventGraph.event.id && link.configurationId === configId);
 
   const [phase, setPhase] = useState<OpsPhase>("idle");
   const [error, setError] = useState<string | null>(null);
   const [pack, setPack] = useState<OpsHandoffPackBundle | null>(null);
-  // The event the pack on screen was compiled with (null: none). The note
-  // speaks of that pack: one compiled without this event is not on its board,
-  // whatever the event's link says by now.
-  const [compiledFor, setCompiledFor] = useState<string | null>(null);
   // Whether the last compile made a new pack, or returned the event's
   // standing pack because the plan had not changed (T-695 review H6).
   const [packCreated, setPackCreated] = useState(true);
@@ -177,18 +150,9 @@ export function OpsLensPanel(): ReactElement {
     ? `${linkedEventId}:${configId}`
     : null;
   const [settledBinding, setSettledBinding] = useState<{ readonly key: string; readonly state: EventBinding } | null>(null);
-  const binding: EventBinding = linkedAlready
-    ? BINDING_BOUND
-    : settledBinding !== null && settledBinding.key === bindingKey
-      ? settledBinding.state
-      : BINDING_IDLE;
-
-  // What the note says: of the pack on screen when there is one. A pack
-  // compiled without this event (its read had failed, or the link came later)
-  // is not attached, though the next compile would be.
-  const shownBinding: EventBinding = pack !== null && compiledFor !== linkedEventId && binding.kind === "bound"
-    ? BINDING_IDLE
-    : binding;
+  const binding: EventBinding = settledBinding !== null && settledBinding.key === bindingKey
+    ? settledBinding.state
+    : BINDING_IDLE;
 
   // Only an IN-FLIGHT request is shared, so a double press cannot issue two
   // writes. Nothing rejected is ever cached: the next explicit compile retries.
@@ -207,7 +171,7 @@ export function OpsLensPanel(): ReactElement {
   };
 
   const handleCompile = (): void => {
-    if (compiling || configId === null || eventReading) return;
+    if (compiling || configId === null) return;
     setPhase("compiling");
     setError(null);
     const eventId = linkedEventId;
@@ -223,21 +187,14 @@ export function OpsLensPanel(): ReactElement {
         // An event that could not be bound is left off the compile call: the
         // server would refuse it, and an unbound pack is what this panel
         // produced before the event chain existed.
-        const sent = outcome.kind === "bound" && eventId !== null ? eventId : null;
-        return compileOpsHandoffPack(sent !== null ? { configId, eventId: sent } : { configId })
-          .then((compiled) => ({ ...compiled, sent }));
+        return compileOpsHandoffPack(outcome.kind === "bound" && eventId !== null
+          ? { configId, eventId }
+          : { configId });
       })
-      .then(({ bundle, created, sent }) => { setPack(bundle); setPackCreated(created); setCompiledFor(sent); setPhase("idle"); })
+      .then(({ bundle, created }) => { setPack(bundle); setPackCreated(created); setPhase("idle"); })
       .catch((error: unknown) => {
         setError(opsCompilationErrorMessage(error));
         setPhase("error");
-        // The compiler finds no link the panel read (a guard: no route
-        // removes one): what it knew of the binding is read again rather than
-        // pressed against the same refusal.
-        if (error instanceof ApiError && error.code === "EVENT_CONFIGURATION_BINDING_REQUIRED") {
-          setSettledBinding(null);
-          linkedEvent.retry?.();
-        }
       });
   };
 
@@ -276,28 +233,12 @@ export function OpsLensPanel(): ReactElement {
       </LensPanelSection>
 
       <LensPanelSection label="Handoff pack">
-        {/* One status region, on the page before its words: a screen reader says
-            what is put into a region already there, and often nothing of one that
-            arrives full. Compile comes free as the read fails or its time runs
-            out, and the words go in then, to say why. The button that reads
-            again stays outside it, or its name would be read with the words. */}
-        <div className="lens-panel__status" role="status" data-testid="ops-event-status">
-          {canCompile && linkedEvent.status === "error" && (
-            <p className="lens-panel__note lens-panel__note--warn" data-testid="ops-event-unread">{EVENT_UNREAD}</p>
-          )}
-        </div>
-        {canCompile && linkedEvent.status === "error" && linkedEvent.retry !== undefined && (
-          <div className="lens-panel__actions">
-            <button type="button" className="lens-panel__button" onClick={linkedEvent.retry}>Try again</button>
-          </div>
-        )}
-
         {canCompile && linkedEventName !== null && (
           <p
-            className={shownBinding.kind === "unbound" ? "lens-panel__note lens-panel__note--warn" : "lens-panel__note"}
+            className={binding.kind === "unbound" ? "lens-panel__note lens-panel__note--warn" : "lens-panel__note"}
             data-testid="ops-event-binding"
           >
-            {bindingNote(linkedEventName, shownBinding)}
+            {bindingNote(linkedEventName, binding)}
           </p>
         )}
 
@@ -323,15 +264,11 @@ export function OpsLensPanel(): ReactElement {
               type="button"
               className="lens-panel__button"
               onClick={handleCompile}
-              disabled={compiling || eventReading}
-              aria-busy={compiling || eventReading}
+              disabled={compiling}
               data-testid="ops-compile"
             >
-              {compiling
-                ? <><ActivityIndicator size={18} />Compiling…</>
-                : eventReading
-                  ? <><ActivityIndicator size={18} />Loading event…</>
-                  : pack !== null ? "Recompile handoff pack" : "Compile ops handoff pack"}
+              {compiling && <ActivityIndicator size={18} />}
+              {compiling ? "Compiling…" : pack !== null ? "Recompile handoff pack" : "Compile ops handoff pack"}
             </button>
           </div>
         )}

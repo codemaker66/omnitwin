@@ -157,6 +157,9 @@ test.describe("the browser shards' warm-up", () => {
 
     const stands = await pair("its own origin");
     const said = await warmed(stands);
+    // Beside it, the capture browser drew a frame, and reached no stand-in: what each one heard is checked below. Its
+    // line is either kind, since its failure only costs time and must not fail a run, this case included.
+    expect(said).toMatch(/The capture browser's graphics(?:: warmed in \d+\.\d s, drawn by \S.*| could not be warmed \(.+\); the first capture case will wait for them itself)\.$/u);
     expect(stands.api.seen).toEqual([]);
     expect(stands.site.seen).toEqual(expect.arrayContaining(["GET /plan/warm-up", "GET /own-file.json"]));
     expect(stands.site.seen.filter(notAReading)).toEqual([]);

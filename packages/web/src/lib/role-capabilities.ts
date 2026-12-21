@@ -133,9 +133,7 @@ export const DIARY_ROLES = ["admin", "manager", "staff", "hallkeeper", "sales"] 
 /** The hallkeeper's day: `/hallkeeper/today`, the Day Board. */
 export const VENUE_DAY_ROLES = ["admin", "manager", "staff", "hallkeeper"] as const;
 
-/** Room plans, walkthrough, hallkeeper sheets, ops handoff. The planner
- *  offers its Sheet buttons by this list too (VerticalToolbox.tsx), so it
- *  never offers a signed-in person a sheet the route refuses them. */
+/** Room plans, walkthrough, hallkeeper sheets, ops handoff. */
 export const VENUE_ROOM_ROLES = ["admin", "manager", "staff", "hallkeeper", "planner"] as const;
 
 /** Who may open the planner corridor. */
