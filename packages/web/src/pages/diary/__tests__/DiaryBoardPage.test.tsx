@@ -2379,6 +2379,26 @@ describe("DiaryBoardPage — keeps what was typed: a drawer belongs to the venue
     moveToOtherVenue();
     expect(screen.queryByRole("dialog", { name: "Changeover" })).toBeNull();
   });
+
+  it("applies nothing of a save that lands after the venue changed: no notice, and no read for it", async () => {
+    let land: (saved: Booking) => void = () => undefined;
+    updateBookingAsSeenMock.mockReset().mockReturnValueOnce(new Promise<Booking>((resolve) => { land = resolve; }));
+    renderPage();
+    fireEvent.keyDown(await screen.findByRole("button", { name: /^MacLeod wedding — Provisional/u }), { key: "Enter" });
+    fireEvent.change(await screen.findByDisplayValue("MacLeod wedding"), { target: { value: "MacLeod ceilidh" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => { expect(updateBookingAsSeenMock).toHaveBeenCalledTimes(1); });
+    getCalendarMock.mockResolvedValue({ ...fixture(), venueId: OTHER_VENUE, entries: [] });
+    moveToOtherVenue();
+    expect(await screen.findByText("No bookings in this range.")).toBeDefined();
+    const weekReads = (): number => getCalendarMock.mock.calls.filter((call) => call[0] === OTHER_VENUE && call[1] === THIS_WEEK).length;
+    const readsBefore = weekReads();
+
+    // The first venue's save lands now.
+    await act(async () => { land(macleodSavedAs("MacLeod ceilidh")); await Promise.resolve(); await Promise.resolve(); });
+    expect(screen.queryByText("Saved MacLeod ceilidh.")).toBeNull();
+    expect(weekReads()).toBe(readsBefore);
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -2404,6 +2424,7 @@ describe("DiaryBoardPage — a diary the server refuses shows nothing read befor
     expect(screen.queryByText("Call Fiona MacLeod.")).toBeNull();
     expect(screen.getByText("The diary could not load.")).toBeDefined();
     expect(screen.getByText(said)).toBeDefined();
+  });
   });
 });
 

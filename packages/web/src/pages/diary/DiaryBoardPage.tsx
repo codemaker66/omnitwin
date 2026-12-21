@@ -233,8 +233,16 @@ export function DiaryBoardPage(): ReactElement {
   // The nonce keys <BookingDrawer> so retargeting (edit A → New → edit B)
   // always remounts with a fresh form — useState initialisers run once per
   // mount, never per prop change (review P1).
-  const [drawer, setDrawer] = useState<{ mode: DrawerMode; nonce: number } | null>(null);
+  // `epoch`: the board's epoch it was opened in (see boardEpoch below).
+  const [drawer, setDrawer] = useState<{ mode: DrawerMode; nonce: number; epoch: number } | null>(null);
   const drawerNonceRef = useRef(0);
+  // Counts each time the board's work stops being this account's at this
+  // venue (another venue, another account, a refusal). A drawer's save or
+  // refusal that lands in a later epoch than the drawer was opened in is not
+  // applied: no notice, no copy kept, no read.
+  const [boardEpoch, setBoardEpoch] = useState(0);
+  const boardEpochRef = useRef(boardEpoch);
+  boardEpochRef.current = boardEpoch;
   /** Where focus goes back to when the drawer closes and no board block can
    *  take it — a booking opened from the decisions list may sit in a week the
    *  board is not showing. */
@@ -243,17 +251,6 @@ export function DiaryBoardPage(): ReactElement {
   // share the right-hand edge, so opening either closes the other.
   const [gapSheet, setGapSheet] = useState<{ readonly room: { readonly id: string; readonly name: string }; readonly gap: LaneGap } | null>(null);
   const gapReturnFocusRef = useRef<HTMLElement | null>(null);
-  // The drawer and the changeover sheet show one venue's booking and rooms.
-  // When the account's venue changes under the open page they close with the
-  // board they were opened from. Decided while rendering, so neither is ever
-  // drawn for the other venue.
-  const [openedInVenueId, setOpenedInVenueId] = useState(venueId);
-  if (openedInVenueId !== venueId) {
-    setOpenedInVenueId(venueId);
-    setDrawer(null);
-    setGapSheet(null);
-    setDrawerAsItStands(null);
-  }
   // When the server refuses the venue's diary (signed out, or no longer
   // allowed) the board lets go of everything it read, and the drawer and the
   // changeover sheet close with it: nothing read before stays on screen.
@@ -280,7 +277,7 @@ export function DiaryBoardPage(): ReactElement {
     drawerNonceRef.current += 1;
     if (document.activeElement instanceof HTMLElement) drawerReturnFocusRef.current = document.activeElement;
     setGapSheet(null);
-    setDrawer({ mode, nonce: drawerNonceRef.current });
+    setDrawer({ mode, nonce: drawerNonceRef.current, epoch: boardEpochRef.current });
   }, []);
   const openGap = useCallback<OpenGap>((room, gap, opener) => {
     handBackRef.current += 1;
@@ -867,6 +864,21 @@ export function DiaryBoardPage(): ReactElement {
     readonly startMs: number | null;
   } | null>(null);
 
+  // The board's own work belongs to this account at this venue while the
+  // server lets it read the diary. When that changes under the open page
+  // (another venue, another account, a refusal), nothing begun or said there
+  // stays: the drawer and the changeover sheet close.
+  // Decided while rendering, so none of it is ever drawn for the other venue.
+  const boardOwner = refused === null ? `${userId ?? ""}|${venueId ?? ""}` : null;
+  const [boardOwnerShown, setBoardOwnerShown] = useState(boardOwner);
+  if (boardOwnerShown !== boardOwner) {
+    setBoardOwnerShown(boardOwner);
+    setBoardEpoch((epoch) => epoch + 1);
+    setDrawer(null);
+    setGapSheet(null);
+    setDrawerAsItStands(null);
+  }
+
   // Lifting a slip (T-619). A pointerdown used to call preventDefault() and
   // lift at once, which on a phone cancels the browser's scroll before it
   // starts: every attempt to push the tray up picked a slip off it instead.
@@ -1013,7 +1025,10 @@ export function DiaryBoardPage(): ReactElement {
   }, [enquiryDragActive, openConvertDrawer, range.fromMs, range.toMs, range.view]);
 
   const onDrawerSaved = useCallback(
-    (nonce: number, message: string, saved?: Booking, staysOpenOver?: CalendarBookingEntry) => {
+    (nonce: number, epoch: number, message: string, saved?: Booking, staysOpenOver?: CalendarBookingEntry) => {
+      // Opened before the board's work stopped being this account's at this
+      // venue: nothing of it is applied here.
+      if (epoch !== boardEpochRef.current) return;
       // A booking moved from the drawer outdates this board's Undo of its
       // earlier moves: Undo would meet the person's own change as one made
       // elsewhere.
@@ -1579,12 +1594,13 @@ export function DiaryBoardPage(): ReactElement {
               if (opener !== null && opener.isConnected) opener.focus({ preventScroll: true });
             });
           }}
-          onSaved={(message, saved, staysOpenOver) => { onDrawerSaved(drawer.nonce, message, saved, staysOpenOver); }}
+          onSaved={(message, saved, staysOpenOver) => { onDrawerSaved(drawer.nonce, drawer.epoch, message, saved, staysOpenOver); }}
           ladderPlace={placeOnLadder}
           contested={drawerContested}
           ladderRead={drawerLadderRead}
           boardCopy={drawerBooking === null ? undefined : bookingById.get(drawerBooking.id)}
           onChangedElsewhere={(asItStands) => {
+            if (drawer.epoch !== boardEpochRef.current) return;
             setDrawerAsItStands(asItStands);
             refetch();
           }}
