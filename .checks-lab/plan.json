@@ -7,7 +7,7 @@
      "tests": "new.txt",
      "pkg": "web",
      "old": {
-      "commit": "c5794143a110bfb3ccee8bed64f68f1dbac53f22",
+      "commit": "22b7a66d66c85e9aab52530b6f53b4008426a0de",
       "paths": [
        "packages/web/src/components/editor/EventLinkedPlannerBootstrap.tsx",
        "packages/web/src/components/editor/cockpit/ShareLensPanel.tsx"
@@ -32,8 +32,14 @@
     "names": [
      "account-venue-judged",
      "platform-admin-held-to-own-venue",
-     "refused-person-told-to-sign-in",
+     "platform-admin-any-role",
+     "refused-fields-shown",
+     "next-step-for-anyone-refused",
      "one-message-for-every-step",
+     "retry-after-a-proposal-was-made",
+     "new-proposal-looks-like-a-retry",
+     "creating-unannounced",
+     "copy-chip-small",
      "refused-copy-not-selected"
     ]
    }
@@ -53,7 +59,13 @@
     "names": [
      "account-venue-sent",
      "a-copied-role-list",
+     "refused-person-told-to-sign-in",
+     "planner-next-step-missing",
      "consequence-unsaid",
+     "no-answer-said-as-refused",
+     "retry-after-nothing-was-made-calmed",
+     "proposal-not-named",
+     "focus-dropped-while-creating",
      "refused-copy-silent"
     ]
    }
@@ -79,10 +91,16 @@
      "check-again-beside-try-again",
      "event-venue-unchecked",
      "not-the-events-name",
+     "screen-opened-again-not-joined",
+     "recent-ask-not-waited-for",
+     "stopped-elsewhere-left-working",
      "linked-meanwhile-made-again",
      "older-plan-taken-as-made",
      "lost-answer-forgotten",
-     "press-kept-in-memory-only"
+     "press-kept-in-memory-only",
+     "signed-out-said-refused",
+     "link-refusal-said-cannot-start",
+     "focus-dropped-while-starting"
     ]
    }
   },
@@ -103,11 +121,16 @@
      "refused-start-offered-again",
      "offered-without-a-room",
      "made-in-another-room",
-     "second-press-not-held",
+     "second-press-not-joined",
+     "other-tabs-not-held",
+     "answered-ask-still-waited-for",
+     "one-press-holds-every-event",
      "lost-answer-made-again",
      "made-layout-forgotten",
      "lost-answer-said-as-nothing-made",
-     "anothers-press-taken"
+     "anothers-press-taken",
+     "no-way-back-to-sign-in",
+     "working-unannounced"
     ]
    }
   }

@@ -222,6 +222,13 @@ export async function venueTeamRoutes(
 
     const { email, role } = body.data;
     const actorId = request.user.id;
+    // The name people know the administrator by, as the list shows it. Read
+    // before the invitation is written (nothing below changes their own row):
+    // read after it, a read refused for want of a database connection answered
+    // 503 for an invitation that stood, and its email never went.
+    const [actor] = await db.select({ name: users.name, displayName: users.displayName }).from(users)
+      .where(eq(users.id, actorId)).limit(1);
+    const inviterName = actor?.displayName ?? actor?.name ?? request.user.name;
     try {
       const invitation = await db.transaction(async (tx) => {
         const [workspace] = await tx.select({ id: workspaces.id }).from(workspaces)
@@ -257,10 +264,6 @@ export async function venueTeamRoutes(
         return row;
       });
 
-      // The name people know the administrator by, as the list shows it.
-      const [actor] = await db.select({ name: users.name, displayName: users.displayName }).from(users)
-        .where(eq(users.id, actorId)).limit(1);
-      const inviterName = actor?.displayName ?? actor?.name ?? request.user.name;
       const emailDelivery = await deliverInvitation(db, request.log, venue, invitation, inviterName);
       const shown = toInvitation(invitation, inviterName);
       if (shown === null) throw new Error("A team invitation was recorded without an email or a known role");

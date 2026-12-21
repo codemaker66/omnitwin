@@ -1,8 +1,8 @@
 {
  "account-venue-judged": {
   "file": "packages/web/src/components/editor/cockpit/ShareLensPanel.tsx",
-  "from": "return user.venueId === planVenueId && hasRole(COMMERCIAL_ROLES, user.role);",
-  "to": "return user.venueId !== null && hasRole(COMMERCIAL_ROLES, user.role);"
+  "from": "return user.platformRole === \"admin\" || user.venueId === planVenueId;",
+  "to": "return user.platformRole === \"admin\" || user.venueId !== null;"
  },
  "account-venue-sent": {
   "file": "packages/web/src/components/editor/cockpit/ShareLensPanel.tsx",
@@ -11,18 +11,38 @@
  },
  "platform-admin-held-to-own-venue": {
   "file": "packages/web/src/components/editor/cockpit/ShareLensPanel.tsx",
-  "from": "if (user.platformRole === \"admin\") return true;",
-  "to": "if (user.platformRole === \"admin\") return user.venueId === planVenueId;"
+  "from": "return user.platformRole === \"admin\" || user.venueId === planVenueId;",
+  "to": "return user.venueId === planVenueId;"
  },
  "a-copied-role-list": {
   "file": "packages/web/src/components/editor/cockpit/ShareLensPanel.tsx",
-  "from": "hasRole(COMMERCIAL_ROLES, user.role)",
-  "to": "hasRole([\"admin\", \"manager\", \"staff\", \"sales\", \"hallkeeper\"], user.role)"
+  "from": "!hasRole(COMMERCIAL_ROLES, user.role)",
+  "to": "!hasRole([\"admin\", \"manager\", \"staff\", \"sales\", \"hallkeeper\"], user.role)"
+ },
+ "platform-admin-any-role": {
+  "file": "packages/web/src/components/editor/cockpit/ShareLensPanel.tsx",
+  "from": "if (user === null || planVenueId === null || !hasRole(COMMERCIAL_ROLES, user.role)) return false;\n  return user.platformRole === \"admin\" || user.venueId === planVenueId;",
+  "to": "if (user === null || planVenueId === null) return false;\n  if (user.platformRole === \"admin\") return true;\n  return user.venueId === planVenueId && hasRole(COMMERCIAL_ROLES, user.role);"
  },
  "refused-person-told-to-sign-in": {
   "file": "packages/web/src/components/editor/cockpit/ShareLensPanel.tsx",
   "from": "? \"Client links for this plan are made by its venue's events team.\"",
   "to": "? \"Sign in as venue staff to create a client share link.\""
+ },
+ "refused-fields-shown": {
+  "file": "packages/web/src/components/editor/cockpit/ShareLensPanel.tsx",
+  "from": "{!refusedHere && <LensPanelSection label=\"Event details\">",
+  "to": "{<LensPanelSection label=\"Event details\">"
+ },
+ "planner-next-step-missing": {
+  "file": "packages/web/src/components/editor/cockpit/ShareLensPanel.tsx",
+  "from": "const asksTheTeam = refusedHere && hasRole(CLIENT_SIDE_ROLES, user?.role);",
+  "to": "const asksTheTeam = refusedHere && user === null;"
+ },
+ "next-step-for-anyone-refused": {
+  "file": "packages/web/src/components/editor/cockpit/ShareLensPanel.tsx",
+  "from": "const asksTheTeam = refusedHere && hasRole(CLIENT_SIDE_ROLES, user?.role);",
+  "to": "const asksTheTeam = refusedHere;"
  },
  "consequence-unsaid": {
   "file": "packages/web/src/components/editor/cockpit/ShareLensPanel.tsx",
@@ -31,8 +51,48 @@
  },
  "one-message-for-every-step": {
   "file": "packages/web/src/components/editor/cockpit/ShareLensPanel.tsx",
-  "from": "setError(SHARE_STEP_ERRORS[step]);",
-  "to": "setError(SHARE_STEP_ERRORS.proposal);"
+  "from": "const words = SHARE_STEP_ERRORS[step];",
+  "to": "const words = SHARE_STEP_ERRORS.proposal;"
+ },
+ "no-answer-said-as-refused": {
+  "file": "packages/web/src/components/editor/cockpit/ShareLensPanel.tsx",
+  "from": "words: refused ? words.refused : words.unanswered,",
+  "to": "words: words.refused,"
+ },
+ "retry-after-a-proposal-was-made": {
+  "file": "packages/web/src/components/editor/cockpit/ShareLensPanel.tsx",
+  "from": "inProposals: step !== \"save\" && !(step === \"proposal\" && refused),",
+  "to": "inProposals: false,"
+ },
+ "retry-after-nothing-was-made-calmed": {
+  "file": "packages/web/src/components/editor/cockpit/ShareLensPanel.tsx",
+  "from": "inProposals: step !== \"save\" && !(step === \"proposal\" && refused),",
+  "to": "inProposals: step !== \"save\","
+ },
+ "new-proposal-looks-like-a-retry": {
+  "file": "packages/web/src/components/editor/cockpit/ShareLensPanel.tsx",
+  "from": "className={inProposals ? \"lens-panel__button lens-panel__button--ghost\" : \"lens-panel__button\"}",
+  "to": "className=\"lens-panel__button\""
+ },
+ "proposal-not-named": {
+  "file": "packages/web/src/components/editor/cockpit/ShareLensPanel.tsx",
+  "from": "      proposalId = proposal.id;\n",
+  "to": ""
+ },
+ "creating-unannounced": {
+  "file": "packages/web/src/components/editor/cockpit/ShareLensPanel.tsx",
+  "from": "{creating ? \"Creating link…\" : \"\"}</p>}",
+  "to": "{\"\"}</p>}"
+ },
+ "focus-dropped-while-creating": {
+  "file": "packages/web/src/components/editor/cockpit/ShareLensPanel.tsx",
+  "from": "aria-disabled={creating}",
+  "to": "disabled={creating}"
+ },
+ "copy-chip-small": {
+  "file": "packages/web/src/components/editor/cockpit/ShareLensPanel.tsx",
+  "from": "onClick={handleCopy} style={{ minHeight: 44 }}",
+  "to": "onClick={handleCopy}"
  },
  "refused-copy-silent": {
   "file": "packages/web/src/components/editor/cockpit/ShareLensPanel.tsx",
@@ -51,12 +111,12 @@
  },
  "refused-start-offered-again": {
   "file": "packages/web/src/components/editor/EventLinkedPlannerBootstrap.tsx",
-  "from": "const startOffered = offersStart && stoppedWhy !== \"refused\";",
+  "from": "const startOffered = offersStart && (stoppedWhy === null || !START_WITHDRAWN.has(stoppedWhy));",
   "to": "const startOffered = offersStart;"
  },
  "check-again-beside-try-again": {
   "file": "packages/web/src/components/editor/EventLinkedPlannerBootstrap.tsx",
-  "from": "{(!startOffered || stoppedWhy === null) && <button",
+  "from": "{(!startOffered || stoppedWhy === null) && !signInAgain && <button",
   "to": "{<button"
  },
  "offered-without-a-room": {
@@ -79,10 +139,40 @@
   "from": "name: name.length === 0 ? \"Event layout\" : name,",
   "to": "name: \"Event layout\","
  },
- "second-press-not-held": {
+ "second-press-not-joined": {
   "file": "packages/web/src/components/editor/EventLinkedPlannerBootstrap.tsx",
-  "from": "if (starting.current || !offersStart",
-  "to": "if (!offersStart"
+  "from": "    if (underWay !== undefined) {\n      follow(underWay, requestKey);\n      return;\n    }\n",
+  "to": ""
+ },
+ "screen-opened-again-not-joined": {
+  "file": "packages/web/src/components/editor/EventLinkedPlannerBootstrap.tsx",
+  "from": "if (underWay !== undefined) follow(underWay, requestKey);",
+  "to": "void underWay;"
+ },
+ "other-tabs-not-held": {
+  "file": "packages/web/src/components/editor/EventLinkedPlannerBootstrap.tsx",
+  "from": "if (locks === null) return work();",
+  "to": "return work();"
+ },
+ "recent-ask-not-waited-for": {
+  "file": "packages/web/src/components/editor/EventLinkedPlannerBootstrap.tsx",
+  "from": "if (earlier !== null && earlier.askedAt !== null && Date.now() - earlier.askedAt < ASK_LIMIT_MS) throw new StartStopped(\"under-way\");",
+  "to": ""
+ },
+ "answered-ask-still-waited-for": {
+  "file": "packages/web/src/components/editor/EventLinkedPlannerBootstrap.tsx",
+  "from": "writeStartRecord(key, refused ? null : { ...asked, askedAt: null });",
+  "to": "writeStartRecord(key, refused ? null : asked);"
+ },
+ "stopped-elsewhere-left-working": {
+  "file": "packages/web/src/components/editor/EventLinkedPlannerBootstrap.tsx",
+  "from": "setStart((state) => (state?.key === key ? next : state));",
+  "to": "if (here()) setStart(next);"
+ },
+ "one-press-holds-every-event": {
+  "file": "packages/web/src/components/editor/EventLinkedPlannerBootstrap.tsx",
+  "from": "if (working || !offersStart",
+  "to": "if (followed.current.size > 0 || working || !offersStart"
  },
  "linked-meanwhile-made-again": {
   "file": "packages/web/src/components/editor/EventLinkedPlannerBootstrap.tsx",
@@ -101,13 +191,13 @@
  },
  "made-layout-forgotten": {
   "file": "packages/web/src/components/editor/EventLinkedPlannerBootstrap.tsx",
-  "from": "if (record !== null) writeStartRecord(input.memory, key, { ...record, configurationId });",
+  "from": "if (record !== null) writeStartRecord(key, { ...record, askedAt: null, configurationId });",
   "to": "void record;"
  },
  "lost-answer-forgotten": {
   "file": "packages/web/src/components/editor/EventLinkedPlannerBootstrap.tsx",
-  "from": "if (refused) writeStartRecord(input.memory, key, null);",
-  "to": "writeStartRecord(input.memory, key, null);"
+  "from": "writeStartRecord(key, refused ? null : { ...asked, askedAt: null });",
+  "to": "writeStartRecord(key, null);"
  },
  "lost-answer-said-as-nothing-made": {
   "file": "packages/web/src/components/editor/EventLinkedPlannerBootstrap.tsx",
@@ -123,5 +213,30 @@
   "file": "packages/web/src/components/editor/EventLinkedPlannerBootstrap.tsx",
   "from": "return parsed.success && parsed.data.userId === userId ? parsed.data : null;",
   "to": "return parsed.success ? parsed.data : null;"
+ },
+ "signed-out-said-refused": {
+  "file": "packages/web/src/components/editor/EventLinkedPlannerBootstrap.tsx",
+  "from": "error.status === 401 ? \"signed-out\" : error.status === 403 ? \"refused\" : null",
+  "to": "error.status === 401 || error.status === 403 ? \"refused\" : null"
+ },
+ "no-way-back-to-sign-in": {
+  "file": "packages/web/src/components/editor/EventLinkedPlannerBootstrap.tsx",
+  "from": "{data.layouts.length === 0 && signInAgain && <Link",
+  "to": "{false && <Link"
+ },
+ "link-refusal-said-cannot-start": {
+  "file": "packages/web/src/components/editor/EventLinkedPlannerBootstrap.tsx",
+  "from": "refused === \"refused\" ? \"link-refused\" : refused ?? \"not-linked\"",
+  "to": "refused ?? \"not-linked\""
+ },
+ "working-unannounced": {
+  "file": "packages/web/src/components/editor/EventLinkedPlannerBootstrap.tsx",
+  "from": "{working ? \"Starting the layout…\" : \"\"}</p>}",
+  "to": "{\"\"}</p>}"
+ },
+ "focus-dropped-while-starting": {
+  "file": "packages/web/src/components/editor/EventLinkedPlannerBootstrap.tsx",
+  "from": "aria-disabled={working} aria-busy={working}",
+  "to": "disabled={working} aria-busy={working}"
  }
 }

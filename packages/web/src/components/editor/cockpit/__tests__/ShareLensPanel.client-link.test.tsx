@@ -26,6 +26,7 @@ vi.mock("../../../../api/proposals.js", async (importOriginal) => ({
 }));
 
 import { ShareLensPanel, makesClientLinks } from "../ShareLensPanel.js";
+import { ApiError } from "../../../../api/client.js";
 import { useEditorStore } from "../../../../stores/editor-store.js";
 import { useAuthStore, type AuthUser } from "../../../../stores/auth-store.js";
 import { useShareStore } from "../../../../stores/share-store.js";
@@ -35,31 +36,36 @@ import { useCockpitStore } from "../../../../stores/cockpit-store.js";
 const CONFIG_ID = "11111111-1111-4111-8111-111111111111";
 const PLAN_VENUE = "33333333-3333-4333-8333-333333333333";
 const OTHER_VENUE = "44444444-4444-4444-8444-444444444444";
+const PROPOSAL_ID = "55555555-5555-4555-8555-555555555555";
 
 // ---------------------------------------------------------------------------
 // The API's own rule, read from its source rather than copied: the button's
 // four requests (routes/proposals.ts) each answer only canManageCommercial at
 // the proposal's venue, and canManageCommercial (utils/query.ts) is
 // holdsVenueRole over COMMERCIAL_ROLES: a platform administrator anywhere,
-// otherwise one of those roles at that very venue.
+// otherwise one of those roles at that very venue. The move to sent then asks
+// canTransitionProposal (state-machines/proposal.ts) of the person's own role,
+// with no pass for a platform administrator.
 // ---------------------------------------------------------------------------
 const API = resolve(import.meta.dirname, "../../../../../../api/src");
-const querySource = readFileSync(resolve(API, "utils/query.ts"), "utf8");
-const proposalsSource = readFileSync(resolve(API, "routes/proposals.ts"), "utf8");
-const authSource = readFileSync(resolve(API, "middleware/auth.ts"), "utf8");
+const source = (path: string): string => readFileSync(resolve(API, path), "utf8").replace(/\r\n/gu, "\n");
+const querySource = source("utils/query.ts");
+const proposalsSource = source("routes/proposals.ts");
+const authSource = source("middleware/auth.ts");
+const stateSource = source("state-machines/proposal.ts");
 
-function apiCommercialRoles(): ReadonlySet<string> {
-  const declared = /const COMMERCIAL_ROLES: ReadonlySet<string> = new Set\(\[([^\]]*)\]\);/u.exec(querySource);
-  if (declared?.[1] === undefined) throw new Error("COMMERCIAL_ROLES is not where the API declares it");
+function rolesIn(text: string, declaration: RegExp, what: string): ReadonlySet<string> {
+  const declared = declaration.exec(text);
+  if (declared?.[1] === undefined) throw new Error(`${what} is not where the API declares it`);
   return new Set([...declared[1].matchAll(/"([a-z_]+)"/gu)].map((match) => match[1] ?? ""));
 }
 
 /** The body of one top-level function in a source file, from its signature to the next declaration. */
-function body(source: string, signature: string): string {
-  const start = source.indexOf(signature);
+function body(text: string, signature: string): string {
+  const start = text.indexOf(signature);
   if (start < 0) throw new Error(`${signature} is not in the API`);
-  const end = source.indexOf("\n}\n", start);
-  return source.slice(start, end);
+  const end = text.indexOf("\n}\n", start);
+  return text.slice(start, end);
 }
 
 /** One route's handler in routes/proposals.ts, from its registration to the next registration. */
@@ -70,11 +76,13 @@ function route(registration: string): string {
   return proposalsSource.slice(start, next < 0 ? undefined : next);
 }
 
-const COMMERCIAL = apiCommercialRoles();
-/** canManageCommercial(user, venueId), as the API's source states it. */
+const COMMERCIAL = rolesIn(querySource, /const COMMERCIAL_ROLES: ReadonlySet<string> = new Set\(\[([^\]]*)\]\);/u, "COMMERCIAL_ROLES");
+const SENDERS = rolesIn(stateSource, /const VENUE_COMMERCIAL_ROLES: readonly TransitionRole\[\] = \[([^\]]*)\];/u, "VENUE_COMMERCIAL_ROLES");
+/** All four requests answered, as the API's source states it: canManageCommercial, then the move to sent by role. */
 function apiAdmits(user: Pick<AuthUser, "role" | "venueId" | "platformRole">, venueId: string): boolean {
-  if (user.platformRole === "admin") return true;
-  return COMMERCIAL.has(user.role) && user.venueId === venueId;
+  const commercial = user.platformRole === "admin" || (COMMERCIAL.has(user.role) && user.venueId === venueId);
+  const sends = user.role === "admin" || SENDERS.has(user.role);
+  return commercial && sends;
 }
 
 describe("who may make a client link is the API's own rule", () => {
@@ -91,6 +99,11 @@ describe("who may make a client link is the API's own rule", () => {
     for (const step of ['server.post("/:id/versions"', 'server.post("/:id/transition"', 'server.post("/:id/share-token"']) {
       expect(route(step), step).toContain("canManageCommercial(request.user, proposal.venueId)");
     }
+    // The move to sent asks the person's own role too, and only an administrator's role passes it whatever the move.
+    expect(route('server.post("/:id/transition"')).toContain("canTransitionProposal(proposal.status, parsed.data.status, request.user.role)");
+    expect(stateSource).toContain('"draft→sent": VENUE_COMMERCIAL_ROLES,');
+    expect(body(stateSource, "export function canTransitionProposal(")).toContain('if (role === "admin") return true;');
+    expect([...SENDERS].sort()).toEqual([...COMMERCIAL].sort());
   });
 
   it("offers it to exactly whom the API answers, judged by the plan's venue and never the account's", () => {
@@ -106,8 +119,8 @@ describe("who may make a client link is the API's own rule", () => {
         }
       }
     }
-    // Four commercial roles at the plan's venue, twice (none, operator), and every platform administrator.
-    expect(offered).toBe(4 * 2 + roles.length * accounts.length);
+    // Four commercial roles at the plan's venue (no platform role, or an operator), and a platform administrator with one of them anywhere.
+    expect(offered).toBe(4 * 2 + 4 * accounts.length);
     expect(makesClientLinks(null, PLAN_VENUE)).toBe(false);
     expect(makesClientLinks({ role: "staff", platformRole: "admin", venueId: null }, null)).toBe(false);
   });
@@ -120,7 +133,7 @@ function openPlan(): void {
   useEditorStore.setState({ configId: CONFIG_ID, venueId: PLAN_VENUE, isPublicPreview: false });
 }
 function answerTheChain(): void {
-  mocks.createProposal.mockResolvedValue({ id: "p1", title: "Event plan" });
+  mocks.createProposal.mockResolvedValue({ id: PROPOSAL_ID, title: "Event plan" });
   mocks.createProposalVersion.mockResolvedValue({});
   mocks.transitionProposal.mockResolvedValue({});
   mocks.createProposalShareToken.mockResolvedValue({ token: "tok", shareUrl: "/proposal-share/tok", tokenPrefix: "tok", proposal: {} });
@@ -146,8 +159,8 @@ afterEach(() => {
 
 describe("the button is offered where the API would make the link", () => {
   it.each([
-    ["a platform administrator with no venue", { role: "client", platformRole: "admin", venueId: null }],
-    ["a platform administrator from another venue", { role: "staff", platformRole: "admin", venueId: OTHER_VENUE }],
+    ["a platform administrator with no venue", { role: "staff", platformRole: "admin", venueId: null }],
+    ["a platform administrator from another venue", { role: "admin", platformRole: "admin", venueId: OTHER_VENUE }],
     ["the plan's venue's sales", { role: "sales" }],
     ["the plan's venue's manager", { role: "manager" }],
   ] as const)("offers it to %s, and makes the proposal for the plan's venue", async (_who, user) => {
@@ -162,13 +175,16 @@ describe("the button is offered where the API would make the link", () => {
   });
 
   it.each([
-    ["staff of another venue", { role: "staff", venueId: OTHER_VENUE }],
-    ["the plan's venue's hallkeeper", { role: "hallkeeper" }],
-    ["a planner invited at the plan's venue", { role: "planner" }],
-    ["a client", { role: "client", venueId: null }],
-    ["a caterer at the plan's venue", { role: "caterer" }],
-    ["a platform operator from another venue", { role: "staff", platformRole: "operator", venueId: OTHER_VENUE }],
-  ] as const)("never offers it to %s, and says who makes it", (_who, user) => {
+    ["staff of another venue", { role: "staff", venueId: OTHER_VENUE }, false],
+    ["the plan's venue's hallkeeper", { role: "hallkeeper" }, false],
+    ["a caterer at the plan's venue", { role: "caterer" }, false],
+    ["a platform operator from another venue", { role: "staff", platformRole: "operator", venueId: OTHER_VENUE }, false],
+    // The move to sent asks the person's own role: a platform administrator who is not commercial would leave a draft each press.
+    ["a platform administrator whose role is hallkeeper", { role: "hallkeeper", platformRole: "admin", venueId: null }, false],
+    ["a planner invited at the plan's venue", { role: "planner" }, true],
+    ["a client", { role: "client", venueId: null }, true],
+    ["a platform administrator whose role is client", { role: "client", platformRole: "admin", venueId: null }, true],
+  ] as const)("never offers it to %s: says who makes it, with no fields that would go nowhere", (_who, user, asksTheTeam) => {
     signIn(user);
     openPlan();
     render(<ShareLensPanel />);
@@ -176,6 +192,12 @@ describe("the button is offered where the API would make the link", () => {
     expect(screen.queryByTestId("share-consequence")).toBeNull();
     expect(screen.getByTestId("share-precondition").textContent).toBe("Client links for this plan are made by its venue's events team.");
     expect(screen.getByTestId("share-lens-panel").textContent).not.toMatch(/sign in as venue staff/iu);
+    expect(screen.queryByTestId("share-title")).toBeNull();
+    expect(screen.queryByTestId("share-message")).toBeNull();
+    // The lens ends on the step that is theirs: the client's side sends the plan for approval; anyone else, the sentence alone.
+    const next = screen.queryByTestId("share-next-step");
+    if (asksTheTeam) expect(next?.textContent).toBe("To have them look at this plan, use Submit for Approval.");
+    else expect(next).toBeNull();
   });
 
   it("asks for the plan to be saved before a link, only of someone who could then make one", () => {
@@ -185,6 +207,7 @@ describe("the button is offered where the API would make the link", () => {
     } });
     render(<ShareLensPanel />);
     expect(screen.getByTestId("share-precondition").textContent).toBe("Save this layout first so the shared proposal shows your plan.");
+    expect(screen.getByTestId("share-title")).toBeTruthy();
     cleanup();
     signIn({ role: "hallkeeper" });
     render(<ShareLensPanel />);
@@ -211,32 +234,119 @@ describe("what a link made here does", () => {
     await waitFor(() => { expect(screen.getByTestId<HTMLInputElement>("share-url").value).toBe(`${window.location.origin}/proposal-share/tok`); });
     expect(mocks.createProposal).toHaveBeenCalledTimes(1);
     expect(mocks.createProposal).toHaveBeenCalledWith({ venueId: PLAN_VENUE, title: "Event plan", configurationId: CONFIG_ID });
-    expect(mocks.createProposalVersion).toHaveBeenCalledWith("p1", expect.objectContaining({ configurationId: CONFIG_ID }));
-    expect(mocks.transitionProposal).toHaveBeenCalledWith("p1", "sent");
-    expect(mocks.createProposalShareToken).toHaveBeenCalledWith("p1");
+    expect(mocks.createProposalVersion).toHaveBeenCalledWith(PROPOSAL_ID, expect.objectContaining({ configurationId: CONFIG_ID }));
+    expect(mocks.transitionProposal).toHaveBeenCalledWith(PROPOSAL_ID, "sent");
+    expect(mocks.createProposalShareToken).toHaveBeenCalledWith(PROPOSAL_ID);
     const order = [mocks.createProposal, mocks.createProposalVersion, mocks.transitionProposal, mocks.createProposalShareToken]
       .map((mock) => mock.mock.invocationCallOrder[0] ?? Number.NaN);
     expect(order).toEqual([...order].sort((a, b) => a - b));
-    expect(useShareStore.getState().lastShareProposalId).toBe("p1");
+    expect(useShareStore.getState().lastShareProposalId).toBe(PROPOSAL_ID);
   });
 
-  it.each([
-    ["making the proposal", "createProposal", "No link was made: the proposal could not be made. Check the connection and try again.", 0],
-    ["adding the layout", "createProposalVersion", "No link was made. The proposal was made without its layout and waits in Proposals as a draft.", 1],
-    ["marking it sent", "transitionProposal", "No link was made. The proposal waits in Proposals as a draft: it could not be marked as sent.", 2],
-    ["making the link", "createProposalShareToken", "The proposal is marked as sent, but its link could not be made. Make the link from Proposals in your dashboard.", 3],
-  ] as const)("names the step when %s fails, and goes no further", async (_step, failing, words, at) => {
+  it("shows the work under way on the button, which keeps the focus, and says it once to a screen reader", async () => {
     signIn({ role: "staff" });
     openPlan();
     answerTheChain();
-    mocks[failing].mockRejectedValue(new Error("network"));
+    let land: ((value: unknown) => void) | undefined;
+    mocks.createProposal.mockImplementation(() => new Promise((done) => { land = done; }));
+    render(<ShareLensPanel />);
+    const button = screen.getByTestId("share-create");
+    // A polite status, there and empty before the work, so the work is announced when it starts.
+    const working = screen.getByTestId("share-working");
+    expect(working.getAttribute("role")).toBe("status");
+    expect(working.textContent).toBe("");
+    button.focus();
+    fireEvent.click(button);
+    await waitFor(() => { expect(button.textContent).toBe("Creating link…"); });
+    expect(working.textContent).toBe("Creating link…");
+    expect(button.hasAttribute("disabled")).toBe(false);
+    expect(button.getAttribute("aria-disabled")).toBe("true");
+    expect(document.activeElement).toBe(button);
+    // A press while it works starts nothing more.
+    fireEvent.click(button);
+    await waitFor(() => { expect(mocks.createProposal).toHaveBeenCalledTimes(1); });
+    await act(async () => { land?.({ id: PROPOSAL_ID, title: "Event plan" }); await Promise.resolve(); });
+    await waitFor(() => { expect(screen.getByTestId("share-url")).toBeTruthy(); });
+    expect(screen.getByTestId("share-working").textContent).toBe("");
+    expect(mocks.createProposal).toHaveBeenCalledTimes(1);
+  });
+
+  const chain = [mocks.createProposal, mocks.createProposalVersion, mocks.transitionProposal, mocks.createProposalShareToken];
+  it.each([
+    ["making the proposal", "createProposal", 0, "No link was made: the proposal could not be made. Check the connection and try again."],
+    ["adding the layout", "createProposalVersion", 1, "No link was made. The proposal was made without its layout and waits in Proposals as a draft."],
+    ["marking it sent", "transitionProposal", 2, "No link was made. The proposal waits in Proposals as a draft: it could not be marked as sent."],
+    ["making the link", "createProposalShareToken", 3, "The proposal is marked as sent, but its link could not be made. Make the link from Proposals."],
+  ] as const)("names the step when the API refuses %s, and goes no further", async (_step, failing, at, words) => {
+    signIn({ role: "staff" });
+    openPlan();
+    answerTheChain();
+    mocks[failing].mockRejectedValue(new ApiError(422, "Refused", "INVALID_TRANSITION"));
     render(<ShareLensPanel />);
     fireEvent.click(screen.getByTestId("share-create"));
     await waitFor(() => { expect(screen.getByTestId("share-error").textContent).toBe(words); });
-    const chain = [mocks.createProposal, mocks.createProposalVersion, mocks.transitionProposal, mocks.createProposalShareToken];
     chain.forEach((mock, index) => { expect(mock).toHaveBeenCalledTimes(index <= at ? 1 : 0); });
     expect(screen.queryByTestId("share-url")).toBeNull();
-    expect(screen.getByTestId("share-create").hasAttribute("disabled")).toBe(false);
+    expect(screen.getByTestId("share-create").getAttribute("aria-disabled")).toBe("false");
+  });
+
+  it.each([
+    ["making the proposal", "createProposal", 0, "No link was made. No answer came back, so a proposal may have been made: check Proposals before making another."],
+    ["adding the layout", "createProposalVersion", 1, "No link was made. The proposal waits in Proposals as a draft; no answer came back, so it may be without its layout."],
+    ["marking it sent", "transitionProposal", 2, "No link was made. No answer came back, so the proposal may already be marked as sent: check it in Proposals before making another."],
+    ["making the link", "createProposalShareToken", 3, "The proposal is marked as sent, but no answer came back for its link. Make the link from Proposals."],
+  ] as const)("says what may now be true when no answer came back from %s", async (_step, failing, at, words) => {
+    signIn({ role: "staff" });
+    openPlan();
+    answerTheChain();
+    mocks[failing].mockRejectedValue(new ApiError(0, "Network error — check your connection", "NETWORK_ERROR"));
+    render(<ShareLensPanel />);
+    fireEvent.click(screen.getByTestId("share-create"));
+    await waitFor(() => { expect(screen.getByTestId("share-error").textContent).toBe(words); });
+    chain.forEach((mock, index) => { expect(mock).toHaveBeenCalledTimes(index <= at ? 1 : 0); });
+    // A server that failed partway may have done the step too.
+    cleanup();
+    for (const mock of chain) mock.mockClear();
+    mocks[failing].mockRejectedValue(new ApiError(503, "Unavailable", "SERVICE_UNAVAILABLE"));
+    render(<ShareLensPanel />);
+    fireEvent.click(screen.getByTestId("share-create"));
+    await waitFor(() => { expect(screen.getByTestId("share-error").textContent).toBe(words); });
+  });
+
+  it.each([
+    ["adding the layout is refused", "createProposalVersion", 422, `&proposal=${PROPOSAL_ID}`],
+    ["marking it sent is refused", "transitionProposal", 422, `&proposal=${PROPOSAL_ID}`],
+    ["the link is refused", "createProposalShareToken", 422, `&proposal=${PROPOSAL_ID}`],
+    ["no answer came back from marking it sent", "transitionProposal", 0, `&proposal=${PROPOSAL_ID}`],
+    ["no answer came back from making the proposal", "createProposal", 0, ""],
+  ] as const)("after %s, leads to Proposals and never offers a press that reads as a retry", async (_when, failing, status, opens) => {
+    signIn({ role: "staff" });
+    openPlan();
+    answerTheChain();
+    mocks[failing].mockRejectedValue(new ApiError(status, "Stopped", "STOPPED"));
+    render(<ShareLensPanel />);
+    fireEvent.click(screen.getByTestId("share-create"));
+    const desk = await screen.findByTestId("share-open-proposals");
+    expect(desk.textContent).toBe("Open Proposals");
+    expect(desk.getAttribute("href")).toBe(`/dashboard?view=proposals${opens}`);
+    expect(desk.className).toBe("lens-panel__button");
+    // The button that would make another proposal says so, and is the calm one.
+    const again = screen.getByTestId("share-create");
+    expect(again.textContent).toBe("Make a new proposal");
+    expect(again.className).toContain("lens-panel__button--ghost");
+  });
+
+  it("offers the same press again when nothing was made", async () => {
+    signIn({ role: "staff" });
+    openPlan();
+    answerTheChain();
+    mocks.createProposal.mockRejectedValue(new ApiError(422, "Refused", "VENUE_MISMATCH"));
+    render(<ShareLensPanel />);
+    fireEvent.click(screen.getByTestId("share-create"));
+    await screen.findByTestId("share-error");
+    expect(screen.queryByTestId("share-open-proposals")).toBeNull();
+    expect(screen.getByTestId("share-create").textContent).toBe("Create client share link");
+    expect(screen.getByTestId("share-create").className).toBe("lens-panel__button");
   });
 });
 
@@ -254,6 +364,12 @@ describe("copying the link", () => {
     if (document.activeElement !== field) return "";
     return field.value.slice(field.selectionStart ?? 0, field.selectionEnd ?? 0);
   };
+
+  it("gives copying and the preview a finger's height", () => {
+    const copy = linkReady();
+    expect(copy.style.minHeight).toBe("44px");
+    expect(screen.getByTestId("share-preview").style.minHeight).toBe("44px");
+  });
 
   it("selects the link and says so when the browser refuses the copy", async () => {
     clipboard({ writeText: vi.fn().mockRejectedValue(new Error("denied")) });

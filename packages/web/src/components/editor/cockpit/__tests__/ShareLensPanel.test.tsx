@@ -362,8 +362,9 @@ describe("ShareLensPanel", () => {
     fireEvent.click(screen.getByTestId("share-create"));
 
     await waitFor(() => { expect(screen.getByTestId("share-error")).toBeTruthy(); });
+    // No answer came back, so the proposal may exist: never said as not made.
     expect(screen.getByTestId("share-error").textContent)
-      .toBe("No link was made: the proposal could not be made. Check the connection and try again.");
+      .toBe("No link was made. No answer came back, so a proposal may have been made: check Proposals before making another.");
     expect(screen.queryByTestId("share-url")).toBeNull();
   });
 

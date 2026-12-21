@@ -30,19 +30,30 @@ function authKey(state: ReturnType<typeof useAuthStore.getState>): string {
     state.user?.venueId, state.user?.role, state.user?.platformRole]);
 }
 
+
 // ---------------------------------------------------------------------------
 // Starting a layout for an event that has none in this room (staff only).
 //
 // Today's signed-in routes make it in two requests: POST /configurations makes
 // the layout, POST /events/:id/configuration-links links it. The second is
-// idempotent on the server; the first is not, so one press is followed
-// through to its end before another can begin, and what a press has done is
-// kept on this device until the layout is linked. A press whose answer never
-// came back is settled from the signed-in person's own plans (GET
-// /client-home, newest first) before anything is made again: a plan that was
-// not there before that press, in this room, under the name it was given, is
-// the one it made. A layout linked to the event meanwhile, by a colleague or
-// another tab, is opened instead of making another.
+// idempotent on the server; the first is not, so a press is followed through
+// to its end before another can begin:
+// - in this tab, every screen for the same person, event and room follows the
+//   one press under way: a screen left and opened again joins it;
+// - in the browser's other tabs, a press waits for it (Web Locks) and then
+//   reads what it did;
+// - what a press has done is kept on this device until the layout is linked,
+//   with the time it asked for the layout until that answer comes back. A
+//   press that finds a recent ask with no answer (the page was reloaded, or
+//   the browser has no Web Locks) waits for it. Any other press whose answer
+//   never came back is settled from the signed-in person's own plans (GET
+//   /client-home, newest first) before anything is made again: a plan that was
+//   not there before that press, in this room, under the name it was given, is
+//   the one it made.
+// A layout linked to the event meanwhile, by a colleague or another tab, is
+// opened instead of making another. Two people pressing at once on two
+// computers can still make two layouts: only a key on the create route
+// closes that.
 // ---------------------------------------------------------------------------
 
 interface Person {
@@ -63,12 +74,17 @@ export function startsEventLayouts(user: Person | null, eventVenueId: string): b
   return user.venueId === eventVenueId && hasRole(EVENT_WRITE_ROLES, user.role);
 }
 
+/** How long an ask with no answer may still be under way: the API ends a request after a minute (its requestTimeout). */
+const ASK_LIMIT_MS = 60_000;
+
 const StartRecordSchema = z.object({
   version: z.literal(1),
   userId: z.string().min(1),
   name: z.string().min(1).max(200),
   /** The person's own plans before the layout was asked for. */
   before: z.array(z.string()).max(CLIENT_HOME_PLAN_LIMIT),
+  /** When the layout was asked for (milliseconds since 1970), until the press that asked hears back. */
+  askedAt: z.number().int().nonnegative().nullable(),
   /** The layout made, once its answer has come back. */
   configurationId: ConfigurationIdSchema.nullable(),
 }).strict();
@@ -80,10 +96,10 @@ const CreatedLayoutSchema = z.object({ id: ConfigurationIdSchema, spaceId: Space
 function eventLayoutStartKey(eventId: string, roomId: string): string {
   return `venviewer.eventLayoutStart.${eventId}.${roomId}`;
 }
-/** The screen's own copy, for a browser that refuses storage. */
-type StartMemory = Map<string, StartRecord>;
+/** This tab's copy of a kept press, for when the browser refuses to store it. */
+const startMemory = new Map<string, StartRecord>();
 
-function readStartRecord(memory: StartMemory, key: string, userId: string): StartRecord | null {
+function readStartRecord(key: string, userId: string): StartRecord | null {
   let stored: unknown = null;
   try { const text = window.localStorage.getItem(key); stored = text === null ? null : JSON.parse(text) as unknown; } catch { stored = null; }
   const own = (value: unknown): StartRecord | null => {
@@ -91,19 +107,22 @@ function readStartRecord(memory: StartMemory, key: string, userId: string): Star
     return parsed.success && parsed.data.userId === userId ? parsed.data : null;
   };
   const kept = own(stored);
-  const remembered = own(memory.get(key) ?? null);
+  const remembered = own(startMemory.get(key) ?? null);
   // A record that names the layout made knows more than one that does not.
   if (remembered !== null && remembered.configurationId !== null) return remembered;
   return kept ?? remembered;
 }
 
-function writeStartRecord(memory: StartMemory, key: string, record: StartRecord | null): void {
-  if (record === null) memory.delete(key);
-  else memory.set(key, record);
+function writeStartRecord(key: string, record: StartRecord | null): void {
   try {
     if (record === null) window.localStorage.removeItem(key);
     else window.localStorage.setItem(key, JSON.stringify(record));
-  } catch { /* the copy in memory stands */ }
+    startMemory.delete(key);
+  } catch {
+    // The browser refused: the copy in memory stands for this tab.
+    if (record === null) startMemory.delete(key);
+    else startMemory.set(key, record);
+  }
 }
 
 /** The layout an earlier press made, if its answer was lost: new since that press, in this room, under its name. */
@@ -113,14 +132,19 @@ function madeByEarlierPress(record: StartRecord, home: ClientHome, eventId: stri
     && (plan.eventId === null || plan.eventId === eventId))?.id ?? null;
 }
 
-/** Where a press stopped: nothing made, perhaps made (no answer came back), made and not linked, or refused. */
-type StopReason = "nothing-made" | "answer-lost" | "not-linked" | "refused";
+/** Where a press stopped, and so what is true after it. */
+type StopReason = "nothing-made" | "answer-lost" | "under-way" | "not-linked" | "link-refused" | "refused" | "signed-out";
 const STOP_WORDS: Readonly<Record<StopReason, string>> = {
   "nothing-made": "No layout was made. Check the connection and try again.",
   "answer-lost": "No answer came back, so the layout may have been made. Try again opens it rather than making a second.",
+  "under-way": "A start from a moment ago is still waiting for its answer. Try again in a minute: it will not make a second layout.",
   "not-linked": "The layout was made but is not linked to this event yet. Try again links it and opens it.",
+  "link-refused": "The layout was made, but this account cannot link it to this event. It is in your plans: ask the events team to link it.",
   refused: "This account cannot start a layout for this event.",
+  "signed-out": "You have been signed out. Sign in again, then start the layout.",
 };
+/** After these the start is not offered again on this screen: the account may not, or must sign in first. */
+const START_WITHDRAWN: ReadonlySet<StopReason> = new Set<StopReason>(["refused", "link-refused", "signed-out"]);
 class StartStopped extends Error {
   constructor(readonly reason: StopReason) { super(STOP_WORDS[reason]); }
 }
@@ -130,22 +154,52 @@ type StartOutcome =
   | { readonly kind: "open"; readonly configurationId: string }
   | { readonly kind: "found"; readonly data: EventLinkedLayouts };
 
+/** The presses under way in this tab, by person, event and room: a screen for the same one follows it, never pressing again. */
+const startsUnderWay = new Map<string, Promise<StartOutcome>>();
+
+/**
+ * Runs a press's asking and linking while presses in the browser's other tabs
+ * wait for it (Web Locks, one per event and room). A browser without them has
+ * the kept record's time instead. A press kept waiting longer than an ask can
+ * take is told that one is under way.
+ */
+async function underStartLock(name: string, work: () => Promise<StartOutcome>): Promise<StartOutcome> {
+  const host: { readonly locks?: LockManager | null } = navigator;
+  const locks = host.locks ?? null;
+  if (locks === null) return work();
+  const waiting = new AbortController();
+  const limit = window.setTimeout(() => { waiting.abort(); }, ASK_LIMIT_MS);
+  const done: { outcome: StartOutcome | null } = { outcome: null };
+  try {
+    await locks.request(name, { signal: waiting.signal }, async () => {
+      window.clearTimeout(limit);
+      done.outcome = await work();
+    });
+  } catch (error) {
+    if (error instanceof StartStopped || error instanceof StartSuperseded || !waiting.signal.aborted) throw error;
+    throw new StartStopped("under-way");
+  } finally {
+    window.clearTimeout(limit);
+  }
+  if (done.outcome === null) throw new StartStopped("answer-lost");
+  return done.outcome;
+}
+
 async function startEventLayout(input: {
   readonly eventId: string;
   readonly venueSlug?: string;
   readonly spaceSlug: string;
   readonly name: string;
   readonly user: Person & { readonly id: string };
-  readonly memory: StartMemory;
-  /** Still the screen it was pressed on: until a layout is asked for, a press that is not stops. */
-  readonly isCurrent: () => boolean;
-  /** Still the person who pressed: once a layout is asked for, it is linked for them even if they have moved on. */
+  /** Still the person who pressed: a press for anyone else stops, and links nothing. */
   readonly samePerson: () => boolean;
 }): Promise<StartOutcome> {
-  const current = <T,>(value: T): T => { if (!input.isCurrent()) throw new StartSuperseded(); return value; };
-  const refusal = (error: unknown): boolean => error instanceof ApiError && (error.status === 401 || error.status === 403);
+  const current = <T,>(value: T): T => { if (!input.samePerson()) throw new StartSuperseded(); return value; };
+  /** A session that has run out is told to sign in; a refused account, that it cannot. */
+  const refusal = (error: unknown): StopReason | null => (!(error instanceof ApiError) ? null
+    : error.status === 401 ? "signed-out" : error.status === 403 ? "refused" : null);
   const stopped = (error: unknown, otherwise: StopReason): StartStopped | StartSuperseded => (
-    error instanceof StartStopped || error instanceof StartSuperseded ? error : new StartStopped(refusal(error) ? "refused" : otherwise));
+    error instanceof StartStopped || error instanceof StartSuperseded ? error : new StartStopped(refusal(error) ?? otherwise));
 
   let roomId: string;
   let eventVenueId: string;
@@ -166,53 +220,65 @@ async function startEventLayout(input: {
   }
 
   const key = eventLayoutStartKey(input.eventId, roomId);
-  const earlier = readStartRecord(input.memory, key, input.user.id);
-  let configurationId = earlier?.configurationId ?? null;
-  if (configurationId === null) {
-    let home: ClientHome;
-    try {
-      // A layout linked here since the screen was read is opened, never made again.
-      const now = current(await resolveEventLinkedLayouts({
-        eventId: input.eventId, spaceSlug: input.spaceSlug, isCurrent: input.isCurrent,
-        ...(input.venueSlug === undefined ? {} : { venueSlug: input.venueSlug }),
-      }));
-      if (now.layouts.length > 0) {
-        writeStartRecord(input.memory, key, null);
-        return { kind: "found", data: now };
-      }
-      home = current(await getClientHome());
-    } catch (error) {
-      throw stopped(error, earlier === null ? "nothing-made" : "answer-lost");
-    }
-    configurationId = earlier === null ? null : madeByEarlierPress(earlier, home, input.eventId, roomId);
-    let record = earlier;
+  return underStartLock(key, async (): Promise<StartOutcome> => {
+    if (!input.samePerson()) throw new StartSuperseded();
+    const earlier = readStartRecord(key, input.user.id);
+    let configurationId = earlier?.configurationId ?? null;
     if (configurationId === null) {
-      record = { version: 1, userId: input.user.id, name: input.name, before: home.plans.map((plan) => plan.id), configurationId: null };
-      writeStartRecord(input.memory, key, record);
-      let made: z.infer<typeof CreatedLayoutSchema>;
+      // An ask from a moment ago with no answer yet (this page before a reload, or another tab) is waited for, never repeated.
+      if (earlier !== null && earlier.askedAt !== null && Date.now() - earlier.askedAt < ASK_LIMIT_MS) throw new StartStopped("under-way");
+      let home: ClientHome;
       try {
-        made = await api.post("/configurations", { spaceId: roomId, venueId: eventVenueId, name: input.name, layoutStyle: "custom" },
-          undefined, CreatedLayoutSchema);
+        // A layout linked here since the screen was read is opened, never made again.
+        const now = current(await resolveEventLinkedLayouts({
+          eventId: input.eventId, spaceSlug: input.spaceSlug, isCurrent: input.samePerson,
+          ...(input.venueSlug === undefined ? {} : { venueSlug: input.venueSlug }),
+        }));
+        if (now.layouts.length > 0) {
+          writeStartRecord(key, null);
+          return { kind: "found", data: now };
+        }
+        home = current(await getClientHome());
       } catch (error) {
-        // A refusal made nothing. Anything else may have made it: the next press settles that first.
-        const refused = error instanceof ApiError && error.status >= 400 && error.status < 500;
-        if (refused) writeStartRecord(input.memory, key, null);
-        throw new StartStopped(refusal(error) ? "refused" : refused ? "nothing-made" : "answer-lost");
+        throw stopped(error, earlier === null ? "nothing-made" : "answer-lost");
       }
-      if (made.spaceId !== roomId || made.venueId !== eventVenueId) throw new StartStopped("answer-lost");
-      configurationId = made.id;
+      configurationId = earlier === null ? null : madeByEarlierPress(earlier, home, input.eventId, roomId);
+      let record = earlier;
+      if (configurationId === null) {
+        const asked: StartRecord = { version: 1, userId: input.user.id, name: input.name, before: home.plans.map((plan) => plan.id),
+          askedAt: Date.now(), configurationId: null };
+        record = asked;
+        writeStartRecord(key, asked);
+        let made: z.infer<typeof CreatedLayoutSchema>;
+        try {
+          made = await api.post("/configurations", { spaceId: roomId, venueId: eventVenueId, name: input.name, layoutStyle: "custom" },
+            undefined, CreatedLayoutSchema);
+        } catch (error) {
+          // A refusal made nothing. Anything else may have made it: the next press settles that first.
+          const refused = error instanceof ApiError && error.status >= 400 && error.status < 500;
+          writeStartRecord(key, refused ? null : { ...asked, askedAt: null });
+          throw new StartStopped(refusal(error) ?? (refused ? "nothing-made" : "answer-lost"));
+        }
+        if (made.spaceId !== roomId || made.venueId !== eventVenueId) {
+          writeStartRecord(key, { ...asked, askedAt: null });
+          throw new StartStopped("answer-lost");
+        }
+        configurationId = made.id;
+      }
+      if (record !== null) writeStartRecord(key, { ...record, askedAt: null, configurationId });
     }
-    if (record !== null) writeStartRecord(input.memory, key, { ...record, configurationId });
-  }
 
-  if (!input.samePerson()) throw new StartSuperseded();
-  try {
-    await linkEventConfiguration(input.eventId, { configurationId, linkType: "source_configuration" });
-  } catch (error) {
-    throw new StartStopped(refusal(error) ? "refused" : "not-linked");
-  }
-  writeStartRecord(input.memory, key, null);
-  return { kind: "open", configurationId };
+    if (!input.samePerson()) throw new StartSuperseded();
+    try {
+      await linkEventConfiguration(input.eventId, { configurationId, linkType: "source_configuration" });
+    } catch (error) {
+      // The layout stays kept on this device, so the next press that may link it does, and makes no other.
+      const refused = refusal(error);
+      throw new StartStopped(refused === "refused" ? "link-refused" : refused ?? "not-linked");
+    }
+    writeStartRecord(key, null);
+    return { kind: "open", configurationId };
+  });
 }
 
 interface StartState {
@@ -231,14 +297,15 @@ export function EventLinkedPlannerBootstrap({ eventId, venueSlug, spaceSlug, car
   const [retry, setRetry] = useState(0);
   const [result, setResult] = useState<Result | null>(null);
   const [start, setStart] = useState<StartState | null>(null);
-  const starting = useRef(false);
-  const startMemory = useRef<StartMemory>(new Map());
+  /** The presses this screen follows, so that none is followed twice. */
+  const followed = useRef(new Set<Promise<StartOutcome>>());
   const mounted = useRef(true);
   const requestKey = JSON.stringify([eventId, venueSlug, spaceSlug, carriedSearch, authorizationKey, retry]);
   const latestKey = useRef(requestKey);
   useLayoutEffect(() => { latestKey.current = requestKey; }, [requestKey]);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const search = carriedSearch.length === 0 ? "" : `?${carriedSearch}`;
+  const signInPath = authRouteWithReturnTo("/login", `${venueSlug === undefined ? "/plan" : `/v/${encodeURIComponent(venueSlug)}/plan`}${search}`);
 
   useEffect(() => {
     if (auth.isLoading || !auth.isAuthenticated || auth.user === null) return;
@@ -274,43 +341,68 @@ export function EventLinkedPlannerBootstrap({ eventId, venueSlug, spaceSlug, car
   // Offered to the venue's own team where the link names the room; the press checks the event's venue again.
   const offersStart = operational && spaceSlug !== null && auth.user !== null
     && (auth.user.platformRole === "admin" || hasRole(EVENT_WRITE_ROLES, auth.user.role));
+  // Whose press, for which event and room: every screen for the same one follows the press under way.
+  const pressTarget = auth.user === null || spaceSlug === null ? null : JSON.stringify([auth.user.id, eventId, venueSlug ?? null, spaceSlug]);
   const startHere = start?.key === requestKey ? start : null;
   const stoppedWhy = startHere === null ? null : startHere.stopped;
   const working = startHere?.working === true;
-  // Refused, the start is not offered again here; stopped otherwise, Try again checks for a linked layout first.
-  const startOffered = offersStart && stoppedWhy !== "refused";
-  // With a start offered it leads on a row of its own, and the other actions share the row below it.
-  const shared = startOffered ? { flex: "1 1 auto" } : undefined;
+  // Refused or signed out, the start is not offered again here; stopped otherwise, Try again checks for a linked layout first.
+  const startOffered = offersStart && (stoppedWhy === null || !START_WITHDRAWN.has(stoppedWhy));
+  const signInAgain = offersStart && stoppedWhy === "signed-out";
+  // With a start (or the way back to one) offered it leads on a row of its own, and the other actions share the row below it.
+  const shared = startOffered || signInAgain ? { flex: "1 1 auto" } : undefined;
+
+  /** Shows a press under way on this screen and, once only, what came of it. Whatever happens, its work stops showing with it. */
+  const follow = (press: Promise<StartOutcome>, key: string): void => {
+    setStart({ key, working: true, stopped: null });
+    if (followed.current.has(press)) return;
+    followed.current.add(press);
+    const here = (): boolean => mounted.current && latestKey.current === key && authKey(useAuthStore.getState()) === authorizationKey;
+    const end = (next: StartState | null): void => {
+      followed.current.delete(press);
+      setStart((state) => (state?.key === key ? next : state));
+    };
+    void press.then((outcome) => {
+      end(null);
+      if (!here()) return;
+      if (outcome.kind === "open") {
+        void navigate({ pathname: `/plan/${outcome.configurationId}`, search }, { replace: true });
+        return;
+      }
+      setResult({ key, data: outcome.data, failed: false });
+      const single = outcome.data.layouts.length === 1 ? outcome.data.layouts[0] : undefined;
+      if (single !== undefined) void navigate({ pathname: `/plan/${single.configurationId}`, search }, { replace: true });
+    }, (error: unknown) => {
+      end(error instanceof StartSuperseded ? null
+        : { key, working: false, stopped: error instanceof StartStopped ? error.reason : "answer-lost" });
+    });
+  };
+
+  // A screen opened again while its press is under way (left and come back, or the link opened again) joins that press.
+  useEffect(() => {
+    if (!offersStart || pressTarget === null) return;
+    const underWay = startsUnderWay.get(pressTarget);
+    if (underWay !== undefined) follow(underWay, requestKey);
+    // follow is this render's own, and is read again whenever the press to join could change.
+  }, [offersStart, pressTarget, requestKey]);
 
   const startLayout = (): void => {
     const user = useAuthStore.getState().user;
-    if (starting.current || !offersStart || user === null || data === null || data.layouts.length > 0) return;
-    starting.current = true;
-    const pressKey = requestKey;
-    const samePerson = (): boolean => authKey(useAuthStore.getState()) === authorizationKey;
-    const isCurrent = (): boolean => mounted.current && latestKey.current === pressKey && samePerson();
-    setStart({ key: pressKey, working: true, stopped: null });
+    if (working || !offersStart || pressTarget === null || user === null || data === null || data.layouts.length > 0) return;
+    const underWay = startsUnderWay.get(pressTarget);
+    if (underWay !== undefined) {
+      follow(underWay, requestKey);
+      return;
+    }
+    const pressedBy = authorizationKey;
+    const target = pressTarget;
     const name = data.eventName.trim().slice(0, 200);
-    void startEventLayout({
+    const press: Promise<StartOutcome> = startEventLayout({
       eventId, ...(venueSlug === undefined ? {} : { venueSlug }), spaceSlug, name: name.length === 0 ? "Event layout" : name,
-      user, memory: startMemory.current, isCurrent, samePerson,
-    })
-      .then((outcome) => {
-        if (!isCurrent()) return;
-        setStart(null);
-        if (outcome.kind === "open") {
-          void navigate({ pathname: `/plan/${outcome.configurationId}`, search }, { replace: true });
-          return;
-        }
-        setResult({ key: pressKey, data: outcome.data, failed: false });
-        const single = outcome.data.layouts.length === 1 ? outcome.data.layouts[0] : undefined;
-        if (single !== undefined) void navigate({ pathname: `/plan/${single.configurationId}`, search }, { replace: true });
-      })
-      .catch((error: unknown) => {
-        if (!isCurrent()) return;
-        setStart({ key: pressKey, working: false, stopped: error instanceof StartStopped ? error.reason : "answer-lost" });
-      })
-      .finally(() => { starting.current = false; });
+      user, samePerson: () => authKey(useAuthStore.getState()) === pressedBy,
+    }).finally(() => { if (startsUnderWay.get(target) === press) startsUnderWay.delete(target); });
+    startsUnderWay.set(target, press);
+    follow(press, requestKey);
   };
 
   return <main className="vv-route-state" aria-label="Event layout selection">
@@ -323,7 +415,7 @@ export function EventLinkedPlannerBootstrap({ eventId, venueSlug, spaceSlug, car
       </> : !auth.isAuthenticated || auth.user === null ? <>
         <h1 id="event-layout-heading">Sign in to open this event's layouts</h1>
         <p>This link opens saved venue plans. Sign in, then return to the event link.</p>
-        <Link className="vv-button primary" to={authRouteWithReturnTo("/login", `${venueSlug === undefined ? "/plan" : `/v/${encodeURIComponent(venueSlug)}/plan`}${search}`)}>Sign in</Link>
+        <Link className="vv-button primary" to={signInPath}>Sign in</Link>
       </> : current?.failed === true ? <>
         <h1 id="event-layout-heading">Could not open this event's layouts</h1>
         <p role="alert">We could not verify this event's saved layouts, room and access. Retry or return to your workspace.</p>
@@ -334,7 +426,7 @@ export function EventLinkedPlannerBootstrap({ eventId, venueSlug, spaceSlug, car
       </> : <>
         <h1 id="event-layout-heading">{data.layouts.length === 0 ? "No linked layout for this room" : "Choose a saved layout"}</h1>
         <p>{data.eventName}{data.roomName === null ? "" : ` · ${data.roomName}`}</p>
-        {data.layouts.length === 0 ? <p>No accessible saved layout is linked to this event{data.roomName === null ? "" : " in this room"}. {customer ? "You can view your event schedule or ask your venue team to connect a saved layout." : startOffered ? "A layout started here belongs to this event and opens in the planner." : "Review the event operations or ask a venue planner to link a saved layout."}</p> : <>
+        {data.layouts.length === 0 ? <p>No accessible saved layout is linked to this event{data.roomName === null ? "" : " in this room"}. {customer ? "You can view your event schedule or ask your venue team to connect a saved layout." : startOffered || signInAgain ? "A layout started here belongs to this event and opens in the planner." : "Review the event operations or ask a venue planner to link a saved layout."}</p> : <>
           <p>This event has several saved layouts. Choose the one you want to open.</p>
           <ul style={{ listStyle: "none", padding: 0, display: "grid", gap: 12 }}>
             {data.layouts.map((layout) => <li key={layout.configurationId}>
@@ -347,14 +439,17 @@ export function EventLinkedPlannerBootstrap({ eventId, venueSlug, spaceSlug, car
         </>}
         {data.unavailableCount > 0 && <p>Some linked layouts are unavailable to this account.</p>}
         {data.layouts.length === 0 && offersStart && stoppedWhy !== null && <p role="alert">{STOP_WORDS[stoppedWhy]}</p>}
+        {/* Said once to a screen reader while the start works: the button keeps the focus and shows the same words. */}
+        {data.layouts.length === 0 && startOffered && <p className="vv-sr-only" role="status" aria-live="polite">{working ? "Starting the layout…" : ""}</p>}
         <div className="vv-state-actions">
           {data.layouts.length === 0 && startOffered && <button className="vv-button primary" type="button" onClick={startLayout}
-            disabled={working} aria-busy={working} style={{ gap: 8, flex: "1 1 100%" }}>
+            aria-disabled={working} aria-busy={working} style={{ gap: 8, flex: "1 1 100%" }}>
             {working && <ActivityIndicator size={18} />}
             {working ? "Starting the layout…" : stoppedWhy !== null ? "Try again" : "Start a layout for this event"}
           </button>}
+          {data.layouts.length === 0 && signInAgain && <Link className="vv-button primary" to={signInPath} style={{ flex: "1 1 100%" }}>Sign in</Link>}
           <Link className="vv-button" to={opsPath} style={shared}>{customer ? "View event schedule" : "Open event operations"}</Link>
-          {(!startOffered || stoppedWhy === null) && <button className="vv-button" type="button" disabled={working} style={shared}
+          {(!startOffered || stoppedWhy === null) && !signInAgain && <button className="vv-button" type="button" disabled={working} style={shared}
             onClick={() => { setRetry((value) => value + 1); }}>Check again</button>}
         </div>
       </>}
