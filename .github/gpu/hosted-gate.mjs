@@ -194,50 +194,85 @@ async function assignedRun(api, request) {
   return run;
 }
 
-// Reads the assigned attempt during the evidence wait: true when GitHub reports it
-// in_progress, false when it reports it queued. Any other status ends the wait, and
-// the refusal names the status that was read, so a job log tells it from a changed run
-// or attempt. Only lower-case letters and underscores, at most 32 of them, are repeated in
-// that message; any other value prints as unreadable.
+// The GPU job's name in ci.yml; a test holds the two together.
+export const GPU_JOB_NAME = 'GPU performance (required)';
+const NOT_STARTED = ['queued', 'waiting', 'pending', 'requested'];
+
+// Whether the GPU job of a run that GitHub reports as queued is itself in progress (T-972).
+// GitHub reports a whole run as queued for as long as any job of it waits for a runner, so when
+// runners are short that reading says nothing of the GPU job: on 21 December 2026 every CI run
+// in flight read queued while jobs of each were running, and GPU jobs gave up on it. The jobs of
+// the assigned attempt settle it. Exactly one job of that attempt bears the name, and it must be
+// of this run, this attempt and the run's own commit; a pull request's job carries the branch's
+// commit there, not the merge commit the gate checked out, so it is compared with the run's.
+// True only for a job in progress with no conclusion. A job not started yet, or not listed yet,
+// is false: the caller waits. Everything else is refused, an ended job among it.
+export async function gpuJobIsRunning(api, run) {
+  const matches = [];
+  for (let page = 1; ; page++) {
+    assert(page <= 10, 'Job pagination limit exceeded');
+    const listed = await api.get(`/repos/${REPOSITORY}/actions/runs/${run.id}/attempts/${run.run_attempt}/jobs?per_page=100&page=${page}`);
+    assert(object(listed) && Array.isArray(listed.jobs) && listed.jobs.length <= 100, 'Invalid job page');
+    matches.push(...listed.jobs.filter((job) => job?.name === GPU_JOB_NAME));
+    if (listed.jobs.length < 100) break;
+  }
+  assert(matches.length <= 1, 'The assigned attempt lists more than one GPU job');
+  const job = matches[0];
+  if (job === undefined) return false;
+  assert(String(job.run_id) === String(run.id) && String(job.run_attempt) === String(run.run_attempt)
+    && digest(run.head_sha, 40) && job.head_sha === run.head_sha, 'The GPU job differs from the assigned attempt');
+  if (job.status === 'in_progress' && job.conclusion === null) return true;
+  assert(NOT_STARTED.includes(job.status) && job.conclusion === null, 'The GPU job of the assigned attempt is no longer active');
+  return false;
+}
+
+// Reads the assigned attempt during the evidence wait: true when GitHub reports it in_progress,
+// or reports it queued while its GPU job is in progress; false when that job is not. Any other
+// status ends the wait, and the refusal names the status that was read, so a job log tells it
+// from a changed run or attempt. Only lower-case letters and underscores, at most 32 of them,
+// are repeated in that message; any other value prints as unreadable.
 async function attemptIsRunning(api, request) {
   const run = await assignedRun(api, request);
   if (run.status === 'in_progress') return true;
   const read = typeof run.status === 'string' && /^[a-z_]{1,32}$/u.test(run.status) ? run.status : 'unreadable';
   assert(run.status === 'queued', `CI run is no longer the active assigned attempt (status read: ${read})`);
-  return false;
+  return gpuJobIsRunning(api, run);
 }
 
-// How long preparation waits for the run to read in_progress before it issues a request.
-// GitHub has been observed to report the whole run as queued for as long as a job that has
-// been created waits for a runner. In run 49126655113, attempt 1 (13 December 2026), a browser
-// shard waited 82 seconds with one other run in flight, and preparation read queued for the
-// whole of the one minute allowed until then, giving up two seconds before the shard started.
-// Five minutes leave the job's time limit room for the request's whole life after them: the
-// window, the limit of the step that waits for evidence and two minutes for the rest must fit
-// in the job's time limit, and a test holds that sum to the workflow.
+// How long preparation waits for its own job to read in progress before it issues a request.
+// The run's own status cannot be waited on: it reads queued for as long as any job of it waits
+// for a runner, 82 seconds in run 49126655113 (13 December 2026) and past the whole five minutes
+// in run 50734643807 (21 December), whose GPU job was running all the while. So a queued run is
+// settled by the GPU job itself, which is the job this step runs in: it reads in progress at
+// once, and the window is left for GitHub to list it so. The window, the limit of the step that
+// waits for evidence and two minutes for the rest must fit in the job's time limit, and a test
+// holds that sum to the workflow.
 export const PREPARATION_WINDOW_MS = 5 * 60_000;
 const PREPARATION_POLL_MS = 5_000;
-const WAITING_FOR_THE_RUN = `The CI run reads queued, so no GPU request is issued yet. Waiting up to ${PREPARATION_WINDOW_MS / 60_000} minutes for it to read in_progress.`;
+const WAITING_FOR_THE_JOB = `The CI run reads queued and this GPU job does not read in progress yet, so no GPU request is issued. Waiting up to ${PREPARATION_WINDOW_MS / 60_000} minutes for either.`;
+
+const NEVER_RUNNING = 'Neither the CI run nor its GPU job read in progress within the preparation window';
 
 export async function waitForRunStart({ api, assignment, now = Date.now,
   sleep = (ms) => new Promise((done) => setTimeout(done, ms)),
   note = (line) => { process.stdout.write(`${line}\n`); } }) {
   const deadline = now() + PREPARATION_WINDOW_MS, polls = Math.ceil(PREPARATION_WINDOW_MS / PREPARATION_POLL_MS);
-  // No request is issued on a queued reading: preparation waits, within its window, for the
-  // same run and attempt to read in_progress, and says once in the job's log that it is waiting.
-  // The wait is bounded by its count of readings as well as by the clock, and it goes on only
-  // while both say so: a clock that gives no time ends it. However it ends, a run that has not
-  // read in_progress is refused below: nothing returns from here on a queued reading.
+  // No request is issued on a queued reading alone: the run must read in_progress, or its GPU job
+  // must while the run reads queued. Until then preparation waits, within its window, on the same
+  // run and attempt, and says once in the job's log that it is waiting. The wait is bounded by its
+  // count of readings as well as by the clock, and it goes on only while both say so: a clock that
+  // gives no time ends it. However it ends, an attempt not shown to be running is refused below.
   for (let poll = 0; poll <= polls; poll++) {
     const run = await assignedRun(api, assignment);
-    assert(now() <= deadline, 'CI run did not become in_progress within the preparation window');
-    if (run.status === 'in_progress') return;
-    assert(run.status === 'queued', 'CI run is no longer the active assigned attempt');
+    assert(run.status === 'in_progress' || run.status === 'queued', 'CI run is no longer the active assigned attempt');
+    const running = run.status === 'in_progress' || await gpuJobIsRunning(api, run);
+    assert(now() <= deadline, NEVER_RUNNING);
+    if (running) return;
     if (!(poll < polls && now() < deadline)) break;
-    if (poll === 0) { try { note(WAITING_FOR_THE_RUN); } catch { /* the wait goes on */ } }
+    if (poll === 0) { try { note(WAITING_FOR_THE_JOB); } catch { /* the wait goes on */ } }
     await sleep(Math.min(PREPARATION_POLL_MS, deadline - now()));
   }
-  throw new Error('CI run did not become in_progress within the preparation window');
+  throw new Error(NEVER_RUNNING);
 }
 
 export async function prepareDirectory(directory, prepared) {
@@ -248,20 +283,20 @@ export async function prepareDirectory(directory, prepared) {
     requestSha256: sha256(prepared.requestBytes), trustedSha256: sha256(prepared.trustedBytes) }), { flag: 'wx', mode: 0o600 });
 }
 
-const HELD_BACK = 'The CI run read queued, so this poll is held back and nothing is accepted on it. Polling goes on until the run reads in_progress or the request expires.';
+const HELD_BACK = 'The CI run read queued and its GPU job did not read in progress, so this poll is held back and nothing is accepted on it. Polling goes on until either does or the request expires.';
 
 export async function waitForEvidence({ api, request, requestBytes, trusted, now = Date.now,
   sleep = (ms) => new Promise((done) => setTimeout(done, ms)),
   note = (line) => { process.stdout.write(`${line}\n`); } }) {
-  // GitHub has been observed to report the whole run as queued from the moment a later
-  // job of the same attempt is created until that job starts, while this job is still
-  // running: for as long as the new job waits for a runner. That is two to three seconds
-  // when runners are free, and was over a minute in run 49126655113, attempt 1 (13 December
-  // 2026), where a browser shard waited 82 seconds. A queued reading therefore holds the poll back
-  // and is not a failure: no status and no receipt is fetched on it, and nothing is
-  // accepted on it. The condition for acceptance is unchanged: evidence is returned only
-  // between two in_progress readings of one poll, one before the status is looked up and
-  // one after the receipt has been verified. The request's expiry bounds the wait.
+  // GitHub reports the whole run as queued from the moment a later job of the same attempt is
+  // created until that job starts, while this job is still running: for as long as the new job
+  // waits for a runner, which is seconds when runners are free and has been longer than a
+  // request's life when they are short (21 December 2026). A queued reading is therefore settled
+  // by the GPU job's own state (gpuJobIsRunning), and where that job does not read in progress
+  // the poll is held back: no status and no receipt is fetched, and nothing is accepted on it.
+  // Evidence is returned only between two readings of one poll that each show the attempt
+  // running, one before the status is looked up and one after the receipt has been verified.
+  // The request's expiry bounds the wait.
   let heldBack = false, told = false;
   while (now() <= instant(request.expiresAt)) {
     heldBack = !(await attemptIsRunning(api, request));
@@ -286,7 +321,7 @@ export async function waitForEvidence({ api, request, requestBytes, trusted, now
     told = heldBack;
     await sleep(Math.min(20_000, Math.max(1, instant(request.expiresAt) - now())));
   }
-  throw new Error(heldBack ? 'CI run read queued on the last poll before expiry; GPU evidence was not accepted'
+  throw new Error(heldBack ? 'The CI run read queued, and its GPU job not in progress, on the last poll before expiry; GPU evidence was not accepted'
     : 'GPU evidence was not received before expiry');
 }
 

@@ -9,7 +9,7 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { POLICY, parseJson, sha256 } from './verify-receipt.mjs';
 import { REPOSITORY, contextFromEnvironment, makeRequest, validateRequest, validateStatus,
   verifyEvidenceBundle, matchingStatus, waitForEvidence as evidenceWait, waitForRunStart as runStartWait,
-  GitHubReader, prepareDirectory, PREPARATION_WINDOW_MS, LONGEST_REQUEST_MS } from './hosted-gate.mjs';
+  GitHubReader, prepareDirectory, gpuJobIsRunning, GPU_JOB_NAME, PREPARATION_WINDOW_MS, LONGEST_REQUEST_MS } from './hosted-gate.mjs';
 
 // Every wait these tests start in this process is bounded twice, so that a wait that would never
 // end fails its test instead of hanging the file: its GitHub refuses a read beyond a count, and
@@ -22,12 +22,27 @@ import { REPOSITORY, contextFromEnvironment, makeRequest, validateRequest, valid
 // makes 61 readings: far inside the bound.
 const BOUND = 400, PAST_THE_BOUND = BOUND + 20;
 const never = () => new Promise(() => {});
+
+// A queued run is settled by its GPU job (T-972), so these waits also ask GitHub for the attempt's
+// jobs. A test that says nothing of them gets a GPU job that has not started, which leaves a queued
+// reading a held one; a test that does gives its GitHub a `jobs` of its own. The run's commit, which
+// the job must share, is filled in where a test's run does not name one.
+const RUN_HEAD = 'a'.repeat(40);
+const JOBS_PATH = /^\/repos\/codemaker66\/omnitwin\/actions\/runs\/(\d+)\/attempts\/(\d+)\/jobs\?per_page=100&page=(\d+)$/u;
+const gpuJob = (status = 'in_progress', change = {}) => ({ id: 5, name: GPU_JOB_NAME, run_id: 12345, run_attempt: 2, head_sha: RUN_HEAD,
+  status, conclusion: status === 'completed' ? 'failure' : null, ...change });
+const otherJob = (name, status) => gpuJob(status, { id: 6, name });
+const NOT_STARTED = { jobs: () => ({ total_count: 1, jobs: [gpuJob('queued')] }) };
 const bounded = (wait) => ({ api, sleep, ...rest }) => {
   let reads = 0, pauses = 0;
   return wait({ ...rest,
     api: { ...api, get: async (...asked) => {
       if (++reads > PAST_THE_BOUND) return never();
-      assert.ok(reads <= BOUND, `The wait read GitHub more than ${BOUND} times`); return api.get(...asked);
+      assert.ok(reads <= BOUND, `The wait read GitHub more than ${BOUND} times`);
+      const jobs = JOBS_PATH.exec(asked[0]);
+      if (jobs !== null) return (api.jobs ?? NOT_STARTED.jobs)({ run: jobs[1], attempt: jobs[2], page: Number(jobs[3]) });
+      const answer = await api.get(...asked);
+      return /\/actions\/runs\/\d+$/u.test(asked[0]) ? { head_sha: RUN_HEAD, ...answer } : answer;
     } },
     sleep: async (ms) => {
       if (++pauses > PAST_THE_BOUND) return never();
@@ -93,7 +108,7 @@ function repack(f) {
 // Preparation says in the job's log that it is waiting; the tests that do not ask what it says keep it quiet.
 const QUIET = { note: () => {} };
 // What preparation says once while it waits: its length is the window's, not a number of its own.
-const WAITING_NOTE = `The CI run reads queued, so no GPU request is issued yet. Waiting up to ${PREPARATION_WINDOW_MS / 60_000} minutes for it to read in_progress.`;
+const WAITING_NOTE = `The CI run reads queued and this GPU job does not read in progress yet, so no GPU request is issued. Waiting up to ${PREPARATION_WINDOW_MS / 60_000} minutes for either.`;
 function fakeApi(f, status = f.status) {
   let calls = 0;
   return { get: async (path) => {
@@ -266,7 +281,8 @@ test('preparation fails closed on a clock that answers no number (NaN), without 
 
 // GitHub reports the whole run as queued while a job that has been created waits for a runner.
 // In run 49126655113, attempt 1, a browser shard waited 82 seconds with two runs in flight, and
-// preparation, which then waited one minute, gave up two seconds before the shard started.
+// preparation, which then waited one minute, gave up two seconds before the shard started. Here the
+// GPU job is not listed as started either, so the window is what is tested.
 test('preparation waits out a job that takes over a minute to get a runner', async () => {
   const f = fixture(); let now = 0; let calls = 0; const sleeps = []; const notes = [];
   await waitForRunStart({ ...QUIET, assignment: f.request, now: () => now, note: (line) => { notes.push(line); },
@@ -290,12 +306,79 @@ test('preparation says nothing for a run that is already in progress, and a note
 test('with no note given, preparation says that it is waiting in one line on the job\'s standard output', () => {
   const script = `import { waitForRunStart } from ${JSON.stringify(new URL('./hosted-gate.mjs', import.meta.url).href)};
     const assignment = { runId: '7', runAttempt: '1', repositoryId: 3 };
-    const api = { get: async () => ({ id: 7, run_attempt: 1, repository: { id: 3 }, status: 'queued' }) };
+    const api = { get: async (path) => (path.includes('/jobs?') ? { jobs: [] } : { id: 7, run_attempt: 1, repository: { id: 3 }, status: 'queued' }) };
     await waitForRunStart({ api, assignment, now: () => 0, sleep: async () => { throw new Error('stop after the note'); } })
       .catch((error) => { process.stderr.write(error.message); });`;
   const run = spawnSync(process.execPath, ['--input-type=module', '-e', script], { encoding: 'utf8', timeout: 30_000 });
   assert.deepEqual({ status: run.status, stdout: run.stdout, stderr: run.stderr },
     { status: 0, stdout: `${WAITING_NOTE}\n`, stderr: 'stop after the note' });
+});
+
+// The case that failed master's run 50734643807 and three pull requests on 21 December 2026: runners
+// were short, so the run read queued long past the window while the GPU job itself was running.
+test('preparation issues its request at once in a run that never stops reading queued, while its own GPU job is in progress', async () => {
+  const f = fixture(); const notes = []; let sleeps = 0; let runs = 0; const asked = [];
+  await waitForRunStart({ assignment: f.request, note: (line) => { notes.push(line); }, sleep: async () => { sleeps++; },
+    api: { get: async () => { runs++; return { id: 12345, run_attempt: 2, repository: { id: 123 }, status: 'queued' }; },
+      jobs: (page) => { asked.push(page); return { total_count: 3, jobs: [otherJob('E2E CPU (7/8)', 'queued'), gpuJob('in_progress'), otherJob('Browser gate tooling', 'completed')] }; } } });
+  assert.deepEqual({ runs, sleeps, notes, asked }, { runs: 1, sleeps: 0, notes: [], asked: [{ run: '12345', attempt: '2', page: 1 }] });
+});
+
+test('preparation waits for its GPU job to be listed as started, and no longer, while the run goes on reading queued', async () => {
+  const f = fixture(); const listed = [undefined, 'queued', 'waiting', 'in_progress']; let now = 0; let asks = 0; const sleeps = [];
+  await waitForRunStart({ ...QUIET, assignment: f.request, now: () => now, sleep: async (ms) => { sleeps.push(ms); now += ms; },
+    api: { get: async () => ({ id: 12345, run_attempt: 2, repository: { id: 123 }, status: 'queued' }),
+      jobs: () => { const status = listed[asks++]; return { jobs: status === undefined ? [] : [gpuJob(status)] }; } } });
+  assert.deepEqual({ asks, sleeps }, { asks: 4, sleeps: [5_000, 5_000, 5_000] });
+});
+
+test('a GPU job that reads in progress only after the window has closed issues nothing', async () => {
+  const f = fixture(); let now = 0;
+  await assert.rejects(waitForRunStart({ ...QUIET, assignment: f.request, now: () => now, sleep: async () => {},
+    api: { get: async () => ({ id: 12345, run_attempt: 2, repository: { id: 123 }, status: 'queued' }),
+      jobs: () => { now = PREPARATION_WINDOW_MS + 1; return { jobs: [gpuJob('in_progress')] }; } } }), /preparation window/u);
+});
+
+// What a queued run's GPU job may say, asked directly: true lets the attempt count as running,
+// false makes the caller wait, and everything else is refused.
+const QUEUED_RUN = { id: 12345, run_attempt: 2, head_sha: RUN_HEAD, status: 'queued' };
+const askJobs = (jobs, run = QUEUED_RUN) => gpuJobIsRunning({ get: async (path) => { const page = Number(JOBS_PATH.exec(path)[3]); return typeof jobs === 'function' ? jobs(page) : { jobs }; } }, run);
+test('only a GPU job in progress on the assigned attempt makes a queued run count as running', async () => {
+  assert.equal(await askJobs([gpuJob('in_progress')]), true);
+  for (const jobs of [[], [otherJob('E2E built site', 'in_progress')], ...['queued', 'waiting', 'pending', 'requested'].map((status) => [gpuJob(status)])])
+    assert.equal(await askJobs(jobs), false, JSON.stringify(jobs));
+});
+for (const [name, jobs, pattern, run] of [
+  ['an ended job that failed', [gpuJob('completed')], /no longer active/u],
+  ['an ended job that passed', [gpuJob('completed', { conclusion: 'success' })], /no longer active/u],
+  ['a skipped job', [gpuJob('completed', { conclusion: 'skipped' })], /no longer active/u],
+  ['a job in progress that carries a conclusion', [gpuJob('in_progress', { conclusion: 'cancelled' })], /no longer active/u],
+  ['a waiting job that carries a conclusion', [gpuJob('queued', { conclusion: 'cancelled' })], /no longer active/u],
+  ['a status GitHub does not document', [gpuJob('IN_PROGRESS')], /no longer active/u],
+  ['a job with no status', [gpuJob(undefined, { status: undefined })], /no longer active/u],
+  ['a job with no conclusion field', [gpuJob('in_progress', { conclusion: undefined })], /no longer active/u],
+  ['another attempt\'s job', [gpuJob('in_progress', { run_attempt: 1 })], /differs from the assigned attempt/u],
+  ['another run\'s job', [gpuJob('in_progress', { run_id: 999 })], /differs from the assigned attempt/u],
+  ['a job on another commit', [gpuJob('in_progress', { head_sha: 'b'.repeat(40) })], /differs from the assigned attempt/u],
+  ['a run that names no commit', [gpuJob('in_progress', { head_sha: undefined })], /differs from the assigned attempt/u, { ...QUEUED_RUN, head_sha: undefined }],
+  ['two GPU jobs', [gpuJob('in_progress'), gpuJob('queued', { id: 9 })], /more than one GPU job/u],
+  ['an answer that is no job page', () => ({ jobs: null }), /Invalid job page/u],
+  ['a page longer than was asked for', () => ({ jobs: Array(101).fill(gpuJob('queued')) }), /Invalid job page/u],
+]) test(`a queued run is refused on ${name}`, () => assert.rejects(askJobs(jobs, run), pattern));
+
+test('the GPU job is found on a later page, a second one there is still refused, and the pages have an end', async () => {
+  const full = Array(100).fill(otherJob('E2E CPU (1/8)', 'queued'));
+  assert.equal(await askJobs((page) => ({ jobs: page === 1 ? full : [gpuJob('in_progress')] })), true);
+  await assert.rejects(askJobs((page) => ({ jobs: page === 1 ? [gpuJob('in_progress'), ...full.slice(1)] : [gpuJob('in_progress')] })), /more than one GPU job/u);
+  await assert.rejects(askJobs(() => ({ jobs: full })), /pagination limit/u);
+});
+
+test('the GPU job is asked for by the name ci.yml gives it, in the one job that runs this gate', () => {
+  const workflow = readFileSync(new URL('../workflows/ci.yml', import.meta.url), 'utf8').split('\r\n').join('\n');
+  const job = /\n  gpu-required:\n([\s\S]*?)\n  [a-z][a-z-]*:\n/u.exec(workflow)[1];
+  assert.equal(/^    name: (.+)$/mu.exec(job)[1], GPU_JOB_NAME);
+  assert.equal(workflow.split('hosted-gate.mjs prepare').length - 1, 1); assert.ok(job.includes('hosted-gate.mjs prepare'));
+  assert.equal(workflow.split(`name: ${GPU_JOB_NAME}`).length - 1, 1);
 });
 
 test('the window is five minutes, and the GPU job\'s time limit leaves room for it and for the request\'s whole life', () => {
@@ -352,9 +435,13 @@ function scriptedApi(f, readings, { status = f.status, statuses = [status], rece
 // pauses without end in the code under test ends here, at the request's expiry, as a refusal.
 // The outcome is kept small on purpose: an accepted result holds the whole evidence bundle,
 // and a failed comparison of it would have the assertion printer write all of it out.
+// `jobs(asked, clock)` gives the GPU job's status each time a queued reading has it asked for; without
+// it the job has not started, so a queued reading holds its poll.
 async function scriptedWait(f, readings, options = {}) {
   const sleeps = []; const notes = []; const clock = { now: f.nowMs };
   const api = scriptedApi(f, readings, { ...options, onRead: (reads) => options.onRead?.(reads, clock) });
+  let jobAsks = 0;
+  if (options.jobs !== undefined) api.jobs = () => { api.asked.push('jobs'); return { jobs: [gpuJob(options.jobs(++jobAsks, clock))] }; };
   const outcome = await waitForEvidence({ ...f, api, now: () => clock.now, sleep: async (ms) => { sleeps.push(ms); clock.now += ms; },
     note: options.note ?? ((line) => { notes.push(line); }) })
     .then((result) => ({ accepted: { casesPassedOnce: result.verification.casesPassedOnce, exactBundle: result.bundleBytes.equals(f.bundleBytes) } }),
@@ -364,8 +451,35 @@ async function scriptedWait(f, readings, options = {}) {
 const ONE_POLL = ['run', 'statuses', 'receipt', 'run'];
 const ACCEPTED = { accepted: { casesPassedOnce: 5, exactBundle: true } };
 const INACTIVE = 'Error: CI run is no longer the active assigned attempt';
-const HELD_NOTE = 'The CI run read queued, so this poll is held back and nothing is accepted on it. Polling goes on until the run reads in_progress or the request expires.';
-const STILL_QUEUED = 'Error: CI run read queued on the last poll before expiry; GPU evidence was not accepted';
+const HELD_NOTE = 'The CI run read queued and its GPU job did not read in progress, so this poll is held back and nothing is accepted on it. Polling goes on until either does or the request expires.';
+const STILL_QUEUED = 'Error: The CI run read queued, and its GPU job not in progress, on the last poll before expiry; GPU evidence was not accepted';
+
+const QUEUED_POLL = ['run', 'jobs', 'statuses', 'receipt', 'run', 'jobs'];
+test('evidence is accepted in a run that reads queued at every reading, while its GPU job is in progress', async () => {
+  const { outcome, asked, sleeps, notes } = await scriptedWait(fixture(), ['queued'], { jobs: () => 'in_progress' });
+  assert.deepEqual(outcome, ACCEPTED);
+  assert.deepEqual({ asked, sleeps, notes }, { asked: QUEUED_POLL, sleeps: [], notes: [] });
+});
+
+test('evidence that arrives far into a request is accepted though the run has read queued all along', async () => {
+  // Thirty polls, ten minutes, of a queued run with nothing published; then the operator's status.
+  const f = fixture(); f.nowMs = Date.parse(f.request.issuedAt) + 60_000;
+  const { outcome, asked, sleeps, notes } = await scriptedWait(f, ['queued'], { jobs: () => 'in_progress', statuses: [...Array(30).fill(null), f.status] });
+  assert.deepEqual(outcome, ACCEPTED);
+  assert.deepEqual({ sleeps: sleeps.length, last: asked.slice(-6), notes }, { sleeps: 30, last: QUEUED_POLL, notes: [] });
+});
+
+test('evidence verified while the GPU job was running is refused when that job has ended by the second reading', async () => {
+  const { outcome, asked } = await scriptedWait(fixture(), ['queued'], { jobs: (ask) => (ask === 1 ? 'in_progress' : 'completed') });
+  assert.deepEqual(outcome, { refusal: 'Error: The GPU job of the assigned attempt is no longer active' });
+  assert.deepEqual(asked, QUEUED_POLL);
+});
+
+test('evidence verified before the GPU job stops reading in progress is not accepted on that: the whole poll is made again', async () => {
+  const { outcome, asked, sleeps, notes } = await scriptedWait(fixture(), ['queued'], { jobs: (ask) => (ask === 2 ? 'queued' : 'in_progress') });
+  assert.deepEqual(outcome, ACCEPTED);
+  assert.deepEqual({ asked, sleeps, notes }, { asked: [...QUEUED_POLL, ...QUEUED_POLL], sleeps: [20_000], notes: [HELD_NOTE] });
+});
 
 test('evidence wait holds a poll back on a queued reading, asking for no status or receipt on it', async () => {
   const { outcome, asked, sleeps } = await scriptedWait(fixture(), ['queued', 'queued', 'in_progress']);
@@ -532,7 +646,7 @@ test('with no note given, the held-back poll is said in one line on the job\'s s
   // would follow ends the script.
   const script = `import { waitForEvidence } from ${JSON.stringify(new URL('./hosted-gate.mjs', import.meta.url).href)};
     const request = { runId: '7', runAttempt: '1', repositoryId: 3, expiresAt: '2999-01-01T00:00:00.000Z' };
-    const api = { get: async () => ({ id: 7, run_attempt: 1, repository: { id: 3 }, status: 'queued' }) };
+    const api = { get: async (path) => (path.includes('/jobs?') ? { jobs: [] } : { id: 7, run_attempt: 1, repository: { id: 3 }, status: 'queued' }) };
     await waitForEvidence({ api, request, now: () => 0, sleep: async () => { throw new Error('stop after the note'); } })
       .catch((error) => { process.stderr.write(error.message); });`;
   const run = spawnSync(process.execPath, ['--input-type=module', '-e', script], { encoding: 'utf8', timeout: 30_000 });

@@ -6,7 +6,8 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import { parseJson, POLICY, sha256, verifyReceipt } from './verify-receipt.mjs';
-import { REPOSITORY, LONGEST_REQUEST_MS, validateProfile, validateRequest, validateStatus, matchingStatus } from './hosted-gate.mjs';
+import { REPOSITORY, LONGEST_REQUEST_MS, gpuJobIsRunning, validateProfile, validateRequest, validateStatus,
+  matchingStatus } from './hosted-gate.mjs';
 
 const execFile = promisify(execFileCallback);
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -47,11 +48,11 @@ export const STATUS_POST_TIMEOUT_MS = 60_000;
 const PAUSES_MS = [15_000, 30_000, 60_000, 60_000];
 const MAX_POSTS = PAUSES_MS.length;
 const MAX_READS = 3;
-// GitHub has been observed to report a whole run as queued from the moment a later job of the same
-// attempt is created until that job starts, even while other jobs of the attempt are running: for
-// as long as the new job waits for a runner. That is two to three seconds when runners are free;
-// on 13 December 2026 one job waited 82 seconds for a runner and the run read queued for over a
-// minute of that. A queued reading of the admitted attempt is read again after this pause;
+// GitHub reports a whole run as queued from the moment a later job of the same attempt is created
+// until that job starts, even while other jobs of the attempt are running: for as long as the new
+// job waits for a runner, which can outlast a request when runners are short (21 December 2026).
+// So a queued reading of the admitted attempt is settled by its GPU job: where that job is in
+// progress the attempt is active. Where it is not, both are read again after this pause, and
 // nothing is written or sent on it. Such a wait is also bounded by LONGEST_REQUEST_MS, the
 // waiter's limit on a request's life, counted from the publisher's start: that bound matters
 // before the local request has been validated, when its own expiry cannot yet be relied on.
@@ -117,7 +118,7 @@ export function githubClient(command = runGh) {
 }
 
 // `queued: true` asks all of this of a reading GitHub reports as queued instead of in_progress.
-// It authenticates the attempt and admits nothing: the caller reads the run again.
+// It authenticates the attempt and admits nothing: the caller asks the attempt's GPU job.
 export function authenticateMetadata({ repository, user, run, request, admitted, queued = false }) {
   assert(repository.full_name === REPOSITORY && repository.private === false && positive(repository.id)
     && repository.owner?.type === 'User' && repository.owner.login === 'codemaker66'
@@ -257,30 +258,32 @@ export async function publishResult(options, dependencies = {}) {
   const request = parseJson(local['request.json']), trusted = parseJson(local['trusted.json']);
   const admitted = { runId, attempt, source: admittedSha }, started = now();
   const repository = await api.get(`/repos/${REPOSITORY}`), user = await api.get('/user');
-  // Reads the run until GitHub reports the admitted attempt in progress, and returns that
-  // authenticated reading. A queued reading of the same attempt is authenticated too, then read
-  // again after a pause, until the request expires; no step proceeds on it. Every other reading
-  // is refused at once, as it always was. queuedWaits counts the reads that had to wait, so a
+  // Reads the run until GitHub shows the admitted attempt running, and returns that authenticated
+  // reading: the run in progress, or the run queued and its GPU job in progress (gpuJobIsRunning
+  // says why). A queued reading whose GPU job is not in progress is read again after a pause,
+  // until the request expires; no step proceeds on it. Every other reading is refused at once, as
+  // it always was, and so is an ended GPU job. queuedWaits counts the reads that had to wait, so a
   // caller can tell that what it knew before the read is now as old as the wait. The operator is
-  // told once per wait, on standard error, why nothing is happening.
+  // told once per wait, on standard error, why nothing is happening. `read` makes each GitHub
+  // read, so a read that failed can be made again; what was read is judged once, out here.
   let queuedWaits = 0;
   const note = dependencies.note ?? tellOperator;
-  async function activeRun(read, unsent) {
+  async function activeRun(unsent, read = (ask) => ask()) {
     for (let waiting = false; ; waiting = true) {
-      const reading = await read(), queued = reading?.status === 'queued';
+      const reading = await read(() => api.get(`/repos/${REPOSITORY}/actions/runs/${runId}`)), queued = reading?.status === 'queued';
       authenticateMetadata({ repository, user, run: reading, request, admitted, queued });
-      if (!queued) return reading;
+      if (!queued || await gpuJobIsRunning({ get: (path) => read(() => api.get(path)) }, reading)) return reading;
       const limit = Math.min(date(request.expiresAt), started + LONGEST_REQUEST_MS);
       assert(now() < limit, `Request expired while the CI run still read queued${unsent}`);
       if (!waiting) {
         queuedWaits++;
-        try { note(`The CI run reads queued. Reading it again every ${QUEUED_PAUSE_MS / 1000} s until it is in progress or the request expires.`); }
+        try { note(`The CI run reads queued and its GPU job not in progress. Reading both again every ${QUEUED_PAUSE_MS / 1000} s until either is or the request expires.`); }
         catch { /* a note that cannot be given must never end a publication */ }
       }
       await sleep(Math.min(QUEUED_PAUSE_MS, limit - now()));
     }
   }
-  let run = await activeRun(() => api.get(`/repos/${REPOSITORY}/actions/runs/${runId}`), '; publication was not prepared');
+  let run = await activeRun('; publication was not prepared');
   const independent = await (dependencies.independentSource ?? independentSource)(repo, admittedSha);
   const profileBytes = await regularBytes(resolve(HERE, 'worker-profile.json'));
   const profile = parseJson(profileBytes); validateProfile(profile);
@@ -307,12 +310,12 @@ export async function publishResult(options, dependencies = {}) {
   await writeExclusive(resolve(evidenceDir, 'authentication.json'), encode({ repositoryId: repository.id, operatorId: user.id,
     runId, attempt, source: admittedSha, artifactId: artifact.id, artifactDigest: artifact.digest }));
   // The statuses are checked and then the run is read, as before. A run read that had to wait
-  // on a queued reading leaves that check as old as the wait, so both are made again, until an
-  // in_progress reading follows the check with no wait between them.
+  // on a queued reading leaves that check as old as the wait, so both are made again, until a
+  // reading that shows the attempt running follows the check with no wait between them.
   for (let waits = -1; waits !== queuedWaits;) {
     waits = queuedWaits;
     assert(await matchingStatus(api, request) === null, 'This request already has a published status; inspect it instead of retrying');
-    run = await activeRun(() => api.get(`/repos/${REPOSITORY}/actions/runs/${runId}`), '; success was not published');
+    run = await activeRun('; success was not published');
   }
   assert(now() < date(request.expiresAt), 'Request expired before publication');
   await mkdir(independent.nonceDirectory, { recursive: true, mode: 0o700 });
@@ -329,7 +332,6 @@ export async function publishResult(options, dependencies = {}) {
   const bundleSha256 = sha256(verified.bundleBytes);
   const blobSha = createHash('sha1').update(`blob ${verified.bundleBytes.length}\0`).update(verified.bundleBytes).digest('hex');
   const targetUrl = `https://api.github.com/repos/${REPOSITORY}/git/blobs/${blobSha}`;
-  const runPath = `/repos/${REPOSITORY}/actions/runs/${runId}`;
   // A read changes nothing on GitHub, so a failed read is read again: up to three reads in all.
   async function steadyRead(read) {
     for (let reads = 1; ; reads++) {
@@ -364,17 +366,17 @@ export async function publishResult(options, dependencies = {}) {
   const thisPublication = (candidate) => object(candidate) && Object.keys(statusBody).every((key) => candidate[key] === statusBody[key]);
   let status, rechecks = 0;
   for (let send = 1; ; send++) {
-    // The status is sent only after an in_progress reading of the admitted attempt; an attempt
+    // The status is sent only after a reading that shows the admitted attempt running; an attempt
     // that has gone inactive since the intent was written is refused here and no further status
     // is sent. A run read that had to wait on a queued reading leaves what was last known of
     // GitHub's statuses as old as the wait, so they are read again and the run after them, until
-    // an in_progress reading follows with no wait: a queued wait does not widen the time between
+    // a reading that shows it running follows with no wait: a queued wait does not widen the time between
     // what was last read of the statuses and a send. Before the first send nothing of this
     // publication's can be there, so any status found then stops it.
     const unsent = send === 1 ? ' after blob upload; success was not published'
       : '; this publication\'s status was not confirmed and it was not sent again';
     for (let waits = queuedWaits; ;) {
-      run = await activeRun(() => steadyRead(() => api.get(runPath)), unsent);
+      run = await activeRun(unsent, steadyRead);
       if (waits === queuedWaits) break;
       waits = queuedWaits;
       let found;
