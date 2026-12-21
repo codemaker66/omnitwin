@@ -1242,6 +1242,15 @@ function taskLine(task: {
   return JSON.stringify([task.kind, task.phaseId, task.title, task.detail, task.dueLabel, task.sourceRef, places]);
 }
 
+/**
+ * Sources of lines whose words point at notes without quoting them. The
+ * catering line asks catering to read the dietary notes; a change to those
+ * notes leaves its words as they were, so a mark on it cannot say which notes
+ * were read. Such a line is never carried: catering confirms again on every
+ * new pack, and the earlier mark stays on the pack it was made on.
+ */
+const LINES_THAT_DO_NOT_QUOTE_THEIR_NOTES: ReadonlySet<string> = new Set(["snapshot.instructions.dietary"]);
+
 /** What became of the floor's marks when a new pack took a pack's place. */
 interface CarriedTaskProgress {
   /** Marked tasks (any state but "todo") whose line the new pack asks for again. */
@@ -1300,7 +1309,9 @@ async function carryTaskProgress(
   let kept = 0;
   let leftOnEarlierPack = 0;
   for (const task of earlier) {
-    const freshId = unclaimed.get(taskLine(task))?.shift();
+    const freshId = task.sourceRef !== null && LINES_THAT_DO_NOT_QUOTE_THEIR_NOTES.has(task.sourceRef)
+      ? undefined
+      : unclaimed.get(taskLine(task))?.shift();
     if (freshId !== undefined) pairs.push({ earlierId: task.id, freshId });
     if (task.status === "todo") continue;
     if (freshId === undefined) leftOnEarlierPack += 1;

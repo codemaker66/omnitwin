@@ -507,6 +507,36 @@ describe.skipIf(target === undefined)("compiling an event's handoff pack again, 
     expect(await progressRecorded(secondPack.id)).toEqual({ fromPackId: firstPack.id, kept: 1, leftOnEarlierPack: 1 });
   });
 
+  it("asks catering to read the dietary notes again on a new pack, and keeps the mark on the access note it quotes", async () => {
+    const f = await fixture({ notes: true });
+    const first = await f.compile();
+    expect(first.statusCode, first.body).toBe(201);
+    const firstPack = first.json<PackBody>().data.pack;
+    const lines = await tasksOf(firstPack.id);
+    const catering = taskOf(lines, (task) => task.title === "Catering notes", "catering task");
+    const access = taskOf(lines, (task) => task.title === "Load-in access notes", "access task");
+    await updateOpsTaskStatus(db, { opsTaskId: catering.id, status: "done", actorUserId: f.userId });
+    await updateOpsTaskStatus(db, { opsTaskId: access.id, status: "done", actorUserId: f.userId });
+    const marked = await tasksOf(firstPack.id);
+
+    // The office confirms the event, so this compile makes a new pack. The
+    // catering line's words name no dietary note, so its mark cannot say
+    // which notes were read: it starts again. The access line quotes its note.
+    await db.update(schema.events).set({ status: "confirmed" }).where(eq(schema.events.id, f.eventId));
+    const second = await f.compile();
+    expect(second.statusCode, second.body).toBe(201);
+    const secondPack = second.json<PackBody>().data.pack;
+    expect(secondPack.id).not.toBe(firstPack.id);
+
+    const after = await tasksOf(secondPack.id);
+    expect(after.map(words)).toEqual(lines.map(words));
+    expect(after.map((task) => [task.title, task.status])).toEqual(
+      lines.map((task) => [task.title, task.id === access.id ? "done" : "todo"]),
+    );
+    expect(await tasksOf(firstPack.id)).toEqual(marked);
+    expect(await progressRecorded(secondPack.id)).toEqual({ fromPackId: firstPack.id, kept: 1, leftOnEarlierPack: 1 });
+  });
+
   it("keeps the floor's marks on a newly approved plan that leaves the pieces where they stood", async () => {
     const f = await fixture();
     const first = await f.compile();
