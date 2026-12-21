@@ -16,7 +16,8 @@ import { API_ORIGIN, CONTROL_ORIGIN } from "./addresses.js";
 // only while it runs in test mode. Everything after it is the product.
 //
 // A journey ends by reading its result back through the API as a second member
-// of staff. That is what makes it fail when a job only looked finished.
+// of staff. That is what makes it fail when a job only looked finished. None of
+// these reads follows a redirect, so none can be sent off this machine.
 // ---------------------------------------------------------------------------
 
 const Person = z.object({
@@ -61,7 +62,7 @@ export async function journeyStack(): Promise<JourneyStack> {
   if (held !== null) return held;
   let answered: Response;
   try {
-    answered = await fetch(`${CONTROL_ORIGIN}/journeys/manifest`);
+    answered = await fetch(`${CONTROL_ORIGIN}/journeys/manifest`, { redirect: "error" });
   } catch (error) {
     throw new Error(NOT_RUNNING, { cause: error });
   }
@@ -73,7 +74,7 @@ export async function journeyStack(): Promise<JourneyStack> {
 /** Whether the stack says its API is up. */
 export async function stackIsReady(): Promise<boolean> {
   try {
-    return (await fetch(`${CONTROL_ORIGIN}/journeys/ready`)).ok;
+    return (await fetch(`${CONTROL_ORIGIN}/journeys/ready`, { redirect: "error" })).ok;
   } catch {
     return false;
   }
@@ -81,7 +82,7 @@ export async function stackIsReady(): Promise<boolean> {
 
 /** The messages the stand-in mail provider was handed. It keeps them and sends nothing. */
 export async function messagesHandedToTheMailProvider(): Promise<readonly { readonly to: unknown; readonly from: unknown; readonly subject: unknown }[]> {
-  const answered = await fetch(`${CONTROL_ORIGIN}/journeys/messages`);
+  const answered = await fetch(`${CONTROL_ORIGIN}/journeys/messages`, { redirect: "error" });
   return z.object({ messages: z.array(z.object({ to: z.unknown(), from: z.unknown(), subject: z.unknown() })) }).parse(await answered.json()).messages;
 }
 
@@ -128,7 +129,8 @@ export async function asMemberOfStaff(person: JourneyPerson): Promise<APIRequest
 }
 
 async function read<T>(api: APIRequestContext, path: string, schema: z.ZodType<T>): Promise<T> {
-  const answered = await api.get(path);
+  // A redirect is not followed: the read-back answers from the stack's own API or not at all.
+  const answered = await api.get(path, { maxRedirects: 0 });
   expect(answered.status(), `${path} answered ${String(answered.status())}`).toBe(200);
   return z.object({ data: schema }).parse(await answered.json()).data;
 }

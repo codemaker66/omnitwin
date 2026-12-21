@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { createServer, type Server } from "node:http";
 import { expect, test, type BrowserContext, type Page } from "@playwright/test";
 import { countHands, expectInsideTarget, refusedOrigins, settledHands, type JobTarget } from "../support/hands.js";
 
@@ -177,6 +178,80 @@ test.describe("what leaving the product is", () => {
     await expect(page.locator("#said")).toHaveText("refused");
     expect(refusedOrigins(context)).toEqual([ELSEWHERE]);
     expect((await settledHands(context)).left).toEqual([]);
+  });
+});
+
+test.describe("a redirect is checked before the browser follows it", () => {
+  // A real server at HOME, because the gap is the browser following a server's redirect by itself: Playwright's
+  // routing sees only a request's first address. Pages answered from a string never reach a server.
+  let server: Server;
+  const PAGE = `<!doctype html><meta charset="utf-8"><title>Old addresses</title>
+    <a href="/away">Follow the old address</a>
+    <a href="/hop">Take the long way</a>
+    <a href="/here">Go round to this page</a>
+    <button type="button" onclick="fetch('/away-quietly').then(() => 'answered', () => 'refused').then((said) => { document.getElementById('said').textContent = said; })">Ask the old address</button>
+    <p id="said"></p>`;
+
+  test.beforeAll(async () => {
+    server = createServer((request, response) => {
+      const path = request.url ?? "/";
+      const sendOn = (location: string): void => { response.writeHead(302, { location }); response.end(); };
+      if (path === "/away") sendOn(`${ELSEWHERE}/landed`);
+      else if (path === "/away-quietly") sendOn(`${ELSEWHERE}/beacon`);
+      else if (path === "/hop") sendOn("/away");
+      else if (path === "/here") sendOn("/old-addresses?again");
+      else {
+        response.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+        response.end(PAGE);
+      }
+    });
+    await new Promise<void>((listening) => { server.listen(Number(new URL(HOME).port), "127.0.0.1", listening); });
+  });
+
+  test.afterAll(async () => {
+    await new Promise<void>((closed) => { server.close(() => { closed(); }); });
+  });
+
+  /** Every address the browser itself asked for, redirect hops among them. */
+  function asked(context: BrowserContext): string[] {
+    const urls: string[] = [];
+    context.on("request", (request) => { urls.push(request.url()); });
+    return urls;
+  }
+
+  test("planted: a page on this machine that sends the browser to another origin is stopped there, and is the person leaving", async ({ context, page }) => {
+    const urls = asked(context);
+    await page.goto(`${HOME}/old-addresses`);
+    await page.getByRole("link", { name: "Follow the old address" }).click();
+    await expect.poll(async () => (await settledHands(context)).left).toEqual([`opened ${ELSEWHERE}`]);
+    expect(urls.filter((url) => url.startsWith(ELSEWHERE))).toEqual([]);
+  });
+
+  test("planted: a request on this machine redirected to another origin is refused, and is not the person leaving", async ({ context, page }) => {
+    const urls = asked(context);
+    await page.goto(`${HOME}/old-addresses`);
+    await page.getByRole("button", { name: "Ask the old address" }).click();
+    await expect(page.locator("#said")).toHaveText("refused");
+    expect(refusedOrigins(context)).toEqual([ELSEWHERE]);
+    expect((await settledHands(context)).left).toEqual([]);
+    expect(urls.filter((url) => url.startsWith(ELSEWHERE))).toEqual([]);
+  });
+
+  test("planted: a redirect that stays on this machine for one hop and then leaves is stopped before the browser takes the first", async ({ context, page }) => {
+    const urls = asked(context);
+    await page.goto(`${HOME}/old-addresses`);
+    await page.getByRole("link", { name: "Take the long way" }).click();
+    await expect.poll(async () => (await settledHands(context)).left).toEqual([`opened ${ELSEWHERE}`]);
+    expect(urls.filter((url) => url.startsWith(ELSEWHERE))).toEqual([]);
+    expect(urls.filter((url) => url.endsWith("/away"))).toEqual([]);
+  });
+
+  test("a redirect that stays on this machine is followed as the browser would", async ({ context, page }) => {
+    await page.goto(`${HOME}/old-addresses`);
+    await page.getByRole("link", { name: "Go round to this page" }).click();
+    await expect(page).toHaveURL(`${HOME}/old-addresses?again`);
+    await expect(page.getByRole("link", { name: "Follow the old address" })).toBeVisible();
+    expect(await settledHands(context)).toEqual({ clicks: 1, fields: 0, left: [] });
   });
 });
 

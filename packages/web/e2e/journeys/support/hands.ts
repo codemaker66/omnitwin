@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { expect, type BrowserContext, type Page, type TestInfo } from "@playwright/test";
+import { expect, type APIResponse, type BrowserContext, type Page, type Request, type Route, type TestInfo } from "@playwright/test";
 import { countsSaid, judgeHands, measuredRow, type Hands, type JobTarget, type Row } from "./scoreboard.js";
 
 // ---------------------------------------------------------------------------
@@ -33,7 +33,12 @@ import { countsSaid, judgeHands, measuredRow, type Hands, type JobTarget, type R
 // so it fails whatever its count.
 //
 // The browser is also stopped from reaching anywhere but this machine and the
-// app's own origin: every other request and socket is refused before it leaves.
+// app's own origin: every other request and socket is refused before it leaves,
+// and so is every redirect that would lead there. The browser follows a
+// redirect without asking Playwright's routing again, so a request this
+// machine answers is fetched here without following its redirects, and a
+// redirect is handed back to the browser only once every address it leads
+// through has been checked.
 // ---------------------------------------------------------------------------
 
 export type { Hands, JobTarget, Target } from "./scoreboard.js";
@@ -68,6 +73,92 @@ function inside(url: URL, app: string | null): boolean {
 
 function noteLeft(tally: Tally, how: string): void {
   if (!tally.left.includes(how)) tally.left.push(how);
+}
+
+/** Whether a request is a page being opened: a top-level navigation, or a new tab's first address. */
+function opensAPage(request: Request): boolean {
+  if (!request.isNavigationRequest()) return false;
+  try {
+    return request.frame().parentFrame() === null;
+  } catch {
+    return true;
+  }
+}
+
+/**
+ * Notes an address the browser was stopped from reaching. A page being opened
+ * there is the person leaving; anything else (a font, a beacon, a frame inside
+ * a page) is only refused.
+ */
+function stopped(tally: Tally, url: URL, openingAPage: boolean): void {
+  const where = url.protocol === "http:" || url.protocol === "https:" ? url.origin : url.protocol;
+  if (openingAPage) noteLeft(tally, `opened ${where}`);
+  else tally.refused.add(where);
+}
+
+/** Where a redirect answer points, or null when it is not one. */
+function redirectOf(response: APIResponse, from: URL): URL | "unreadable" | null {
+  const status = response.status();
+  const location = response.headers()["location"];
+  if (status < 300 || status >= 400 || location === undefined) return null;
+  try {
+    return new URL(location, from);
+  } catch {
+    return "unreadable";
+  }
+}
+
+/** How many redirects one request may lead through before it is refused. */
+const MOST_REDIRECTS = 20;
+
+/** The headers of a fetched answer as the browser is handed them: its body is handed over as read, so no encoding or length is named for it. */
+function handedOn(response: APIResponse): Record<string, string> {
+  const headers = { ...response.headers() };
+  for (const name of ["content-encoding", "content-length", "transfer-encoding"]) Reflect.deleteProperty(headers, name);
+  return headers;
+}
+
+/**
+ * Passes an allowed request on, checking every redirect before the browser
+ * follows it. The request is fetched here without following redirects. A
+ * redirect that leads anywhere but this machine or the app's own origin is
+ * stopped. One that stays is walked here, hop by hop, to where it ends; only
+ * when every hop stays is the redirect handed to the browser, which then
+ * follows it. Anything else is handed to the browser as it was answered.
+ */
+async function passOn(context: BrowserContext, route: Route, url: URL, openingAPage: boolean, tally: Tally): Promise<void> {
+  let response: APIResponse;
+  try {
+    // The answer is asked for unencoded, so the body handed to the browser is exactly the one fetched.
+    const headers = { ...route.request().headers(), "accept-encoding": "identity" };
+    response = await route.fetch({ headers, maxRedirects: 0, timeout: 0 });
+  } catch {
+    await route.abort("failed").catch(() => undefined);
+    return;
+  }
+  try {
+    let hop = redirectOf(response, url);
+    if (hop !== null) {
+      const app = tally.app;
+      const walk = context.request;
+      for (let hops = 1; hop !== null; hops += 1) {
+        if (hop === "unreadable" || hops > MOST_REDIRECTS || (hop.protocol !== "http:" && hop.protocol !== "https:") || !inside(hop, app)) {
+          if (hop === "unreadable" || hops > MOST_REDIRECTS) tally.refused.add("a redirect that could not be followed safely");
+          else stopped(tally, hop, openingAPage);
+          await route.abort(openingAPage ? "aborted" : "blockedbyclient").catch(() => undefined);
+          return;
+        }
+        const next = await walk.get(hop.href, { maxRedirects: 0, timeout: 0 }).catch(() => null);
+        if (next === null) break;
+        const after = redirectOf(next, hop);
+        await next.dispose();
+        hop = after;
+      }
+    }
+    await route.fulfill({ status: response.status(), headers: handedOn(response), body: await response.body() }).catch(() => undefined);
+  } finally {
+    await response.dispose().catch(() => undefined);
+  }
 }
 
 interface WatchInput {
@@ -232,7 +323,7 @@ export async function countHands(context: BrowserContext, app: string | null = n
     else if (kind === "left" && typeof detail === "string") noteLeft(tally, detail);
   });
 
-  // Nothing leaves for anywhere but this machine and the app's own origin.
+  // Nothing leaves for anywhere but this machine and the app's own origin, by a request or by a redirect.
   await context.route("**/*", async (route) => {
     const request = route.request();
     let url: URL;
@@ -242,22 +333,16 @@ export async function countHands(context: BrowserContext, app: string | null = n
       await route.abort("blockedbyclient");
       return;
     }
-    if ((url.protocol !== "http:" && url.protocol !== "https:") || inside(url, appOrigin)) {
+    if (url.protocol !== "http:" && url.protocol !== "https:") {
       await route.fallback();
       return;
     }
-    // A page being opened there is the person leaving; anything else (a font, a beacon, a frame inside a page) is
-    // only refused. A navigation whose frame does not exist yet is a new tab's first address.
-    let openingAPage = false;
-    if (request.isNavigationRequest()) {
-      try {
-        openingAPage = request.frame().parentFrame() === null;
-      } catch {
-        openingAPage = true;
-      }
+    const openingAPage = opensAPage(request);
+    if (inside(url, appOrigin)) {
+      await passOn(context, route, url, openingAPage, tally);
+      return;
     }
-    if (openingAPage) noteLeft(tally, `opened ${url.origin}`);
-    else tally.refused.add(url.origin);
+    stopped(tally, url, openingAPage);
     // A cancelled navigation leaves the person on the page they were on; a refused request fails as a blocked one does.
     await route.abort(openingAPage ? "aborted" : "blockedbyclient");
   });
