@@ -248,22 +248,32 @@ interface Charge {
   readonly words: (unitMinor: Minor) => string;
 }
 
-/** A tier's price in whole pence, read as the price list reads it (to two
- *  decimal places first), so a tier held with a fraction of a penny costs
- *  the same on both. */
-function tierMinor(amount: number): Minor {
-  return poundsToMinor(Number(amount.toFixed(2)));
+/** The most the proposal's price list reads as a price: seven figures of
+ *  pounds and two of pence (web lib/money-input.ts). */
+const PRICE_LIST_READS = /^\d{1,7}\.\d{2}$/u;
+
+/** A price in whole pence, read as the price list reads it (to two decimal
+ *  places first), so a tier held with a fraction of a penny costs the same
+ *  on both. Null for a price the list cannot read (ten million pounds or
+ *  more, or below nothing): the list offers no such rate, so the estimate
+ *  charges none either. */
+function priceListMinor(amount: number): Minor | null {
+  const pounds = amount.toFixed(2);
+  return PRICE_LIST_READS.test(pounds) ? poundsToMinor(Number(pounds)) : null;
 }
 
 function chargeOf(rule: PricingRuleInput, hours: number, guestCount: number): Charge | null {
+  if (rule.type === "tiered") return tieredCharge(rule, guestCount);
+  const amountMinor = priceListMinor(rule.amount);
+  if (amountMinor === null) return null;
   switch (rule.type) {
     case "flat_rate":
-      return { unitMinor: poundsToMinor(rule.amount), lineOf: (unitMinor) => unitMinor, words: () => "Flat rate" };
+      return { unitMinor: amountMinor, lineOf: (unitMinor) => unitMinor, words: () => "Flat rate" };
 
     case "per_hour": {
       const billableHours = Math.max(hours, rule.minHours ?? 0);
       return {
-        unitMinor: poundsToMinor(rule.amount),
+        unitMinor: amountMinor,
         // Whole hours are exact; a part hour rounds the line once to pence.
         lineOf: (unitMinor) => scaleMinor(unitMinor, billableHours),
         words: (unitMinor) => `${String(billableHours)}h × £${String(minorToMajor(unitMinor))}/h`,
@@ -273,26 +283,28 @@ function chargeOf(rule: PricingRuleInput, hours: number, guestCount: number): Ch
     case "per_head": {
       const billableGuests = Math.max(guestCount, rule.minGuests ?? 0);
       return {
-        unitMinor: poundsToMinor(rule.amount),
+        unitMinor: amountMinor,
         // Integer guest count → exact, no rounding.
         lineOf: (unitMinor) => multiplyMinor(unitMinor, billableGuests),
         words: (unitMinor) => `${String(billableGuests)} guests × £${String(minorToMajor(unitMinor))}/head`,
       };
     }
-
-    case "tiered": {
-      if (rule.tiers === null || rule.tiers.length === 0) return null;
-      const sorted = [...rule.tiers].sort((a, b) => a.upTo - b.upTo);
-      // The first tier the guests fit, else the highest.
-      const matched = sorted.find((tier) => guestCount <= tier.upTo) ?? sorted[sorted.length - 1];
-      if (matched === undefined) return null;
-      return {
-        unitMinor: tierMinor(matched.amount),
-        lineOf: (unitMinor) => unitMinor,
-        words: () => `Tiered (up to ${String(matched.upTo)} guests)`,
-      };
-    }
   }
+}
+
+/** A price by guest count: the first tier the guests fit, else the highest. */
+function tieredCharge(rule: PricingRuleInput, guestCount: number): Charge | null {
+  if (rule.tiers === null || rule.tiers.length === 0) return null;
+  const sorted = [...rule.tiers].sort((a, b) => a.upTo - b.upTo);
+  const matched = sorted.find((tier) => guestCount <= tier.upTo) ?? sorted[sorted.length - 1];
+  if (matched === undefined) return null;
+  const unitMinor = priceListMinor(matched.amount);
+  if (unitMinor === null) return null;
+  return {
+    unitMinor,
+    lineOf: (minor) => minor,
+    words: () => `Tiered (up to ${String(matched.upTo)} guests)`,
+  };
 }
 
 // ---------------------------------------------------------------------------

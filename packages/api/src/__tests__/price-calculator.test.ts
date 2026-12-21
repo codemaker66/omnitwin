@@ -344,6 +344,44 @@ describe("calculatePrice — an uplift raises its own rate only", () => {
 });
 
 // ---------------------------------------------------------------------------
+// A price the proposal's price list cannot read (ten million pounds or more:
+// it reads seven figures of pounds) is offered by neither. A rate is saved at
+// no more than £1,000,000, its tiers too, so only a price stored before that
+// limit can be one.
+// ---------------------------------------------------------------------------
+
+describe("calculatePrice — a price the proposal's price list cannot read", () => {
+  // Tuesday 8 June 2027: none of these rates carries an uplift for it.
+  const price = (rules: PricingRuleInput[]) => calculatePrice({
+    rules, spaceId: SPACE_ID, eventDate: "2027-06-08", startTime: "10:00", endTime: "14:00", guestCount: 80,
+  });
+  const cleaning = makeRule({ name: "Cleaning", type: "flat_rate", amount: 150 });
+
+  it("charges no rate held at ten million pounds or more, by its own price or its tier's, as the list offers none", () => {
+    const tiers = [{ upTo: 50, amount: 500 }, { upTo: 100, amount: 10_000_000 }];
+    const result = price([
+      makeRule({ name: "Room hire by size", type: "tiered", amount: 0, tiers }),
+      makeRule({ name: "Old hire", type: "flat_rate", amount: 12_345_678 }),
+      makeRule({ name: "Old dinner", type: "per_head", amount: 10_000_000 }),
+      cleaning,
+    ]);
+    expect(result.lineItems).toEqual([{ ruleName: "Cleaning", description: "Flat rate", amount: 150 }]);
+    expect(result.subtotal).toBe(150);
+    expect(result.total).toBe(150);
+  });
+
+  it("still charges the most the list reads, £9,999,999.99", () => {
+    const tiers = [{ upTo: 100, amount: 9_999_999.99 }];
+    const result = price([makeRule({ name: "Room hire by size", type: "tiered", amount: 0, tiers }), cleaning]);
+    expect(result.lineItems).toEqual([
+      { ruleName: "Room hire by size", description: "Tiered (up to 100 guests)", amount: 9_999_999.99 },
+      { ruleName: "Cleaning", description: "Flat rate", amount: 150 },
+    ]);
+    expect(result.total).toBe(10_000_149.99);
+  });
+});
+
+// ---------------------------------------------------------------------------
 // Seed data structural tests
 // ---------------------------------------------------------------------------
 
