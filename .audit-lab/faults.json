@@ -205,8 +205,18 @@
     ]
   },
   "a-healed-copy-beside-its-own-row": {
-    "what": "a step that heals a row still standing on the screen stands its copy beside the row: two tables, and a save naming the row by its id and by its identity",
+    "what": "a step that heals a row still standing on the screen stands its copy beside the row: two tables, and a save naming the row by its id and by its identity. Taken out together with the step taking pieces off by the ids it healed them to, as the planner had it before a step took off what its entry recorded: since then the order the case plays reaches the landing with no row standing, so either alone leaves one table",
     "edits": [
+      {
+        "file": "packages/web/src/lib/editor-history.ts",
+        "from": "    objects: applyEntryToDoc(objects, entry.added, healed.removed, healed.updated, \"before\"),\n",
+        "to": "    objects: applyEntryToDoc(objects, healed.added, healed.removed, healed.updated, \"before\"),\n"
+      },
+      {
+        "file": "packages/web/src/lib/editor-history.ts",
+        "from": "    objects: applyEntryToDoc(objects, entry.removed, healed.added, healed.updated, \"after\"),\n",
+        "to": "    objects: applyEntryToDoc(objects, healed.removed, healed.added, healed.updated, \"after\"),\n"
+      },
       {
         "file": "packages/web/src/stores/editor-store.ts",
         "from": "    const row = [original, ...replacementsOf(original, configId)].find((id) => standing.has(id));\n",
@@ -326,6 +336,36 @@
         "file": "packages/web/src/stores/editor-store.ts",
         "from": "  if (ids.size !== known) useEditorStore.setState({ keptOnDevice: keepWorkOnDevice(useEditorStore.getState()) });\n  return sent;\n",
         "to": "  if (ids.size !== known) useEditorStore.setState({ keptOnDevice: keepWorkOnDevice(useEditorStore.getState()) });\n  steppedBackOnWhileSaving = new Set();\n  return sent;\n"
+      }
+    ]
+  },
+  "a-refusal-that-names-another-writer-settles-no-attempt": {
+    "what": "the judge no longer settles the person's earlier attempts on a revision when a refusal shows that another writer stored the next one, so a step back pressed over one of them stays an act, and the next save that changes that table goes unexplained-free: the case that plays it by hand must fail",
+    "edits": [
+      {
+        "file": "packages/web/src/lib/layout-live/__tests__/piece-identity-sessions.test.ts",
+        "from": "if (answer.status === 409 && next !== undefined && next.by !== token) this.#settleAttemptsOn(person, revision);",
+        "to": "void next;"
+      }
+    ]
+  },
+  "a-table-put-back-taken-back-with-the-refused-save": {
+    "what": "the judge takes back a step that brought a table back from absence as it takes back one that only changed a table, when the save it was pressed over is refused: the table the person's planner keeps is then told as a change no act explains, and the case that plays it by hand must fail",
+    "edits": [
+      {
+        "file": "packages/web/src/lib/layout-live/__tests__/piece-identity-sessions.test.ts",
+        "from": "      if (this.#broughtBack[person]?.has(name) === true) continue;\n",
+        "to": ""
+      }
+    ]
+  },
+  "a-step-back-that-changed-the-table-taken-back-as-well": {
+    "what": "the judge takes back every step back the refused save carried, not only those that leave the table as the person's own reference has it: one that is a real change since their own earlier attempt was stored is taken for no act, and the case that plays it by hand must fail",
+    "edits": [
+      {
+        "file": "packages/web/src/lib/layout-live/__tests__/piece-identity-sessions.test.ts",
+        "from": "      if (!carried.unsent.has(name) || !sameSeen(act.seen, this.#reference[person]?.get(name) ?? null)) continue;\n",
+        "to": "      if (!carried.unsent.has(name)) continue;\n"
       }
     ]
   }
