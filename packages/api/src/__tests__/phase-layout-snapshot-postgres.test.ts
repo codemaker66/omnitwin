@@ -2344,7 +2344,7 @@ describe.runIf(RUN_ENABLED)("phase layout PostgreSQL rehearsal", () => {
   it("persists explicit instruction clearing through actual PATCH and a new frozen revision", async () => {
     const plan = await createManualPlan();
     const app = requiredServer();
-    const authored = await app.inject({ method: "PATCH", url: `/configurations/${plan.configurationId}`, headers: authHeaders(), payload: { metadata: { instructions: { specialInstructions: "Old instruction to remove" } } } });
+    const authored = await app.inject({ method: "PATCH", url: `/configurations/${plan.configurationId}`, headers: authHeaders(), payload: { metadata: { instructions: { specialInstructions: "Old instruction to remove" } }, instructionsBase: {} } });
     expect(authored.statusCode, authored.body).toBe(200);
     const initial = await freezeManual(plan);
     expect(initial.statusCode, initial.body).toBe(201);
@@ -2614,7 +2614,7 @@ describe.runIf(RUN_ENABLED)("phase layout PostgreSQL rehearsal", () => {
 
   it("does not reuse evidence stating instructions since reworded without the layout being saved", async () => {
     const plan = await createManualPlan(await createRoom());
-    const authored = await requiredServer().inject({ method: "PATCH", url: `/configurations/${plan.configurationId}`, headers: authHeaders(), payload: { metadata: { instructions: { specialInstructions: "Ring the bride's father at the door" } } } });
+    const authored = await requiredServer().inject({ method: "PATCH", url: `/configurations/${plan.configurationId}`, headers: authHeaders(), payload: { metadata: { instructions: { specialInstructions: "Ring the bride's father at the door" } }, instructionsBase: {} } });
     expect(authored.statusCode, authored.body).toBe(200);
     const first = await freezeManual(plan);
     expect(first.statusCode, first.body).toBe(201);
