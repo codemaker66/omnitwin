@@ -19,6 +19,8 @@
     pack it was made on, which no compile deletes, and the new pack's audit row records the earlier pack and how many
     marks were kept and how many were left on it (counts only, never a task's words).
   - Another layout's pack gives none of its marks, even where its lines read the same.
+  - The catering line points at the dietary notes without quoting them, so its mark is never carried: catering
+    reads the notes again on every new pack. A line that quotes its note, such as the access note, keeps its mark.
   - The earlier tasks are read under a share lock, so a status write still being made is waited for and copied as it
     committed. The copied history carries no idempotency keys: a key answers only for the press made on its own task.
   - `packages/api/src/services/ops-compiler.ts`.
@@ -67,6 +69,8 @@ typecheck and lint of the merged branch run in the pull request's own CI.
   paper check (the id printed, the handle not resolved, earlier paper refused, a different digest in the database, a
   handle that depends on how the id is written) and two on the access route (event authority dropped, layout access
   dropped).
+- The catering case added on 21 December, after the last local run, has not run locally: the pull request's CI
+  runs it.
 - The handle lookup measured with `EXPLAIN ANALYZE` on the test database: 5,187 layouts scanned, 34.8 ms, when no
   layout matches.
 
@@ -82,5 +86,7 @@ typecheck and lint of the merged branch run in the pull request's own CI.
   encoder has not failed in practice; the browser print shows no code in that case, and the PDF could do the same.
 - The marks a new pack does not carry stay on the earlier pack, which the Event Day board no longer shows. The count is
   in the audit row; nothing on the board or in the compile's answer tells the office yet.
+- Chairs seated round a table are counted on the table's line. A chair moved round a table that stays where it was
+  leaves the table's set-up line as it was, so its mark is kept.
 - A status press that reaches a task of the earlier pack after the new pack is committed is still written to the
   earlier task, as before this change; the board, which reads the newest pack, does not show it.
