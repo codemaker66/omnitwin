@@ -91,7 +91,9 @@
      "refused-sends-counted",
      "posts-refused-for-an-hour",
      "posts-held-to-sixty",
-     "earlier-wait-named"
+     "earlier-wait-named",
+     "unkept-enquiry-still-counted",
+     "release-gives-nothing-back"
     ]
    }
   },
@@ -119,7 +121,9 @@
      "secret-trusted-unchecked",
      "layout-not-mentioned",
      "link-to-the-public-plan",
-     "link-holds-the-secret"
+     "link-holds-the-secret",
+     "release-into-a-later-hour",
+     "counts-dropped-in-order-made"
     ]
    }
   },
@@ -166,7 +170,10 @@
      "access-request-fixed-words",
      "any-failure-read-as-a-limit",
      "walkthrough-draft-not-kept",
-     "walkthrough-draft-kept-after-send"
+     "walkthrough-draft-kept-after-send",
+     "later-typing-forgotten-on-send",
+     "kept-draft-timed-by-the-trap",
+     "thank-you-names-the-field"
     ]
    }
   },
@@ -205,7 +212,9 @@
      "limits-off-in-the-app",
      "window-never-ends",
      "wait-rounded-down",
-     "no-retry-after-header"
+     "no-retry-after-header",
+     "minute-named-when-the-hour-is-full",
+     "hour-wait-without-its-header"
     ]
    }
   }

@@ -76,8 +76,8 @@
  },
  "posts-refusal-in-the-old-words": {
   "file": "packages/api/src/routes/public-enquiries.ts",
-  "from": "error: enquiryRefusal(\"posts\", Math.ceil(context.ttl / 1000)),",
-  "to": "error: \"Too many requests — please slow down.\","
+  "from": "enquiryRefusal(\"posts\", minute)",
+  "to": "\"Too many requests — please slow down.\""
  },
  "refused-enquiry-kept": {
   "file": "packages/api/src/routes/public-enquiries.ts",
@@ -156,7 +156,52 @@
  },
  "walkthrough-draft-kept-after-send": {
   "file": "packages/web/src/twin/TwinEnquiryModal.tsx",
-  "from": "storeTwinDraft(null);",
+  "from": "forgetTwinDraftIfSent(sending);",
+  "to": ""
+ },
+ "later-typing-forgotten-on-send": {
+  "file": "packages/web/src/twin/twin-enquiry-draft.ts",
+  "from": "if (FIELDS.every((field) => held[field] === sent[field])) storeTwinDraft(EMPTY_TWIN_DRAFT);",
+  "to": "storeTwinDraft(EMPTY_TWIN_DRAFT);"
+ },
+ "kept-draft-timed-by-the-trap": {
+  "file": "packages/web/src/twin/TwinEnquiryModal.tsx",
+  "from": "Object.values(draft).every((value) => value === \"\"),",
+  "to": "true,"
+ },
+ "thank-you-names-the-field": {
+  "file": "packages/web/src/twin/TwinEnquiryModal.tsx",
+  "from": "<p className=\"vv-twin-enq-email\">{sentTo}</p>",
+  "to": "<p className=\"vv-twin-enq-email\">{email}</p>"
+ },
+ "unkept-enquiry-still-counted": {
+  "file": "packages/api/src/routes/public-enquiries.ts",
+  "from": "const giveBack = (): void => { if (taken?.allowed === true) taken.release(); };",
+  "to": "const giveBack = (): void => undefined;"
+ },
+ "release-gives-nothing-back": {
+  "file": "packages/api/src/services/enquiry-limits.ts",
+  "from": "released = true;",
+  "to": "released = true; return;"
+ },
+ "release-into-a-later-hour": {
+  "file": "packages/api/src/services/enquiry-limits.ts",
+  "from": "held.startedAtMs === startedAtMs && ",
+  "to": ""
+ },
+ "counts-dropped-in-order-made": {
+  "file": "packages/api/src/services/enquiry-limits.ts",
+  "from": "    windows.delete(key);\n",
+  "to": ""
+ },
+ "minute-named-when-the-hour-is-full": {
+  "file": "packages/api/src/routes/public-enquiries.ts",
+  "from": "const hour = limits?.networkWait(request.ip) ?? null;",
+  "to": "const hour: number | null = null;"
+ },
+ "hour-wait-without-its-header": {
+  "file": "packages/api/src/routes/public-enquiries.ts",
+  "from": "if (hour !== undefined) reply.header(\"Retry-After\", String(hour));",
   "to": ""
  }
 }

@@ -32,7 +32,7 @@ describe("each sender's ten an hour", () => {
     time.at(NOON + 23 * MINUTE_MS);
     expect(limits.take(plan("plan-a"), WIFI)).toEqual({ allowed: false, limit: "plan", retryAfterSeconds: 37 * 60 });
     time.at(NOON + HOUR_MS);
-    expect(limits.take(plan("plan-a"), WIFI)).toEqual({ allowed: true });
+    expect(limits.take(plan("plan-a"), WIFI).allowed).toBe(true);
   });
 
   it("follows a plan from one network to another, as its own browser does", () => {
@@ -118,14 +118,58 @@ describe("the hour's edges", () => {
     expect(limits.take(sender, WIFI)).toEqual({ allowed: false, limit: "email", retryAfterSeconds: 3600 });
   });
 
-  it("holds a bounded number of counts, dropping the one used longest ago", () => {
-    const limits = createEnquiryLimits(clock(NOON).now, 3);
-    for (let n = 0; n < 10; n += 1) limits.take(plan("a"), WIFI);
-    expect(limits.take(plan("a"), WIFI).allowed).toBe(false);
-    limits.take(plan("b"), "203.0.113.1");
-    limits.take(plan("c"), "203.0.113.2");
-    // "a" and its network were dropped to hold the newer counts: its ten start again.
+  it("holds a bounded number of counts, dropping the ones used longest ago, not the ones made first", () => {
+    const limits = createEnquiryLimits(clock(NOON).now, 4);
+    for (let n = 0; n < 9; n += 1) limits.take(plan("a"), WIFI);
+    for (let n = 0; n < 10; n += 1) limits.take(plan("b"), "203.0.113.1");
+    // "a" was counted first, and used again since: its tenth.
     expect(limits.take(plan("a"), WIFI).allowed).toBe(true);
+    // Two more counts to hold: "b" and its network, used longest ago, are dropped.
+    limits.take(plan("c"), "203.0.113.2");
+    expect(limits.take(plan("a"), WIFI).allowed).toBe(false);
+    expect(limits.take(plan("b"), "203.0.113.1").allowed).toBe(true);
+  });
+});
+
+describe("an enquiry taken but not kept", () => {
+  it("gives its sender's and its network's counts back, once", () => {
+    const limits = createEnquiryLimits(clock(NOON).now);
+    for (let n = 0; n < 9; n += 1) limits.take(guest("guest@example.test"), WIFI);
+    const failed = limits.take(guest("guest@example.test"), WIFI);
+    if (!failed.allowed) throw new Error("the tenth was refused");
+    failed.release();
+    failed.release();
+    expect(limits.take(guest("guest@example.test"), WIFI).allowed).toBe(true);
+    expect(limits.take(guest("guest@example.test"), WIFI).allowed).toBe(false);
+    // The network's sixty: nine and one kept, one given back.
+    for (let n = 0; n < 50; n += 1) expect(limits.take(guest(`other-${String(n)}@example.test`), WIFI).allowed).toBe(true);
+    expect(limits.take(guest("one-more@example.test"), WIFI)).toMatchObject({ allowed: false, limit: "network" });
+  });
+
+  it("gives nothing back to a later hour's count", () => {
+    const time = clock(NOON);
+    const limits = createEnquiryLimits(time.now);
+    const early = limits.take(guest("guest@example.test"), WIFI);
+    if (!early.allowed) throw new Error("the first was refused");
+    time.at(NOON + HOUR_MS);
+    for (let n = 0; n < 10; n += 1) limits.take(guest("guest@example.test"), WIFI);
+    early.release();
+    expect(limits.take(guest("guest@example.test"), WIFI).allowed).toBe(false);
+  });
+});
+
+describe("the network's wait", () => {
+  it("is nothing until the network's sixty are taken, then the time left in its hour", () => {
+    const time = clock(NOON);
+    const limits = createEnquiryLimits(time.now);
+    for (let n = 0; n < 59; n += 1) limits.take(guest(`guest-${String(n)}@example.test`), WIFI);
+    expect(limits.networkWait(WIFI)).toBeNull();
+    limits.take(guest("guest-59@example.test"), WIFI);
+    time.at(NOON + 15 * MINUTE_MS);
+    expect(limits.networkWait(WIFI)).toBe(45 * 60);
+    expect(limits.networkWait(ELSEWHERE)).toBeNull();
+    time.at(NOON + HOUR_MS);
+    expect(limits.networkWait(WIFI)).toBeNull();
   });
 });
 

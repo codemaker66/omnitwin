@@ -1,0 +1,95 @@
+# T-963: guests on one network can each send their enquiry, and the team's email links it
+
+- Status: built and proven on hosted runners; a local branch, not yet in a pull request.
+- Impact: 3. Effort: 1 day. Dependencies: none.
+- Source: two findings of the December 2026 review of the public enquiry route, taken by goal 22: the hourly limit
+  refused every guest after the tenth on one network, and the events team's email about a sent plan had no way back to
+  the layout.
+
+## What has changed
+
+- `POST /public/enquiries` took ten an hour from one network address. At an open evening on the venue's Wi-Fi, an
+  office or a phone network, the eleventh guest in an hour was refused, whoever they were.
+- Three limits now hold, each by the network address the request came from and never by a signed-in token
+  (`services/enquiry-limits.ts`):
+  - Each sender, at most 10 enquiries an hour. A sender is a guest plan when the request carries the plan's claim
+    secret and it matches the hash stored for the plan (only the browser that made the plan was given it), counted by
+    the plan's id as the database holds it. Any other enquiry's sender is the email address it gives, in any letter
+    case, from that network address: the website's own form, the walkthrough, the pricing page, the access request,
+    or a plan opened from a link.
+  - The network, at most 60 enquiries an hour from one address, every sender together.
+  - Posts of any kind, at most 100 a minute from one address, counted by the API's own limiter before the body is read
+    or the database is asked anything. It keeps floods off the route and refuses for a minute at most.
+- The two hourly limits count only the enquiries they take. A post the route cannot read, a plan or venue it cannot
+  find, an enquiry either limit refuses, and one taken but then not written (the database refused it) change no count,
+  so one guest pressing Send again and again uses up their own ten and never the network's sixty.
+- A refusal stores nothing, sets `Retry-After` and says which limit was met and when the guest can send again,
+  rounded up: "This plan has been sent 10 times in the last hour. You can send it again in 37 minutes.", "This email
+  address has sent 10 enquiries in the last hour. You can send another in 37 minutes.", "Many enquiries have been sent
+  from this network in the last hour. You can send yours in 40 minutes." or "Too many enquiries are coming from this
+  network just now. You can send yours in a minute." When the sender's and the network's limits are both full, the
+  later wait is named; a network refused for its posts whose sixty for the hour are also taken is told the hour's
+  wait, not the minute's.
+- Every form that sends an enquiry shows those words and keeps what was typed: the planner (in its fields and the
+  plan's draft), the website's front door, the pricing page and the access request (in their fields), and the
+  walkthrough, whose form now keeps a draft for the tab, so closing it to wait and opening it again loses nothing. A
+  walkthrough form opened with a kept draft sends no time with its hidden trap, as the planner's does, so a guest who
+  sends at once is not taken for a script and their emails are not held back. Sent, the draft is let go, unless it
+  was changed meanwhile; the thank-you names the address the enquiry went to.
+- The planner sends the plan's claim secret with an enquiry about a plan made in that browser, in the
+  `X-Plan-Claim-Secret` header its reads and saves already use; never in the address or the body, and never a
+  signed-in person's token.
+- The team's email about an enquiry linked `/dashboard`. Its button now opens the enquiry on the Enquiries desk:
+  `/dashboard?view=enquiries&enquiry=<id>`. For a plan sent from the planner it says "They sent their layout with it.
+  It opens from the enquiry." and the button reads "Open the enquiry and layout"; a line under it says "Opens in
+  Venviewer. Sign in if you are asked." The dashboard opens the enquiry the address names; moving to another desk
+  takes it out of the address.
+- The rate limiter's setup moved from `index.ts` to `middleware/rate-limits.ts`, unchanged, so tests can put the app's
+  own limiter in front of one route.
+
+## Decisions
+
+- The numbers, and the spam case. From one network address, whatever it sends (plans it made itself, invented
+  secrets or email addresses, any number of signed-in accounts), at most 60 enquiries are kept and reach the team in
+  each hour counted from the first, against 10 before. From each sender (one plan sent by its own browser, or one email
+  address from that network), at most 10. Posts of any kind: 100 a minute, before the body is read, so a flood refuses
+  the network for a minute at most. As with the limiter's own counts, the windows are fixed: the end of one hour and the
+  start of the next can fall within the same sixty minutes. Sixty is the number of plans one address may already make in an hour (12 November 2026, "Plans
+  60/h, enquiries 10/h"), so an open evening that can make its plans can send them. The guest's acknowledgement keeps
+  its own limit of one a day to one address, and the hidden trap still holds back the emails of an enquiry that hits it.
+- Why a plan-less sender is its email address. Different people on one connection give different addresses, so the
+  website's form and the walkthrough are counted apart at an open evening as the planner is. A script can cycle
+  addresses, as it can cycle plans it makes itself (each a request, sixty an hour), so neither is what stops it: the
+  network's sixty is. Ten per sender is there so one person sending again and again is stopped, and so a mistake on
+  one phone does not use up the room's share. The address is held with the network address, as a digest only, so
+  nobody elsewhere can use up a guest's ten by typing their address.
+- The claim secret is the plan's proof because it already exists, only the plan's own browser holds it (32 random
+  bytes, stored as a SHA-256 and compared in constant time) and the server checks it. A plan's ten follows it from one
+  network to another, as the guest's phone does.
+- The hourly counts are kept beside the route, by the limiter's own rule (a fixed window from the first enquiry taken,
+  in this process, at most 10,000 counts, the one used longest ago dropped first), because the limiter counts every
+  request at its arrival and skips any second limiter on it, and so cannot count only the enquiries taken.
+- The email's link is the Enquiries desk behind sign-in, not the planner. `/plan/<id>` is the guest's own address: it
+  opens and edits the plan for anyone holding it, so a forwarded email would hand the plan to whoever received it. The
+  desk link holds the enquiry's id only, `/dashboard` admits only the venue's workspace roles, and `GET /enquiries/:id`
+  only the venue's team.
+- No picture of the layout in the email. The stored plan has one (a JPEG or PNG data URL of up to 270,000 characters,
+  about 200 KB, written just before the enquiry is sent), but none of the three ways to show it is safe and small:
+  Gmail and Outlook do not show a data URL inside an email; a linked picture needs an address that opens without
+  sign-in, which would publish a guest's plan; and attaching it needs attachment support the email path does not
+  have, would add up to about 200 KB per recipient, and would put in the venue's own email a picture that anyone
+  holding the plan's id may replace (the picture route asks for no secret).
+
+## Checked
+
+CHECKED
+
+## Open
+
+- Both hourly counts and the posts a minute are kept in the API's process: a restart starts them again, and so would
+  more than one copy of the API running at once (one runs now). They read the wall clock, as the limiter does: a
+  server clock set back or forward would make one stated wait wrong.
+- The Enquiries desk's "Open their layout" still opens `/plan/<id>`, the guest's own address, in a new tab, and the
+  address `?enquiry=` from the team's email stays while the person moves between enquiries on that desk.
+- Other limits on an open evening's path were not part of this: a guest's plan saves (60 a minute from one address)
+  and plan pictures (20 an hour from one address) are shared by everyone on the network.

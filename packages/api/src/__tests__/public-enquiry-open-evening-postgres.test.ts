@@ -221,6 +221,14 @@ describe.skipIf(testUrl === undefined)("an open evening: many guests on one netw
     return server.inject({ method: "POST", url: "/public/enquiries", remoteAddress: address, headers, payload: {} });
   }
 
+  /** A post whose body is not JSON at all: refused before it is read, or answered 400 once it is. */
+  function sendBroken(address: string): Promise<LightMyRequestResponse> {
+    return server.inject({
+      method: "POST", url: "/public/enquiries", remoteAddress: address,
+      headers: { "content-type": "application/json" }, payload: "{\"email\": ",
+    });
+  }
+
   /** What a refusal said, and the wait it named, in seconds. */
   function refusal(response: LightMyRequestResponse | undefined): { statusCode: number; code: unknown; error: unknown; retryAfter: number } {
     if (response === undefined) throw new Error("no answer to read");
@@ -327,7 +335,8 @@ describe.skipIf(testUrl === undefined)("an open evening: many guests on one netw
     const address = "198.51.100.13";
     const mine = await madePlan();
     // PostgreSQL finds the plan, and its stored secret, for every one of these.
-    const mixed = [...mine.id].map((character, at) => (at % 2 === 0 ? character.toUpperCase() : character)).join("");
+    let mixed = "";
+    for (let at = 0; at < mine.id.length; at += 1) mixed += at % 2 === 0 ? mine.id.charAt(at).toUpperCase() : mine.id.charAt(at);
     const spellings = [mine.id, mine.id.toUpperCase(), mixed];
     const statuses: number[] = [];
     for (let n = 0; n < 10; n += 1) statuses.push((await sendPlan(address, spellings[n % 3] ?? mine.id, mine.secret)).statusCode);
@@ -434,6 +443,8 @@ describe.skipIf(testUrl === undefined)("an open evening: many guests on one netw
     const flood: LightMyRequestResponse[] = [];
     for (let n = 0; n < 100; n += 1) flood.push(await sendNothing(address));
     expect(tally(flood)).toEqual({ 400: 100 });
+    // Refused before its body is read: one that is not even JSON is refused, not answered 400.
+    expect(refusal(await sendBroken(address))).toMatchObject({ statusCode: 429, code: "RATE_LIMITED" });
     const guest = await madePlan();
     vi.setSystemTime(NOON + 20_000);
     expect(refusal(await sendPlan(address, guest.id, guest.secret))).toEqual({
@@ -467,14 +478,55 @@ describe.skipIf(testUrl === undefined)("an open evening: many guests on one netw
       statusCode: 429, error: "Many enquiries have been sent from this network in the last hour. You can send yours in an hour.",
     });
 
-    // Sixty-one posts have come from this network this minute; thirty-nine
-    // that the route cannot read bring them to a hundred.
+    // The hundred posts a minute, on a network whose hour is not full: the
+    // token brings no hundred of its own.
+    const other = "198.51.100.72";
     const flood: LightMyRequestResponse[] = [];
-    for (let n = 0; n < 39; n += 1) flood.push(await sendNothing(address));
-    expect(tally(flood)).toEqual({ 400: 39 });
-    expect(refusal(await sendNothing(address, token))).toMatchObject({
+    for (let n = 0; n < 100; n += 1) flood.push(await sendNothing(other));
+    expect(tally(flood)).toEqual({ 400: 100 });
+    expect(refusal(await sendNothing(other, token))).toMatchObject({
       statusCode: 429, error: "Too many enquiries are coming from this network just now. You can send yours in a minute.",
     });
+  }, 120_000);
+
+  it("names the hour's wait, not the minute's, when a network refused for its posts has also had its sixty", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(NOON);
+    const address = "198.51.100.73";
+    const sent: LightMyRequestResponse[] = [];
+    for (let n = 0; n < 60; n += 1) sent.push(await sendFromFrontDoor(address));
+    expect(tally(sent)).toEqual({ 201: 60 });
+    vi.setSystemTime(NOON + 10 * MINUTE_MS);
+    const flood: LightMyRequestResponse[] = [];
+    for (let n = 0; n < 100; n += 1) flood.push(await sendNothing(address));
+    expect(tally(flood)).toEqual({ 400: 100 });
+    // In a minute the posts would be taken again, but no enquiry would be before 13:00.
+    expect(refusal(await sendFromFrontDoor(address))).toEqual({
+      statusCode: 429, code: "RATE_LIMITED", retryAfter: 50 * 60,
+      error: "Many enquiries have been sent from this network in the last hour. You can send yours in 50 minutes.",
+    });
+  }, 120_000);
+
+  it("gives back the counts of an enquiry the route could not keep", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(NOON);
+    const address = "198.51.100.74";
+    const one = nextGuest();
+    // A character PostgreSQL cannot store, so the write fails after the limits have taken it.
+    const unkept: number[] = [];
+    for (let n = 0; n < 3; n += 1) {
+      unkept.push((await server.inject({
+        method: "POST", url: "/public/enquiries", remoteAddress: address,
+        payload: { venueSlug: VENUE_SLUG, source: "website", email: one, eventType: "wedding", message: "Ceilidh\u0000after dinner." },
+      })).statusCode);
+    }
+    expect(unkept).toEqual([500, 500, 500]);
+    expect(await keptFrom([one])).toBe(0);
+    const statuses: number[] = [];
+    for (let n = 0; n < 10; n += 1) statuses.push((await sendFromFrontDoor(address, one)).statusCode);
+    expect(statuses).toEqual(Array.from({ length: 10 }, () => 201));
+    expect(refusal(await sendFromFrontDoor(address, one))).toMatchObject({ statusCode: 429, code: "RATE_LIMITED" });
+    expect(await keptFrom([one])).toBe(10);
   }, 120_000);
 
   describe("the team's email about a sent plan", () => {
