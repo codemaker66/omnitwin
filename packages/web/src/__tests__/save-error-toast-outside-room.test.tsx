@@ -143,6 +143,8 @@ describe("a save refused for a piece outside the room", () => {
 });
 
 describe("a save refused for a piece outside the room, the piece since brought back in", () => {
+  const BACK_INSIDE = "The next save can go: every piece it would have refused is back inside the room's walls. Your changes are held in this tab until they save: press Retry, or your next change will try again.";
+
   it("no longer says that anything stands outside, and offers to try again", () => {
     // The run's table, refused at -11, 1, then taken back to -2, 1 before the next save has landed.
     const back = table("t3", "Table 3", -2, 1);
@@ -152,8 +154,24 @@ describe("a save refused for a piece outside the room, the piece since brought b
     });
     render(<SaveErrorToast message={REFUSAL} isAuthenticated conflict={null} />);
     const text = screen.getByRole("status").textContent ?? "";
-    expect(text).toContain("Every piece stands inside the room's walls now. Your changes are held in this tab until they save: press Retry, or your next change will try again.");
+    expect(text).toContain(BACK_INSIDE);
     expect(text).not.toMatch(/stands? outside|fall outside/u);
+    expect(screen.getByRole("button", { name: "Retry" })).toBeTruthy();
+  });
+
+  it("does not say that every piece stands inside while a piece stored outside, and not moved, still stands there", () => {
+    // Table 3 is back inside. Table 5 was stored outside the wall before the hall's outline was what it is, and was not
+    // touched: a save re-sends it where it is stored and does not judge it, so the next save can go; it still stands outside.
+    const back = table("t3", "Table 3", -2, 1);
+    const left = table("t5", "Table 5", -11, 2);
+    useEditorStore.setState({
+      configId: "plan", space: GRAND_HALL, objects: [back, left], baseObjects: [{ ...back, positionX: -2, positionZ: -1 }, left],
+      isDirty: true, saveError: REFUSAL, saveErrorCode: "PLACEMENT_OUT_OF_BOUNDS",
+    });
+    render(<SaveErrorToast message={REFUSAL} isAuthenticated conflict={null} />);
+    const text = screen.getByRole("status").textContent ?? "";
+    expect(text).not.toMatch(/every piece stands inside/iu);
+    expect(text).toContain(BACK_INSIDE);
     expect(screen.getByRole("button", { name: "Retry" })).toBeTruthy();
   });
 });

@@ -404,6 +404,58 @@ describe("a piece grabbed near or above the camera's height", () => {
   });
 });
 
+/**
+ * A camera brought down to the plane a piece is held on, or below it, during the carry (a wheel zoom in the lowest
+ * orbit takes it to about 0.76 m, below a poseur table held at 1.075 m). The pointer's ray then meets that plane only
+ * above the horizon, where moving the pointer down sends the piece away. The piece stays where it is until the
+ * camera is above the plane again.
+ */
+describe("a camera brought down to the plane a piece is held on, during the carry", () => {
+  it("leaves the piece where it is, and carries it again once the camera is back above that plane", () => {
+    useRoomDimensionsStore.getState().setDimensions({ width: 60, length: 60, height: 7 });
+    const item = catalogue("poseur-table");
+    const top = 1.075;
+    const piece = createPlacedItem(item.id, 0, 0);
+    usePlacementStore.setState({ placedItems: [piece], snapEnabled: false, ghostPosition: null });
+    useSelectionStore.getState().clearSelection();
+    aim({ x: 0, z: 0 }, 3, 4);
+    standPickBox(piece, item, top);
+    const press = screenOf(0, top, 0);
+    render(<SelectionSystem />);
+    pointer("pointerDown", "mouse", press, 2_000);
+    const held = rayAt(press, top);
+    const grab = { x: held.x - piece.x, z: held.z - piece.z };
+    const first = { x: press.x + 40, y: press.y };
+    pointer("pointerMove", "mouse", { x: press.x + 20, y: press.y }, 2_016);
+    pointer("pointerMove", "mouse", first, 2_032);
+    const under = rayAt(first, top);
+    const carried = placedNow(piece.id);
+    expect({ x: carried.x + grab.x, z: carried.z + grab.z }).toEqual({ x: expect.closeTo(under.x, 6) as number, z: expect.closeTo(under.z, 6) as number });
+    expect(Math.hypot(carried.x - piece.x, carried.z - piece.z), "the carry moved the piece").toBeGreaterThan(0.1);
+    // The wheel brings the camera to 0.76 m, below the plane the table is held on, looking up at its top.
+    camera.position.set(0, 0.76, 4);
+    camera.lookAt(0, 1, 0);
+    camera.updateMatrixWorld();
+    camera.updateProjectionMatrix();
+    const target = screenOf(0.6, top, 0.3);
+    const there = rayAt(target, top);
+    // The fixture is the one this is for: the ray meets the plane, and held at it the piece would go somewhere else.
+    expect(Math.hypot(there.x - grab.x - carried.x, there.z - grab.z - carried.z)).toBeGreaterThan(0.1);
+    pointer("pointerMove", "mouse", target, 2_048);
+    pointer("pointerMove", "mouse", { x: target.x, y: target.y + 30 }, 2_064);
+    expect(placedNow(piece.id).x).toBe(carried.x);
+    expect(placedNow(piece.id).z).toBe(carried.z);
+    // The camera above the plane again: the piece follows the pointer, as before.
+    aim({ x: 0, z: 0 }, 3, 4);
+    const back = { x: press.x - 40, y: press.y };
+    pointer("pointerMove", "mouse", back, 2_080);
+    const returned = rayAt(back, top);
+    const followed = placedNow(piece.id);
+    expect({ x: followed.x + grab.x, z: followed.z + grab.z }).toEqual({ x: expect.closeTo(returned.x, 6) as number, z: expect.closeTo(returned.z, 6) as number });
+    pointer("pointerUp", "mouse", back, 2_100);
+  });
+});
+
 /** Every piece of the layout whose footprint crosses the walls the planner draws, or whose save the API would refuse. */
 function outsideTheRoom(): readonly string[] {
   const placed = usePlacementStore.getState().placedItems;

@@ -9,9 +9,11 @@ import { MOVE_CLEAR_REACH_M, moveDoorBlockersClear } from "../door-clear-actions
 import { GRAND_HALL_DOOR_CLEAR_SPACES } from "../door-clear-spaces.js";
 import { doorSlideForPieces } from "../keep-doors-clear.js";
 import { useDoorClearSpaceStore } from "../../stores/door-clear-space-store.js";
-import { nudgeSelection, turnSelection, turnedAboutTheirTables } from "../planner-keymap.js";
+import { changeSeatsAtSelectedTables, nudgeSelection, turnSelection, turnedAboutTheirTables } from "../planner-keymap.js";
+import { answerChairQuestion } from "../chair-question.js";
 import { NO_PIER_RUNS, plannerRoomOf, type PlannerRoomDimensions } from "../room-floor.js";
 import { createTableGroup } from "../table-group.js";
+import { useChairDialogStore } from "../../stores/chair-dialog-store.js";
 import { useEditorStore } from "../../stores/editor-store.js";
 import { usePlacementNoticeStore } from "../../stores/placement-notice-store.js";
 import { usePlacementStore } from "../../stores/placement-store.js";
@@ -110,6 +112,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  useChairDialogStore.getState().clearDialog();
   useDoorClearSpaceStore.getState().setRoomSpaces(null);
   useEditorStore.getState().reset();
   usePlacementStore.setState({ placedItems: [] });
@@ -256,6 +259,73 @@ describe("a turn of a table with its chairs beside a wall", () => {
     }
     // The fixture holds a turn that would swing a chair out: otherwise this case shows nothing.
     expect(swings).toBeGreaterThan(0);
+  });
+});
+
+describe("the + and - keys and the chair dialog beside a wall", () => {
+  const NOT_SEATED = "Seats not changed: a chair would stand outside the room's walls.";
+
+  /** The pieces a save would refuse for standing outside the room: the API's own rule, on each piece's centre. */
+  function refusedBySave(room: Room): readonly string[] {
+    const placed = usePlacementStore.getState().placedItems;
+    return placementsOutsideFloor(placed.map((piece) => ({ positionX: piece.x, positionZ: piece.z })), room.space.floorPlanOutline)
+      .map(({ index }) => placed[index]?.id ?? "unknown");
+  }
+
+  /** A 6 ft round with one chair, selected, and walked west by the keys until the wall stops it. */
+  function roundAtTheWestWall(): PlacedItem {
+    openRoom(HALL);
+    const group = createTableGroup(catalogueId("round-table-6ft"), -3, 0, 0, 1);
+    const [table] = group;
+    if (table === undefined) throw new Error("Missing the table");
+    usePlacementStore.setState({ placedItems: group, snapEnabled: false });
+    useSelectionStore.getState().select(table.id);
+    for (let press = 0; press < 6; press += 1) nudgeSelection({ x: -1, z: 0 }, 2.5);
+    usePlacementNoticeStore.getState().dismiss();
+    const stopped = usePlacementStore.getState().placedItems.find((piece) => piece.id === table.id);
+    // Its west edge a millimetre inside the wall the planner draws: 21.135 m across, the table 1.83 m.
+    expect(stopped?.x).toBeCloseTo(-21.135 / 2 + 0.001 + 1.83 / 2, 3);
+    return table;
+  }
+
+  it("never add a chair where a save would refuse it, and say why; a chair that stays inside is added, and one fewer is taken away", () => {
+    const table = roundAtTheWestWall();
+    // One chair more: its two chairs stand north and south of the table, in the room.
+    expect(changeSeatsAtSelectedTables(1)).toBe(true);
+    expect(usePlacementStore.getState().placedItems).toHaveLength(3);
+    expect(refusedBySave(HALL)).toEqual([]);
+    expect(usePlacementNoticeStore.getState().notice).toBeNull();
+    // A third would stand round the table at a third of the way: one of its chairs about 0.17 m past the stored wall.
+    const before = usePlacementStore.getState().placedItems;
+    expect(changeSeatsAtSelectedTables(1)).toBe(true);
+    expect(refusedBySave(HALL)).toEqual([]);
+    expect(usePlacementStore.getState().placedItems).toBe(before);
+    expect(usePlacementNoticeStore.getState().notice?.text).toBe(NOT_SEATED);
+    // One fewer is made at the wall.
+    usePlacementNoticeStore.getState().dismiss();
+    expect(changeSeatsAtSelectedTables(-1)).toBe(true);
+    expect(usePlacementStore.getState().placedItems).toHaveLength(2);
+    expect(refusedBySave(HALL)).toEqual([]);
+    // Taken away from the wall, the same press is made.
+    for (let press = 0; press < 3; press += 1) nudgeSelection({ x: 1, z: 0 }, 2.5);
+    expect(changeSeatsAtSelectedTables(1)).toBe(true);
+    expect(usePlacementStore.getState().placedItems.filter((piece) => piece.id !== table.id)).toHaveLength(2);
+    expect(changeSeatsAtSelectedTables(1)).toBe(true);
+    expect(usePlacementStore.getState().placedItems.filter((piece) => piece.id !== table.id)).toHaveLength(3);
+    expect(refusedBySave(HALL)).toEqual([]);
+  });
+
+  it("the chair dialog, asked for seats that would stand past the wall, changes nothing and says why", () => {
+    const table = roundAtTheWestWall();
+    const standing = usePlacementStore.getState().placedItems.find((piece) => piece.id === table.id);
+    if (standing === undefined) throw new Error("The table is gone");
+    const before = usePlacementStore.getState().placedItems;
+    useChairDialogStore.getState().showDialog({ catalogueItemId: standing.catalogueItemId, x: standing.x, z: standing.z, rotationY: 0, tableShape: "round" }, table.id);
+    answerChairQuestion(3);
+    expect(refusedBySave(HALL)).toEqual([]);
+    expect(usePlacementStore.getState().placedItems).toBe(before);
+    expect(usePlacementNoticeStore.getState().notice?.text).toBe(NOT_SEATED);
+    expect(useChairDialogStore.getState().pending).toBeNull();
   });
 });
 
