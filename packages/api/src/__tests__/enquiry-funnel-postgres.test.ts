@@ -1268,10 +1268,15 @@ describe.skipIf(testUrl === undefined)("the enquiry funnel on migrated PostgreSQ
     expect(colleague).toMatchObject({ status: 409, body: { code: "VIEWING_EXISTS" } });
 
     // The same request again (a double press, a retry) is still the first
-    // viewing, also with the room, title and host said outright.
-    for (const body of [asked, { ...asked, spaceId: saloon, title: "Fixture guest", ownerUserId: people.staff }]) {
+    // viewing, also with the room, title and host said outright, and with the
+    // host's id written in capitals, which names the same person.
+    for (const body of [
+      asked,
+      { ...asked, spaceId: saloon, title: "Fixture guest", ownerUserId: people.staff },
+      { ...asked, ownerUserId: people.staff.toUpperCase() },
+    ]) {
       const again = await call("POST", "/bookings/viewings", asStaff(), body);
-      expect(again.status).toBe(200);
+      expect(again.status, JSON.stringify(body)).toBe(200);
       expect((again.body["data"] as { id: string }).id).toBe(stands.id);
     }
 

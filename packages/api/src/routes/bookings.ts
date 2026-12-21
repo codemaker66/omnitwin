@@ -587,8 +587,10 @@ export async function bookingRoutes(
           // written: the viewing that stands keeps its own end, host, title
           // and note, so "booked" over a different one would say they were
           // saved when they were not.
+          // A host id may be asked for in capitals; the database gives it
+          // back in small letters, and it is the same person either way.
           const same = booked.endsAt.getTime() === new Date(input.endsAt).getTime()
-            && booked.ownerUserId === ownerUserId
+            && booked.ownerUserId?.toLowerCase() === ownerUserId.toLowerCase()
             && booked.title === title
             && booked.notes === notes;
           if (same) return reply.status(200).send({ data: serializeBooking(booked) });
