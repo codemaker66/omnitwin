@@ -384,6 +384,26 @@ describe("Show their version gives up everything of mine at once", () => {
     expect(store().isDirty).toBe(false);
     expect(requestedSaves).not.toHaveBeenCalled();
   });
+
+  it("a save of mine that was stored unheard is shown when it is read, and its tables are not taken away again", async () => {
+    // Keeping mine is stored and its answer is lost; then I choose theirs. The stored version is the newest one there is.
+    open([...MINE, editor("local-9", 5, "Table 5")], true);
+    vi.mocked(configApi.authBatchSave).mockRejectedValueOnce(conflictError(2, 3, ELAINE));
+    vi.mocked(configApi.getConfig).mockResolvedValueOnce(serverConfig(3, THEIRS_WIRE));
+    expect(await store().saveToServer(true)).toBe(false);
+    vi.mocked(configApi.authBatchSave).mockRejectedValueOnce(new ApiError(0, "Network error — check your connection", "NETWORK_ERROR"));
+    expect(await store().keepMine(true)).toBe(false);
+    const placed = vi.mocked(configApi.authBatchSave).mock.lastCall?.[1].find((piece) => piece.metadata?.displayLabel === "Table 5")?.newId;
+    expect(placed).toEqual(expect.any(String));
+    await showTheirsUnread();
+
+    const stored = [wire(T1, 10, "Table 1"), wire(T2, 2, "Table 2"), wire(T3, 3, "Table 3"), wire(placed ?? "", 5, "Table 5")];
+    store().adoptServerConfiguration(serverConfig(4, stored));
+
+    expect(store().objects.map((object) => [object.id, object.positionX])).toEqual([[T1, 10], [T2, 2], [T3, 3], [placed, 5]]);
+    expect(store()).toMatchObject({ configRevision: 4, isDirty: false });
+    expect(requestedSaves).not.toHaveBeenCalled();
+  });
 });
 
 describe("offline during Keep mine", () => {
