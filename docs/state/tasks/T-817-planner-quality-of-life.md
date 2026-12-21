@@ -1,6 +1,6 @@
 # T-817: the planner's quality-of-life pass, proven by evidence
 
-- Status: in-progress. Six fixes are live (T-823, T-881, T-837, T-856, T-887, T-884) and one is in review (T-906). What is left is under Open.
+- Status: in-progress. Nine fixes are live (T-823, T-881, T-837, T-856, T-887, T-884, T-906, T-886, T-950). What is left is under Open.
 - Impact: 3. Effort: 10 days. Dependencies: none.
 - Source: the founder's request of 8 December 2026 for a quality-of-life review of the whole planner, judged by evidence, and fixed in small pull requests.
 
@@ -24,7 +24,9 @@ A review of every job a visitor, a client, a member of staff and a hallkeeper do
 - T-856, done ([#572](https://github.com/codemaker66/omnitwin/pull/572)): a table moved in the 2D plan saves without waiting for another change. Live, and checked on the live site on 19 December 2026. [Its record](T-856-2d-move-saves.md).
 - T-887, done ([#663](https://github.com/codemaker66/omnitwin/pull/663)): on a phone, what the planner says stands above the bottom bar, and the furniture list scrolls under a finger. Live, and checked on the live site on 19 December 2026. [Its record](T-887-phone-notices-above-the-bar.md).
 - T-884, done ([#674](https://github.com/codemaker66/omnitwin/pull/674)): Send says why a layout did not go, in one sentence beside the button, in each of the three places a guest can press it. Live, and checked on the live site on 19 December 2026. [Its record](T-884-send-says-why.md).
-- T-906, in review ([#677](https://github.com/codemaker66/omnitwin/pull/677)): removing furniture says what went, with Undo beside the words. Its record comes with it.
+- T-906, done ([#677](https://github.com/codemaker66/omnitwin/pull/677)): removing furniture says what went, with Undo beside the words. Live, and checked on the live site on 21 December 2026. [Its record](T-906-removal-says-what-went.md).
+- T-886, done ([#689](https://github.com/codemaker66/omnitwin/pull/689)): leaving the planner with Event details unsaved asks first, in the sheet's own words. Live, and checked on the live site on 21 December 2026. [Its record](T-886-event-details-leaving-asks.md).
+- T-950, done ([#693](https://github.com/codemaker66/omnitwin/pull/693)): Send keeps the keyboard where it is while it works, in the desk's panel, the phone's top bar and the heads-up chrome. Live, and checked on the live site on 21 December 2026. [Its record](T-950-send-keeps-the-keyboard.md).
 
 ## Open
 
