@@ -6,8 +6,8 @@
  },
  "tablet-rule-removed": {
   "file": "packages/web/src/pages/BlueprintPage.css",
-  "from": "@media (min-width: 640px) and (max-width: 899px) and (min-height: 740px),\n  (min-width: 640px) and (max-width: 767px) and (min-height: 670px) {\n  .bp-right {\n    overflow-y: auto;",
-  "to": "@media (min-width: 640px) and (max-width: 899px) and (min-height: 740px),\n  (min-width: 640px) and (max-width: 767px) and (min-height: 670px) {\n  .bp-right {"
+  "from": "@media (min-width: 640px) and (max-width: 899px) and (min-height: 740px) and (max-height: 860px),\n  (min-width: 640px) and (max-width: 767px) and (min-height: 670px) and (max-height: 860px) {\n  .bp-right {\n    overflow-y: auto;",
+  "to": "@media (min-width: 640px) and (max-width: 899px) and (min-height: 740px) and (max-height: 860px),\n  (min-width: 640px) and (max-width: 767px) and (min-height: 670px) and (max-height: 860px) {\n  .bp-right {"
  },
  "desk-limit-removed": {
   "file": "packages/web/src/pages/BlueprintPage.css",
@@ -21,13 +21,18 @@
  },
  "tablet-limit-removed": {
   "file": "packages/web/src/pages/BlueprintPage.css",
-  "from": "@media (min-width: 640px) and (max-width: 899px) and (min-height: 740px),",
-  "to": "@media (min-width: 640px) and (max-width: 899px),"
+  "from": "@media (min-width: 640px) and (max-width: 899px) and (min-height: 740px) and (max-height: 860px),",
+  "to": "@media (min-width: 640px) and (max-width: 899px) and (max-height: 860px),"
  },
  "narrow-tablet-limit-removed": {
   "file": "packages/web/src/pages/BlueprintPage.css",
-  "from": "  (min-width: 640px) and (max-width: 767px) and (min-height: 670px) {",
-  "to": "  (min-width: 640px) and (max-width: 767px) {"
+  "from": "  (min-width: 640px) and (max-width: 767px) and (min-height: 670px) and (max-height: 860px) {",
+  "to": "  (min-width: 640px) and (max-width: 767px) and (max-height: 860px) {"
+ },
+ "tablet-upper-limit-removed": {
+  "file": "packages/web/src/pages/BlueprintPage.css",
+  "from": "and (min-height: 740px) and (max-height: 860px),\n  (min-width: 640px) and (max-width: 767px) and (min-height: 670px) and (max-height: 860px) {",
+  "to": "and (min-height: 740px),\n  (min-width: 640px) and (max-width: 767px) and (min-height: 670px) {"
  },
  "page-scroll-put-back": {
   "file": "packages/web/src/pages/BlueprintPage.css",

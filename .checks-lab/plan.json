@@ -129,6 +129,11 @@
      "expect": "fail"
     },
     {
+     "name": "fault-tablet-upper-limit-removed",
+     "run": "node .checks-lab/plant.mjs tablet-upper-limit-removed || exit 0; PART=4 bash .checks-lab/e2e.sh fault-tablet-upper-limit-removed; s=$?; git checkout -- packages/web/src/pages/BlueprintPage.css; exit $s",
+     "expect": "fail"
+    },
+    {
      "name": "fault-page-scroll-put-back",
      "run": "node .checks-lab/plant.mjs page-scroll-put-back || exit 0; PART=4 bash .checks-lab/e2e.sh fault-page-scroll-put-back; s=$?; git checkout -- packages/web/src/pages/BlueprintPage.css; exit $s",
      "expect": "fail"

@@ -31,14 +31,15 @@ const at = (width: number, height: number, where: Where): View => ({ width, heig
 
 const WINDOWS: readonly View[] = [
   // Inside. Three laptops and the narrowest desk where the drawing covered the bar, a tablet's short window, a window
-  // just inside each limit (a desk at most twice as wide as tall; from 1280 px wide, 2.15 times; a tablet from 740 px
-  // tall, below 768 px wide from 670), and two tall windows where the bar was whole already.
+  // just inside each limit (a desk at most twice as wide as tall; from 1280 px wide, 2.15 times; a tablet from 740 to
+  // 860 px tall, below 768 px wide from 670), and a tall desk where the bar was whole already.
   at(1024, 768, "inside"), at(1366, 650, "inside"), at(1440, 780, "inside"), at(900, 700, "inside"), at(640, 700, "inside"),
-  at(1100, 550, "inside"), at(1366, 636, "inside"), at(800, 740, "inside"), at(640, 670, "inside"),
-  at(900, 1024, "inside"), at(768, 1024, "inside"),
-  // Outside, just past each limit, and a phone on its side and upright: left as they were.
-  at(1100, 548, "desk"), at(1366, 634, "desk"), at(800, 738, "tablet"), at(640, 668, "tablet"), at(640, 360, "tablet"),
-  at(568, 320, "phone"), at(320, 568, "phone"),
+  at(1100, 550, "inside"), at(1366, 636, "inside"), at(800, 740, "inside"), at(800, 860, "inside"), at(640, 670, "inside"),
+  at(900, 1024, "inside"),
+  // Outside, just past each limit, tall tablets where the bar was whole already, and a phone on its side and upright:
+  // left as they were.
+  at(1100, 548, "desk"), at(1366, 634, "desk"), at(800, 738, "tablet"), at(800, 862, "tablet"), at(640, 668, "tablet"),
+  at(640, 360, "tablet"), at(640, 960, "tablet"), at(768, 1024, "tablet"), at(568, 320, "phone"), at(320, 568, "phone"),
 ];
 
 /** How the page stands in one window, measured in one browser task. */

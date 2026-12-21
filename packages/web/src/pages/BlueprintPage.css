@@ -116,10 +116,12 @@
  * Only where that costs nothing the page showed before. A shorter row also
  * draws the room smaller and higher, and in a window too short for its width
  * the drawing's toolbar would stand over the top of the room; there, and on a
- * phone, the page is left as it was. The limits were measured for every
- * width at 10 px steps and given 30 px or more to spare: on a desk, windows
- * at most twice as wide as they are tall (from 1280 px wide, 2.15 times); on
- * a tablet, from 740 px tall (below 768 px wide, from 670 px).
+ * phone, the page is left as it was. On a tablet the top strip would also take
+ * room from the right pane in a tall window where the bar was whole anyway, so
+ * the rule stops at 860 px tall. The limits were measured for every width at
+ * 10 px steps and given 20 px or more to spare: on a desk, windows at most
+ * twice as wide as they are tall (from 1280 px wide, 2.15 times); on a tablet,
+ * from 740 to 860 px tall (below 768 px wide, from 670 px).
  *
  * A pane that holds more than it shows has a soft shade at its top or foot
  * where more lies. Two paper bands move with the content and cover the
@@ -137,8 +139,8 @@
   }
 }
 
-@media (min-width: 640px) and (max-width: 899px) and (min-height: 740px),
-  (min-width: 640px) and (max-width: 767px) and (min-height: 670px) {
+@media (min-width: 640px) and (max-width: 899px) and (min-height: 740px) and (max-height: 860px),
+  (min-width: 640px) and (max-width: 767px) and (min-height: 670px) and (max-height: 860px) {
   .bp-right {
     overflow-y: auto;
     background:
