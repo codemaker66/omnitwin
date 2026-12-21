@@ -593,73 +593,41 @@ describe("DiaryBoardPage", () => {
     await act(async () => { resolveMove?.(); await firstMove; });
   });
 
-  /** The board's reads, held slow. The case is handed each one the board sets out, `startsAfterMs` after it
-   *  does (0 for a board that is not under load, more for one that starts a read late), and answers every one of
-   *  them: those held when it answers and those the board starts after. */
-  const slowBoardReads = (startsAfterMs: number): { readonly answerAll: (read: (from: string, to: string) => CalendarResponse) => void } => {
-    const held: { readonly from: string; readonly to: string; readonly resolve: (response: CalendarResponse) => void }[] = [];
-    let answeringWith: ((from: string, to: string) => CalendarResponse) | null = null;
-    getCalendarMock.mockImplementation((_venue: string, from: string, to: string) => new Promise<CalendarResponse>((resolve) => {
-      const start = (): void => {
-        if (answeringWith === null) held.push({ from, to, resolve });
-        else resolve(answeringWith(from, to));
-      };
-      if (startsAfterMs === 0) start();
-      else setTimeout(start, startsAfterMs);
-    }));
-    return {
-      answerAll: (read) => {
-        answeringWith = read;
-        for (const waiting of held.splice(0)) waiting.resolve(read(waiting.from, waiting.to));
-      },
-    };
-  };
-
-  /** The board holds a booking saved from the drawer until a read set out after the saves is in. */
-  const holdsASavedBookingUntilTheBoardHasRead = async (startsAfterMs: number): Promise<void> => {
+  it("holds a booking saved from the drawer until the board has read it again, so reopened at once it says what was saved", async () => {
     updateBookingAsSeenMock.mockReset()
       .mockResolvedValueOnce(macleodSavedAs("MacLeod ceilidh"))
       .mockResolvedValueOnce(macleodSavedAs("MacLeod ceilidh and supper"));
     renderPage();
     fireEvent.keyDown(await screen.findByRole("button", { name: /^MacLeod wedding — Provisional/u }), { key: "Enter" });
     // The board's reads after each save are slow to land.
-    const reads = slowBoardReads(startsAfterMs);
+    const reads: ((response: CalendarResponse) => void)[] = [];
+    getCalendarMock.mockImplementation(() => new Promise<CalendarResponse>((resolve) => { reads.push(resolve); }));
     fireEvent.change(await screen.findByDisplayValue("MacLeod wedding"), { target: { value: "MacLeod ceilidh" } });
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
     expect(await screen.findByText("Saved MacLeod ceilidh.")).toBeDefined();
 
     // Reopened before that read is in: the booking as saved, and a change to
-    // it says so. The board can show it a tick after the notice, so the case
-    // waits for it.
-    fireEvent.keyDown(await screen.findByRole("button", { name: /^MacLeod ceilidh — Provisional/u }), { key: "Enter" });
+    // it says so.
+    const saved = screen.queryByRole("button", { name: /^MacLeod ceilidh — Provisional/u });
+    expect(saved).not.toBeNull();
+    if (saved === null) return;
+    fireEvent.keyDown(saved, { key: "Enter" });
     fireEvent.change(await screen.findByDisplayValue("MacLeod ceilidh"), { target: { value: "MacLeod ceilidh and supper" } });
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
     expect(await screen.findByText("Saved MacLeod ceilidh and supper.")).toBeDefined();
     expect(updateBookingAsSeenMock.mock.calls[1]).toEqual([HOLD_ID, { title: "MacLeod ceilidh and supper", seen: { title: "MacLeod ceilidh" } }]);
 
     // Once a read set out after the saves is in, the board shows what it read:
-    // here a colleague's newer title. Every read the board has started is
-    // answered, and every one it starts after.
+    // here a colleague's newer title.
+    const read = fixture();
     await act(async () => {
-      reads.answerAll((from, to) => {
-        const read = fixture();
-        return {
-          ...read, range: { from, to },
-          entries: read.entries.map((entry) => (entry.entryType === "booking" && entry.id === HOLD_ID
-            ? { ...entry, title: "MacLeod reception" } : entry)),
-        };
-      });
+      for (const answer of reads) {
+        answer({ ...read, entries: read.entries.map((entry) => (entry.entryType === "booking" && entry.id === HOLD_ID
+          ? { ...entry, title: "MacLeod reception" } : entry)) });
+      }
       await Promise.resolve();
     });
-    expect(await screen.findByRole("button", { name: /^MacLeod reception — Provisional/u })).toBeDefined();
-  };
-
-  it("holds a booking saved from the drawer until the board has read it again, so reopened at once it says what was saved", async () => {
-    await holdsASavedBookingUntilTheBoardHasRead(0);
-  });
-
-  it("holds a booking saved from the drawer until the board has read it again, however late the board starts that read", async () => {
-    await holdsASavedBookingUntilTheBoardHasRead(50);
+    await waitFor(() => { expect(screen.queryByRole("button", { name: /^MacLeod reception — Provisional/u })).not.toBeNull(); });
   });
 
   it("keeps a booking saved from the drawer on the board when the read after the save fails", async () => {

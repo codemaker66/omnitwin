@@ -66,7 +66,7 @@ Four fixed viewpoints (T-500's), 200 held-out XGRIDS pinhole poses reached throu
 
 ## 7. What the owner decides or provides
 
-1. A mid laptop with integrated graphics for Tuesday's measurement (or the venue admin's model).
+1. A mid laptop with integrated graphics for Tuesday's measurement (or Elaine's model).
 2. An R2 custom domain with a bucket CORS rule (dashboard, minutes; no charge on the R2 side that anyone verified).
 3. The Matterport-derived rights: the July ingest validator refuses model_training on Matterport-derived assets under Matterport's terms, while the 3 September record and the 4 September message grant everything; the agent records, it does not verify vendor terms. Say which wins before week 2's OBJ and panorama A/Bs.
 4. About $150 of H100 time for week 3, plus the volume.
