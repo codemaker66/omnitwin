@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import type { PricingRule } from "../../../api/pricing.js";
 import type { CreateSpaceInput, Space, Venue, VenueDetail } from "../../../api/spaces.js";
 import { ApiError } from "../../../api/client.js";
+import { useAuthStore } from "../../../stores/auth-store.js";
 import { AdminPanel } from "../AdminPanel.js";
 
 const VENUE_ID = "00000000-0000-4000-8000-000000006001";
@@ -745,5 +746,15 @@ describe("AdminPanel pricing rule windows", () => {
     const dialog = screen.getByRole("dialog", { name: "New Pricing Rule" });
     expect(within(dialog).getByText(/Leave both empty and the rate applies at any time/u)).toBeTruthy();
     expect(dialog.textContent ?? "").not.toMatch(/compli|regulat|certif|approved/iu);
+  });
+
+  it("lets a person sign in and out while it is open, though the notice store here is a stand-in", async () => {
+    // The auth store tells the notice store who is signed in; the stand-in must offer everything the auth store calls.
+    await renderOpenedVenue();
+    expect(() => { act(() => { useAuthStore.getState().setUser({ id: "u1", email: "", role: "staff", platformRole: "none", venueId: VENUE_ID, name: "Catherine Tait" }); }); }).not.toThrow();
+    expect(useAuthStore.getState().user?.id).toBe("u1");
+    expect(screen.getByRole("heading", { name: "Trades Hall Glasgow" })).toBeTruthy();
+    expect(() => { act(() => { useAuthStore.getState().logout(); }); }).not.toThrow();
+    expect(useAuthStore.getState().user).toBeNull();
   });
 });
