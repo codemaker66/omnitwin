@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent, type ReactElement } from "react";
-import type { PricingAdvice, PricingAdviceItem } from "@omnitwin/types";
+import { competitorFieldsChangedSinceSeen, type PricingAdvice, type PricingAdviceItem } from "@omnitwin/types";
 import * as pricingApi from "../../../api/pricing.js";
 import type { CreatePricingRuleInput } from "../../../api/pricing.js";
 import {
@@ -11,7 +11,7 @@ import {
   type PricingDesk as Desk,
 } from "../../../api/pricing-desk.js";
 import * as watchApi from "../../../api/competitor-watch.js";
-import type { CaptureCreateInput, CompetitorCapture, CompetitorCreate, CompetitorWatch } from "../../../api/competitor-watch.js";
+import type { CaptureCreateInput, CompetitorCapture, CompetitorCreate, CompetitorUpdate, CompetitorWatch } from "../../../api/competitor-watch.js";
 import { ApiError } from "../../../api/client.js";
 import { uploadFile } from "../../../api/uploads.js";
 import { useMediaQuery } from "../../../hooks/use-media-query.js";
@@ -20,7 +20,10 @@ import { ActivityStatus } from "../../shared/Activity.js";
 import { deskGreeting } from "../enquiries/enquiry-desk-format.js";
 import { ruleSaveError } from "../pricing-rule-window.js";
 import { AdvicePanel, DeskOverview, RatePanel } from "./PricingPanels.js";
-import { CaptureForm, CompetitorForm, CompetitorPanel, WatchOverview, type WatchBusy } from "./CompetitorPanels.js";
+import {
+  CaptureForm, CompetitorForm, CompetitorPanel, WatchOverview, type CompetitorChangeOutcome, type WatchBusy,
+} from "./CompetitorPanels.js";
+import { notChangedWords, notSavedWords } from "../changed-elsewhere.js";
 import { CompetitorLedger, type WatchRead } from "./CompetitorWatch.js";
 import { MarketContextCard } from "./MarketContext.js";
 import { runWords } from "./competitor-watch-format.js";
@@ -395,20 +398,76 @@ export function PricingDesk(): ReactElement {
 
   const openCompetitorForm = (id: string | null): void => { openThing({ kind: "competitor-form", id }, id === null ? null : `competitor:${id}`); };
 
-  const saveCompetitor = (id: string | null, body: CompetitorCreate): void => {
+  const addCompetitor = (body: CompetitorCreate): void => {
     if (venueId === null) return;
-    watchWrite(id === null ? "add" : "change", async () => {
-      if (id === null) {
-        const added = await watchApi.addCompetitor(venueId, body);
-        return { watch: added.watch, said: `Added ${body.name} to the set.`, then: { kind: "competitor", id: added.id } };
-      }
-      const changed = await watchApi.changeCompetitor(venueId, id, body);
-      return {
-        watch: changed.watch,
-        said: changed.checkReset ? `Saved ${body.name}. Its weekly page check is off until it is allowed again.` : `Saved ${body.name}.`,
-        then: { kind: "competitor", id },
-      };
+    watchWrite("add", async () => {
+      const added = await watchApi.addCompetitor(venueId, body);
+      return { watch: added.watch, said: `Added ${body.name} to the set.`, then: { kind: "competitor", id: added.id } };
     }, "The venue could not be saved. Nothing was changed.");
+  };
+
+  /**
+   * A change to a venue in the set: only the fields the person changed, with
+   * what they saw of each. Refused because a colleague changed one of them
+   * since, nothing is written: the watch is shown as it stands, the form says
+   * so and keeps the person's words beside what was saved.
+   */
+  const changeCompetitor = async (id: string, body: CompetitorUpdate): Promise<CompetitorChangeOutcome> => {
+    if (venueId === null || watchBusy !== null) return { kind: "failed" };
+    setWatchBusy("change");
+    setPanelError(null);
+    try {
+      const changed = await watchApi.changeCompetitorAsSeen(venueId, id, body);
+      const name = changed.watch.competitors.find((competitor) => competitor.id === id)?.name ?? body.name ?? "the venue";
+      setWatchRead({ status: "ready", watch: changed.watch, refreshing: false });
+      setNotice({ kind: "said", text: changed.checkReset ? `Saved ${name}. Its weekly page check is off until it is allowed again.` : `Saved ${name}.` });
+      setFormDirty(false);
+      focusPanelRef.current = true;
+      setOpen({ kind: "competitor", id });
+      return { kind: "saved" };
+    } catch (error: unknown) {
+      const refused = await watchApi.competitorChangedSinceSeen(error, venueId, watchApi.getCompetitorWatch).catch(() => null);
+      const standing = refused?.watch.competitors.find((competitor) => competitor.id === id);
+      if (refused === null || standing === undefined) {
+        setPanelError(errorWords(error, "The venue could not be saved. Nothing was changed."));
+        return { kind: "failed" };
+      }
+      setWatchRead({ status: "ready", watch: refused.watch, refreshing: false });
+      setPanelError(notSavedWords("venue", refused.changedAt, Date.now(), refused.watch.timezone));
+      // A refusal whose details could not be read names no field: each the
+      // person changed and the venue no longer holds as they saw it is shown.
+      const fields = refused.fields.length > 0 ? refused.fields : competitorFieldsChangedSinceSeen(standing, body.seen ?? {}, {});
+      return { kind: "changed", fields, standing };
+    } finally {
+      setWatchBusy(null);
+    }
+  };
+
+  /**
+   * The weekly check, allowed for the website and page the person was shown.
+   * Refused because a colleague changed the address since, nothing is
+   * allowed: the panel shows the address as it now stands, says so, and the
+   * ticks are asked for again, for that site.
+   */
+  const allowCheck = async (competitor: CompetitorWatch["competitors"][number]): Promise<void> => {
+    if (venueId === null || watchBusy !== null) return;
+    setWatchBusy("allow");
+    setPanelError(null);
+    try {
+      const next = await watchApi.allowPageCheck(venueId, competitor.id, { website: competitor.website, pricePageUrl: competitor.pricePageUrl });
+      setWatchRead({ status: "ready", watch: next, refreshing: false });
+      setNotice({ kind: "said", text: `The weekly page check for ${competitor.name} is on, under your name.` });
+    } catch (error: unknown) {
+      const refused = await watchApi.competitorChangedSinceSeen(error, venueId, watchApi.getCompetitorWatch).catch(() => null);
+      if (refused === null) {
+        setPanelError(errorWords(error, "The check could not be turned on. It is still off."));
+        return;
+      }
+      setWatchRead({ status: "ready", watch: refused.watch, refreshing: false });
+      setPanelError(notChangedWords("venue", refused.changedAt, Date.now(), refused.watch.timezone));
+    } finally {
+      setWatchBusy(null);
+    }
   };
 
   /** A step on the open venue; removing it closes the panel. */
@@ -677,9 +736,7 @@ export function PricingDesk(): ReactElement {
           onRemove={() => {
             competitorStep("remove", () => watchApi.removeCompetitor(venueId, openCompetitor.id), `Removed ${openCompetitor.name} from the set. Its figures are kept.`, "It could not be removed. It is still in the set.");
           }}
-          onAllowCheck={() => {
-            competitorStep("allow", () => watchApi.allowPageCheck(venueId, openCompetitor.id), `The weekly page check for ${openCompetitor.name} is on, under your name.`, "The check could not be turned on. It is still off.");
-          }}
+          onAllowCheck={() => { void allowCheck(openCompetitor); }}
           onStopCheck={() => {
             competitorStep("stop", () => watchApi.stopPageCheck(venueId, openCompetitor.id), `The weekly page check for ${openCompetitor.name} is off.`, "The check could not be turned off. It is still on.");
           }}
@@ -705,7 +762,8 @@ export function PricingDesk(): ReactElement {
                 if (open.id === null) close();
                 else openThing({ kind: "competitor", id: open.id }, lastRow.current);
               }}
-              onSave={(body) => { saveCompetitor(open.id, body); }}
+              onSave={addCompetitor}
+              onChange={(body) => open.id === null ? Promise.resolve<CompetitorChangeOutcome>({ kind: "failed" }) : changeCompetitor(open.id, body)}
             />
           </div>
         </aside>

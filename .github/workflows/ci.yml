@@ -465,7 +465,8 @@ jobs:
           POSTGRES_PASSWORD: postgres
           POSTGRES_DB: venviewer_platform_test
         ports:
-          - 55477:5432
+          # Loopback only, so an outbound socket on the runner holding this port cannot block the bind (T-921).
+          - 127.0.0.1:55477:5432
         options: >-
           --health-cmd "pg_isready -U postgres -d venviewer_platform_test"
           --health-interval 2s
@@ -728,7 +729,8 @@ jobs:
           POSTGRES_PASSWORD: postgres
           POSTGRES_DB: venviewer_route_atomicity_test
         ports:
-          - 55476:5432
+          # Loopback only, so an outbound socket on the runner holding this port cannot block the bind (T-921).
+          - 127.0.0.1:55476:5432
         options: >-
           --health-cmd "pg_isready -U postgres -d venviewer_route_atomicity_test"
           --health-interval 2s

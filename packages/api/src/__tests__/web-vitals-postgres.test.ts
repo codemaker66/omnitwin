@@ -71,6 +71,65 @@ function wire(body: unknown): string {
   return padWebVitalsReport(json) ?? json;
 }
 
+// The shuffle's checks of where rows land (T-969). The limits follow from
+// these stated rates by exact binomial sums, never from what a run has shown:
+// a fair shuffle fails the check of every row's place at most once in 20
+// million runs, and the check of rows side by side as rarely, so the test at
+// most once in ten million.
+const SHUFFLES = 60_000;
+const ROWS = 40;
+const LANDING_FALSE_ALARM = 0.5e-7;
+const TOGETHER_FALSE_ALARM = 0.5e-7;
+/** Four given rows of forty side by side: 37 runs of four places, 4! orders, of 40 × 39 × 38 × 37 placings. */
+const TOGETHER_CHANCE = 24 / 59_280;
+
+/** The chances of at most and at least `k` successes in `n` tries at `p` each, as exact binomial sums in floating point. */
+function binomial(n: number, p: number): { readonly atMost: (k: number) => number; readonly atLeast: (k: number) => number } {
+  const logFactorial = new Float64Array(n + 1);
+  for (let index = 1; index <= n; index += 1) logFactorial[index] = (logFactorial[index - 1] ?? 0) + Math.log(index);
+  const term = (k: number): number => Math.exp((logFactorial[n] ?? 0) - (logFactorial[k] ?? 0) - (logFactorial[n - k] ?? 0)
+    + k * Math.log(p) + (n - k) * Math.log1p(-p));
+  return {
+    atMost: (k) => { let sum = 0; for (let index = 0; index <= k; index += 1) sum += term(index); return sum; },
+    atLeast: (k) => {
+      let sum = 0;
+      for (let index = k; index <= n; index += 1) { const next = term(index); sum += next; if (next < sum * 1e-18) break; }
+      return sum;
+    },
+  };
+}
+
+/** The widest limits a count must stay strictly between, each side's chance at most `each`. */
+function limits(n: number, p: number, each: number): { readonly above: number; readonly below: number } {
+  const tails = binomial(n, p);
+  let above = Math.floor(n * p);
+  while (above > 0 && tails.atMost(above) > each) above -= 1;
+  let below = Math.ceil(n * p);
+  while (tails.atLeast(below) > each) below += 1;
+  return { above, below };
+}
+
+const CELL = limits(SHUFFLES, 1 / ROWS, LANDING_FALSE_ALARM / (2 * ROWS * ROWS));
+const TOGETHER_BELOW = limits(SHUFFLES, TOGETHER_CHANCE, TOGETHER_FALSE_ALARM).below;
+
+/** Shuffles forty rows SHUFFLES times: names every row-and-place count outside CELL, and counts the shuffles that left rows 0 to 3 side by side. */
+function landing(shuffle: (rows: number[]) => void): { readonly outside: readonly string[]; readonly together: number } {
+  const counts = new Uint32Array(ROWS * ROWS);
+  let together = 0;
+  for (let run = 0; run < SHUFFLES; run += 1) {
+    const rows = Array.from({ length: ROWS }, (_, index) => index);
+    shuffle(rows);
+    const at = [0, 1, 2, 3].map((row) => rows.indexOf(row)).sort((a, b) => a - b);
+    if ((at[3] ?? 0) - (at[0] ?? 0) === 3) together += 1;
+    rows.forEach((row, place) => { counts[row * ROWS + place] = (counts[row * ROWS + place] ?? 0) + 1; });
+  }
+  const outside: string[] = [];
+  counts.forEach((count, index) => {
+    if (count <= CELL.above || count >= CELL.below) outside.push(`row ${String(Math.floor(index / ROWS))} at ${String(index % ROWS)}: ${String(count)}`);
+  });
+  return { outside, together };
+}
+
 describe("the batch's shuffle", () => {
   it("draws once for every place from the last down, and keeps every row", () => {
     const draws: number[] = [];
@@ -97,27 +156,74 @@ describe("the batch's shuffle", () => {
 
   // A report's samples go to as many groups as it has vitals, and a batch
   // shuffles them all together: four given rows land side by side no more
-  // often than chance says (the next test bounds it from both sides).
-  it("leaves four given rows side by side among forty no more often than chance does", () => {
-    let together = 0;
-    const firstAt = new Array<number>(40).fill(0);
-    for (let run = 0; run < 4_000; run += 1) {
-      const rows = Array.from({ length: 40 }, (_, index) => index);
-      shuffleInPlace(rows, (bound) => randomInt(bound));
-      const at = [0, 1, 2, 3].map((row) => rows.indexOf(row)).sort((a, b) => a - b);
-      if ((at[3] ?? 0) - (at[0] ?? 0) === 3) together += 1;
-      const first = rows.indexOf(0);
-      firstAt[first] = (firstAt[first] ?? 0) + 1;
-    }
-    // Chance puts four given rows of forty side by side 24 times in 59,280
-    // (1.6 in 4,000); twelve or more would come about once in ten million runs.
-    expect(together).toBeLessThan(12);
-    // And a row is as likely to land anywhere: a hundred times each on average.
-    for (const count of firstAt) {
-      expect(count).toBeGreaterThan(50);
-      expect(count).toBeLessThan(150);
-    }
+  // often than chance says (the next test bounds it from both sides), and
+  // every row lands in every place as often as chance says.
+  //
+  // A fair shuffle fails these two checks together no more than once in ten
+  // million runs, and every biased shuffle below fails them every time (T-969).
+  // Every row's place is counted, not one row's: swapping each place with any
+  // place leaves the first row's place exactly even, and biases the others.
+  it("leaves four given rows side by side among forty no more often than chance does, and puts every row in every place as often", () => {
+    const landed = landing((rows) => { shuffleInPlace(rows, (bound) => randomInt(bound)); });
+    expect(landed.outside).toEqual([]);
+    expect(landed.together).toBeLessThan(TOGETHER_BELOW);
   });
+
+  it("sets those limits from the stated false-alarm rates, by exact binomial sums", () => {
+    // Each row lands in each place 1,500 times on average; a count is held
+    // strictly between 1,252 and 1,762, each side's chance at most 1 in 64
+    // billion, so all 1,600 counts fail together at most 4.5 times in 100
+    // million runs. Rows side by side: chance has it 24 times in 59,280, 24.3
+    // in 60,000 shuffles, and 56 or more comes 2.6 times in 100 million runs.
+    expect(CELL).toEqual({ above: 1_252, below: 1_762 });
+    const cell = binomial(SHUFFLES, 1 / ROWS);
+    expect(ROWS * ROWS * (cell.atMost(CELL.above) + cell.atLeast(CELL.below))).toBeLessThanOrEqual(LANDING_FALSE_ALARM);
+    expect(cell.atMost(CELL.above + 1)).toBeGreaterThan(LANDING_FALSE_ALARM / (2 * ROWS * ROWS));
+    expect(cell.atLeast(CELL.below - 1)).toBeGreaterThan(LANDING_FALSE_ALARM / (2 * ROWS * ROWS));
+    expect(TOGETHER_BELOW).toBe(56);
+    expect(binomial(SHUFFLES, TOGETHER_CHANCE).atLeast(TOGETHER_BELOW)).toBeLessThanOrEqual(TOGETHER_FALSE_ALARM);
+    // The sums against an exact rational one: the check this replaces held one
+    // row's count over 4,000 shuffles strictly between 50 and 150, and failed by
+    // chance in 5.505006e-5 of runs (BigInt sums of 39^(4000-k) C(4000,k) / 40^4000).
+    const before = binomial(4_000, 1 / 40);
+    expect(Math.abs(40 * (before.atMost(50) + before.atLeast(150)) / 5.505006e-5 - 1)).toBeLessThan(1e-6);
+  });
+
+  // Shuffles with the faults a shuffle is written with. Each fails the checks
+  // above every time: the first two and the last leave a count at nothing or at
+  // every shuffle, and the third would pass by chance less than once in a
+  // billion runs (its first row's place is even; row 1 lands first 1.35 times
+  // as often as chance, which alone fails the check all but 1e-9 of the time).
+  const swap = (rows: number[], one: number, other: number): void => {
+    const item = rows[one];
+    const swapped = rows[other];
+    if (item === undefined || swapped === undefined) return;
+    rows[one] = swapped;
+    rows[other] = item;
+  };
+  const biased: readonly (readonly [string, (rows: number[]) => void, "landing" | "together"])[] = [
+    ["draws from one place too few, so no row stays where it was", (rows) => {
+      for (let index = rows.length - 1; index > 0; index -= 1) swap(rows, index, randomInt(index));
+    }, "landing"],
+    ["stops one draw short, so the first two places are never drawn between", (rows) => {
+      for (let index = rows.length - 1; index > 1; index -= 1) swap(rows, index, randomInt(index + 1));
+    }, "landing"],
+    ["swaps each place with any place", (rows) => {
+      for (let index = 0; index < rows.length; index += 1) swap(rows, index, randomInt(rows.length));
+    }, "landing"],
+    ["keeps a report's four rows together", (rows) => {
+      const items: number[][] = [[0, 1, 2, 3], ...rows.filter((row) => row > 3).map((row) => [row])];
+      shuffleInPlace(items, (bound) => randomInt(bound));
+      rows.splice(0, rows.length, ...items.flat());
+    }, "together"],
+  ];
+  for (const [fault, shuffle, check] of biased) {
+    it(`fails a shuffle that ${fault}`, () => {
+      const landed = landing(shuffle);
+      if (check === "landing") expect(landed.outside.length).toBeGreaterThan(0);
+      else expect(landed.together).toBeGreaterThanOrEqual(TOGETHER_BELOW);
+    });
+  }
 
   // The release lead's delta review at fdaecd05 (WA1, 15 November 2026):
   // through the batch's own path and its own draw (node:crypto, the default),

@@ -2,6 +2,7 @@ import { and, desc, eq, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import type { Database } from "../db/client.js";
 import { outerColumn } from "../utils/outer-column.js";
+import { dealWasWonSql } from "./commercial-pipeline.js";
 import {
   clientAccounts,
   configurations,
@@ -278,6 +279,9 @@ export interface ContactProfile {
   readonly deals: readonly {
     id: string; title: string; stage: string; preferredDate: string | null; guestCount: number | null;
     estimatedValueMinor: number; currency: string; updatedAt: Date;
+    /** Won, or archived after it was won (dealWasWonSql): what the client's
+     *  won figure counts. */
+    won: boolean;
   }[];
   readonly proposals: readonly {
     id: string; opportunityId: string | null; title: string; status: string; currentVersion: number; sentAt: Date | null;
@@ -314,6 +318,7 @@ export async function contactProfile(db: Database, contactId: string, venueId: s
     estimatedValueMinor: opportunities.estimatedValueMinor,
     currency: opportunities.currency,
     updatedAt: opportunities.updatedAt,
+    won: dealWasWonSql(),
   })
     .from(opportunities)
     .where(and(eq(opportunities.primaryContactId, row.id), eq(opportunities.venueId, row.venueId), isNull(opportunities.deletedAt)))

@@ -1,6 +1,6 @@
 # The work ladder: what the worker model does next, card by card
 
-**For:** the Opus 5 worker sessions (plentiful usage), designed by the Fable 5.1 session (scarce) on Friday 2026-09-04, 18:40 BST · **Instruction (Blake, verbatim):** "construct a ./goal to efficiently use up the usage in pushing our project closer to the end goal of our grand ambitious, design the tasks and goals using the advance intelligence of claude 5.1 and have the opus 5 worker carry it out" · **Governs with:** GOAL.md (read first), docs/plan/13 (the fused-twin plan), docs/plan/12 (Monday's demo)
+**For:** the Opus 5 worker sessions, designed by the Fable 5.1 session on Friday 2026-09-04, 18:40 BST · **Instruction (Blake):** to construct a ./goal that pushes the project closer to the end goal of its grand ambitions, designing the tasks and goals using the advanced intelligence of Claude 5.1 and having the Opus 5 worker carry them out · **Governs with:** GOAL.md (read first), docs/plan/13 (the fused-twin plan), docs/plan/12 (Monday's demo)
 
 Every card below is a bounded piece of work with its design decisions already taken, a measured definition of done, the commands that verify it, and the things it must not do. Work the cards in order unless a card says it may run in parallel. When a card is done, mark it in section 3 of GOAL.md with the date, the commit and one line of evidence, and append the session log. Do not re-litigate a decision written here; if the code or a measurement contradicts one, stop, write the contradiction down (the Blake Clause), and take the next card.
 
@@ -140,7 +140,7 @@ Blake sent ChatGPT the six decisions the REVISED section rests on (the brief and
 
 ### W4 · The Matterport E57 registered to the served frame, and its 49 sweep poses with it (local or pod; after W3, same tool)
 
-**Why.** The E57 (`cloud_0.e57` on the capture drive, 20.5 GB, hall = sweeps 0-48; also raw/matterport/cloud_0.e57 in R2 after W2) carries the LiDAR floor and the tripod positions of the 148 8K panoramas (the `TH Panoramic` folder on the capture drive, 8192×4096; Blake: "a splat using only the panoramic images ... gave us clearer walls"). Registering the E57 to GH_2 puts every panorama's tripod position into the served frame, which is what the floor bake and the fused training need.
+**Why.** The E57 (`cloud_0.e57` on the capture drive, 20.5 GB, hall = sweeps 0-48; also raw/matterport/cloud_0.e57 in R2 after W2) carries the LiDAR floor and the tripod positions of the 148 8K panoramas (the `TH Panoramic` folder on the capture drive, 8192×4096; Blake noted on 4 September that a splat using only the panoramic images gave clearer walls). Registering the E57 to GH_2 puts every panorama's tripod position into the served frame, which is what the floor bake and the fused training need.
 
 **Design (decided).** Read sweeps 0-48 with pye57 (pip), keep every 10th point, register with the same tool as W3 (source: E57 cloud; target: GH_2 mesh vertices cropped). Then write the 49 sweep origins transformed into the scene frame to `matterport-sweeps-in-gh2.json`, kept outside the repository. Verify on one panorama by eye: choose a sweep, render the viewer at its transformed position at eye height facing the fireplace, and put the corresponding 8K panorama's forward cube face beside it; the fireplace and the name boards must sit within a few percent of the frame width of each other.
 
@@ -150,7 +150,7 @@ Blake sent ChatGPT the six decisions the REVISED section rests on (the brief and
 
 ### W5 · The floor from photographs, behind a flag (after W1 and W3; Tuesday onward; the first beauty change)
 
-**Why.** Blake: the Matterport mesh "had much clearer view of the floor". The floor is the worst region in the court's baseline and it is content, so the fix is a photographed floor under the room, judged at the court, shipped behind a flag until it wins.
+**Why.** Blake: the Matterport mesh had a much clearer view of the floor. The floor is the worst region in the court's baseline and it is content, so the fix is a photographed floor under the room, judged at the court, shipped behind a flag until it wins.
 
 **Design (decided).**
 - Build (Python, tools/floorbake/): the floor plane is scene y = 0 after T-578. Orthomosaic at 5 mm/px over the walk footprint (about 2,020 × 3,980 px for 10.1 × 19.9 m) by projecting the undistorted XGRIDS pinhole frames (the `hall/images` folder, kept outside the repository, with poses from sparse/4-final, mapped into the scene frame) onto the plane. Per output pixel choose the source frame with the smallest incidence angle among those within 4 m, take its colour, and blend seams with a 5 px feather; leave pixels no frame sees transparent. Write the PNG and a JSON with the plane's placement (origin, size, pixel pitch) to a `gh2-v1` folder kept outside the repository. Panoramas join only after W4 (their tripod height sees the floor at a kinder angle); keep that as v2.
@@ -187,4 +187,4 @@ Only after W5 or W7 has produced a Grand Hall that Blake prefers at the court. T
 
 ## 3. Standing rows to keep honest
 
-T-576 (the Monday demo) closes on Monday evening with what Elaine saw and what she asked for. T-579 (the ladder) is done; T-580, T-581, T-583 are in W0 and W6. Open a task row for every card when you start it (T-584 onward), and close it with the evidence line.
+T-576 (the Monday demo) closes on Monday evening with what the venue admin saw and what she asked for. T-579 (the ladder) is done; T-580, T-581, T-583 are in W0 and W6. Open a task row for every card when you start it (T-584 onward), and close it with the evidence line.

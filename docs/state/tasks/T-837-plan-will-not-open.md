@@ -1,6 +1,6 @@
 # T-837: a plan that will not open says so in plain words, and offers to try again, sign in or start a new one
 
-- Status: in-progress. In review as [#569](https://github.com/codemaker66/omnitwin/pull/569).
+- Status: done. [#569](https://github.com/codemaker66/omnitwin/pull/569) merged on 16 December 2026 (master 7d5971f63) and is live on production, where a read-only check passed on 19 December 2026 (below).
 - Impact: 3. Effort: 3 days. Dependencies: T-817. Built on #568 (T-798), #595 (T-871) and #613 (T-866), which merged first.
 - Source: found in the T-817 pass, 9 December 2026, by reading and then in a real browser: after a save clash, Reload with the connection gone left the person on "Layout could not be loaded", and its one button led back to the same screen.
 
@@ -35,6 +35,15 @@ The screen is never left under the planner's arrival curtain (T-871): it carries
   - The same journey on a build of master `0ce5c2c92`, at 1366 by 641, is the "before" in the pull request.
   - Not run in a browser: signing in from the screen. The stand-in has no sign-in; the unit cases above cover it.
 - 16 December 2026, after the release review of `d37f979ae`. The store kept only the newest failed read, so another plan's read failing after the open layout's own reload had failed made that layout pass for read: it came back as a planner on the document from before the clash, and a sign-in there would have saved that document as the person's own. The open layout's own failed reload is now kept apart, until that layout is read again or another takes its place; and the keyboard goes to the screen's heading when a sign-in or a sign-out elsewhere had the plan read again and that read failed. At `7b8273dda` (this branch with master `fed09e856` merged in), on GitHub's hosted Linux runners: 6 of the 64 cases in `EditorPage.load-failure.test.tsx` and `EditorPage.sign-in-claim.test.tsx` fail on the page and the store the review read; the seven nearest test files, 209 cases, none failing; every web test file that mentions the store or the page, 2,635 cases in 137 files, none failing, 7 skipped by their own rule; lint and the typechecks clean; 64 of 66 planted faults caught, the bridge's guard among them, by a case of its own in the bridge's tests; the two that were not are named in the pull request, with why nothing of them can be seen. The journey of two failed reads was not run in a browser.
+
+## 19 December 2026: merged, and checked live
+
+- Live on production, 19 December 2026, 15:39 UTC, read-only. The check ran in Playwright's Chromium on a GitHub-hosted runner, drawing in software, at 1366 by 641 with a mouse, from an instrument branch that is never merged. The draft the planner makes on opening was answered inside the browser by a stand-in, and so was everything the planner then read or saved of that draft. Any other write to the API would have been refused there.
+- The address of a plan that does not exist was opened; production answers its read with "not found". The screen read "This plan would not open", with its plain sentence, and none of the old screen's words. It offered Try again, Sign in and Start a new plan; Sign in was there for a visitor known to be signed out, and its address carries the way back to that plan.
+- Try again read the same plan again (two reads were counted), and when that failed too the screen was back with the keyboard on its heading. Start a new plan opened the planner on a new draft at the planner's own address; that draft was the one write tried, and the stand-in answered it. Eight checks of eight.
+- The control: against a build of master from before the fix (6a6eab0d5, 14 December) the screen read "Layout could not be loaded", with "Start a fresh planner draft" as its one button, so the check fails there, as it must. Against a build of the deployed commit it passes.
+- The web's newest production deployment at the check was 7edffc10f's (18 December 2026, 21:46 UTC), and the page's entry script was `/assets/index-BU4XmVCm.js`.
+- Not checked live: a plan that was open and would not load again, as after a save clash; a signed-in reader; the sentence for a lost connection.
 
 ## Open
 

@@ -1,6 +1,6 @@
 # T-856: a table moved in the 2D plan saves without waiting for another change
 
-- Status: in-progress. In review as [#572](https://github.com/codemaker66/omnitwin/pull/572).
+- Status: done. [#572](https://github.com/codemaker66/omnitwin/pull/572) merged on 16 December 2026 (master 0def3eb75) and is live on production, where a read-only check passed on 19 December 2026 (below).
 - Impact: 2. Effort: 1 day. Dependencies: T-817.
 - Source: found by reading in the T-817 pass, 8 December 2026. The planner's bridge copies a store change to the 3D scene with its sync guard set, and that guard also keeps the save from being scheduled.
 
@@ -31,6 +31,15 @@ Three things change, in two files of the app (`stores/editor-store.ts` and `comp
   - A lone table. Before: ten seconds on, the page read "Unsaved changes", no save had been sent, and the stand-in still held the old position. After: one save went 3.0 seconds after the release, and the page read "Saved just now". The stand-in then held the new position.
   - A table with its chairs. Before: ten seconds on, the page read "Unsaved changes", no save had been sent, and the stand-in still held the old positions. After: one save went 3.0 seconds after the release, and the page read "Saved just now". The stand-in then held all 11 pieces, the table and its chairs, at their new positions.
 - After the release review, at `88a663de3` (this branch with master `5938ab9ea` merged in), on GitHub's hosted Linux runners: 15 of the 30 cases in `gangway-review-room.test.tsx` and `gangway-review-record.test.ts` fail on the code the review read; the six files that pin the change and the nearest others, 1,792 cases in 86 files, none failing; every web test file that mentions the editor's store, its bridge, the room's size or the gangways, 3,840 cases in 211 files, none failing, 7 skipped by their own rule; the six files 6 times over beside four busy processes, no failure; lint and the typechecks clean; 29 of 29 planted faults caught; and in a browser on the production build, a table dragged in the 2D plan is not saved on master ten seconds on, and is saved 3.0 seconds after the release with the change, with its chairs too. The repository's own browser file for Send (`e2e/planner-submit.spec.ts`), which was red on this pull request's runs at the three pushes before (twice because its stand-in served a room the planner refuses, once because the real hall it was then given took the case past its thirty seconds on a busy runner): at `dc0f874e0`, three times over, 12 cases, none failing, the slowest 8.3 seconds; twice over on a runner kept busy, the slowest 17.4 seconds; and the whole browser shard it runs in, as the workflow runs it: 45 passed, none failed, 12 skipped by their own rule.
+
+## 19 December 2026: merged, and checked live
+
+- Live on production, 19 December 2026, 15:41 UTC, read-only. The check ran in Playwright's Chromium on a GitHub-hosted runner, drawing in software, at 1366 by 641 with a mouse, from an instrument branch that is never merged. The draft the planner makes on opening was answered inside the browser by a stand-in, and so was everything the planner then read or saved of that draft. Any other write to the API would have been refused there.
+- A draft just made opens empty, so once the planner had made its draft the stand-in was given one round table and the planner was opened on it again. In the 2D plan the table was dragged 107 pixels with the mouse, and nothing else was touched.
+- The save went 2,963 ms after the mouse was let go (the planner saves three seconds after a change), and what it held was that one table at its new place. The stand-in answered it, so production was not asked. Six checks of six.
+- The control: against a build of master from before the fix (6a6eab0d5, 14 December) no save went in the 12 seconds the check waits, so it fails there, as it must. Against a build of the deployed commit it passes.
+- The web's newest production deployment at the check was 7edffc10f's (18 December 2026, 21:46 UTC), and the page's entry script was `/assets/index-BU4XmVCm.js`.
+- Not checked live: a table with its chairs, which the store moves by its other action; a signed-in layout's gangway review following the save; a drag held still part-way; another person in the layout.
 
 ## Open
 

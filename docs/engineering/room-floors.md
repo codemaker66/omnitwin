@@ -157,8 +157,8 @@ exception, the Grand Hall's, stated exactly below:
   and another venue's hall, its read still out included: each is its own walls
   at its own height (`RoomMesh`), with no dome, model, hall views, walk, hall
   captions, capture or recorded doors, and the planner judges every piece on
-  that row, the floor it shows. The one thing still keyed on the name is the
-  procedural shell's styling (parquet and the hall's ornaments), T-815.
+  that row, the floor it shows. That shell is plain: the hall's parquet and
+  ornaments are the recorded hall's alone, as its model is (T-815).
   Production's one Grand Hall holds the recorded row, so nothing changes live.
   The arrival curtain's picture is not part of this: it is the room's arrival
   image, chosen by the room's slug and the venue, and claims nothing of a floor.
@@ -183,8 +183,8 @@ and the planner lab passes true for its made-up Trades Hall venue. While the
 read is still out (null) a room is taken to be Trades Hall's, the same
 optimistic rule as the modelled Grand Hall.
 
-Two follow-ups from R3's first review, T-814 and T-815, are under Known limits
-below.
+Of the two follow-ups from R3's first review, T-815 is done and T-814 is under
+Known limits below.
 
 ## Rolling R2 back
 
@@ -283,9 +283,9 @@ its PDF, the admin panel, Event Architect's brief.
 
 Blake's choice of 25 November 2026 left three public places reading the row
 until T-662 replaced it. Since R2 changes the row first, he decided again. For
-the two readers below, on 5 December 2026 Blake answered twice, "Both follow
-the drawn floor" at 10:41 UTC and "App follows floor, no size" at 10:57 UTC,
-then confirmed "App follows floor, no size".
+the two readers below, on 5 December 2026 Blake answered twice, that both follow
+the drawn floor (10:41 UTC) and that the app follows the floor and no size is given
+(10:57 UTC), then confirmed that answer.
 
 - **Public discovery (`get_venue`)** keeps today's figures (4 December 2026,
   T-793). It states the sizes and areas it stated before R2, from
@@ -334,11 +334,6 @@ floor's bounds, so the two can differ for a shaped room.
   judges the row. Pre-existing for unnamed rooms; since R3 it reaches Trades
   Hall's named rooms too, whose named walls masked such a row before. Refusing
   such outlines at the API, or planning an area of 0 as no floor, is T-814's.
-- **The Grand Hall's styling by name** (T-815). `PlannerScene` styles a room
-  named "Grand Hall" as the hall (parquet and the hall's ornaments) by its name
-  alone, another venue's and any non-recorded row included; its walls, floor
-  and height are its row's. Guarding it by the hall's predicate
-  (`isRecordedGrandHall`) is T-815's.
 - **Other rooms' captures and surveyed models follow the slug, not the row.**
   The Saloon's, Reception Room's and Robert Adam Room's staged captures
   (`plannerCaptureRoom`) and a surveyed room's model
