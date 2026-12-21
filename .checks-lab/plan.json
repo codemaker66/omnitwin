@@ -39,6 +39,42 @@
           "expect": "fail"
         },
         {
+          "name": "place-cases-on-the-last-answer",
+          "tests": "place.txt",
+          "pkg": "web",
+          "old": {
+            "commit": "47b5d5cb3a0c278e49a504df814516b7182b6f08",
+            "paths": [
+              "packages/web/src/components/editor/cockpit/WhenRibbon.tsx"
+            ]
+          },
+          "expect": "fail"
+        },
+        {
+          "name": "keys-cases-on-the-last-answer",
+          "tests": "keys.txt",
+          "pkg": "web",
+          "old": {
+            "commit": "47b5d5cb3a0c278e49a504df814516b7182b6f08",
+            "paths": [
+              "packages/web/src/components/editor/cockpit/WhenRibbon.tsx"
+            ]
+          },
+          "expect": "fail"
+        },
+        {
+          "name": "keys-cases-on-master",
+          "tests": "keys.txt",
+          "pkg": "web",
+          "old": {
+            "commit": "22b7a66d66c85e9aab52530b6f53b4008426a0de",
+            "paths": [
+              "packages/web/src/components/editor/cockpit/WhenRibbon.tsx"
+            ]
+          },
+          "expect": "fail"
+        },
+        {
           "name": "new-cases",
           "tests": "new.txt",
           "pkg": "web"
@@ -145,7 +181,15 @@
           "a-drop-judged-against-where-it-was-landing",
           "an-end-from-a-landing-jumps-home",
           "keys-hold-while-it-settles",
-          "a-cancelled-press-goes-home"
+          "a-cancelled-press-goes-home",
+          "a-held-hour-left-out-of-the-middles-offset",
+          "an-end-taken-at-the-bookings-hours-over-a-hold",
+          "an-end-tapped-from-a-hold-sends-it",
+          "an-end-cancelled-from-a-hold-sends-it",
+          "an-end-from-a-hold-jumps-home",
+          "a-press-as-the-question-is-asked-is-taken",
+          "the-question-counts-as-asked-only-once-drawn",
+          "an-end-tap-drops-the-landings-warning"
         ]
       }
     },
@@ -185,7 +229,8 @@
           "the-question-said-twice",
           "a-confirmation-said-twice",
           "doors-said-twice-from-the-keys",
-          "doors-unsaid-by-the-pointer"
+          "doors-unsaid-by-the-pointer",
+          "an-ask-for-the-keys-left-to-a-later-render"
         ]
       }
     }

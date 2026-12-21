@@ -71,8 +71,8 @@
   },
   "a-move-press-takes-the-bar-from-home": {
     "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
-    "from": "const keptPx = mode === \"move\" ? springRef.current.state.value : 0;",
-    "to": "const keptPx = 0;"
+    "from": "          : springRef.current.state.value + (held === null ? 0 : msToPx(held.proposedStartMs - booking.startMs));",
+    "to": "          : 0;"
   },
   "the-pull-measured-from-the-press": {
     "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
@@ -86,8 +86,8 @@
   },
   "an-end-taken-at-the-bookings-hours": {
     "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
-    "from": "          : { ...booking, startMs: landing.proposedStartMs, endMs: landing.proposedEndMs };",
-    "to": "          : booking;"
+    "from": "              ? { ...booking, startMs: landing.proposedStartMs, endMs: landing.proposedEndMs }",
+    "to": "              ? booking"
   },
   "a-drop-judged-against-where-it-was-landing": {
     "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
@@ -96,7 +96,7 @@
   },
   "an-end-from-a-landing-jumps-home": {
     "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
-    "from": "carried: finalDrag.mode === \"move\" || fromLanding",
+    "from": "carried: finalDrag.mode === \"move\" || fromElsewhere",
     "to": "carried: finalDrag.mode === \"move\""
   },
   "keys-hold-while-it-settles": {
@@ -106,8 +106,48 @@
   },
   "a-cancelled-press-goes-home": {
     "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
-    "from": "      if (session.heading !== null) settleDrop(session.heading);\n      else animateOffsetTo(0, INGOT_SETTLE);",
-    "to": "      animateOffsetTo(0, INGOT_SETTLE);"
+    "from": "      else if (session.heading !== null) settleDrop(session.heading);\n      else animateOffsetTo(0, INGOT_SETTLE);",
+    "to": "      else animateOffsetTo(0, INGOT_SETTLE);"
+  },
+  "a-held-hour-left-out-of-the-middles-offset": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "          : springRef.current.state.value + (held === null ? 0 : msToPx(held.proposedStartMs - booking.startMs));",
+    "to": "          : springRef.current.state.value;"
+  },
+  "an-end-taken-at-the-bookings-hours-over-a-hold": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "const endFromHold = mode === \"move\" ? null : held;",
+    "to": "const endFromHold = null;"
+  },
+  "an-end-tapped-from-a-hold-sends-it": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "      if (session.endFromHold !== null && finalDrag === session.heading) endHomeFromHold(session.endFromHold);\n      else if (finalDrag !== null)",
+    "to": "      if (finalDrag !== null)"
+  },
+  "an-end-cancelled-from-a-hold-sends-it": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "      if (session.endFromHold !== null) endHomeFromHold(session.endFromHold);\n      else if (session.heading !== null)",
+    "to": "      if (session.heading !== null)"
+  },
+  "an-end-from-a-hold-jumps-home": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "    setOffsetPx(msToPx(held.proposedStartMs - self.startMs));\n",
+    "to": ""
+  },
+  "a-press-as-the-question-is-asked-is-taken": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "if (pending !== null || pendingRef.current !== null) return;",
+    "to": "if (pending !== null) return;"
+  },
+  "the-question-counts-as-asked-only-once-drawn": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "    pendingRef.current = asked;\n    setPending(asked);",
+    "to": "    setPending(asked);"
+  },
+  "an-end-tap-drops-the-landings-warning": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "            : { ...taken, bufferHit: landing.bufferHit, coveredInkTitle: landing.coveredInkTitle }",
+    "to": "            : taken"
   },
   "undo-from-the-keys-says-nothing": {
     "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
@@ -166,8 +206,8 @@
   },
   "said-without-its-choices": {
     "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
-    "from": "const words = RIBBON_COPY.askAloud(ask.question(rangeLabel(Date.parse(asked.startsAt), Date.parse(asked.endsAt), timeZone)), ask.yes, ask.no);",
-    "to": "const words = ask.question(rangeLabel(Date.parse(asked.startsAt), Date.parse(asked.endsAt), timeZone));"
+    "from": "setAnnouncement(RIBBON_COPY.askAloud(ask.question(rangeLabel(Date.parse(asked.startsAt), Date.parse(asked.endsAt), timeZone)), ask.yes, ask.no));",
+    "to": "setAnnouncement(ask.question(rangeLabel(Date.parse(asked.startsAt), Date.parse(asked.endsAt), timeZone)));"
   },
   "said-when-the-pointer-opens-it": {
     "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
@@ -207,22 +247,27 @@
   "the-question-said-twice": {
     "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
     "from": "      setAnnouncement(\"\");\n    } else if (opened === \"time field\") {",
-    "to": "      setAnnouncement(words);\n    } else if (opened === \"time field\") {"
+    "to": "      setAnnouncement(RIBBON_COPY.askAloud(moveQuestionCopy(variant.kind).question(rangeLabel(Date.parse(asked.startsAt), Date.parse(asked.endsAt), timeZone)), moveQuestionCopy(variant.kind).yes, moveQuestionCopy(variant.kind).no));\n    } else if (opened === \"time field\") {"
   },
   "a-confirmation-said-twice": {
     "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
     "from": "                setAnnouncement(\"\");\n              }\n              setConfirming(",
-    "to": "                setAnnouncement(focusQuestionRef.current.words);\n              }\n              setConfirming("
+    "to": "                setAnnouncement(RIBBON_COPY.askAloud(RIBBON_COPY.confirmQuestion(rangeLabel(self.startMs, self.endMs, timeZone), self.title), RIBBON_COPY.confirmYes, RIBBON_COPY.confirmNo));\n              }\n              setConfirming("
   },
   "doors-said-twice-from-the-keys": {
     "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
-    "from": "          focusQuestionRef.current = { on: \"doors\", words };\n          setAnnouncement(\"\");",
-    "to": "          focusQuestionRef.current = { on: \"doors\", words };\n          setAnnouncement(words);"
+    "from": "          askForKeys({ on: \"doors\" });\n          setAnnouncement(\"\");",
+    "to": "          askForKeys({ on: \"doors\" });\n          setAnnouncement(RIBBON_COPY.askAloud(RIBBON_COPY.doorsFirst, RIBBON_COPY.doorsSetAt(formatWallTime(next.doorsMs, timeZone)), RIBBON_COPY.doorsLeave));"
   },
   "doors-unsaid-by-the-pointer": {
     "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
-    "from": "        } else {\n          setAnnouncement(words);\n        }\n        return;",
+    "from": "        } else {\n          setAnnouncement(RIBBON_COPY.askAloud(RIBBON_COPY.doorsFirst, RIBBON_COPY.doorsSetAt(formatWallTime(next.doorsMs, timeZone)), RIBBON_COPY.doorsLeave));\n        }\n        return;",
     "to": "        }\n        return;"
+  },
+  "an-ask-for-the-keys-left-to-a-later-render": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "    setKeysAsked((count) => count + 1);\n",
+    "to": ""
   },
   "scale-always-24": {
     "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
