@@ -156,6 +156,16 @@ export function ackProgressIf(op: QueuedProgressOp): Promise<boolean> {
   return queueCache().deleteIf(keyFor(op.configId, op.rowKey, op.eventId), (stored) => isSameQueuedTick(stored.value, op));
 }
 
+/** Puts back the tick a row held before `replaced` was written over it, only
+ *  while the row still holds `replaced`: compared and written in one step of
+ *  the store, so a newer tap (here or in another tab) written over it
+ *  meanwhile stays. For a tap the server refused: the person's word before
+ *  it is theirs again, on screen and on the device. Resolves whether it wrote. */
+export function restoreProgressIf(replaced: QueuedProgressOp, previous: QueuedProgressOp): Promise<boolean> {
+  const key = keyFor(replaced.configId, replaced.rowKey, replaced.eventId);
+  return queueCache().putUnless(key, previous, key, (guard) => guard === null || !isSameQueuedTick(guard.value, replaced));
+}
+
 /**
  * Is `now` the very tick `then` was when it was read from the queue? False
  * once a newer tap on the row has replaced it: the queue holds one tick per

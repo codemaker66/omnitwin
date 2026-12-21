@@ -11,6 +11,7 @@ import {
   progressQueueKey,
   QUEUE_RETRY_MS,
   resolveReplayDisposition,
+  restoreProgressIf,
   SHARED_CHECKS_REFRESH_MS,
   type QueuedProgressOp,
   type ReplayResult,
@@ -126,6 +127,12 @@ function eventOf(op: QueuedProgressOp, sheetEventId: string | null): string | nu
 /** A queued tick made on this sheet: the same layout and the same event. */
 function onSheet(op: QueuedProgressOp, configId: string, sheetEventId: string | null): boolean {
   return op.configId === configId && eventOf(op, sheetEventId) === sheetEventId;
+}
+
+/** Whether two ticks are kept under one queue entry: the same row of the same
+ *  sheet and event. */
+function sameQueueRow(a: QueuedProgressOp, b: QueuedProgressOp): boolean {
+  return progressQueueKey(a.configId, a.rowKey, a.eventId) === progressQueueKey(b.configId, b.rowKey, b.eventId);
 }
 
 /** Is this queued tick still the one waiting for its row? Not once a newer
@@ -730,7 +737,14 @@ export function HallkeeperPage(): React.ReactElement {
       // badge asks for a sign-in (sessionEnded).
       if (result.status === 401 || (result.status !== null && isReplayStatusTerminal(result.status))) {
         rollback();
-        if (tick !== null) await ackProgressIf(tick).catch(() => false);
+        if (tick !== null) {
+          // The tick the row held before this tap (an offline check, say) is
+          // the person's word again, as the check put back on screen shows:
+          // it goes back on the device, only while the row still holds this
+          // tap. With none before it, the tap is cleared.
+          const before = (await queuedAtTap).find((op) => sameQueueRow(op, tick));
+          await (before === undefined ? ackProgressIf(tick) : restoreProgressIf(tick, before)).catch(() => false);
+        }
         return;
       }
 

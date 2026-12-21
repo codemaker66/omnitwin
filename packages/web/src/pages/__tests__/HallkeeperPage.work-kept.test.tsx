@@ -290,6 +290,26 @@ describe("a tick is on the device before it is sent", () => {
     await waitFor(async () => { expect(await listPendingProgress()).toEqual([]); });
     expect((await row(false)).getAttribute("aria-checked")).toBe("false");
   });
+
+  it("keeps a check made with no signal on the device when the clearing tapped after it is refused", async () => {
+    // The check cannot be sent and waits; the clearing tapped after it is refused.
+    const server = serve((_write, nth) => (nth === 1 ? unavailable() : new Response(null, { status: 404 })));
+    mount();
+    fireEvent.click(await row(false));
+    await screen.findByRole("status", { name: ONE_PENDING });
+    fireEvent.click(await row(true));
+
+    expect(await screen.findByText(NOT_SAVED)).toBeTruthy();
+    // The check is back on screen, and on the device, waiting to be sent.
+    expect((await row(true)).getAttribute("aria-checked")).toBe("true");
+    await waitFor(async () => {
+      expect(await listPendingProgress()).toEqual([
+        expect.objectContaining({ configId: CONFIG_A, rowKey: ROW_KEY, desiredChecked: true }),
+      ]);
+    });
+    expect(await screen.findByRole("status", { name: ONE_PENDING })).toBeTruthy();
+    expect(server.ticked()).toBe(false);
+  });
 });
 
 // The same sheet open in two tabs of one tablet shares one queue, with one
