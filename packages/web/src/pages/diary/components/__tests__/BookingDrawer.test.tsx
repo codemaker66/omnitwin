@@ -2123,6 +2123,32 @@ describe("BookingDrawer — keeps what was typed: a next step waits for changes 
     expect(within(question).getByLabelText<HTMLInputElement>("Next action due").value).toBe("2026-10-01T10:00");
   });
 
+  // A booking cannot be without these once it has them: a change can set
+  // them, never empty them. Emptied, Save says so under the field and sends
+  // nothing, rather than leaving the value as it was and saying "Saved".
+  it.each([
+    [/^Starts/u, "Choose when it starts."],
+    [/^Ends/u, "Choose when it ends."],
+    [/^Option/u, "The option is a whole number, 1 or more."],
+    [/^Decision date/u, "A provisional hold needs a decision date."],
+    [/^Next action(?! due)/u, "A provisional hold needs a next action."],
+    [/^Next action due/u, "A provisional hold needs a date for its next action."],
+  ] as const)("says %s cannot be emptied, under it, and saves nothing, also beside another change", async (label, problem) => {
+    const onSaved = renderAt({ ...guild, nextAction: "Call on Tuesday", nextActionDueAt: "2026-09-18T09:00:00.000Z" });
+    const field = screen.getByLabelText<HTMLInputElement>(label);
+    expect(field.value).not.toBe("");
+    fireEvent.change(field, { target: { value: "" } });
+    writeNote("Doors at 18:30");
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+
+    await waitFor(() => { expect(field.getAttribute("aria-invalid")).toBe("true"); });
+    expect(field.closest("label")?.textContent).toContain(problem);
+    nothingSent(onSaved);
+    // What was typed stays.
+    expect(field.value).toBe("");
+    expect(screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Notes" }).value).toBe("Doors at 18:30");
+  });
+
   it("still closes with the save when no next step is being asked", async () => {
     const { onSaved } = renderSavingAs(guild, { notes: "Doors at 18:30" });
     writeNote("Doors at 18:30");

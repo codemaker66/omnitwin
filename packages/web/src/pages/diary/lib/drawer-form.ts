@@ -316,6 +316,18 @@ export function formToCreatePayload(
   return { ok: true, payload: parsed.data, changed: true };
 }
 
+/** The edit form's fields a booking cannot be without once it has a value in
+ *  them (a change can set them, never empty them), and what each says when
+ *  emptied: the problem a booking made without it would show. */
+const CANNOT_BE_EMPTIED: readonly (readonly ["startsAt" | "endsAt" | "rank" | "decisionAt" | "nextAction" | "nextActionDueAt", string])[] = [
+  ["startsAt", BOARD_COPY.drawer.problems.startsMissing],
+  ["endsAt", BOARD_COPY.drawer.problems.endsMissing],
+  ["rank", BOARD_COPY.drawer.problems.option],
+  ["decisionAt", BOARD_COPY.drawer.problems.needsDecision],
+  ["nextAction", BOARD_COPY.drawer.problems.needsNextAction],
+  ["nextActionDueAt", BOARD_COPY.drawer.problems.needsNextActionDate],
+];
+
 export function formToUpdatePayload(
   form: DrawerForm,
   original: CalendarBookingEntry,
@@ -333,6 +345,14 @@ export function formToUpdatePayload(
   // What the form does not show is not sent: the hold's details show only for
   // a hold, the event type for anything but a viewing.
   const shows = (field: DrawerField): boolean => fieldShown(field, form.kind);
+  // A field the booking has a value in, emptied here, where a booking cannot
+  // be without one: said under the field, and nothing is sent. Left out of
+  // the change, it would keep its value while the save said "Saved".
+  const emptied: Record<string, string> = {};
+  for (const [field, problem] of CANNOT_BE_EMPTIED) {
+    if (shows(field) && form[field].trim() === "" && filled[field].trim() !== "") emptied[field] = problem;
+  }
+  if (Object.keys(emptied).length > 0) return { ok: false, fieldErrors: emptied };
   // A booking may change room without being dragged (T-619) — the same
   // cross-lane move the board makes, as a field. The server re-checks that
   // the room belongs to the venue and re-runs the exclusion constraint, so
