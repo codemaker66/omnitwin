@@ -35,3 +35,6 @@ patches/**/*.patch text eol=lf
 # to the bytes Google served (provenance.json), so no EOL conversion may
 # rewrite them on either platform.
 packages/web/src/styles/fonts/** -text
+# Scripts that bash runs: a CRLF line end on a Windows checkout breaks them in Git Bash.
+scripts/check.sh text eol=lf
+.claude/hooks/*.sh text eol=lf
