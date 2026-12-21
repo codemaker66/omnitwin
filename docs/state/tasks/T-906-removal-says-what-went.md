@@ -1,6 +1,6 @@
 # T-906: removing furniture says what went, with Undo beside it
 
-- Status: in-progress. In review.
+- Status: done. [#677](https://github.com/codemaker66/omnitwin/pull/677) merged on 21 December 2026 (master b9bc66f52) and is live on production, where a read-only check passed the same day (below).
 - Impact: 3. Effort: 3 days. Dependencies: T-817, T-887.
 - Source: found in the T-817 pass, 9 December 2026, by reading the code; seen in a real browser on 16 December.
 
@@ -27,6 +27,15 @@ Delete took a table and its chairs away without a word, from the keys, the comma
   - In a browser (Playwright's Chromium), on the production build, against a stand-in API: a saved plan with three tables of ten, and Table 1 removed by mistake: master says nothing, and the way back is the deck's Undo on a laptop and More, then Undo, on a phone or a tablet; with the change the line says "Removed Table 1 and 10 chairs" with Undo beside it, one press brings all 33 pieces back, on the server too, by touch at 393 by 852, 320 by 568 and 820 by 1180 and on a desk at 1366 by 641, 1100 by 700, 960 by 600 and 700 by 600, where the line meets neither bar nor a side column.
 - Readers with no part in writing the change read it four times, each with one question, and a second reader checked each one's findings against the code. The first form: 39 findings, 30 confirmed, 9 in part, none refuted; it did not pass as it stood. The release review of the pull request added six points, each answered with a case. The second form: 17 findings, 13 confirmed, 4 in part; two could lose the person's way (a fit that squeezed the line to 110 pixels beside the furniture panel, and a colleague's saved but unfetched piece told of as removed) and are answered. The form that passed the hosted lab: 17 findings, 15 confirmed, 2 in part; one could take work back without a word (a held Enter repeating on the planner's own Undo or Redo after the hand-off) and is answered, with the window leaving, other open panels, the booking-time ribbon and the cases. The last changes were read once more: 6 findings, none a must, answered but for what is under Open. The planted faults of the hosted run found one decision no case held (a left pointer press still counted when the keyboard came back to the key), and a case now holds it. What each found that stays is under Open.
 - Not checked: a real phone in the hand; Safari; a real screen reader.
+
+## 21 December 2026: merged, and checked live
+
+- Live on production, 21 December 2026, between 05:52 and 05:55 UTC, read-only. The check ran in Playwright's Chromium on a GitHub-hosted runner, drawing in software, at a desk size of 1100 by 700 with a mouse, as a visitor, from an instrument branch that is never merged. The draft the planner makes on opening was answered inside the browser by a stand-in, and so was everything the planner then read or saved of that draft. Any other write to the API would have been refused there, and a write to any other host would have been listed; there was neither. One visit; 9 checks of 9.
+- The press. The stand-in was given one round table, Table 1, and the planner was opened on it with nothing said. The table was chosen and Delete pressed: the line said "Removed Table 1" with Undo beside it, wholly inside the window and with its key on top at the key's middle (44 pixels high), and the table was gone from the room while the line stood. One press of that Undo put the table back, and the line went.
+- The control: against a build of master from before the fix (1a42057f2) nothing is said, so the check of the words, the check of where the line stands and the press of Undo beside it fail, and the other six pass. Against a build of the deployed commit all 9 pass.
+- The web's production deployment at the check was b9bc66f52's (21 December 2026, 05:23 UTC), and the page's entry script was `/assets/index-Bt0jMiA3.js`.
+- Not checked live: a table with chairs, a phone or a tablet, the key's hand-off of the keyboard, a plan with a colleague in it, and anything under Open.
+- The pull request's performance gate failed one case, about looking around a panorama, in an attempt made while the gate's machine was busy, and again in the first run of its last attempt; none of the files this change touches is used by that case. The release lead measured master and this change side by side, five runs each: the case failed in three of the five on both, and its median 95th-percentile frame time was 17.10 ms on master and 17.00 ms with this change. It merged on the gate's published pass. The case's own follow-up is T-971.
 
 ## Open
 
