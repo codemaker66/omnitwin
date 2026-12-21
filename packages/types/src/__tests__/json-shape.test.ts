@@ -226,9 +226,16 @@ describe("checkJsonShape: a budget of values, when the caller gives one", () => 
   it("charges a sparse list its declared length, and stops at the budget without walking the rest", () => {
     expect(checkJsonShape(new Array(5), budget(6))).toBeNull();
     expect(checkJsonShape(new Array(5), budget(5))).toMatchObject({ reason: "too-many-values", path: [4] });
-    const started = performance.now();
-    expect(checkJsonShape(new Array(1_000_000_000), budget(1_000))).toMatchObject({ reason: "too-many-values", path: [999] });
-    expect(performance.now() - started).toBeLessThan(1_000);
+    // The list's positions the walk reads, counted: the budget's worth, not the declared length.
+    let positionsRead = 0;
+    const huge = new Proxy(new Array<unknown>(1_000_000_000), {
+      get(target, key, receiver) {
+        if (typeof key === "string" && /^\d+$/u.test(key)) positionsRead += 1;
+        return Reflect.get(target, key, receiver) as unknown;
+      },
+    });
+    expect(checkJsonShape(huge, budget(1_000))).toMatchObject({ reason: "too-many-values", path: [999] });
+    expect(positionsRead).toBe(1_000);
   });
 
   it("charges a value it meets twice twice, as parsed JSON would hold two copies", () => {
