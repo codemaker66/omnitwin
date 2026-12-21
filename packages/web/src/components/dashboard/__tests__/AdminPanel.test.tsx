@@ -861,6 +861,29 @@ describe("AdminPanel pricing rule windows", () => {
     expect(screen.getByRole("dialog", { name: "Edit Pricing Rule" })).toBeTruthy();
   });
 
+  it("shows a rate held in another currency in that currency, and never lets its amount be changed as pounds", async () => {
+    mocks.listPricingRules.mockResolvedValue([pricingRuleFixture({ currency: "EUR", amount: "950.00" })]);
+    await renderOpenedVenue();
+    const edit = await screen.findByRole("button", { name: "Edit pricing rule Grand Hall Half Day" });
+    const row = edit.closest("tr");
+    expect(row?.textContent).toContain("EUR 950.00");
+    expect(row?.textContent).not.toContain("£");
+
+    fireEvent.click(edit);
+    const dialog = screen.getByRole("dialog", { name: "Edit Pricing Rule" });
+    expect(within(dialog).queryByLabelText("Amount (GBP)")).toBeNull();
+    const amount = within(dialog).getByLabelText<HTMLInputElement>("Amount (EUR)");
+    expect(amount.disabled).toBe(true);
+    expect(within(dialog).getByText(/This rate is held in EUR\. Rates are kept in pounds only, so its amount cannot be changed here/u)).toBeTruthy();
+
+    // What else it says can still change, and the amount is not sent.
+    fireEvent.change(within(dialog).getByLabelText("Rule Name"), { target: { value: "Grand Hall Morning" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save Changes" }));
+    await waitFor(() => {
+      expect(mocks.updatePricingRule).toHaveBeenCalledWith(VENUE_ID, RULE_ID, { name: "Grand Hall Morning" });
+    });
+  });
+
   it("explains the window in the form without a word of compliance", async () => {
     await renderOpenedVenue();
     fireEvent.click(screen.getByRole("button", { name: "New Rule" }));

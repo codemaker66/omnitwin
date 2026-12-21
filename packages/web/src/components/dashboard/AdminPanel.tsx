@@ -77,9 +77,12 @@ function isSentRule(rule: PricingRule, sent: SentRule, known: ReadonlySet<string
     && clockOrNull(rule.appliesFrom) === sent.appliesFrom && clockOrNull(rule.appliesUntil) === sent.appliesUntil;
 }
 
-function formatCurrency(amount: string): string {
+/** An amount in the currency it is held in: pounds as £, any other by its
+ *  code, never labelled as pounds. */
+function formatCurrency(amount: string, currency: string): string {
   const parsed = Number.parseFloat(amount);
-  return Number.isFinite(parsed) ? `£${parsed.toFixed(2)}` : amount;
+  if (!Number.isFinite(parsed)) return amount;
+  return currency === "GBP" ? `£${parsed.toFixed(2)}` : `${currency} ${parsed.toFixed(2)}`;
 }
 
 function labelize(value: string): string {
@@ -354,6 +357,13 @@ export function AdminPanel(): ReactElement {
   const saveRuleDisabled = savingRule || ruleName.trim() === "" || ruleAmount.trim() === "" || ruleWindowNote !== null
     || (ruleForm?.mode === "edit" && !ruleFormDirty)
     || (ruleCheck !== null && ruleCheck.kind !== "absent");
+  // Rates are kept in pounds only: one held in another currency is shown in
+  // it, and its amount is not changed here, where the figure would be read
+  // as pounds.
+  const ruleCurrency = ruleForm?.mode === "edit" ? ruleForm.rule.currency : "GBP";
+  const ruleAmountNote = ruleCurrency === "GBP"
+    ? null
+    : `This rate is held in ${ruleCurrency}. Rates are kept in pounds only, so its amount cannot be changed here. Its name, room and hours can.`;
   // A rule's room may have left the venue since; it is named so the office
   // can keep it or move the rule, instead of reading as venue-wide.
   const ruleRoomMissing = ruleForm?.mode === "edit" && ruleFormOpened.spaceId !== ""
@@ -918,7 +928,7 @@ export function AdminPanel(): ReactElement {
                   {pricingRules.map((rule) => (
                     <tr key={rule.id}>
                       <td>{rule.name}</td>
-                      <td>{formatCurrency(rule.amount)}</td>
+                      <td>{formatCurrency(rule.amount, rule.currency)}</td>
                       <td>{labelize(rule.type)}</td>
                       <td className="admin-panel-hours">{describeWindow(rule)}</td>
                       <td>
@@ -1108,7 +1118,20 @@ export function AdminPanel(): ReactElement {
                   keeps its type. */}
               {ruleForm.mode === "edit" && ruleForm.rule.type === "tiered" ? <option value="tiered">Tiered (as entered)</option> : null}
             </SelectField>
-            <TextField label="Amount (GBP)" value={ruleAmount} onChange={setRuleAmount} type="number" step="0.01" min="0" placeholder="500" disabled={savingRule} />
+            <TextField
+              label={`Amount (${ruleCurrency})`}
+              value={ruleAmount}
+              onChange={setRuleAmount}
+              type="number"
+              step="0.01"
+              min="0"
+              placeholder="500"
+              describedBy={ruleAmountNote === null ? undefined : "pricing-rule-amount-note"}
+              disabled={savingRule || ruleAmountNote !== null}
+            />
+            {ruleAmountNote !== null ? (
+              <p id="pricing-rule-amount-note" className="admin-panel-field-note admin-panel-field-note--hold">{ruleAmountNote}</p>
+            ) : null}
             <fieldset className="admin-panel-fieldset">
               <legend>Time of day</legend>
               <div className="admin-panel-field-row">
