@@ -347,6 +347,25 @@ describe("a tablet that was away when its layout's events changed", () => {
     expect(told.textContent).toBe(`${CHANGED_WHILE_AWAY} ${ON_THE_ONLY_EVENT} ${BEFORE_NO_EVENT}`);
   });
 
+  it("says so once its checks can be read, when the first read failed and the hallkeeper reads them again", async () => {
+    const venue = venueServer({ [EVENT_A]: "going ahead", [EVENT_B]: "going ahead" });
+    const before = visit();
+    await before.row(false);
+    leave();
+
+    venue.set(EVENT_A, "cancelled");
+    venue.unreadable = true;
+    const after = visit();
+    const reload = await screen.findByRole("button", { name: /Reload checks/u });
+    // Nothing is known of where the checks are until they can be read.
+    expect(after.notice()).toBeNull();
+    venue.unreadable = false;
+    fireEvent.click(reload);
+
+    const told = await theChange();
+    expect(told.textContent).toBe(`${CHANGED_WHILE_AWAY} ${ON_THE_ONLY_EVENT} ${BEFORE_NO_EVENT}`);
+  });
+
   it("says nothing when its layout's events changed twice and its checks are where it showed them", async () => {
     const venue = venueServer({ [EVENT_A]: "going ahead", [EVENT_B]: "going ahead" });
     const before = visit();
