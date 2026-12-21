@@ -19,9 +19,9 @@ import { useBoardClock } from "../../pages/hallkeeper/lib/use-board-clock.js";
 import { ActivityIndicator, ActivityStatus } from "../shared/Activity.js";
 import { deskGreeting, venueYear, type SummaryPart } from "./enquiries/enquiry-desk-format.js";
 import {
-  COMPOSABLE, ProposalPanel, type DraftMemory, type PartRead, type ProposalFailure, type ProposalPanelProps, type ProposalWork, type Said,
+  COMPOSABLE, ProposalPanel, type DraftMemory, type ReplyMemory, type PartRead, type ProposalFailure, type ProposalPanelProps, type ProposalWork, type Said,
 } from "./proposals/ProposalPanel.js";
-import { recallDraft, recallKept, rememberDraft, subscribeKept, updateKept, type KeptCopies } from "./proposals/proposal-memory.js";
+import { recallDraft, recallKept, recallReply, rememberDraft, rememberReply, replyPosted, subscribeKept, updateKept, type KeptCopies } from "./proposals/proposal-memory.js";
 import { ProposalsLedger } from "./proposals/ProposalsLedger.js";
 import { ProposalsStages } from "./proposals/ProposalsStages.js";
 import {
@@ -259,6 +259,13 @@ function PersonalDesk({ proposalId = null, onProposalShown, onOpenDeal, person }
   const memory = useMemo((): DraftMemory | null => openId === null ? null : {
     recall: () => recallDraft(person, openId),
     remember: (written) => { rememberDraft(person, openId, written); },
+  }, [person, openId]);
+  // The reply to the client being written on the open proposal, kept the same way.
+  const replyMemory = useMemo((): ReplyMemory | null => openId === null ? null : {
+    subscribe: subscribeKept,
+    recall: () => recallReply(person, openId),
+    remember: (words) => { rememberReply(person, openId, words); },
+    posted: (words) => { replyPosted(person, openId, words); },
   }, [person, openId]);
 
   /** Reads the list from its start; `keep` rows keeps as many as are shown.
@@ -834,6 +841,7 @@ function PersonalDesk({ proposalId = null, onProposalShown, onOpenDeal, person }
       if (openId !== null) readAgain(openId, true);
     },
     memory,
+    replyMemory,
     keptNote,
     history,
     comments,

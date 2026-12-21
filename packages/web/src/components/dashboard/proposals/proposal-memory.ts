@@ -4,8 +4,8 @@ import type { ComposerDraft, KeptVersion } from "./proposals-desk-format.js";
 
 // ---------------------------------------------------------------------------
 // What a booker has written on the Proposals desk this visit, per person and
-// proposal: the words in a composer not yet saved, and the copies kept of
-// words that did not save. It lives as long as the page does, so moving to
+// proposal: the words in a composer not yet saved, the copies kept of words
+// that did not save, and a reply to the client not yet posted. It lives as long as the page does, so moving to
 // another proposal, or to another part of the dashboard, loses nothing, and a
 // save that answers after the desk was left still finds its words. A reload
 // starts afresh, so the page asks before one while any words are here, until
@@ -26,6 +26,7 @@ export type KeptCopies = Readonly<Record<string, readonly KeptVersion[]>>;
 const NONE: KeptCopies = {};
 const drafts = new Map<string, WrittenDraft>();
 const kept = new Map<string, KeptCopies>();
+const replies = new Map<string, string>();
 const listeners = new Set<() => void>();
 
 function key(person: string, proposalId: string): string {
@@ -46,7 +47,7 @@ function protect(event: BeforeUnloadEvent): void {
   if (user !== null || accessStatus === "checking" || accessStatus === "error") event.preventDefault();
 }
 function guardUnload(): void {
-  const unsaved = drafts.size > 0 || kept.size > 0;
+  const unsaved = drafts.size > 0 || kept.size > 0 || [...replies.values()].some((words) => words.trim() !== "");
   if (unsaved === guarding) return;
   guarding = unsaved;
   if (unsaved) window.addEventListener("beforeunload", protect);
@@ -80,18 +81,39 @@ export function updateKept(person: string, update: (current: KeptCopies) => Kept
   for (const listener of listeners) listener();
 }
 
-/** Tells a desk when kept copies change; returns how to stop. */
+/** The words of a reply to the client not yet posted on this proposal. */
+export function recallReply(person: string, proposalId: string): string {
+  return replies.get(key(person, proposalId)) ?? "";
+}
+
+/** Remembers a reply's words as they are typed, telling any desk. */
+export function rememberReply(person: string, proposalId: string, words: string): void {
+  const at = key(person, proposalId);
+  if ((replies.get(at) ?? "") === words) return;
+  if (words === "") replies.delete(at);
+  else replies.set(at, words);
+  guardUnload();
+  for (const listener of listeners) listener();
+}
+
+/** A reply posted: its words are forgotten, unless others were written there since. */
+export function replyPosted(person: string, proposalId: string, posted: string): void {
+  if (recallReply(person, proposalId) === posted) rememberReply(person, proposalId, "");
+}
+
+/** Tells a desk when kept copies or replies change; returns how to stop. */
 export function subscribeKept(listener: () => void): () => void {
   listeners.add(listener);
   return () => { listeners.delete(listener); };
 }
 
 /** How many proposals hold words of the person's not yet saved, in a
- *  composer or kept to copy. */
+ *  composer, kept to copy, or in a reply not yet posted. */
 export function proposalsWithWords(person: string): number {
   const prefix = key(person, "");
   const ids = new Set(Object.keys(recallKept(person)));
   for (const written of drafts.keys()) if (written.startsWith(prefix)) ids.add(written.slice(prefix.length));
+  for (const [written, words] of replies) if (written.startsWith(prefix) && words.trim() !== "") ids.add(written.slice(prefix.length));
   return ids.size;
 }
 
@@ -99,6 +121,7 @@ export function proposalsWithWords(person: string): number {
 export function forgetWords(person: string): void {
   const prefix = key(person, "");
   for (const written of [...drafts.keys()]) if (written.startsWith(prefix)) drafts.delete(written);
+  for (const written of [...replies.keys()]) if (written.startsWith(prefix)) replies.delete(written);
   kept.delete(person);
   guardUnload();
   for (const listener of listeners) listener();
@@ -108,6 +131,7 @@ export function forgetWords(person: string): void {
 export function forgetProposalMemory(): void {
   drafts.clear();
   kept.clear();
+  replies.clear();
   guardUnload();
   for (const listener of listeners) listener();
 }

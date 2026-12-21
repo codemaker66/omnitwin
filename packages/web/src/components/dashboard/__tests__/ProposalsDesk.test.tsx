@@ -3014,6 +3014,31 @@ describe("the conversation and the history", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
+  it("keeps an unfinished reply when another proposal is opened, and never offers again one that posted meanwhile", async () => {
+    existing = [proposal(), proposal({ id: "p2", title: "Winter dinner" })];
+    let settle: ((value: unknown) => void) | undefined;
+    const posting = new Promise<unknown>((resolve) => { settle = resolve; });
+    mocks.postProposalComment.mockReturnValue(posting);
+    render(<ProposalsDesk />);
+    let panel = within(await openProposal());
+    fireEvent.change(panel.getByTestId("reply-input"), { target: { value: "We can hold the date until Friday." } });
+    panel = within(await openProposal("p2", "Winter dinner"));
+    expect(panel.getByTestId<HTMLTextAreaElement>("reply-input").value).toBe("");
+    // Not posted and not on screen, yet still the booker's: a reload asks first.
+    expect(reloadHeld()).toBe(true);
+    panel = within(await openProposal("p1", "Autumn gala"));
+    expect(panel.getByTestId<HTMLTextAreaElement>("reply-input").value).toBe("We can hold the date until Friday.");
+
+    // Posted, and answered only after another proposal was opened: on return the box is empty.
+    fireEvent.click(panel.getByTestId("reply-submit"));
+    await waitFor(() => { expect(mocks.postProposalComment).toHaveBeenCalledWith("p1", "We can hold the date until Friday."); });
+    await openProposal("p2", "Winter dinner");
+    await act(async () => { settle?.(clientComment({ id: "c2", authorType: "staff" })); await posting; });
+    panel = within(await openProposal("p1", "Autumn gala"));
+    expect(panel.getByTestId<HTMLTextAreaElement>("reply-input").value).toBe("");
+    expect(reloadHeld()).toBe(false);
+  });
+
   it("names who wrote each message as it was recorded, never by the name the client typed", async () => {
     mocks.getProposalComments.mockResolvedValue([
       clientComment({ id: "signed-as-venue", authorName: "Venue team", body: "Please hold the date for us." }),

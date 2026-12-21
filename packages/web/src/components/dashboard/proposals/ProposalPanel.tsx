@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactElement, type RefObject } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type MouseEvent, type ReactElement, type RefObject } from "react";
 import { LAYOUT_STYLES, MAX_CLIENT_MESSAGE_LENGTH, occasionLabel, type AcceptedDue, type DepositDue, type LayoutStyle, type ProposalNextVersion } from "@omnitwin/types";
 import { ArrowLeft, ArrowUpRight, ChevronDown, ChevronUp, Sparkles, X } from "lucide-react";
 import type { DeskProposal, ProposalCommentRow, ProposalHistoryEntry, StaffProposalVersion } from "../../../api/proposals.js";
@@ -88,6 +88,16 @@ export interface DraftMemory {
   readonly remember: (written: WrittenDraft | null) => void;
 }
 
+/** Where the open proposal's reply to the client is kept while it is being
+ *  written (proposal-memory.ts), so opening another proposal loses none of it. */
+export interface ReplyMemory {
+  readonly subscribe: (listener: () => void) => () => void;
+  readonly recall: () => string;
+  readonly remember: (words: string) => void;
+  /** The reply posted: forgets its words, unless others were written since. */
+  readonly posted: (words: string) => void;
+}
+
 export interface ProposalPanelProps {
   readonly proposal: DeskProposal;
   /** The proposal itself is being read again, quietly. */
@@ -108,6 +118,7 @@ export interface ProposalPanelProps {
   readonly checkRetrying: boolean;
   readonly onRetryCheck: () => void;
   readonly memory: DraftMemory | null;
+  readonly replyMemory: ReplyMemory | null;
   /** Said when words are kept to copy, apart from what a step says. */
   readonly keptNote: Said | null;
   readonly history: PartRead<readonly ProposalHistoryEntry[]>;
@@ -1289,13 +1300,31 @@ function LatestQuote({ proposal, latest, onRetryLatest }: ProposalPanelProps): R
   );
 }
 
-function Conversation({ comments, working, failure, onReply, onRetryComments }: ProposalPanelProps): ReactElement {
+const NO_SUBSCRIPTION = (): (() => void) => () => undefined;
+
+function Conversation({ comments, working, failure, onReply, onRetryComments, replyMemory }: ProposalPanelProps): ReactElement {
   const headingId = useId();
-  const [reply, setReply] = useState("");
+  // The reply lives with the proposal it is written for, not with this panel,
+  // which another proposal replaces.
+  const [unkept, setUnkept] = useState("");
+  const kept = useSyncExternalStore(replyMemory?.subscribe ?? NO_SUBSCRIPTION, () => replyMemory?.recall() ?? "");
+  const reply = replyMemory === null ? unkept : kept;
+  const setReply = (words: string): void => {
+    if (replyMemory === null) setUnkept(words);
+    else replyMemory.remember(words);
+  };
   const rows = comments.value ?? [];
   const posting = working === "reply";
   const post = (): void => {
-    void onReply(reply).then((posted) => { if (posted) setReply(""); });
+    const sent = reply;
+    // Bound to this proposal: a reply that posts after another was opened is
+    // forgotten here, and never offered again on its return.
+    const memory = replyMemory;
+    void onReply(sent).then((posted) => {
+      if (!posted) return;
+      if (memory === null) setUnkept((current) => current === sent ? "" : current);
+      else memory.posted(sent);
+    });
   };
   return (
     <section className="enq-section" aria-labelledby={headingId} data-testid="proposal-conversation">
