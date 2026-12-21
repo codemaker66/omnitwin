@@ -1399,6 +1399,36 @@ describe("a colleague's change to the same deal", () => {
       });
     });
 
+    it("waits for the answer of a closing that is out though a re-read already finds the deal lost by it, and then puts the form away", async () => {
+      let older: (read: unknown) => void = () => undefined;
+      let answer: (saved: unknown) => void = () => undefined;
+      const lost = { stage: "lost", closedAt: NOW };
+      mocks.getOpportunity
+        .mockResolvedValueOnce(detail({}, { stage: "proposal_sent" }))
+        .mockReturnValueOnce(new Promise((resolve) => { older = resolve; }))
+        .mockResolvedValue(detail({}, lost));
+      mocks.updateOpportunity.mockReturnValueOnce(new Promise((resolve) => { answer = resolve; }));
+      render(<PipelineDesk />);
+      const section = await openDeal();
+      const panel = within(section);
+      await giveEverythingToClose(section);
+      addFollowUp(section);
+      await waitFor(() => { expect(mocks.getOpportunity).toHaveBeenCalledTimes(2); });
+      await waitFor(() => { expect(panel.getByRole("button", { name: "Mark lost" })).toHaveProperty("disabled", false); });
+      pressMarkLost();
+      await act(async () => { older(detail({}, lost)); await Promise.resolve(); });
+
+      // The re-read has landed once the path says the deal is lost.
+      expect(await panel.findByText("Lost", { selector: ".pl-path li" })).toBeDefined();
+      expect(closingHolds()).toEqual(EVERYTHING);
+      expect(panel.queryByText(/was not made/u)).toBeNull();
+
+      await act(async () => { answer(deal(lost)); await Promise.resolve(); });
+      expect(await screen.findByText("Henderson wedding is now lost.")).toBeDefined();
+      await waitFor(() => { expect(screen.queryByTestId("deal-confirm-lost")).toBeNull(); });
+      expect(panel.queryByText(/was not made/u)).toBeNull();
+    });
+
     for (const [given, reason, venue] of [
       ["a reason typed", "They went quiet after the tasting.", "false"],
       ["only the venue they chose", "", "true"],
