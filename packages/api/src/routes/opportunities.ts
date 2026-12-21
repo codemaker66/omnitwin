@@ -511,8 +511,6 @@ export async function opportunityRoutes(
     if (parsed.data.nextAction !== undefined) updateData.nextAction = parsed.data.nextAction;
     if (parsed.data.nextActionDueAt !== undefined) updateData.nextActionDueAt = isoToDate(parsed.data.nextActionDueAt);
     if (toStage !== undefined) updateData.stage = toStage;
-    // What this change sets of the fields a person can say they saw.
-    const setting = settingOf(parsed.data);
     // What a stage brings is written only on a real move: a save naming the
     // stage the deal already has keeps its step, its date and its closing date.
     if (toStage !== undefined && toStage !== fromStage) {
@@ -524,11 +522,6 @@ export async function opportunityRoutes(
         updateData.nextAction = nextActionForStage(toStage);
         if (parsed.data.nextActionDueAt === undefined) updateData.nextActionDueAt = null;
       }
-      // So a move sets the step and the date it writes, the stage's own and
-      // none included: a colleague who left them as the move leaves them has
-      // lost nothing to it, and one who set others has.
-      setting.nextAction = updateData.nextAction;
-      setting.nextActionDueAt = updateData.nextActionDueAt instanceof Date ? updateData.nextActionDueAt.toISOString() : updateData.nextActionDueAt;
     }
 
     type Updated =
@@ -556,9 +549,7 @@ export async function opportunityRoutes(
       // what they saw nor what they set was changed by someone else since:
       // nothing is written, and the deal is answered as it stands. A change
       // that says nothing of what it saw (a page from before this) is judged
-      // as before. Only what the change writes is judged: a press on the stage
-      // the deal already has writes neither step nor date, and so judges
-      // neither, though it says what it saw of them.
+      // as before.
       const seen = parsed.data.seen;
       if (seen !== undefined) {
         const [locked] = await tx.select().from(opportunities)
@@ -566,12 +557,7 @@ export async function opportunityRoutes(
           .limit(1)
           .for("no key update");
         if (locked === undefined) return { kind: "not_found" };
-        // A move is judged against the stage it was judged from before its
-        // step is: a deal that has left it is the stage's refusal, not a
-        // colleague's step (the move that landed first replaced the step).
-        if (toStage !== undefined && locked.stage !== fromStage) return { kind: "stage_changed" };
-        const fields = opportunityFieldsChangedSinceSeen(seenFormOf(locked), seen, setting)
-          .filter((field) => setting[field] !== undefined);
+        const fields = opportunityFieldsChangedSinceSeen(seenFormOf(locked), seen, settingOf(parsed.data));
         if (fields.length > 0) return { kind: "changed_since_seen", fields, opportunity: locked };
       }
       // A stage is written only over the stage it was judged from: a move

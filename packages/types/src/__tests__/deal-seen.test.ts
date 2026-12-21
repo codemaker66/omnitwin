@@ -63,24 +63,10 @@ describe("a deal's fields, as a person saw them", () => {
     expect(UpdateOpportunitySchema.safeParse({
       nextAction: "Ask for numbers", nextActionDueAt: null, seen: { nextAction: "Send the menus", nextActionDueAt: "2026-10-09T12:00:00.000Z" },
     }).success).toBe(true);
-    // The stage itself is not a field a person says they saw: its own guard holds it.
+    // A stage move says nothing of what was seen; its own guard holds it.
     expect(UpdateOpportunitySchema.safeParse({ stage: "qualified", seen: { stage: "new" } }).success).toBe(false);
     // A change from a page from before says nothing, as before.
     expect(UpdateOpportunitySchema.safeParse({ nextAction: "Ask for numbers" }).success).toBe(true);
-  });
-
-  it("lets a move say what was seen of the step and its date it replaces, and of no other field it does not name", () => {
-    const saw = { nextAction: "Send the menus", nextActionDueAt: "2026-10-09T12:00:00.000Z" };
-    expect(UpdateOpportunitySchema.safeParse({ stage: "qualified", note: null, seen: saw }).success).toBe(true);
-    // Either of the two alone, and a move that names its own step and says what it saw of both.
-    expect(UpdateOpportunitySchema.safeParse({ stage: "qualified", seen: { nextAction: "Send the menus" } }).success).toBe(true);
-    expect(UpdateOpportunitySchema.safeParse({ stage: "proposal_drafting", nextAction: "Draft it", seen: saw }).success).toBe(true);
-    // Not of a field it neither names nor replaces.
-    expect(UpdateOpportunitySchema.safeParse({ stage: "qualified", seen: { ...saw, estimatedValueMinor: 1_000 } }).success).toBe(false);
-    // A change with no stage replaces no step or date but the ones it names.
-    expect(UpdateOpportunitySchema.safeParse({ estimatedValueMinor: 1_000, seen: { estimatedValueMinor: 1, nextAction: "Send the menus" } }).success).toBe(false);
-    // A field a move names is said of too.
-    expect(UpdateOpportunitySchema.safeParse({ stage: "qualified", estimatedValueMinor: 1_000, seen: saw }).success).toBe(false);
   });
 
   it("compares the words exactly as they were shown, untrimmed", () => {

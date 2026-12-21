@@ -94,6 +94,35 @@ describe("a person's notices leave with them", () => {
     expect(notices()).toEqual([]);
   });
 
+  it("drops a notice that names no person and arrives after the person signed out, so the next person who signs in never sees it", () => {
+    // A request made while they were signed in fails late; its notice names a layout, not whose work it was.
+    const LATE = "Reception Room review pack: Approval did not save. The layout has not been approved and nobody was emailed.";
+    useAuthStore.getState().setUser(person("u1"));
+    useAuthStore.getState().logout();
+    useToastStore.getState().addToast(LATE, "error");
+    expect(notices()).toEqual([]);
+    useAuthStore.getState().setUser(person("u2", "hallkeeper"));
+    expect(notices()).toEqual([]);
+  });
+
+  it("drops a notice that names no person when nobody has signed in at all", () => {
+    useToastStore.getState().addToast("Failed to load enquiries", "error");
+    useToastStore.getState().addToast("Venue settings saved", "success", { stay: true });
+    expect(notices()).toEqual([]);
+    useAuthStore.getState().setUser(person("u1"));
+    expect(notices()).toEqual([]);
+  });
+
+  it("shows a notice that names no person to whoever is signed in when it is raised, beside one named for that person", () => {
+    useAuthStore.getState().setUser(person("u1"));
+    useToastStore.getState().addToast("Venue settings saved", "success");
+    useToastStore.getState().addToast(NOTICE, "error", { stay: true, person: "u1" });
+    expect(notices()).toEqual(["Venue settings saved", NOTICE]);
+    // And takes them all away together when that person signs out.
+    useAuthStore.getState().logout();
+    expect(notices()).toEqual([]);
+  });
+
   it("shows a notice that arrives after its own person signed out and in again", () => {
     useAuthStore.getState().setUser(person("u1"));
     useAuthStore.getState().logout();
