@@ -1,12 +1,9 @@
 #!/usr/bin/env bash
-# The whole web suite, first half; the web typecheck; the web package's lint, whole; and the web tests that walk
-# the source tree. Every step exits 0.
+# The web suite under load, every round's log kept, until the time is up. Exits 0 when no round of any third failed.
 set -u
 . .audit-lab/lib.sh
-lab_step web-suite-first-half - packages/web npx vitest run --shard=1/2
-lab_step web-typecheck - . pnpm --filter @omnitwin/web typecheck
-lab_step web-lint-whole - . pnpm --filter @omnitwin/web lint
-WALK='readdirSync|readdir\(|import\.meta\.glob|globSync|fast-glob|walkSync|listFiles'
-WEB_WALKERS=$(git grep -l -E "$WALK" -- 'packages/web/src' | grep -E '\.test\.tsx?$' | sed 's|^packages/web/||' | tr '\n' ' ')
-lab_note "web tests that walk the source: $(echo $WEB_WALKERS | wc -w) files"
-if [ -n "$WEB_WALKERS" ]; then lab_step web-source-walkers - packages/web npx vitest run $WEB_WALKERS; else lab_note "no web test walks the source"; fi
+mkdir -p "$LAB_OUT/notes"
+lab_note "three processes each running one third of the web suite (the Diary board's file left out) in a loop, beside one running the Diary board's file in a loop, starting rounds for 24 minutes (the last ends by about 35); a round that fails keeps its whole log in notes/rounds; must exit 0 if none failed"
+lab_step load-rounds - . bash .audit-lab/hunt.sh
+lab_note "counts: $(cat "$LAB_OUT/notes/counts.txt" 2>/dev/null | tr '\n' ';')"
+lab_note "failures: $(head -c 1500 "$LAB_OUT/notes/failures.txt" 2>/dev/null | tr '\n' ';')"
