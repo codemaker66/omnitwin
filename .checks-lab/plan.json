@@ -32,6 +32,18 @@
       ]
      },
      "expect": "fail"
+    },
+    {
+     "name": "case-cold-beside-busy-1",
+     "run": "BUSY=3 PART=2 bash .checks-lab/e2e.sh case-cold-beside-busy-1"
+    },
+    {
+     "name": "case-cold-beside-busy-2",
+     "run": "BUSY=3 PART=2 bash .checks-lab/e2e.sh case-cold-beside-busy-2"
+    },
+    {
+     "name": "case-cold-beside-busy-3",
+     "run": "BUSY=3 PART=2 bash .checks-lab/e2e.sh case-cold-beside-busy-3"
     }
    ]
   },

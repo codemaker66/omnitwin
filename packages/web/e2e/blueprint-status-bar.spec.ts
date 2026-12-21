@@ -160,7 +160,8 @@ test("the 2D room's status bar can be read whole in desk, tablet and phone windo
   await page.setViewportSize({ width: 1024, height: 768 });
   await page.goto("/blueprint");
   const bar = page.locator(".bp-status-bar");
-  await expect(bar).toContainText("Escape routes and maximum");
+  // A dev server that has not yet built this page, on a busy runner, has drawn it in just over 5 s.
+  await expect(bar).toContainText("Escape routes and maximum", { timeout: 15_000 });
   await page.evaluate(() => document.fonts.ready.then(() => undefined));
   const help = page.getByRole("dialog", { name: "Keyboard shortcuts" });
 
