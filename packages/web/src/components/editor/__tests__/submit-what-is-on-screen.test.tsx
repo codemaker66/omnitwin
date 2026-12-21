@@ -7,7 +7,7 @@ import { resetGangwayReviewRecordForTesting } from "../../../lib/gangway-review-
 import { useAuthStore } from "../../../stores/auth-store.js";
 import { useEditorStore } from "../../../stores/editor-store.js";
 import { useRoomDimensionsStore } from "../../../stores/room-dimensions-store.js";
-import { SEND_ROUNDS_AT_MOST, submitConfigurationForReview } from "../SubmitForReviewPanel.js";
+import { LAYOUT_IS_EMPTY, SEND_ROUNDS_AT_MOST, submitConfigurationForReview } from "../SubmitForReviewPanel.js";
 
 // ---------------------------------------------------------------------------
 // What the venue is sent is what is on screen. A submit snapshots the layout
@@ -214,5 +214,21 @@ describe("a layout sent for approval", () => {
     expect(mocks.submitForReview).not.toHaveBeenCalled();
     // Nothing on screen is lost: the last move waits for the planner's own save.
     expect(onScreen()).toBe(`${decimal(x)},0.000`);
+  });
+
+  it("sends nothing when the floor is cleared while the aisle check is saved, and says why", async () => {
+    let first = true;
+    vi.mocked(configApi.getConfig).mockImplementation(() => {
+      if (first) {
+        first = false;
+        const chair = useEditorStore.getState().objects[0];
+        if (chair !== undefined) useEditorStore.getState().removeObject(chair.id);
+      }
+      return Promise.resolve(layoutRead());
+    });
+    await expect(submitConfigurationForReview(CONFIG_ID)).rejects.toThrow(LAYOUT_IS_EMPTY);
+    expect(mocks.submitForReview).not.toHaveBeenCalled();
+    // The empty floor is saved as the planner saves any change; it is only never sent.
+    expect(server.pieces).toEqual([]);
   });
 });

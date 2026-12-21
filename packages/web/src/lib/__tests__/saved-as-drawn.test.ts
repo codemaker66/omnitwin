@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "../../api/client.js";
 import * as configApi from "../../api/configurations.js";
+import { flushAutoSave } from "../../components/editor/EditorBridge.js";
 import { useEditorStore } from "../../stores/editor-store.js";
 import { drawnFrom, servePlanSaves, type PlanOnServer } from "../../test/saved-plan-api.js";
 import { savedAsDrawn } from "../saved-as-drawn.js";
@@ -156,6 +157,81 @@ describe("savedAsDrawn", () => {
       return Promise.resolve(true);
     };
     await expect(savedAsDrawn()).resolves.toBe(false);
+  });
+
+  describe("beside another save of the same plan", () => {
+    /** The planner's automatic save, already on its way when the call comes (wrapped: awaited, it would be waited for). */
+    async function automaticSaveOnItsWay(): Promise<{ readonly landed: Promise<boolean> }> {
+      plan.holding = true;
+      const landed = store().saveToServer(false);
+      await settle();
+      expect(plan.held).toHaveLength(1);
+      return { landed };
+    }
+
+    it("tells two callers waiting on one save that the plan is saved, once it is", async () => {
+      // A PDF asked for twice (Cancel, then Prepare again), or a PDF beside a plan sent to the venue.
+      const automatic = await automaticSaveOnItsWay();
+      const first = savedAsDrawn();
+      const second = savedAsDrawn();
+      await settle();
+      moveChair(4);
+      plan.held.shift()?.();
+      await settle();
+      // The automatic save carried the chair where it stood; one save follows it, and both wait for that.
+      expect(drawnFrom(plan)).toBe("1.000,0.000");
+      expect(plan.held).toHaveLength(1);
+      plan.held.shift()?.();
+      await expect(Promise.all([first, second])).resolves.toEqual([true, true]);
+      await automatic.landed;
+      expect(drawnFrom(plan)).toBe("4.000,0.000");
+      expect(store().isDirty).toBe(false);
+      expect(plan.asked).toBe(2);
+    });
+
+    it("says the plan is saved when a save it did not ask for carried the last change", async () => {
+      // The link's Make (a plain flush) and the PDF, pressed while the automatic save goes.
+      const automatic = await automaticSaveOnItsWay();
+      const link = flushAutoSave();
+      const pdf = savedAsDrawn();
+      await settle();
+      moveChair(5);
+      plan.holding = false;
+      plan.held.shift()?.();
+      await expect(Promise.all([link, pdf])).resolves.toEqual([true, true]);
+      await automatic.landed;
+      expect(drawnFrom(plan)).toBe("5.000,0.000");
+      expect(store().isDirty).toBe(false);
+    });
+  });
+
+  describe("when its caller stops waiting", () => {
+    it("answers false at once, and asks for no more saves on its account", async () => {
+      plan.holding = true;
+      const waiting = new AbortController();
+      const answer = vi.fn();
+      void savedAsDrawn(waiting.signal).then(answer);
+      await settle();
+      expect(plan.held).toHaveLength(1);
+      moveChair(4);
+      waiting.abort();
+      await settle();
+      expect(answer).toHaveBeenCalledWith(false);
+
+      // The save already on its way lands; the chair moved meanwhile is left to the planner's own save.
+      plan.held.shift()?.();
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(plan.asked).toBe(1);
+      expect(store().isDirty).toBe(true);
+    });
+
+    it("asks for nothing when it has already stopped", async () => {
+      moveChair(4);
+      const stopped = new AbortController();
+      stopped.abort();
+      await expect(savedAsDrawn(stopped.signal)).resolves.toBe(false);
+      expect(plan.asked).toBe(0);
+    });
   });
 
   it("answers false when another plan is opened meanwhile", async () => {
