@@ -165,6 +165,14 @@ describe("the form", () => {
     expect(change({ from: "09:00", until: "13:00" })).toEqual({ appliesFrom: "09:00", appliesUntil: "13:00" });
     expect(change({ from: "", until: "" })).toEqual({ appliesFrom: null, appliesUntil: null });
   });
+
+  it("does not send back an end of the time window whose clock is unchanged but for spaces around it", () => {
+    const original = draftOf(rule({ appliesFrom: "19:00:00", appliesUntil: "00:30:00" }));
+    const draft = { ...original, from: "19:00 ", until: "01:00" };
+    const reading = readDraft(draft);
+    if (!reading.ok) throw new Error(reading.problem);
+    expect(changeOf(original, reading.body, draft)).toEqual({ appliesUntil: "01:00" });
+  });
 });
 
 describe("what saving does, said before Save", () => {

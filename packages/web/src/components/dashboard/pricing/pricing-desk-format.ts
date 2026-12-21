@@ -356,8 +356,10 @@ export function changeOf(original: RateDraft, body: CreatePricingRuleInput, draf
     ...(draft.type !== original.type ? { type: body.type } : {}),
     ...(draft.amount !== original.amount ? { amount: body.amount } : {}),
     ...(draft.spaceId !== original.spaceId ? { spaceId: body.spaceId ?? null } : {}),
-    ...(draft.from !== original.from ? { appliesFrom: body.appliesFrom ?? null } : {}),
-    ...(draft.until !== original.until ? { appliesUntil: body.appliesUntil ?? null } : {}),
+    // Compared as read (spaces around a clock are not part of it), so an end
+    // only retouched is not sent back over a colleague's change.
+    ...(draft.from.trim() !== original.from.trim() ? { appliesFrom: body.appliesFrom ?? null } : {}),
+    ...(draft.until.trim() !== original.until.trim() ? { appliesUntil: body.appliesUntil ?? null } : {}),
     ...(draft.validFrom !== original.validFrom ? { validFrom: body.validFrom ?? null } : {}),
     ...(draft.validTo !== original.validTo ? { validTo: body.validTo ?? null } : {}),
     ...(minimumChanged ? { minHours: body.minHours ?? null, minGuests: body.minGuests ?? null } : {}),
