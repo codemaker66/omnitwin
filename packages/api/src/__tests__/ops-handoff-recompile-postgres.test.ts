@@ -241,6 +241,66 @@ describe.skipIf(target === undefined)("compiling an event's handoff pack again, 
     expect(await packsOf(f.configId)).toHaveLength(1);
   });
 
+  // Two compiles that would both replace a marked pack, queued behind each
+  // other: the first makes the new pack and carries each mark once; the
+  // second finds the new pack says what it would, and returns it. No mark is
+  // lost or copied twice, and one compile is recorded.
+  it("replaces a marked pack once when two compiles that change it arrive at the same moment, carrying each mark once", async () => {
+    const f = await fixture();
+    const hallkeeperId = await hallkeeperOf(f.venueId);
+    const first = await f.compile();
+    expect(first.statusCode, first.body).toBe(201);
+    const firstPack = first.json<PackBody>().data.pack;
+    const lines = await tasksOf(firstPack.id);
+    await updateOpsTaskStatus(db, { opsTaskId: taskOf(lines, (task) => task.kind === "setup", "set-up task").id, status: "done", actorUserId: hallkeeperId });
+    await updateOpsTaskStatus(db, { opsTaskId: taskOf(lines, (task) => task.kind === "breakdown", "breakdown task").id, status: "blocked", actorUserId: hallkeeperId, note: "TEST ONLY van late" });
+    const marks = await marksOf(firstPack.id);
+    expect(marks).toHaveLength(2);
+    // The office confirms the event: the pack's BEO names the status, so each compile below would make a new pack.
+    await db.update(schema.events).set({ status: "confirmed" }).where(eq(schema.events.id, f.eventId));
+
+    const [snapshot] = await db.select({ id: schema.configurationSheetSnapshots.id }).from(schema.configurationSheetSnapshots)
+      .where(eq(schema.configurationSheetSnapshots.configurationId, f.configId));
+    if (snapshot === undefined) throw new Error("Snapshot fixture missing");
+    const blocker = await observer.connect();
+    let compiles: Promise<Awaited<ReturnType<typeof f.compile>>>[] = [];
+    try {
+      await blocker.query("BEGIN");
+      await blocker.query("SELECT id FROM configuration_sheet_snapshots WHERE id = $1 FOR UPDATE", [snapshot.id]);
+      compiles = [f.compile(), f.compile()];
+      await expect.poll(async () => {
+        await blocker.query("SELECT pg_stat_clear_snapshot()");
+        const waiting = await blocker.query<{ waiting: number }>(
+          "SELECT count(*)::int AS waiting FROM pg_stat_activity WHERE application_name = $1 AND wait_event_type = 'Lock'",
+          [applicationName],
+        );
+        return waiting.rows[0]?.waiting;
+      }, { timeout: 5000 }).toBe(2);
+    } finally {
+      await blocker.query("ROLLBACK");
+      blocker.release();
+    }
+    const responses = await Promise.all(compiles);
+    expect(responses.map((response) => response.statusCode).sort()).toEqual([200, 201]);
+    const ids = [...new Set(responses.map((response) => response.json<PackBody>().data.pack.id))];
+    expect(ids).toHaveLength(1);
+    const replacement = ids[0] ?? "";
+    expect(replacement).not.toBe(firstPack.id);
+    expect(await packsOf(f.configId)).toHaveLength(2);
+
+    // Each mark once, as it was made: its state, the moment it last changed and every move on it.
+    expect(await marksOf(replacement)).toEqual(marks);
+    expect(await marksOf(firstPack.id)).toEqual(marks);
+    const compiled = await pool.query<{ packId: string }>(
+      `SELECT target_id AS "packId" FROM general_audit_log WHERE action = 'ops_handoff.compiled' AND metadata->>'configId' = $1 ORDER BY created_at`,
+      [f.configId]);
+    expect(compiled.rows.map((row) => row.packId)).toEqual([firstPack.id, replacement]);
+    expect(await progressRecorded(replacement)).toEqual({ fromPackId: firstPack.id, kept: 2, leftOnEarlierPack: 0 });
+    const shown = await board(f);
+    expect(shown.handoffPack?.pack.id).toBe(replacement);
+    expect(shown.setupProgress).toMatchObject({ totalTasks: lines.length, doneTasks: 1, blockedTasks: 1 });
+  });
+
   it("makes a new pack from a newly approved plan, and its suppliers are told the plan changed", async () => {
     const f = await fixture();
     const first = await f.compile();
