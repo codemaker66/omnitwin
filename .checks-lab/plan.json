@@ -7,7 +7,7 @@
           "tests": "new-lib.txt",
           "pkg": "web",
           "old": {
-            "commit": "c5794143a110bfb3ccee8bed64f68f1dbac53f22",
+            "commit": "c025c6ef1c3bdb2b26852b263415f597d57952c8",
             "paths": [
               "packages/web/src/lib/room-layout-timeline-ui.ts"
             ]
@@ -19,7 +19,7 @@
           "tests": "new-dock.txt",
           "pkg": "web",
           "old": {
-            "commit": "c5794143a110bfb3ccee8bed64f68f1dbac53f22",
+            "commit": "c025c6ef1c3bdb2b26852b263415f597d57952c8",
             "paths": [
               "packages/web/src/components/editor/cockpit/RoomLayoutTimelineDock.tsx"
             ]
@@ -31,7 +31,31 @@
           "tests": "new-cockpit.txt",
           "pkg": "web",
           "old": {
-            "commit": "c5794143a110bfb3ccee8bed64f68f1dbac53f22",
+            "commit": "c025c6ef1c3bdb2b26852b263415f597d57952c8",
+            "paths": [
+              "packages/web/src/components/editor/cockpit/PlannerCockpit.tsx"
+            ]
+          },
+          "expect": "fail"
+        },
+        {
+          "name": "review-cases-on-previous-code-phase-link",
+          "tests": "new-dock.txt",
+          "pkg": "web",
+          "old": {
+            "commit": "c4400df9ac5bdea64b6ec30de5c038eaab36923c",
+            "paths": [
+              "packages/web/src/components/editor/cockpit/RoomLayoutTimelineDock.tsx"
+            ]
+          },
+          "expect": "fail"
+        },
+        {
+          "name": "review-cases-on-previous-code-stage",
+          "tests": "new-cockpit.txt",
+          "pkg": "web",
+          "old": {
+            "commit": "c4400df9ac5bdea64b6ec30de5c038eaab36923c",
             "paths": [
               "packages/web/src/components/editor/cockpit/PlannerCockpit.tsx"
             ]
@@ -54,10 +78,15 @@
         "pkg": "web",
         "names": [
           "first-phase-in-its-place",
-          "address-move-keeps-the-old-phase",
-          "day-ends-after-the-day-read",
-          "opening-said-as-unavailable",
-          "escape-does-not-leave"
+          "refused-read-works-on",
+          "day-starts-before-the-day-read",
+          "gap-from-the-last-listed",
+          "not-here-without-its-second-sentence",
+          "no-timeline-no-way-out",
+          "preview-escape-before-open-panels",
+          "bar-names-another-phase-over-nothing",
+          "freeze-gone-after-a-missing-phase",
+          "sign-in-said-as-a-failure"
         ]
       }
     },
@@ -81,10 +110,15 @@
         "pkg": "web",
         "names": [
           "one-phase-day-opens-the-live-plan",
-          "address-drops-the-missing-phase",
-          "eight-hours-padded-past-the-day",
-          "old-caption-words",
-          "no-timeline-no-way-out"
+          "address-move-keeps-the-old-phase",
+          "day-ends-after-the-day-read",
+          "opening-without-working-motion",
+          "panel-button-does-nothing",
+          "ribbon-read-while-folded",
+          "panel-titled-phase-preview-over-nothing",
+          "bar-names-the-one-phase-over-an-empty-stage",
+          "expand-forgets-the-missing-phase",
+          "paused-layout-said-open-to-edit"
         ]
       }
     },
@@ -106,10 +140,15 @@
         "pkg": "web",
         "names": [
           "live-plan-while-the-link-is-read",
-          "panel-exit-skips-the-timeline",
-          "gap-from-the-last-listed",
-          "not-here-without-its-second-sentence",
-          "ribbon-read-while-folded"
+          "address-drops-the-missing-phase",
+          "eight-hours-padded-past-the-day",
+          "opening-said-as-unavailable",
+          "escape-does-not-leave",
+          "unmount-on-close",
+          "gap-said-in-old-words",
+          "folded-bar-hides-the-missing-phase",
+          "two-voices-for-one-wait",
+          "focus-left-on-nothing"
         ]
       }
     },
@@ -127,11 +166,11 @@
         "against": "new.txt",
         "pkg": "web",
         "names": [
-          "refused-read-works-on",
-          "day-starts-before-the-day-read",
-          "opening-without-working-motion",
-          "panel-button-does-nothing",
-          "unmount-on-close"
+          "panel-exit-skips-the-timeline",
+          "old-caption-words",
+          "tools-hidden-ends-the-preview",
+          "missing-phase-outlives-a-shown-phase",
+          "focus-taken-from-elsewhere"
         ]
       }
     }
