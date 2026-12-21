@@ -218,11 +218,13 @@ export interface LifetimeFact {
   readonly tone?: "words" | "muted";
 }
 
-/** Deals, proposals, and what won deals were worth, each currency its own sum. */
+/** Deals, proposals, and what won deals were worth, each currency its own sum.
+ *  A won deal stays won once it is archived; an API from before it said so
+ *  gives only the stage. */
 export function contactFacts(profile: ContactProfile): LifetimeFact[] {
   const wonByCurrency = new Map<string, number>();
   for (const deal of profile.deals) {
-    if (deal.stage === "won") wonByCurrency.set(deal.currency, (wonByCurrency.get(deal.currency) ?? 0) + deal.estimatedValueMinor);
+    if (deal.won ?? deal.stage === "won") wonByCurrency.set(deal.currency, (wonByCurrency.get(deal.currency) ?? 0) + deal.estimatedValueMinor);
   }
   const won = [...wonByCurrency].map(([currency, minor]) => formatMinorAsCurrency(minor, currency)).join(" + ");
   return [
