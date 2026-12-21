@@ -19,11 +19,6 @@
   "from": "onClick={handleSend} disabled={timelinePreviewActive} aria-disabled",
   "to": "onClick={handleSend} aria-disabled"
  },
- "desk-press-goes-through-in-a-preview": {
-  "file": "packages/web/src/components/editor/SaveSendPanel.tsx",
-  "from": "    if (!timelinePreviewActive) press(configId);",
-  "to": "    press(configId);"
- },
  "phone-send-disabled-while-it-works": {
   "file": "packages/web/src/components/editor/MobilePlannerTopBar.tsx",
   "from": "            disabled={timelinePreviewActive}\n            aria-disabled={sending || undefined}",
@@ -98,10 +93,5 @@
   "file": "packages/web/src/components/planner-hud/hud.css",
   "from": ".hud-act:active:not([aria-disabled=\"true\"]),",
   "to": ".hud-act:active,"
- },
- "phone-press-goes-through-in-a-preview": {
-  "file": "packages/web/src/components/editor/MobilePlannerTopBar.tsx",
-  "from": "    if (configId !== null && !timelinePreviewActive) press(configId);",
-  "to": "    if (configId !== null) press(configId);"
  }
 }

@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SaveSendPanel } from "../SaveSendPanel.js";
 import { useEditorStore } from "../../../stores/editor-store.js";
+import { useLayoutTimelinePreviewStore } from "../../../stores/layout-timeline-preview-store.js";
 
 const mocks = vi.hoisted(() => ({ prepare: vi.fn<(configId: string) => Promise<boolean>>() }));
 vi.mock("../send-layout-flow.js", () => ({ prepareLayoutForGuestEnquiry: mocks.prepare }));
@@ -20,7 +21,7 @@ beforeEach(() => {
   useEditorStore.setState({ configId: "cfg-send", isPublicPreview: true });
   useEditorStore.getState().addObject("test-chair", 0, 0, 0);
 });
-afterEach(() => { cleanup(); useEditorStore.getState().reset(); });
+afterEach(() => { cleanup(); useEditorStore.getState().reset(); useLayoutTimelinePreviewStore.getState().clear(); });
 
 describe("SaveSendPanel", () => {
   it("offers a guest's draft to the events team", () => {
@@ -145,6 +146,22 @@ describe("SaveSendPanel", () => {
     expect(button.getAttribute("aria-disabled")).toBeNull();
     expect(screen.getByTestId("send-working").textContent).toBe("");
     expect(document.activeElement).toBe(button);
+  });
+
+  // Nothing is being worked on during a preview, so the button is switched off then, and says why.
+  it("is switched off, with its reason, while a room timeline preview shows, and back again after", () => {
+    render(<SaveSendPanel embedded />);
+    const button = screen.getByRole("button", { name: "Send to Events Team" });
+    expect(button.hasAttribute("disabled")).toBe(false);
+
+    act(() => { useLayoutTimelinePreviewStore.setState({ mode: "unavailable" }); });
+    expect(button.hasAttribute("disabled")).toBe(true);
+    expect(button.getAttribute("title")).toBe("Exit the room timeline preview before sending this saved plan.");
+    fireEvent.click(button);
+    expect(mocks.prepare).not.toHaveBeenCalled();
+
+    act(() => { useLayoutTimelinePreviewStore.getState().clear(); });
+    expect(button.hasAttribute("disabled")).toBe(false);
   });
 
   // The hook lets go of its guard the moment the answer comes, a moment before the page draws it. A switched-off

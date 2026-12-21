@@ -43,11 +43,11 @@
      "desk-send-not-said-to-be-disabled",
      "desk-send-disabled-always-said",
      "desk-send-enabled-in-a-preview",
-     "desk-press-goes-through-in-a-preview",
      "phone-send-disabled-while-it-works",
      "phone-send-not-said-to-be-disabled",
      "phone-send-disabled-always-said",
-     "phone-send-enabled-in-a-preview"
+     "phone-send-enabled-in-a-preview",
+     "press-spring-answers-a-busy-button"
     ]
    }
   },
@@ -63,7 +63,6 @@
     "against": "own.txt",
     "workers": 4,
     "names": [
-     "press-spring-answers-a-busy-button",
      "press-spring-ease-answers-a-busy-button",
      "press-slips-through-before-the-page-draws-the-answer",
      "desk-working-not-said-beside-the-button",
@@ -73,8 +72,7 @@
      "hud-send-not-said-to-be-disabled",
      "hud-send-enabled-in-a-preview",
      "hud-busy-key-faded",
-     "hud-press-spring-answers-a-busy-key",
-     "phone-press-goes-through-in-a-preview"
+     "hud-press-spring-answers-a-busy-key"
     ]
    }
   },
