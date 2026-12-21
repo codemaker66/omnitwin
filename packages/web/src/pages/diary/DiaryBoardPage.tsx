@@ -649,8 +649,12 @@ export function DiaryBoardPage(): ReactElement {
       for (const other of out) other.overlapped = true;
       out.add(mine);
       movesOutRef.current.set(bookingId, out);
+      // A move that lands after the board's work stopped being this
+      // account's at this venue is not said, offered for Undo, or read for.
+      const epoch = boardEpochRef.current;
       updateBookingAsSeen(bookingId, { ...patch, seen: { ...seen } })
         .then(() => {
+          if (epoch !== boardEpochRef.current) return;
           if (undoEntry !== null) {
             setUndoStack((stack) => pushMove(stack, undoEntry));
             setToast({
@@ -669,6 +673,7 @@ export function DiaryBoardPage(): ReactElement {
           // Compare-and-delete (review P1): only roll back the override THIS
           // call wrote — a newer move on the same booking must survive.
           setOverrides((previous) => rollbackOverride(previous, bookingId, patch));
+          if (epoch !== boardEpochRef.current) return;
           const movedSince = caught instanceof ApiError && caught.code === BOOKING_CHANGED_SINCE_SEEN;
           const raced =
             caught instanceof ApiError &&
@@ -738,6 +743,17 @@ export function DiaryBoardPage(): ReactElement {
     onRejected: handleRejected,
     onOpenBlock: openBlock,
   });
+  // A drag, or a move waiting to be confirmed, begun before the board's work
+  // stopped being this account's at this venue (boardEpoch) goes with it, and
+  // with it what the drag announces.
+  const dragUnderway = drag.state.phase !== "idle";
+  const dragUnderwayRef = useRef(dragUnderway);
+  dragUnderwayRef.current = dragUnderway;
+  const cancelDragRef = useRef(drag.cancel);
+  cancelDragRef.current = drag.cancel;
+  useEffect(() => {
+    if (dragUnderwayRef.current) cancelDragRef.current();
+  }, [boardEpoch]);
 
   // Create-in-context (T-619). "New booking" used to seed the first room and
   // the range's first instant — on a week view, Monday in whichever room
@@ -867,7 +883,10 @@ export function DiaryBoardPage(): ReactElement {
   // The board's own work belongs to this account at this venue while the
   // server lets it read the diary. When that changes under the open page
   // (another venue, another account, a refusal), nothing begun or said there
-  // stays: the drawer and the changeover sheet close.
+  // stays: the drawer and the changeover sheet close, a notice naming a
+  // booking and its Undo go, as do the board's Undo history and an enquiry
+  // being dragged. A drag or a move waiting to be confirmed is cancelled as
+  // soon as the change is drawn.
   // Decided while rendering, so none of it is ever drawn for the other venue.
   const boardOwner = refused === null ? `${userId ?? ""}|${venueId ?? ""}` : null;
   const [boardOwnerShown, setBoardOwnerShown] = useState(boardOwner);
@@ -877,6 +896,9 @@ export function DiaryBoardPage(): ReactElement {
     setDrawer(null);
     setGapSheet(null);
     setDrawerAsItStands(null);
+    setToast(null);
+    setUndoStack([]);
+    setEnquiryDrag(null);
   }
 
   // Lifting a slip (T-619). A pointerdown used to call preventDefault() and

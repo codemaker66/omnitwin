@@ -2425,6 +2425,38 @@ describe("DiaryBoardPage — a diary the server refuses shows nothing read befor
     expect(screen.getByText("The diary could not load.")).toBeDefined();
     expect(screen.getByText(said)).toBeDefined();
   });
+
+  it("takes away a move's notice, its Undo and the board's Undo history when a read is refused", async () => {
+    updateBookingAsSeenMock.mockReset().mockResolvedValue({});
+    renderPage();
+    fireEvent.click(screen.getByRole("button", { name: "Timeline" }));
+    const block = await screen.findByRole("button", { name: /^MacLeod wedding — Provisional/u });
+    fireEvent.keyDown(block, { key: " " });
+    fireEvent.keyDown(block, { key: "ArrowRight" });
+    fireEvent.keyDown(block, { key: " " });
+    expect(await screen.findByText("Moved MacLeod wedding.")).toBeDefined();
+
+    getCalendarMock.mockRejectedValue(new ApiError(403, "Forbidden", "FORBIDDEN"));
+    await colleagueChangeArrives();
+    expect(screen.queryByText("Moved MacLeod wedding.")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+    // Ctrl+Z moves nothing back either.
+    const writes = updateBookingAsSeenMock.mock.calls.length;
+    fireEvent.keyDown(window, { key: "z", ctrlKey: true });
+    expect(updateBookingAsSeenMock.mock.calls.length).toBe(writes);
+  });
+
+  it("cancels a drag under way, and what it announces, when a read is refused", async () => {
+    renderPage();
+    fireEvent.click(screen.getByRole("button", { name: "Timeline" }));
+    const block = await screen.findByRole("button", { name: /^MacLeod wedding — Provisional/u });
+    fireEvent.keyDown(block, { key: " " });
+    fireEvent.keyDown(block, { key: "ArrowRight" });
+    expect(screen.getByText(/^MacLeod wedding, .* Arrow keys move/u)).toBeDefined();
+
+    getCalendarMock.mockRejectedValue(new ApiError(403, "Forbidden", "FORBIDDEN"));
+    await colleagueChangeArrives();
+    await waitFor(() => { expect(screen.queryByText(/^MacLeod wedding, /u)).toBeNull(); });
   });
 });
 
