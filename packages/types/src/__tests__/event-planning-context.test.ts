@@ -1,0 +1,118 @@
+import { describe, expect, it } from "vitest";
+import {
+  EVENT_PLANNING_CONTEXT_ENVELOPE,
+  EventPlanningContextDataSchema,
+  EventPlanningContextQuerySchema,
+  EventPlanningContextSchema,
+  EventPlanningPhaseSchema,
+  EventPlanningStockSegmentSchema,
+  eventPlanningContextDigest,
+  type EventPlanningContext,
+  type EventPlanningContextData,
+} from "../event-planning-context.js";
+import { sha256Hex, stableCanonicalJson } from "../canonical-layout-snapshot.js";
+
+const venueId = "11111111-1111-4111-8111-111111111111";
+const room = { id: "22222222-2222-4222-8222-222222222222", slug: "grand-hall", name: "Grand Hall" };
+const at = (hour: number): string => new Date(Date.UTC(2027, 2, 6, hour)).toISOString();
+
+function data(overrides: Partial<EventPlanningContextData> = {}): EventPlanningContextData {
+  return EventPlanningContextDataSchema.parse({
+    venue: { id: venueId, slug: "trades-hall", name: "Trades Hall", timezone: "Europe/London", updatedAt: at(0) },
+    event: { id: "33333333-3333-4333-8333-333333333333", venueId, name: "Spring dinner", eventType: "dinner",
+      status: "confirmed", startsAt: at(18), endsAt: at(23), guestCount: 120, headcountExpected: null,
+      headcountSetFor: null, updatedAt: at(1) },
+    slots: [
+      { kind: "hold", bookingId: "44444444-4444-4444-8444-444444444444", room, startsAt: at(9), endsAt: at(12),
+        updatedAt: at(2), rank: 2, jointFlag: false },
+      { kind: "ink", bookingId: "55555555-5555-4555-8555-555555555555", room, startsAt: at(14), endsAt: at(23),
+        updatedAt: at(2), rank: null, jointFlag: null },
+    ],
+    phases: [
+      { id: "66666666-6666-4666-8666-666666666666", room, name: "Setup", templateKey: null, startsAt: at(14),
+        endsAt: at(17), durationMinutes: 180, updatedAt: at(3) },
+      { id: "77777777-7777-4777-8777-777777777777", room: null, name: "Untimed", templateKey: "speeches",
+        startsAt: null, endsAt: null, durationMinutes: 15, updatedAt: at(3) },
+    ],
+    stock: { holdings: [{ assetDefinitionId: "88888888-8888-4888-8888-888888888888", revision: 3, ownedQuantity: 200 }],
+      assessments: [] },
+    ...overrides,
+  });
+}
+
+function answer(body: EventPlanningContextData, withheld: EventPlanningContext["withheld"] = []): unknown {
+  return { envelope: EVENT_PLANNING_CONTEXT_ENVELOPE, serverNow: at(4), digest: eventPlanningContextDigest(body), withheld, data: body };
+}
+
+describe("the event planning context", () => {
+  it("accepts a house reader's full answer and binds its digest to its data", () => {
+    const parsed = EventPlanningContextSchema.parse(answer(data()));
+    expect(parsed.digest).toBe(sha256Hex(stableCanonicalJson(JSON.parse(JSON.stringify(parsed.data)) as never)));
+    expect(() => EventPlanningContextSchema.parse({ ...(answer(data()) as object), digest: "0".repeat(64) })).toThrow();
+  });
+
+  it("changes the digest when a booked room, a phase or a holding changes, and only then", () => {
+    const base = data();
+    const same = data();
+    expect(eventPlanningContextDigest(same)).toBe(eventPlanningContextDigest(base));
+    const movedSlot = data({ slots: base.slots.map((slot) => slot.kind === "ink" ? { ...slot, endsAt: at(22) } : slot) });
+    const removedPhase = data({ phases: base.phases.slice(1) });
+    const holding = data({ stock: { holdings: [{ assetDefinitionId: "88888888-8888-4888-8888-888888888888", revision: 4, ownedQuantity: 190 }], assessments: [] } });
+    for (const changed of [movedSlot, removedPhase, holding]) {
+      expect(eventPlanningContextDigest(changed)).not.toBe(eventPlanningContextDigest(base));
+    }
+  });
+
+  it("names what is withheld, and a withheld part is null or absent, never guessed", () => {
+    const clientView = data({
+      slots: data().slots.map((slot) => slot.kind === "hold" ? { ...slot, rank: null, jointFlag: null } : slot),
+      stock: null,
+    });
+    expect(EventPlanningContextSchema.parse(answer(clientView, ["rank", "stock", "assessments"])).withheld)
+      .toEqual(["rank", "stock", "assessments"]);
+    // A rank sent to a reader it is withheld from fails the answer.
+    expect(() => EventPlanningContextSchema.parse(answer(data({ stock: null }), ["rank", "stock", "assessments"]))).toThrow();
+    // Null stock must be named; named stock must be null; stock withheld withholds assessments too.
+    expect(() => EventPlanningContextSchema.parse(answer(data({ stock: null }), []))).toThrow();
+    expect(() => EventPlanningContextSchema.parse(answer(data(), ["stock", "assessments"]))).toThrow();
+    expect(() => EventPlanningContextSchema.parse(answer(data({ stock: null }), ["stock"]))).toThrow();
+    // A stock reader without assessments: holdings, and assessments null.
+    const staffView = data({ stock: { holdings: [], assessments: null } });
+    expect(EventPlanningContextSchema.parse(answer(staffView, ["assessments"])).data.stock).toEqual({ holdings: [], assessments: null });
+    expect(() => EventPlanningContextSchema.parse(answer(staffView, []))).toThrow();
+    expect(() => EventPlanningContextSchema.parse(answer(data(), ["assessments", "rank"]))).toThrow();
+  });
+
+  it("keeps an unstated headcount null and refuses a zero working count", () => {
+    expect(data({ event: { ...data().event, guestCount: null } }).event.guestCount).toBeNull();
+    expect(() => data({ event: { ...data().event, guestCount: 0 } })).toThrow();
+    expect(() => data({ event: { ...data().event, headcountGuaranteed: 100 } as never })).toThrow();
+  });
+
+  it("never carries a rank on confirmed ink, a note, or another event's identity", () => {
+    const ink = data().slots[1];
+    expect(() => data({ slots: [{ ...ink, rank: 1 } as never] })).toThrow();
+    expect(() => data({ slots: [{ ...ink, notes: "internal" } as never] })).toThrow();
+    expect(() => EventPlanningStockSegmentSchema.parse({ startsAt: at(1), endsAt: at(2), totalQuantity: 10, usableQuantity: 10,
+      ownQuantity: 6, remainingQuantity: -2, shortageQuantity: 2, eventIds: [venueId] })).toThrow();
+  });
+
+  it("keeps a signed remainder and its shortage consistent", () => {
+    expect(EventPlanningStockSegmentSchema.parse({ startsAt: at(1), endsAt: at(2), totalQuantity: 10, usableQuantity: 10,
+      ownQuantity: 6, remainingQuantity: -2, shortageQuantity: 2 }).remainingQuantity).toBe(-2);
+    expect(() => EventPlanningStockSegmentSchema.parse({ startsAt: at(1), endsAt: at(2), totalQuantity: 10, usableQuantity: 10,
+      ownQuantity: 6, remainingQuantity: -2, shortageQuantity: 0 })).toThrow();
+  });
+
+  it("ends a timed phase its duration after it starts and leaves an unscheduled phase unscheduled", () => {
+    const phase = data().phases[0];
+    expect(() => EventPlanningPhaseSchema.parse({ ...phase, endsAt: at(16) })).toThrow();
+    expect(() => EventPlanningPhaseSchema.parse({ ...phase, startsAt: null })).toThrow();
+  });
+
+  it("takes only an optional layout identity in its query", () => {
+    expect(EventPlanningContextQuerySchema.parse({})).toEqual({});
+    expect(() => EventPlanningContextQuerySchema.parse({ venueId })).toThrow();
+    expect(() => EventPlanningContextQuerySchema.parse({ configurationId: "not-a-uuid" })).toThrow();
+  });
+});
