@@ -66,9 +66,6 @@ export function KeepInView({ instructions, timeZone, eventDay, nowMs, context }:
   </section>;
 }
 
-/** What the sheet says when the event it was asked for is cancelled or lost. */
-const EVENT_NOT_GOING_AHEAD = "The requested event is no longer going ahead. The setup sheet remains available.";
-
 /** The event's open issues, from the operations board the sheet was opened
  *  with. The sheet stays usable whatever this optional context does. */
 function EventIssues({ result }: { readonly result: HallkeeperContextResult }): ReactElement {
@@ -76,9 +73,6 @@ function EventIssues({ result }: { readonly result: HallkeeperContextResult }): 
   const context = result.context;
   const error = result.error ?? context?.opsError ?? null;
   if (error !== null) return <><span>{error}</span><button type="button" className="hkf-keep-action" onClick={result.retry}>Retry context</button></>;
-  // Asked for an event no longer going ahead: the sheet shows the layout's
-  // own room and says why, with nothing to retry.
-  if (context?.notGoingAhead === true) return <span>{EVENT_NOT_GOING_AHEAD}</span>;
   const graph = context?.graph ?? null;
   if (context === null || graph === null) return <span className="hkf-keep-quiet">Open it from its event to see issues.</span>;
   const open = context.board?.issues.filter((issue) => issue.status === "open" || issue.status === "in_progress") ?? [];

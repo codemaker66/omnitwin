@@ -134,36 +134,58 @@ export async function sendPush(db: Database, input: PushSendInput, deps: PushDep
 
   const payload = JSON.stringify({ event: input.event, title: input.title, body: input.body, url: input.url, tag: input.tag });
   const records: PushSendRecord[] = [];
+  // Each device on its own: a record that cannot be written (the database
+  // refused it, or no connection came in time) is said so and the loop goes
+  // on, so no device goes untold for another's sake.
   for (const device of devices) {
-    // Claim the send; a key already there means this device was told.
-    const claimed = await db
-      .insert(pushSends)
-      .values({ subscriptionId: device.id, event: input.event, idempotencyKey: `${input.idempotencyKeyBase}:${device.id}`, status: "pending", createdAt: now })
-      .onConflictDoNothing({ target: pushSends.idempotencyKey })
-      .returning({ id: pushSends.id });
-    const row = claimed[0];
+    // Claim the send; a key already there means this device was told. A
+    // claim that cannot be written leaves this device untold this time.
+    let row: { readonly id: string } | undefined;
+    try {
+      const claimed = await db
+        .insert(pushSends)
+        .values({ subscriptionId: device.id, event: input.event, idempotencyKey: `${input.idempotencyKeyBase}:${device.id}`, status: "pending", createdAt: now })
+        .onConflictDoNothing({ target: pushSends.idempotencyKey })
+        .returning({ id: pushSends.id });
+      row = claimed[0];
+    } catch (error: unknown) {
+      deps.logger?.warn({ event: "push.claim_failed", subscriptionId: device.id, err: error }, "push.claim_failed");
+      continue;
+    }
     if (row === undefined) continue;
 
+    let delivered: { readonly statusCode: number };
     try {
-      const result = await send(
+      delivered = await send(
         { endpoint: device.endpoint, keys: { p256dh: device.p256dh, auth: device.auth } },
         payload,
         { ttlSeconds: TTL_SECONDS, urgency: input.event === "request.escalated" ? "high" : "normal" },
       );
-      await db.update(pushSends).set({ status: "sent", statusCode: result.statusCode, sentAt: now }).where(eq(pushSends.id, row.id));
-      await db.update(pushSubscriptions).set({ lastUsedAt: now }).where(eq(pushSubscriptions.id, device.id));
-      records.push({ subscriptionId: device.id, userId: device.userId, status: "sent", statusCode: result.statusCode });
     } catch (error: unknown) {
       const statusCode = statusCodeOf(error);
       const gone = statusCode !== null && GONE.has(statusCode);
       const message = error instanceof Error ? error.message : String(error);
-      await db.update(pushSends).set({ status: gone ? "gone" : "failed", statusCode, lastError: message.slice(0, 500) }).where(eq(pushSends.id, row.id));
-      if (gone) {
-        await db.update(pushSubscriptions).set({ disabledAt: now }).where(eq(pushSubscriptions.id, device.id));
+      try {
+        await db.update(pushSends).set({ status: gone ? "gone" : "failed", statusCode, lastError: message.slice(0, 500) }).where(eq(pushSends.id, row.id));
+        if (gone) {
+          await db.update(pushSubscriptions).set({ disabledAt: now }).where(eq(pushSubscriptions.id, device.id));
+        }
+      } catch (recordError: unknown) {
+        deps.logger?.warn({ event: "push.record_failed", subscriptionId: device.id, status: gone ? "gone" : "failed", err: recordError }, "push.record_failed");
       }
       deps.logger?.warn({ event: "push.failed", subscriptionId: device.id, statusCode, gone }, "push.failed");
       records.push({ subscriptionId: device.id, userId: device.userId, status: gone ? "gone" : "failed", statusCode });
+      continue;
     }
+    // Delivered: a record of it that cannot be written is said so, and the
+    // send is never written down as failed for it.
+    try {
+      await db.update(pushSends).set({ status: "sent", statusCode: delivered.statusCode, sentAt: now }).where(eq(pushSends.id, row.id));
+      await db.update(pushSubscriptions).set({ lastUsedAt: now }).where(eq(pushSubscriptions.id, device.id));
+    } catch (recordError: unknown) {
+      deps.logger?.warn({ event: "push.record_failed", subscriptionId: device.id, status: "sent", err: recordError }, "push.record_failed");
+    }
+    records.push({ subscriptionId: device.id, userId: device.userId, status: "sent", statusCode: delivered.statusCode });
   }
   return records;
 }

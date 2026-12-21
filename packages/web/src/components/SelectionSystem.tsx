@@ -46,6 +46,7 @@ import { judgesCard } from "../lib/setup-cards.js";
 import { placePieceInHand } from "../lib/place-in-hand.js";
 import { useDoorClearSpaceStore } from "../stores/door-clear-space-store.js";
 import { placementFloorPoint } from "../lib/planner-interaction-floor.js";
+import { pressIsTheShows } from "../floor/assembly/recall.js";
 import {
   FingerTrail,
   LIFT_HOLD_MS,
@@ -710,6 +711,9 @@ export function SelectionSystem(): null {
       // Tools with gestures of their own, Walk's look and a history preview keep the finger as before.
       if (useMarkupStore.getState().active || useMeasurementStore.getState().active || useGuidelineStore.getState().active
         || useCockpitStore.getState().walkMode || useLayoutTimelinePreviewStore.getState().mode !== "inactive") return;
+      // A finger that goes down on the room while the Grand Hall's opening show has it only hurries or ends the show
+      // (floor/assembly/recall.ts): it selects, lifts and moves nothing, the press that ends the show included.
+      if (pressIsTheShows(event)) return;
       arbitrated.add(event);
       const armed = useCatalogueStore.getState().selectedItemId !== null;
       pressedPiece = armed ? null : interactionTargetAt(event.clientX, event.clientY).itemId;
@@ -900,7 +904,9 @@ export function SelectionSystem(): null {
       const ndcX = ((clientX - cachedRect.left) / cachedRect.width) * 2 - 1;
       const ndcY = -((clientY - cachedRect.top) / cachedRect.height) * 2 + 1;
       raycaster.setFromCamera(_ndc.set(ndcX, ndcY), camera);
-      const intersects = raycaster.intersectObjects(findFurnitureGroups(scene), true);
+      // The selection pick's own visit: it passes the hidden copy of a round piece's drawn geometry, which only
+      // the tape needs (PlacedFurniture), and meets the piece on its pick box as before.
+      const intersects = intersectSelectable(raycaster, findFurnitureGroups(scene));
       let placedId: string | null = null;
       for (const inter of intersects) {
         placedId = findFurnitureItemId(inter.object);
@@ -1283,7 +1289,7 @@ export function SelectionSystem(): null {
       raycaster.setFromCamera(_ndc.set(ndcX, ndcY), camera);
 
       const dblClickFurniture = findFurnitureGroups(scene);
-      const intersects = raycaster.intersectObjects(dblClickFurniture, true);
+      const intersects = intersectSelectable(raycaster, dblClickFurniture);
       if (intersects.length === 0) return;
 
       const hitObj = intersects[0]?.object;
