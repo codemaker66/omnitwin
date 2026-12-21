@@ -42,7 +42,7 @@ S8 The report: web vitals at p75 from production, the critique's P0s closed, og:
 
 ## Done when
 
-The sublime test passes on every client-facing surface. Web vitals meet the p75 thresholds on production for desktop and phone. The three P0s from the July critique are closed. Elaine's client goes from the home to a sent enquiry in under two minutes without a dead end, on a phone. Every retired route redirects.
+The sublime test passes on every client-facing surface. Web vitals meet the p75 thresholds on production for desktop and phone. The three P0s from the July critique are closed. The venue admin's client goes from the home to a sent enquiry in under two minutes without a dead end, on a phone. Every retired route redirects.
 
 ## Verify
 
