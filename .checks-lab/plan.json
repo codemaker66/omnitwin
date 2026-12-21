@@ -55,6 +55,60 @@
      "expect": "fail"
     },
     {
+     "name": "links-round3-cases-on-round2-code",
+     "tests": "web-links.txt",
+     "pkg": "web",
+     "old": {
+      "commit": "30366b26f9427b6c25f29ba8c401a851cde9b865",
+      "paths": [
+       "packages/web/src/hooks/use-visitor-plan-links.ts",
+       "packages/web/src/components/editor/VisitorPlanLinkActions.tsx",
+       "packages/web/src/lib/saved-as-drawn.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "pdf-round3-cases-on-round2-code",
+     "tests": "web-pdf.txt",
+     "pkg": "web",
+     "old": {
+      "commit": "30366b26f9427b6c25f29ba8c401a851cde9b865",
+      "paths": [
+       "packages/web/src/hooks/use-visitor-plan-pdf.ts",
+       "packages/web/src/components/editor/VisitorPlanPdfActions.tsx",
+       "packages/web/src/lib/saved-as-drawn.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "as-drawn-round3-cases-on-round2-code",
+     "tests": "web-as-drawn.txt",
+     "pkg": "web",
+     "old": {
+      "commit": "30366b26f9427b6c25f29ba8c401a851cde9b865",
+      "paths": [
+       "packages/web/src/hooks/use-visitor-plan-pdf.ts",
+       "packages/web/src/components/editor/VisitorPlanPdfActions.tsx",
+       "packages/web/src/lib/saved-as-drawn.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "helper-round3-cases-on-round2-code",
+     "tests": "web-helper.txt",
+     "pkg": "web",
+     "old": {
+      "commit": "30366b26f9427b6c25f29ba8c401a851cde9b865",
+      "paths": [
+       "packages/web/src/lib/saved-as-drawn.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
      "name": "web-new-cases",
      "tests": "web-new.txt",
      "pkg": "web"
@@ -92,7 +146,21 @@
      "refused-instruction-in-the-faint-hint",
      "the-enquiry-told-of-a-list",
      "a-lost-link-not-pointed-to",
-     "pointed-to-a-list-that-failed"
+     "pointed-to-a-list-that-failed",
+     "helper-flushes-into-a-conflict",
+     "link-clash-called-unsaved",
+     "link-trusts-one-flush",
+     "stopped-link-listed-again",
+     "may-be-listed-before-the-read",
+     "may-be-listed-inside-the-alert",
+     "make-switched-off-while-working",
+     "made-leaves-the-keyboard-on-the-page",
+     "make-another-leaves-the-keyboard-on-the-page",
+     "stop-switched-off-while-stopping",
+     "a-busy-stop-asks",
+     "stopping-leaves-the-keyboard-on-the-page",
+     "reload-leaves-the-keyboard-on-the-page",
+     "stop-line-after-the-list"
     ]
    }
   },
@@ -137,7 +205,13 @@
      "helper-as-it-was",
      "helper-goes-on-after-its-caller-stops",
      "helper-starts-after-its-caller-stopped",
-     "pdf-cancel-leaves-the-saves"
+     "pdf-cancel-leaves-the-saves",
+     "helper-ignores-a-conflict",
+     "pdf-clash-called-unsaved",
+     "prepare-switched-off-while-preparing",
+     "ready-leaves-the-keyboard-on-the-page",
+     "ready-puts-the-keyboard-on-prepare",
+     "refusal-leaves-the-keyboard-on-cancel"
     ]
    }
   },

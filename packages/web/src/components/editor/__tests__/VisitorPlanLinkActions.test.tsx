@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { IssuedPlanViewLink, PlanViewLink } from "@omnitwin/types";
 import { ApiError } from "../../../api/client.js";
-import { useEditorStore } from "../../../stores/editor-store.js";
+import { useEditorStore, type EditorSaveConflict } from "../../../stores/editor-store.js";
 import { setLayoutTimelineMutationLock } from "../../../lib/layout-timeline-preview-lock.js";
 import { formatLinkUntil, useVisitorPlanLinks } from "../../../hooks/use-visitor-plan-links.js";
 import { formatDateInVenueClock } from "../../../lib/plan-view-drawing.js";
@@ -35,8 +35,8 @@ const MADE: IssuedPlanViewLink = {
   token: TOKEN,
 };
 const NO_ANSWER = "No link came back. Check the connection and try again.";
-/** The same, where the working links are listed below it. */
-const NO_ANSWER_LISTED = `${NO_ANSWER} If one was made, it is listed below, where you can stop it.`;
+/** Said after it, outside the alert, once the working links read since then are listed below. */
+const MAY_BE_LISTED = "If one was made, it is listed below, where you can stop it.";
 const QUESTION = "Stop this link? Whoever has it can no longer open the plan.";
 const EARLIER: PlanViewLink = {
   id: "33333333-3333-4333-8333-333333333333",
@@ -76,6 +76,22 @@ function Harness({ configId = CONFIG_ID, tone = "sheet" }: {
 function announced(words: string | null): boolean {
   return screen.getAllByRole("status").some((region) => region.textContent === words);
 }
+
+/** Another tab saved a newer layout of this plan, and this tab's save met it: the person has not chosen yet. */
+const CLASH: EditorSaveConflict = {
+  expectedRevision: 2, currentRevision: 3, message: "Layout changed on the server. Reload before saving again.",
+  changedBy: null, changedAt: null, byYou: false, theirChange: null,
+};
+
+/** What a keyboard's Tab could reach in the container, in order, as the planner's focus trap counts it. */
+function tabbable(container: HTMLElement): HTMLElement[] {
+  return Array.from(container.querySelectorAll<HTMLElement>(
+    "a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), summary, [tabindex]:not([tabindex='-1'])",
+  ));
+}
+
+const follows = (earlier: Element, later: Element): boolean =>
+  (earlier.compareDocumentPosition(later) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
 
 beforeEach(() => {
   // The day the link is made: a date shows its year only when it is not this
@@ -119,10 +135,16 @@ describe("view-only link", () => {
     mocks.create.mockReturnValue(response.promise);
     render(<Harness />);
 
-    fireEvent.click(screen.getByTestId("visitor-link-make"));
+    const make = screen.getByTestId("visitor-link-make");
+    make.focus();
+    fireEvent.click(make);
     const button = await screen.findByRole("button", { name: /Making the link/u });
     expect(button.getAttribute("aria-busy")).toBe("true");
-    expect(button.hasAttribute("disabled")).toBe(true);
+    // Busy and taking no press, but not switched off: a switched-off button drops the keyboard on the bare page.
+    expect(button.hasAttribute("disabled")).toBe(false);
+    expect(button.getAttribute("aria-disabled")).toBe("true");
+    expect(document.activeElement).toBe(button);
+    fireEvent.click(button);
     expect(button.querySelector("[data-activity-indicator='particles']")).not.toBeNull();
     await waitFor(() => { expect(mocks.create).toHaveBeenCalledWith(CONFIG_ID); });
     expect(mocks.flush.mock.invocationCallOrder[0]).toBeLessThan(mocks.create.mock.invocationCallOrder[0] ?? 0);
@@ -142,9 +164,21 @@ describe("view-only link", () => {
       .toBe("Works until 16 November, unless you stop it or save the plan to an account. Nobody can change the plan through it.");
     expect(document.querySelector("[data-activity-indicator='particles']")).toBeNull();
     expect(screen.getAllByRole("status").some((region) => region.textContent === "View-only link copied")).toBe(true);
+    // The link took Make's place, and the keyboard with it: on Copy again, not on the bare page.
+    expect(document.activeElement).toBe(screen.getByTestId("visitor-link-copy"));
     // The working links are read again, so the new one can be stopped.
     await waitFor(() => { expect(screen.getByTestId("visitor-link-list")).toBeTruthy(); });
     expect(mocks.list).toHaveBeenCalledTimes(2);
+    expect(mocks.create).toHaveBeenCalledTimes(1);
+
+    // Make another goes as it starts: the keyboard goes to Make, busy, in its place.
+    const another = deferred<IssuedPlanViewLink>();
+    mocks.create.mockReturnValue(another.promise);
+    screen.getByTestId("visitor-link-another").focus();
+    fireEvent.click(screen.getByTestId("visitor-link-another"));
+    await waitFor(() => { expect(document.activeElement).toBe(screen.getByTestId("visitor-link-make")); });
+    expect(screen.getByTestId("visitor-link-make").getAttribute("aria-busy")).toBe("true");
+    await act(async () => { another.resolve(MADE); await another.promise; });
   });
 
   it("shows the link to copy by hand when the clipboard is refused", async () => {
@@ -266,12 +300,38 @@ describe("view-only link", () => {
 
   it("refuses to make a link to an older plan when the latest change has not saved", async () => {
     mocks.flush.mockResolvedValue(false);
+    // The store says so too: a refused save leaves the change waiting.
+    useEditorStore.setState({ isDirty: true });
     render(<Harness />);
     fireEvent.click(screen.getByTestId("visitor-link-make"));
     expect((await screen.findByTestId("visitor-link-error")).textContent)
       .toBe("Your latest change hasn't saved, so the link would show an older plan. Check the connection and try again.");
     expect(mocks.create).not.toHaveBeenCalled();
     expect(screen.getByTestId("visitor-link-make").textContent).toBe("Try again");
+  });
+
+  it("makes the link when the flush lost a race with a save that carried the plan", async () => {
+    // The flush answers false at once when another save (the automatic one, or the PDF's) is already on its way,
+    // though that save carries everything: the store says nothing is unsaved by the time it is asked.
+    mocks.flush.mockResolvedValue(false);
+    mocks.create.mockResolvedValue(MADE);
+    render(<Harness />);
+    fireEvent.click(screen.getByTestId("visitor-link-make"));
+    expect(await screen.findByTestId("visitor-link-result")).toBeTruthy();
+    expect(screen.queryByTestId("visitor-link-error")).toBeNull();
+    expect(mocks.create).toHaveBeenCalledTimes(1);
+  });
+
+  it("makes no link while another tab's newer layout stands, and says so in the planner's own words", async () => {
+    useEditorStore.setState({ saveConflict: CLASH });
+    mocks.create.mockResolvedValue(MADE);
+    render(<Harness />);
+    fireEvent.click(screen.getByTestId("visitor-link-make"));
+    expect((await screen.findByTestId("visitor-link-error")).textContent)
+      .toBe("This layout was changed in another tab, so a link can't show what is on your screen until that is settled.");
+    expect(mocks.create).not.toHaveBeenCalled();
+    // Settling it is the planner's own choice; nothing here saves over it.
+    expect(mocks.flush).not.toHaveBeenCalled();
   });
 
   it("waits for the room timeline preview to end", () => {
@@ -287,15 +347,45 @@ describe("view-only link", () => {
     [new ApiError(404, "gone", "NOT_FOUND"), "This plan isn't stored any more, so there is nothing to link to. Reload the page to start a new plan."],
     [new ApiError(429, "slow down", "HTTP_ERROR"), "Several links have been made from this connection in the last hour. Try again in an hour, or share the plan as a PDF."],
     [new ApiError(400, "no", "VALIDATION_ERROR"), "The link couldn't be made. Check the connection and try again, or share the plan as a PDF."],
-    [new ApiError(0, "offline", "NETWORK_ERROR"), NO_ANSWER_LISTED],
-    [new ApiError(502, "bad gateway", "HTTP_ERROR"), NO_ANSWER_LISTED],
-    [new ApiError(201, "unreadable", "RESPONSE_VALIDATION_ERROR"), NO_ANSWER_LISTED],
   ])("every refusal names a way forward (%#)", async (error, message) => {
     mocks.create.mockRejectedValue(error);
     render(<Harness />);
     fireEvent.click(screen.getByTestId("visitor-link-make"));
     expect((await screen.findByTestId("visitor-link-error")).textContent).toBe(message);
     expect(screen.queryByTestId("visitor-link-result")).toBeNull();
+  });
+
+  it.each([
+    ["no answer at all", new ApiError(0, "offline", "NETWORK_ERROR")],
+    ["a failure on the server's side", new ApiError(502, "bad gateway", "HTTP_ERROR")],
+    ["an answer nobody can read", new ApiError(201, "unreadable", "RESPONSE_VALIDATION_ERROR")],
+  ])("says no link came back after %s, and points to the list below in a line of its own once it has been read again", async (_what, error) => {
+    mocks.create.mockRejectedValue(error);
+    render(<Harness />);
+    fireEvent.click(screen.getByTestId("visitor-link-make"));
+    const alert = await screen.findByTestId("visitor-link-error");
+    expect(alert.textContent).toBe(NO_ANSWER);
+    await waitFor(() => { expect(screen.getByTestId("visitor-link-may-be-listed").textContent).toBe(MAY_BE_LISTED); });
+    // The alert itself is not changed, so it is not said again; the line after it is no alert of its own.
+    expect(alert.textContent).toBe(NO_ANSWER);
+    expect(screen.getByTestId("visitor-link-may-be-listed").getAttribute("role")).toBeNull();
+    expect(screen.queryByTestId("visitor-link-result")).toBeNull();
+  });
+
+  it("says a link may be listed below only once the list read after the failure has answered", async () => {
+    const again = deferred<PlanViewLink[]>();
+    mocks.list.mockResolvedValueOnce([EARLIER]).mockReturnValueOnce(again.promise);
+    mocks.create.mockRejectedValue(new ApiError(0, "dropped", "NETWORK_ERROR"));
+    render(<Harness />);
+    await screen.findByTestId("visitor-link-stop");
+    fireEvent.click(screen.getByTestId("visitor-link-make"));
+    expect((await screen.findByTestId("visitor-link-error")).textContent).toBe(NO_ANSWER);
+    await waitFor(() => { expect(mocks.list).toHaveBeenCalledTimes(2); });
+    // The list below is the one read before the make: a link made by it would not be there yet.
+    expect(screen.queryByTestId("visitor-link-may-be-listed")).toBeNull();
+    await act(async () => { again.resolve([{ ...EARLIER, id: MADE.id, createdAt: MADE.createdAt }, EARLIER]); await again.promise; });
+    expect(screen.getByTestId("visitor-link-may-be-listed").textContent).toBe(MAY_BE_LISTED);
+    expect(screen.getAllByTestId("visitor-link-stop")).toHaveLength(2);
   });
 
   it("shows a link whose answer was lost among the working links, where it can be stopped", async () => {
@@ -315,8 +405,9 @@ describe("view-only link", () => {
     expect(within(await screen.findByTestId("visitor-link-list")).getAllByRole("listitem")).toHaveLength(1);
 
     fireEvent.click(screen.getByTestId("visitor-link-make"));
-    expect((await screen.findByTestId("visitor-link-error")).textContent).toBe(NO_ANSWER_LISTED);
+    expect((await screen.findByTestId("visitor-link-error")).textContent).toBe(NO_ANSWER);
     await waitFor(() => { expect(screen.getAllByTestId("visitor-link-stop")).toHaveLength(2); });
+    expect(screen.getByTestId("visitor-link-may-be-listed").textContent).toBe(MAY_BE_LISTED);
     expect(within(screen.getByTestId("visitor-link-list")).getAllByRole("listitem")[0]?.textContent).toMatch(/^Made 17 Oct, 13:02/u);
 
     stopRow(0);
@@ -334,6 +425,28 @@ describe("view-only link", () => {
     expect((await screen.findByTestId("visitor-link-error")).textContent).toBe(NO_ANSWER);
     await waitFor(() => { expect(mocks.list).toHaveBeenCalledTimes(2); });
     expect(screen.getByTestId("visitor-link-error").textContent).toBe(NO_ANSWER);
+    expect(screen.queryByTestId("visitor-link-may-be-listed")).toBeNull();
+  });
+
+  it("never lists again a link stopped while the list was being read again, whatever that read answers", async () => {
+    // The list read after a failed make is still on its way when the person stops a link; the server had
+    // answered that read before the stop.
+    const again = deferred<PlanViewLink[]>();
+    mocks.list.mockResolvedValueOnce([EARLIER]).mockReturnValueOnce(again.promise).mockResolvedValue([]);
+    mocks.create.mockRejectedValue(new ApiError(0, "dropped", "NETWORK_ERROR"));
+    mocks.stop.mockResolvedValue(undefined);
+    render(<Harness />);
+    await screen.findByTestId("visitor-link-stop");
+    fireEvent.click(screen.getByTestId("visitor-link-make"));
+    await screen.findByTestId("visitor-link-error");
+    await waitFor(() => { expect(mocks.list).toHaveBeenCalledTimes(2); });
+
+    stopRow(0);
+    const note = await screen.findByTestId("visitor-link-stop-note");
+    expect(screen.queryByTestId("visitor-link-list")).toBeNull();
+    await act(async () => { again.resolve([EARLIER]); await again.promise; });
+    expect(screen.queryAllByTestId("visitor-link-stop")).toHaveLength(0);
+    expect(note.textContent).toBe("Stopped the link made 15 Oct, 09:30. Anyone holding it now sees that it no longer works.");
   });
 
   it("shows all five links, made here or elsewhere, when the limit refuses another", async () => {
@@ -368,8 +481,14 @@ describe("view-only link", () => {
     expect(busy.getAttribute("aria-busy")).toBe("true");
     expect(busy.textContent).toBe("Stopping…");
     expect(busy.querySelector("[data-activity-indicator='particles']")).not.toBeNull();
-    // One stop at a time.
-    expect(within(list).getAllByTestId("visitor-link-stop").every((button) => button.hasAttribute("disabled"))).toBe(true);
+    // The keyboard is back on that row's Stop while it works ("Stop it" has gone), not on the bare page.
+    expect(document.activeElement).toBe(busy);
+    expect(busy.getAttribute("aria-label")).toBe("Stopping the link made 15 Oct, 09:30");
+    // One stop at a time: every Stop says it takes no press, none is switched off, and a press asks nothing.
+    const all = within(list).getAllByTestId("visitor-link-stop");
+    expect(all.every((button) => button.getAttribute("aria-disabled") === "true" && !button.hasAttribute("disabled"))).toBe(true);
+    fireEvent.click(all[0] as HTMLElement);
+    expect(screen.queryByText(QUESTION)).toBeNull();
 
     await act(async () => { stopping.resolve(undefined); await stopping.promise; });
     expect(within(screen.getByTestId("visitor-link-list")).getAllByRole("listitem")).toHaveLength(1);
@@ -442,6 +561,35 @@ describe("view-only link", () => {
     // Said once: the keyboard is taken to the line, and the polite region does not say it again.
     expect(document.activeElement).toBe(note);
     expect(announced(note.textContent)).toBe(false);
+  });
+
+  it("puts the line after a stop before the sheet's own controls, so Tab from it stays inside the sheet", async () => {
+    const at = (id: string, createdAt: string): PlanViewLink => ({ ...EARLIER, id, createdAt });
+    mocks.list.mockResolvedValue([
+      at("33333333-3333-4333-8333-333333333301", "2026-10-15T09:30:41.200Z"),
+      at("33333333-3333-4333-8333-333333333302", "2026-10-15T09:30:07.900Z"),
+    ]);
+    mocks.stop.mockResolvedValue(undefined);
+    render(<VisitorPlanPdfSheet configId={CONFIG_ID} roomName="Grand Hall" onClose={() => undefined} />);
+    await screen.findAllByTestId("visitor-link-stop");
+    stopRow(1);
+    const note = await screen.findByTestId("visitor-link-stop-note");
+    expect(document.activeElement).toBe(note);
+    // The trap wraps Tab only from the last control it counts; a line after that one would let Tab leave the
+    // dialog for the page behind it. The next control after the line is in the sheet, and it is this block's own.
+    const next = tabbable(screen.getByTestId("visitor-pdf-sheet")).find((control) => follows(note, control));
+    expect(next).toBe(screen.getByTestId("visitor-link-make"));
+  });
+
+  it("puts the keyboard on the first link once the list is loaded in the place of Load them again", async () => {
+    mocks.list.mockRejectedValueOnce(new ApiError(0, "offline", "NETWORK_ERROR"));
+    render(<Harness />);
+    const again = within(await screen.findByTestId("visitor-link-list-error")).getByRole("button", { name: "Load them again" });
+    mocks.list.mockResolvedValue([EARLIER]);
+    again.focus();
+    fireEvent.click(again);
+    await screen.findByTestId("visitor-link-list");
+    expect(document.activeElement).toBe(screen.getByTestId("visitor-link-stop"));
   });
 
   it("keeps the link on Escape and goes no further, so the sheet it sits in, and a link shown once, stay open", async () => {

@@ -44,6 +44,12 @@
 /* A stop button never shrinks below a thumb's width. */
 .visitor-link__stop { min-width: 76px; justify-content: center; gap: 6px; }
 .visitor-link__stop:disabled { cursor: default; opacity: 0.6; }
+/* While a link is being stopped every Stop says it takes no press (aria-disabled), never switched off, so the one
+   pressed keeps the keyboard. It looks as a switched-off one did. */
+.visitor-link__stop[aria-disabled="true"] { cursor: default; opacity: 0.6; }
+.visitor-link--dock .visitor-link__stop[aria-disabled="true"]:hover { background: rgba(255, 247, 232, 0.06); }
+.visitor-link--sheet .visitor-link__stop[aria-disabled="true"]:hover { background: transparent; }
+.visitor-link__stop[aria-disabled="true"]:active { transform: none; }
 
 /* Stopping asks first, under the link it is about, across the whole row, in
    the row's own words' colour: it is the question on screen, not a hint. */

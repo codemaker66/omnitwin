@@ -66,7 +66,7 @@
  },
  "list-read-again-only-on-success": {
   "file": "packages/web/src/hooks/use-visitor-plan-links.ts",
-  "from": "          setListVersion((version) => version + 1);\n          return;\n        }",
+  "from": "          setReadAfterFailure({ configId: planId, read: readAgain() });\n          return;\n        }",
   "to": "          return;\n        }"
  },
  "a-lost-answer-called-a-refusal": {
@@ -101,7 +101,7 @@
  },
  "stop-without-asking": {
   "file": "packages/web/src/components/editor/VisitorPlanLinkActions.tsx",
-  "from": "onClick={() => { setAsking(link.id); }}",
+  "from": "onClick={() => { if (stoppingId === null) setAsking(link.id); }}",
   "to": "onClick={() => { stop(link.id); }}"
  },
  "keyboard-not-on-keep-it": {
@@ -245,13 +245,113 @@
   "to": "export const PLAN_LINK_NO_ANSWER_MESSAGE = \"No link came back. If one was made, it is listed below, where you can stop it. Check the connection and try again.\";"
  },
  "a-lost-link-not-pointed-to": {
-  "file": "packages/web/src/components/editor/VisitorPlanLinkActions.tsx",
-  "from": "state.mayExist && list.phase === \"ready\"",
-  "to": "false"
+  "file": "packages/web/src/hooks/use-visitor-plan-links.ts",
+  "from": "  const madeMayBeListed = state.phase === \"error\" && state.mayExist && read.phase === \"ready\"\n    && readAfterFailure !== null && readAfterFailure.configId === configId && read.read >= readAfterFailure.read;",
+  "to": "  const madeMayBeListed = false;"
  },
  "pointed-to-a-list-that-failed": {
+  "file": "packages/web/src/hooks/use-visitor-plan-links.ts",
+  "from": "  const madeMayBeListed = state.phase === \"error\" && state.mayExist && read.phase === \"ready\"\n    && readAfterFailure !== null && readAfterFailure.configId === configId && read.read >= readAfterFailure.read;",
+  "to": "  const madeMayBeListed = state.phase === \"error\" && state.mayExist\n    && (read.phase !== \"ready\" || read.read >= (readAfterFailure?.read ?? 0));"
+ },
+ "helper-ignores-a-conflict": {
+  "file": "packages/web/src/lib/saved-as-drawn.ts",
+  "from": "const conflictStands = (): boolean => useEditorStore.getState().saveConflict !== null;",
+  "to": "const conflictStands = (): boolean => false;"
+ },
+ "helper-flushes-into-a-conflict": {
+  "file": "packages/web/src/lib/saved-as-drawn.ts",
+  "from": "  const session = captureEditorSession();\n  if (conflictStands()) return false;\n",
+  "to": "  const session = captureEditorSession();\n"
+ },
+ "pdf-clash-called-unsaved": {
+  "file": "packages/web/src/hooks/use-visitor-plan-pdf.ts",
+  "from": "message: clash ? VISITOR_PDF_CLASH_MESSAGE : VISITOR_PDF_UNSAVED_MESSAGE",
+  "to": "message: VISITOR_PDF_UNSAVED_MESSAGE"
+ },
+ "link-clash-called-unsaved": {
+  "file": "packages/web/src/hooks/use-visitor-plan-links.ts",
+  "from": "message: clash ? PLAN_LINK_CLASH_MESSAGE : PLAN_LINK_UNSAVED_MESSAGE",
+  "to": "message: PLAN_LINK_UNSAVED_MESSAGE"
+ },
+ "link-trusts-one-flush": {
+  "file": "packages/web/src/hooks/use-visitor-plan-links.ts",
+  "from": "const saved = await savedAsDrawn();",
+  "to": "const saved = await (await import(\"../components/editor/EditorBridge.js\")).flushAutoSave();"
+ },
+ "stopped-link-listed-again": {
+  "file": "packages/web/src/hooks/use-visitor-plan-links.ts",
+  "from": "    return { phase: \"ready\", links: read.links.filter((link) => !stopped.has(link.id)) };",
+  "to": "    return { phase: \"ready\", links: read.links };"
+ },
+ "may-be-listed-before-the-read": {
+  "file": "packages/web/src/hooks/use-visitor-plan-links.ts",
+  "from": "  const madeMayBeListed = state.phase === \"error\" && state.mayExist && read.phase === \"ready\"\n    && readAfterFailure !== null && readAfterFailure.configId === configId && read.read >= readAfterFailure.read;",
+  "to": "  const madeMayBeListed = state.phase === \"error\" && state.mayExist && read.phase === \"ready\";"
+ },
+ "may-be-listed-inside-the-alert": {
   "file": "packages/web/src/components/editor/VisitorPlanLinkActions.tsx",
-  "from": "state.mayExist && list.phase === \"ready\"",
-  "to": "state.mayExist"
+  "from": "<p className={c.error} role=\"alert\" data-testid=\"visitor-link-error\">{state.message}</p>",
+  "to": "<p className={c.error} role=\"alert\" data-testid=\"visitor-link-error\">{state.message}{madeMayBeListed ? ` ${PLAN_LINK_MAY_BE_LISTED}` : \"\"}</p>"
+ },
+ "make-switched-off-while-working": {
+  "file": "packages/web/src/components/editor/VisitorPlanLinkActions.tsx",
+  "from": "aria-disabled={making || undefined}",
+  "to": "disabled={making}"
+ },
+ "made-leaves-the-keyboard-on-the-page": {
+  "file": "packages/web/src/components/editor/VisitorPlanLinkActions.tsx",
+  "from": "    if (copiedNow && keyboardDropped()) copyRef.current?.focus();\n",
+  "to": ""
+ },
+ "make-another-leaves-the-keyboard-on-the-page": {
+  "file": "packages/web/src/components/editor/VisitorPlanLinkActions.tsx",
+  "from": "      if (keyboardDropped()) makeRef.current?.focus();\n",
+  "to": ""
+ },
+ "stop-switched-off-while-stopping": {
+  "file": "packages/web/src/components/editor/VisitorPlanLinkActions.tsx",
+  "from": "aria-disabled={stoppingId !== null || undefined}",
+  "to": "disabled={stoppingId !== null}"
+ },
+ "a-busy-stop-asks": {
+  "file": "packages/web/src/components/editor/VisitorPlanLinkActions.tsx",
+  "from": "onClick={() => { if (stoppingId === null) setAsking(link.id); }}",
+  "to": "onClick={() => { setAsking(link.id); }}"
+ },
+ "stopping-leaves-the-keyboard-on-the-page": {
+  "file": "packages/web/src/components/editor/VisitorPlanLinkActions.tsx",
+  "from": "                            backTo.current = link.id;\n                            stopAsked.current = true;",
+  "to": "                            stopAsked.current = true;"
+ },
+ "reload-leaves-the-keyboard-on-the-page": {
+  "file": "packages/web/src/components/editor/VisitorPlanLinkActions.tsx",
+  "from": "              reloadPressed.current = true;\n",
+  "to": ""
+ },
+ "prepare-switched-off-while-preparing": {
+  "file": "packages/web/src/components/editor/VisitorPlanPdfActions.tsx",
+  "from": "aria-disabled={preparing || undefined}",
+  "to": "disabled={preparing}"
+ },
+ "ready-leaves-the-keyboard-on-the-page": {
+  "file": "packages/web/src/components/editor/VisitorPlanPdfActions.tsx",
+  "from": "    if (!cancelled && !keyboardDropped()) return;",
+  "to": "    if (!cancelled) return;"
+ },
+ "ready-puts-the-keyboard-on-prepare": {
+  "file": "packages/web/src/components/editor/VisitorPlanPdfActions.tsx",
+  "from": "    (offer ?? prepareRef.current)?.focus();",
+  "to": "    prepareRef.current?.focus();"
+ },
+ "refusal-leaves-the-keyboard-on-cancel": {
+  "file": "packages/web/src/components/editor/VisitorPlanPdfActions.tsx",
+  "from": "    (offer ?? prepareRef.current)?.focus();",
+  "to": "    offer?.focus();"
+ },
+ "stop-line-after-the-list": {
+  "file": "packages/web/src/components/editor/VisitorPlanLinkActions.tsx",
+  "from": "      {stopLine}\n\n      {unavailableReason !== null ? (\n        <p className={c.note} data-testid=\"visitor-link-unavailable\">{unavailableReason}</p>\n      ) : made === null && (\n        <>\n          <button\n            ref={makeRef}\n            type=\"button\"\n            className={c.button}\n            onClick={make}\n            aria-disabled={making || undefined}\n            aria-busy={making}\n            data-testid=\"visitor-link-make\"\n          >\n            {making && <ActivityIndicator size={18} />}\n            {making ? \"Making the link…\" : state.phase === \"error\" ? \"Try again\" : \"Copy a view-only link\"}\n          </button>\n          {state.phase === \"idle\" && (\n            <>\n              <p className={c.hint} data-testid=\"visitor-link-consequence\">{PLAN_LINK_CONSEQUENCE}</p>\n              <p className={c.hint} data-testid=\"visitor-link-retention\">{PLAN_LINK_RETENTION}</p>\n            </>\n          )}\n        </>\n      )}\n\n      {state.phase === \"error\" && (\n        <p className={c.error} role=\"alert\" data-testid=\"visitor-link-error\">{state.message}</p>\n      )}\n      {/* Outside the alert, so the alert is said once, and only once the list read since the failure has answered. */}\n      {state.phase === \"error\" && madeMayBeListed && (\n        <p className={c.error} data-testid=\"visitor-link-may-be-listed\">{PLAN_LINK_MAY_BE_LISTED}</p>\n      )}\n\n      {made !== null && (\n        <div className={c.result} data-testid=\"visitor-link-result\">\n          <span className={c.resultLabel}>{made.copied ? \"Link copied\" : \"Your view-only link\"}</span>\n          <input\n            ref={fieldRef}\n            className=\"visitor-link__url visitor-pdf__target\"\n            type=\"text\"\n            readOnly\n            value={made.url}\n            aria-label=\"View-only link\"\n            aria-describedby={refused ? refusedId : undefined}\n            onFocus={(event) => { selectWhole(event.currentTarget); }}\n            data-testid=\"visitor-link-url\"\n          />\n          {refused && (\n            <p className={c.instruction} id={refusedId} data-testid=\"visitor-link-copy-refused\">\n              {COPY_REFUSED} {selectedForCopy ? `The link is selected: ${copyByHand()}` : \"Copy the link from the box.\"}\n            </p>\n          )}\n          <p className={c.detail} data-testid=\"visitor-link-until\">\n            Works until {formatLinkUntil(made.expiresAt, made.timezone)}, unless you stop it or save the plan to an\n            account. Nobody can change the plan through it.\n          </p>\n          <div className={c.actions}>\n            <button type=\"button\" ref={copyRef} className={c.chip} onClick={copyAgain} data-testid=\"visitor-link-copy\">\n              {made.copied ? \"Copy again\" : \"Copy\"}\n            </button>\n            <button type=\"button\" className={c.chip} onClick={make} data-testid=\"visitor-link-another\">\n              Make another\n            </button>\n          </div>\n          <p className={c.hint}>\n            This link can&apos;t be shown again once you leave; you can stop it below or make another.\n          </p>\n        </div>\n      )}\n\n      {list.phase === \"ready\" && list.links.length > 0 && (\n        <div className=\"visitor-link__list-wrap\" data-testid=\"visitor-link-list\">\n          <span className={c.resultLabel}>Working links</span>\n          <ul className=\"visitor-link__list\">\n            {list.links.map((link) => {\n              const madeAt = madeLabels.get(link.id) ?? \"\";\n              const stopping = stoppingId === link.id;\n              return (\n                <li key={link.id} className=\"visitor-link__row\">\n                  <span className=\"visitor-link__row-text\">\n                    Made {madeAt} · works until {formatLinkUntil(link.expiresAt, link.timezone)}\n                  </span>\n                  {asking === link.id ? (\n                    <div\n                      className=\"visitor-link__ask\"\n                      role=\"group\"\n                      aria-labelledby={askedId}\n                      onKeyDown={(event) => {\n                        if (event.key !== \"Escape\") return;\n                        // Answered here, so the planner's own Escape (which would close\n                        // the sheet, and the link shown once with it) waits for another press.\n                        event.preventDefault();\n                        keep(link.id);\n                      }}\n                    >\n                      <p className=\"visitor-link__question\" id={askedId}>{PLAN_LINK_STOP_QUESTION}</p>\n                      <div className={c.actions}>\n                        <button\n                          type=\"button\"\n                          className={c.chip}\n                          onClick={() => {\n                            backTo.current = link.id;\n                            stopAsked.current = true;\n                            setAsking(null);\n                            stop(link.id);\n                          }}\n                        >\n                          Stop it\n                        </button>\n                        <button type=\"button\" ref={keepRef} className={c.chip} onClick={() => { keep(link.id); }}>\n                          Keep it\n                        </button>\n                      </div>\n                    </div>\n                  ) : (\n                    <button\n                      type=\"button\"\n                      ref={(button) => {\n                        if (button === null) stopButtons.current.delete(link.id);\n                        else stopButtons.current.set(link.id, button);\n                      }}\n                      className={`${c.chip} visitor-link__stop`}\n                      onClick={() => { if (stoppingId === null) setAsking(link.id); }}\n                      aria-disabled={stoppingId !== null || undefined}\n                      aria-busy={stopping}\n                      aria-label={stopping ? `Stopping the link made ${madeAt}` : `Stop the link made ${madeAt}`}\n                      data-testid=\"visitor-link-stop\"\n                    >\n                      {stopping && <ActivityIndicator size={14} />}\n                      {stopping ? \"Stopping…\" : \"Stop\"}\n                    </button>\n                  )}\n                </li>\n              );\n            })}\n          </ul>\n        </div>\n      )}\n\n      {list.phase === \"error\" && (\n        <div className={c.actions} data-testid=\"visitor-link-list-error\">\n          <p className={c.note}>The links already made couldn&apos;t be loaded.</p>\n          <button\n            type=\"button\"\n            className={c.chip}\n            onClick={() => {\n              reloadPressed.current = true;\n              reloadList();\n            }}\n          >\n            Load them again\n          </button>\n        </div>\n      )}\n    </div>\n  );\n}\n",
+  "to": "\n      {unavailableReason !== null ? (\n        <p className={c.note} data-testid=\"visitor-link-unavailable\">{unavailableReason}</p>\n      ) : made === null && (\n        <>\n          <button\n            ref={makeRef}\n            type=\"button\"\n            className={c.button}\n            onClick={make}\n            aria-disabled={making || undefined}\n            aria-busy={making}\n            data-testid=\"visitor-link-make\"\n          >\n            {making && <ActivityIndicator size={18} />}\n            {making ? \"Making the link…\" : state.phase === \"error\" ? \"Try again\" : \"Copy a view-only link\"}\n          </button>\n          {state.phase === \"idle\" && (\n            <>\n              <p className={c.hint} data-testid=\"visitor-link-consequence\">{PLAN_LINK_CONSEQUENCE}</p>\n              <p className={c.hint} data-testid=\"visitor-link-retention\">{PLAN_LINK_RETENTION}</p>\n            </>\n          )}\n        </>\n      )}\n\n      {state.phase === \"error\" && (\n        <p className={c.error} role=\"alert\" data-testid=\"visitor-link-error\">{state.message}</p>\n      )}\n      {/* Outside the alert, so the alert is said once, and only once the list read since the failure has answered. */}\n      {state.phase === \"error\" && madeMayBeListed && (\n        <p className={c.error} data-testid=\"visitor-link-may-be-listed\">{PLAN_LINK_MAY_BE_LISTED}</p>\n      )}\n\n      {made !== null && (\n        <div className={c.result} data-testid=\"visitor-link-result\">\n          <span className={c.resultLabel}>{made.copied ? \"Link copied\" : \"Your view-only link\"}</span>\n          <input\n            ref={fieldRef}\n            className=\"visitor-link__url visitor-pdf__target\"\n            type=\"text\"\n            readOnly\n            value={made.url}\n            aria-label=\"View-only link\"\n            aria-describedby={refused ? refusedId : undefined}\n            onFocus={(event) => { selectWhole(event.currentTarget); }}\n            data-testid=\"visitor-link-url\"\n          />\n          {refused && (\n            <p className={c.instruction} id={refusedId} data-testid=\"visitor-link-copy-refused\">\n              {COPY_REFUSED} {selectedForCopy ? `The link is selected: ${copyByHand()}` : \"Copy the link from the box.\"}\n            </p>\n          )}\n          <p className={c.detail} data-testid=\"visitor-link-until\">\n            Works until {formatLinkUntil(made.expiresAt, made.timezone)}, unless you stop it or save the plan to an\n            account. Nobody can change the plan through it.\n          </p>\n          <div className={c.actions}>\n            <button type=\"button\" ref={copyRef} className={c.chip} onClick={copyAgain} data-testid=\"visitor-link-copy\">\n              {made.copied ? \"Copy again\" : \"Copy\"}\n            </button>\n            <button type=\"button\" className={c.chip} onClick={make} data-testid=\"visitor-link-another\">\n              Make another\n            </button>\n          </div>\n          <p className={c.hint}>\n            This link can&apos;t be shown again once you leave; you can stop it below or make another.\n          </p>\n        </div>\n      )}\n\n      {list.phase === \"ready\" && list.links.length > 0 && (\n        <div className=\"visitor-link__list-wrap\" data-testid=\"visitor-link-list\">\n          <span className={c.resultLabel}>Working links</span>\n          <ul className=\"visitor-link__list\">\n            {list.links.map((link) => {\n              const madeAt = madeLabels.get(link.id) ?? \"\";\n              const stopping = stoppingId === link.id;\n              return (\n                <li key={link.id} className=\"visitor-link__row\">\n                  <span className=\"visitor-link__row-text\">\n                    Made {madeAt} · works until {formatLinkUntil(link.expiresAt, link.timezone)}\n                  </span>\n                  {asking === link.id ? (\n                    <div\n                      className=\"visitor-link__ask\"\n                      role=\"group\"\n                      aria-labelledby={askedId}\n                      onKeyDown={(event) => {\n                        if (event.key !== \"Escape\") return;\n                        // Answered here, so the planner's own Escape (which would close\n                        // the sheet, and the link shown once with it) waits for another press.\n                        event.preventDefault();\n                        keep(link.id);\n                      }}\n                    >\n                      <p className=\"visitor-link__question\" id={askedId}>{PLAN_LINK_STOP_QUESTION}</p>\n                      <div className={c.actions}>\n                        <button\n                          type=\"button\"\n                          className={c.chip}\n                          onClick={() => {\n                            backTo.current = link.id;\n                            stopAsked.current = true;\n                            setAsking(null);\n                            stop(link.id);\n                          }}\n                        >\n                          Stop it\n                        </button>\n                        <button type=\"button\" ref={keepRef} className={c.chip} onClick={() => { keep(link.id); }}>\n                          Keep it\n                        </button>\n                      </div>\n                    </div>\n                  ) : (\n                    <button\n                      type=\"button\"\n                      ref={(button) => {\n                        if (button === null) stopButtons.current.delete(link.id);\n                        else stopButtons.current.set(link.id, button);\n                      }}\n                      className={`${c.chip} visitor-link__stop`}\n                      onClick={() => { if (stoppingId === null) setAsking(link.id); }}\n                      aria-disabled={stoppingId !== null || undefined}\n                      aria-busy={stopping}\n                      aria-label={stopping ? `Stopping the link made ${madeAt}` : `Stop the link made ${madeAt}`}\n                      data-testid=\"visitor-link-stop\"\n                    >\n                      {stopping && <ActivityIndicator size={14} />}\n                      {stopping ? \"Stopping…\" : \"Stop\"}\n                    </button>\n                  )}\n                </li>\n              );\n            })}\n          </ul>\n        </div>\n      )}\n\n      {list.phase === \"error\" && (\n        <div className={c.actions} data-testid=\"visitor-link-list-error\">\n          <p className={c.note}>The links already made couldn&apos;t be loaded.</p>\n          <button\n            type=\"button\"\n            className={c.chip}\n            onClick={() => {\n              reloadPressed.current = true;\n              reloadList();\n            }}\n          >\n            Load them again\n          </button>\n        </div>\n      )}\n      {stopLine}\n    </div>\n  );\n}\n"
  }
 }
