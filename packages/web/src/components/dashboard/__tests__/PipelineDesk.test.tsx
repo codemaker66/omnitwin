@@ -1124,7 +1124,8 @@ describe("a colleague's change to the same deal", () => {
     const SEEN_THEIRS = { nextAction: "Call the client back", nextActionDueAt: "2026-10-05T12:00:00.000Z" };
 
     it("refuses a step on, says so, shows the colleague's step and date, and moves it once pressed again", async () => {
-      mocks.getOpportunity.mockResolvedValueOnce(detail()).mockResolvedValue(detail({}, theirs));
+      // The deal is read again, slowly: what the panel shows meanwhile is the refusal's own.
+      mocks.getOpportunity.mockResolvedValueOnce(detail()).mockReturnValue(new Promise(() => undefined));
       mocks.updateOpportunity
         .mockRejectedValueOnce(changedSince(["nextAction", "nextActionDueAt"], theirs))
         .mockResolvedValueOnce(deal({ stage: "qualified" }));
@@ -1152,7 +1153,8 @@ describe("a colleague's change to the same deal", () => {
     it("keeps the reason and who won that were typed when closing is refused, and closes once pressed again", async () => {
       const standing = { stage: "proposal_sent", ...theirs };
       const lostTo = { competitorId: "aaaaaaaa-1111-4111-8111-000000000001", otherName: null, clientFigureMinor: 1_150_000, clientFigureBasis: "fixed" };
-      mocks.getOpportunity.mockResolvedValueOnce(detail({}, { stage: "proposal_sent" })).mockResolvedValue(detail({}, standing));
+      // The deal is read again, slowly: what the panel shows meanwhile is the refusal's own.
+      mocks.getOpportunity.mockResolvedValueOnce(detail({}, { stage: "proposal_sent" })).mockReturnValue(new Promise(() => undefined));
       mocks.updateOpportunity
         .mockRejectedValueOnce(changedSince(["nextAction", "nextActionDueAt"], standing))
         .mockResolvedValueOnce(deal({ stage: "lost", closedAt: NOW }));
@@ -1188,6 +1190,9 @@ describe("a colleague's change to the same deal", () => {
       mocks.updateOpportunity.mockRejectedValueOnce(changedSince(["nextAction", "nextActionDueAt"], standing));
       render(<PipelineDesk />);
       const panel = within(await openDeal());
+      // Words typed for the next step are not lost to a move that was refused.
+      fireEvent.click(panel.getByRole("button", { name: "Change" }));
+      fireEvent.change(panel.getByLabelText("What is owed next"), { target: { value: "Send the menus" } });
 
       fireEvent.click(panel.getByRole("button", { name: "Draft a proposal" }));
 
@@ -1201,6 +1206,7 @@ describe("a colleague's change to the same deal", () => {
       expect(await panel.findByRole("button", { name: "Move to Proposal drafting" })).toBeDefined();
       expect(panel.queryByRole("button", { name: "Draft a proposal" })).toBeNull();
       expect(mocks.createProposal).toHaveBeenCalledTimes(1);
+      expect(panel.getByDisplayValue("Send the menus")).toBeDefined();
     });
 
     for (const [kind, stage, notice] of [
