@@ -151,6 +151,37 @@ function RequestAccessForm({ email }: { readonly email: string }): React.ReactEl
   );
 }
 
+/**
+ * The card's "Use another account": the same way out as the staff header's
+ * Sign Out (leave-device.ts). A person confirmed in this tab with this same
+ * sign-in is put in front of the card when a check made behind a later page
+ * is refused or cannot be made (the store lets them go: auth-store.ts,
+ * failAccessCheck). Layout changes kept on this device under their name are
+ * asked about first and removed, then this device's alerts are forgotten, and
+ * only then does the account sign out. After a reload nobody has been
+ * confirmed in this tab, so nothing is asked: what such a person kept stays
+ * until it expires or they return. The button stays in sight, so staying needs
+ * no other focus.
+ */
+function UseAnotherAccount({ identity, signingOut, onLeaving, signOut }: {
+  readonly identity: string | null;
+  readonly signingOut: boolean;
+  readonly onLeaving: () => void;
+  readonly signOut: () => void;
+}): React.ReactElement {
+  const keptWork = useSignOutLayouts(personConfirmedHere(identity), () => undefined);
+  return (
+    <>
+      <button type="button" className="workspace-access__secondary" disabled={signingOut}
+        aria-busy={signingOut} onClick={() => { leaveThisDevice({ askFirst: keptWork.askFirst, onLeaving, signOut }); }}>
+        {signingOut && <ActivityIndicator size={18} />}
+        {signingOut ? "Signing out…" : "Use another account"}
+      </button>
+      {keptWork.question}
+    </>
+  );
+}
+
 /** Keep a signed-in account out of operational pages until access is resolved. */
 export function WorkspaceAccessGate({ children }: { readonly children: ReactNode }): React.ReactElement {
   const { accessStatus, accessEmail, accessIdentity, error, retryAccess } = useAuthStore();
@@ -159,13 +190,6 @@ export function WorkspaceAccessGate({ children }: { readonly children: ReactNode
   const [signingOut, setSigningOut] = useState(false);
   const [signOutError, setSignOutError] = useState<string | null>(null);
   const [profileError, setProfileError] = useState<string | null>(null);
-  // A person confirmed in this tab with this same sign-in is put in front of
-  // this card when a check made behind a later page is refused or cannot be
-  // made (the store lets them go: auth-store.ts, failAccessCheck). Layout
-  // changes kept on this device under their name are asked about on the way
-  // out and removed, as the staff header's Sign Out does. The button stays in
-  // sight, so staying needs no other focus.
-  const keptWork = useSignOutLayouts(personConfirmedHere(accessIdentity), () => undefined);
 
   if (accessStatus !== "checking" && accessStatus !== "pending" && accessStatus !== "error") {
     return <>{children}</>;
@@ -194,22 +218,11 @@ export function WorkspaceAccessGate({ children }: { readonly children: ReactNode
       setSigningOut(false);
     }
   };
-  // The same way out as the staff header's Sign Out (leave-device.ts): asked
-  // first about layout changes kept here for the person last confirmed with
-  // this sign-in, then this device's alerts forgotten, and only then signed
-  // out. After a reload nobody has been confirmed in this tab, so nothing is
-  // asked: what such a person kept stays until it expires or they return.
-  const handleSignOut = (): void => {
-    leaveThisDevice({
-      askFirst: keptWork.askFirst,
-      onLeaving: () => {
-        setSigningOut(true);
-        setSignOutError(null);
-        // Clerk signs out, then leaves the page: nothing on it should hold that.
-        letPageGo(true);
-      },
-      signOut: () => { void finishSignOut(); },
-    });
+  const handleLeaving = (): void => {
+    setSigningOut(true);
+    setSignOutError(null);
+    // Clerk signs out, then leaves the page: nothing on it should hold that.
+    letPageGo(true);
   };
 
   return (
@@ -245,16 +258,14 @@ export function WorkspaceAccessGate({ children }: { readonly children: ReactNode
         <div className="workspace-access__actions">
           {!checking && needsVerification && <button type="button" onClick={handleOpenProfile} disabled={signingOut}>Open account settings</button>}
           {!checking && <button type="button" onClick={retryAccess} disabled={signingOut}>Check my access</button>}
-          <button type="button" className="workspace-access__secondary" disabled={signingOut}
-            aria-busy={signingOut} onClick={handleSignOut}>
-            {signingOut && <ActivityIndicator size={18} />}
-            {signingOut ? "Signing out…" : "Use another account"}
-          </button>
+          {/* Keyed by the sign-in: a question about one person's kept layouts goes when another sign-in takes
+              the card, so nobody else can discard them. */}
+          <UseAnotherAccount key={accessIdentity ?? ""} identity={accessIdentity} signingOut={signingOut}
+            onLeaving={handleLeaving} signOut={() => { void finishSignOut(); }} />
           <a className="workspace-access__secondary" href="/">Back to Venviewer</a>
         </div>
         {profileError !== null && profileError !== "" && <p role="alert">{profileError}</p>}
         {signOutError !== null && signOutError !== "" && <p role="alert">{signOutError}</p>}
-        {keptWork.question}
       </section>
     </main>
   );

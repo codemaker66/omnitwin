@@ -315,4 +315,19 @@ describe("the access card's way out, after a person was confirmed in this tab", 
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(localStorage.getItem(mine)).not.toBeNull();
   });
+
+  it("takes the question away when another sign-in takes the card while it is open, so nobody else can discard that person's layouts", async () => {
+    confirmedThenNotConfirmed();
+    fireEvent.click(screen.getByRole("button", { name: "Use another account" }));
+    await screen.findByRole("dialog", { name: "Sign out with layout changes not saved?" });
+    // Another sign-in reaches this tab (from another tab of the same browser) while the question is open.
+    act(() => {
+      useAuthStore.getState().beginAccessCheck("finlay@example.test", "clerk_finlay");
+      useAuthStore.getState().failAccessCheck("Your account is ready. Venue access is waiting for an invitation.", true);
+    });
+    await waitFor(() => { expect(screen.queryByRole("dialog")).toBeNull(); });
+    expect(localStorage.getItem(mine)).not.toBeNull();
+    expect(mocks.signOut).not.toHaveBeenCalled();
+    expect(mocks.order).toEqual([]);
+  });
 });
