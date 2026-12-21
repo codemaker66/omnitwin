@@ -7,7 +7,7 @@
      "tests": "new.txt",
      "pkg": "web",
      "old": {
-      "commit": "22b7a66d66c85e9aab52530b6f53b4008426a0de",
+      "commit": "c025c6ef1c3bdb2b26852b263415f597d57952c8",
       "paths": [
        "packages/web/src/components/editor/EventLinkedPlannerBootstrap.tsx",
        "packages/web/src/components/editor/cockpit/ShareLensPanel.tsx"

@@ -49,8 +49,8 @@
   and the proposal is made for the plan's venue.
 - Anyone else reads "Client links for this plan are made by its venue's events team." in place of the button, never
   "Sign in as venue staff" when they are signed in, and is not shown the event title and client message fields,
-  which would go nowhere; what the layout holds, and the seat shortfall's way forward, stay. An invited planner or the client also reads "To have them look at this plan, use Submit
-  for Approval."
+  which would go nowhere; what the layout holds, and the seat shortfall's way forward, stay. An invited planner or
+  the client also reads "To have them look at this plan, use Submit for Approval."
 - Before the press: "Makes a proposal from this layout and marks it as sent. Nothing is emailed: you send the link."
 - A failure names the step it stopped at and what is true after it. When the API refused the step, it did nothing:
   the layout's changes did not save, the proposal could not be made, it was made without its layout or could not be
@@ -86,7 +86,33 @@
 
 ## Checked
 
-- Proof on hosted runners is recorded at the foot of this section once it has run on this head.
+- On hosted runners, at the code of this branch's head: the 62 new cases fail on the code before the change (53 of
+  them) and all pass after; the 49 test files that import either screen, 963 cases, pass; lint of the changed files
+  and typecheck of the web app and of its browser tests pass; the new cases run ten times beside three busy
+  processes, with no failure.
+- 50 planted faults, one decision each, every one failing at least one named case. On the start: a start offered to
+  a hallkeeper, without a room, or again after a refusal; Check again beside Try again; the event's venue unchecked;
+  a layout made in another room or under another name; a second press, a screen opened again, or another tab not
+  joining or waiting for the press under way; a recent ask not waited for, or an answered one still waited for; work
+  left showing on another event's screen; one press holding every event's screen; a layout linked meanwhile made
+  again; a lost answer made again, forgotten or told as nothing made; an older plan taken as the one made; a made
+  layout forgotten; a press kept in memory only; another person's press taken; a session that ran out told it was
+  refused, or given no way back to sign in; a refused link told as "cannot start"; the work not said to a screen
+  reader; the focus dropped. On the lens: the account's venue judged or sent; a platform administrator held to their
+  own venue or offered the link whatever their role; a copied role list; a refused person told to sign in, shown the
+  fields, or not (or wrongly) given their next step; the words before the press; one message for every step; "no
+  answer" told as a refusal; a press after a proposal was made still reading as a retry, or a press after nothing was
+  made calmed; Proposals not opened at the proposal; "Creating link…" not said; the focus dropped; buttons under
+  44 px; a refused copy silent or not selected.
+- As drawn: a production build opened in Chromium against a stand-in API, before and after. The event link for a room
+  with no layout at 1366 by 641 and 390 by 844, as staff and as the event's client; starting a layout (the focus
+  kept on the working button) and, on the phone, the new layout open in the planner on the event's day; a press whose
+  answer was lost and a session that ran out, on both; a layout made whose link was refused, and a start from a moment
+  ago still waiting, at 1366. The Share lens at 1366 and 980 by 641 (phones have no Share lens): the client link
+  before the press, a planner on their own plan from the lens's top (before: the title and message fields and "Sign
+  in as venue staff to create a client share link."), a link made with the copy refused, the link refused at its last
+  step and the move to sent with no answer (before, both: "Couldn't create the share link…" under the bright create
+  button). Every control drawn is at least 44 px tall.
 
 ## Open
 
