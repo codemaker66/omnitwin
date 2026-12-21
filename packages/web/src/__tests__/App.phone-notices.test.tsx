@@ -19,10 +19,7 @@ vi.mock("../hooks/use-media-query.js", async (importOriginal) => ({
 }));
 // Only what stands round the room is this suite's.
 vi.mock("../components/editor/PlannerScene.js", () => ({ PlannerScene: () => <div data-testid="room" /> }));
-vi.mock("react-router-dom", () => ({
-  useNavigate: () => vi.fn(),
-  useSearchParams: () => [new URLSearchParams(), vi.fn()],
-}));
+vi.mock("react-router-dom", () => ({ useNavigate: () => vi.fn() }));
 
 beforeEach(() => {
   media.narrow = false;
