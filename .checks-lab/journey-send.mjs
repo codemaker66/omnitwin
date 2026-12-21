@@ -386,6 +386,8 @@ try {
 
       if (AFTER) {
         const unanswered = page.getByText(/We have not heard back/u);
+        const flat = (text) => text.replace(/\s+/gu, " ").trim();
+        const drawn = (selector) => page.locator(selector).first().evaluate((node) => { const style = getComputedStyle(node); return [style.color, style.backgroundColor, style.borderTopColor]; }).catch(() => null);
         const recordHas = (words) => ({ check: ({ id, has }) => (sessionStorage.getItem(`venviewer.enquiry-sends.${id}`) ?? "").includes(has), arg: { id: fourth, has: words } });
         const sendUnanswered = async (name) => {
           gate.hold();
@@ -407,9 +409,11 @@ try {
         await visit.pressSend();
         const heard17 = await visit.heard();
         const notice17 = visit.dialog().getByTestId("enquiry-before");
-        const words17 = await notice17.innerText().catch(() => "");
+        const words17 = flat(await notice17.innerText().catch(() => ""));
+        const exact17 = await notice17.evaluate((node) => getComputedStyle(node).fontFeatureSettings).catch(() => null);
         const shown17 = await visit.inView(notice17);
-        await visit.take("17-arrived-while-away", { words: words17, noticeInView: shown17, heard: heard17 });
+        await visit.take("17-arrived-while-away", { words: words17, noticeInView: shown17, heard: heard17, fontFeatures: exact17 });
+        check(/"calt" 0/u.test(exact17 ?? ""), `the address in it is drawn as typed (${String(exact17)})`);
         check(/has arrived/u.test(words17) && /Sending now sends another\./u.test(words17) && shown17, "opened again after it arrived while away, the form says so, in the window");
         check(heard17.dialogDescribed === words17 && heard17.sendDescribed === words17 && heard17.send === "Send it again", "and it is heard as the form opens and at Send");
         say(`    the venue holds: ${JSON.stringify(await api.enquiries(fourth))}`);
@@ -427,6 +431,7 @@ try {
         const heard18 = await visit.heard();
         const came18 = visit.dialog().getByText(/did not reach the venue/u);
         const shown18 = await visit.inView(came18);
+        const drawn18 = await drawn("#enquiry-refusal");
         await visit.take("18-refused-after-opening-again", { heard: heard18, inView: shown18, record: await visit.record(fourth) });
         check(shown18 && heard18.send === "Send to Events Team" && await unanswered.count() === 0, "the late refusal is said in the form open now, in the window; it no longer says the Send may have arrived, and Send is a first Send");
         check(Visit.times(heard18, /did not reach the venue/u) === 1 && /did not reach the venue/u.test(heard18.sendDescribed), "the refusal reaches a screen reader once, and describes Send");
@@ -437,11 +442,13 @@ try {
         await visit.pressSend();
         const heard19 = await visit.heard();
         const notice19 = visit.dialog().getByTestId("enquiry-before");
-        const words19 = await notice19.innerText().catch(() => "");
+        const words19 = flat(await notice19.innerText().catch(() => ""));
+        const drawn19 = await drawn("#enquiry-before-refused");
         const shown19 = await visit.inView(notice19);
         await visit.take("19-refused-while-away", { words: words19, noticeInView: shown19, heard: heard19 });
         check(/^The layout you sent before did not reach the venue: /u.test(words19) && shown19 && heard19.send === "Send to Events Team", "opened again after a refusal while away, the form says it did not reach the venue, in the window, and Send is a first Send");
         check(heard19.dialogDescribed === words19 && heard19.sendDescribed === words19, "and it is heard as the form opens and at Send");
+        check(drawn18 !== null && JSON.stringify(drawn18) === JSON.stringify(drawn19), `it is drawn as the refusal in the open form was: ${JSON.stringify(drawn19)}`);
         const fourthHolds = await api.enquiries(fourth);
         say(`    the venue holds: ${JSON.stringify(fourthHolds)}`);
         check(fourthHolds.length === 1, "the venue holds the one enquiry that arrived, and none of the refused");
