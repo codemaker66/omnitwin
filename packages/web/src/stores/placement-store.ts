@@ -85,14 +85,34 @@ export function currentRoomEdge(): RoomEdge {
 /** No move, nothing held: a move that cannot be made now (the layout held still, nothing chosen). */
 const NO_MOVE: RoomMove = { dx: 0, dz: 0, held: false };
 
+/** A table whose seats the store's stock would not stretch to, with the store's own words for the piece it is short of. */
+export interface SeatsHeldByStock {
+  readonly table: ChangedPiece;
+  readonly words: string;
+}
+
 /**
- * Said when a change of seats would put a chair where a save would refuse it. The tables left as they were are named
- * as the planner names a piece anywhere ("Table 4", "Tables 3 and 9", "a table"), and where other tables did change,
- * which: "Seats changed at Table 7. Seats not changed at Table 4: a chair would stand outside the room's walls."
+ * Said when a change of seats leaves a table as it was: a chair would stand where a save would refuse it, or the store
+ * has no more of the chair. The tables are named as the planner names a piece anywhere ("Table 4", "Tables 3 and 9",
+ * "a table"), and one line says all of it, which tables changed and which were left, and why each was:
+ * "Seats changed at Table 7. Seats not changed at Table 4: a chair would stand outside the room's walls. Seats not
+ * changed at Table 9. Velvet Banquet Chair: 40 in store, this needs 41." The store's words are its own, said as
+ * they are said alone, after the tables they hold; tables held for the same words are named together.
  */
-export function seatsNotChangedLine(left: readonly ChangedPiece[], changed: readonly ChangedPiece[]): string {
-  const refusal = `Seats not changed at ${describePieces(left)}: a chair would stand outside the room's walls.`;
-  return changed.length === 0 ? refusal : `Seats changed at ${describePieces(changed)}. ${refusal}`;
+export function seatsNotChangedLine(
+  heldByWalls: readonly ChangedPiece[],
+  changed: readonly ChangedPiece[],
+  heldByStock: readonly SeatsHeldByStock[] = [],
+): string {
+  const sentences: string[] = [];
+  if (changed.length > 0) sentences.push(`Seats changed at ${describePieces(changed)}.`);
+  if (heldByWalls.length > 0) sentences.push(`Seats not changed at ${describePieces(heldByWalls)}: a chair would stand outside the room's walls.`);
+  const wordsInTheOrderTold = [...new Set(heldByStock.map((held) => held.words))];
+  for (const words of wordsInTheOrderTold) {
+    const tables = heldByStock.filter((held) => held.words === words).map((held) => held.table);
+    sentences.push(`Seats not changed at ${describePieces(tables)}. ${words}.`);
+  }
+  return sentences.join(" ");
 }
 
 /**
@@ -396,10 +416,22 @@ function announceRemoved(removed: readonly PlacedItem[]): void {
  * caller writes nothing. Unknown stock never refuses.
  */
 function refusedByStore(before: readonly PlacedItem[], after: readonly PlacedItem[]): boolean {
-  const shortfall = storeShortfallBetween(currentStoreStock(), before, after);
-  if (shortfall === null) return false;
-  postPlacementNotice(storeShortfallWords(shortfall));
+  const words = storeShortfallLine(before, after);
+  if (words === null) return false;
+  postPlacementNotice(words);
   return true;
+}
+
+/** The store's words for what writing `after` over `before` would take past its stock, or null when nothing would go past it. */
+function storeShortfallLine(before: readonly PlacedItem[], after: readonly PlacedItem[]): string | null {
+  const shortfall = storeShortfallBetween(currentStoreStock(), before, after);
+  return shortfall === null ? null : storeShortfallWords(shortfall);
+}
+
+/** A table, as a line about it names it ("Table 4", or what it is when it has no number). */
+function tableNamed(tableId: string, placed: readonly PlacedItem[]): ChangedPiece {
+  const table = placed.find((piece) => piece.id === tableId);
+  return table === undefined ? { label: null, noun: "table" } : heldNotePieceNamed(table, placed);
 }
 
 /**
@@ -1092,8 +1124,10 @@ export const usePlacementStore = create<PlacementState>()((set, get) => ({
     let changed = false;
     // The tables that keep their seats for a held note, said once at the end (review of #388, D2).
     const kept: ChangedPiece[] = [];
-    // The tables whose seats were left as they are for the room's walls, and those that changed, said once at the end.
+    // The tables whose seats were left as they are for the room's walls or the store's stock, and those that changed,
+    // said once at the end.
     const heldByWalls: ChangedPiece[] = [];
+    const heldByStock: SeatsHeldByStock[] = [];
     const reseated: ChangedPiece[] = [];
     const edge = currentRoomEdge();
     for (const change of changes) {
@@ -1118,14 +1152,18 @@ export const usePlacementStore = create<PlacementState>()((set, get) => ({
       }
       // A chair set where a save would refuse it is not set, as a turn of a table with its chairs is not made there.
       if (seatsLeaveRoom(edge, placed, adjusted)) {
-        const table = placed.find((piece) => piece.id === change.tableId);
-        heldByWalls.push(table === undefined ? { label: null, noun: "table" } : heldNotePieceNamed(table, placed));
+        heldByWalls.push(tableNamed(change.tableId, placed));
         continue;
       }
-      if (refusedByStore(placed, adjusted)) continue;
+      // Said as it was when it stood alone; the closing line below says it again beside the walls' where both held tables.
+      const words = storeShortfallLine(placed, adjusted);
+      if (words !== null) {
+        postPlacementNotice(words);
+        heldByStock.push({ table: tableNamed(change.tableId, placed), words });
+        continue;
+      }
       placed = numberEdited(adjusted, new Set([change.tableId]));
-      const seated = placed.find((piece) => piece.id === change.tableId);
-      reseated.push(seated === undefined ? { label: null, noun: "table" } : heldNotePieceNamed(seated, placed));
+      reseated.push(tableNamed(change.tableId, placed));
       changed = true;
     }
     if (changed) set({ placedItems: placed });
@@ -1137,7 +1175,9 @@ export const usePlacementStore = create<PlacementState>()((set, get) => ({
     // Another table lost a seat, or several kept theirs: say which stayed, as a removal of several does.
     const stayed = stayedForNotesLine(kept);
     if (stayed !== null) postPlacementNotice(stayed, { namesNoPiece: namesNoPiece(kept) });
-    else if (heldByWalls.length > 0) postPlacementNotice(seatsNotChangedLine(heldByWalls, reseated), { namesNoPiece: namesNoPiece([...heldByWalls, ...reseated]) });
+    else if (heldByWalls.length > 0) {
+      postPlacementNotice(seatsNotChangedLine(heldByWalls, reseated, heldByStock), { namesNoPiece: namesNoPiece([...heldByWalls, ...reseated, ...heldByStock.map((held) => held.table)]) });
+    }
   },
 
   autoArrangeBanquet: (catalogueItemId: string, targetGuests: number, chairsPerTable: number, exits: readonly RoomExit[] | null = null) => {
