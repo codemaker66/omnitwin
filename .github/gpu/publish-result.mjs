@@ -51,9 +51,9 @@ const MAX_READS = 3;
 // GitHub reports a whole run as queued from the moment a later job of the same attempt is created
 // until that job starts, even while other jobs of the attempt are running: for as long as the new
 // job waits for a runner, which can outlast a request when runners are short (21 December 2026).
-// So a queued reading of the admitted attempt is settled by its GPU job: where that job is in
-// progress the attempt is active. Where it is not, both are read again after this pause, and
-// nothing is written or sent on it. Such a wait is also bounded by LONGEST_REQUEST_MS, the
+// So the admitted attempt's GPU job is asked as well, whichever of the two the run reads: it is the
+// job that waits for what is published here. Where it is in progress the attempt is active. Where
+// it has not started, both are read again after this pause, and nothing is written or sent on it. Such a wait is also bounded by LONGEST_REQUEST_MS, the
 // waiter's limit on a request's life, counted from the publisher's start: that bound matters
 // before the local request has been validated, when its own expiry cannot yet be relied on.
 const QUEUED_PAUSE_MS = 5_000;
@@ -259,10 +259,11 @@ export async function publishResult(options, dependencies = {}) {
   const admitted = { runId, attempt, source: admittedSha }, started = now();
   const repository = await api.get(`/repos/${REPOSITORY}`), user = await api.get('/user');
   // Reads the run until GitHub shows the admitted attempt running, and returns that authenticated
-  // reading: the run in progress, or the run queued and its GPU job in progress (gpuJobIsRunning
-  // says why). A queued reading whose GPU job is not in progress is read again after a pause,
-  // until the request expires; no step proceeds on it. Every other reading is refused at once, as
-  // it always was, and so is an ended GPU job. queuedWaits counts the reads that had to wait, so a
+  // reading: the run in progress or queued, and its GPU job in progress (gpuJobIsRunning says why
+  // a queued run may be a running one). While that job has not started, both are read again after a
+  // pause, until the request expires; no step proceeds on it. Every other reading is refused at
+  // once, as it always was, and so is an ended GPU job, also in a run that goes on without it:
+  // nothing waits for the result any more. queuedWaits counts the reads that had to wait, so a
   // caller can tell that what it knew before the read is now as old as the wait. The operator is
   // told once per wait, on standard error, why nothing is happening. `read` makes each GitHub
   // read, so a read that failed can be made again; what was read is judged once, out here.
@@ -272,12 +273,12 @@ export async function publishResult(options, dependencies = {}) {
     for (let waiting = false; ; waiting = true) {
       const reading = await read(() => api.get(`/repos/${REPOSITORY}/actions/runs/${runId}`)), queued = reading?.status === 'queued';
       authenticateMetadata({ repository, user, run: reading, request, admitted, queued });
-      if (!queued || await gpuJobIsRunning({ get: (path) => read(() => api.get(path)) }, reading)) return reading;
+      if (await gpuJobIsRunning({ get: (path) => read(() => api.get(path)) }, reading)) return reading;
       const limit = Math.min(date(request.expiresAt), started + LONGEST_REQUEST_MS);
-      assert(now() < limit, `Request expired while the CI run still read queued${unsent}`);
+      assert(now() < limit, `Request expired while the GPU job was not in progress${unsent}`);
       if (!waiting) {
         queuedWaits++;
-        try { note(`The CI run reads queued and its GPU job not in progress. Reading both again every ${QUEUED_PAUSE_MS / 1000} s until either is or the request expires.`); }
+        try { note(`The attempt's GPU job does not read in progress. Reading the run and the job again every ${QUEUED_PAUSE_MS / 1000} s until it does or the request expires.`); }
         catch { /* a note that cannot be given must never end a publication */ }
       }
       await sleep(Math.min(QUEUED_PAUSE_MS, limit - now()));

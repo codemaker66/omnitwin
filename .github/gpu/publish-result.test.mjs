@@ -147,6 +147,8 @@ async function publicationFixture(parent, { blob = [], status = [], readFaults =
       size_in_bytes: archive.length, digest: `sha256:${sha256(archive)}`, created_at: f.request.issuedAt,
       workflow_run: { id: 12345, repository_id: 123, head_sha: f.run.head_sha } }] };
     if (path.endsWith('/actions/runs/12345')) { readFault('run'); return f.run; }
+    if (path.endsWith('/actions/runs/12345/attempts/2/jobs?per_page=100&page=1')) return { total_count: 1, jobs: [{ id: 5, name: GPU_JOB_NAME,
+      run_id: 12345, run_attempt: 2, head_sha: f.run.head_sha, status: 'in_progress', conclusion: null }] };
     if (path.includes('/actions/artifacts/')) return archive;
     if (path.includes('/commits/') && path.includes('/statuses?')) { readFault('statuses'); return structuredClone([...held].reverse()); }
     if (path.includes('/commits/')) return { sha: f.source.commitSha, commit: { tree: { sha: f.source.treeSha } } };
@@ -429,19 +431,20 @@ test('archive reader accepts only exact regular request files and never extracts
 // function of the clock that gives either. `seen` records, for each read, the status answered and
 // what had been written and sent by then; `seen.notes` holds what the publisher told its operator.
 // `during(read)` runs as GitHub answers that read, for something that happens meanwhile.
-// A queued reading is settled by the attempt's GPU job (T-972). `gpu(asked)` gives that job's status,
-// or the fields that differ, for each time it is asked: not started unless a test says so, which
-// leaves a queued reading one that waits. `seen.jobs` counts the asking.
+// The attempt's GPU job is asked after every reading of the run (T-972). `gpu(asked, reading)` gives
+// that job's status, or the fields that differ, each time. Unless a test says otherwise it has not
+// started where the run reads queued, which leaves that reading one that waits, and it is in
+// progress where the run is. `seen.jobs` counts the asking.
 const JOBS_PATH = '/actions/runs/12345/attempts/2/jobs?per_page=100&page=1';
 const jobsPage = (f, entry) => ({ total_count: 1, jobs: [{ id: 5, name: GPU_JOB_NAME, run_id: 12345, run_attempt: 2,
   head_sha: f.f.run.head_sha, conclusion: null, ...(typeof entry === 'object' ? entry : { status: entry }) }] });
-function scriptRun(f, readings, during = () => {}, gpu = () => 'queued') {
+function scriptRun(f, readings, during = () => {}, gpu = (asked, reading) => (reading === 'queued' ? 'queued' : 'in_progress')) {
   const seen = []; seen.notes = []; seen.jobs = 0; const get = f.dependencies.api.get;
   f.dependencies.note = (text) => { seen.notes.push(text); };
   f.dependencies.api.get = async (path) => {
     if (path.endsWith(JOBS_PATH)) {
       assert.ok(++seen.jobs < 1_000, 'The GPU job was asked for more often than any request lifetime allows');
-      return jobsPage(f, gpu(seen.jobs));
+      return jobsPage(f, gpu(seen.jobs, seen.at(-1)?.status));
     }
     if (!path.endsWith('/actions/runs/12345')) return get(path);
     // A request lives 25 minutes, read every 5 s at most: far fewer reads than this. A wait that
@@ -461,7 +464,7 @@ const refusalOf = (f) => publishResult(f.options, f.dependencies).then(() => 'pu
 const RUN_READS = [['before anything is prepared', []], ['before the intent is written', ['in_progress']],
   ['before the status is sent', ['in_progress', 'in_progress']]];
 const QUEUED_PAUSE_MS = 5_000;
-const WAIT_NOTE = 'The CI run reads queued and its GPU job not in progress. Reading both again every 5 s until either is or the request expires.';
+const WAIT_NOTE = "The attempt's GPU job does not read in progress. Reading the run and the job again every 5 s until it does or the request expires.";
 // A status under this request's context that this publication did not send.
 const foreignStatus = (f) => ({ id: 800, state: 'failure', context: f.f.request.statusContext, creator: f.f.user,
   description: 'not this publication', target_url: 'https://example.invalid/', created_at: new Date(f.github.clock.ms).toISOString() });
@@ -511,27 +514,36 @@ for (const [site, lead] of RUN_READS) {
       [{ status: 'in_progress', run_attempt: 3 }, 'The GPU job differs from the assigned attempt'],
       [{ status: 'in_progress', head_sha: '9'.repeat(40) }, 'The GPU job differs from the assigned attempt'],
     ]) await temporary(async (parent) => {
-      const f = await publicationFixture(parent); const seen = scriptRun(f, [...lead, 'queued'], () => {}, () => entry);
+      const f = await publicationFixture(parent); const seen = scriptRun(f, [...lead, 'queued'], () => {}, (asked, reading) => (reading === 'queued' ? entry : 'in_progress'));
       assert.equal(await refusalOf(f), `Error: ${ending}`);
       // A verdict on what was read is not a failed read: it is not asked for again, and nothing is waited for.
-      assert.deepEqual({ jobs: seen.jobs, sleeps: f.sleeps, notes: seen.notes }, { jobs: 1, sleeps: [], notes: [] });
+      assert.deepEqual({ jobs: seen.jobs, sleeps: f.sleeps, notes: seen.notes }, { jobs: lead.length + 1, sleeps: [], notes: [] });
       assert.equal(f.statusPosts().length, 0); assert.equal(await exists(evidence(f, 'published.json')), false);
     });
   });
+  // The run goes on without it: other jobs are still running, and the run reads in progress.
+  test(`a run in progress whose GPU job has ended, ${site}, is refused at once and no status is sent`, () => temporary(async (parent) => {
+    const f = await publicationFixture(parent);
+    const seen = scriptRun(f, ['in_progress'], () => {}, (asked) => (asked > lead.length ? { status: 'completed', conclusion: 'failure' } : 'in_progress'));
+    assert.equal(await refusalOf(f), 'Error: The GPU job of the assigned attempt is no longer active');
+    assert.deepEqual({ jobs: seen.jobs, sleeps: f.sleeps }, { jobs: lead.length + 1, sleeps: [] });
+    assert.equal(f.statusPosts().length, 0); assert.equal(f.blobPosts().length, lead.length === 2 ? 1 : 0);
+    assert.equal(await exists(evidence(f, 'published.json')), false);
+  }));
 }
 
 test('the GPU job read that fails once before the status is sent is read again, and publication goes on', () => temporary(async (parent) => {
   const f = await publicationFixture(parent);
-  const seen = scriptRun(f, ['in_progress', 'in_progress', 'queued'], () => {}, (asked) => { if (asked === 1) throw new Error('GitHub command timed out'); return 'in_progress'; });
+  const seen = scriptRun(f, ['in_progress', 'in_progress', 'queued'], () => {}, (asked) => { if (asked === 3) throw new Error('GitHub command timed out'); return 'in_progress'; });
   assert.equal((await publishResult(f.options, f.dependencies)).state, 'published');
-  assert.deepEqual({ jobs: seen.jobs, sleeps: f.sleeps }, { jobs: 2, sleeps: [15_000] });
+  assert.deepEqual({ jobs: seen.jobs, sleeps: f.sleeps }, { jobs: 4, sleeps: [15_000] });
   assert.equal(f.statusPosts().length, 1);
 }));
 
 for (const [site, lead, ending] of [
-  [RUN_READS[0][0], RUN_READS[0][1], 'Request expired while the CI run still read queued; publication was not prepared'],
-  [RUN_READS[1][0], RUN_READS[1][1], 'Request expired while the CI run still read queued; success was not published'],
-  [RUN_READS[2][0], RUN_READS[2][1], 'Request expired while the CI run still read queued after blob upload; success was not published'],
+  [RUN_READS[0][0], RUN_READS[0][1], 'Request expired while the GPU job was not in progress; publication was not prepared'],
+  [RUN_READS[1][0], RUN_READS[1][1], 'Request expired while the GPU job was not in progress; success was not published'],
+  [RUN_READS[2][0], RUN_READS[2][1], 'Request expired while the GPU job was not in progress after blob upload; success was not published'],
 ]) {
   test(`a run still queued at the request's expiry ${site} ends publication with no status sent`, () => temporary(async (parent) => {
     const f = await publicationFixture(parent); const seen = scriptRun(f, [...lead, 'queued']);
@@ -622,7 +634,7 @@ test('a queued wait before the request is validated cannot outlast the longest l
   const f = await publicationFixture(parent);
   await writeFile(join(f.options.requestDir, 'request.json'), encode({ ...f.f.request, expiresAt: '2099-01-01T00:00:00.000Z' }));
   scriptRun(f, ['queued']);
-  assert.equal(await refusalOf(f), 'Error: Request expired while the CI run still read queued; publication was not prepared');
+  assert.equal(await refusalOf(f), 'Error: Request expired while the GPU job was not in progress; publication was not prepared');
   // The publisher's bound is the waiter's limit on a request's life.
   assert.equal(f.github.clock.ms, f.f.nowMs + LONGEST_REQUEST_MS);
   assert.equal(f.posts.length, 0); assert.equal(await exists(f.nonces), false);
@@ -644,7 +656,7 @@ test('a queued reading before an identical re-send of an uncertain status is rea
 test('a run still queued at expiry before a re-send says the status was not confirmed and sends nothing more', () => temporary(async (parent) => {
   const f = await publicationFixture(parent, { status: [lostBeforeGitHub(STATUS_POST_TIMEOUT_MS)] });
   scriptRun(f, ['in_progress', 'in_progress', 'in_progress', 'queued']);
-  assert.equal(await refusalOf(f), 'Error: Request expired while the CI run still read queued; this publication\'s status was not confirmed and it was not sent again');
+  assert.equal(await refusalOf(f), 'Error: Request expired while the GPU job was not in progress; this publication\'s status was not confirmed and it was not sent again');
   assert.equal(f.statusPosts().length, 1); assert.equal(f.github.held.length, 0); assert.equal(f.github.clock.ms, f.expiresMs);
   assert.equal(await exists(evidence(f, 'published.json')), false);
   await assertSingleUntouchedIntent(f);
@@ -807,7 +819,7 @@ test('a statuses read that fails once after a wait is read again, and publicatio
 test('a run that reads queued and in_progress by turns for ever before the first send ends at expiry with nothing sent', () => temporary(async (parent) => {
   const f = await publicationFixture(parent, { callCap: 1_000 }); let turn = 0;
   const seen = scriptRun(f, ['in_progress', 'in_progress', () => (turn++ % 2 === 0 ? 'queued' : 'in_progress')]);
-  assert.equal(await refusalOf(f), 'Error: Request expired while the CI run still read queued after blob upload; success was not published');
+  assert.equal(await refusalOf(f), 'Error: Request expired while the GPU job was not in progress after blob upload; success was not published');
   assert.equal(f.github.clock.ms, f.expiresMs);
   assert.equal(f.statusPosts().length, 0); assert.equal(f.blobPosts().length, 1);
   // One pause, one note and one kept statuses read for each wait; never two reads without a pause.
