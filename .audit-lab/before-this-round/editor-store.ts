@@ -988,7 +988,10 @@ interface LandedStep extends HistoryStep<EditorObject> {
  * every step forgets its part in the piece, as for any piece someone else
  * changed, or a step forward would take their table away and the next step
  * back return the old copy of it. The person has put the table back all the
- * same, so the row is marked for it (putBackMarks).
+ * same, so the row is marked for it (putBackMarks). So it is for any piece the
+ * step returns where one already stands on the screen: under the row it was
+ * healed from, under its identity, or under its own id, returned as the row
+ * itself beside the one a copy has put there. No id ever stands twice.
  */
 function landedOnStandingReplacements(
   step: HistoryStep<EditorObject>,
@@ -999,7 +1002,7 @@ function landedOnStandingReplacements(
   const standing = new Set(step.objects.map((object) => object.id));
   const onto = new Map<string, string>();
   for (const [original, copy] of step.healed) {
-    const row = replacementsOf(original, configId).find((id) => standing.has(id));
+    const row = [original, ...replacementsOf(original, configId)].find((id) => standing.has(id));
     if (row !== undefined) onto.set(copy, row);
   }
   // So too a piece the step returns under its own local id whose identity, or
@@ -1014,14 +1017,26 @@ function landedOnStandingReplacements(
     const row = identity === undefined ? undefined : [identity, ...replacementsOf(identity, configId)].find((id) => standing.has(id));
     if (row !== undefined) onto.set(object.id, row);
   }
-  const copies = new Set(onto.keys());
+  // And a row the step returns as itself while one of that id stands on the screen already (a copy has put it there
+  // since the step was made): the one on the screen stays as it stands, the one the step brought goes.
+  const onScreen = new Map(before.map((object) => [object.id, object]));
+  const met = new Set<string>();
+  const twice = new Set<string>();
+  for (const object of step.objects) {
+    if (met.has(object.id) && onScreen.has(object.id)) twice.add(object.id);
+    met.add(object.id);
+  }
+  const stays = new Map([...twice].map((id): [string, EditorObject | undefined] => [
+    id, step.objects.find((object) => object === onScreen.get(id)) ?? step.objects.find((object) => object.id === id),
+  ]));
+  const copies = new Set([...onto.keys(), ...twice]);
   return {
     ...step,
-    objects: step.objects.filter((object) => !copies.has(object.id)),
+    objects: step.objects.filter((object) => (twice.has(object.id) ? object === stays.get(object.id) : !copies.has(object.id))),
     history: forgetHistoryIds(step.history, copies),
     selection: step.selection.map((id) => onto.get(id) ?? id),
     healed: new Map([...step.healed].filter(([, copy]) => !copies.has(copy))),
-    landedOn: new Set(onto.values()),
+    landedOn: new Set([...onto.values(), ...twice]),
   };
 }
 
