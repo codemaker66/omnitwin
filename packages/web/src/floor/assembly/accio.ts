@@ -240,8 +240,12 @@ export interface AccioFlight {
    * within REST.scale of its size at its place came to rest before, and flies exactly as it did.
    */
   readonly limitedAtItsPlace: boolean;
-  /** How far it reaches behind the window wall's face where it stands (stored partly in the wall), metres; most often 0. */
-  readonly restBehindTheFace: number;
+  /**
+   * How far it reaches behind each of the hall's walls (HALL_WALLS in order, the room in front) where it stands
+   * (stored partly in a wall), metres; most often 0. Held only for a piece the limit leaves short of its size there,
+   * the one kind that is drawn clear of the walls (no piece the limit leaves alone is: it flies as it always has).
+   */
+  readonly restBehind: readonly number[];
   /** The route's turn in front of the window: it leaves the reveal square to the wall. */
   readonly turnX: number;
   readonly turnZ: number;
@@ -296,22 +300,42 @@ export function planOutline(piece: AssemblyPiece): readonly (readonly [number, n
   return [[-piece.halfWidth, -piece.halfDepth], [piece.halfWidth, -piece.halfDepth], [piece.halfWidth, piece.halfDepth], [-piece.halfWidth, piece.halfDepth]];
 }
 
+/** No wall reached: what a piece the limit leaves alone is held to (it is never drawn clear of the walls). */
+const NOT_BEHIND: readonly number[] = HALL_WALLS.map(() => 0);
+
 /**
- * How far behind the window wall's face (z = faceZ, the room in front) the piece as drawn in this pose reaches: the
- * deepest point of its plan's outline at its foot and its top, turned, tipped, grown and squashed as drawn. 0 when
- * it is clear of the wall.
+ * How far behind each of the hall's walls (HALL_WALLS in order; a wall's face, the room in front) the piece as drawn
+ * in this pose reaches: the deepest point of its plan's outline at its foot and its top, turned, tipped, grown and
+ * squashed as drawn. 0 for a wall it is clear of. A wall's doors and windows are not told from the wall beside them.
  */
-function behindTheFace(piece: AssemblyPiece, pose: PiecePose, faceZ: number): number {
+function behindTheWalls(piece: AssemblyPiece, pose: PiecePose): number[] {
   // Its half width and depth are as drawn (its scale in them), so the pose is composed at a scale of 1.
   composePieceMatrix(pose, 1, drawnPiece);
-  let deepest = 0;
+  const deepest = HALL_WALLS.map(() => 0);
   for (const [across, along] of planOutline(piece)) {
     for (const up of [0, piece.height]) {
       pointOf.set(across, up, along).applyMatrix4(drawnPiece);
-      deepest = Math.max(deepest, faceZ - pointOf.z);
+      HALL_WALLS.forEach((wall, index) => {
+        const depth = -((pointOf.x - wall.origin[0]) * wall.normal[0] + (pointOf.z - wall.origin[2]) * wall.normal[2]);
+        if (depth > (deepest[index] ?? 0)) deepest[index] = depth;
+      });
     }
   }
   return deepest;
+}
+
+/**
+ * Draws a piece clear of every wall's face, along the wall's normal, wherever its swing, tip or turn would take it
+ * into the plaster; as far in as it stands where it was stored, which it settles at exactly (`rest`, per wall).
+ */
+function keepOffTheWalls(piece: AssemblyPiece, pose: PiecePose, rest: readonly number[]): void {
+  const behind = behindTheWalls(piece, pose);
+  HALL_WALLS.forEach((wall, index) => {
+    const into = (behind[index] ?? 0) - (rest[index] ?? 0);
+    if (into <= 0) return;
+    pose.x += wall.normal[0] * into;
+    pose.z += wall.normal[2] * into;
+  });
 }
 
 /**
@@ -386,6 +410,7 @@ export function accioModel(options: AccioOptions = {}): AccioModel {
     const clear = piece.y + piece.height + (round ? CLEAR_ROUND : CLEAR_CHAIR);
     const under = viewer[1] - (round ? UNDER_LENS : UNDER_LENS_CHAIR) - pivotOf(piece);
     const cruise = nearLens ? Math.min(crossing, Math.max(clear, under)) : crossing;
+    const limited = limitedThrough(window, piece);
     return {
       window,
       sx,
@@ -397,8 +422,8 @@ export function accioModel(options: AccioOptions = {}): AccioModel {
       approachZ: seated ? piece.z + (outZ / out) * SEAT_APPROACH : piece.z,
       cruise,
       reach,
-      limitedAtItsPlace: limitedThrough(window, piece),
-      restBehindTheFace: behindTheFace(piece, restPose(piece, atRest), window.faceZ),
+      limitedAtItsPlace: limited,
+      restBehind: limited ? behindTheWalls(piece, restPose(piece, atRest)) : NOT_BEHIND,
       acrossX: -viewZ / view,
       acrossZ: viewX / view,
       swing: pieceRandom(seed, piece.id, 7) < 0.5 ? -1 : 1,
@@ -574,13 +599,11 @@ export function accioModel(options: AccioOptions = {}): AccioModel {
       const above = Math.max(0, motion.py - piece.y);
       out.shadow = clamp(1 - above / 1.1, 0, 1) ** 2 * clamp(motion.grow.value, 0, 1);
       out.shadowSpread = 1 + above * 0.5;
-      // Out of its opening at its own size, a piece that stands by the window wall comes down onto its place in
-      // front of the wall: as it swings, tips and turns it is drawn clear of the wall's face, never into the plaster.
-      // At its place it stands clear already, so this is nothing there.
-      // A piece stored partly in the wall may reach as far in as it stands, so it settles exactly where it was placed.
-      if (motion.cleared && flight !== undefined) {
-        out.z += Math.max(0, behindTheFace(piece, out, flight.window.faceZ) - flight.restBehindTheFace);
-      }
+      // Out of its opening at its own size, a piece that stands by the window wall (or in a corner of it, by an end
+      // wall too) comes down onto its place in front of the walls: as it swings, tips and turns it is drawn clear of
+      // each wall's face, never into the plaster. At its place it stands clear already, so this is nothing there.
+      // A piece stored partly in a wall may reach as far in as it stands, so it settles exactly where it was placed.
+      if (motion.cleared && flight !== undefined) keepOffTheWalls(piece, out, flight.restBehind);
     },
     settled(motion) {
       const { piece } = motion;
