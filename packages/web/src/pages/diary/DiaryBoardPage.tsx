@@ -493,14 +493,15 @@ export function DiaryBoardPage(): ReactElement {
   // Confirmed bookings a dragged block may not share a room with. One dragged
   // past the range's edge, an evening across midnight on the Day view, meets
   // what lies there too: the neighbours' own reads, which the board reads
-  // ahead, hold the next morning. This range's read speaks first.
+  // ahead, hold the next morning. This range's read speaks first: a booking
+  // it shows cancelled or provisional is not counted from a neighbour's copy.
   const inksByLane = useMemo(() => {
     const map = new Map<string, InkSpan[]>();
-    const counted = new Set<string>();
+    const judged = new Set<string>();
     for (const entry of [...entries, ...ahead.flatMap((read) => read.entries)]) {
-      if (entry.entryType !== "booking") continue;
-      if (entry.kind !== "ink" || entry.status !== "active" || counted.has(entry.id)) continue;
-      counted.add(entry.id);
+      if (entry.entryType !== "booking" || judged.has(entry.id)) continue;
+      judged.add(entry.id);
+      if (entry.kind !== "ink" || entry.status !== "active") continue;
       const spans = map.get(entry.spaceId) ?? [];
       spans.push({
         id: entry.id,

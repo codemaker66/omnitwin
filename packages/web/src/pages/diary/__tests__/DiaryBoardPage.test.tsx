@@ -2459,6 +2459,25 @@ describe("DiaryBoardPage — a booking dragged past midnight meets the next morn
     expect(screen.getByText(/^Christmas dinner, 19:00 to 02:00\. Lands under "Late party"/u)).toBeDefined();
   });
 
+  it("goes by the day shown when it holds the next morning's booking cancelled and the next day's read still holds it", async () => {
+    // The late party, 23:30 to 03:00, crosses midnight, so both days' reads
+    // hold it: the day shown, read last, has it cancelled.
+    const late = booking(LATE_ID, "Late party", "ink", "2026-12-19T23:30:00.000Z", "2026-12-20T03:00:00.000Z");
+    readsByDay({
+      "2026-12-19T00:00:00.000Z": [
+        booking(EVENING_ID, "Christmas dinner", "hold", "2026-12-19T17:00:00.000Z", "2026-12-20T00:00:00.000Z"),
+        { ...late, status: "cancelled" },
+      ],
+      "2026-12-20T00:00:00.000Z": [late],
+    });
+    const block = await dayOnScreen("2026-12-19", /^Christmas dinner — Provisional/u, "2026-12-20T00:00:00.000Z");
+
+    fireEvent.keyDown(block, { key: " " });
+    for (let quarter = 0; quarter < 8; quarter += 1) fireEvent.keyDown(block, { key: "ArrowRight" });
+    expect(screen.getByText(/^Christmas dinner, 19:00 to 02:00\./u)).toBeDefined();
+    expect(screen.queryByText(/Lands under "Late party"/u)).toBeNull();
+  });
+
   it("refuses a confirmed evening moved to 19:00 to 02:00 over a confirmed booking at 00:30, on the night the clocks go back", async () => {
     // Saturday 24 October 2026: 19:00 BST is 18:00Z, and the clocks go back at
     // 02:00 BST, so 02:00 is 02:00Z and the evening is eight hours long. The
