@@ -372,6 +372,27 @@ describe("action-log routes: a body's shape is checked before the schema reads i
     }
   });
 
+  it("refuses a list of more actions than a batch may hold before the schema reads any of them, and hands a full batch to the schema", async () => {
+    const ids = (count: number) => Array.from({ length: count }, (_, i) => action(`00000000-0000-4000-8000-${String(i).padStart(12, "0")}`));
+    const over = await send(batchBody(ids(ACTION_LOG_MAX_BATCH + 1)));
+    expect(over.res.statusCode, over.res.body.slice(0, 300)).toBe(400);
+    expect(over.res.json()).toEqual({
+      error: "Invalid action batch",
+      code: "VALIDATION_ERROR",
+      details: [{ code: "too_big", path: ["actions"], message: `more than ${String(ACTION_LOG_MAX_BATCH)} actions` }],
+      limits: LIMITS,
+    });
+    expect(over.schemaCalls).toBe(0);
+    // A full batch is the schema's to judge: its last id is no id, so the
+    // schema refuses it for that alone and no database is asked.
+    const full = [...ids(ACTION_LOG_MAX_BATCH - 1), action("not-a-uuid")];
+    const atTheLimit = await send(batchBody(full));
+    expect(atTheLimit.res.statusCode, atTheLimit.res.body.slice(0, 300)).toBe(400);
+    expect(atTheLimit.schemaCalls).toBe(1);
+    expect(atTheLimit.res.json<{ details: readonly { readonly path: readonly unknown[] }[] }>().details.map((issue) => issue.path))
+      .toEqual([["actions", ACTION_LOG_MAX_BATCH - 1, "id"]]);
+  });
+
   it("keeps a refusal of the body's shape short, however long the keys on the way to what it refused", async () => {
     const longKey = "k".repeat(5_000);
     const atTheTop = await send(rawBody('{"label":"Place"}', `,"${longKey}":{"constructor":1}`));

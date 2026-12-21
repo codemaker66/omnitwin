@@ -204,6 +204,24 @@ export async function actionLogRoutes(
       });
     }
 
+    // A list of more actions than a batch may hold is refused here, and the
+    // schema is never handed it. The installed zod also counts a list before
+    // it parses the members, but only while the size cap is the list's first
+    // check; this holds whatever the schema's checks become. The answer has
+    // the form of every refusal here and names the list.
+    const sent: unknown = request.body;
+    const listed: unknown = typeof sent === "object" && sent !== null && Object.hasOwn(sent, "actions")
+      ? (sent as { readonly actions: unknown }).actions
+      : undefined;
+    if (Array.isArray(listed) && listed.length > ACTION_LOG_MAX_BATCH) {
+      return reply.status(400).send({
+        error: "Invalid action batch",
+        code: "VALIDATION_ERROR",
+        details: [{ code: "too_big", path: ["actions"], message: `more than ${String(ACTION_LOG_MAX_BATCH)} actions` }],
+        limits: ACTION_LOG_LIMITS,
+      });
+    }
+
     // Bounds parse first — an adversarial body never reaches the database
     // (or the recursive envelope parse; see ActionLogBatchSchema).
     const body = ActionLogBatchSchema.safeParse(request.body);
