@@ -3,6 +3,7 @@ import { useClerk, useUser } from "@clerk/react";
 import { TRADES_HALL_ENQUIRY_VENUE_SLUG, VENUE_ACCESS_ENQUIRY_TYPE } from "@omnitwin/types";
 import { useAuthStore } from "../../stores/auth-store.js";
 import { submitGuestEnquiry } from "../../api/configurations.js";
+import { enquiryLimitWords } from "../../api/enquiry-limit-words.js";
 import { letPageGo } from "../../lib/page-leave.js";
 import { ActivityIndicator, ActivityStatus } from "../shared/Activity.js";
 import { ArrivalCurtainLift } from "../shared/ArrivalCurtainLift.js";
@@ -21,6 +22,8 @@ function RequestAccessForm({ email }: { readonly email: string }): React.ReactEl
   const [open, setOpen] = useState(false);
   const [note, setNote] = useState("");
   const [state, setState] = useState<"idle" | "sending" | "sent" | "error">("idle");
+  /** The API's own words when it refused the send for its limits: they say when to send again. */
+  const [limitWords, setLimitWords] = useState<string | null>(null);
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>): Promise<void> => {
     event.preventDefault();
@@ -37,7 +40,8 @@ function RequestAccessForm({ email }: { readonly email: string }): React.ReactEl
           : `Venue access request from ${email}.`,
       });
       setState("sent");
-    } catch {
+    } catch (error: unknown) {
+      setLimitWords(enquiryLimitWords(error));
       setState("error");
     }
   };
@@ -70,7 +74,7 @@ function RequestAccessForm({ email }: { readonly email: string }): React.ReactEl
         {sending && <ActivityIndicator size={18} />}
         {sending ? "Sending…" : "Send request"}
       </button>
-      {state === "error" && <p role="alert">That request did not send. Please try again.</p>}
+      {state === "error" && <p role="alert">{limitWords ?? "That request did not send. Please try again."}</p>}
     </form>
   );
 }

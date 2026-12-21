@@ -235,6 +235,13 @@ export function DashboardPage(): React.ReactElement {
     () => opportunityIdFromSearchValue(searchParams.get("proposal")),
     [searchParams],
   );
+  // The enquiry the team's email about it opens, behind their sign-in:
+  // /dashboard?view=enquiries&enquiry=:id (the API's enquiryDeskUrl). The
+  // enquiry carries the layout a guest sent with it.
+  const requestedEnquiryId = useMemo(
+    () => configIdFromSearchValue(searchParams.get("enquiry")),
+    [searchParams],
+  );
   const requestedClientQuery = (searchParams.get("q") ?? "").trim();
   const requestedClient = useMemo(
     () => clientRefFromSearchValue(searchParams.get("client")),
@@ -275,6 +282,7 @@ export function DashboardPage(): React.ReactElement {
     if (newView !== "reviews") { nextParams.delete("review"); nextParams.delete("config"); }
     if (newView !== "proposals") nextParams.delete("proposal");
     if (newView !== "search") { nextParams.delete("q"); nextParams.delete("client"); }
+    nextParams.delete("enquiry");
     setSearchParams(nextParams);
   };
 
@@ -283,7 +291,7 @@ export function DashboardPage(): React.ReactElement {
     setView(target);
     setEnquiryReturnContext(null);
     const nextParams = new URLSearchParams(searchParams);
-    for (const stale of ["opportunity", "proposal", "q", "client"]) nextParams.delete(stale);
+    for (const stale of ["opportunity", "proposal", "q", "client", "enquiry"]) nextParams.delete(stale);
     nextParams.set("view", target);
     nextParams.set(param, id);
     setSearchParams(nextParams);
@@ -395,7 +403,7 @@ export function DashboardPage(): React.ReactElement {
       case "enquiries":
         return (
           <EnquiriesView
-            initialSelectedId={enquiryReturnContext?.enquiryId ?? null}
+            initialSelectedId={enquiryReturnContext?.enquiryId ?? requestedEnquiryId}
             onDetailClose={enquiryReturnContext !== null ? handleEnquiryDetailClose : undefined}
             // The commercial API refuses anyone outside the venue's commercial
             // team, and "pipeline" is the view that capability already gates,

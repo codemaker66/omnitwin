@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
+import { ApiError } from "../api/client.js";
 
 // ---------------------------------------------------------------------------
 // The public dead end (goal 18 §2 line 26)
@@ -71,6 +72,17 @@ describe("PricingPage", () => {
       message: "We let the Grand Hall and the Saloon.",
     });
     expect((await screen.findByText(/Thank you/)).textContent).toContain("venue@example.test");
+  });
+
+  it("says when the enquiry can be sent again, in the API's own words, when it refuses for its limits (T-963)", async () => {
+    const words = "This email address has sent 10 enquiries in the last hour. You can send another in 37 minutes.";
+    submitGuestEnquiry.mockRejectedValueOnce(new ApiError(429, words, "RATE_LIMITED"));
+    show();
+    fireEvent.change(screen.getByLabelText("Your email"), { target: { value: "venue@example.test" } });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Send enquiry" })); await Promise.resolve(); });
+
+    expect((await screen.findByRole("alert")).textContent?.trim()).toBe(words);
+    expect(screen.getByLabelText<HTMLInputElement>("Your email").value).toBe("venue@example.test");
   });
 
   it("keeps a failed enquiry retryable rather than silently dropping it", async () => {

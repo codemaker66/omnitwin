@@ -330,6 +330,14 @@ export async function patchConfigMetadata(
 // Guest enquiry
 // ---------------------------------------------------------------------------
 
+/**
+ * Sends a guest's enquiry. One sent with a plan made in this browser carries
+ * the plan's claim secret (asMaker), as the plan's reads and saves do: the API
+ * then counts the plan as its own sender, apart from everyone else on the same
+ * network (an open evening on the venue's Wi-Fi). Any other enquiry sends none
+ * and is counted by the email address it gives (T-963).
+ */
 export async function submitGuestEnquiry(input: GuestEnquiryInput): Promise<GuestEnquiryResponse> {
-  return api.post("/public/enquiries", input, true, GuestEnquiryResponseSchema);
+  const maker = input.configurationId === undefined ? {} : asMaker(input.configurationId);
+  return api.post("/public/enquiries", input, true, GuestEnquiryResponseSchema, maker);
 }

@@ -9,6 +9,7 @@ import {
 import { TwinEnquiryModal } from "../TwinEnquiryModal.js";
 import { TWIN_ENQUIRE_EMAIL_INVALID } from "../twin-copy.js";
 import { pressEnterIn } from "../../test/implicit-submit.js";
+import { ApiError } from "../../api/client.js";
 import { expectOutOfReach, hiddenTrapIn } from "../../test/enquiry-trap.js";
 
 // -----------------------------------------------------------------------------
@@ -39,6 +40,8 @@ function renderModal(): void {
 
 describe("TwinEnquiryModal", () => {
   beforeEach(() => {
+    // Each case starts from an empty form: what one types is kept for the tab (twin-enquiry-draft.ts).
+    sessionStorage.clear();
     submitMock.mockReset();
     submitMock.mockResolvedValue({ enquiryId: "e1", message: "ok" });
   });
@@ -303,6 +306,42 @@ describe("TwinEnquiryModal", () => {
       const form = screen.getByTestId("twin-enquiry-form");
       expectOutOfReach(hiddenTrapIn(form), form);
     });
+  });
+
+  it("says when a refused guest can send again, and keeps what they typed when the form is closed and opened again, until it is sent (T-963)", async () => {
+    const words = "Many enquiries have been sent from this network in the last hour. You can send yours in 40 minutes.";
+    submitMock.mockReset();
+    submitMock.mockRejectedValueOnce(new ApiError(429, words, "RATE_LIMITED"));
+    renderModal();
+    fireEvent.change(screen.getByLabelText(/^email/i), { target: { value: "guest@example.test" } });
+    fireEvent.change(screen.getByLabelText("Your name"), { target: { value: "Morag" } });
+    fireEvent.change(screen.getByLabelText("Guests"), { target: { value: "120" } });
+    fireEvent.change(screen.getByRole("textbox", { name: "Anything else?" }), { target: { value: "Ceilidh after dinner." } });
+    fireEvent.submit(screen.getByTestId("twin-enquiry-form"));
+    expect((await screen.findByRole("alert")).textContent).toBe(words);
+
+    const typed = (): Record<string, string> => ({
+      email: screen.getByLabelText<HTMLInputElement>(/^email/i).value,
+      name: screen.getByLabelText<HTMLInputElement>("Your name").value,
+      guests: screen.getByLabelText<HTMLInputElement>("Guests").value,
+      message: screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Anything else?" }).value,
+    });
+    const asTyped = { email: "guest@example.test", name: "Morag", guests: "120", message: "Ceilidh after dinner." };
+    expect(typed()).toEqual(asTyped);
+
+    // Closed to wait, and opened again: it is all still there.
+    cleanup();
+    renderModal();
+    expect(typed()).toEqual(asTyped);
+
+    // Sent, the draft is let go: the next form starts empty.
+    submitMock.mockResolvedValueOnce({ enquiryId: "e2", message: "ok" });
+    fireEvent.submit(screen.getByTestId("twin-enquiry-form"));
+    await waitFor(() => { expect(submitMock).toHaveBeenLastCalledWith(expect.objectContaining({ email: "guest@example.test", message: "Ceilidh after dinner." })); });
+    await screen.findByText("guest@example.test");
+    cleanup();
+    renderModal();
+    expect(typed()).toEqual({ email: "", name: "", guests: "", message: "" });
   });
 
   it("shows work during submission and removes it on failure", async () => {

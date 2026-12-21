@@ -36,7 +36,8 @@ describe("newEnquiryNotification", () => {
     eventDate: "2026-06-15",
     guestCount: 120,
     message: "We'd love to host our reception here.",
-    dashboardUrl: "http://localhost:5173/dashboard",
+    enquiryUrl: "http://localhost:5173/dashboard?view=enquiries&enquiry=6f1c2a4e-0000-4000-8000-000000000001",
+    layoutSent: true,
   } as const;
 
   it("includes space name in subject", async () => {
@@ -67,9 +68,18 @@ describe("newEnquiryNotification", () => {
     expect(html).toContain("reception here");
   });
 
-  it("includes dashboard link", async () => {
+  it("links the enquiry on the Enquiries desk, with its layout, behind the team's sign-in", async () => {
     const { html } = await newEnquiryNotification(baseData);
-    expect(html).toContain("http://localhost:5173/dashboard");
+    expect(html).toContain('href="http://localhost:5173/dashboard?view=enquiries&amp;enquiry=6f1c2a4e-0000-4000-8000-000000000001"');
+    expect(visibleText(html)).toContain("They sent their layout with it. It opens from the enquiry.");
+    expect(visibleText(html)).toContain("Open the enquiry and layout");
+    expect(visibleText(html)).toContain("Opens in Venviewer. Sign in if you are asked.");
+  });
+
+  it("offers the enquiry alone when no layout came with it", async () => {
+    const { html } = await newEnquiryNotification({ ...baseData, source: "website", layoutSent: false });
+    expect(visibleText(html)).toContain("Open the enquiry");
+    expect(visibleText(html)).not.toContain("layout");
   });
 
   it("handles null event type gracefully", async () => {

@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { TRADES_HALL_ENQUIRY_VENUE_SLUG, VENVIEWER_PRICING_ENQUIRY_TYPE } from "@omnitwin/types";
 import { submitGuestEnquiry } from "../api/configurations.js";
+import { enquiryLimitWords } from "../api/enquiry-limit-words.js";
 import { ActivityIndicator } from "../components/shared/Activity.js";
 
 // ---------------------------------------------------------------------------
@@ -248,6 +249,8 @@ function VenueEnquiryForm(): React.ReactElement {
   const [email, setEmail] = useState("");
   const [note, setNote] = useState("");
   const [state, setState] = useState<"idle" | "sending" | "sent" | "error">("idle");
+  /** The API's own words when it refused the send for its limits: they say when to send again. */
+  const [limitWords, setLimitWords] = useState<string | null>(null);
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>): Promise<void> => {
     event.preventDefault();
@@ -262,7 +265,8 @@ function VenueEnquiryForm(): React.ReactElement {
         message: note.trim().length > 0 ? note.trim() : "Enquiry from the Venviewer pricing page.",
       });
       setState("sent");
-    } catch {
+    } catch (error: unknown) {
+      setLimitWords(enquiryLimitWords(error));
       setState("error");
     }
   };
@@ -305,7 +309,7 @@ function VenueEnquiryForm(): React.ReactElement {
         {sending ? "Sending…" : "Send enquiry"}
       </button>
       {state === "error" && <p role="alert" style={{ color: CREAM, fontSize: 15 }}>
-        That enquiry did not send. Please try again.
+        {limitWords ?? "That enquiry did not send. Please try again."}
       </p>}
     </form>
   );
