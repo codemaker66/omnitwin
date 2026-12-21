@@ -8,7 +8,7 @@ import * as spacesApi from "../../api/spaces.js";
 import { NotificationCenter } from "./NotificationCenter.js";
 import { getUnreadNotificationCount } from "../../api/notifications.js";
 import { listensForFloorRequests, subscribeRequestsLive } from "../../lib/requests-live.js";
-import { ActivityStatus } from "../shared/Activity.js";
+import { ActivityIndicator, ActivityStatus } from "../shared/Activity.js";
 import { InventoryExitBoundary, useInventoryExit } from "./inventory/InventoryNavigationGuard.js";
 import { useSignOutWords } from "./proposals/sign-out-words.js";
 import { useSignOutLayouts } from "../auth/sign-out-layouts.js";
@@ -163,16 +163,24 @@ interface SignOutButtonProps {
 
 function ClerkSignOutButton(props: SignOutButtonProps): React.ReactElement {
   const { signOut } = useClerk();
+  const [leaving, setLeaving] = useState(false);
   const handleSignOut = (): void => {
     // Asked first; then this device's alerts are forgotten, while the token
     // still works; the sign-out itself never waits on that for long. Every
-    // other way out takes the same path (leave-device.ts).
-    leaveThisDevice({ askFirst: props.askFirst, signOut: () => { props.onLocalSignOut(); void signOut(); } });
+    // other way out takes the same path (leave-device.ts). Once the person is
+    // going, the button takes no second press.
+    leaveThisDevice({
+      askFirst: props.askFirst,
+      onLeaving: () => { setLeaving(true); },
+      onOvertaken: () => { setLeaving(false); },
+      signOut: () => { props.onLocalSignOut(); void signOut(); },
+    });
   };
 
   return (
-    <button type="button" onClick={handleSignOut} className="dashboard-layout-signout">
-      Sign Out
+    <button type="button" onClick={handleSignOut} className="dashboard-layout-signout" disabled={leaving} aria-busy={leaving}>
+      {leaving && <ActivityIndicator size={16} />}
+      {leaving ? "Signing out…" : "Sign Out"}
     </button>
   );
 }

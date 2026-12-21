@@ -146,6 +146,29 @@ describe("leaving a shared device forgets its alerts before the account signs ou
     expect(useAuthStore.getState().user).toBeNull();
   });
 
+  it("takes one press of the staff header's Sign Out while the device is being forgotten", async () => {
+    let forgotten: (() => void) | undefined;
+    mocks.removePushSubscription.mockImplementation((endpoint) => {
+      mocks.order.push(`the server forgets ${endpoint}`);
+      return new Promise<void>((resolve) => { forgotten = resolve; });
+    });
+    render(<MemoryRouter initialEntries={["/dashboard?view=inventory"]}><DashboardLayout activeView="inventory">
+      <h1>Inventory</h1>
+    </DashboardLayout></MemoryRouter>);
+    await screen.findByText("Trades Hall");
+    fireEvent.click(screen.getByRole("button", { name: "Account: Elaine Campbell" }));
+    fireEvent.click(screen.getByRole("button", { name: "Sign Out" }));
+    const working = await screen.findByRole("button", { name: "Signing out…" });
+    expect(working.hasAttribute("disabled")).toBe(true);
+    expect(working.getAttribute("aria-busy")).toBe("true");
+    fireEvent.click(working);
+    await waitFor(() => { expect(mocks.order).toEqual([SERVER_FORGETS, BROWSER_DROPS]); });
+    forgotten?.();
+    await waitFor(() => { expect(mocks.signOut).toHaveBeenCalledOnce(); });
+    expect(mocks.removePushSubscription).toHaveBeenCalledOnce();
+    expect(mocks.order).toEqual([SERVER_FORGETS, BROWSER_DROPS, SIGNS_OUT]);
+  });
+
   it("from a refusal's Use another account inside the staff shell", async () => {
     render(<MemoryRouter initialEntries={["/dashboard?view=inventory"]}><DashboardLayout activeView="inventory">
       <ProtectedRoute allowedRoles={["hallkeeper"]}><h1>Hallkeeper page</h1></ProtectedRoute>
