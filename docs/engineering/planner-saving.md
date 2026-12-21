@@ -119,9 +119,14 @@ frozen as it hides). Nothing then guesses which stored piece is whose:
   person's older place and note over it. The row stays as it stands, marked as
   put back by them too (below), and every step forgets its part in the piece.
   So does any step back or forward that returns a piece where one already
-  stands on the screen: under the row it was healed from, under its identity,
-  or under its own id, as the row itself beside one a copy has put there since.
-  No id stands twice on the screen, and no save names a row twice.
+  stands on the screen: under the row it was healed from, where a copy has put
+  that row there since, under its identity, or under its own id, as the row
+  itself beside one a copy has put there since. No id stands twice on the
+  screen, and no save names a row twice. A step takes pieces off by the ids
+  its record names before it heals any: a step that names one row on both
+  sides (work kept on this device, restored as one step and stored by "Keep
+  mine") takes the row off and brings its copy back, with the work, as new
+  under the row's id.
 - A removal whose save's answer was lost goes again, however many saves came
   since, where a copy still holds the table under the mark the page knew, or
   with none as before: whoever puts a table back stores it under a new mark
@@ -143,14 +148,34 @@ frozen as it hides). Nothing then guesses which stored piece is whose:
   somebody who read it taken the piece away. It is made at the press, waits with the piece until a save that
   carries it is accepted (through a refusal, a newer copy, a live change and a
   reload: the device copy keeps it), and is unsaved work until then. Taken
-  away again, the piece takes it along. Every other save hands back the mark
-  its confirmed copy has, so every page knows which put-back a table stands by.
+  away again, the piece takes it along, but not onto a row a copy says it
+  stands for while it is off the screen: that row stands by someone else's
+  doing, and a mark the person no longer stands by would make a removal of
+  it give way. Unless the row holds that very mark: it is the person's own,
+  stored by a save whose answer was lost, so it stays known until a copy is
+  taken in, and a removal of theirs made since is not taken for one made
+  without knowing it. Every other save hands back the mark its confirmed copy has,
+  so every page knows which put-back a table stands by.
 - When a page takes a copy in with nobody asked, a removal still waiting there
   of a table the copy holds under a mark the page neither confirmed nor made
   is given up: the table stands as the copy has it, as it would have stood
   under a new id, and the steps that took it away are forgotten. With the mark
   it knows, or none, the removal goes as any does. Someone who is asked and
   keeps their version without the table takes it away: that is their choice.
+- A removal given up is never undone in silence. As the table stands again the
+  person is told, once, on the placement channel (`postPlacementNotice`, the
+  line every chrome shows as a status that a screen reader announces:
+  `PlacementNotice`, the new chrome's receipt and the HUD's notices), by the
+  name the table has on their screen as the planner names a piece anywhere
+  (`describePieces`): "Table 2 was not removed: a colleague changed it
+  meanwhile, so it stands again." Several at once: "Tables 3 and 5 were not
+  removed: a colleague changed them meanwhile, so they stand again." A table
+  with no name of its own is "A table". The line (`removalGaveWayLine`) is
+  raised where a copy is taken in with nobody asked (`takeOwnPieces`, from
+  `adoptServerConfiguration`), in the live room and out of it, where a save of
+  theirs is refused and the page reads what a colleague changed. It is not
+  raised for a removal that stands, nor for a table the person has put back
+  themselves: nothing was given up there.
 - Two people who each put one table back: whoever did nothing else to it
   leaves it as the other has it, and the table is then marked as theirs too. If
   both changed it, the later save has it, as for any piece. The mark is never a

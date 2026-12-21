@@ -4,21 +4,23 @@
 // stored twice, the last acts no save stored (those given up to a put-back's mark apart, the put-backs that left the
 // table as a colleague had it apart from the rest, and the removals given up to a change made since apart too), the work on a put-back that gave way because its save went unheard,
 // the same given way to a live change of a table then taken away, the tables only one person touched that ended wrong, and
-// the changes an older act made. The line goes into the results table, so that the planners run side by side can be
-// read there.
+// the changes an older act made, and how many sessions met each of the four orders told by their moments (each with how many
+// of those ended losing a table or work). The line goes into the results table, so that the planners run side by side can
+// be read there.
 //   node what-decides.mjs <a run's output>
 import fs from "node:fs";
 const file = process.argv[2];
 const text = file !== undefined && fs.existsSync(file) ? fs.readFileSync(file, "utf8") : "";
 const lines = text.split("\n").filter((line) => line.includes("{\"variant\"")).map((line) => line.slice(line.indexOf("{\"variant\"")));
 const tally = (counts) => Object.entries(counts ?? {}).map(([kind, count]) => `${kind === "" ? "untagged" : kind} ${String(count)}`).join(", ") || "none";
+const orders = (met, losing) => Object.entries(met ?? {}).map(([name, count]) => `${name} ${String(count)} (${String(losing?.[name] ?? "not counted")} losing)`).join(", ") || "none counted by this judge";
 const sum = (counts) => Object.values(counts ?? {}).reduce((total, count) => total + count, 0);
 if (lines.length === 0) console.log("no summary line: the sessions did not finish");
 for (const line of lines) {
   let read;
   try { read = JSON.parse(line); } catch { console.log("a summary line that cannot be read"); continue; }
   if (read.keptSessions !== undefined) {
-    console.log(`${read.variant}: ${String(read.keptSessions)} sessions of the kept-work order, ${String(read.failures)} failing; sessions taking away an unread put-back ${String(read.sessionsTakingAwayAPutBack)}; written over by a bare put-back ${String(read.sessionsWrittenOverByABarePutBack)}; written over by a step onto a standing table ${String(read.sessionsWrittenOverByAStep)}; ever storing a table twice ${String(read.sessionsStoringATableTwice)}`);
+    console.log(`${read.variant}: ${String(read.keptSessions)} sessions of the kept-work order, ${String(read.failures)} failing; orders met ${orders(read.ordersMet, undefined)}; sessions taking away an unread put-back ${String(read.sessionsTakingAwayAPutBack)}; written over by a bare put-back ${String(read.sessionsWrittenOverByABarePutBack)}; written over by a step onto a standing table ${String(read.sessionsWrittenOverByAStep)}; ever storing a table twice ${String(read.sessionsStoringATableTwice)}`);
     continue;
   }
   if (read.sessions === undefined) continue;
@@ -35,6 +37,7 @@ for (const line of lines) {
     `a table only one person touched ending wrong in ${String(read.sessionsFailingOwnTables.count)} sessions (${tally(read.ownByKind)})`,
     `older acts saved (${tally(read.olderActsByTag)})`,
     `unexplained (${tally(read.unexplainedByKind)})`,
+    `orders met ${orders(read.ordersMet, read.ordersMetLosing)}`,
     `unsettled ${String(read.unsettled)}`,
   ].join("; "));
 }
