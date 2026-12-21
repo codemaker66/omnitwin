@@ -1,6 +1,6 @@
 # T-928: The money desks say what is so (part one, web)
 
-- Status: built, not merged. Twenty-nine commits, this record among them, cut from master 3216a3f3f. No test, typecheck, lint or build has been run for this change: the shared test machine's queue stayed full. They run on the pull request's hosted CI.
+- Status: built, not merged. Thirty-one commits, two of them this record, cut from master 3216a3f3f. Three test files were run on the build machine (below); the typecheck, lint and the other test files run on the pull request's hosted CI.
 - Dependencies: T-927 (the estimate equals the proposal's price list to the penny; pounds only) for the two rounding rows and the currency rows below.
 - Source: a review of the proposals, pricing and admin desks for lost work and wrong money, and an independent review of this change's first round.
 
@@ -19,7 +19,8 @@
 - Each behaviour has a test in the same commit, except the reply's per-proposal posting state and the guidance-change refusal, whose tests came in their own commits. Whether each new test fails on master was judged by reading master's code against the test, not by running it.
 - Tests that call a helper directly (the capacity note's text, the rate change's fields) prove the helper only; the component tests are what show the desk uses it.
 - An independent reader read the first round twice and the second round once, by inspection only. Its points and the answers are in the pull request's description.
-- Not run anywhere yet: the web typecheck, lint on the changed files, every changed test file, and the faults planted to prove the tests.
+- Run on the build machine, on this change (not on master): AdminPanel.test.tsx, 46 of 46 passed; ProposalPage.test.tsx, 45 of 45 passed; ProposalsDesk.test.tsx, 247 passed and 21 failed. Of the 21, two ("a new proposal") came from this change reading the capacity rooms by the proposal's venue and dropping the name the new-proposal form used; the next commit gives the form the signed-in venue again, and the file was not run after it. The other 19 are the deposit and archive tests, which fail there because that machine's shared build of the types package predates `depositDue`; this change does not touch them. None of the new desk tests failed.
+- Not run yet: the web typecheck, lint on the changed files, ContractPanel.test.tsx, pricing-desk-format.test.ts and the other changed or affected test files, any test on master's code, and the faults planted to prove the tests.
 
 ## Open
 
