@@ -1296,7 +1296,8 @@ export function SaveErrorToast({
     [outsideRoom, objects, baseObjects, space],
   );
   const outsideLine = outsideRoomLine(piecesOutside, objects);
-  // Moved back inside before the next save has landed: nothing stands outside, so the line no longer says it does.
+  // No piece would be refused now, before the next save has landed (moved back inside, undone, removed): the line no
+  // longer names a piece or says that one stands outside, and says no more than that the next save can go.
   const backInside = outsideRoom && space !== null && space.floorPlanOutline.length >= 3 && piecesOutside.length === 0;
   const showOutside = (): void => {
     const ids = piecesOutside.map((piece) => piece.id);
