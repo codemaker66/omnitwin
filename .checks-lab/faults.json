@@ -34,6 +34,16 @@
   "from": "{!refusedHere && <LensPanelSection label=\"Event details\">",
   "to": "{<LensPanelSection label=\"Event details\">"
  },
+ "refused-message-field-shown": {
+  "file": "packages/web/src/components/editor/cockpit/ShareLensPanel.tsx",
+  "from": "{!refusedHere && <label className=\"lens-panel__field\">",
+  "to": "{<label className=\"lens-panel__field\">"
+ },
+ "make-button-small": {
+  "file": "packages/web/src/components/editor/cockpit/ShareLensPanel.tsx",
+  "from": ": { minHeight: 44 }}",
+  "to": ": undefined}"
+ },
  "planner-next-step-missing": {
   "file": "packages/web/src/components/editor/cockpit/ShareLensPanel.tsx",
   "from": "const asksTheTeam = refusedHere && hasRole(CLIENT_SIDE_ROLES, user?.role);",

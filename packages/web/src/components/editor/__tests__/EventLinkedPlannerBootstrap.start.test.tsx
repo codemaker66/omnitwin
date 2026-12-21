@@ -48,6 +48,9 @@ const STAMP = "2026-12-20T10:00:00.000Z";
 const KEY = `venviewer.eventLayoutStart.${EVENT}.${ROOM.id}`;
 const LINK_SEARCH = `eventId=${EVENT}&space=grand-hall`;
 const STAFF: AuthUser = { id: "staff-1", email: "staff@venue.test", name: "Catherine", role: "staff", platformRole: "none", venueId: VENUE };
+/** Each case signs in its own person, so a press one case leaves under way is never joined by the next. */
+let person: AuthUser = STAFF;
+let cases = 0;
 
 // The API's own rule for who links a layout to an event, read from its source rather than copied.
 const API = resolve(import.meta.dirname, "../../../../../api/src");
@@ -74,7 +77,7 @@ function home(...plans: ClientHome["plans"]): ClientHome {
 }
 /** A press as the screen keeps it on this device. */
 function kept(more: Readonly<Record<string, unknown>>): string {
-  return JSON.stringify({ version: 1, userId: "staff-1", name: "Duncan wedding", before: [OLDER], askedAt: null, configurationId: null, ...more });
+  return JSON.stringify({ version: 1, userId: person.id, name: "Duncan wedding", before: [OLDER], askedAt: null, configurationId: null, ...more });
 }
 
 function Destination(): React.ReactElement {
@@ -103,7 +106,7 @@ function showFromAddress(): void {
   </Routes></MemoryRouter>);
 }
 function signIn(user: Partial<AuthUser> = {}): void {
-  useAuthStore.getState().setUser({ ...STAFF, ...user });
+  useAuthStore.getState().setUser({ ...person, ...user });
 }
 async function startButton(): Promise<HTMLElement> {
   return screen.findByRole("button", { name: "Start a layout for this event" });
@@ -127,6 +130,8 @@ function shareLocksBetweenTabs(): void {
 }
 
 beforeEach(() => {
+  cases += 1;
+  person = { ...STAFF, id: `staff-${String(cases)}` };
   for (const mock of Object.values(mocks)) mock.mockReset();
   window.localStorage.clear();
   mocks.getEventPhaseGraph.mockResolvedValue(graph());
@@ -349,7 +354,7 @@ describe("one press makes one layout, wherever it is pressed again", () => {
     // Another tab: the same browser's storage and locks, its own copy of the page's modules and sign-in.
     vi.resetModules();
     const other = await import("../EventLinkedPlannerBootstrap.js");
-    (await import("../../../stores/auth-store.js")).useAuthStore.getState().setUser(STAFF);
+    (await import("../../../stores/auth-store.js")).useAuthStore.getState().setUser(person);
     const otherTab = render(<MemoryRouter initialEntries={[`/plan?${LINK_SEARCH}`]}><Routes>
       <Route path="/plan" element={<other.EventLinkedPlannerBootstrap eventId={EVENT} spaceSlug="grand-hall" carriedSearch={LINK_SEARCH} />} />
       <Route path="/plan/:config" element={<Destination />} />
@@ -431,8 +436,10 @@ describe("a lost answer never makes a second layout", () => {
     mocks.post.mockRejectedValueOnce(lost());
     show();
     fireEvent.click(await startButton());
-    expect((await screen.findByRole("alert")).textContent)
-      .toBe("No answer came back, so the layout may have been made. Try again opens it rather than making a second.");
+    const news = await screen.findByRole("alert");
+    expect(news.textContent).toBe("No answer came back, so the layout may have been made. Try again opens it rather than making a second.");
+    // The news reads first: the screen's own ink, a step heavier than the description above it.
+    expect([news.style.color, news.style.fontWeight]).toEqual(["var(--vv-forest)", "600"]);
     // One next step: Try again looks for a linked layout first, so Check again would only repeat part of it.
     expect(screen.queryByRole("button", { name: "Check again" })).toBeNull();
     // What the press asked for is kept on this device until it is settled; the press heard back, so it is not waited for.

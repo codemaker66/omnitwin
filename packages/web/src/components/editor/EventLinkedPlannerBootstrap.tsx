@@ -438,7 +438,9 @@ export function EventLinkedPlannerBootstrap({ eventId, venueSlug, spaceSlug, car
           </ul>
         </>}
         {data.unavailableCount > 0 && <p>Some linked layouts are unavailable to this account.</p>}
-        {data.layouts.length === 0 && offersStart && stoppedWhy !== null && <p role="alert">{STOP_WORDS[stoppedWhy]}</p>}
+        {/* The news of a stop reads first: the screen's own ink, a step heavier than the description above it. */}
+        {data.layouts.length === 0 && offersStart && stoppedWhy !== null
+          && <p role="alert" style={{ color: "var(--vv-forest)", fontWeight: 600 }}>{STOP_WORDS[stoppedWhy]}</p>}
         {/* Said once to a screen reader while the start works: the button keeps the focus and shows the same words. */}
         {data.layouts.length === 0 && startOffered && <p className="vv-sr-only" role="status" aria-live="polite">{working ? "Starting the layout…" : ""}</p>}
         <div className="vv-state-actions">
