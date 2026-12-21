@@ -118,7 +118,7 @@ Evidence labels: **[inspected]** means I read the source; **[measured]** means I
     - **Fix:** add all of these to the audit matrix and design a not-found state.
 
 11. **Research methods that were not run.**
-    - No interviews, shadowing or contextual inquiry with the venue admin, the sales team, hallkeepers or clients. Every "daily use" figure is a guess.
+    - No interviews, shadowing or contextual inquiry with Elaine, the sales team, hallkeepers or clients. Every "daily use" figure is a guess.
     - No baseline task timings in Salesforce or Cvent, so the P31 benchmarks cannot show improvement over the incumbents.
     - No usability test of the desk with an eight-hour user; Blake is not that user.
     - No testing with assistive technology; the accessibility statement admits this.
@@ -167,7 +167,7 @@ Evidence labels: **[inspected]** means I read the source; **[measured]** means I
     - **Missing questions:**
       - Will you merge the desk branch, or allow the push?
       - How do you want to review work: preview links or a side-by-side gallery?
-      - May we observe the venue admin and the team?
+      - May we observe Elaine and the team?
       - Newest-first order and start-review-without-confirmation (desk README decisions 1–2).
       - Which comes first: the visual rebuild or Tier A parity (import, mailbox and the rest)?
       - Keep the existing violet AI marker or switch to heather?

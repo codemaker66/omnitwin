@@ -1,10 +1,7 @@
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SaveSendPanel } from "../SaveSendPanel.js";
 import { useEditorStore } from "../../../stores/editor-store.js";
-import { useLayoutTimelinePreviewStore } from "../../../stores/layout-timeline-preview-store.js";
 
 const mocks = vi.hoisted(() => ({ prepare: vi.fn<(configId: string) => Promise<boolean>>() }));
 vi.mock("../send-layout-flow.js", () => ({ prepareLayoutForGuestEnquiry: mocks.prepare }));
@@ -21,7 +18,7 @@ beforeEach(() => {
   useEditorStore.setState({ configId: "cfg-send", isPublicPreview: true });
   useEditorStore.getState().addObject("test-chair", 0, 0, 0);
 });
-afterEach(() => { cleanup(); useEditorStore.getState().reset(); useLayoutTimelinePreviewStore.getState().clear(); });
+afterEach(() => { cleanup(); useEditorStore.getState().reset(); });
 
 describe("SaveSendPanel", () => {
   it("offers a guest's draft to the events team", () => {
@@ -121,70 +118,6 @@ describe("SaveSendPanel", () => {
     expect(rise()).toBe("");
   });
 
-  // A disabled button that has the keyboard drops it. While a send is being prepared the button is only said to be
-  // disabled, so that whoever pressed Enter on it still has the keyboard there when its words say to send again.
-  // The test page does not drop focus from a button that becomes disabled, as a browser does: what tells this change
-  // from the one before here is aria-disabled present and disabled absent, and the focus lines guard against a
-  // remount. The browser's own behaviour is read by the lab's journey, which presses Enter on the key.
-  it("keeps the keyboard on the button while a send is being prepared, and lets only one press through", async () => {
-    let answer: (ready: boolean) => void = () => undefined;
-    mocks.prepare.mockImplementationOnce(() => new Promise<boolean>((resolve) => { answer = resolve; }));
-    render(<SaveSendPanel embedded />);
-    const button = screen.getByRole("button", { name: "Send to Events Team" });
-    act(() => { button.focus(); });
-    await act(async () => { fireEvent.click(button); await Promise.resolve(); });
-
-    expect(button.getAttribute("aria-disabled")).toBe("true");
-    expect(button.hasAttribute("disabled")).toBe(false);
-    expect(document.activeElement).toBe(button);
-    // The button keeps its name; what it is doing is said beside it.
-    expect(screen.getByTestId("send-working").textContent).toBe("Preparing layout");
-    await act(async () => { fireEvent.click(button); await Promise.resolve(); });
-    expect(mocks.prepare).toHaveBeenCalledTimes(1);
-
-    await act(async () => { answer(false); await Promise.resolve(); });
-    expect(button.getAttribute("aria-disabled")).toBeNull();
-    expect(screen.getByTestId("send-working").textContent).toBe("");
-    expect(document.activeElement).toBe(button);
-  });
-
-  // Nothing is being worked on during a preview, so the button is switched off then, and says why.
-  it("is switched off, with its reason, while a room timeline preview shows, and back again after", () => {
-    render(<SaveSendPanel embedded />);
-    const button = screen.getByRole("button", { name: "Send to Events Team" });
-    expect(button.hasAttribute("disabled")).toBe(false);
-
-    act(() => { useLayoutTimelinePreviewStore.setState({ mode: "unavailable" }); });
-    expect(button.hasAttribute("disabled")).toBe(true);
-    expect(button.getAttribute("title")).toBe("Exit the room timeline preview before sending this saved plan.");
-    fireEvent.click(button);
-    expect(mocks.prepare).not.toHaveBeenCalled();
-
-    act(() => { useLayoutTimelinePreviewStore.getState().clear(); });
-    expect(button.hasAttribute("disabled")).toBe(false);
-  });
-
-  // The hook lets go of its guard the moment the answer comes, a moment before the page draws it. A switched-off
-  // button used to cover that moment: a press in it never reached the handler.
-  it("lets no second press through in the moment between the answer and the page showing it", async () => {
-    let answer: (ready: boolean) => void = () => undefined;
-    mocks.prepare.mockImplementationOnce(() => new Promise<boolean>((resolve) => { answer = resolve; }));
-    mocks.prepare.mockImplementationOnce(() => new Promise<boolean>(() => undefined));
-    render(<SaveSendPanel embedded />);
-    const button = screen.getByRole("button", { name: "Send to Events Team" });
-    await act(async () => { fireEvent.click(button); await Promise.resolve(); });
-    expect(button.getAttribute("aria-disabled")).toBe("true");
-
-    // The answer comes, the hook lets go of its guard, and a press follows before the page has been drawn again.
-    await act(async () => {
-      answer(false);
-      await new Promise((resolve) => { setTimeout(resolve, 0); });
-      fireEvent.click(button);
-    });
-
-    expect(mocks.prepare).toHaveBeenCalledTimes(1);
-  });
-
   it("asks for no room on a first press that is still under way", async () => {
     const rise = (): string => document.documentElement.style.getPropertyValue("--send-words-rise");
     mocks.prepare.mockImplementationOnce(() => new Promise<boolean>(() => undefined));
@@ -268,13 +201,5 @@ describe("SaveSendPanel", () => {
     useEditorStore.setState({ objects: [] });
     render(<SaveSendPanel embedded />);
     expect(screen.queryByRole("button", { name: "Send to Events Team" })).toBeNull();
-  });
-
-  // A button that is busy is no longer switched off, so the planner's press spring (a small shrink under the finger)
-  // would answer a press that does nothing: the rule leaves out what says it cannot be pressed.
-  it("leaves a button that says it cannot be pressed out of the planner's press spring", () => {
-    const css = readFileSync(resolve(import.meta.dirname, "../../../App.css"), "utf8").replace(/\r\n/gu, "\n");
-    expect(css).toContain('.venviewer-planner-shell button:not(:disabled):not([aria-disabled="true"]):active,');
-    expect(css).toContain('.venviewer-planner-shell button:not(:disabled):not([aria-disabled="true"]),');
   });
 });

@@ -43,7 +43,7 @@ S9 The motion lab at /dev/motion-lab: every spring and transition, replayable by
 
 ## Done when
 
-The sublime test passes on every planner state. The interruption suite is green. Frame-interval p95 ≤ 16.7 ms with a 180-seat layout on every device in the matrix (goal 02 D1). Each Assembly form has an acceptance recording. The venue admin recognises the real chair and table. The same approved layout survives reload and yields the correct item counts.
+The sublime test passes on every planner state. The interruption suite is green. Frame-interval p95 ≤ 16.7 ms with a 180-seat layout on every device in the matrix (goal 02 D1). Each Assembly form has an acceptance recording. Elaine recognises the real chair and table. The same approved layout survives reload and yields the correct item counts.
 
 ## Verify
 

@@ -1126,34 +1126,6 @@
       ],
       "expectedStatus": "passed",
       "limits": "This is reviewed inventory admission, not execution evidence. This case was absent from sourceRunId, sourceReports and the earlier admissions. It runs at one desk size, 1100 by 700, as a visitor with an event link against a stand-in API, with the save refused and then let through; it asks what is drawn over the sentence, what the sentence lies over and whether the controls beside it take a press, with the schedule card folded and open. It does not cover the other eight sentences, the phone's top bar, the heads-up chrome's sheet, the staff room timeline, a real screen reader or Safari."
-    },
-    {
-      "date": "2026-12-19",
-      "reason": "Removing a piece of furniture took it without a word. The planner now says what went, with an Undo beside the words. On a desk that line stands at the foot of the room, where the command deck, the hall's view bar and the room's caption also stand, and in a narrow window the side columns are drawn over the room: the line's place is measured from those in the page as the browser lays it out, which no component case has a layout to show, so one browser case holds it (T-906).",
-      "sourceCommit": "a013bcd33a67b1baae6fdd2e3582ae3c9494c4d2",
-      "sourceFile": "packages/web/e2e/public-config-flow.spec.ts",
-      "sourceFileGitBlobSha256": "4c852e1d7c2a334358e146a3bc43e80765ac219deb08c00f3661ae257530a86e",
-      "inventoryCommand": "pnpm --filter @omnitwin/web exec playwright test --list --update-snapshots=none --reporter=json",
-      "inventorySha256": "fc4ee12ced2642f92c9998b26f026b9ed4902eefc928da0e73fcb820167c9081",
-      "caseIds": [
-        "098b539f18aead5c39f5-c6f12b6766987c588618"
-      ],
-      "expectedStatus": "passed",
-      "limits": "This is reviewed inventory admission, not execution evidence. This case was absent from sourceRunId, sourceReports and the earlier admissions. It runs at two desk sizes, 1100 by 700 and 700 by 600, on a visitor's layout against a stand-in API, removing the layout's one table with the command deck's key, the second time under a long name; it asks whether the line is inside the window and clear of the deck, the view bar, the caption and the columns, whether nothing is drawn over its words, whether its key is whole and takes a pointer and a keyboard press, and whether Undo puts the table back. It does not cover the other ways of removing a piece, several pieces at once, the staff room timeline, the two-dimensional view, a real screen reader or Safari."
-    },
-    {
-      "date": "2026-12-19",
-      "reason": "On a phone the planner's own Undo is folded away under More, which is not offered while a piece is chosen, so a table removed by mistake had no way back in reach. The line that says what went now carries an Undo. The line takes no pointer, so that a tap meant for the room reaches the room, and its key alone does, by the stylesheet; under a long name the words wrap beside a key that keeps its size. Those are the browser's layout and its hit testing, so one browser case holds them (T-906).",
-      "sourceCommit": "a013bcd33a67b1baae6fdd2e3582ae3c9494c4d2",
-      "sourceFile": "packages/web/e2e/editor-mobile-shell.spec.ts",
-      "sourceFileGitBlobSha256": "f3d10dcf98ef7323fb3386163f4ceeea958a80131cf2b718e811ba4bb451b31a",
-      "inventoryCommand": "pnpm --filter @omnitwin/web exec playwright test --list --update-snapshots=none --reporter=json",
-      "inventorySha256": "fc4ee12ced2642f92c9998b26f026b9ed4902eefc928da0e73fcb820167c9081",
-      "caseIds": [
-        "0566ce7e918d6e1cf20c-4d7b2d3f3387d4da8dd1"
-      ],
-      "expectedStatus": "passed",
-      "limits": "This is reviewed inventory admission, not execution evidence. This case was absent from sourceRunId, sourceReports and the earlier admissions. It runs as a phone's own browser answers, with touch, as a visitor against a stand-in API, with one table under a long name, chosen by a tap and removed with the bar's Delete; it asks whether the line is inside the window and above the bar, whether the key is finger-sized, beside the wrapped words and takes a press at five points, whether the words let a tap through, and whether Undo puts the table back. It does not cover a phone on its side, the other ways of removing a piece, several pieces at once, a real screen reader or Safari."
     }
   ],
   "cases": [
@@ -6141,29 +6113,6 @@
       "suitePath": [
         "public-config-flow.spec.ts",
         "Editor with placed objects"
-      ],
-      "project": "chromium",
-      "expectedStatus": "passed"
-    },
-    {
-      "id": "098b539f18aead5c39f5-c6f12b6766987c588618",
-      "file": "public-config-flow.spec.ts",
-      "title": "a table removed on a desk is told of clear of the planner's bars and columns, in a narrow window too, and the Undo beside it puts the table back",
-      "suitePath": [
-        "public-config-flow.spec.ts",
-        "Editor with placed objects"
-      ],
-      "project": "chromium",
-      "expectedStatus": "passed"
-    },
-    {
-      "id": "0566ce7e918d6e1cf20c-4d7b2d3f3387d4da8dd1",
-      "file": "editor-mobile-shell.spec.ts",
-      "title": "a table removed on a phone is told of above the bar, and the Undo beside it takes a press and puts the table back",
-      "suitePath": [
-        "editor-mobile-shell.spec.ts",
-        "Small phone canvas placement",
-        "as a phone's own browser answers"
       ],
       "project": "chromium",
       "expectedStatus": "passed"

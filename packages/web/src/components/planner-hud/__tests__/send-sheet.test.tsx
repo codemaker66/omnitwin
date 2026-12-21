@@ -117,9 +117,7 @@ describe("the Send sheet", () => {
     // While the save is on its way: the key says what is happening, is off, and no form is up.
     const working = within(sheet).getByRole("button", { name: "Preparing the layout" });
     expect(working.getAttribute("aria-busy")).toBe("true");
-    // Said to be off, not switched off: a key that is switched off drops the keyboard.
-    expect(working.getAttribute("aria-disabled")).toBe("true");
-    expect((working as HTMLButtonElement).disabled).toBe(false);
+    expect((working as HTMLButtonElement).disabled).toBe(true);
     expect(screen.queryByTestId("enquiry-form")).toBeNull();
     // A second press while it works starts no second save.
     fireEvent.click(working);
@@ -128,23 +126,6 @@ describe("the Send sheet", () => {
     await save.settle(true);
     expect(screen.getByTestId("enquiry-form").getAttribute("data-config")).toBe("layout-a");
     expect(within(sheet).getByRole("button", { name: "Continue" }).getAttribute("aria-busy")).toBe("false");
-  });
-
-  it("keeps the keyboard on the key while the layout is prepared, and where a refusal leaves it", async () => {
-    const refused = pendingSave();
-    const sheet = openSend();
-    const key = within(sheet).getByRole("button", { name: "Continue" });
-    act(() => { key.focus(); });
-    fireEvent.click(key);
-    expect(within(sheet).getByRole("button", { name: "Preparing the layout" })).toBe(key);
-    expect(document.activeElement).toBe(key);
-
-    act(() => { useEditorStore.setState({ saveError: "Request failed (HTTP 503)." }); });
-    await refused.settle(false);
-    expect(within(sheet).getByRole("alert").textContent).toContain("Not sent");
-    expect(within(sheet).getByRole("button", { name: "Continue" })).toBe(key);
-    expect(document.activeElement).toBe(key);
-    act(() => { useEditorStore.setState({ saveError: null }); });
   });
 
   // The form is the whole planner's. Inside this screen's element it took the screen's page-wide rules: a focus ring
@@ -295,16 +276,10 @@ describe("the stylesheet's word on a key at work", () => {
     const css = (await readFile(resolve("src/components/planner-hud/hud.css"), "utf-8")).replace(/\/\*[\s\S]*?\*\//g, "");
     // The fading rule goes by the screen's two surfaces, through :where, which adds nothing to its weight (hud-styles.test.ts).
     const fades = /\.hud-root :where\(\.hud-bar, \.hud-shelf\) :is\(button, input\):disabled,\s*\.hud-root :where\(\.hud-bar, \.hud-shelf\) \[aria-disabled="true"\]\s*\{[^}]*opacity:\s*var\(--hud-off\)/.exec(css);
-    // Not switched off: a key at work is said to be off (aria-disabled) and keeps the keyboard, so the rule needs no :disabled.
-    const busy = /\.hud-root \.hud-act\[aria-busy="true"\]\s*\{\s*opacity:\s*1;\s*\}/.exec(css);
+    const busy = /\.hud-root \.hud-act\[aria-busy="true"\]:disabled\s*\{\s*opacity:\s*1;\s*\}/.exec(css);
     expect(fades, "the rule that fades keys that are off").not.toBeNull();
     expect(busy, "the rule that keeps a busy key at full strength").not.toBeNull();
     // Later in the sheet and more specific (a class and an attribute more), so it wins on both counts.
     expect(busy?.index ?? 0).toBeGreaterThan(fades?.index ?? Number.POSITIVE_INFINITY);
-  });
-
-  it("gives a key that says it takes no press no press spring", async () => {
-    const css = (await readFile(resolve("src/components/planner-hud/hud.css"), "utf-8")).replace(/\/\*[\s\S]*?\*\//g, "");
-    expect(css).toContain('.hud-act:active:not([aria-disabled="true"]),');
   });
 });
