@@ -516,8 +516,9 @@ export function HallkeeperPage(): React.ReactElement {
             // hallkeeper's work, and the badge beside it says it is not saved.
             // Among them, those queued by a sheet from before every request
             // asked by the sheet's own address (under the scope it had learned)
-            // are taken as this sheet's own.
-            const own = loaded.scope === null ? queued : await adoptEarlierTicks(queued, configId, eventId, loaded.scope.eventId);
+            // are taken as this sheet's own, unless the reader may not tick: the
+            // queue is then the venue team's, and is left as it is.
+            const own = loaded.scope === null || checksReadOnlyRef.current ? queued : await adoptEarlierTicks(queued, configId, eventId, loaded.scope.eventId);
             if (!isCurrent()) return;
             checksRef.current = shownChecks(loaded.checks, own, configId, eventId, Number.POSITIVE_INFINITY);
             setChecks(checksRef.current);
@@ -569,7 +570,7 @@ export function HallkeeperPage(): React.ReactElement {
         // Still unavailable: the sheet and the notice stay, and the notice
         // says the reload failed too.
         if (loaded === null) { setChecksReloadFailed(true); return; }
-        const own = loaded.scope === null ? queued : await adoptEarlierTicks(queued, configId, eventId, loaded.scope.eventId);
+        const own = loaded.scope === null || checksReadOnlyRef.current ? queued : await adoptEarlierTicks(queued, configId, eventId, loaded.scope.eventId);
         if (!isCurrent()) return;
         checksRef.current = shownChecks(loaded.checks, own, configId, eventId, Number.POSITIVE_INFINITY);
         setChecks(checksRef.current);

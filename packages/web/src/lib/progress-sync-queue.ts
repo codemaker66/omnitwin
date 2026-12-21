@@ -132,25 +132,36 @@ export function isSameQueuedTick(now: QueuedProgressOp, then: QueuedProgressOp):
 }
 
 /**
+ * When sheets began to queue a tick under their own address: the moment the
+ * change that made every request of a sheet ask by its address was merged. A tick
+ * queued before it was queued under the scope its sheet had learned from the
+ * server; one queued after it, under the sheet's address. Ticks carry no other
+ * mark, so the time they were queued is what tells the two apart.
+ */
+export const ADDRESSED_TICKS_FROM = "2026-12-21T10:18:33.000Z";
+
+/**
  * Is this queued tick one a sheet from before every request asked by its own
  * address made, for the sheet at `address` whose ticks the server now answers
  * for with `scope` (an event's id, or null for no event)?
  *
  * Such a sheet queued a tick under the scope it had learned from the server,
- * not under its address. The two differ whenever the layout's events decided
- * otherwise: a sheet opened with no event on a layout serving one event learned
- * that event, and one opened for an event that was not going ahead learned
- * another or none. After the sheet began to ask by its address, such a tick was
- * no longer its own, though it was made on the sheet at this address: it did not
- * show as ticked, was not counted as waiting, was never retired by a newer tap
- * on its row, and took a turn of its own, so a tap on the row did not wait for
- * it.
+ * not under its address, before ADDRESSED_TICKS_FROM. The two differ whenever
+ * the layout's events decided otherwise: a sheet opened with no event on a
+ * layout serving one event learned that event, and one opened for an event that
+ * was not going ahead learned another or none. Once sheets asked by their
+ * address, such a tick was no longer its sheet's own: it did not show as
+ * ticked, was not counted as waiting, was never retired by a newer tap on its
+ * row, and took a turn of its own, so a tap on the row did not wait for it.
  *
  * It is taken to be this sheet's when the scope it was queued under is the very
  * scope the server answers with for this address now, and is not the address:
  * asking by the address then lands it where asking by that scope does. A tick
- * with no event recorded is the open sheet's already (`eventOf` in the page), and
- * another layout's is no concern of this sheet.
+ * queued after ADDRESSED_TICKS_FROM is under the address of the sheet that made
+ * it, and a sheet at another address that the server answers with the same
+ * scope has no claim on it. A tick with no event recorded is the open sheet's
+ * already (`eventOf` in the page), and another layout's is no concern of this
+ * sheet.
  */
 export function isEarlierScopeTick(
   op: QueuedProgressOp,
@@ -158,7 +169,8 @@ export function isEarlierScopeTick(
   address: string | null,
   scope: string | null,
 ): boolean {
-  return op.configId === configId && op.eventId !== undefined && op.eventId !== address && op.eventId === scope;
+  return op.configId === configId && op.queuedAt < ADDRESSED_TICKS_FROM
+    && op.eventId !== undefined && op.eventId !== address && op.eventId === scope;
 }
 
 /**

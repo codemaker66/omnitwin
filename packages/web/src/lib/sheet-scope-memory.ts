@@ -37,7 +37,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const EntrySchema = z.object({
   configId: z.string(),
   address: z.string().nullable(),
-  scope: z.string().nullable(),
+  scope: z.uuid().nullable(),
   shownAt: z.string(),
 });
 type Entry = z.infer<typeof EntrySchema>;
