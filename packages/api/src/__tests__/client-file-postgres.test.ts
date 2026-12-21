@@ -100,6 +100,7 @@ describe.skipIf(target === undefined)("one person, one file, on the migrated dis
     }).returning({ id: schema.spaces.id }), "room").id;
     const spaceId = await room(venueId);
     const otherSpaceId = await room(otherVenueId);
+    ids["space"] = spaceId;
 
     // The account she signed in with.
     ids["user"] = randomUUID();
@@ -396,6 +397,57 @@ describe.skipIf(target === undefined)("one person, one file, on the migrated dis
     expect(opened.person.records).toEqual([{ kind: "lead", id: id("kenzieLead") }]);
     expect(opened.person.phones).toEqual([]);
     expect(opened.entries.map((entry) => entry.id)).toEqual([id("kenzieEnquiry")]);
+  });
+
+  it("keeps two people who share an inbox, and whom the venue keeps apart, in two files", async () => {
+    const db = drizzle(pool, { schema });
+    const inbox = `gilmours-${venueId}@file.invalid`;
+    const person = async (name: string): Promise<string> => {
+      const made = only(await db.insert(schema.contacts).values({ venueId, name, email: inbox })
+        .returning({ id: schema.contacts.id }), name).id;
+      await db.insert(schema.contactPoints).values({ venueId, contactId: made, kind: "email", value: inbox, displayValue: inbox, isPrimary: true });
+      return made;
+    };
+    const anna = await person("Anna Gilmour");
+    const ben = await person("Ben Gilmour");
+    const enquiry = async (name: string, contactId: string): Promise<string> => only(await db.insert(schema.enquiries).values({
+      venueId, spaceId: id("space"), contactId, name, email: inbox, guestEmail: inbox, guestName: name, state: "submitted",
+    }).returning({ id: schema.enquiries.id }), `${name}'s enquiry`).id;
+    const annaEnquiry = await enquiry("Anna Gilmour", anna);
+    const benEnquiry = await enquiry("Ben Gilmour", ben);
+    // The lead the inbox's first enquiry wrote; Ben's record, made by the
+    // office from Anna's enquiry; and the venue's decision that they are two.
+    const lead = only(await db.insert(schema.guestLeads).values({ email: inbox, name: "Anna Gilmour", firstEnquiryId: annaEnquiry })
+      .returning({ id: schema.guestLeads.id }), "the inbox's lead").id;
+    await pool.query("UPDATE contacts SET source_enquiry_id = $1 WHERE id = $2", [annaEnquiry, ben]);
+    await pool.query(
+      "INSERT INTO contact_kept_apart (venue_id, low_contact_id, high_contact_id) VALUES ($1, LEAST($2::uuid, $3::uuid), GREATEST($2::uuid, $3::uuid))",
+      [venueId, anna, ben],
+    );
+    const annaDeal = only(await db.insert(schema.opportunities).values({
+      venueId, title: "Gilmour anniversary", primaryContactId: anna, sourceEnquiryId: annaEnquiry,
+    }).returning({ id: schema.opportunities.id }), "Anna's deal").id;
+    const benDeal = only(await db.insert(schema.opportunities).values({ venueId, title: "Gilmour retirement", primaryContactId: ben })
+      .returning({ id: schema.opportunities.id }), "Ben's deal").id;
+
+    const annaFile = await file(`contact/${anna}`, "admin");
+    expect(annaFile.person.records).toEqual([{ kind: "contact", id: anna }]);
+    expect(annaFile.entries.map((entry) => entry.id).sort()).toEqual([annaEnquiry, annaDeal].sort());
+    const benFile = await file(`contact/${ben}`, "admin");
+    expect(benFile.person.records).toEqual([{ kind: "contact", id: ben }]);
+    expect(benFile.entries.map((entry) => entry.id).sort()).toEqual([benEnquiry, benDeal].sort());
+    // The lead stands for the inbox, which is two people's: it joins neither.
+    const leadFile = await file(`lead/${lead}`, "admin");
+    expect(leadFile.person.records).toEqual([{ kind: "lead", id: lead }]);
+    expect(leadFile.entries).toEqual([]);
+    // The search lists each of them, and the inbox's lead, as a row of its own.
+    const response = await server.inject({ method: "GET", url: "/clients/search?q=gilmour", headers: bearer("staff") });
+    expect(response.statusCode).toBe(200);
+    const people = response.json<{ data: { people: { records: Ref[] }[] } }>().data.people;
+    expect(people.map((row) => row.records)).toEqual(expect.arrayContaining([
+      [{ kind: "contact", id: anna }], [{ kind: "contact", id: ben }], [{ kind: "lead", id: lead }],
+    ]));
+    expect(people).toHaveLength(3);
   });
 
   it("answers a person merged away with where they went, and an erased one as no such person", async () => {

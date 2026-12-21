@@ -1,10 +1,12 @@
 import { and, eq, inArray, isNull, notInArray, or, sql, type SQL } from "drizzle-orm";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
-import { threadAudienceAdmits } from "@omnitwin/types";
+import { normaliseEmail, threadAudienceAdmits } from "@omnitwin/types";
 import type { Database } from "../db/client.js";
 import {
   activities,
   bookings,
+  contactKeptApart,
+  contactPoints,
   contacts,
   depositPayments,
   enquiries,
@@ -41,7 +43,9 @@ import { canSeeRequest } from "./requests.js";
 // enquiry they came from (source_enquiry_id); a lead names the user it became
 // (converted_to_user_id). Names are never joined on, and every enquiry, lead
 // and person read is the venue's own (leads by leadGivenToVenue), so another
-// venue's record under the same email is never reached.
+// venue's record under the same email is never reached. An address two
+// people share joins nobody, and two people the venue keeps apart are never
+// one file, whatever else links them (linkPeople, linkedGroups).
 //
 // The People Book is the commercial record: a caller who may not read it
 // (a hallkeeper) is linked through users, leads and enquiries alone, and no
@@ -72,15 +76,33 @@ const MAX_ENQUIRIES = 1000;
 /** A node of the link graph: `contact:<id>`, `user:<id>`, `lead:<id>` or `enquiry:<id>`. */
 export type LinkNode = `${PersonKind | "enquiry"}:${string}`;
 
+/**
+ * What a link is, strongest first. An enquiry's own People Book person
+ * decides whose it is (as the erasure reads it: an enquiry linked to someone
+ * is theirs, whatever its address); then the person it was made from; then
+ * the account that sent it; then the account a lead became; then the email
+ * address a lead stands for.
+ */
+export const LINK_PRECEDENCE = ["enquiry-person", "person-source", "enquiry-user", "lead-user", "enquiry-lead"] as const;
+export type LinkBy = (typeof LINK_PRECEDENCE)[number];
+export type LinkEdge = readonly [LinkNode, LinkNode, LinkBy];
+
 export interface PersonLinks {
   readonly contacts: ReadonlySet<string>;
   readonly users: ReadonlySet<string>;
   /** Lead id to its email. */
   readonly leads: ReadonlyMap<string, string>;
   readonly enquiries: ReadonlySet<string>;
-  readonly edges: readonly (readonly [LinkNode, LinkNode])[];
+  readonly edges: readonly LinkEdge[];
+  /** Pairs of the people reached that the venue has decided are two people
+   *  (contact_kept_apart, standing), each as `low:high`. */
+  readonly keptApart: ReadonlySet<string>;
   /** False when the walk stopped at its limits with links left to follow. */
   readonly complete: boolean;
+}
+
+function pairKey(a: string, b: string): string {
+  return a < b ? `${a}:${b}` : `${b}:${a}`;
 }
 
 function nodeOf(kind: PersonKind | "enquiry", id: string): LinkNode {
@@ -102,6 +124,14 @@ function userAtVenue(userId: AnyPgColumn | SQL, venueId: string): SQL {
  * caller checks). People Book links are followed whoever asks, so a caller
  * who may not read the book still finds every record of the human they may
  * read; which records are shown is the caller's to decide.
+ *
+ * An email address is a link only while it is one person's. An address two
+ * of the venue's live people hold (a couple's shared inbox, which the People
+ * Book will not link an enquiry by: people-link.ts), or one the venue's
+ * enquiries file under two different people or two different accounts, joins
+ * nobody: neither the lead that stands for it nor its other enquiries are
+ * reached by it. Which of the records reached are one person, and the
+ * venue's decisions that two people are two, are linkedGroups' to settle.
  */
 export async function linkPeople(
   db: PeopleConn,
@@ -112,9 +142,11 @@ export async function linkPeople(
   const userIds = new Set<string>();
   const leads = new Map<string, string>();
   const enquiryIds = new Set<string>();
-  const edges: (readonly [LinkNode, LinkNode])[] = [];
+  const edges: LinkEdge[] = [];
   /** A contact's source enquiry id, to the contacts it sourced. */
   const sourcedBy = new Map<string, string[]>();
+  /** Whether an address is shared, as read once per walk. */
+  const sharedAddress = new Map<string, boolean>();
   let complete = true;
 
   /** The venue's live people among these ids, with the enquiry each came from. */
@@ -128,8 +160,44 @@ export async function linkPeople(
       if (row.sourceEnquiryId === null) continue;
       sourcedBy.set(row.sourceEnquiryId, [...(sourcedBy.get(row.sourceEnquiryId) ?? []), row.id]);
       // Its enquiry may have been reached already, by another link.
-      if (enquiryIds.has(row.sourceEnquiryId)) edges.push([nodeOf("enquiry", row.sourceEnquiryId), nodeOf("contact", row.id)]);
+      if (enquiryIds.has(row.sourceEnquiryId)) {
+        edges.push([nodeOf("enquiry", row.sourceEnquiryId), nodeOf("contact", row.id), "person-source"]);
+      }
     }
+  };
+  /** Reads which of these addresses are shared, and answers the ones that are one person's. */
+  const unsharedOf = async (emails: Iterable<string>): Promise<Set<string>> => {
+    const asked = [...new Set(emails)];
+    const unknown = asked.filter((email) => !sharedAddress.has(email));
+    if (unknown.length > 0) {
+      for (const email of unknown) sharedAddress.set(email, false);
+      const keyOf = new Map(unknown.flatMap((email) => {
+        const key = normaliseEmail(email);
+        return key === null ? [] : [[email, key] as const];
+      }));
+      const keys = [...new Set(keyOf.values())];
+      const held = keys.length === 0 ? [] : await db.select({
+        key: contactPoints.value,
+        holders: sql<number>`count(DISTINCT ${contactPoints.contactId})::int`,
+      }).from(contactPoints)
+        .innerJoin(contacts, and(eq(contacts.id, contactPoints.contactId), eq(contacts.venueId, contactPoints.venueId)))
+        .where(and(eq(contactPoints.venueId, venueId), eq(contactPoints.kind, "email"), inArray(contactPoints.value, keys), liveContact()))
+        .groupBy(contactPoints.value);
+      const heldByTwo = new Set(held.filter((row) => row.holders > 1).map((row) => row.key));
+      const filed = await db.select({
+        email: enquiries.guestEmail,
+        people: sql<number>`count(DISTINCT ${contacts.id})::int`,
+        accounts: sql<number>`count(DISTINCT ${enquiries.userId})::int`,
+      }).from(enquiries)
+        .leftJoin(contacts, and(eq(contacts.id, enquiries.contactId), eq(contacts.venueId, enquiries.venueId), liveContact()))
+        .where(and(eq(enquiries.venueId, venueId), inArray(enquiries.guestEmail, unknown)))
+        .groupBy(enquiries.guestEmail);
+      for (const row of filed) {
+        if (row.email !== null && (row.people > 1 || row.accounts > 1)) sharedAddress.set(row.email, true);
+      }
+      for (const [email, key] of keyOf) if (heldByTwo.has(key)) sharedAddress.set(email, true);
+    }
+    return new Set(asked.filter((email) => sharedAddress.get(email) === false));
   };
   /** The venue's users among these ids; a user of another venue only is not linked. */
   const venueUsers = async (ids: readonly string[]): Promise<Set<string>> => {
@@ -157,11 +225,12 @@ export async function linkPeople(
   for (let round = 0; ; round += 1) {
     const before = contactIds.size + userIds.size + leads.size + enquiryIds.size;
 
-    // Enquiries that name a person, a user or a lead already reached, or that
-    // a person reached came from.
+    // Enquiries that name a person, a user or a lead already reached (by an
+    // address that is one person's), or that a person reached came from.
+    const leadEmails = await unsharedOf(leads.values());
     const reach: SQL[] = [];
     if (userIds.size > 0) reach.push(inArray(enquiries.userId, [...userIds]));
-    if (leads.size > 0) reach.push(inArray(enquiries.guestEmail, [...new Set(leads.values())]));
+    if (leadEmails.size > 0) reach.push(inArray(enquiries.guestEmail, [...leadEmails]));
     if (contactIds.size > 0) reach.push(inArray(enquiries.contactId, [...contactIds]));
     if (sourcedBy.size > 0) reach.push(inArray(enquiries.id, [...sourcedBy.keys()]));
     const room = MAX_ENQUIRIES - enquiryIds.size;
@@ -191,17 +260,19 @@ export async function linkPeople(
       // An enquiry's user is the venue's by that enquiry.
       if (row.userId !== null) {
         userIds.add(row.userId);
-        edges.push([at, nodeOf("user", row.userId)]);
+        edges.push([at, nodeOf("user", row.userId), "enquiry-user"]);
       }
       if (row.guestEmail !== null) newGuestEmails.add(row.guestEmail);
       if (row.contactId !== null) linkedContacts.push({ enquiryId: row.id, contactId: row.contactId });
-      for (const contactId of sourcedBy.get(row.id) ?? []) edges.push([at, nodeOf("contact", contactId)]);
+      for (const contactId of sourcedBy.get(row.id) ?? []) edges.push([at, nodeOf("contact", contactId), "person-source"]);
     }
 
     await addContacts(linkedContacts.map((link) => link.contactId));
     for (const link of linkedContacts) {
       // A person merged, erased or deleted is not the venue's live record: no edge.
-      if (contactIds.has(link.contactId)) edges.push([nodeOf("enquiry", link.enquiryId), nodeOf("contact", link.contactId)]);
+      if (contactIds.has(link.contactId)) {
+        edges.push([nodeOf("enquiry", link.enquiryId), nodeOf("contact", link.contactId), "enquiry-person"]);
+      }
     }
     // The people who came from those enquiries (contacts.source_enquiry_id).
     if (found.length > 0) {
@@ -211,27 +282,31 @@ export async function linkPeople(
     }
 
     // The leads of those guest emails that were given to this venue, and the
-    // leads that became a user reached.
+    // leads that became a user reached; never a lead whose address is shared.
+    const guestEmails = await unsharedOf(newGuestEmails);
     const leadReach: SQL[] = [];
-    if (newGuestEmails.size > 0) leadReach.push(inArray(guestLeads.email, [...newGuestEmails]));
+    if (guestEmails.size > 0) leadReach.push(inArray(guestLeads.email, [...guestEmails]));
     if (userIds.size > 0) leadReach.push(inArray(guestLeads.convertedToUserId, [...userIds]));
     const foundLeads = leadReach.length === 0 ? [] : await db.select({ id: guestLeads.id, email: guestLeads.email }).from(guestLeads)
       .where(and(or(...leadReach), leadGivenToVenue(OUTER_GUEST_LEAD, venueId)));
-    for (const lead of foundLeads) leads.set(lead.id, lead.email);
+    const foundEmails = await unsharedOf(foundLeads.map((lead) => lead.email));
+    for (const lead of foundLeads) if (foundEmails.has(lead.email)) leads.set(lead.id, lead.email);
 
-    // The user each lead became, when that user is the venue's too.
-    const conversions = await leadRows(db, [...leads.keys()]);
+    // The user each lead became, when that user is the venue's too and the
+    // lead's address is one person's.
+    const followed = await unsharedOf(leads.values());
+    const conversions = await leadRows(db, [...leads].flatMap(([id, email]) => (followed.has(email) ? [id] : [])));
     const admitted = await venueUsers(conversions.flatMap((lead) => (lead.convertedToUserId === null ? [] : [lead.convertedToUserId])));
     for (const lead of conversions) {
       if (lead.convertedToUserId === null) continue;
       if (!userIds.has(lead.convertedToUserId) && !admitted.has(lead.convertedToUserId)) continue;
       userIds.add(lead.convertedToUserId);
-      edges.push([nodeOf("lead", lead.id), nodeOf("user", lead.convertedToUserId)]);
+      edges.push([nodeOf("lead", lead.id), nodeOf("user", lead.convertedToUserId), "lead-user"]);
     }
     for (const row of found) {
-      if (row.guestEmail === null) continue;
+      if (row.guestEmail === null || !followed.has(row.guestEmail)) continue;
       for (const [leadId, email] of leads) {
-        if (email === row.guestEmail) edges.push([nodeOf("enquiry", row.id), nodeOf("lead", leadId)]);
+        if (email === row.guestEmail) edges.push([nodeOf("enquiry", row.id), nodeOf("lead", leadId), "enquiry-lead"]);
       }
     }
 
@@ -242,7 +317,21 @@ export async function linkPeople(
     }
   }
 
-  return { contacts: contactIds, users: userIds, leads, enquiries: enquiryIds, edges, complete };
+  // The venue's standing decisions that two of the people reached are two.
+  const keptApart = new Set<string>();
+  if (contactIds.size > 1) {
+    const reached = [...contactIds];
+    const pairs = await db.select({ low: contactKeptApart.lowContactId, high: contactKeptApart.highContactId }).from(contactKeptApart)
+      .where(and(
+        eq(contactKeptApart.venueId, venueId),
+        isNull(contactKeptApart.withdrawnAt),
+        inArray(contactKeptApart.lowContactId, reached),
+        inArray(contactKeptApart.highContactId, reached),
+      ));
+    for (const pair of pairs) keptApart.add(pairKey(pair.low, pair.high));
+  }
+
+  return { contacts: contactIds, users: userIds, leads, enquiries: enquiryIds, edges, keptApart, complete };
 }
 
 async function leadRows(db: PeopleConn, ids: readonly string[]): Promise<{ id: string; convertedToUserId: string | null }[]> {
@@ -251,9 +340,20 @@ async function leadRows(db: PeopleConn, ids: readonly string[]): Promise<{ id: s
     .where(inArray(guestLeads.id, [...ids]));
 }
 
-/** The people the links make: each a set of nodes joined by stored links. */
-export function linkedGroups(nodes: readonly LinkNode[], edges: PersonLinks["edges"]): LinkNode[][] {
+/**
+ * The people the links make: each a set of nodes joined by stored links,
+ * strongest link first (LINK_PRECEDENCE). Two people the venue has decided
+ * are two (keptApart) are never one group: a link that would join them is
+ * not taken, so each keeps what its stronger links hold.
+ */
+export function linkedGroups(
+  nodes: readonly LinkNode[],
+  edges: PersonLinks["edges"],
+  keptApart: ReadonlySet<string> = new Set(),
+): LinkNode[][] {
   const parent = new Map<LinkNode, LinkNode>();
+  /** The People Book people in each group, by its root. */
+  const people = new Map<LinkNode, Set<string>>();
   const find = (node: LinkNode): LinkNode => {
     let root = node;
     for (let next = parent.get(root); next !== undefined && next !== root; next = parent.get(root)) root = next;
@@ -264,13 +364,32 @@ export function linkedGroups(nodes: readonly LinkNode[], edges: PersonLinks["edg
     }
     return root;
   };
-  for (const node of nodes) if (!parent.has(node)) parent.set(node, node);
-  for (const [a, b] of edges) {
-    if (!parent.has(a)) parent.set(a, a);
-    if (!parent.has(b)) parent.set(b, b);
+  const add = (node: LinkNode): void => {
+    if (parent.has(node)) return;
+    parent.set(node, node);
+    people.set(node, node.startsWith("contact:") ? new Set([node.slice("contact:".length)]) : new Set());
+  };
+  const keptFrom = (a: ReadonlySet<string>, b: ReadonlySet<string>): boolean => {
+    if (keptApart.size === 0) return false;
+    for (const one of a) for (const other of b) if (keptApart.has(pairKey(one, other))) return true;
+    return false;
+  };
+  for (const node of nodes) add(node);
+  const ordered = edges.map((edge, index) => ({ edge, index }))
+    .sort((x, y) => LINK_PRECEDENCE.indexOf(x.edge[2]) - LINK_PRECEDENCE.indexOf(y.edge[2]) || x.index - y.index);
+  for (const { edge: [a, b] } of ordered) {
+    add(a);
+    add(b);
     const rootA = find(a);
     const rootB = find(b);
-    if (rootA !== rootB) parent.set(rootA < rootB ? rootB : rootA, rootA < rootB ? rootA : rootB);
+    if (rootA === rootB) continue;
+    const peopleA = people.get(rootA) ?? new Set<string>();
+    const peopleB = people.get(rootB) ?? new Set<string>();
+    if (keptFrom(peopleA, peopleB)) continue;
+    const [root, child] = rootA < rootB ? [rootA, rootB] : [rootB, rootA];
+    parent.set(child, root);
+    people.set(root, new Set([...peopleA, ...peopleB]));
+    people.delete(child);
   }
   const groups = new Map<LinkNode, LinkNode[]>();
   for (const node of nodes) {
@@ -278,6 +397,34 @@ export function linkedGroups(nodes: readonly LinkNode[], edges: PersonLinks["edg
     groups.set(root, [...(groups.get(root) ?? []), node]);
   }
   return [...groups.values()];
+}
+
+/** Every node the links reached. */
+function nodesOf(links: PersonLinks): LinkNode[] {
+  return [
+    ...[...links.contacts].map((id) => nodeOf("contact", id)),
+    ...[...links.users].map((id) => nodeOf("user", id)),
+    ...[...links.leads.keys()].map((id) => nodeOf("lead", id)),
+    ...[...links.enquiries].map((id) => nodeOf("enquiry", id)),
+  ];
+}
+
+/** The links of the one person `seed` stands for: the records in its group
+ *  (linkedGroups), so another person the walk passed through is left out. */
+export function personOf(links: PersonLinks, seed: PersonRef): PersonLinks {
+  const at = nodeOf(seed.kind, seed.id);
+  const group = new Set(linkedGroups(nodesOf(links), links.edges, links.keptApart).find((members) => members.includes(at)) ?? [at]);
+  const idsIn = (kind: PersonKind | "enquiry", ids: Iterable<string>): Set<string> =>
+    new Set([...ids].filter((id) => group.has(nodeOf(kind, id))));
+  return {
+    contacts: idsIn("contact", links.contacts),
+    users: idsIn("user", links.users),
+    leads: new Map([...links.leads].filter(([id]) => group.has(nodeOf("lead", id)))),
+    enquiries: idsIn("enquiry", links.enquiries),
+    edges: links.edges.filter(([a, b]) => group.has(a) && group.has(b)),
+    keptApart: links.keptApart,
+    complete: links.complete,
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -342,7 +489,7 @@ export async function onePerHuman(
       ...[...links.users].map((id) => nodeOf("user", id)),
       ...[...links.leads.keys()].map((id) => nodeOf("lead", id)),
     ];
-    groups = linkedGroups([...new Set(nodes)], links.edges);
+    groups = linkedGroups([...new Set(nodes)], links.edges, links.keptApart);
   }
 
   const rows: PersonSearchRow[] = [];
@@ -495,7 +642,7 @@ export async function readPersonFile(
     } else if (!(await seedIsTheVenues(tx, venueId, seed))) {
       return { outcome: "not-found" };
     }
-    const links = await linkPeople(tx, venueId, [seed]);
+    const links = personOf(await linkPeople(tx, venueId, [seed]), seed);
     return { outcome: "file", file: await gatherFile(tx, actor, venueId, commercial, links) };
   }, { isolationLevel: "repeatable read", accessMode: "read only" });
 }
