@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { useAuthStore, type AuthUser } from "../../../stores/auth-store.js";
@@ -237,5 +237,67 @@ describe("leaving a shared device forgets its alerts before the account signs ou
     fireEvent.click(screen.getByRole("button", { name: "Use another account" }));
     await waitFor(() => { expect(mocks.signOut).toHaveBeenCalledWith({ redirectUrl: "/login" }); });
     expect(mocks.removePushSubscription).toHaveBeenCalledWith(ENDPOINT);
+  });
+});
+
+// A person confirmed in this tab comes back to the access card when a check
+// made behind a later page is refused or cannot be made: the store lets them
+// go, but layout changes they kept on this device are still there under their
+// name. The card's way out asks about those, as the staff header does.
+describe("the access card's way out, after a person was confirmed in this tab", () => {
+  const mine = "venviewer:planner-draft:admin-1:cfg-1";
+  const theirs = "venviewer:planner-draft:someone-else:cfg-9";
+  const keptNow = (): string => JSON.stringify({ version: 1, updatedAtMs: Date.now(), hasUnsavedLocalChanges: true });
+
+  /** Elaine is confirmed for her sign-in and her page shows; then a check made
+   *  behind a later page cannot be made, and the card takes the page's place. */
+  function confirmedThenNotConfirmed(): void {
+    useAuthStore.getState().beginAccessCheck(admin.email, "clerk_elaine");
+    useAuthStore.getState().confirmUser(admin);
+    render(<WorkspaceAccessGate><h1>Venue operations</h1></WorkspaceAccessGate>);
+    expect(screen.getByRole("heading", { name: "Venue operations" })).toBeDefined();
+    act(() => { useAuthStore.getState().failAccessCheck("We could not confirm your venue access.", false); });
+    expect(screen.getByRole("heading", { name: "Connection unavailable" })).toBeDefined();
+  }
+
+  beforeEach(() => { localStorage.setItem(mine, keptNow()); localStorage.setItem(theirs, keptNow()); });
+  afterEach(() => { localStorage.removeItem(mine); localStorage.removeItem(theirs); });
+
+  it("asks about the layout changes kept for that person, and on Discard takes theirs off the device before signing out", async () => {
+    confirmedThenNotConfirmed();
+    fireEvent.click(screen.getByRole("button", { name: "Use another account" }));
+    const question = await screen.findByRole("dialog", { name: "Sign out with layout changes not saved?" });
+    expect(question.textContent).toContain("Your changes to one layout are not saved yet. They are kept on this device; signing out removes them.");
+    expect(mocks.order).toEqual([]);
+    fireEvent.click(within(question).getByRole("button", { name: "Discard and sign out" }));
+    await waitFor(() => { expect(mocks.order).toEqual([SERVER_FORGETS, BROWSER_DROPS, SIGNS_OUT]); });
+    expect(localStorage.getItem(mine)).toBeNull();
+    // Only that person's: whoever else uses this browser keeps theirs.
+    expect(localStorage.getItem(theirs)).not.toBeNull();
+  });
+
+  it("keeps everything, and the account, when the person chooses to stay", async () => {
+    confirmedThenNotConfirmed();
+    fireEvent.click(screen.getByRole("button", { name: "Use another account" }));
+    const question = await screen.findByRole("dialog", { name: "Sign out with layout changes not saved?" });
+    fireEvent.click(within(question).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => { expect(screen.queryByRole("dialog")).toBeNull(); });
+    expect(localStorage.getItem(mine)).not.toBeNull();
+    expect(mocks.signOut).not.toHaveBeenCalled();
+    expect(mocks.order).toEqual([]);
+    expect(screen.getByRole("button", { name: "Use another account" }).hasAttribute("disabled")).toBe(false);
+  });
+
+  it("asks nothing for another sign-in on the same card, and leaves the earlier person's layouts alone", async () => {
+    useAuthStore.getState().beginAccessCheck(admin.email, "clerk_elaine");
+    useAuthStore.getState().confirmUser(admin);
+    // Another sign-in in the same tab, refused for want of an invitation.
+    useAuthStore.getState().beginAccessCheck("finlay@example.test", "clerk_finlay");
+    useAuthStore.getState().failAccessCheck("Your account is ready. Venue access is waiting for an invitation.", true);
+    render(<WorkspaceAccessGate><h1>Venue operations</h1></WorkspaceAccessGate>);
+    fireEvent.click(screen.getByRole("button", { name: "Use another account" }));
+    await waitFor(() => { expect(mocks.order).toEqual([SERVER_FORGETS, BROWSER_DROPS, SIGNS_OUT]); });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(localStorage.getItem(mine)).not.toBeNull();
   });
 });

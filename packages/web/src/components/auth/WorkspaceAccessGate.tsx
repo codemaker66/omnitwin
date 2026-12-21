@@ -9,7 +9,9 @@ import { letPageGo } from "../../lib/page-leave.js";
 import { isTradesHallVenueSlug } from "../../lib/trades-hall-slugs.js";
 import { ActivityIndicator, ActivityStatus } from "../shared/Activity.js";
 import { ArrivalCurtainLift } from "../shared/ArrivalCurtainLift.js";
+import { personConfirmedHere } from "./confirmed-here.js";
 import { leaveThisDevice } from "./leave-device.js";
+import { useSignOutLayouts } from "./sign-out-layouts.js";
 import "./WorkspaceAccessGate.css";
 
 /** Who reads a request for access sent from this page, in the words the form
@@ -145,6 +147,13 @@ export function WorkspaceAccessGate({ children }: { readonly children: ReactNode
   const [signingOut, setSigningOut] = useState(false);
   const [signOutError, setSignOutError] = useState<string | null>(null);
   const [profileError, setProfileError] = useState<string | null>(null);
+  // A person confirmed in this tab with this same sign-in is put in front of
+  // this card when a check made behind a later page is refused or cannot be
+  // made (the store lets them go: auth-store.ts, failAccessCheck). Layout
+  // changes kept on this device under their name are asked about on the way
+  // out and removed, as the staff header's Sign Out does. The button stays in
+  // sight, so staying needs no other focus.
+  const keptWork = useSignOutLayouts(personConfirmedHere(accessIdentity), () => undefined);
 
   if (accessStatus !== "checking" && accessStatus !== "pending" && accessStatus !== "error") {
     return <>{children}</>;
@@ -173,11 +182,14 @@ export function WorkspaceAccessGate({ children }: { readonly children: ReactNode
       setSigningOut(false);
     }
   };
-  // The same way out as the staff header's Sign Out (leave-device.ts): this
-  // device's alerts are forgotten before the account signs out. Nobody has
-  // been confirmed while this card shows, so there is no kept work to ask about.
+  // The same way out as the staff header's Sign Out (leave-device.ts): asked
+  // first about layout changes kept here for the person last confirmed with
+  // this sign-in, then this device's alerts forgotten, and only then signed
+  // out. After a reload nobody has been confirmed in this tab, so nothing is
+  // asked: what such a person kept stays until it expires or they return.
   const handleSignOut = (): void => {
     leaveThisDevice({
+      askFirst: keptWork.askFirst,
       onLeaving: () => {
         setSigningOut(true);
         setSignOutError(null);
@@ -230,6 +242,7 @@ export function WorkspaceAccessGate({ children }: { readonly children: ReactNode
         </div>
         {profileError !== null && profileError !== "" && <p role="alert">{profileError}</p>}
         {signOutError !== null && signOutError !== "" && <p role="alert">{signOutError}</p>}
+        {keptWork.question}
       </section>
     </main>
   );
