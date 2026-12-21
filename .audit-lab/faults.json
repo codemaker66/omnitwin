@@ -28,5 +28,30 @@
         "to": "    await page.route(\"**/src/main.tsx\", async (route) => { await new Promise<void>((done) => { setTimeout(done, 16_000); }); await route.continue(); });\n    const startedAt = Date.now();"
       }
     ]
+  },
+  "curtain-held-longer": {
+    "what": "the arrival's curtain lifts eight seconds after the room is ready, as on a slower machine (a press made without waiting for it meets it)",
+    "edits": [
+      {
+        "file": "packages/web/src/components/editor/PlannerScene.tsx",
+        "from": "usePlannerArrivalStore.getState().markRevealing(thresholdSessionId, \"gate\");",
+        "to": "window.setTimeout(() => { usePlannerArrivalStore.getState().markRevealing(thresholdSessionId, \"gate\"); }, 8_000);"
+      }
+    ]
+  },
+  "curtain-held-and-drag-taken-for-a-click": {
+    "what": "the curtain is held eight seconds longer and a right-drag is taken for a right-click, so the form opens as a drag ends (the drag case must say so)",
+    "edits": [
+      {
+        "file": "packages/web/src/components/editor/PlannerScene.tsx",
+        "from": "usePlannerArrivalStore.getState().markRevealing(thresholdSessionId, \"gate\");",
+        "to": "window.setTimeout(() => { usePlannerArrivalStore.getState().markRevealing(thresholdSessionId, \"gate\"); }, 8_000);"
+      },
+      {
+        "file": "packages/web/src/lib/selection.ts",
+        "from": "export const DRAG_THRESHOLD_PX = 5;",
+        "to": "export const DRAG_THRESHOLD_PX = 5_000;"
+      }
+    ]
   }
 }
