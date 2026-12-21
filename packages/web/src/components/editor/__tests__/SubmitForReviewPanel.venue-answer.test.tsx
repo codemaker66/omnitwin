@@ -42,7 +42,7 @@ const { useEditorStore } = await import("../../../stores/editor-store.js");
 const { useRoomDimensionsStore } = await import("../../../stores/room-dimensions-store.js");
 const {
   GANGWAY_RECORD_DELAY_MS, GANGWAY_RECORD_RETRIES, GANGWAY_RECORD_RETRY_MS,
-  recordGangwayReview, resetGangwayReviewRecordForTesting, scheduleGangwayReviewRecord,
+  resetGangwayReviewRecordForTesting, scheduleGangwayReviewRecord,
 } = await import("../../../lib/gangway-review-record.js");
 const { registerEscapeLayer } = await import("../../../lib/planner-keys.js");
 const { LAYOUT_IS_EMPTY, SubmitForReviewPanel } = await import("../SubmitForReviewPanel.js");

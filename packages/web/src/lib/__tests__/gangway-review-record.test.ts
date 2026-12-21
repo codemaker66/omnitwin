@@ -437,6 +437,21 @@ describe("a review that could not be saved with the layout", () => {
     expect([api.tried(), api.writes.length]).toEqual([1, 0]);
   });
 
+  it("writes nothing by itself when the tab saved a newer layout while the stored one was read", async () => {
+    vi.useFakeTimers();
+    const api = refusingWrites(1);
+    let first = true;
+    const read: typeof api.read = (configId) => {
+      if (first) { first = false; return api.read(configId); }
+      // The server answers the revision the pinches were worked out from; this tab's own next save lands meanwhile.
+      useEditorStore.setState({ configRevision: REVISION + 1 });
+      return Promise.resolve({ metadata: null, revision: REVISION });
+    };
+    scheduleGangwayReviewRecord({ ...api, read, flush });
+    await vi.advanceTimersByTimeAsync(GANGWAY_RECORD_DELAY_MS + GANGWAY_RECORD_RETRY_MS);
+    expect([api.tried(), api.writes.length]).toEqual([1, 0]);
+  });
+
   it("does not start again from the beginning when its layout's room is no longer the one it holds: it names the layout", async () => {
     vi.useFakeTimers();
     const api = refusingWrites(1);
