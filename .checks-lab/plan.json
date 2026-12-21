@@ -3,6 +3,18 @@
     "1": {
       "steps": [
         {
+          "name": "changed-cases-on-the-round-two-head",
+          "tests": "new.txt",
+          "pkg": "web",
+          "old": {
+            "commit": "c9b7b0bc107721bef5e2dbaddc2712d51c6baad5",
+            "paths": [
+              "packages/web/src/components/editor/GuestEnquiryModal.tsx"
+            ]
+          },
+          "expect": "fail"
+        },
+        {
           "name": "changed-cases-on-the-round-one-head",
           "tests": "new.txt",
           "pkg": "web",
@@ -67,7 +79,11 @@
           "limit-at-the-socket-limit",
           "contact-details-left-behind",
           "arrival-address-kept",
-          "arrival-not-counted"
+          "arrival-not-counted",
+          "sending-the-layout-after-an-arrival",
+          "arrival-clears-a-kept-refusal",
+          "refusal-beside-an-earlier-said-of-the-layout",
+          "wait-as-words-promised"
         ]
       }
     },
@@ -97,7 +113,12 @@
           "refused-field-unnamed",
           "untrue-advice",
           "thank-you-status-mounted-holding-words",
-          "changed-draft-kept-after-arrival"
+          "changed-draft-kept-after-arrival",
+          "arrival-undone-by-a-later-send",
+          "send-it-again-after-an-arrival",
+          "sent-screen-goes-back-to-an-earlier-send",
+          "wait-promised-too-early",
+          "limit-blames-the-person"
         ]
       }
     },
@@ -131,7 +152,11 @@
           "refusal-not-said-to-be-unsent",
           "message-sentence-said-twice",
           "no-number-with-a-refusal",
-          "draft-kept-after-a-late-arrival"
+          "draft-kept-after-a-late-arrival",
+          "doubt-speaks-of-the-layout-after-an-arrival",
+          "superseded-refusal-said",
+          "refusal-told-to-the-sent-screen",
+          "wait-said-without-about"
         ]
       }
     },
@@ -162,7 +187,11 @@
           "limit-under-the-server-deadline",
           "message-sentence-unsaid-when-focus-stays",
           "address-on-the-sent-screen-drawn-otherwise",
-          "refusal-said-over-an-arrival"
+          "refusal-said-over-an-arrival",
+          "arrival-unsaid-once-a-send-has-answered",
+          "arrival-clears-what-is-unanswered",
+          "earlier-doubt-said-of-the-layout",
+          "wait-over-the-hour-promised"
         ]
       }
     }

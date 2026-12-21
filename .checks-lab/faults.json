@@ -11,8 +11,8 @@
   },
   "receipt-prints-the-live-field": {
     "file": "packages/web/src/components/editor/GuestEnquiryModal.tsx",
-    "from": "      show: setSent,",
-    "to": "      show: (one: SentEnquiry) => { setSent({ ...one, email: emailRef.current?.value ?? one.email }); },"
+    "from": "setSent((shown) => (shown === null || enquiry.sentAs > shown.sentAs ? enquiry : shown));",
+    "to": "setSent((shown) => (shown === null || enquiry.sentAs > shown.sentAs ? { ...enquiry, email: emailRef.current?.value ?? enquiry.email } : shown));"
   },
   "fields-free-while-sending": {
     "file": "packages/web/src/components/editor/GuestEnquiryModal.tsx",
@@ -46,12 +46,12 @@
   },
   "first-send-forgotten-on-opening": {
     "file": "packages/web/src/components/editor/GuestEnquiryModal.tsx",
-    "from": "const beforeShown = (refusedEarlier !== null || goneEarlier.length > 0) && outcomes === 0;",
-    "to": "const beforeShown = false && outcomes === 0;"
+    "from": "const beforeShown = refusedEarlier !== null || goneEarlier.length > 0;",
+    "to": "const beforeShown = false;"
   },
   "send-button-reads-as-a-first-send": {
     "file": "packages/web/src/components/editor/GuestEnquiryModal.tsx",
-    "from": "unanswered > 0 || opened.arrived ? \"Send it again\" : \"Send to Events Team\"",
+    "from": "arrivedBefore ? \"Send another\" : unanswered > 0 ? \"Send it again\" : \"Send to Events Team\"",
     "to": "\"Send to Events Team\""
   },
   "sent-screen-reads-the-room-now": {
@@ -96,12 +96,12 @@
   },
   "late-refusal-not-told-to-the-open-form": {
     "file": "packages/web/src/components/editor/GuestEnquiryModal.tsx",
-    "from": "for (const form of open) if (form !== sender) form.refuse(reason);",
-    "to": "for (const form of open) if (form === sender) continue;"
+    "from": "for (const form of formsOn(configId)) if (form.refused(latest ? reason : null, form === sender)) said = true;",
+    "to": "for (const form of formsOn(configId)) if (form === sender && form.refused(latest ? reason : null, true)) said = true;"
   },
   "late-refusal-forgotten-while-put-away": {
     "file": "packages/web/src/components/editor/GuestEnquiryModal.tsx",
-    "from": "refusedWith: open.length > 0 ? sends.refusedWith : reason });",
+    "from": "refusedWith: latest && !said ? reason : sends.refusedWith });",
     "to": "refusedWith: sends.refusedWith });"
   },
   "guest-sentence-left-out-of-view": {
@@ -151,8 +151,8 @@
   },
   "earlier-refusal-drawn-as-a-notice": {
     "file": "packages/web/src/components/editor/GuestEnquiryModal.tsx",
-    "from": "<p id=\"enquiry-before-refused\" style={{ ...PROBLEM,",
-    "to": "<p id=\"enquiry-before-refused\" style={{ ...NOTICE,"
+    "from": "<p key=\"refused\" id=\"enquiry-before-refused\" style={{ ...PROBLEM,",
+    "to": "<p key=\"refused\" id=\"enquiry-before-refused\" style={{ ...NOTICE,"
   },
   "keyboard-lost-while-sending": {
     "file": "packages/web/src/components/editor/GuestEnquiryModal.tsx",
@@ -196,8 +196,8 @@
   },
   "limit-said-as-any-refusal": {
     "file": "packages/web/src/components/editor/GuestEnquiryModal.tsx",
-    "from": "if (error.code === \"RATE_LIMITED\") return { kind: \"limit\" };",
-    "to": "if (error.code === \"RATE_LIMITED\") return { kind: \"other\" };"
+    "from": "return { kind: \"limit\", clearsAt: wait === null ? null : now + wait * 1000 };",
+    "to": "return { kind: \"other\" };"
   },
   "plan-refusal-said-as-any": {
     "file": "packages/web/src/components/editor/GuestEnquiryModal.tsx",
@@ -211,8 +211,8 @@
   },
   "refusal-not-said-to-be-unsent": {
     "file": "packages/web/src/components/editor/GuestEnquiryModal.tsx",
-    "from": "const outcome = before ? \"The layout you sent before did not reach the venue. \" : \"Your layout was not sent. \";",
-    "to": "const outcome = before ? \"The layout you sent before did not reach the venue. \" : \"\";"
+    "from": "return own ? \"Your layout was not sent. \" : \"The layout you sent before did not reach the venue. \";",
+    "to": "return own ? \"\" : \"The layout you sent before did not reach the venue. \";"
   },
   "limit-under-the-server-deadline": {
     "file": "packages/web/src/components/editor/GuestEnquiryModal.tsx",
@@ -261,8 +261,8 @@
   },
   "arrival-address-kept": {
     "file": "packages/web/src/components/editor/GuestEnquiryModal.tsx",
-    "from": "writeSends(configId, { unanswered: 0, arrived: open.length === 0, refusedWith: null });",
-    "to": "writeSends(configId, { ...{ arrivedFor: sent.email }, unanswered: 0, arrived: open.length === 0, refusedWith: null } as PlanSends);"
+    "from": "writeSends(configId, { ...sends, arrived: true, unanswered: Math.max(0, sends.unanswered - 1) });",
+    "to": "writeSends(configId, { ...sends, ...{ arrivedFor: sent.email }, arrived: true, unanswered: Math.max(0, sends.unanswered - 1) } as PlanSends);"
   },
   "changed-draft-kept-after-arrival": {
     "file": "packages/web/src/components/editor/GuestEnquiryModal.tsx",
@@ -276,12 +276,97 @@
   },
   "refusal-said-over-an-arrival": {
     "file": "packages/web/src/components/editor/GuestEnquiryModal.tsx",
-    "from": "if (arrivalsOf(configId) !== arrivedBeforeThis) {",
-    "to": "if (false) {"
+    "from": "const outcome = refusedLead(arrived, said.own, said.earlierUnanswered);",
+    "to": "const outcome = refusedLead(false, said.own, said.earlierUnanswered);"
   },
   "arrival-not-counted": {
     "file": "packages/web/src/components/editor/GuestEnquiryModal.tsx",
-    "from": "  arrivals.set(configId, arrivalsOf(configId) + 1);\n",
+    "from": "arrived: true, unanswered: Math.max(0, sends.unanswered - 1) });",
+    "to": "arrived: sends.arrived, unanswered: Math.max(0, sends.unanswered - 1) });"
+  },
+  "arrival-undone-by-a-later-send": {
+    "file": "packages/web/src/components/editor/GuestEnquiryModal.tsx",
+    "from": "writeSends(configId, { ...before, unanswered: before.unanswered + 1, refusedWith: null });",
+    "to": "writeSends(configId, { ...before, arrived: false, unanswered: before.unanswered + 1, refusedWith: null });"
+  },
+  "doubt-speaks-of-the-layout-after-an-arrival": {
+    "file": "packages/web/src/components/editor/GuestEnquiryModal.tsx",
+    "from": "  if (arrived) return <>{ANOTHER_UNANSWERED_WORDS}</>;\n",
     "to": ""
+  },
+  "arrival-unsaid-once-a-send-has-answered": {
+    "file": "packages/web/src/components/editor/GuestEnquiryModal.tsx",
+    "from": "if (arrivedBefore) goneEarlier.push({ key: \"arrived\", words: arrivedWords(venueName) });",
+    "to": "if (arrivedBefore && earlierShown) goneEarlier.push({ key: \"arrived\", words: arrivedWords(venueName) });"
+  },
+  "sending-the-layout-after-an-arrival": {
+    "file": "packages/web/src/components/editor/GuestEnquiryModal.tsx",
+    "from": "{isSubmitting ? (arrivedBefore ? SENDING_ANOTHER_WORDS : SENDING_WORDS) : sendName}",
+    "to": "{isSubmitting ? SENDING_WORDS : sendName}"
+  },
+  "send-it-again-after-an-arrival": {
+    "file": "packages/web/src/components/editor/GuestEnquiryModal.tsx",
+    "from": "const sendName = arrivedBefore ? \"Send another\" : unanswered > 0 ? \"Send it again\" : \"Send to Events Team\";",
+    "to": "const sendName = arrivedBefore || unanswered > 0 ? \"Send it again\" : \"Send to Events Team\";"
+  },
+  "superseded-refusal-said": {
+    "file": "packages/web/src/components/editor/GuestEnquiryModal.tsx",
+    "from": "const latest = latestSends.get(configId) === sentAs;",
+    "to": "const latest = true;"
+  },
+  "arrival-clears-what-is-unanswered": {
+    "file": "packages/web/src/components/editor/GuestEnquiryModal.tsx",
+    "from": "arrived: true, unanswered: Math.max(0, sends.unanswered - 1) });",
+    "to": "arrived: true, unanswered: 0 });"
+  },
+  "arrival-clears-a-kept-refusal": {
+    "file": "packages/web/src/components/editor/GuestEnquiryModal.tsx",
+    "from": "writeSends(configId, { ...sends, arrived: true,",
+    "to": "writeSends(configId, { ...sends, refusedWith: null, arrived: true,"
+  },
+  "sent-screen-goes-back-to-an-earlier-send": {
+    "file": "packages/web/src/components/editor/GuestEnquiryModal.tsx",
+    "from": "setSent((shown) => (shown === null || enquiry.sentAs > shown.sentAs ? enquiry : shown));",
+    "to": "setSent(() => enquiry);"
+  },
+  "refusal-told-to-the-sent-screen": {
+    "file": "packages/web/src/components/editor/GuestEnquiryModal.tsx",
+    "from": "if (reason === null || showingSent.current) return false;",
+    "to": "if (reason === null) return false;"
+  },
+  "earlier-doubt-said-of-the-layout": {
+    "file": "packages/web/src/components/editor/GuestEnquiryModal.tsx",
+    "from": "  if (besideRefusal) return <>{EARLIER_UNANSWERED_WORDS}</>;\n",
+    "to": ""
+  },
+  "refusal-beside-an-earlier-said-of-the-layout": {
+    "file": "packages/web/src/components/editor/GuestEnquiryModal.tsx",
+    "from": "  if (earlierUnanswered) return own ? \"This enquiry was not sent. \" : \"The last enquiry you sent did not reach the venue. \";\n",
+    "to": ""
+  },
+  "wait-promised-too-early": {
+    "file": "packages/web/src/components/editor/GuestEnquiryModal.tsx",
+    "from": "const minutes = Math.ceil(left / 60_000);",
+    "to": "const minutes = Math.round(left / 60_000);"
+  },
+  "wait-said-without-about": {
+    "file": "packages/web/src/components/editor/GuestEnquiryModal.tsx",
+    "from": "return minutes === 1 ? \"in about a minute\" : `in about ${String(minutes)} minutes`;",
+    "to": "return minutes === 1 ? \"in a minute\" : `in ${String(minutes)} minutes`;"
+  },
+  "wait-over-the-hour-promised": {
+    "file": "packages/web/src/components/editor/GuestEnquiryModal.tsx",
+    "from": "seconds > 0 && seconds <= LONGEST_LIMIT_WAIT_SECONDS ? seconds : null",
+    "to": "seconds > 0 ? seconds : null"
+  },
+  "wait-as-words-promised": {
+    "file": "packages/web/src/components/editor/GuestEnquiryModal.tsx",
+    "from": "const seconds: unknown = details.retryAfterSeconds;",
+    "to": "const seconds: unknown = Number(details.retryAfterSeconds);"
+  },
+  "limit-blames-the-person": {
+    "file": "packages/web/src/components/editor/GuestEnquiryModal.tsx",
+    "from": "{\"Enquiries from this connection have reached the hourly limit. Nothing you typed is lost. \"}",
+    "to": "{\"You have sent too many enquiries this hour. Nothing you typed is lost. \"}"
   }
 }

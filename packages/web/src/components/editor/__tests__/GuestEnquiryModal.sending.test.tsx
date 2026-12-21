@@ -7,10 +7,12 @@ import type { VenueDetail } from "../../../api/spaces.js";
 
 // What a guest sends to the venue and what they are told of it: the count is
 // the one they typed, the sent screen is what was sent, the next person in the
-// tab is shown nothing of an enquiry that has arrived, a refusal is said in the
-// form's own words, an arrival is not contradicted by a later refusal, the
+// tab is shown nothing typed for an enquiry that has arrived, a refusal is said
+// in the form's own words with the hourly limit's wait where it is given, the
 // keyboard stays where it is while the enquiry is on its way, and a Send with no
-// answer is never repeated without saying that the first may have arrived.
+// answer is never repeated without saying that the first may have arrived. That
+// an enquiry from a plan has arrived is a standing fact: the state table below
+// holds every sentence the form says of each Send, before an arrival and after.
 
 const mocks = vi.hoisted(() => ({ getVenue: vi.fn(), submit: vi.fn(), createLink: vi.fn(), listLinks: vi.fn(), stopLink: vi.fn(), flush: vi.fn() }));
 vi.mock("../../../api/spaces.js", () => ({ getVenue: mocks.getVenue }));
@@ -91,10 +93,33 @@ async function answered(status: number, body: unknown): Promise<unknown> {
   throw new Error("the client took a refusal for an answer");
 }
 const LIMITED = await answered(429, BODIES.limit);
-const LIMIT_WORDS = "Enquiries from one internet connection are limited each hour, and this connection has reached the limit. "
-  + "Nothing you typed is lost. You can send it again when the limit clears, at most an hour from now, or ring the venue.";
+/** The hourly limit's refusal as the enquiry-limits change will send it, with the wait in its details. */
+const LIMITED_FOR_12_MINUTES = await answered(429, { ...BODIES.limit, details: { retryAfterSeconds: 720 } });
+/** The limit's sentence: counted by connection, so it never says the person sent too many. */
+const limitWords = (when: string): string => "Enquiries from this connection have reached the hourly limit. Nothing you typed is lost. "
+  + `You can send it again ${when}, or ring the venue.`;
+const LIMIT_WORDS = limitWords("when the limit clears, at most an hour from now");
 const LIMITED_NOW = `Your layout was not sent. ${LIMIT_WORDS}`;
 const REFUSED_BEFORE = `The layout you sent before did not reach the venue. ${LIMIT_WORDS}`;
+
+// Once an enquiry from the plan has arrived (the state table in the task record, T-955).
+const ARRIVED = "The enquiry you sent before has arrived, and Sending Rooms will reply to the address you gave.";
+const SENDS_ANOTHER = "Sending now sends another.";
+const ARRIVED_NOTICE = `${ARRIVED} ${SENDS_ANOTHER}`;
+const ANOTHER_UNANSWERED = "We have not heard back about another enquiry from this plan, so it may or may not have arrived. "
+  + "The team already has your enquiry and opens your layout as last saved, so nothing is lost if it did not.";
+const EARLIER_UNANSWERED = "We have not heard back about an earlier enquiry from this plan, so it may or may not have arrived.";
+/** How a refusal begins: which Send it speaks of. */
+const LEAD = {
+  now: "Your layout was not sent.",
+  before: "The layout you sent before did not reach the venue.",
+  nowBesideAnEarlier: "This enquiry was not sent.",
+  beforeBesideAnEarlier: "The last enquiry you sent did not reach the venue.",
+  nowAfterAnArrival: "This enquiry was not sent. The team already has your earlier one.",
+  beforeAfterAnArrival: "Another enquiry from this plan did not reach the venue. The team already has the one that arrived.",
+} as const;
+/** A sentence about what became of a Send that speaks of the layout at large: untrue once an enquiry has arrived. */
+const LAYOUT_AT_LARGE = /your layout (?:was not sent|may or may not have arrived)|layout you sent before/u;
 
 /** One Send, answered when the case says so. */
 interface HeldSend {
@@ -714,7 +739,8 @@ describe("a Send with no answer", () => {
     await open();
     expect([email().value, screen.getByLabelText<HTMLInputElement>("Your name").value, guests().value]).toEqual(["", "", ""]);
     expect(screen.queryByText(MAY_HAVE_ARRIVED), "it is known to have arrived").toBeNull();
-    expect(screen.getByRole("button", { name: SEND })).toBeTruthy();
+    expect(screen.getByTestId("enquiry-before").textContent, "and is said to have, though its thank-you was seen").toBe(ARRIVED_NOTICE);
+    expect(screen.getByRole("button", { name: "Send another" })).toBeTruthy();
   });
 
   it("keeps nothing typed for the plan once it has arrived while the form was put away, though it was changed after Send", async () => {
@@ -803,21 +829,21 @@ describe("a Send with no answer", () => {
       .map((key) => `${key}=${sessionStorage.getItem(key) ?? ""}`).join("\n");
     expect(kept, "the tab keeps that it arrived, never the address it went with").not.toContain("guest@example.test");
     await open();
-    expect(screen.getByTestId("enquiry-before").textContent)
-      .toBe("The enquiry you sent before has arrived, and Sending Rooms will reply to the address you gave. Sending now sends another.");
-    expect(describedAs(screen.getByRole("dialog"))).toBe(screen.getByTestId("enquiry-before").textContent);
-    expect(describedAs(screen.getByRole("button", { name: "Send it again" }))).toBe(screen.getByTestId("enquiry-before").textContent);
+    expect(screen.getByTestId("enquiry-before").textContent).toBe(ARRIVED_NOTICE);
+    expect(describedAs(screen.getByRole("dialog"))).toBe(ARRIVED_NOTICE);
+    expect(describedAs(screen.getByRole("button", { name: "Send another" }))).toBe(ARRIVED_NOTICE);
     expect(screen.queryByText(MAY_HAVE_ARRIVED)).toBeNull();
     expect(screen.queryByRole("heading", { name: "Layout sent" }), "nothing has been sent by this form").toBeNull();
     cleanup();
     await open();
-    expect(screen.getByTestId("enquiry-before"), "said until another is sent").toBeTruthy();
+    expect(screen.getByTestId("enquiry-before").textContent, "said again").toBe(ARRIVED_NOTICE);
     type(email(), "guest@example.test");
-    pressSend("Send it again");
+    pressSend("Send another");
+    expect(screen.getByTestId("enquiry-before").textContent, "and while another is on its way").toBe(ARRIVED_NOTICE);
     await nthSend(1).arrive();
     cleanup();
     await open();
-    expect(screen.queryByTestId("enquiry-before")).toBeNull();
+    expect(screen.getByTestId("enquiry-before").textContent, "a standing fact: another Send does not undo it").toBe(ARRIVED_NOTICE);
   });
 
   it.each([
@@ -858,15 +884,19 @@ describe("a Send with no answer", () => {
     expect(screen.getByRole("button", { name: SEND })).toBeTruthy();
   });
 
-  it("says both when a second Send is refused and the first is still unanswered", async () => {
+  // "Your layout was not sent" beside "your layout may or may not have arrived"
+  // would speak of two Sends as if they were one: each sentence names its own.
+  it("says of each Send what became of it, when a second Send is refused and the first is still unanswered", async () => {
     await sendAndWait();
     pass(LONG_ENOUGH);
     pressSend("Send it again");
     expect(screen.queryByRole("alert")).toBeNull();
     await nthSend(1).fail(LIMITED);
     const said = screen.getByRole("alert");
-    expect(within(said).getByText(LIMITED_NOW)).toBeTruthy();
-    expect(within(said).getByText(MAY_HAVE_ARRIVED)).toBeTruthy();
+    expect(within(said).getByText(`${LEAD.nowBesideAnEarlier} ${LIMIT_WORDS}`)).toBeTruthy();
+    expect(within(said).getByText(EARLIER_UNANSWERED)).toBeTruthy();
+    expect(said.textContent).not.toMatch(LAYOUT_AT_LARGE);
+    expect(screen.getByRole("button", { name: "Send it again" }), "the first may have arrived").toBeTruthy();
   });
 
   it("is no longer said to be unanswered when its refusal comes late", async () => {
@@ -917,7 +947,7 @@ describe("a Send with no answer", () => {
     await nthSend(1).arrive();
     cleanup();
     await open();
-    expect(screen.queryByTestId("enquiry-before")).toBeNull();
+    expect(screen.getByTestId("enquiry-before").textContent, "the refusal no more: the one sent since has arrived").toBe(ARRIVED_NOTICE);
   });
 
   it("says a field refused while the form was put away by its name on the next opening", async () => {
@@ -931,7 +961,9 @@ describe("a Send with no answer", () => {
       .toBe("The layout you sent before did not reach the venue. The venue's system could not take the event date. Check it and send again.");
   });
 
-  it("says both on opening when one Send was refused while put away and another is still unanswered", async () => {
+  // Only the plan's latest Send is said to have been refused: an earlier one
+  // has been sent again since, and what the later one came to is what is said.
+  it("says nothing on opening of a refusal of a Send that a later one superseded, only that the later may have arrived", async () => {
     await sendAndWait();
     pass(LONG_ENOUGH);
     pressSend("Send it again");
@@ -939,14 +971,29 @@ describe("a Send with no answer", () => {
     vi.useRealTimers();
     cleanup();
     await nthSend(0).fail(LIMITED);
+    expect(unansweredInRecord(), "it is answered all the same").toBe(1);
     await open();
-    expect(describedAs(screen.getByRole("dialog"))).toBe(`${REFUSED_BEFORE} ${UNANSWERED}`);
-    expect(describedAs(screen.getByRole("button", { name: "Send it again" }))).toBe(`${REFUSED_BEFORE} ${UNANSWERED}`);
+    expect(describedAs(screen.getByRole("dialog"))).toBe(UNANSWERED);
+    expect(describedAs(screen.getByRole("button", { name: "Send it again" }))).toBe(UNANSWERED);
+  });
+
+  it("says on opening that the last Send was refused, and that an earlier one may have arrived, each of its own Send", async () => {
+    await sendAndWait();
+    pass(LONG_ENOUGH);
+    pressSend("Send it again");
+    pass(LONG_ENOUGH);
+    vi.useRealTimers();
+    cleanup();
+    await nthSend(1).fail(LIMITED);
+    await open();
+    const said = `${LEAD.beforeBesideAnEarlier} ${LIMIT_WORDS} ${EARLIER_UNANSWERED}`;
+    expect(describedAs(screen.getByRole("dialog"))).toBe(said);
+    expect(describedAs(screen.getByRole("button", { name: "Send it again" }))).toBe(said);
   });
 
   // Two Sends of one layout: the first arrives, and the second, made before it
-  // arrived, is then refused. The venue has the enquiry, so the form goes on
-  // saying that, as it does when the refusal comes first.
+  // arrived, is then refused. The venue has the enquiry, which stays said; the
+  // refusal is of the second alone, which may have carried a change.
   async function twoSendsThenPutAway(): Promise<void> {
     await sendAndWait();
     pass(LONG_ENOUGH);
@@ -955,43 +1002,43 @@ describe("a Send with no answer", () => {
     vi.useRealTimers();
     cleanup();
   }
-  const ARRIVED_BEFORE = "The enquiry you sent before has arrived, and Sending Rooms will reply to the address you gave. Sending now sends another.";
+  const REFUSED_AFTER_AN_ARRIVAL = `${LEAD.beforeAfterAnArrival} ${LIMIT_WORDS}`;
 
-  it("says on opening only that it arrived, when a Send made before the arrival is refused after it", async () => {
+  it("says on opening that it arrived, and that another Send did not, when the later Send is refused after the arrival", async () => {
     await twoSendsThenPutAway();
     await nthSend(0).arrive();
     await nthSend(1).fail(LIMITED);
     await open();
-    expect(screen.getByTestId("enquiry-before").textContent).toBe(ARRIVED_BEFORE);
-    expect(screen.queryByText(/did not reach the venue/u)).toBeNull();
-    expect(describedAs(screen.getByRole("button", { name: "Send it again" }))).toBe(ARRIVED_BEFORE);
+    expect(screen.getByTestId("enquiry-before").textContent).toBe(`${ARRIVED_NOTICE}${REFUSED_AFTER_AN_ARRIVAL}`);
+    expect(describedAs(screen.getByRole("button", { name: "Send another" }))).toBe(`${ARRIVED_NOTICE} ${REFUSED_AFTER_AN_ARRIVAL}`);
+    expect(screen.getByTestId("enquiry-before").textContent).not.toMatch(LAYOUT_AT_LARGE);
   });
 
-  it("goes on saying that it arrived in a form opened since, when a Send made before the arrival is refused", async () => {
+  it("goes on saying that it arrived in a form opened since, and says the later Send's refusal as another's", async () => {
     await twoSendsThenPutAway();
     await nthSend(0).arrive();
     await open();
     act(() => { email().focus(); });
     await nthSend(1).fail(LIMITED);
-    expect(screen.queryByRole("alert")).toBeNull();
-    expect(screen.queryByText(/did not reach the venue/u)).toBeNull();
-    expect(screen.getByTestId("enquiry-before").textContent).toBe(ARRIVED_BEFORE);
-    expect(screen.getByRole("button", { name: "Send it again" })).toBeTruthy();
+    expect(screen.getByRole("alert").textContent).toBe(REFUSED_AFTER_AN_ARRIVAL);
+    expect(screen.getByTestId("enquiry-before").textContent).toBe(ARRIVED_NOTICE);
+    expect(screen.getByRole("button", { name: "Send another" })).toBeTruthy();
     expect(document.activeElement).toBe(email());
   });
 
-  it("does not let a refusal of a Send made before the arrival speak over, or uncount, a Send made since", async () => {
+  it("does not let a refusal of a Send that a later one superseded speak, or uncount the later one", async () => {
     await twoSendsThenPutAway();
     await nthSend(0).arrive();
     await open();
+    expect(screen.getByTestId("enquiry-before").textContent, "the second may still arrive").toBe(`${ARRIVED} ${ANOTHER_UNANSWERED} ${SENDS_ANOTHER}`);
     type(email(), "guest@example.test");
     holdTheClock();
-    pressSend("Send it again");
+    pressSend("Send another");
     pass(LONG_ENOUGH);
-    expect(screen.getByRole("alert").textContent).toBe(UNANSWERED);
+    expect(screen.getByRole("alert").textContent).toBe(ANOTHER_UNANSWERED);
     await nthSend(1).fail(LIMITED);
-    expect(screen.queryByText(/did not reach the venue/u)).toBeNull();
-    expect(screen.getByRole("alert").textContent, "the Send made since may still have arrived").toBe(UNANSWERED);
+    expect(screen.queryByText(/did not reach the venue|was not sent/u)).toBeNull();
+    expect(screen.getByRole("alert").textContent, "the Send made since may still have arrived").toBe(ANOTHER_UNANSWERED);
     expect(unansweredInRecord(), "and is still kept as unanswered").toBe(1);
   });
 
@@ -1048,6 +1095,396 @@ describe("a Send with no answer", () => {
     } finally {
       for (const spy of spies) spy.mockRestore();
     }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The state table (task record T-955, "What the form says of each Send"): rows
+// are whether an enquiry from the plan has arrived before, cells where a later
+// Send stands. For each moment: every sentence shown, Send's name, what a
+// screen reader is given and how often, and what the tab keeps.
+// ---------------------------------------------------------------------------
+
+interface Kept {
+  /** That an enquiry from the plan has arrived. */
+  readonly arrived: boolean;
+  /** Sends with no answer. */
+  readonly unanswered: number;
+  /** The kind of a refusal kept for the next opening. */
+  readonly refused: string | null;
+  /** The address the plan's draft holds, "" for none. */
+  readonly typed: string;
+}
+type View =
+  | { readonly screen: "sent"; readonly to: string; readonly status: string; readonly kept: Kept }
+  | {
+    readonly screen: "form" | "sending";
+    /** The paragraphs above the fields, of Sends made before the form opened. */
+    readonly top: readonly string[];
+    /** The paragraphs beside Send, of what a Send came to since. */
+    readonly came: readonly string[];
+    /** Send's name, as a screen reader is given it, and its words on screen. */
+    readonly button: string;
+    readonly words: string;
+    /** The statuses with words: the work while sending. */
+    readonly status: string;
+    /** What describes the dialog (heard as it opens) and Send (heard on reaching it). */
+    readonly dialogHears: string;
+    readonly sendHears: string;
+    /** Each alert, by its paragraphs: what is said once as it happens. */
+    readonly alerts: readonly string[];
+    readonly kept: Kept;
+  };
+
+const field = (value: unknown, key: string): unknown => (typeof value === "object" && value !== null && key in value ? (value as Record<string, unknown>)[key] : undefined);
+function keptNow(): Kept {
+  const sends: unknown = JSON.parse(record() ?? "{}");
+  const draft: unknown = JSON.parse(sessionStorage.getItem(`venviewer.enquiry-draft.${PLAN}`) ?? "{}");
+  const [unanswered, refused, typed] = [field(sends, "unanswered"), field(field(sends, "refusedWith"), "kind"), field(draft, "email")];
+  return {
+    arrived: field(sends, "arrived") === true,
+    unanswered: typeof unanswered === "number" ? unanswered : 0,
+    refused: typeof refused === "string" ? refused : null,
+    typed: typeof typed === "string" ? typed : "",
+  };
+}
+const paragraphs = (region: Element | null): string[] => (region === null ? [] : [...region.querySelectorAll("p")].map((one) => one.textContent ?? ""));
+function look(): View {
+  const kept = keptNow();
+  const status = screen.getAllByRole("status").map((region) => region.textContent ?? "").filter((words) => words !== "").join(" | ");
+  if (screen.queryByRole("heading", { name: "Layout sent" }) !== null) {
+    return { screen: "sent", to: document.querySelector("p.omni-enq-exact")?.textContent ?? "", status, kept };
+  }
+  const send = sendButton();
+  const outcome = document.getElementById("enquiry-refusal")?.parentElement ?? document.getElementById("enquiry-unanswered-words")?.parentElement ?? null;
+  return {
+    screen: send.getAttribute("aria-busy") === "true" ? "sending" : "form",
+    top: paragraphs(screen.queryByTestId("enquiry-before")),
+    came: paragraphs(outcome),
+    button: send.getAttribute("aria-label") ?? send.textContent ?? "",
+    words: send.textContent ?? "",
+    status,
+    dialogHears: describedAs(screen.getByRole("dialog")),
+    sendHears: describedAs(send),
+    alerts: screen.queryAllByRole("alert").map((alert) => paragraphs(alert).join(" ")),
+    kept,
+  };
+}
+
+const keeps = (kept: Partial<Kept> = {}): Kept => ({ arrived: false, unanswered: 0, refused: null, typed: "", ...kept });
+/** The form, its fields free: the top describes the dialog; top and beside Send describe Send; beside Send is one alert. */
+function formView(view: { readonly top?: readonly string[]; readonly came?: readonly string[]; readonly button: string; readonly kept: Partial<Kept> }): View {
+  const [top, came] = [view.top ?? [], view.came ?? []];
+  return {
+    screen: "form", top, came, button: view.button, words: view.button, status: "", dialogHears: top.join(" "),
+    sendHears: [...top, ...came].join(" "), alerts: came.length > 0 ? [came.join(" ")] : [], kept: keeps(view.kept),
+  };
+}
+/** The form held while a Send is on its way: Send keeps the name it was pressed by, and the work is said once. */
+function sendingView(view: { readonly top?: readonly string[]; readonly words: string; readonly button: string; readonly kept: Partial<Kept> }): View {
+  const top = view.top ?? [];
+  return {
+    screen: "sending", top, came: [], button: view.button, words: view.words, status: view.words,
+    dialogHears: top.join(" "), sendHears: top.join(" "), alerts: [], kept: keeps(view.kept),
+  };
+}
+const sentView = (to: string, kept: Partial<Kept>): View => ({ screen: "sent", to, status: `Layout sent. Sending Rooms will reply to ${to}.`, kept: keeps(kept) });
+
+/** A later Send's moments, as `look` sees them, for a plan whose cell begins with Send number `first` of the case. */
+interface Cell {
+  readonly name: string;
+  readonly run: (send: (index: number) => HeldSend) => Promise<View[]>;
+  readonly no: readonly View[];
+  readonly yes: readonly View[];
+}
+
+const GUEST = "guest@example.test";
+const CORRECTED = "corrected@example.test";
+/** The form opened with the clock real, as a person opens it; then the form's own clock is held. */
+async function openForm(): Promise<void> {
+  vi.useRealTimers();
+  await open();
+  holdTheClock();
+}
+/** Send pressed, by whatever name it has. */
+function press(): void {
+  const button = sendButton();
+  act(() => { button.focus(); });
+  fireEvent.click(button);
+}
+async function sendOne(): Promise<void> {
+  await openForm();
+  type(email(), GUEST);
+  press();
+}
+/** A first Send with no answer in time, then a second, with the address corrected, still on its way. */
+async function twoInFlight(): Promise<void> {
+  await sendOne();
+  pass(LONG_ENOUGH);
+  type(email(), CORRECTED);
+  press();
+}
+async function reopened(): Promise<View> {
+  cleanup();
+  await openForm();
+  return look();
+}
+
+const NOT_YET = { no: "Send to Events Team", noAgain: "Send it again", yes: "Send another" } as const;
+const TOP = [ARRIVED_NOTICE];
+const REFUSALS = [
+  ["for a field", await answered(400, BODIES.eventDate), "The venue's system could not take the event date. Check it and send again."],
+  ["for the plan", await answered(404, BODIES.configuration), "The venue is not taking enquiries for this plan. Ring the venue."],
+  ["for the hourly limit, with no wait given", LIMITED, LIMIT_WORDS],
+  ["for the hourly limit, with its wait", LIMITED_FOR_12_MINUTES, limitWords("in about 12 minutes")],
+  ["for anything else", await answered(400, BODIES.unreadable), "The venue's system did not accept it. Ring the venue."],
+] as const;
+
+const CELLS: readonly Cell[] = [
+  {
+    name: "none yet",
+    run: async () => { await openForm(); return [look()]; },
+    no: [formView({ button: NOT_YET.no, kept: {} })],
+    yes: [formView({ top: TOP, button: NOT_YET.yes, kept: { arrived: true } })],
+  },
+  {
+    name: "sending",
+    run: async () => { await sendOne(); return [look()]; },
+    no: [sendingView({ words: "Sending your layout…", button: NOT_YET.no, kept: { unanswered: 1, typed: GUEST } })],
+    yes: [sendingView({ top: TOP, words: "Sending another enquiry…", button: NOT_YET.yes, kept: { arrived: true, unanswered: 1, typed: GUEST } })],
+  },
+  {
+    name: "no answer in time, then opened again",
+    run: async () => { await sendOne(); pass(LONG_ENOUGH); return [look(), await reopened()]; },
+    no: [
+      formView({ came: [UNANSWERED], button: NOT_YET.noAgain, kept: { unanswered: 1, typed: GUEST } }),
+      formView({ top: [UNANSWERED], button: NOT_YET.noAgain, kept: { unanswered: 1, typed: GUEST } }),
+    ],
+    yes: [
+      formView({ top: TOP, came: [ANOTHER_UNANSWERED], button: NOT_YET.yes, kept: { arrived: true, unanswered: 1, typed: GUEST } }),
+      formView({ top: [`${ARRIVED} ${ANOTHER_UNANSWERED} ${SENDS_ANOTHER}`], button: NOT_YET.yes, kept: { arrived: true, unanswered: 1, typed: GUEST } }),
+    ],
+  },
+  ...REFUSALS.map(([how, refusal, reason]): Cell => ({
+    name: `refused ${how}, then opened again`,
+    run: async (send) => { await sendOne(); await send(0).fail(refusal); return [look(), await reopened()]; },
+    no: [
+      formView({ came: [`${LEAD.now} ${reason}`], button: NOT_YET.no, kept: { typed: GUEST } }),
+      formView({ button: NOT_YET.no, kept: { typed: GUEST } }),
+    ],
+    yes: [
+      formView({ top: TOP, came: [`${LEAD.nowAfterAnArrival} ${reason}`], button: NOT_YET.yes, kept: { arrived: true, typed: GUEST } }),
+      formView({ top: TOP, button: NOT_YET.yes, kept: { arrived: true, typed: GUEST } }),
+    ],
+  })),
+  {
+    name: "arrived, then opened again",
+    run: async (send) => { await sendOne(); await send(0).arrive(); return [look(), await reopened()]; },
+    no: [sentView(GUEST, { arrived: true }), formView({ top: TOP, button: NOT_YET.yes, kept: { arrived: true } })],
+    yes: [sentView(GUEST, { arrived: true }), formView({ top: TOP, button: NOT_YET.yes, kept: { arrived: true } })],
+  },
+  {
+    name: "arrived while the form was put away",
+    run: async (send) => { await sendOne(); pass(LONG_ENOUGH); cleanup(); await send(0).arrive(); return [await reopened()]; },
+    no: [formView({ top: TOP, button: NOT_YET.yes, kept: { arrived: true } })],
+    yes: [formView({ top: TOP, button: NOT_YET.yes, kept: { arrived: true } })],
+  },
+  {
+    name: "refused while the form was put away, then opened twice",
+    run: async (send) => { await sendOne(); pass(LONG_ENOUGH); cleanup(); await send(0).fail(LIMITED); return [await reopened(), await reopened()]; },
+    no: [1, 2].map(() => formView({ top: [`${LEAD.before} ${LIMIT_WORDS}`], button: NOT_YET.no, kept: { refused: "limit", typed: GUEST } })),
+    yes: [1, 2].map(() => formView({ top: [...TOP, `${LEAD.beforeAfterAnArrival} ${LIMIT_WORDS}`], button: NOT_YET.yes, kept: { arrived: true, refused: "limit", typed: GUEST } })),
+  },
+  {
+    name: "two in flight: the first arrives, then the second",
+    run: async (send) => { await twoInFlight(); await send(0).arrive(); const one = look(); await send(1).arrive(); return [one, look(), await reopened()]; },
+    no: [sentView(GUEST, { arrived: true, unanswered: 1 }), sentView(CORRECTED, { arrived: true }), formView({ top: TOP, button: NOT_YET.yes, kept: { arrived: true } })],
+    yes: [sentView(GUEST, { arrived: true, unanswered: 1 }), sentView(CORRECTED, { arrived: true }), formView({ top: TOP, button: NOT_YET.yes, kept: { arrived: true } })],
+  },
+  {
+    name: "two in flight: the second arrives, then the first",
+    run: async (send) => { await twoInFlight(); await send(1).arrive(); const one = look(); await send(0).arrive(); return [one, look(), await reopened()]; },
+    no: [sentView(CORRECTED, { arrived: true, unanswered: 1 }), sentView(CORRECTED, { arrived: true }), formView({ top: TOP, button: NOT_YET.yes, kept: { arrived: true } })],
+    yes: [sentView(CORRECTED, { arrived: true, unanswered: 1 }), sentView(CORRECTED, { arrived: true }), formView({ top: TOP, button: NOT_YET.yes, kept: { arrived: true } })],
+  },
+  {
+    name: "two in flight: the first arrives, then the second is refused",
+    run: async (send) => { await twoInFlight(); await send(0).arrive(); const one = look(); await send(1).fail(LIMITED); return [one, look(), await reopened()]; },
+    no: [
+      sentView(GUEST, { arrived: true, unanswered: 1 }), sentView(GUEST, { arrived: true, refused: "limit" }),
+      formView({ top: [...TOP, `${LEAD.beforeAfterAnArrival} ${LIMIT_WORDS}`], button: NOT_YET.yes, kept: { arrived: true, refused: "limit" } }),
+    ],
+    yes: [
+      sentView(GUEST, { arrived: true, unanswered: 1 }), sentView(GUEST, { arrived: true, refused: "limit" }),
+      formView({ top: [...TOP, `${LEAD.beforeAfterAnArrival} ${LIMIT_WORDS}`], button: NOT_YET.yes, kept: { arrived: true, refused: "limit" } }),
+    ],
+  },
+  {
+    name: "two in flight: the second is refused, then the first arrives",
+    run: async (send) => { await twoInFlight(); await send(1).fail(LIMITED); const one = look(); await send(0).arrive(); return [one, look(), await reopened()]; },
+    no: [
+      formView({ came: [`${LEAD.nowBesideAnEarlier} ${LIMIT_WORDS}`, EARLIER_UNANSWERED], button: NOT_YET.noAgain, kept: { unanswered: 1, typed: CORRECTED } }),
+      sentView(GUEST, { arrived: true }), formView({ top: TOP, button: NOT_YET.yes, kept: { arrived: true } }),
+    ],
+    yes: [
+      formView({ top: TOP, came: [`${LEAD.nowAfterAnArrival} ${LIMIT_WORDS}`, ANOTHER_UNANSWERED], button: NOT_YET.yes, kept: { arrived: true, unanswered: 1, typed: CORRECTED } }),
+      sentView(GUEST, { arrived: true }), formView({ top: TOP, button: NOT_YET.yes, kept: { arrived: true } }),
+    ],
+  },
+  {
+    name: "two in flight, put away: the second is refused, then the first arrives",
+    run: async (send) => { await twoInFlight(); pass(LONG_ENOUGH); cleanup(); await send(1).fail(LIMITED); await send(0).arrive(); return [await reopened()]; },
+    no: [formView({ top: [...TOP, `${LEAD.beforeAfterAnArrival} ${LIMIT_WORDS}`], button: NOT_YET.yes, kept: { arrived: true, refused: "limit" } })],
+    yes: [formView({ top: [...TOP, `${LEAD.beforeAfterAnArrival} ${LIMIT_WORDS}`], button: NOT_YET.yes, kept: { arrived: true, refused: "limit" } })],
+  },
+  {
+    name: "two in flight: the first is refused, then the second arrives",
+    run: async (send) => { await twoInFlight(); await send(0).fail(LIMITED); const one = look(); await send(1).arrive(); return [one, look(), await reopened()]; },
+    no: [
+      sendingView({ words: "Sending your layout…", button: NOT_YET.noAgain, kept: { unanswered: 1, typed: CORRECTED } }),
+      sentView(CORRECTED, { arrived: true }), formView({ top: TOP, button: NOT_YET.yes, kept: { arrived: true } }),
+    ],
+    yes: [
+      sendingView({ top: TOP, words: "Sending another enquiry…", button: NOT_YET.yes, kept: { arrived: true, unanswered: 1, typed: CORRECTED } }),
+      sentView(CORRECTED, { arrived: true }), formView({ top: TOP, button: NOT_YET.yes, kept: { arrived: true } }),
+    ],
+  },
+  {
+    name: "two in flight: the second arrives, then the first is refused",
+    run: async (send) => { await twoInFlight(); await send(1).arrive(); const one = look(); await send(0).fail(LIMITED); return [one, look(), await reopened()]; },
+    no: [sentView(CORRECTED, { arrived: true, unanswered: 1 }), sentView(CORRECTED, { arrived: true }), formView({ top: TOP, button: NOT_YET.yes, kept: { arrived: true } })],
+    yes: [sentView(CORRECTED, { arrived: true, unanswered: 1 }), sentView(CORRECTED, { arrived: true }), formView({ top: TOP, button: NOT_YET.yes, kept: { arrived: true } })],
+  },
+  {
+    name: "two in flight: the first is refused, then the second",
+    run: async (send) => { await twoInFlight(); await send(0).fail(LIMITED); const one = look(); await send(1).fail(LIMITED); return [one, look()]; },
+    no: [
+      sendingView({ words: "Sending your layout…", button: NOT_YET.noAgain, kept: { unanswered: 1, typed: CORRECTED } }),
+      formView({ came: [`${LEAD.now} ${LIMIT_WORDS}`], button: NOT_YET.no, kept: { typed: CORRECTED } }),
+    ],
+    yes: [
+      sendingView({ top: TOP, words: "Sending another enquiry…", button: NOT_YET.yes, kept: { arrived: true, unanswered: 1, typed: CORRECTED } }),
+      formView({ top: TOP, came: [`${LEAD.nowAfterAnArrival} ${LIMIT_WORDS}`], button: NOT_YET.yes, kept: { arrived: true, typed: CORRECTED } }),
+    ],
+  },
+  {
+    name: "two in flight: the second is refused, then the first",
+    run: async (send) => { await twoInFlight(); await send(1).fail(LIMITED); const one = look(); await send(0).fail(LIMITED); return [one, look()]; },
+    no: [
+      formView({ came: [`${LEAD.nowBesideAnEarlier} ${LIMIT_WORDS}`, EARLIER_UNANSWERED], button: NOT_YET.noAgain, kept: { unanswered: 1, typed: CORRECTED } }),
+      // The sentence chosen as it was said stays: true still, and a screen reader is not given it again.
+      formView({ came: [`${LEAD.nowBesideAnEarlier} ${LIMIT_WORDS}`], button: NOT_YET.no, kept: { typed: CORRECTED } }),
+    ],
+    yes: [
+      formView({ top: TOP, came: [`${LEAD.nowAfterAnArrival} ${LIMIT_WORDS}`, ANOTHER_UNANSWERED], button: NOT_YET.yes, kept: { arrived: true, unanswered: 1, typed: CORRECTED } }),
+      formView({ top: TOP, came: [`${LEAD.nowAfterAnArrival} ${LIMIT_WORDS}`], button: NOT_YET.yes, kept: { arrived: true, typed: CORRECTED } }),
+    ],
+  },
+  {
+    name: "two in flight: the first arrives, and the second never answers",
+    run: async (send) => { await twoInFlight(); await send(0).arrive(); const one = look(); pass(LONG_ENOUGH); return [one, look(), await reopened()]; },
+    no: [
+      sentView(GUEST, { arrived: true, unanswered: 1 }), sentView(GUEST, { arrived: true, unanswered: 1 }),
+      formView({ top: [`${ARRIVED} ${ANOTHER_UNANSWERED} ${SENDS_ANOTHER}`], button: NOT_YET.yes, kept: { arrived: true, unanswered: 1 } }),
+    ],
+    yes: [
+      sentView(GUEST, { arrived: true, unanswered: 1 }), sentView(GUEST, { arrived: true, unanswered: 1 }),
+      formView({ top: [`${ARRIVED} ${ANOTHER_UNANSWERED} ${SENDS_ANOTHER}`], button: NOT_YET.yes, kept: { arrived: true, unanswered: 1 } }),
+    ],
+  },
+];
+
+/** What holds in every cell: an arrival is never undone, and is said by every form opened after it, which never speaks
+ *  of the layout at large; until one has arrived, nothing says one has. */
+function holdsTheStandingFact(views: readonly View[]): void {
+  let arrived = false;
+  for (const [index, view] of views.entries()) {
+    if (arrived) expect(view.kept.arrived, `moment ${String(index + 1)}: an arrival is never undone`).toBe(true);
+    arrived ||= view.kept.arrived;
+    if (view.screen === "sent") continue;
+    const said = [...view.top, ...view.came, view.button, view.words].join(" ");
+    if (view.kept.arrived) {
+      expect(view.top[0], `moment ${String(index + 1)}: said first`).toMatch(new RegExp(`^${ARRIVED}`, "u"));
+      expect(said, `moment ${String(index + 1)}: never the layout at large`).not.toMatch(LAYOUT_AT_LARGE);
+    } else {
+      expect(said, `moment ${String(index + 1)}: nothing says an enquiry arrived`).not.toMatch(/has arrived|another|already has/u);
+    }
+  }
+}
+
+describe("the state table: what the form says of each Send, before an enquiry from the plan has arrived and after", () => {
+  describe.each([["no enquiry from the plan has arrived", false], ["an enquiry from the plan has arrived", true]] as const)("when %s", (_row, arrivedBefore) => {
+    it.each(CELLS.map((cell) => [cell.name, cell] as const))("%s", async (_name, cell) => {
+      let first = 0;
+      if (arrivedBefore) {
+        await open();
+        type(email(), "first@example.test");
+        pressSend();
+        await nthSend(0).arrive();
+        cleanup();
+        first = 1;
+      }
+      const views = await cell.run((index) => nthSend(first + index));
+      expect(views).toEqual(arrivedBefore ? cell.yes : cell.no);
+      holdsTheStandingFact(views);
+    });
+  });
+});
+
+describe("the hourly limit's wait, as its refusal states it", () => {
+  async function refusedWith(refusal: unknown): Promise<string> {
+    await open();
+    type(email(), GUEST);
+    pressSend();
+    await nthSend(0).fail(refusal);
+    return screen.getByRole("alert").textContent ?? "";
+  }
+
+  it.each([
+    ["twelve minutes", 720, "in about 12 minutes"],
+    ["a minute", 60, "in about a minute"],
+    ["a second over a minute, rounded up", 61, "in about 2 minutes"],
+    ["a second", 1, "in about a minute"],
+    ["a part of a second", 0.5, "in about a minute"],
+    ["the hour itself", 3600, "in about 60 minutes"],
+  ])("says %s as the wait, never sooner", async (_case, seconds, when) => {
+    const said = await refusedWith(await answered(429, { ...BODIES.limit, details: { retryAfterSeconds: seconds } }));
+    expect(said).toBe(`Your layout was not sent. ${limitWords(when)}`);
+    expect(said).not.toMatch(/too many|you have sent/iu);
+  });
+
+  it.each([
+    ["no details", BODIES.limit],
+    ["details without a wait", { ...BODIES.limit, details: {} }],
+    ["the wait as words", { ...BODIES.limit, details: { retryAfterSeconds: "720" } }],
+    ["no wait at all", { ...BODIES.limit, details: { retryAfterSeconds: 0 } }],
+    ["a wait below nothing", { ...BODIES.limit, details: { retryAfterSeconds: -5 } }],
+    ["a wait longer than the hour", { ...BODIES.limit, details: { retryAfterSeconds: 3601 } }],
+    ["details that are a list", { ...BODIES.limit, details: [720] }],
+  ])("keeps to \"at most an hour from now\" for %s", async (_case, body) => {
+    expect(await refusedWith(await answered(429, body))).toBe(LIMITED_NOW);
+  });
+
+  it.each([["not a number", Number.NaN], ["without end", Number.POSITIVE_INFINITY]])("keeps to \"at most an hour from now\" for a wait %s", async (_case, seconds) => {
+    expect(await refusedWith(new ApiError(429, "Too many requests — please slow down.", "RATE_LIMITED", { retryAfterSeconds: seconds }))).toBe(LIMITED_NOW);
+  });
+
+  // Kept for the next opening, the wait is said as it stands then: counted down, never from the moment of the refusal.
+  it("says a wait kept for the next opening as it stands then, and the most it can be once it has run out", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-21T15:00:00Z"));
+    await open();
+    type(email(), GUEST);
+    pressSend();
+    cleanup();
+    await nthSend(0).fail(LIMITED_FOR_12_MINUTES);
+    vi.setSystemTime(new Date("2026-12-21T15:05:00Z"));
+    await open();
+    expect(screen.getByTestId("enquiry-before").textContent).toBe(`${LEAD.before} ${limitWords("in about 7 minutes")}`);
+    cleanup();
+    vi.setSystemTime(new Date("2026-12-21T15:13:00Z"));
+    await open();
+    expect(screen.getByTestId("enquiry-before").textContent).toBe(REFUSED_BEFORE);
   });
 });
 
