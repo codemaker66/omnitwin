@@ -87,7 +87,7 @@ import { useLightingRigStore } from "./lighting-rig-store.js";
 import { useActionLogStore } from "./action-log-store.js";
 import { createActionEmitter } from "../lib/action-log.js";
 import { plannerActionContext } from "./planner-action-log.js";
-import { flushActionLog } from "./action-log-sync.js";
+import { endActionLogRetries, flushActionLog } from "./action-log-sync.js";
 import { postActionBatch } from "../api/action-log.js";
 import { isLayoutTimelineMutationLocked, onLayoutTimelineMutationLockChange } from "../lib/layout-timeline-preview-lock.js";
 import { createOneShotHandoff } from "../lib/one-shot-handoff.js";
@@ -111,6 +111,7 @@ import {
   type UnheardSave,
 } from "../lib/unheard-save.js";
 import { openLayoutEventKind } from "../lib/event-kind-record.js";
+import { cutToLength } from "../lib/whole-characters.js";
 
 // ---------------------------------------------------------------------------
 // Editor object — local representation with numeric transforms
@@ -200,11 +201,11 @@ export function placedObjectToEditor(p: PlacedObject): EditorObject {
     tableSetting,
     chairStyle:
       typeof meta.chairStyle === "string" && meta.chairStyle.trim().length > 0
-        ? meta.chairStyle.trim().slice(0, 40)
+        ? cutToLength(meta.chairStyle.trim(), 40)
         : null,
     centerpiece:
       typeof meta.centerpiece === "string" && meta.centerpiece.trim().length > 0
-        ? meta.centerpiece.trim().slice(0, 80)
+        ? cutToLength(meta.centerpiece.trim(), 80)
         : null,
     groupId: typeof meta.groupId === "string" ? meta.groupId : null,
     notes: typeof meta.notes === "string" ? meta.notes : "",
@@ -301,6 +302,21 @@ interface EditorState {
   readonly lastSavedAt: Date | null;
   readonly isLoading: boolean;
   readonly error: string | null;
+  /**
+   * The read that failed, beside `error`: which layout it was for, and whether
+   * it was made as someone signed in. Null when no read has failed, or when it
+   * was the making of a new plan that did. `error` outlives the address its
+   * read was for, so a page says a plan would not open only for this one (T-837).
+   */
+  readonly failedRead: { readonly configId: string; readonly signedIn: boolean } | null;
+  /**
+   * The open layout's own reload that failed, and whether it was made as
+   * someone signed in. Apart from `failedRead`, which names only the newest
+   * read to fail: another plan's read failing since must not make this layout
+   * pass for read. It stands until this layout is read again, or another
+   * takes its place.
+   */
+  readonly failedReload: { readonly configId: string; readonly signedIn: boolean } | null;
   /**
    * Save-path error. Separated from `error` (which is load-path) because a
    * failed save must NOT swap the editor out to an error screen — that
@@ -1074,6 +1090,17 @@ function flushActionLogToServer(revision: number): void {
   void flushActionLog({ revision, post: postActionBatch });
 }
 
+/**
+ * The person whose changes these are has gone from this page, or another has
+ * come: the change record lets go of what it holds for them. The entries set
+ * aside are whole actions, with any note a person wrote in them, and a failed
+ * upload waiting to be tried again would go out in the next person's session.
+ */
+function letChangeRecordGo(): void {
+  useActionLogStore.getState().forgetSetAside();
+  endActionLogRetries();
+}
+
 let interactionEpoch = 0;
 let lastRecordAt = Number.NEGATIVE_INFINITY;
 let autosaveRequester: (() => void) | null = null;
@@ -1292,6 +1319,8 @@ const INITIAL_STATE: EditorState = {
   lastSavedAt: null,
   isLoading: false,
   error: null,
+  failedRead: null,
+  failedReload: null,
   saveError: null,
   saveErrorCode: null,
   noteClearsRefused: [],
@@ -1642,7 +1671,8 @@ export const useEditorStore = create<EditorStore>()(withSaveFacts((set, get) => 
     const request = ++configurationLoadRequest;
     // Taken by every load, so a handoff never outlives the load it was for.
     const handedOff = publicConfigurationHandoff.take(configId);
-    set({ isLoading: true, error: null });
+    // The open layout's failed reload stands through another plan's read: only its own read begins it afresh.
+    set({ isLoading: true, error: null, failedRead: null, ...(get().configId === configId ? { failedReload: null } : {}) });
     // Another layout is opening in this page (QoL D-X3): the open one's
     // unsaved work goes first, beside the read, for up to 2 s. Its autosave
     // would otherwise wake to find this layout loaded and clean.
@@ -1794,6 +1824,7 @@ export const useEditorStore = create<EditorStore>()(withSaveFacts((set, get) => 
         reviewStatus: config.reviewStatus ?? null,
         reviewLockRefused: false,
         // QoL D-01: restored work is one undo step back to the server's copy.
+        failedReload: null,
         history: restoredDraft === null ? emptyHistory<EditorObject>() : restoreStep(restoreBase, restoredDraft.objects),
         restoredFromDevice: restoredDraft === null ? null : {
           changes: changedBetween(restoreBase, restoredDraft.objects).size,
@@ -1835,7 +1866,8 @@ export const useEditorStore = create<EditorStore>()(withSaveFacts((set, get) => 
     } catch (err) {
       if (request !== configurationLoadRequest) return;
       const message = err instanceof Error ? err.message : "Failed to load configuration";
-      set({ isLoading: false, error: message });
+      const failed = { configId, signedIn: isAuthenticated === true };
+      set({ isLoading: false, error: message, failedRead: failed, ...(get().configId === configId ? { failedReload: failed } : {}) });
     }
   },
 
@@ -1859,7 +1891,7 @@ export const useEditorStore = create<EditorStore>()(withSaveFacts((set, get) => 
 
   createPublicConfig: async (spaceId, shouldOpen) => {
     const request = ++configurationLoadRequest;
-    set({ isLoading: true, error: null });
+    set({ isLoading: true, error: null, failedRead: null });
     try {
       const config = await configApi.createPublicConfig(spaceId);
       // The server created this draft even if navigation superseded the request.
@@ -1884,6 +1916,8 @@ export const useEditorStore = create<EditorStore>()(withSaveFacts((set, get) => 
       healedCopies.clear();
       conflictServerCopy = null;
       set({
+        // A new plan takes the place of whatever was open, a layout whose reload failed included.
+        failedReload: null,
         configId: config.id,
         configName: config.name,
         isTemplate: config.isTemplate === true,
@@ -1970,6 +2004,12 @@ export const useEditorStore = create<EditorStore>()(withSaveFacts((set, get) => 
       history: recordedHistory(s.history, s.selectedObjectId, s.objects, after) ?? s.history,
     });
     notifyLocalChange(s.objects, after);
+    // The 2D plan moves a piece with this action. The bridge copies the change
+    // to the scene with its sync guard set, so its scene subscription never
+    // schedules the save: ask for it here, as the notes below do, or the move
+    // sits unsaved until a 3D gesture (T-856). A move made inside a pointer
+    // gesture is asked for once, when the gesture ends (endHistoryGesture).
+    if (!gestureOwnsCurrentDocument()) requestAutosave();
   },
 
   moveObjectsByDelta: (ids, dx, dz) => {
@@ -1988,6 +2028,8 @@ export const useEditorStore = create<EditorStore>()(withSaveFacts((set, get) => 
       history: recordedHistory(s.history, s.selectedObjectId, s.objects, after) ?? s.history,
     });
     notifyLocalChange(s.objects, after);
+    // The 2D plan moves a table with its chairs this way: the same ask (T-856).
+    if (!gestureOwnsCurrentDocument()) requestAutosave();
   },
 
   setObjectNotes: (objectId, notes) => {
@@ -2011,7 +2053,7 @@ export const useEditorStore = create<EditorStore>()(withSaveFacts((set, get) => 
     const s = get();
     const normalize = (value: string | null, max: number): string | null => {
       const trimmed = (value ?? "").trim();
-      return trimmed.length === 0 ? null : trimmed.slice(0, max);
+      return trimmed.length === 0 ? null : cutToLength(trimmed, max);
     };
     const after = s.objects.map((o) => {
       if (o.id !== objectId) return o;
@@ -2071,13 +2113,43 @@ export const useEditorStore = create<EditorStore>()(withSaveFacts((set, get) => 
   saveToServer: (isAuthenticated, transport) => saveDocument(isAuthenticated, false, transport),
 
   reloadAfterConflict: async (isAuthenticated) => {
-    const configId = get().configId;
+    const before = get();
+    const configId = before.configId;
     if (configId === null) return;
     // The person chose the server's version: this device's copy of their
     // work would otherwise be restored over it by the load below.
     discardPlannerDraft(configId, draftOwner());
     conflictServerCopy = null;
-    set({ saveError: null, saveErrorCode: null, saveConflict: null });
+    if (before.isSaving) {
+      // A save still in flight (Keep mine, pressed a moment before) finishes
+      // with the document it sent: nothing is changed under it.
+      set({ saveError: null, saveErrorCode: null, saveConflict: null });
+    } else {
+      // Their unsaved work goes with that choice, now and not when the read
+      // lands. Left unsaved in the page meanwhile, it was sent once more as
+      // the planner gave way to the loading screen, and a read that failed
+      // left it to be sent again, to the plan that could not be read, by
+      // whatever next settled this layout's work, and noted as kept on a
+      // device whose copy is gone (T-837). So the document is the confirmed
+      // one again, with nothing unsaved and nothing to step back to. Others in
+      // the live room may hold the newer version, so this older document is
+      // not sent to them as a change: a plain set, as the load's own is. A
+      // drag still in progress ends, the gestures are sealed into the action
+      // log as the load's boundary seals them, and the timeline starts again.
+      // The note about another layout's work is not this one's to put away.
+      activeHistoryGesture = null;
+      actionEmitter.flush(before.history);
+      set({
+        saveError: null,
+        saveErrorCode: null,
+        saveConflict: null,
+        objects: before.baseObjects,
+        isDirty: false,
+        history: emptyHistory<EditorObject>(),
+        leftBehind: before.leftBehind,
+      });
+      actionEmitter.reset();
+    }
     await get().loadConfiguration(configId, isAuthenticated);
   },
 
@@ -2421,12 +2493,15 @@ export const useEditorStore = create<EditorStore>()(withSaveFacts((set, get) => 
 
   undo: () => {
     if (isLayoutTimelineMutationLocked()) return;
-    activeHistoryGesture = null;
     const s = get();
     const performed = performUndo(s.history, s.objects, historyIdsFor(s));
     if (performed === null) return;
     const step = landedOnStandingReplacements(performed, s.objects, s.configId);
     if (stepRefusedForHeldNote(s, step.objects, nothingUndoneLine)) return;
+    // Only a step that is applied replaces the plan under a carry in the hand and ends its gesture. With nothing to
+    // undo, or the step refused, nothing changed: the carry goes on and ends as any carry does (SelectionSystem
+    // setBackIfOutside).
+    activeHistoryGesture = null;
     actionEmitter.afterUndo(s.history); // G4: seals the popped gesture + logs history.undo
     interactionEpoch++;
     putBackBy(step);
@@ -2438,12 +2513,14 @@ export const useEditorStore = create<EditorStore>()(withSaveFacts((set, get) => 
 
   redo: () => {
     if (isLayoutTimelineMutationLocked()) return;
-    activeHistoryGesture = null;
     const s = get();
     const performed = performRedo(s.history, s.objects, historyIdsFor(s));
     if (performed === null) return;
     const step = landedOnStandingReplacements(performed, s.objects, s.configId);
     if (stepRefusedForHeldNote(s, step.objects, nothingRedoneLine)) return;
+    // As for undo: a carry in the hand ends only where the step is applied. Once the carry has moved a piece, its own
+    // change has taken the future away and there is nothing to redo.
+    activeHistoryGesture = null;
     actionEmitter.afterRedo(performed.history); // G4: logs history.redo
     interactionEpoch++;
     putBackBy(step);
@@ -2777,6 +2854,11 @@ async function saveDocument(
   // Deliberately before the revision guard below: the local gesture
   // happened regardless of whether this save can proceed.
   actionEmitter.flush(get().history);
+  // The log has closed that step, so the undo timeline closes it too. A
+  // continuous edit that goes on after this save (a 2D drag held still for a
+  // moment) then starts a new step, which the log records.
+  // Joined to the sealed step, the rest of the move would never reach it.
+  interactionEpoch++;
   if (configRevision === null) {
     set({
       saveError: "Cannot save because the layout revision is missing. Reload the layout and try again.",
@@ -3547,6 +3629,12 @@ if (useEditorStore.getState().isOnline !== readOnlineStatus()) {
   useEditorStore.setState({ isOnline: readOnlineStatus() });
 }
 
+// A sign-out, a session that ends, or someone else signing in on this page.
+// The same person confirmed again, or with a changed role, is neither.
+useAuthStore.subscribe((state, previous) => {
+  if (state.user?.id !== previous.user?.id) letChangeRecordGo();
+});
+
 // A phase preview opening or closing changes why the layout is view-only.
 onLayoutTimelineMutationLockChange(() => {
   useEditorStore.setState({});
@@ -3565,7 +3653,10 @@ export function onPlannerDraftStorageChange(event: Pick<StorageEvent, "key" | "n
     // Another tab is signing this person out and forgetting their drafts:
     // this tab keeps none of theirs here for the rest of this sign-in.
     const user = useAuthStore.getState().user;
-    if (user?.id === signingOut) signedOutUser = user;
+    if (user?.id === signingOut) {
+      signedOutUser = user;
+      letChangeRecordGo();
+    }
     return;
   }
   const state = useEditorStore.getState();

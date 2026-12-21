@@ -13,7 +13,7 @@ import { isLayoutTimelineMutationLocked } from "../../lib/layout-timeline-previe
 import { useEscapeLayer } from "../../lib/planner-keys.js";
 import { flushAutoSave } from "./EditorBridge.js";
 import { reportPlanImageFailure } from "./send-layout-flow.js";
-import { recordGangwayReview } from "../../lib/gangway-review-record.js";
+import { GangwayRoomNotReadError, recordGangwayReview } from "../../lib/gangway-review-record.js";
 import { useLayoutTimelinePreviewStore } from "../../stores/layout-timeline-preview-store.js";
 import {
   getAvailableTransitions,
@@ -143,8 +143,12 @@ async function submitReviewWithNotifications(configId: string, notifyTeam?: bool
   // The gangway review goes to the venue with the layout: the submit snapshots its metadata.
   try {
     await recordGangwayReview();
-  } catch {
-    throw new Error("Saving the gangway review failed. Retry before submitting the layout.");
+  } catch (error) {
+    if (!(error instanceof GangwayRoomNotReadError)) throw new Error("Saving the gangway review failed. Retry before submitting the layout.");
+    // A read still out may yet answer, so trying again can work. One that failed is made again only with the layout.
+    throw new Error(error.readFailed
+      ? "This layout is saved, but its room could not be loaded, so it was not sent. Reload the page, then send it again."
+      : "This layout is saved, but its room has not loaded yet, so it was not sent. Try again in a moment.");
   }
   assertCurrent();
 

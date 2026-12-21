@@ -1,7 +1,7 @@
 # Browser release verification
 
-The reviewed browser inventory has 460 cases. Eight hosted CPU shards execute
-455 cases; the five Twin performance cases execute on the existing RTX 4090
+The reviewed browser inventory has 469 cases. Eight hosted CPU shards execute
+464 cases; the five Twin performance cases execute on the existing RTX 4090
 through WSL D3D12. The final hosted job reconciles every case against the
 reviewed inventory, including the original skips and expected failures.
 
@@ -292,6 +292,68 @@ development server: with stand-in servers, nothing its page sends reaches an
 API, on another origin or through the server itself, on open or as the page
 is left (`warm-the-server.spec.ts`); this changes the inventory from 457 to
 460 and the CPU partition from 452 to 455.
+
+On 16 December 2026 one ordinary case is admitted to the planner's submit
+spec, placed after the shard warm-up's admission (T-856). A layout whose room
+could not be loaded is not sent for approval: the room's read fails, the
+review panel says so and says to reload, and the submit endpoint is not called
+(`planner-submit.spec.ts`); this changes the inventory from 460 to 461 and
+the CPU partition from 455 to 456.
+
+On 10 December 2026 one ordinary case is admitted in a new spec for named
+guest seating and portraits on the guest list, and re-admitted on 14 December,
+when it gained its print and list-store checks, and on 15 and 17 December,
+placed after the last admission above: twelve guests are seated at a 12-seat
+round table, their portrait files are matched by name while a file that names
+no guest is never guessed, the table's ring shows the portraits kept on the
+device and switches to Names and to the ivory card, a round table stops at 12
+seats, one click swaps two seats and the swap survives a reload, the Host &
+VIP guide draws its twelve portraits on screen and in print media, each
+decoded over its guest's monogram, while Covers holds no name or picture, and
+deleting the list removes its record and every portrait of the plan from the
+device (`guest-list-portraits.spec.ts`); this changes the inventory from 461
+to 462 and the CPU partition from 456 to 457.
+
+On 19 December 2026 three ordinary cases are admitted to the phone planner's
+spec, placed after the guest seating admission (T-887). A tap that can set
+nothing down says why above the bottom bar and the card it carries, where it
+can be read. As a phone's own browser answers, with touch and a coarse
+pointer, the notice of a table in front of a door stands whole above that
+table's card with its button under a finger, and the furniture list scrolls
+under a finger that lands on a row, with nothing picked up
+(`editor-mobile-shell.spec.ts`); this changes the inventory from 462 to
+465 and the CPU partition from 457 to 460.
+
+On 19 December 2026 one ordinary case is admitted to the planner's editor
+spec, placed after the phone notices admission (T-901). A browser that
+refuses the site its storage opens a layout with the room drawn, and a stroke
+drawn on its floor is still there after the 2D plan and back; the case has a
+describe of its own and opens the planner once (`editor.spec.ts`); this
+changes the inventory from 465 to 466 and the CPU partition from 460 to 461.
+
+On 19 December 2026 one ordinary case is admitted to the visitor's Send spec,
+placed after the editor spec's admission of the same day (T-884). A layout that could not be
+sent says why over the Send button, with nothing drawn over the sentence, the
+sentence lying over nothing a person presses or reads, and the view switch,
+the save notice's Retry and the schedule card's key still taking a press, the
+card folded and open (`public-config-flow.spec.ts`); this changes the
+inventory from 466 to 467 and the CPU partition from 461 to
+462.
+
+On 19 December 2026 one ordinary case is admitted to the visitor's Send spec,
+placed after that spec's own admission of the same day (T-906). A table
+removed on a desk is told of clear of the planner's bars and columns, in a
+narrow window too, and the Undo beside the words puts it back
+(`public-config-flow.spec.ts`); this changes the inventory from
+467 to 468 and the CPU partition from 462 to
+463.
+
+On 19 December 2026 one ordinary case is admitted to the phone planner's
+shell spec, placed after the desk case of the same change (T-906). A table
+removed on a phone is told of above the bar, and the Undo beside the words
+takes a press and puts it back (`editor-mobile-shell.spec.ts`); this changes
+the inventory from 468 to 469 and the CPU partition from 463
+to 464.
 
 The 30 September admission follows Blake's replacement of the Craft quiz with
 The Amissing Book (T-641). The old quiz's 26 threshold, questionnaire and result

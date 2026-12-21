@@ -129,6 +129,16 @@ describe("docked ObjectNotePanel", () => {
     expect(noteOf(secondTable.id)).toBe("Unmounted");
   });
 
+  it("cuts a note at its length on a whole character, never leaving half of an emoji", () => {
+    const view = render(<DockFixture />);
+    fireEvent.change(field(view.container), { target: { value: `${"a".repeat(499)}\u{1F95C} for table 5` } });
+    fireEvent.blur(field(view.container));
+    expect(noteOf(firstTable.id)).toBe("a".repeat(499));
+    fireEvent.change(field(view.container), { target: { value: `${"a".repeat(498)}\u{1F95C} for table 5` } });
+    fireEvent.blur(field(view.container));
+    expect(noteOf(firstTable.id)).toBe(`${"a".repeat(498)}\u{1F95C}`);
+  });
+
   it("files a group's note on its table even when a chair comes first in the selection", () => {
     const group = createTableGroup(catalogueId("round-table-6ft"), 0, 0, 0, 4);
     const table = group[0];
@@ -173,6 +183,21 @@ describe("docked ObjectNotePanel", () => {
     act(() => { useLayoutTimelinePreviewStore.getState().clear(); });
     expect(field(container).value).toBe("Keep this draft");
     expect(noteOf(firstTable.id)).toBe("Keep this draft");
+  });
+
+  it("keeps a chair style and centrepiece being typed through a phase preview, and writes them once the preview ends", () => {
+    const { container } = render(<DockFixture />);
+    fireEvent.change(chairField(container), { target: { value: "Silver chiavari" } });
+    fireEvent.change(centrepieceField(container), { target: { value: "Candelabra" } });
+    act(() => { useLayoutTimelinePreviewStore.getState().showPending("Reading phase"); });
+    expect(container.querySelector("input")).toBeNull();
+    expect(pieceOf(firstTable.id)?.chairStyle).toBeNull();
+    act(() => { useLayoutTimelinePreviewStore.getState().clear(); });
+    expect(pieceOf(firstTable.id)?.chairStyle).toBe("Silver chiavari");
+    expect(pieceOf(firstTable.id)?.centerpiece).toBe("Candelabra");
+    expect(chairField(container).value).toBe("Silver chiavari");
+    expect(centrepieceField(container).value).toBe("Candelabra");
+    expect(useEditorStore.getState().isDirty).toBe(true);
   });
 
   it("never says saved while the browser is offline with the note unsent", () => {

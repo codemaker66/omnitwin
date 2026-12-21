@@ -45,7 +45,7 @@ PSNR 50 is not a novel-view number; no radiance field of a real room has reached
 The same bake for the plain plaster and wainscot bands of the long walls and the end wall, planes 1.5 cm behind the surface, erasing only plain-plaster Gaussians so the boards, portrait and frieze keep blending in front (target 3.4-4.2 M splats served, 65-75 MB plus 6-10 MB of textures). Register Bright Walls to GH_2 (mesh-to-mesh, KISS-Matcher then ICP, accepted under 5 cm) and render it at the four viewpoints: if its walls or gilding measure crisper, it becomes evidence, never a second splat. Register the E57 hall cloud to the LCC2 frame the same way (this unlocks the 8K panoramas and the Matterport OBJ), and run the Matterport floor as an A/B against the pinhole bake. Optional re-encode of the served tiles without the floor band (about 92 MB) gated by pixel diff at the four viewpoints.
 
 **Week 3 (21-25 Sep). The fused training, judged.**
-On the H100 (pod trmciz4jo6yf6m, volume kept): gsplat main pinned, one Config: LiDAR/mesh initialisation over the union of COLMAP and LCC2 points, pinholes with distortion and fisheyes native under 3DGUT (or virtual views if the depth term and 3DGUT still cannot coexist), the depth term from the sparse observations plus rasterised mesh depth, PPISP per-source appearance groups (pinholes, fisheyes, Bright Walls, panorama crops), a normalised world with Parser.transform saved and inverted on export, at least 300k steps or a stride subset with batches, `--disable-video`, a held-out set of a few hundred, evaluations that take minutes. Export SOG per tier. Judged at the court against the week-2 composite; ships only where it wins. Then the same treatment for the other seven rooms, one per day, with their own censuses.
+On the H100 (its volume kept): gsplat main pinned, one Config: LiDAR/mesh initialisation over the union of COLMAP and LCC2 points, pinholes with distortion and fisheyes native under 3DGUT (or virtual views if the depth term and 3DGUT still cannot coexist), the depth term from the sparse observations plus rasterised mesh depth, PPISP per-source appearance groups (pinholes, fisheyes, Bright Walls, panorama crops), a normalised world with Parser.transform saved and inverted on export, at least 300k steps or a stride subset with batches, `--disable-video`, a held-out set of a few hundred, evaluations that take minutes. Export SOG per tier. Judged at the court against the week-2 composite; ships only where it wins. Then the same treatment for the other seven rooms, one per day, with their own censuses.
 
 ## 5. The numbers, honestly
 
@@ -66,7 +66,7 @@ Four fixed viewpoints (T-500's), 200 held-out XGRIDS pinhole poses reached throu
 
 ## 7. What the owner decides or provides
 
-1. A mid laptop with integrated graphics for Tuesday's measurement (or Elaine's model).
+1. A mid laptop with integrated graphics for Tuesday's measurement (or the venue admin's model).
 2. An R2 custom domain with a bucket CORS rule (dashboard, minutes; no charge on the R2 side that anyone verified).
 3. The Matterport-derived rights: the July ingest validator refuses model_training on Matterport-derived assets under Matterport's terms, while the 3 September record and the 4 September message grant everything; the agent records, it does not verify vendor terms. Say which wins before week 2's OBJ and panorama A/Bs.
 4. About $150 of H100 time for week 3, plus the volume.

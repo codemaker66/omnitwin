@@ -2,6 +2,7 @@ import {
   Fragment,
   useCallback,
   useEffect,
+  useId,
   useMemo,
   useReducer,
   useRef,
@@ -46,10 +47,13 @@ import {
 } from "../lib/blueprint/adapt.js";
 import { canRedo, canUndo } from "../lib/editor-history.js";
 import { useEditorStore } from "../stores/editor-store.js";
+import { useSelectionStore } from "../stores/selection-store.js";
 import { copyForEditorSaveStatus, deriveEditorSaveStatus } from "../lib/editor-save-status.js";
 import { refusedOverHeldNote } from "../lib/guest-plan-notes.js";
 import { ActivityIndicator } from "../components/shared/Activity.js";
 import { PlacementNotice } from "../components/editor/PlacementNotice.js";
+import { NOT_RECORDED_ASK_HINT } from "../components/editor/cockpit/NotRecorded.js";
+import { usePlannerTruth } from "../hooks/use-planner-truth.js";
 import { useIsCoarsePointer, useIsNarrowViewport } from "../hooks/use-media-query.js";
 import { useTradesHallVenue } from "../hooks/use-trades-hall-venue.js";
 import { useCockpitStore } from "../stores/cockpit-store.js";
@@ -72,6 +76,7 @@ import {
   type ResizeHandle,
   type TemplateId,
 } from "../lib/blueprint/reducer.js";
+import { editorObjectAsEdgePiece, keepInRoom, spaceRoomEdge } from "../lib/room-edge.js";
 import "./BlueprintPage.css";
 
 // ---------------------------------------------------------------------------
@@ -767,9 +772,12 @@ function BlueprintFromStore(): ReactElement {
 
   const metrics = useMemo(() => computeStatusMetrics(scene), [scene]);
 
+  // The shared selection too: the note and dressing panel follows it before
+  // the editor's, so a 3D selection left in it would take a note typed here.
   const handleSelect = (id: string | null): void => {
     const s = useEditorStore.getState();
-    if (id === null) s.deselectObject(); else s.selectObject(id);
+    const selection = useSelectionStore.getState();
+    if (id === null) { selection.clearSelection(); s.deselectObject(); } else { selection.select(id); s.selectObject(id); }
   };
 
   // Dispatch drag-to-move to the editor store so the 3D view reflects
@@ -786,18 +794,25 @@ function BlueprintFromStore(): ReactElement {
     const moved = s.objects.find((o) => o.id === id);
     if (moved === undefined) return;
 
-    if (moved.groupId !== null) {
-      const dx = newPositionX - moved.positionX;
-      const dz = newPositionZ - moved.positionZ;
-      const groupIds = new Set<string>();
-      for (const o of s.objects) {
-        if (o.groupId === moved.groupId) groupIds.add(o.id);
-      }
-      s.moveObjectsByDelta(groupIds, dx, dz);
+    // Held to the room's edge as a move in 3D is (lib/room-edge): stopped at the walls, sliding along them. A
+    // piece already standing where a save refuses it follows the pointer until it is back in the room.
+    const asked = { dx: newPositionX - moved.positionX, dz: newPositionZ - moved.positionZ };
+    const groupIds = new Set<string>();
+    for (const o of s.objects) {
+      if (o.id === id || (moved.groupId !== null && o.groupId === moved.groupId)) groupIds.add(o.id);
+    }
+    const edge = spaceRoomEdge(space, tradesHallVenue);
+    const move = edge === null ? null : keepInRoom(edge, s.objects.filter((o) => groupIds.has(o.id)).map(editorObjectAsEdgePiece), asked.dx, asked.dz);
+    const { dx, dz } = move ?? asked;
+    if (move?.held !== true) {
+      // Where it was asked to go, to the last bit, as before.
+      if (moved.groupId !== null) s.moveObjectsByDelta(groupIds, asked.dx, asked.dz);
+      else s.updateObject(id, { positionX: newPositionX, positionZ: newPositionZ });
       return;
     }
-
-    s.updateObject(id, { positionX: newPositionX, positionZ: newPositionZ });
+    if (dx === 0 && dz === 0) return;
+    if (moved.groupId !== null) s.moveObjectsByDelta(groupIds, dx, dz);
+    else s.updateObject(id, { positionX: moved.positionX + dx, positionZ: moved.positionZ + dz });
   };
 
   return (
@@ -2284,16 +2299,31 @@ function estimateTargetForKind(scene: BlueprintScene, kind: BlueprintItem["kind"
 // ---------------------------------------------------------------------------
 
 function StatusBar({ metrics, enquireHref, onExportPng }: { metrics: ReturnType<typeof computeStatusMetrics>; enquireHref: string | null; onExportPng: (() => void) | null }): ReactElement {
+  // Escape routes and the room's maximum are the venue's fire risk
+  // assessment's to state, and no plan records them. The Grand Hall's four
+  // doors are recorded, to keep floor clear in front of them
+  // (door-clear-spaces.ts), which says nothing of a route out. So "Not
+  // recorded" with the person to ask, as the 3D view's Evidence lens says it
+  // (docs/engineering/planner-honest-numbers.md).
+  const escapeAsk = usePlannerTruth().ask("escape-routes");
+  const askHintId = useId();
   return (
     <div className="bp-status-bar" style={statusBar}>
       <StatusChip label={metrics.seatsArePlaced ? "Seats placed" : "Seats"} value={String(metrics.totalSeats)} />
       <StatusChip label="Rounds" value={String(metrics.roundCount)} />
       <StatusChip label="Floor used" value={`${String(metrics.floorUsedPercent)}%`} />
-      <StatusChip
-        label="Egress draft"
-        value={metrics.fireEgressClear ? "Looks clear" : "Needs review"}
-        highlight={metrics.fireEgressClear ? "ok" : "warn"}
-      />
+      <StatusChip label="Escape routes and maximum" value="Not recorded" />
+      {escapeAsk.href !== null ? (
+        <>
+          <a style={ghostCtaStyle} href={escapeAsk.href} aria-describedby={askHintId}>{escapeAsk.label}</a>
+          {/* Said in words beside the link, as NotRecorded says it, never only in a tooltip a finger cannot raise.
+              Both sentences in this slot are in the page's ink: its faint ink is 3.1:1 on the paper, under the
+              4.5:1 small text needs. */}
+          <span id={askHintId} style={{ color: INK, fontSize: 12 }}>{NOT_RECORDED_ASK_HINT}</span>
+        </>
+      ) : (
+        <span style={{ color: INK, fontSize: 12 }}>{escapeAsk.fallback}</span>
+      )}
       <div style={{ flex: 1 }} />
       {onExportPng !== null ? (
         <button type="button" style={ghostCtaStyle} onClick={onExportPng}>Export PNG</button>
@@ -2305,14 +2335,12 @@ function StatusBar({ metrics, enquireHref, onExportPng }: { metrics: ReturnType<
   );
 }
 
-function StatusChip({ label, value, highlight }: { label: string; value: string; highlight?: "ok" | "warn" }): ReactElement {
-  const okColor = "#2e7a3a";
-  const warnColor = ACCENT_RED;
+function StatusChip({ label, value }: { label: string; value: string }): ReactElement {
   return (
     <div style={statusChip}>
       <span style={{ color: INK_FAINT, fontSize: 12 }}>{label}</span>
       <span style={{
-        color: highlight === "ok" ? okColor : highlight === "warn" ? warnColor : INK,
+        color: INK,
         fontSize: 13,
         fontWeight: 500,
       }}>{value}</span>
@@ -2567,8 +2595,14 @@ const layerGripStyle: CSSProperties = {
   lineHeight: 1,
 };
 
+/**
+ * The 2D status bar. It wraps onto a further row rather than cut off a chip,
+ * the Ask link or the sentence beside it, at any width (a phone's narrower
+ * rule in BlueprintPage.css tightens its gaps and padding).
+ */
 const statusBar: CSSProperties = {
   display: "flex",
+  flexWrap: "wrap",
   alignItems: "center",
   gap: 10,
   padding: "12px 16px",

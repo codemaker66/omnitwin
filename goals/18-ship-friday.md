@@ -6,7 +6,7 @@
 > lane by lane with fresh verification (see `docs/sessions/2026-09-26.md`), and Blake's later decisions take
 > precedence over this document. Do not work from `release/r1` or paste the /goal block below.
 
-Written Tuesday 15 September 2026 by the Fable session at Blake's request ("construct a ./goal for opus to follow"). This card is the runnable form of [plan 18](../docs/plan/18-SHIP-FRIDAY-ULTRA-PLAN-2026-09-14.md). The plan holds the evidence, the file:line anchors and the reasoning; this card holds what a worker session needs to act without re-deriving any of it. Where the two disagree, the plan's §4.0 rules win and the worker records the disagreement in the session log.
+Written Tuesday 15 September 2026 by the Fable session at Blake's request to construct a ./goal for Opus to follow. This card is the runnable form of [plan 18](../docs/plan/18-SHIP-FRIDAY-ULTRA-PLAN-2026-09-14.md). The plan holds the evidence, the file:line anchors and the reasoning; this card holds what a worker session needs to act without re-deriving any of it. Where the two disagree, the plan's §4.0 rules win and the worker records the disagreement in the session log.
 
 ## The /goal block (paste into an Opus session)
 

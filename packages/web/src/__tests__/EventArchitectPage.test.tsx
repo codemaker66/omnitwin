@@ -633,14 +633,33 @@ describe("Describe the event", () => {
     expect(mockReadEventBrief).toHaveBeenCalledTimes(2);
   });
 
-  it("takes reading away for the visit when the server says AI is off, leaving the form as it was", async () => {
+  /** The words the person wrote stay on the page to read and copy, and
+   *  nothing offers to read them. */
+  function expectWordsKept(): void {
+    const kept = screen.getByRole("textbox", { name: "Describe the event" });
+    expect(kept).toHaveProperty("value", WEDDING_WORDS);
+    expect(kept).toHaveProperty("readOnly", true);
+    expect(screen.queryByRole("button", { name: "Read the brief" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Read it again" })).toBeNull();
+  }
+
+  it("takes reading away for the visit when the server says AI is off, leaving the form and the words as they were", async () => {
     mockReadEventBrief.mockRejectedValue(new ApiError(503, "AI drafts are disabled", "AI_ASSISTANT_DISABLED"));
     await describeEvent(WEDDING_WORDS);
     fireEvent.click(screen.getByRole("button", { name: "Read the brief" }));
     expect((await screen.findByTestId("brief-reader-gone")).textContent)
       .toBe("Reading briefs is not available now. The request form below works as before.");
-    expect(screen.queryByRole("textbox", { name: "Describe the event" })).toBeNull();
+    expectWordsKept();
     expect(screen.getByLabelText("Guests")).toHaveProperty("value", "80");
+  });
+
+  it("keeps the words on the page, as its note says, when reading has run out of allowance for now", async () => {
+    mockReadEventBrief.mockRejectedValue(new ApiError(503, "AI drafts are unavailable", "AI_DRAFTS_UNAVAILABLE"));
+    await describeEvent(WEDDING_WORDS);
+    fireEvent.click(screen.getByRole("button", { name: "Read the brief" }));
+    expect((await screen.findByTestId("brief-reader-gone")).textContent)
+      .toBe("Reading briefs is unavailable just now and returns on its own. Fill in the request form below by hand; your description is unchanged.");
+    expectWordsKept();
   });
 
   it("takes reading away for the visit, as calmly, when the venue's AI allowance for the month is used", async () => {
@@ -650,7 +669,7 @@ describe("Describe the event", () => {
     expect((await screen.findByTestId("brief-reader-gone")).textContent)
       .toBe("Reading briefs is not available now. The request form below works as before.");
     expect(screen.queryByTestId("brief-failed")).toBeNull();
-    expect(screen.queryByRole("textbox", { name: "Describe the event" })).toBeNull();
+    expectWordsKept();
     expect(screen.getByLabelText("Guests")).toHaveProperty("value", "80");
   });
 

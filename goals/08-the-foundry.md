@@ -10,7 +10,7 @@ Own the reconstruction of the Grand Hall and then every room: land the sources o
 
 ## Where we are (GOAL.md §2)
 
-The RunPod H100 pod trmciz4jo6yf6m is stopped ($3.49 an hour running); the volume omnitwin-foundry (500 GB) keeps /workspace with the venv and the real pycolmap. The first Grand Hall run reached PSNR 13 because it was starved (0.17 passes over 41,737 images); a 1,023-frame zone reaches 20 dB in 7k steps (docs/reports/foundry-first-run-diagnosis-2026-09-04.md). The T-502 package `hall-t502` has 7,178 undistorted pinhole frames with binary PINHOLE cameras, verified by reprojection. The R2 upload of about 157 GB of sources is in flight. Nine vendor builds; Bright Walls in its own unregistered frame; the E57 on the capture drive (hall = sweeps 0–48); the 148 8K panoramas; the Matterport OBJ. state/training_runs.jsonl has zero lines; the first run fixes that. The Foundry audits (T-506, T-526) left four HIGH schema bypasses to harden. Caps: $60 across the ladder, $25 a run, the pod stopped every session, ask beyond.
+The RunPod H100 pod is stopped ($3.49 an hour running); its 500 GB network volume keeps /workspace with the venv and the real pycolmap. The first Grand Hall run reached PSNR 13 because it was starved (0.17 passes over 41,737 images); a 1,023-frame zone reaches 20 dB in 7k steps (docs/reports/foundry-first-run-diagnosis-2026-09-04.md). The T-502 package `hall-t502` has 7,178 undistorted pinhole frames with binary PINHOLE cameras, verified by reprojection. The R2 upload of about 157 GB of sources is in flight. Nine vendor builds; Bright Walls in its own unregistered frame; the E57 on the capture drive (hall = sweeps 0–48); the 148 8K panoramas; the Matterport OBJ. state/training_runs.jsonl has zero lines; the first run fixes that. The Foundry audits (T-506, T-526) left four HIGH schema bypasses to harden. Caps: $60 across the ladder, $25 a run, the pod stopped every session, ask beyond.
 
 ## Decided (docs/plan/13 and 14 §1)
 
@@ -43,7 +43,7 @@ F3 Run 2 with depth from the registered E57 (after goal 02's W4), cap $25.
 
 F4 The panoramas as pinhole crops (after W4), and the panorama-only walls Blake remembered, rebuilt and judged.
 
-F5 The Item Foundry's first two items (R4): one chair and one table from HUMAN.md 2's photographs or a phone capture, reconstructed (RealityScan or Metashape, or a verified AI candidate), cleaned in Blender, exported as GLB with measured footprint, pivot, materials and levels of detail; instanced in a 180-seat layout on the device matrix; recognised by Elaine.
+F5 The Item Foundry's first two items (R4): one chair and one table from HUMAN.md 2's photographs or a phone capture, reconstructed (RealityScan or Metashape, or a verified AI candidate), cleaned in Blender, exported as GLB with measured footprint, pivot, materials and levels of detail; instanced in a 180-seat layout on the device matrix; recognised by the venue admin.
 
 F6 A hero volume for the chandelier, from the existing frames first, recapture only if the court says so (HUMAN.md 12).
 

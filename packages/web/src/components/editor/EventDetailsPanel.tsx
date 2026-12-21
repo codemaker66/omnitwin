@@ -39,6 +39,7 @@ import { useEditorStore } from "../../stores/editor-store.js";
 import { useAuthStore } from "../../stores/auth-store.js";
 import { useLayoutTimelinePreviewStore } from "../../stores/layout-timeline-preview-store.js";
 import { isLayoutTimelineMutationLocked } from "../../lib/layout-timeline-preview-lock.js";
+import { cutToLength } from "../../lib/whole-characters.js";
 import { logPlannerAction } from "../../stores/planner-action-log.js";
 import { patchConfigMetadata, getConfig } from "../../api/configurations.js";
 import { ApiError } from "../../api/client.js";
@@ -60,6 +61,7 @@ import {
 } from "../../lib/dietary-memory.js";
 import { RememberDietaryNote } from "./RememberDietaryNote.js";
 import { EventDetailsCloseQuestion } from "./EventDetailsCloseQuestion.js";
+import { EventDetailsLeavingGuard } from "./EventDetailsLeavingGuard.js";
 import { GOLD, BORDER, CARD_BG, INPUT_BG, TEXT_MUT, TEXT_SEC } from "../../constants/ui-palette.js";
 
 // ---------------------------------------------------------------------------
@@ -86,6 +88,8 @@ interface CloseAsked {
   /** Asking whether to save first, or waiting for a save's answer. */
   readonly how: "asking" | "saving";
   readonly draft: EventInstructions;
+  /** Asked because the person is leaving the planner (EventDetailsLeavingGuard), not closing the sheet. */
+  readonly leaving: boolean;
 }
 
 export interface EventDetailsPanelProps {
@@ -100,7 +104,6 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
   // The trap is gated on `open` so the hook is inert while the sheet is not
   // mounted-and-visible, and its cleanup returns focus to the control that
   // opened it. Escape closes as Close does (requestClose, below).
-  const dialogRef = useFocusTrap<HTMLDivElement>(open);
   const configId = useEditorStore((s) => s.configId);
   const isPublicPreview = useEditorStore((s) => s.isPublicPreview);
   const timelinePreviewActive = useLayoutTimelinePreviewStore((state) => state.mode !== "inactive");
@@ -243,7 +246,18 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
   // So does another layout's sheet taking this one's place. (The "remember"
   // box is not part of the draft: setRememberTicked calls the close off.)
   const closing = closeAsked !== null && closeAsked.draft === state ? closeAsked.how : null;
-  const askToClose = (how: CloseAsked["how"]): void => { if (state !== null) setCloseAsked({ how, draft: state }); };
+  const askToClose = (how: CloseAsked["how"], leaving = false): void => { if (state !== null) setCloseAsked({ how, draft: state, leaving }); };
+  // The question, or the wait for a save, is about leaving the planner (EventDetailsLeavingGuard).
+  const leavingAsked = closing !== null && closeAsked?.leaving === true;
+  // A timeline preview puts the sheet out of sight, with its words kept. A leaving that must be asked about brings it
+  // back for the question: going without one would lose the words.
+  const hidden = !open || (timelinePreviewActive && !leavingAsked);
+  // Nothing is saved while the room's timeline is previewed (handleSave returns): the question then offers no saving,
+  // and says why, instead of a Save and leave that does nothing.
+  const savingLocked = timelinePreviewActive || isLayoutTimelineMutationLocked();
+  // Tab is held inside the sheet only while it is on the page: a trap that outlived it (kept for a preview) would hold
+  // Tab for a sheet that is gone, and could not reach the answers of the question that brings it back.
+  const dialogRef = useFocusTrap<HTMLDivElement>(!hidden);
 
   const allergyNote = state?.dietary?.otherAllergies ?? "";
 
@@ -266,15 +280,16 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
   const requestClose = (): void => {
     if (state === null) onClose();
     else if (closing === "asking") firstAnswerRef.current?.focus();
-    else if (saving) askToClose("saving");
+    else if (saving) askToClose("saving", leavingAsked);
     else if (unsaved) askToClose("asking");
     else onClose();
   };
-  // Escape answers the question too: back to the words.
+  // Escape answers the question too: back to the words. Over a leaving that waits for a save it means the same: the
+  // person stays, and the save goes on.
   useEscapeToClose(() => {
-    if (closing === "asking") setCloseAsked(null);
+    if (closing === "asking" || leavingAsked) setCloseAsked(null);
     else requestClose();
-  }, open && !timelinePreviewActive);
+  }, !hidden);
 
   // The save that a close was waiting for has its answer. Refused: the sheet
   // stays, and says why. Landed: it closes, unless more was typed meanwhile,
@@ -313,7 +328,17 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
     return () => { window.removeEventListener("beforeunload", ask); };
   }, [open, unsaved, onlyFilledIn]);
 
-  if (!open || timelinePreviewActive) return null;
+  // Back, a back gesture or a link asks the same question, about leaving, while something could be lost: changes not
+  // saved, or a save of them not finished (its last step may yet be refused). A move held meanwhile goes on once the
+  // sheet has closed, and not before.
+  const guard = {
+    holds: open && state !== null && ((unsaved && !onlyFilledIn) || saving),
+    closed: !open,
+    asking: closing !== null,
+    onAsk: (): void => { askToClose(saving ? "saving" : "asking", true); },
+    onHoldGone: (): void => { setCloseAsked((asked) => (asked !== null && asked.leaving ? { ...asked, leaving: false } : asked)); },
+  };
+  if (hidden) return <EventDetailsLeavingGuard {...guard} />;
 
   // After the layout is saved: remember its allergy note, or remove the
   // remembered one, as the box says. A failure here says what was not done,
@@ -609,7 +634,7 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
         ...prev,
         doorSchedule: {
           entries: prev.doorSchedule.entries.map((e, i) =>
-            i === doorIdx ? { ...e, label: label.slice(0, 100) } : e,
+            i === doorIdx ? { ...e, label: cutToLength(label, 100) } : e,
           ),
         },
       };
@@ -699,8 +724,9 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
   const saveBlocked = computeSaveBlocked({ saving, loading, configId, state });
   // Only this layout's failure: another layout's is not this one's to show.
   const failedLoad = loadError !== null && loadError.configId === configId ? loadError : null;
+  const waitingWords = leavingAsked ? LEAVING_ONCE_SAVED : CLOSING_ONCE_SAVED;
 
-  return (
+  const sheet = (
     <div
       role="dialog"
       aria-modal="true"
@@ -788,7 +814,7 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
               <Section title="Special instructions">
                 <textarea
                   value={state.specialInstructions}
-                  onChange={(e) => { setState((s) => s === null ? s : ({ ...s, specialInstructions: e.target.value.slice(0, 4000) })); }}
+                  onChange={(e) => { setState((s) => s === null ? s : ({ ...s, specialInstructions: cutToLength(e.target.value, 4000) })); }}
                   rows={5}
                   placeholder="e.g. Fire exits must remain clear. Board arriving at 6:45pm. Bride's family seated at table 3."
                   style={textareaStyle}
@@ -801,7 +827,7 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
                     <Field label="Name" error={state.dayOfContact.name.trim().length === 0 ? "Required" : null}>
                       <input
                         type="text" value={state.dayOfContact.name}
-                        onChange={(e) => { updateContact({ name: e.target.value.slice(0, 120) }); }}
+                        onChange={(e) => { updateContact({ name: cutToLength(e.target.value, 120) }); }}
                         style={inputStyle}
                         aria-invalid={state.dayOfContact.name.trim().length === 0}
                       />
@@ -809,7 +835,7 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
                     <Field label="Role">
                       <input
                         type="text" value={state.dayOfContact.role}
-                        onChange={(e) => { updateContact({ role: e.target.value.slice(0, 120) }); }}
+                        onChange={(e) => { updateContact({ role: cutToLength(e.target.value, 120) }); }}
                         placeholder="Planner, MOH, best man…"
                         style={inputStyle}
                       />
@@ -817,7 +843,7 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
                     <Field label="Phone">
                       <input
                         type="tel" value={state.dayOfContact.phone}
-                        onChange={(e) => { updateContact({ phone: e.target.value.slice(0, 40) }); }}
+                        onChange={(e) => { updateContact({ phone: cutToLength(e.target.value, 40) }); }}
                         placeholder="+44 …"
                         style={inputStyle}
                       />
@@ -825,7 +851,7 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
                     <Field label="Email">
                       <input
                         type="email" value={state.dayOfContact.email}
-                        onChange={(e) => { updateContact({ email: e.target.value.slice(0, 255) }); }}
+                        onChange={(e) => { updateContact({ email: cutToLength(e.target.value, 255) }); }}
                         style={inputStyle}
                       />
                     </Field>
@@ -845,7 +871,7 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
               <Section title="Access & load-in notes">
                 <textarea
                   value={state.accessNotes}
-                  onChange={(e) => { setState((s) => s === null ? s : ({ ...s, accessNotes: e.target.value.slice(0, 1500) })); }}
+                  onChange={(e) => { setState((s) => s === null ? s : ({ ...s, accessNotes: cutToLength(e.target.value, 1500) })); }}
                   rows={3}
                   placeholder="Service entrance at south door. Parking in cobbled yard. No vehicles after 15:00."
                   style={textareaStyle}
@@ -873,7 +899,7 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
                     />
                     <input
                       type="text" value={d.reason}
-                      onChange={(e) => { updateDeadline(i, { reason: e.target.value.slice(0, 200) }); }}
+                      onChange={(e) => { updateDeadline(i, { reason: cutToLength(e.target.value, 200) }); }}
                       placeholder="Reason (optional)"
                       style={inputStyle}
                     />
@@ -968,7 +994,7 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
           padding: 18, borderTop: `1px solid ${BORDER}`, borderRadius: "0 0 12px 12px", background: "#17171a",
         }}>
           {/* In the page before it has anything to say: a region that arrives already holding its words is not reliably announced. */}
-          <p className="vv-sr-only" role="status">{closing === "saving" ? CLOSING_ONCE_SAVED : ""}</p>
+          <p className="vv-sr-only" role="status">{closing === "saving" ? waitingWords : ""}</p>
           {error !== null && (
             <div role="alert" style={{ fontSize: 12, color: "#ef4444", background: "rgba(239,68,68,0.1)", padding: 10, borderRadius: 6 }}>
               {error}
@@ -977,8 +1003,9 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
           {closing === "asking" ? (
             <EventDetailsCloseQuestion
               firstAnswerRef={firstAnswerRef}
-              blockedBy={state !== null && contactHasNoName(state.dayOfContact) ? CONTACT_NEEDS_A_NAME : null}
-              onSave={() => { askToClose("saving"); void handleSave(); }}
+              blockedBy={state !== null && contactHasNoName(state.dayOfContact) ? CONTACT_NEEDS_A_NAME : savingLocked ? NO_SAVING_IN_A_PREVIEW : null}
+              leaving={leavingAsked}
+              onSave={() => { askToClose("saving", leavingAsked); void handleSave(); }}
               onDiscard={() => { setCloseAsked(null); onClose(); }}
               onKeep={() => { setCloseAsked(null); }}
             />
@@ -986,7 +1013,7 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
               <div style={{ fontSize: 11, color: TEXT_SEC }} aria-hidden={closing === "saving"}>
                 {closing === "saving"
-                  ? CLOSING_ONCE_SAVED
+                  ? waitingWords
                   : unsaved
                     ? "Unsaved changes"
                     : savedAt !== null ? `Saved at ${savedAt.toLocaleTimeString()}` : "No unsaved changes"}
@@ -1023,10 +1050,15 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
       </div>
     </div>
   );
+  return (
+    <EventDetailsLeavingGuard {...guard}>{sheet}</EventDetailsLeavingGuard>
+  );
 }
 
 const CONTACT_NEEDS_A_NAME = "The day-of contact needs a name before this can be saved.";
+const NO_SAVING_IN_A_PREVIEW = "A room timeline preview is showing, and nothing can be saved until it ends.";
 const CLOSING_ONCE_SAVED = "Closing once this is saved.";
+const LEAVING_ONCE_SAVED = "Leaving once this is saved.";
 
 /** How long a save is waited for before the sheet says it has had no answer. */
 const SAVE_ANSWER_MS = 15_000;
@@ -1287,7 +1319,7 @@ function AccessibilityEditor({ value, onChange, onClear }: AccessibilityEditorPr
       <Field label="Notes">
         <textarea
           value={value.notes}
-          onChange={(e) => { onChange({ notes: e.target.value.slice(0, 1000) }); }}
+          onChange={(e) => { onChange({ notes: cutToLength(e.target.value, 1000) }); }}
           rows={3}
           placeholder="BSL interpreter stage-left. Assistance dogs welcome."
           style={textareaStyle}
@@ -1351,7 +1383,7 @@ function DietaryEditor({ value, onChange, onClear, memoryControl }: DietaryEdito
       <Field label="Other allergies / notes">
         <textarea
           value={value.otherAllergies}
-          onChange={(e) => { onChange({ otherAllergies: e.target.value.slice(0, 1000) }); }}
+          onChange={(e) => { onChange({ otherAllergies: cutToLength(e.target.value, 1000) }); }}
           rows={2}
           placeholder="One guest: shellfish, severe. Two guests: sesame intolerance."
           aria-describedby={allergyHintId}
@@ -1465,7 +1497,7 @@ function DoorScheduleEditor(props: DoorScheduleEditorProps): React.ReactElement 
               <input
                 type="text"
                 value={ev.note}
-                onChange={(e) => { props.onUpdateEvent(doorIdx, eventIdx, { note: e.target.value.slice(0, 200) }); }}
+                onChange={(e) => { props.onUpdateEvent(doorIdx, eventIdx, { note: cutToLength(e.target.value, 200) }); }}
                 placeholder="Note (optional) — e.g. after VIP arrival"
                 style={inputStyle}
               />
@@ -1540,7 +1572,7 @@ function ProtectedPremisesEditor({ value, onChange, onClear }: ProtectedPremises
       <Field label="Responsible person">
         <input
           type="text" value={value.responsiblePerson ?? ""}
-          onChange={(e) => { const next = e.target.value.slice(0, 200); onChange((current) => ({ ...current, responsiblePerson: next })); }}
+          onChange={(e) => { const next = cutToLength(e.target.value, 200); onChange((current) => ({ ...current, responsiblePerson: next })); }}
           placeholder="Person or organisation in control of the premises for this event"
           style={inputStyle}
         />
@@ -1550,7 +1582,7 @@ function ProtectedPremisesEditor({ value, onChange, onClear }: ProtectedPremises
         <Field label="Lead on duty">
           <input
             type="text" value={value.dutyLead?.name ?? ""}
-            onChange={(e) => { const name = e.target.value.slice(0, 120); onChange((current) => ({ ...current, dutyLead: { ...current.dutyLead, name } })); }}
+            onChange={(e) => { const name = cutToLength(e.target.value, 120); onChange((current) => ({ ...current, dutyLead: { ...current.dutyLead, name } })); }}
             placeholder="Who leads the procedures"
             style={inputStyle}
           />
@@ -1558,7 +1590,7 @@ function ProtectedPremisesEditor({ value, onChange, onClear }: ProtectedPremises
         <Field label="Their role">
           <input
             type="text" value={value.dutyLead?.role ?? ""}
-            onChange={(e) => { const role = e.target.value.slice(0, 120); onChange((current) => ({ ...current, dutyLead: { ...current.dutyLead, role } })); }}
+            onChange={(e) => { const role = cutToLength(e.target.value, 120); onChange((current) => ({ ...current, dutyLead: { ...current.dutyLead, role } })); }}
             placeholder="Duty manager, head of security…"
             style={inputStyle}
           />
@@ -1587,7 +1619,7 @@ function ProtectedPremisesEditor({ value, onChange, onClear }: ProtectedPremises
                 <input
                   type="text" value={briefing?.note ?? ""}
                   aria-label={`${copy.label} note or document reference`}
-                  onChange={(e) => { updateProcedure(procedure, { note: e.target.value.slice(0, PROCEDURE_NOTE_MAX) }); }}
+                  onChange={(e) => { updateProcedure(procedure, { note: cutToLength(e.target.value, PROCEDURE_NOTE_MAX) }); }}
                   placeholder="Note or document reference (optional)"
                   style={{ ...inputStyle, marginTop: 8 }}
                 />
@@ -1632,7 +1664,7 @@ function ProtectedPremisesEditor({ value, onChange, onClear }: ProtectedPremises
         <input
           type="text" value={value.doorSupervision?.note ?? ""}
           aria-label="Door supervision note"
-          onChange={(e) => { const note = e.target.value.slice(0, PROCEDURE_NOTE_MAX); onChange((current) => ({ ...current, doorSupervision: { ...current.doorSupervision, note } })); }}
+          onChange={(e) => { const note = cutToLength(e.target.value, PROCEDURE_NOTE_MAX); onChange((current) => ({ ...current, doorSupervision: { ...current.doorSupervision, note } })); }}
           placeholder="Note (optional)"
           style={{ ...inputStyle, marginTop: 8 }}
         />
@@ -1641,7 +1673,7 @@ function ProtectedPremisesEditor({ value, onChange, onClear }: ProtectedPremises
       <Field label="Notes">
         <textarea
           value={value.notes ?? ""}
-          onChange={(e) => { const notes = e.target.value.slice(0, PROTECTED_PREMISES_NOTES_MAX); onChange((current) => ({ ...current, notes })); }}
+          onChange={(e) => { const notes = cutToLength(e.target.value, PROTECTED_PREMISES_NOTES_MAX); onChange((current) => ({ ...current, notes })); }}
           rows={3}
           style={textareaStyle}
         />

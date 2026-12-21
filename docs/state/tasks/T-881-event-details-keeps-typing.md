@@ -1,6 +1,6 @@
 # T-881: closing Event details no longer throws away what was typed
 
-- Status: in-progress. In review as [#636](https://github.com/codemaker66/omnitwin/pull/636).
+- Status: done. [#636](https://github.com/codemaker66/omnitwin/pull/636) merged on 16 December 2026 (master ff4d8b1d5) and is live on production, where a read-only check passed on 19 December 2026 (below).
 - Impact: 4. Effort: 1 day. Dependencies: T-817.
 - Source: found in the T-817 pass, 9 December 2026, by reading the code; seen in a real browser on 16 December.
 
@@ -30,9 +30,18 @@ With something not saved, those three now ask, in the sheet's own footer: Save a
   - The same on master at 1366 by 641: the sheet closes at once each way, and opened again the words are gone.
 - Not checked: a real screen reader; Safari and Firefox; a phone with its keyboard up.
 
+## 19 December 2026: merged, and checked live
+
+- Live on production, 19 December 2026, 15:40 UTC, read-only. The check ran in Playwright's Chromium on a GitHub-hosted runner, drawing in software, at 1366 by 641 with a mouse, from an instrument branch that is never merged. The draft the planner makes on opening was answered inside the browser by a stand-in, and so was everything the planner then read or saved of that draft. Any other write to the API would have been refused there. One write was tried in all, the draft itself.
+- The sheet is offered only on a layout that is someone's own, and the check signs nobody in. So once the planner had made its draft, the stand-in was answered as an owner's saved layout and the planner was opened on it again. The sheet and its closing are the live site's own.
+- With words typed in the first box, Close, the cross and Escape each asked "Save before closing?", with Save and close, Keep editing and Discard changes, and the words stayed. Keep editing left the sheet open with the words each time. Discard changes then closed it. Nothing was sent to save the event's details. Ten checks of ten.
+- The control: the same presses against a build of master from before the fix (6a6eab0d5, 14 December) fail, as they must. The sheet closed at once each of the three ways, and opened again the words were gone. Against a build of the deployed commit they pass.
+- The web's newest production deployment at the check was 7edffc10f's (18 December 2026, 21:46 UTC), and the page's entry script was `/assets/index-BU4XmVCm.js`.
+- Not checked live: a signed-in owner's own layout (the stand-in stood for one), a save from the sheet, a phone.
+
 ## Open
 
-- The browser's Back, a phone's back gesture and following a link still leave the planner with the sheet open, and what was typed goes without a question, as before. That is the largest way left to lose it, and is its own change.
+- The browser's Back, a phone's back gesture and following a link leave the planner with the sheet open, and what was typed went without a question. That is asked about by T-886, in review: [its record](T-886-event-details-leaving-asks.md).
 - If the sheet is put away, or another layout opened, while a save is still out, and this one is then opened again, it can show the words from before that save until the next opening, as before. It no longer offers to save them over the newer ones, nor calls them saved. Someone who edits that older copy and saves still writes the older words back.
 - A save given up on, but stored by the server all the same, leaves no entry in the layout's change history unless the person saves again.
 - Signing out, a failed access check or another account signing in clears what was typed without a question, as before.
