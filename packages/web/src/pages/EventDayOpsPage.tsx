@@ -298,8 +298,9 @@ interface RefusedChange {
 type QueuedIssue = Extract<QueuedEventDayOp, { readonly kind: "issue_create" }>;
 
 /** Sets a refused row aside on the device, then clears it from the queue
- *  (`ack`); a row that could not be set aside stays queued. */
-type SetAside = (op: QueuedTaskStatus | QueuedIssue, err: unknown, ack: () => Promise<unknown>) => Promise<void>;
+ *  (`ack`). Resolves whether it was set aside: a row that could not be stays
+ *  queued, and is still unsent. */
+type SetAside = (op: QueuedTaskStatus | QueuedIssue, err: unknown, ack: () => Promise<unknown>) => Promise<boolean>;
 
 /** Whether a queued change holds text no API will store as written (a NUL
  *  character, half of a split emoji: unstorableCharacter). This page's own
@@ -663,7 +664,12 @@ async function replayQueuedTaskStatus(
       if (press !== undefined) press.outcome = "unsent";
       return undefined;
     }
-    await setAside(op, err, ack);
+    if (!(await setAside(op, err, ack))) {
+      // Not kept aside: its row is its only copy, and it is still unsent,
+      // so the next sync sends it again rather than take it as superseded.
+      if (press !== undefined) press.outcome = "unsent";
+      return undefined;
+    }
     if (press !== undefined) await refusePress(presses, op.opsTaskId, press);
     return undefined;
   }
@@ -819,9 +825,10 @@ export function EventDayOpsPage(): ReactElement {
     try {
       await refusedStore.setAside(op.queueKey, { op, ...(taskTitle === undefined ? {} : { taskTitle }) }, err instanceof ApiError ? err.status : 0);
     } catch {
-      return;
+      return false;
     }
     await ack();
+    return true;
   }, [refusedStore]);
   // One request at a time for the event on screen. Without this guard a slow
   // API turns a 10s tick into a queue of overlapping reads that each

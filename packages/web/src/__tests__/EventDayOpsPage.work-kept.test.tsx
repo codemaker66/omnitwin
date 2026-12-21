@@ -12,7 +12,7 @@ import {
 } from "../lib/event-day-offline-queue.js";
 import { keepIssueWhileSending } from "../lib/event-day-kept.js";
 import { useAuthStore } from "../stores/auth-store.js";
-import { deviceStoreRows, emptyDeviceStores, failDeviceWrites, setDeviceKeepsWork } from "../test/device-store.js";
+import { deviceStoreRows, emptyDeviceStores, failDeviceWrites, failStoreWrites, setDeviceKeepsWork } from "../test/device-store.js";
 
 // ---------------------------------------------------------------------------
 // The event-day board: work done on the floor is never lost without a word.
@@ -483,6 +483,34 @@ describe("a queued change the server refuses for good is named, never dropped", 
     signInAs(first.authorUserId, first.authorName);
     fireEvent.click(screen.getByRole("button", { name: "Sync pending event-day changes" }));
     expect(await screen.findByRole("group", { name: ISSUE_LINE })).toBeTruthy();
+    await waitFor(async () => { expect(await listPendingEventDayOps()).toEqual([]); });
+  });
+
+  it("keeps a refused task status unsent, and names it at the next sync, when the device could not set it aside", async () => {
+    api.updateOpsTaskStatus.mockRejectedValue(noConnection());
+    renderPage();
+    await screen.findByText("Set 12 x Round Table");
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    expect(await screen.findByText(TASK_SAVED_HERE)).toBeTruthy();
+
+    // The server refuses it for good, and the device's store of refused work
+    // cannot keep it this time.
+    api.updateOpsTaskStatus.mockRejectedValue(new ApiError(404, "Task not found", "NOT_FOUND"));
+    failStoreWrites(REFUSED_STORE, true);
+    const sync = (): HTMLElement => screen.getByRole("button", { name: "Sync pending event-day changes" });
+    await waitFor(() => { expect(sync().getAttribute("aria-busy")).toBe("false"); });
+    const sentBefore = api.updateOpsTaskStatus.mock.calls.length;
+    fireEvent.click(sync());
+    await waitFor(() => { expect(api.updateOpsTaskStatus.mock.calls.length).toBe(sentBefore + 1); });
+    await waitFor(() => { expect(sync().getAttribute("aria-busy")).toBe("false"); });
+    expect((await listPendingEventDayOps()).map((op) => op.kind)).toEqual(["task_status"]);
+    expect(screen.queryByRole("group", { name: "“Set 12 x Round Table” set to Done was not accepted" })).toBeNull();
+
+    // At the next sync it is sent again, refused again, and named.
+    failStoreWrites(REFUSED_STORE, false);
+    fireEvent.click(sync());
+    expect(await screen.findByRole("group", { name: "“Set 12 x Round Table” set to Done was not accepted" })).toBeTruthy();
+    expect(api.updateOpsTaskStatus.mock.calls.length).toBe(sentBefore + 2);
     await waitFor(async () => { expect(await listPendingEventDayOps()).toEqual([]); });
   });
 

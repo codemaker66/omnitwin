@@ -21,6 +21,8 @@ type CacheModule = typeof import("../lib/idb-cache.js");
 
 const stores = new Map<string, CacheBackend>();
 const device = { keepsWork: true, writesFail: false };
+/** Stores ("database/store") whose writes fail while the others' commit. */
+const failingStores = new Set<string>();
 
 /** A write that did not commit, as an aborted IndexedDB transaction rejects. */
 function refused(): Promise<never> {
@@ -31,12 +33,13 @@ function storeFor(actual: CacheModule, name: string): CacheBackend {
   const kept = stores.get(name);
   if (kept !== undefined) return kept;
   const memory = actual.memoryBackend();
+  const fails = (): boolean => device.writesFail || failingStores.has(name);
   const backend: CacheBackend = {
     get: (key) => memory.get(key),
-    put: (key, value) => (device.writesFail ? refused() : memory.put(key, value)),
-    delete: (key) => (device.writesFail ? refused() : memory.delete(key)),
-    deleteIf: (key, matches) => (device.writesFail ? refused() : memory.deleteIf(key, matches)),
-    upsert: (key, compute) => (device.writesFail ? refused() : memory.upsert(key, compute)),
+    put: (key, value) => (fails() ? refused() : memory.put(key, value)),
+    delete: (key) => (fails() ? refused() : memory.delete(key)),
+    deleteIf: (key, matches) => (fails() ? refused() : memory.deleteIf(key, matches)),
+    upsert: (key, compute) => (fails() ? refused() : memory.upsert(key, compute)),
     list: () => memory.list(),
   };
   stores.set(name, backend);
@@ -66,6 +69,13 @@ export function failDeviceWrites(fail: boolean): void {
   device.writesFail = fail;
 }
 
+/** Whether one store's writes ("database/store") fail to commit, while every
+ *  other store's still do. */
+export function failStoreWrites(name: string, fail: boolean): void {
+  if (fail) failingStores.add(name);
+  else failingStores.delete(name);
+}
+
 /** The rows one store holds, as written. */
 export async function deviceStoreRows(name: string): Promise<readonly { readonly key: string; readonly value: unknown }[]> {
   return (await stores.get(name)?.list()) ?? [];
@@ -75,6 +85,7 @@ export async function deviceStoreRows(name: string): Promise<readonly { readonly
 export async function emptyDeviceStores(): Promise<void> {
   device.keepsWork = true;
   device.writesFail = false;
+  failingStores.clear();
   for (const backend of stores.values()) {
     for (const row of await backend.list()) await backend.delete(row.key);
   }
