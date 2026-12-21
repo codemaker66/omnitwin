@@ -15,11 +15,18 @@ import {
 // the way is still unsaved; what is made from the server then is already out
 // of date. This saves again until nothing is unsaved.
 //
+// Whether anything is unsaved is read from the editor store, not from the
+// flush's own answer: a flush that meets a save already on its way, started
+// by the automatic save or by another caller, answers false at once, though
+// that save may carry everything on screen.
+//
 // It is bounded twice. A guest's saves are counted by the hour, so a plan that
 // changes under every save is given up on; and a save nobody answers, or a
 // piece that is never put down, must not hold the person for ever. It answers
 // false whenever it cannot say yes. The work itself is not lost by that: it
-// stays unsaved, and the planner's own automatic save goes on with it.
+// stays unsaved, and the planner's own automatic save goes on with it. A
+// caller that stops waiting aborts its signal, and no further save is asked
+// for on its account.
 //
 // At the moment it answers true, the pieces on screen are the pieces saved.
 // ---------------------------------------------------------------------------
@@ -45,26 +52,36 @@ async function saveUntilNothingIsUnsaved(isOver: () => boolean): Promise<boolean
     const landed = await flushAutoSave();
     if (isOver() || !isCurrentEditorSession(session)) return false;
     const { isDirty, isSaving } = useEditorStore.getState();
-    if (landed && !isDirty && !isSaving) return true;
-    // Refused or failed, unless a piece was picked up just before it went.
-    if (!landed && !isEditorGestureActive()) return false;
+    // Nothing unsaved and nothing on its way, whoever's save it was.
+    if (!isDirty && !isSaving) return true;
+    // Refused or failed, unless a piece was picked up just before it went, or
+    // a save is still on its way (the next flush waits for it).
+    if (!landed && !isSaving && !isEditorGestureActive()) return false;
   }
   return false;
 }
 
-/** Saves until nothing is unsaved. False when it cannot, for any reason. */
-export async function savedAsDrawn(): Promise<boolean> {
+/**
+ * Saves until nothing is unsaved. False when it cannot, for any reason, and
+ * at once when `signal` is aborted: its caller has stopped waiting.
+ */
+export async function savedAsDrawn(signal?: AbortSignal): Promise<boolean> {
+  if (signal?.aborted === true) return false;
   let over = false;
   let limit: ReturnType<typeof setTimeout> | undefined;
-  const tooLong = new Promise<false>((resolve) => {
-    limit = setTimeout(() => {
+  let stop = (): void => undefined;
+  const ended = new Promise<false>((resolve) => {
+    stop = () => {
       over = true;
       resolve(false);
-    }, SAVED_AS_DRAWN_LIMIT_MS);
+    };
+    limit = setTimeout(stop, SAVED_AS_DRAWN_LIMIT_MS);
   });
+  signal?.addEventListener("abort", stop);
   try {
-    return await Promise.race([saveUntilNothingIsUnsaved(() => over), tooLong]);
+    return await Promise.race([saveUntilNothingIsUnsaved(() => over), ended]);
   } finally {
     clearTimeout(limit);
+    signal?.removeEventListener("abort", stop);
   }
 }

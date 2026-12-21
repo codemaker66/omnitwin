@@ -43,7 +43,7 @@ F3 Run 2 with depth from the registered E57 (after goal 02's W4), cap $25.
 
 F4 The panoramas as pinhole crops (after W4), and the panorama-only walls Blake remembered, rebuilt and judged.
 
-F5 The Item Foundry's first two items (R4): one chair and one table from HUMAN.md 2's photographs or a phone capture, reconstructed (RealityScan or Metashape, or a verified AI candidate), cleaned in Blender, exported as GLB with measured footprint, pivot, materials and levels of detail; instanced in a 180-seat layout on the device matrix; recognised by Elaine.
+F5 The Item Foundry's first two items (R4): one chair and one table from HUMAN.md 2's photographs or a phone capture, reconstructed (RealityScan or Metashape, or a verified AI candidate), cleaned in Blender, exported as GLB with measured footprint, pivot, materials and levels of detail; instanced in a 180-seat layout on the device matrix; recognised by the venue admin.
 
 F6 A hero volume for the chandelier, from the existing frames first, recapture only if the court says so (HUMAN.md 12).
 

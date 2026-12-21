@@ -58,6 +58,8 @@
 
 /* What to know before pressing: who is emailed, what is held, what withdrawing does. */
 .submit-review__line { margin: 0 0 -4px; color: #c5bdad; font-size: 12px; line-height: 1.5; text-wrap: pretty; }
+/* What to do before sending again, where the venue's answer asks for it: said in the note's own voice, before the send. */
+.submit-review__next { margin: 0; color: #f2e8d5; font-size: 13px; line-height: 1.5; text-wrap: pretty; }
 
 /* The venue's answer, its date and its note as written. */
 .submit-review__answer {
@@ -114,5 +116,7 @@
    under that row, so it covers neither, open or folded. */
 @media (max-width: 640px), (hover: none) and (pointer: coarse) {
   .submit-review { top: calc(env(safe-area-inset-top, 0px) + 171px); }
+  /* A finger's target: on a phone this is the only way to fold a panel that opened by itself over the room. */
+  .submit-review__summary { min-height: 44px; }
   .submit-review__body { max-height: max(160px, calc(100dvh - env(safe-area-inset-top, 0px) - 400px)); }
 }

@@ -99,6 +99,40 @@ describe("a chair moved while the plan is being saved for a PDF", () => {
   });
 });
 
+describe("Cancel while the plan is being saved for a PDF", () => {
+  it("asks for no further save on the PDF's account", async () => {
+    plan.holding = true;
+    render(<PdfHarness />);
+    fireEvent.click(screen.getByTestId("visitor-pdf-prepare"));
+    await waitFor(() => { expect(plan.held).toHaveLength(1); });
+    moveChair(4);
+    fireEvent.click(screen.getByTestId("visitor-pdf-cancel"));
+    await letSaveLand();
+    await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 50); }); });
+    // The chair moved meanwhile is left to the planner's own save.
+    expect(plan.asked).toBe(1);
+    expect(store().isDirty).toBe(true);
+    expect(mocks.fetchPdf).not.toHaveBeenCalled();
+  });
+
+  it("makes the PDF when Prepare is pressed again while that save is on its way", async () => {
+    plan.holding = true;
+    render(<PdfHarness />);
+    fireEvent.click(screen.getByTestId("visitor-pdf-prepare"));
+    await waitFor(() => { expect(plan.held).toHaveLength(1); });
+    moveChair(4);
+    fireEvent.click(screen.getByTestId("visitor-pdf-cancel"));
+    fireEvent.click(screen.getByTestId("visitor-pdf-prepare"));
+    await letSaveLand();
+    await waitFor(() => { expect(plan.held).toHaveLength(1); });
+    await letSaveLand();
+    await screen.findByTestId("visitor-pdf-download");
+    expect(screen.queryByTestId("visitor-pdf-error")).toBeNull();
+    expect(await files[0]?.text()).toBe("drawn 4.000,0.000");
+    expect(plan.asked).toBe(2);
+  });
+});
+
 describe("a chair moved while the PDF is being drawn", () => {
   /** Press Prepare, and hold the drawing of the PDF open until it is let go. */
   async function drawingHeld(): Promise<() => Promise<void>> {

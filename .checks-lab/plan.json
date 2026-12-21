@@ -3,11 +3,11 @@
   "1": {
    "steps": [
     {
-     "name": "old-code-SubmitForReviewPanel.venue-answer",
-     "tests": "old-SubmitForReviewPanel.venue-answer.txt",
+     "name": "master-code-SubmitForReviewPanel.venue-answer",
+     "tests": "one-SubmitForReviewPanel.venue-answer.txt",
      "pkg": "web",
      "old": {
-      "commit": "7b07ca0354fac67b3a1b54f87016b9eac00b9d67",
+      "commit": "3fad951fbd52be2b59fac32516a9876e9b42a28d",
       "paths": [
        "packages/web/src/components/editor/SubmitForReviewPanel.tsx",
        "packages/web/src/components/editor/SubmitForReviewPanel.css",
@@ -19,11 +19,11 @@
      "expect": "fail"
     },
     {
-     "name": "old-code-submit-what-is-on-screen",
-     "tests": "old-submit-what-is-on-screen.txt",
+     "name": "master-code-submit-what-is-on-screen",
+     "tests": "one-submit-what-is-on-screen.txt",
      "pkg": "web",
      "old": {
-      "commit": "7b07ca0354fac67b3a1b54f87016b9eac00b9d67",
+      "commit": "3fad951fbd52be2b59fac32516a9876e9b42a28d",
       "paths": [
        "packages/web/src/components/editor/SubmitForReviewPanel.tsx",
        "packages/web/src/components/editor/SubmitForReviewPanel.css",
@@ -35,11 +35,11 @@
      "expect": "fail"
     },
     {
-     "name": "old-code-gangway-review-record",
-     "tests": "old-gangway-review-record.txt",
+     "name": "master-code-gangway-review-record",
+     "tests": "one-gangway-review-record.txt",
      "pkg": "web",
      "old": {
-      "commit": "7b07ca0354fac67b3a1b54f87016b9eac00b9d67",
+      "commit": "3fad951fbd52be2b59fac32516a9876e9b42a28d",
       "paths": [
        "packages/web/src/components/editor/SubmitForReviewPanel.tsx",
        "packages/web/src/components/editor/SubmitForReviewPanel.css",
@@ -51,11 +51,11 @@
      "expect": "fail"
     },
     {
-     "name": "old-code-native-ortho-capture",
-     "tests": "old-native-ortho-capture.txt",
+     "name": "master-code-native-ortho-capture",
+     "tests": "one-native-ortho-capture.txt",
      "pkg": "web",
      "old": {
-      "commit": "7b07ca0354fac67b3a1b54f87016b9eac00b9d67",
+      "commit": "3fad951fbd52be2b59fac32516a9876e9b42a28d",
       "paths": [
        "packages/web/src/components/editor/SubmitForReviewPanel.tsx",
        "packages/web/src/components/editor/SubmitForReviewPanel.css",
@@ -67,11 +67,11 @@
      "expect": "fail"
     },
     {
-     "name": "old-code-send-layout-request-ownership",
-     "tests": "old-send-layout-request-ownership.txt",
+     "name": "master-code-send-layout-request-ownership",
+     "tests": "one-send-layout-request-ownership.txt",
      "pkg": "web",
      "old": {
-      "commit": "7b07ca0354fac67b3a1b54f87016b9eac00b9d67",
+      "commit": "3fad951fbd52be2b59fac32516a9876e9b42a28d",
       "paths": [
        "packages/web/src/components/editor/SubmitForReviewPanel.tsx",
        "packages/web/src/components/editor/SubmitForReviewPanel.css",
@@ -83,11 +83,11 @@
      "expect": "fail"
     },
     {
-     "name": "old-code-timeline-preview-action-isolation",
-     "tests": "old-timeline-preview-action-isolation.txt",
+     "name": "master-code-timeline-preview-action-isolation",
+     "tests": "one-timeline-preview-action-isolation.txt",
      "pkg": "web",
      "old": {
-      "commit": "7b07ca0354fac67b3a1b54f87016b9eac00b9d67",
+      "commit": "3fad951fbd52be2b59fac32516a9876e9b42a28d",
       "paths": [
        "packages/web/src/components/editor/SubmitForReviewPanel.tsx",
        "packages/web/src/components/editor/SubmitForReviewPanel.css",
@@ -99,11 +99,59 @@
      "expect": "fail"
     },
     {
-     "name": "old-code-save-send-panel",
-     "tests": "old-save-send-panel.txt",
+     "name": "master-code-save-send-panel",
+     "tests": "one-save-send-panel.txt",
      "pkg": "web",
      "old": {
-      "commit": "7b07ca0354fac67b3a1b54f87016b9eac00b9d67",
+      "commit": "3fad951fbd52be2b59fac32516a9876e9b42a28d",
+      "paths": [
+       "packages/web/src/components/editor/SubmitForReviewPanel.tsx",
+       "packages/web/src/components/editor/SubmitForReviewPanel.css",
+       "packages/web/src/lib/gangway-review-record.ts",
+       "packages/web/src/lib/ortho-capture.ts",
+       "packages/web/src/components/editor/send-layout-flow.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "reviewed-code-SubmitForReviewPanel.venue-answer",
+     "tests": "one-SubmitForReviewPanel.venue-answer.txt",
+     "pkg": "web",
+     "old": {
+      "commit": "374ba5396841115fa022ad30730e1398bbcb4c2f",
+      "paths": [
+       "packages/web/src/components/editor/SubmitForReviewPanel.tsx",
+       "packages/web/src/components/editor/SubmitForReviewPanel.css",
+       "packages/web/src/lib/gangway-review-record.ts",
+       "packages/web/src/lib/ortho-capture.ts",
+       "packages/web/src/components/editor/send-layout-flow.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "reviewed-code-submit-what-is-on-screen",
+     "tests": "one-submit-what-is-on-screen.txt",
+     "pkg": "web",
+     "old": {
+      "commit": "374ba5396841115fa022ad30730e1398bbcb4c2f",
+      "paths": [
+       "packages/web/src/components/editor/SubmitForReviewPanel.tsx",
+       "packages/web/src/components/editor/SubmitForReviewPanel.css",
+       "packages/web/src/lib/gangway-review-record.ts",
+       "packages/web/src/lib/ortho-capture.ts",
+       "packages/web/src/components/editor/send-layout-flow.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "reviewed-code-gangway-review-record",
+     "tests": "one-gangway-review-record.txt",
+     "pkg": "web",
+     "old": {
+      "commit": "374ba5396841115fa022ad30730e1398bbcb4c2f",
       "paths": [
        "packages/web/src/components/editor/SubmitForReviewPanel.tsx",
        "packages/web/src/components/editor/SubmitForReviewPanel.css",
@@ -131,7 +179,6 @@
     "names": [
      "check-once-only",
      "a-move-in-hand-not-waited-for",
-     "piece-in-hand-not-waited-for",
      "sends-whatever-changed",
      "rounds-without-end",
      "one-save-is-enough",
@@ -139,7 +186,10 @@
      "answer-outlives-a-new-send",
      "another-plans-late-answer-taken",
      "note-trimmed-to-a-line",
-     "history-failure-unsaid"
+     "history-failure-unsaid",
+     "status-failure-hides-panel",
+     "buttons-ignore-the-api",
+     "draft-arrives-folded"
     ]
    }
   },
@@ -179,7 +229,13 @@
      "try-again-forgets-the-schedule",
      "aim-at-origin",
      "centre-not-passed",
-     "centre-of-the-wrong-bounds"
+     "centre-of-the-wrong-bounds",
+     "retry-follows-open-plan",
+     "closed-plan-retry-unsaid",
+     "retry-from-stale-tab",
+     "retry-ignores-server-revision",
+     "background-failure-said-at-once",
+     "spent-tries-unsaid"
     ]
    }
   },
@@ -194,10 +250,10 @@
      "run": "PART=3 bash .checks-lab/e2e.sh browser-cases"
     },
     {
-     "name": "browser-cases-on-old-code",
-     "run": "PART=3 bash .checks-lab/e2e.sh browser-cases-on-old-code",
+     "name": "browser-cases-on-master-code",
+     "run": "PART=3 bash .checks-lab/e2e.sh browser-cases-on-master-code",
      "old": {
-      "commit": "7b07ca0354fac67b3a1b54f87016b9eac00b9d67",
+      "commit": "3fad951fbd52be2b59fac32516a9876e9b42a28d",
       "paths": [
        "packages/web/src/components/editor/SubmitForReviewPanel.tsx",
        "packages/web/src/components/editor/SubmitForReviewPanel.css",
@@ -217,16 +273,19 @@
     "against": "faults-panel.txt",
     "pkg": "web",
     "names": [
-     "status-failure-hides-panel",
-     "buttons-ignore-the-api",
-     "draft-arrives-folded",
      "failure-left-folded",
      "who-is-emailed-unsaid",
      "practice-review-said-as-emailed",
      "withdraw-unexplained",
      "gangway-words-back",
      "aisle-check-failure-said-twice",
-     "aisle-check-failure-never-opens"
+     "aisle-check-failure-never-opens",
+     "piece-in-hand-not-waited-for",
+     "late-read-taken",
+     "note-try-again-during-send",
+     "refusal-unsaid-aloud",
+     "refusal-forgotten-once-saved",
+     "refusal-not-in-label"
     ]
    }
   },
@@ -238,8 +297,47 @@
      "pkg": "web",
      "times": 10,
      "busy": 3
+    },
+    {
+     "name": "platform-postgres-gate",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/pg-port-55477.mjs & P=$!; sleep 1; VENVIEWER_PLATFORM_TEST_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:55477/venviewer_platform_test pnpm run test:platform-db; s=$?; kill $P; exit $s"
+    },
+    {
+     "name": "api-history-open-to-any-client",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/pg-port-55477.mjs & P=$!; sleep 1; cd ../.. && node .checks-lab/api-history-fault.mjs; s=$?; kill $P; exit $s"
+    },
+    {
+     "name": "api-lint",
+     "dir": "packages/api",
+     "run": "node --max-old-space-size=8192 ../../node_modules/eslint/bin/eslint.js src/__tests__/configuration-review-loop-postgres.test.ts"
+    },
+    {
+     "name": "api-typecheck",
+     "dir": "packages/api",
+     "run": "node --max-old-space-size=8192 node_modules/typescript/bin/tsc --noEmit"
     }
-   ]
+   ],
+   "faults": {
+    "against": "faults-panel.txt",
+    "pkg": "web",
+    "names": [
+     "empty-floor-sent",
+     "panel-gone-on-empty-floor",
+     "submit-on-empty-floor",
+     "escape-taken-before-touched",
+     "sent-unsaid",
+     "withdrawn-unsaid",
+     "keyboard-left-on-page",
+     "approval-said-reversible",
+     "not-known-called-not-checked",
+     "next-step-unsaid",
+     "not-sent-again-said-as-sent",
+     "try-again-carried-to-another-plan",
+     "history-failure-unsaid-after-withdraw"
+    ]
+   }
   }
  }
 }

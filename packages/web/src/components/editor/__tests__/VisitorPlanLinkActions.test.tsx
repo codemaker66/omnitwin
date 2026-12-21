@@ -7,6 +7,7 @@ import { setLayoutTimelineMutationLock } from "../../../lib/layout-timeline-prev
 import { formatLinkUntil, useVisitorPlanLinks } from "../../../hooks/use-visitor-plan-links.js";
 import { formatDateInVenueClock } from "../../../lib/plan-view-drawing.js";
 import { VisitorPlanLinkActions } from "../VisitorPlanLinkActions.js";
+import { VisitorPlanPdfSheet } from "../VisitorPlanPdfSheet.js";
 
 // ---------------------------------------------------------------------------
 // "Copy a view-only link" (fix-first item 11): save first, make the link, put
@@ -33,7 +34,10 @@ const MADE: IssuedPlanViewLink = {
   expiresAt: "2026-11-16T13:02:00.000Z",
   token: TOKEN,
 };
-const NO_ANSWER = "No link came back. If one was made, it is now among your working links, where you can stop it. Check the connection and try again.";
+const NO_ANSWER = "No link came back. Check the connection and try again.";
+/** The same, where the working links are listed below it. */
+const NO_ANSWER_LISTED = `${NO_ANSWER} If one was made, it is listed below, where you can stop it.`;
+const QUESTION = "Stop this link? Whoever has it can no longer open the plan.";
 const EARLIER: PlanViewLink = {
   id: "33333333-3333-4333-8333-333333333333",
   prefix: "AbCdEfGh",
@@ -60,9 +64,17 @@ function stopRow(index: number): void {
   fireEvent.click(screen.getByRole("button", { name: "Stop it" }));
 }
 
-function Harness({ configId = CONFIG_ID }: { readonly configId?: string | null }): React.ReactElement {
+function Harness({ configId = CONFIG_ID, tone = "sheet" }: {
+  readonly configId?: string | null;
+  readonly tone?: "dock" | "sheet";
+}): React.ReactElement {
   const links = useVisitorPlanLinks(configId);
-  return <VisitorPlanLinkActions links={links} tone="sheet" unavailableReason={null} />;
+  return <VisitorPlanLinkActions links={links} tone={tone} unavailableReason={null} />;
+}
+
+/** Whether the words are in a polite region, to be spoken there. */
+function announced(words: string | null): boolean {
+  return screen.getAllByRole("status").some((region) => region.textContent === words);
 }
 
 beforeEach(() => {
@@ -168,6 +180,8 @@ describe("view-only link", () => {
       const said = await screen.findByTestId("visitor-link-copy-refused");
       expect(said.textContent).toBe(`The browser did not allow copying. The link is selected: ${how}`);
       expect(isSelected()).toBe(true);
+      // Selected from its end back to its start, so the box shows the address, not the end of the token.
+      expect(field().selectionDirection).toBe("backward");
       // A screen reader lands on the box and hears the sentence with it.
       expect(field().getAttribute("aria-describedby")).toBe(said.id);
     });
@@ -212,6 +226,7 @@ describe("view-only link", () => {
         field().blur();
         fireEvent.click(screen.getByTestId("visitor-link-copy"));
         await waitFor(() => { expect(isSelected()).toBe(true); });
+        expect(field().selectionDirection).toBe("backward");
         expect(screen.getByTestId("visitor-link-copy-refused")).toBeTruthy();
       }
 
@@ -220,6 +235,17 @@ describe("view-only link", () => {
       fireEvent.click(screen.getByTestId("visitor-link-copy"));
       await screen.findByText("Link copied");
       expect(screen.queryByTestId("visitor-link-copy-refused")).toBeNull();
+    });
+
+    it("says what to do now in the dock's own words' colour, never the faint hint's", async () => {
+      deviceIs("desk");
+      refused();
+      mocks.create.mockResolvedValue(MADE);
+      render(<Harness tone="dock" />);
+      fireEvent.click(screen.getByTestId("visitor-link-make"));
+      const said = await screen.findByTestId("visitor-link-copy-refused");
+      expect(said.className).toBe("visitor-link__instruction");
+      expect(screen.getByTestId("visitor-link-until").className).toBe("lens-panel__paragraph");
     });
 
     it("never takes the keyboard from somebody typing in another field, and then does not call the link selected", async () => {
@@ -261,9 +287,9 @@ describe("view-only link", () => {
     [new ApiError(404, "gone", "NOT_FOUND"), "This plan isn't stored any more, so there is nothing to link to. Reload the page to start a new plan."],
     [new ApiError(429, "slow down", "HTTP_ERROR"), "Several links have been made from this connection in the last hour. Try again in an hour, or share the plan as a PDF."],
     [new ApiError(400, "no", "VALIDATION_ERROR"), "The link couldn't be made. Check the connection and try again, or share the plan as a PDF."],
-    [new ApiError(0, "offline", "NETWORK_ERROR"), NO_ANSWER],
-    [new ApiError(502, "bad gateway", "HTTP_ERROR"), NO_ANSWER],
-    [new ApiError(201, "unreadable", "RESPONSE_VALIDATION_ERROR"), NO_ANSWER],
+    [new ApiError(0, "offline", "NETWORK_ERROR"), NO_ANSWER_LISTED],
+    [new ApiError(502, "bad gateway", "HTTP_ERROR"), NO_ANSWER_LISTED],
+    [new ApiError(201, "unreadable", "RESPONSE_VALIDATION_ERROR"), NO_ANSWER_LISTED],
   ])("every refusal names a way forward (%#)", async (error, message) => {
     mocks.create.mockRejectedValue(error);
     render(<Harness />);
@@ -289,7 +315,7 @@ describe("view-only link", () => {
     expect(within(await screen.findByTestId("visitor-link-list")).getAllByRole("listitem")).toHaveLength(1);
 
     fireEvent.click(screen.getByTestId("visitor-link-make"));
-    expect((await screen.findByTestId("visitor-link-error")).textContent).toBe(NO_ANSWER);
+    expect((await screen.findByTestId("visitor-link-error")).textContent).toBe(NO_ANSWER_LISTED);
     await waitFor(() => { expect(screen.getAllByTestId("visitor-link-stop")).toHaveLength(2); });
     expect(within(screen.getByTestId("visitor-link-list")).getAllByRole("listitem")[0]?.textContent).toMatch(/^Made 17 Oct, 13:02/u);
 
@@ -297,6 +323,17 @@ describe("view-only link", () => {
     await waitFor(() => { expect(screen.getAllByTestId("visitor-link-stop")).toHaveLength(1); });
     expect(mocks.stop).toHaveBeenCalledWith(CONFIG_ID, MADE.id);
     expect(working).toEqual([EARLIER]);
+  });
+
+  it("points to no list when the working links could not be read", async () => {
+    mocks.list.mockRejectedValue(new ApiError(0, "offline", "NETWORK_ERROR"));
+    mocks.create.mockRejectedValue(new ApiError(0, "dropped", "NETWORK_ERROR"));
+    render(<Harness />);
+    await screen.findByTestId("visitor-link-list-error");
+    fireEvent.click(screen.getByTestId("visitor-link-make"));
+    expect((await screen.findByTestId("visitor-link-error")).textContent).toBe(NO_ANSWER);
+    await waitFor(() => { expect(mocks.list).toHaveBeenCalledTimes(2); });
+    expect(screen.getByTestId("visitor-link-error").textContent).toBe(NO_ANSWER);
   });
 
   it("shows all five links, made here or elsewhere, when the limit refuses another", async () => {
@@ -337,7 +374,7 @@ describe("view-only link", () => {
     await act(async () => { stopping.resolve(undefined); await stopping.promise; });
     expect(within(screen.getByTestId("visitor-link-list")).getAllByRole("listitem")).toHaveLength(1);
     expect(screen.getByTestId("visitor-link-stop-note").textContent)
-      .toBe("Stopped. Anyone holding that link now sees that it no longer works.");
+      .toBe("Stopped the link made 15 Oct, 09:30. Anyone holding it now sees that it no longer works.");
     expect(document.querySelector("[data-activity-indicator='particles']")).toBeNull();
   });
 
@@ -348,7 +385,7 @@ describe("view-only link", () => {
     await screen.findByTestId("visitor-link-list");
     fireEvent.click(screen.getAllByTestId("visitor-link-stop")[1] as HTMLElement);
 
-    const question = "Stop this link? Whoever has it can no longer open the plan.";
+    const question = QUESTION;
     const asked = screen.getByRole("group", { name: question });
     expect(within(screen.getAllByRole("listitem")[1] as HTMLElement).getByText(question)).toBeTruthy();
     expect(mocks.stop).not.toHaveBeenCalled();
@@ -373,15 +410,57 @@ describe("view-only link", () => {
     expect(document.activeElement).toBe(note);
   });
 
-  it("says so when a link could not be stopped, and keeps it listed", async () => {
+  it("says so when a link could not be stopped, once, and keeps it listed", async () => {
     mocks.list.mockResolvedValue([EARLIER]);
     mocks.stop.mockRejectedValue(new ApiError(0, "offline", "NETWORK_ERROR"));
     render(<Harness />);
     await screen.findByTestId("visitor-link-stop");
     stopRow(0);
-    expect((await screen.findByTestId("visitor-link-stop-note")).textContent)
-      .toBe("That link couldn't be stopped. Check the connection and try again.");
+    const note = await screen.findByTestId("visitor-link-stop-note");
+    expect(note.textContent).toBe("The link made 15 Oct, 09:30 couldn't be stopped. Check the connection and try again.");
     expect(within(screen.getByTestId("visitor-link-list")).getAllByRole("listitem")).toHaveLength(1);
+    expect(document.activeElement).toBe(note);
+    expect(announced(note.textContent)).toBe(false);
+  });
+
+  it("names the link it stopped, and the link left keeps the seconds that told the two apart", async () => {
+    const at = (id: string, createdAt: string): PlanViewLink => ({ ...EARLIER, id, createdAt });
+    mocks.list.mockResolvedValue([
+      at("33333333-3333-4333-8333-333333333301", "2026-10-15T09:30:41.200Z"),
+      at("33333333-3333-4333-8333-333333333302", "2026-10-15T09:30:07.900Z"),
+    ]);
+    mocks.stop.mockResolvedValue(undefined);
+    render(<Harness />);
+    await screen.findByTestId("visitor-link-list");
+    stopRow(1);
+
+    const note = await screen.findByTestId("visitor-link-stop-note");
+    expect(note.textContent).toBe("Stopped the link made 15 Oct, 09:30:07. Anyone holding it now sees that it no longer works.");
+    const rows = within(screen.getByTestId("visitor-link-list")).getAllByRole("listitem");
+    expect(rows.map((row) => row.textContent?.split(" · ")[0])).toEqual(["Made 15 Oct, 09:30:41"]);
+    expect(screen.getByTestId("visitor-link-stop").getAttribute("aria-label")).toBe("Stop the link made 15 Oct, 09:30:41");
+    // Said once: the keyboard is taken to the line, and the polite region does not say it again.
+    expect(document.activeElement).toBe(note);
+    expect(announced(note.textContent)).toBe(false);
+  });
+
+  it("keeps the link on Escape and goes no further, so the sheet it sits in, and a link shown once, stay open", async () => {
+    mocks.list.mockResolvedValue([EARLIER]);
+    const close = vi.fn();
+    render(<VisitorPlanPdfSheet configId={CONFIG_ID} roomName="Grand Hall" onClose={close} />);
+    fireEvent.click(await screen.findByTestId("visitor-link-stop"));
+    const keep = screen.getByRole("button", { name: "Keep it" });
+    expect(document.activeElement).toBe(keep);
+
+    fireEvent.keyDown(keep, { key: "Escape", code: "Escape" });
+    expect(screen.queryByText(QUESTION)).toBeNull();
+    expect(close).not.toHaveBeenCalled();
+    expect(mocks.stop).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(screen.getByTestId("visitor-link-stop"));
+
+    // The next Escape is the sheet's own.
+    fireEvent.keyDown(screen.getByTestId("visitor-link-stop"), { key: "Escape", code: "Escape" });
+    expect(close).toHaveBeenCalledTimes(1);
   });
 
   it("stopping the link just made withdraws it from the screen", async () => {

@@ -40,17 +40,29 @@ vi.mock("../../../observability/failure-reports.js", () => ({ reportFailure: vi.
 
 const { useEditorStore } = await import("../../../stores/editor-store.js");
 const { useRoomDimensionsStore } = await import("../../../stores/room-dimensions-store.js");
-const { recordGangwayReview, resetGangwayReviewRecordForTesting } = await import("../../../lib/gangway-review-record.js");
-const { SubmitForReviewPanel } = await import("../SubmitForReviewPanel.js");
+const {
+  GANGWAY_RECORD_DELAY_MS, GANGWAY_RECORD_RETRIES, GANGWAY_RECORD_RETRY_MS,
+  recordGangwayReview, resetGangwayReviewRecordForTesting, scheduleGangwayReviewRecord,
+} = await import("../../../lib/gangway-review-record.js");
+const { registerEscapeLayer } = await import("../../../lib/planner-keys.js");
+const { LAYOUT_IS_EMPTY, SubmitForReviewPanel } = await import("../SubmitForReviewPanel.js");
 
 const MINE = "11111111-1111-4111-8111-111111111111";
 const ANOTHER = "22222222-2222-4222-8222-222222222222";
 const ROOM = "space-robert-adam";
 
-const SEND_LINE = "This goes to the venue's reviewers by email. You cannot change the layout until they answer, unless you withdraw it.";
-const PRACTICE_LINE = "Nobody is emailed: it is kept as a practice review. You cannot change the layout until it is answered, unless you withdraw it.";
+const SEND_LINE = "This goes to the venue's reviewers by email. You cannot change the layout while they have it, or after they approve it. Until they answer, you can withdraw it.";
+const PRACTICE_LINE = "Nobody is emailed: it is kept as a practice review. You cannot change the layout while it waits, or after it is approved. Until it is answered, you can withdraw it.";
 const WITHDRAW_LINE = "Takes the layout back from the venue so you can change it. You will need to send it again.";
 const AISLE_CHECK_LINE = "The aisle check was not saved. Try again before sending.";
+const NOT_SENT_AISLE_CHECK = "The layout has not gone to the venue: its aisle check was not saved. Try again, then send it.";
+const NOT_SENT_AISLE_CHECK_SAVED = "The aisle check is saved now, but the layout has not gone to the venue. Send it when you are ready.";
+const SENT = "Sent to the venue's reviewers. Their answer will show here.";
+const WITHDRAWN = "Taken back from the venue. You can change the layout now.";
+const CHANGES_NEXT = "Make the changes they asked for, then send it again.";
+const DECLINED_NEXT = "Change the layout before you send it again.";
+/** The revision of the layout's pieces, as the tab and the server hold it. */
+const REVISION = 3;
 
 const chair: EditorObject = {
   id: "object-1", assetDefinitionId: "asset-chair",
@@ -91,7 +103,7 @@ function gates(currentStatus: string, availableTransitions: readonly string[], i
 function open(configId: string): void {
   act(() => {
     useEditorStore.getState().reset();
-    useEditorStore.setState({ configId, objects: [chair], isPublicPreview: false, spaceId: ROOM });
+    useEditorStore.setState({ configId, objects: [chair], isPublicPreview: false, spaceId: ROOM, configRevision: REVISION });
   });
 }
 
@@ -102,11 +114,11 @@ beforeEach(() => {
   vi.clearAllMocks();
   resetGangwayReviewRecordForTesting();
   useEditorStore.getState().reset();
-  useEditorStore.setState({ configId: MINE, objects: [chair], isPublicPreview: false, spaceId: ROOM });
+  useEditorStore.setState({ configId: MINE, objects: [chair], isPublicPreview: false, spaceId: ROOM, configRevision: REVISION });
   // The layout's own room has been read, so its aisle check can be worked out and saved.
   useRoomDimensionsStore.getState().setRoomId(ROOM);
   mocks.flushAutoSave.mockResolvedValue(true);
-  mocks.getConfig.mockResolvedValue({ metadata: null });
+  mocks.getConfig.mockResolvedValue({ metadata: null, revision: REVISION });
   mocks.patchConfigMetadata.mockResolvedValue({ id: MINE });
   mocks.getAvailableTransitions.mockResolvedValue(gates("draft", ["submitted"]));
   mocks.getReviewHistory.mockResolvedValue([]);
@@ -115,6 +127,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   cleanup();
   resetGangwayReviewRecordForTesting();
   useEditorStore.getState().reset();
@@ -229,14 +242,14 @@ describe("a status that could not be checked", () => {
     const second = deferred<ReturnType<typeof gates>>();
     mocks.getAvailableTransitions.mockRejectedValueOnce(new Error("Network error")).mockReturnValueOnce(second.promise);
     render(<SubmitForReviewPanel />);
-    const button = await screen.findByRole("button", { name: "Review saved plan: Not checked" });
+    const button = await screen.findByRole("button", { name: "Review saved plan: Not known" });
     expect(button.getAttribute("aria-expanded")).toBe("true");
     const failed = screen.getByTestId("review-check-failed");
     expect(failed.querySelector("p")?.textContent).toBe("Could not check where this layout stands.");
     expect(screen.queryByRole("button", { name: "Submit for Approval" })).toBeNull();
     fireEvent.click(within(failed).getByRole("button", { name: "Try again" }));
     expect(screen.getByRole("status").textContent).toContain("Checking again…");
-    expect(screen.getByRole("button", { name: "Review saved plan: Not checked" }).getAttribute("aria-busy")).toBe("true");
+    expect(screen.getByRole("button", { name: "Review saved plan: Not known" }).getAttribute("aria-busy")).toBe("true");
     await act(async () => { second.resolve(gates("draft", ["submitted"])); await second.promise; });
     expect(await screen.findByRole("button", { name: "Review saved plan: Draft" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Submit for Approval" })).toBeTruthy();
@@ -320,30 +333,252 @@ describe("what the person knows before they press", () => {
 });
 
 describe("an aisle check that did not save", () => {
-  it("is said where the layout is sent from, opening the panel, and saved on Try again", async () => {
+  it("says nothing while its own tries are to come, then says it where the layout is sent from, and saves it on Try again", async () => {
     render(<SubmitForReviewPanel />);
     const button = await summary();
     fireEvent.click(button);
     expect(button.getAttribute("aria-expanded")).toBe("false");
-    // A record a moment after the pinches changed, refused.
-    mocks.getConfig.mockRejectedValueOnce(new Error("Network error"));
-    await act(async () => { await recordGangwayReview().catch(() => undefined); });
+    // A record a moment after the pinches changed, refused, and refused again each time it tries by itself.
+    mocks.getConfig.mockRejectedValue(new Error("Network error"));
+    vi.useFakeTimers();
+    scheduleGangwayReviewRecord({ flush: () => Promise.resolve(true) });
+    await act(async () => { await vi.advanceTimersByTimeAsync(GANGWAY_RECORD_DELAY_MS + GANGWAY_RECORD_RETRY_MS * (GANGWAY_RECORD_RETRIES - 1)); });
+    // A blip its own tries may mend does not throw the panel open over the room mid-edit.
+    expect(mocks.getConfig).toHaveBeenCalledTimes(GANGWAY_RECORD_RETRIES);
+    expect(button.getAttribute("aria-expanded")).toBe("false");
+    expect(screen.queryByTestId("aisle-check-not-saved")).toBeNull();
+    await act(async () => { await vi.advanceTimersByTimeAsync(GANGWAY_RECORD_RETRY_MS); });
+    vi.useRealTimers();
     expect(button.getAttribute("aria-expanded")).toBe("true");
     const notice = screen.getByTestId("aisle-check-not-saved");
     expect(notice.querySelector("p")?.textContent).toBe(AISLE_CHECK_LINE);
+    mocks.getConfig.mockResolvedValue({ metadata: null, revision: REVISION });
     fireEvent.click(within(notice).getByRole("button", { name: "Try again" }));
     await waitFor(() => { expect(screen.queryByTestId("aisle-check-not-saved")).toBeNull(); });
-    expect(mocks.getConfig).toHaveBeenCalledTimes(2);
   });
 
-  it("stops a send and says so once, with its Try again, not again as an error", async () => {
+  it("stops a send and says so aloud once, with its Try again, not again in the error box", async () => {
     mocks.getConfig.mockRejectedValue(new Error("Network error"));
     render(<SubmitForReviewPanel />);
     fireEvent.click(await screen.findByRole("button", { name: "Submit for Approval" }));
     const notice = await screen.findByTestId("aisle-check-not-saved");
+    expect(within(notice).getByRole("alert").textContent).toBe(NOT_SENT_AISLE_CHECK);
     expect(within(notice).getByRole("button", { name: "Try again" })).toBeTruthy();
-    expect(screen.getAllByText(AISLE_CHECK_LINE)).toHaveLength(1);
-    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getAllByRole("alert")).toHaveLength(1);
+    expect(screen.queryByText(AISLE_CHECK_LINE)).toBeNull();
+    expect((await summary()).getAttribute("aria-label")).toBe("Review saved plan: Draft, action failed");
     expect(mocks.submitForReview).not.toHaveBeenCalled();
+  });
+
+  it("goes on saying the layout has not gone once the aisle check is saved without a press, until the next press", async () => {
+    mocks.getAvailableTransitions.mockResolvedValue(gates("changes_requested", ["submitted"]));
+    mocks.getReviewHistory.mockResolvedValue(sentBack(MINE, "changes_requested", "Move the cake table."));
+    mocks.getConfig.mockRejectedValueOnce(new Error("Network error"));
+    render(<SubmitForReviewPanel />);
+    fireEvent.click(await screen.findByRole("button", { name: "Submit for Approval" }));
+    await screen.findByText(NOT_SENT_AISLE_CHECK);
+    // A record made without a press saves it: a try by itself, or the next change's own record.
+    await act(async () => { await recordGangwayReview(); });
+    const notice = screen.getByTestId("aisle-check-not-saved");
+    expect(within(notice).getByRole("status").textContent).toBe(NOT_SENT_AISLE_CHECK_SAVED);
+    expect(within(notice).queryByRole("button", { name: "Try again" })).toBeNull();
+    expect((await summary()).getAttribute("aria-label")).toBe("Review saved plan: Changes Requested, action failed");
+    expect(mocks.submitForReview).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Submit for Approval" }));
+    await screen.findByRole("button", { name: "Review saved plan: Awaiting Review" });
+    expect(screen.queryByTestId("aisle-check-not-saved")).toBeNull();
+  });
+});
+
+describe("a reading begun before a send", () => {
+  it("offers no Try again on the venue's note while a send is on its way", async () => {
+    mocks.getAvailableTransitions.mockResolvedValue(gates("changes_requested", ["submitted"]));
+    mocks.getReviewHistory.mockRejectedValueOnce(new Error("Network error"));
+    const post = deferred<{ reviewStatus: string; notificationPolicy: string }>();
+    mocks.submitForReview.mockReturnValueOnce(post.promise);
+    render(<SubmitForReviewPanel />);
+    const failed = await screen.findByTestId("venue-answer-failed");
+    fireEvent.click(screen.getByRole("button", { name: "Submit for Approval" }));
+    await waitFor(() => { expect(mocks.submitForReview).toHaveBeenCalled(); });
+    expect(within(failed).getByRole("button", { name: "Try again" }).hasAttribute("disabled")).toBe(true);
+    await act(async () => { post.resolve({ reviewStatus: "submitted", notificationPolicy: "team_requested" }); await post.promise; });
+    await screen.findByRole("button", { name: "Review saved plan: Awaiting Review" });
+  });
+
+  it("is set aside when a send lands before it: the layout stays with the venue, and the editor stays held", async () => {
+    // As the plan opens: the venue declined it, and its note did not load.
+    mocks.getAvailableTransitions.mockResolvedValue(gates("rejected", ["submitted"]));
+    mocks.getReviewHistory.mockRejectedValueOnce(new Error("Network error"));
+    render(<SubmitForReviewPanel />);
+    const failed = await screen.findByTestId("venue-answer-failed");
+    // Try again: the status answers at once, the note is slow.
+    const lateHistory = deferred<ReviewHistoryEntry[]>();
+    mocks.getReviewHistory.mockReturnValueOnce(lateHistory.promise);
+    fireEvent.click(within(failed).getByRole("button", { name: "Try again" }));
+    expect(screen.getByRole("status").textContent).toContain("Loading it again…");
+    // Meanwhile the person sends the layout, and it lands.
+    fireEvent.click(screen.getByRole("button", { name: "Submit for Approval" }));
+    await screen.findByRole("button", { name: "Review saved plan: Awaiting Review" });
+    // Then the reading made before the send answers, with the status as it was then.
+    await act(async () => { lateHistory.resolve(sentBack(MINE, "rejected", "We cannot seat 260 here.")); await lateHistory.promise; });
+    await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 20); }); });
+    expect((await summary()).getAttribute("aria-label")).toBe("Review saved plan: Awaiting Review");
+    expect(screen.queryByRole("button", { name: "Submit for Approval" })).toBeNull();
+    expect(screen.queryByTestId("venue-answer")).toBeNull();
+    expect(screen.queryByText("Loading it again…")).toBeNull();
+    expect(useEditorStore.getState().reviewStatus).toBe("submitted");
+    expect(useEditorStore.getState().lockReason).toBe("in-review");
+  });
+});
+
+describe("after a press", () => {
+  it("says the layout went to the venue's reviewers, and puts the keyboard on the summary", async () => {
+    render(<SubmitForReviewPanel />);
+    fireEvent.click(await screen.findByRole("button", { name: "Submit for Approval" }));
+    const button = await screen.findByRole("button", { name: "Review saved plan: Awaiting Review" });
+    expect(screen.getByRole("status").textContent).toBe(SENT);
+    expect(document.activeElement).toBe(button);
+  });
+
+  it("says the layout was taken back, and puts the keyboard on the summary", async () => {
+    mocks.getAvailableTransitions.mockResolvedValue(gates("submitted", ["withdrawn"]));
+    render(<SubmitForReviewPanel />);
+    fireEvent.click(await summary());
+    fireEvent.click(screen.getByRole("button", { name: "Withdraw" }));
+    const button = await screen.findByRole("button", { name: "Review saved plan: Withdrawn" });
+    expect(screen.getByRole("status").textContent).toBe(WITHDRAWN);
+    expect(document.activeElement).toBe(button);
+  });
+
+  it("keeps the venue's answer and says nothing went when the venue already has the layout as it stands", async () => {
+    mocks.getAvailableTransitions.mockResolvedValue(gates("changes_requested", ["submitted"]));
+    mocks.getReviewHistory.mockResolvedValue(sentBack(MINE, "changes_requested", "Is the top table where you want it?"));
+    mocks.submitForReview.mockResolvedValueOnce({ reviewStatus: "changes_requested", notificationPolicy: "not_sent_no_change" });
+    render(<SubmitForReviewPanel />);
+    fireEvent.click(await screen.findByRole("button", { name: "Submit for Approval" }));
+    expect((await screen.findByRole("status")).textContent).toBe("The venue already has this layout as it stands, so it was not sent again.");
+    expect(screen.getByTestId("venue-answer")).toBeTruthy();
+  });
+
+  it("puts the keyboard back on Submit when a send stops", async () => {
+    mocks.submitForReview.mockRejectedValueOnce(new Error("Another submission is in progress for this configuration. Please refresh and try again."));
+    render(<SubmitForReviewPanel />);
+    const submit = await screen.findByRole("button", { name: "Submit for Approval" });
+    fireEvent.click(submit);
+    await screen.findByRole("alert");
+    await waitFor(() => { expect(document.activeElement).toBe(submit); });
+  });
+});
+
+describe("what comes next, where the venue asked for something", () => {
+  it.each([
+    ["changes_requested", CHANGES_NEXT],
+    ["rejected", DECLINED_NEXT],
+  ] as const)("says what to do before sending a layout answered %s again, between the note and the send line", async (decision, next) => {
+    mocks.getAvailableTransitions.mockResolvedValue(gates(decision, ["submitted"]));
+    mocks.getReviewHistory.mockResolvedValue(sentBack(MINE, decision, "Move the top table."));
+    render(<SubmitForReviewPanel />);
+    const submit = await screen.findByRole("button", { name: "Submit for Approval" });
+    const body = submit.parentElement;
+    if (body === null) throw new Error("no panel body");
+    const order = [...body.children].map((element) => (element.getAttribute("data-testid") ?? element.textContent ?? "").trim());
+    expect(order.slice(order.indexOf("venue-answer"))).toEqual(["venue-answer", next, SEND_LINE, "submit-for-review-button"]);
+  });
+
+  it("says nothing more on a draft, or where the venue approved", async () => {
+    render(<SubmitForReviewPanel />);
+    await screen.findByRole("button", { name: "Submit for Approval" });
+    expect(screen.queryByText(CHANGES_NEXT)).toBeNull();
+    expect(screen.queryByText(DECLINED_NEXT)).toBeNull();
+  });
+});
+
+describe("Escape and a panel that opened by itself", () => {
+  it("leaves it open and steps back from the selection first, until the person opens or enters it", async () => {
+    const deselect = vi.fn();
+    const stop = registerEscapeLayer({ kind: "selection", isOpen: () => true, escape: deselect });
+    try {
+      render(<SubmitForReviewPanel />);
+      const button = await summary();
+      expect(button.getAttribute("aria-expanded")).toBe("true");
+      fireEvent.keyDown(window, { key: "Escape", code: "Escape" });
+      expect(deselect).toHaveBeenCalledTimes(1);
+      expect(button.getAttribute("aria-expanded")).toBe("true");
+      // Entered by the person, it is theirs to fold with Escape.
+      act(() => { screen.getByRole("button", { name: "Submit for Approval" }).focus(); });
+      fireEvent.keyDown(window, { key: "Escape", code: "Escape" });
+      expect(button.getAttribute("aria-expanded")).toBe("false");
+      expect(deselect).toHaveBeenCalledTimes(1);
+      expect(document.activeElement).toBe(button);
+    } finally {
+      stop();
+    }
+  });
+});
+
+describe("a floor with nothing on it", () => {
+  it("shows no panel on a new, empty draft", async () => {
+    useEditorStore.setState({ objects: [] });
+    render(<SubmitForReviewPanel />);
+    await waitFor(() => { expect(mocks.getReviewHistory).toHaveBeenCalled(); });
+    await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 20); }); });
+    expect(screen.queryByTestId("submit-for-review-panel")).toBeNull();
+  });
+
+  it("keeps the panel and its Withdraw on a layout the venue holds, whatever the floor holds", async () => {
+    useEditorStore.setState({ objects: [] });
+    mocks.getAvailableTransitions.mockResolvedValue(gates("submitted", ["withdrawn"]));
+    render(<SubmitForReviewPanel />);
+    fireEvent.click(await summary());
+    expect(screen.getByRole("button", { name: "Withdraw" })).toBeTruthy();
+  });
+
+  it("keeps the venue's note, and offers no Submit, when the floor is cleared to start again", async () => {
+    useEditorStore.setState({ objects: [] });
+    mocks.getAvailableTransitions.mockResolvedValue(gates("changes_requested", ["submitted"]));
+    mocks.getReviewHistory.mockResolvedValue(sentBack(MINE, "changes_requested", "Start again with long tables."));
+    render(<SubmitForReviewPanel />);
+    expect((await screen.findByTestId("venue-answer")).textContent).toContain("Start again with long tables.");
+    expect(screen.queryByRole("button", { name: "Submit for Approval" })).toBeNull();
+  });
+
+  it("stops a send whose floor is cleared on the way, says so, and keeps the panel to say it", async () => {
+    render(<SubmitForReviewPanel />);
+    const submit = await screen.findByRole("button", { name: "Submit for Approval" });
+    let first = true;
+    mocks.getConfig.mockImplementation(() => {
+      // The last piece is taken off while the aisle check is saved.
+      if (first) { first = false; useEditorStore.setState({ objects: [] }); }
+      return Promise.resolve({ metadata: null, revision: REVISION });
+    });
+    fireEvent.click(submit);
+    expect((await screen.findByRole("alert")).textContent).toBe(LAYOUT_IS_EMPTY);
+    expect(screen.getByTestId("submit-for-review-panel")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Submit for Approval" })).toBeNull();
+    expect(mocks.submitForReview).not.toHaveBeenCalled();
+  });
+});
+
+describe("a Try again on one layout", () => {
+  it("is not taken for one on the next layout opened", async () => {
+    mocks.getAvailableTransitions.mockRejectedValueOnce(new Error("Network error"));
+    render(<SubmitForReviewPanel />);
+    const failed = await screen.findByTestId("review-check-failed");
+    fireEvent.click(within(failed).getByRole("button", { name: "Try again" }));
+    await screen.findByRole("button", { name: "Review saved plan: Draft" });
+    open(ANOTHER);
+    await screen.findByRole("button", { name: "Review saved plan: Draft" });
+    open(MINE);
+    // Opened again, the first layout arrives as any plan does: open, its reader able to send it.
+    expect((await screen.findByRole("button", { name: "Review saved plan: Draft" })).getAttribute("aria-expanded")).toBe("true");
+  });
+});
+
+describe("a layout withdrawn after the venue's answer", () => {
+  it("says when the venue's note could not be loaded", async () => {
+    mocks.getAvailableTransitions.mockResolvedValue(gates("withdrawn", ["submitted"]));
+    mocks.getReviewHistory.mockRejectedValueOnce(new Error("Network error"));
+    render(<SubmitForReviewPanel />);
+    expect((await screen.findByTestId("venue-answer-failed")).querySelector("p")?.textContent).toBe("Could not load the venue's note.");
   });
 });
