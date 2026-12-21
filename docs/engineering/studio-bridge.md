@@ -186,17 +186,19 @@ The brief is stored with the plan its holder has. It is not a platform event: th
 
 ### 1.8 A document derived from rows
 
-`documentFromRows(rows, configuration)` is pure and used for every row plan. It never fails for a stored plan.
+`documentFromRows(rows)` is pure and used for every row plan. It never fails for a stored plan.
 
 | Row | Document |
 |---|---|
-| rows in order of `sort_order`, then id | `room.pieces` in that order, each with its `sortOrder` |
+| rows in order of `sort_order`; among rows of one `sort_order`, those whose `displayLabel` is only the word Table and a number, in any case, first, by that number; then id | `room.pieces` in that order, each with its `sortOrder` |
 | numeric columns | numbers |
 | known metadata keys, `displayLabel` | the fields of 1.3 |
 | a note the schema cannot hold, too long or not text | It stays on its row and goes nowhere else. That one piece is marked `noteHeld` for every reader. No other piece is affected. |
 | a stored key called `noteHeld`, `serviceToken`, `stackBaseId` or `stackLevel` | Nothing: ignored. On a row plan these are nobody's words. The piece gets no mark from it, and the key is not in `carried`, where it would pass for the projection's own. |
 | any other key, and a known key other than `notes` whose value does not fit | `carried` |
 | nothing | `tableSets`, `rigidGroups`, `plannedGuests` and `brief` are null. The stored `guest_count` stays where it is and travels as `plan.guestCount`, so it never stands in front of a number the organiser types later. |
+
+The older planner stores a piece placed in the room at `sort_order` 0 (E45), so in a row plan many pieces tie. Studio numbers the dining tables in piece order (E44), and the older planner wrote "Table N" on each (E42), so tied tables go by that number: the number a table wears is the one Studio gives it. Revised on 21 December 2026 from "then id", before any digest of a row plan is stored (S2), since the order is in every digest.
 
 ### 1.9 The projection, and facts beside the document
 
@@ -228,7 +230,7 @@ A document save also keeps these true, in the same transaction:
 4. Cross checks: ids unique; a member matches its base; a room key belongs to the venue.
 5. Not checked by the server, because the rule is Studio's or not yet decided: door spaces, chair stock, stack heights, seats at a table.
 6. A stored value the schema cannot hold never stops a load (1.8). The 1,000 is a rule for saving: a row plan that already holds more is loaded whole, to look at.
-7. Every change of shape is a new schema name with a pure upgrade function. A bridge that meets a document it cannot read opens the plan to look at, says the planner needs reloading, and never saves.
+7. Every change of shape is a new schema name with a pure upgrade function. A bridge that meets a document it cannot read opens the plan to look at, says the planner needs reloading, and never saves. For that the answer is read in two steps (`readPlanLoadResponse`): the envelope, whole or refused, and then the document on its own, so a document of a later shape leaves the plan, its access and its revision readable.
 
 ### 1.11 The tests that show nothing is dropped
 
@@ -1142,6 +1144,7 @@ The platform, at `eb49e9138`. READ unless marked. Paths without a package are in
 | E41 | What today's sign-in check refuses: 401 for the token; 403 for no email address, one not verified, or no account here | `middleware/auth.ts:390-475`; `middleware/auth-email.ts:10-60`; `middleware/clerk-email.ts:100-125` |
 | E42 | The older planner labels every dining table it places with the lowest free "Table N"; the sheet prints a piece's label as it stands | `packages/web/src/lib/placement.ts:795-828`; `packages/web/src/lib/floor-names.ts:69-100`; `services/hallkeeper-sheet-v2-data.ts:200-213` |
 | E43 | What an error answer carries: `error`, `code` and `details`, and nothing else | `middleware/error-normalizer.ts:73-78, 152-190`; `index.ts:276-284`; `routes/public-configs.ts:452-459` |
+| E45 | A piece placed in the older planner's 3D room reaches the save at sort order 0, and the save and the batch writer store it as sent. How many stored plans tie is INFERRED: no stored plan was read. | `packages/web/src/components/editor/EditorBridge.tsx`: `placedItemToEditor`; `packages/web/src/stores/editor-store.ts`: `editorToBatch`; `lib/placed-object-batch.ts` |
 
 Studio, by module and function, at code build `84096cc4`.
 

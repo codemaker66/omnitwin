@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { planDocumentDigest } from "../plan-document.js";
-import { PlanEnvelopeV1Schema, PlanLoadResponseSchema, type PlanEnvelopeV1 } from "../plan-envelope.js";
+import { PlanEnvelopeV1Schema, PlanLoadResponseSchema, readPlanLoadResponse, type PlanEnvelopeV1 } from "../plan-envelope.js";
 import { STUDIO_FURNISHED_ROOMS, studioFurnishes } from "../plan-rooms.js";
 import { planFixture } from "./plan-fixtures/read.js";
 
@@ -28,9 +28,31 @@ const ENVELOPE: PlanEnvelopeV1 = {
 };
 
 describe("the answer to opening a plan", () => {
-  it("is accepted as it travels, and unchanged by being read", () => {
+  it("is accepted as it travels, whole, and unchanged by being read", () => {
     const sent = JSON.parse(JSON.stringify({ data: ENVELOPE })) as unknown;
-    expect(PlanLoadResponseSchema.parse(sent)).toEqual({ data: ENVELOPE });
+    expect(readPlanLoadResponse(sent)).toEqual({ kind: "whole", envelope: ENVELOPE });
+  });
+
+  // A bridge of this version that is given a later document opens the plan to look at, says the planner needs
+  // reloading, and never saves: for that it needs the rest of the answer (the contract's 1.10, item 7).
+  it.each<[string, { readonly schema: string } & Readonly<Record<string, unknown>>]>([
+    ["a brief, before this version can hold one", { ...document, brief: { title: "An invented event" } }],
+    ["a later name", { ...document, schema: "plan-document.v2" }],
+    ["a piece of a later shape", { ...document, room: { ...document.room, pieces: [{ ...document.room.pieces[0], seats: 10 }] } }],
+  ])("is read but for its document, which is named, when the document holds %s", (_what, later) => {
+    const sent = JSON.parse(JSON.stringify({ data: { ...ENVELOPE, document: later } })) as unknown;
+    expect(PlanLoadResponseSchema.safeParse(sent).success).toBe(true);
+    const { document: _whole, ...envelope } = ENVELOPE;
+    expect(readPlanLoadResponse(sent)).toEqual({ kind: "document-unreadable", envelope, schema: later.schema });
+  });
+
+  it.each<[string, unknown]>([
+    ["of a later name", { ...ENVELOPE, envelope: "plan-envelope.v2" }],
+    ["with a key nobody named", { ...ENVELOPE, owner: "someone" }],
+    ["with a document that has no name", { ...ENVELOPE, document: { ...document, schema: undefined } }],
+    ["with no document", { ...ENVELOPE, document: undefined }],
+  ])("is refused whole as an envelope %s", (_what, wrong) => {
+    expect(() => readPlanLoadResponse(JSON.parse(JSON.stringify({ data: wrong })))).toThrow();
   });
 
   it.each<[string, unknown]>([

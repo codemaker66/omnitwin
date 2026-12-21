@@ -75,6 +75,18 @@ function sendRefusal(reply: FastifyReply, result: WatchRefusal): FastifyReply {
   return reply.status(result.status).send({ error: result.error, code: result.code });
 }
 
+/** A refusal; one for a colleague's change carries the fields, when it was
+ *  made, and the watch as it stands, so the desk shows what was saved. */
+function sendChangedOrRefusal(reply: FastifyReply, result: WatchRefusal, watch: CompetitorWatch | null): FastifyReply {
+  if (result.changedSinceSeen === undefined) return sendRefusal(reply, result);
+  reply.header("Cache-Control", "private, no-store");
+  return reply.status(result.status).send({
+    error: result.error,
+    code: result.code,
+    details: { fields: result.changedSinceSeen.fields, changedAt: result.changedSinceSeen.changedAt.toISOString(), watch },
+  });
+}
+
 function badRequest(reply: FastifyReply, issues: z.core.$ZodIssue[]): FastifyReply {
   return reply.status(400).send({ error: "Validation failed", code: "VALIDATION_ERROR", details: issues });
 }
@@ -97,6 +109,10 @@ export async function competitorWatchRoutes(
    * is read on the change's own transaction, before it commits. Read after, it could be refused in a full pool:
    * the change stood, the person was told 503, and sending it again recorded a price twice, or was refused as
    * already in the set, already started or already marked, when it was their own.
+   *
+   * A change refused because a colleague changed one of its fields after the person's screen read them is answered
+   * with the watch as it stands, read on the same transaction while the venue's row lock taken to judge it is still
+   * held: what the desk shows beside the refusal is what the change was judged against.
    */
   async function change(
     reply: FastifyReply,
@@ -106,9 +122,10 @@ export async function competitorWatchRoutes(
   ): Promise<FastifyReply> {
     const { made, watch } = await db.transaction(async (tx) => {
       const result = await make(tx);
-      return { made: result, watch: result.ok ? await loadCompetitorWatch(tx, venueId, clock()) : null };
+      const shown = result.ok || result.changedSinceSeen !== undefined;
+      return { made: result, watch: shown ? await loadCompetitorWatch(tx, venueId, clock()) : null };
     });
-    return made.ok ? sendWatch(reply, status, watch, made.extra) : sendRefusal(reply, made);
+    return made.ok ? sendWatch(reply, status, watch, made.extra) : sendChangedOrRefusal(reply, made, watch);
   }
 
   server.get("/", { preHandler: [authenticate] }, async (request, reply) => {
@@ -210,7 +227,7 @@ export async function competitorWatchRoutes(
       });
     }
     return change(reply, params.data.venueId, 200, async (conn) => {
-      const result = await allowPageCheck(conn, params.data.venueId, params.data.competitorId, request.user.id, clock());
+      const result = await allowPageCheck(conn, params.data.venueId, params.data.competitorId, request.user.id, clock(), body.data.seen);
       return result.ok ? { ok: true, extra: {} } : result;
     });
   });

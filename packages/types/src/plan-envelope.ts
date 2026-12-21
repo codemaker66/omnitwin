@@ -11,6 +11,11 @@ import { ShortCodeSchema } from "./url-identifiers.js";
 // a plan: the plan, its room, what this reader may do, its review, and its
 // document. One route serves every kind of plan and every kind of reader, so a
 // client never chooses between a public and a signed-in read.
+//
+// A client reads an answer in two steps (readPlanLoadResponse): the envelope,
+// which this version reads whole or refuses, and then its document. A document
+// of a later shape leaves the rest of the answer readable, so the plan can
+// still be opened to look at, and is never saved.
 // ---------------------------------------------------------------------------
 
 export const PLAN_ENVELOPE_SCHEMA = "plan-envelope.v1";
@@ -48,7 +53,8 @@ export const PLAN_BODY_LIMIT_BYTES = { general: 2_000_000, byLink: 1_048_576 } a
 
 const VersionSchema = z.number().int().min(1);
 
-export const PlanEnvelopeV1Schema = z.strictObject({
+/** Every part of the answer but its document. */
+const ENVELOPE_FIELDS = {
   envelope: z.literal(PLAN_ENVELOPE_SCHEMA),
   plan: z.strictObject({
     id: PlanIdSchema,
@@ -101,17 +107,43 @@ export const PlanEnvelopeV1Schema = z.strictObject({
     /** The document schemas this server reads, the newest last. */
     schemas: z.array(z.string()),
   }),
-  document: PlanDocumentV1Schema,
   /** Of `document` as this reader was given it (planDocumentDigest). */
   digest: z.string().regex(/^[0-9a-f]{64}$/u),
   /** Guests' names and needs, once they are kept with a plan. */
   guests: z.null(),
   serverNow: z.iso.datetime(),
-});
-export type PlanEnvelopeV1 = z.infer<typeof PlanEnvelopeV1Schema>;
+} as const;
 
-export const PlanLoadResponseSchema = z.strictObject({ data: PlanEnvelopeV1Schema });
+/** The answer as this version of the platform sends it, its document included. */
+export const PlanEnvelopeV1Schema = z.strictObject({ ...ENVELOPE_FIELDS, document: PlanDocumentV1Schema });
+export type PlanEnvelopeV1 = z.infer<typeof PlanEnvelopeV1Schema>;
+export type PlanEnvelopeHead = Omit<PlanEnvelopeV1, "document">;
+
+/** The answer as a client first reads it: the envelope whole and strict, and of the document only its name, so that
+ *  a document this version cannot read does not make the rest of the answer unreadable. */
+export const PlanLoadResponseSchema = z.strictObject({
+  data: z.strictObject({ ...ENVELOPE_FIELDS, document: z.looseObject({ schema: z.string() }) }),
+});
 export type PlanLoadResponse = z.infer<typeof PlanLoadResponseSchema>;
+
+/** What a client has of an answer. */
+export type PlanLoadRead =
+  | { readonly kind: "whole"; readonly envelope: PlanEnvelopeV1 }
+  /** The document is of a shape this version cannot read: a later name, or a part it does not hold yet. The plan is
+   *  opened to look at, the planner says it needs reloading, and it is never saved. */
+  | { readonly kind: "document-unreadable"; readonly envelope: PlanEnvelopeHead; readonly schema: string };
+
+/**
+ * Reads the answer to a load: the envelope, which is refused whole (a ZodError) when it is not one this version
+ * reads, and then its document on its own.
+ */
+export function readPlanLoadResponse(answer: unknown): PlanLoadRead {
+  const { document, ...envelope } = PlanLoadResponseSchema.parse(answer).data;
+  const read = PlanDocumentV1Schema.safeParse(document);
+  return read.success
+    ? { kind: "whole", envelope: { ...envelope, document: read.data } }
+    : { kind: "document-unreadable", envelope, schema: document.schema };
+}
 
 /** The document schemas this version of the platform reads. */
 export const READABLE_PLAN_DOCUMENTS: readonly string[] = [PLAN_DOCUMENT_SCHEMA];

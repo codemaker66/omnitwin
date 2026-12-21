@@ -1,4 +1,5 @@
 import { and, asc, eq, isNull, type SQL } from "drizzle-orm";
+import type { z } from "zod";
 import {
   ConfigurationReviewStatusSchema,
   FloorPlanOutlineSchema,
@@ -93,7 +94,10 @@ async function readPlan(tx: Transaction, ref: PlanRef) {
     },
   })
     .from(configurations)
-    // A venue or a room taken out of use keeps its plans, and they still open.
+    // A venue or a room taken out of use keeps its plans, and they still open,
+    // with the facts the venue published of both when the plan was made: the
+    // contract's 3.4. Today's venue and room reads hide them once out of use;
+    // nothing else of the venue is read here.
     .innerJoin(venues, eq(venues.id, configurations.venueId))
     .innerJoin(spaces, eq(spaces.id, configurations.spaceId))
     .where(and(named, isNull(configurations.deletedAt)))
@@ -188,9 +192,19 @@ function canWithdraw(status: ConfigurationReviewStatus, user: JwtUser | null, re
   return canTransition(status, "withdrawn", reader === "owner" ? "client" : user.role);
 }
 
+/**
+ * A stored value that no writer makes, read from a row: the server's failure, not the request's. It is answered as
+ * one, with what could not be read written down, never as the bad request a schema's own error is taken for.
+ */
+function storedValue<T>(schema: z.ZodType<T>, value: unknown, what: string): T {
+  const read = schema.safeParse(value);
+  if (read.success) return read.data;
+  throw new Error(`${what} cannot be read`, { cause: read.error });
+}
+
 function envelopeFor(plan: PlanRecord, rows: readonly PlanRow[], caller: PlanCaller, reader: PlanReader): Extract<PlanLoad, { kind: "opened" }> {
   const byLink = reader === "link";
-  const status = ConfigurationReviewStatusSchema.parse(plan.reviewStatus);
+  const status = storedValue(ConfigurationReviewStatusSchema, plan.reviewStatus, "A plan's review status");
   const read = documentFromRows(rows);
   const document = byLink ? withNotesWithheld(read.document) : read.document;
   return {
@@ -219,7 +233,9 @@ function envelopeFor(plan: PlanRecord, rows: readonly PlanRow[], caller: PlanCal
         widthM: Number(plan.space.widthM),
         lengthM: Number(plan.space.lengthM),
         heightM: Number(plan.space.heightM),
-        floorPlanOutline: FloorPlanOutlineSchema.parse(plan.space.floorPlanOutline),
+        // Every writer of an outline holds it to three points or more. One that
+        // is not is the room's to put right, so the room is named in the log.
+        floorPlanOutline: storedValue(FloorPlanOutlineSchema, plan.space.floorPlanOutline, `The outline of room ${plan.space.id}`),
       },
       access: {
         as: reader,

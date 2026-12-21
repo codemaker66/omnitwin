@@ -4,8 +4,8 @@ import { resolve } from "node:path";
 import Fastify, { type FastifyInstance } from "fastify";
 import {
   PLAN_DOCUMENT_LIMITS,
-  PlanLoadResponseSchema,
   planDocumentDigest,
+  readPlanLoadResponse,
   withNotesWithheld,
   type ConfigurationReviewStatus,
   type PlanClass,
@@ -91,10 +91,13 @@ const otherVenueId = randomUUID();
 const hallId = randomUUID();
 const saloonId = randomUUID();
 const closedRoomId = randomUUID();
+/** A venue since taken out of use, and its room, which a venue's removal leaves as it was. */
+const goneVenueId = randomUUID();
+const goneRoomId = randomUUID();
 
 function user(role: string, at: string | null, platformRole: "none" | "admin" = "none"): TestUser {
   const id = randomUUID();
-  return { id, email: `${id}@plan-load.invalid`, name: `TEST ONLY ${role}`, role, platformRole, venueId: at };
+  return { id, email: `${id}@example.test`, name: `TEST ONLY ${role}`, role, platformRole, venueId: at };
 }
 
 const OWNER = user("client", null);
@@ -287,7 +290,7 @@ describe.skipIf(target === undefined)("opening a plan with one read, on the migr
   interface NewPlan {
     readonly rows?: readonly PlanRow[]; readonly ownerId?: string | null; readonly preview?: boolean; readonly name?: string;
     readonly review?: ConfigurationReviewStatus; readonly spaceId?: string; readonly deleted?: boolean; readonly guestCount?: number;
-    readonly code?: string; readonly secret?: string;
+    readonly code?: string; readonly secret?: string; readonly venueId?: string;
   }
 
   async function insertPlan(plan: NewPlan): Promise<{ id: string; code: string; savedAt: string; secret: string }> {
@@ -296,7 +299,7 @@ describe.skipIf(target === undefined)("opening a plan with one read, on the migr
     const secret = plan.secret ?? madeSecret();
     const savedAt = new Date(NOON - 3 * MINUTE_MS);
     await db.insert(schema.configurations).values({
-      id, shortCode: code, venueId, spaceId: plan.spaceId ?? hallId, userId: plan.ownerId ?? null, name: plan.name ?? "TEST ONLY plan",
+      id, shortCode: code, venueId: plan.venueId ?? venueId, spaceId: plan.spaceId ?? hallId, userId: plan.ownerId ?? null, name: plan.name ?? "TEST ONLY plan",
       isPublicPreview: plan.preview ?? false, visibility: plan.preview === true ? "public" : "private", layoutStyle: "custom",
       reviewStatus: plan.review ?? "draft", reviewNote: REVIEW_NOTE, guestCount: plan.guestCount ?? 48, revision: 7,
       thumbnailUrl: PICTURE, metadata: { instructions: { accessNotes: INSTRUCTIONS } }, updatedAt: savedAt,
@@ -334,8 +337,10 @@ describe.skipIf(target === undefined)("opening a plan with one read, on the migr
 
   function envelopeOf(answer: Answer): PlanEnvelopeV1 {
     expect(answer.status, answer.body.slice(0, 300)).toBe(200);
-    // Strict at every level: a field nobody named fails here.
-    return PlanLoadResponseSchema.parse(JSON.parse(answer.body)).data;
+    // Strict at every level, the document too: a field nobody named fails here.
+    const read = readPlanLoadResponse(JSON.parse(answer.body));
+    if (read.kind !== "whole") throw new Error(`A document this version cannot read: ${read.schema}`);
+    return read.envelope;
   }
 
   interface TodaysRow {
@@ -407,12 +412,14 @@ describe.skipIf(target === undefined)("opening a plan with one read, on the migr
     await db.insert(schema.venues).values([
       { id: venueId, name: "TEST ONLY plan load venue", slug: "trades-hall-glasgow", address: "Disposable fixture" },
       { id: otherVenueId, name: "TEST ONLY other plan load venue", slug: otherVenueId, address: "Disposable fixture" },
+      { id: goneVenueId, name: "TEST ONLY plan load venue since gone", slug: goneVenueId, address: "Disposable fixture", deletedAt: new Date(NOON) },
     ]);
     const room = { venueId, widthM: "21.14", lengthM: "10.59", heightM: "6.70", floorPlanOutline: HALL_OUTLINE };
     await db.insert(schema.spaces).values([
       { ...room, id: hallId, name: "Grand Hall", slug: "grand-hall" },
       { ...room, id: saloonId, name: "Saloon", slug: "saloon" },
       { ...room, id: closedRoomId, name: "A room since closed", slug: "closed-room", deletedAt: new Date(NOON) },
+      { ...room, venueId: goneVenueId, id: goneRoomId, name: "Grand Hall", slug: "grand-hall" },
     ]);
     await db.insert(schema.users).values(USERS.map((one) => ({ ...one, clerkId: `user_${one.id.replaceAll("-", "")}` })));
     await db.insert(schema.assetDefinitions).values([
@@ -618,11 +625,69 @@ describe.skipIf(target === undefined)("opening a plan with one read, on the migr
       }
     });
 
-    it("opens a plan whose room has since been taken out of use", async () => {
-      const { id } = await insertPlan({ ownerId: OWNER.id, spaceId: closedRoomId });
-      expect(envelopeOf(await open(id, headersFor({ user: OWNER })))).toMatchObject({
-        space: { id: closedRoomId, name: "A room since closed" }, access: { viewReason: "room-not-furnished" },
-      });
+    it("opens a plan in a room since closed, or at a venue since taken out of use, with what the venue published of both", async () => {
+      // Their plans still open, so the room and the venue are given (the contract's 3.4), to whoever may open the
+      // plan: whoever holds a public preview's id or code too. Today's venue and room reads hide both once they are
+      // out of use; the facts are those every reader of the plan could read when it was made, and nothing else of the
+      // venue is given.
+      const outOfUse = [
+        { where: "a room since closed", venue: { id: venueId, slug: "trades-hall-glasgow", name: "TEST ONLY plan load venue" },
+          space: { id: closedRoomId, slug: "closed-room", name: "A room since closed" } },
+        { where: "a venue since taken out of use", venue: { id: goneVenueId, slug: goneVenueId, name: "TEST ONLY plan load venue since gone" },
+          space: { id: goneRoomId, slug: "grand-hall", name: "Grand Hall" } },
+      ] as const;
+      for (const { where, venue, space } of outOfUse) {
+        const preview = await insertPlan({ preview: true, venueId: venue.id, spaceId: space.id });
+        const owned = await insertPlan({ ownerId: OWNER.id, venueId: venue.id, spaceId: space.id });
+        const given = { venue, space: { ...space, widthM: 21.14, lengthM: 10.59, heightM: 6.7, floorPlanOutline: HALL_OUTLINE } };
+        const readers: readonly (readonly [string, string, Record<string, string>, PlanReader])[] = [
+          ["a link, by id", preview.id, headersFor({}), "link"], ["a link, by code", preview.code, headersFor({}), "link"],
+          ["somebody signed in", preview.id, headersFor({ user: STRANGER }), "link"],
+          ["its maker", preview.id, headersFor({ secret: "its own" }, preview), "maker"], ["the owner", owned.code, headersFor({ user: OWNER }), "owner"],
+        ];
+        for (const [who, ref, headers, reader] of readers) {
+          const envelope = envelopeOf(await open(ref, headers));
+          expect({ venue: envelope.venue, space: envelope.space, as: envelope.access.as, viewReason: envelope.access.viewReason }, `${who} at ${where}`)
+            .toEqual({ ...given, as: reader, viewReason: "room-not-furnished" });
+        }
+        // As today's public read still opens the plan.
+        expect((await server.inject({ method: "GET", url: `/public/configurations/${preview.id}` })).statusCode, where).toBe(200);
+        // And whoever may not open a plan is told what they are told of any plan.
+        expect(JSON.parse((await open(owned.id)).body), where).toEqual(SIGNED_OUT_404);
+      }
+    });
+
+    it("is a failure of the server, written down with its room, for a plan whose room has an outline no writer makes", async () => {
+      // Every writer holds a room's outline to three points or more; the column does not. Such a room is the venue's
+      // to put right, so it is named in the log. The request is not wrong, so it is never answered as a bad one.
+      const INTERNAL = { error: "Internal server error.", code: "INTERNAL_ERROR" };
+      const unreadable = [["two points", HALL_OUTLINE.slice(0, 2)], ["no outline", null], ["a point with no y", [...HALL_OUTLINE.slice(0, 3), { x: 1 }]]] as const;
+      for (const [what, outline] of unreadable) {
+        const roomId = randomUUID();
+        await pool.query(
+          "INSERT INTO spaces (id, venue_id, name, slug, width_m, length_m, height_m, floor_plan_outline) VALUES ($1, $2, 'TEST ONLY room', $3, 21.14, 10.59, 6.70, $4::jsonb)",
+          [roomId, venueId, `odd-${roomId}`, JSON.stringify(outline)],
+        );
+        const preview = await insertPlan({ preview: true, spaceId: roomId });
+        const owned = await insertPlan({ ownerId: OWNER.id, spaceId: roomId });
+        const readers: readonly (readonly [string, string, Record<string, string>])[] = [
+          ["a link, by id", preview.id, headersFor({})], ["a link, by code", preview.code, headersFor({})], ["its maker", preview.id, headersFor({ secret: "its own" }, preview)],
+          ["the owner", owned.id, headersFor({ user: OWNER })], ["the venue's staff", owned.code, headersFor({ user: STAFF })],
+        ];
+        for (const [who, ref, headers] of readers) {
+          const where = `${who}, ${what}`;
+          lines.length = 0;
+          const answer = await open(ref, headers);
+          expect({ ...answer, body: JSON.parse(answer.body) }, where).toEqual({ status: 500, body: INTERNAL, cacheControl: "private, no-store" });
+          const written = lines.map((line) => JSON.parse(line) as { level: number; msg: string; err?: { message?: string } });
+          expect(written.filter((line) => line.level >= 50).map((line) => [line.msg, line.err?.message]), where)
+            .toEqual([["request errored", `The outline of room ${roomId} cannot be read`]]);
+          for (const word of [preview.id, preview.code, preview.secret, owned.id, owned.code]) expect(lines.join("").includes(word), `${where}: ${word}`).toBe(false);
+        }
+        // Whoever may not open the plan learns nothing of it or its room.
+        expect(JSON.parse((await open(owned.id)).body), what).toEqual(SIGNED_OUT_404);
+        expect(JSON.parse((await open(owned.id, headersFor({ user: STRANGER }))).body), what).toEqual(REFUSALS[403]);
+      }
     });
 
     it("writes nothing: a plan opened by everyone is as it was", async () => {
@@ -701,8 +766,8 @@ describe.skipIf(target === undefined)("opening a plan with one read, on the migr
 
     it("keeps today's refusals of a person whose token stands, and says nothing of the plan, at any plan or none", async () => {
       TOKENS.set("no-email", { sub: "user_planloadnoemail" });
-      TOKENS.set("unverified", { sub: "user_planloadunverified", email: "unverified@plan-load.invalid" });
-      TOKENS.set("no-account", { sub: "user_planloadnobody", email: "nobody@plan-load.invalid", email_verified: true });
+      TOKENS.set("unverified", { sub: "user_planloadunverified", email: "unverified@example.test" });
+      TOKENS.set("no-account", { sub: "user_planloadnobody", email: "nobody@example.test", email_verified: true });
       const refs = everyRef();
       for (const [token, code] of [["no-email", "EMAIL_REQUIRED"], ["unverified", "EMAIL_UNVERIFIED"], ["no-account", "INVITATION_REQUIRED"]] as const) {
         const authorization = `Bearer ${token}`;
@@ -927,7 +992,9 @@ describe.skipIf(target === undefined)("opening a plan with one read, on the migr
       const picture = async (): Promise<unknown> => {
         const response = await alone.inject({ method: "GET", url: `/plans/${id}`, headers: { "x-plan-claim-secret": secret } });
         expect(response.statusCode, response.body.slice(0, 300)).toBe(200);
-        const { plan: opened, review, document } = PlanLoadResponseSchema.parse(response.json()).data;
+        const read = readPlanLoadResponse(response.json());
+        if (read.kind !== "whole") throw new Error("A document this version cannot read");
+        const { plan: opened, review, document } = read.envelope;
         return { revision: opened.revision, name: opened.name, note: review.note, at: [...new Set(document.room.pieces.map((piece) => piece.positionX))] };
       };
 

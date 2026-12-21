@@ -173,10 +173,37 @@ function noteOn(
   return { noteHeld: true };
 }
 
-/** By sort order, then id, as the database would order them. */
-function inOrder(one: PlanRow, other: PlanRow): number {
+const TABLE_NUMBER = /^table (\d+)$/iu;
+
+/**
+ * The number of a table's label that is only the word Table and a number, in any case, as the older planner writes
+ * on every dining table it places; null for any other label, or none.
+ */
+export function planTableNumber(label: unknown): number | null {
+  const match = typeof label === "string" ? TABLE_NUMBER.exec(label.trim()) : null;
+  const number = match === null ? Number.NaN : Number(match[1]);
+  return Number.isSafeInteger(number) && number > 0 ? number : null;
+}
+
+interface OrderedRow {
+  readonly row: PlanRow;
+  readonly table: number | null;
+}
+
+/**
+ * By sort order; among rows of one sort order, a piece labelled with a table's number first, by that number, and
+ * then the rest; then by id. Today's 3D planner stores every piece it places at sort order 0, so in most stored
+ * plans every piece ties, and the Studio planner numbers dining tables by their order: this keeps the number each
+ * table wears.
+ */
+function inOrder({ row: one, table: oneTable }: OrderedRow, { row: other, table: otherTable }: OrderedRow): number {
   if (one.sortOrder !== other.sortOrder) return one.sortOrder < other.sortOrder ? -1 : 1;
+  if (oneTable !== otherTable) return (oneTable ?? Number.POSITIVE_INFINITY) < (otherTable ?? Number.POSITIVE_INFINITY) ? -1 : 1;
   return one.id < other.id ? -1 : one.id > other.id ? 1 : 0;
+}
+
+function orderedRow(row: PlanRow): OrderedRow {
+  return { row, table: planTableNumber(isRecord(row.metadata) ? row.metadata["displayLabel"] : undefined) };
 }
 
 /**
@@ -187,7 +214,7 @@ function inOrder(one: PlanRow, other: PlanRow): number {
  */
 export function documentFromRows(rows: readonly PlanRow[]): PlanFromRows {
   const unfit: UnfitValue[] = [];
-  const read = [...rows].sort(inOrder).map((row) => pieceFromRow(row, unfit));
+  const read = rows.map(orderedRow).sort(inOrder).map(({ row }) => pieceFromRow(row, unfit));
   const frame = { schema: PLAN_DOCUMENT_SCHEMA, frame: PLAN_DOCUMENT_FRAME } as const;
   const beside = { rigidGroups: null, counts: { plannedGuests: null }, brief: null } as const;
   return {

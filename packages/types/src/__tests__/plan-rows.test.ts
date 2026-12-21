@@ -8,7 +8,7 @@ import {
   type PlanPiece,
   type StoredPlanPiece,
 } from "../plan-document.js";
-import { documentFromRows, type PlanRow } from "../plan-rows.js";
+import { documentFromRows, planTableNumber, type PlanRow } from "../plan-rows.js";
 import { TABLE_SETTING_TOKENS } from "../plan-table-service.js";
 import { PLAN_FIXTURE_NAMES, planFixture } from "./plan-fixtures/read.js";
 
@@ -66,6 +66,32 @@ describe("the document a plan's rows give", () => {
     const ids = (from: readonly PlanRow[]): string[] => documentFromRows(from).document.room.pieces.map((piece) => piece.id.slice(-1));
     expect(ids(rows)).toEqual(["4", "9", "2", "3", "1"]);
     expect(ids([...rows].reverse())).toEqual(["4", "9", "2", "3", "1"]);
+  });
+
+  // Today's 3D planner stores every piece it places at sort order 0, and writes "Table N" on each dining table, the
+  // lowest number free. The Studio planner numbers dining tables by their order and reads no label.
+  it("puts tied pieces labelled with a table's number in that number's order, before the rest, so each keeps its number", () => {
+    const numbers = [7, 2, 11, 5, 1, 9, 12, 3, 8, 4, 10, 6];
+    const written = (n: number): string => (n === 3 ? "table 3" : n === 10 ? "TABLE 10" : n === 6 ? " Table 6 " : `Table ${String(n)}`);
+    const tables = numbers.map((n, at) => row({ id: `00000000-0000-4000-8000-1${String(at).padStart(11, "0")}`, metadata: { displayLabel: written(n) } }));
+    const rest = [
+      row({ id: "00000000-0000-4000-8000-000000000001", metadata: { clothed: false } }),
+      row({ id: "00000000-0000-4000-8000-000000000002", metadata: { displayLabel: "Table 4 \u00b7 Round" } }),
+      row({ id: "00000000-0000-4000-8000-200000000000", metadata: { displayLabel: "Head table" } }),
+    ];
+    const later = row({ id: "00000000-0000-4000-8000-000000000000", sortOrder: 1, metadata: { displayLabel: "Table 99" } });
+    const order = documentFromRows([later, ...rest, ...tables]).document.room.pieces.map((piece) => piece.label ?? piece.id);
+    expect(order).toEqual([
+      ...[...numbers].sort((one, other) => one - other).map(written), "00000000-0000-4000-8000-000000000001", "Table 4 \u00b7 Round", "Head table", "Table 99",
+    ]);
+    expect(documentFromRows([...tables].reverse()).document.room.pieces.map((piece) => planTableNumber(piece.label))).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
+  });
+
+  it.each<[unknown, number | null]>([
+    ["Table 7", 7], ["table 7", 7], [" TABLE 12 ", 12], ["Table 0", null], ["Table", null], ["Table 4 \u00b7 Round", null], ["Tables 4", null],
+    ["Table -1", null], ["Table 1.5", null], ["Table 99999999999999999999", null], [7, null], [null, null], [undefined, null],
+  ])("reads %j as the number %j", (label, number) => {
+    expect(planTableNumber(label)).toBe(number);
   });
 
   it("leaves the plan's own counts, table sets, rigid groups and brief empty: rows have none", () => {

@@ -13,10 +13,23 @@
      "pkg": "api",
      "workers": 1,
      "old": {
-      "commit": "7b07ca0354fac67b3a1b54f87016b9eac00b9d67",
+      "commit": "3216a3f3f2b994e74bbdbc2c1a51180c0a1547f7",
       "paths": [
        "packages/api/src/index.ts",
        "packages/api/src/routes/layouts.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "api-new-on-the-first-build",
+     "tests": "api-new.txt",
+     "pkg": "api",
+     "workers": 1,
+     "old": {
+      "commit": "0f99842a5e7154f1d533d0f83b3e23fa5075514f",
+      "paths": [
+       "packages/api/src/services/plan-load.ts"
       ]
      },
      "expect": "fail"
@@ -71,12 +84,28 @@
      "a-secret-of-any-plan-is-the-makers",
      "a-private-plan-reads-its-secret",
      "a-private-plan-takes-longer-to-refuse",
-     "a-refused-sign-in-is-answered-as-ended"
+     "a-refused-sign-in-is-answered-as-ended",
+     "a-closed-room-hides-its-plans",
+     "a-closed-venue-hides-its-plans"
     ]
    }
   },
   "2": {
    "steps": [
+    {
+     "name": "types-new-on-the-first-build",
+     "tests": "types-new.txt",
+     "pkg": "types",
+     "workers": 2,
+     "old": {
+      "commit": "0f99842a5e7154f1d533d0f83b3e23fa5075514f",
+      "paths": [
+       "packages/types/src/plan-rows.ts",
+       "packages/types/src/plan-envelope.ts"
+      ]
+     },
+     "expect": "fail"
+    },
     {
      "name": "types-new",
      "tests": "types-new.txt",
@@ -88,7 +117,7 @@
      "tests": "types-redaction.txt",
      "pkg": "types",
      "old": {
-      "commit": "7b07ca0354fac67b3a1b54f87016b9eac00b9d67",
+      "commit": "3216a3f3f2b994e74bbdbc2c1a51180c0a1547f7",
       "paths": [
        "packages/types/src/capability-paths.ts"
       ]
@@ -151,7 +180,11 @@
      "the-plans-address-is-logged",
      "a-service-past-the-last",
      "a-services-word-is-carried",
-     "a-stack-base-is-carried"
+     "a-stack-base-is-carried",
+     "tied-tables-go-by-id",
+     "a-table-number-in-one-case-only",
+     "a-later-document-refuses-the-answer",
+     "a-later-document-is-taken-for-this-one"
     ]
    }
   },
@@ -231,7 +264,9 @@
      "the-maker-may-claim",
      "the-owner-may-send",
      "a-link-has-the-general-body-limit",
-     "the-maker-has-the-general-body-limit"
+     "the-maker-has-the-general-body-limit",
+     "an-unreadable-room-is-a-bad-request",
+     "an-unreadable-room-is-not-named"
     ]
    }
   }

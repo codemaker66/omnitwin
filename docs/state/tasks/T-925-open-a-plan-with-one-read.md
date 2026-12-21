@@ -12,7 +12,8 @@
   writes nothing, and nothing in the web application calls it yet.
 - `packages/types` has the typed plan document (`plan-document.ts`), the document a plan's stored rows give
   (`plan-rows.ts`), what a table is laid with (`plan-table-service.ts`), the rooms Studio furnishes (`plan-rooms.ts`)
-  and the answer's shape (`plan-envelope.ts`).
+  and the answer's shape (`plan-envelope.ts`). A client reads an answer in two steps (`readPlanLoadResponse`): the
+  envelope, whole or refused, and then its document, so a document of a later shape leaves the rest readable.
 - `packages/types/src/__tests__/plan-fixtures/` holds four plans with invented content, as files any test can read.
 - The code resolver, `GET /layouts/resolve`, answers as before. Its allowance of thirty codes a minute is now one
   allowance for the two routes that take a code.
@@ -35,6 +36,10 @@ not stand is refused (401 `SIGN_IN_ENDED`) and never read as no token.
 Whoever opens a public preview by its link is not shown the notes on its pieces, only that a piece has one, nor the
 venue's note with a review. Guest counts, names of tables and how they are dressed are shown to all, as today.
 
+A plan in a room since closed, or at a venue since taken out of use, opens as any other, with the room's name, size
+and outline and the venue's name and slug, to every reader who may open it, a reader by link included (the
+contract's 3.4). Today's venue and room reads hide both once they are out of use; nothing else of the venue is given.
+
 A claim secret opens only the public preview it was given for: another plan's secret, or one that is made up, is a
 link. Somebody not signed in learns nothing from a plan they may not open: its answer, its headers and the work the
 server does for it are those of a plan that is not there.
@@ -53,8 +58,12 @@ server does for it are those of a plan that is not there.
 - The same statements, answer and headers for a plan a stranger may not open as for no plan at all.
 - A save that commits between the load's statements is wholly in the answer or wholly out of it.
 - One allowance of thirty codes a minute over this route and the resolver; a request by id has the general limit.
-- `documentFromRows` over generated rows (`packages/types`), and a planted fault for each rule of access and of what
-  is withheld, each of which the cases catch.
+- A plan in a room since closed and at a venue since taken out of use, for a reader by link, by id and by code, its
+  maker, somebody signed in and the owner. A plan whose room's stored outline no writer makes is a failure of the
+  server, with the room named in the log, for every reader who may open it, and nothing to anybody else.
+- `documentFromRows` over generated rows (`packages/types`), tied pieces in the order of their tables' numbers, and
+  an answer whose document is of a later shape read but for its document. A planted fault for each rule of access,
+  of what is withheld and of these, each of which the cases catch.
 
 ## Decisions
 
@@ -71,6 +80,21 @@ server does for it are those of a plan that is not there.
   own admin or a platform administrator (the contract's 3.3). Their reason is the room, or that saving is not open.
 - 20 December 2026. A room's outline that is not a polygon of three points or more fails the load. Every writer of an
   outline holds it to that shape, and drawing a room the venue did not record would be worse than saying so.
+- 21 December 2026. That failure is the server's: a 500 with the API's two fields, and the room named in the error
+  log and report. As first built it was a 400 with the schema's complaints in `details` and nothing written down,
+  which told a person their request was wrong and nobody that a room needs putting right.
+- 21 December 2026. A plan in a room since closed or at a venue since taken out of use opens with that room's and
+  venue's facts, for a reader by link as well (the contract's 3.4). A plan can be made only in a room that is open,
+  so whoever holds the plan could read the same facts when it was made; they are the venue's published facts and
+  nobody's words, and today's public read opens such a plan too. For the release lead to confirm.
+- 21 December 2026. Tied pieces go by the number of a "Table N" label, then by id (the contract's 1.8, revised).
+  The older planner stores a piece placed in its 3D room at sort order 0, so most stored plans tie, and Studio
+  numbers dining tables by their order. By id, tied tables came in the order of their random ids, and Studio's first
+  save would have renumbered them; by number, tables that wear Table 1 to 12 keep every number. Settled now because
+  from slice S2 the order is in every stored digest. For the release lead to confirm.
+- 21 December 2026. The answer is read in two steps, the envelope and then its document (the contract's 1.10, item
+  7). With the document inside the envelope's schema, a brief or a later name made the whole answer unreadable to an
+  earlier bridge, which then could not open the plan to look at.
 
 ## Open
 
@@ -78,4 +102,7 @@ server does for it are those of a plan that is not there.
   them everywhere; they are needed when saving opens (slice S2), and adding them now would change those routes.
 - The slugs of the rooms are the database's as the seed and the applied migrations have them. They are still to be
   compared with the live venue's rooms, read only, after the deploy.
-- The end check: the deployed route read with three identities, read only.
+- The end check: the deployed route read with three identities, read only; and every room's stored outline read,
+  read only, to see that none fails the load.
+- For slice S2: a document a device sends must hold no `noteHeld` mark (the contract's 4.7). The document's schema
+  accepts the mark both ways, so the save refuses or strips it itself.
