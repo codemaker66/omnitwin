@@ -7,7 +7,7 @@
           "tests": "new.txt",
           "pkg": "web",
           "old": {
-            "commit": "e8c6dd0034667c223b6c082529c3b3bff99a0986",
+            "commit": "c025c6ef1c3bdb2b26852b263415f597d57952c8",
             "paths": [
               "packages/web/src/components/editor/GuestEnquiryModal.tsx"
             ]
