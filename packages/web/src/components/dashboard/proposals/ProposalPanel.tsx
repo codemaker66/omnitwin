@@ -1322,7 +1322,8 @@ function Conversation({ comments, working, failure, onReply, onRetryComments, re
   };
   const rows = comments.value ?? [];
   const sendingKept = useSyncExternalStore(replyMemory?.subscribe ?? NO_SUBSCRIPTION, () => replyMemory?.sending() ?? false);
-  const posting = working === "reply" || sendingKept;
+  // This proposal's own reply on its way, not one posting from another proposal.
+  const posting = replyMemory === null ? working === "reply" : sendingKept;
   const post = (): void => {
     const sent = reply;
     // Bound to this proposal: a reply that posts after another was opened, or

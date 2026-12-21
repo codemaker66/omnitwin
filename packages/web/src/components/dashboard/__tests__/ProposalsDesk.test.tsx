@@ -3077,6 +3077,20 @@ describe("the conversation and the history", () => {
     expect(mocks.postProposalComment).toHaveBeenCalledTimes(1);
   });
 
+  it("leaves another proposal's reply box open while a reply posts on the first", async () => {
+    existing = [proposal(), proposal({ id: "p2", title: "Winter dinner" })];
+    mocks.postProposalComment.mockReturnValue(new Promise(() => undefined));
+    render(<ProposalsDesk />);
+    let panel = within(await openProposal());
+    fireEvent.change(panel.getByTestId("reply-input"), { target: { value: "We can hold the date until Friday." } });
+    fireEvent.click(panel.getByTestId("reply-submit"));
+    await waitFor(() => { expect(mocks.postProposalComment).toHaveBeenCalledTimes(1); });
+    panel = within(await openProposal("p2", "Winter dinner"));
+    // Nothing is on its way from this proposal: its box takes words, and says nothing is posting.
+    expect(panel.getByTestId<HTMLTextAreaElement>("reply-input").disabled).toBe(false);
+    expect(panel.getByTestId("reply-submit").textContent).toBe("Post the reply");
+  });
+
   it("reads the conversation again when a reply's answer is lost, and keeps the words, said as unconfirmed, only when the reply is not there", async () => {
     mocks.postProposalComment.mockRejectedValueOnce(new ApiError(0, "Network error — check your connection", "NETWORK_ERROR"));
     let reread: (rows: unknown[]) => void = () => undefined;
