@@ -237,8 +237,9 @@ function watchHands(input: WatchInput): void {
     // Any origin but the app's own is leaving, another program on this machine among them.
     if (url.protocol === "http:" || url.protocol === "https:") return url.origin === input.app ? null : `opened ${url.origin}`;
     if (url.protocol === "blob:" || url.protocol === "data:" || url.protocol === "about:" || url.protocol === "javascript:") return null;
-    // mailto:, tel:, sms: and any other address another program answers. Its query (a subject, a body) is left out.
-    return `opened ${url.protocol}${url.pathname.slice(0, 80)}`;
+    // mailto:, tel:, sms: and any other address another program answers. Only its kind is kept: the address itself
+    // (a guest's mail, a phone number) and its query (a subject, a body) stay out of the report.
+    return `opened ${url.protocol}`;
   };
 
   window.addEventListener("pointerdown", (event) => {

@@ -195,10 +195,10 @@ test.describe("what a typed field is", () => {
 });
 
 test.describe("what leaving the product is", () => {
-  test("a telephone link is recorded as leaving", async ({ context, page }) => {
+  test("a telephone link is recorded as leaving, by its kind and not the number", async ({ context, page }) => {
     await open(context, page, `<a href="tel:+441410000000">Ring the client</a>`);
     await page.getByRole("link", { name: "Ring the client" }).click();
-    expect((await settledHands(context)).left).toEqual(["opened tel:+441410000000"]);
+    expect((await settledHands(context)).left).toEqual(["opened tel:"]);
   });
 
   test("a link to another origin is recorded as leaving", async ({ context, page }) => {
@@ -340,10 +340,12 @@ test.describe("planted faults: the instrument can fail", () => {
     // The fault: the reply is written in the person's own mail program.
     await open(context, page, `<a href="mailto:guest@example.test?subject=Your%20date">Email the guest</a>`);
     await page.getByRole("link", { name: "Email the guest" }).click();
-    expect(await settledHands(context)).toEqual({ clicks: 1, fields: 0, left: ["opened mailto:guest@example.test"] });
+    expect(await settledHands(context)).toEqual({ clicks: 1, fields: 0, left: ["opened mailto:"] });
     const report = testInfo.outputPath("journeys.json");
-    await expect(expectInsideTarget(context, testInfo, job(2, 0), report)).rejects.toThrow(/the job left the product: opened mailto:guest@example\.test/u);
-    expect(JSON.parse(readFileSync(report, "utf8"))).toMatchObject([{ status: "fail", left: ["opened mailto:guest@example.test"] }]);
+    await expect(expectInsideTarget(context, testInfo, job(2, 0), report)).rejects.toThrow(/the job left the product: opened mailto:/u);
+    // The report keeps the kind of address, never the guest's own.
+    expect(readFileSync(report, "utf8")).not.toContain("guest@example.test");
+    expect(JSON.parse(readFileSync(report, "utf8"))).toMatchObject([{ status: "fail", left: ["opened mailto:"] }]);
   });
 
   test("planted: a typed field the target does not allow fails the journey", async ({ context, page }, testInfo) => {
