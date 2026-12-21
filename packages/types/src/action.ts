@@ -60,7 +60,10 @@ export const FORBIDDEN_JSON_KEYS = ["__proto__", "constructor", "prototype"] as 
  *  It is the depth the action log's bounded schemas already stop at
  *  (ACTION_MAX_DEPTH in action-log-batch.ts, where the action round a payload
  *  is one of the levels), so no value they take is refused here. The deepest
- *  action the planner writes nests 7 levels, the action itself counted. */
+ *  action the planner writes nests 9 levels, the action itself counted: an
+ *  Event details save holding a door schedule (action, payload, instructions,
+ *  door schedule, its doors, a door, its times, a time, a time's text), 11 in
+ *  the body the action log's write receives. */
 export const JSON_VALUE_MAX_DEPTH = 32;
 
 /** The guard runs BEFORE the record parse: zod's record parser rebuilds
