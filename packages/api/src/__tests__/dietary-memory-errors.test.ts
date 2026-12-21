@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { ConnectionWaitRefusal } from "../db/connection-wait.js";
 import { DietaryMemoryWriteError, guardDietaryMemoryWrite } from "../services/dietary-memory.js";
 
 // ---------------------------------------------------------------------------
@@ -45,5 +46,12 @@ describe("a failed write to the remembered notes", () => {
     await expect(attempt).rejects.toBeInstanceOf(DietaryMemoryWriteError);
     await expect(attempt).rejects.toThrow(/^Remembered dietary note write failed \(SQLSTATE 23514\)$/u);
     await expect(guardDietaryMemoryWrite(() => Promise.resolve(7))).resolves.toBe(7);
+  });
+
+  it("comes back as the refusal itself when no database connection came in time, taken out of drizzle's wrapping, so it is answered 503 and carries nothing of the note", async () => {
+    const refusal = new ConnectionWaitRefusal("DB_POOL_FULL", 10_000);
+    const wrapped = Object.assign(new Error(`Failed query: insert into remembered_dietary_notes\nparams: ${NOTE}`), { cause: refusal });
+    await expect(guardDietaryMemoryWrite(() => Promise.reject(wrapped))).rejects.toBe(refusal);
+    expect(JSON.stringify(Object.getOwnPropertyNames(refusal).map((key) => String(Reflect.get(refusal, key))))).not.toContain("sesame");
   });
 });

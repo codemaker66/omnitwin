@@ -46,6 +46,7 @@ import {
   venues,
 } from "../db/schema.js";
 import type { Database } from "../db/client.js";
+import { besideTheRequest } from "../db/connection-wait.js";
 import { outerColumn } from "../utils/outer-column.js";
 import { LIVE_QUOTE_STATUSES } from "../services/commercial-pipeline.js";
 import { authenticate, isPlatformAdmin } from "../middleware/auth.js";
@@ -350,7 +351,9 @@ export async function loadProposalEventContext(db: Database | ProposalTransactio
  * A proposal's move moves its deal (services/deal-stage-from-proposal.ts):
  * sent to Proposal sent, changes asked for to Negotiation, accepted or
  * declined to won or lost. Like an announcement, a deal that cannot be moved
- * never fails the proposal's own change; it is logged.
+ * never fails the proposal's own change; it is logged. A busy minute delays
+ * it rather than dropping it, and it never holds the answer past the
+ * request's own time (db/connection-wait.ts).
  */
 async function moveDealFor(
   db: Database,
@@ -359,13 +362,15 @@ async function moveDealFor(
   actorUserId: string | null,
   logger: FastifyBaseLogger,
 ): Promise<void> {
-  try {
-    // A send names the version sent; an answer, the version it was given on.
-    const version = toStatus === "sent" ? proposal.currentVersion : sentVersionOf(proposal) ?? proposal.currentVersion;
-    await moveDealWithProposal(db, { ...proposal, currentVersion: version }, toStatus, actorUserId);
-  } catch (error) {
-    logger.warn({ err: error, proposalId: proposal.id, toStatus }, "The deal did not move with its proposal");
-  }
+  await besideTheRequest(async () => {
+    try {
+      // A send names the version sent; an answer, the version it was given on.
+      const version = toStatus === "sent" ? proposal.currentVersion : sentVersionOf(proposal) ?? proposal.currentVersion;
+      await moveDealWithProposal(db, { ...proposal, currentVersion: version }, toStatus, actorUserId);
+    } catch (error) {
+      logger.warn({ err: error, proposalId: proposal.id, toStatus }, "The deal did not move with its proposal");
+    }
+  });
 }
 
 /**
@@ -405,28 +410,31 @@ async function recordProposalLifecycleChange(
   // link revoked, or what they wrote deleted or without their name) is not
   // copied at all. A client's answer on someone else's proposal that commits
   // after an erasure's reads is outside that erasure: it counts as made after
-  // it.
-  try {
-    await db.transaction(async (tx) => {
-      const [held] = await tx.select({ id: proposals.id, title: proposals.title }).from(proposals)
-        .where(eq(proposals.id, proposal.id)).for("key share");
-      if (act !== undefined && (!(await linkStillOpen(tx, act.linkTokenId)) || !(await stillAsWritten(tx, act.written)))) return;
-      const title = held?.title ?? proposal.title;
-      const now = (text: string): string => (title === proposal.title || proposal.title === "" ? text : text.split(proposal.title).join(title));
-      await announceProposalChange(tx, { ...proposal, title }, { ...input, title: now(input.title), summary: now(input.summary) });
-    });
-  } catch (err) {
-    input.logger.error({
-      event: "proposal.lifecycle_announcement_failed",
-      proposalId: proposal.id,
-      venueId: proposal.venueId,
-      configurationId: proposal.configurationId,
-      sourceKind: input.sourceKind,
-      sourceId: input.sourceId,
-      lost: "all of it: the proposal could not be held and read again",
-      err,
-    }, "proposal change committed but its announcement could not be written");
-  }
+  // it. A busy minute delays the announcement rather than dropping it, and it
+  // never holds the answer past the request's own time (db/connection-wait.ts).
+  await besideTheRequest(async () => {
+    try {
+      await db.transaction(async (tx) => {
+        const [held] = await tx.select({ id: proposals.id, title: proposals.title }).from(proposals)
+          .where(eq(proposals.id, proposal.id)).for("key share");
+        if (act !== undefined && (!(await linkStillOpen(tx, act.linkTokenId)) || !(await stillAsWritten(tx, act.written)))) return;
+        const title = held?.title ?? proposal.title;
+        const now = (text: string): string => (title === proposal.title || proposal.title === "" ? text : text.split(proposal.title).join(title));
+        await announceProposalChange(tx, { ...proposal, title }, { ...input, title: now(input.title), summary: now(input.summary) });
+      });
+    } catch (err) {
+      input.logger.error({
+        event: "proposal.lifecycle_announcement_failed",
+        proposalId: proposal.id,
+        venueId: proposal.venueId,
+        configurationId: proposal.configurationId,
+        sourceKind: input.sourceKind,
+        sourceId: input.sourceId,
+        lost: "all of it: the proposal could not be held and read again",
+        err,
+      }, "proposal change committed but its announcement could not be written");
+    }
+  });
 }
 
 interface LifecycleChangeInput {

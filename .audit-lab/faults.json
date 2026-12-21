@@ -1,486 +1,241 @@
 {
-  "sheet-opened-without-the-event": {
-    "what": "the planner's Sheet buttons open the sheet with the layout alone again",
+  "deal-seen-judgement-skipped": {
+    "what": "a deal change that says what was seen is never refused, whatever a colleague saved",
     "edits": [
       {
-        "file": "packages/web/src/components/editor/VerticalToolbox.tsx",
-        "from": "    window.open(`/hallkeeper/${configId}${eventQuery}`, \"_blank\");",
-        "to": "    window.open(`/hallkeeper/${configId}`, \"_blank\");"
+        "file": "packages/api/src/routes/opportunities.ts",
+        "from": "if (fields.length > 0) return { kind: \"changed_since_seen\"",
+        "to": "if (fields.length < 0) return { kind: \"changed_since_seen\""
       }
     ]
   },
-  "planner-side-sheet-asks-for-the-event": {
-    "what": "a sheet read by the client's side asks for the venue's event record again",
+  "deal-row-not-locked-for-judgement": {
+    "what": "what a deal change saw is judged on a read that does not wait for a colleague's write",
     "edits": [
       {
-        "file": "packages/web/src/components/hallkeeper/useHallkeeperContext.ts",
-        "from": "  const requestedEventId = readsEvents ? eventId?.trim() ?? \"\" : \"\";",
-        "to": "  const requestedEventId = readsEvents || eventId !== null ? eventId?.trim() ?? \"\" : \"\";"
+        "file": "packages/api/src/routes/opportunities.ts",
+        "from": "          .limit(1)\n          .for(\"no key update\");\n        if (locked === undefined) return { kind: \"not_found\" };",
+        "to": "          .limit(1);\n        if (locked === undefined) return { kind: \"not_found\" };"
       }
     ]
   },
-  "floor-sheet-drops-the-event": {
-    "what": "the floor's sheet stops asking for its event",
+  "competitor-change-writes-every-field-from-an-unlocked-read": {
+    "what": "a competitor change writes every address from a read taken before a colleague's write",
     "edits": [
       {
-        "file": "packages/web/src/components/hallkeeper/useHallkeeperContext.ts",
-        "from": "  const requestedEventId = readsEvents ? eventId?.trim() ?? \"\" : \"\";",
-        "to": "  const requestedEventId = readsEvents && eventId === \"never\" ? eventId.trim() : \"\";"
-      }
-    ]
-  },
-  "recorded-link-asked-again": {
-    "what": "the panel ignores a link the event already records and asks the events route again",
-    "edits": [
-      {
-        "file": "packages/web/src/components/editor/cockpit/OpsLensPanel.tsx",
-        "from": "  const binding: EventBinding = linkedAlready\n    ? BINDING_BOUND",
-        "to": "  const binding: EventBinding = linkedAlready && configId === \"never\"\n    ? BINDING_BOUND"
-      }
-    ]
-  },
-  "compile-while-the-event-is-read": {
-    "what": "Compile runs while the event is still being read",
-    "edits": [
-      {
-        "file": "packages/web/src/components/editor/cockpit/OpsLensPanel.tsx",
-        "from": "    if (compiling || configId === null || eventReading) return;",
-        "to": "    if (compiling || configId === null) return;"
+        "file": "packages/api/src/services/competitor-watch-data.ts",
+        "from": "        .limit(1)\n        .for(\"no key update\");\n      if (current === undefined) return NOT_IN_SET;\n      const website",
+        "to": "        .limit(1);\n      if (current === undefined) return NOT_IN_SET;\n      const website"
       },
       {
-        "file": "packages/web/src/components/editor/cockpit/OpsLensPanel.tsx",
-        "from": "              disabled={compiling || eventReading}",
-        "to": "              disabled={compiling}"
+        "file": "packages/api/src/services/competitor-watch-data.ts",
+        "from": "        ...(change.website === undefined ? {} : { website }),\n        ...(change.pricePageUrl === undefined ? {} : { pricePageUrl }),",
+        "to": "        website,\n        pricePageUrl,"
       }
     ]
   },
-  "unread-event-said-nowhere": {
-    "what": "a failed read of the event is said nowhere before Compile",
+  "competitor-row-not-locked-for-judgement": {
+    "what": "what a competitor change saw is judged on a read that does not wait for a colleague's write",
     "edits": [
       {
-        "file": "packages/web/src/components/editor/cockpit/OpsLensPanel.tsx",
-        "from": "        {canCompile && linkedEvent.status === \"error\" && (",
-        "to": "        {canCompile && linkedEvent.status === \"error\" && configId === \"never\" && ("
+        "file": "packages/api/src/services/competitor-watch-data.ts",
+        "from": "        .limit(1)\n        .for(\"no key update\");\n      if (current === undefined) return NOT_IN_SET;\n      const website",
+        "to": "        .limit(1);\n      if (current === undefined) return NOT_IN_SET;\n      const website"
       }
     ]
   },
-  "event-read-not-asked-again": {
-    "what": "Try again on the event's read asks nothing",
+  "competitor-seen-judgement-skipped": {
+    "what": "a competitor change that says what was seen is never refused",
     "edits": [
       {
-        "file": "packages/web/src/hooks/use-linked-event.ts",
-        "from": "    : JSON.stringify([authorizationKey, requestedEventId, venueKey, attempt]);",
-        "to": "    : JSON.stringify([authorizationKey, requestedEventId, venueKey]);"
+        "file": "packages/api/src/services/competitor-watch-data.ts",
+        "from": "        if (fields.length > 0) {\n          return {",
+        "to": "        if (fields.length < 0) {\n          return {"
       }
     ]
   },
-  "brief-words-hidden-when-reading-is-gone": {
-    "what": "the person's words are taken off the page when reading briefs is unavailable",
+  "allow-check-not-locked": {
+    "what": "the weekly check is judged on a read that does not wait for a colleague's change of address",
     "edits": [
       {
-        "file": "packages/web/src/components/event-architect/EventBriefReader.tsx",
-        "from": "          {description.length > 0 && (",
-        "to": "          {description.length < 0 && ("
+        "file": "packages/api/src/services/competitor-watch-data.ts",
+        "from": "      .limit(1)\n      .for(\"no key update\");\n    if (current === undefined) return NOT_IN_SET;\n    // The terms and robots.txt",
+        "to": "      .limit(1);\n    if (current === undefined) return NOT_IN_SET;\n    // The terms and robots.txt"
       }
     ]
   },
-  "failed-claim-kept-quiet": {
-    "what": "a claim that failed is said nowhere on the page",
+  "allow-seen-comparison-dropped": {
+    "what": "the weekly check is allowed for whatever site stands, not the one the person read the terms of",
     "edits": [
       {
-        "file": "packages/web/src/hooks/use-planner-draft-claim.ts",
-        "from": "      trouble: { configId, userId, problem: claimProblemFor(error), inPassing: failedInPassing(error) },",
-        "to": "      trouble: null,"
+        "file": "packages/api/src/services/competitor-watch-data.ts",
+        "from": "    if (seen !== undefined) {\n      const fields = competitorFieldsChangedSinceSeen(",
+        "to": "    if (false) {\n      const fields = competitorFieldsChangedSinceSeen("
       }
     ]
   },
-  "line-back-not-heard": {
-    "what": "a claim that failed in passing is not asked again when the connection comes back",
+  "archived-won-not-counted": {
+    "what": "a deal archived after it was won is not known as won",
     "edits": [
       {
-        "file": "packages/web/src/hooks/use-planner-draft-claim.ts",
-        "from": "    window.addEventListener(\"online\", again);",
-        "to": ""
+        "file": "packages/api/src/services/commercial-pipeline.ts",
+        "from": "${outerColumn(opportunities.stage)} = 'archived' AND (",
+        "to": "${outerColumn(opportunities.stage)} = 'nothing' AND ("
       }
     ]
   },
-  "page-shown-again-not-heard": {
-    "what": "a claim that failed in passing is not asked again when the page is shown again",
+  "archived-deal-counted-for-any-move-out-of-won": {
+    "what": "an archived deal counts as won for any move out of won, not the one that archived it",
     "edits": [
       {
-        "file": "packages/web/src/hooks/use-planner-draft-claim.ts",
-        "from": "    document.addEventListener(\"visibilitychange\", again);",
-        "to": ""
+        "file": "packages/api/src/services/commercial-pipeline.ts",
+        "from": "AND ${sql.identifier(opportunityStatusHistory.toStage.name)} = 'archived'",
+        "to": "AND ${sql.identifier(opportunityStatusHistory.fromStage.name)} = 'won'"
       }
     ]
   },
-  "two-claims-at-once": {
-    "what": "a claim is asked again while one is on its way",
+  "refusal-watch-read-on-the-pool-after-the-change": {
+    "what": "a competitor change refused for a colleague's reads the watch it is answered with on the pool after its transaction has ended, so a full pool answers it with a failure instead of the refusal",
     "edits": [
       {
-        "file": "packages/web/src/hooks/use-planner-draft-claim.ts",
-        "from": "  if (pending !== undefined) return pending;",
-        "to": "  if (pending !== undefined && configId === \"never\") return pending;"
+        "file": "packages/api/src/routes/competitor-watch.ts",
+        "from": "      const shown = result.ok || result.changedSinceSeen !== undefined;",
+        "to": "      const shown = result.ok;"
       },
       {
-        "file": "packages/web/src/hooks/use-planner-draft-claim.ts",
-        "from": "  if (trouble === null || trying || !trouble.problem.retryable",
-        "to": "  if (trouble === null || !trouble.problem.retryable"
+        "file": "packages/api/src/routes/competitor-watch.ts",
+        "from": "    return made.ok ? sendWatch(reply, status, watch, made.extra) : sendChangedOrRefusal(reply, made, watch);",
+        "to": "    return made.ok ? sendWatch(reply, status, watch, made.extra) : sendChangedOrRefusal(reply, made, made.changedSinceSeen === undefined ? null : await loadCompetitorWatch(db, venueId, clock()));"
       }
     ]
   },
-  "landed-claim-not-recognised": {
-    "what": "a claim whose answer was lost is never recognised as made",
+  "deal-step-and-date-judged-apart": {
+    "what": "a deal's next step and its date are named and judged apart again: a save that changes only the words says what it saw of the words alone, so a date a colleague set since lands under them unseen",
     "edits": [
       {
-        "file": "packages/web/src/lib/planner-claim.ts",
-        "from": "    if (!(error instanceof ApiError && error.code === \"ALREADY_CLAIMED\") || ownerId === null) throw error;",
-        "to": "    throw error;"
+        "file": "packages/web/src/components/dashboard/pipeline/DealPanel.tsx",
+        "from": "    const change: NextStepChange = {\n      nextAction: textChanged ? words : base.nextAction,\n      nextActionDueAt: dayChanged ? (day === \"\" ? null : dayToDueAt(day)) : base.nextActionDueAt,\n    };\n    const seenOf: NextStepChange = { nextAction: base.nextAction, nextActionDueAt: base.nextActionDueAt };",
+        "to": "    const change: NextStepChange = {\n      ...(textChanged ? { nextAction: words } : {}),\n      ...(dayChanged ? { nextActionDueAt: day === \"\" ? null : dayToDueAt(day) } : {}),\n    };\n    const seenOf: NextStepChange = {\n      ...(textChanged ? { nextAction: base.nextAction } : {}),\n      ...(dayChanged ? { nextActionDueAt: base.nextActionDueAt } : {}),\n    };"
       }
     ]
   },
-  "another-accounts-plan-taken-as-theirs": {
-    "what": "a plan another account claimed is taken as the person's own",
+  "deal-away-judged-by-the-deal": {
+    "what": "a save is judged to have been left behind by the deal that is open, not by each opening of its panel, so a deal left and opened again shows a refusal beside figures that are gone",
     "edits": [
       {
-        "file": "packages/web/src/lib/planner-claim.ts",
-        "from": "    if (owner !== ownerId) throw error;",
-        "to": "    if (owner === \"never\") throw error;"
+        "file": "packages/web/src/components/dashboard/PipelineDesk.tsx",
+        "from": "      if (openingRef.current !== opening) {",
+        "to": "      if (openIdRef.current !== id) {"
       }
     ]
   },
-  "refusal-asked-again": {
-    "what": "a refusal is asked again by itself as if it failed in passing",
+  "reopened-deal-shows-no-save-out": {
+    "what": "a deal opened again while its save is still out is shown as not saving",
     "edits": [
       {
-        "file": "packages/web/src/hooks/use-planner-draft-claim.ts",
-        "from": "  return error.status === 0 || error.status === 401 || error.status === 408 || error.status === 429 || error.status >= 500;",
-        "to": "  return error.status >= 0;"
+        "file": "packages/web/src/components/dashboard/PipelineDesk.tsx",
+        "from": "    setSaving(outRef.current.get(id) ?? null);",
+        "to": "    setSaving(null);"
       }
     ]
   },
-  "claim-asked-for-a-signed-out-person": {
-    "what": "a failed claim is asked again after the person has signed out",
+  "second-save-not-held-per-deal": {
+    "what": "a deal opened again while its save is still out takes a second save",
     "edits": [
       {
-        "file": "packages/web/src/hooks/use-planner-draft-claim.ts",
-        "from": "    if (trouble.configId !== configId || trouble.userId !== userId || !isAuthenticated || !isPublicPreview) clearTrouble();",
-        "to": "    if (trouble.configId !== configId || !isPublicPreview) clearTrouble();"
+        "file": "packages/web/src/components/dashboard/PipelineDesk.tsx",
+        "from": "    setSaving(outRef.current.get(id) ?? null);",
+        "to": "    setSaving(null);"
       },
       {
-        "file": "packages/web/src/hooks/use-planner-draft-claim.ts",
-        "from": "  if (!auth.isAuthenticated || (auth.user?.id ?? null) !== trouble.userId) return \"gone\";",
-        "to": ""
-      }
-    ]
-  },
-  "claim-asked-for-another-layout": {
-    "what": "a failed claim stands, and is asked again, once another layout has been open",
-    "edits": [
-      {
-        "file": "packages/web/src/hooks/use-planner-draft-claim.ts",
-        "from": "    if (trouble.configId !== configId || trouble.userId !== userId || !isAuthenticated || !isPublicPreview) clearTrouble();",
-        "to": "    if (trouble.userId !== userId || !isAuthenticated) clearTrouble();"
+        "file": "packages/web/src/components/dashboard/PipelineDesk.tsx",
+        "from": "    if (outRef.current.has(id)) return false;",
+        "to": "    // nothing holds a second change"
       },
       {
-        "file": "packages/web/src/hooks/use-planner-draft-claim.ts",
-        "from": "  if (editor.configId !== trouble.configId || !editor.isPublicPreview || trackedClaimSecret(trouble.configId) === null) return \"gone\";",
-        "to": "  if (!editor.isPublicPreview) return \"gone\";"
+        "file": "packages/web/src/components/dashboard/PipelineDesk.tsx",
+        "from": "    if (outRef.current.has(id)) return { kind: \"failed\" };",
+        "to": "    // nothing holds a second save"
       }
     ]
   },
-  "sheet-owner-refused": {
-    "what": "the API refuses a layout's owner its sheet",
+  "notice-not-stamped-with-its-person": {
+    "what": "a notice that stays after a save was left behind is raised without the person whose save it is",
     "edits": [
       {
-        "file": "packages/api/src/utils/query.ts",
-        "from": "  if (ownerId !== null && user.id === ownerId) return true;",
-        "to": ""
+        "file": "packages/web/src/components/dashboard/PipelineDesk.tsx",
+        "from": ", \"error\", { stay: true, person });",
+        "to": ", \"error\", { stay: true });"
       }
     ]
   },
-  "sales-reads-the-venues-sheets": {
-    "what": "the API serves a venue's sales member every sheet of the venue",
+  "notices-ignore-the-person-they-name": {
+    "what": "the notices keep a notice that names a person whoever is signed in, or nobody",
     "edits": [
       {
-        "file": "packages/api/src/utils/query.ts",
-        "from": "  return VENUE_FLOOR_ROLES.has(user.role) && user.venueId === venueId;",
-        "to": "  return (VENUE_FLOOR_ROLES.has(user.role) || user.role === \"sales\") && user.venueId === venueId;"
+        "file": "packages/web/src/stores/toast-store.ts",
+        "from": "        if (person === null || person !== signedIn) return;",
+        "to": "        if (person === undefined) return;"
       }
     ]
   },
-  "compiler-takes-an-unlinked-layout": {
-    "what": "the compiler takes an event the layout is not linked to",
+  "notices-never-told-who-is-signed-in": {
+    "what": "the auth store never tells the notices which person is signed in",
     "edits": [
       {
-        "file": "packages/api/src/services/ops-compiler.ts",
-        "from": "  return graph.configurationLinks.some((link) =>\n    link.eventId === graph.event.id && link.configurationId === configId\n  );",
-        "to": "  return graph.configurationLinks.length >= 0;"
+        "file": "packages/web/src/stores/auth-store.ts",
+        "from": "  noticesBelongTo(state.user.id);",
+        "to": "  void state.user.id;"
       }
     ]
   },
-  "events-route-lets-a-hallkeeper-link": {
-    "what": "the events route lets a hallkeeper link a layout to an event",
+  "dismiss-name-cut-at-first-full-stop": {
+    "what": "a notice's Dismiss button is named by its first sentence, found at the first full stop, so a deal called Mr. & Mrs. Henderson wedding is named Mr.",
     "edits": [
       {
-        "file": "packages/api/src/utils/query.ts",
-        "from": "const EVENT_WRITE_ROLES: ReadonlySet<string> = new Set([\"staff\", \"admin\", \"manager\"]);",
-        "to": "const EVENT_WRITE_ROLES: ReadonlySet<string> = new Set([\"staff\", \"admin\", \"manager\", \"hallkeeper\"]);"
+        "file": "packages/web/src/components/shared/ToastContainer.tsx",
+        "from": "  if (message.length <= NOTICE_NAME_LIMIT) return message;",
+        "to": "  const end = message.indexOf(\". \");\n  if (end >= 0 && end + 1 <= NOTICE_NAME_LIMIT) return message.slice(0, end + 1);\n  if (message.length <= NOTICE_NAME_LIMIT) return message;"
       }
     ]
   },
-  "sheet-offered-to-everyone": {
-    "what": "the planner offers its Sheet buttons to signed-in people the sheet refuses",
+  "deal-hints-describe-no-field": {
+    "what": "no field of the deal panel is described by the Saved elsewhere hint that speaks of it",
     "edits": [
       {
-        "file": "packages/web/src/components/editor/VerticalToolbox.tsx",
-        "from": "  return useAuthStore((state) => !state.isAuthenticated || state.user === null || hasRole(VENUE_ROOM_ROLES, state.user.role));",
-        "to": "  return useAuthStore((state) => state.isAuthenticated || !state.isAuthenticated);"
+        "file": "packages/web/src/components/dashboard/pipeline/DealPanel.tsx",
+        "from": "  return named.length === 0 ? undefined : named.join(\" \");",
+        "to": "  return undefined;"
       }
     ]
   },
-  "sheet-hidden-from-guests": {
-    "what": "the planner stops offering its Sheet buttons to a guest",
+  "deal-date-hint-describes-no-field": {
+    "what": "the date field of the deal's next step is not described by the Saved elsewhere hint beneath it",
     "edits": [
       {
-        "file": "packages/web/src/components/editor/VerticalToolbox.tsx",
-        "from": "  return useAuthStore((state) => !state.isAuthenticated || state.user === null || hasRole(VENUE_ROOM_ROLES, state.user.role));",
-        "to": "  return useAuthStore((state) => state.user !== null && hasRole(VENUE_ROOM_ROLES, state.user.role));"
+        "file": "packages/web/src/components/dashboard/pipeline/DealPanel.tsx",
+        "from": "aria-describedby={describedBy(elsewhere !== null && elsewhere.day !== null ? dayHintId : null)}",
+        "to": "aria-describedby={undefined}"
       }
     ]
   },
-  "sheet-route-admits-the-client": {
-    "what": "the setup sheet's address admits the client",
+  "competitor-hints-describe-no-field": {
+    "what": "no field of a venue in the competitor set is described by the Saved elsewhere hint that speaks of it",
     "edits": [
       {
-        "file": "packages/web/src/router.tsx",
-        "from": "      <ProtectedRoute allowedRoles={VENUE_ROOM_ROLES}>\n        <HallkeeperPage />",
-        "to": "      <ProtectedRoute allowedRoles={[...VENUE_ROOM_ROLES, \"client\"]}>\n        <HallkeeperPage />"
+        "file": "packages/web/src/components/dashboard/pricing/CompetitorPanels.tsx",
+        "from": "elsewhere[field] === undefined ? undefined : hintId(field);",
+        "to": "elsewhere[field] === undefined ? undefined : undefined;"
       }
     ]
   },
-  "retry-goes-during-a-save": {
-    "what": "Try again claims while a save of the plan is in flight",
+  "competitor-tier-hint-describes-no-group": {
+    "what": "the group that says whether a venue is primary or secondary is not described by the Saved elsewhere hint beneath it",
     "edits": [
       {
-        "file": "packages/web/src/hooks/use-planner-draft-claim.ts",
-        "from": "  return editor.isSaving ? \"wait\" : \"ask\";",
-        "to": "  return \"ask\";"
-      }
-    ]
-  },
-  "try-again-past-the-page-gate": {
-    "what": "Try again claims while the page's own claim would not",
-    "edits": [
-      {
-        "file": "packages/web/src/hooks/use-planner-draft-claim.ts",
-        "from": "  if (!usePlannerClaimTrouble.getState().gateOpen) return \"wait\";",
-        "to": ""
-      },
-      {
-        "file": "packages/web/src/hooks/use-planner-draft-claim.ts",
-        "from": "    if (waiting && openAtAddress && !isSaving) retryPlannerClaim(false);",
-        "to": "    if (waiting && !isSaving) retryPlannerClaim(false);"
-      }
-    ]
-  },
-  "waiting-claim-never-goes": {
-    "what": "a claim asked for while the page would not ask never goes",
-    "edits": [
-      {
-        "file": "packages/web/src/hooks/use-planner-draft-claim.ts",
-        "from": "    if (waiting && openAtAddress && !isSaving) retryPlannerClaim(false);",
-        "to": ""
-      }
-    ]
-  },
-  "owner-check-failure-taken-as-refusal": {
-    "what": "a check of whose plan it is that fails for want of a connection is taken as another account's plan",
-    "edits": [
-      {
-        "file": "packages/web/src/lib/planner-claim.ts",
-        "from": "      throw readError;",
-        "to": "      throw error;"
-      }
-    ]
-  },
-  "other-account-offered-try-again": {
-    "what": "a plan another account holds is offered Try again",
-    "edits": [
-      {
-        "file": "packages/web/src/hooks/use-planner-draft-claim.ts",
-        "from": "    return { message: \"This layout is already on another account, so it can’t be added to yours.\", retryable: false };",
-        "to": "    return { message: \"This layout is already on another account, so it can’t be added to yours.\", retryable: true };"
-      }
-    ]
-  },
-  "claim-failure-not-announced": {
-    "what": "a failed claim is put on the page as a quiet status, not an alert",
-    "edits": [
-      {
-        "file": "packages/web/src/components/editor/PlannerClaimNotice.tsx",
-        "from": "          <p role=\"alert\"",
-        "to": "          <p role=\"status\""
-      }
-    ]
-  },
-  "missing-link-pressed-again": {
-    "what": "a refusal for want of a link is pressed against again, with the event not read again",
-    "edits": [
-      {
-        "file": "packages/web/src/components/editor/cockpit/OpsLensPanel.tsx",
-        "from": "          setSettledBinding(null);\n          linkedEvent.retry?.();",
-        "to": ""
-      }
-    ]
-  },
-  "event-read-held-for-good": {
-    "what": "a read of the event that never answers holds Compile for good",
-    "edits": [
-      {
-        "file": "packages/web/src/hooks/use-linked-event.ts",
-        "from": "    }, LINKED_EVENT_READ_WAIT_MS);",
-        "to": "    }, LINKED_EVENT_READ_WAIT_MS * 1000);"
-      }
-    ]
-  },
-  "pack-note-goes-by-the-link": {
-    "what": "the note says a pack reaches the board by the event's link, not by the event the pack was compiled with",
-    "edits": [
-      {
-        "file": "packages/web/src/components/editor/cockpit/OpsLensPanel.tsx",
-        "from": "  const shownBinding: EventBinding = pack !== null && compiledFor !== linkedEventId && binding.kind === \"bound\"",
-        "to": "  const shownBinding: EventBinding = pack !== null && compiledFor === \"never\" && binding.kind === \"bound\""
-      }
-    ]
-  },
-  "claim-notice-under-the-curtain": {
-    "what": "a failed claim is put on the page while the arrival's curtain still covers it",
-    "edits": [
-      {
-        "file": "packages/web/src/components/editor/PlannerClaimNotice.tsx",
-        "from": "  if (trouble === null || covered) return null;",
-        "to": "  if (trouble === null) return null;"
-      }
-    ]
-  },
-  "cancelled-event-shown-as-planned": {
-    "what": "the sheet shows an event that is no longer going ahead as its planned event",
-    "edits": [
-      {
-        "file": "packages/web/src/components/hallkeeper/useHallkeeperContext.ts",
-        "from": "  if (graph.event.status === \"cancelled\" || graph.event.status === \"lost\") {",
-        "to": "  if (graph.event.name === \"never\") {"
-      }
-    ]
-  },
-  "cancelled-event-served": {
-    "what": "the sheet's API takes a cancelled event the sheet was opened for as the event of its times",
-    "edits": [
-      {
-        "file": "packages/api/src/services/hallkeeper-sheet-v2-data.ts",
-        "from": "requestedEventId !== null && servedIds.includes(requestedEventId)",
-        "to": "requestedEventId !== null && linkedIds.includes(requestedEventId)"
-      }
-    ]
-  },
-  "cancelled-event-sets-the-times": {
-    "what": "a cancelled event the layout still links gives the sheet its setup time when the sheet goes by the layout's events",
-    "edits": [
-      {
-        "file": "packages/api/src/services/hallkeeper-sheet-v2-data.ts",
-        "from": "    : servedIds;",
-        "to": "    : linkedIds;"
-      }
-    ]
-  },
-  "cancelled-event-counted-for-ticks": {
-    "what": "a cancelled event counts as one of the layout's events for its ticks, and for how many it serves",
-    "edits": [
-      {
-        "file": "packages/api/src/routes/hallkeeper-sheet.ts",
-        "from": "  const served = await eventsGoingAhead(db, await linkedEventIds(db, configId));",
-        "to": "  const served = await linkedEventIds(db, configId);"
-      }
-    ]
-  },
-  "cancelled-event-sheet-loses-its-room": {
-    "what": "the sheet opened for a cancelled event fails to read its context again, so it loses its room and offers a retry",
-    "edits": [
-      {
-        "file": "packages/web/src/components/hallkeeper/useHallkeeperContext.ts",
-        "from": "    return { ...base, notGoingAhead: true };",
-        "to": "    throw new Error(\"The requested event is no longer going ahead. The setup sheet remains available.\");"
-      }
-    ]
-  },
-  "cancelled-time-card-says-not-in-the-diary": {
-    "what": "the time card of a cancelled event's sheet says the event is not in the Diary yet",
-    "edits": [
-      {
-        "file": "packages/web/src/components/hallkeeper/HallkeeperWorkspace.tsx",
-        "from": "context?.notGoingAhead === true ? \"No longer going ahead\" : \"Not in the Diary yet\"",
-        "to": "\"Not in the Diary yet\""
-      }
-    ]
-  },
-  "cancelled-event-not-said-in-keep-in-view": {
-    "what": "the sheet opened for a cancelled event says nothing of it in Keep in view",
-    "edits": [
-      {
-        "file": "packages/web/src/components/hallkeeper/KeepInView.tsx",
-        "from": "  if (context?.notGoingAhead === true) return <span>{EVENT_NOT_GOING_AHEAD}</span>;\n",
-        "to": ""
-      }
-    ]
-  },
-  "put-away-hides-later-refusals": {
-    "what": "a claim notice put away stays away for every later problem of the same plan and person",
-    "edits": [
-      {
-        "file": "packages/web/src/components/editor/PlannerClaimNotice.tsx",
-        "from": "const which = JSON.stringify([trouble.configId, trouble.userId, trouble.problem.message]);",
-        "to": "const which = JSON.stringify([trouble.configId, trouble.userId]);"
-      }
-    ]
-  },
-  "try-again-drops-focus-to-the-page": {
-    "what": "Try again gives way to the working line and focus falls to the page",
-    "edits": [
-      {
-        "file": "packages/web/src/components/editor/PlannerClaimNotice.tsx",
-        "from": "if (node !== null && node.contains(document.activeElement)) node.focus();",
-        "to": ""
-      }
-    ]
-  },
-  "failed-again-leaves-focus-off-try-again": {
-    "what": "a claim that fails again leaves focus on the notice, not on its new Try again",
-    "edits": [
-      {
-        "file": "packages/web/src/components/editor/PlannerClaimNotice.tsx",
-        "from": "    if (!working && node !== null && document.activeElement === node) node.querySelector(\"button\")?.focus();\n",
-        "to": ""
-      }
-    ]
-  },
-  "focus-not-given-back": {
-    "what": "when the claim notice goes, focus is not given back to where the person was",
-    "edits": [
-      {
-        "file": "packages/web/src/components/editor/PlannerClaimNotice.tsx",
-        "from": "      if (node !== null && node.contains(document.activeElement) && back !== null && back.isConnected) back.focus();\n",
-        "to": ""
-      }
-    ]
-  },
-  "unread-event-not-a-status": {
-    "what": "the warning that a pack will compile without its event is a plain block, not a status a screen reader hears",
-    "edits": [
-      {
-        "file": "packages/web/src/components/editor/cockpit/OpsLensPanel.tsx",
-        "from": "lens-panel__note--warn\" role=\"status\" data-testid=\"ops-event-unread\"",
-        "to": "lens-panel__note--warn\" data-testid=\"ops-event-unread\""
+        "file": "packages/web/src/components/dashboard/pricing/CompetitorPanels.tsx",
+        "from": "<fieldset className=\"pdk-pair pdk-field--wide\" aria-describedby={describedBy(\"tier\")}>",
+        "to": "<fieldset className=\"pdk-pair pdk-field--wide\">"
       }
     ]
   }
