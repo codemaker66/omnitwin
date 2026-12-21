@@ -615,6 +615,45 @@ describe.skipIf(target === undefined)("compiling an event's handoff pack again, 
     expect(await progressRecorded(secondPack.id)).toEqual({ fromPackId: firstPack.id, kept: 1, leftOnEarlierPack: 1 });
   });
 
+  // The technical supplier's line reads the same whatever the sheet holds
+  // ("Technical items appear in the approved snapshot. Confirm delivery..."):
+  // its mark stays on a new plan that leaves the technical items as they
+  // stood, and it is asked again when one microphone becomes twenty.
+  it("keeps the technical supplier's mark while its items stand as they were, and asks again when one microphone becomes twenty", async () => {
+    const f = await fixture();
+    const microphoneAssetId = randomUUID();
+    await db.insert(schema.assetDefinitions).values({ id: microphoneAssetId, name: "TEST ONLY microphone", category: "av", widthM: "0.2", depthM: "0.2", heightM: "1.5", collisionType: "box" });
+    const microphones = (count: number) => Array.from({ length: count }, (_, index) => ({
+      configurationId: f.configId, assetDefinitionId: microphoneAssetId, positionX: String(-4 + index * 0.1), positionY: "0", positionZ: "-3",
+      coordinateSpace: "real_m_v1" as const, coordinateWriteToken: randomUUID(),
+    }));
+    await approveChanged(f, async () => { await db.insert(schema.placedObjects).values(microphones(1)); });
+    const first = await f.compile();
+    expect(first.statusCode, first.body).toBe(201);
+    const technical = taskOf(await tasksOf(first.json<PackBody>().data.pack.id), (task) => task.title === "Technical supplier handoff", "technical supplier task");
+    await updateOpsTaskStatus(db, { opsTaskId: technical.id, status: "done", actorUserId: f.userId });
+
+    // A new plan moves the table and leaves the microphone where it stood.
+    await approveChanged(f, async () => {
+      await db.update(schema.placedObjects).set({ positionX: "1.5", coordinateWriteToken: randomUUID() }).where(eq(schema.placedObjects.id, f.tableId));
+    });
+    const second = await f.compile();
+    expect(second.statusCode, second.body).toBe(201);
+    const secondPack = second.json<PackBody>().data.pack;
+    const kept = taskOf(await tasksOf(secondPack.id), (task) => task.title === technical.title, "technical supplier task");
+    expect(kept.status).toBe("done");
+
+    // The next brings nineteen more microphones: the same words, other work.
+    await approveChanged(f, async () => { await db.insert(schema.placedObjects).values(microphones(20).slice(1)); });
+    const third = await f.compile();
+    expect(third.statusCode, third.body).toBe(201);
+    const thirdPack = third.json<PackBody>().data.pack;
+    const asked = taskOf(await tasksOf(thirdPack.id), (task) => task.title === technical.title, "technical supplier task");
+    expect(words(asked)).toBe(words(technical));
+    expect(asked.status).toBe("todo");
+    expect(await progressRecorded(thirdPack.id)).toEqual({ fromPackId: secondPack.id, kept: 0, leftOnEarlierPack: 1 });
+  });
+
   it("asks catering to read the dietary notes again on a new pack, and keeps the mark on the access note it quotes", async () => {
     const f = await fixture({ notes: true });
     const first = await f.compile();

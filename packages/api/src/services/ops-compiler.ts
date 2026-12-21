@@ -692,12 +692,16 @@ function categoryOrNameIncludes(
   });
 }
 
+/** The items the technical and the decor supplier lines are written for. */
+const TECHNICAL_ITEMS: readonly string[] = ["av", "audio", "lighting", "stage", "screen", "microphone"];
+const DECOR_ITEMS: readonly string[] = ["decor", "linen", "cloth", "runner", "centrepiece", "candle", "floral"];
+
 function compileSupplierInstructions(snapshot: ConfigurationSheetSnapshot): readonly DraftSupplierInstruction[] {
   const entries = snapshot.payload.totals.entries;
   const instructions = snapshot.payload.instructions;
   const drafts: DraftSupplierInstruction[] = [];
 
-  if (categoryOrNameIncludes(entries, ["av", "audio", "lighting", "stage", "screen", "microphone"])) {
+  if (categoryOrNameIncludes(entries, TECHNICAL_ITEMS)) {
     drafts.push({
       supplierId: null,
       category: "technical",
@@ -709,7 +713,7 @@ function compileSupplierInstructions(snapshot: ConfigurationSheetSnapshot): read
     });
   }
 
-  if (categoryOrNameIncludes(entries, ["decor", "linen", "cloth", "runner", "centrepiece", "candle", "floral"])) {
+  if (categoryOrNameIncludes(entries, DECOR_ITEMS)) {
     drafts.push({
       supplierId: null,
       category: "decor",
@@ -1330,6 +1334,45 @@ function setupBasis(sheet: SheetEvidence, key: string | null): string | null {
   return JSON.stringify([phase, zone, { ...row, positions: byObjectId(row.positions) }, own, dressed, seated]);
 }
 
+/** The supplier lines whose words never change, by their title, and the items each is written for. */
+const SUPPLIER_LINE_ITEMS: ReadonlyMap<string, readonly string[]> = new Map([
+  ["Technical supplier handoff", TECHNICAL_ITEMS],
+  ["Decor supplier handoff", DECOR_ITEMS],
+]);
+
+/** Counts in a fixed order, so the same counts listed differently read the same. */
+function countsInOrder(counts: readonly PieceCount[]): string[] {
+  return counts.map((count) => JSON.stringify([itemKey(count), count.qty])).sort();
+}
+
+/**
+ * What a supplier line was asked against. The technical and decor lines ask
+ * the supplier to confirm delivery, setup order and removal for the items
+ * they are written for, in words that never change, so they stand on every
+ * count, manifest row and floor-plan piece of those items: one microphone
+ * becoming twenty starts the line again; a table moved elsewhere does not.
+ * The coordination check, written when no supplier note was captured, stands
+ * on every count in the sheet. The access line quotes its note in its words.
+ * Null for any other supplier line, and for a sheet frozen without a floor
+ * plan.
+ */
+function supplierBasis(sheet: SheetEvidence, task: { readonly title: string; readonly sourceRef: string | null }): string | null {
+  const { payload, pieces } = sheet;
+  if (task.sourceRef === "snapshot.instructions.accessNotes") return "";
+  if (task.sourceRef === "snapshot") return JSON.stringify([countsInOrder(payload.totals.entries), countsInOrder(placedCounts(payload))]);
+  const items = task.sourceRef === "snapshot.totals" ? SUPPLIER_LINE_ITEMS.get(task.title) : undefined;
+  if (items === undefined || pieces === null) return null;
+  const forTheLine = (item: { readonly name: string; readonly category: string }): boolean => categoryOrNameIncludes([item], items);
+  return JSON.stringify([
+    countsInOrder(payload.totals.entries.filter(forTheLine)),
+    countsInOrder(placedCounts(payload).filter(forTheLine)),
+    [...sheet.rows.values()].flat().filter((entry) => forTheLine(entry.row))
+      .map((entry) => JSON.stringify([entry.phase, entry.zone, { ...entry.row, positions: byObjectId(entry.row.positions) }]))
+      .sort(),
+    byObjectId([...pieces.values()].filter(forTheLine)),
+  ]);
+}
+
 /**
  * What a line stands on in its sheet beyond its own words (taskLine). A mark
  * travels to a pack compiled from another sheet only when its line reads the
@@ -1352,7 +1395,7 @@ function lineBasis(
       // Read from the event's running order, never from the sheet.
       return "";
     case "supplier":
-      return "";
+      return supplierBasis(sheet, task);
     default:
       return null;
   }
