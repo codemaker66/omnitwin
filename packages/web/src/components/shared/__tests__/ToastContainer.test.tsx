@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { ToastContainer } from "../ToastContainer.js";
-import { noticesBelongTo, useToastStore } from "../../../stores/toast-store.js";
+import { useToastStore } from "../../../stores/toast-store.js";
 
 // ---------------------------------------------------------------------------
 // Release audit, a11y-5. The notifications' live region was created together
@@ -26,8 +26,6 @@ beforeEach(() => {
   vi.useFakeTimers();
   useToastStore.getState().releaseToasts();
   useToastStore.setState({ toasts: [] });
-  // Somebody is signed in: a notice that names no person is kept for nobody otherwise.
-  noticesBelongTo("u1");
 });
 
 afterEach(() => {

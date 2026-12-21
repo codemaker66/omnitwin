@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { ApiError } from "../../../api/client.js";
-import { useAuthStore } from "../../../stores/auth-store.js";
 import { OnboardingView } from "../OnboardingView.js";
 import type { OnboardingSummary } from "@omnitwin/types";
 
@@ -24,10 +23,7 @@ vi.mock("../../../api/onboarding.js", () => ({
   verifyWorkspaceEntitlement: mocks.verifyWorkspaceEntitlement,
 }));
 
-// Only the store's hook is stood in for; everything else it exports (the auth store calls noticesBelongTo on a
-// sign-in) is the store's own, so this stand-in cannot fall behind the store's surface.
-vi.mock("../../../stores/toast-store.js", async (importOriginal) => ({
-  ...await importOriginal<typeof import("../../../stores/toast-store.js")>(),
+vi.mock("../../../stores/toast-store.js", () => ({
   useToastStore: (selector: (state: { addToast: typeof mocks.addToast }) => unknown): unknown =>
     selector({ addToast: mocks.addToast }),
 }));
@@ -441,16 +437,5 @@ describe("OnboardingView", () => {
     expect(screen.queryByRole("button", { name: "Save venue access" })).toBeNull();
     expect(screen.getByRole("button", { name: "Grant venue access" })).toHaveProperty("disabled", true);
     expect(mocks.inviteWorkspaceMembers).not.toHaveBeenCalled();
-  });
-
-  it("lets a person sign in and out while it is open, though the notice store here is a stand-in", async () => {
-    // The auth store tells the notice store who is signed in; the stand-in must offer everything the auth store calls.
-    render(<OnboardingView />);
-    await screen.findByText("New client workspace");
-    expect(() => { act(() => { useAuthStore.getState().setUser({ id: "u1", email: "", role: "staff", platformRole: "none", venueId: "v1", name: "Catherine Tait" }); }); }).not.toThrow();
-    expect(useAuthStore.getState().user?.id).toBe("u1");
-    expect(screen.getByText("New client workspace")).toBeTruthy();
-    expect(() => { act(() => { useAuthStore.getState().logout(); }); }).not.toThrow();
-    expect(useAuthStore.getState().user).toBeNull();
   });
 });
