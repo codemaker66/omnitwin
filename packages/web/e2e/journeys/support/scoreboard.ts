@@ -179,7 +179,7 @@ export function measuredRow(job: JobTarget, hands: Hands, verdict: Verdict, run:
 
 /** One case of a run, as Playwright's JSON report gives it. */
 export interface CaseRun {
-  /** The file's own name, without its folders. */
+  /** The file's path from the journeys folder, with forward slashes, as Playwright's report gives it. */
   readonly file: string;
   readonly title: string;
   /** Playwright's word for the case: expected, unexpected, flaky or skipped. */
@@ -190,8 +190,9 @@ export interface CaseRun {
   readonly annotations: readonly string[];
 }
 
-function baseName(path: string): string {
-  return path.split(/[\\/]/u).at(-1) ?? path;
+/** A path with forward slashes, so a case is matched to its own file and never to another of the same name. */
+function forwardSlashes(path: string): string {
+  return path.replace(/\\/gu, "/");
 }
 
 /** Every case in Playwright's JSON report, whatever describe blocks hold it. */
@@ -211,7 +212,7 @@ export function casesOf(report: unknown): readonly CaseRun[] {
         const results: readonly unknown[] = Array.isArray(test["results"]) ? test["results"] as readonly unknown[] : [];
         const annotations: readonly unknown[] = Array.isArray(test["annotations"]) ? test["annotations"] as readonly unknown[] : [];
         cases.push({
-          file: baseName(file),
+          file: forwardSlashes(file),
           title,
           outcome: typeof test["status"] === "string" ? test["status"] : "",
           attempts: results.filter(isRecord).map((result) => ({
@@ -257,21 +258,29 @@ export function setAsideWord(source: string): string | null {
 }
 
 /**
- * Whether a run is complete: every journey file has exactly one case, which
- * ran once and passed, with nothing skipped, set aside or retried, and no case
- * came from anywhere else. Returns each thing that is wrong; none means
- * complete.
+ * Whether a run is complete: every journey file sits in the journeys folder
+ * itself and has exactly one case, which ran once and passed, with nothing
+ * skipped, set aside or retried; every job pinned in the targets file has its
+ * journey; and no case came from anywhere else. `files` are every journey file
+ * found under the journeys folder, folders inside it included, as paths from
+ * it. Returns each thing that is wrong; none means complete.
  */
 export function completenessProblems(input: {
   readonly files: readonly string[];
   readonly cases: readonly CaseRun[];
   readonly errors: number;
+  /** The jobs whose path the targets file pins: each must have its journey. */
+  readonly pinned: readonly number[];
 }): readonly string[] {
   const problems: string[] = [];
   if (input.files.length === 0) problems.push("no journey file was found");
   if (input.errors > 0) problems.push(`the run reported ${String(input.errors)} error(s) outside any case`);
   const jobs = new Map<number, string>();
   for (const file of input.files) {
+    if (file.includes("/")) {
+      problems.push(`${file}: a journey sits in the journeys folder itself, not in a folder inside it`);
+      continue;
+    }
     const n = jobOfFile(file);
     if (n === null || n < 1 || n > JOB_COUNT) {
       problems.push(`${file}: a journey file is named job-NN-words.journey.ts, with its job's number from 01 to ${String(JOB_COUNT)}`);
@@ -296,6 +305,9 @@ export function completenessProblems(input: {
       problems.push(`${file}: its case did not pass (${only.outcome === "" ? "no outcome" : only.outcome}: ${only.attempts.map((attempt) => attempt.status).join(", ")})`);
     }
   }
+  for (const n of input.pinned) {
+    if (!jobs.has(n)) problems.push(`job ${String(n)} is pinned in the targets file, so its journey must run, and no journey file is named for it`);
+  }
   for (const stray of new Set(input.cases.map((one) => one.file).filter((file) => !input.files.includes(file)))) {
     problems.push(`${stray}: a case in the run that belongs to no journey file`);
   }
@@ -304,9 +316,10 @@ export function completenessProblems(input: {
 
 /**
  * The report: one row for each of the twenty jobs. A job with no journey file
- * is "not-built". A job whose journey ran, passed and wrote a passing row
- * keeps that row. Any other job with a journey is "fail", with whatever was
- * measured before it stopped.
+ * is "not-built", unless the targets file pins its path: a pinned job without
+ * its journey is "fail". A job whose journey ran, passed and wrote a passing
+ * row keeps that row. Any other job with a journey is "fail", with whatever
+ * was measured before it stopped.
  */
 export function reportRows(input: {
   readonly targets: readonly JobTarget[];
@@ -318,7 +331,10 @@ export function reportRows(input: {
   return input.targets.map((job): Row => {
     const file = input.files.find((name) => jobOfFile(name) === job.n);
     const blank = { n: job.n, job: job.job, target: job.target, clicks: null, fields: null, left: [], evidence: input.run.evidence, commit: input.run.commit };
-    if (file === undefined) return { ...blank, status: "not-built", reasons: ["no journey is written for this job yet"] };
+    if (file === undefined) {
+      if (job.pin !== null) return { ...blank, status: "fail", reasons: ["its path is pinned in the targets file, and no journey file is written for it"] };
+      return { ...blank, status: "not-built", reasons: ["no journey is written for this job yet"] };
+    }
     const own = input.cases.filter((one) => one.file === file);
     const passed = own.length === 1 && own.every((one) => one.outcome === "expected"
       && one.attempts.length === 1 && one.attempts.every((attempt) => attempt.status === "passed" && attempt.retry === 0));

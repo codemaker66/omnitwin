@@ -11,7 +11,8 @@
 //     its target where a journey passed, "fail" where a journey did not, "not-built" where none is written;
 //   - prints the same as a table, measured against target, and on GitHub adds it to the run's summary;
 //   - exits 1 unless the run was complete: exactly one case in each journey file, run once and passed, with
-//     nothing skipped, set aside, focused or retried.
+//     nothing skipped, set aside, focused or retried; every journey file in the journeys folder itself, none in a
+//     folder inside it; and a journey for every job whose path the targets file pins.
 //
 // The rules themselves are in e2e/journeys/support/scoreboard.ts, which the journeys also read, and are held
 // by e2e/journeys/instrument/scoreboard.check.ts. --report and --journeys name other folders, for those checks.
@@ -41,7 +42,10 @@ function main() {
   const report = option("--report", join(WEB, "journeys-report"));
   const run = { evidence: process.env.JOURNEYS_EVIDENCE ?? "a local run", commit: process.env.JOURNEYS_COMMIT ?? "local" };
   const targets = parseTargets(readJson(join(WEB, "e2e", "journeys", "targets.json")));
-  const files = readdirSync(journeys).filter((name) => name.endsWith(".journey.ts")).sort();
+  // Every journey file under the journeys folder, folders inside it included, as a path from it with forward slashes.
+  const files = readdirSync(journeys, { recursive: true }).map((name) => String(name).replace(/\\/gu, "/"))
+    .filter((name) => name.endsWith(".journey.ts")).sort();
+  const pinned = targets.filter((job) => job.pin !== null).map((job) => job.n);
 
   const problems = [];
   for (const file of files) {
@@ -59,7 +63,7 @@ function main() {
     cases = casesOf(whole);
     errors = runErrors(whole);
   }
-  problems.push(...completenessProblems({ files, cases, errors }));
+  problems.push(...completenessProblems({ files, cases, errors, pinned }));
 
   const rowsFile = join(report, "journeys.json");
   const measured = existsSync(rowsFile) ? readJson(rowsFile) : [];

@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { expect, test, type TestInfo } from "@playwright/test";
 import {
   casesOf, completenessProblems, jobOfFile, judgeHands, measuredRow, parseTargets, reportRows, reportTable, runErrors, setAsideWord,
@@ -44,7 +44,16 @@ function report(cases: readonly (readonly [string, string, readonly string[], re
 }
 
 const passed = (file: string): readonly [string, string, readonly string[], readonly string[]] => [file, "expected", ["passed"], []];
-const FILES = ["job-03-check-a-date.journey.ts", "job-17-record-a-room-observation.journey.ts"];
+const J3 = "job-03-check-a-date.journey.ts";
+const J5 = "job-05-move-a-hold.journey.ts";
+const J16 = "job-16-see-todays-events.journey.ts";
+const J17 = "job-17-record-a-room-observation.journey.ts";
+/** The four journeys whose paths the targets file pins. */
+const FILES = [J3, J5, J16, J17];
+const PINNED = [3, 5, 16, 17];
+/** All four journeys passed, but for the ones given. */
+const passedBut = (...others: readonly (readonly [string, string, readonly string[], readonly string[]])[]): (readonly [string, string, readonly string[], readonly string[]])[] =>
+  [...FILES.filter((file) => !others.some(([other]) => other === file)).map(passed), ...others];
 
 test.describe("the targets file", () => {
   test("holds all twenty jobs, each with its stated words and how they were read", () => {
@@ -117,34 +126,55 @@ test.describe("judging a count against its target", () => {
 test.describe("a complete run", () => {
   test("is one case in each journey file, run once and passed", () => {
     const whole = report(FILES.map(passed));
-    expect(completenessProblems({ files: FILES, cases: casesOf(whole), errors: runErrors(whole) })).toEqual([]);
+    expect(completenessProblems({ files: FILES, cases: casesOf(whole), errors: runErrors(whole), pinned: PINNED })).toEqual([]);
   });
 
   const incomplete: readonly (readonly [string, unknown, RegExp])[] = [
-    ["a skipped case", report([passed(FILES[0] ?? ""), [FILES[1] ?? "", "skipped", ["skipped"], ["skip"]]]), /its case is marked skip/u],
-    ["a case marked fixme", report([passed(FILES[0] ?? ""), [FILES[1] ?? "", "skipped", ["skipped"], ["fixme"]]]), /its case is marked fixme/u],
-    ["a case that passed on its second try", report([passed(FILES[0] ?? ""), [FILES[1] ?? "", "flaky", ["failed", "passed"], []]]), /tried 2 times; a journey runs once/u],
-    ["a failed case", report([passed(FILES[0] ?? ""), [FILES[1] ?? "", "unexpected", ["failed"], []]]), /its case did not pass \(unexpected: failed\)/u],
-    ["a case expected to fail", report([passed(FILES[0] ?? ""), [FILES[1] ?? "", "expected", ["failed"], ["fail"]]]), /its case is marked fail/u],
-    ["a journey whose case never ran, as when another case is focused", report([passed(FILES[0] ?? "")]), /job-17-record-a-room-observation\.journey\.ts: 0 cases in the run/u],
-    ["two cases in one journey file", report([passed(FILES[0] ?? ""), passed(FILES[1] ?? ""), passed(FILES[1] ?? "")]), /2 cases in the run; a journey file holds exactly one/u],
+    ["a skipped case", report(passedBut([J17, "skipped", ["skipped"], ["skip"]])), /its case is marked skip/u],
+    ["a case marked fixme", report(passedBut([J17, "skipped", ["skipped"], ["fixme"]])), /its case is marked fixme/u],
+    ["a case that passed on its second try", report(passedBut([J17, "flaky", ["failed", "passed"], []])), /tried 2 times; a journey runs once/u],
+    ["a failed case", report(passedBut([J17, "unexpected", ["failed"], []])), /its case did not pass \(unexpected: failed\)/u],
+    ["a case expected to fail", report(passedBut([J17, "expected", ["failed"], ["fail"]])), /its case is marked fail/u],
+    ["a journey whose case never ran, as when another case is focused", report([J3, J5, J16].map(passed)), /job-17-record-a-room-observation\.journey\.ts: 0 cases in the run/u],
+    ["two cases in one journey file", report([...FILES.map(passed), passed(J17)]), /2 cases in the run; a journey file holds exactly one/u],
     ["a case from a file that is no journey", report([...FILES.map(passed), passed("helper.journey.ts")]), /helper\.journey\.ts: a case in the run that belongs to no journey file/u],
     ["an error outside any case", report(FILES.map(passed), [{ message: "focused item found" }]), /1 error\(s\) outside any case/u],
   ];
   for (const [name, whole, problem] of incomplete) {
     test(`is not ${name}`, () => {
-      const problems = completenessProblems({ files: FILES, cases: casesOf(whole), errors: runErrors(whole) });
+      const problems = completenessProblems({ files: FILES, cases: casesOf(whole), errors: runErrors(whole), pinned: PINNED });
       expect(problems.join("\n")).toMatch(problem);
     });
   }
 
   test("is not a run with no journey file, a misnamed one, or two journeys for one job", () => {
-    expect(completenessProblems({ files: [], cases: [], errors: 0 })).toEqual(["no journey file was found"]);
-    const misnamed = completenessProblems({ files: ["check-a-date.journey.ts"], cases: [], errors: 0 });
+    expect(completenessProblems({ files: [], cases: [], errors: 0, pinned: [] })).toEqual(["no journey file was found"]);
+    const misnamed = completenessProblems({ files: ["check-a-date.journey.ts"], cases: [], errors: 0, pinned: [] });
     expect(misnamed.join("\n")).toMatch(/a journey file is named job-NN-words\.journey\.ts/u);
     const twice = ["job-03-check-a-date.journey.ts", "job-03-check-a-date-again.journey.ts"];
     const whole = report(twice.map(passed));
-    expect(completenessProblems({ files: twice, cases: casesOf(whole), errors: 0 }).join("\n")).toMatch(/job 3 already has a journey/u);
+    expect(completenessProblems({ files: twice, cases: casesOf(whole), errors: 0, pinned: [] }).join("\n")).toMatch(/job 3 already has a journey/u);
+  });
+
+  test("planted: is not a run in which a pinned job's journey file is gone", () => {
+    const three = [J3, J16, J17];
+    const whole = report(three.map(passed));
+    expect(completenessProblems({ files: three, cases: casesOf(whole), errors: 0, pinned: PINNED }).join("\n"))
+      .toMatch(/job 5 is pinned in the targets file, so its journey must run, and no journey file is named for it/u);
+  });
+
+  test("planted: is not a run with a journey in a folder inside the journeys folder", () => {
+    const nested = [...FILES, "more/job-04-a-nested-journey.journey.ts"];
+    const whole = report(FILES.map(passed));
+    expect(completenessProblems({ files: nested, cases: casesOf(whole), errors: 0, pinned: PINNED }).join("\n"))
+      .toMatch(/more\/job-04-a-nested-journey\.journey\.ts: a journey sits in the journeys folder itself/u);
+  });
+
+  test("planted: is not a run where a case from a nested file of the same name stands in for a journey", () => {
+    const whole = report([...[J5, J16, J17].map(passed), passed(`more/${J3}`)]);
+    const problems = completenessProblems({ files: FILES, cases: casesOf(whole), errors: 0, pinned: PINNED }).join("\n");
+    expect(problems).toMatch(/^job-03-check-a-date\.journey\.ts: 0 cases in the run/mu);
+    expect(problems).toMatch(/more\/job-03-check-a-date\.journey\.ts: a case in the run that belongs to no journey file/u);
   });
 
   test("something that is not Playwright's JSON report is refused, not read as an empty run", () => {
@@ -184,22 +214,31 @@ test.describe("the report", () => {
     return measuredRow(target, hands, judgeHands(hands, target), RUN);
   };
   const cases = (whole: unknown): readonly CaseRun[] => casesOf(whole);
+  /** Each journey's row at its pinned path, as a run that passed writes them. */
+  const atTheirPins = (): Row[] => [measured(3, 1, 1), measured(5, 3, 0), measured(16, 1, 0), measured(17, 2, 0)];
+  const butFor = (row: Row): Row[] => [...atTheirPins().filter((one) => one.n !== row.n), row];
 
   test("has one row for each of the twenty jobs: measured where a journey passed, not-built where none is written", () => {
-    const rows = reportRows({ targets: targets(), files: FILES, cases: cases(report(FILES.map(passed))), measured: [measured(3, 1, 1), measured(17, 2, 0)], run: RUN });
+    const rows = reportRows({ targets: targets(), files: FILES, cases: cases(report(FILES.map(passed))), measured: atTheirPins(), run: RUN });
     expect(rows).toHaveLength(JOB_COUNT);
     expect(rows.find((row) => row.n === 3)).toMatchObject({ status: "pass", clicks: 1, fields: 1, target: { clicks: 3, fields: 1 }, commit: RUN.commit, evidence: RUN.evidence });
     expect(rows.find((row) => row.n === 17)).toMatchObject({ status: "pass", clicks: 2, fields: 0 });
     expect(rows.filter((row) => row.status === "not-built").map((row) => row.n)).toEqual(
-      Array.from({ length: JOB_COUNT }, (_unused, index) => index + 1).filter((n) => n !== 3 && n !== 17));
+      Array.from({ length: JOB_COUNT }, (_unused, index) => index + 1).filter((n) => !PINNED.includes(n)));
     expect(rows.find((row) => row.n === 4)).toMatchObject({ clicks: null, fields: null });
+  });
+
+  test("planted: a pinned job whose journey file is gone is a fail, never not-built", () => {
+    const three = [J3, J16, J17];
+    const rows = reportRows({ targets: targets(), files: three, cases: cases(report(three.map(passed))), measured: atTheirPins().filter((row) => row.n !== 5), run: RUN });
+    expect(rows.find((row) => row.n === 5)).toMatchObject({ status: "fail", clicks: null, reasons: ["its path is pinned in the targets file, and no journey file is written for it"] });
   });
 
   test("a journey over its target is a fail with what was measured", () => {
     const rows = reportRows({
       targets: targets(), files: FILES,
-      cases: cases(report([[FILES[0] ?? "", "unexpected", ["failed"], []], passed(FILES[1] ?? "")])),
-      measured: [measured(3, 4, 1), measured(17, 2, 0)], run: RUN,
+      cases: cases(report(passedBut([J3, "unexpected", ["failed"], []]))),
+      measured: butFor(measured(3, 4, 1)), run: RUN,
     });
     expect(rows.find((row) => row.n === 3)).toMatchObject({ status: "fail", clicks: 4, fields: 1, reasons: expect.arrayContaining(["4 clicks, and the target is 3"]) as unknown });
   });
@@ -207,8 +246,8 @@ test.describe("the report", () => {
   test("a journey that stopped before its hands were judged is a fail, never not-built and never a pass", () => {
     const rows = reportRows({
       targets: targets(), files: FILES,
-      cases: cases(report([[FILES[0] ?? "", "unexpected", ["timedOut"], []], passed(FILES[1] ?? "")])),
-      measured: [measured(17, 2, 0)], run: RUN,
+      cases: cases(report(passedBut([J3, "unexpected", ["timedOut"], []]))),
+      measured: atTheirPins().filter((row) => row.n !== 3), run: RUN,
     });
     expect(rows.find((row) => row.n === 3)).toMatchObject({ status: "fail", clicks: null, reasons: ["its journey stopped before the job was finished"] });
   });
@@ -216,22 +255,22 @@ test.describe("the report", () => {
   test("a passing row is not kept when its case did not pass, and a case that passed without a row is a fail", () => {
     const failedCase = reportRows({
       targets: targets(), files: FILES,
-      cases: cases(report([[FILES[0] ?? "", "unexpected", ["failed"], []], passed(FILES[1] ?? "")])),
-      measured: [measured(3, 1, 1), measured(17, 2, 0)], run: RUN,
+      cases: cases(report(passedBut([J3, "unexpected", ["failed"], []]))),
+      measured: atTheirPins(), run: RUN,
     });
     expect(failedCase.find((row) => row.n === 3)).toMatchObject({ status: "fail", clicks: 1, fields: 1 });
-    const noRow = reportRows({ targets: targets(), files: FILES, cases: cases(report(FILES.map(passed))), measured: [measured(17, 2, 0)], run: RUN });
+    const noRow = reportRows({ targets: targets(), files: FILES, cases: cases(report(FILES.map(passed))), measured: atTheirPins().filter((row) => row.n !== 3), run: RUN });
     expect(noRow.find((row) => row.n === 3)).toMatchObject({ status: "fail", reasons: ["its journey passed without measuring its hands"] });
   });
 
   test("a row cannot carry its own target: the report always prints the committed one", () => {
     const loosened: Row = { ...measured(3, 1, 1), target: { clicks: 99, fields: 99, words: "anything" } };
-    const rows = reportRows({ targets: targets(), files: FILES, cases: cases(report(FILES.map(passed))), measured: [loosened, measured(17, 2, 0)], run: RUN });
+    const rows = reportRows({ targets: targets(), files: FILES, cases: cases(report(FILES.map(passed))), measured: butFor(loosened), run: RUN });
     expect(rows.find((row) => row.n === 3)?.target).toEqual(targetFor(3).target);
   });
 
   test("prints each job's measured count against its target", () => {
-    const rows = reportRows({ targets: targets(), files: FILES, cases: cases(report(FILES.map(passed))), measured: [measured(3, 1, 1), measured(17, 2, 0)], run: RUN });
+    const rows = reportRows({ targets: targets(), files: FILES, cases: cases(report(FILES.map(passed))), measured: atTheirPins(), run: RUN });
     const lines = reportTable(rows).split("\n");
     expect(lines).toHaveLength(JOB_COUNT + 1);
     expect(lines[3]).toMatch(/^ 3 {2}Check a date across rooms\s+1 \+ 1\s+3 \+ 1\s+pass$/u);
@@ -247,6 +286,7 @@ test.describe("the report tool, as the workflow runs it", () => {
     const hands = { clicks, fields, left: [] };
     return measuredRow(target, hands, judgeHands(hands, target), RUN);
   };
+  const atTheirPins = (): Row[] => [measured(3, 1, 1), measured(5, 3, 0), measured(16, 1, 0), measured(17, 2, 0)];
 
   /** Runs the tool on a made-up run: its journey files, Playwright's report of it (or none) and the rows its journeys wrote. */
   function runTool(testInfo: TestInfo, run: { readonly sources?: Readonly<Record<string, string>>; readonly whole: unknown; readonly rows: readonly Row[] }): { readonly status: number | null; readonly said: string; readonly rows: readonly Row[] } {
@@ -254,7 +294,10 @@ test.describe("the report tool, as the workflow runs it", () => {
     const folder = testInfo.outputPath("journeys-report");
     mkdirSync(journeys, { recursive: true });
     mkdirSync(folder, { recursive: true });
-    for (const [name, source] of Object.entries(run.sources ?? Object.fromEntries(FILES.map((file) => [file, CASE])))) writeFileSync(join(journeys, name), source);
+    for (const [name, source] of Object.entries(run.sources ?? Object.fromEntries(FILES.map((file) => [file, CASE])))) {
+      mkdirSync(dirname(join(journeys, name)), { recursive: true });
+      writeFileSync(join(journeys, name), source);
+    }
     if (run.whole !== null) writeFileSync(join(folder, "playwright.json"), JSON.stringify(run.whole));
     writeFileSync(join(folder, "journeys.json"), JSON.stringify(run.rows));
     const result = spawnSync(process.execPath, ["--experimental-strip-types", TOOL, "--journeys", journeys, "--report", folder], {
@@ -265,19 +308,19 @@ test.describe("the report tool, as the workflow runs it", () => {
   }
 
   test("a complete run exits 0 and leaves twenty rows, each journey's count beside its target", () => {
-    const done = runTool(test.info(), { whole: report(FILES.map(passed)), rows: [measured(3, 1, 1), measured(17, 2, 0)] });
+    const done = runTool(test.info(), { whole: report(FILES.map(passed)), rows: atTheirPins() });
     expect(done.said).toContain("The run is complete: one case in each journey file, run once and passed.");
     expect(done.said).toMatch(/ 3 {2}Check a date across rooms\s+1 \+ 1\s+3 \+ 1\s+pass/u);
     expect(done.status).toBe(0);
     expect(done.rows).toHaveLength(JOB_COUNT);
     expect(done.rows.find((row) => row.n === 17)).toMatchObject({ status: "pass", clicks: 2, fields: 0, commit: RUN.commit, evidence: RUN.evidence });
-    expect(done.rows.filter((row) => row.status === "not-built")).toHaveLength(JOB_COUNT - 2);
+    expect(done.rows.filter((row) => row.status === "not-built")).toHaveLength(JOB_COUNT - PINNED.length);
   });
 
   test("planted: a skipped journey fails the tool, and its job is a fail in the report", () => {
     const done = runTool(test.info(), {
-      whole: report([passed(FILES[0] ?? ""), [FILES[1] ?? "", "skipped", ["skipped"], ["skip"]]]),
-      rows: [measured(3, 1, 1)],
+      whole: report(passedBut([J17, "skipped", ["skipped"], ["skip"]])),
+      rows: atTheirPins().filter((row) => row.n !== 17),
     });
     expect(done.status).toBe(1);
     expect(done.said).toContain("job-17-record-a-room-observation.journey.ts: its case is marked skip");
@@ -286,8 +329,8 @@ test.describe("the report tool, as the workflow runs it", () => {
 
   test("planted: a journey that passed only on a second try fails the tool", () => {
     const done = runTool(test.info(), {
-      whole: report([passed(FILES[0] ?? ""), [FILES[1] ?? "", "flaky", ["failed", "passed"], []]]),
-      rows: [measured(3, 1, 1), measured(17, 2, 0)],
+      whole: report(passedBut([J17, "flaky", ["failed", "passed"], []])),
+      rows: atTheirPins(),
     });
     expect(done.status).toBe(1);
     expect(done.said).toContain("its case was tried 2 times; a journey runs once");
@@ -295,27 +338,49 @@ test.describe("the report tool, as the workflow runs it", () => {
 
   test("planted: a focused case in a journey's source fails the tool though the report looks whole", () => {
     const done = runTool(test.info(), {
-      sources: { [FILES[0] ?? ""]: CASE.replace("test(", "test.only("), [FILES[1] ?? ""]: CASE },
+      sources: { ...Object.fromEntries(FILES.map((file) => [file, CASE])), [J3]: CASE.replace("test(", "test.only(") },
       whole: report(FILES.map(passed)),
-      rows: [measured(3, 1, 1), measured(17, 2, 0)],
+      rows: atTheirPins(),
     });
     expect(done.status).toBe(1);
     expect(done.said).toContain("job-03-check-a-date.journey.ts: its source says \"only\"");
   });
 
   test("planted: a run that left no report of its cases fails the tool", () => {
-    const done = runTool(test.info(), { whole: null, rows: [measured(3, 1, 1), measured(17, 2, 0)] });
+    const done = runTool(test.info(), { whole: null, rows: atTheirPins() });
     expect(done.status).toBe(1);
     expect(done.said).toContain("the run left no report of its cases");
   });
 
   test("planted: a journey over its target fails the tool and prints what was measured", () => {
     const done = runTool(test.info(), {
-      whole: report([[FILES[0] ?? "", "unexpected", ["failed"], []], passed(FILES[1] ?? "")]),
-      rows: [measured(3, 4, 1), measured(17, 2, 0)],
+      whole: report(passedBut([J3, "unexpected", ["failed"], []])),
+      rows: [measured(3, 4, 1), ...atTheirPins().filter((row) => row.n !== 3)],
     });
     expect(done.status).toBe(1);
     expect(done.said).toMatch(/ 3 {2}Check a date across rooms\s+4 \+ 1\s+3 \+ 1\s+fail/u);
     expect(done.said).toContain("Job 3 (Check a date across rooms) fails: 4 clicks, and the target is 3");
+  });
+
+  test("planted: a pinned journey's file deleted fails the tool, and its job is a fail, not not-built", () => {
+    const three = [J3, J16, J17];
+    const done = runTool(test.info(), {
+      sources: Object.fromEntries(three.map((file) => [file, CASE])),
+      whole: report(three.map(passed)),
+      rows: atTheirPins().filter((row) => row.n !== 5),
+    });
+    expect(done.status).toBe(1);
+    expect(done.said).toContain("job 5 is pinned in the targets file, so its journey must run, and no journey file is named for it");
+    expect(done.rows.find((row) => row.n === 5)).toMatchObject({ status: "fail" });
+  });
+
+  test("planted: an empty journey file in a folder inside the journeys folder fails the tool", () => {
+    const done = runTool(test.info(), {
+      sources: { ...Object.fromEntries(FILES.map((file) => [file, CASE])), "more/job-04-a-nested-journey.journey.ts": "" },
+      whole: report(FILES.map(passed)),
+      rows: atTheirPins(),
+    });
+    expect(done.status).toBe(1);
+    expect(done.said).toContain("more/job-04-a-nested-journey.journey.ts: a journey sits in the journeys folder itself, not in a folder inside it");
   });
 });
