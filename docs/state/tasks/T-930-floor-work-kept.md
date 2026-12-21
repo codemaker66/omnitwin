@@ -34,6 +34,27 @@
 - Event-day board: a task status pressed in this tab clears a row another tab queued for the same task only when that
   row was queued before the press, read from a stamp that never runs backwards on the device (kept where every tab
   reads it), not from the clock alone. Rows queued before rows carried the stamp are judged by their time, as before.
+  The stamp is read and written through localStorage, which two tabs can interleave: it orders one tab's presses, not
+  two tabs' (see Open).
+
+Answering an independent review of the branch (21 December 2026):
+
+- Hallkeeper sheet: each tap is kept with an id minted when it is made, and a tick is cleared or compared by that id,
+  so a later tap sharing the earlier one's millisecond and state is never cleared in its place.
+- Hallkeeper sheet: a sync leaves a tick that a tap is still sending to that tap. A clearing tapped while the check
+  before it was on its way could be read as already done and cleared after its own send failed.
+- Hallkeeper sheet: when the server refuses a tap (an ended session, a layout gone), the tick the row held before it
+  (a check made with no signal, say) goes back on the device, only while the row still holds the refused tap.
+- Both pages: work refused for good under someone else waits for its author when either the person it went under or
+  the person signed in when the answer came was someone else.
+- Event-day board: a refused change the device could not set aside stays queued and unsent, instead of being taken
+  for a superseded press at the next sync and cleared.
+- Hallkeeper sheet: when the read before a sync is refused because the layout is gone (404), its ticks are set aside
+  and named, also on the sheet's own page when it cannot load, instead of being skipped at every sync.
+- Event-day board: a queued task status refused because the task was changed elsewhere first (409) is set aside and
+  named to whoever pressed it, while the board shows the task as the server has it.
+- Event-day board: an issue written to the device before its send waits as it is when the send fails; it is no
+  longer written a second time, whose failed write could clear the copy already kept.
 
 ## Decisions
 
@@ -47,9 +68,12 @@
 
 ## Checked
 
-- Each behaviour's new cases were run on the code before its change: 11 of the sheet's 14, 16 of the board's 21, 6 of
-  the 7 write-commit cases and 2 of the 3 queue cases failed there (the rest are guards that hold before and after),
-  then all passed with the change.
+- The first round's new cases were run on the code before each change and failed there, then passed with it. Some of
+  those failures were not each case catching its own defect: in the sheet's run, later cases timed out behind an
+  earlier case's request that never answered, and in the board's run a refusal case failed while waiting for a sync
+  that had not yet been built. They show the code before did not pass; they do not prove every case alone.
+- The cases added in answer to the review (one per behaviour above, in the same case files and in
+  `lib/__tests__/progress-tick-identity.test.ts`) have not been run on the code before their change.
 - On the branch before the last merge of master, these files passed locally: the sheet's and the board's new case
   files (14 and 21 cases), the write-commit and queue case files, the tick queue, the event-day queue, the device store,
   the sheet's offline-queue, main and release suites, the floor plan, and the board's existing suite (289 cases).
@@ -61,9 +85,26 @@
 ## Open
 
 - An older offline tick replayed from one device can undo a colleague's later tick made on another: the server keeps
-  the last write it hears for a row and has nothing to compare. Closing it needs the progress API to say what each
-  row's tick was pressed against and refuse a replay whose row has moved on (as task statuses do with their expected
-  status). That is a product decision and an API change; not built here.
+  the last write it hears for a row and has nothing to compare. Sending the state a tick was pressed against is not
+  enough: a colleague who checks and then clears a row leaves it as it was, and the older tick would still land.
+  Closing it needs a revision per row kept by the server under lock, unchecked rows included (they are deleted
+  today), which is a database change; not built here. Task statuses accept a move away and back the same way.
+- Task presses on the board are sent before they are written to the device (issues are written first): a page closed
+  mid-send loses the press. Writing them first, with the original press order compared as a row is replaced, is not
+  built here.
+- The board's press stamp is ordered within a tab, not across tabs (see above). A shared counter in one IndexedDB
+  transaction, kept with each row through its retries, would order them; not built here.
+- Refused work is kept under its queue key: a second refusal of the same row or task replaces the first, and Discard
+  removes whatever the key holds then. Keys made from each piece of work's own id, with a conditional discard, are not
+  built here.
+- Refused work is shown by author alone, and work with no author to anyone using the board or sheet on that device.
+  Binding it to the event and venue it belongs to (and holding back older records whose venue cannot be known) is not
+  built here.
+- A sync does not compare the event the server reports for a sheet with the event a queued tick was made for, and
+  the progress route does not refuse a write whose event no longer matches. Not built here.
+- A live refusal of an issue clears the copy written before its send even when the form no longer holds its words
+  (the person typed on, or left the board), so the words are then nowhere. Keeping and naming it in that case is not
+  built here.
 - A row the page's own schema refuses (written by another version of the page) still waits in the queue, counted as
   pending but not named, as T-803 left it on purpose. Naming it without letting it go is a product decision.
 - The Day Board's queue of facts about a room (`use-slot-observations.ts`) does not yet say when the device cannot
