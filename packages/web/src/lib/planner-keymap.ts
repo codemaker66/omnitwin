@@ -8,7 +8,7 @@ import { useMeasurementStore } from "../stores/measurement-store.js";
 import { useMarkupStore } from "../stores/markup-store.js";
 import { useLayoutTimelinePreviewStore } from "../stores/layout-timeline-preview-store.js";
 import { useCockpitStore } from "../stores/cockpit-store.js";
-import { postPlacementNotice } from "../stores/placement-notice-store.js";
+import { postPlacementNotice, usePlacementNoticeStore } from "../stores/placement-notice-store.js";
 import { useRoomDimensionsStore } from "../stores/room-dimensions-store.js";
 import { toRenderSpace } from "../constants/scale.js";
 import { getCatalogueItem } from "./catalogue.js";
@@ -502,10 +502,23 @@ function afterEdit(deps: Pick<SceneKeyDeps, "invalidate">, done: boolean): false
  * A key that edits the selection runs through here. A carry in the hand is closed first: the key's edit is a new undo
  * step, which would leave the carry's gesture stale, and a stale carry is closed by the next move of the pointer without
  * the set-back that a piece stored outside the room is owed (SelectionSystem setBackIfOutside).
+ *
+ * The planner says one line at a time. Where closing the carry said something (the set-back), what the edit then says
+ * follows it in the same line, so the person is told both: the piece went back, and why the key did less than it was
+ * asked. An edit that says nothing leaves the carry's line as it was.
  */
 function closingTheCarryFirst<Result>(deps: Pick<SceneKeyDeps, "cancelGesture">, edit: () => Result): Result {
+  const notices = usePlacementNoticeStore;
+  const before = notices.getState().notice;
   deps.cancelGesture();
-  return edit();
+  const closing = notices.getState().notice;
+  const said = closing !== before ? closing : null;
+  const result = edit();
+  const now = notices.getState().notice;
+  if (said !== null && now !== null && now !== said) {
+    postPlacementNotice(`${said.text} ${now.text}`, { undo: now.undo === true, namesNoPiece: now.namesNoPiece === true });
+  }
+  return result;
 }
 
 /** Keys that edit the selection (spec 11). */
