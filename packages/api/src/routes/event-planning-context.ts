@@ -9,7 +9,8 @@ import { InventoryDecisionError } from "../services/inventory-reservation-source
 const EventParamSchema = z.object({ eventId: z.uuid() });
 
 /** GET /events/:eventId/planning-context: one event's booked rooms and times,
- *  its phases, and the stock its reader may see today. Read-only. */
+ *  its phases, and the stock its reader may see today, answered as
+ *  `{ data }`. Read-only. */
 export async function eventPlanningContextRoutes(server: FastifyInstance, options: { db: Database }): Promise<void> {
   server.get("/:eventId/planning-context", { preHandler: [authenticate] }, async (request, reply) => {
     // Bookings and stock for one signed-in reader: never in a shared cache.
@@ -26,7 +27,7 @@ export async function eventPlanningContextRoutes(server: FastifyInstance, option
         // no live link to, and an unlinked layout: existence is never confirmed.
         return await reply.status(404).send({ error: "Event not found", code: EVENT_PLANNING_CONTEXT_NOT_FOUND });
       }
-      return context;
+      return { data: context };
     } catch (error) {
       // The stock assessment refuses a venue with more records than it can
       // verify; that refusal is passed on as it stands, never as a 404.

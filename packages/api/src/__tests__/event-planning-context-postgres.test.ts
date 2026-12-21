@@ -4,7 +4,7 @@ import { Pool } from "pg";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { EVENT_PLANNING_CONTEXT_NOT_FOUND, EventPlanningContextSchema, type EventPlanningContext } from "@omnitwin/types";
+import { EVENT_PLANNING_CONTEXT_NOT_FOUND, EventPlanningContextResponseSchema, type EventPlanningContext } from "@omnitwin/types";
 import * as schema from "../db/schema.js";
 import type { JwtUser } from "../middleware/auth.js";
 import { eventPlanningContextRoutes } from "../routes/event-planning-context.js";
@@ -186,14 +186,15 @@ describe.skipIf(target === undefined)("one event's planning context on disposabl
     const response = await read(f, who, eventId);
     expect(response.statusCode, response.body).toBe(200);
     expect(response.headers["cache-control"]).toBe("private, no-store");
-    return EventPlanningContextSchema.parse(response.json());
+    // The answer sits under `data`, and nothing sits beside it.
+    return EventPlanningContextResponseSchema.parse(response.json()).data;
   }
 
   it("gives the venue's administrator the event's booked rooms, phases, holdings and its own share of stock", async () => {
     const f = await fixture();
     const response = await read(f, "admin");
     expect(response.statusCode, response.body).toBe(200);
-    const answer = EventPlanningContextSchema.parse(response.json());
+    const answer = EventPlanningContextResponseSchema.parse(response.json()).data;
     const at = (hour: number) => new Date(f.day + hour * HOUR).toISOString();
     expect(answer.withheld).toEqual([]);
     expect(answer.data.venue).toMatchObject({ id: f.venueIds[0], slug: f.venueIds[0], name: "Context venue 0", timezone: "Europe/London" });
@@ -292,7 +293,7 @@ describe.skipIf(target === undefined)("one event's planning context on disposabl
     // another venue's room, so this case reads without assessments.
     const response = await read(f, "staff");
     expect(response.statusCode, response.body).toBe(200);
-    const answer = EventPlanningContextSchema.parse(response.json());
+    const answer = EventPlanningContextResponseSchema.parse(response.json()).data;
     expect(answer.data.phases.map((phase) => phase.id)).toEqual([f.phaseIds.setup, f.phaseIds.clearDown, f.phaseIds.untimed]);
     // The hold in the room taken out of use is no longer a booked room.
     expect(answer.data.slots.map((slot) => slot.bookingId)).toEqual([f.bookingIds.ink]);

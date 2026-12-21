@@ -227,6 +227,11 @@ export const EventPlanningContextSchema = z.object({
 });
 export type EventPlanningContext = z.infer<typeof EventPlanningContextSchema>;
 
+/** The route's body: the answer under `data`, the shape the API's reads
+ *  answer in. */
+export const EventPlanningContextResponseSchema = z.object({ data: EventPlanningContextSchema }).strict();
+export type EventPlanningContextResponse = z.infer<typeof EventPlanningContextResponseSchema>;
+
 export const EventPlanningContextQuerySchema = z.object({
   configurationId: ConfigurationIdSchema.optional(),
 }).strict();

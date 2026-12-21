@@ -3,6 +3,7 @@ import {
   EVENT_PLANNING_CONTEXT_ENVELOPE,
   EventPlanningContextDataSchema,
   EventPlanningContextQuerySchema,
+  EventPlanningContextResponseSchema,
   EventPlanningContextSchema,
   EventPlanningPhaseSchema,
   EventPlanningStockSegmentSchema,
@@ -48,6 +49,14 @@ describe("the event planning context", () => {
     const parsed = EventPlanningContextSchema.parse(answer(data()));
     expect(parsed.digest).toBe(sha256Hex(stableCanonicalJson(JSON.parse(JSON.stringify(parsed.data)) as never)));
     expect(() => EventPlanningContextSchema.parse({ ...(answer(data()) as object), digest: "0".repeat(64) })).toThrow();
+  });
+
+  it("is sent under data and nowhere else", () => {
+    const body = { data: answer(data()) };
+    expect(EventPlanningContextResponseSchema.parse(body).data.envelope).toBe(EVENT_PLANNING_CONTEXT_ENVELOPE);
+    // The bare answer, or anything beside `data`, is not the route's body.
+    expect(() => EventPlanningContextResponseSchema.parse(answer(data()))).toThrow();
+    expect(() => EventPlanningContextResponseSchema.parse({ ...body, digest: "0".repeat(64) })).toThrow();
   });
 
   it("changes the digest when a booked room, a phase or a holding changes, and only then", () => {
