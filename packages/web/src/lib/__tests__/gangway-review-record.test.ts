@@ -14,7 +14,7 @@ import {
   GANGWAY_RECORD_RETRIES,
   GANGWAY_RECORD_RETRY_MS,
   GangwayReviewNotSavedError,
-  gangwayReviewNotSavedFor,
+  isGangwayReviewNotSaved,
   layoutGangwayReview,
   recordGangwayReview,
   resetGangwayReviewRecordForTesting,
@@ -260,7 +260,7 @@ describe("a review that could not be saved with the layout", () => {
     expect(api.writes).toHaveLength(1);
     // A blip its own try mends is never put in front of the person.
     expect(heard).not.toHaveBeenCalled();
-    expect(gangwayReviewNotSavedFor()).toBeNull();
+    expect(isGangwayReviewNotSaved("cfg-1")).toBe(false);
     stop();
   });
 
@@ -270,20 +270,20 @@ describe("a review that could not be saved with the layout", () => {
     scheduleGangwayReviewRecord({ ...api, flush });
     await vi.advanceTimersByTimeAsync(GANGWAY_RECORD_DELAY_MS + GANGWAY_RECORD_RETRY_MS * (GANGWAY_RECORD_RETRIES - 1));
     expect(api.tried()).toBe(GANGWAY_RECORD_RETRIES);
-    expect(gangwayReviewNotSavedFor()).toBeNull();
+    expect(isGangwayReviewNotSaved("cfg-1")).toBe(false);
     await vi.advanceTimersByTimeAsync(GANGWAY_RECORD_RETRY_MS);
     expect(api.tried()).toBe(1 + GANGWAY_RECORD_RETRIES);
-    expect(gangwayReviewNotSavedFor()).toBe("cfg-1");
+    expect(isGangwayReviewNotSaved("cfg-1")).toBe(true);
     await vi.advanceTimersByTimeAsync(GANGWAY_RECORD_RETRY_MS * 3);
     expect(api.tried()).toBe(1 + GANGWAY_RECORD_RETRIES);
-    expect(gangwayReviewNotSavedFor()).toBe("cfg-1");
+    expect(isGangwayReviewNotSaved("cfg-1")).toBe(true);
   });
 
   it("rejects as a review that was not saved when the stored one cannot be read either, and names it at once", async () => {
     const api = fakeApi();
     await expect(recordGangwayReview({ ...api, read: () => Promise.reject(new Error("Network error")) }))
       .rejects.toBeInstanceOf(GangwayReviewNotSavedError);
-    expect(gangwayReviewNotSavedFor()).toBe("cfg-1");
+    expect(isGangwayReviewNotSaved("cfg-1")).toBe(true);
     expect(api.writes).toHaveLength(0);
   });
 
@@ -294,7 +294,7 @@ describe("a review that could not be saved with the layout", () => {
     scheduleGangwayReviewRecord({ ...api, flush: unsaved });
     await vi.advanceTimersByTimeAsync(GANGWAY_RECORD_DELAY_MS + GANGWAY_RECORD_RETRY_MS * (GANGWAY_RECORD_RETRIES + 1));
     expect(unsaved).toHaveBeenCalledTimes(1);
-    expect(gangwayReviewNotSavedFor()).toBeNull();
+    expect(isGangwayReviewNotSaved("cfg-1")).toBe(false);
   });
 
   it("is saved at once by Try again, with what the schedule was given, in place of the try still waiting", async () => {
@@ -305,7 +305,7 @@ describe("a review that could not be saved with the layout", () => {
     await vi.advanceTimersByTimeAsync(GANGWAY_RECORD_DELAY_MS);
     expect(api.tried()).toBe(1);
     await expect(retryGangwayReviewRecord()).resolves.toBe(true);
-    expect([api.tried(), given.mock.calls.length, gangwayReviewNotSavedFor()]).toEqual([2, 2, null]);
+    expect([api.tried(), given.mock.calls.length, isGangwayReviewNotSaved("cfg-1")]).toEqual([2, 2, false]);
     await vi.advanceTimersByTimeAsync(GANGWAY_RECORD_RETRY_MS * 2);
     expect(api.tried()).toBe(2);
   });
@@ -313,9 +313,9 @@ describe("a review that could not be saved with the layout", () => {
   it("is cleared by the submit's own record of the same layout", async () => {
     const api = refusingWrites(1);
     await expect(recordGangwayReview(api)).rejects.toBeInstanceOf(GangwayReviewNotSavedError);
-    expect(gangwayReviewNotSavedFor()).toBe("cfg-1");
+    expect(isGangwayReviewNotSaved("cfg-1")).toBe(true);
     await recordGangwayReview(api);
-    expect(gangwayReviewNotSavedFor()).toBeNull();
+    expect(isGangwayReviewNotSaved("cfg-1")).toBe(false);
   });
 
   it("keeps a change's own pause when the change came while the failed write was out", async () => {
@@ -357,7 +357,7 @@ describe("a review that could not be saved with the layout", () => {
     expect(api.readFor).toEqual(["cfg-1"]);
     expect(api.writes).toHaveLength(0);
     // cfg-1's aisle check is still not saved, and is said when it is open again.
-    expect(gangwayReviewNotSavedFor()).toBe("cfg-1");
+    expect(isGangwayReviewNotSaved("cfg-1")).toBe(true);
   });
 
   it("writes nothing by itself from a tab whose pieces are older than the server's, and says nothing of it", async () => {
@@ -374,7 +374,7 @@ describe("a review that could not be saved with the layout", () => {
     stop();
   });
 
-  it("does nothing by itself to a layout opened while its try waited behind another record", async () => {
+  it("does nothing by itself to a layout opened while its try waited behind another record, and names the layout it was for", async () => {
     vi.useFakeTimers();
     const api = refusingWrites(1);
     scheduleGangwayReviewRecord({ ...api, flush });
@@ -392,6 +392,30 @@ describe("a review that could not be saved with the layout", () => {
     await vi.advanceTimersByTimeAsync(GANGWAY_RECORD_RETRY_MS * 2);
     expect(api.readFor).toEqual(["cfg-1"]);
     expect(api.writes).toHaveLength(0);
+    // cfg-1's aisle check is still not saved, so it is said when cfg-1 is open again; nothing is said of cfg-2.
+    expect([isGangwayReviewNotSaved("cfg-1"), isGangwayReviewNotSaved("cfg-2")]).toEqual([true, false]);
+  });
+
+  it("keeps each layout's own mark: another layout's failure, its try by itself, or its success leaves it as it is", async () => {
+    vi.useFakeTimers();
+    const api = refusingWrites(Infinity);
+    // cfg-1 changes, and its record and both its own tries fail while it is open.
+    scheduleGangwayReviewRecord({ ...api, flush });
+    await vi.advanceTimersByTimeAsync(GANGWAY_RECORD_DELAY_MS);
+    // The person opens cfg-2 and sends it; that record fails too, and names cfg-2 at once.
+    useEditorStore.setState({ configId: "cfg-2" });
+    await expect(recordGangwayReview(api)).rejects.toBeInstanceOf(GangwayReviewNotSavedError);
+    // cfg-1's own try comes due with cfg-2 open: cfg-1 is named, and cfg-2 stays named.
+    await vi.advanceTimersByTimeAsync(GANGWAY_RECORD_RETRY_MS);
+    expect([isGangwayReviewNotSaved("cfg-1"), isGangwayReviewNotSaved("cfg-2")]).toEqual([true, true]);
+    // cfg-2's record succeeds: only cfg-2 is no longer named.
+    const saving = fakeApi();
+    await recordGangwayReview(saving);
+    expect([isGangwayReviewNotSaved("cfg-1"), isGangwayReviewNotSaved("cfg-2")]).toEqual([true, false]);
+    // And cfg-1's, once it is open again and saved.
+    useEditorStore.setState({ configId: "cfg-1" });
+    await recordGangwayReview(saving);
+    expect([isGangwayReviewNotSaved("cfg-1"), isGangwayReviewNotSaved("cfg-2")]).toEqual([false, false]);
   });
 
   it("owes nothing more once a record of the layout succeeds: a try still waiting is called off", async () => {
@@ -405,7 +429,7 @@ describe("a review that could not be saved with the layout", () => {
     // The person opens another layout before the try would have come due: nothing is said of the saved one.
     useEditorStore.setState({ configId: "cfg-2" });
     await vi.advanceTimersByTimeAsync(GANGWAY_RECORD_RETRY_MS * (GANGWAY_RECORD_RETRIES + 1));
-    expect(gangwayReviewNotSavedFor()).toBeNull();
+    expect(isGangwayReviewNotSaved("cfg-1")).toBe(false);
     expect(api.readFor).toEqual(["cfg-1", "cfg-1"]);
   });
 
@@ -417,7 +441,7 @@ describe("a review that could not be saved with the layout", () => {
     useEditorStore.setState({ configId: "cfg-2" });
     // A change on cfg-2 asks for cfg-2's record before cfg-1's try came due.
     scheduleGangwayReviewRecord({ ...api, flush });
-    expect(gangwayReviewNotSavedFor()).toBe("cfg-1");
+    expect(isGangwayReviewNotSaved("cfg-1")).toBe(true);
     await vi.advanceTimersByTimeAsync(GANGWAY_RECORD_DELAY_MS);
     expect(api.writes.map((write) => write.configId)).toEqual(["cfg-2"]);
   });
@@ -459,7 +483,7 @@ describe("a review that could not be saved with the layout", () => {
     await vi.advanceTimersByTimeAsync(GANGWAY_RECORD_DELAY_MS);
     useRoomDimensionsStore.setState({ roomId: "space-saloon" });
     await vi.advanceTimersByTimeAsync(GANGWAY_RECORD_RETRY_MS);
-    expect(gangwayReviewNotSavedFor()).toBe("cfg-1");
+    expect(isGangwayReviewNotSaved("cfg-1")).toBe(true);
     useRoomDimensionsStore.setState({ roomId: GRAND_HALL_SPACE.id });
     await vi.advanceTimersByTimeAsync(GANGWAY_RECORD_DELAY_MS + GANGWAY_RECORD_RETRY_MS * 3);
     expect(api.reads()).toBe(1);

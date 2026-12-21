@@ -55,6 +55,10 @@
 .submit-review__notification-choice input { accent-color: #c98a5b; vertical-align: middle; margin: 0 7px 2px 0; }
 .submit-review__notification-choice span { display: block; margin-top: 5px; color: #c5bdad; font-size: 12px; }
 .submit-review__message { font-size: 12px; line-height: 1.5; }
+/* What happened, said where it happened. It is there from the start so a screen reader hears it fill; empty, it is
+   taken out of the column, so it leaves no gap. */
+.submit-review__said { margin: 0; }
+.submit-review__said:empty { position: absolute; }
 
 /* What to know before pressing: who is emailed, what is held, what withdrawing does. */
 .submit-review__line { margin: 0 0 -4px; color: #c5bdad; font-size: 12px; line-height: 1.5; text-wrap: pretty; }
@@ -100,11 +104,12 @@
   font-weight: 500;
   cursor: pointer;
 }
-.submit-review__retry:hover:not(:disabled) { background: rgba(220, 164, 117, .12); }
-.submit-review__retry:active:not(:disabled) { transform: translateY(1px); }
-.submit-review__retry:disabled { opacity: .6; cursor: default; }
+/* At work it takes no press (aria-disabled) but is not switched off, so it keeps the keyboard; it looks the same. */
+.submit-review__retry:hover:not(:disabled):not([aria-disabled="true"]) { background: rgba(220, 164, 117, .12); }
+.submit-review__retry:active:not(:disabled):not([aria-disabled="true"]) { transform: translateY(1px); }
+.submit-review__retry:disabled,
+.submit-review__retry[aria-disabled="true"] { opacity: .6; cursor: default; }
 .submit-review__retry:focus-visible { outline: var(--vv-focus-ring); outline-offset: var(--vv-focus-ring-offset); }
-.submit-review__checking { color: #f2e8d5; font-size: 13px; }
 
 @media (max-width: 640px) {
   .submit-review { width: min(360px, calc(100vw - 32px)); }

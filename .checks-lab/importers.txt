@@ -11,6 +11,7 @@ src/__tests__/EditorPage.save-notice.test.tsx
 src/__tests__/EditorPage.sign-in-claim.test.tsx
 src/__tests__/EditorPage.startup-requests.test.tsx
 src/__tests__/EditorPage.venue-routing.test.tsx
+src/__tests__/activity-convention.test.ts
 src/__tests__/bundle-splitting.test.ts
 src/__tests__/editor-bridge.test.ts
 src/__tests__/gangway-review-room.test.tsx
@@ -23,6 +24,7 @@ src/components/editor/__tests__/MobilePlannerTopBar.test.tsx
 src/components/editor/__tests__/SaveSendPanel.test.tsx
 src/components/editor/__tests__/SubmitForReviewPanel.venue-answer.test.tsx
 src/components/editor/__tests__/editor-bridge-autosave.test.ts
+src/components/editor/__tests__/review-move-refusal.test.ts
 src/components/editor/__tests__/send-layout-request-ownership.test.ts
 src/components/editor/__tests__/submit-what-is-on-screen.test.tsx
 src/components/editor/__tests__/use-send-press.test.ts

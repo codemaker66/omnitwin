@@ -202,7 +202,8 @@ describe("timeline preview action isolation", () => {
     fireEvent.click(choice);
     fireEvent.click(screen.getByRole("button", { name: "Submit for Approval" }));
     await waitFor(() => { expect(mocks.submitForReview).toHaveBeenCalledWith(CONFIG_ID, undefined, false); });
-    expect(screen.getByRole("status").textContent).toBe("Sent for a practice review. Nobody was emailed.");
+    // Said in the panel's line for what happened, which is there, empty, from the start.
+    await waitFor(() => { expect(screen.getByRole("status").textContent).toBe("Sent for a practice review. Nobody was emailed."); });
   });
 
   it("does not claim suppression when the server did not confirm it", async () => {

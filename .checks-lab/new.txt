@@ -5,3 +5,4 @@ src/lib/__tests__/native-ortho-capture.test.ts
 src/components/editor/__tests__/send-layout-request-ownership.test.ts
 src/__tests__/timeline-preview-action-isolation.test.tsx
 src/__tests__/save-send-panel.test.ts
+src/components/editor/__tests__/review-move-refusal.test.ts

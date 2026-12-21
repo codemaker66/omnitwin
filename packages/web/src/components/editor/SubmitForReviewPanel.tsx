@@ -2,7 +2,8 @@ import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react"
 import { ChevronDown } from "lucide-react";
 import "./SubmitForReviewPanel.css";
 import { isPlannerEditable, type ConfigurationReviewStatus } from "@omnitwin/types";
-import { ActivityIndicator, ActivityStatus } from "../shared/Activity.js";
+import { ActivityIndicator } from "../shared/Activity.js";
+import { useAuthStore } from "../../stores/auth-store.js";
 import { captureEditorSession, isCurrentEditorSession, isEditorGestureActive } from "../../stores/editor-store.js";
 import { useEditorStore } from "../../stores/editor-store.js";
 import { ApiError } from "../../api/client.js";
@@ -11,10 +12,11 @@ import { isLayoutTimelineMutationLocked } from "../../lib/layout-timeline-previe
 import { useEscapeLayer } from "../../lib/planner-keys.js";
 import { SAVED_AS_DRAWN_LIMIT_MS, savedAsDrawn } from "../../lib/saved-as-drawn.js";
 import { capturePlanPicture, reportPlanImageFailure } from "./send-layout-flow.js";
+import { moveRefusal } from "./review-move-refusal.js";
 import {
   GangwayReviewNotSavedError,
   GangwayRoomNotReadError,
-  gangwayReviewNotSavedFor,
+  isGangwayReviewNotSaved,
   recordGangwayReview,
   retryGangwayReviewRecord,
   subscribeGangwayReviewNotSaved,
@@ -56,19 +58,25 @@ import {
 // are read from the review history with the status, as the plan opens, and
 // stand at the top of the panel until the layout is sent again. A reading
 // begun before a send or a withdrawal is set aside once that has begun: the
-// move answers for the layout. The panel opens by itself where there is
-// something to do or read: a layout its reader can send, a note from the
-// venue, or a failure; opened so, it takes no Escape until the person opens or
-// enters it. Before Submit it says who is emailed and what is held; where the
+// move answers for the layout. The panel opens by itself, as the plan opens,
+// where there is something to do or read: furniture on the floor of a layout
+// its reader can send, a note from the venue, or a failure (never later, when a
+// first piece is put down); opened so, it takes no Escape until the person opens
+// or enters it. Before Submit it says who is emailed and what is held; where the
 // venue asked for changes, what to do first; beside Withdraw, what withdrawing
 // does; after either, what has happened, with the keyboard on the summary.
+//
+// A button at work keeps the keyboard: it says it is busy (aria-busy) and takes
+// no press (aria-disabled), and its working words are said in a region that is
+// there from the start, as is the line that says what happened. A refusal is
+// said in the panel's own words (review-move-refusal), never the API's.
 //
 // What is sent is what is on screen: the layout is saved until nothing is
 // unsaved (lib/saved-as-drawn), its aisle check and picture follow, and an edit
 // made meanwhile is saved and checked in turn before the submit goes, or the
 // send stops and says so. A send refused because the aisle check could not be
-// saved says so aloud, and goes on saying the layout has not gone after the
-// check is saved, until the next press.
+// saved says so aloud, and, once a record of that same layout has saved the
+// check, says that the layout has still not gone, until the next press.
 //
 // Pre-submit validation guards:
 //   1. At least one placed object, held at every round of a send: a floor
@@ -159,6 +167,12 @@ export async function submitConfigurationForReview(
 const AISLE_CHECK_NOT_SAVED = "The aisle check was not saved. Try again before sending.";
 
 /**
+ * The layout on screen could not be confirmed as saved within the time a send waits (lib/saved-as-drawn): a save
+ * refused, one still on its way, or a layout that kept changing. Not "failed": a slow save may yet land.
+ */
+export const NOT_SAVED_AS_DRAWN = "The layout has not saved as it stands, so it has not gone to the venue. Send it again once it has saved.";
+
+/**
  * The most times a send saves, checks the aisles and draws the picture before
  * it gives up on a layout that changed each time while that was done.
  */
@@ -209,9 +223,7 @@ async function submitReviewWithNotifications(configId: string, notifyTeam?: bool
     }
     const saved = await savedAsDrawn();
     assertCurrent();
-    if (!saved) {
-      throw new Error("Save failed. Retry before submitting the layout.");
-    }
+    if (!saved) throw new Error(NOT_SAVED_AS_DRAWN);
     const asSaved = useEditorStore.getState().objects;
     // The round that ends the loop sends what it saved here, so an empty floor is never sent.
     if (asSaved.length === 0) throw new Error(LAYOUT_IS_EMPTY);
@@ -362,6 +374,23 @@ const NOT_KNOWN_VISUAL: StatusVisual = { label: "Not known", background: "#f5f5f
 const SEND_LINE = "This goes to the venue's reviewers by email. You cannot change the layout while they have it, or after they approve it. Until they answer, you can withdraw it.";
 const PRACTICE_SEND_LINE = "Nobody is emailed: it is kept as a practice review. You cannot change the layout while it waits, or after it is approved. Until it is answered, you can withdraw it.";
 const WITHDRAW_LINE = "Takes the layout back from the venue so you can change it. You will need to send it again.";
+// For a reader the review never holds back (editsThroughReview): nothing they cannot change is claimed.
+const SEND_LINE_NOT_HELD = "This goes to the venue's reviewers by email. Until they answer, you can withdraw it.";
+const PRACTICE_SEND_LINE_NOT_HELD = "Nobody is emailed: it is kept as a practice review. Until it is answered, you can withdraw it.";
+const WITHDRAW_LINE_NOT_HELD = "Takes the layout back from the venue. You will need to send it again.";
+
+/**
+ * Whether the review never holds this reader back from changing the open layout: a platform administrator, or an
+ * administrator of the layout's own venue. The same rule as the editor's lock (editor-store lockReasonFor) and the
+ * API's (canOverrideReviewLock in require-editable-config); everyone else is held while the venue has the layout,
+ * and once it is approved.
+ */
+function editsThroughReview(): boolean {
+  const user = useAuthStore.getState().user;
+  if (user === null) return false;
+  const { venueId } = useEditorStore.getState();
+  return user.platformRole === "admin" || (user.role === "admin" && user.venueId !== null && user.venueId === venueId);
+}
 
 /** What to do before sending again, where the venue's answer asks for it. */
 const NEXT_STEP: Readonly<Partial<Record<VenueDecision, string>>> = {
@@ -369,9 +398,9 @@ const NEXT_STEP: Readonly<Partial<Record<VenueDecision, string>>> = {
   rejected: "Change the layout before you send it again.",
 };
 
-/** Said once a move has gone through, where the person pressed. */
+/** Said once a move has gone through, where the person pressed. The panel reads the answer as the plan opens. */
 const SENT: Readonly<Record<ReviewNotificationPolicy, string>> = {
-  team_requested: "Sent to the venue's reviewers. Their answer will show here.",
+  team_requested: "Sent to the venue's reviewers. Their answer will show here when the plan is next opened.",
   suppressed_demo: "Sent for a practice review. Nobody was emailed.",
   not_sent_no_change: "The venue already has this layout as it stands, so it was not sent again.",
 };
@@ -379,14 +408,33 @@ const WITHDRAWN = "Taken back from the venue. You can change the layout now.";
 
 /** A send refused because the aisle check could not be saved, said until the next press. */
 const NOT_SENT_AISLE_CHECK = "The layout has not gone to the venue: its aisle check was not saved. Try again, then send it.";
+/** Said only once a record of the same layout has saved its aisle check since the refusal. */
 const NOT_SENT_AISLE_CHECK_SAVED = "The aisle check is saved now, but the layout has not gone to the venue. Send it when you are ready.";
+
+/** The history could not be read: a note of the venue's may be missing, or there may be none to miss. */
+const NOTE_NOT_LOADED = "Could not load the venue's answer, so a note from them may be missing.";
+
+/** Why the layout's status and history are read again: a Try again on one of the two notices, or a move refused. */
+type ReadAgain = "status" | "note" | "submit-refused" | "withdraw-refused";
+
+/**
+ * Where a keyboard the page dropped goes once a press or a reading has ended: the control named, while it is there,
+ * or else the summary (for the aisle check's Try again, Submit first: the send is what comes next).
+ */
+type KeyboardTo = "summary" | "submit" | "withdraw" | "status" | "note" | "aisle";
+
+const KEYBOARD_AFTER_READING: Readonly<Record<ReadAgain, KeyboardTo>> = {
+  status: "status", note: "note", "submit-refused": "submit", "withdraw-refused": "withdraw",
+};
 
 export function SubmitForReviewPanel(): React.ReactElement | null {
   const disclosureId = useId();
-  const section = useRef<HTMLElement>(null);
   const disclosureButton = useRef<HTMLButtonElement>(null);
   const submitButton = useRef<HTMLButtonElement>(null);
   const withdrawButton = useRef<HTMLButtonElement>(null);
+  const statusRetryButton = useRef<HTMLButtonElement>(null);
+  const noteRetryButton = useRef<HTMLButtonElement>(null);
+  const aisleRetryButton = useRef<HTMLButtonElement>(null);
   const [expanded, setExpanded] = useState(false);
   /**
    * Whether the person has opened or entered the panel. One that opened by
@@ -402,7 +450,9 @@ export function SubmitForReviewPanel(): React.ReactElement | null {
   // for anonymous visitors.
   const isPublicPreview = useEditorStore((s) => s.isPublicPreview);
   const timelinePreviewActive = useLayoutTimelinePreviewStore((state) => state.mode !== "inactive");
-  const aisleCheckNotSavedFor = useSyncExternalStore(subscribeGangwayReviewNotSaved, gangwayReviewNotSavedFor);
+  /** This layout's own aisle check is not saved: asked of this layout alone, whatever the floor holds and whatever
+   *  is known of its status, and untouched by another layout's record. */
+  const aisleCheckUnsaved = useSyncExternalStore(subscribeGangwayReviewNotSaved, () => isGangwayReviewNotSaved(configId));
 
   const [eligibilityConfigId, setEligibilityConfigId] = useState<string | null>(null);
   const [demoEligible, setDemoEligible] = useState(false);
@@ -412,8 +462,8 @@ export function SubmitForReviewPanel(): React.ReactElement | null {
   const submitOperation = useRef(0);
   const [reviewStatus, setReviewStatus] = useState<ConfigurationReviewStatus | null>(null);
   const [check, setCheck] = useState<ReviewCheck | null>(null);
-  /** Bumped by Try again, so the layout's status and history are read again. */
-  const [retry, setRetry] = useState<{ readonly configId: string | null; readonly count: number }>({ configId: null, count: 0 });
+  /** Bumped by Try again, and by a move refused, so the layout's status and history are read again. */
+  const [retry, setRetry] = useState<{ readonly configId: string | null; readonly count: number; readonly reason: ReadAgain | null }>({ configId: null, count: 0, reason: null });
   /** The layout the last reading was for: a Try again counts as one only for the layout it was pressed on. */
   const lastReadFor = useRef<string | null>(null);
   /** A Try again's reading is on its way; what was shown stays meanwhile. */
@@ -423,12 +473,26 @@ export function SubmitForReviewPanel(): React.ReactElement | null {
   const [error, setError] = useState<string | null>(null);
   /** The last press was refused because the aisle check was not saved: said until the next press. */
   const [refusedForAisleCheck, setRefusedForAisleCheck] = useState(false);
-  /** Where the keyboard goes once the press that has just ended is drawn. */
-  const focusAfterPress = useRef<(() => HTMLElement | null) | null>(null);
+  /**
+   * Where the keyboard goes once the press, or the reading, that has just ended is drawn. State, not a ref: it is
+   * drawn in the same render as the change it answers (a Submit gone, a notice answered), never in one before it.
+   */
+  const [keyboardTo, setKeyboardTo] = useState<{ readonly to: KeyboardTo; readonly n: number } | null>(null);
+  /** Counts the requests of keyboardTo, never going back, so none is taken for one already answered. */
+  const keyboardAsked = useRef(0);
+  /** The last request of keyboardTo already answered. */
+  const keyboardAnswered = useRef(0);
+  /**
+   * A press of Submit or Withdraw is on its way. Busy, a button takes no press (aria-disabled) but is not switched
+   * off, so it keeps the keyboard; this turns away a second press before the page has drawn the first.
+   */
+  const pressing = useRef(false);
 
   // A new layout, or a guest's preview, starts the panel afresh.
   useEffect(() => {
     submitOperation.current += 1;
+    pressing.current = false;
+    setKeyboardTo(null);
     setExpanded(false);
     setTouched(false);
     setEligibilityConfigId(null);
@@ -457,6 +521,8 @@ export function SubmitForReviewPanel(): React.ReactElement | null {
     // no-unnecessary-condition flags every guard as dead.
     let cancelled: boolean = false;
     const again = retry.configId === configId && retry.count > 0 && readBefore === configId;
+    // What was pressed for this reading: the keyboard goes back to it once the reading is drawn, while it is there.
+    const pressed = !again || retry.reason === null ? null : KEYBOARD_AFTER_READING[retry.reason];
     // A send or a withdrawal begun after this reading started answers for the
     // layout instead: the reading was made before it reached the server.
     const operation = submitOperation.current;
@@ -468,6 +534,12 @@ export function SubmitForReviewPanel(): React.ReactElement | null {
       if (cancelled) return;
       setRechecking(false);
       if (submitOperation.current !== operation) return;
+      // A control that went with what it was for (a notice answered, a Submit no longer offered) leaves the keyboard
+      // on the summary, which names where the layout stands.
+      if (pressed !== null) {
+        keyboardAsked.current += 1;
+        setKeyboardTo({ to: pressed, n: keyboardAsked.current });
+      }
       if (gates.status === "rejected") {
         // The panel stays, says it, and offers Try again: auto-save is
         // independent, but the person cannot send without knowing the status.
@@ -488,8 +560,11 @@ export function SubmitForReviewPanel(): React.ReactElement | null {
       setDemoEligible(internalDemoReviewEligible);
       setEligibilityConfigId(configId);
       setCheck({ kind: "ready", configId, sender, answer, historyFailed });
-      // Open as the plan opens where there is something to do or read.
-      if (!again && ((isPlannerEditable(currentStatus) && sender) || (answer !== null && answer.note !== null) || historyFailed)) setExpanded(true);
+      // Open as the plan opens where there is something to do or read: furniture on the floor of a layout its reader
+      // can send, a note from the venue, or a failure. An empty floor stays folded, and so does the panel when a
+      // first piece is put down later: that is the person at work in the room, not something to read.
+      const furnished = useEditorStore.getState().objects.length > 0;
+      if (!again && ((isPlannerEditable(currentStatus) && sender && furnished) || (answer !== null && answer.note !== null) || historyFailed)) setExpanded(true);
     })();
     return () => { cancelled = true; };
   }, [configId, isPublicPreview, retry]);
@@ -509,8 +584,6 @@ export function SubmitForReviewPanel(): React.ReactElement | null {
   const isLocked = reviewStatus === "submitted" || reviewStatus === "under_review";
   const canSubmit = ready !== null && isEditable && ready.sender && (hasObjects || inFlight);
   const canWithdraw = ready !== null && isLocked && ready.sender;
-  /** This layout's aisle check is not saved, whatever the floor holds now. */
-  const aisleCheckUnsaved = ready !== null && aisleCheckNotSavedFor === configId;
   /** Said, with its Try again, where the person sends from. */
   const aisleCheckFailed = canSubmit && aisleCheckUnsaved;
 
@@ -533,17 +606,24 @@ export function SubmitForReviewPanel(): React.ReactElement | null {
     returnFocusTo: disclosureButton,
   });
 
-  // Once a press has ended and the panel is drawn for it, the keyboard goes
-  // where the person can go on (focusAfterPress), unless they have taken it
-  // elsewhere: a button switched off while it worked, or gone once it has,
-  // leaves the keyboard on the bare page.
+  // Once a press or a reading has ended and the panel is drawn for it, a
+  // keyboard the page dropped goes where the person can go on (keyboardTo):
+  // a control gone with what it was for leaves the keyboard on the bare page. A
+  // busy control is never switched off, so it keeps the keyboard while it works;
+  // and a keyboard the person has moved is theirs.
   useEffect(() => {
-    const target = focusAfterPress.current;
-    if (target === null || inFlight) return;
-    focusAfterPress.current = null;
+    if (keyboardTo === null || keyboardTo.n === keyboardAnswered.current || inFlight || retryingAisleCheck) return;
+    keyboardAnswered.current = keyboardTo.n;
     const active = document.activeElement;
-    if (active === null || active === document.body || section.current?.contains(active) === true) target()?.focus();
-  });
+    if (active !== null && active !== document.body && active.isConnected) return;
+    const named = keyboardTo.to === "submit" || keyboardTo.to === "aisle" ? submitButton.current
+      : keyboardTo.to === "withdraw" ? withdrawButton.current
+        : keyboardTo.to === "status" ? statusRetryButton.current
+          : keyboardTo.to === "note" ? noteRetryButton.current : null;
+    // The aisle check's Try again, once saved, has gone with its notice: the send is what comes next.
+    const there = keyboardTo.to === "aisle" ? aisleRetryButton.current ?? named : named;
+    (there ?? disclosureButton.current)?.focus();
+  }, [keyboardTo, inFlight, retryingAisleCheck]);
 
   if (!shown) {
     return null;
@@ -555,21 +635,46 @@ export function SubmitForReviewPanel(): React.ReactElement | null {
   const answerOn = answer === null ? null : answerDate(answer.at);
   const nextStep = answer === null || !canSubmit ? undefined : NEXT_STEP[answer.decision];
   const pressFailed = error !== null || refusedForAisleCheck;
-
-  const tryAgain = (): void => { setRetry((was) => ({ configId, count: was.count + 1 })); };
+  /**
+   * A failure is in the summary's name only while the panel is folded over it. Open, its own line has said it aloud,
+   * and a keyboard brought to the summary then hears where the layout stands, not the failure a second time.
+   */
+  const failureFoldedAway = pressFailed && !expanded;
+  const statusFailed = current.kind === "failed";
+  const historyFailed = ready?.historyFailed === true;
+  const notHeld = editsThroughReview();
+  const practice = eligibleHere && !notifyTeam;
+  const sendLine = practice ? (notHeld ? PRACTICE_SEND_LINE_NOT_HELD : PRACTICE_SEND_LINE) : (notHeld ? SEND_LINE_NOT_HELD : SEND_LINE);
+  const withdrawLine = notHeld ? WITHDRAW_LINE_NOT_HELD : WITHDRAW_LINE;
+  /** What happened, said where it happened: the "saved now" line only once a record of this layout saved its check. */
+  const said = completion ?? (refusedForAisleCheck && !aisleCheckUnsaved ? NOT_SENT_AISLE_CHECK_SAVED : "");
+  /** The working words of what is at work now, said in a region that is there from the start. */
+  const working = inFlight ? (canWithdraw ? "Withdrawing…" : "Submitting…")
+    : retryingAisleCheck ? "Trying again…"
+      : rechecking && statusFailed ? "Checking again…"
+        : rechecking && historyFailed ? "Loading it again…" : "";
 
   /**
-   * A move that did not go through reads the layout again: it may have moved
-   * elsewhere (another tab, the venue), and a reading this press set aside
-   * may have been the right one.
+   * Reads the layout's status and history again. After a move that did not go
+   * through it may have moved elsewhere (another tab, the venue), and a reading
+   * the press set aside may have been the right one.
    */
-  const readAgainAfterRefusal = (): void => { tryAgain(); };
+  const readAgain = (reason: ReadAgain): void => { setRetry((was) => ({ configId, count: was.count + 1, reason })); };
+
+  /** Asks for the keyboard to go to `to` once the press now ending is drawn, if the page has dropped it. */
+  const keyboardGoesTo = (to: KeyboardTo): void => {
+    keyboardAsked.current += 1;
+    setKeyboardTo({ to, n: keyboardAsked.current });
+  };
 
   // -------------------------------------------------------------------------
   // Submit handler — save as drawn, record the aisle check, call submit API
   // -------------------------------------------------------------------------
 
   const handleSubmit = (): void => {
+    // Busy, the button says so and takes no press: it is not switched off, so it keeps the keyboard.
+    if (pressing.current || inFlight || retryingAisleCheck || timelinePreviewActive) return;
+    pressing.current = true;
     const session = captureEditorSession();
     const operation = ++submitOperation.current;
     setInFlight(true);
@@ -590,23 +695,28 @@ export function SubmitForReviewPanel(): React.ReactElement | null {
           setCheck((was) => (was?.kind === "ready" && was.configId === configId ? { ...was, answer: null, historyFailed: false } : was));
         }
         setCompletion(SENT[policy]);
-        focusAfterPress.current = () => disclosureButton.current;
+        keyboardGoesTo("summary");
       } catch (err) {
         if (isCurrentEditorSession(session) && submitOperation.current === operation) {
           setExpanded(true);
           // An aisle check that did not save is said, with its Try again, by its own line.
           if (err instanceof Error && err.cause instanceof GangwayReviewNotSavedError) setRefusedForAisleCheck(true);
-          else setError(err instanceof Error ? err.message : "Failed to submit for review");
-          focusAfterPress.current = () => submitButton.current ?? disclosureButton.current;
-          readAgainAfterRefusal();
+          else setError(moveRefusal(err, "submit"));
+          keyboardGoesTo("submit");
+          readAgain("submit-refused");
         }
       } finally {
-        if (submitOperation.current === operation) setInFlight(false);
+        if (submitOperation.current === operation) {
+          pressing.current = false;
+          setInFlight(false);
+        }
       }
     })();
   };
 
   const handleWithdraw = (): void => {
+    if (pressing.current || inFlight || timelinePreviewActive) return;
+    pressing.current = true;
     const session = captureEditorSession();
     const operation = ++submitOperation.current;
     setInFlight(true);
@@ -622,22 +732,25 @@ export function SubmitForReviewPanel(): React.ReactElement | null {
         setReviewStatus(next);
         useEditorStore.getState().setReviewStatus(configId, next);
         setCompletion(WITHDRAWN);
-        focusAfterPress.current = () => disclosureButton.current;
+        keyboardGoesTo("summary");
       } catch (err) {
         if (isCurrentEditorSession(session) && submitOperation.current === operation) {
           setExpanded(true);
-          setError(err instanceof Error ? err.message : "Failed to withdraw");
-          focusAfterPress.current = () => withdrawButton.current ?? disclosureButton.current;
-          readAgainAfterRefusal();
+          setError(moveRefusal(err, "withdraw"));
+          keyboardGoesTo("withdraw");
+          readAgain("withdraw-refused");
         }
       } finally {
-        if (submitOperation.current === operation) setInFlight(false);
+        if (submitOperation.current === operation) {
+          pressing.current = false;
+          setInFlight(false);
+        }
       }
     })();
   };
 
-
   const handleRetryAisleCheck = (): void => {
+    if (retryingAisleCheck || inFlight || timelinePreviewActive) return;
     const session = captureEditorSession();
     const operation = submitOperation.current;
     setRetryingAisleCheck(true);
@@ -654,6 +767,10 @@ export function SubmitForReviewPanel(): React.ReactElement | null {
             : "This layout has not saved yet, so its aisle check cannot be saved. Wait for it to save, then try again.");
         }
       } finally {
+        // Saved, its Try again goes with its notice: the keyboard goes on to the send.
+        if (isCurrentEditorSession(session) && submitOperation.current === operation) {
+          keyboardGoesTo("aisle");
+        }
         setRetryingAisleCheck(false);
       }
     })();
@@ -664,11 +781,11 @@ export function SubmitForReviewPanel(): React.ReactElement | null {
   // -------------------------------------------------------------------------
 
   return (
-    <section ref={section} className="submit-review" data-testid="submit-for-review-panel" data-status={reviewStatus ?? "not-known"}
+    <section className="submit-review" data-testid="submit-for-review-panel" data-status={reviewStatus ?? "not-known"}
       onFocus={() => { setTouched(true); }}>
       <button type="button" ref={disclosureButton} className="submit-review__summary"
         id={`${disclosureId}-summary`} aria-controls={`${disclosureId}-body`} aria-expanded={expanded}
-        aria-label={`Review saved plan: ${visual.label}${pressFailed ? ", action failed" : ""}`}
+        aria-label={`Review saved plan: ${visual.label}${failureFoldedAway ? ", action failed" : ""}`}
         aria-busy={inFlight || rechecking} onClick={() => { setTouched(true); setExpanded(value => !value); }}>
         {(inFlight || rechecking) && <ActivityIndicator size={16} />}
         <span>Review</span>
@@ -678,12 +795,16 @@ export function SubmitForReviewPanel(): React.ReactElement | null {
       <div className="submit-review__body" id={`${disclosureId}-body`} hidden={!expanded}
         role="region" aria-labelledby={`${disclosureId}-summary`}>
 
-      {current.kind === "failed" && (
+      {statusFailed && (
         <div className="submit-review__notice" data-testid="review-check-failed">
           <p>Could not check where this layout stands.</p>
-          {rechecking
-            ? <ActivityStatus className="submit-review__checking">Checking again…</ActivityStatus>
-            : <button type="button" className="submit-review__retry" onClick={tryAgain}>Try again</button>}
+          {/* At work it keeps its name and the keyboard; its working words are said by the panel's working line. */}
+          <button type="button" ref={statusRetryButton} className="submit-review__retry"
+            onClick={() => { if (!rechecking) readAgain("status"); }}
+            aria-disabled={rechecking || undefined} aria-busy={rechecking} aria-label={rechecking ? "Try again" : undefined}>
+            {rechecking && <ActivityIndicator size={16} />}
+            {rechecking ? "Checking again…" : "Try again"}
+          </button>
         </div>
       )}
 
@@ -694,53 +815,55 @@ export function SubmitForReviewPanel(): React.ReactElement | null {
           {answer.note !== null && <p className="submit-review__answer-note">{answer.note}</p>}
         </div>
       )}
-      {ready?.historyFailed === true && (
+      {historyFailed && (
         <div className="submit-review__notice" data-testid="venue-answer-failed">
-          <p>Could not load the venue's note.</p>
-          {/* Not while a send or a withdrawal is on its way: that answers for the layout, and a reading begun before it would not. */}
-          {rechecking
-            ? <ActivityStatus className="submit-review__checking">Loading it again…</ActivityStatus>
-            : <button type="button" className="submit-review__retry" onClick={tryAgain} disabled={inFlight}>Try again</button>}
+          <p>{NOTE_NOT_LOADED}</p>
+          {/* Takes no press while a send or a withdrawal is on its way: that answers for the layout, and a reading begun before it would not. */}
+          <button type="button" ref={noteRetryButton} className="submit-review__retry"
+            onClick={() => { if (!rechecking && !inFlight) readAgain("note"); }}
+            aria-disabled={rechecking || inFlight || undefined} aria-busy={rechecking} aria-label={rechecking ? "Try again" : undefined}>
+            {rechecking && <ActivityIndicator size={16} />}
+            {rechecking ? "Loading it again…" : "Try again"}
+          </button>
         </div>
       )}
-      {(aisleCheckFailed || refusedForAisleCheck) && (
+      {(aisleCheckFailed || (refusedForAisleCheck && aisleCheckUnsaved)) && (
         <div className="submit-review__notice" data-testid="aisle-check-not-saved">
-          {/* A refused send is said aloud once, and stays said after the check is saved: the layout has still not gone. */}
-          {!refusedForAisleCheck
-            ? <p>{AISLE_CHECK_NOT_SAVED}</p>
-            : aisleCheckUnsaved
-              ? <p key="refused" role="alert">{NOT_SENT_AISLE_CHECK}</p>
-              : <p key="saved-since" role="status">{NOT_SENT_AISLE_CHECK_SAVED}</p>}
-          {aisleCheckUnsaved && (
-            <button type="button" className="submit-review__retry" onClick={handleRetryAisleCheck}
-              disabled={retryingAisleCheck || inFlight || timelinePreviewActive} aria-busy={retryingAisleCheck}>
-              {retryingAisleCheck && <ActivityIndicator size={16} />}
-              {retryingAisleCheck ? "Trying again…" : "Try again"}
-            </button>
-          )}
+          {/* A refused send is said aloud once. Once a record of this layout saves the check, the panel's said line takes over. */}
+          {refusedForAisleCheck
+            ? <p key="refused" role="alert">{NOT_SENT_AISLE_CHECK}</p>
+            : <p key="unsaved">{AISLE_CHECK_NOT_SAVED}</p>}
+          <button type="button" ref={aisleRetryButton} className="submit-review__retry" onClick={handleRetryAisleCheck}
+            disabled={timelinePreviewActive} aria-disabled={retryingAisleCheck || inFlight || undefined} aria-busy={retryingAisleCheck}
+            aria-label={retryingAisleCheck ? "Try again" : undefined}>
+            {retryingAisleCheck && <ActivityIndicator size={16} />}
+            {retryingAisleCheck ? "Trying again…" : "Try again"}
+          </button>
         </div>
       )}
 
       {canSubmit && eligibleHere && (
         <label className="submit-review__notification-choice">
-          <input type="checkbox" checked={notifyTeam} disabled={inFlight || timelinePreviewActive}
-            onChange={event => { setNotifyTeam(event.target.checked); }} /> Email the venue's reviewers
+          <input type="checkbox" checked={notifyTeam} disabled={timelinePreviewActive} aria-disabled={inFlight || undefined}
+            onChange={event => { if (!inFlight) setNotifyTeam(event.target.checked); }} /> Email the venue's reviewers
           <span>Untick to send it for a practice review that emails nobody. Offered only on plans named DEMO ONLY.</span>
         </label>
       )}
-      {completion !== null && <span className="submit-review__message" role="status">{completion}</span>}
+      {/* There from the start, empty until something has happened, so a screen reader hears it when it fills. */}
+      <p className="submit-review__message submit-review__said" role="status" data-testid="review-said">{said}</p>
       {canSubmit && (
         <>
           {nextStep !== undefined && <p className="submit-review__next">{nextStep}</p>}
-          <p className="submit-review__line" id={`${disclosureId}-send`}>
-            {eligibleHere && !notifyTeam ? PRACTICE_SEND_LINE : SEND_LINE}
-          </p>
+          <p className="submit-review__line" id={`${disclosureId}-send`}>{sendLine}</p>
           <button
             ref={submitButton}
             type="button"
             style={{ ...primaryBtn, opacity: inFlight || retryingAisleCheck || timelinePreviewActive ? 0.6 : 1 }}
             onClick={handleSubmit}
-            disabled={inFlight || retryingAisleCheck || timelinePreviewActive}
+            disabled={timelinePreviewActive}
+            aria-disabled={inFlight || retryingAisleCheck || undefined}
+            aria-busy={inFlight}
+            aria-label={inFlight ? "Submit for Approval" : undefined}
             data-testid="submit-for-review-button"
             aria-describedby={`${disclosureId}-send`}
             title={timelinePreviewActive ? TIMELINE_PREVIEW_REVIEW_MESSAGE : undefined}
@@ -755,13 +878,16 @@ export function SubmitForReviewPanel(): React.ReactElement | null {
 
       {canWithdraw && (
         <>
-          <p className="submit-review__line" id={`${disclosureId}-withdraw`}>{WITHDRAW_LINE}</p>
+          <p className="submit-review__line" id={`${disclosureId}-withdraw`}>{withdrawLine}</p>
           <button
             ref={withdrawButton}
             type="button"
             style={{ ...secondaryBtn, opacity: inFlight || timelinePreviewActive ? 0.6 : 1 }}
             onClick={handleWithdraw}
-            disabled={inFlight || timelinePreviewActive}
+            disabled={timelinePreviewActive}
+            aria-disabled={inFlight || undefined}
+            aria-busy={inFlight}
+            aria-label={inFlight ? "Withdraw" : undefined}
             data-testid="withdraw-review-button"
             aria-describedby={`${disclosureId}-withdraw`}
             title={timelinePreviewActive ? TIMELINE_PREVIEW_REVIEW_MESSAGE : undefined}
@@ -789,6 +915,8 @@ export function SubmitForReviewPanel(): React.ReactElement | null {
         </div>
       )}
       </div>
+      {/* The working words of a busy control, which keeps its own name: there from the start, folded or open. */}
+      <p className="vv-sr-only" aria-live="polite" aria-atomic="true" data-testid="review-working">{working}</p>
     </section>
   );
 }
