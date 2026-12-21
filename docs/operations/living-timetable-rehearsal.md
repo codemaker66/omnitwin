@@ -2,7 +2,7 @@
 
 Goal 19 S9. Two walks on production, both signed in, both timed, both with a session watching the
 API logs and the pages. Agents may not sign in through Clerk, so the hands are Blake's (and, for
-the run, the venue admin's and a working hallkeeper's); the watching session reads, records and reports.
+the run, Elaine's and a working hallkeeper's); the watching session reads, records and reports.
 
 The sentence being proved is goal 19's "Done when": a client proposes a window from the planner,
 the office inks it and the price follows the window, the Day Board shows the slot in the right
@@ -85,7 +85,7 @@ Stop the walk and report if: a request or message changes a time, a layout or st
 sees a staff-private note; two owners appear on one request; the wall shows a day that is not
 today after 04:00; anything shows a delivered or seen state that did not happen.
 
-## 5. The run with the venue admin and a working hallkeeper (HUMAN.md item 1)
+## 5. The run with Elaine and a working hallkeeper (HUMAN.md item 1)
 
 Sixty to ninety minutes, on an upcoming real event, after the walk is clean. Two measures, each
 repeated, with n and every failure reported:

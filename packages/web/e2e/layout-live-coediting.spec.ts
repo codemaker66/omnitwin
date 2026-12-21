@@ -84,15 +84,15 @@ interface Person {
 }
 
 const FIONA: Person = {
-  id: process.env["E2E_FIONA_ID"] ?? "", email: "fiona.coordinator+clerk_test@example.com",
+  id: process.env["E2E_FIONA_ID"] ?? "", email: "fiona.coordinator+clerk_test@tradeshall.co.uk",
   role: "staff", platformRole: "none", venueId: VENUE, name: "Fiona Coordinator",
 };
 const GRAHAM: Person = {
-  id: process.env["E2E_GRAHAM_ID"] ?? "", email: "graham.coordinator+clerk_test@example.com",
+  id: process.env["E2E_GRAHAM_ID"] ?? "", email: "graham.coordinator+clerk_test@tradeshall.co.uk",
   role: "staff", platformRole: "none", venueId: VENUE, name: "Graham Coordinator",
 };
 const CLIENT: Person = {
-  id: process.env["E2E_CLIENT_ID"] ?? "", email: "client+clerk_test@example.com",
+  id: process.env["E2E_CLIENT_ID"] ?? "", email: "client+clerk_test@tradeshall.co.uk",
   role: "client", platformRole: "none", venueId: null, name: "Client Example",
 };
 
