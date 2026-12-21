@@ -1,8 +1,8 @@
-// The planner's event link for a room with no layout yet, as venue staff and as a client see it, starting one (after
-// only), and the Share lens's client link before the press, refused, made with its copy refused, and stopped at a step.
-// At a 1366 laptop's window and on a phone of 390 by 844; phones have no Share lens, so the lens is taken at 1366 and at
-// 980, where the right-hand dock is at its narrowest. Taken on the code before the change too, which lacks the new parts:
-// they are looked for with count(), never waited for.
+// The planner's event link for a room with no layout yet, as venue staff and as a client see it, starting one, and
+// each way a start can stop (after only); and the Share lens's client link before the press, refused, made with its
+// copy refused, and stopped at a step. At a 1366 laptop's window and on a phone of 390 by 844; phones have no Share
+// lens, so the lens is taken at 1366 and at 980, where the right-hand dock is at its narrowest. Taken on the code
+// before the change too, which lacks the new parts: they are looked for with count(), never waited for.
 import { photograph, roundsOfTen, PEOPLE, PLAN, GRAND_HALL, VENUE } from "./frames-lib.mjs";
 const { DEVICES } = await import("./planner-lib.mjs");
 
@@ -45,20 +45,26 @@ const CHAIN = {
     tokenPrefix: "frames", proposal: SENT } } },
 };
 
+/** The chain as far as marking the proposal sent, for a press that stops there and never asks for its link. */
+const UP_TO_SENT = Object.fromEntries(Object.entries(CHAIN).filter(([route]) => route !== "POST /proposals/*/share-token"));
+
 /** The event link's own screen is ready when its heading is up and the arrival curtain has gone. */
 const eventScreen = async (page) => {
   await page.locator(".vv-state-panel h1").waitFor({ state: "visible", timeout: 120000 });
   await page.getByText(/^(No linked layout for this room|Choose a saved layout|Could not open this event's layouts)$/u).waitFor({ state: "visible", timeout: 120000 });
   await page.waitForFunction(() => document.querySelector("[data-testid=planner-threshold]") === null, null, { timeout: 120000, polling: 250 });
 };
+/** What a person reads and can press: every paragraph (the hidden status too), and each control with its size. */
 const said = (panel) => panel.evaluate((node) => ({
   heading: node.querySelector("h1")?.textContent ?? null,
-  words: [...node.querySelectorAll("p")].map((p) => p.textContent.replace(/\s+/gu, " ").trim()),
+  words: [...node.querySelectorAll("p")].map((p) => `${p.classList.contains("vv-sr-only") ? "[read aloud] " : ""}${p.textContent.replace(/\s+/gu, " ").trim()}`),
   buttons: [...node.querySelectorAll("a, button")].map((one) => {
     const box = one.getBoundingClientRect();
-    return `${one.textContent.replace(/\s+/gu, " ").trim()} [${String(Math.round(box.width))}x${String(Math.round(box.height))}${one.disabled === true ? ", disabled" : ""}]`;
+    const off = one.disabled === true || one.getAttribute("aria-disabled") === "true";
+    return `${one.textContent.replace(/\s+/gu, " ").trim()} [${String(Math.round(box.width))}x${String(Math.round(box.height))}${off ? ", unavailable" : ""}]`;
   }),
 }));
+const startNamed = (page) => page.getByRole("button", { name: "Start a layout for this event" });
 
 await photograph(async (session) => {
   const after = session.label === "after";
@@ -69,7 +75,7 @@ await photograph(async (session) => {
       answers: { "GET /events/*/phase-graph": { json: GRAPH } } }, async (shot) => {
       const panel = shot.page.locator(".vv-state-panel");
       const facts = await said(panel);
-      const offered = await shot.page.getByRole("button", { name: "Start a layout for this event" }).count();
+      const offered = await startNamed(shot.page).count();
       if (after && offered !== 1) throw new Error(`staff are offered ${String(offered)} starts`);
       await shot.take(`no-layout-staff-${size}`, { panel, facts });
     });
@@ -79,7 +85,7 @@ await photograph(async (session) => {
       answers: { "GET /events/*/client-schedule": { json: SCHEDULE } } }, async (shot) => {
       const panel = shot.page.locator(".vv-state-panel");
       const facts = await said(panel);
-      if ((await shot.page.getByRole("button", { name: "Start a layout for this event" }).count()) !== 0) throw new Error("a client is offered a start");
+      if ((await startNamed(shot.page).count()) !== 0) throw new Error("a client is offered a start");
       await shot.take(`no-layout-client-${size}`, { panel, facts });
     });
 
@@ -100,9 +106,14 @@ await photograph(async (session) => {
       api.seed({ id: MADE, name: EVENT_NAME, space: GRAND_HALL });
       Object.assign(api.layouts.get(MADE), { userId: PEOPLE.staff.id, isPublicPreview: false });
       const panel = page.locator(".vv-state-panel");
-      await page.getByRole("button", { name: "Start a layout for this event" }).click();
-      await page.getByRole("button", { name: "Starting the layout…" }).waitFor({ state: "visible", timeout: 20000 });
-      await shot.take(`starting-${size}-working`, { panel, facts: await said(panel) });
+      const start = startNamed(page);
+      await start.focus();
+      await start.click();
+      const working = page.getByRole("button", { name: "Starting the layout…" });
+      await working.waitFor({ state: "visible", timeout: 20000 });
+      const focused = await working.evaluate((button) => document.activeElement === button);
+      if (!focused) throw new Error("the start lost the focus while it works");
+      await shot.take(`starting-${size}-working`, { panel, facts: { ...await said(panel), focused } });
       if (!opens) return;
       await page.getByTestId(shot.run.touch ? "mobile-planner-topbar" : "cockpit-shell").waitFor({ state: "visible", timeout: 120000 });
       await page.waitForFunction(() => document.querySelector("[data-testid=planner-threshold]") === null
@@ -120,9 +131,50 @@ await photograph(async (session) => {
         "POST /configurations": { status: 503, times: 1 },
       } }, async (shot) => {
       const panel = shot.page.locator(".vv-state-panel");
-      await shot.page.getByRole("button", { name: "Start a layout for this event" }).click();
+      await startNamed(shot.page).click();
       await shot.page.getByRole("button", { name: "Try again" }).waitFor({ state: "visible", timeout: 20000 });
       await shot.take(`answer-lost-${size}`, { panel, facts: await said(panel) });
+    });
+
+    // A session that has run out partway: it says so, and Sign in leads back to this event link.
+    await session.open({ name: `signed-out-${size}`, as: "staff", ...window, path: LINK, ready: eventScreen,
+      answers: {
+        "GET /events/*/phase-graph": { json: GRAPH },
+        "GET /client-home": { status: 401, json: { error: "Session expired", code: "UNAUTHORIZED" } },
+      } }, async (shot) => {
+      const panel = shot.page.locator(".vv-state-panel");
+      await startNamed(shot.page).click();
+      const signIn = shot.page.getByRole("link", { name: "Sign in" });
+      await signIn.waitFor({ state: "visible", timeout: 20000 });
+      await shot.take(`signed-out-${size}`, { panel, facts: { ...await said(panel), signIn: await signIn.getAttribute("href") } });
+    });
+  }
+
+  if (after) {
+    // The layout made, and this account refused the link: it says the layout is kept, and who links it.
+    await session.open({ name: "link-refused-desk", as: "staff", viewport: [1366, 641], path: LINK, ready: eventScreen,
+      answers: {
+        "GET /events/*/phase-graph": { json: GRAPH },
+        "GET /client-home": { json: HOME },
+        "POST /configurations": { status: 201, json: MADE_ROW },
+        "POST /events/*/configuration-links": { status: 403, json: { error: "Insufficient permissions", code: "FORBIDDEN" } },
+      } }, async (shot) => {
+      const panel = shot.page.locator(".vv-state-panel");
+      await startNamed(shot.page).click();
+      await panel.getByRole("alert").waitFor({ state: "visible", timeout: 20000 });
+      await shot.take("link-refused-desk", { panel, facts: await said(panel) });
+    });
+
+    // A start from a moment ago, on this device, with no answer yet (the page was reloaded while it asked): waited for.
+    await session.open({ name: "under-way-desk", as: "staff", viewport: [1366, 641], path: LINK, ready: eventScreen,
+      answers: { "GET /events/*/phase-graph": { json: GRAPH } } }, async (shot) => {
+      const panel = shot.page.locator(".vv-state-panel");
+      await shot.page.evaluate(({ key, userId, name }) => {
+        window.localStorage.setItem(key, JSON.stringify({ version: 1, userId, name, before: [], askedAt: Date.now() - 4000, configurationId: null }));
+      }, { key: `venviewer.eventLayoutStart.${EVENT}.${GRAND_HALL.id}`, userId: PEOPLE.staff.id, name: EVENT_NAME });
+      await startNamed(shot.page).click();
+      await shot.page.getByRole("button", { name: "Try again" }).waitFor({ state: "visible", timeout: 20000 });
+      await shot.take("under-way-desk", { panel, facts: await said(panel) });
     });
   }
 
@@ -133,26 +185,41 @@ await photograph(async (session) => {
     await panel.waitFor({ state: "visible", timeout: 20000 });
     return panel;
   };
-  const section = async (panel) => panel.evaluate((node) => {
+  /** The Client share link section, brought to the bottom of the dock: its words, and each control with its size. */
+  const section = async (panel, at = "end") => panel.evaluate((node, where) => {
     const label = [...node.querySelectorAll("*")].find((one) => one.children.length === 0 && one.textContent.trim() === "Client share link");
     const block = label?.closest("section") ?? label?.parentElement?.parentElement ?? null;
-    block?.scrollIntoView({ block: "end" });
-    return block === null ? null : block.innerText.replace(/\s+/gu, " ").trim();
-  });
+    if (where === "end") block?.scrollIntoView({ block: "end" });
+    else node.scrollTop = 0;
+    if (block === null) return null;
+    return {
+      words: block.innerText.replace(/\s+/gu, " ").trim(),
+      controls: [...block.querySelectorAll("a, button")].map((one) => {
+        const box = one.getBoundingClientRect();
+        const off = one.disabled === true || one.getAttribute("aria-disabled") === "true";
+        return `${one.textContent.replace(/\s+/gu, " ").trim()} [${String(Math.round(box.width))}x${String(Math.round(box.height))}${off ? ", unavailable" : ""}${one.className.includes("--ghost") ? ", calm" : ""}]`;
+      }),
+    };
+  }, at);
   for (const viewport of [[1366, 641], [980, 641]]) {
     const size = viewport.join("x");
     await session.open({ name: `share-staff-${size}`, as: "staff", viewport, objects: roundsOfTen(12, PLAN) }, async (shot) => {
       const panel = await shareLens(shot);
-      const words = await section(panel);
+      const facts = await section(panel);
       if (after && (await panel.getByTestId("share-consequence").count()) !== 1) throw new Error("no word before the press");
-      await shot.take(`share-staff-${size}`, { panel, facts: { words } });
+      await shot.take(`share-staff-${size}`, { panel, facts });
     });
   }
-  // Someone the API would refuse: a planner signed in on their own saved plan (a hallkeeper's rail has no Share lens).
+  // Someone the API would refuse: a planner signed in on their own saved plan (a hallkeeper's rail has no Share lens),
+  // the lens from its top, where the fields used to be.
   await session.open({ name: "share-planner-1366x641", as: "planner", objects: roundsOfTen(12, PLAN) }, async (shot) => {
     const panel = await shareLens(shot);
-    const words = await section(panel);
-    await shot.take("share-planner-1366x641", { panel, facts: { words, offered: await panel.getByTestId("share-create").count() } });
+    const facts = await section(panel, "top");
+    const fields = await panel.locator("input, textarea").count();
+    const offered = await panel.getByTestId("share-create").count();
+    const next = await panel.getByTestId("share-next-step").count();
+    if (after && (fields !== 0 || next !== 1)) throw new Error(`a refused planner sees ${String(fields)} fields and ${String(next)} next steps`);
+    await shot.take("share-planner-1366x641", { panel, facts: { ...facts, fields, offered } });
   });
   // A link made, and the browser refusing the copy.
   await session.open({ name: "share-copy-refused-1366x641", as: "staff", objects: roundsOfTen(12, PLAN), answers: CHAIN }, async (shot) => {
@@ -171,14 +238,30 @@ await photograph(async (session) => {
       if (at instanceof HTMLInputElement) return `field: ${at.value.slice(at.selectionStart ?? 0, at.selectionEnd ?? 0)}`;
       return `page: ${String(window.getSelection() ?? "")}`;
     });
-    await shot.take("share-copy-refused-1366x641", { panel, facts: { words: await section(panel), selected } });
+    const facts = await section(panel);
+    await panel.getByTestId("share-result").evaluate((node) => { node.scrollIntoView({ block: "end" }); });
+    if (after) {
+      const short = facts.controls.filter((one) => /^(Copy link|Preview as the client) /u.test(one) && Number(/x(\d+)/u.exec(one)?.[1] ?? 0) < 44);
+      if (short.length > 0) throw new Error(`under 44 px: ${short.join("; ")}`);
+    }
+    await shot.take("share-copy-refused-1366x641", { panel, facts: { ...facts, selected } });
   });
   // The link stopped at its last step: the proposal is sent, its link is not made.
   await session.open({ name: "share-link-step-failed-1366x641", as: "staff", objects: roundsOfTen(12, PLAN),
-    answers: { ...CHAIN, "POST /proposals/*/share-token": { status: 503 } } }, async (shot) => {
+    answers: { ...CHAIN, "POST /proposals/*/share-token": { status: 422, json: { error: "Refused", code: "PROPOSAL_HAS_NO_VERSION" } } } }, async (shot) => {
     const panel = await shareLens(shot);
     await panel.getByTestId("share-create").click();
     await panel.getByTestId("share-error").waitFor({ state: "visible", timeout: 30000 });
-    await shot.take("share-link-step-failed-1366x641", { panel, facts: { words: await section(panel) } });
+    const facts = await section(panel);
+    if (after && (await panel.getByTestId("share-open-proposals").count()) !== 1) throw new Error("no way to Proposals after a proposal was made");
+    await shot.take("share-link-step-failed-1366x641", { panel, facts });
+  });
+  // No answer came back from marking it sent: it may be sent, so the words say "may" and lead to Proposals.
+  await session.open({ name: "share-sent-unanswered-1366x641", as: "staff", objects: roundsOfTen(12, PLAN),
+    answers: { ...UP_TO_SENT, "POST /proposals/*/transition": { status: 503 } } }, async (shot) => {
+    const panel = await shareLens(shot);
+    await panel.getByTestId("share-create").click();
+    await panel.getByTestId("share-error").waitFor({ state: "visible", timeout: 30000 });
+    await shot.take("share-sent-unanswered-1366x641", { panel, facts: await section(panel) });
   });
 });

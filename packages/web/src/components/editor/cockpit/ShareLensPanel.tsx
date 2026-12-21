@@ -32,7 +32,8 @@ import { useVisitorPlanLinks } from "../../../hooks/use-visitor-plan-links.js";
 import { VisitorPlanPdfActions } from "../VisitorPlanPdfActions.js";
 import { VisitorPlanLinkActions } from "../VisitorPlanLinkActions.js";
 import { flushAutoSave } from "../EditorBridge.js";
-import { COMMERCIAL_ROLES, hasRole } from "../../../lib/role-capabilities.js";
+import { ApiError } from "../../../api/client.js";
+import { CLIENT_SIDE_ROLES, COMMERCIAL_ROLES, hasRole } from "../../../lib/role-capabilities.js";
 
 // ---------------------------------------------------------------------------
 // ShareLensPanel — hand this layout off to a client as a shareable proposal
@@ -70,28 +71,57 @@ interface Person {
 }
 
 /**
- * Who may make a client link for a plan: every request the button makes
+ * Who may make a client link for a plan. Every request the button makes
  * (POST /proposals, then the version, the move to sent and the share token in
- * routes/proposals.ts) is answered only for `canManageCommercial` at the
- * proposal's venue, which is the plan's: a platform administrator at any
- * venue, or the venue's own commercial team (COMMERCIAL_ROLES) at theirs.
- * Judged by the plan's venue, never the account's.
+ * routes/proposals.ts) answers only `canManageCommercial` at the proposal's
+ * venue, which is the plan's: a platform administrator at any venue, or the
+ * venue's own commercial team (COMMERCIAL_ROLES) at theirs. The move to sent
+ * also asks the person's own role, whoever they are (canTransitionProposal,
+ * state-machines/proposal.ts): one of the same commercial roles. So a platform
+ * administrator needs a commercial role as well. Judged by the plan's venue,
+ * never the account's.
  */
 export function makesClientLinks(user: Person | null, planVenueId: string | null): boolean {
-  if (user === null || planVenueId === null) return false;
-  if (user.platformRole === "admin") return true;
-  return user.venueId === planVenueId && hasRole(COMMERCIAL_ROLES, user.role);
+  if (user === null || planVenueId === null || !hasRole(COMMERCIAL_ROLES, user.role)) return false;
+  return user.platformRole === "admin" || user.venueId === planVenueId;
 }
 
-/** The step a client link stopped at, and what is true after it. */
+/** The step a client link stopped at. */
 type ShareStep = "save" | "proposal" | "version" | "sent" | "link";
-const SHARE_STEP_ERRORS: Readonly<Record<ShareStep, string>> = {
-  save: "No link was made: the layout's latest changes did not save. Check the connection and try again.",
-  proposal: "No link was made: the proposal could not be made. Check the connection and try again.",
-  version: "No link was made. The proposal was made without its layout and waits in Proposals as a draft.",
-  sent: "No link was made. The proposal waits in Proposals as a draft: it could not be marked as sent.",
-  link: "The proposal is marked as sent, but its link could not be made. Make the link from Proposals in your dashboard.",
+/**
+ * What is true after each step stops: when the API refused it, the step did
+ * nothing; when no answer came back, it may have been done.
+ */
+const SHARE_STEP_ERRORS: Readonly<Record<ShareStep, { readonly refused: string; readonly unanswered: string }>> = {
+  save: {
+    refused: "No link was made: the layout's latest changes did not save. Check the connection and try again.",
+    unanswered: "No link was made: the layout's latest changes did not save. Check the connection and try again.",
+  },
+  proposal: {
+    refused: "No link was made: the proposal could not be made. Check the connection and try again.",
+    unanswered: "No link was made. No answer came back, so a proposal may have been made: check Proposals before making another.",
+  },
+  version: {
+    refused: "No link was made. The proposal was made without its layout and waits in Proposals as a draft.",
+    unanswered: "No link was made. The proposal waits in Proposals as a draft; no answer came back, so it may be without its layout.",
+  },
+  sent: {
+    refused: "No link was made. The proposal waits in Proposals as a draft: it could not be marked as sent.",
+    unanswered: "No link was made. No answer came back, so the proposal may already be marked as sent: check it in Proposals before making another.",
+  },
+  link: {
+    refused: "The proposal is marked as sent, but its link could not be made. Make the link from Proposals.",
+    unanswered: "The proposal is marked as sent, but no answer came back for its link. Make the link from Proposals.",
+  },
 };
+
+/** A link that stopped: what to say, and whether a proposal now waits, or may wait, in Proposals. */
+interface ShareFailure {
+  readonly words: string;
+  /** A proposal is, or may be, in Proposals: the next step is there, and another press makes a new one. */
+  readonly inProposals: boolean;
+  readonly proposalId: string | null;
+}
 
 
 export function ShareLensPanel(): ReactElement {
@@ -181,7 +211,7 @@ function StaffShareLens(): ReactElement {
   const setLastShareUrl = useShareStore((state) => state.setLastShareUrl);
 
   const [phase, setPhase] = useState<SharePhase>("idle");
-  const [error, setError] = useState<string | null>(null);
+  const [failure, setFailure] = useState<ShareFailure | null>(null);
   const [copied, setCopied] = useState(false);
   const [copyRefused, setCopyRefused] = useState(false);
   const shareUrlField = useRef<HTMLInputElement>(null);
@@ -237,13 +267,15 @@ function StaffShareLens(): ReactElement {
   // Before the plan is saved its room says whose venue it is, so a refusal is not put off until then.
   const judgedVenueId = planVenueId ?? roomVenueId;
   const refusedHere = judgedVenueId !== null && !makesClientLinks(user, judgedVenueId);
+  // Refused, an invited planner or the client is shown their own way to the events team.
+  const asksTheTeam = refusedHere && hasRole(CLIENT_SIDE_ROLES, user?.role);
   const totalTables = draft.summary.roundTables + draft.summary.banquetTables;
   const features = draft.summary.features.length > 0 ? draft.summary.features.join(", ") : "Open layout";
 
   const handleCreate = (): void => {
     if (phase === "creating" || !canShare) return;
     setPhase("creating");
-    setError(null);
+    setFailure(null);
     setCopied(false);
     setCopyRefused(false);
 
@@ -252,12 +284,17 @@ function StaffShareLens(): ReactElement {
     if (!parsed.success) {
       // The claim guard runs here, client-side, so unsupported certainty
       // wording in the title/message is explained before anything is posted.
-      setError(parsed.error.issues[0]?.message ?? "The proposal content isn't valid. Adjust the title or message and retry.");
+      setFailure({
+        words: parsed.error.issues[0]?.message ?? "The proposal content isn't valid. Adjust the title or message and retry.",
+        inProposals: false,
+        proposalId: null,
+      });
       setPhase("error");
       return;
     }
 
     let step: ShareStep = "save";
+    let proposalId: string | null = null;
     const run = async (): Promise<void> => {
       // The server draws the version's layout from the layout as saved
       // (routes/proposals.ts, takenAtSave) and takes its words from this
@@ -267,6 +304,7 @@ function StaffShareLens(): ReactElement {
       if (!await flushAutoSave()) throw new Error("The layout's latest changes did not save.");
       step = "proposal";
       const proposal = await createProposal({ venueId: planVenueId, title: draft.title, configurationId: configId });
+      proposalId = proposal.id;
       step = "version";
       await createProposalVersion(proposal.id, parsed.data);
       step = "sent";
@@ -283,8 +321,15 @@ function StaffShareLens(): ReactElement {
       setPhase("idle");
     };
 
-    run().catch(() => {
-      setError(SHARE_STEP_ERRORS[step]);
+    run().catch((error: unknown) => {
+      // Refused, the step did nothing; with no answer it may have been done, and nothing says it was not.
+      const refused = error instanceof ApiError && error.status >= 400 && error.status < 500;
+      const words = SHARE_STEP_ERRORS[step];
+      setFailure({
+        words: refused ? words.refused : words.unanswered,
+        inProposals: step !== "save" && !(step === "proposal" && refused),
+        proposalId,
+      });
       setPhase("error");
     });
   };
@@ -316,6 +361,9 @@ function StaffShareLens(): ReactElement {
   const onMessage = (event: ChangeEvent<HTMLTextAreaElement>): void => { setClientMessage(event.target.value); };
 
   const creating = phase === "creating";
+  // After a stop that left a proposal (or may have), its own place is the way on, and a press is plainly a new proposal.
+  const inProposals = failure?.inProposals === true;
+  const proposalsHref = `/dashboard?view=proposals${failure === null || failure.proposalId === null ? "" : `&proposal=${encodeURIComponent(failure.proposalId)}`}`;
 
   return (
     <LensPanel
@@ -325,7 +373,7 @@ function StaffShareLens(): ReactElement {
       testId="share-lens-panel"
       footer="Planning estimates require human review; no safety, occupancy, or compliance approval."
     >
-      <LensPanelSection label="Event details">
+      {!refusedHere && <LensPanelSection label="Event details">
         <label className="lens-panel__field">
           <span className="lens-panel__field-label">Event title</span>
           <input
@@ -341,9 +389,10 @@ function StaffShareLens(): ReactElement {
         </label>
         <p className="lens-panel__note" data-testid="share-effective-title">Shared as “{draft.title}”.</p>
         {draft.roomSummary !== null && <p className="lens-panel__paragraph lens-panel__paragraph--muted">{draft.roomSummary}</p>}
-      </LensPanelSection>
+      </LensPanelSection>}
 
-      <LensPanelSection label="What the client sees">
+      {/* Someone who cannot make the link is not given fields that would go nowhere. */}
+      {!refusedHere && <LensPanelSection label="What the client sees">
         <p className="lens-panel__paragraph" data-testid="share-layout-summary">{draft.layoutSummary}</p>
         {draft.seatingShortfall !== null && (
           <p className="lens-panel__note lens-panel__note--warn" data-testid="share-seating-short">
@@ -365,7 +414,7 @@ function StaffShareLens(): ReactElement {
             aria-label="Message to the client"
           />
         </label>
-      </LensPanelSection>
+      </LensPanelSection>}
 
       <LensPanelSection label="From the layout">
         <LensPanelMetric label="Covers" value={`${String(draft.summary.covers)} · ${coversSourceLabel(draft.summary.coversSource)}`} />
@@ -382,6 +431,11 @@ function StaffShareLens(): ReactElement {
               : "Save this layout first so the shared proposal shows your plan."}
           </p>
         )}
+        {asksTheTeam && (
+          <p className="lens-panel__note" data-testid="share-next-step">
+            To have them look at this plan, use Submit for Approval.
+          </p>
+        )}
 
         {canShare && (
           <p className="lens-panel__note" data-testid="share-consequence">
@@ -389,29 +443,38 @@ function StaffShareLens(): ReactElement {
           </p>
         )}
 
+        {failure !== null && (
+          <p className="lens-panel__error" role="alert" data-testid="share-error">{failure.words}</p>
+        )}
+
         {canShare && (
           <div className="lens-panel__actions">
+            {inProposals && (
+              <a className="lens-panel__button" href={proposalsHref} target="_blank" rel="noopener noreferrer"
+                style={{ textDecoration: "none" }} data-testid="share-open-proposals">
+                Open Proposals
+              </a>
+            )}
+            {/* The button keeps the focus while it works; a screen reader hears the work once, below. */}
             <button
               type="button"
-              className="lens-panel__button"
+              className={inProposals ? "lens-panel__button lens-panel__button--ghost" : "lens-panel__button"}
               onClick={handleCreate}
-              disabled={creating}
+              aria-disabled={creating}
+              style={creating ? { opacity: 0.45, cursor: "default" } : undefined}
               data-testid="share-create"
             >
               {creating && <ActivityIndicator size={18} />}
-              {creating ? "Creating link…" : lastShareUrl !== null ? "Create another link" : "Create client share link"}
+              {creating ? "Creating link…" : inProposals ? "Make a new proposal" : lastShareUrl !== null ? "Create another link" : "Create client share link"}
             </button>
           </div>
         )}
+        {canShare && <p className="vv-sr-only" role="status" aria-live="polite" data-testid="share-working">{creating ? "Creating link…" : ""}</p>}
 
         {canShare && lastShareUrl !== null && (
           <p className="lens-panel__hint" data-testid="share-another-hint">
             Another link starts a new proposal. This one stays in Proposals.
           </p>
-        )}
-
-        {error !== null && (
-          <p className="lens-panel__error" role="alert" data-testid="share-error">{error}</p>
         )}
 
         {lastShareUrl !== null && (
@@ -431,14 +494,14 @@ function StaffShareLens(): ReactElement {
               data-testid="share-url"
             />
             <div className="lens-panel__share-buttons">
-              <button type="button" className="lens-panel__chip-link" onClick={handleCopy} data-testid="share-copy">
+              <button type="button" className="lens-panel__chip-link" onClick={handleCopy} style={{ minHeight: 44 }} data-testid="share-copy">
                 {copied ? "Copied" : "Copy link"}
               </button>
               {/* Opening the client's own link would count as the client
                   opening it; the preview shows the same page and stamps nothing. */}
               {lastShareProposalId !== null && (
                 <a className="lens-panel__chip-link" href={`/proposal-preview/${encodeURIComponent(lastShareProposalId)}`}
-                  target="_blank" rel="noopener noreferrer" data-testid="share-preview">
+                  target="_blank" rel="noopener noreferrer" style={{ minHeight: 44 }} data-testid="share-preview">
                   Preview as the client
                 </a>
               )}
