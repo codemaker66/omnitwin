@@ -58,8 +58,13 @@
   as they were: "Set back where it was. A piece cannot be set down outside the room's walls. Seats not changed at
   Table 4: a chair would stand outside the room's walls." An edit that says nothing leaves the set-back's line as it
   was. The one carry that still ends outside without a set-back is not a key's, and is by design: a save whose answer
-  cannot be matched to the pieces sent lands during it (see Limits). A plan replaced under the hand (Ctrl+Z, a
-  reload) is the bullet above: the new plan stands as loaded.
+  cannot be matched to the pieces sent lands during it (see Limits). That is so with T-981; before it, Redo pressed
+  during a carry was another (below). A plan replaced under the hand (an Undo or Redo that applies a step, a reload) is
+  the bullet above: the new plan stands as loaded. Undo and Redo end a carry only where a step is applied. Pressed with
+  nothing to apply, as Redo is during a carry (the carry's own change has taken the future away), or with the step
+  refused for a held note, they change nothing: the carry goes on and ends as any carry does, with the set-back. Undo
+  with nothing to undo is the same in the store; the page, where the carry's own first move is in the history by the
+  time a key can be pressed, is unlikely to reach it (inferred, not run).
 - **A typed X or Z is never left standing in the field.** Past a wall, the piece goes to the wall, the field shows
   the number it now has, and the line says so, for example "Stopped at the room's wall: X is −9.652 m." Refused, the field shows
   the number it still has.
@@ -198,7 +203,7 @@ save would refuse, is not cut. The bound: a move tries at most 3 (|dx| + |dz|) /
 about at most every piece the move can bring near a wall; so the work of a move is at most the pieces times that, and
 does not depend on where the hand is. What it does not do: it does not lower that bound for a large set gathered far
 from the walls and carried toward one with the hand beyond it, where every piece in the box is asked at each stride of
-the room's own width; the probe below measures that case, with the set starting 1.7 m, 3 m and 6 m from the wall. A hand far past a wall now leaves the set where a hand a hair
+the room's own width; the probe below measures that case, with the set starting where the room let it stand: 1.7 m, 3.2 m and 3.7 m from the wall in the Saloon, 1.8 m, 2.8 m and 5.8 m in the Grand Hall. A hand far past a wall now leaves the set where a hand a hair
 past it leaves it: flush against the wall, sliding along it as far as the hand's other coordinate asks.
 
 Cases hold the counts exactly (`lib/__tests__/room-edge-set.test.ts`): 200 chairs in the Grand Hall carried 3 m west,
@@ -229,8 +234,9 @@ way to it, the hand beyond. What each version measured, on hosted runners on Mic
   this was "a gathered set carried toward a wall" was true of those starts, and not of a longer carry: the Saloon's set
   started 1.7 m away. An estimate from the probe's own cost per check put a carry of 2.5 m to 6 m at 10 to 24 ms
   against the slowest 3.52 ms printed; that probe did not measure one, so the figures do not settle it.
-- This push's version measures it: the gathered set starts 1.7 m, 3 m and 6 m from the west wall, as near as the room
-  lets a block of 200 chairs stand (each line says the distance it got), in the Saloon and the Grand Hall, the hand at
+- This push's version measures it: the gathered set is asked to start 1.7 m, 3 m and 6 m from the west wall and starts
+  as near as the room lets a block of 200 chairs stand (each line says the distance it got): 1.7 m, 3.2 m and 3.7 m in
+  the Saloon, 1.8 m, 2.8 m and 5.8 m in the Grand Hall, the hand at
   the same distances, before (the rule file as e56444421 had it, without the cut) and after. Its figures
   are in the pull request's description and in the lane's note, and not here.
 
@@ -382,8 +388,9 @@ the run on hosted runners is what shows it:
     1"). Two more: a refusal of Ctrl G across two tables follows the set-back line in the one line (on 84fc69358 it is
     the refusal alone), and an edit that says nothing (a seat added) leaves the set-back line as it was (it passes on
     84fc69358; it holds the new code to saying a line once).
-- This push's lab probe (not a case) now carries 200 gathered chairs to the wall from 1.7 m, 3 m and 6 m away, as near as
-  the room lets a block stand, in both rooms, the hand at the same distances, and prints on every line the set's start
+- This push's lab probe (not a case) now carries 200 gathered chairs to the wall from the starts the room let a block
+  stand (asked for 1.7 m, 3 m and 6 m: 1.7 m, 3.2 m and 3.7 m in the Saloon, 1.8 m, 2.8 m and 5.8 m in the Grand Hall),
+  the hand at the same distances, and prints on every line the set's start
   distance, the hand's distance and the length of the move asked, before (e56444421's rule file) and after.
 - Planted faults added: the closing seats line without the tables the stock held, a stock sentence that names no table,
   Ctrl V without the close, the close that does nothing, a set-back line replaced by the key's own: five, each failing the
@@ -432,17 +439,33 @@ The third review of 84fc69358: no blocker; the answers above held, and four thin
    walls held and the ones the stock held, with the store's words (above).
 2. Ctrl V closed no carry. It does now, with every other key that edits through `asOneUndoStep`; the keys are the turn
    keys (Q, E, R), the arrows, Delete and Backspace, + and -, C, Ctrl G, Ctrl Shift G, Ctrl D and Ctrl V, all through one
-   function. Undo and redo (Ctrl Z, Ctrl Shift Z, Ctrl Y) are not edits of that kind: they replace the plan the carry began
-   on, which writes nothing and leaves the new plan as loaded (above). The edits made from a panel (the inspector's
-   fields and buttons, the cards, "Move it clear", Line up, Move, Replace) are not keys: see Limits. The one carry that
-   still ends outside without a set-back is the save whose answer cannot be matched (Limits), as the line above says.
+   function. Undo and redo (Ctrl Z, Ctrl Shift Z, Ctrl Y) are not edits of that kind: where a step is applied they replace
+   the plan the carry began on, which writes nothing and leaves the new plan as loaded (above); where there is nothing to
+   apply, as for Redo during a carry, they change nothing and the carry goes on (the fourth review, below). The edits made
+   from a panel (the inspector's fields and buttons, the cards, "Move it clear", Line up, Move, Replace) are not keys: see
+   Limits. The one carry that still ends outside without a set-back is the save whose answer cannot be matched (Limits), as
+   the line above says; this holds with T-981.
 3. After + or - set a carried table back, the seats line replaced the set-back line in the same tick; the one line says both
    (above).
 4. The probe sentence said what the figures do not show: the gathered set started 1.7 m (Saloon) and 6.3 m (Grand Hall)
    from the wall, not 2.5 m to 6 m. The cost section says what each version measured, and this push's probe carries the set
-   to the wall from 1.7 m, 3 m and 6 m.
+   to the wall from the starts the room let it have: 1.7 m, 3.2 m and 3.7 m in the Saloon, 1.8 m, 2.8 m and 5.8 m in the
+   Grand Hall (asked for 1.7 m, 3 m and 6 m).
 
 Not done, named under Limits: cutting a set with one piece through a wall (T-975).
+
+The fourth review of 4188c79d6 passed it, on the condition that its own run was green, and found one more stale carry, owed
+as a follow-up in T-981 (its own record):
+
+1. Redo pressed during a carry. Undo and Redo cleared the carry's gesture before finding whether there was a step to
+   apply, so pressed with nothing to apply, as Redo always is during a carry, they ended the carry as a replaced plan does:
+   nothing closed it, the next move of the pointer closed it without the set-back, and a piece stored outside stayed at its
+   new place outside. They clear it only once a step is applied now (above).
+2. This record said Undo and Redo replace the plan the carry began on: that is so only where a step is applied (above,
+   and in the answers to the third review). It also gave the probe's start distances as asked (1.7 m, 3 m and 6 m) and not
+   as the room let the sets stand (above).
+3. A held +, - or arrow lost the set-back line at its first repeat, which has no carry to close and said its own line
+   alone. A repeat keeps the set-back while it is the line standing (Limits).
 
 ## Open
 
@@ -471,6 +494,9 @@ Not done, named under Limits: cutting a set with one piece through a wall (T-975
   first.
 - Where several tables are re-seated at once, one table kept for a held note and one stopped by a wall or held by the
   store's stock say only the note's line.
+- A held +, - or arrow keeps the set-back that its first press said only while that line is the one standing: the
+  planner's line clears itself after six seconds, and a line another action has since posted is not taken back, so a
+  repeat then says its own line alone.
 - A save that lands during a carry, and whose answer cannot be matched to the pieces sent (the rows it inserted differ in
   number from the new pieces it sent, `placedIdsOf` in the editor store), ends the carry where it stands, outside, with no
   set-back. It needs a save in flight that lands during the carry. The editor drops the carry's gesture at that save
@@ -490,7 +516,8 @@ Not done, named under Limits: cutting a set with one piece through a wall (T-975
   button by the browser's default, which nothing in this tree prevents (inferred, not run; no case reaches it).
 - The edge's cost is bounded by the room and the set, not by the hand, and the bound is not small: 200 chairs gathered far
   from a wall and carried toward it, the hand beyond it, are asked about at every stride of the room's width. The
-  probe's lines for the gathered sets that start 1.7 m, 3 m and 6 m from the wall show what a carry to the wall costs
+  probe's lines for the gathered sets that start 1.7 m, 3.2 m and 3.7 m from the wall in the Saloon (1.8 m, 2.8 m and
+  5.8 m in the Grand Hall) show what a carry to the wall costs
   (the figures are in the pull request's description; the third push's probe measured only a set that started 1.7 m from the wall in the Saloon and
   6.3 m in the Grand Hall); making it smaller (asking each place only about the pieces near a wall at that place) is a
   change of its own.
