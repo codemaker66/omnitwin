@@ -56,6 +56,7 @@ src/components/editor/__tests__/EventDetailsPanel.closing.test.tsx
 src/components/editor/__tests__/EventDetailsPanel.remember.test.tsx
 src/components/editor/__tests__/MobilePlannerTopBar.test.tsx
 src/components/editor/__tests__/ObjectNotePanel.test.tsx
+src/components/editor/__tests__/PlannerCommandDeck.test.tsx
 src/components/editor/__tests__/SaveSendPanel.test.tsx
 src/components/editor/__tests__/VisitorPlanLinkActions.test.tsx
 src/components/editor/__tests__/VisitorPlanPdfActions.test.tsx
@@ -100,6 +101,7 @@ src/lib/__tests__/auto-fill.saves.test.ts
 src/lib/__tests__/auto-fill.test.ts
 src/lib/__tests__/cockpit-flow-panel-model.test.ts
 src/lib/__tests__/cockpit-guests-model.test.ts
+src/lib/__tests__/cockpit-ops-model.test.ts
 src/lib/__tests__/cockpit-share-model.test.ts
 src/lib/__tests__/door-clear-actions.test.ts
 src/lib/__tests__/event-chair.test.ts
@@ -142,6 +144,7 @@ src/pages/fresh/__tests__/fresh-targets.test.ts
 src/pages/fresh/__tests__/fresh.test.tsx
 src/pages/hallkeeper/__tests__/DayBoardPage.test.tsx
 src/pages/hallkeeper/lib/__tests__/use-building-checks.test.tsx
+src/pages/hallkeeper/lib/__tests__/use-floor-changes.test.ts
 src/pages/hallkeeper/lib/__tests__/use-slot-observations.test.tsx
 src/pages/hallkeeper/lib/__tests__/use-supplier-arrivals.test.tsx
 src/pages/landing/__tests__/rite-copy.test.ts

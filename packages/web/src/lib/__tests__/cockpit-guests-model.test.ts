@@ -76,9 +76,13 @@ describe("buildGuestsCapacityModel — a standing reception asks for no seats", 
     expect(seatSufficiencyLabel({ ...uncounted, guestCount: 1 })).toBe("Standing reception for 1 guest, with no seats placed.");
   });
 
-  it("gives the seats there are as a plain count", () => {
-    const model = buildGuestsCapacityModel({ ...ROOM, placedItems: place(poseur(), 20), guestCount: 200 });
-    expect(seatSufficiencyLabel({ ...model, seatsProvided: 40 })).toBe("Standing reception for 200 guests, with 40 seats placed.");
+  it("reads poseur tables with loose chairs as rows of chairs, as the venue's figures are read, until the venue says otherwise", () => {
+    // Today a standing reception is a floor with no seat on it: one chair makes
+    // it theatre, read against the theatre figure. Whether poseurs with a few
+    // chairs are a standing reception moves the published figure as well, so it
+    // is the venue's decision, and this case changes with it.
+    const model = buildGuestsCapacityModel({ ...ROOM, placedItems: [...place(poseur(), 20), ...place(chair(), 40)], guestCount: 200 });
+    expect(model).toMatchObject({ layoutStyle: "theatre", publishedFormat: "theatre", seatsProvided: 40, seatStatus: "short", seatBalance: -160 });
   });
 
   it("still says what a seated dinner is short, with poseur tables in the room as well", () => {

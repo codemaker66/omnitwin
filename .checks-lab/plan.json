@@ -7,7 +7,7 @@
      "tests": "old-words.txt",
      "pkg": "web",
      "old": {
-      "commit": "7b07ca0354fac67b3a1b54f87016b9eac00b9d67",
+      "commit": "c025c6ef1c3bdb2b26852b263415f597d57952c8",
       "paths": [
        "packages/web/src/api/client.ts"
       ]
@@ -19,7 +19,7 @@
      "tests": "old-guests.txt",
      "pkg": "web",
      "old": {
-      "commit": "7b07ca0354fac67b3a1b54f87016b9eac00b9d67",
+      "commit": "c025c6ef1c3bdb2b26852b263415f597d57952c8",
       "paths": [
        "packages/web/src/components/editor/cockpit/GuestsLensPanel.tsx",
        "packages/web/src/components/editor/cockpit/FlowLensPanel.tsx",
@@ -30,11 +30,23 @@
      "expect": "fail"
     },
     {
+     "name": "flow-row-on-old-code",
+     "tests": "old-flow.txt",
+     "pkg": "web",
+     "old": {
+      "commit": "c025c6ef1c3bdb2b26852b263415f597d57952c8",
+      "paths": [
+       "packages/web/src/lib/guest-flow-layout-input.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
      "name": "standing-on-old-code",
      "tests": "old-standing.txt",
      "pkg": "web",
      "old": {
-      "commit": "7b07ca0354fac67b3a1b54f87016b9eac00b9d67",
+      "commit": "c025c6ef1c3bdb2b26852b263415f597d57952c8",
       "paths": [
        "packages/web/src/lib/cockpit-guests-model.ts",
        "packages/web/src/components/editor/cockpit/GuestsLensPanel.tsx"
@@ -47,7 +59,7 @@
      "tests": "old-chairs.txt",
      "pkg": "web",
      "old": {
-      "commit": "7b07ca0354fac67b3a1b54f87016b9eac00b9d67",
+      "commit": "c025c6ef1c3bdb2b26852b263415f597d57952c8",
       "paths": [
        "packages/web/src/lib/auto-fill.ts",
        "packages/web/src/components/editor/cockpit/AutoFillPrompt.tsx"
@@ -60,7 +72,7 @@
      "tests": "old-room.txt",
      "pkg": "web",
      "old": {
-      "commit": "7b07ca0354fac67b3a1b54f87016b9eac00b9d67",
+      "commit": "c025c6ef1c3bdb2b26852b263415f597d57952c8",
       "paths": [
        "packages/web/src/pages/PlanViewPage.tsx",
        "packages/web/src/pages/fresh/FreshEnquiry.tsx",
@@ -77,7 +89,7 @@
     {
      "name": "lint",
      "dir": "packages/web",
-     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/api/client.ts src/components/editor/cockpit/AutoFillPrompt.tsx src/components/editor/cockpit/FlowLensPanel.tsx src/components/editor/cockpit/GuestsLensPanel.tsx src/components/planner-hud/HudSheets.tsx src/lib/auto-fill.ts src/lib/cockpit-guests-model.ts src/lib/planned-guests.ts src/pages/PlanViewPage.tsx src/pages/fresh/FreshEnquiry.tsx src/pages/fresh/enquiry-fit.ts src/pages/fresh/enquiry-room.ts src/__tests__/api-client.test.ts src/components/editor/cockpit/__tests__/AutoFillFlow.test.tsx src/components/editor/cockpit/__tests__/AutoFillPrompt.chairs-run-out.test.tsx src/components/editor/cockpit/__tests__/GuestsLensPanel.test.tsx src/components/editor/cockpit/__tests__/guest-count-as-typed.test.tsx src/lib/__tests__/auto-fill-chair-order.test.ts src/lib/__tests__/cockpit-evidence-model.test.ts src/lib/__tests__/cockpit-guests-model.test.ts src/lib/__tests__/planned-guests.test.ts src/pages/__tests__/PlanViewPage.test.tsx src/pages/fresh/__tests__/FreshEnquiry.test.tsx src/pages/fresh/__tests__/enquiry-fit.test.ts src/pages/fresh/__tests__/enquiry-room.test.ts"
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/api/client.ts src/components/editor/cockpit/AutoFillPrompt.tsx src/components/editor/cockpit/FlowLensPanel.tsx src/components/editor/cockpit/GuestsLensPanel.tsx src/components/planner-hud/HudSheets.tsx src/lib/auto-fill.ts src/lib/cockpit-guests-model.ts src/lib/guest-flow-layout-input.ts src/lib/planned-guests.ts src/pages/PlanViewPage.tsx src/pages/fresh/FreshEnquiry.tsx src/pages/fresh/enquiry-fit.ts src/pages/fresh/enquiry-room.ts src/pages/hallkeeper/lib/use-floor-changes.ts src/__tests__/api-client.test.ts src/components/editor/cockpit/__tests__/AutoFillFlow.test.tsx src/components/editor/cockpit/__tests__/AutoFillPrompt.chairs-run-out.test.tsx src/components/editor/cockpit/__tests__/GuestsLensPanel.test.tsx src/components/editor/cockpit/__tests__/guest-count-as-typed.test.tsx src/lib/__tests__/auto-fill-chair-order.test.ts src/lib/__tests__/cockpit-evidence-model.test.ts src/lib/__tests__/cockpit-guests-model.test.ts src/lib/__tests__/planned-guests.test.ts src/pages/__tests__/PlanViewPage.test.tsx src/pages/fresh/__tests__/FreshEnquiry.test.tsx src/pages/fresh/__tests__/enquiry-fit.test.ts src/pages/fresh/__tests__/enquiry-room.test.ts src/pages/hallkeeper/lib/__tests__/use-floor-changes.test.ts"
     }
    ],
    "faults": {
@@ -89,12 +101,11 @@
      "unreadable-answer-loses-its-issues",
      "unreadable-answer-loses-its-request",
      "unreadable-answer-loses-its-code",
-     "free-text-taken-as-a-room",
-     "plan-token-in-the-address",
-     "another-venues-room-carried",
-     "room-not-filed",
-     "room-not-named-in-the-letter",
-     "plan-page-loses-its-private-head"
+     "change-told-to-try-again-blind",
+     "read-told-it-reached-us",
+     "refusal-told-to-try-again",
+     "timeout-not-told-to-wait",
+     "board-asks-twice"
     ]
    }
   },
@@ -117,7 +128,8 @@
      "chairs-out-blamed-on-the-room",
      "chairs-out-gives-a-stock-figure",
      "no-row-blamed-on-the-room",
-     "no-row-blamed-on-the-chairs-always"
+     "no-row-blamed-on-the-chairs-always",
+     "both-short-blamed-on-the-chairs"
     ]
    }
   },
@@ -144,7 +156,9 @@
      "fill-refuses-above-the-simulation",
      "planner-limit-is-the-simulations",
      "planner-limit-one-short-of-the-enquirys",
-     "simulation-loses-its-own-limit"
+     "simulation-loses-its-own-limit",
+     "flow-row-gives-the-simulations-count",
+     "flow-row-at-the-limit-says-simulated"
     ]
    }
   },
@@ -157,7 +171,26 @@
      "times": 10,
      "busy": 3
     }
-   ]
+   ],
+   "faults": {
+    "against": "door.txt",
+    "pkg": "web",
+    "names": [
+     "free-text-taken-as-a-room",
+     "plan-token-in-the-address",
+     "another-venues-room-carried",
+     "room-not-filed",
+     "room-not-named-in-the-letter",
+     "plan-page-loses-its-private-head",
+     "letter-drops-the-size",
+     "letter-says-beyond-when-it-holds",
+     "fit-line-answers-for-the-suggestion",
+     "form-shows-the-suggestion",
+     "too-small-room-said-to-hold",
+     "others-called-also-when-the-room-is-too-small",
+     "plans-room-offered-again"
+    ]
+   }
   }
  }
 }

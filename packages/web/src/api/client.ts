@@ -13,8 +13,9 @@ export class ApiError extends Error {
   /** The error answer's parsed body, untrusted, for a caller that reads a
    *  field this class does not lift out (the action log's stated limits). */
   readonly body: unknown;
-  /** The request whose answer could not be read ("GET /calendar"), for whoever
-   *  looks into it. The message is read by people, so it never names one. */
+  /** The request whose answer could not be read ("GET /calendar"). No screen
+   *  shows it: the message is read by people and never names a request, so it
+   *  is kept here, beside the status, code and details, for a debugger or a test. */
   readonly request: string | undefined;
 
   constructor(status: number, message: string, code: string, details?: unknown, body?: unknown, request?: string) {
@@ -110,10 +111,31 @@ function readableString(value: unknown): string | undefined {
 }
 
 // What a person reads when a failure brings no words of its own: every desk
-// shows an error's message as it comes, so it is never the request's own text.
+// shows an error's message as it comes, so it is never the request's own text,
+// and it asks for another go only where another go can help.
 
-/** An answer from the API that this page cannot read. */
+/** An answer to a read that this page cannot read: nothing changed, so asking
+ *  again is safe. */
 const UNREADABLE_ANSWER = "Something went wrong at our end. Try again in a moment.";
+
+/** An answer that this page cannot read to a change the API took (it answered
+ *  2xx): the API has it, so sending it again could make it twice. */
+const UNREADABLE_CHANGE = "It reached us, but the answer could not be read. Reload to see where it stands before you try again.";
+
+/** The methods that only read. Any other one asks the API to change something. */
+const READ_METHODS: ReadonlySet<string> = new Set(["GET", "HEAD"]);
+
+/** A failure that waiting can mend: a timeout, too early, too many at once, or
+ *  the server's own failure. A refusal (403, 404, 413 and the like) stays one. */
+function waitingMayMend(status: number): boolean {
+  return status === 408 || status === 425 || status === 429 || status >= 500;
+}
+
+/** The words for a failure that came with nothing but its status. */
+function bareStatusWords(status: number): string {
+  const failed = `That did not work (error ${String(status)}).`;
+  return waitingMayMend(status) ? `${failed} Try again in a moment.` : failed;
+}
 
 /** Error bodies are untrusted too; never coerce an object into visible copy. */
 function responseError(status: number, body: unknown): ApiError {
@@ -121,7 +143,7 @@ function responseError(status: number, body: unknown): ApiError {
   const message = readableString(error)
     ?? readableString(objectField(error, "message"))
     ?? readableString(objectField(body, "message"))
-    ?? `That did not work (error ${String(status)}). Try again in a moment.`;
+    ?? bareStatusWords(status);
   const code = readableString(objectField(body, "code"))
     ?? readableString(objectField(error, "code"))
     ?? "UNKNOWN";
@@ -200,7 +222,7 @@ async function request<T>(opts: RequestOptions, schema?: ResponseSchema<T>): Pro
     if (!result.success) {
       throw new ApiError(
         0,
-        UNREADABLE_ANSWER,
+        READ_METHODS.has(opts.method) ? UNREADABLE_ANSWER : UNREADABLE_CHANGE,
         "RESPONSE_VALIDATION_ERROR",
         result.error.issues,
         undefined,

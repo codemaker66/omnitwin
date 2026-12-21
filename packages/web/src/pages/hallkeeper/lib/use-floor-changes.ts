@@ -87,9 +87,16 @@ function settledElsewhere(error: unknown): { readonly replacedBy: string | null 
 
 /** What the panel says when a Got it did not go: the failure in its own words,
  *  then Try again, unless those words already end by asking for it (the
- *  server's own lock conflict says "Please try again"). */
-function unsentWords(failure: string): string {
-  return /try again$/iu.test(failure) ? `Couldn’t send that: ${failure}.` : `Couldn’t send that: ${failure}. Try again.`;
+ *  server's own lock conflict says "Please try again", and the client's own
+ *  words for a failure with none "Try again in a moment"). */
+export function unsentWords(failure: string): string {
+  return /try again(?: in a moment)?$/iu.test(failure) ? `Couldn’t send that: ${failure}.` : `Couldn’t send that: ${failure}. Try again.`;
+}
+
+/** A Got it's failure in its own words, without its closing full stop: the
+ *  sentence around it adds one. Empty when it brought none. */
+export function failureWords(error: unknown): string {
+  return error instanceof Error ? error.message.trim().replace(/[.\s]+$/u, "") : "";
 }
 
 export function useFloorChanges(eventIds: readonly string[], enabled: boolean, day: BoardDayWindow | null): FloorChangesApi {
@@ -206,8 +213,7 @@ export function useFloorChanges(eventIds: readonly string[], enabled: boolean, d
       } catch (err) {
         const elsewhere = settledElsewhere(err);
         if (elsewhere === null) {
-          // Without its own closing full stop: the sentence around it adds one.
-          const words = err instanceof Error ? err.message.trim().replace(/[.\s]+$/u, "") : "";
+          const words = failureWords(err);
           failure = words !== "" ? words : "the server did not take it";
           break;
         }

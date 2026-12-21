@@ -234,7 +234,7 @@ export function FreshEnquiry(): ReactElement {
         : composeEnquiry({ eventKey, guests, dateISO, planRoom }),
     [eventKey, guests, dateISO, planRoom],
   );
-  const also = report === null ? "" : alsoFitsSentence(report);
+  const also = report === null ? "" : alsoFitsSentence(report, planRoom);
   const rateLine =
     eventKey === "wedding" ? weddingRateLine(enquiryYear(dateISO)) : null;
   const scopeNote =
@@ -490,7 +490,7 @@ export function FreshEnquiry(): ReactElement {
           <p className="fr-enq-fit">{FRESH_ENQUIRY_GUESTS_PROMPT}</p>
         ) : (
           <>
-            <p className="fr-enq-fit">{fitSentence(report)}</p>
+            <p className="fr-enq-fit">{fitSentence(report, planRoom)}</p>
             {also !== "" && <p className="fr-enq-also">{also}</p>}
             {rateLine !== null && <p className="fr-enq-also">{rateLine}</p>}
             {scopeNote !== null && <p className="fr-enq-also">{scopeNote}</p>}

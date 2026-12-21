@@ -211,12 +211,14 @@ describe("error handling", () => {
 });
 
 // Every desk shows an error's message as it comes, so a failure that brings
-// no words of its own is said in plain words. What code goes by (the status,
-// the code and the details) stays as it was, and the request is kept beside
-// them, out of the sentence.
+// no words of its own is said in plain words, and asks for another go only
+// where another go can help. What code goes by (the status, the code and the
+// details) stays as it was, and the request is kept beside them, out of the
+// sentence.
 describe("a failure in plain words", () => {
   const CONFIG = "11111111-2222-4333-8444-555555555555";
   const UNREADABLE = "Something went wrong at our end. Try again in a moment.";
+  const UNREADABLE_CHANGE = "It reached us, but the answer could not be read. Reload to see where it stands before you try again.";
 
   async function failureOf(call: Promise<unknown>): Promise<InstanceType<typeof ApiError>> {
     const failure: unknown = await call.then(() => null, (error: unknown) => error);
@@ -237,19 +239,28 @@ describe("a failure in plain words", () => {
     ["PUT", () => api.put(`/configurations/${CONFIG}`, {}, OkSchema)],
     ["PATCH", () => api.patch(`/configurations/${CONFIG}`, {}, OkSchema)],
     ["DELETE", () => api.delete(`/configurations/${CONFIG}`, OkSchema)],
-  ])("never puts a %s request's address in the sentence a person reads", async (method, call) => {
+  ])("tells someone whose %s went through to look before sending it again, never naming its address", async (method, call) => {
+    // The API answered 2xx, so it has the change: the words never ask for it again blind.
     fetchMock.mockResolvedValue(jsonResponse({ data: { ok: "yes" } }));
     const failure = await failureOf(call());
-    expect(failure.message).toBe(UNREADABLE);
+    expect(failure.message).toBe(UNREADABLE_CHANGE);
+    expect(failure.message).not.toMatch(/try again in a moment/iu);
     expect(failure.message).not.toContain(CONFIG);
     expect(failure).toMatchObject({ status: 0, code: "RESPONSE_VALIDATION_ERROR" });
     expect(failure.request?.startsWith(`${method} /`)).toBe(true);
   });
 
-  it.each([429, 500, 503])("gives the number of a failure that came with no words (%i)", async (status) => {
+  it.each([408, 425, 429, 500, 503])("gives the number of a failure that came with no words, and another go after a moment (%i)", async (status) => {
     fetchMock.mockResolvedValue(jsonResponse({ code: "LIMITED", details: { id: 7 } }, status));
     expect(await failureOf(api.get("/test"))).toMatchObject({
       message: `That did not work (error ${String(status)}). Try again in a moment.`, status, code: "LIMITED", details: { id: 7 }, request: undefined,
+    });
+  });
+
+  it.each([400, 403, 404, 409, 413, 422])("gives the number of a refusal that came with no words, and no other go that would meet the same refusal (%i)", async (status) => {
+    fetchMock.mockResolvedValue(jsonResponse({ code: "REFUSED", details: { id: 7 } }, status));
+    expect(await failureOf(api.post("/test", {}))).toMatchObject({
+      message: `That did not work (error ${String(status)}).`, status, code: "REFUSED", details: { id: 7 }, request: undefined,
     });
   });
 

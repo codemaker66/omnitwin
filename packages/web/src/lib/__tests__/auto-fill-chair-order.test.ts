@@ -101,6 +101,19 @@ describe("theatre rows past one kind's stock", () => {
       .toBe("The hall's own chairs run out before every guest has a seat; the venue publishes 250 for theatre.");
   });
 
+  it("says what the room takes when the room falls short as well as the chairs, and never that more chairs would seat everyone", () => {
+    const plan = planTheatreFill(turini, 1000, widthM, lengthM, { doorSpaces, chairSupply: [{ item: turini, inStore: 100 }] });
+    if (plan === null) throw new Error("no rows were planned");
+    expect(plan.chairsRanOut).toBe(true);
+    expect(plan.roomForSeats).toBeGreaterThan(plan.chairs);
+    expect(plan.roomForSeats).toBeLessThan(1000);
+    const line = roomAtSpacingLine(plan, { figure: 250, format: "theatre", source: "Published guide" });
+    expect(line).toBe(`Room for ${String(plan.roomForSeats)} of the 1000 guests at this spacing with the doors kept clear; the venue publishes 250 for theatre.`);
+    expect(line).not.toContain("before every guest has a seat");
+    // The chairs running out is still said, beside it.
+    expect(autoFillBasis(plan)).toContain("The hall's chairs ran out before the room did.");
+  });
+
   it("still blames the room where the room is what stops them", () => {
     const plan = planTheatreFill(turini, 400, widthM, lengthM, { doorSpaces });
     if (plan === null) throw new Error("no rows were planned");

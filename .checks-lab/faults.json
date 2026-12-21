@@ -71,13 +71,13 @@
  },
  "unreadable-answer-names-the-request": {
   "file": "packages/web/src/api/client.ts",
-  "from": "        UNREADABLE_ANSWER,\n",
-  "to": "        `${UNREADABLE_ANSWER} ${opts.method} ${opts.path}`,\n"
+  "from": "        READ_METHODS.has(opts.method) ? UNREADABLE_ANSWER : UNREADABLE_CHANGE,\n",
+  "to": "        `${READ_METHODS.has(opts.method) ? UNREADABLE_ANSWER : UNREADABLE_CHANGE} ${opts.method} ${opts.path}`,\n"
  },
  "bare-status-loses-its-number": {
   "file": "packages/web/src/api/client.ts",
-  "from": "?? `That did not work (error ${String(status)}). Try again in a moment.`;",
-  "to": "?? \"That did not work. Try again in a moment.\";"
+  "from": "const failed = `That did not work (error ${String(status)}).`;",
+  "to": "const failed = \"That did not work.\";"
  },
  "unreadable-answer-loses-its-issues": {
   "file": "packages/web/src/api/client.ts",
@@ -116,12 +116,87 @@
  },
  "room-not-named-in-the-letter": {
   "file": "packages/web/src/pages/fresh/enquiry-fit.ts",
-  "from": "draft.planRoom !== undefined && draft.planRoom !== null\n",
-  "to": "false\n"
+  "from": "  const roomLine =\n    shown !== undefined\n",
+  "to": "  const roomLine =\n    false\n"
  },
  "plan-page-loses-its-private-head": {
   "file": "packages/web/src/pages/PlanViewPage.tsx",
   "from": "  usePrivatePageHead(state.phase",
   "to": "  ((_title: string): void => undefined)(state.phase"
+ },
+ "change-told-to-try-again-blind": {
+  "file": "packages/web/src/api/client.ts",
+  "from": "READ_METHODS.has(opts.method) ? UNREADABLE_ANSWER : UNREADABLE_CHANGE,",
+  "to": "UNREADABLE_ANSWER,"
+ },
+ "read-told-it-reached-us": {
+  "file": "packages/web/src/api/client.ts",
+  "from": "READ_METHODS.has(opts.method) ? UNREADABLE_ANSWER : UNREADABLE_CHANGE,",
+  "to": "UNREADABLE_CHANGE,"
+ },
+ "refusal-told-to-try-again": {
+  "file": "packages/web/src/api/client.ts",
+  "from": "return waitingMayMend(status) ? `${failed} Try again in a moment.` : failed;",
+  "to": "return `${failed} Try again in a moment.`;"
+ },
+ "timeout-not-told-to-wait": {
+  "file": "packages/web/src/api/client.ts",
+  "from": "return status === 408 || status === 425 || status === 429 || status >= 500;",
+  "to": "return status === 429 || status >= 500;"
+ },
+ "board-asks-twice": {
+  "file": "packages/web/src/pages/hallkeeper/lib/use-floor-changes.ts",
+  "from": "/try again(?: in a moment)?$/iu",
+  "to": "/try again$/iu"
+ },
+ "letter-drops-the-size": {
+  "file": "packages/web/src/pages/fresh/enquiry-fit.ts",
+  "from": "shown.fits ? \"\" : \" We know we",
+  "to": "true ? \"\" : \" We know we"
+ },
+ "letter-says-beyond-when-it-holds": {
+  "file": "packages/web/src/pages/fresh/enquiry-fit.ts",
+  "from": "shown.fits ? \"\" : \" We know we",
+  "to": "false ? \"\" : \" We know we"
+ },
+ "fit-line-answers-for-the-suggestion": {
+  "file": "packages/web/src/pages/fresh/enquiry-fit.ts",
+  "from": "  if (shown !== undefined) {\n    const name = roomInSentence(shown.name);",
+  "to": "  if (false) {\n    const name = roomInSentence(shown.name);"
+ },
+ "form-shows-the-suggestion": {
+  "file": "packages/web/src/pages/fresh/FreshEnquiry.tsx",
+  "from": "{fitSentence(report, planRoom)}",
+  "to": "{fitSentence(report)}"
+ },
+ "too-small-room-said-to-hold": {
+  "file": "packages/web/src/pages/fresh/enquiry-fit.ts",
+  "from": "    if (shown.fits) return `For ${who}, ${name} holds your number",
+  "to": "    if (true) return `For ${who}, ${name} holds your number"
+ },
+ "others-called-also-when-the-room-is-too-small": {
+  "file": "packages/web/src/pages/fresh/enquiry-fit.ts",
+  "from": "would ${shown.fits ? \"also \" : \"\"}hold you.",
+  "to": "would also hold you."
+ },
+ "plans-room-offered-again": {
+  "file": "packages/web/src/pages/fresh/enquiry-fit.ts",
+  "from": "room !== null && room.slug !== shown.slug",
+  "to": "room !== null"
+ },
+ "flow-row-gives-the-simulations-count": {
+  "file": "packages/web/src/lib/guest-flow-layout-input.ts",
+  "from": "value: guestCountValue,",
+  "to": "value: agentCount,"
+ },
+ "flow-row-at-the-limit-says-simulated": {
+  "file": "packages/web/src/lib/guest-flow-layout-input.ts",
+  "from": "agentCount < Math.round(plannedGuestCount)",
+  "to": "agentCount <= Math.round(plannedGuestCount)"
+ },
+ "both-short-blamed-on-the-chairs": {
+  "file": "packages/web/src/lib/auto-fill.ts",
+  "from": " && plan.roomForSeats >= plan.guests\n",
+  "to": "\n"
  }
 }
