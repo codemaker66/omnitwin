@@ -357,22 +357,17 @@ to 464.
 
 On 21 December 2026 one ordinary case is admitted in a spec of its own,
 placed after the phone shell's admission of 19 December (T-962). On the
-stand-alone 2D room page every word of the status bar, "Escape routes and
-maximum: Not recorded" among them, is the bar's own at its centre, in
-nineteen windows. In thirteen the rows fit: each side pane's last control
-also scrolls into view above the bar and takes a press while the page itself
-does not scroll (laptops at 1024 by 768, 1366 by 650 and 1440 by 780, desks
-at 900 by 700 and 900 by 1024, tablets at 768 by 1024, 640 by 960 and 640 by
-700, a phone at 390 by 844, and four short windows of the tablet's layout,
-667 by 375, 640 by 360, 683 by 330 and 700 by 300, where the drawing's row
-must also hold at least half the body). In five phone-width windows under
-600 px tall the page scrolls (568 by 320, 390 by 420, 320 by 480, 455 by 220
-and 320 by 568): the bar's words are read where the page scrolls to them, the
-drawing must end above the bar with at least 45% of the window's height, and
-both last controls must still be reached and pressed. At 320 by 600 nothing
-may be painted anywhere over the bar's own box
-(`blueprint-status-bar.spec.ts`); this changes the inventory from 469 to 470
-and the CPU partition from 464 to 465.
+stand-alone 2D room page, in eleven windows inside the change's reach (laptops
+at 1024 by 768, 1366 by 650 and 1440 by 780, desks at 900 by 700, 1100 by 550,
+1366 by 636 and 900 by 1024, tablets at 640 by 700, 640 by 670, 800 by 740 and
+768 by 1024), every word of the status bar, "Escape routes and maximum: Not
+recorded" among them, is the bar's own at its centre, the page does not
+scroll, the drawing's toolbar and coordinates stand over none of the room,
+and each side pane's last control scrolls into view above the bar and takes a
+press. Just outside each limit (1100 by 548, 1366 by 634, 800 by 738 and 640
+by 668) and at 640 by 360 the panes do not scroll; at 568 by 320 and 320 by
+568 the page keeps the window's height (`blueprint-status-bar.spec.ts`); this
+changes the inventory from 469 to 470 and the CPU partition from 464 to 465.
 
 The 30 September admission follows Blake's replacement of the Craft quiz with
 The Amissing Book (T-641). The old quiz's 26 threshold, questionnaire and result

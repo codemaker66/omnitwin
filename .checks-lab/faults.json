@@ -1,0 +1,37 @@
+{
+ "desk-rule-removed": {
+  "file": "packages/web/src/pages/BlueprintPage.css",
+  "from": "@media (min-width: 900px) and (max-aspect-ratio: 2/1), (min-width: 1280px) and (max-aspect-ratio: 43/20) {\n  .bp-left,\n  .bp-right {\n    overflow-y: auto;",
+  "to": "@media (min-width: 900px) and (max-aspect-ratio: 2/1), (min-width: 1280px) and (max-aspect-ratio: 43/20) {\n  .bp-left,\n  .bp-right {"
+ },
+ "tablet-rule-removed": {
+  "file": "packages/web/src/pages/BlueprintPage.css",
+  "from": "@media (min-width: 640px) and (max-width: 899px) and (min-height: 740px),\n  (min-width: 640px) and (max-width: 767px) and (min-height: 670px) {\n  .bp-right {\n    overflow-y: auto;",
+  "to": "@media (min-width: 640px) and (max-width: 899px) and (min-height: 740px),\n  (min-width: 640px) and (max-width: 767px) and (min-height: 670px) {\n  .bp-right {"
+ },
+ "desk-limit-removed": {
+  "file": "packages/web/src/pages/BlueprintPage.css",
+  "from": "@media (min-width: 900px) and (max-aspect-ratio: 2/1), ",
+  "to": "@media (min-width: 900px), "
+ },
+ "wide-desk-limit-removed": {
+  "file": "packages/web/src/pages/BlueprintPage.css",
+  "from": "(min-width: 1280px) and (max-aspect-ratio: 43/20) {",
+  "to": "(min-width: 1280px) {"
+ },
+ "tablet-limit-removed": {
+  "file": "packages/web/src/pages/BlueprintPage.css",
+  "from": "@media (min-width: 640px) and (max-width: 899px) and (min-height: 740px),",
+  "to": "@media (min-width: 640px) and (max-width: 899px),"
+ },
+ "narrow-tablet-limit-removed": {
+  "file": "packages/web/src/pages/BlueprintPage.css",
+  "from": "  (min-width: 640px) and (max-width: 767px) and (min-height: 670px) {",
+  "to": "  (min-width: 640px) and (max-width: 767px) {"
+ },
+ "page-scroll-put-back": {
+  "file": "packages/web/src/pages/BlueprintPage.css",
+  "from": ".bp-root button:active:not(:disabled) { transform: scale(0.97); filter: none; }",
+  "to": ".bp-root button:active:not(:disabled) { transform: scale(0.97); filter: none; }\n@media (max-width: 639px) and (max-height: 599px) { .bp-root { height: auto !important; min-height: 100vh; } .bp-left { max-height: 140px; } .bp-canvas { max-height: 80vh; } }"
+ }
+}

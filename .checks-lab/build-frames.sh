@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Builds the web app for production at HEAD, or at a public commit, and installs the browser meanwhile.
-#   bash build-frames.sh <commit or HEAD> <folder>
+# Builds the web app for production at HEAD, or at a public commit, with the app's own sign-in for browser tests
+# switched on, and installs the browser meanwhile.   bash build-frames.sh <commit or HEAD> <folder>
 set -eu
 bash .checks-lab/install-browser.sh > "$LAB_OUT/install-browser.log" 2>&1 & browser=$!
 if [ "$1" != HEAD ]; then

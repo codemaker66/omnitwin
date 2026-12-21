@@ -2,5 +2,6 @@
 
 Measuring only. This folder exists on instrument branches (`claude/t923-checks-lab-*`) and is never merged.
 
-Measures only: the web app built at a public commit and opened in Chromium at many windows, as it is and with its side
-panes made to scroll, to find where that rule leaves the status bar whole and the room no more covered than before.
+The 2D room page's status bar: the page's new browser case on this branch, on the stylesheet before the change and with
+planted faults; typechecks, lint and the tests that import the page; and photographs of the page before and after, built for
+production and opened in Chromium against nothing but the built files (and, for the planner's own 2D mode, a stand-in API).
