@@ -170,6 +170,8 @@ interface Tablet {
 }
 
 function tablet(search = ""): Tablet {
+  // Each tablet is a device of its own, and opens with nothing remembered of what an earlier one showed.
+  window.localStorage.clear();
   const view = render(<MemoryRouter initialEntries={[`/hallkeeper/${CONFIG}${search}`]}>
     <Routes><Route path="/hallkeeper/:configId" element={<HallkeeperPage />} /></Routes>
   </MemoryRouter>);
