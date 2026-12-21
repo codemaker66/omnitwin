@@ -94,6 +94,17 @@ export function ProposalPage(): ReactElement {
   // the read that refusal made finds the link closed, so the closed page
   // gives back exactly what did not reach the venue team.
   const [kept, setKept] = useState<string | null>(null);
+  // The message being written, held by the page for its link rather than by
+  // the conversation, so a link that closes as a message lands still gives
+  // back what was typed after it.
+  const link = hasToken ? token : "";
+  const [draft, setDraft] = useState<{ readonly link: string; readonly words: string }>({ link, words: "" });
+  const message = draft.link === link ? draft.words : "";
+  const writeMessage = useCallback((words: string): void => { setDraft({ link, words }); }, [link]);
+  // A change once a send has answered: to the link it was sent from only.
+  const settleMessage = useCallback((from: string, change: (words: string) => string): void => {
+    setDraft((current) => current.link === from ? { link: from, words: change(current.words) } : current);
+  }, []);
   const reads = useLatestRequest();
   const unavailableRef = useRef<HTMLHeadingElement | null>(null);
   const wasReady = useRef(false);
@@ -153,6 +164,12 @@ export function ProposalPage(): ReactElement {
               <blockquote className="pd-decision__kept" data-testid="kept-words">{kept}</blockquote>
             </div>
           )}
+          {message.trim() !== "" && message.trim() !== kept?.trim() && (
+            <div className="pd-state__kept">
+              <p>The message you were writing, to send the venue team another way:</p>
+              <blockquote className="pd-decision__kept" data-testid="kept-draft">{message}</blockquote>
+            </div>
+          )}
         </div>
       </main>
     );
@@ -162,7 +179,9 @@ export function ProposalPage(): ReactElement {
     <main aria-label="Client proposal">
       <ProposalDocument
         proposal={state.proposal}
-        conversation={hasToken ? <Conversation proposal={state.proposal} token={token} onPosted={read} /> : null}
+        conversation={hasToken
+          ? <Conversation proposal={state.proposal} token={token} text={message} onText={writeMessage} onSettled={settleMessage} onPosted={read} />
+          : null}
         decision={(
           <>
             <Decision proposal={state.proposal} token={hasToken ? token : null} shareCode={shareCode ?? null} onAnswered={read} />
@@ -435,17 +454,30 @@ function wordsAfterSending(current: string, sent: string): string {
   return current;
 }
 
-function Conversation({ proposal, token, onPosted }: {
+/** Whether the box still begins with the words on their way, as typed: once
+ *  they are taken out or changed, what follows is a new message. */
+function carriesSent(current: string, words: string): boolean {
+  return current.trimStart().startsWith(words);
+}
+
+function Conversation({ proposal, token, text, onText, onSettled, onPosted }: {
   readonly proposal: PublicProposal;
   readonly token: string;
+  /** The message box, held by the page for this link. */
+  readonly text: string;
+  readonly onText: (words: string) => void;
+  /** Changes the box once a send has answered, for the link it was sent from. */
+  readonly onSettled: (link: string, change: (words: string) => string) => void;
   /** Reads the proposal again; words a refused message carried are kept
    *  should that read find the link closed. */
   readonly onPosted: (words?: string | null) => Promise<PublicProposal | null>;
 }): ReactElement | null {
   const headingId = useId();
   const fieldId = useId();
-  const [text, setText] = useState("");
   const [posting, setPosting] = useState(false);
+  // The message on its way, and whether the box has gone on carrying it
+  // unchanged at its start since it was sent.
+  const sending = useRef<{ readonly words: string; intact: boolean } | null>(null);
   const [failure, setFailure] = useState<Refusal | null>(null);
   const [returnFocus, setReturnFocus] = useState(false);
   const fieldRef = useRef<HTMLTextAreaElement | null>(null);
@@ -473,11 +505,20 @@ function Conversation({ proposal, token, onPosted }: {
     // The box stays open while the message travels; what is typed meanwhile
     // is the next message, kept when this one lands.
     const sent = text;
+    const tracking = { words: sent.trim(), intact: true };
+    sending.current = tracking;
     // With the version on the page, so the venue team is told which one it is about.
     commentOnProposalShare(token, { body: sent.trim(), kind: "comment", version: proposal.version })
-      .then(() => onPosted())
-      .then(() => { setText((current) => wordsAfterSending(current, sent)); })
+      .then(() => {
+        // Delivered: the sent words leave the box before the proposal is
+        // read again, so a proposal that closed meanwhile never offers them
+        // to send again. Only words still carried as sent are taken off.
+        onSettled(token, (current) => tracking.intact ? wordsAfterSending(current, sent) : current);
+        if (sending.current === tracking) sending.current = null;
+        return onPosted();
+      })
       .catch(async (error: unknown) => {
+        if (sending.current === tracking) sending.current = null;
         // Refused, the proposal is read again first, and the words then
         // chosen from what that read shows.
         const why = failureOf(error);
@@ -524,7 +565,13 @@ function Conversation({ proposal, token, onPosted }: {
           <label className="pd-field" htmlFor={fieldId}>
             A message for the venue team
             <textarea ref={fieldRef} id={fieldId} data-testid="comment-input" value={text} maxLength={4000} rows={3}
-              onChange={(event) => { setText(event.target.value); }} />
+              onChange={(event) => {
+                const words = event.target.value;
+                const on = sending.current;
+                // Once the sent words are taken out or changed, the box holds a new message, kept whole.
+                if (on !== null && !carriesSent(words, on.words)) on.intact = false;
+                onText(words);
+              }} />
           </label>
           <div className="pd-actions">
             <button type="submit" className="pd-quiet" data-testid="comment-submit" disabled={posting || text.trim() === ""} aria-busy={posting}>

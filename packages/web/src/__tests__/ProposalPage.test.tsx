@@ -688,6 +688,63 @@ describe("the conversation", () => {
     expect(screen.getByTestId<HTMLTextAreaElement>("comment-input").value).toBe("Please confirm the menu.");
   });
 
+  it("keeps a new message whole when the sent one was cleared from the box and typed again as its start", async () => {
+    mockGetProposalShare.mockResolvedValue(fixtureProposal());
+    let posted: (value: unknown) => void = () => undefined;
+    mockCommentOnProposalShare.mockReturnValue(new Promise((resolve) => { posted = resolve; }));
+    renderTokenPage();
+    const thread = within(await screen.findByTestId("proposal-comments"));
+    const box = thread.getByTestId<HTMLTextAreaElement>("comment-input");
+    fireEvent.change(box, { target: { value: "No" } });
+    fireEvent.click(thread.getByTestId("comment-submit"));
+    await waitFor(() => { expect(mockCommentOnProposalShare).toHaveBeenCalledTimes(1); });
+    // The sent words are taken out of the box, then a new message is begun.
+    fireEvent.change(box, { target: { value: "" } });
+    fireEvent.change(box, { target: { value: "No stairs please" } });
+    posted({ kind: "comment" });
+    await waitFor(() => { expect(screen.getByTestId<HTMLButtonElement>("comment-submit").textContent).toBe("Send the message"); });
+    expect(screen.getByTestId<HTMLTextAreaElement>("comment-input").value).toBe("No stairs please");
+  });
+
+  it("takes a message that arrived off the box before the proposal is read again", async () => {
+    let reread: (proposal: PublicProposal) => void = () => undefined;
+    mockGetProposalShare
+      .mockResolvedValueOnce(fixtureProposal())
+      .mockReturnValueOnce(new Promise<PublicProposal>((resolve) => { reread = resolve; }));
+    mockCommentOnProposalShare.mockResolvedValue({ kind: "comment" });
+    renderTokenPage();
+    const thread = within(await screen.findByTestId("proposal-comments"));
+    const box = thread.getByTestId<HTMLTextAreaElement>("comment-input");
+    fireEvent.change(box, { target: { value: "Thank you, that is all." } });
+    fireEvent.click(thread.getByTestId("comment-submit"));
+    // Delivered: the box is cleared while the proposal is still being read.
+    await waitFor(() => { expect(mockGetProposalShare).toHaveBeenCalledTimes(2); });
+    await waitFor(() => { expect(screen.getByTestId<HTMLTextAreaElement>("comment-input").value).toBe(""); });
+    // Accepted meanwhile: the delivered message is never offered to send another way.
+    reread(fixtureProposal({ status: "accepted", accepted: { by: "Bea Crawford", at: "2026-06-12T09:00:00.000Z" } }));
+    await waitFor(() => { expect(screen.queryByTestId("comment-input")).toBeNull(); });
+    expect(screen.queryByTestId("kept-message")).toBeNull();
+  });
+
+  it("gives back a message typed while the last one posted when the link closes as it lands", async () => {
+    mockGetProposalShare
+      .mockResolvedValueOnce(fixtureProposal())
+      .mockRejectedValueOnce(new ApiError(410, "Gone", "GONE"));
+    let posted: (value: unknown) => void = () => undefined;
+    mockCommentOnProposalShare.mockReturnValue(new Promise((resolve) => { posted = resolve; }));
+    renderTokenPage();
+    const thread = within(await screen.findByTestId("proposal-comments"));
+    const box = thread.getByTestId<HTMLTextAreaElement>("comment-input");
+    fireEvent.change(box, { target: { value: "Can we add a cheese table?" } });
+    fireEvent.click(thread.getByTestId("comment-submit"));
+    await waitFor(() => { expect(mockCommentOnProposalShare).toHaveBeenCalledTimes(1); });
+    fireEvent.change(box, { target: { value: "Can we add a cheese table? And a later finish, until 1am?" } });
+    posted({ kind: "comment" });
+
+    expect(await screen.findByText("This proposal link isn't available")).toBeTruthy();
+    expect(screen.getByTestId("kept-draft").textContent).toBe("And a later finish, until 1am?");
+  });
+
   it("says whose each message is by where it came from, never by the name typed alone", async () => {
     mockGetProposalShare.mockResolvedValue(fixtureProposal({
       comments: [
