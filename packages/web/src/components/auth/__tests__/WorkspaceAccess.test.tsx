@@ -239,6 +239,43 @@ describe("authoritative account access", () => {
       .toBe("Request recorded for Trades Hall Glasgow, with elaine@example.test.");
   });
 
+  describe("on the sign-in page, on the way to a venue's own planner address", () => {
+    let before = "";
+    beforeEach(() => { before = window.location.href; });
+    afterEach(() => { window.history.replaceState(null, "", before); });
+
+    /** The sign-in page as an event link reaches it, with the address to return to. */
+    function signInPageReturningTo(returnTo: string): void {
+      const path = `/login?${new URLSearchParams({ returnTo }).toString()}`;
+      window.history.replaceState(null, "", path);
+      render(<FlowAt path={path} />);
+    }
+
+    it("files a request with the venue of the planner address the person returns to", async () => {
+      mocks.getCurrentAuthUser.mockRejectedValueOnce(new ApiError(403, "Invitation required", "INVITATION_REQUIRED"));
+      mocks.submitGuestEnquiry.mockResolvedValueOnce({ id: "enq-6" });
+      signInPageReturningTo("/v/city-rooms/plan?event=ev-1");
+      await screen.findByRole("heading", { name: "Venue access pending" });
+      fireEvent.click(screen.getByRole("button", { name: "Request access" }));
+      expect(screen.getByText(/^A request sent here is recorded for the venue at \/v\/city-rooms\/plan,/u)).toBeDefined();
+      await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Send request" })); await Promise.resolve(); });
+      expect(mocks.submitGuestEnquiry).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ venueSlug: "city-rooms" }));
+      expect((await screen.findByText(/Request recorded/)).textContent)
+        .toBe("Request recorded for the venue at /v/city-rooms/plan, with elaine@example.test.");
+      expect(document.body.textContent).not.toContain("Trades Hall");
+    });
+
+    it.each(["/plan", "https://elsewhere.example.test/v/city-rooms/plan"])("files it with Trades Hall when the return address %s names no venue's planner of this site", async (returnTo) => {
+      mocks.getCurrentAuthUser.mockRejectedValueOnce(new ApiError(403, "Invitation required", "INVITATION_REQUIRED"));
+      mocks.submitGuestEnquiry.mockResolvedValueOnce({ id: "enq-7" });
+      signInPageReturningTo(returnTo);
+      await screen.findByRole("heading", { name: "Venue access pending" });
+      fireEvent.click(screen.getByRole("button", { name: "Request access" }));
+      await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Send request" })); await Promise.resolve(); });
+      expect(mocks.submitGuestEnquiry).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ venueSlug: "trades-hall-glasgow" }));
+    });
+  });
+
   it("names on its receipt who the request went to, after a move to another venue's planner address", async () => {
     mocks.getCurrentAuthUser.mockRejectedValue(new ApiError(403, "Invitation required", "INVITATION_REQUIRED"));
     mocks.submitGuestEnquiry.mockResolvedValueOnce({ id: "enq-4" });

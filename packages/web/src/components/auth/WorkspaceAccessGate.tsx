@@ -1,10 +1,11 @@
 import { useState, type FormEvent, type ReactNode } from "react";
-import { useParams } from "react-router-dom";
+import { matchPath, useParams } from "react-router-dom";
 import { useClerk, useUser } from "@clerk/react";
 import { TRADES_HALL_ENQUIRY_VENUE_SLUG, VENUE_ACCESS_ENQUIRY_TYPE } from "@omnitwin/types";
 import { useAuthStore } from "../../stores/auth-store.js";
 import { ApiError } from "../../api/client.js";
 import { submitGuestEnquiry } from "../../api/configurations.js";
+import { getAuthReturnTo } from "../../lib/auth-return.js";
 import { letPageGo } from "../../lib/page-leave.js";
 import { isTradesHallVenueSlug } from "../../lib/trades-hall-slugs.js";
 import { ActivityIndicator, ActivityStatus } from "../shared/Activity.js";
@@ -61,6 +62,27 @@ function accessDeskFor(addressVenueSlug: string | undefined): AccessDesk {
   };
 }
 
+/** The sign-in pages, where a return address names the page the person is on their way to. */
+const SIGN_IN_PATH = /^\/(?:login|register)(?:\/|$)/iu;
+
+/**
+ * The venue the page is for: the one its own address names
+ * (/v/:venueSlug/plan), or, on the sign-in pages, the one named by the planner
+ * address the person returns to once signed in (an event link sends a person
+ * who is not signed in to /login?returnTo=/v/<venue>/plan). The return
+ * address is read and checked as the sign-in page itself reads it
+ * (auth-return.ts). It is read from the window, whose address the app's
+ * router keeps.
+ */
+function addressVenueSlug(routeVenueSlug: string | undefined): string | undefined {
+  if (routeVenueSlug !== undefined) return routeVenueSlug;
+  if (typeof window === "undefined" || !SIGN_IN_PATH.test(window.location.pathname)) return undefined;
+  const returnTo = getAuthReturnTo(window.location.search);
+  if (returnTo === null) return undefined;
+  const returnPath = returnTo.split(/[?#]/u, 1)[0] ?? "/";
+  return matchPath("/v/:venueSlug/plan", returnPath)?.params.venueSlug;
+}
+
 type RequestState = "idle" | "sending" | "sent" | "error" | "unconfirmed" | "unreachable";
 
 /** What a failed request means for the person:
@@ -87,7 +109,7 @@ function failedRequestState(error: unknown): RequestState {
  * refused, so the venue answers the identity it is actually looking at.
  */
 function RequestAccessForm({ email }: { readonly email: string }): React.ReactElement {
-  const desk = accessDeskFor(useParams<{ venueSlug?: string }>().venueSlug);
+  const desk = accessDeskFor(addressVenueSlug(useParams<{ venueSlug?: string }>().venueSlug));
   const [open, setOpen] = useState(false);
   const [note, setNote] = useState("");
   const [state, setState] = useState<RequestState>("idle");
