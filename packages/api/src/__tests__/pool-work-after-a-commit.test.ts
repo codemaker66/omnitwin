@@ -42,12 +42,8 @@ interface Standing {
 
 const STANDING: readonly Standing[] = [
   // --- A person may be told 503 for a write that stood ---
-  { file: "routes/supplier-coordination.ts", where: "POST /packs", then: ["getSupplierCoordinationPackBundle"], why: "The pack stands; sending it again makes a second draft pack, in the list until removed. To be read on its transaction in a task of its own." },
   { file: "routes/reference-photos.ts", where: "PATCH /:id", then: ["photosAsRead"], why: "The caption or order stands; sending it again changes nothing more." },
   { file: "routes/public-configs.ts", where: "POST /configurations/:configId/thumbnail", then: ["presentsClaimSecret"], why: "The plan's picture stands; the page sends its next one as usual." },
-  { file: "routes/onboarding.ts", where: "PATCH /projects/:projectId", then: ["insert(onboardingAuditEvents)"], why: "A platform administrator's change stands without its audit row; sending it again applies it again and writes the row." },
-  { file: "routes/onboarding.ts", where: "PATCH /entitlements/:entitlementId/provider-verification", then: ["insert(onboardingAuditEvents)"], why: "As the project's change above." },
-  { file: "services/evidence-runtime.ts", where: "applyReviewGateDecision", then: ["insert(generalAuditLog)"], why: "The gate's decision stands without its audit row; deciding it again applies it again and writes the row." },
   { file: "services/dietary-memory.ts", where: "rememberDietaryNote", then: ["listRememberedDietaryNotes"], why: "The note is remembered; remembering it again keeps the one note." },
   { file: "services/event-mission-control.ts", where: "startEventMission", then: ["getEventMissionBoard"], why: "The mission has started; starting it again is answered as the same start." },
   { file: "services/requests.ts", where: "handoverShiftCore", then: ["transitionRequestCore"], why: "Each request is handed over on its own; those handed over stand, and pressing again hands over the rest." },
