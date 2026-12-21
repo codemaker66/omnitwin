@@ -36,7 +36,7 @@
 - After any failed attempt to make a link, the working links are read again, so a link made before its answer was
   lost, or the five that refused another, are listed with their Stop. When no answer came the alert says so: "No link
   came back. Check the connection and try again." Where the working links are listed, "If one was made, it is listed
-  below, where you can stop it." follows in a line of its own, outside the alert, and only once the list read since
+  below, where you can stop it." joins it in the same line but outside the alert, and only once the list read since
   the failure has answered: before, it was shown, and said, while the list below was still the one read before the
   make. A refusal (a 4xx) says, as before, that the link could not be made.
 - Stop asks first, in the link's own row: "Stop this link? Whoever has it can no longer open the plan." with "Stop it"
@@ -51,8 +51,10 @@
   and answered after it put the stopped link back, with a working Stop, beside the line that said it was stopped.
 - No control in these two blocks is switched off while it works, as Send has not been since T-950: "Copy a view-only
   link", "Preparing the PDF…" and every Stop while a link is stopped say they are busy (`aria-busy`) and take no
-  press (`aria-disabled`), and look as they did. A switched-off control drops the keyboard on the bare page, and from
-  there the PDF's Cancel, beside its busy button, was out of the keyboard's reach. Where the control pressed goes away
+  press (`aria-disabled`), and look as they did, except that the one that has the keyboard is not dimmed, so its
+  ring is not dimmed either. A switched-off control drops the keyboard on the bare page, as a real browser showed for
+  each of the three on the desk and the phone; in the phone's sheet the next Tab then went to Close, not to the PDF's
+  Cancel beside the busy button. Where the control pressed goes away
   once its work is done, the keyboard left on the bare page goes to what took its place: "Copy again" once a link is
   copied, Make while "Make another" works, the PDF's first offer once it is ready, "Try again" when the wait ends in a
   refusal while the keyboard was on Cancel, and the first Stop once the list is loaded in the place of "Load them
@@ -87,8 +89,8 @@
 - A make that loses its answer is not made idempotent. That would need a key stored on the server, and the token
   could still not be shown twice; the list read again shows the link and its Stop.
 - The no-answer message comes in two parts, so a screen that lists no working links says only what it knows. The
-  second part is shown only once the list below has been read since the failure, in a line of its own: inside the
-  alert, adding it would have said the whole alert again.
+  second part is shown only once the list below has been read since the failure, beside the alert's words but outside
+  the alert itself: added inside it, it would have said the whole alert again.
 - The outline limit is removed rather than refused at making: a limit could not shorten a room, only leave its links
   unopenable. The seeded rooms have about fifty points between them; production rooms were not read.
 - The view-only link is saved by the PDF's rule rather than by one flush. The link reads the plan live, so what it shows
@@ -157,6 +159,8 @@
   is not reliably read out; so they were before this change. Each would be in the page from the start, empty, and be
   given its words when they come.
 - Two links made in the same second show the same time, to the second.
+- A refusal the planner's own ids cannot draw (400, an id that is no UUID) and a server too busy to answer (503) are
+  told "Check the connection", as before this change; the routes' own words are never shown.
 - The planner's focus trap counts only controls Tab can reach, so a dialog that puts the keyboard on a line after its
   last control lets Tab leave it. This batch keeps its line before its controls; the trap itself is unchanged.
 - "The link is selected" stays beside the box after a click elsewhere has cleared the selection.
