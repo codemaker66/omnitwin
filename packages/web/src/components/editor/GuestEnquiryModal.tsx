@@ -768,19 +768,21 @@ export function GuestEnquiryModal({ configId, onClose, onSubmitted }: GuestEnqui
   // Form state
   // -----------------------------------------------------------------------
 
-  /** What this plan's earlier Sends came to, known before this form was opened. */
-  const before: { readonly key: string; readonly words: React.ReactNode }[] = [];
-  if (opened.refusedWith !== null) before.push({ key: "refused", words: refusedBefore(opened.refusedWith) });
+  /** What this plan's earlier Sends came to, known before this form was opened: a refusal, drawn as one, and what
+   *  may have arrived or did. */
+  const refusedEarlier = opened.refusedWith === null ? null : refusedBefore(opened.refusedWith);
+  const goneEarlier: { readonly key: string; readonly words: React.ReactNode }[] = [];
   if (opened.arrivedFor !== null) {
-    before.push({ key: "arrived", words: `The enquiry you sent before has arrived, and ${venueName ?? "the venue's events team"} will reply to ${opened.arrivedFor}. Sending now sends another.` });
+    goneEarlier.push({ key: "arrived", words: `The enquiry you sent before has arrived, and ${venueName ?? "the venue's events team"} will reply to ${opened.arrivedFor}. Sending now sends another.` });
   }
-  if (opened.unanswered > 0) before.push({ key: "unanswered", words: <Unanswered phone={venuePhone} /> });
-  const beforeShown = before.length > 0 && outcomes === 0;
+  if (opened.unanswered > 0) goneEarlier.push({ key: "unanswered", words: <Unanswered phone={venuePhone} /> });
+  const beforeShown = (refusedEarlier !== null || goneEarlier.length > 0) && outcomes === 0;
+  const beforeIds = [refusedEarlier !== null ? "enquiry-before-refused" : "", goneEarlier.length > 0 ? "enquiry-before-gone" : ""].filter((id) => id !== "").join(" ");
   const cameShown = outcomes > 0 && !isSubmitting && (refusal !== null || unanswered > 0);
   const cameIds = [refusal !== null ? "enquiry-refusal" : "", unanswered > 0 ? "enquiry-unanswered-words" : ""].filter((id) => id !== "").join(" ");
-  // Send is described by whatever says a Send may already have gone, so a
-  // person who reaches it by keyboard hears that before pressing it.
-  const sendWarnings = [beforeShown ? "enquiry-before" : "", cameShown ? cameIds : ""].filter((ids) => ids !== "").join(" ");
+  // Send is described by whatever says what became of a Send, so a person who
+  // reaches it by keyboard hears that before pressing it.
+  const sendWarnings = [beforeShown ? beforeIds : "", cameShown ? cameIds : ""].filter((ids) => ids !== "").join(" ");
 
   return (
     <div
@@ -789,7 +791,7 @@ export function GuestEnquiryModal({ configId, onClose, onSubmitted }: GuestEnqui
       role="dialog"
       aria-modal="true"
       aria-labelledby="enquiry-form-title"
-      aria-describedby={beforeShown ? "enquiry-before" : undefined}
+      aria-describedby={beforeShown ? beforeIds : undefined}
       tabIndex={-1}
     >
       <div
@@ -859,9 +861,16 @@ export function GuestEnquiryModal({ configId, onClose, onSubmitted }: GuestEnqui
                 pressed. It describes the dialog, so it is heard as the form
                 opens, and Send, so it is heard there too. */}
             {beforeShown && (
-              <p id="enquiry-before" style={NOTICE} data-testid="enquiry-before">
-                {before.map((part, index) => <Fragment key={part.key}>{index > 0 ? " " : null}{part.words}</Fragment>)}
-              </p>
+              <div className="omni-enq-exact" style={{ margin: "0 0 16px" }} data-testid="enquiry-before">
+                {refusedEarlier !== null && (
+                  <p id="enquiry-before-refused" style={{ ...PROBLEM, margin: goneEarlier.length > 0 ? "0 0 8px" : 0 }}>{refusedEarlier}</p>
+                )}
+                {goneEarlier.length > 0 && (
+                  <p id="enquiry-before-gone" style={{ ...NOTICE, margin: 0 }}>
+                    {goneEarlier.map((part, index) => <Fragment key={part.key}>{index > 0 ? " " : null}{part.words}</Fragment>)}
+                  </p>
+                )}
+              </div>
             )}
 
             {/* What Send found, spoken even when focus does not move (Enter in

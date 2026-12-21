@@ -46,8 +46,8 @@
   },
   "first-send-forgotten-on-opening": {
     "file": "packages/web/src/components/editor/GuestEnquiryModal.tsx",
-    "from": "const beforeShown = before.length > 0 && outcomes === 0;",
-    "to": "const beforeShown = before.length < 0 && outcomes === 0;"
+    "from": "const beforeShown = (refusedEarlier !== null || goneEarlier.length > 0) && outcomes === 0;",
+    "to": "const beforeShown = false && outcomes === 0;"
   },
   "send-button-reads-as-a-first-send": {
     "file": "packages/web/src/components/editor/GuestEnquiryModal.tsx",
@@ -131,7 +131,7 @@
   },
   "notice-unheard-as-the-form-opens": {
     "file": "packages/web/src/components/editor/GuestEnquiryModal.tsx",
-    "from": "aria-describedby={beforeShown ? \"enquiry-before\" : undefined}",
+    "from": "aria-describedby={beforeShown ? beforeIds : undefined}",
     "to": "aria-describedby={undefined}"
   },
   "send-undescribed-by-the-notice": {
@@ -148,5 +148,15 @@
     "file": "packages/web/src/components/editor/GuestEnquiryModal.tsx",
     "from": "storeJson(LEGACY_CONTACT_KEY, null);",
     "to": "void LEGACY_CONTACT_KEY;"
+  },
+  "earlier-refusal-drawn-as-a-notice": {
+    "file": "packages/web/src/components/editor/GuestEnquiryModal.tsx",
+    "from": "<p id=\"enquiry-before-refused\" style={{ ...PROBLEM,",
+    "to": "<p id=\"enquiry-before-refused\" style={{ ...NOTICE,"
+  },
+  "address-in-the-notice-drawn-otherwise": {
+    "file": "packages/web/src/components/editor/GuestEnquiryModal.tsx",
+    "from": "<div className=\"omni-enq-exact\" style={{ margin: \"0 0 16px\" }} data-testid=\"enquiry-before\">",
+    "to": "<div style={{ margin: \"0 0 16px\" }} data-testid=\"enquiry-before\">"
   }
 }

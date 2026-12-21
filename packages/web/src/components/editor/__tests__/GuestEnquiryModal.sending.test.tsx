@@ -613,8 +613,23 @@ describe("a Send with no answer", () => {
     cleanup();
     await nthSend(0).fail(LIMITED);
     await open();
-    expect(screen.getByTestId("enquiry-before").textContent).toBe(`${REFUSED_BEFORE} ${UNANSWERED}`);
-    expect(screen.getByRole("button", { name: "Send it again" })).toBeTruthy();
+    expect(describedAs(screen.getByRole("dialog"))).toBe(`${REFUSED_BEFORE} ${UNANSWERED}`);
+    expect(describedAs(screen.getByRole("button", { name: "Send it again" }))).toBe(`${REFUSED_BEFORE} ${UNANSWERED}`);
+  });
+
+  it("draws an earlier refusal as it draws a refusal beside Send", async () => {
+    const { putAway } = await sendAndWait();
+    pass(LONG_ENOUGH);
+    vi.useRealTimers();
+    putAway();
+    await nthSend(0).fail(LIMITED);
+    await open();
+    const earlier = screen.getByText(REFUSED_BEFORE);
+    const drawn = [earlier.style.color, earlier.style.background, earlier.style.border];
+    pressSend();
+    await nthSend(1).fail(LIMITED);
+    const beside = screen.getByText("Too many enquiries. Try again in an hour.");
+    expect(drawn).toEqual([beside.style.color, beside.style.background, beside.style.border]);
   });
 
   it("leaves the place alone when its connection fails long after the form stopped waiting", async () => {
@@ -654,6 +669,27 @@ describe("a Send with no answer", () => {
     } finally {
       for (const spy of spies) spy.mockRestore();
     }
+  });
+});
+
+describe("an address is drawn as it was typed", () => {
+  // The typeface draws a digit, an x and a digit as a times sign, which on a
+  // line that says where the reply goes would name another address.
+  it("in the email field, in what a form opened again says of it, and on the sent screen", async () => {
+    const exact = (element: Element): boolean => element.closest(".omni-enq-exact") !== null;
+    const { putAway } = await open();
+    type(email(), "guest.2x4@example.test");
+    holdTheClock();
+    pressSend();
+    pass(LONG_ENOUGH);
+    vi.useRealTimers();
+    putAway();
+    await nthSend(0).arrive();
+    await open();
+    expect([exact(email()), exact(screen.getByText(/will reply to guest\.2x4@example\.test\./u))]).toEqual([true, true]);
+    pressSend("Send it again");
+    await nthSend(1).arrive();
+    expect(exact(screen.getByText("guest.2x4@example.test"))).toBe(true);
   });
 });
 
