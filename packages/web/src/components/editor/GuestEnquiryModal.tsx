@@ -319,13 +319,12 @@ interface OpenForm {
 const openForms = new Set<OpenForm>();
 
 /**
- * An enquiry has arrived: the form open on its plan shows it, or the next one to open says so. One fewer may have
- * arrived: another Send still without an answer may have arrived too, and is still said to be so.
+ * An enquiry has arrived: the form open on its plan shows it, or the next one to open says so. The layout has reached
+ * the venue, so no earlier Send is said any more to be one that may not have arrived.
  */
 function tellArrived(configId: string, sent: SentEnquiry): void {
-  const sends = readSends(configId);
   const open = [...openForms].filter((form) => form.configId === configId);
-  writeSends(configId, { unanswered: Math.max(0, sends.unanswered - 1), arrived: open.length === 0, refusedWith: null });
+  writeSends(configId, { unanswered: 0, arrived: open.length === 0, refusedWith: null });
   for (const form of open) form.show(sent);
 }
 

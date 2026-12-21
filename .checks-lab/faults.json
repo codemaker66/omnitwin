@@ -261,12 +261,7 @@
   },
   "arrival-address-kept": {
     "file": "packages/web/src/components/editor/GuestEnquiryModal.tsx",
-    "from": "writeSends(configId, { unanswered: Math.max(0, sends.unanswered - 1), arrived: open.length === 0, refusedWith: null });",
-    "to": "writeSends(configId, { ...{ arrivedFor: sent.email }, unanswered: Math.max(0, sends.unanswered - 1), arrived: open.length === 0, refusedWith: null } as PlanSends);"
-  },
-  "one-arrival-clears-every-unanswered": {
-    "file": "packages/web/src/components/editor/GuestEnquiryModal.tsx",
-    "from": "writeSends(configId, { unanswered: Math.max(0, sends.unanswered - 1), arrived: open.length === 0, refusedWith: null });",
-    "to": "writeSends(configId, { unanswered: 0, arrived: open.length === 0, refusedWith: null });"
+    "from": "writeSends(configId, { unanswered: 0, arrived: open.length === 0, refusedWith: null });",
+    "to": "writeSends(configId, { ...{ arrivedFor: sent.email }, unanswered: 0, arrived: open.length === 0, refusedWith: null } as PlanSends);"
   }
 }

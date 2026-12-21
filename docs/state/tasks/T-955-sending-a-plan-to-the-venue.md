@@ -42,8 +42,7 @@
   answer that comes later still shows the thank-you, also in a form put away and opened again, and the screen that
   opened the form is told. A form opened again says what became of the plan's earlier Sends in this tab before
   anything else can be sent: one that arrived while it was put away is said to have arrived, "and {venue} will reply
-  to the address you gave", without the address itself. One Send's answer says nothing of another's: a second Send
-  still without an answer is still said to be so when the first one's answer comes.
+  to the address you gave", without the address itself.
 - **What counts as a refusal.** Only an answer in the 400s, which the API gives before it stores anything. Anything
   else may have arrived and is treated as no answer: a dropped connection, a server error, an answer that cannot be
   read, and an answer cut off part way, which the browser reports as a plain network error after the enquiry was
@@ -129,19 +128,18 @@
 
 ## Checked
 
-- On GitHub's hosted runners, on this pull request's final code: 124 cases in the form's two test files, all passing.
-  Of the cases the second commit adds or changes, 43 fail on the code the pull request first proposed, each on the
-  behaviour it names; 77 of the 124 fail on master's code. 36 more test files pass: those that import the form or a
+- On GitHub's hosted runners, on this pull request's final code: 123 cases in the form's two test files, all passing.
+  Of the cases the second commit adds or changes, 42 fail on the code the pull request first proposed, each on the
+  behaviour it names; 76 of the 123 fail on master's code. 36 more test files pass: those that import the form or a
   screen that opens it, and the guards that read the whole web source. Lint and the web typecheck of `src` and `e2e`
   pass. The two files ran ten times beside three busy processes without a failure.
-- Fifty-four planted faults were each caught, among them: Send, the fields or Close switched off while sending; Send
+- Fifty-three planted faults were each caught, among them: Send, the fields or Close switched off while sending; Send
   renamed while it works; a second press let through while held, or in the moment between the answer and the page
   showing it; the event type's list free while held; the hourly limit, a refused field or an unknown plan said as any
   refusal, or a refusal not said to be unsent; the wait at 15 or 30 seconds; the old advice back on the thank-you;
   the message's length said twice or not at all; contact details, or the address of an enquiry that arrived while
-  the form was away, kept in the tab; one answer clearing another Send's "may have arrived"; the thank-you's status
-  put into the page already holding its words; and the earlier ones, from the count read by its first digits to a
-  dropped connection read as a refusal.
+  the form was away, kept in the tab; the thank-you's status put into the page already holding its words; and the
+  earlier ones, from the count read by its first digits to a dropped connection read as a refusal.
 - As drawn: production builds of the final code and of the pull request's first commit, opened as a visitor in
   Chromium against the product's own API and a disposable database on the runner, at 1366 by 641 and 390 by 844, with
   where the keyboard is and what a screen reader is given read from Chromium's own accessibility tree. While the
@@ -167,10 +165,11 @@
 - The view-only link actions, shared with the Share lens, still offer "Try again" at the limit of five, keep the
   limit's sentence on screen after a link is stopped, say twice that stopping is immediate, and after an hourly limit
   mention a PDF this screen does not offer. They belong to the sharing batch.
-- Two Sends in flight at once: if the first arrives and its thank-you is showing when the second is refused, the
-  refusal is not shown there or later (nothing was sent, so nothing is lost); if the second gets no answer, it is not
-  shown there, and the next opening says it may have arrived. A late answer shown in a form opened from another of
-  the planner's screens tells only the screen the Send came from that it arrived.
+- Two Sends in flight at once: if the first arrives and its thank-you is showing when the second is refused or gets
+  no answer, that is not shown there, and the next opening no longer says the second may have gone: an arrival
+  clears what is kept of earlier Sends, so that a Send whose answer was lost (the page reloaded) is not said to be
+  doubtful once a later one has arrived. Keeping each Send's own answer apart would serve both. A late answer shown
+  in a form opened from another of the planner's screens tells only the screen the Send came from that it arrived.
   If the first arrives while the form is put away and the second is then refused, the form opened again shows the
   refusal alone: it says the layout did not reach the venue when the first one did. A third Send at worst, never a
   lost enquiry.
