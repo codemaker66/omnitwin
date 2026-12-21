@@ -36,8 +36,8 @@
  },
  "another-plans-late-answer-taken": {
   "file": "packages/web/src/components/editor/SubmitForReviewPanel.tsx",
-  "from": "      if (cancelled) return;\n      setRechecking(false);",
-  "to": "      setRechecking(false);"
+  "from": "      if (cancelled) return;\n      setRechecking(false);\n      if (submitOperation.current !== operation) return;\n",
+  "to": "      setRechecking(false);\n"
  },
  "note-trimmed-to-a-line": {
   "file": "packages/web/src/components/editor/SubmitForReviewPanel.tsx",
@@ -186,7 +186,7 @@
  },
  "panel-gone-on-empty-floor": {
   "file": "packages/web/src/components/editor/SubmitForReviewPanel.tsx",
-  "from": "  const worthShowing = hasObjects || inFlight || error !== null\n    || (ready !== null && (reviewStatus !== \"draft\" || ready.answer !== null));",
+  "from": "  const worthShowing = hasObjects || inFlight || error !== null || refusedForAisleCheck\n    || (ready !== null && (reviewStatus !== \"draft\" || ready.answer !== null));",
   "to": "  const worthShowing = hasObjects;"
  },
  "submit-on-empty-floor": {
@@ -236,8 +236,63 @@
  },
  "try-again-carried-to-another-plan": {
   "file": "packages/web/src/components/editor/SubmitForReviewPanel.tsx",
-  "from": "retry.count > 0 && lastReadFor.current === configId;",
+  "from": "retry.count > 0 && readBefore === configId;",
   "to": "retry.count > 0;"
+ },
+ "queued-retry-acts-on-open-plan": {
+  "file": "packages/web/src/lib/gangway-review-record.ts",
+  "from": "  if (retryOf !== null && configId !== retryOf) return false;\n",
+  "to": ""
+ },
+ "saved-layout-retried-anyway": {
+  "file": "packages/web/src/lib/gangway-review-record.ts",
+  "from": "  if (pending !== null && retryFor === configId) {",
+  "to": "  if (false) {"
+ },
+ "replaced-retry-unsaid": {
+  "file": "packages/web/src/lib/gangway-review-record.ts",
+  "from": "    if (retryFor !== null && retryFor !== asked.configId) markNotSaved(retryFor);\n",
+  "to": ""
+ },
+ "derive-revision-ignored": {
+  "file": "packages/web/src/lib/gangway-review-record.ts",
+  "from": "derivedFrom !== layout.revision || ",
+  "to": ""
+ },
+ "retry-restarts-on-room-wait": {
+  "file": "packages/web/src/lib/gangway-review-record.ts",
+  "from": "    if (retryOf !== null && (configId !== retryOf || isPublicPreview || !holdsOwnRoom())) {",
+  "to": "    if (retryOf !== null && (configId !== retryOf || isPublicPreview)) {"
+ },
+ "failed-move-not-read-again": {
+  "file": "packages/web/src/components/editor/SubmitForReviewPanel.tsx",
+  "from": "  const readAgainAfterRefusal = (): void => { tryAgain(); };",
+  "to": "  const readAgainAfterRefusal = (): void => undefined;"
+ },
+ "set-aside-reading-keeps-panel-busy": {
+  "file": "packages/web/src/components/editor/SubmitForReviewPanel.tsx",
+  "from": "    setRechecking(false);\n    void (async () => {\n      try {\n        const result",
+  "to": "    void (async () => {\n      try {\n        const result"
+ },
+ "refusal-hidden-on-empty-floor": {
+  "file": "packages/web/src/components/editor/SubmitForReviewPanel.tsx",
+  "from": "  const worthShowing = hasObjects || inFlight || error !== null || refusedForAisleCheck\n",
+  "to": "  const worthShowing = hasObjects || inFlight || error !== null\n"
+ },
+ "refusal-said-saved-on-empty-floor": {
+  "file": "packages/web/src/components/editor/SubmitForReviewPanel.tsx",
+  "from": "            : aisleCheckUnsaved\n              ? <p key=\"refused\"",
+  "to": "            : aisleCheckFailed\n              ? <p key=\"refused\""
+ },
+ "empty-floor-sentence-stays": {
+  "file": "packages/web/src/components/editor/SubmitForReviewPanel.tsx",
+  "from": "    if (hasObjects) setError((was) => (was === LAYOUT_IS_EMPTY ? null : was));",
+  "to": "    if (hasObjects) setError((was) => was);"
+ },
+ "try-again-carried-through-a-closed-plan": {
+  "file": "packages/web/src/components/editor/SubmitForReviewPanel.tsx",
+  "from": "    lastReadFor.current = configId === null || isPublicPreview ? null : configId;\n    if (configId === null || isPublicPreview) return;",
+  "to": "    if (configId === null || isPublicPreview) return;\n    lastReadFor.current = configId;"
  },
  "history-failure-unsaid-after-withdraw": {
   "file": "packages/web/src/components/editor/SubmitForReviewPanel.tsx",
@@ -251,12 +306,12 @@
  },
  "closed-plan-retry-unsaid": {
   "file": "packages/web/src/lib/gangway-review-record.ts",
-  "from": "      // Its layout is no longer open: nothing more is tried for it here.\n      markNotSaved(asked.configId);\n",
-  "to": "      // Its layout is no longer open: nothing more is tried for it here.\n"
+  "from": "      // Its layout is no longer open as it was: nothing more is tried for it here.\n      markNotSaved(retryOf);\n",
+  "to": "      // Its layout is no longer open as it was: nothing more is tried for it here.\n"
  },
  "retry-from-stale-tab": {
   "file": "packages/web/src/lib/gangway-review-record.ts",
-  "from": "    if (byItself && (useEditorStore.getState().configId !== configId || !holdsStoredLayout(layout.revision))) return false;\n",
+  "from": "    if (retryOf !== null && (useEditorStore.getState().configId !== configId || derivedFrom !== layout.revision || !holdsStoredLayout(layout.revision))) return false;\n",
   "to": ""
  },
  "retry-ignores-server-revision": {

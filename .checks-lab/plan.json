@@ -119,7 +119,7 @@
      "tests": "one-SubmitForReviewPanel.venue-answer.txt",
      "pkg": "web",
      "old": {
-      "commit": "374ba5396841115fa022ad30730e1398bbcb4c2f",
+      "commit": "c7057525cbbfdb1fb2bad21f0b92085502f61350",
       "paths": [
        "packages/web/src/components/editor/SubmitForReviewPanel.tsx",
        "packages/web/src/components/editor/SubmitForReviewPanel.css",
@@ -135,7 +135,7 @@
      "tests": "one-submit-what-is-on-screen.txt",
      "pkg": "web",
      "old": {
-      "commit": "374ba5396841115fa022ad30730e1398bbcb4c2f",
+      "commit": "c7057525cbbfdb1fb2bad21f0b92085502f61350",
       "paths": [
        "packages/web/src/components/editor/SubmitForReviewPanel.tsx",
        "packages/web/src/components/editor/SubmitForReviewPanel.css",
@@ -151,7 +151,55 @@
      "tests": "one-gangway-review-record.txt",
      "pkg": "web",
      "old": {
-      "commit": "374ba5396841115fa022ad30730e1398bbcb4c2f",
+      "commit": "c7057525cbbfdb1fb2bad21f0b92085502f61350",
+      "paths": [
+       "packages/web/src/components/editor/SubmitForReviewPanel.tsx",
+       "packages/web/src/components/editor/SubmitForReviewPanel.css",
+       "packages/web/src/lib/gangway-review-record.ts",
+       "packages/web/src/lib/ortho-capture.ts",
+       "packages/web/src/components/editor/send-layout-flow.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "first-repair-code-SubmitForReviewPanel.venue-answer",
+     "tests": "one-SubmitForReviewPanel.venue-answer.txt",
+     "pkg": "web",
+     "old": {
+      "commit": "04087467a741c4ddd5fd4994e6aa1a4948b5fb46",
+      "paths": [
+       "packages/web/src/components/editor/SubmitForReviewPanel.tsx",
+       "packages/web/src/components/editor/SubmitForReviewPanel.css",
+       "packages/web/src/lib/gangway-review-record.ts",
+       "packages/web/src/lib/ortho-capture.ts",
+       "packages/web/src/components/editor/send-layout-flow.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "first-repair-code-submit-what-is-on-screen",
+     "tests": "one-submit-what-is-on-screen.txt",
+     "pkg": "web",
+     "old": {
+      "commit": "04087467a741c4ddd5fd4994e6aa1a4948b5fb46",
+      "paths": [
+       "packages/web/src/components/editor/SubmitForReviewPanel.tsx",
+       "packages/web/src/components/editor/SubmitForReviewPanel.css",
+       "packages/web/src/lib/gangway-review-record.ts",
+       "packages/web/src/lib/ortho-capture.ts",
+       "packages/web/src/components/editor/send-layout-flow.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "first-repair-code-gangway-review-record",
+     "tests": "one-gangway-review-record.txt",
+     "pkg": "web",
+     "old": {
+      "commit": "04087467a741c4ddd5fd4994e6aa1a4948b5fb46",
       "paths": [
        "packages/web/src/components/editor/SubmitForReviewPanel.tsx",
        "packages/web/src/components/editor/SubmitForReviewPanel.css",
@@ -189,7 +237,9 @@
      "history-failure-unsaid",
      "status-failure-hides-panel",
      "buttons-ignore-the-api",
-     "draft-arrives-folded"
+     "draft-arrives-folded",
+     "failure-left-folded",
+     "who-is-emailed-unsaid"
     ]
    }
   },
@@ -230,6 +280,11 @@
      "aim-at-origin",
      "centre-not-passed",
      "centre-of-the-wrong-bounds",
+     "queued-retry-acts-on-open-plan",
+     "saved-layout-retried-anyway",
+     "replaced-retry-unsaid",
+     "derive-revision-ignored",
+     "retry-restarts-on-room-wait",
      "retry-follows-open-plan",
      "closed-plan-retry-unsaid",
      "retry-from-stale-tab",
@@ -273,8 +328,6 @@
     "against": "faults-panel.txt",
     "pkg": "web",
     "names": [
-     "failure-left-folded",
-     "who-is-emailed-unsaid",
      "practice-review-said-as-emailed",
      "withdraw-unexplained",
      "gangway-words-back",
@@ -285,7 +338,11 @@
      "note-try-again-during-send",
      "refusal-unsaid-aloud",
      "refusal-forgotten-once-saved",
-     "refusal-not-in-label"
+     "refusal-not-in-label",
+     "empty-floor-sent",
+     "panel-gone-on-empty-floor",
+     "submit-on-empty-floor",
+     "escape-taken-before-touched"
     ]
    }
   },
@@ -323,10 +380,6 @@
     "against": "faults-panel.txt",
     "pkg": "web",
     "names": [
-     "empty-floor-sent",
-     "panel-gone-on-empty-floor",
-     "submit-on-empty-floor",
-     "escape-taken-before-touched",
      "sent-unsaid",
      "withdrawn-unsaid",
      "keyboard-left-on-page",
@@ -335,6 +388,12 @@
      "next-step-unsaid",
      "not-sent-again-said-as-sent",
      "try-again-carried-to-another-plan",
+     "failed-move-not-read-again",
+     "set-aside-reading-keeps-panel-busy",
+     "refusal-hidden-on-empty-floor",
+     "refusal-said-saved-on-empty-floor",
+     "empty-floor-sentence-stays",
+     "try-again-carried-through-a-closed-plan",
      "history-failure-unsaid-after-withdraw"
     ]
    }
