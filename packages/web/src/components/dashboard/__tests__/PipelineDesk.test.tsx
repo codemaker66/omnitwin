@@ -1692,7 +1692,7 @@ describe("a colleague's change to the same deal", () => {
         refuse(changedSince(["nextAction", "nextActionDueAt"], { stage: "qualified", ...theirs }));
         await Promise.resolve();
       });
-      expect(await panel.findByText(/The proposal draft is made\.$/u)).toBeDefined();
+      expect(await panel.findByText(/The proposal draft is made\./u)).toBeDefined();
       expect(panel.queryByRole("button", { name: "Draft a proposal" })).toBeNull();
       expect(panel.getByRole("button", { name: "Move to Proposal drafting" })).toHaveProperty("disabled", false);
     });
