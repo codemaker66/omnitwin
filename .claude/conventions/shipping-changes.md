@@ -29,19 +29,20 @@ active deployment, overwrite another task's changes or force-push shared history
 
 Blake decided these two points on 21 December 2026. They replace any older rule,
 in a goal or a record, that changes are merged by hand one at a time. Over eight
-large changes, corrections had taken 81 hours (about 51 without the hours when
-the chats were stopped), against 17 spent waiting for the reviewer, and about
-half of a sample of what was sent back was wording, records or tests.
+large changes, corrections had taken 81 hours (about 51 without idle time),
+against 17 spent waiting for the reviewer, and about half of a sample of what was
+sent back was wording, records or tests.
 
 - **The review gives one full read and blocks only serious faults:** lost work,
   privacy, access, money, wrong data or broken behaviour. A smaller bug, wording,
   a record or test style goes in the verdict under "Follow-up", and the task does
   all of it as one later change. A second review reads the corrections and what
   they touch.
-- **A passed change goes live by itself.** After PASSED, the release owner's
-  script switches on GitHub's auto-merge for exactly the commit that was read,
-  and GitHub merges it when the required checks are green. A change that adds a
-  migration is never armed: the release owner merges it by hand, one at a time.
+- **A passed change goes live by itself.** The reviewer gives PASSED or NOT
+  PASSED and switches nothing on. After PASSED, the release owner's script
+  switches on GitHub's auto-merge for exactly the commit that was read, and
+  GitHub merges it when the required checks are green. For a change that adds a
+  migration it stays off: the release owner merges that by hand, one at a time.
 
 What that asks of the reviewer and the task:
 
@@ -53,8 +54,9 @@ What that asks of the reviewer and the task:
 - Push nothing after PASSED. GitHub compares the commit only at the moment
   auto-merge is switched on, so a later push could go live unread. A new commit
   needs a new verdict.
-- Never switch auto-merge on by hand. Without a subject and a body, GitHub joins
-  every commit message on the branch into the public commit.
+- Only the release owner's script switches auto-merge on, never the reviewer or
+  the task by hand. Without a subject and a body, GitHub joins every commit
+  message on the branch into the public commit.
 
 ## Keep the queue short
 

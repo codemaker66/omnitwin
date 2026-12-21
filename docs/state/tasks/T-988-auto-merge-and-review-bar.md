@@ -2,8 +2,7 @@
 
 - Status: in review, in the pull request that adds this file.
 - Impact: 4. Effort: an hour. Dependencies: none. No product code changes.
-- Source: Blake asked on 21 December 2026 why a requested change takes hours, and chose both points by button from the
-  measurement below.
+- Source: two decisions Blake made on 21 December 2026, on the measurement below, so that a finished change goes live sooner.
 
 ## What changes
 
@@ -19,12 +18,13 @@
 
 ## Decisions
 
-- **Review bar.** Blake chose "Block serious faults only": "One full review. Lost work, privacy, access, money, wrong data or broken
-  behaviour still stop a change. Small bugs, wording and records go into one follow-up change instead. The risk is that a small flaw
-  can be live for about a day." Not chosen: blocking small bugs too, or blocking on everything as before.
-- **Going live.** Blake chose "Yes, automatically": "The reviewer switches on GitHub's auto-merge for exactly the version it passed.
-  Database changes still go one at a time by hand. The risk is that a change can go live while the main branch has an unrelated
-  failing check." Not chosen: keeping it by hand.
+- **Review bar.** Blake chose that a review stops a change only for serious faults (lost work, privacy, access, money, wrong data or
+  broken behaviour), and that smaller bugs, wording and records go into one follow-up change, accepting that a small flaw may be live
+  for about a day. Not chosen: blocking small bugs too, or blocking on everything as before.
+- **Going live.** Blake chose that a passed change goes live by GitHub's auto-merge, for exactly the version that was read, with
+  database changes still merged by hand one at a time, accepting that a change may go live while master has an unrelated failing
+  check. Not chosen: keeping it by hand.
+- **Who does what.** The reviewer gives PASSED or NOT PASSED and switches nothing on. The release owner's script switches auto-merge on.
 - **Guards the release owner asked for,** after checking the repository's rules: auto-merge is switched on by its script only, which
   passes the reviewer's subject and body and refuses a change with a migration, and nothing is pushed after PASSED, because GitHub
   compares the commit only when auto-merge is switched on.
@@ -38,7 +38,7 @@ Measured on 21 December 2026 from the last 100 pull requests merged, 13 to 21 De
 - Median from opened to merged, leaving out documentation-only changes: 0.8 hours up to 150 changed lines (20 changes), 2.4 up to
   1,000 (29) and 30 above that (24).
 - Over eight large pull requests (700 to 3,700 changed lines) the lead's replies took 17 hours in all and the corrections 81, or about
-  51 without the hours when the chats were stopped. In a sample of 84 points sent back, one reader classed about 18% as serious, 30%
+  51 without idle time. In a sample of 84 points sent back, one reader classed about 18% as serious, 30%
   as small bugs and 52% as wording, records, tests or measurements. That split is a judgement, not a count anyone has repeated.
 - One change passed on 16 December had been left unmerged for five days.
 
