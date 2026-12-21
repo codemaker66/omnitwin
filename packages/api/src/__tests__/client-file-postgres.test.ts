@@ -199,6 +199,13 @@ describe.skipIf(target === undefined)("one person, one file, on the migrated dis
       currencyReceived: "GBP", paidAt: new Date("2026-11-10T12:00:00.000Z"),
       createdAt: new Date("2026-11-10T11:00:00.000Z"),
     }).returning({ id: schema.depositPayments.id }), "payment").id;
+    // An earlier attempt reported paid with no amount: the deposit read calls
+    // that a mismatch for the venue to look at, never paid, and so does the file.
+    ids["unconfirmedPayment"] = only(await db.insert(schema.depositPayments).values({
+      venueId, depositRequestId: id("deposit"), stripeCheckoutSessionId: `cs_test_${randomUUID()}`, checkoutUrl: "https://checkout.invalid/test",
+      sessionExpiresAt: new Date("2026-11-11T09:00:00.000Z"), amountMinor: 25_000, currency: "GBP", paidAt: new Date("2026-11-10T10:30:00.000Z"),
+      createdAt: new Date("2026-11-10T10:00:00.000Z"),
+    }).returning({ id: schema.depositPayments.id }), "unconfirmed payment").id;
 
     // The event of her deal, its booking in the Diary, the requests and the
     // conversations about them.
@@ -285,7 +292,7 @@ describe.skipIf(target === undefined)("one person, one file, on the migrated dis
 
   const EVERYTHING = [
     "firstEnquiry", "secondEnquiry", "thirdEnquiry", "deal", "note", "followUp", "proposal", "proposalVersion", "agreement", "signature",
-    "deposit", "payment", "event", "booking", "floorRequest", "staffThread", "clientThread",
+    "deposit", "payment", "unconfirmedPayment", "event", "booking", "floorRequest", "staffThread", "clientThread",
   ] as const;
 
   function idsOf(names: readonly string[]): string[] {
@@ -320,6 +327,7 @@ describe.skipIf(target === undefined)("one person, one file, on the migrated dis
     expect(byId.get(id("signature"))).toMatchObject({ kind: "signature", route: `/proposals/${id("proposal")}/contract` });
     expect(byId.get(id("deposit"))).toMatchObject({ kind: "deposit-request", summary: "Deposit asked · £250.00" });
     expect(byId.get(id("payment"))).toMatchObject({ kind: "deposit-payment", summary: "Deposit payment · £250.00 · paid" });
+    expect(byId.get(id("unconfirmedPayment"))).toMatchObject({ kind: "deposit-payment", summary: "Deposit payment · £250.00 · mismatch" });
     expect(byId.get(id("booking"))).toMatchObject({ kind: "booking", route: `/bookings/${id("booking")}` });
     expect(byId.get(id("clientThread"))).toMatchObject({ kind: "conversation", route: `/threads/${id("clientThread")}` });
     // The agreement whose document no longer matches its hash is left out, not summarised.
@@ -327,7 +335,7 @@ describe.skipIf(target === undefined)("one person, one file, on the migrated dis
   });
 
   it("shows each role exactly what it reads on each record's own route", async () => {
-    const commercialRecords = ["deal", "note", "followUp", "proposal", "proposalVersion", "agreement", "signature", "deposit", "payment"];
+    const commercialRecords = ["deal", "note", "followUp", "proposal", "proposalVersion", "agreement", "signature", "deposit", "payment", "unconfirmedPayment"];
     const seen = async (ref: string, role: string): Promise<string[]> => (await file(ref, role)).entries.map((entry) => entry.id).sort();
     // A venue admin is in the admin-only request's audience.
     expect(await seen(`contact/${id("contact")}`, "admin")).toEqual(idsOf([...EVERYTHING, "adminRequest"]));
