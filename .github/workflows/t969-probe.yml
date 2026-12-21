@@ -32,13 +32,16 @@ jobs:
         run: pnpm --filter @omnitwin/types build
       - name: The shuffle tests, ten times
         working-directory: packages/api
+        env:
+          NO_COLOR: "1"
+          FORCE_COLOR: "0"
         run: |
           for run in 1 2 3 4 5 6 7 8 9 10; do
-            pnpm exec vitest run src/__tests__/web-vitals-postgres.test.ts -t "the batch's shuffle" --reporter=verbose > run.txt 2>&1 || true
-            echo "RUN $run: $(grep -a -E 'Tests +[0-9]+' run.txt | tr -s ' ')"
-            grep -a -E '(✓|×|✗) .*the batch.s shuffle' run.txt | sed -E 's/^ +//' | cut -c1-200
+            code=0; pnpm exec vitest run src/__tests__/web-vitals-postgres.test.ts -t "the batch's shuffle" > run.txt 2>&1 || code=$?
+            echo "RUN $run exit $code: $(grep -a -E "Tests  " run.txt | tr -s " ") $(grep -a -E "Duration" run.txt | tr -s " ")"
+            if [ $run -eq 1 ]; then tail -40 run.txt; fi
           done
       - name: Lint the API
-        run: pnpm --filter @omnitwin/api run lint 2>&1 | tail -5
+        run: pnpm --filter @omnitwin/api run lint; echo "LINT exit $?"
       - name: Typecheck the API
-        run: pnpm --filter @omnitwin/api run typecheck 2>&1 | tail -5; echo "TYPECHECK exit ${PIPESTATUS[0]}"
+        run: pnpm --filter @omnitwin/api run typecheck; echo "TYPECHECK exit $?"
