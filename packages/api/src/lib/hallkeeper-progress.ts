@@ -42,19 +42,17 @@ export function resolveProgressMutation(
  * as tonight's.
  *
  * The event the hallkeeper arrived from (?eventId=) decides when the layout
- * serves it and it is going ahead: linked, a live variant, or the latest
- * frozen phase plan in the layout's room, which is how the Day Board offers a
- * layout with no link row (`linkedEventIds`), and neither cancelled nor lost
- * (`eventsGoingAhead`). Any other id (a stale bookmark, a hand-edited link,
- * another event of the venue or another venue's, an event since cancelled)
- * is ignored, exactly as the sheet's times ignore it (`resolveTiming`), so
- * ticks and times always name the same event (T-695 api-eventday-sheet-6).
- * With no event named, the layout's only event going ahead; otherwise none.
- * Ticks stored before events were recorded carry none, so they are never
- * counted towards any event.
+ * serves it: linked, a live variant, or the latest frozen phase plan in the
+ * layout's room, which is how the Day Board offers a layout with no link row
+ * (`linkedEventIds`). Any other id (a stale bookmark, a hand-edited link,
+ * another event of the venue or another venue's) is ignored, exactly as the
+ * sheet's times ignore it (`resolveTiming`), so ticks and times always name
+ * the same event (T-695 api-eventday-sheet-6). With no event named, the
+ * layout's only event; otherwise none. Ticks stored before events were
+ * recorded carry none, so they are never counted towards any event.
  */
 export function progressEventFor(input: {
-  /** The events the layout serves that are going ahead (hallkeeper-sheet-v2-data.ts eventsGoingAhead). */
+  /** The events the layout serves (hallkeeper-sheet-v2-data.ts linkedEventIds). */
   readonly linkedEventIds: readonly string[];
   readonly requestedEventId: string | null;
 }): string | null {
