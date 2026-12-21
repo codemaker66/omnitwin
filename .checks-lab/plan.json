@@ -8,7 +8,7 @@
      "pkg": "api",
      "workers": 1,
      "old": {
-      "commit": "e8c6dd0034667c223b6c082529c3b3bff99a0986",
+      "commit": "35aaf10c1d4becc1a99c110358b6d5a36b733d07",
       "paths": [
        "packages/api/src/routes/public-enquiries.ts",
        "packages/api/src/services/email-templates.tsx"
@@ -21,7 +21,7 @@
      "tests": "web-new.txt",
      "pkg": "web",
      "old": {
-      "commit": "e8c6dd0034667c223b6c082529c3b3bff99a0986",
+      "commit": "35aaf10c1d4becc1a99c110358b6d5a36b733d07",
       "paths": [
        "packages/web/src/api/configurations.ts",
        "packages/web/src/pages/DashboardPage.tsx"
