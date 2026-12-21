@@ -43,6 +43,9 @@ const {
   exitLayoutTimelinePreview,
   useLayoutTimelinePreviewStore,
 } = await import("../../../../stores/layout-timeline-preview-store.js");
+const { useChromePresenceStore } = await import("../../../../stores/chrome-presence-store.js");
+const { ChromeSpine } = await import("../ChromeFold.js");
+const { crestFocusIsQuiet } = await import("../CrestLabel.js");
 
 const VENUE_ID = CANONICAL_LAYOUT_SNAPSHOT_V0_FIXTURE.venueId;
 const SPACE_ID = CANONICAL_LAYOUT_SNAPSHOT_V0_FIXTURE.spaceId;
@@ -798,7 +801,7 @@ describe("CockpitBottom room layout timeline", () => {
     fireEvent.click(unavailableButton);
     expect(useLayoutTimelinePreviewStore.getState().activeFrame?.phaseId).toBe(PARTY_ID);
     expect(useLayoutTimelinePreviewStore.getState().mode).toBe("unavailable");
-    expect(screen.getByText("Only a frozen phase snapshot can be previewed.")).toBeTruthy();
+    expect(useLayoutTimelinePreviewStore.getState().unavailableMessage).toBe("This phase's layout has not been frozen.");
   });
 
   it("offers freeze for a linked phase on a clean private saved configuration", async () => {
@@ -1103,6 +1106,19 @@ describe("CockpitBottom room layout timeline", () => {
         expect(screen.getByTestId("location-search").textContent).not.toContain("timelinePhaseId");
       });
     });
+
+    it("still offers to freeze the plan when the address drops the phase, as Exit preview does", async () => {
+      useAuthStore.getState().setUser({ id: "staff-user", email: "staff@example.test", role: "staff", platformRole: "none", venueId: VENUE_ID, name: "Venue Staff" });
+      timelineApi.getRoomLayoutTimeline.mockResolvedValue(response([arrival]));
+      eventsApi.getEventPhaseGraph.mockResolvedValue(linkedEventGraph(START, [ARRIVAL_ID]));
+      renderBottom(undefined, [`/plan/cfg-1?eventId=${EVENT_ID}&timelineScope=day&timelineDate=2026-07-18`, linkedNotThere]);
+      await notHereSaid();
+
+      fireEvent.click(screen.getByRole("button", { name: "Back" }));
+      expect(await screen.findByRole("button", { name: "Freeze current saved plan" })).toBeTruthy();
+      expect(useLayoutTimelinePreviewStore.getState().mode).toBe("inactive");
+      expect(screen.getByTestId("location-search").textContent).not.toContain("timelinePhaseId");
+    });
   });
 
   it("lets the stage alone say the wait while a link's timeline opens", async () => {
@@ -1121,6 +1137,36 @@ describe("CockpitBottom room layout timeline", () => {
     await waitFor(() => {
       expect(useLayoutTimelinePreviewStore.getState().activeFrame?.phaseId).toBe(DINNER_ID);
     });
+  });
+
+  // While a preview holds the stage, the stage's caption says what is shown,
+  // what is missing or what went wrong; the bar shows the same news without
+  // saying it a second time. With no preview, the bar says it again.
+  it.each([
+    ["a phase shown", (): Promise<RoomLayoutTimelineResponse> => Promise.resolve(response([arrival, dinner])), DINNER_ID, "status"],
+    ["a phase the day does not hold", (): Promise<RoomLayoutTimelineResponse> => Promise.resolve(response([arrival, dinner])), GONE_ID, "status"],
+    ["a read refused for a sign-in", (): Promise<RoomLayoutTimelineResponse> => Promise.reject(new ApiError(401, "Sign in again.", "UNAUTHORIZED")), DINNER_ID, "status"],
+    ["a read that fails", (): Promise<RoomLayoutTimelineResponse> => Promise.reject(new ApiError(503, "The service is unavailable.", "SERVICE_UNAVAILABLE")), DINNER_ID, "alert"],
+  ] as const)("leaves the news of %s to the stage while a preview holds it", async (_label, answer, phaseId, roleAfterExit) => {
+    timelineApi.getRoomLayoutTimeline.mockImplementation(answer);
+    render(
+      <MemoryRouter initialEntries={[`/plan/cfg-1?timelineScope=day&timelineDate=2026-07-18&timelinePhaseId=${phaseId}`]}>
+        <CockpitBottom initiallyCollapsed />
+      </MemoryRouter>,
+    );
+    await waitFor(() => {
+      const preview = useLayoutTimelinePreviewStore.getState();
+      expect(preview.mode).not.toBe("inactive");
+      expect(preview.isLoading).toBe(false);
+    });
+    const line = (): Element | null => screen.getByTestId("cockpit-bottom").querySelector(".layout-compact-state");
+    expect(line()?.textContent).not.toBe("");
+    expect(line()?.getAttribute("role")).toBeNull();
+    expect(screen.queryAllByRole("status")).toEqual([]);
+    expect(screen.queryAllByRole("alert")).toEqual([]);
+
+    fireEvent.click(screen.getByRole("button", { name: "Exit preview" }));
+    expect(line()?.getAttribute("role")).toBe(roleAfterExit);
   });
 
   it("says the same words with its own working motion when it opens with no preview", async () => {
@@ -1191,6 +1237,167 @@ describe("CockpitBottom room layout timeline", () => {
     act(() => { exitLayoutTimelinePreview(); });
     await new Promise((resolve) => { setTimeout(resolve, 50); });
     expect(document.activeElement).toBe(elsewhere);
+  });
+
+  // Where that focus goes is read from the chrome's own state. A bar folded
+  // away is hidden only after its fold's delay, and this test page lets hidden
+  // things take focus, so what is drawn is no guide; the lane's frames follow
+  // a real browser's focus.
+  describe("where focus goes when the timeline's bar is hidden or gone", () => {
+    const crestFocusQuiet: boolean[] = [];
+    afterEach(() => {
+      crestFocusQuiet.length = 0;
+      const chrome = useChromePresenceStore.getState();
+      chrome.resetCleared();
+      chrome.unfold("bottom");
+      chrome.unfold("left");
+    });
+    const renderWithChrome = (frames: readonly RoomLayoutTimelineFrame[]): void => {
+      timelineApi.getRoomLayoutTimeline.mockResolvedValue(response(frames));
+      render(
+        <MemoryRouter initialEntries={[`/plan/cfg-1?timelineScope=day&timelineDate=2026-07-18&timelinePhaseId=${ARRIVAL_ID}`]}>
+          <button type="button" data-planner-crest="" onFocus={() => { crestFocusQuiet.push(crestFocusIsQuiet()); }}>Crest</button>
+          <ChromeSpine unit="left" />
+          <CockpitBottom />
+          <ChromeSpine unit="bottom" />
+          <aside className="cockpit-preview-lock">
+            <button type="button" onClick={() => { exitLayoutTimelinePreview(); }}>Panel exit</button>
+          </aside>
+        </MemoryRouter>,
+      );
+    };
+    const arrivalShown = async (): Promise<void> => {
+      await waitFor(() => { expect(useLayoutTimelinePreviewStore.getState().activeFrame?.phaseId).toBe(ARRIVAL_ID); });
+    };
+    const leaveBy = async (name: string): Promise<void> => {
+      const exit = screen.getByRole("button", { name });
+      exit.focus();
+      fireEvent.click(exit);
+      await waitFor(() => { expect(useLayoutTimelinePreviewStore.getState().mode).toBe("inactive"); });
+      await new Promise((resolve) => { setTimeout(resolve, 50); });
+    };
+
+    it("gives the crest focus, quietly, on a screen whose tools are hidden", async () => {
+      renderWithChrome([arrival, dinner]);
+      await arrivalShown();
+      act(() => { useChromePresenceStore.getState().toggleCleared(); });
+
+      await leaveBy("Panel exit");
+      expect(document.activeElement?.hasAttribute("data-planner-crest")).toBe(true);
+      expect(crestFocusQuiet).toEqual([true]);
+    });
+
+    it("gives the bottom bar's spine focus when that bar is folded away, from either way out", async () => {
+      renderWithChrome([arrival, dinner]);
+      await arrivalShown();
+      act(() => { useChromePresenceStore.getState().fold("bottom"); });
+
+      await leaveBy("Panel exit");
+      expect(document.activeElement?.id).toBe("chrome-spine-bottom");
+
+      const dinnerChip = screen.getAllByRole("button", { name: /Dinner service.*Frozen layout/i }).at(-1);
+      if (dinnerChip === undefined) throw new Error("the day shows its dinner");
+      fireEvent.click(dinnerChip);
+      await waitFor(() => { expect(useLayoutTimelinePreviewStore.getState().mode).not.toBe("inactive"); });
+      await leaveBy("Exit preview");
+      expect(document.activeElement?.id).toBe("chrome-spine-bottom");
+    });
+
+    it("gives the crest focus, quietly, when no timeline is left to show", async () => {
+      renderWithChrome([arrival]);
+      await arrivalShown();
+
+      await leaveBy("Panel exit");
+      expect(screen.queryByTestId("cockpit-bottom")).toBeNull();
+      expect(document.activeElement?.hasAttribute("data-planner-crest")).toBe(true);
+      expect(crestFocusQuiet).toEqual([true]);
+    });
+
+    it("gives the left spine focus when no timeline is left and the crest is folded away with its dock", async () => {
+      renderWithChrome([arrival]);
+      await arrivalShown();
+      act(() => { useChromePresenceStore.getState().fold("left"); });
+
+      await leaveBy("Panel exit");
+      expect(screen.queryByTestId("cockpit-bottom")).toBeNull();
+      expect(document.activeElement?.id).toBe("chrome-spine-left");
+    });
+  });
+
+  // The reasons and messages as the timeline route sends them
+  // (packages/api/src/services/room-layout-timeline.ts).
+  it.each([
+    ["a room flip", { state: "missing", reason: "room_flip_gap", message: "Room flip is a transition gap, not a saved layout." }, "This is the room's turnaround between phases."],
+    ["no frozen layout", { state: "missing", reason: "no_snapshot", message: "No saved layout for this phase." }, "No layout has been frozen for this phase."],
+    ["a layout never frozen", {
+      state: "invalid", snapshotId: "17171717-1717-4717-8717-171717171717", snapshotStatus: "draft", createdAt: "2026-07-17T10:00:00.000Z", frozenAt: null,
+      reason: "snapshot_not_frozen", message: "Saved layout is mutable and cannot drive a room preview.",
+    }, "This phase's layout has not been frozen."],
+    ["a layout in a state the timeline does not know", {
+      state: "invalid", snapshotId: "17171717-1717-4717-8717-171717171717", snapshotStatus: null, createdAt: "2026-07-17T10:00:00.000Z", frozenAt: null,
+      reason: "snapshot_status_invalid", message: "Saved layout has an unsupported lifecycle status.",
+    }, "This phase's layout has not been frozen."],
+    ["a frozen layout that fails its checks", {
+      state: "invalid", snapshotId: "17171717-1717-4717-8717-171717171717", snapshotStatus: "frozen", createdAt: "2026-07-17T10:00:00.000Z", frozenAt: "2026-07-17T10:05:00.000Z",
+      reason: "proof_lineage_mismatch", message: "Frozen layout proof does not verify against its canonical snapshot.",
+    }, "This phase's frozen layout did not pass its checks."],
+  ] as const)("says why %s shows nothing in the planner's own words, never the timeline's", async (_label, keyframe, words) => {
+    const shown = frame(FLIP_ID, keyframe.reason === "room_flip_gap" ? "Room flip" : "Speeches", 2, keyframe, keyframe.reason === "room_flip_gap" ? "room_flip" : "phase");
+    timelineApi.getRoomLayoutTimeline.mockResolvedValue(response([arrival, shown, dinner]));
+    renderBottom(`/plan/cfg-1?timelineScope=day&timelineDate=2026-07-18&timelinePhaseId=${FLIP_ID}`);
+    await waitFor(() => { expect(useLayoutTimelinePreviewStore.getState().activeFrame?.phaseId).toBe(FLIP_ID); });
+
+    expect(useLayoutTimelinePreviewStore.getState().unavailableMessage).toBe(words);
+    const card = screen.getByTestId("cockpit-bottom").querySelector('.layout-filmstrip__card[aria-pressed="true"]');
+    expect(card?.textContent).toContain(words);
+    expect(document.body.textContent).not.toContain(keyframe.message);
+  });
+
+  it("names no phase over a room flip a link names, on a day of one phase", async () => {
+    timelineApi.getRoomLayoutTimeline.mockResolvedValue(response([arrival, roomFlip]));
+    renderBottom(`/plan/cfg-1?timelineScope=day&timelineDate=2026-07-18&timelinePhaseId=${FLIP_ID}`);
+    await waitFor(() => { expect(useLayoutTimelinePreviewStore.getState().activeFrame?.phaseId).toBe(FLIP_ID); });
+    expect(useLayoutTimelinePreviewStore.getState().currentItems).toEqual([]);
+
+    const line = screen.getByTestId("cockpit-bottom").querySelector(".layout-compact-state");
+    expect(line?.querySelector("strong")?.textContent).toBe("One phase in this range");
+    expect(line?.querySelector("span")?.textContent).toBe("The interactive timeline appears when a second phase is scheduled.");
+    expect(screen.getByTestId("cockpit-bottom").textContent).not.toContain("Guest arrival");
+  });
+
+  // A day the timeline cannot engage (no phases, one, or a read that fails)
+  // and back: the day read again opens as any day moved to in a preview does,
+  // with its first phase, and is never left saying it is opening.
+  it.each([
+    ["no phases", "a shown phase", DINNER_ID],
+    ["one phase", "a shown phase", DINNER_ID],
+    ["a failed read", "a shown phase", DINNER_ID],
+    ["no phases", "a phase the day does not hold", GONE_ID],
+  ] as const)("opens the day again after Next to a day of %s and Previous back, from %s", async (next, _from, linkedPhaseId) => {
+    const NEXT_DAY = "2026-07-19";
+    const nextDayParty = frame(PARTY_ID, "Evening party", 24, available(snapshotWith(4, 150), "12121212-1212-4212-8212-121212121212"));
+    timelineApi.getRoomLayoutTimeline.mockImplementation((query) => {
+      if (!("anchorDate" in query) || query.anchorDate !== NEXT_DAY) return Promise.resolve(responseForQuery(query, [arrival, dinner]));
+      if (next === "a failed read") return Promise.reject(new ApiError(503, "The service is unavailable.", "SERVICE_UNAVAILABLE"));
+      return Promise.resolve(responseForQuery(query, next === "one phase" ? [nextDayParty] : []));
+    });
+    renderBottom(`/plan/cfg-1?timelineScope=day&timelineDate=2026-07-18&timelinePhaseId=${linkedPhaseId}`);
+    await waitFor(() => {
+      const preview = useLayoutTimelinePreviewStore.getState();
+      expect(preview.activeFrame?.phaseId ?? preview.missingPhaseId).toBe(linkedPhaseId);
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Next day" }));
+    await waitFor(() => { expect(timelineApi.getRoomLayoutTimeline).toHaveBeenCalledTimes(2); });
+    await waitFor(() => { expect(useLayoutTimelinePreviewStore.getState().isLoading).toBe(false); });
+
+    fireEvent.click(screen.getByRole("button", { name: "Previous day" }));
+    await waitFor(() => { expect(timelineApi.getRoomLayoutTimeline).toHaveBeenCalledTimes(3); });
+    await waitFor(() => { expect(useLayoutTimelinePreviewStore.getState().activeFrame?.phaseId).toBe(ARRIVAL_ID); });
+    const preview = useLayoutTimelinePreviewStore.getState();
+    expect(preview.isLoading).toBe(false);
+    expect(preview.mode).toBe("keyframe");
+    expect(preview.unavailableMessage).toBeNull();
   });
 
   it("restores the exact phase selected before preview on exit, collapse, and unmount", async () => {
@@ -1474,7 +1681,7 @@ describe("CockpitBottom room layout timeline", () => {
     expect(useLayoutTimelinePreviewStore.getState()).toMatchObject({
       mode: "unavailable",
       activeFrame: { phaseId: PARTY_ID },
-      unavailableMessage: "The overlapping inspection layout is invalid.",
+      unavailableMessage: "This phase's frozen layout did not pass its checks.",
       currentItems: [],
     });
   });
@@ -1694,12 +1901,12 @@ describe("CockpitBottom room layout timeline", () => {
     fireEvent.change(slider, { target: { value: String(Date.parse("2026-07-18T14:30:00.000Z")) } });
     expect(useLayoutTimelinePreviewStore.getState().activeFrame?.phaseId).toBe(LEADING_ID);
     expect(useCockpitStore.getState().selectedPhaseId).toBe(LEADING_ID);
-    expect(useLayoutTimelinePreviewStore.getState().unavailableMessage).toBe("No frozen early setup layout.");
+    expect(useLayoutTimelinePreviewStore.getState().unavailableMessage).toBe("No layout has been frozen for this phase.");
 
     fireEvent.change(slider, { target: { value: String(Date.parse("2026-07-19T00:30:00.000Z")) } });
     expect(useLayoutTimelinePreviewStore.getState().activeFrame?.phaseId).toBe(TRAILING_ID);
     expect(useCockpitStore.getState().selectedPhaseId).toBe(TRAILING_ID);
-    expect(useLayoutTimelinePreviewStore.getState().unavailableMessage).toBe("No frozen late breakdown layout.");
+    expect(useLayoutTimelinePreviewStore.getState().unavailableMessage).toBe("No layout has been frozen for this phase.");
   });
 
   it("keeps the preview empty and mutation-locked while Day to Week reloads", async () => {
@@ -2005,6 +2212,26 @@ describe("CockpitBottom room layout timeline", () => {
     expect(isLayoutTimelineMutationLocked()).toBe(false);
     expect(useCockpitStore.getState().selectedPhaseId).toBe("phase-before-preview");
     await waitFor(() => { expect(screen.queryByTestId("cockpit-bottom")).toBeNull(); });
+  });
+
+  // The stage is empty there; naming the range's one phase with its state
+  // read as that phase's layout being empty.
+  it("names no phase over the empty stage when a preview moves to a range of one phase", async () => {
+    timelineApi.getRoomLayoutTimeline.mockImplementation((query) => {
+      if ("scope" in query && query.scope === "week") return Promise.resolve(responseForQuery(query, [arrival]));
+      return Promise.resolve(responseForQuery(query, [arrival, dinner]));
+    });
+    renderBottom();
+    await screen.findByRole("slider", { name: /scrub room layout/i });
+
+    fireEvent.click(screen.getByRole("button", { name: "Week" }));
+    await waitFor(() => {
+      expect(useLayoutTimelinePreviewStore.getState().unavailableMessage)
+        .toBe("Only one room phase is scheduled in this range.");
+    });
+    const line = screen.getByTestId("cockpit-bottom").querySelector(".layout-compact-state");
+    expect(line?.querySelector("strong")?.textContent).toBe("One phase in this range");
+    expect(line?.textContent).not.toContain("Guest arrival");
   });
 
   it("ends range activity when an active preview resolves to an empty schedule", async () => {
