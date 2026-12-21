@@ -1,0 +1,83 @@
+# T-972 proof, on a throwaway branch, never to be merged; it gates nothing and asks nobody for a measurement.
+# One job asks for a runner that does not exist, so this whole run reads "queued" from its start to its end while the
+# other job runs. In that run the gate as it was on master must give up after its five minutes, and the gate as
+# changed must prepare its request at once. The last job cancels the run, and with it the job nothing will take.
+name: T-972 proof
+
+on:
+  push:
+    branches: ['claude/t972-queued-run-probe']
+
+permissions:
+  actions: write
+  contents: read
+  statuses: read
+
+jobs:
+  never-starts:
+    name: A job no runner takes
+    runs-on: [self-hosted, t972-no-such-runner]
+    steps:
+      - run: 'true'
+
+  gpu-required:
+    name: GPU performance (required)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 3
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - name: The gate as it was, waiting in this run
+        run: |
+          read_both() { echo "READ $(date -u +%H:%M:%S) $1: run $(gh api repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID --jq .status), jobs $(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs" --jq '[.jobs[]|"\(.name)=\(.status)"]|join("; ")')"; }
+          read_both start
+          mkdir -p /tmp/old && for f in hosted-gate.mjs verify-receipt.mjs; do git show HEAD~2:.github/gpu/$f > /tmp/old/$f; done
+          git log --oneline -3 | cat
+          cat > /tmp/start.mjs <<'JS'
+          const { waitForRunStart, GitHubReader, REPOSITORY } = await import(`${process.argv[2]}/hosted-gate.mjs`);
+          const api = new GitHubReader(process.env.GH_TOKEN), repository = await api.get(`/repos/${REPOSITORY}`), began = Date.now();
+          const outcome = await waitForRunStart({ api, assignment: { runId: process.env.GITHUB_RUN_ID, runAttempt: process.env.GITHUB_RUN_ATTEMPT, repositoryId: repository.id } })
+            .then(() => 'went on', (error) => `gave up: ${error.message}`);
+          console.log(`RESULT ${process.argv[3]} ${outcome} after ${((Date.now() - began) / 1000).toFixed(1)} s`);
+          JS
+          node /tmp/start.mjs /tmp/old old-prepare
+          read_both after-old
+      - name: The gate as changed, in the same run
+        run: |
+          began=$(date +%s%N)
+          node .github/gpu/hosted-gate.mjs prepare --output-dir gpu-evidence && echo "RESULT new-prepare went on after $(( ($(date +%s%N) - began) / 1000000 )) ms, the source manifest included"
+          node /tmp/start.mjs "$PWD/.github/gpu" new-prepare-wait-alone
+          ls gpu-evidence
+      - name: The evidence wait, old and new, for a minute each
+        run: |
+          cat > /tmp/wait.mjs <<'JS'
+          import { readFileSync } from 'node:fs';
+          const { waitForEvidence, GitHubReader } = await import(`${process.argv[2]}/hosted-gate.mjs`);
+          const reader = new GitHubReader(process.env.GH_TOKEN), asked = [];
+          const api = { get: (path, raw) => { asked.push(path.includes('/jobs?') ? 'jobs' : path.includes('/statuses?') ? 'statuses' : 'run'); return reader.get(path, raw); } };
+          const requestBytes = readFileSync('gpu-evidence/request.json'), end = Date.now() + 50_000;
+          await waitForEvidence({ api, request: JSON.parse(requestBytes), requestBytes, trusted: JSON.parse(readFileSync('gpu-evidence/trusted.json')),
+            sleep: async (ms) => { if (Date.now() > end) throw new Error('stopped by the proof'); await new Promise((done) => setTimeout(done, ms)); } }).catch((error) => console.log(`ended: ${error.message}`));
+          console.log(`RESULT ${process.argv[3]} asked ${asked.join(' ')}`);
+          JS
+          cp /tmp/wait.mjs ./t972-wait.mjs
+          node ./t972-wait.mjs /tmp/old old-wait
+          node ./t972-wait.mjs "$PWD/.github/gpu" new-wait
+          echo "READ $(date -u +%H:%M:%S) end: run $(gh api repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID --jq .status)"
+
+  finish:
+    name: Cancel this run
+    needs: gpu-required
+    if: always()
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - run: gh run cancel "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY"
