@@ -411,6 +411,10 @@ await photograph(async (session) => {
     const from = await now(page);
     await page.mouse.up();
     await page.evaluate(() => new Promise((wake) => { requestAnimationFrame(() => { requestAnimationFrame(wake); }); }));
+    // Pressed again where the bar is drawn now, as a person would: under the hand, unless the bar has left it.
+    const now2 = await bar.boundingBox();
+    const [x2, y2] = [now2.x + now2.width / 2, now2.y + now2.height / 2];
+    await page.mouse.move(x2, y2);
     const caught = await standing(strip);
     const pressedAt = await now(page);
     await page.mouse.down();
@@ -426,14 +430,22 @@ await photograph(async (session) => {
     }
     await page.evaluate(() => new Promise((wake) => { requestAnimationFrame(() => { requestAnimationFrame(wake); }); }));
     const atPress = await standing(strip);
-    await page.mouse.move(x + pullPx + 2 * quarter, y, { steps: 6 });
+    await page.mouse.move(x2 + 2 * quarter, y2, { steps: 6 });
     const moved = await standing(strip);
     await page.mouse.up();
     const wanted = round(rest.left + 2.5 * hour);
-    say(`${what}: taken again`, { atRest: rest.left, letGoAt: held.left, caughtAt: caught.left, settlingAtThePress: settling, twoFramesAfterThePress: atPress.left, madeOf: `${String(atPress.styleLeft)} + ${String(atPress.offset)}`, afterHalfAnHourMore: moved.left, aimedAt: wanted });
+    say(`${what}: taken again`, { atRest: rest.left, letGoAt: held.left, handLetGoAtX: round(x + pullPx), pressedAgainAtX: round(x2), caughtAt: caught.left, settlingAtThePress: settling, twoFramesAfterThePress: atPress.left, madeOf: `${String(atPress.styleLeft)} + ${String(atPress.offset)}`, afterHalfAnHourMore: moved.left, aimedAt: wanted });
     must(`${what}: at the second press the bar stays where it stood (it moved ${String(round(atPress.left - caught.left))} px)`, Math.abs(atPress.left - caught.left) <= 4.5);
     must(`${what}: it follows the hand from there`, near(moved.left, atPress.left + 2 * quarter, 1.5));
     return { rest, hour, from, held, wanted, sent };
+  };
+  /** Until the ribbon has sent a move: the moment it did. */
+  const untilSent = async (page, sent) => {
+    for (let waited = 0; sent.length === 0; waited += 100) {
+      if (waited > 30000) throw new Error("no move was sent within 30 s");
+      await page.waitForTimeout(100);
+    }
+    return now(page);
   };
   // Every frame from the first let-go until `until` (the moment the move is told, before the calendar is read again), and
   // where the last of them drew the bar.
@@ -448,13 +460,13 @@ await photograph(async (session) => {
 
   await open({ name: "taken-again-provisional", answers: forStaff({ kind: "hold", moved: AIMED }) }, async (shot, r, must, say) => {
     const taken = await takeAgain(shot, r, must, say, "a provisional booking");
-    const told = r.ribbon.getByText(/^Moved to /u);
-    await told.waitFor({ state: "visible", timeout: 30000 });
-    const toldAt = await now(r.page);
-    const notice = (await told.innerText()).replace(/\s+/gu, " ");
-    await pathMust(r, must, say, "a provisional booking", taken, taken.wanted, toldAt);
+    // Judged by what is sent and by every frame until then: the stand-in answers every side's move with 15:30, so what
+    // the ribbon says after the answer is not evidence on the sides that send another time.
+    const sentAt = await untilSent(r.page, taken.sent);
+    await pathMust(r, must, say, "a provisional booking", taken, taken.wanted, sentAt);
+    await r.page.waitForTimeout(500);
+    const notice = (await r.ribbon.locator(".when-ribbon__notice").allInnerTexts()).join(" | ").replace(/\s+/gu, " ");
     say("a provisional booking: sent", { sent: taken.sent, notice });
-    must("a provisional booking: it says it moved to 15:30 – 19:30", notice.startsWith("Moved to 15:30 – 19:30."));
     must("a provisional booking: one move is sent, to 15:30 – 19:30", JSON.stringify(taken.sent) === JSON.stringify([{ startsAt: AIMED[0], endsAt: AIMED[1] }]));
     await shot.page.mouse.move(683, 20);
     await shot.take("taken-again-provisional", { panel: r.ribbon, facts: { sent: taken.sent, bar: await standing(r.strip) } });
@@ -474,7 +486,8 @@ await photograph(async (session) => {
     await shot.take("taken-again-confirmed", { panel: r.ribbon, facts: { asked, bar: await standing(r.strip) } });
     await shot.page.waitForTimeout(700); // the line takes no press of a pointer in its first half second
     await r.ribbon.getByRole("button", { name: "Move it", exact: true }).click();
-    await r.ribbon.getByText(/^Moved to /u).waitFor({ state: "visible", timeout: 30000 });
+    await untilSent(shot.page, taken.sent);
+    await shot.page.waitForTimeout(500);
     say("a confirmed booking: sent on \"Move it\"", taken.sent);
     must("a confirmed booking: \"Move it\" sends one move, to 15:30 – 19:30", JSON.stringify(taken.sent) === JSON.stringify([{ startsAt: AIMED[0], endsAt: AIMED[1] }]));
   });
@@ -505,8 +518,9 @@ await photograph(async (session) => {
     await page.keyboard.press("Enter");
     await question.waitFor({ state: "detached", timeout: 20000 });
     say("Enter on \"Leave it\"", await heard(page));
-    // The same Undo again: the same words must be heard again.
+    // The same Undo again: the keys must go into it again.
     for (let step = 0; step < 12 && !(await undo.evaluate((node) => node === document.activeElement)); step += 1) await page.keyboard.press("Shift+Tab");
+    say("back on Undo", await heard(page));
     await page.keyboard.press("Enter");
     await question.waitFor({ state: "visible", timeout: 20000 });
     await page.waitForTimeout(300);
@@ -523,11 +537,12 @@ await photograph(async (session) => {
     const field = ribbon.getByTestId("when-ribbon-entry");
     await field.click();
     await page.keyboard.type("6pm-10pm");
+    say("6pm-10pm typed", await heard(page));
     await page.keyboard.press("Enter");
     await question.waitFor({ state: "visible", timeout: 20000 });
     await page.waitForTimeout(300);
     const asked = await heard(page);
-    say("6pm-10pm typed, and Enter", { ...asked, bar: await standing(strip) });
+    say("Enter", { ...asked, bar: await standing(strip) });
     must("the question is said once, by the live region, with its choices", JSON.stringify(asked.liveRegion) === JSON.stringify(["Move the confirmed booking to 18:00 – 22:00? Move it, or Leave it."]));
     must("the keys stay in the time field, in no question", asked.focusOn === "textbox \"Type a time\"" && asked.inQuestion === null && asked.keysWent.length === 0);
     await shot.take("typed-asks", { panel: ribbon, facts: { ...asked } });
