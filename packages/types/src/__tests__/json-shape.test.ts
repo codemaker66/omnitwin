@@ -201,6 +201,50 @@ describe("checkJsonShape: how it walks", () => {
   });
 });
 
+describe("checkJsonShape: a budget of values, when the caller gives one", () => {
+  function budget(maxValues: number): JsonShapeLimits {
+    return { maxDepth: 32, forbiddenKeys: KEYS, maxValues };
+  }
+
+  it("counts every value it looks at, the whole value included, and takes exactly the budget", () => {
+    const value = parsed('{"a":[1,2],"b":{"c":null}}');
+    // Six: the whole, "a", its 1 and 2, "b", its "c".
+    expect(checkJsonShape(value, budget(6))).toBeNull();
+    expect(checkJsonShape(value, budget(5))).toEqual({
+      reason: "too-many-values",
+      path: ["b", "c"],
+      message: "holds more than 5 values",
+    });
+    expect(checkJsonShape(7, budget(1))).toBeNull();
+    expect(checkJsonShape([7], budget(1))).toMatchObject({ reason: "too-many-values", path: [0] });
+  });
+
+  it("takes any number of values when no budget is given", () => {
+    expect(checkJsonShape(Array.from({ length: 100_000 }, () => 0), limits(2))).toBeNull();
+  });
+
+  it("charges a sparse list its declared length, and stops at the budget without walking the rest", () => {
+    expect(checkJsonShape(new Array(5), budget(6))).toBeNull();
+    expect(checkJsonShape(new Array(5), budget(5))).toMatchObject({ reason: "too-many-values", path: [4] });
+    const started = performance.now();
+    expect(checkJsonShape(new Array(1_000_000_000), budget(1_000))).toMatchObject({ reason: "too-many-values", path: [999] });
+    expect(performance.now() - started).toBeLessThan(1_000);
+  });
+
+  it("charges a value it meets twice twice, as parsed JSON would hold two copies", () => {
+    const shared = [1, 2, 3];
+    // The whole, two lists, three members in each: 9.
+    expect(checkJsonShape([shared, shared], budget(9))).toBeNull();
+    expect(checkJsonShape([shared, shared], budget(8))).toMatchObject({ reason: "too-many-values", path: [1, 2] });
+  });
+
+  it("refuses to run with a budget that is no budget", () => {
+    for (const maxValues of [0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY]) {
+      expect(() => checkJsonShape([], budget(maxValues)), String(maxValues)).toThrow(RangeError);
+    }
+  });
+});
+
 /** The same judgement written the plain way, by recursion: the first refusal in reading order. */
 function plainJudgement(
   value: unknown,

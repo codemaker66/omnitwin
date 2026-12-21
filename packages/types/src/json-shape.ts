@@ -11,6 +11,13 @@
 // It imports nothing and knows no schema. A schema, a route or a reader calls
 // it with its own limits on a value it has not parsed yet (a request's body as
 // JSON.parse returned it, a stored document), and parses only what it takes.
+//
+// It is made for parsed JSON, which is a tree. Given any other value it still
+// ends, but it counts what a tree would hold: a list or record met twice
+// (shared by two places) is walked again each time, a list with holes is
+// walked over its declared length, and a value that holds itself is walked
+// until the depth limit refuses it. The optional budget of values (maxValues)
+// bounds the whole walk for such a value as well as for a wide one.
 // ---------------------------------------------------------------------------
 
 /** What the caller takes. */
@@ -23,9 +30,15 @@ export interface JsonShapeLimits {
   /** Keys refused as a record's own key, wherever the record is. A key a
    *  record only inherits is not one of its own. */
   readonly forbiddenKeys: readonly string[];
+  /** Optional: the most values taken, counted as the walk meets them: the
+   *  whole value is one, and each member of each list or record one more, so
+   *  `{"a":[1,2]}` holds 4. A list or record met twice counts twice, and a list
+   *  counts every position up to its length, holes included. A whole number of
+   *  at least 1; with none given, any number of values is taken. */
+  readonly maxValues?: number;
 }
 
-export type JsonShapeRefusalReason = "too-deep" | "forbidden-key" | "non-finite-number";
+export type JsonShapeRefusalReason = "too-deep" | "too-many-values" | "forbidden-key" | "non-finite-number";
 
 /** Why a value was refused, and where. Never larger than a few lines: the
  *  path has at most `maxDepth` steps, a key in it is cut at
@@ -36,7 +49,8 @@ export interface JsonShapeRefusal {
   /** From the top of the value to what was refused: a record's key, or a
    *  list's position counted from 0. The value itself is `[]`. For a forbidden
    *  key the last step is that key; for a value too deep, the first value
-   *  found past the limit. */
+   *  found past the limit; for too many values, the first value past the
+   *  budget. */
   readonly path: readonly (string | number)[];
   readonly message: string;
 }
@@ -71,28 +85,38 @@ function pathTo(open: readonly OpenContainer[]): (string | number)[] {
 
 /**
  * Looks over `value` and returns null when it is within the limits, or the
- * first refusal in reading order: a value nested deeper than `maxDepth`, a
- * number that is not finite (JSON.parse reads `1e999` as one), or a record
- * holding one of `forbiddenKeys` as its own key. A record's own keys are
- * looked at before its members.
+ * first refusal in reading order: a value past the budget of `maxValues`, a
+ * value nested deeper than `maxDepth`, a number that is not finite
+ * (JSON.parse reads `1e999` as one), or a record holding one of
+ * `forbiddenKeys` as its own key. A record's own keys are looked at before
+ * its members.
  *
  * Lists are walked by position and every other object by its own enumerable
  * keys, as JSON.parse makes them. Nothing else about a value is judged: what
  * kind of value may stand where is the schema's to say, after this.
  *
- * Throws a RangeError when `maxDepth` is not a whole number of at least 1:
- * a limit that cannot refuse anything is a mistake in the caller.
+ * Throws a RangeError when `maxDepth`, or `maxValues` when given, is not a
+ * whole number of at least 1: a limit that cannot refuse anything is a
+ * mistake in the caller.
  */
 export function checkJsonShape(value: unknown, limits: JsonShapeLimits): JsonShapeRefusal | null {
-  const { maxDepth, forbiddenKeys } = limits;
+  const { maxDepth, forbiddenKeys, maxValues } = limits;
   if (!Number.isInteger(maxDepth) || maxDepth < 1) {
     throw new RangeError("checkJsonShape: maxDepth must be a whole number of at least 1");
   }
+  if (maxValues !== undefined && (!Number.isInteger(maxValues) || maxValues < 1)) {
+    throw new RangeError("checkJsonShape: maxValues must be a whole number of at least 1");
+  }
+  let valuesTaken = 0;
   // The lists and records the walk is inside, outermost first. The value in
   // hand is a member of the last of them, so it sits one level below them all.
   const open: OpenContainer[] = [];
   let inHand = value;
   for (;;) {
+    valuesTaken += 1;
+    if (maxValues !== undefined && valuesTaken > maxValues) {
+      return { reason: "too-many-values", path: pathTo(open), message: `holds more than ${String(maxValues)} values` };
+    }
     if (open.length + 1 > maxDepth) {
       return { reason: "too-deep", path: pathTo(open), message: `nested deeper than ${String(maxDepth)} levels` };
     }
