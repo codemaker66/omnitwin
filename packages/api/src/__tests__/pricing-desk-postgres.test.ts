@@ -314,7 +314,7 @@ describe.skipIf(testUrl === undefined)("the Pricing desk on isolated PostgreSQL"
     expect(res.statusCode).toBe(200);
     return res.json<{ data: { total: number } }>().data.total;
   }
-  const idOf = (res: { json: <T>() => T }): string => res.json<{ data: { id: string } }>().data.id;
+  const idOf = (res: Awaited<ReturnType<typeof accept>>): string => res.json<{ data: { id: string } }>().data.id;
 
   it("adds one rate when a colleague accepts a suggestion already accepted, and answers with the rate that stands", async () => {
     const first = await accept(asManager);
