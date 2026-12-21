@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { expect, type APIResponse, type BrowserContext, type Page, type Request, type Route, type TestInfo } from "@playwright/test";
+import { expect, type APIResponse, type BrowserContext, type Locator, type Page, type Request, type Route, type TestInfo } from "@playwright/test";
 import { countsSaid, judgeHands, measuredRow, type Hands, type JobTarget, type Row } from "./scoreboard.js";
 
 // ---------------------------------------------------------------------------
@@ -19,13 +19,21 @@ import { countsSaid, judgeHands, measuredRow, type Hands, type JobTarget, type R
 //     again;
 //   - a chord: a key pressed with Ctrl or Cmd;
 //   - a bare key pressed outside any field (a shortcut such as G);
+//   - an arrow key on a radio button, which chooses the next one (the change
+//     it raises is not counted again);
 //   - a choice in a select: one, however the list was opened.
-// Presses and keys count only when the browser says a person's device made
-// them, so a click a script raises is not a hand's.
+// Presses, keys, typing and choices count only when the browser says a
+// person's device made them, so a click, an input or a change a script
+// raises is not a hand's.
 //
 // A typed field is one distinct field that took text, typed or pasted. The
-// same field edited twice is one. A date or a time field counts when its value
-// is set, because a browser under test can fill those in no other way.
+// same field edited twice is one.
+//
+// Playwright sets two kinds of value by script, which the page cannot tell
+// from a script of its own: a choice in a select (selectOption) and a date or
+// a time (fill on such a field). A journey makes those through chooseOption
+// and typeDateOrTime below, which count them here; done any other way they
+// count nothing.
 //
 // Leaving the product is any attempt to open an address that is not the app's
 // own origin (a mailto: or tel: address, another site, or another program on
@@ -199,17 +207,24 @@ function watchHands(input: WatchInput): void {
   const documentName = `${String(Date.now())}-${Math.random().toString(36).slice(2)}`;
   const fieldNames = new WeakMap<Element, string>();
   let fieldsNamed = 0;
-  const typedInto = (target: EventTarget | null): void => {
-    const field = textEntry(target);
-    if (field === null) return;
+  /** The field's name, when the target is a field a person types into; otherwise null. */
+  const nameOf = (target: unknown): string | null => {
+    const field = target instanceof EventTarget ? textEntry(target) : null;
+    if (field === null) return null;
     let name = fieldNames.get(field);
     if (name === undefined) {
       fieldsNamed += 1;
       name = `${documentName}:${String(fieldsNamed)}`;
       fieldNames.set(field, name);
     }
-    tell("field", name);
+    return name;
   };
+  const typedInto = (target: EventTarget | null): void => {
+    const name = nameOf(target);
+    if (name !== null) tell("field", name);
+  };
+  // For typeDateOrTime, which counts a date Playwright set by script under the same name a person's typing would have.
+  Reflect.set(window, `${input.binding}FieldName`, nameOf);
 
   /** What opening this address would be called, when the product does not serve it; otherwise null. */
   const leaving = (raw: string): string | null => {
@@ -240,6 +255,10 @@ function watchHands(input: WatchInput): void {
       return;
     }
     if (inSelect(event.target)) return;
+    if (key.startsWith("Arrow") && event.target instanceof HTMLInputElement && event.target.type.toLowerCase() === "radio") {
+      tell("click", "arrow");
+      return;
+    }
     const field = textEntry(event.target);
     if (key === "Enter") {
       const severalLines = field instanceof HTMLTextAreaElement || (field instanceof HTMLElement && field.isContentEditable);
@@ -256,10 +275,10 @@ function watchHands(input: WatchInput): void {
   }, true);
 
   window.addEventListener("change", (event) => {
-    if (event.target instanceof HTMLSelectElement) tell("click", "choice");
+    if (event.isTrusted && event.target instanceof HTMLSelectElement) tell("click", "choice");
   }, true);
 
-  window.addEventListener("input", (event) => { typedInto(event.target); }, true);
+  window.addEventListener("input", (event) => { if (event.isTrusted) typedInto(event.target); }, true);
   window.addEventListener("paste", (event) => { if (event.isTrusted) typedInto(event.target); }, true);
 
   window.addEventListener("click", (event) => {
@@ -368,6 +387,34 @@ export async function countHands(context: BrowserContext, app: string): Promise<
   });
 
   await context.addInitScript(watchHands, { binding: BINDING, app: appOrigin });
+}
+
+/**
+ * A choice in a select, made as a person makes one: one click. Playwright
+ * sets a select's value by script, which the page cannot tell from a script of
+ * its own, so a journey chooses through this and the choice is counted here.
+ */
+export async function chooseOption(context: BrowserContext, select: Locator, value: string): Promise<void> {
+  const tally = tallyOf(context);
+  await select.selectOption(value);
+  tally.clicks += 1;
+}
+
+/**
+ * A date or a time typed into its field: one typed field, however often the
+ * same field is set. Playwright sets these fields by script, which the page
+ * cannot tell from a script of its own, so a journey types them through this
+ * and the field is counted here.
+ */
+export async function typeDateOrTime(context: BrowserContext, field: Locator, value: string): Promise<void> {
+  const tally = tallyOf(context);
+  await field.fill(value);
+  const name = await field.evaluate((element, binding): string | null => {
+    const nameOf: unknown = Reflect.get(window, `${binding}FieldName`);
+    return typeof nameOf === "function" ? (nameOf as (target: unknown) => string | null)(element) : null;
+  }, BINDING);
+  if (name === null) throw new Error("typeDateOrTime is for a date or time field the hand counter is watching");
+  tally.fields.add(name);
 }
 
 function snapshot(tally: Tally): Hands {

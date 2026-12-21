@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { expect, test, type BrowserContext, type Page } from "@playwright/test";
-import { countHands, expectInsideTarget, refusedOrigins, settledHands, type JobTarget } from "../support/hands.js";
+import { chooseOption, countHands, expectInsideTarget, refusedOrigins, settledHands, typeDateOrTime, type JobTarget } from "../support/hands.js";
 
 // ---------------------------------------------------------------------------
 // Checks of the hand counter, on pages answered from a string at an address on
@@ -92,8 +92,37 @@ test.describe("what a click is", () => {
 
   test("a choice in a select is one click", async ({ context, page }) => {
     await open(context, page, `<label>Room <select><option>Grand Hall</option><option>Saloon</option></select></label>`);
+    await chooseOption(context, page.getByLabel("Room"), "Saloon");
+    await expect(page.getByLabel("Room")).toHaveValue("Saloon");
+    expect(await settledHands(context)).toEqual({ clicks: 1, fields: 0, left: [] });
+  });
+
+  test("planted: a choice Playwright sets by script outside chooseOption counts nothing, as any script's would", async ({ context, page }) => {
+    await open(context, page, `<label>Room <select><option>Grand Hall</option><option>Saloon</option></select></label>`);
     await page.getByLabel("Room").selectOption("Saloon");
     await expect(page.getByLabel("Room")).toHaveValue("Saloon");
+    expect(await settledHands(context)).toEqual({ clicks: 0, fields: 0, left: [] });
+  });
+
+  test("planted: a change a script raises on a select is no click", async ({ context, page }) => {
+    await open(context, page, `<label>Room <select><option>Grand Hall</option><option>Saloon</option></select></label>
+      <button type="button" onclick="const room = document.querySelector('select'); room.value = 'Saloon'; room.dispatchEvent(new Event('change', { bubbles: true }));">Choose for me</button>`);
+    await page.getByRole("button", { name: "Choose for me" }).click();
+    await expect(page.getByLabel("Room")).toHaveValue("Saloon");
+    expect(await settledHands(context)).toEqual({ clicks: 1, fields: 0, left: [] });
+  });
+
+  test("planted: choosing a radio button with an arrow key is one click, and the change it raises is not counted again", async ({ context, page }) => {
+    await open(context, page, `<fieldset><legend>Layout</legend><label><input type="radio" name="layout" value="banquet" checked> Banquet</label><label><input type="radio" name="layout" value="theatre"> Theatre</label></fieldset>`);
+    await page.getByLabel("Banquet").focus();
+    await page.keyboard.press("ArrowDown");
+    await expect(page.getByLabel("Theatre")).toBeChecked();
+    expect(await settledHands(context)).toEqual({ clicks: 1, fields: 0, left: [] });
+  });
+
+  test("pressing a radio button is one click", async ({ context, page }) => {
+    await open(context, page, `<label><input type="radio" name="layout" value="banquet"> Banquet</label><label><input type="radio" name="layout" value="theatre"> Theatre</label>`);
+    await page.getByLabel("Theatre").check();
     expect(await settledHands(context)).toEqual({ clicks: 1, fields: 0, left: [] });
   });
 
@@ -137,10 +166,25 @@ test.describe("what a typed field is", () => {
     expect((await settledHands(context)).clicks).toBe(1);
   });
 
-  test("a date and time field counts when it is filled", async ({ context, page }) => {
+  test("a date and time field counts when it is typed, and once however often it is set", async ({ context, page }) => {
+    await open(context, page, `<label>Starts <input type="datetime-local"></label>`);
+    await typeDateOrTime(context, page.getByLabel("Starts"), "2031-06-17T14:00");
+    await typeDateOrTime(context, page.getByLabel("Starts"), "2031-06-17T15:00");
+    expect(await settledHands(context)).toEqual({ clicks: 0, fields: 1, left: [] });
+  });
+
+  test("planted: a date Playwright sets by script outside typeDateOrTime counts nothing, as any script's would", async ({ context, page }) => {
     await open(context, page, `<label>Starts <input type="datetime-local"></label>`);
     await page.getByLabel("Starts").fill("2031-06-17T14:00");
-    expect(await settledHands(context)).toEqual({ clicks: 0, fields: 1, left: [] });
+    expect(await settledHands(context)).toEqual({ clicks: 0, fields: 0, left: [] });
+  });
+
+  test("planted: an input a script raises in a field is no typed field", async ({ context, page }) => {
+    await open(context, page, `<label>Name <input type="text"></label>
+      <button type="button" onclick="const name = document.querySelector('input'); name.value = 'Fraser'; name.dispatchEvent(new Event('input', { bubbles: true }));">Fill it in for me</button>`);
+    await page.getByRole("button", { name: "Fill it in for me" }).click();
+    await expect(page.getByLabel("Name")).toHaveValue("Fraser");
+    expect(await settledHands(context)).toEqual({ clicks: 1, fields: 0, left: [] });
   });
 
   test("a tick box is a click and never a typed field", async ({ context, page }) => {
@@ -305,7 +349,7 @@ test.describe("planted faults: the instrument can fail", () => {
   test("planted: a typed field the target does not allow fails the journey", async ({ context, page }, testInfo) => {
     await open(context, page, `<label>Decision date <input type="date"></label>${BUTTON}`);
     // The fault: a date the venue's rule should have filled is typed by hand.
-    await page.getByLabel("Decision date").fill("2031-06-20");
+    await typeDateOrTime(context, page.getByLabel("Decision date"), "2031-06-20");
     await page.getByRole("button", { name: "Save" }).click();
     const report = testInfo.outputPath("journeys.json");
     await expect(expectInsideTarget(context, testInfo, job(3, 0), report)).rejects.toThrow(/1 typed fields, and the target is 0/u);
