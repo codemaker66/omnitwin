@@ -605,16 +605,22 @@ describe("HallkeeperPage carries the corridor's event", () => {
     return fetchMock;
   }
 
-  // A link added to the layout mid-setup must not move the ticks: the sheet
-  // writes to the event the server said its ticks belong to.
-  it("pins its writes to the event the server keeps its ticks in", async () => {
+  // A sheet asks by its own address on every request: the event its link
+  // names, or none. Where the server keeps its ticks is the server's to choose
+  // again each time (a link added to the layout mid-setup moves them, and the
+  // sheet then follows and says so: HallkeeperPage.scope-moved), so the sheet
+  // never asks by the scope it learned.
+  it("asks by its own address, not by the event the server keeps its ticks in", async () => {
     const only = "00000000-0000-4000-8000-0000000000e1";
     const fetchMock = openWithoutEvent({ eventId: only, linkedEvents: 1, checked: {} });
 
     fireEvent.click(await screen.findByRole("checkbox", { name: /Round table/u, checked: false }));
     await waitFor(() => { expect(fetchMock.mock.calls.some(([, init]) => init?.method === "PATCH")).toBe(true); });
     const write = fetchMock.mock.calls.find(([, init]) => init?.method === "PATCH");
-    expect(requestUrl(write?.[0] ?? "")).toContain(`/hallkeeper/${CONFIG_A}/progress?eventId=${only}`);
+    expect(requestUrl(write?.[0] ?? "")).toContain(`/hallkeeper/${CONFIG_A}/progress`);
+    const asked = fetchMock.mock.calls.map(([input]) => requestUrl(input)).filter((url) => url.includes("/progress"));
+    expect(asked.length).toBeGreaterThanOrEqual(2);
+    for (const url of asked) expect(url).not.toContain("eventId=");
     expect(screen.queryByText(/won't count on Today's rooms/u)).toBeNull();
   });
 

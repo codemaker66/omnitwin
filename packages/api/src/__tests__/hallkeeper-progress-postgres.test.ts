@@ -475,6 +475,70 @@ describe.skipIf(target === undefined)("a setup sheet's ticks belong to the event
     expect(stored).toContain(only);
   });
 
+  // A sheet asks by its own address, never by the scope it learned. So that
+  // every sheet at one address is answered alike, whatever it was opened
+  // before or after, the server's answer to an address changes only when the
+  // layout's events do. Two events going ahead, one cancelled, then booked
+  // again: a sheet at no event is answered with no event, then the event left,
+  // then no event again, and a sheet that went on asking for the event it had
+  // followed to would be answered with that event's ticks while every other
+  // sheet shows no event's, two checklists for one room.
+  it("answers every sheet at one address alike as the layout's events are cancelled and booked again, and answers the scope a sheet learned differently", async () => {
+    const f = await layout(2);
+    const [cancelled, left] = f.eventIds as [string, string];
+    // A sheet opened with no event ticks the row: kept with no event.
+    await tick(f, null, true);
+    const first = await progress(f, null);
+    expect(first).toMatchObject({ eventId: null, linkedEvents: 2 });
+    expect(Object.keys(first.checked)).toEqual([f.rowKey]);
+
+    // One event is cancelled. A colleague's sheet, opened for the event left, ticks the row and unticks it again.
+    await db.update(schema.events).set({ status: "cancelled" }).where(eq(schema.events.id, cancelled));
+    await tick(f, left, true);
+    // The sheet opened before the change and the one opened after it are answered alike: the event left, with its tick.
+    const before = await progress(f, null);
+    const inBetween = await progress(f, null);
+    expect(before).toEqual(inBetween);
+    expect(before).toMatchObject({ eventId: left, linkedEvents: 1 });
+    expect(Object.keys(before.checked)).toEqual([f.rowKey]);
+    await tick(f, left, false);
+    expect(await progress(f, null)).toEqual({ configId: f.configId, eventId: left, linkedEvents: 1, checked: {} });
+
+    // The cancelled event is booked again: the same address is answered with no event, and its earlier tick.
+    await db.update(schema.events).set({ status: "confirmed" }).where(eq(schema.events.id, cancelled));
+    const again = await progress(f, null);
+    expect(again).toMatchObject({ eventId: null, linkedEvents: 2 });
+    expect(Object.keys(again.checked)).toEqual([f.rowKey]);
+    // The scope a sheet had learned, asked for by name, is answered with that event's own ticks: none.
+    expect(await progress(f, left)).toEqual({ configId: f.configId, eventId: left, linkedEvents: 2, checked: {} });
+  });
+
+  // The other way: a sheet at no event that went to the layout's only event
+  // going ahead. Booking the second event moves the address to no event, and a
+  // sheet that kept asking for the first by name would stay on it while sheets
+  // opened after are answered with no event.
+  it("answers a sheet at no event with no event once a second event goes ahead, and the event it had followed only when asked for by name", async () => {
+    const f = await layout(2);
+    const [kept, booked] = f.eventIds as [string, string];
+    // The second event is cancelled: a colleague's sheet at no event ticks the row, kept with the event left.
+    await db.update(schema.events).set({ status: "cancelled" }).where(eq(schema.events.id, booked));
+    await tick(f, null, true);
+    expect(await storedEvents(f)).toEqual([kept]);
+    const alone = await progress(f, null);
+    expect(alone).toMatchObject({ eventId: kept, linkedEvents: 1 });
+    expect(Object.keys(alone.checked)).toEqual([f.rowKey]);
+
+    // It is booked again: two go ahead, and no tick was ever kept with no event.
+    await db.update(schema.events).set({ status: "confirmed" }).where(eq(schema.events.id, booked));
+    // Asking by the address, a sheet is answered with no event and no tick, as a sheet opened now is.
+    expect(await progress(f, null)).toEqual({ configId: f.configId, eventId: null, linkedEvents: 2, checked: {} });
+    // Asking by the name it learned, it would still be answered with the event's tick: two checklists for one room.
+    const named = await progress(f, kept);
+    expect(named).toMatchObject({ eventId: kept, linkedEvents: 2 });
+    expect(Object.keys(named.checked)).toEqual([f.rowKey]);
+    expect(await storedEvents(f)).toEqual([kept]);
+  });
+
   it("removes an event's ticks with the event", async () => {
     const f = await layout(2);
     const [kept, removed] = f.eventIds as [string, string];

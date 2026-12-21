@@ -584,7 +584,7 @@ describe("ticks still waiting to be sent stand on the sheet", () => {
     await waitFor(() => { expect(server.reads()).toBeGreaterThan(readsBefore); });
     expect((await row(true)).getAttribute("aria-checked")).toBe("true");
     expect((await screen.findByText(/changed after this sheet was opened/u)).textContent)
-      .toContain("Its checks now count on the event that is going ahead");
+      .toContain("Its checks now count on the only event going ahead");
   });
 });
 

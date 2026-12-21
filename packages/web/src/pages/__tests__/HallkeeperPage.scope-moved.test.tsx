@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { HallkeeperSheetV2Schema, type HallkeeperSheetV2 } from "@omnitwin/types";
@@ -8,17 +8,20 @@ import { ackProgress, listPendingProgress } from "../../lib/progress-sync-queue.
 // ---------------------------------------------------------------------------
 // A setup sheet whose layout's events change while it is open.
 //
-// A sheet opened with no event names none to the server, which chooses where
-// the layout's ticks are kept again on every read and every write: the one
-// event going ahead, or none when there are none or several. So the office
-// cancelling one of two events, or booking the only cancelled one again,
-// moves the ticks under a sheet that is open. The sheet follows the server
-// and says so in words: where its checks now count, and where the earlier
-// ones are. Nothing is moved unannounced, and what the sheet had waiting to
-// send stays its own.
+// A sheet asks the server for its checks, and sends its ticks, by its own
+// address: the event its link names, or none. The server chooses where the
+// layout's ticks are kept from that and from the layout's events going ahead,
+// again on every read and every write: the event named if it is one of them,
+// else the only one, else none. So the office cancelling one of two events,
+// booking a cancelled one again, or taking one out of the layout, moves the
+// ticks under a sheet that is open, and every sheet at one address is answered
+// alike, whichever of them was opened before the change and whichever after.
+// The sheet follows the server and says so in words: where its checks now
+// count, and where the earlier ones are. Nothing is moved unannounced, and
+// what the sheet had waiting to send stays its own.
 //
 // The "server" below keeps one set of ticked rows for each event and one for
-// none, and chooses between them as the API does (progressEventOf): from the
+// none, and chooses between them as the API does (progressEventFor): from the
 // events going ahead, the event named if it is one of them, else the only
 // one, else none. The real page and the real offline queue run (in memory
 // under happy-dom, which has no IndexedDB).
@@ -33,12 +36,18 @@ vi.mock("../../components/hallkeeper/useHallkeeperContext.js", () => ({
 const CONFIG = "00000000-0000-4000-8000-0000000000a1";
 const EVENT_A = "00000000-0000-4000-8000-0000000000e1";
 const EVENT_B = "00000000-0000-4000-8000-0000000000e2";
+const EVENT_C = "00000000-0000-4000-8000-0000000000e3";
 const ROW_KEY = "furniture|Centre|Round table|0";
 const OTHER_ROW_KEY = "furniture|Centre|Lectern|0";
 const ONE_PENDING = "1 offline edit pending sync";
 
 const CHANGED = "The events on this layout changed after this sheet was opened.";
-const ON_THE_EVENT = "Its checks now count on the event that is going ahead, and show what has been checked for it.";
+const ON_THE_ONLY_EVENT = "Its checks now count on the only event going ahead, and show what has been checked for it.";
+const ON_ITS_EVENT = "Its checks now count on the event this sheet was opened for, and show what has been checked for it.";
+const ON_NO_EVENT = "Its checks now count on no event.";
+const BEFORE_NO_EVENT = "Checks made here while it counted on no event stay with no event, and aren't shown here.";
+const BEFORE_AN_EVENT = "Checks made here while it counted on an event stay with that event, and aren't shown here.";
+const BEFORE_BOTH = "Checks made here while it counted on no event stay with no event, and those made while it counted on an event stay with that event; none are shown here.";
 
 function sheet(): HallkeeperSheetV2 {
   return HallkeeperSheetV2Schema.parse({
@@ -63,22 +72,39 @@ function sheet(): HallkeeperSheetV2 {
   });
 }
 
-type Standing = "going ahead" | "cancelled";
+/** An event going ahead, one cancelled, or one still going ahead that the layout no longer serves
+ *  (an archived variant, a phase frozen on another layout). */
+type Standing = "going ahead" | "cancelled" | "left the layout";
+
+/** A request that reached the server: what it asked by (the event in its address, or none). */
+interface Call {
+  readonly method: "GET" | "PATCH";
+  readonly asked: string | null;
+  readonly rowKey: string | null;
+  readonly checked: boolean | null;
+}
 
 interface Venue {
   /** While true, a write is answered 503, as a server that is down answers it. */
   down: boolean;
-  /** One of the layout's events changes standing: cancelled, or booked again. */
+  /** Told each write as it reaches the server, before the server takes it; the promise it returns holds the write. */
+  holdWrite: ((call: Call) => Promise<void> | undefined) | null;
+  /** One of the layout's events changes standing: cancelled, booked again, or taken out of the layout. */
   readonly set: (eventId: string, standing: Standing) => void;
   /** Another sheet's tick, kept where the server keeps that sheet's ticks: an event, or none (null). */
   readonly tickOn: (eventId: string | null, rowKey: string) => void;
   /** The rows ticked for an event, or for none (null). */
   readonly kept: (eventId: string | null) => string[];
+  /** Every request that reached the server, in the order it arrived. */
+  readonly calls: Call[];
+  /** The writes among them. */
+  readonly writes: () => Call[];
 }
 
 function venueServer(events: Record<string, Standing>): Venue {
   const standing = new Map<string, Standing>(Object.entries(events));
   const ticks = new Map<string, Set<string>>();
+  const calls: Call[] = [];
   const rowsOf = (eventId: string | null): Set<string> => {
     const key = eventId ?? "";
     const held = ticks.get(key) ?? new Set<string>();
@@ -93,35 +119,72 @@ function venueServer(events: Record<string, Standing>): Venue {
   const json = (data: unknown): Response => new Response(JSON.stringify({ data }), { status: 200 });
   const venue: Venue = {
     down: false,
+    holdWrite: null,
     set: (eventId, state) => { standing.set(eventId, state); },
     tickOn: (eventId, rowKey) => { rowsOf(eventId).add(rowKey); },
     kept: (eventId) => [...rowsOf(eventId)],
+    calls,
+    writes: () => calls.filter((call) => call.method === "PATCH"),
   };
-  vi.stubGlobal("fetch", vi.fn((input: string | URL | Request, init?: RequestInit): Promise<Response> => {
+  vi.stubGlobal("fetch", vi.fn(async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
     const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
     const [path = "", search = ""] = url.split("?");
-    if (path.endsWith("/v2")) return Promise.resolve(json(sheet()));
+    if (path.endsWith("/v2")) return json(sheet());
     if (!path.endsWith("/progress")) throw new Error(`Unexpected request: ${url}`);
-    const scope = scopeFor(new URLSearchParams(search).get("eventId"));
+    const asked = new URLSearchParams(search).get("eventId");
     if (init?.method === "PATCH") {
-      if (venue.down) return Promise.resolve(new Response(null, { status: 503 }));
       const body = JSON.parse(typeof init.body === "string" ? init.body : "{}") as { rowKey: string; checked: boolean };
+      const call: Call = { method: "PATCH", asked, rowKey: body.rowKey, checked: body.checked };
+      calls.push(call);
+      if (venue.down) return new Response(null, { status: 503 });
+      await venue.holdWrite?.(call);
+      // The server chooses where the tick is kept when it takes it.
+      const scope = scopeFor(asked);
       if (body.checked) rowsOf(scope.eventId).add(body.rowKey);
       else rowsOf(scope.eventId).delete(body.rowKey);
-      return Promise.resolve(json({ configId: CONFIG, eventId: scope.eventId, rowKey: body.rowKey, checked: body.checked }));
+      return json({ configId: CONFIG, eventId: scope.eventId, rowKey: body.rowKey, checked: body.checked });
     }
+    calls.push({ method: "GET", asked, rowKey: null, checked: null });
+    const scope = scopeFor(asked);
     const checked: Record<string, string> = {};
     for (const rowKey of rowsOf(scope.eventId)) checked[rowKey] = "2026-09-07T08:00:00.000Z";
-    return Promise.resolve(json({ configId: CONFIG, ...scope, checked }));
+    return json({ configId: CONFIG, ...scope, checked });
   }));
   return venue;
 }
 
-/** The sheet at its address: opened for the event a search names, or for none. */
-function mount(search = ""): void {
-  render(<MemoryRouter initialEntries={[`/hallkeeper/${CONFIG}${search}`]}>
+function deferred<T>(): { readonly promise: Promise<T>; readonly resolve: (value: T) => void } {
+  let resolvePromise: (value: T) => void = () => { throw new Error("Promise not initialized"); };
+  const promise = new Promise<T>((resolve) => { resolvePromise = resolve; });
+  return { promise, resolve: resolvePromise };
+}
+
+/** One device with the sheet open at its address: opened for the event a search names, or for none. */
+interface Tablet {
+  readonly row: (checked: boolean) => Promise<HTMLElement>;
+  readonly lectern: (checked: boolean) => Promise<HTMLElement>;
+  /** The words of the notice that the layout's events changed, or null while there are none. */
+  readonly notice: () => string | null;
+  /** Whether the sheet says its checks count on no Today's rooms line. */
+  readonly untied: () => boolean;
+}
+
+function tablet(search = ""): Tablet {
+  const view = render(<MemoryRouter initialEntries={[`/hallkeeper/${CONFIG}${search}`]}>
     <Routes><Route path="/hallkeeper/:configId" element={<HallkeeperPage />} /></Routes>
   </MemoryRouter>);
+  const inside = within(view.container);
+  return {
+    row: (checked) => inside.findByRole("checkbox", { name: /Round table/u, checked }),
+    lectern: (checked) => inside.findByRole("checkbox", { name: /Lectern/u, checked }),
+    notice: () => inside.queryByText(/changed after this sheet was opened/u)?.textContent ?? null,
+    untied: () => inside.queryByText(/won't count on Today's rooms/u) !== null,
+  };
+}
+
+/** The sheet at its address: opened for the event a search names, or for none. */
+function mount(search = ""): void {
+  tablet(search);
 }
 
 function row(checked: boolean): Promise<HTMLElement> {
@@ -151,6 +214,10 @@ function theChange(): Promise<HTMLElement> {
   return screen.findByText(/changed after this sheet was opened/u);
 }
 
+async function queueIsEmpty(): Promise<void> {
+  await waitFor(async () => { expect(await listPendingProgress()).toEqual([]); });
+}
+
 afterEach(async () => {
   cleanup();
   vi.unstubAllGlobals();
@@ -171,7 +238,7 @@ describe("a setup sheet whose layout's events change while it is open", () => {
     await showAgain();
 
     const notice = await theChange();
-    expect(notice.textContent).toBe(`${CHANGED} ${ON_THE_EVENT} Any checks made here before are kept with no event, and aren't shown.`);
+    expect(notice.textContent).toBe(`${CHANGED} ${ON_THE_ONLY_EVENT} ${BEFORE_NO_EVENT}`);
     expect(notice.getAttribute("role")).toBe("alert");
     // The colleague's tick shows; this sheet's own earlier tick, kept with no event, does not.
     expect((await lectern(true)).getAttribute("aria-checked")).toBe("true");
@@ -193,7 +260,7 @@ describe("a setup sheet whose layout's events change while it is open", () => {
     await showAgain();
 
     const notice = await theChange();
-    expect(notice.textContent).toBe(`${CHANGED} ${ON_THE_EVENT} Any checks made here before are kept with no event, and aren't shown.`);
+    expect(notice.textContent).toBe(`${CHANGED} ${ON_THE_ONLY_EVENT} ${BEFORE_NO_EVENT}`);
     expect((await lectern(true)).getAttribute("aria-checked")).toBe("true");
     expect((await row(false)).getAttribute("aria-checked")).toBe("false");
     expect(venue.kept(null)).toEqual([ROW_KEY]);
@@ -209,12 +276,12 @@ describe("a setup sheet whose layout's events change while it is open", () => {
     fireEvent.click(await lectern(false));
 
     const notice = await theChange();
-    expect(notice.textContent).toBe(`${CHANGED} ${ON_THE_EVENT} Any checks made here before are kept with no event, and aren't shown.`);
+    expect(notice.textContent).toBe(`${CHANGED} ${ON_THE_ONLY_EVENT} ${BEFORE_NO_EVENT}`);
     await waitFor(() => { expect(venue.kept(EVENT_B)).toEqual([OTHER_ROW_KEY]); });
     expect((await lectern(true)).getAttribute("aria-checked")).toBe("true");
   });
 
-  it("names the event it was opened for as the one that is no longer going ahead", async () => {
+  it("says its earlier checks are kept with an event, when the event it was opened for is cancelled", async () => {
     const venue = venueServer({ [EVENT_A]: "going ahead", [EVENT_B]: "going ahead" });
     mount(`?eventId=${EVENT_A}`);
     fireEvent.click(await row(false));
@@ -224,7 +291,24 @@ describe("a setup sheet whose layout's events change while it is open", () => {
     await showAgain();
 
     const notice = await theChange();
-    expect(notice.textContent).toBe(`${CHANGED} ${ON_THE_EVENT} Any checks made here before are kept with the event that is no longer going ahead, and aren't shown.`);
+    expect(notice.textContent).toBe(`${CHANGED} ${ON_THE_ONLY_EVENT} ${BEFORE_AN_EVENT}`);
+    expect((await row(false)).getAttribute("aria-checked")).toBe("false");
+    expect(venue.kept(EVENT_A)).toEqual([ROW_KEY]);
+  });
+
+  it("never says an event is no longer going ahead when it left the layout's events and still goes ahead", async () => {
+    const venue = venueServer({ [EVENT_A]: "going ahead", [EVENT_B]: "going ahead" });
+    mount(`?eventId=${EVENT_A}`);
+    fireEvent.click(await row(false));
+    await waitFor(() => { expect(venue.kept(EVENT_A)).toEqual([ROW_KEY]); });
+
+    // An archived variant, or a phase frozen on another layout: still going ahead, no longer this layout's.
+    venue.set(EVENT_A, "left the layout");
+    await showAgain();
+
+    const notice = await theChange();
+    expect(notice.textContent).toBe(`${CHANGED} ${ON_THE_ONLY_EVENT} ${BEFORE_AN_EVENT}`);
+    expect(notice.textContent).not.toMatch(/no longer going ahead/u);
     expect((await row(false)).getAttribute("aria-checked")).toBe("false");
     expect(venue.kept(EVENT_A)).toEqual([ROW_KEY]);
   });
@@ -252,5 +336,199 @@ describe("a setup sheet whose layout's events change while it is open", () => {
     expect(venue.kept(EVENT_B)).toEqual([ROW_KEY]);
     expect((await row(true)).getAttribute("aria-checked")).toBe("true");
     await waitFor(() => { expect(screen.queryByRole("status", { name: ONE_PENDING })).toBeNull(); });
+  });
+});
+
+describe("a setup sheet asks by its own address", () => {
+  it("asks by none on every read, write and queued tick, though the server answers with the event going ahead", async () => {
+    const venue = venueServer({ [EVENT_A]: "cancelled", [EVENT_B]: "going ahead" });
+    mount();
+    // Opened with no event: the server keeps this layout's ticks with the one event going ahead.
+    fireEvent.click(await row(false));
+    await waitFor(() => { expect(venue.kept(EVENT_B)).toEqual([ROW_KEY]); });
+    await showAgain();
+
+    // A tick the server cannot take waits on the device, and is sent when it can.
+    venue.down = true;
+    fireEvent.click(await lectern(false));
+    await screen.findByRole("status", { name: ONE_PENDING });
+    expect((await listPendingProgress()).map((op) => op.eventId ?? null)).toEqual([null]);
+    await settle();
+    venue.down = false;
+    act(() => { window.dispatchEvent(new Event("online")); });
+    await queueIsEmpty();
+
+    expect(venue.kept(EVENT_B).sort()).toEqual([ROW_KEY, OTHER_ROW_KEY].sort());
+    expect(venue.calls.length).toBeGreaterThan(4);
+    expect(venue.calls.filter((call) => call.asked !== null)).toEqual([]);
+  });
+
+  it("asks by the event it was opened for on every read, write and queued tick, though that event is cancelled and the server answers with another", async () => {
+    const venue = venueServer({ [EVENT_A]: "cancelled", [EVENT_B]: "going ahead" });
+    mount(`?eventId=${EVENT_A}`);
+    // The event named is not going ahead: the server keeps this layout's ticks with the one that is.
+    fireEvent.click(await row(false));
+    await waitFor(() => { expect(venue.kept(EVENT_B)).toEqual([ROW_KEY]); });
+    await showAgain();
+
+    venue.down = true;
+    fireEvent.click(await lectern(false));
+    await screen.findByRole("status", { name: ONE_PENDING });
+    expect((await listPendingProgress()).map((op) => op.eventId ?? null)).toEqual([EVENT_A]);
+    await settle();
+    venue.down = false;
+    act(() => { window.dispatchEvent(new Event("online")); });
+    await queueIsEmpty();
+
+    expect(venue.kept(EVENT_B).sort()).toEqual([ROW_KEY, OTHER_ROW_KEY].sort());
+    expect(venue.calls.length).toBeGreaterThan(4);
+    expect(venue.calls.filter((call) => call.asked !== EVENT_A)).toEqual([]);
+  });
+
+  it("brings every sheet on a layout back to no event when the cancelled event is booked again, the one opened in between and the ones that followed alike", async () => {
+    const venue = venueServer({ [EVENT_A]: "going ahead", [EVENT_B]: "going ahead" });
+    // Two tablets opened with no event on a layout serving two. One ticks the round table:
+    // kept with no event, and a colleague's tick for the other tablet.
+    const first = tablet();
+    const second = tablet();
+    fireEvent.click(await first.row(false));
+    await waitFor(() => { expect(venue.kept(null)).toEqual([ROW_KEY]); });
+
+    // One event is cancelled, and a colleague, on a sheet opened for the event left, ticks the lectern.
+    venue.set(EVENT_A, "cancelled");
+    venue.tickOn(EVENT_B, OTHER_ROW_KEY);
+    await showAgain();
+    await waitFor(() => { expect(first.notice()).not.toBeNull(); });
+    await waitFor(() => { expect(second.notice()).not.toBeNull(); });
+    await first.lectern(true);
+    await second.row(false);
+
+    // The event is booked again, and a third tablet is opened: the server keeps the layout's ticks with no event again.
+    venue.set(EVENT_A, "going ahead");
+    const third = tablet();
+    await third.row(true);
+    expect((await third.lectern(false)).getAttribute("aria-checked")).toBe("false");
+    expect(third.notice()).toBeNull();
+
+    // The two that followed to the event left follow back, and say so: every sheet ends on the same checks.
+    await showAgain();
+    const back = `${CHANGED} ${ON_NO_EVENT} ${BEFORE_AN_EVENT}`;
+    await waitFor(() => { expect(first.notice()).toBe(back); });
+    await waitFor(() => { expect(second.notice()).toBe(back); });
+    for (const device of [first, second, third]) {
+      await device.row(true);
+      await device.lectern(false);
+      expect(device.untied()).toBe(true);
+    }
+    expect(third.notice()).toBeNull();
+  });
+
+  it("moves a sheet that went to the only event going ahead back to no event when a second event is booked, and a sheet opened after reads the same", async () => {
+    const venue = venueServer({ [EVENT_A]: "going ahead", [EVENT_B]: "cancelled" });
+    // A colleague, on a sheet opened for the event going ahead, ticked the round table.
+    venue.tickOn(EVENT_A, ROW_KEY);
+    const first = tablet();
+    // Opened with no event: the server keeps this layout's ticks with the one event going ahead.
+    await first.row(true);
+    expect(first.untied()).toBe(false);
+
+    // The cancelled event is booked again, and a colleague, on a sheet opened with no event, ticks the lectern.
+    venue.set(EVENT_B, "going ahead");
+    venue.tickOn(null, OTHER_ROW_KEY);
+    await showAgain();
+    await waitFor(() => { expect(first.notice()).toBe(`${CHANGED} ${ON_NO_EVENT} ${BEFORE_AN_EVENT}`); });
+    await first.lectern(true);
+    await first.row(false);
+    expect(first.untied()).toBe(true);
+
+    // A sheet opened now is answered the same, and has nothing to say of a change.
+    const second = tablet();
+    await second.lectern(true);
+    await second.row(false);
+    expect(second.untied()).toBe(true);
+    expect(second.notice()).toBeNull();
+  });
+
+  it("says its checks count on the event it was opened for when that event is booked again beside another going ahead", async () => {
+    const venue = venueServer({ [EVENT_A]: "going ahead", [EVENT_B]: "cancelled" });
+    // A colleague, on a sheet opened for the event going ahead, ticked the round table.
+    venue.tickOn(EVENT_A, ROW_KEY);
+    const sheetFor = tablet(`?eventId=${EVENT_B}`);
+    // The event named is cancelled: the server keeps this layout's ticks with the one that goes ahead.
+    await sheetFor.row(true);
+
+    // The event named is booked again, two go ahead, and a colleague, on a sheet opened for it, ticks the lectern.
+    venue.set(EVENT_B, "going ahead");
+    venue.tickOn(EVENT_B, OTHER_ROW_KEY);
+    await showAgain();
+
+    await waitFor(() => { expect(sheetFor.notice()).toBe(`${CHANGED} ${ON_ITS_EVENT} ${BEFORE_AN_EVENT}`); });
+    expect(sheetFor.notice()).not.toMatch(/only event going ahead|event that is going ahead/u);
+    await sheetFor.lectern(true);
+    await sheetFor.row(false);
+  });
+
+  it("says where all the earlier checks are after two moves in a row", async () => {
+    const venue = venueServer({ [EVENT_A]: "going ahead", [EVENT_B]: "going ahead", [EVENT_C]: "cancelled" });
+    const device = tablet();
+    // Opened with no event on a layout serving two: its own tick is kept with no event.
+    fireEvent.click(await device.row(false));
+    await waitFor(() => { expect(venue.kept(null)).toEqual([ROW_KEY]); });
+
+    // First move: one of the two is cancelled, and the sheet goes to the event left.
+    venue.set(EVENT_A, "cancelled");
+    await showAgain();
+    await waitFor(() => { expect(device.notice()).toBe(`${CHANGED} ${ON_THE_ONLY_EVENT} ${BEFORE_NO_EVENT}`); });
+    fireEvent.click(await device.lectern(false));
+    await waitFor(() => { expect(venue.kept(EVENT_B)).toEqual([OTHER_ROW_KEY]); });
+
+    // Second move: that event is cancelled and another is booked, the only one going ahead.
+    venue.set(EVENT_B, "cancelled");
+    venue.set(EVENT_C, "going ahead");
+    venue.tickOn(EVENT_C, ROW_KEY);
+    await showAgain();
+    await waitFor(() => { expect(device.notice()).toBe(`${CHANGED} ${ON_THE_ONLY_EVENT} ${BEFORE_BOTH}`); });
+    await device.row(true);
+    await device.lectern(false);
+    expect(venue.kept(null)).toEqual([ROW_KEY]);
+    expect(venue.kept(EVENT_B)).toEqual([OTHER_ROW_KEY]);
+  });
+
+  it("never lets a tick queued before the server moved its ticks land over a later untick", async () => {
+    const venue = venueServer({ [EVENT_A]: "going ahead", [EVENT_B]: "going ahead" });
+    venue.down = true;
+    mount();
+    // A tick on the round table waits on the device, with no event.
+    fireEvent.click(await row(false));
+    await screen.findByRole("status", { name: ONE_PENDING });
+
+    // One event is cancelled and the sheet follows the server to the event left.
+    venue.set(EVENT_A, "cancelled");
+    await showAgain();
+    await theChange();
+    expect((await row(true)).getAttribute("aria-checked")).toBe("true");
+    // The attempt the page just made has come back with the server still down.
+    await settle();
+    const sent = venue.writes().length;
+
+    // The server is back, and holds the queued tick's send on its way.
+    const replay = deferred<undefined>();
+    venue.down = false;
+    venue.holdWrite = (call) => (call.checked === true ? replay.promise.then(() => undefined) : undefined);
+    act(() => { window.dispatchEvent(new Event("online")); });
+    await waitFor(() => { expect(venue.writes().length).toBe(sent + 1); });
+
+    // The hallkeeper unticks the round table while the send is under way: it waits its turn.
+    fireEvent.click(await row(true));
+    await settle();
+    expect(venue.writes().length).toBe(sent + 1);
+
+    await act(async () => { replay.resolve(undefined); await replay.promise; });
+    await waitFor(() => { expect(venue.writes().slice(sent).map((write) => write.checked)).toEqual([true, false]); });
+    await queueIsEmpty();
+    await settle();
+    // The untick, the newer word, is what the server holds and the sheet shows.
+    expect(venue.kept(EVENT_B)).toEqual([]);
+    expect((await row(false)).getAttribute("aria-checked")).toBe("false");
   });
 });
