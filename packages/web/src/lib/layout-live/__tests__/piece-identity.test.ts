@@ -6,6 +6,7 @@ import * as actionLog from "../../../stores/action-log-store.js";
 import * as auth from "../../../stores/auth-store.js";
 import * as store from "../../../stores/editor-store.js";
 import * as liveStore from "../../../stores/layout-live-store.js";
+import { usePlacementNoticeStore } from "../../../stores/placement-notice-store.js";
 import * as selection from "../../../stores/selection-store.js";
 import { nameBasedUuid } from "../../name-based-uuid.js";
 import * as live from "../live-client.js";
@@ -1724,6 +1725,141 @@ describe("a table someone put back after it was taken away", () => {
     await until(startMs, 180_000);
     expect({ saves: server.counts.saves, revision: server.revision }).toEqual(settled);
     expectTable(here, there, server, AS_OPENED);
+  });
+});
+
+describe("a removal that gives way to a colleague's change", () => {
+  // The person's page takes a table's removal back when a colleague has changed that table since (a put-back under a
+  // mark the page does not know, or a change two or more revisions on from every save that carried the removal). A
+  // removal undone in silence is its own kind of loss: the person is told, once, on the placement channel, by the name
+  // the table has on their screen, so that they can remove it again knowingly.
+  const SECOND_NAMED: configurations.PlacedObject = { ...storedTable(SECOND, 2), metadata: { displayLabel: "Table 2" } };
+  const NAMED_ROWS = [storedTable(FIRST, 1), SECOND_NAMED, storedTable(THIRD, 3)];
+  const GAVE_WAY_LINE = "Table 2 was not removed: a colleague changed it meanwhile, so it stands again.";
+  let stopSaying: (() => void) | null = null;
+
+  /** Every line the placement channel is given from now on, in order; a line already standing is not one of them. */
+  function startSaying(): readonly string[] {
+    const lines: string[] = [];
+    let last = usePlacementNoticeStore.getState().notice?.id ?? 0;
+    stopSaying = usePlacementNoticeStore.subscribe((state) => {
+      if (state.notice === null || state.notice.id === last) return;
+      last = state.notice.id;
+      lines.push(state.notice.text);
+    });
+    return lines;
+  }
+
+  afterEach(() => {
+    stopSaying?.();
+    stopSaying = null;
+  });
+
+  function secondOn(desk: Planner): number[] {
+    return desk.piecesAt(2).map((piece) => piece.positionZ);
+  }
+
+  function secondStored(server: StandInServer): number[] {
+    return server.storedAt(2).map((row) => Number(row.positionZ));
+  }
+
+  it("is told to the person in the room, by the table's name, when a colleague put it back under a mark after the removal was stored unheard", async () => {
+    const server = new StandInServer({ rows: NAMED_ROWS });
+    const said = startSaying();
+    const here = await open(server, ["dropped-after-commit"]);
+    here.takeAway(SECOND);
+    await until(startMs, 2_000);
+    server.dropRoom(ME.userId);
+    // That save (3 s) is stored and its answer lost. A colleague puts the table back, and two more saves are stored.
+    await until(startMs, 5_000);
+    expect(server.storedAt(2)).toEqual([]);
+    server.commitAs(COLLEAGUE, (rows) => [...rows, { ...SECOND_NAMED, metadata: { displayLabel: "Table 2", putBackAs: "0f3a9c21" } }]);
+    server.colleagueMoves(COLLEAGUE, THIRD, 5);
+    server.colleagueMoves(COLLEAGUE, FIRST, 4);
+    server.restoreRoom(ME.userId);
+    await until(startMs, 20_000);
+    expect(secondOn(here)).toEqual([1]);
+    expect(said).toEqual([GAVE_WAY_LINE]);
+    await until(startMs, 45_000);
+    expect(secondStored(server)).toEqual([1]);
+    expectSettled(here, server);
+    expect(said).toEqual([GAVE_WAY_LINE]);
+  });
+
+  it("is told to the person in the room, by the table's name, when a colleague changed it two revisions on and the removal never reached the store", async () => {
+    const server = new StandInServer({ rows: NAMED_ROWS });
+    const said = startSaying();
+    const here = await open(server, ["dropped-before-commit"]);
+    server.dropRoom(ME.userId);
+    here.takeAway(SECOND);
+    await until(startMs, 5_000);
+    server.colleagueMoves(COLLEAGUE, SECOND, 5);
+    await until(startMs, 7_000);
+    server.colleagueMoves(COLLEAGUE, FIRST, 4);
+    expect(server.revision).toBe(START_REVISION + 2);
+    server.restoreRoom(ME.userId);
+    await until(startMs, 20_000);
+    expect(secondOn(here)).toEqual([5]);
+    expect(said).toEqual([GAVE_WAY_LINE]);
+    await until(startMs, 45_000);
+    expect(secondStored(server)).toEqual([5]);
+    expectSettled(here, server);
+    expect(said).toEqual([GAVE_WAY_LINE]);
+  });
+
+  it("is told to the person the room never admits, by the table's name, when their next save is refused and the page reads what a colleague changed", async () => {
+    const server = new StandInServer({ rows: NAMED_ROWS });
+    // As for a client with their own layout open: the room tells them nothing, and a refused save is how they hear.
+    server.admits = (person) => person !== ME.userId;
+    const said = startSaying();
+    const here = await open(server, ["dropped-before-commit"]);
+    here.takeAway(SECOND);
+    await until(startMs, 5_000);
+    server.colleagueMoves(COLLEAGUE, SECOND, 5);
+    await until(startMs, 7_000);
+    server.colleagueMoves(COLLEAGUE, FIRST, 4);
+    expect(here.state.configRevision).toBe(START_REVISION);
+    expect(said).toEqual([]);
+    here.move(THIRD, 7);
+    await until(startMs, 45_000);
+    expect({ second: secondStored(server), third: depthsAt(server, 3) }).toEqual({ second: [5], third: [7] });
+    expect(secondOn(here)).toEqual([5]);
+    expect(said).toEqual([GAVE_WAY_LINE]);
+    expectSettled(here, server);
+  });
+
+  it("is not told when one other save is all that came since: the removal stands", async () => {
+    const server = new StandInServer({ rows: NAMED_ROWS });
+    const said = startSaying();
+    const here = await open(server, ["dropped-before-commit"]);
+    server.dropRoom(ME.userId);
+    here.takeAway(SECOND);
+    await until(startMs, 5_000);
+    server.colleagueMoves(COLLEAGUE, THIRD, 5);
+    server.restoreRoom(ME.userId);
+    await until(startMs, 45_000);
+    expect({ stored: server.storedAt(2), here: here.piecesAt(2) }).toEqual({ stored: [], here: [] });
+    expect(depthsAt(server, 3)).toEqual([5]);
+    expectSettled(here, server);
+    expect(said).toEqual([]);
+  });
+
+  it("is not told when two or more other saves came since and nobody changed that table: the removal stands", async () => {
+    const server = new StandInServer({ rows: NAMED_ROWS });
+    const said = startSaying();
+    const here = await open(server, ["dropped-before-commit"]);
+    server.dropRoom(ME.userId);
+    here.takeAway(SECOND);
+    await until(startMs, 5_000);
+    server.colleagueMoves(COLLEAGUE, THIRD, 5);
+    await until(startMs, 7_000);
+    server.colleagueMoves(COLLEAGUE, FIRST, 4);
+    server.restoreRoom(ME.userId);
+    await until(startMs, 45_000);
+    expect({ stored: server.storedAt(2), here: here.piecesAt(2) }).toEqual({ stored: [], here: [] });
+    expect({ first: depthsAt(server, 1), third: depthsAt(server, 3) }).toEqual({ first: [4], third: [5] });
+    expectSettled(here, server);
+    expect(said).toEqual([]);
   });
 });
 
