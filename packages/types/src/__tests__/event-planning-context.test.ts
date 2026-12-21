@@ -62,7 +62,7 @@ describe("the event planning context", () => {
     expect(() => EventPlanningContextResponseSchema.parse({ ...body, digest: "0".repeat(64) })).toThrow();
   });
 
-  it("changes the digest when a booked room, a phase or a holding changes, and only then", () => {
+  it("gives equal data one digest, and another when a booked room, a phase or a holding changes", () => {
     const base = data();
     const same = data();
     expect(eventPlanningContextDigest(same, [])).toBe(eventPlanningContextDigest(base, []));

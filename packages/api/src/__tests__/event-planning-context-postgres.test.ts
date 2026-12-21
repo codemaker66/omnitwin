@@ -9,6 +9,7 @@ import * as schema from "../db/schema.js";
 import type { JwtUser } from "../middleware/auth.js";
 import { eventPlanningContextRoutes } from "../routes/event-planning-context.js";
 import { requireEventAccessTestDatabaseUrl } from "../scripts/run-event-access-postgres-tests.js";
+import { updateBookingCore } from "../services/booking-mutations.js";
 
 // Real, fully migrated disposable PostgreSQL through the route. Only this
 // invocation's UUID fixtures are written. Never DATABASE_URL or an env file.
@@ -429,16 +430,44 @@ describe.skipIf(target === undefined)("one event's planning context on disposabl
     expect(second.digest).toBe(first.digest);
   });
 
-  it("changes the digest when a booked room, a phase or a holding changes, and not otherwise", async () => {
+  it("moves the digest for every reader when a note and a next action are saved on the event's booking as the Diary saves them: the booked room carries its last-change time", async () => {
+    const f = await fixture();
+    const inkChangedAt = (answer: EventPlanningContext) => answer.data.slots.find((slot) => slot.bookingId === f.bookingIds.ink)?.updatedAt;
+    /** The data with each booked room's last-change time set aside. */
+    const apartFromSlotTimes = (data: EventPlanningContext["data"]) => ({ ...data, slots: data.slots.map((slot) => ({ ...slot, updatedAt: "" })) });
+    const before = { admin: await context(f, "admin"), staff: await context(f, "staff"), client: await context(f, "client") };
+    // Saved through the booking's own update, the one the bookings route and
+    // the Diary's commands both run. It stamps the booking's last-change time
+    // whatever field it saves.
+    const saved = await updateBookingCore(db, f.actor.staff, f.bookingIds.ink, { notes: "INTERNAL_NEW_NOTE", nextAction: "INTERNAL_NEW_ACTION" });
+    if (!saved.ok) throw new Error(`The booking's update was refused: ${saved.code}`);
+    const stamped = saved.booking.updatedAt.toISOString();
+    for (const who of ["admin", "staff", "client"] as const) {
+      const response = await read(f, who);
+      expect(response.statusCode, who).toBe(200);
+      const after = EventPlanningContextResponseSchema.parse(response.json()).data;
+      // Neither the note nor the next action is sent to anyone.
+      expect(response.body, who).not.toMatch(/INTERNAL_NEW_NOTE|INTERNAL_NEW_ACTION/u);
+      // The booked room's last-change time is the save's, for a client too,
+      // and it alone moves the digest.
+      expect(inkChangedAt(before[who]), who).not.toBe(stamped);
+      expect(inkChangedAt(after), who).toBe(stamped);
+      expect(after.digest, who).not.toBe(before[who].digest);
+      // Staff and a client are shown no assessments, so nothing else in their
+      // answer has moved: the same rooms, times, phases and holdings.
+      if (who !== "admin") expect(apartFromSlotTimes(after.data), who).toEqual(apartFromSlotTimes(before[who].data));
+    }
+  });
+
+  it("changes the digest when a booked room, a phase or a holding changes, and not for another venue's stock or another venue's event", async () => {
     const f = await fixture();
     const digest = async (who: ActorKey = "admin") => (await context(f, who)).digest;
     const start = await digest();
     const staffStart = await digest("staff");
     expect(await digest()).toBe(start);
-    // Not otherwise: another venue's stock and event, and a note on the event's own booking.
+    // Not for another venue's stock, nor for another venue's event.
     await db.update(schema.venueInventoryStock).set({ ownedQuantity: 40, revision: 2 }).where(eq(schema.venueInventoryStock.venueId, f.venueIds[1]));
     await db.update(schema.events).set({ name: "OTHER_VENUE_RENAMED" }).where(eq(schema.events.id, f.eventIds[2]));
-    await db.update(schema.bookings).set({ notes: "INTERNAL_NEW_NOTE", nextAction: "INTERNAL_NEW_ACTION" }).where(eq(schema.bookings.id, f.bookingIds.ink));
     expect(await digest()).toBe(start);
     expect(await digest("staff")).toBe(staffStart);
     // A neighbour's phase in the same hours is part of the stock assessment's

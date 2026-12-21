@@ -24,9 +24,13 @@ import { InventoryIdSchema, InventoryQuantitySchema } from "./venue-inventory.js
 // see but could not be given this time. `digest` is the SHA-256 of the canonical
 // JSON of `{ withheld, data }`: a reader that compares two digests learns
 // whether anything in the answer changed, a removed phase or booking included,
-// or whether it is now shown more or less than before. The server's time and
-// the reason a part is unavailable are outside it. Instants are UTC; the
-// venue's IANA time zone turns them into wall times.
+// or whether it is now shown more or less than before. The venue, the event,
+// each booked room and each phase carry their last-change time (`updatedAt`),
+// which is part of the answer: a save that stamps it moves the digest even
+// when it changed nothing else that is sent, such as a note on a booking. A
+// moved digest therefore means "read again", not "the times or the stock
+// changed". The server's time and the reason a part is unavailable are outside
+// it. Instants are UTC; the venue's IANA time zone turns them into wall times.
 //
 // Never in the answer: another event's or another commitment's identity, the
 // assessment's sources, issues or remedies, who changed what, guests, notes,

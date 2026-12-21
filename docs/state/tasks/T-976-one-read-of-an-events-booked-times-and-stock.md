@@ -62,10 +62,16 @@ caller names no venue and no time range. Every answer carries `Cache-Control: pr
   The refusal is logged with the event's id, at error level for the integrity failure and warning level for the
   limit. Any other failure fails the read as before.
 - **The digest** moves when a booked room, a phase, the event, the venue or a holding changes, a removed phase or
-  booking included, and when what the reader is shown changes; not for a note, a next action, another venue's stock
-  or another venue's event. For a reader shown assessments it also moves when the assessment's own digest moves,
-  which includes other events' demand in the same hours, and when a window's cut moves. A reader treats a moved
-  digest as "read again", not as news of what changed.
+  booking included, and when what the reader is shown changes. The venue, the event, each booked room and each phase
+  carry their last-change time, and that time is under the digest: a save that stamps it moves the digest for every
+  reader of the event, a client included, even when it changed nothing else that is sent. A note or a next action
+  saved on a booking through the Diary is such a save: the booking's own update stamps the time whatever field it
+  saves, and a database case asserts it. So, by reading their writers and with no case of their own, are an edit of
+  the event's notes or client name, an edit of a phase's notes, and an edit of the venue. The digest does not move
+  for another venue's stock or another venue's event. For a reader shown assessments it also moves when the
+  assessment's own digest moves, which includes other events' demand in the same hours, and when a window's cut
+  moves. A reader treats a moved digest as "read again", not as news of what changed: it says the answer differs,
+  not that the times or the stock did.
 
 ## What the platform does not store today
 
@@ -101,8 +107,11 @@ reservation. The changes made since that run have not run yet.
   preview, been deleted or is linked through an archived variant; a client whose own layout is linked to another
   event of the venue reads that event and never this one; a phase in another venue's room left out, and the venue's
   administrator still answered, with assessments unavailable and the refusal logged, when the assessment refuses
-  because of it; an event with no timed occupation; an event under way; the digest changing when a booked room, a
-  phase or a holding changes and not otherwise.
+  because of it; an event with no timed occupation; an event under way; the digest moving, for the venue's
+  administrator, staff and a client alike, when a note and a next action are saved on the event's booking through
+  the booking's own update, with the booked room's last-change time the only thing that moved for staff and the
+  client and neither the note nor the action sent; the digest changing when a booked room, a phase or a holding
+  changes, and not for another venue's stock or another venue's event.
 - `packages/api/src/__tests__/client-event-schedule-postgres.test.ts` (unchanged) proves the client schedule still
   admits and refuses as before now that its grant is shared.
 
@@ -112,6 +121,9 @@ reservation. The changes made since that run have not run yet.
   this read no longer follows it. Whether that role belongs in the stock read is a separate small task.
 - A platform administrator whose stored venue role is `client` or `planner` is read by that role for stock here:
   rank shown, stock withheld.
+- Each record's last-change time goes to every reader and is under the digest. So a client's answer shows when the
+  house last saved a booking, and any save of a booking, a phase, the event or the venue makes every reader's copy
+  read as changed, whatever was saved. Both stand as built.
 - The reason a part is unavailable is outside the digest: a change from one refusal code to the other alone does not
   move it.
 - The cost of the assessment on a long event (one assessment for each stretch of at most 31 days) has not been
