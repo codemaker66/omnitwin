@@ -35,3 +35,6 @@ patches/**/*.patch text eol=lf
 # to the bytes Google served (provenance.json), so no EOL conversion may
 # rewrite them on either platform.
 packages/web/src/styles/fonts/** -text
+# The code of Trades Hall Studio, kept as it was served: some of its files mix both kinds of line end, and
+# packages/studio/check holds each to its bytes, so every file reaches every checkout unchanged.
+packages/studio/** -text
