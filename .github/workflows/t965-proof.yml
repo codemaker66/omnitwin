@@ -1,0 +1,160 @@
+# T-965 proof, on a throwaway branch, never to be merged; it gates nothing. On top of the change's
+# first commit: the complete browser inventory listed by the browser gate's own command, for the
+# restated case's admission; the changed case on the Build job's dist, many times; the case with a
+# planted fault, which must fail; and the case on the development server, where it must skip.
+name: T-965 proof
+
+on:
+  push:
+    branches: ['claude/t965-built-site-probe-2']
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4.4.0
+        with:
+          version: 9.15.4
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Build all packages
+        env:
+          VITE_CLERK_PUBLISHABLE_KEY: pk_live_localbuildcheck
+        run: pnpm build
+      - name: Upload the web app's dist
+        uses: actions/upload-artifact@v4
+        with:
+          name: t965-proof-dist-${{ github.run_id }}-${{ github.run_attempt }}
+          path: packages/web/dist/
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 1
+
+  inventory:
+    name: Inventory, by the browser gate's own command
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 3
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4.4.0
+        with:
+          version: 9.15.4
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Build shared runtime for test discovery
+        run: pnpm --filter @omnitwin/types build
+      - name: List every browser case
+        run: |
+          # The proof spec is not part of the change: listed without it, packages/web is the change's first commit's.
+          rm packages/web/e2e/t965-fault.spec.ts
+          echo "WEB differs from d3ff130f1: [$(git diff --stat d3ff130f1e4cb7fb19ccbbc18b2c0f0de642b5df -- packages/web | tr "\n" " ")]"
+          pnpm --filter @omnitwin/web exec playwright test --list --update-snapshots=none --reporter=json > full-inventory.json
+          echo "INVENTORY sha256=$(sha256sum full-inventory.json | cut -c1-64) commit=$(git rev-parse HEAD) tree=$(git rev-parse HEAD^{tree})"
+          echo "SPEC sha256=$(git show HEAD:packages/web/e2e/performance.spec.ts | sha256sum | cut -c1-64)"
+          node -e '
+            const r = JSON.parse(require("fs").readFileSync("full-inventory.json", "utf8")); const rows = [];
+            const walk = (suites) => { for (const s of suites) { for (const sp of s.specs) rows.push(sp); walk(s.suites ?? []); } };
+            walk(r.suites);
+            const real = rows.filter((sp) => !/^t965-/.test(sp.file));
+            console.log("CASES all=" + rows.length + " without-proof-specs=" + real.length);
+            for (const sp of rows) if (sp.file === "performance.spec.ts") console.log("CASE " + sp.id + " " + JSON.stringify(sp.title));
+            console.log("RETIRED present=" + rows.some((sp) => sp.id === "b15d6361b2fc38288977-2af04d84518c9f1d1ff5"));'
+
+  tooling:
+    name: Gate tooling, on the change itself
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 2
+      - name: The change itself, without this proof commit
+        run: git checkout -q HEAD~1 && git log --oneline -1
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - name: Gate folder tests
+        run: |
+          set -o pipefail
+          node --test .github/gpu/*.test.mjs 2>&1 | tail -12
+      - name: Scope, shard and workflow tests
+        run: node --test .github/scripts/*.test.mjs 2>&1 | grep -E "^# |^not ok" ; node --test .github/scripts/*.test.mjs > /dev/null 2>&1
+      - name: Python boundary tests
+        run: python3 -m unittest discover -s .github/gpu -p "test_*.py" 2>&1 | tail -3
+
+  load:
+    name: Built site (sample ${{ matrix.sample }})
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        sample: [1, 2, 3, 4]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4.4.0
+        with:
+          version: 9.15.4
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Build @omnitwin/types
+        run: pnpm --filter @omnitwin/types build
+      - name: Download the Build job's dist
+        uses: actions/download-artifact@v4
+        with:
+          name: t965-proof-dist-${{ github.run_id }}-${{ github.run_attempt }}
+          path: packages/web/dist
+      - name: Install Playwright browsers
+        run: pnpm --filter @omnitwin/web exec playwright install --with-deps chromium
+      - name: The runner
+        run: |
+          lscpu | grep -E 'Model name' || true
+          echo "CLOUD vendor=$(cat /sys/class/dmi/id/sys_vendor)"
+      - name: The case on the built site, the planted fault, and the case on the development server
+        working-directory: packages/web
+        env:
+          CI: "true"
+          VITE_CLERK_PUBLISHABLE_KEY: pk_live_localbuildcheck
+        run: |
+          E2E_WEB_SERVER=preview xvfb-run --auto-servernum pnpm exec playwright test e2e/performance.spec.ts -g "page loads within its budget" --repeat-each=8 --workers=1 --retries=0 --reporter=list > case.txt 2>&1 || true
+          E2E_WEB_SERVER=preview xvfb-run --auto-servernum pnpm exec playwright test e2e/t965-fault.spec.ts --repeat-each=3 --workers=1 --retries=0 --reporter=list > fault.txt 2>&1 || true
+          xvfb-run --auto-servernum pnpm exec playwright test e2e/performance.spec.ts -g "page loads within its budget" --workers=1 --retries=0 --reporter=list > dev.txt 2>&1 || true
+          for f in case.txt fault.txt dev.txt; do sed -i 's/\x1b\[[0-9;]*[A-Za-z]//g' $f; done
+          echo "BUILT $(grep -a -E '^ +[0-9]+ (passed|failed|flaky|skipped)' case.txt | tr -s ' ' | tr '\n' ';')"
+          grep -a '^T965FAULT' fault.txt || true
+          echo "FAULT $(grep -a -E '^ +[0-9]+ (passed|failed|flaky|skipped)' fault.txt | tr -s ' ' | tr '\n' ';')"
+          grep -a -E '^\s+(Expected|Received):' fault.txt | head -6 || true
+          echo "DEV $(grep -a -E '^ +[0-9]+ (passed|failed|flaky|skipped)' dev.txt | tr -s ' ' | tr '\n' ';')"
