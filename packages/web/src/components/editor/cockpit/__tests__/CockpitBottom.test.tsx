@@ -2007,6 +2007,26 @@ describe("CockpitBottom room layout timeline", () => {
     await waitFor(() => { expect(screen.queryByTestId("cockpit-bottom")).toBeNull(); });
   });
 
+  // The stage is empty there; naming the range's one phase with its state
+  // read as that phase's layout being empty.
+  it("names no phase over the empty stage when a preview moves to a range of one phase", async () => {
+    timelineApi.getRoomLayoutTimeline.mockImplementation((query) => {
+      if ("scope" in query && query.scope === "week") return Promise.resolve(responseForQuery(query, [arrival]));
+      return Promise.resolve(responseForQuery(query, [arrival, dinner]));
+    });
+    renderBottom();
+    await screen.findByRole("slider", { name: /scrub room layout/i });
+
+    fireEvent.click(screen.getByRole("button", { name: "Week" }));
+    await waitFor(() => {
+      expect(useLayoutTimelinePreviewStore.getState().unavailableMessage)
+        .toBe("Only one room phase is scheduled in this range.");
+    });
+    const line = screen.getByTestId("cockpit-bottom").querySelector(".layout-compact-state");
+    expect(line?.querySelector("strong")?.textContent).toBe("One phase in this range");
+    expect(line?.textContent).not.toContain("Guest arrival");
+  });
+
   it("ends range activity when an active preview resolves to an empty schedule", async () => {
     timelineApi.getRoomLayoutTimeline.mockImplementation((query) => Promise.resolve(
       responseForQuery(query, "scope" in query && query.scope === "week" ? [] : [arrival, dinner]),

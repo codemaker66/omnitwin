@@ -7,7 +7,7 @@
           "tests": "new-lib.txt",
           "pkg": "web",
           "old": {
-            "commit": "c025c6ef1c3bdb2b26852b263415f597d57952c8",
+            "commit": "35aaf10c1d4becc1a99c110358b6d5a36b733d07",
             "paths": [
               "packages/web/src/lib/room-layout-timeline-ui.ts"
             ]
@@ -19,7 +19,7 @@
           "tests": "new-dock.txt",
           "pkg": "web",
           "old": {
-            "commit": "c025c6ef1c3bdb2b26852b263415f597d57952c8",
+            "commit": "35aaf10c1d4becc1a99c110358b6d5a36b733d07",
             "paths": [
               "packages/web/src/components/editor/cockpit/RoomLayoutTimelineDock.tsx"
             ]
@@ -31,7 +31,7 @@
           "tests": "new-cockpit.txt",
           "pkg": "web",
           "old": {
-            "commit": "c025c6ef1c3bdb2b26852b263415f597d57952c8",
+            "commit": "35aaf10c1d4becc1a99c110358b6d5a36b733d07",
             "paths": [
               "packages/web/src/components/editor/cockpit/PlannerCockpit.tsx"
             ]
@@ -43,7 +43,7 @@
           "tests": "new-dock.txt",
           "pkg": "web",
           "old": {
-            "commit": "c4400df9ac5bdea64b6ec30de5c038eaab36923c",
+            "commit": "058630a1476615797ed0aa53e26eb0f871facc9f",
             "paths": [
               "packages/web/src/components/editor/cockpit/RoomLayoutTimelineDock.tsx"
             ]
@@ -55,7 +55,7 @@
           "tests": "new-cockpit.txt",
           "pkg": "web",
           "old": {
-            "commit": "c4400df9ac5bdea64b6ec30de5c038eaab36923c",
+            "commit": "058630a1476615797ed0aa53e26eb0f871facc9f",
             "paths": [
               "packages/web/src/components/editor/cockpit/PlannerCockpit.tsx"
             ]
