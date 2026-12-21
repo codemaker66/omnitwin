@@ -154,7 +154,8 @@ plays it also if we want to see it again." (`flag.ts`, remembered per device in
   plays selects, lifts and moves nothing, the press that ends the show
   included, whichever of the window's listeners hears it first (the planner's
   touch arbiter asks `pressIsTheShows`). The pointer that pressed (a finger,
-  the mouse, both fingers of a pinch) stays the show's until it lets go: its
+  the mouse, both fingers of a pinch) stays the show's until it lets go (a
+  mouse that moves with no button down has let go, out of the page's sight): its
   moves and its lift reach nothing of the planner either, though the show has
   ended meanwhile, so no box selection starts from a press the planner never
   heard, to select pieces nobody chose and hold the camera's keys. Once the
