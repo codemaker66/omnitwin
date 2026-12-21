@@ -209,6 +209,16 @@ describe("JsonValueSchema: a value's shape is checked before the recursive schem
     expect(BoundedActionSchema.safeParse({ ...VALID_ACTION, payload: nested(ACTION_MAX_DEPTH - 1) }).success).toBe(false);
   });
 
+  it("refuses on its own a value one level deeper than the action log's bounded schemas take", () => {
+    // Its limit is the action log's: a value the log refuses for depth is
+    // refused by this schema alone, with its one short issue.
+    const over = nested(ACTION_MAX_DEPTH);
+    expect(jsonDepth(over)).toBe(ACTION_MAX_DEPTH + 1);
+    expect(JsonValueSchema.safeParse(over).error?.issues.map((issue) => issue.message)).toEqual([
+      `nested deeper than ${String(ACTION_MAX_DEPTH)} levels`,
+    ]);
+  });
+
   it("hands back what it takes as it was, and still refuses what is not JSON", () => {
     const value = parsed('{"added":[{"object":{"id":"obj-1","positionX":-8.123,"notes":"","clothed":true,"groupId":null},"index":0}],"label":"Place"}');
     expect(JsonValueSchema.parse(value)).toEqual(value);
