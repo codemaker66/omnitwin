@@ -2,8 +2,8 @@
 // production build against the product's own API on this runner. The answer to a Send is held back here, in the browser,
 // after the API has taken it, to show a slow answer and one that comes after the form has stopped waiting. Where the
 // keyboard is, and what a screen reader is given, are read from Chromium's own accessibility tree.
-//   node journey-send.mjs --build <built web folder> --label after|before|round1 --out <folder>
-// "before" is the pull request's first commit; "round1" its second, which this run's code follows.
+//   node journey-send.mjs --build <built web folder> --label after|previous --out <folder>
+// "previous" is the code this run's code follows. Where the two differ, the previous build's words are read, not checked.
 import { appendFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { DEVICES, Run, roundsOfTen, serveBuild } from "./planner-lib.mjs";
@@ -25,15 +25,27 @@ DEVICES["phone-390"] = { ...DEVICES.phone, viewport: { width: 390, height: 844 }
 DEVICES["desk-1366"] = { viewport: { width: 1366, height: 641 }, deviceScaleFactor: 1, isMobile: false, hasTouch: false };
 
 const NUMBER = "+44 141 552 2418";
-const LIMIT = "Enquiries from one internet connection are limited each hour, and this connection has reached the limit. Nothing you typed is lost. "
-  + `You can send it again when the limit clears, at most an hour from now, or ring the venue on ${NUMBER}.`;
+const limitIn = (when) => "Enquiries from this connection have reached the hourly limit. Nothing you typed is lost. "
+  + `You can send it again ${when}, or ring the venue on ${NUMBER}.`;
+const LIMIT = limitIn("when the limit clears, at most an hour from now");
+const ARRIVED = "The enquiry you sent before has arrived, and Trades Hall of Glasgow will reply to the address you gave.";
+const ANOTHER_UNANSWERED = "We have not heard back about another enquiry from this plan, so it may or may not have arrived. "
+  + "The team already has your enquiry and opens your layout as last saved, so nothing is lost if it did not.";
 const WORDS = {
   limitNow: `Your layout was not sent. ${LIMIT}`,
-  limitBefore: `The layout you sent before did not reach the venue. ${LIMIT}`,
   date: "Your layout was not sent. The venue's system could not take the event date. Check it and send again.",
   plan: `Your layout was not sent. The venue is not taking enquiries for this plan. Ring the venue on ${NUMBER}.`,
   changes: `The team opens your layout as last saved, so changes you make later reach them too, until it is with them for review. If you change something, mention it when they reply, or ring the venue on ${NUMBER}.`,
+  // Once an enquiry from the plan has arrived: the standing fact, and every later Send said as another.
+  arrived: `${ARRIVED} Sending now sends another.`,
+  arrivedAndAnotherUnanswered: `${ARRIVED} ${ANOTHER_UNANSWERED} Sending now sends another.`,
+  anotherUnanswered: ANOTHER_UNANSWERED,
+  thisRefused: (reason) => `This enquiry was not sent. The team already has your earlier one. ${reason}`,
+  anotherRefused: (reason) => `Another enquiry from this plan did not reach the venue. The team already has the one that arrived. ${reason}`,
+  dateReason: "The venue's system could not take the event date. Check it and send again.",
 };
+/** A sentence about what became of a Send that speaks of the layout at large: untrue once an enquiry has arrived. */
+const LAYOUT_AT_LARGE = /your layout (?:was not sent|may or may not have arrived)|layout you sent before/u;
 
 /**
  * The words a person can see in the dialog, each with its contrast. A word is read only where it is painted: the
@@ -208,6 +220,16 @@ class Visit {
   }
   /** The form's own Send, by the words on it. */
   press(words) { return this.hit(this.dialog().locator("button[type=submit]").filter({ hasText: words })); }
+  /** The form's own Send, whatever it is called: the code before this run's names it otherwise once an enquiry has arrived. */
+  submit() { return this.hit(this.dialog().locator("button[type=submit]")); }
+  /** A real press on Send where it is drawn, by pointer or finger, whatever state it says it is in: the browser's own
+   *  input, not a script's click, and not Playwright's wait for a control that says it takes no press. */
+  async pressWhereDrawn() {
+    const box = await this.dialog().locator("button[type=submit]").boundingBox();
+    if (box === null) throw new Error("Send is not drawn");
+    const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+    if (this.run.touch) await this.page.touchscreen.tap(x, y); else await this.page.mouse.click(x, y);
+  }
   async type(selector, words) {
     await this.page.locator(selector).click();
     await this.page.keyboard.press("Control+A");
@@ -273,21 +295,39 @@ class Visit {
  *  `rewrite` changes what the next Send carries, so the route refuses a field the form cannot get wrong. Every answer
  *  the API gave is kept as it came: its status, its body, and the headers a page from another site may read. */
 async function holdAnswers(page, from) {
-  const gate = { open: true, waiting: [], taken: 0, rewrite: null, answers: [] };
+  // `from`: the address the API counts this browser's Sends by; a plan of its own can be sent from another.
+  // `addWait`: the next refusal for the hourly limit is given the wait its Retry-After states, in its details, as the
+  // enquiry-limits change will send it (the API on this branch sends none): read, and said so, never taken for the API's.
+  const gate = { open: true, waiting: [], taken: 0, rewrite: null, answers: [], from, addWait: false };
   await page.route(`${API}/public/enquiries`, async (route) => {
     if (route.request().method() !== "POST") return route.continue();
     const rewrite = gate.rewrite;
     gate.rewrite = null;
     const postData = rewrite === null ? undefined : JSON.stringify(rewrite(JSON.parse(route.request().postData() ?? "{}")));
-    const answer = await route.fetch({ headers: { ...route.request().headers(), "x-forwarded-for": from }, ...(postData === undefined ? {} : { postData }) });
+    const answer = await route.fetch({ headers: { ...route.request().headers(), "x-forwarded-for": gate.from }, ...(postData === undefined ? {} : { postData }) });
     const headers = answer.headers();
-    gate.answers.push({ status: answer.status(), body: await answer.text().catch(() => ""), exposed: headers["access-control-expose-headers"] ?? "", retryAfter: headers["retry-after"] ?? "" });
+    const body = await answer.text().catch(() => "");
+    gate.answers.push({ status: answer.status(), body, exposed: headers["access-control-expose-headers"] ?? "", retryAfter: headers["retry-after"] ?? "" });
     gate.taken += 1;
     if (!gate.open) await new Promise((wake) => { gate.waiting.push(wake); });
+    if (gate.addWait && answer.status() === 429) {
+      gate.addWait = false;
+      const given = { ...JSON.parse(body), details: { retryAfterSeconds: Number(headers["retry-after"]) } };
+      const kept = Object.fromEntries(Object.entries(headers).filter(([name]) => !["content-length", "content-encoding", "transfer-encoding"].includes(name)));
+      gate.answers.at(-1).given = JSON.stringify(given);
+      return route.fulfill({ status: 429, headers: kept, body: JSON.stringify(given) }).catch(() => undefined);
+    }
     return route.fulfill({ response: answer }).catch(() => undefined);
   });
   gate.hold = () => { gate.open = false; };
   gate.letGo = () => { gate.open = true; for (const wake of gate.waiting.splice(0)) wake(); };
+  /** Lets one held answer go, by the order the API gave them, and keeps the rest held. */
+  gate.release = (index) => { const [wake] = gate.waiting.splice(index, 1); if (wake === undefined) throw new Error(`no answer ${String(index)} is held`); wake(); };
+  /** Waits until this many answers are held. */
+  gate.holding = async (count) => {
+    for (let n = 0; n < 150 && gate.waiting.length < count; n += 1) await page.waitForTimeout(200);
+    if (gate.waiting.length < count) throw new Error(`${String(gate.waiting.length)} answers held, not ${String(count)}`);
+  };
   /** Lets the answers go, and waits until the page has taken them. */
   gate.letGoAndWait = async (until) => { gate.letGo(); await page.waitForFunction(until.check, until.arg, { timeout: 20000, polling: 200 }); };
   gate.last = () => gate.answers.at(-1) ?? null;
@@ -303,6 +343,8 @@ try {
     const twelve = (id) => roundsOfTen(12, id);
     const eight = (id) => roundsOfTen(8, id);
     const [first, second, third, fourth, fifth] = [await api.newPlan("Dinner for 120", twelve), await api.newPlan("Another person's plan", eight), await api.newPlan("A count typed oddly", eight), await api.newPlan("Sent while the form was away", eight), await api.newPlan("Changed after it was sent", eight)];
+    // Two Sends of one plan on their way at once, answered in each order, each plan from an address of its own.
+    const [sixth, seventh, eighth] = [await api.newPlan("Two on their way, first answered first", eight), await api.newPlan("Two on their way, second answered first", eight), await api.newPlan("Two on their way, the second refused", eight)];
     const address = `morag.${size}@example.test`;
     const run = await Run.start({
       base: site.base, build: BUILD, device, out: OUT, label: `${LABEL}-${size}`, video: false,
@@ -413,6 +455,17 @@ try {
       }
       await page.keyboard.press("Shift+Tab");
       say(`    after Shift+Tab the keyboard is on ${await visit.focus()}`);
+      // Send pressed again while it is held: by pointer or finger where it is drawn, then Enter with the keyboard on it.
+      const takenBefore5c = gate.taken;
+      await visit.pressWhereDrawn();
+      await page.waitForTimeout(300);
+      await visit.dialog().locator("button[type=submit]").focus();
+      await page.keyboard.press("Enter");
+      await page.waitForTimeout(1500);
+      const heard5c = await visit.heard();
+      const posted5c = gate.taken - takenBefore5c;
+      await visit.take("05c-pressed-again-while-held", { heard: heard5c, sentByTheSecondPresses: posted5c });
+      check(posted5c === 0 && heard5c.sendAx?.states.includes("busy") === true, `Send pressed again while held, and Enter on it, send nothing more: ${String(posted5c)} more sent; Send ${JSON.stringify(heard5c.sendAx)}`);
       let saidAt = null;
       while (Date.now() - pressedAt < 50000) {
         if (await unanswered.count() > 0) { saidAt = Date.now(); break; }
@@ -483,12 +536,18 @@ try {
       else note(`the tab keeps the sender's details: ${String(JSON.stringify(kept).includes(address))}`);
       for (let n = 0; n < 4; n += 1) await api.makeLink(first);
 
-      // The same plan again: nothing of the sent enquiry is there.
+      // The same plan again, its thank-you seen: nothing typed for the sent enquiry is there, and that it arrived is.
       await visit.pressSend();
       const again = [await visit.value("#ge-email"), await visit.value("#ge-name"), await visit.value("#ge-phone"), await visit.value("#ge-guests")];
-      await visit.take("12-same-plan-again", { fields: again });
-      if (AFTER) check(again.every((one) => one === ""), `the same plan's form opens empty: ${JSON.stringify(again)}`);
-      else note(`the same plan's form opens with ${JSON.stringify(again)}`);
+      const heard12a = await visit.heard();
+      const notice12 = flat(await visit.dialog().getByTestId("enquiry-before").innerText().catch(() => ""));
+      await visit.take("12-same-plan-again", { fields: again, notice: notice12, heard: heard12a });
+      if (AFTER) {
+        check(again.every((one) => one === ""), `the same plan's form opens empty: ${JSON.stringify(again)}`);
+        check(notice12 === WORDS.arrived && heard12a.send === "Send another" && heard12a.dialogDescribed === notice12, `and says that the enquiry arrived, with Send for another: "${notice12}" ${String(heard12a.send)}`);
+      } else {
+        note(`the same plan's form opens with ${JSON.stringify(again)}, saying "${notice12}", Send reading ${JSON.stringify(heard12a.send)}`);
+      }
       await visit.type("#ge-email", address);
       await visit.type("#ge-guests", "90");
       // Enter in the count, with the answer held for 25 s: past the old 15 s, inside the API's own 30.
@@ -499,8 +558,12 @@ try {
       await page.waitForTimeout(1000);
       const heard12 = await visit.heard();
       await visit.take("12b-sending-from-the-count", { heard: heard12 });
-      if (AFTER) check(heard12.focus === "ge-guests" && heard12.focusAx?.states.includes("readonly") === true, `Enter leaves the keyboard in the count, held read-only: ${JSON.stringify(heard12.focusAx)}`);
-      else note(`after Enter in the count the keyboard is on ${heard12.focus}`);
+      if (AFTER) {
+        check(heard12.focus === "ge-guests" && heard12.focusAx?.states.includes("readonly") === true, `Enter leaves the keyboard in the count, held read-only: ${JSON.stringify(heard12.focusAx)}`);
+        check(heard12.statuses.filter((one) => one === "Sending another enquiry…").length === 1 && heard12.sendAx?.name === "Send another", `another is said to be on its way, once: ${JSON.stringify(heard12.statuses)} ${JSON.stringify(heard12.sendAx)}`);
+      } else {
+        note(`after Enter in the count the keyboard is on ${heard12.focus}; the work is said as ${JSON.stringify(heard12.statuses)}`);
+      }
       await page.waitForTimeout(Math.max(0, 25000 - (Date.now() - enteredAt)));
       const offeredAgain = await unanswered.count() > 0;
       gate.letGo();
@@ -572,13 +635,6 @@ try {
       check((await api.enquiries(third)).length === 0, "the venue holds nothing from the refused Sends");
 
       const recordHas = (pattern) => ({ check: ({ id, source }) => new RegExp(source, "u").test(sessionStorage.getItem(`venviewer.enquiry-sends.${id}`) ?? ""), arg: { id: fourth, source: pattern } });
-      const sendUnanswered = async (words) => {
-        gate.hold();
-        await visit.press(words);
-        await unanswered.waitFor({ state: "visible", timeout: 50000 });
-        await page.keyboard.press("Escape");
-        await visit.dialog().waitFor({ state: "detached", timeout: 10000 });
-      };
 
       // An answer that comes after the form said it had not heard back, and after the person changed the form: the sent
       // screen names what went, and the tab keeps nothing typed for the plan.
@@ -618,10 +674,150 @@ try {
       const fields25 = [await visit.value("#ge-email"), await visit.value("#ge-name"), await visit.value("#ge-phone"), await visit.value("#ge-guests")];
       const heard25 = await visit.heard();
       await visit.take("25-same-plan-after-a-late-answer", { fields: fields25, heard: heard25 });
-      if (AFTER) check(fields25.every((one) => one === "") && heard25.send === "Send to Events Team", `the same plan's form opens empty, with a first Send: ${JSON.stringify(fields25)} ${String(heard25.send)}`);
-      else note(`the same plan's form opens with ${JSON.stringify(fields25)}, Send reading ${JSON.stringify(heard25.send)}`);
+      if (AFTER) check(fields25.every((one) => one === "") && heard25.send === "Send another" && heard25.dialogDescribed === WORDS.arrived, `the same plan's form opens empty, says the enquiry arrived, and Send sends another: ${JSON.stringify(fields25)} ${String(heard25.send)} "${heard25.dialogDescribed}"`);
+      else note(`the same plan's form opens with ${JSON.stringify(fields25)}, Send reading ${JSON.stringify(heard25.send)}, described by "${heard25.dialogDescribed}"`);
+
+      // After the arrival, another Send that has no answer in time: it is said of that Send alone.
+      const another = `another.${size}@example.test`;
+      await visit.type("#ge-email", another);
+      await page.waitForTimeout(3200);
+      gate.hold();
+      await visit.submit();
+      await unanswered.waitFor({ state: "visible", timeout: 50000 });
+      await page.waitForTimeout(400);
+      const heard26 = await visit.heard();
+      const said26 = flat(await visit.dialog().innerText().catch(() => ""));
+      const notice26 = flat(await visit.dialog().getByTestId("enquiry-before").innerText().catch(() => ""));
+      await visit.take("26-another-with-no-answer", { heard: heard26, notice: notice26, kept: await visit.record(fifth) });
+      if (AFTER) {
+        check(heard26.alerts.length === 1 && heard26.alerts[0] === WORDS.anotherUnanswered && heard26.send === "Send another", `another with no answer is said as another, once, and the team already has the enquiry: ${JSON.stringify(heard26.alerts)} ${String(heard26.send)}`);
+        check(notice26 === WORDS.arrived && !LAYOUT_AT_LARGE.test(said26), `that the enquiry arrived is still said, and nothing speaks of the layout at large: "${notice26}"`);
+        check(/"arrived":true/u.test(await visit.record(fifth) ?? ""), "the tab still keeps that it arrived");
+      } else {
+        note(`said: ${JSON.stringify(heard26.alerts)}; above the fields: "${notice26}"; Send reads ${JSON.stringify(heard26.send)}; the tab keeps ${String(await visit.record(fifth))}`);
+      }
       await page.keyboard.press("Escape");
       await visit.dialog().waitFor({ state: "detached", timeout: 10000 });
+      await visit.pressSend();
+      const heard27 = await visit.heard();
+      const notice27 = flat(await visit.dialog().getByTestId("enquiry-before").innerText().catch(() => ""));
+      const shown27 = await visit.inView(visit.dialog().getByTestId("enquiry-before"));
+      await visit.take("27-another-with-no-answer-opened-again", { heard: heard27, notice: notice27, inView: shown27 });
+      if (AFTER) check(notice27 === WORDS.arrivedAndAnotherUnanswered && heard27.dialogDescribed === notice27 && heard27.sendDescribed === notice27 && heard27.send === "Send another" && shown27, `opened again, it says the enquiry arrived and that another may have, in the window, heard as the form opens and at Send: "${notice27}"`);
+      else note(`opened again it says "${notice27}"; Send reads ${JSON.stringify(heard27.send)}`);
+      gate.letGo();
+      const shown28 = await sent.waitFor({ state: "visible", timeout: 20000 }).then(() => true, () => false);
+      await page.waitForTimeout(900);
+      const receipt28 = await visit.dialog().innerText().catch(() => "");
+      await visit.take("28-another-arrived", { shown: shown28, names: receipt28.match(/\S+@\S+/gu) });
+      const held28 = await api.enquiries(fifth);
+      say(`    the venue holds: ${JSON.stringify(held28)}`);
+      check(shown28 && (receipt28.match(/\S+@\S+/gu) ?? []).includes(another) && held28.length === 2 && held28[1].email === another, "its late answer shows it sent, naming its own address, and the venue holds both enquiries");
+      await visit.hit(visit.dialog().getByRole("button", { name: "Back to layout" }));
+      await page.waitForTimeout(400);
+
+      // Two Sends of one plan on their way at once: the first had no answer in time, the second carries a changed
+      // address. Their answers are let go one at a time, in each order.
+      const twoOnTheirWay = async (plan, ip, tag, rewriteSecond) => {
+        gate.from = ip;
+        await visit.openPlan(plan);
+        await visit.pressSend();
+        await visit.type("#ge-email", `${tag}.first.${size}@example.test`);
+        await page.waitForTimeout(3200);
+        gate.hold();
+        await visit.submit();
+        await unanswered.waitFor({ state: "visible", timeout: 50000 });
+        await visit.type("#ge-email", `${tag}.second.${size}@example.test`);
+        if (rewriteSecond) gate.rewrite = (body) => ({ ...body, eventDate: "2027-02-30" });
+        await visit.submit();
+        await gate.holding(2);
+        await page.waitForTimeout(400);
+      };
+      const named = async () => ((await visit.dialog().innerText().catch(() => "")).match(/\S+@\S+/gu) ?? []);
+      const sentNaming = async (address) => {
+        await page.waitForFunction((words) => (document.querySelector("[role=dialog]")?.textContent ?? "").includes(words), address, { timeout: 20000, polling: 200 }).catch(() => undefined);
+        await page.waitForTimeout(700);
+      };
+
+      // The first answered first, then the second.
+      await twoOnTheirWay(sixth, `10.88.6.${desk ? 1 : 2}`, "six", false);
+      const heard29 = await visit.heard();
+      await visit.take("29-two-on-their-way", { heard: heard29, held: gate.waiting.length });
+      check(heard29.sendAx?.states.includes("busy") === true && gate.waiting.length === 2, `two Sends are on their way, the form held for the second: ${JSON.stringify(heard29.sendAx)}`);
+      gate.release(0);
+      await sentNaming(`six.first.${size}`);
+      const names30 = await named();
+      await visit.take("30-first-of-two-arrived", { names: names30 });
+      check(names30.includes(`six.first.${size}@example.test`), `the first to arrive shows it sent, naming its address: ${JSON.stringify(names30)}`);
+      gate.release(0);
+      await sentNaming(`six.second.${size}`);
+      const names31 = await named();
+      await visit.take("31-second-of-two-arrived", { names: names31 });
+      check(names31.includes(`six.second.${size}@example.test`), `the second, made later, then names its own: ${JSON.stringify(names31)}`);
+      const held31 = await api.enquiries(sixth);
+      say(`    the venue holds: ${JSON.stringify(held31)}`);
+      check(held31.length === 2, "the venue holds both");
+      await visit.hit(visit.dialog().getByRole("button", { name: "Back to layout" }));
+      await page.waitForTimeout(400);
+      await visit.pressSend();
+      const heard32 = await visit.heard();
+      const notice32 = flat(await visit.dialog().getByTestId("enquiry-before").innerText().catch(() => ""));
+      await visit.take("32-after-two-arrived", { heard: heard32, notice: notice32, kept: await visit.record(sixth) });
+      if (AFTER) check(notice32 === WORDS.arrived && heard32.send === "Send another", `opened again, it says the enquiry arrived, and Send sends another: "${notice32}" ${String(heard32.send)}`);
+      else note(`opened again it says "${notice32}"; Send reads ${JSON.stringify(heard32.send)}`);
+      await page.keyboard.press("Escape");
+      await visit.dialog().waitFor({ state: "detached", timeout: 10000 });
+
+      // The second answered first, then the first.
+      await twoOnTheirWay(seventh, `10.88.7.${desk ? 1 : 2}`, "seven", false);
+      gate.release(1);
+      await sentNaming(`seven.second.${size}`);
+      const names33 = await named();
+      await visit.take("33-second-of-two-arrived-first", { names: names33 });
+      check(names33.includes(`seven.second.${size}@example.test`), `the second to be made arrives first and shows it sent: ${JSON.stringify(names33)}`);
+      gate.release(0);
+      await page.waitForTimeout(2500);
+      const names34 = await named();
+      await visit.take("34-first-arrived-after-the-second", { names: names34 });
+      const held34 = await api.enquiries(seventh);
+      say(`    the venue holds: ${JSON.stringify(held34)}`);
+      check(held34.length === 2, "the venue holds both");
+      if (AFTER) check(names34.includes(`seven.second.${size}@example.test`) && !names34.includes(`seven.first.${size}@example.test`), `the earlier Send arriving after it leaves the thank-you naming the latest: ${JSON.stringify(names34)}`);
+      else note(`once the first arrives after it, the thank-you names ${JSON.stringify(names34)}`);
+      await visit.hit(visit.dialog().getByRole("button", { name: "Back to layout" }));
+      await page.waitForTimeout(400);
+
+      // The first arrives, then the second, which carried the change, is refused.
+      await twoOnTheirWay(eighth, `10.88.8.${desk ? 1 : 2}`, "eight", true);
+      gate.release(0);
+      await sentNaming(`eight.first.${size}`);
+      const names35 = await named();
+      await visit.take("35-first-arrived-second-on-its-way", { names: names35 });
+      gate.release(0);
+      await page.waitForTimeout(1500);
+      const answer35 = gate.last();
+      say(`    the API answered the second ${String(answer35?.status)} ${String(answer35?.body).slice(0, 160)}`);
+      check(answer35?.status === 400 && /"path":\["eventDate"\]/u.test(answer35.body), "the API refused the second, for its date");
+      const kept35 = await visit.record(eighth);
+      await visit.hit(visit.dialog().getByRole("button", { name: "Back to layout" }));
+      await page.waitForTimeout(400);
+      await visit.pressSend();
+      const heard36 = await visit.heard();
+      const notice36 = flat(await visit.dialog().getByTestId("enquiry-before").innerText().catch(() => ""));
+      const shown36 = await visit.inView(visit.dialog().getByTestId("enquiry-before"));
+      await visit.take("36-first-arrived-second-refused-opened-again", { heard: heard36, notice: notice36, inView: shown36, kept: kept35 });
+      const held36 = await api.enquiries(eighth);
+      say(`    the venue holds: ${JSON.stringify(held36)}`);
+      check(held36.length === 1 && held36[0].email === `eight.first.${size}@example.test`, "the venue holds the first alone");
+      if (AFTER) {
+        check(notice36 === `${WORDS.arrived} ${WORDS.anotherRefused(WORDS.dateReason)}` && heard36.dialogDescribed === notice36 && heard36.send === "Send another" && shown36, `opened again, it says the enquiry arrived and that another, the later, did not, with why: "${notice36}"`);
+        check(!LAYOUT_AT_LARGE.test(notice36), "and nothing speaks of the layout at large");
+      } else {
+        note(`opened again it says "${notice36}"; Send reads ${JSON.stringify(heard36.send)}; the tab kept ${String(kept35)}`);
+      }
+      await page.keyboard.press("Escape");
+      await visit.dialog().waitFor({ state: "detached", timeout: 10000 });
+      gate.from = from;
 
       // An enquiry that arrives while the form is put away, after the person changed the form once it said it had not
       // heard back.
@@ -656,37 +852,52 @@ try {
       } else {
         note(`the tab keeps for it: ${JSON.stringify(kept17)}; the form opens with ${JSON.stringify(fields17)}`);
       }
-      check(heard17.dialogDescribed === words17 && heard17.sendDescribed === words17 && heard17.send === "Send it again", "and it is heard as the form opens and at Send");
+      if (AFTER) check(heard17.dialogDescribed === words17 && heard17.sendDescribed === words17 && heard17.send === "Send another", "and it is heard as the form opens and at Send, which sends another");
+      else note(`heard as the form opens: "${heard17.dialogDescribed}"; Send reads ${JSON.stringify(heard17.send)}`);
       say(`    the venue holds: ${JSON.stringify(await api.enquiries(fourth))}`);
 
       // From here the API refuses this browser's Sends: its hourly limit, used up by other requests from the same address.
       say(`    the hour's allowance for ${from} used up after ${String(await api.exhaust(from))} more requests`);
 
-      // Refused after the form was put away and opened again.
+      // After the arrival, another Send refused once the form was put away and opened again.
       await visit.type("#ge-email", `away.${size}@example.test`);
-      await sendUnanswered("Send it again");
+      gate.hold();
+      await visit.submit();
+      await unanswered.waitFor({ state: "visible", timeout: 50000 });
+      await page.keyboard.press("Escape");
+      await visit.dialog().waitFor({ state: "detached", timeout: 10000 });
       await visit.pressSend();
-      const before18 = await visit.dialog().getByTestId("enquiry-before").innerText().catch(() => "");
-      check(/We have not heard back/u.test(before18), "opened again before the answer, the form says the Send may have arrived");
+      const before18 = flat(await visit.dialog().getByTestId("enquiry-before").innerText().catch(() => ""));
+      check(/We have not heard back/u.test(before18), `opened again before the answer, the form says the Send may have arrived: "${before18}"`);
+      if (AFTER) check(before18 === WORDS.arrivedAndAnotherUnanswered, "of that Send alone, beside the enquiry that arrived");
       await gate.letGoAndWait({ check: () => /did not reach the venue/u.test(document.querySelector("[role=dialog]")?.textContent ?? ""), arg: null });
       await page.waitForTimeout(400);
       const answer18 = gate.last();
       const heard18 = await visit.heard();
       const shown18 = await visit.inView(visit.dialog().getByText(/did not reach the venue/u));
+      const said18 = flat(await visit.dialog().innerText().catch(() => ""));
       const drawn = (selector) => page.locator(selector).first().evaluate((node) => { const style = getComputedStyle(node); return [style.color, style.backgroundColor, style.borderTopColor]; }).catch(() => null);
       const drawn18 = await drawn("#enquiry-refusal");
       await visit.take("18-refused-after-opening-again", { heard: heard18, inView: shown18, record: await visit.record(fourth) });
       say(`    the API answered ${String(answer18?.status)} ${String(answer18?.body)}; a page from another site may read ${JSON.stringify(answer18?.exposed)}; retry-after ${JSON.stringify(answer18?.retryAfter)}`);
       check(answer18?.status === 429 && answer18.body === '{"error":"Too many requests — please slow down.","code":"RATE_LIMITED"}', "the API's own answer to its hourly limit, as it reaches the page, carries no wait");
       check(!/retry-after/iu.test(answer18?.exposed ?? ""), "and its Retry-After header is not among what a page from another site may read");
-      check(shown18 && heard18.send === "Send to Events Team" && await unanswered.count() === 0, "the late refusal is said in the form open now, in the window; it no longer says the Send may have arrived, and Send is a first Send");
+      check(shown18 && await unanswered.count() === 0, "the late refusal is said in the form open now, in the window, and it no longer says the Send may have arrived");
       check(Visit.times(heard18, /did not reach the venue/u) === 1 && /did not reach the venue/u.test(heard18.sendDescribed), "the refusal reaches a screen reader once, and describes Send");
-      if (AFTER) check(heard18.alerts.includes(WORDS.limitBefore), `in the form's own words: ${JSON.stringify(heard18.alerts)}`);
-      else note(`said: ${JSON.stringify(heard18.alerts)}`);
+      if (AFTER) {
+        check(heard18.alerts.length === 1 && heard18.alerts[0] === WORDS.anotherRefused(LIMIT) && heard18.send === "Send another", `said as another enquiry's, beside the one that arrived, in the form's own words: ${JSON.stringify(heard18.alerts)} ${String(heard18.send)}`);
+        check(said18.includes(ARRIVED) && !LAYOUT_AT_LARGE.test(said18), "that the enquiry arrived is still said, and nothing speaks of the layout at large");
+      } else {
+        note(`said: ${JSON.stringify(heard18.alerts)}; Send reads ${JSON.stringify(heard18.send)}`);
+      }
 
-      // Refused while the form was put away.
+      // Another refused while the form was put away.
       await visit.type("#ge-email", `away.${size}@example.test`);
-      await sendUnanswered("Send to Events Team");
+      gate.hold();
+      await visit.submit();
+      await unanswered.waitFor({ state: "visible", timeout: 50000 });
+      await page.keyboard.press("Escape");
+      await visit.dialog().waitFor({ state: "detached", timeout: 10000 });
       await gate.letGoAndWait(recordHas('"refusedWith":[{"]'));
       await visit.pressSend();
       const heard19 = await visit.heard();
@@ -695,27 +906,44 @@ try {
       const drawn19 = await drawn("#enquiry-before-refused");
       const shown19 = await visit.inView(notice19);
       await visit.take("19-refused-while-away", { words: words19, noticeInView: shown19, heard: heard19 });
-      check(/^The layout you sent before did not reach the venue/u.test(words19) && shown19 && heard19.send === "Send to Events Team", "opened again after a refusal while away, the form says it did not reach the venue, in the window, and Send is a first Send");
+      check(/did not reach the venue/u.test(words19) && shown19, "opened again after a refusal while away, the form says it did not reach the venue, in the window");
       check(heard19.dialogDescribed === words19 && heard19.sendDescribed === words19, "and it is heard as the form opens and at Send");
       check(drawn18 !== null && JSON.stringify(drawn18) === JSON.stringify(drawn19), `it is drawn as the refusal in the open form was: ${JSON.stringify(drawn19)}`);
-      if (AFTER) check(words19 === WORDS.limitBefore, `in the form's own words: "${words19}"`);
-      else note(`said: "${words19}"`);
+      if (AFTER) check(words19 === `${WORDS.arrived} ${WORDS.anotherRefused(LIMIT)}` && heard19.send === "Send another", `first that the enquiry arrived, then that another did not, in the form's own words: "${words19}"`);
+      else note(`said: "${words19}"; Send reads ${JSON.stringify(heard19.send)}`);
 
-      // Refused beside Send, as it happens.
+      // Another refused beside Send, as it happens.
       await visit.type("#ge-email", `away.${size}@example.test`);
       const focusBefore22 = await visit.focus();
-      await visit.press("Send to Events Team");
+      await visit.submit();
       await page.waitForFunction(() => document.querySelector("#enquiry-refusal") !== null, null, { timeout: 20000, polling: 200 });
       await page.waitForTimeout(400);
       const heard22 = await visit.heard();
       await visit.take("22-refused-for-the-hour", { heard: heard22 });
+      check(keptAt(heard22, focusBefore22) && !(heard22.focusAx?.states.includes("disabled") ?? false), `with the keyboard where it was, free again: ${heard22.focus} ${JSON.stringify(heard22.focusAx)}`);
       if (AFTER) {
-        check(heard22.alerts.length === 1 && heard22.alerts[0] === WORDS.limitNow, `the hourly limit is said in the form's own words, with the venue's number: ${JSON.stringify(heard22.alerts)}`);
-        check(keptAt(heard22, focusBefore22) && !(heard22.focusAx?.states.includes("disabled") ?? false), `with the keyboard where it was, free again: ${heard22.focus} ${JSON.stringify(heard22.focusAx)}`);
+        check(heard22.alerts.length === 1 && heard22.alerts[0] === WORDS.thisRefused(LIMIT), `the hourly limit is said in the form's own words, of this enquiry, with the venue's number: ${JSON.stringify(heard22.alerts)}`);
         check(await visit.inView(visit.dialog().getByRole("link", { name: NUMBER })), "the number to ring is in the window");
       } else {
         note(`said: ${JSON.stringify(heard22.alerts)}; the keyboard on ${heard22.focus}`);
       }
+
+      // The same refusal with the wait in its details, added here from its own Retry-After, as the enquiry-limits change
+      // will send it: how the form says the wait, as drawn.
+      const outcomes22 = heard22.alerts.join("");
+      gate.addWait = true;
+      await visit.submit();
+      await page.waitForFunction((earlier) => { const said = document.querySelector("[role=dialog] [role=alert]"); return said !== null && said.textContent !== earlier; }, outcomes22, { timeout: 20000, polling: 200 }).catch(() => undefined);
+      await page.waitForTimeout(600);
+      const answer22b = gate.last();
+      const heard22b = await visit.heard();
+      await visit.take("22b-refused-for-the-hour-with-its-wait", { heard: heard22b, given: answer22b?.given ?? null, retryAfter: answer22b?.retryAfter ?? null });
+      say(`    the API answered ${String(answer22b?.status)} with Retry-After ${String(answer22b?.retryAfter)}; given to the page as ${String(answer22b?.given)}`);
+      const seconds22b = Number(answer22b?.retryAfter ?? "");
+      const minutes22b = Math.ceil(seconds22b / 60);
+      const when22b = minutes22b === 1 ? "in about a minute" : `in about ${String(minutes22b)} minutes`;
+      if (AFTER) check(seconds22b > 0 && seconds22b <= 3600 && heard22b.alerts.length === 1 && heard22b.alerts[0] === WORDS.thisRefused(limitIn(when22b)), `the wait is said in whole minutes, rounded up, "about": ${JSON.stringify(heard22b.alerts)}`);
+      else note(`with the wait given, said: ${JSON.stringify(heard22b.alerts)}`);
       const fourthHolds = await api.enquiries(fourth);
       say(`    the venue holds: ${JSON.stringify(fourthHolds)}`);
       check(fourthHolds.length === 1, "the venue holds the one enquiry that arrived, and none of the refused");

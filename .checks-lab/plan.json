@@ -15,24 +15,12 @@
   "2": {
    "steps": [
     {
-     "name": "build-before",
-     "run": "bash .checks-lab/build-frames.sh 9185e6d667daa1d85f7523610495f63f0e6ea634 \"$RUNNER_TEMP/builds/before\""
+     "name": "build-previous",
+     "run": "bash .checks-lab/build-frames.sh 078cdaf34503fe7137111480bc4f00b62ce77374 \"$RUNNER_TEMP/builds/previous\""
     },
     {
-     "name": "frames-before",
-     "run": "QOL_SOFTWARE=1 FRAMES_RESULTS=\"$LAB_OUT/results-2.txt\" node .checks-lab/journey-send.mjs --build \"$RUNNER_TEMP/builds/before\" --label before --out \"$LAB_OUT/frames\""
-    }
-   ]
-  },
-  "3": {
-   "steps": [
-    {
-     "name": "build-round-one",
-     "run": "bash .checks-lab/build-frames.sh 32f6b6bb0dc10fc9b2477cf50d0d35db8c72a7cb \"$RUNNER_TEMP/builds/round1\""
-    },
-    {
-     "name": "frames-round-one",
-     "run": "QOL_SOFTWARE=1 FRAMES_RESULTS=\"$LAB_OUT/results-3.txt\" node .checks-lab/journey-send.mjs --build \"$RUNNER_TEMP/builds/round1\" --label round1 --out \"$LAB_OUT/frames\""
+     "name": "frames-previous",
+     "run": "QOL_SOFTWARE=1 FRAMES_RESULTS=\"$LAB_OUT/results-2.txt\" node .checks-lab/journey-send.mjs --build \"$RUNNER_TEMP/builds/previous\" --label previous --out \"$LAB_OUT/frames\""
     }
    ]
   }
