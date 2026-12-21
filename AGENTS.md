@@ -104,13 +104,15 @@ checks. Documentation-only edits need consistency/link/diff checks, not an app b
 Once appropriate checks pass, finish rather than repeat them without a reason.
 
 `bash scripts/check.sh` runs the fast checks a change must pass before its pull
-request (lint, types and the tests related to what changed); CI runs the rest. To
-try a change as someone would use it, follow `.claude/skills/verify/SKILL.md`.
-Deny rules in `.claude/settings.json` keep agents out of what cannot be undone:
-secret files, commands that discard uncommitted work, migrations, seeds and data
-deletion run from a laptop (`packages/api/.env` names production), deploys from a
-laptop, and the files that decide what passes (`.claude/settings*.json`,
-`.claude/hooks/`, `scripts/check.sh`). If one is in the way, stop and say so.
+request (lint, types and the tests related to what changed); CI runs the rest. It
+installs packages only in a cloud session. To try a change as someone would use it,
+follow `.claude/skills/verify/SKILL.md`.
+Deny rules in `.claude/settings.json` refuse the usual forms of what cannot be
+undone, and another way to do the same thing is just as closed: secret files,
+commands that discard uncommitted work, migrations, seeds and data deletion run
+from a laptop (`packages/api/.env` names production), deploys from a laptop, and
+the files that decide what passes (`.claude/settings*.json`, `.claude/hooks/`,
+`scripts/check.sh`). If one is in the way, stop and say so.
 
 All visible loading/working states use
 `packages/web/src/components/shared/Activity.tsx`; read

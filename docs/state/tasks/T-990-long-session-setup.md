@@ -21,36 +21,47 @@
     `--discard-changes`, `git restore`, `git clean`, dropping or clearing stashes, removing a worktree with
     `--force`), also when written as `git -C <folder> …`; migrations, seeds and data deletion run from a laptop
     (`drizzle-kit migrate` and `push`, the API's `db:migrate`, `db:seed` and retention `cleanup`, also through
-    `pnpm --dir` or `-C`), because `packages/api/.env` names the production database and `deploy.yml` owns migrations; deploys from a laptop (`vercel --prod`, `railway up`, `redeploy`, `down`,
-    `delete`) and `gh repo delete`. Every shell rule is written for the Bash tool and again for the PowerShell
-    tool, because a rule matches only its own tool. The same actions through MCP tools are denied by name on any
-    server: `deploy`, `remove_service`, `remove_volume`, `delete_project`, `delete_postgres_database`,
-    `reset_from_parent` and `delete_repository`.
+    `pnpm --dir` or `-C`, and the scripts behind them run straight with `tsx`: `apply-migration-*`, any `apply-*`
+    with `--apply`, `run-cleanup`, `seed` and `seed-customers`), because `packages/api/.env` names the production
+    database and `deploy.yml` owns migrations; deploys from a laptop (`vercel --prod`, `railway up`, `redeploy`,
+    `down`, `delete`) and `gh repo delete`. Every shell rule is written for the Bash tool and again for the PowerShell
+    tool, because a rule matches only its own tool. These MCP tools are denied by name on any server: `deploy`,
+    `remove_service`, `remove_volume`, `delete_project`, `delete_postgres_database`, `reset_from_parent` and
+    `delete_repository`.
   - Agents may not edit the files that decide what passes: `.claude/settings.json`, `.claude/settings.local.json`,
     `.claude/hooks/` and `scripts/check.sh`.
   - A Stop hook runs `.claude/hooks/on-stop.sh` in cloud sessions, with a 15-minute limit.
-- `.claude/hooks/on-stop.sh`: the article's hook as it is. In a cloud session it runs `scripts/check.sh`; while
-  that fails it sends Claude back with the last 80 lines, and after three failed tries it lets Claude stop with a
-  notice. In a local session it does nothing, because hooks run outside any sandbox.
+- `.claude/hooks/on-stop.sh`: the article's hook, with one message added. In a cloud session it runs
+  `scripts/check.sh`; while that fails it sends Claude back with the last 80 lines, and after three failed tries it
+  lets Claude stop with a notice. When a check was stopped at the time limit, or had no time to start, it lets
+  Claude stop and names that check to the person. In a local session it does nothing, because hooks run outside any
+  sandbox.
 - `scripts/check.sh`: the fast checks before a pull request, for what differs from origin/master (committed or
   not): ESLint on the changed source files, tsc on the changed packages and those that depend on them, the Vitest
-  tests related to the changed files, and the public-lines check on commits not yet pushed. It installs
-  dependencies only when they are missing or older than the lockfile, rebuilds the shared types when their build
-  is older than their source, and keeps the whole run within 13 minutes: any step that would run past it is
-  stopped, reported as left to CI and does not count as a failure. It ends with the last lines of each failed
-  check and their list, so that the hook's last 80 lines name what failed. The public-lines check runs first and
-  outside the limit. It calls each package's own ESLint and
-  Vitest directly: through `pnpm exec`, a failing command can be reported on Windows as "command not found".
+  tests related to the changed files, and the public-lines check on commits not yet pushed. It works out what
+  changed first: a change that needs no installed packages, such as documentation, ends after the public-lines
+  check. Only a cloud session installs packages, and only when they are missing or pnpm's own copy of the lockfile
+  differs from the repository's. Elsewhere missing packages are a failure that says so, and a `node_modules` that is
+  a link to another worktree's is used as it is, everywhere. It rebuilds the shared types when their build is older
+  than their source, and stops any step that would run past 13 minutes and reports it as left to CI, which does not
+  count as a failure. It says when no test ran for a package that changed. It ends with the last lines of each
+  failed check and their list, so that the hook's last 80 lines name what failed. The public-lines check runs first
+  and outside the limit. It calls each package's own ESLint and Vitest directly: through `pnpm exec`, a failing
+  command can be reported on Windows as "command not found".
 - `.claude/skills/verify/SKILL.md`: how to check a change by running it, from a fresh clone, without a screen and
   with test data only: the end-to-end specs with mocked routes and the dev build's sign-in bypass for the web app,
-  `app.inject` suites and disposable PostgreSQL for the API. With a skill named `verify`, Claude Code tells Claude
-  to follow it before each commit.
+  `app.inject` suites and disposable PostgreSQL for the API. Each run takes a free port for the web app, and a
+  container named after its worktree, which is the only one it removes. The PostgreSQL suites accept two fixed ports
+  only, so one session at a time can run them; another is told to wait. With a skill named `verify`, Claude Code
+  tells Claude to follow it before each commit.
 - `REVIEW.md`: what failure means here (tenancy, personal data, bookings and money, stored data), evidence as a
   file and a line, where to look harder, and at most five Nits. Code Review and `/code-review` read it from the
   default branch, so it counts once merged.
 - `AGENTS.md`: one paragraph naming `scripts/check.sh`, the verify skill and what the deny rules close, so that
   Codex, auto mode and cloud project threads, which do not all load the rules, read it too.
 - `.gitattributes`: LF line ends for the two bash scripts, which a CRLF checkout would break in Git Bash.
+- `.github/scripts/record-only-scope.known-mentions.json`: the line of `check.sh` that leaves changed markdown files
+  out, with the reason that it reads none. The record-only scan asks for that of any new line that names them.
 
 ## Decisions
 
@@ -59,8 +70,9 @@
 - No CODEOWNERS: every pull request is opened by the account that would have to approve it, so a code-owner review
   cannot be required.
 - No sandbox settings: Claude Code's sandbox runs on macOS, Linux and WSL2, not on native Windows.
-- `.github/workflows/` is not locked: agents maintain CI (T-920, T-921), and the required checks run whatever the
-  pull request's own workflow says, so a weakened workflow is visible in its diff.
+- `.github/workflows/` is not locked: agents maintain CI (T-920, T-921). GitHub runs a pull request's own copy of
+  the workflow, so a weakened one can still pass the required checks, which are known by name only: review has to
+  catch it in the diff.
 - The hook is written as a shell command with `"shell": "bash"` and the cloud test in the command itself, not the
   article's `"command": "bash"` with `args`. On Windows the first `bash` on the PATH can be WSL's, which cannot
   open a Windows path, so every local stop would have shown a hook error. Git Bash runs the shell form.
@@ -107,3 +119,22 @@
   reviewed again.
 - 21 December 2026: rebased onto master 59ab5b599, which changes none of these files, and renumbered from T-950,
   which another task had taken meanwhile.
+- 21 December 2026, the release lead's first review (61f33dfb7): two items owed, both from running this where many
+  sessions share a PC. `check.sh` started a full install in worktrees without packages, and through the link in
+  worktrees that share them; the verify skill gave every session one port and one container name. Both are changed
+  as described above, with the smaller points of the same review. Checked on the result:
+  - `check.sh` in a small throwaway repository with stand-in tools, thirteen cases: documentation only; code with
+    packages missing, linked, current and older than the lockfile, local and cloud, once with `CI=true`; no remote
+    branch known; a private folder in a commit while packages are missing; only a `.json` file; no related test; a
+    failed install. Each gave the exit code and the calls it should: an install only in a cloud session, and none
+    through a link.
+  - The hook there: silent when all passes; with a hanging test, stopped by the time limit after 131 s, and with no
+    time at all, it exits 0 and its message names the checks left to CI.
+  - `check.sh` here with the real tools, after a harmless comment in `tools/xgrids-lcc2`: lint, types and 17 tests
+    passed, exit 0. On this change itself it ends after the public-lines check.
+  - The skill's browser command as written, on a free port: the three venue-scoped specs passed. With the processor
+    at full load two of them had first shown the right page after their five-second limit.
+  - The skill's database commands for two worktrees, against a stand-in `docker`: the second is refused the port, and
+    its clean-up leaves the first one's container alone. No real PostgreSQL ran.
+  - The rules against sample commands, with the matching the documentation describes: the rollout, migration, cleanup
+    and seed scripts are refused however `tsx` is started; a rollout's dry run and its tests are not.

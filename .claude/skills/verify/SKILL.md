@@ -10,11 +10,20 @@ thing that should fail, and show the output or a screenshot. Everything here run
 (a cloud session or CI) and in Git Bash on Windows. It needs no real credentials, no API keys and no production
 data; never point a test at `DATABASE_URL` from a `.env` file.
 
-## 1. Install once
+## 1. Have the packages installed
+
+On a PC that several sessions share, work in a worktree that already has its packages: a full install can take
+half an hour. If `node_modules` is a link to another worktree's, never install through it. In a cloud session or a
+clone of your own:
 
 ```bash
 corepack enable                          # gives pnpm 9.15.4, the version package.json pins
 pnpm install --frozen-lockfile
+```
+
+Then, anywhere:
+
+```bash
 pnpm --filter @omnitwin/types build      # the API, the web app and their tests import its build
 git diff --name-only origin/master...HEAD   # what changed, to pick the steps below
 ```
@@ -32,15 +41,19 @@ routes (`page.route`) and sign in through the dev build's test bypass (`signInAs
 pnpm --filter @omnitwin/web exec playwright install --with-deps chromium   # once per machine; on Linux
                                          # it installs Chromium's system libraries and Xvfb, as root
 cd packages/web
-E2E_WARM_UP=1 E2E_PORT=5199 pnpm exec playwright test e2e/<the spec for this area>.spec.ts --update-snapshots=none
+port=$(node -e 'const s = require("net").createServer().listen(0, "127.0.0.1", () => { console.log(s.address().port); s.close(); })')
+E2E_WARM_UP=1 E2E_PORT=$port pnpm exec playwright test e2e/<the spec for this area>.spec.ts --update-snapshots=none
 ```
+
+Take a free port for every run, as above, and never a fixed one: outside CI Playwright uses whatever server already
+answers on the port, so on a shared port a spec can pass against another worktree's code.
 
 `E2E_WARM_UP=1` loads the planner once before the first test, as CI does, so a freshly started dev server does
 not spend the first test's time limit. On a slow disk the first start can outlast even that: start the server
-yourself with `pnpm dev --host 127.0.0.1 --port 5199 --strictPort`, open a page once, then run the specs with the
-same `E2E_PORT`; outside CI Playwright reuses a server that is already running. On Linux without a display,
-put `xvfb-run --auto-servernum` in front for specs that draw the 3D planner. In PowerShell set the variables with
-`$env:E2E_PORT=5199` first.
+yourself on a free port, with `pnpm dev --host 127.0.0.1 --port <port> --strictPort` (it stops if the port has been
+taken meanwhile), open a page once, run the specs with that number as `E2E_PORT`, and stop that server, and no
+other, when you are done. On Linux without a display, put `xvfb-run --auto-servernum` in front for specs that draw
+the 3D planner. In PowerShell set each variable first, as in `$env:E2E_WARM_UP=1`.
 
 If no spec covers the changed part, add one beside the others, built the same way, which:
 
@@ -62,35 +75,49 @@ cd packages/api
 pnpm exec vitest run src/__tests__/<suite>.test.ts
 ```
 
-Suites named `*-postgres.test.ts` skip unless their database is given, and each accepts only the disposable
-address CI gives it: 127.0.0.1, port 55476 or 55477, user and password `postgres`. That way no test can reach
-a real database (`packages/api/.env` names the production one). When the change touches a query, a migration,
-an access check, a transaction or concurrent updates, run its suite against PostgreSQL, because a mock does not
-prove isolation. Use PostgreSQL 16 as CI does (15 or later is needed: migration 0101 uses `NULLS NOT DISTINCT`).
-One container serves both ports:
+Suites named `*-postgres.test.ts` skip unless their database is given, and they accept only a disposable address
+on this machine; the one CI gives them is 127.0.0.1, port 55476 or 55477, user and password `postgres`. That way
+no test can reach a real database (`packages/api/.env` names the production one). When the change touches a
+query, a migration, an access check, a transaction or concurrent updates, run its suite against PostgreSQL,
+because a mock does not prove isolation. Use PostgreSQL 16 as CI does (15 or later is needed: migration 0101 uses `NULLS NOT DISTINCT`).
+One container serves both ports. Its name comes from this worktree's path, so it is this worktree's own, and every
+command below can work it out again:
 
 ```bash
-docker run -d --name venviewer-test-pg -e POSTGRES_PASSWORD=postgres \
-  -p 127.0.0.1:55476:5432 -p 127.0.0.1:55477:5432 postgres:16
-until docker exec venviewer-test-pg pg_isready -h 127.0.0.1 -U postgres >/dev/null 2>&1; do sleep 1; done
+pg=venviewer-pg-$(git rev-parse --show-toplevel | cksum | cut -d' ' -f1)
+docker run -d --name "$pg" -e POSTGRES_PASSWORD=postgres \
+  -p 127.0.0.1:55476:5432 -p 127.0.0.1:55477:5432 postgres:16 &&
+  timeout 90 bash -c 'until docker exec "$1" pg_isready -h 127.0.0.1 -U postgres >/dev/null 2>&1; do sleep 1; done' _ "$pg" &&
+  echo "ready: $pg"
+```
+
+Go on only if it says `ready`. The suites fix the two ports, so one session at a time can test this way. If Docker
+says that a port is already allocated, another session's database is on it: run `docker rm -f "$pg"` to clear your
+own container, which did not start, then wait and try again. If it says that the name is in use, the container is
+left from an earlier run in this worktree: remove it the same way. Never test against, stop or remove a container that
+you did not start.
+
+```bash
+pg=venviewer-pg-$(git rev-parse --show-toplevel | cksum | cut -d' ' -f1)
 
 # The three gates migrate their database, then run their list of suites (port 55477):
-docker exec venviewer-test-pg createdb -U postgres venviewer_platform_test
+docker exec "$pg" createdb -U postgres venviewer_platform_test
 VENVIEWER_PLATFORM_TEST_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:55477/venviewer_platform_test \
   pnpm test:platform-db
 #   event access: database venviewer_event_access_test, VENVIEWER_EVENT_ACCESS_TEST_DATABASE_URL, pnpm test:event-access-db
 #   integration:  database venviewer_integration_test, VENVIEWER_INTEGRATION_TEST_DATABASE_URL, pnpm test:integration-db
 
 # Any other suite (port 55476): the "Test (API)" job of .github/workflows/ci.yml names its variable and database.
-docker exec venviewer-test-pg createdb -U postgres venviewer_route_atomicity_test
+docker exec "$pg" createdb -U postgres venviewer_route_atomicity_test
 VENVIEWER_ROUTE_TEST_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:55476/venviewer_route_atomicity_test \
   pnpm exec vitest run src/__tests__/<suite>-postgres.test.ts
 
-docker rm -f venviewer-test-pg     # when you are done
+docker rm -f "$pg"     # when you are done: this worktree's container and no other
 ```
 
-Without Docker, on Ubuntu with PostgreSQL 15 or later installed (`pg_lsclusters` shows the version), run one
-cluster per port as root, then use `createdb -p <port>` in place of `docker exec`:
+Without Docker, in a cloud session or on an Ubuntu machine of your own with PostgreSQL 15 or later installed
+(`pg_lsclusters` shows the version), run one cluster per port as root, then use `createdb -p <port>` in place of
+`docker exec`:
 
 ```bash
 pg_createcluster <version> gates -p 55477 --start
@@ -99,8 +126,9 @@ for port in 55476 55477; do su postgres -c "psql -p $port -c \"ALTER USER postgr
 su postgres -c "createdb -p 55477 venviewer_platform_test"
 ```
 
-Check in the output that the suite ran and was not skipped. Never run `db:migrate`, `db:seed` or `drizzle-kit`
-yourself: they read `packages/api/.env`, which names production, and the deny rules refuse them.
+Check in the output that the suite ran and was not skipped. Never run `db:migrate`, `db:seed`,
+`drizzle-kit migrate` or `drizzle-kit push` yourself: they read `packages/api/.env`, which names production, and the
+deny rules refuse them.
 
 For a route, the suite should cover the request that works, a request from another venue or a signed-out caller
 that must be refused, and an invalid body. Report the counts of passed and skipped tests.

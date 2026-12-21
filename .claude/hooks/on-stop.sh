@@ -7,7 +7,11 @@ cd "$CLAUDE_PROJECT_DIR" || exit 2
 
 # Your checks pass, so Claude can stop
 if bash scripts/check.sh > /tmp/check.log 2>&1 < /dev/null; then
-  rm -f /tmp/check.tries; exit 0
+  rm -f /tmp/check.tries
+  # Say so when a check was stopped, or had no time to start, and is left to CI
+  left=$(sed -n 's/^-- left to CI: //p' /tmp/check.log | paste -sd ';' - | tr -d '"\\')
+  [ -z "$left" ] || printf '{"systemMessage": "scripts/check.sh did not finish these checks, so CI has to: %s"}\n' "$left"
+  exit 0
 fi
 
 # Still failing after three tries, so let Claude stop
