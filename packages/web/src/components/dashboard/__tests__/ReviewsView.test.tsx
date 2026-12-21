@@ -161,6 +161,10 @@ function deferred<T>(): { promise: Promise<T>; resolve: (value: T) => void; reje
   };
 }
 
+/** The person reading the queue, and another who may sign in after them on the same computer. */
+const REVIEWER = { id: "00000000-0000-4000-8000-000000007030", name: "Catherine Tait", email: "", role: "staff", platformRole: "none" as const, venueId: VENUE_ID };
+const NEXT_PERSON = { ...REVIEWER, id: "00000000-0000-4000-8000-000000007031", name: "Fiona Grant" };
+
 /** Lays the desk out as a wide screen does: the queue and the panel side by side. */
 function wideDesk(): void {
   vi.spyOn(window, "matchMedia").mockImplementation((query: string): MediaQueryList => ({
@@ -206,6 +210,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  act(() => { useAuthStore.getState().logout(); });
   vi.useRealTimers();
   vi.restoreAllMocks();
 });
@@ -766,6 +771,7 @@ describe("decisions say who hears, and what happened", () => {
       pendingReview({ id: SECOND_ID, name: "Second review", reviewStatus: "under_review" }),
     ]);
     mocks.getAvailableTransitions.mockResolvedValue(IN_REVIEW);
+    act(() => { useAuthStore.getState().setUser(REVIEWER); });
     render(<ReviewsView />);
     await openReview();
     fireEvent.click(await screen.findByRole("button", { name: "Approve…" }));
@@ -788,7 +794,7 @@ describe("decisions say who hears, and what happened", () => {
     } else {
       expect(row("Reception Room review pack")).toBeDefined();
       expect(mocks.addToast).toHaveBeenCalledWith(
-        "Reception Room review pack: Approval did not save. The layout has not been approved and nobody was emailed.", "error");
+        "Reception Room review pack: Approval did not save. The layout has not been approved and nobody was emailed.", "error", { person: REVIEWER.id });
     }
   });
 
@@ -935,8 +941,6 @@ describe("a decision waits for the version it is made on", () => {
 // layout. The notice store here is the real one, behind the desk's own call, so what a later person would be shown can
 // be looked at.
 describe("a failed decision that answers after the person has gone", () => {
-  const REVIEWER = { id: "00000000-0000-4000-8000-000000007030", name: "Catherine Tait", email: "", role: "staff", platformRole: "none" as const, venueId: VENUE_ID };
-  const NEXT_PERSON = { ...REVIEWER, id: "00000000-0000-4000-8000-000000007031", name: "Fiona Grant" };
   const FAILED = "Reception Room review pack: Approval did not save. The layout has not been approved and nobody was emailed.";
 
   function shown(): readonly string[] {
@@ -969,7 +973,6 @@ describe("a failed decision that answers after the person has gone", () => {
   });
 
   afterEach(() => {
-    act(() => { useAuthStore.getState().logout(); });
     mocks.notices?.setState({ toasts: [] });
     mocks.addToast.mockReset();
   });
@@ -986,10 +989,27 @@ describe("a failed decision that answers after the person has gone", () => {
     desk.unmount();
     act(() => { useAuthStore.getState().logout(); });
     await failApproval();
-    expect(mocks.addToast).toHaveBeenCalledWith(FAILED, "error");
+    expect(mocks.addToast).toHaveBeenCalledWith(FAILED, "error", { person: REVIEWER.id });
     expect(shown()).toEqual([]);
     // The next person signs in, without the page being loaded again.
     act(() => { useAuthStore.getState().setUser(NEXT_PERSON); });
+    expect(shown()).toEqual([]);
+  });
+
+  it("shows it to nobody when the next person has already signed in by the time it fails", async () => {
+    const { failApproval } = await approveThenOpenAnother();
+    const desk = render(<ReviewsView />);
+    await openReview();
+    fireEvent.click(await screen.findByRole("button", { name: "Approve…" }));
+    fireEvent.click(screen.getByRole("button", { name: "Approve and email" }));
+    fireEvent.click(row("Second review"));
+    await screen.findByRole("heading", { level: 2, name: "Second review" });
+    // The person signs out with the approval still out, and another signs in on the same computer before it answers.
+    desk.unmount();
+    act(() => { useAuthStore.getState().logout(); });
+    act(() => { useAuthStore.getState().setUser(NEXT_PERSON); });
+    await failApproval();
+    expect(mocks.addToast).toHaveBeenCalledWith(FAILED, "error", { person: REVIEWER.id });
     expect(shown()).toEqual([]);
   });
 
@@ -1003,5 +1023,6 @@ describe("a failed decision that answers after the person has gone", () => {
     await screen.findByRole("heading", { level: 2, name: "Second review" });
     await failApproval();
     expect(shown()).toEqual([FAILED]);
+    expect(mocks.notices?.getState().toasts.map((toast) => toast.person)).toEqual([REVIEWER.id]);
   });
 });

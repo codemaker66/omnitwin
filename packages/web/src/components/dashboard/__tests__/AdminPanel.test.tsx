@@ -10,6 +10,9 @@ const VENUE_ID = "00000000-0000-4000-8000-000000006001";
 const SPACE_ID = "00000000-0000-4000-8000-000000006002";
 const RULE_ID = "00000000-0000-4000-8000-000000006003";
 
+/** The person managing the venues: what a notice naming a room or a rule is stamped with. */
+const MANAGER = { id: "u1", email: "", role: "staff", platformRole: "none" as const, venueId: VENUE_ID, name: "Catherine Tait" };
+
 const mocks = vi.hoisted(() => ({
   listVenues: vi.fn(),
   getVenue: vi.fn(),
@@ -149,6 +152,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  act(() => { useAuthStore.getState().logout(); });
 });
 
 describe("AdminPanel", () => {
@@ -393,6 +397,7 @@ describe("AdminPanel says what a delete does, and gives a way back", () => {
 
   it("offers a deleted space back, and Undo restores it (admin-venues-3)", async () => {
     mocks.restoreSpace.mockResolvedValue(spaceFixture());
+    act(() => { useAuthStore.getState().setUser(MANAGER); });
     await renderOpenedVenue();
     fireEvent.click(screen.getByRole("button", { name: "Delete space Grand Hall" }));
     fireEvent.click(within(screen.getByRole("dialog", { name: "Delete Space" })).getByRole("button", { name: "Delete" }));
@@ -400,7 +405,7 @@ describe("AdminPanel says what a delete does, and gives a way back", () => {
     expect(undo.closest("[role='status']")?.textContent).toContain("Deleted \u201cGrand Hall\u201d.");
     fireEvent.click(undo);
     await waitFor(() => { expect(mocks.restoreSpace).toHaveBeenCalledWith(VENUE_ID, SPACE_ID); });
-    await waitFor(() => { expect(mocks.addToast).toHaveBeenCalledWith("\"Grand Hall\" is back", "success"); });
+    await waitFor(() => { expect(mocks.addToast).toHaveBeenCalledWith("\"Grand Hall\" is back", "success", { person: MANAGER.id }); });
   });
 
   it("says what still holds a space that is booked ahead, and offers nothing to undo (admin-venues-3)", async () => {
@@ -433,6 +438,7 @@ describe("AdminPanel says what a delete does, and gives a way back", () => {
 
   it("offers a deleted pricing rule back, and Undo restores it", async () => {
     mocks.restorePricingRule.mockResolvedValue(pricingRuleFixture());
+    act(() => { useAuthStore.getState().setUser(MANAGER); });
     await renderOpenedVenue();
     await screen.findByText("Grand Hall Half Day");
     mocks.listPricingRules.mockResolvedValueOnce([]);
@@ -443,7 +449,7 @@ describe("AdminPanel says what a delete does, and gives a way back", () => {
     fireEvent.click(screen.getByRole("button", { name: "Undo: bring back Grand Hall Half Day" }));
     await waitFor(() => { expect(mocks.restorePricingRule).toHaveBeenCalledWith(VENUE_ID, RULE_ID, true); });
     await waitFor(() => {
-      expect(mocks.addToast).toHaveBeenCalledWith("Pricing rule \"Grand Hall Half Day\" is back", "success");
+      expect(mocks.addToast).toHaveBeenCalledWith("Pricing rule \"Grand Hall Half Day\" is back", "success", { person: MANAGER.id });
     });
     await waitFor(() => { expect(screen.queryByRole("button", { name: "Undo: bring back Grand Hall Half Day" })).toBeNull(); });
   });
@@ -754,7 +760,7 @@ describe("AdminPanel pricing rule windows", () => {
   it("lets a person sign in and out while it is open, though the notice store here is a stand-in", async () => {
     // The auth store tells the notice store who is signed in; the stand-in must offer everything the auth store calls.
     await renderOpenedVenue();
-    expect(() => { act(() => { useAuthStore.getState().setUser({ id: "u1", email: "", role: "staff", platformRole: "none", venueId: VENUE_ID, name: "Catherine Tait" }); }); }).not.toThrow();
+    expect(() => { act(() => { useAuthStore.getState().setUser(MANAGER); }); }).not.toThrow();
     expect(useAuthStore.getState().user?.id).toBe("u1");
     expect(screen.getByRole("heading", { name: "Trades Hall Glasgow" })).toBeTruthy();
     expect(() => { act(() => { useAuthStore.getState().logout(); }); }).not.toThrow();
