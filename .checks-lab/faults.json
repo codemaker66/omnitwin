@@ -51,8 +51,13 @@
  },
  "refused-enquiry-kept": {
   "file": "packages/api/src/routes/public-enquiries.ts",
-  "from": "if (!taken.allowed) {",
-  "to": "if (!taken.allowed && taken.retryAfterSeconds < 0) {"
+  "from": "if (taken !== null && !taken.allowed) {",
+  "to": "if (taken !== null && !taken.allowed && taken.retryAfterSeconds < 0) {"
+ },
+ "sender-limit-off-in-the-app": {
+  "file": "packages/api/src/routes/public-enquiries.ts",
+  "from": "const senders = server.hasDecorator(\"rateLimit\") ? createEnquirySenderLimit() : null;",
+  "to": "const senders = server.hasDecorator(\"rateLimit\") ? null : createEnquirySenderLimit();"
  },
  "window-never-ends": {
   "file": "packages/api/src/services/enquiry-sender-limit.ts",

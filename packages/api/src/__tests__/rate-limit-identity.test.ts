@@ -165,7 +165,8 @@ describe("API rate limiting by verified identity", () => {
     const submit = (ip: string): Promise<LightMyRequestResponse> => server.inject({
       method: "POST", url: "/public/enquiries", headers: { "x-forwarded-for": ip }, payload: {},
     });
-    expect(await statuses(10, () => submit("192.0.2.70"))).toEqual(Array(10).fill(400));
+    // The enquiry route's limit for one network, every sender together (T-963).
+    expect(await statuses(60, () => submit("192.0.2.70"))).toEqual(Array(60).fill(400));
     expect((await submit("192.0.2.70")).statusCode).toBe(429);
     expect((await submit("192.0.2.71")).statusCode).toBe(400);
   });

@@ -210,7 +210,10 @@ export async function publicEnquiryRoutes(
 ): Promise<void> {
   const { db } = opts;
   // Each sender's count (services/enquiry-sender-limit.ts), this server's own.
-  const senders = createEnquirySenderLimit();
+  // It belongs to the app's rate limiting, with the network's limit below: a
+  // server built without the limiter (middleware/rate-limits.ts), as most route
+  // tests build one, keeps neither.
+  const senders = server.hasDecorator("rateLimit") ? createEnquirySenderLimit() : null;
 
   // POST /public/enquiries — submit guest enquiry without auth.
   // The network's limit is the plugin's, at onRequest, before the body is read;
@@ -354,8 +357,8 @@ export async function publicEnquiryRoutes(
 
     // The sender's limit, before anything is stored. A refusal keeps nothing
     // and says when the guest can send again; the form keeps what they typed.
-    const taken = senders.take(sender);
-    if (!taken.allowed) {
+    const taken = senders === null ? null : senders.take(sender);
+    if (taken !== null && !taken.allowed) {
       request.log.info({ event: "enquiry.sender_limited", sender: sender.kind }, "enquiry refused: its sender's hourly limit");
       return reply.status(429)
         .header("Retry-After", String(taken.retryAfterSeconds))

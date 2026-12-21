@@ -53,7 +53,8 @@ describe("who an enquiry says sent it", () => {
     expect(lastHeaders()[HEADER]).toBe(SECRET);
     const [address, init] = fetchMock.mock.calls.at(-1) as [string, RequestInit];
     expect(address).not.toContain(SECRET);
-    expect(String(init.body)).not.toContain(SECRET);
+    expect(typeof init.body).toBe("string");
+    expect(typeof init.body === "string" ? init.body : "").not.toContain(SECRET);
     expect("Authorization" in lastHeaders()).toBe(false);
   });
 

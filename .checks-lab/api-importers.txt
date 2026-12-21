@@ -33,7 +33,6 @@ src/__tests__/events.test.ts
 src/__tests__/evidence-runtime.test.ts
 src/__tests__/guest-enquiry.test.ts
 src/__tests__/guest-flow-replay-routes.test.ts
-src/__tests__/guest-lead-tenancy-postgres.test.ts
 src/__tests__/hallkeeper-sheet-v2.test.ts
 src/__tests__/health-readiness-postgres.test.ts
 src/__tests__/health-redaction.test.ts
@@ -48,9 +47,6 @@ src/__tests__/observability-redact.test.ts
 src/__tests__/onboarding-routes.test.ts
 src/__tests__/ops-compiler.test.ts
 src/__tests__/ops-handoff-routes.test.ts
-src/__tests__/people-enquiry-link-failure-postgres.test.ts
-src/__tests__/people-enquiry-link-postgres.test.ts
-src/__tests__/people-merge-postgres.test.ts
 src/__tests__/people-routes.test.ts
 src/__tests__/phase-layout-snapshot-postgres.test.ts
 src/__tests__/phase-layout-snapshot-routes.test.ts

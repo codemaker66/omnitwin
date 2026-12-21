@@ -166,6 +166,15 @@ describe.skipIf(target === undefined)("how many plans and enquiries one address 
     expect((await newPlan(address)).statusCode).toBe(201);
   }, 120_000);
 
+  it("still lets one address send ten enquiries in an hour, and refuses the eleventh", async () => {
+    const address = "198.51.100.10";
+    const sent: number[] = [];
+    for (let n = 0; n < 10; n += 1) sent.push((await enquire(address, n)).statusCode);
+    expect(sent).toEqual(Array.from({ length: 10 }, () => 201));
+    expect(refusal(await enquire(address, 10))).toEqual({ statusCode: 429, code: "RATE_LIMITED", withinTheHour: true });
+    expect(await storedAtVenue("enquiries")).toBe(10);
+  }, 120_000);
+
   // T-963: an open evening on the venue's Wi-Fi. Each guest makes their plan
   // on their own phone and sends it with the plan's claim secret, which only
   // that browser holds; each then has ten an hour of their own, up to sixty
@@ -184,14 +193,5 @@ describe.skipIf(target === undefined)("how many plans and enquiries one address 
       statuses.push(sent.statusCode);
     }
     expect(statuses).toEqual(Array.from({ length: 11 }, () => 201));
-  }, 120_000);
-
-  it("still lets one address send ten enquiries in an hour, and refuses the eleventh", async () => {
-    const address = "198.51.100.10";
-    const sent: number[] = [];
-    for (let n = 0; n < 10; n += 1) sent.push((await enquire(address, n)).statusCode);
-    expect(sent).toEqual(Array.from({ length: 10 }, () => 201));
-    expect(refusal(await enquire(address, 10))).toEqual({ statusCode: 429, code: "RATE_LIMITED", withinTheHour: true });
-    expect(await storedAtVenue("enquiries")).toBe(10);
   }, 120_000);
 });

@@ -43,7 +43,7 @@
     {
      "name": "api-lint",
      "dir": "packages/api",
-     "run": "node --max-old-space-size=8192 ../../node_modules/eslint/bin/eslint.js src/routes/public-enquiries.ts src/routes/public-configs.ts src/index.ts src/middleware/rate-limits.ts src/services/enquiry-sender-limit.ts src/services/configuration-claim-secrets.ts src/services/email-templates.tsx src/scripts/check-required-postgres-suites.ts src/__tests__/public-enquiry-open-evening-postgres.test.ts src/__tests__/enquiry-sender-limit.test.ts src/__tests__/email.test.ts src/__tests__/email-palette.test.ts src/__tests__/public-intake-limits-postgres.test.ts"
+     "run": "node --max-old-space-size=8192 ../../node_modules/eslint/bin/eslint.js src/routes/public-enquiries.ts src/routes/public-configs.ts src/index.ts src/middleware/rate-limits.ts src/services/enquiry-sender-limit.ts src/services/configuration-claim-secrets.ts src/services/email-templates.tsx src/scripts/check-required-postgres-suites.ts src/__tests__/public-enquiry-open-evening-postgres.test.ts src/__tests__/enquiry-sender-limit.test.ts src/__tests__/email.test.ts src/__tests__/email-palette.test.ts src/__tests__/public-intake-limits-postgres.test.ts src/__tests__/rate-limit-identity.test.ts"
     },
     {
      "name": "web-lint",
@@ -165,6 +165,7 @@
     "workers": 1,
     "names": [
      "refused-enquiry-kept",
+     "sender-limit-off-in-the-app",
      "window-never-ends",
      "wait-rounded-down",
      "no-retry-after-header"
