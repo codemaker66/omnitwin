@@ -31,7 +31,9 @@ import { isTableDressingApplicatorSlug } from "./table-dressing.js";
 // or the floor the room carries (lib/room-floor). Whatever later stands in
 // for that floor there (a floor less the fixtures standing on it) is the
 // floor this keeps to, with nothing changed here. A piece already through a
-// wall when a move begins may move along it or out of it, never deeper.
+// wall when a move begins may move along it or out of it, never deeper than it
+// began, each piece by its own depth: a depth is kept per piece, not per wall,
+// so a piece through one wall can be carried a little into another.
 //
 // The planner's floor stands inside the stored outline (the Grand Hall's
 // walls are drawn at the scan's 21.135 m; its row stores 21.14 m), so a piece
@@ -204,6 +206,53 @@ function keptAt(edge: RoomEdge, moving: readonly MovingPiece[], dx: number, dz: 
 }
 
 /**
+ * A hair beyond the floor's bounds, which a move is cut to (cutToBounds): a
+ * footprint may stand a millionth of a metre past a bound and still be on the
+ * floor (rectWithinFloor), so the cut never takes a place the rule keeps, and
+ * the move it leaves is still one the rule refuses.
+ */
+const BOUND_SLACK = 1e-5;
+
+/**
+ * The move cut to what the floor's bounds leave the set, while every moving
+ * piece stands wholly on the floor and a save keeps it. Such a set can go no
+ * further than the floor's bounding box allows, whatever the hand does: no
+ * place past it is kept. So a hand far past a wall (a pointer near the horizon
+ * from the lowest orbit puts it tens of metres away) is a hand a hair past it.
+ * The piece nearest each bound reaches it first, so the move is cut to the room
+ * the set has to the bounds, a hair past.
+ *
+ * The bound on the work: the cut move (dx, dz) is no longer than that room, so
+ * a move tries at most 3 (|dx| + |dz|) / STRIDE + 125 places (the strides of the
+ * diagonal and of the four slides, and 24 halvings for each of the five), and
+ * each try asks about at most every piece the move can bring near a wall. The
+ * work of a move is at most the pieces times that, and it does not depend on
+ * where the hand is. Before the cut, a far hand swept every piece's box past the
+ * walls, so every piece was asked at every try (the prefilter, clearOfMove).
+ *
+ * A set with a piece through a wall, or one a save would refuse, is not cut: it
+ * may go wherever the hand takes it, and the rule asks about it as before.
+ */
+function cutToBounds(edge: RoomEdge, moving: readonly MovingPiece[], dx: number, dz: number): readonly [number, number] {
+  if (moving.length === 0 || moving.some((piece) => piece.depth !== 0 || !piece.saved)) return [dx, dz];
+  const { minX, maxX, minZ, maxZ } = edge.floor;
+  let lowX = Number.NEGATIVE_INFINITY;
+  let highX = Number.POSITIVE_INFINITY;
+  let lowZ = Number.NEGATIVE_INFINITY;
+  let highZ = Number.POSITIVE_INFINITY;
+  for (const piece of moving) {
+    lowX = Math.max(lowX, minX - (piece.x - piece.halfW));
+    highX = Math.min(highX, maxX - (piece.x + piece.halfW));
+    lowZ = Math.max(lowZ, minZ - (piece.z - piece.halfD));
+    highZ = Math.min(highZ, maxZ - (piece.z + piece.halfD));
+  }
+  return [
+    Math.min(Math.max(dx, lowX - BOUND_SLACK), highX + BOUND_SLACK),
+    Math.min(Math.max(dz, lowZ - BOUND_SLACK), highZ + BOUND_SLACK),
+  ];
+}
+
+/**
  * Whether no place this move can bring the piece to is one the edge would
  * refuse, so the move need not ask about it. The move, and every slide of it
  * (which stays inside the move's box), takes the piece's centre across the box
@@ -271,10 +320,15 @@ function furthest(kept: (dx: number, dz: number) => boolean, ax: number, az: num
 export function keepInRoom(edge: RoomEdge, pieces: readonly EdgePiece[], dx: number, dz: number): RoomMove | null {
   // A move that is no number goes nowhere.
   if (!Number.isFinite(dx) || !Number.isFinite(dz)) return { dx: 0, dz: 0, held: true };
+  const everyone = movingPieces(edge, pieces);
+  // A hand far past the floor's bounds is cut to them (cutToBounds), which bounds the work of the move and the box
+  // the prefilter below sweeps: where the hand is no longer decides which pieces are asked about.
+  const [toX, toZ] = cutToBounds(edge, everyone, dx, dz);
+  const cut = toX !== dx || toZ !== dz;
   // The pieces the move cannot bring near a wall are not asked about (clearOfMove): each is asked once, whether a save
   // keeps it where it stands, and no more. The rest are asked at each place the move and its slides try, once.
   const saved = edge.saved === null ? null : floorOfOutline(edge.saved.map(({ x, y }) => [toRenderSpace(x), toRenderSpace(y)] as const));
-  const moving = movingPieces(edge, pieces).filter((piece) => !clearOfMove(edge, saved, piece, dx, dz));
+  const moving = everyone.filter((piece) => !clearOfMove(edge, saved, piece, toX, toZ));
   const tried = new Map<string, boolean>();
   const kept = (x: number, z: number): boolean => {
     const key = `${String(x)},${String(z)}`;
@@ -284,14 +338,14 @@ export function keepInRoom(edge: RoomEdge, pieces: readonly EdgePiece[], dx: num
     tried.set(key, verdict);
     return verdict;
   };
-  if (kept(dx, dz)) return { dx, dz, held: false };
+  if (kept(toX, toZ)) return { dx: toX, dz: toZ, held: cut };
   if (moving.some((piece) => !piece.saved)) return null;
-  const [sx, sz] = furthest(kept, 0, 0, dx, dz);
-  const xFirst = furthest(kept, sx, sz, dx, sz);
-  const xThenZ = furthest(kept, xFirst[0], xFirst[1], xFirst[0], dz);
-  const zFirst = furthest(kept, sx, sz, sx, dz);
-  const zThenX = furthest(kept, zFirst[0], zFirst[1], dx, zFirst[1]);
-  const miss = ([x, z]: readonly [number, number]): number => Math.hypot(dx - x, dz - z);
+  const [sx, sz] = furthest(kept, 0, 0, toX, toZ);
+  const xFirst = furthest(kept, sx, sz, toX, sz);
+  const xThenZ = furthest(kept, xFirst[0], xFirst[1], xFirst[0], toZ);
+  const zFirst = furthest(kept, sx, sz, sx, toZ);
+  const zThenX = furthest(kept, zFirst[0], zFirst[1], toX, zFirst[1]);
+  const miss = ([x, z]: readonly [number, number]): number => Math.hypot(toX - x, toZ - z);
   const [bestX, bestZ] = miss(xThenZ) <= miss(zThenX) ? xThenZ : zThenX;
   return { dx: bestX, dz: bestZ, held: true };
 }

@@ -12,6 +12,9 @@ import { keepInRoom, roomEdgeOf } from "../room-edge.js";
 // each, swept along the move, must reach the room's walls or the stored outline.
 // A piece the move cannot bring near them is never asked, so a 200-piece set
 // carried west costs what its western pieces cost, whatever stands in the east.
+// A set that stands wholly on the floor can go no further than the floor's bounds
+// leave it, so a hand far past a wall is cut to them first: a hand a room-width or
+// three room-widths past the wall costs what a hand a few metres past it costs.
 // ---------------------------------------------------------------------------
 
 const asked = vi.hoisted(() => ({ rule: 0 }));
@@ -67,9 +70,10 @@ describe("a set of 200 chairs carried west past the Grand Hall's wall", () => {
 
   it("asks only about the pieces the move can bring near a wall: the chairs in the east cost nothing but one question each", () => {
     const pieces = banquet();
-    // The move is 3 m west with a drift of 0.3 m north. The three west columns (x = -9.9, -8.9, -7.9) can reach the west
-    // wall in it; no chair from x = -6.9 east can reach any wall: not the west one (3.226 m off at the nearest), nor the
-    // east one, nor the north and south walls (the drift is 0.3 m, the nearest row 0.57 m off).
+    // The move is 3 m west with a drift of 0.3 m north, cut to the 0.44 m west the floor leaves the set (the drift is within what it leaves north).
+    // The west column (x = -9.9) can reach the west wall in it; no chair from x = -6.9 east can reach any wall: not the
+    // west one (3.226 m off at the nearest), nor the east one, nor the north and south walls (the drift is 0.3 m, the
+    // nearest row 0.57 m off).
     const nearWest = pieces.filter((piece) => piece.x < -7);
     const rest = pieces.filter((piece) => piece.x >= -7);
     expect(nearWest).toHaveLength(30);
