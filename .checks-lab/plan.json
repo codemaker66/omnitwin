@@ -30,7 +30,7 @@
      "name": "case-on-old-stylesheet",
      "run": "PART=2 bash .checks-lab/e2e.sh case-on-old-stylesheet",
      "old": {
-      "commit": "e8c6dd0034667c223b6c082529c3b3bff99a0986",
+      "commit": "3216a3f3f2b994e74bbdbc2c1a51180c0a1547f7",
       "paths": [
        "packages/web/src/pages/BlueprintPage.css"
       ]
@@ -39,7 +39,7 @@
     },
     {
      "name": "build-before",
-     "run": "bash .checks-lab/build-frames.sh e8c6dd0034667c223b6c082529c3b3bff99a0986 \"$RUNNER_TEMP/builds/before\""
+     "run": "bash .checks-lab/build-frames.sh 3216a3f3f2b994e74bbdbc2c1a51180c0a1547f7 \"$RUNNER_TEMP/builds/before\""
     },
     {
      "name": "frames-before",
@@ -117,8 +117,13 @@
      "expect": "fail"
     },
     {
-     "name": "fault-bar-guard-under-canvas-tools",
-     "run": "node .checks-lab/plant.mjs bar-guard-under-canvas-tools || exit 0; PART=4 bash .checks-lab/e2e.sh fault-bar-guard-under-canvas-tools; s=$?; git checkout -- packages/web/src/pages/BlueprintPage.css; exit $s",
+     "name": "fault-page-scroll-removed",
+     "run": "node .checks-lab/plant.mjs page-scroll-removed || exit 0; PART=4 bash .checks-lab/e2e.sh fault-page-scroll-removed; s=$?; git checkout -- packages/web/src/pages/BlueprintPage.css; exit $s",
+     "expect": "fail"
+    },
+    {
+     "name": "fault-page-scroll-strip-squeezed",
+     "run": "node .checks-lab/plant.mjs page-scroll-strip-squeezed || exit 0; PART=4 bash .checks-lab/e2e.sh fault-page-scroll-strip-squeezed; s=$?; git checkout -- packages/web/src/pages/BlueprintPage.css; exit $s",
      "expect": "fail"
     },
     {

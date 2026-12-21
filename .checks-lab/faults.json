@@ -29,10 +29,15 @@
   "from": "  position: relative;\n  z-index: 4;\n",
   "to": ""
  },
- "bar-guard-under-canvas-tools": {
+ "page-scroll-removed": {
   "file": "packages/web/src/pages/BlueprintPage.css",
-  "from": "  z-index: 4;",
-  "to": "  z-index: 1;"
+  "from": "@media (max-width: 639px) and (max-height: 599px) {\n  .bp-root {\n    height: auto !important;\n    min-height: 100vh;\n  }\n  .bp-left {\n    max-height: 140px;\n  }\n}\n",
+  "to": ""
+ },
+ "page-scroll-strip-squeezed": {
+  "file": "packages/web/src/pages/BlueprintPage.css",
+  "from": "    min-height: 100vh;\n  }\n  .bp-left {\n    max-height: 140px;\n  }\n",
+  "to": "    min-height: 100vh;\n  }\n"
  },
  "strip-cap-removed": {
   "file": "packages/web/src/pages/BlueprintPage.css",

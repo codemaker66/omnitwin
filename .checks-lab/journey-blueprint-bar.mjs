@@ -10,12 +10,14 @@ const STANDALONE = [
   [1024, 768], [1366, 650], [1440, 780], [1920, 950],
   [900, 1024], [900, 700], [768, 1024], [640, 960], [640, 700], [390, 844], [375, 812],
   [640, 360], [683, 330], [700, 300], [812, 375], [899, 400],
-  [568, 320], [390, 420], [320, 480], [455, 220], [320, 640], [320, 568], [360, 640],
+  [568, 320], [390, 420], [320, 480], [455, 220], [320, 640], [320, 600], [320, 568], [360, 640],
 ];
+/** Phone-width windows under 600 px tall, where the page scrolls: photographed at its top, half way and at its foot. */
+const PAGE_SCROLLS = ["568x320", "390x420", "320x480", "455x220", "320x568"];
 /** Where a pane is photographed scrolled: half way and to its end. */
 const SCROLLED = { "1366x650": ".bp-left", "640x700": ".bp-right" };
 /** Phone-width windows too short for the rows, where fitting them is measured as an alternative. */
-const FIT_TRIED = ["568x320", "390x420", "320x480", "455x220", "320x568"];
+const FIT_TRIED = [];
 const TOUCH = ["phone", "phone-land"];
 const PLANNER = [[1024, 768], [1366, 650], [1440, 780]];
 
@@ -155,6 +157,22 @@ async function standalone(session, browser, base, size, profile) {
       await page.reload({ waitUntil: "domcontentloaded" });
       await page.locator(".bp-status-bar").waitFor({ state: "visible", timeout: 30000 });
     }
+    if (PAGE_SCROLLS.includes(size)) {
+      for (const [label, share] of [["page-half", 0.5], ["page-end", 1]]) {
+        const at = await page.evaluate((part) => {
+          const scroller = document.scrollingElement;
+          scroller.scrollTo({ top: Math.round((scroller.scrollHeight - innerHeight) * part), behavior: "instant" });
+          const bar = document.querySelector(".bp-status-bar").getBoundingClientRect();
+          const canvas = document.querySelector(".bp-canvas").getBoundingClientRect();
+          return { scrollTop: scroller.scrollTop, scrollHeight: scroller.scrollHeight, canvas: [Math.round(canvas.top), Math.round(canvas.height)], bar: [Math.round(bar.top), Math.round(bar.height)] };
+        }, share);
+        await page.waitForTimeout(200);
+        const shot = `${session.label}-${name}-${label}.png`;
+        await page.screenshot({ path: join(session.out, shot), animations: "disabled", timeout: 60000 });
+        session.say(`  ${shot}: ${JSON.stringify(at)}`);
+      }
+      await page.evaluate(() => { document.scrollingElement.scrollTo({ top: 0, behavior: "instant" }); });
+    }
     const reach = await page.evaluate(LAST_CONTROLS);
     session.frames.push({ file, ...facts, reach, asked, errors });
     session.say(`  ${file}: rows ${String(facts.rows)}; words ${String(facts.words)}, covered ${String(facts.covered.length)}; page ${String(facts.page.scrollHeight)}/${String(facts.page.innerHeight)}; reach ${JSON.stringify(reach)}`);
@@ -232,6 +250,57 @@ async function scrollbars(session, base) {
   }
 }
 
+/** A finger, by touch events through the browser's own input: on the drawing it must reach the drawing (pointer
+ *  events, no cancel, the page still); elsewhere it scrolls the page. Phone-width windows where the page scrolls. */
+async function fingers(session, base) {
+  const browser = await chromium.launch({ headless: true, args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"] });
+  try {
+    for (const [width, height] of [[568, 320], [390, 420], [455, 220], [390, 844]]) {
+      const size = `${String(width)}x${String(height)}`;
+      const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, timezoneId: "Europe/London", locale: "en-GB" });
+      await context.route(() => true, (route) => (new URL(route.request().url()).origin === new URL(base).origin || route.request().url().startsWith("data:") ? route.continue() : route.abort("blockedbyclient")));
+      const page = await context.newPage();
+      await page.goto(`${base}/blueprint`, { waitUntil: "domcontentloaded", timeout: 60000 });
+      await page.locator(".bp-status-bar").waitFor({ state: "visible", timeout: 30000 });
+      await page.evaluate(() => document.fonts.ready.then(() => undefined));
+      await page.waitForTimeout(400);
+      await page.evaluate(() => {
+        window.__fingers = { move: 0, cancel: 0 };
+        const canvas = document.querySelector(".bp-canvas");
+        canvas.addEventListener("pointermove", () => { window.__fingers.move += 1; }, true);
+        canvas.addEventListener("pointercancel", () => { window.__fingers.cancel += 1; }, true);
+      });
+      const cdp = await context.newCDPSession(page);
+      const drag = async (x, y, dy) => {
+        await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
+        for (let step = 1; step <= 8; step += 1) {
+          await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x, y: y + (dy * step) / 8 }] });
+          await page.waitForTimeout(16);
+        }
+        await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+        await page.waitForTimeout(500);
+      };
+      // An empty stretch of the drawing: a quarter in from its left, in the visible middle of its height.
+      const spot = await page.evaluate(() => {
+        const canvas = document.querySelector(".bp-canvas").getBoundingClientRect();
+        const top = Math.max(canvas.top, 0); const bottom = Math.min(canvas.bottom, innerHeight);
+        return { x: Math.round(canvas.left + canvas.width * 0.08), y: Math.round((top + bottom) / 2), seen: Math.round(bottom - top) };
+      });
+      const before = await page.evaluate(() => document.scrollingElement.scrollTop);
+      await drag(spot.x, spot.y, -Math.min(100, Math.max(20, spot.seen - 4)));
+      const onDrawing = await page.evaluate(() => ({ scrollTop: document.scrollingElement.scrollTop, ...window.__fingers }));
+      const barSpot = await page.evaluate(() => { const b = document.querySelector(".bp-status-bar").getBoundingClientRect(); return { x: Math.round(b.left + 6), y: Math.round(Math.min(b.top + 8, innerHeight - 8)) }; });
+      await drag(barSpot.x, barSpot.y, -80);
+      const onBar = await page.evaluate(() => document.scrollingElement.scrollTop);
+      session.say(`  finger ${size}: on the drawing (${String(spot.seen)} px of it in view) the page went ${String(before)} -> ${String(onDrawing.scrollTop)}, the drawing had ${String(onDrawing.move)} pointer moves and ${String(onDrawing.cancel)} cancels; on the bar the page went ${String(onDrawing.scrollTop)} -> ${String(onBar)}`);
+      session.frames.push({ file: `finger-${size}`, finger: { spot, before, onDrawing, onBar } });
+      await context.close();
+    }
+  } finally {
+    await browser.close();
+  }
+}
+
 await photograph(async (session) => {
   const server = await serveBuild(session.build);
   const browser = await chromium.launch({ headless: true, args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"] });
@@ -241,6 +310,7 @@ await photograph(async (session) => {
     }
     for (const device of TOUCH) await standalone(session, browser, server.base, device, DEVICES[device]);
     await scrollbars(session, server.base);
+    await fingers(session, server.base);
   } finally {
     await browser.close();
     server.close();

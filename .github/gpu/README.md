@@ -1,7 +1,7 @@
 # Browser release verification
 
-The reviewed browser inventory has 468 cases. Eight hosted CPU shards execute
-463 cases; the five Twin performance cases execute on the existing RTX 4090
+The reviewed browser inventory has 470 cases. Eight hosted CPU shards execute
+465 cases; the five Twin performance cases execute on the existing RTX 4090
 through WSL D3D12. The final hosted job reconciles every case against the
 reviewed inventory, including the original skips and expected failures.
 
@@ -340,21 +340,39 @@ card folded and open (`public-config-flow.spec.ts`); this changes the
 inventory from 466 to 467 and the CPU partition from 461 to
 462.
 
-On 20 December 2026 one ordinary case is admitted in a spec of its own,
-placed after the Send spec's admission of the day before (T-962). On the
+On 19 December 2026 one ordinary case is admitted to the visitor's Send spec,
+placed after that spec's own admission of the same day (T-906). A table
+removed on a desk is told of clear of the planner's bars and columns, in a
+narrow window too, and the Undo beside the words puts it back
+(`public-config-flow.spec.ts`); this changes the inventory from
+467 to 468 and the CPU partition from 462 to
+463.
+
+On 19 December 2026 one ordinary case is admitted to the phone planner's
+shell spec, placed after the desk case of the same change (T-906). A table
+removed on a phone is told of above the bar, and the Undo beside the words
+takes a press and puts it back (`editor-mobile-shell.spec.ts`); this changes
+the inventory from 468 to 469 and the CPU partition from 463
+to 464.
+
+On 21 December 2026 one ordinary case is admitted in a spec of its own,
+placed after the phone shell's admission of 19 December (T-962). On the
 stand-alone 2D room page every word of the status bar, "Escape routes and
 maximum: Not recorded" among them, is the bar's own at its centre, in
-eighteen windows. In thirteen, where the rows have room, each side pane's
-last control also scrolls into view above the bar and takes a press while the
-page itself does not scroll: laptops at 1024 by 768, 1366 by 650 and 1440 by
-780, desks at 900 by 700 and 900 by 1024, tablets at 768 by 1024, 640 by 960
-and 640 by 700, a phone at 390 by 844, and four short windows of the tablet's
-layout (667 by 375, 640 by 360, 683 by 330 and 700 by 300), where the drawing's
-row must also hold at least half the body. In five phone-width windows too
-short for the rows beside the wrapped bar (568 by 320, 390 by 420, 320 by 480,
-455 by 220 and 320 by 640) only the bar's words are asked
-(`blueprint-status-bar.spec.ts`); this changes the inventory from 467 to 468
-and the CPU partition from 462 to 463.
+nineteen windows. In thirteen the rows fit: each side pane's last control
+also scrolls into view above the bar and takes a press while the page itself
+does not scroll (laptops at 1024 by 768, 1366 by 650 and 1440 by 780, desks
+at 900 by 700 and 900 by 1024, tablets at 768 by 1024, 640 by 960 and 640 by
+700, a phone at 390 by 844, and four short windows of the tablet's layout,
+667 by 375, 640 by 360, 683 by 330 and 700 by 300, where the drawing's row
+must also hold at least half the body). In five phone-width windows under
+600 px tall the page scrolls (568 by 320, 390 by 420, 320 by 480, 455 by 220
+and 320 by 568): the bar's words are read where the page scrolls to them, the
+drawing must end above the bar with at least 45% of the window's height, and
+both last controls must still be reached and pressed. At 320 by 600 nothing
+may be painted anywhere over the bar's own box
+(`blueprint-status-bar.spec.ts`); this changes the inventory from 469 to 470
+and the CPU partition from 464 to 465.
 
 The 30 September admission follows Blake's replacement of the Craft quiz with
 The Amissing Book (T-641). The old quiz's 26 threshold, questionnaire and result
