@@ -8,7 +8,7 @@
     },
     {
      "name": "frames-after",
-     "run": "PULLS=6 QOL_SOFTWARE=1 FRAMES_RESULTS=\"$LAB_OUT/results-1.txt\" node .checks-lab/journey-when-ribbon-first-pull.mjs --build \"$RUNNER_TEMP/builds/after\" --label after --out \"$LAB_OUT/frames\""
+     "run": "PULLS=2 SLOWED=4 RATE=6 QOL_SOFTWARE=1 FRAMES_RESULTS=\"$LAB_OUT/results-1.txt\" node .checks-lab/journey-when-ribbon-first-pull.mjs --build \"$RUNNER_TEMP/builds/after\" --label after --out \"$LAB_OUT/frames\""
     }
    ]
   },
@@ -20,7 +20,7 @@
     },
     {
      "name": "frames-before",
-     "run": "PULLS=6 QOL_SOFTWARE=1 FRAMES_RESULTS=\"$LAB_OUT/results-2.txt\" node .checks-lab/journey-when-ribbon-first-pull.mjs --build \"$RUNNER_TEMP/builds/before\" --label before --out \"$LAB_OUT/frames\""
+     "run": "PULLS=2 SLOWED=4 RATE=6 QOL_SOFTWARE=1 FRAMES_RESULTS=\"$LAB_OUT/results-2.txt\" node .checks-lab/journey-when-ribbon-first-pull.mjs --build \"$RUNNER_TEMP/builds/before\" --label before --out \"$LAB_OUT/frames\""
     }
    ]
   },
@@ -32,7 +32,7 @@
     },
     {
      "name": "frames-after",
-     "run": "PULLS=6 QOL_SOFTWARE=1 FRAMES_RESULTS=\"$LAB_OUT/results-3.txt\" node .checks-lab/journey-when-ribbon-first-pull.mjs --build \"$RUNNER_TEMP/builds/after\" --label after --out \"$LAB_OUT/frames\""
+     "run": "PULLS=2 SLOWED=4 RATE=6 QOL_SOFTWARE=1 FRAMES_RESULTS=\"$LAB_OUT/results-3.txt\" node .checks-lab/journey-when-ribbon-first-pull.mjs --build \"$RUNNER_TEMP/builds/after\" --label after --out \"$LAB_OUT/frames\""
     }
    ]
   },
@@ -44,7 +44,7 @@
     },
     {
      "name": "frames-before",
-     "run": "PULLS=6 QOL_SOFTWARE=1 FRAMES_RESULTS=\"$LAB_OUT/results-4.txt\" node .checks-lab/journey-when-ribbon-first-pull.mjs --build \"$RUNNER_TEMP/builds/before\" --label before --out \"$LAB_OUT/frames\""
+     "run": "PULLS=2 SLOWED=4 RATE=6 QOL_SOFTWARE=1 FRAMES_RESULTS=\"$LAB_OUT/results-4.txt\" node .checks-lab/journey-when-ribbon-first-pull.mjs --build \"$RUNNER_TEMP/builds/before\" --label before --out \"$LAB_OUT/frames\""
     }
    ]
   }

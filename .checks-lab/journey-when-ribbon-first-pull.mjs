@@ -8,12 +8,15 @@
 // every change made to that style after, the strip's size as laid out, and every press, release and capture with where it
 // landed and what the bar's box was at that moment.
 //
-// Then two made pulls: the bar's box read in the same task as the fold opens, before the ribbon can have measured the strip
-// it is now shown in, and pressed once the ribbon has drawn itself again; and, as the control, the box read once the bar
-// has stood still for twelve painted frames.
+// Then the same pulls with the page's main thread slowed (Chromium's own CPU throttling, from the moment before the fold is
+// opened until the question has come or not), as a slow runner slows it while the harness's own calls keep their pace:
+// first with the questions journey's calls unchanged, then with the box read only once the bar has stood still for twelve
+// painted frames.
 import { photograph, roundsOfTen, GRAND_HALL, PLAN, VENUE } from "./frames-lib.mjs";
 
-const PULLS = Number(process.env.PULLS ?? "6");
+const PULLS = Number(process.env.PULLS ?? "2");
+const SLOWED = Number(process.env.SLOWED ?? "4");
+const RATE = Number(process.env.RATE ?? "6");
 const EVENT = "00000000-0000-4000-8000-00000000a0e1";
 const BOOKING = "00000000-0000-4000-8000-00000000a0b1";
 const MADE = "2026-12-01T09:00:00.000Z";
@@ -213,76 +216,17 @@ await photograph(async (session) => {
   const objects = roundsOfTen(8, PLAN);
   const path = `/plan/${PLAN}?eventId=${EVENT}`;
   const screen = { viewport: [1366, 641], objects, path };
-  const tally = { pulls: 0, asked: 0, missed: 0, staleReads: 0, offBar: 0 };
+  const tallies = new Map();
   const say = (line) => session.say(line);
 
-  for (let turn = 1; turn <= PULLS; turn += 1) {
-    await session.open({ ...screen, name: `first-pull-${String(turn)}`, answers: forStaff() }, async (shot) => {
-      const { api, page } = shot;
-      quietDiaryLine(api);
-      await page.evaluate(RECORD);
-      const opened = await now(page);
-      // From here on, the questions journey's own calls, in its order.
-      await page.getByText("Booking time", { exact: true }).click();
-      const ribbon = page.getByTestId("when-ribbon");
-      const strip = ribbon.getByTestId("when-ribbon-strip");
-      const bar = ribbon.getByTestId("when-ribbon-ingot");
-      const question = ribbon.getByTestId("when-ribbon-confirm");
-      await bar.waitFor({ state: "visible", timeout: 30000 });
-      await ribbon.getByText("Refreshing event times…").waitFor({ state: "detached", timeout: 30000 });
-      await page.evaluate(WATCH);
-      const rest = await standing(strip);
-      const hour = rest.stripWidth / 24;
-      const box = await bar.boundingBox();
-      const held = await pullFrom(page, strip, box.x + box.width / 2, box.y + box.height / 2, 3 * hour);
-      const came = await question.waitFor({ state: "visible", timeout: 30000 }).then(() => true, () => false);
-      const rec = await page.evaluate(() => window.__lost);
-      const seen = account(rec, opened, box);
-      const stands = await standing(strip);
-      tally.pulls += 1;
-      if (came) tally.asked += 1; else tally.missed += 1;
-      if (seen.press?.boxReadWasStale === true) tally.staleReads += 1;
-      if (seen.press !== null && !seen.press.onBar) tally.offBar += 1;
-      say(`  first-pull-${String(turn)} | ${came ? "the question came" : "NO QUESTION CAME"}: ${JSON.stringify({ rest: rest.left, inTheHand: held.left, standsNow: stands.left, says: stands.says, ...seen })}`);
-      if (!came) {
-        await shot.take(`no-question-${String(turn)}`, { panel: ribbon, facts: { stands } });
-        throw new Error(`no question came after the first pull (press ${seen.press === null ? "not seen" : seen.press.onBar ? "on the bar" : `off the bar, on ${seen.press.target}`})`);
-      }
-    });
-  }
-
-  // Made: the box read in the very task that opens the fold, pressed once the ribbon has drawn itself again.
-  await session.open({ ...screen, name: "box-read-as-the-fold-opens", answers: forStaff() }, async (shot) => {
+  /** One first pull, as the questions journey makes it; `still`: the box is read only once the bar has stood still for
+   *  twelve painted frames; `rate`: the page's main thread slowed that many times from just before the fold opens. */
+  const firstPull = (name, kind, { rate = 1, still = false, mustAsk = true, photo = false }) => session.open({ ...screen, name, answers: forStaff() }, async (shot) => {
     const { api, page } = shot;
     quietDiaryLine(api);
     await page.evaluate(RECORD);
-    const early = await page.evaluate(() => {
-      const ribbon = document.querySelector("[data-testid=when-ribbon]");
-      const opened = performance.now();
-      ribbon.closest("details").querySelector("summary").click();
-      const strip = ribbon.querySelector("[data-testid=when-ribbon-strip]");
-      const b = ribbon.querySelector("[data-testid=when-ribbon-ingot]").getBoundingClientRect();
-      return { opened, x: b.left, y: b.top, width: b.width, height: b.height, stripWidth: strip.clientWidth };
-    });
-    const ribbon = page.getByTestId("when-ribbon");
-    const strip = ribbon.getByTestId("when-ribbon-strip");
-    const question = ribbon.getByTestId("when-ribbon-confirm");
-    // The ribbon draws the bar again at the strip's own width; the press waits for that, and a little more.
-    await page.waitForFunction((since) => window.__lost.styles.some((one) => one.ms > since), early.opened, { timeout: 5000 }).catch(() => undefined);
-    await page.waitForTimeout(400);
-    await page.evaluate(WATCH);
-    const rest = await standing(strip);
-    await pullFrom(page, strip, early.x + early.width / 2, early.y + early.height / 2, 3 * (rest.stripWidth / 24));
-    const came = await question.waitFor({ state: "visible", timeout: 10000 }).then(() => true, () => false);
-    const seen = account(await page.evaluate(() => window.__lost), early.opened, early);
-    say(`  box-read-as-the-fold-opens | ${came ? "the question came" : "no question came"}: ${JSON.stringify({ boxAsTheFoldOpened: { x: round(early.x), w: round(early.width), stripWidth: early.stripWidth }, rest: rest.left, restWidth: round(rest.right - rest.left), stripWidth: rest.stripWidth, ...seen })}`);
-  });
-
-  // The control: the box read once the bar has stood still for twelve painted frames.
-  await session.open({ ...screen, name: "box-read-once-still", answers: forStaff() }, async (shot) => {
-    const { api, page } = shot;
-    quietDiaryLine(api);
-    await page.evaluate(RECORD);
+    const cdp = rate === 1 ? null : await page.context().newCDPSession(page);
+    if (cdp !== null) await cdp.send("Emulation.setCPUThrottlingRate", { rate });
     const opened = await now(page);
     await page.getByText("Booking time", { exact: true }).click();
     const ribbon = page.getByTestId("when-ribbon");
@@ -292,17 +236,35 @@ await photograph(async (session) => {
     await bar.waitFor({ state: "visible", timeout: 30000 });
     await ribbon.getByText("Refreshing event times…").waitFor({ state: "detached", timeout: 30000 });
     await page.evaluate(WATCH);
-    await atRest(page);
+    if (still) await atRest(page);
     const rest = await standing(strip);
+    const hour = rest.stripWidth / 24;
     const box = await bar.boundingBox();
-    await pullFrom(page, strip, box.x + box.width / 2, box.y + box.height / 2, 3 * (rest.stripWidth / 24));
+    const held = await pullFrom(page, strip, box.x + box.width / 2, box.y + box.height / 2, 3 * hour);
     const came = await question.waitFor({ state: "visible", timeout: 30000 }).then(() => true, () => false);
+    if (cdp !== null) { await cdp.send("Emulation.setCPUThrottlingRate", { rate: 1 }); await cdp.detach(); }
     const seen = account(await page.evaluate(() => window.__lost), opened, box);
-    say(`  box-read-once-still | ${came ? "the question came" : "NO QUESTION CAME"}: ${JSON.stringify({ rest: rest.left, ...seen })}`);
-    await page.mouse.move(683, 20);
-    await shot.take("control-question", { panel: ribbon, facts: { came, bar: await standing(strip) } });
-    if (!came) throw new Error("no question came after a pull whose box was read once the bar stood still");
+    const stands = await standing(strip);
+    const tally = tallies.get(kind) ?? { pulls: 0, asked: 0, missed: 0, staleReads: 0, offBar: 0, missedOffBarStale: 0 };
+    tally.pulls += 1;
+    if (came) tally.asked += 1; else tally.missed += 1;
+    if (seen.press?.boxReadWasStale === true) tally.staleReads += 1;
+    if (seen.press !== null && !seen.press.onBar) tally.offBar += 1;
+    if (!came && seen.press !== null && !seen.press.onBar && seen.press.boxReadWasStale) tally.missedOffBarStale += 1;
+    tallies.set(kind, tally);
+    say(`  ${name} | ${came ? "the question came" : "NO QUESTION CAME"}: ${JSON.stringify({ rate, still, rest: rest.left, restWidth: round(rest.right - rest.left), inTheHand: held.left, standsNow: stands.left, says: stands.says, ...seen })}`);
+    if (!came) await shot.take(`${name}-no-question`, { panel: ribbon, facts: { stands } });
+    if (photo) { await page.mouse.move(683, 20); await shot.take(`${name}-question`, { panel: ribbon, facts: { came, bar: stands } }); }
+    if (!came && mustAsk) throw new Error(`no question came after the first pull (press ${seen.press === null ? "not seen" : seen.press.onBar ? "on the bar" : `off the bar, on ${seen.press.target}`})`);
   });
 
-  say(`${session.label}: plain first pulls ${String(tally.pulls)}, questions ${String(tally.asked)}, missed ${String(tally.missed)}; box read before the bar was drawn where it was pressed: ${String(tally.staleReads)}; pressed off the bar: ${String(tally.offBar)}`);
+  for (let turn = 1; turn <= PULLS; turn += 1) await firstPull(`first-pull-${String(turn)}`, "plain", {});
+  // Slowed, with the journey's calls unchanged: a miss here is measured, not a fault of the screen.
+  for (let turn = 1; turn <= SLOWED; turn += 1) await firstPull(`slowed-first-pull-${String(turn)}`, `slowed ${String(RATE)}x`, { rate: RATE, mustAsk: false });
+  // Slowed, with the box read once the bar has stood still: every one must ask.
+  for (let turn = 1; turn <= SLOWED; turn += 1) await firstPull(`slowed-once-still-${String(turn)}`, `slowed ${String(RATE)}x, read once still`, { rate: RATE, still: true, photo: turn === SLOWED });
+
+  for (const [kind, t] of tallies) {
+    say(`${session.label}: ${kind} first pulls ${String(t.pulls)}, questions ${String(t.asked)}, missed ${String(t.missed)}; box read before the bar was drawn where it was pressed: ${String(t.staleReads)}; pressed off the bar: ${String(t.offBar)}; missed with a stale read and the press off the bar: ${String(t.missedOffBarStale)}`);
+  }
 });
