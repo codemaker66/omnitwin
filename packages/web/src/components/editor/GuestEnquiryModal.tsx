@@ -235,6 +235,12 @@ function initialDraft(configId: string): EnquiryDraft {
 // late, still shows the sent screen. The person may have put the form away by
 // then, so what this tab knows of a plan's Sends is kept beside the draft, and
 // the form says it when it opens again.
+//
+// That an enquiry from a plan has arrived is a standing fact for the tab: no
+// later Send undoes it, and once it holds, every sentence about a later Send
+// speaks of that Send alone ("this enquiry", "another enquiry"), never of the
+// layout at large, which the team already has and opens as last saved. The
+// state table in the task record (T-955) lists every sentence this produces.
 // ---------------------------------------------------------------------------
 
 /**
@@ -253,7 +259,13 @@ const ANSWER_LIMIT_MS = 35_000;
 interface SentEnquiry {
   readonly email: string;
   readonly layout: string;
+  /** Which Send of this page it was, in the order they were made. */
+  readonly sentAs: number;
 }
+
+/** The longest wait the route's hourly limit can give, in seconds. A wait it states that is longer, or that is not a
+ *  number of seconds above nothing, is not one this form will promise. */
+const LONGEST_LIMIT_WAIT_SECONDS = 3600;
 
 /** The fields of this form the enquiry route can name in a refusal, in the form's order, as a person would say them. */
 const FIELDS_SAID: readonly (readonly [string, string])[] = [
@@ -266,19 +278,25 @@ const FIELDS_SAID: readonly (readonly [string, string])[] = [
  * answers with before it stores anything (packages/api routes/public-enquiries.ts,
  * the rate limit in src/index.ts): a field it could not take (VALIDATION_ERROR,
  * whose details name it), a plan it takes no enquiries for (NOT_FOUND, for the
- * plan or its venue), its hourly limit (RATE_LIMITED), or anything else.
+ * plan or its venue), its hourly limit (RATE_LIMITED), or anything else. The
+ * limit's `clearsAt` is when it clears by this browser's clock, where the refusal
+ * said how long it lasts, and null where it did not.
  */
 type Refusal =
   | { readonly kind: "fields"; readonly fields: readonly string[] }
   | { readonly kind: "plan" }
-  | { readonly kind: "limit" }
+  | { readonly kind: "limit"; readonly clearsAt: number | null }
   | { readonly kind: "other" };
 
 /** A refusal kept in this tab, read back as one, or null. */
 function storedRefusal(value: unknown): Refusal | null {
   if (typeof value !== "object" || value === null || !("kind" in value)) return null;
   const { kind } = value;
-  if (kind === "plan" || kind === "limit" || kind === "other") return { kind };
+  if (kind === "plan" || kind === "other") return { kind };
+  if (kind === "limit") {
+    const clearsAt: unknown = "clearsAt" in value ? value.clearsAt : null;
+    return { kind, clearsAt: typeof clearsAt === "number" && Number.isFinite(clearsAt) ? clearsAt : null };
+  }
   const raw: unknown = "fields" in value ? value.fields : null;
   const listed: readonly unknown[] = Array.isArray(raw) ? raw : [];
   const fields = FIELDS_SAID.map(([field]) => field).filter((field) => listed.includes(field));
@@ -286,26 +304,26 @@ function storedRefusal(value: unknown): Refusal | null {
 }
 
 interface PlanSends {
-  /** Sends with no answer. Any of them may have arrived. */
-  readonly unanswered: number;
-  /** An enquiry arrived while the form was put away, until another is sent. Never the address it was sent with:
-   *  on a shared screen the next person to open this plan can be someone else. */
+  /** An enquiry from this plan has arrived, as far as this tab knows. A standing fact: no later Send undoes it. Never
+   *  the address it was sent with: on a shared screen the next person to open this plan can be someone else. */
   readonly arrived: boolean;
-  /** Why the venue refused a Send while the form was put away, until another is sent. */
+  /** Sends with no answer. Any of them may have arrived. Each answer, whatever it is, takes its own Send off. */
+  readonly unanswered: number;
+  /** Why the venue refused the plan's latest Send, where no form could say it then, until another is sent. */
   readonly refusedWith: Refusal | null;
 }
 
 function readSends(configId: string): PlanSends {
   const { unanswered, arrived, refusedWith } = storedFields(SENDS_KEY_PREFIX + configId);
   return {
-    unanswered: typeof unanswered === "number" ? unanswered : 0,
     arrived: arrived === true,
+    unanswered: typeof unanswered === "number" ? unanswered : 0,
     refusedWith: storedRefusal(refusedWith),
   };
 }
 
 function writeSends(configId: string, sends: PlanSends): void {
-  const nothing = sends.unanswered === 0 && !sends.arrived && sends.refusedWith === null;
+  const nothing = !sends.arrived && sends.unanswered === 0 && sends.refusedWith === null;
   storeJson(SENDS_KEY_PREFIX + configId, nothing ? null : sends);
 }
 
@@ -313,36 +331,54 @@ function writeSends(configId: string, sends: PlanSends): void {
 interface OpenForm {
   readonly configId: string;
   /** An enquiry from this plan arrived. */
-  readonly show: (sent: SentEnquiry) => void;
-  /** A Send from this plan was refused, for this reason, so it never reached the venue. */
-  readonly refuse: (reason: Refusal) => void;
+  readonly arrived: (sent: SentEnquiry) => void;
+  /**
+   * A Send from this plan was refused. `reason` is null where a later Send of the plan has been made since, which
+   * only takes it off the count. `own`: this form made it. Says whether the form said it: a form showing the sent
+   * screen does not.
+   */
+  readonly refused: (reason: Refusal | null, own: boolean) => boolean;
 }
 const openForms = new Set<OpenForm>();
-/** How many enquiries from each plan have arrived while this page has been open. */
-const arrivals = new Map<string, number>();
-const arrivalsOf = (configId: string): number => arrivals.get(configId) ?? 0;
+const formsOn = (configId: string): OpenForm[] => [...openForms].filter((form) => form.configId === configId);
+/** Sends made by this page, counted, so each has its number (`SentEnquiry.sentAs`). */
+let sendsMade = 0;
+/** The number of each plan's latest Send in this page. A Send made before a reload can no longer be answered. */
+const latestSends = new Map<string, number>();
 
 /**
- * An enquiry has arrived: the form open on its plan shows it, or the next one to open says so. The layout has reached
- * the venue, so no earlier Send is said any more to be one that may not have arrived.
+ * An enquiry has arrived: the form open on its plan shows it, or the next one to open says so, and so does every
+ * form opened on the plan after it in this tab. Its Send is answered, so it is taken off the count; any other Send
+ * keeps its own place there and its own refusal, each said as another enquiry's.
  */
 function tellArrived(configId: string, sent: SentEnquiry): void {
-  arrivals.set(configId, arrivalsOf(configId) + 1);
-  const open = [...openForms].filter((form) => form.configId === configId);
-  writeSends(configId, { unanswered: 0, arrived: open.length === 0, refusedWith: null });
-  for (const form of open) form.show(sent);
+  const sends = readSends(configId);
+  writeSends(configId, { ...sends, arrived: true, unanswered: Math.max(0, sends.unanswered - 1) });
+  for (const form of formsOn(configId)) form.arrived(sent);
 }
 
 /**
- * A Send was refused, so it never reached the venue, and one fewer may have
- * arrived. Every form open on its plan says why, except the one that sent it,
- * which says so beside its own Send; with none open, the next one to open does.
+ * A Send was refused, so it never reached the venue, and it is taken off the count. Only the plan's latest Send is
+ * said to have been refused: the person has sent again since an earlier one, and the later Send's own outcome is
+ * what is said, so two sentences never speak of two Sends as if they were one. The form that sent it says so beside
+ * its own Send; another form open on the plan says it as one sent before; with none to say it, the next to open does.
  */
-function tellRefused(configId: string, reason: Refusal, sender: OpenForm | null): void {
+function tellRefused(configId: string, reason: Refusal, sentAs: number, sender: OpenForm | null): void {
   const sends = readSends(configId);
-  const open = [...openForms].filter((form) => form.configId === configId);
-  writeSends(configId, { ...sends, unanswered: Math.max(0, sends.unanswered - 1), refusedWith: open.length > 0 ? sends.refusedWith : reason });
-  for (const form of open) if (form !== sender) form.refuse(reason);
+  const latest = latestSends.get(configId) === sentAs;
+  let said = false;
+  for (const form of formsOn(configId)) if (form.refused(latest ? reason : null, form === sender)) said = true;
+  writeSends(configId, { ...sends, unanswered: Math.max(0, sends.unanswered - 1), refusedWith: latest && !said ? reason : sends.refusedWith });
+}
+
+/**
+ * The wait the hourly limit's refusal states, in whole seconds (`details.retryAfterSeconds`), or null: anything that
+ * is not a number above nothing and at most LONGEST_LIMIT_WAIT_SECONDS is not a wait this form will promise.
+ */
+function limitWaitOf(details: unknown): number | null {
+  if (typeof details !== "object" || details === null || !("retryAfterSeconds" in details)) return null;
+  const seconds: unknown = details.retryAfterSeconds;
+  return typeof seconds === "number" && Number.isFinite(seconds) && seconds > 0 && seconds <= LONGEST_LIMIT_WAIT_SECONDS ? seconds : null;
 }
 
 /**
@@ -352,9 +388,12 @@ function tellRefused(configId: string, reason: Refusal, sender: OpenForm | null)
  * way, or one that says nothing of the enquiry. The API's own words ("Validation
  * failed", "Configuration not found") are never shown: the form says it in its own.
  */
-function refusalOf(error: unknown): Refusal | null {
+function refusalOf(error: unknown, now: number): Refusal | null {
   if (!(error instanceof ApiError) || error.status < 400 || error.status >= 500) return null;
-  if (error.code === "RATE_LIMITED") return { kind: "limit" };
+  if (error.code === "RATE_LIMITED") {
+    const wait = limitWaitOf(error.details);
+    return { kind: "limit", clearsAt: wait === null ? null : now + wait * 1000 };
+  }
   if (error.code === "NOT_FOUND") return { kind: "plan" };
   if (error.code === "VALIDATION_ERROR") {
     // The route's details are zod's issues, each with the path of the field it could not take.
@@ -385,23 +424,62 @@ function RingTheVenue({ phone, opening }: { readonly phone: VenuePhone | null; r
 }
 
 /**
- * What the form says of a refusal: first that the layout did not go, then why, in
- * words a person can act on, and what they can do now. `before`: the Send was made
- * before this form was opened.
+ * When the hourly limit lets this connection send again, as said at `at`: the wait rounded up to whole minutes, so
+ * it is never promised too early, or, where the refusal stated none (or it has run out by then), the most it can be.
+ * The route counts a fixed hour from its first enquiry, and a refused Send does not lengthen it.
  */
-function Refused({ refusal, before, phone }: { readonly refusal: Refusal; readonly before: boolean; readonly phone: VenuePhone | null }): React.ReactElement {
-  const outcome = before ? "The layout you sent before did not reach the venue. " : "Your layout was not sent. ";
-  switch (refusal.kind) {
+function sendAgainWhen(clearsAt: number | null, at: number): string {
+  const left = clearsAt === null ? 0 : clearsAt - at;
+  if (!(left > 0)) return "when the limit clears, at most an hour from now";
+  const minutes = Math.ceil(left / 60_000);
+  return minutes === 1 ? "in about a minute" : `in about ${String(minutes)} minutes`;
+}
+
+/**
+ * Which Send a refusal speaks of, before why. Until an enquiry from the plan has arrived, and with no other Send of
+ * it waiting, that is the layout ("Your layout was not sent."). With an earlier Send still waiting, which may have
+ * arrived, it is this one, the last. Once one has arrived it is never the layout, which the team already has: it is
+ * this enquiry, or another from the plan. `own`: the form saying it made the Send.
+ */
+function refusedLead(arrived: boolean, own: boolean, earlierUnanswered: boolean): string {
+  if (arrived) {
+    return own
+      ? "This enquiry was not sent. The team already has your earlier one. "
+      : "Another enquiry from this plan did not reach the venue. The team already has the one that arrived. ";
+  }
+  if (earlierUnanswered) return own ? "This enquiry was not sent. " : "The last enquiry you sent did not reach the venue. ";
+  return own ? "Your layout was not sent. " : "The layout you sent before did not reach the venue. ";
+}
+
+/** A refusal as a form says it: which Send, said when, and whether an earlier Send was still waiting then. */
+interface SaidRefusal {
+  readonly reason: Refusal;
+  readonly own: boolean;
+  readonly earlierUnanswered: boolean;
+  /** When it was said, by this browser's clock: the limit's wait is said as it stood then, and never changes under a
+   *  screen reader while the sentence is on screen. */
+  readonly at: number;
+}
+
+/**
+ * What the form says of a refusal: which Send did not go, then why, in words a
+ * person can act on, and what they can do now.
+ */
+function Refused({ said, arrived, phone }: { readonly said: SaidRefusal; readonly arrived: boolean; readonly phone: VenuePhone | null }): React.ReactElement {
+  const { reason } = said;
+  const outcome = refusedLead(arrived, said.own, said.earlierUnanswered);
+  switch (reason.kind) {
     case "fields":
-      return <>{outcome}{`The venue's system could not take ${fieldsSaid(refusal.fields)}. Check ${refusal.fields.length > 1 ? "them" : "it"} and send again.`}</>;
+      return <>{outcome}{`The venue's system could not take ${fieldsSaid(reason.fields)}. Check ${reason.fields.length > 1 ? "them" : "it"} and send again.`}</>;
     case "plan":
       return <>{outcome}{"The venue is not taking enquiries for this plan. "}<RingTheVenue phone={phone} opening="Ring the venue" /></>;
     case "limit":
+      // Counted by connection, so a whole office or household shares it: it says so, and never that the person sent too many.
       return (
         <>
           {outcome}
-          {"Enquiries from one internet connection are limited each hour, and this connection has reached the limit. Nothing you typed is lost. "}
-          <RingTheVenue phone={phone} opening="You can send it again when the limit clears, at most an hour from now, or ring the venue" />
+          {"Enquiries from this connection have reached the hourly limit. Nothing you typed is lost. "}
+          <RingTheVenue phone={phone} opening={`You can send it again ${sendAgainWhen(reason.clearsAt, said.at)}, or ring the venue`} />
         </>
       );
     case "other":
@@ -428,8 +506,10 @@ function readGuestCount(typed: string): { readonly count: number | undefined; re
   return count <= most ? { count, problem: null } : { count: undefined, problem: `Enter a number up to ${most.toLocaleString("en-GB")}.` };
 }
 
-/** Send's words while the enquiry is on its way, on the button and in its status. */
+/** Send's words while the enquiry is on its way, on the button and in its status; once an enquiry from the plan has
+ *  arrived, the words for another. */
 const SENDING_WORDS = "Sending your layout…";
+const SENDING_ANOTHER_WORDS = "Sending another enquiry…";
 
 const VISUALLY_HIDDEN: React.CSSProperties = {
   position: "absolute", width: 1, height: 1, overflow: "hidden", clip: "rect(0 0 0 0)", whiteSpace: "nowrap",
@@ -464,6 +544,16 @@ const SIDE = "clamp(20px, 5vw, 36px)";
 /** What is said of a Send with no answer. Pressing again can send a second enquiry, so it says that too. */
 const UNANSWERED_WORDS = "We have not heard back, so your layout may or may not have arrived. Nothing you typed is lost. "
   + "Check your connection and send it again, and the team may then get it twice. Or ring the venue";
+/** Beside the refusal of the last Send, of an earlier one still waiting: it alone may have arrived. */
+const EARLIER_UNANSWERED_WORDS = "We have not heard back about an earlier enquiry from this plan, so it may or may not have arrived.";
+/** Once an enquiry from the plan has arrived, of another with no answer. The team opens the plan itself, as last saved,
+ *  as the sent screen says, so whether this one went changes nothing they see. */
+const ANOTHER_UNANSWERED_WORDS = "We have not heard back about another enquiry from this plan, so it may or may not have arrived. "
+  + "The team already has your enquiry and opens your layout as last saved, so nothing is lost if it did not.";
+/** What a form opened on a plan whose enquiry has arrived says first, and last. */
+const arrivedWords = (venueName: string | null): string =>
+  `The enquiry you sent before has arrived, and ${venueName ?? "the venue's events team"} will reply to the address you gave.`;
+const SENDS_ANOTHER_WORDS = "Sending now sends another.";
 
 /** The venue's telephone as it publishes it, and the same number to dial. */
 interface VenuePhone {
@@ -471,8 +561,14 @@ interface VenuePhone {
   readonly dial: string;
 }
 
-/** The words for a Send with no answer, with the venue's number where it publishes one. */
-function Unanswered({ phone }: { readonly phone: VenuePhone | null }): React.ReactElement {
+/**
+ * The words for Sends with no answer. Until an enquiry from the plan has arrived: that the layout may have arrived,
+ * with the venue's number where it publishes one, or, beside the refusal of a later Send, that an earlier one may
+ * have. Once one has arrived: that another may have, and that nothing is lost if it did not.
+ */
+function Unanswered({ arrived, besideRefusal, phone }: { readonly arrived: boolean; readonly besideRefusal: boolean; readonly phone: VenuePhone | null }): React.ReactElement {
+  if (arrived) return <>{ANOTHER_UNANSWERED_WORDS}</>;
+  if (besideRefusal) return <>{EARLIER_UNANSWERED_WORDS}</>;
   return (
     <>
       {UNANSWERED_WORDS}
@@ -505,7 +601,10 @@ export function GuestEnquiryModal({ configId, onClose, onSubmitted }: GuestEnqui
   const venue = usePlannerVenueIdentity(venueId);
   const venueName = venue.known ? venue.name : null;
   const [draft] = useState(() => initialDraft(configId));
-  const [opened] = useState(() => readSends(configId));
+  /** What this tab knew of the plan's Sends as the form opened, and when. While the form is open, an arrival shows
+   *  the sent screen, so a form that shows its fields has the same answer to "has an enquiry arrived?" throughout. */
+  const [opened] = useState(() => ({ ...readSends(configId), at: Date.now() }));
+  const arrivedBefore = opened.arrived;
   // Read once, as the form opens: the planner has just saved the plan, and
   // the sent screen must not describe what changed after it.
   const [layoutSummary] = useState(getLayoutSummary);
@@ -533,9 +632,19 @@ export function GuestEnquiryModal({ configId, onClose, onSubmitted }: GuestEnqui
   const [busyName, setBusyName] = useState<string | null>(null);
   const [sent, setSent] = useState<SentEnquiry | null>(null);
   const submitted = sent !== null;
-  /** The venue's refusal of the last Send, and whether that Send was made before this form was opened. */
-  const [refusal, setRefusal] = useState<{ readonly reason: Refusal; readonly before: boolean } | null>(null);
+  /** Whether the sent screen has taken the form's place, known at once, before the page shows it: a refusal that
+   *  comes in between is kept for the next opening, not said to a screen that cannot say it. */
+  const showingSent = useRef(false);
+  /** The venue's refusal of the plan's latest Send, as this form says it. */
+  const [refusal, setRefusal] = useState<SaidRefusal | null>(null);
+  /** Sends of this plan with no answer, as this form knows them; the count's latest value is read at once where a
+   *  refusal is said, so the sentence chosen then never changes under a screen reader. */
   const [unanswered, setUnanswered] = useState(opened.unanswered);
+  const unansweredNow = useRef(opened.unanswered);
+  const countUnanswered = useCallback((change: number): void => {
+    unansweredNow.current = Math.max(0, unansweredNow.current + change);
+    setUnanswered(unansweredNow.current);
+  }, []);
   /** Counts what became of Sends without the sent screen: each is said beside Send. */
   const [outcomes, setOutcomes] = useState(0);
   /** Whether what a Send came to takes the focus: only when holding the fields dropped it. Focus then reads the words;
@@ -598,17 +707,24 @@ export function GuestEnquiryModal({ configId, onClose, onSubmitted }: GuestEnqui
   useEffect(() => {
     const form: OpenForm = {
       configId,
-      show: setSent,
-      refuse: (reason) => {
-        setUnanswered((count) => Math.max(0, count - 1));
-        setRefusal({ reason, before: true });
-        tellOutcome();
+      // The sent screen names the latest Send that has arrived: an earlier one arriving after it changes nothing there.
+      arrived: (enquiry) => {
+        showingSent.current = true;
+        setSent((shown) => (shown === null || enquiry.sentAs > shown.sentAs ? enquiry : shown));
+      },
+      refused: (reason, own) => {
+        countUnanswered(-1);
+        if (reason === null || showingSent.current) return false;
+        setRefusal({ reason, own, earlierUnanswered: unansweredNow.current > 0, at: Date.now() });
+        // This form's own Send says what it came to as it stops waiting (send, below).
+        if (!own) tellOutcome();
+        return true;
       },
     };
     openForms.add(form);
     thisForm.current = form;
     return () => { openForms.delete(form); };
-  }, [configId, tellOutcome]);
+  }, [configId, tellOutcome, countUnanswered]);
 
   // Sent: the reader is taken to the answer (planner-qol E-X6), which the
   // status region below also announces.
@@ -677,16 +793,18 @@ export function GuestEnquiryModal({ configId, onClose, onSubmitted }: GuestEnqui
   const planned = useEventKindQuestion((state) => state.configId === configId ? state.answer : undefined);
   const eventType = chosenType ?? (planned === "wedding" || planned === "corporate" ? planned : "");
 
-  /** Send's name when it is not at work. */
-  const sendName = unanswered > 0 || opened.arrived ? "Send it again" : "Send to Events Team";
+  /** Send's name when it is not at work: once an enquiry from the plan has arrived, pressing it sends another. */
+  const sendName = arrivedBefore ? "Send another" : unanswered > 0 ? "Send it again" : "Send to Events Team";
 
   /** Posts the enquiry. The form is held until the answer, or for ANSWER_LIMIT_MS; the answer is shown whenever it comes. */
   const send = async (pressedAs: string): Promise<void> => {
     latestSendRef.current += 1;
     const thisSend = latestSendRef.current;
-    const asSent: SentEnquiry = { email: email.trim(), layout: layoutSummary };
+    sendsMade += 1;
+    const sentAs = sendsMade;
+    latestSends.set(configId, sentAs);
+    const asSent: SentEnquiry = { email: email.trim(), layout: layoutSummary, sentAs };
     const contact = { email: email.trim(), phone: phone.trim(), name: name.trim() };
-    const arrivedBeforeThis = arrivalsOf(configId);
     const held = { now: true };
     const stopWaiting = (): void => {
       held.now = false;
@@ -700,9 +818,11 @@ export function GuestEnquiryModal({ configId, onClose, onSubmitted }: GuestEnqui
     setBusyName(pressedAs);
     setIsSubmitting(true);
     // Before the answer: a page reloaded now knows no more than that it may
-    // have arrived. What was known of earlier Sends is said no more.
-    writeSends(configId, { unanswered: readSends(configId).unanswered + 1, arrived: false, refusedWith: null });
-    setUnanswered((count) => count + 1);
+    // have arrived. A refusal kept for the next opening was of a Send this one
+    // supersedes, so it is said no more. That an enquiry arrived stays.
+    const before = readSends(configId);
+    writeSends(configId, { ...before, unanswered: before.unanswered + 1, refusedWith: null });
+    countUnanswered(1);
     const limit = setTimeout(stopWaiting, ANSWER_LIMIT_MS);
     try {
       await submitGuestEnquiry({
@@ -718,33 +838,24 @@ export function GuestEnquiryModal({ configId, onClose, onSubmitted }: GuestEnqui
       });
     } catch (err) {
       clearTimeout(limit);
-      const reason = refusalOf(err);
+      const reason = refusalOf(err, Date.now());
       if (reason === null) {
         // It may have arrived. Nothing new once the form has stopped waiting: it has said so.
         if (held.now) stopWaiting();
         return;
       }
-      if (arrivalsOf(configId) !== arrivedBeforeThis) {
-        // Another Send of this plan has arrived since this one was made, and
-        // what was kept of this one was cleared then. The venue has the
-        // enquiry, as the sent screen or the next opening says: this refusal
-        // is not said over it, nor taken from the count of Sends made since.
-        if (held.now) stopWaiting();
-        return;
-      }
-      // Refused: told to the form open on this plan now, which may be another
-      // one, or kept for the next to open.
-      tellRefused(configId, reason, thisForm.current);
-      setUnanswered((count) => Math.max(0, count - 1));
-      if (latestSendRef.current === thisSend) setRefusal({ reason, before: false });
+      // Refused: said beside this Send where this form is open and it is the
+      // plan's latest, or by another form open on the plan, or kept for the
+      // next to open (tellRefused).
+      tellRefused(configId, reason, sentAs, thisForm.current);
       stopWaiting();
       return;
     }
     clearTimeout(limit);
     // It has arrived, so nothing typed for this plan is kept, not even what
-    // was changed after Send (a late answer): the next form on this plan opens
-    // empty. The sent screen names what went, and says how to tell the team of
-    // a change.
+    // was changed after Send (a late answer): nothing of it fills the next
+    // form, on this plan or any other. The sent screen names what went, and
+    // says how to tell the team of a change.
     storeJson(DRAFT_KEY_PREFIX + configId, null);
     // The press stays held: the sent screen takes the form's place.
     setIsSubmitting(false);
@@ -917,21 +1028,40 @@ export function GuestEnquiryModal({ configId, onClose, onSubmitted }: GuestEnqui
   // Form state
   // -----------------------------------------------------------------------
 
-  /** What this plan's earlier Sends came to, known before this form was opened: a refusal, drawn as one, and what
-   *  may have arrived or did. */
-  const refusedEarlier = opened.refusedWith === null ? null : <Refused refusal={opened.refusedWith} before phone={venuePhone} />;
+  /** What this plan's earlier Sends came to, known before this form was opened: that an enquiry arrived, which stays
+   *  for as long as the form does; and, until a Send of this form says what it came to beside Send, the refusal kept
+   *  for the plan's latest Send, drawn as one, and what may have arrived. */
+  const earlierShown = outcomes === 0;
+  const refusedEarlier = earlierShown && opened.refusedWith !== null
+    ? <Refused said={{ reason: opened.refusedWith, own: false, earlierUnanswered: opened.unanswered > 0, at: opened.at }} arrived={arrivedBefore} phone={venuePhone} />
+    : null;
   const goneEarlier: { readonly key: string; readonly words: React.ReactNode }[] = [];
-  if (opened.arrived) {
-    goneEarlier.push({ key: "arrived", words: `The enquiry you sent before has arrived, and ${venueName ?? "the venue's events team"} will reply to the address you gave. Sending now sends another.` });
+  if (arrivedBefore) goneEarlier.push({ key: "arrived", words: arrivedWords(venueName) });
+  if (earlierShown && opened.unanswered > 0) {
+    goneEarlier.push({ key: "unanswered", words: <Unanswered arrived={arrivedBefore} besideRefusal={opened.refusedWith !== null} phone={venuePhone} /> });
   }
-  if (opened.unanswered > 0) goneEarlier.push({ key: "unanswered", words: <Unanswered phone={venuePhone} /> });
-  const beforeShown = (refusedEarlier !== null || goneEarlier.length > 0) && outcomes === 0;
-  const beforeIds = [refusedEarlier !== null ? "enquiry-before-refused" : "", goneEarlier.length > 0 ? "enquiry-before-gone" : ""].filter((id) => id !== "").join(" ");
+  if (arrivedBefore) goneEarlier.push({ key: "another", words: SENDS_ANOTHER_WORDS });
+  const beforeShown = refusedEarlier !== null || goneEarlier.length > 0;
+  // Once an enquiry has arrived, that comes first, and what another Send came to after it.
+  const beforeOrder = arrivedBefore ? ["gone", "refused"] : ["refused", "gone"];
+  const beforeIds = beforeOrder
+    .filter((part) => (part === "refused" ? refusedEarlier !== null : goneEarlier.length > 0))
+    .map((part) => `enquiry-before-${part}`).join(" ");
   const cameShown = outcomes > 0 && !isSubmitting && (refusal !== null || unanswered > 0);
   const cameIds = [refusal !== null ? "enquiry-refusal" : "", unanswered > 0 ? "enquiry-unanswered-words" : ""].filter((id) => id !== "").join(" ");
   // Send is described by whatever says what became of a Send, so a person who
   // reaches it by keyboard hears that before pressing it.
   const sendWarnings = [beforeShown ? beforeIds : "", cameShown ? cameIds : ""].filter((ids) => ids !== "").join(" ");
+  const beforeParts: Readonly<Record<string, React.ReactNode>> = {
+    refused: refusedEarlier === null ? null : (
+      <p key="refused" id="enquiry-before-refused" style={{ ...PROBLEM, margin: beforeIds.endsWith("refused") ? 0 : "0 0 8px" }}>{refusedEarlier}</p>
+    ),
+    gone: goneEarlier.length === 0 ? null : (
+      <p key="gone" id="enquiry-before-gone" style={{ ...NOTICE, margin: beforeIds.endsWith("gone") ? 0 : "0 0 8px" }}>
+        {goneEarlier.map((part, index) => <Fragment key={part.key}>{index > 0 ? " " : null}{part.words}</Fragment>)}
+      </p>
+    ),
+  };
 
   return (
     <div
@@ -1014,14 +1144,7 @@ export function GuestEnquiryModal({ configId, onClose, onSubmitted }: GuestEnqui
                 opens, and Send, so it is heard there too. */}
             {beforeShown && (
               <div style={{ margin: "0 0 16px" }} data-testid="enquiry-before">
-                {refusedEarlier !== null && (
-                  <p id="enquiry-before-refused" style={{ ...PROBLEM, margin: goneEarlier.length > 0 ? "0 0 8px" : 0 }}>{refusedEarlier}</p>
-                )}
-                {goneEarlier.length > 0 && (
-                  <p id="enquiry-before-gone" style={{ ...NOTICE, margin: 0 }}>
-                    {goneEarlier.map((part, index) => <Fragment key={part.key}>{index > 0 ? " " : null}{part.words}</Fragment>)}
-                  </p>
-                )}
+                {beforeOrder.map((part) => beforeParts[part])}
               </div>
             )}
 
@@ -1279,12 +1402,12 @@ export function GuestEnquiryModal({ configId, onClose, onSubmitted }: GuestEnqui
               >
                 {refusal !== null && (
                   <p id="enquiry-refusal" style={{ ...PROBLEM, margin: 0 }}>
-                    <Refused refusal={refusal.reason} before={refusal.before} phone={venuePhone} />
+                    <Refused said={refusal} arrived={arrivedBefore} phone={venuePhone} />
                   </p>
                 )}
                 {unanswered > 0 && (
                   <p id="enquiry-unanswered-words" style={{ ...NOTICE, margin: refusal === null ? 0 : "8px 0 0" }} data-testid="enquiry-unanswered">
-                    <Unanswered phone={venuePhone} />
+                    <Unanswered arrived={arrivedBefore} besideRefusal={refusal !== null} phone={venuePhone} />
                   </p>
                 )}
               </div>
@@ -1345,13 +1468,13 @@ export function GuestEnquiryModal({ configId, onClose, onSubmitted }: GuestEnqui
               onMouseLeave={(e) => { e.currentTarget.style.boxShadow = `0 4px 24px rgba(201, 138, 91,0.25)`; }}
             >
               {isSubmitting && <ActivityIndicator size={20} />}
-              {isSubmitting ? SENDING_WORDS : sendName}
+              {isSubmitting ? (arrivedBefore ? SENDING_ANOTHER_WORDS : SENDING_WORDS) : sendName}
             </button>
             {/* Send keeps its name while it works, so the work is said once, in
                 one polite status beside it, the one the activity convention asks
                 for. Always mounted, so a screen reader hears the words arrive. */}
             <span role="status" aria-live="polite" aria-atomic="true" style={VISUALLY_HIDDEN}>
-              {isSubmitting ? SENDING_WORDS : ""}
+              {isSubmitting ? (arrivedBefore ? SENDING_ANOTHER_WORDS : SENDING_WORDS) : ""}
             </span>
           </div>
         </form>

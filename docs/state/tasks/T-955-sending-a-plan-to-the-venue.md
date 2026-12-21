@@ -1,7 +1,7 @@
 # T-955: sending a plan to the venue sends what was typed and says what was sent
 
-- Status: in pull request #698, with a second commit answering its first review and a third answering a read of the
-  second; not merged.
+- Status: in pull request #698, with a second commit answering its first review, a third answering a read of the
+  second, and a fourth answering reads of the third; not merged.
 - Impact: 4. Effort: 1 day. Dependencies: none. One file, `GuestEnquiryModal.tsx`, and its tests.
 - Source: findings of the December 2026 review of the planner, taken by goal 22 (T-923) as its batch "sending a plan
   to the venue". The form a visitor sends a plan with could send a guest count other than the one typed, could name
@@ -17,63 +17,74 @@
   "100.5", "-5" and words at Send in its own words, but it let exponent forms through, and "1e2" reached the venue
   as 1. "0012" was already sent as 12, and still is.
 - **What the thank-you says.** It names the address that was sent and the layout as it stood when Send was pressed,
-  never the fields as they are when the answer comes. The enquiry keeps no copy of the layout: the venue's team opens
-  the plan itself, as last saved, and a guest's plan can be changed until the venue takes it into review. So the
-  thank-you says "The team opens your layout as last saved, so changes you make later reach them too, until it is
-  with them for review. If you change something, mention it when they reply", with ", or ring the venue on" and the
-  number where the venue publishes one. Before, it said to send it again and say what was different, which was
-  untrue and made a second enquiry.
+  never the fields as they are when the answer comes; of two Sends that arrive, it names the later one made. The
+  enquiry keeps no copy of the layout: the venue's team opens the plan itself, as last saved, and a guest's plan can
+  be changed until the venue takes it into review. So the thank-you says "The team opens your layout as last saved, so
+  changes you make later reach them too, until it is with them for review. If you change something, mention it when
+  they reply", with ", or ring the venue on" and the number where the venue publishes one. Before, it said to send it
+  again and say what was different, which was untrue and made a second enquiry.
 - **Contact details.** Once an answer says an enquiry from a plan has arrived, nothing typed for that plan is kept in
-  the tab, not even what was changed after Send while the answer was late: the next form on that plan, or on any other,
-  opens empty. Until then the draft is kept under its plan's id for the tab's life, so closing the form never loses
-  what was typed: a draft never sent, one whose Send was refused, and one whose Send has had no answer, which may have
-  arrived without the tab hearing (the page went before the answer came). Before, the name, email and phone of the
-  last Send filled every plan's form in the tab. The one key an earlier build kept them under is removed when the form
-  opens.
+  the tab, not even what was changed after Send while the answer was late: nothing of it fills the next form, on that
+  plan or any other. Until then the draft is kept under its plan's id for the tab's life, so closing the form never
+  loses what was typed: a draft never sent, one whose Send was refused, and one whose Send has had no answer, which
+  may have arrived without the tab hearing (the page went before the answer came). Before, the name, email and phone
+  of the last Send filled every plan's form in the tab. The one key an earlier build kept them under is removed when
+  the form opens.
 - **The keyboard while it sends.** Send, the fields and Close are held, never switched off: a switched-off control
   that has the keyboard drops it to the page, as T-950 found for the planner's other Sends. Send says it is busy
   (`aria-busy`) and takes no press (`aria-disabled`), and keeps the name it was pressed by, so a screen reader hears
-  "Sending your layout…" once, from the status beside it. The fields are read-only, and the event type's list, which
-  has no read-only state, says it takes no choice and does not open. Close says it takes no press, with "Please wait,
+  "Sending your layout…" ("Sending another enquiry…" once one from the plan has arrived) once, from the status beside
+  it. The fields are read-only, and the event type's list, which has no read-only state, says it takes no choice and
+  does not open. Close says it takes no press, with "Please wait,
   35 seconds at most." as its description. A second press, Enter in a held field, or a press in the moment between
   the answer and the page showing it sends nothing more. No fieldset is switched off, so the shared focus trap, which
   counts the fields of a switched-off fieldset as reachable, has nothing to swallow Tab on.
-- **A Send with no answer.** The form waits 35 seconds ("Please wait, 35 seconds at most." under the title), then
-  says "We have not heard back, so your layout may or may not have arrived. Nothing you typed is lost. Check your
+- **A Send with no answer.** The form waits 35 seconds ("Please wait, 35 seconds at most." under the title), then says
+  "We have not heard back, so your layout may or may not have arrived. Nothing you typed is lost. Check your
   connection and send it again, and the team may then get it twice. Or ring the venue." Where the venue publishes a
-  telephone number, the last sentence gives it, to ring: "Or ring the venue on +44 141 552 2418." for Trades Hall.
-  The fields and Close are free again and the button reads "Send it again". The request is never cancelled: an
-  answer that comes later still shows the thank-you, also in a form put away and opened again, and the screen that
-  opened the form is told. A form opened again says what became of the plan's earlier Sends in this tab before
-  anything else can be sent: one that arrived while it was put away is said to have arrived, "and {venue} will reply
-  to the address you gave", without the address itself.
+  telephone number, the last sentence gives it, to ring: "Or ring the venue on +44 141 552 2418." for Trades Hall. The
+  fields and Close are free again and the button reads "Send it again" ("Send another" once one has arrived). The
+  request is never cancelled: an answer that comes later still shows the thank-you, also in a form put away and opened
+  again, and the screen that opened the form is told. A form opened again says what became of the plan's earlier Sends
+  in this tab before anything else can be sent, and once an enquiry from the plan has arrived it says that, "and
+  {venue} will reply to the address you gave", without the address itself (below).
 - **What counts as a refusal.** Only an answer in the 400s, which the API gives before it stores anything. Anything
   else may have arrived and is treated as no answer: a dropped connection, a server error, an answer that cannot be
   read, and an answer cut off part way, which the browser reports as a plain network error after the enquiry was
   stored. Before, an error nobody had listed counted as a refusal, so a stored enquiry could be reported as refused
   and the next press send it twice without a word.
 - **A refusal in the form's own words.** The route's codes are said in words a person can act on, never the API's
-  own ("Validation failed", "Configuration not found", "Too many requests"). Each begins "Your layout was not sent.":
-  - the hourly limit (`RATE_LIMITED`): "Enquiries from one internet connection are limited each hour, and this
-    connection has reached the limit. Nothing you typed is lost. You can send it again when the limit clears, at most
-    an hour from now, or ring the venue";
+  own ("Validation failed", "Configuration not found", "Too many requests"). Each begins with the Send it speaks of,
+  "Your layout was not sent." until an enquiry from the plan has arrived (the table below gives every beginning):
+  - the hourly limit (`RATE_LIMITED`): "Enquiries from this connection have reached the hourly limit. Nothing you
+    typed is lost. You can send it again in about 12 minutes, or ring the venue", with the wait the refusal gives in
+    `details.retryAfterSeconds` rounded up to whole minutes ("in about a minute" for a minute or less); where it gives
+    none, or anything but a number above 0 and at most 3,600, "when the limit clears, at most an hour from now". Said
+    on a later opening, the wait is counted down from when it was given, and once run out it is the second form. The
+    limit is counted by connection, so a whole office shares it: it never says the person sent too many;
   - a field the route could not take (`VALIDATION_ERROR`, whose details name it): "The venue's system could not take
     the event date. Check it and send again.", naming each field it gave;
   - a plan or venue it takes no enquiries for (`NOT_FOUND`): "The venue is not taking enquiries for this plan. Ring
     the venue";
   - anything else, or a refusal naming no field of the form: "The venue's system did not accept it. Ring the venue".
   The venue's number follows "ring the venue" where it publishes one.
-- **A refusal that comes late.** It reaches the form open on that plan, even one put away and opened again, which
-  then says "The layout you sent before did not reach the venue." with the reason, stops saying it may have arrived,
-  and offers a first Send again. With no form open, the next one to open says it, until another is sent. Before, it
-  reached only the form that had sent it, which was gone, so the form open went on saying "may or may not have
-  arrived" and the next one said nothing.
-- **An arrival is not contradicted.** When two Sends of a plan are waiting and one arrives, the venue has the
-  enquiry, which the thank-you, or the next opening, says. A refusal of the other that comes after that arrival is not
-  said, nor taken from the count of Sends made since, just as a refusal that comes before an arrival is no longer said
-  once it arrives. Before, a form opened after the first had arrived while the form was put away said in red that the
-  layout sent before did not reach the venue beside the notice that it had arrived, or, if it was already open, said
-  the refusal instead of the arrival.
+- **A refusal that comes late.** It reaches the form open on that plan, even one put away and opened again, which then
+  says "The layout you sent before did not reach the venue." with the reason (once one has arrived, that another
+  enquiry did not), stops saying it may have arrived, and Send reads as it did before that Send was made. With no form
+  open, or only a thank-you, the next one to open says it, until another is sent. Only the plan's latest Send is said
+  to have been refused: an earlier one has been sent again since, and the later Send's own outcome is what is said.
+  Before, a late refusal reached only the form that had sent it, which was gone, so the form open went on saying "may
+  or may not have arrived" and the next one said nothing.
+- **That an enquiry has arrived is a standing fact.** Once an answer says an enquiry from a plan has arrived, every
+  form opened on that plan in the tab says so first, whether or not its thank-you was seen, and goes on saying it
+  while it is open; no later Send undoes it, and Send reads "Send another". Every sentence about a later Send then
+  speaks of that Send alone, never of the layout at large, which the team already has and opens as last saved: "This
+  enquiry was not sent", "Another enquiry from this plan did not reach the venue", "We have not heard back about
+  another enquiry from this plan". Each answer takes its own Send off the count of those with no answer, so another
+  Send still on its way after an arrival is said as one that may have arrived. Before, each Send undid what was known
+  of an arrival, so a later Send with no answer, or refused, made the form say "your layout may or may not have
+  arrived" or "The layout you sent before did not reach the venue", as if nothing had arrived. The table below lists
+  every sentence.
 - **Heard once.** What a form opened again says of earlier Sends describes the dialog, so a screen reader hears it
   as the form opens, and describes Send, so it is heard again there before a second enquiry can be sent. What a Send
   came to is an alert, since the keyboard stays where the person put it; where focus had left the form (a click on
@@ -95,45 +106,110 @@
   "Back to layout" does the same. Name and phone stand one above the other on a narrow card. The email field and the
   thank-you's address are drawn exactly as typed: the typeface's alternates drew "1366x641" as "1366×641".
 - **Words that can be read.** The small words (the layout summary, "No account needed.", the sentence above Send,
-  "recommended", what an empty field asks for) were drawn at 25 to 45 per cent white, under 4.5:1. They are now at 4.5:1
-  or more in the form and on the thank-you, measured in Chromium against the pixels behind them.
+  "recommended", what an empty field asks for) were drawn at 25 to 45 per cent white, under 4.5:1. They are now at
+  4.5:1 or more in the form and on the thank-you, measured in Chromium against the pixels behind them.
+
+## What the form says of each Send (the state table)
+
+The rows are whether an enquiry from the plan has arrived before; the cells, where a later Send stands. The
+cases in `GuestEnquiryModal.sending.test.tsx` ("the state table") check each moment of each cell as written here.
+
+What a screen reader is given follows one rule in every cell. What is above the fields describes the dialog, heard as
+it opens, and Send, heard on reaching it. What is beside Send is one alert as it is said, once (where focus had left
+the form, it takes the focus instead), and describes Send.
+While a Send is on its way, Send keeps the name it was pressed by and the work is one polite status, said once. The
+thank-you takes the focus, and its status says "Layout sent. {venue} will reply to {address}." once. A form never shows
+the sentences above the fields of earlier Sends after one of its own Sends has said what it came to, except that an
+enquiry has arrived, which stays.
+
+The sentences ("[ on {number}]" where the venue publishes a telephone number):
+
+- **Arrived:** "The enquiry you sent before has arrived, and {venue} will reply to the address you gave." With nothing
+  else, followed by "Sending now sends another."
+- **Unanswered:** "We have not heard back, so your layout may or may not have arrived. Nothing you typed is lost.
+  Check your connection and send it again, and the team may then get it twice. Or ring the venue[ on {number}]."
+- **An earlier one unanswered** (beside the refusal of a later Send): "We have not heard back about an earlier enquiry
+  from this plan, so it may or may not have arrived."
+- **Another unanswered:** "We have not heard back about another enquiry from this plan, so it may or may not have
+  arrived. The team already has your enquiry and opens your layout as last saved, so nothing is lost if it did not."
+  Above the fields it stands between "Arrived" and "Sending now sends another."
+- **Refused**, a beginning and then the reason. Beginnings: "Your layout was not sent." (beside Send) or "The layout
+  you sent before did not reach the venue." (before this form opened); with an earlier Send unanswered, "This enquiry
+  was not sent." or "The last enquiry you sent did not reach the venue."; once one has arrived, "This enquiry was not
+  sent. The team already has your earlier one." or "Another enquiry from this plan did not reach the venue. The team
+  already has the one that arrived." Reasons: for a field, "The venue's system could not take {the event date}. Check
+  it and send again."; for the plan, "The venue is not taking enquiries for this plan. Ring the venue[ on {number}].";
+  for the hourly limit, as above, with its wait or "when the limit clears, at most an hour from now"; for anything
+  else, "The venue's system did not accept it. Ring the venue[ on {number}]."
+- **Send:** "Send to Events Team"; "Send it again" while a Send of the plan has no answer; "Send another" once one has
+  arrived. While sending: "Sending your layout…", or "Sending another enquiry…" once one has arrived.
+
+The tab keeps, per plan: that one arrived (from then on), how many Sends have no answer, and a refusal of the latest
+Send that no form could say (until another is sent); and the draft, until an answer says one arrived. Two Sends "in
+flight" are a first with no answer in 35 seconds and a second, pressed after it, with the address changed.
+
+| Where a later Send stands | No enquiry from the plan has arrived | An enquiry from the plan has arrived |
+|---|---|---|
+| None yet, form opened | Nothing above the fields. Send to Events Team. Keeps: the draft. | Above: Arrived. Send another. Keeps: arrived. |
+| Sending | Send held, "Sending your layout…". Keeps: 1 unanswered, the draft. | Above: Arrived, still. "Sending another enquiry…". Keeps: arrived, 1 unanswered. |
+| No answer in 35 seconds | Beside Send: Unanswered. Send it again. Keeps: 1 unanswered, the draft. Opened again: above, Unanswered. | Above: Arrived. Beside: Another unanswered. Send another. Opened again: above, Arrived with Another unanswered. |
+| Refused for a field, the plan, the hourly limit, anything else | Beside: "Your layout was not sent." and the reason. Send to Events Team. Said, so not kept; opened again, nothing. | Above: Arrived. Beside: "This enquiry was not sent. The team already has your earlier one." and the reason. Send another. Opened again: Arrived. |
+| Arrived | The thank-you, naming the address that went. The draft goes. Opened again: Arrived; Send another. | The same. |
+| Arrived while the form was put away | Opened: Arrived; Send another. | The same. |
+| Refused while the form was put away | Opened: "The layout you sent before did not reach the venue." and the reason, in red, until another is sent. Send to Events Team. | Opened: Arrived, then "Another enquiry from this plan did not reach the venue. The team already has the one that arrived." and the reason, in red. Send another. |
+| Two in flight: the first arrives, then the second | The thank-you names the first's address, then the second's. Opened again: Arrived. | The same. |
+| Two in flight: the second arrives, then the first | The thank-you names the second's address throughout: the latest Send that has arrived. | The same. |
+| Two in flight: the first arrives, then the second is refused | The thank-you (the first); the refusal cannot be said there, so it is kept. Opened again: Arrived, then "Another enquiry ... did not reach the venue" with the reason. | The same. |
+| Two in flight: the second is refused, then the first arrives | Beside: "This enquiry was not sent." and the reason, then An earlier one unanswered. Send it again. Then the thank-you (the first). Put away before the first arrived: opened, Arrived, then "Another enquiry ... did not reach the venue". | Beside: "This enquiry was not sent. The team already has your earlier one." and the reason, then Another unanswered. Send another. Then as before. |
+| Two in flight: the first is refused, then the second arrives | Nothing of the first, which the second superseded: still sending. Then the thank-you (the second). | The same, with Arrived above while sending. |
+| Two in flight: the second arrives, then the first is refused | The thank-you (the second). The first's refusal is neither said nor kept. | The same. |
+| Two in flight: both refused, the first first | Nothing of the first; then beside: "Your layout was not sent." and the reason. Send to Events Team. | Beside: "This enquiry was not sent. The team already has your earlier one." and the reason. Send another. |
+| Two in flight: both refused, the second first | Beside: "This enquiry was not sent." and the reason, with An earlier one unanswered; then the latter goes and the refusal stays as said. Send to Events Team. | The same with the beginning after an arrival and Another unanswered. Send another. |
+| Two in flight: the first arrives, the second never answers | The thank-you (the first). Keeps: arrived, 1 unanswered. Opened again: Arrived with Another unanswered. | The same. |
 
 ## Decisions
 
 - **35 seconds, past the API's own limit.** Once a request has reached the API, it is answered, or its connection
-  dropped, within the socket's 30 seconds of silence (`SOCKET_IDLE_TIMEOUT_MS`); the 20-second deadline for waiting
-  on the database (`db/connection-wait.ts`) falls inside that. A shorter wait offered "send it again" for an enquiry the API was still
-  storing, so in the very minute the system is slowest the venue's desk got a second enquiry and the person a
-  doubtful message and a decision to make. In the usual case the answer comes in under a second and the wait is not
-  seen. In a busy minute, up to 35 seconds of "Sending your layout…", with the time stated and the keyboard where it
-  was, ends in a definite answer: sent, or not sent and why. That is the lighter load for a tired person than a
-  "may or may not have arrived" at 15 seconds, and for the team than a duplicate. The limit is now met only where
-  the connection itself has stalled, or the request was slow to reach the API, and there "may or may not have
-  arrived" is the truth; an answer that comes after it is still shown.
+  dropped, within the socket's 30 seconds of silence (`SOCKET_IDLE_TIMEOUT_MS`); the 20-second deadline for waiting on
+  the database (`db/connection-wait.ts`) falls inside that. A shorter wait offered "send it again" for an enquiry the
+  API was still storing, so in the very minute the system is slowest the venue's desk got a second enquiry and the
+  person a doubtful message and a decision to make. In the usual case the answer comes in under a second and the wait
+  is not seen. In a busy minute, up to 35 seconds of "Sending your layout…", with the time stated and the keyboard
+  where it was, ends in a definite answer: sent, or not sent and why. That is the lighter load for a tired person than
+  a "may or may not have arrived" at 15 seconds, and for the team than a duplicate. The limit is now met only where
+  the connection itself has stalled, or the request was slow to reach the API, and there "may or may not have arrived"
+  is the truth; an answer that comes after it is still shown.
 - **Nothing typed for a plan is kept once its enquiry has arrived.** planner-qol E-08 found that a stray click or
   Escape threw away everything typed; its fix kept the draft, and also started the next Send from the last sender's
   name, email and phone. That second part is narrowed away: on a shared screen the next person at a plan can be
   someone else, and once an enquiry has arrived nothing in this form needs its sender's details again (the thank-you
   says how to tell the team of a change, which is not by sending again). The first part is narrowed too: it holds
-  until an answer says an enquiry from the plan has arrived. What was changed in the form after Send, while the
-  answer was late, is then not kept either. Keeping it would leave the details that were sent, or the ones typed
-  over them, for the next person at that plan, with no word that an enquiry had gone; and the person who changed
-  them has the thank-you, which names the address that went and says how to tell the team of a change. Where the
-  two could not both hold, removing won. The fields still ask the browser to offer a person their own saved details
-  (`autocomplete`). What the tab keeps, under `venviewer.enquiry-draft.<plan>` and `venviewer.enquiry-sends.<plan>`
-  in session storage, for the tab's life at most: the draft, until an answer says an enquiry from the plan has
-  arrived (so also while a Send is unanswered, or after it was refused); how many Sends are unanswered; why one was
-  refused while the form was away (a kind, none of the person's words); and that one arrived while the form was put
-  away, until the next Send of that plan. A Send whose answer never came, because the page went, leaves its draft,
+  until an answer says an enquiry from the plan has arrived. What was changed in the form after Send, while the answer
+  was late, is then not kept either. Keeping it would leave the details that were sent, or the ones typed over them,
+  for the next person at that plan, with no word that an enquiry had gone; and the person who changed them has the
+  thank-you, which names the address that went and says how to tell the team of a change. Where the two could not both
+  hold, removing won. The fields still ask the browser to offer a person their own saved details (`autocomplete`).
+  What the tab keeps, under `venviewer.enquiry-draft.<plan>` and `venviewer.enquiry-sends.<plan>` in session storage,
+  for the tab's life at most: the draft, until an answer says an enquiry from the plan has arrived (so also while a
+  Send is unanswered, or after it was refused); how many Sends are unanswered; why the latest was refused where no
+  form could say it (a kind, and for the hourly limit when it clears, none of the person's words), until another is
+  sent; and that one arrived, from then on. A Send whose answer never came, because the page went, leaves its draft,
   since the tab cannot tell that it arrived. No address, name or phone is kept once an answer says an enquiry has
   arrived, not even to say where the reply will go.
-- **The hourly limit's wait is not given in minutes.** The rate limit computes the wait, but the answer that reaches
-  the browser carries none: the API's error normaliser passes a limit's body on as `{ error, code }` only, and its
-  `Retry-After` header is not among the headers the API lets another site's page read. The form says the limit is
-  per hour and that it can be sent again when the limit clears, at most an hour from now, which is true of the
-  route's fixed hourly window, and gives the venue's number. Giving the wait itself needs only the API to let the
-  page have it: its error normaliser to pass the wait on in the limit's body, or the API to list `Retry-After` among
-  the headers another site's page may read. The web client already keeps an error's whole body (Open).
+- **The hourly limit's wait.** The form reads one shape, `details.retryAfterSeconds` in whole seconds, and uses it
+  only when it is a number above 0 and at most 3,600; anything else (missing, words, zero, below zero, not finite,
+  longer) gets "when the limit clears, at most an hour from now". That is true as written: the route takes ten an
+  hour from one address and counts a fixed hour from the first, and a refused Send does not lengthen it. The wait is
+  rounded up and said with "about", so it is never promised too early. Today the answer that reaches the browser
+  carries no wait (the API's error normaliser passes on only `error`, `code` and `details`, and another site's page
+  cannot read `Retry-After`), so the form says the second form until the API sends the wait in `details`, which
+  belongs to the enquiry-limits change.
+- **Only the latest Send's refusal is said; each answer takes its own Send off the count.** A refusal of a Send that
+  a later Send of the plan superseded is not said: the person has sent again, and two refusals or a refusal and a
+  doubt would otherwise speak of two Sends as if they were one. Its Send is still taken off the count of those with
+  no answer. An arrival takes off only its own Send, so another still on its way stays counted and is said as
+  another that may have arrived, and a refusal kept for the next opening stays. Which Send is the latest is known
+  for the page's life, which is as long as an answer can come.
 - The API has no key that tells a second enquiry from the first, so the form never sends again by itself and says,
   when it has not heard back, that a second Send may reach the team twice. Keyed sends belong to the Studio send
   screen.
@@ -146,56 +222,74 @@
 
 ## Checked
 
-- On GitHub's hosted runners, on this pull request's final code: 128 cases in the form's two test files, all passing.
-  Every case the second and third commits add or change for a changed behaviour fails on the code before them, each
-  on the behaviour it names: the six the third commit adds or changes fail on the second commit's code. 36 more test
-  files pass: those that import the form or a screen that opens it, and the guards that read the whole web source.
-  Lint and the web typecheck of `src` and `e2e` pass. The two files ran ten times beside three busy processes without
-  a failure.
-- Fifty-seven planted faults were each caught, among them: Send, the fields or Close switched off while sending; Send
-  renamed while it works; a second press let through while held, or in the moment between the answer and the page
-  showing it; the event type's list free while held; the hourly limit, a refused field or an unknown plan said as any
-  refusal, or a refusal not said to be unsent; the wait at 15 or 30 seconds; the old advice back on the thank-you;
-  the message's length said twice or not at all; contact details, or the address of an enquiry that arrived while
-  the form was away, kept in the tab; a draft changed after Send, or one whose answer came late, kept once the
-  enquiry arrived; a refusal said over an arrival; the thank-you's status put into the page already holding its
-  words; and the earlier ones, from the count read by its first digits to a dropped connection read as a refusal.
-- As drawn: production builds of the final code, of the pull request's first commit and of its second, opened as a
-  visitor in Chromium against the product's own API and a disposable database on the runner, at 1366 by 641 and 390
-  by 844, with where the keyboard is and what a screen reader is given read from Chromium's own accessibility tree.
-  While the layout was sending, the keyboard stayed on Send, which kept its name and said it was busy and took no
-  press, and Tab went round to Close; with the first commit the keyboard fell to the page and Tab did nothing. Enter in
-  the guest count left the keyboard there, the field read-only. The form waited 35 seconds; an answer held back for
-  25 seconds showed the layout sent, where the first commit had offered to send it again at 15. The API's own
-  refusals were said in the form's words: a date it could not take, by name, with what to check; a plan it takes no
-  enquiries for, and its hourly limit, with the venue's number. The hourly limit's answer reached the page with no
-  wait in its body, and its `Retry-After` header was not among those the page may read. The thank-you said the team
-  opens the layout as last saved. Once it was closed the tab kept nothing of the sender, and the same plan's form
-  opened empty. An answer that came after the form had stopped waiting, and after the person had changed the address
-  and the guest count, showed the address that went; the tab then kept nothing typed for the plan, and the form
-  opened again empty, where the second commit kept what had been typed. One that arrived while the form was put away,
-  after such a change, was said on opening, over an empty form. The message's length and every other piece of news
-  reached a screen reader once. Every painted word read 4.5:1 or more; "Sending your layout…" on Send reads 6.53:1.
+- On GitHub's hosted runners, on this pull request's final code: 187 cases in the form's two test files, all passing,
+  among them the state table (every moment of each cell in both rows) and the hourly limit's wait with the field,
+  without it and with values it must not promise. Every case a commit adds or changes for a changed behaviour fails
+  on the code before it, each on the behaviour it names: on the third commit's code every cell that was wrong (after
+  an arrival, the hourly limit, two Sends in flight, the arrival while the form was away) fails, and the cells that
+  were right pass. 36 more test files pass: those that import the form or a screen that opens it, and the guards
+  that read the whole web source. Lint and the web typecheck of `src` and `e2e` pass. The two files ran ten times
+  beside three busy processes without a failure.
+- Seventy-four planted faults were each caught, among them: an arrival undone by a later Send; a sentence after an
+  arrival speaking of the layout at large; the arrival said no more once a Send has answered; a superseded Send's
+  refusal said; an arrival clearing other Sends or a kept refusal; the thank-you going back to an earlier Send; the
+  hourly wait rounded to the nearest minute, said without "about", promised over the hour or from words; the limit
+  blaming the person; Send, the fields or Close switched off while sending; Send renamed while it works; a second
+  press let through while held, or in the moment between the answer and the page showing it; the event type's list
+  free while held; the hourly limit, a refused field or an unknown plan said as any refusal, or a refusal not said to
+  be unsent; the wait at 15 or 30 seconds; the old advice back on the thank-you; the message's length said twice or
+  not at all; contact details, or the address of an enquiry that arrived, kept in the tab; a draft changed after
+  Send, or one whose answer came late, kept once the enquiry arrived; the thank-you's status put into the page
+  already holding its words; and the earlier ones, from the count read by its first digits to a dropped connection
+  read as a refusal.
+- As drawn: production builds of the final code and of the third commit, opened as a visitor in Chromium against the
+  product's own API and a disposable database on the runner, at 1366 by 641 and 390 by 844, with where the keyboard is
+  and what a screen reader is given read from Chromium's own accessibility tree. While the layout was sending, the
+  keyboard stayed on Send, which kept its name and said it was busy and took no press, and Tab went round to Close;
+  Send pressed again where it is drawn, and Enter on it, sent nothing more. Enter in the guest count left the keyboard
+  there, the field read-only. The form waited 35 seconds; an answer held back for 25 seconds showed the layout sent.
+  The API's own refusals were said in the form's words: a date it could not take, by name, with what to check; a plan
+  it takes no enquiries for, and its hourly limit, with the venue's number. The hourly limit's answer reached the page
+  with no wait in its body, and its `Retry-After` header was not among those the page may read; given that wait in its
+  details in the browser, as the enquiry-limits change will send it, the form said it in whole minutes. The thank-you
+  said the team opens the layout as last saved. Once it was closed the tab kept nothing of the sender, and the same
+  plan's form opened empty of it, saying the enquiry had arrived, with Send for another. An answer that came after the
+  form had stopped waiting, and after the person had changed the address and the guest count, showed the address that
+  went, and the tab kept nothing typed for the plan. Then, after an arrival: another Send with no answer was said as
+  another that may have arrived, beside the arrival, and so again on opening; another refused after the form was put
+  away and opened again, refused while it was away, and refused beside Send, was each said as that enquiry's alone,
+  never as the layout's, with the arrival still said; two Sends on their way at once, answered in each order, left the
+  thank-you naming the later one made, and a later one refused after the first arrived was said on the next opening,
+  beside the arrival. With the third commit the same paths said "your layout may or may not have arrived" and "The
+  layout you sent before did not reach the venue." after an arrival. Every piece of news reached a screen reader once,
+  and every painted word read 4.5:1 or more; one opening at 1366 by 641 drew its notice partly above the window
+  (Open). Earlier runs drew the first and second commits: with the first the keyboard fell to the page and Tab did
+  nothing, and it offered to send again at 15 seconds; with the second, what was typed after Send was kept once the
+  answer came late.
 
 ## Open
 
-- The hourly limit's wait in minutes: the API's error normaliser would need to pass `retryAfterSeconds` on in the
-  limit's body (the envelope's `details` is where retry information goes), or the API to list `Retry-After` among the
-  headers another site's page may read. The web client already keeps an error's parsed body. Then "at most an hour
-  from now" can become the wait itself.
+- On a laptop window 641 pixels tall, a form opened after an arrival, with another Send's hourly-limit refusal kept,
+  has two notices above its fields that together are taller than the room above the email field, which takes the focus
+  as the form opens: the arrival sentence and the refusal's first line are scrolled above the window. A screen reader
+  is given both whole, and on a phone 390 by 844 they fit, as does the shorter refusal for a date at the desk. Keeping
+  what is said of earlier Sends in view as the form opens (the notice before the layout's summary, or the email field
+  focused without scrolling it away) needs its own frames.
+- The hourly limit's wait reaches the form only once the API sends `details.retryAfterSeconds` (the enquiry-limits
+  change). That change also counts enquiries per plan, per sender and per network; when both are in, the limit's
+  sentence should follow the limit its refusal names, since "from this connection" fits only the present one.
 - On master since #665 the enquiry route answers a full database pool with 503 `DB_POOL_FULL` or `DB_UNREACHABLE`
   before anything is stored. The form reads every 5xx as "may or may not have arrived": true, but more cautious than
   it need be for those two codes.
 - The view-only link actions, shared with the Share lens, still offer "Try again" at the limit of five, keep the
   limit's sentence on screen after a link is stopped, say twice that stopping is immediate, and after an hourly limit
   mention a PDF this screen does not offer. They belong to the sharing batch.
-- Two Sends in flight at once: if the first arrives and its thank-you is showing when the second gets no answer,
-  that is not shown there, and the next opening no longer says the second may have gone: an arrival clears what is
-  kept of earlier Sends, so that a Send whose answer was lost (the page reloaded) is not said to be doubtful once a
-  later one has arrived. A refusal of the second after the first has arrived is not said at all (above). What was
-  typed for the second, if it differed, is not kept once the first has arrived. Keeping each Send's own answer apart
-  would let the form say each one's outcome. A late answer shown in a form opened from another of the planner's
-  screens tells only the screen the Send came from that it arrived. A third Send at worst, never a lost enquiry.
+- While a thank-you is showing, what another Send of the plan comes to is not said there: a refusal is said on the
+  next opening, and no answer is said there as another that may have arrived. What was typed for the second of two
+  Sends, if it differed, is not kept once the first has arrived. A Send whose answer never came because the page
+  went stays counted as unanswered for the tab's life, since the tab cannot tell whether it arrived. A late answer
+  shown in a form opened from another of the planner's screens tells only the screen the Send came from that it
+  arrived.
 - The enquiry route keeps, but emails nobody about, a Send made under 3 seconds after its form opened. A form filled
   by the browser and sent at once could meet that, and the sentence above Send would then be untrue. That threshold
   is the API's to decide, not this form's.

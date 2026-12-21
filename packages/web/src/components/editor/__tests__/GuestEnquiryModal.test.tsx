@@ -48,8 +48,8 @@ async function refusedForTheHour(): Promise<unknown> {
   throw new Error("the client took a refusal for an answer");
 }
 const LIMITED = await refusedForTheHour();
-const LIMITED_NOW = "Your layout was not sent. Enquiries from one internet connection are limited each hour, and this connection "
-  + "has reached the limit. Nothing you typed is lost. You can send it again when the limit clears, at most an hour from now, or ring the venue.";
+const LIMITED_NOW = "Your layout was not sent. Enquiries from this connection have reached the hourly limit. Nothing you typed is lost. "
+  + "You can send it again when the limit clears, at most an hour from now, or ring the venue.";
 
 // Drafts persist per tab (E-08), so no test inherits another's typing.
 beforeEach(() => { sessionStorage.clear(); });
