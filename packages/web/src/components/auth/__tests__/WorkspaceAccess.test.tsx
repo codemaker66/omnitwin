@@ -141,8 +141,11 @@ describe("authoritative account access", () => {
     render(<FlowAt path="/v/city-rooms/plan" />);
     await screen.findByRole("heading", { name: "Venue access pending" });
     fireEvent.click(screen.getByRole("button", { name: "Request access" }));
-    // Said before anything is sent: who reads it, and what goes with it.
-    expect(screen.getByText("Your request goes to the team at the venue this page is for, with this email address.")).toBeDefined();
+    // Said before anything is sent: whose it is, what goes with it, and no
+    // promise that this venue takes requests here (the enquiry route takes
+    // them only for the venues it publishes).
+    expect(screen.getByText("This request is for this venue's team alone, with this email address. "
+      + "If the venue does not take requests here, you will be told when you send, and it goes to nobody else.")).toBeDefined();
     fireEvent.change(screen.getByLabelText("A note for the venue's team (optional)"), { target: { value: "I book the Tuesday dance class." } });
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Send request" })); await Promise.resolve(); });
 

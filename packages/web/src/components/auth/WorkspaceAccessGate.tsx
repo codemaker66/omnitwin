@@ -44,7 +44,10 @@ function accessDeskFor(addressVenueSlug: string | undefined): AccessDesk {
   if (addressVenueSlug !== undefined && !isTradesHallVenueSlug(addressVenueSlug)) {
     return {
       venueSlug: addressVenueSlug,
-      goesTo: "Your request goes to the team at the venue this page is for, with this email address.",
+      // Said before anything is known of the venue: the enquiry route takes
+      // requests only for the venues it publishes, so this promises no delivery.
+      goesTo: "This request is for this venue's team alone, with this email address. "
+        + "If the venue does not take requests here, you will be told when you send, and it goes to nobody else.",
       noteLabel: "A note for the venue's team (optional)",
       sentTo: "Request sent to the venue this page is for. Its team will reply to",
       byAddress: true,
