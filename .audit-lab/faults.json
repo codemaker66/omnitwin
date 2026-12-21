@@ -1,111 +1,181 @@
 {
-  "quiet-read-failure-ignored-when-nothing-is-shown": {
-    "what": "a quiet re-read that fails is ignored even while the panel has nothing to show for the deal, so a deal opened anew stays on its loading words for good",
+  "away-alert-never-shown": {
+    "what": "a sheet that opens on another scope than the device last showed there says nothing of the move, so a tablet that was away is told nothing",
     "edits": [
       {
-        "file": "packages/web/src/components/dashboard/PipelineDesk.tsx",
-        "from": "setDetail((state) => !quietly || (state.status === \"loading\" && state.id === id) ? failed : state);",
-        "to": "setDetail((state) => !quietly ? failed : state);"
+        "file": "packages/web/src/pages/HallkeeperPage.tsx",
+        "from": "    shownBeforeRef.current = new Set<string | null>([last.scope, shown]);\n    setScopeMoved({ earlier: [last.scope], to: scope, checksOn: null });",
+        "to": "    shownBeforeRef.current = new Set<string | null>([last.scope, shown]);"
       }
     ]
   },
-  "quiet-read-failure-replaces-a-deal-already-shown": {
-    "what": "a quiet re-read that fails replaces the deal already shown with the could-not-be-opened words, instead of keeping it as it was last read",
+  "told-whenever-the-device-remembers": {
+    "what": "a sheet that opens on the very scope the device last showed still says its checks moved, so a tablet is told of a move that did not happen",
     "edits": [
       {
-        "file": "packages/web/src/components/dashboard/PipelineDesk.tsx",
-        "from": "setDetail((state) => !quietly || (state.status === \"loading\" && state.id === id) ? failed : state);",
-        "to": "setDetail(failed);"
+        "file": "packages/web/src/pages/HallkeeperPage.tsx",
+        "from": "    if (last === null || last.scope === shown) return;",
+        "to": "    if (last === null) return;"
       }
     ]
   },
-  "notice-for-no-person-kept-while-nobody-is-signed-in": {
-    "what": "a notice that names no person is kept even when nobody is signed in, so the next person who signs in is shown it",
+  "followed-move-not-remembered": {
+    "what": "a sheet that follows a move while it is open does not update what the device remembers, so the next sheet at that address tells the move again",
     "edits": [
       {
-        "file": "packages/web/src/stores/toast-store.ts",
-        "from": "      } else if (signedIn === null) {\n        // It names no person, and nobody is signed in: there is no one to read it\n        // now, and the next person to sign in must not be handed it.\n        return;\n      }",
-        "to": "      }"
-      }
-    ]
-  },
-  "notice-for-no-person-dropped-while-somebody-is-signed-in": {
-    "what": "a notice that names no person is dropped even while somebody is signed in, so the desk's own messages are shown to nobody",
-    "edits": [
-      {
-        "file": "packages/web/src/stores/toast-store.ts",
-        "from": "      } else if (signedIn === null) {",
-        "to": "      } else {"
-      }
-    ]
-  },
-  "reviews-failure-notice-raised-unstamped": {
-    "what": "the Reviews desk raises its failure notice, which names a layout, without the person who made the decision, so a late answer is shown to whoever has signed in by then",
-    "edits": [
-      {
-        "file": "packages/web/src/components/dashboard/ReviewsView.tsx",
-        "from": "addToast(`${entry.name}: ${FAILURE_WORDS[move]}`, \"error\", { person });",
-        "to": "addToast(`${entry.name}: ${FAILURE_WORDS[move]}`, \"error\");"
-      }
-    ]
-  },
-  "upload-failure-notice-raised-unstamped": {
-    "what": "the file uploader raises its failed-upload notice, which names the file, without the person who picked it, so a late answer is shown to whoever has signed in by then",
-    "edits": [
-      {
-        "file": "packages/web/src/components/shared/FileUploader.tsx",
-        "from": "addToast(`Failed to upload ${file.name}`, \"error\", { person });",
-        "to": "addToast(`Failed to upload ${file.name}`, \"error\");"
-      }
-    ]
-  },
-  "reply-failure-notice-raised-unstamped": {
-    "what": "the Enquiries desk raises its could-not-be-recorded notice, which names the enquiry, without the person who recorded the reply",
-    "edits": [
-      {
-        "file": "packages/web/src/components/dashboard/enquiries/EnquiryReply.tsx",
-        "from": "addToast(`The reply to ${enquiryName(enquiry)} could not be recorded`, \"error\", { person });",
-        "to": "addToast(`The reply to ${enquiryName(enquiry)} could not be recorded`, \"error\");"
-      }
-    ]
-  },
-  "restored-room-notice-raised-unstamped": {
-    "what": "the Admin panel raises its room-is-back notice, which names the room, without the person who brought it back",
-    "edits": [
-      {
-        "file": "packages/web/src/components/dashboard/AdminPanel.tsx",
-        "from": "addToast(`\"${room.name}\" is back`, \"success\", { person });",
-        "to": "addToast(`\"${room.name}\" is back`, \"success\");"
-      }
-    ]
-  },
-  "restored-rule-notice-raised-unstamped": {
-    "what": "the Admin panel raises its pricing-rule-is-back notice, which names the rule, without the person who brought it back",
-    "edits": [
-      {
-        "file": "packages/web/src/components/dashboard/AdminPanel.tsx",
-        "from": "addToast(`Pricing rule \"${deletedRule.name}\" is back`, \"success\", { person });",
-        "to": "addToast(`Pricing rule \"${deletedRule.name}\" is back`, \"success\");"
-      }
-    ]
-  },
-  "admin-test-stand-in-leaves-out-the-sign-in-call": {
-    "what": "the Admin panel's test file stands in for the notice store without the function the auth store calls on a sign-in, so a sign-in there throws",
-    "edits": [
-      {
-        "file": "packages/web/src/components/dashboard/__tests__/AdminPanel.test.tsx",
-        "from": "  ...await importOriginal<typeof import(\"../../../stores/toast-store.js\")>(),\n",
+        "file": "packages/web/src/pages/HallkeeperPage.tsx",
+        "from": "          rememberShownScope(configId, eventId, scope.eventId);\n",
         "to": ""
       }
     ]
   },
-  "onboarding-test-stand-in-leaves-out-the-sign-in-call": {
-    "what": "the Onboarding view's test file stands in for the notice store without the function the auth store calls on a sign-in, so a sign-in there throws",
+  "one-memory-for-every-address-of-a-layout": {
+    "what": "the device keeps one memory for a layout, not one for each address, so a sheet at an address it never showed compares with another address's scope",
     "edits": [
       {
-        "file": "packages/web/src/components/dashboard/__tests__/OnboardingView.test.tsx",
-        "from": "  ...await importOriginal<typeof import(\"../../../stores/toast-store.js\")>(),\n",
+        "file": "packages/web/src/lib/sheet-scope-memory.ts",
+        "from": "  return entry.configId === configId && entry.address === address;",
+        "to": "  return entry.configId === configId;"
+      }
+    ]
+  },
+  "gone-layout-not-forgotten": {
+    "what": "a layout the server cannot find is not forgotten, so the address keeps what it showed and says it moved if the layout answers again",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/HallkeeperPage.tsx",
+        "from": "          forgetShownScope(configId, eventId);\n",
         "to": ""
+      }
+    ]
+  },
+  "earlier-places-not-seeded-when-told": {
+    "what": "a sheet told of a move while away forgets the place the device remembered, so a second move names only the last place",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/HallkeeperPage.tsx",
+        "from": "    shownBeforeRef.current = new Set<string | null>([last.scope, shown]);\n",
+        "to": ""
+      }
+    ]
+  },
+  "memory-never-expires": {
+    "what": "an address is never forgotten however long ago it was shown",
+    "edits": [
+      {
+        "file": "packages/web/src/lib/sheet-scope-memory.ts",
+        "from": "  return !Number.isNaN(shown) && now.getTime() - shown <= SHEET_SCOPE_KEEP_DAYS * DAY_MS;",
+        "to": "  return !Number.isNaN(shown);"
+      }
+    ]
+  },
+  "memory-keeps-every-address": {
+    "what": "the device keeps every address it ever showed, without a limit",
+    "edits": [
+      {
+        "file": "packages/web/src/lib/sheet-scope-memory.ts",
+        "from": "].slice(-SHEET_SCOPE_KEEP_ADDRESSES));",
+        "to": "]);"
+      }
+    ]
+  },
+  "blocked-storage-stops-the-sheet": {
+    "what": "a device whose storage is blocked breaks the sheet's first read of its checks instead of remembering nothing",
+    "edits": [
+      {
+        "file": "packages/web/src/lib/sheet-scope-memory.ts",
+        "from": "    return entries;\n  } catch {\n    return [];\n  }\n}",
+        "to": "    return entries;\n  } finally {\n    // errors go on\n  }\n}"
+      }
+    ]
+  },
+  "earlier-ticks-not-taken-as-own": {
+    "what": "a tick queued under the scope an earlier sheet had learned is not taken as the sheet's own when it opens, so it shows as unticked and is not counted",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/HallkeeperPage.tsx",
+        "from": "queue is then the venue team's, and is left as it is.\n            const own = loaded.scope === null || checksReadOnlyRef.current ? queued : await adoptEarlierTicks(queued, configId, eventId, loaded.scope.eventId);",
+        "to": "queue is then the venue team's, and is left as it is.\n            const own = queued;"
+      }
+    ]
+  },
+  "earlier-ticks-not-taken-on-reload": {
+    "what": "when the shared checks are read again with Reload checks, a tick queued under an earlier scope is not taken as the sheet's own",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/HallkeeperPage.tsx",
+        "from": "if (loaded === null) { setChecksReloadFailed(true); return; }\n        const own = loaded.scope === null || checksReadOnlyRef.current ? queued : await adoptEarlierTicks(queued, configId, eventId, loaded.scope.eventId);",
+        "to": "if (loaded === null) { setChecksReloadFailed(true); return; }\n        const own = queued;"
+      }
+    ]
+  },
+  "tick-of-another-scope-taken-as-own": {
+    "what": "every tick queued under an event other than the sheet's address is taken as the sheet's own, even one made for another scope than the server answers with",
+    "edits": [
+      {
+        "file": "packages/web/src/lib/progress-sync-queue.ts",
+        "from": "op.eventId !== address && op.eventId === scope;",
+        "to": "op.eventId !== address;"
+      }
+    ]
+  },
+  "earlier-tick-left-under-its-old-key": {
+    "what": "a tick taken as the sheet's own is written under the sheet's address but never cleared from its old key, so the queue holds it twice",
+    "edits": [
+      {
+        "file": "packages/web/src/lib/progress-sync-queue.ts",
+        "from": "      await handle.deleteIf(from, (stored) => isSameQueuedTick(stored.value, op));\n",
+        "to": ""
+      }
+    ]
+  },
+  "earlier-tick-over-a-newer-own-tick": {
+    "what": "when a row holds an earlier tick and a tick of the sheet's own, the older one stands over the newer",
+    "edits": [
+      {
+        "file": "packages/web/src/lib/progress-sync-queue.ts",
+        "from": "    if (own !== undefined && own.queuedAt >= op.queuedAt) {",
+        "to": "    if (own !== undefined && own.queuedAt < op.queuedAt) {"
+      }
+    ]
+  },
+  "earlier-tick-loses-its-time": {
+    "what": "a tick taken as the sheet's own is written with the time it was moved, not the time it was made",
+    "edits": [
+      {
+        "file": "packages/web/src/lib/progress-sync-queue.ts",
+        "from": "        { ...op, eventId: address },\n        from,",
+        "to": "        { ...op, eventId: address, queuedAt: new Date().toISOString() },\n        from,"
+      }
+    ]
+  },
+  "drain-turn-by-the-recorded-scope": {
+    "what": "a queued tick of the open sheet's layout takes its row's turn under the scope it was queued with, so a tap on its row does not wait behind it",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/HallkeeperPage.tsx",
+        "from": "        const turnAddress = sheetId === activeConfigRef.current ? untaggedEventId : scopeEventId;",
+        "to": "        const turnAddress = scopeEventId;"
+      }
+    ]
+  },
+  "earlier-ticks-taken-whatever-time-they-were-queued": {
+    "what": "a tick queued under another sheet's address, after sheets asked by their own address, is taken as the sheet's own whenever the server answers with the same scope",
+    "edits": [
+      {
+        "file": "packages/web/src/lib/progress-sync-queue.ts",
+        "from": "  return op.configId === configId && op.queuedAt < ADDRESSED_TICKS_FROM\n    && op.eventId !== undefined",
+        "to": "  return op.configId === configId\n    && op.eventId !== undefined"
+      }
+    ]
+  },
+  "earlier-ticks-taken-for-a-reader-who-may-not-tick": {
+    "what": "a reader who may not tick takes the venue team's waiting ticks as their own, moving them in the queue",
+    "edits": [
+      {
+        "file": "packages/web/src/pages/HallkeeperPage.tsx",
+        "from": "queue is then the venue team's, and is left as it is.\n            const own = loaded.scope === null || checksReadOnlyRef.current ? queued :",
+        "to": "queue is then the venue team's, and is left as it is.\n            const own = loaded.scope === null ? queued :"
       }
     ]
   }

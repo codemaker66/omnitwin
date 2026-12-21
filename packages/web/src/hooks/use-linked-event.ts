@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { eventDisplayName, resolveRotaTimeZone, type EventPhaseGraph } from "@omnitwin/types";
 import { getEventPhaseGraph } from "../api/events.js";
@@ -14,6 +14,11 @@ import { canReadInternalEventData } from "../lib/event-access.js";
 
 export type LinkedEventStatus = "none" | "loading" | "loaded" | "error";
 
+/** How long a read of the event may go unanswered (a stalled venue network)
+ *  before it is taken as failed, with Try again. An answer that comes later
+ *  still lands. */
+export const LINKED_EVENT_READ_WAIT_MS = 20_000;
+
 export interface LinkedEvent {
   readonly status: LinkedEventStatus;
   /** The event's name as shown (eventDisplayName); `graph` keeps it as stored. */
@@ -23,6 +28,9 @@ export interface LinkedEvent {
    *  (the day that name carries); null when it was not read or not usable, and
    *  the name then reads the house's clock. */
   readonly timeZone: string | null;
+  /** Reads the event again (after an "error"). Absent where a caller builds
+   *  a LinkedEvent of its own. */
+  readonly retry?: () => void;
 }
 
 interface StoredLinkedEvent {
@@ -65,9 +73,13 @@ export function useLinkedEvent(expectedVenueId?: string | null): LinkedEvent {
   const venueKey = expectedVenueId === null
     ? "pending"
     : expectedVenueId ?? "unconstrained";
+  // Each retry is a request of its own, so a late answer to the failed one
+  // cannot stand for it.
+  const [attempt, setAttempt] = useState(0);
+  const retry = useCallback(() => { setAttempt((value) => value + 1); }, []);
   const requestKey = requestedEventId.length === 0 || !canReadInternalEventData(auth)
     ? null
-    : JSON.stringify([authorizationKey, requestedEventId, venueKey]);
+    : JSON.stringify([authorizationKey, requestedEventId, venueKey, attempt]);
   const requestGenerationRef = useRef(0);
   const [result, setResult] = useState<StoredLinkedEvent>({
     requestKey: null,
@@ -93,6 +105,12 @@ export function useLinkedEvent(expectedVenueId?: string | null): LinkedEvent {
     // answers was replaced or left.
     const stale = (): boolean => cancelled || requestGenerationRef.current !== generation;
     setResult({ requestKey, status: "loading", graph: null, timeZone: null });
+    const overdue = window.setTimeout(() => {
+      if (stale()) return;
+      setResult((current) => (current.requestKey === requestKey && current.status === "loading"
+        ? { requestKey, status: "error", graph: null, timeZone: null }
+        : current));
+    }, LINKED_EVENT_READ_WAIT_MS);
     void getEventPhaseGraph(requestedEventId)
       .then(async (loaded) => {
         if (stale()) return;
@@ -113,15 +131,17 @@ export function useLinkedEvent(expectedVenueId?: string | null): LinkedEvent {
       .catch(() => {
         if (stale()) return;
         setResult({ requestKey, status: "error", graph: null, timeZone: null });
-      });
-    return () => { cancelled = true; };
+      })
+      .finally(() => { window.clearTimeout(overdue); });
+    return () => { cancelled = true; window.clearTimeout(overdue); };
   }, [authorizationKey, expectedVenueId, requestKey, requestedEventId, venuePending]);
 
-  if (requestKey === null) return { status: "none", eventName: null, graph: null, timeZone: null };
+  if (requestKey === null) return { status: "none", eventName: null, graph: null, timeZone: null, retry };
   if (result.requestKey !== requestKey) {
-    return { status: "loading", eventName: null, graph: null, timeZone: null };
+    return { status: "loading", eventName: null, graph: null, timeZone: null, retry };
   }
   return {
+    retry,
     status: result.status,
     // The name people read: an event stored without one (made before
     // eventNameFor named every new event) is called by its occasion and the
