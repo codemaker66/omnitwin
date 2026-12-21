@@ -229,8 +229,12 @@ interface PointerSession {
   readonly pressClientX: number;
   readonly mode: RibbonDragMode;
   /** Where a press that travels no further than a tap leaves the bar: the drop
-   *  it was settling onto when it was taken, or nothing (where the booking is). */
+   *  it was settling onto when it was taken, an end where it was taken at
+   *  hours held from the keys (`endFromHold`: it then goes home, and nothing is
+   *  sent), or nothing (where the booking is). */
   readonly heading: RibbonDrag | null;
+  /** The hour held from the keys at which an end was taken. */
+  readonly endFromHold: RibbonDrag | null;
 }
 
 interface HandleSession {
@@ -332,14 +336,15 @@ const QUESTION_FOCUS: Readonly<Record<"move" | "propose" | "confirm" | "doors", 
   doors: '[data-testid="when-ribbon-doors"] > button:last-of-type',
 };
 
-/** A question opened from the keys: the answer it gives them to, and its words
- *  with its choices, said should that answer be unable to take them. */
+/** A question opened from the keys: the answer it gives them to. That answer
+ *  is never disabled while such a question can open: "Move it" waits only
+ *  while a write is out or the bar is held, and then nothing on the keys asks;
+ *  the other three are never disabled. */
 interface QuestionForKeys {
   readonly on: keyof typeof QUESTION_FOCUS;
-  readonly words: string;
 }
 
-/** The answer of the line's question that takes the keys, if it can. */
+/** The answer of the line's question that takes the keys, if it stands and can. */
 function answerTakingKeys(line: HTMLElement | null, asked: QuestionForKeys): HTMLButtonElement | null {
   const answer = line?.querySelector<HTMLButtonElement>(QUESTION_FOCUS[asked.on]) ?? null;
   return answer === null || answer.disabled ? null : answer;
@@ -718,8 +723,17 @@ function RibbonBody({
   // that stays. A control the person left for somewhere else is forgotten.
   const focusedControlRef = useRef<HTMLElement | null>(null);
   // A question opened from the keys, whose button takes them in the render
-  // that shows it (the layout effect below the line's own hooks).
+  // that shows it (the layout effect below the line's own hooks). Every ask is
+  // counted, so that render always comes: the same question asked again while
+  // it stands changes nothing else, and React would then draw nothing and
+  // leave the ask to whatever render came next, when the question may be gone
+  // or the keys elsewhere.
   const focusQuestionRef = useRef<QuestionForKeys | null>(null);
+  const [, setKeysAsked] = useState(0);
+  const askForKeys = useCallback((asked: QuestionForKeys) => {
+    focusQuestionRef.current = asked;
+    setKeysAsked((count) => count + 1);
+  }, []);
   const onRibbonFocus = useCallback((event: React.FocusEvent<HTMLElement>) => {
     if (event.target instanceof HTMLElement) focusedControlRef.current = event.target;
   }, []);
@@ -1220,25 +1234,26 @@ function RibbonBody({
     (drop: Extract<RibbonDrop, { effect: "commit" }>) => variant.kind === "client" || drop.needsInkConfirm || countsConfirmed,
     [countsConfirmed, variant.kind],
   );
-  /** Opens the question about a move. `opened` says from where. It is given to
-   *  a screen reader once. From the keys, it takes them (the office's on "Move
-   *  it", the client's proposal, which has no Undo, on "Leave it"): the keys
-   *  go into the question, whose name is its words, and the live region is
-   *  given nothing, so the question is not said a second time over the focus.
-   *  From the time field, the keys stay in the field, where nothing names the
-   *  question, so the live region says it, with its choices. By the pointer,
-   *  it is neither said nor given the keys. */
+  /** Opens the question about a move. `opened` says from where. It is never
+   *  given twice. From the keys, it takes them (the office's on "Move it", the
+   *  client's proposal, which has no Undo, on "Leave it"): the keys go into the
+   *  question, whose name is its words, and the live region is given nothing,
+   *  so the question is not given a second time over the focus. From the time
+   *  field, the keys stay in the field, where nothing names the question, so
+   *  the live region gives it, with its choices. By the pointer, it is given
+   *  neither the keys nor words. It counts as asked at once: a press of the bar
+   *  in the moment before it is drawn takes nothing. */
   const askMove = useCallback((asked: PendingCommit, opened: "pointer" | "keys" | "time field") => {
-    const ask = moveQuestionCopy(variant.kind);
-    const words = RIBBON_COPY.askAloud(ask.question(rangeLabel(Date.parse(asked.startsAt), Date.parse(asked.endsAt), timeZone)), ask.yes, ask.no);
     if (opened === "keys") {
-      focusQuestionRef.current = { on: variant.kind === "client" ? "propose" : "move", words };
+      askForKeys({ on: variant.kind === "client" ? "propose" : "move" });
       setAnnouncement("");
     } else if (opened === "time field") {
-      setAnnouncement(words);
+      const ask = moveQuestionCopy(variant.kind);
+      setAnnouncement(RIBBON_COPY.askAloud(ask.question(rangeLabel(Date.parse(asked.startsAt), Date.parse(asked.endsAt), timeZone)), ask.yes, ask.no));
     }
+    pendingRef.current = asked;
     setPending(asked);
-  }, [timeZone, variant.kind]);
+  }, [askForKeys, timeZone, variant.kind]);
   const commitSpan = useCallback(
     (startsAt: string, endsAt: string, warning: string | null, assumptions: readonly string[] = []) => {
       if (day === null || self === null) return;
@@ -1463,9 +1478,11 @@ function RibbonBody({
   const settleDrop = useCallback(
     (finalDrag: RibbonDrag) => {
       if (day === null || self === null) return;
-      // An end taken while the bar settled was pulled from the hours it was
-      // landing on: what it sends is judged against the booking's own hours.
-      const fromLanding = finalDrag.originStartMs !== self.startMs || finalDrag.originEndMs !== self.endMs;
+      // An end taken where the bar was drawn may have been pulled from other
+      // hours than the booking's (those of the drop it was landing on, or
+      // those held from the keys): what it sends is judged against the
+      // booking's own hours.
+      const fromElsewhere = finalDrag.originStartMs !== self.startMs || finalDrag.originEndMs !== self.endMs;
       const drop = dropRibbonDrag({ ...finalDrag, originStartMs: self.startMs, originEndMs: self.endMs }, day);
       const proposedOffsetPx = msToPx(finalDrag.proposedStartMs - finalDrag.originStartMs);
       const bounced = finalDrag.overshootMs !== 0;
@@ -1475,7 +1492,7 @@ function RibbonBody({
       }
       const land = (): void => {
         if (needsConfirm(drop)) {
-          askMove({ startsAt: drop.startsAt, endsAt: drop.endsAt, warning: drop.warning, assumptions: [], carried: finalDrag.mode === "move" || fromLanding }, "pointer");
+          askMove({ startsAt: drop.startsAt, endsAt: drop.endsAt, warning: drop.warning, assumptions: [], carried: finalDrag.mode === "move" || fromElsewhere }, "pointer");
         } else {
           commitSpan(drop.startsAt, drop.endsAt, drop.warning);
         }
@@ -1500,56 +1517,80 @@ function RibbonBody({
     },
     [animateOffsetTo, askMove, commitSpan, day, msToPx, needsConfirm, self],
   );
+  /** An end taken at hours held from the keys, and then moved nothing or taken
+   *  away by the browser: the press ended the hold, so nothing is sent, and
+   *  the bar slides home from the held hours it was drawn at. */
+  const endHomeFromHold = useCallback((held: RibbonDrag) => {
+    if (self === null) return;
+    setOffsetPx(msToPx(held.proposedStartMs - self.startMs));
+    animateOffsetTo(0, INGOT_SETTLE);
+  }, [animateOffsetTo, msToPx, self, setOffsetPx]);
   const beginPointerDrag = useCallback(
     (mode: RibbonDragMode) =>
       (event: React.PointerEvent<HTMLElement>) => {
         if (!writable || day === null || workRef.current !== null || heldRef.current) return;
         if (sessionRef.current !== null || handleSessionRef.current !== null) return; // first pointer wins
-        if (pending !== null) return;
+        // A question stands, or has been asked and is not drawn yet (the
+        // spring's last frame asks, and the question is drawn a moment later):
+        // the bar takes nothing.
+        if (pending !== null || pendingRef.current !== null) return;
         event.preventDefault();
         event.stopPropagation();
-        // Taking the bar again while it settles, or while it goes home, sets
-        // that movement aside, and taking it by hand ends an hour held from
-        // the keyboard, with its spoken line. The hand takes it where it
-        // stands. By its middle, it keeps the offset it stands at, and the pull
-        // is measured from there: it neither jumps back nor trails the hand.
-        // By an end, which moves the bar's edges and not its offset, the
-        // offset goes: settling onto a drop, it is taken at the hours it was
-        // landing on (a few pixels at most from where it stood); going home,
-        // it is home at once. A press that then travels no further than a tap
-        // leaves it to land where it was going.
+        // The hand takes the bar where it is drawn, whatever was moving it: a
+        // drop settling, the spring taking it home after "Leave it", or an
+        // hour held from the keyboard. Taking it sets that movement aside, and
+        // ends the hold, with its spoken line. By its middle, it keeps the
+        // offset it is drawn at from the booking's hours, the held hour's
+        // included, and the pull is measured from there: it neither jumps back
+        // nor trails the hand. By an end, which moves the bar's edges and not
+        // its offset, the offset goes, and the end is pulled from the hours
+        // the bar was drawn at or landing on: those the keys held; those of the
+        // drop it was settling onto (within a few pixels of where it stood, or,
+        // in a bounce off another booking, within the rubber's give); going
+        // home after "Leave it", the booking's own, so it is home at once. A
+        // press that then travels no further than a tap sends nothing new: a
+        // drop it took lands where it was going, and any other bar goes home.
         const landing = landingRef.current;
-        const keptPx = mode === "move" ? springRef.current.state.value : 0;
+        const held = keyboardDragRef.current;
+        const booking = override === null
+          ? day.self
+          : { ...day.self, startMs: override.startMs, endMs: override.endMs };
+        const keptPx = mode !== "move"
+          ? 0
+          : springRef.current.state.value + (held === null ? 0 : msToPx(held.proposedStartMs - booking.startMs));
         stopSpring();
         landingRef.current = null;
         setSettling(false);
-        if (keyboardDragRef.current !== null) {
+        if (held !== null) {
           keyboardDragRef.current = null;
           setKeyboardDrag(null);
           setAnnouncement("");
         }
         springRef.current.state = { value: keptPx, velocity: 0 };
         setOffsetPx(keptPx);
-        const booking = override === null
-          ? day.self
-          : { ...day.self, startMs: override.startMs, endMs: override.endMs };
-        const base = mode === "move" || landing === null
+        const endFromHold = mode === "move" ? null : held;
+        const base = mode === "move"
           ? booking
-          : { ...booking, startMs: landing.proposedStartMs, endMs: landing.proposedEndMs };
-        const heading: RibbonDrag | null = landing === null
-          ? null
-          : mode === "move"
+          : endFromHold !== null
+            ? { ...booking, startMs: endFromHold.proposedStartMs, endMs: endFromHold.proposedEndMs }
+            : landing !== null
+              ? { ...booking, startMs: landing.proposedStartMs, endMs: landing.proposedEndMs }
+              : booking;
+        const taken = beginRibbonDrag(mode, base);
+        const heading: RibbonDrag | null = landing !== null
+          ? mode === "move"
             ? { ...landing, overshootMs: 0 }
-            : { ...beginRibbonDrag(mode, base), bufferHit: landing.bufferHit, coveredInkTitle: landing.coveredInkTitle };
-        sessionRef.current = { pointerId: event.pointerId, startClientX: event.clientX - keptPx, pressClientX: event.clientX, mode, heading };
+            : { ...taken, bufferHit: landing.bufferHit, coveredInkTitle: landing.coveredInkTitle }
+          : endFromHold !== null ? taken : null;
+        sessionRef.current = { pointerId: event.pointerId, startClientX: event.clientX - keptPx, pressClientX: event.clientX, mode, heading, endFromHold };
         const captureTarget = event.currentTarget;
         if (typeof captureTarget.setPointerCapture === "function") {
           captureTarget.setPointerCapture(event.pointerId);
         }
-        updateDrag(heading ?? beginRibbonDrag(mode, base));
+        updateDrag(heading ?? taken);
         setNotice(null);
       },
-    [day, override, pending, setOffsetPx, stopSpring, updateDrag, writable],
+    [day, msToPx, override, pending, setOffsetPx, stopSpring, updateDrag, writable],
   );
   const onPointerCancel = useCallback(
     (event: React.PointerEvent<HTMLElement>) => {
@@ -1557,12 +1598,15 @@ function RibbonBody({
       if (session === null || event.pointerId !== session.pointerId) return;
       sessionRef.current = null;
       updateDrag(null);
-      // What the press did is undone: a bar it took while it settled onto a
-      // drop lands there still, and any other goes home.
-      if (session.heading !== null) settleDrop(session.heading);
+      // What the press did is undone, and nothing new is sent: an end taken
+      // at hours held from the keys goes home, as the press ended the hold; a
+      // bar taken while it settled onto a drop lands there still; and any
+      // other goes home.
+      if (session.endFromHold !== null) endHomeFromHold(session.endFromHold);
+      else if (session.heading !== null) settleDrop(session.heading);
       else animateOffsetTo(0, INGOT_SETTLE);
     },
-    [animateOffsetTo, settleDrop, updateDrag],
+    [animateOffsetTo, endHomeFromHold, settleDrop, updateDrag],
   );
   const onPointerMove = useCallback(
     (event: React.PointerEvent<HTMLElement>) => {
@@ -1610,9 +1654,12 @@ function RibbonBody({
       sessionRef.current = null;
       const finalDrag = dragRef.current;
       updateDrag(null);
-      if (finalDrag !== null) settleDrop(finalDrag);
+      // An end taken at hours held from the keys that goes no further than a
+      // tap sends nothing: the press ended the hold, and the bar goes home.
+      if (session.endFromHold !== null && finalDrag === session.heading) endHomeFromHold(session.endFromHold);
+      else if (finalDrag !== null) settleDrop(finalDrag);
     },
-    [settleDrop, updateDrag],
+    [endHomeFromHold, settleDrop, updateDrag],
   );
   const onIngotKeyDown = useCallback(
     (event: React.KeyboardEvent<HTMLElement>) => {
@@ -1624,9 +1671,10 @@ function RibbonBody({
       // the planner, which nudges the selected furniture with it.
       if (RIBBON_KEYS.has(event.key)) event.preventDefault();
       if (!writable || day === null || pending !== null || workRef.current !== null || heldRef.current) return;
-      // While a drop let go by the hand settles (under a second), the keys
-      // wait as they do for a question: an hour held from here would start
-      // from where the booking was, not from where the bar is landing.
+      // While a drop let go by the hand settles (about three quarters of a
+      // second, or a second and a half after a bounce off another booking),
+      // the keys wait as they do for a question: an hour held from here would
+      // start from where the booking was, not from where the bar is landing.
       if (landingRef.current !== null) return;
       const base = override === null
         ? day.self
@@ -1780,7 +1828,7 @@ function RibbonBody({
   useLayoutEffect(() => {
     const before = questionDrawnRef.current;
     questionDrawnRef.current = pending;
-    // Its spoken words go with it, so the same question asked again is heard again.
+    // Its words go with it, so the same question asked again from the time field is given again.
     if (pending === null && before !== null) setAnnouncement("");
     const spent = offsetSpentRef.current || pending !== null;
     offsetSpentRef.current = false;
@@ -1964,16 +2012,16 @@ function RibbonBody({
         // goes, and whatever is said after it shows beside it.
         setNotice(null);
         setDoorsAsked(next);
-        // Said once: from the keys, by its name as they go into it; opened by
-        // the pointer, by the live region. Unlike a question about a move, the
-        // line is said whichever way it opens: it tells that the marker let go
-        // was not saved, which the person did not ask for.
-        const words = RIBBON_COPY.askAloud(RIBBON_COPY.doorsFirst, RIBBON_COPY.doorsSetAt(formatWallTime(next.doorsMs, timeZone)), RIBBON_COPY.doorsLeave);
+        // Given once: from the keys, by its name as they go into it (asked
+        // again while it stands, the keys go into it again); opened by the
+        // pointer, by the live region. Unlike a question about a move, the
+        // line is given whichever way it opens: it tells that the marker let
+        // go was not saved, which the person did not ask for.
         if (fromKeys) {
-          focusQuestionRef.current = { on: "doors", words };
+          askForKeys({ on: "doors" });
           setAnnouncement("");
         } else {
-          setAnnouncement(words);
+          setAnnouncement(RIBBON_COPY.askAloud(RIBBON_COPY.doorsFirst, RIBBON_COPY.doorsSetAt(formatWallTime(next.doorsMs, timeZone)), RIBBON_COPY.doorsLeave));
         }
         return;
       }
@@ -2311,15 +2359,13 @@ function RibbonBody({
   // the client's proposal (it has none either); "Leave it" for Doors (the
   // line is there so that no Doors time is stored by reflex). The Enter that opened it had its own press prevented, so it
   // answers nothing; a held key's repeats are swallowed on the line (below).
-  // Should that answer be unable to take the keys, they stay where the focus
-  // rescue above left them (the bar), and the question is said in its place.
+  // The ask is used up in the render it brings (askForKeys), and only there:
+  // it never takes the keys, or gives words, in a later one.
   useLayoutEffect(() => {
     const asked = focusQuestionRef.current;
     if (asked === null) return;
     focusQuestionRef.current = null;
-    const answer = answerTakingKeys(sayRef.current, asked);
-    if (answer !== null) answer.focus({ preventScroll: true });
-    else setAnnouncement(asked.words);
+    answerTakingKeys(sayRef.current, asked)?.focus({ preventScroll: true });
   });
   /** A held Enter or Space repeats; on the line its repeats press nothing. */
   const onSayKeyDown = useCallback((event: React.KeyboardEvent<HTMLDivElement>) => {
@@ -2762,9 +2808,9 @@ function RibbonBody({
             disabled={confirmWaits}
             onClick={(event) => {
               // Pressed from the keys, the question it opens takes them, and is
-              // said once, by its name as the keys go into it.
+              // given once, by its name as the keys go into it.
               if (pressedFromKeys(event)) {
-                focusQuestionRef.current = { on: "confirm", words: RIBBON_COPY.askAloud(RIBBON_COPY.confirmQuestion(rangeLabel(self.startMs, self.endMs, timeZone), self.title), RIBBON_COPY.confirmYes, RIBBON_COPY.confirmNo) };
+                askForKeys({ on: "confirm" });
                 setAnnouncement("");
               }
               setConfirming({ bookingId: self.id, startMs: self.startMs, endMs: self.endMs });

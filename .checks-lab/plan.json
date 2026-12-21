@@ -16,7 +16,7 @@
    "steps": [
     {
      "name": "build-before",
-     "run": "bash .checks-lab/build-frames.sh 22b7a66d66c85e9aab52530b6f53b4008426a0de \"$RUNNER_TEMP/builds/before\""
+     "run": "bash .checks-lab/build-frames.sh 47b5d5cb3a0c278e49a504df814516b7182b6f08 \"$RUNNER_TEMP/builds/before\""
     },
     {
      "name": "frames-before",
@@ -27,12 +27,33 @@
   "3": {
    "steps": [
     {
-     "name": "build-reviewed",
-     "run": "bash .checks-lab/build-frames.sh 4c9676747b62afcee72ea29e29c7585607487725 \"$RUNNER_TEMP/builds/reviewed\""
+     "name": "build-master",
+     "run": "bash .checks-lab/build-frames.sh 22b7a66d66c85e9aab52530b6f53b4008426a0de \"$RUNNER_TEMP/builds/master\""
     },
     {
-     "name": "frames-reviewed",
-     "run": "QOL_SOFTWARE=1 FRAMES_RESULTS=\"$LAB_OUT/results-3.txt\" node .checks-lab/journey-when-ribbon-questions.mjs --build \"$RUNNER_TEMP/builds/reviewed\" --label reviewed --out \"$LAB_OUT/frames\""
+     "name": "frames-master",
+     "run": "QOL_SOFTWARE=1 FRAMES_RESULTS=\"$LAB_OUT/results-3.txt\" node .checks-lab/journey-when-ribbon-questions.mjs --build \"$RUNNER_TEMP/builds/master\" --label master --out \"$LAB_OUT/frames\""
+    }
+   ]
+  },
+  "4": {
+   "steps": [
+    {
+     "name": "plant-slow-redraw",
+     "run": "node .checks-lab/plant-slow-redraw.mjs"
+    },
+    {
+     "name": "build-slow",
+     "run": "bash .checks-lab/build-frames.sh HEAD \"$RUNNER_TEMP/builds/slow\""
+    },
+    {
+     "name": "frames-slow-earlier-journey",
+     "run": "QOL_SOFTWARE=1 FRAMES_RESULTS=\"$LAB_OUT/results-4.txt\" node .checks-lab/journey-when-ribbon-questions-earlier.mjs --build \"$RUNNER_TEMP/builds/slow\" --label slow-earlier --out \"$LAB_OUT/frames\"; s=$?; echo \"the journey as it stood before ended with $s\" >> \"$LAB_OUT/results-4.txt\"; exit 0"
+    },
+    {
+     "name": "frames-slow",
+     "run": "QOL_SOFTWARE=1 FRAMES_RESULTS=\"$LAB_OUT/results-4.txt\" node .checks-lab/journey-when-ribbon-questions.mjs --build \"$RUNNER_TEMP/builds/slow\" --label slow --out \"$LAB_OUT/frames\"",
+     "expect": "fail"
     }
    ]
   }
