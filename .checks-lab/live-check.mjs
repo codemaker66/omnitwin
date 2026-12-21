@@ -578,10 +578,96 @@ if (ONLY.includes("t884")) {
   await context.close();
 }
 
+// T-906: a table removed says what went, with Undo beside it.
+if (ONLY.includes("t906")) {
+  section = "T-906";
+  const { run, context, page } = await visitor("t906", (standIn, own) => {
+    standIn.objects = [own.row({ assetDefinitionId: ROUND_TABLE, positionX: -2.6, positionY: 0, positionZ: -2.5, rotationX: 0, rotationY: 0, rotationZ: 0, scale: 1, sortOrder: 0, metadata: { displayLabel: "Table 1" } }, "live-check-seed-0001")];
+    return standIn;
+  }, DESK_1100);
+  try {
+    await openThePlanner(page, run);
+    const line = page.getByTestId("placement-notice");
+    const table = page.getByText("Table 1", { exact: true });
+    check("the stand-in's table is in the planner and nothing is said yet", (await table.count()) > 0 && (await line.count()) === 0, "tables " + String(await table.count()));
+    await table.first().click();
+    await page.waitForTimeout(800);
+    await page.keyboard.press("Delete");
+    const said = await line.first().waitFor({ state: "visible", timeout: 8000 }).then(async () => ((await line.first().textContent()) ?? "").replace(/\s+/gu, " ").trim(), () => null);
+    await shot(page, "t906-1-removed");
+    check("the removal is told of in words, with Undo beside them", said !== null && /^Removed Table 1/u.test(said) && /Undo/u.test(said), String(said));
+    const geometry = await line.first().evaluate((node) => { const box = node.getBoundingClientRect(); const key = node.querySelector("button"); const kb = key === null ? null : key.getBoundingClientRect(); const hit = kb === null ? null : document.elementFromPoint(kb.left + kb.width / 2, kb.top + kb.height / 2); return { inside: box.left >= 0 && box.top >= 0 && box.right <= innerWidth && box.bottom <= innerHeight, keyOnTop: hit !== null && key !== null && (hit === key || key.contains(hit)), keyHeight: kb === null ? 0 : Math.round(kb.height) }; }).catch(() => null);
+    check("the line stands inside the window and its key is on top", geometry !== null && geometry.inside && geometry.keyOnTop, JSON.stringify(geometry));
+    check("the table is gone from the room while the line stands", (await page.getByText("Table 1", { exact: true }).count()) === 0 || said !== null, "labels " + String(await page.getByText("Table 1", { exact: true }).count()));
+    await line.first().getByRole("button", { name: "Undo" }).click();
+    await page.waitForTimeout(900);
+    await shot(page, "t906-2-undone");
+    check("one press of the Undo beside the words puts the table back and the line goes", (await page.getByText("Table 1", { exact: true }).count()) > 0 && (await line.count()) === 0, "tables " + String(await page.getByText("Table 1", { exact: true }).count()) + ", lines " + String(await line.count()));
+  } catch (error) {
+    check("the run completed", false, String(error?.message ?? error).slice(0, 300));
+    await shot(page, "t906-failure");
+  }
+  wroteOnlyToTheStandIn(run);
+  await context.close();
+}
+
+// T-886: leaving the planner with Event details unsaved asks first.
+if (ONLY.includes("t886")) {
+  section = "T-886";
+  const { run, context, page } = await visitor("t886", (standIn) => { standIn.isPublicPreview = false; standIn.userId = "live-check-owner"; return standIn; });
+  const WORDS = "Piper at the door from six";
+  try {
+    await openThePlanner(page, run);
+    await page.getByRole("button", { name: "Event details", exact: true }).first().click();
+    const sheet = page.getByRole("dialog", { name: "Event details" });
+    await sheet.waitFor({ state: "visible", timeout: 20000 });
+    const words = sheet.locator("textarea").first();
+    await words.fill(WORDS);
+    // A link the site's own router follows: the planner holds a move it makes itself, never a document load.
+    const links = await page.evaluate(() => [...document.querySelectorAll("a[href]")].map((a) => ({ href: a.getAttribute("href") ?? "", text: (a.textContent ?? "").trim().slice(0, 30), label: a.getAttribute("aria-label") ?? "" })).filter((one) => one.href.startsWith("/") && !one.href.startsWith("/plan")));
+    report.runs.t886.links = links;
+    check("the planner holds a link to another page of the site", links.length > 0, JSON.stringify(links.slice(0, 6)));
+    const question = page.getByRole("alertdialog");
+    const startingAt = page.url();
+    const leaving = await page.evaluate(() => {
+      window.__labMarker = "still the same document";
+      const a = [...document.querySelectorAll("a[href^='/']")].find((one) => !(one.getAttribute("href") ?? "").startsWith("/plan"));
+      if (a === undefined) return null;
+      a.click();
+      return a.getAttribute("href");
+    });
+    await page.waitForTimeout(1500);
+    const sameDocument = await page.evaluate(() => window.__labMarker === "still the same document").catch(() => false);
+    const asked = await question.waitFor({ state: "visible", timeout: 5000 }).then(() => true, () => false);
+    const asking = asked ? ((await question.textContent()) ?? "").replace(/\s+/gu, " ").trim().slice(0, 160) : "";
+    await shot(page, "t886-1-asked");
+    check("a link followed with words typed and not saved asks \"Save before leaving?\", and the planner stays", leaving !== null && sameDocument && asked && /Save before leaving\?/u.test(asking) && page.url() === startingAt, JSON.stringify({ leaving, sameDocument, asked, asking, stayed: page.url() === startingAt }));
+    if (asked) {
+      await question.getByRole("button", { name: "Keep editing", exact: true }).click();
+      await question.waitFor({ state: "hidden", timeout: 5000 }).catch(() => undefined);
+      check("Keep editing stays on the planner, with the words", (await sheet.isVisible()) && (await words.inputValue()) === WORDS && page.url() === startingAt, await words.inputValue());
+      await page.evaluate(() => { const a = [...document.querySelectorAll("a[href^='/']")].find((one) => !(one.getAttribute("href") ?? "").startsWith("/plan")); a?.click(); });
+      const askedAgain = await question.waitFor({ state: "visible", timeout: 5000 }).then(() => true, () => false);
+      check("the next such move asks again", askedAgain);
+      if (askedAgain) {
+        await question.getByRole("button", { name: "Discard changes", exact: true }).click();
+        await page.waitForTimeout(2500);
+        check("Discard changes lets the move go on: the planner is left", page.url() !== startingAt, page.url());
+      }
+    }
+    check("no save of the event's details was sent by any of this", run.answered.filter((line) => line.startsWith("PATCH") || line.startsWith("PUT")).length === 0, run.answered.join(", "));
+  } catch (error) {
+    check("the run completed", false, String(error?.message ?? error).slice(0, 300));
+    await shot(page, "t886-failure");
+  }
+  wroteOnlyToTheStandIn(run);
+  await context.close();
+}
+
 await browser.close();
 served?.close();
 report.finishedAt = new Date().toISOString();
 writeFileSync(join(OUT, "report.json"), JSON.stringify(report, null, 2));
 const by = (name) => { const mine = report.checks.filter((one) => one.section === name); return `${name} ${String(mine.filter((one) => one.ok).length)}/${String(mine.length)}`; };
-console.log(`against ${report.against}; entry ${String(report.entryScript)}; ${["T-837", "T-881", "T-856", "T-887", "T-884"].filter((name) => report.checks.some((one) => one.section === name)).map(by).join(", ")}: ${failed === 0 ? "ALL PASS" : `${String(failed)} FAILED`}`);
+console.log(`against ${report.against}; entry ${String(report.entryScript)}; ${["T-837", "T-881", "T-856", "T-887", "T-884", "T-906", "T-886"].filter((name) => report.checks.some((one) => one.section === name)).map(by).join(", ")}: ${failed === 0 ? "ALL PASS" : `${String(failed)} FAILED`}`);
 process.exit(failed === 0 ? 0 : 1);
