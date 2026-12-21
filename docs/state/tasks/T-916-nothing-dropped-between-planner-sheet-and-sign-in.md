@@ -24,21 +24,32 @@
   sheet was opened for isn't going ahead or isn't one this layout serves, so these checks won't count on Today's
   rooms. To check off a room for an event, open it from Today's rooms." Before, it said the sheet "wasn't opened from
   one", which was untrue; a sheet opened with no event still says that.
-- **A sheet whose layout's events change while it is open.** A sheet opened with no event names none to the server,
-  which chooses where the layout's ticks are kept again on every read and every write: the one event going ahead, else
-  none. So the office cancelling one of a layout's two live events, or booking its only cancelled event again, moves
-  the ticks under a sheet that is open. Before, its writes landed on the event left, silently, and every re-read was
-  thrown away, so colleagues' ticks stopped arriving until a reload. Now the sheet reads where the server keeps the
-  ticks from every answer, including the answer to its own tick (which says where the tick was kept), and when that
-  is not where the sheet has been keeping them it follows, shows what is ticked there, and says, as an alert: "The
-  events on this layout changed after this sheet was opened. Its checks now count on the event that is going ahead,
-  and show what has been checked for it. Any checks made here before are kept with no event, and aren't shown." Two
-  of its words change with the case. A sheet opened for an event that has since left the layout's events going ahead
-  says its earlier checks are "kept with the event that is no longer going ahead". A sheet the server now keeps with
-  no event says "Its checks now count on no event." in place of the second sentence, and the note above says why they
-  count on no Today's rooms line. A tick the sheet had waiting to send under the earlier scope stays its own: it shows
-  as ticked, is counted on the pending badge, and goes to where the server counts the layout's ticks now. A sheet
-  opened after the change opens there already, with the same checks, and says nothing of it.
+- **A sheet whose layout's events change while it is open.** A sheet asks for its checks, and sends its ticks, by its
+  own address: the event its link names, or none. The server chooses where the layout's ticks are kept from that and
+  from the layout's events going ahead, again on every read and every write: the event named, if it is one of them,
+  else the one event going ahead, else none. So the office cancelling one of a layout's two live events, booking a
+  cancelled one again, or taking an event out of the layout's events (an archived variant, a phase frozen on another
+  layout) moves the ticks under a sheet that is open. Before, the sheet asked by the scope the server had last given it,
+  so it followed only when that scope disappeared: its writes landed where the server put them, silently, colleagues'
+  ticks stopped arriving until a reload, and two sheets on one room could show two checklists, neither saying so (a
+  cancelled event booked again left the sheets that had followed to the other event on it, while a sheet opened since
+  was answered with no event; a second event booked under a sheet on the first left it there while new sheets got no
+  event). Now every sheet at one address is answered alike, whenever it was opened, and the answer changes only when
+  the layout's events do. The sheet reads where the server keeps the ticks from every answer, including the answer to
+  its own tick (which says where the tick was kept), and whenever that is not the scope it shows, in either direction,
+  it follows, shows what is ticked there, and says, as an alert, three sentences: "The events on this layout changed
+  after this sheet was opened." then where its checks now count, then where the earlier ones are (the words are listed
+  under Words on screen, each exactly). Where the checks now count is "no event", "the event this sheet was opened for"
+  when that event is going ahead again, or "the only event going ahead", which is true because the server falls back to
+  an event only when it is the one going ahead. The earlier checks are said to stay with "no event" or with "an event",
+  never with one "no longer going ahead", which an event can leave the layout's events without being; after two moves
+  or more the sentence names every earlier scope the sheet showed, not only the last. A sheet the server now keeps with
+  no event shows the note above, which says why they count on no Today's rooms line. A tick the sheet had waiting to
+  send stays its own, asked for by the sheet's address: it shows as ticked, is counted on the pending badge, and
+  lands where the server counts the layout's ticks when it is sent. A tap made after the move and a tick still
+  waiting from before it take one turn, so the older never lands over a newer untick. A sheet opened after the change
+  opens there already, with the same checks, and says nothing of it, as every other sheet at its address does once it
+  has read again.
 - **The Sheet buttons go by the sheet's route.** A signed-in person whose role the sheet's route refuses (a client, a
   sales member, a caterer) is no longer offered Events Sheet or Sheet: pressing it led only to "Access needed". The
   planner reads the route's own role list. A guest is still offered it, since they may be the venue's staff not yet
@@ -50,7 +61,10 @@
   seconds at most; if the read fails or goes unanswered, the panel says the pack will compile without the event, in
   a status region that stays on the page, empty, until its words go into it (a screen reader says what is put into a
   region already there, and often nothing of one that arrives full), and offers Try again in a button outside that
-  region, so its name is not read with the words. The note speaks of the pack on screen: one compiled without the
+  region, so its name is not read with the words. Empty, the region takes no room: it is out of the section's grid
+  (positioned absolutely, still in the accessibility tree), because a grid item is a row with a gap on each side, and
+  a negative margin cannot take that back, a row never being less than nothing; it is an ordinary grid item again
+  once its words are in it. The note speaks of the pack on screen: one compiled without the
   event is never said to reach the board, even when the event's answer comes late and the layout is linked. As a
   guard, should the compiler answer that the layout is not linked to the event, the panel reads the event again and
   the next press does what the note then says; no route removes a link today, only deleting the event or the layout.
@@ -89,19 +103,29 @@
   on after a dismissal, and a later, different refusal is still said. While a claim is asked, focus stays with the
   notice (its buttons give way to the working line): the notice takes it from the claim's own state as the claim
   starts, so a press and a retry by itself are alike. It goes back to where the person was when the notice goes.
-- A sheet follows the server's scope for its layout and says so, rather than hold its first scope. A held scope would
-  keep a sheet opened with no event ticking with no event after one event is left: the Day Board counts a layout's
-  ticks only on the event going ahead, so its ticks would reach no board, and sheets opened before and after the change
-  would show different checks for one room. Following puts both on the server's scope, and the notice names where the
-  checks count now and where the earlier ones are. It does not move the earlier ones, which stay with the scope they
-  were made in. The server's rule is not changed: a write or a read with no event named is for the layout's one event
-  going ahead, else for no event; a sheet that names an event is held to it while it goes ahead. The sheet learns the
-  scope from the read of the shared checks (its own re-reads, the read after a send of waiting ticks) and from the
-  answer to its own tick, which already names where the tick was kept; the API is not changed, and no migration. A tick
-  made on the sheet when the scope has moved lands on the new scope, as it would on a sheet opened now, and the answer
-  to it makes the sheet read the shared checks and say so at once. A tick waiting in the queue under an earlier scope is
-  still the sheet's own (it shows as ticked, counts on the badge, and a newer tap on its row retires it), and is sent as
-  the server would take it from a sheet opened now.
+- A sheet asks by its own address everywhere (its reads, its writes, its queued ticks, the queue's keys and the turns
+  of a row), and follows the server's scope for its layout and says so, rather than hold a scope or ask by the one it
+  learned. The server chooses the scope again on every request, so a sheet that asks by a scope it learned is answered
+  by that name while every sheet opened since is answered by the address: one room, two checklists, in silence. That is
+  what happened when a cancelled event was booked again (the sheets that had followed to the other event stayed on it,
+  while a sheet opened in between was answered with no event) and when a second event was booked under a sheet on the
+  first (it stayed there, new sheets got no event). It would also keep a sheet ticking where the Day Board no longer
+  counts it. Asking by the address makes the answer the same for every sheet at it, and it changes only when the
+  layout's events do, so nothing flaps: a follow starts no read of its own, and a read begun under the scope the sheet
+  has since left is dropped. The notice names where the checks count now and where the earlier ones are. It does not
+  move the earlier ones, which stay with the scope they were made in. The server's rule is not changed: a read or a
+  write that names an event going ahead is for it; with none named, or one that is not going ahead, it is for the
+  layout's one event going ahead, else for no event. The sheet learns the scope from the read of the shared checks (its
+  own re-reads, the read after a send of waiting ticks) and from the answer to its own tick, which already names where
+  the tick was kept; the API is not changed, and no migration. A tick made on the sheet when the scope has moved lands
+  on the new scope, as it would on a sheet opened now, and the answer to it makes the sheet read the shared checks and
+  say so at once. A tick waiting in the queue is still the sheet's own whatever the scope does (it shows as ticked,
+  counts on the badge, and a newer tap on its row retires it), and is sent, by the address it was made at, as the
+  server would take it from a sheet opened now.
+- A row's writes take one turn at the sheet's address. They were on a turn for each scope the sheet had shown, so a
+  tick queued before a move and an untick made after it were sent side by side, and the server, keeping the last it
+  heard, could end holding the older "checked". The turn goes by what the request asks by, which does not change
+  while the sheet is open, and the held-scope bookkeeping that tried to keep the two together is gone.
 - A link the event already records is the binding, by the compiler's own rule (any link of the layout to the event).
   Nothing is asked of the events route, whose refusal of hallkeepers is kept.
 - A failed or unanswered read of the event does not block Compile: the panel says what compiling now would make, and the
@@ -119,11 +143,17 @@ available." (the floor's sheet, for a cancelled or lost event), and "No longer g
 where a cancelled or lost event leaves no hours). Two for the sheet's notices: "This layout serves more than one event,
 and the event this sheet was opened for isn't going ahead or isn't one this layout serves, so these checks won't count
 on Today's rooms. To check off a room for an event, open it from Today's rooms." (a sheet opened for an event, in the
-place of "…this sheet wasn't opened from one…", which stays for a sheet opened with no event), and "The events on this
-layout changed after this sheet was opened. Its checks now count on the event that is going ahead, and show what has
-been checked for it. Any checks made here before are kept with no event, and aren't shown." (with "Its checks now count
-on no event." in place of its second sentence when the server now keeps the ticks with no event, and "kept with the
-event that is no longer going ahead" in place of "kept with no event" for a sheet opened for an event). Composed from two of the product's own phrases:
+place of "…this sheet wasn't opened from one…", which stays for a sheet opened with no event), and an alert made of
+three sentences, the first always "The events on this layout changed after this sheet was opened.", the second one of
+"Its checks now count on the only event going ahead, and show what has been checked for it." (the server now keeps the
+layout's ticks with the one event going ahead), "Its checks now count on the event this sheet was opened for, and show
+what has been checked for it." (that event is going ahead and is the sheet's own) and "Its checks now count on no
+event." (the server now keeps them with no event), the third one of "Checks made here while it counted on no event stay
+with no event, and aren't shown here.", "Checks made here while it counted on an event stay with that event, and
+aren't shown here." and, where the sheet has shown both before (after two moves or more), "Checks made here while it
+counted on no event stay with no event, and those made while it counted on an event stay with that event; none are
+shown here." None says an event is "no longer going ahead", which an event can leave the layout's events without
+being, nor that "the event that is going ahead" is one when two are. Composed from two of the product's own phrases:
 "Event unavailable. The pack compiles without the event, so it won't reach the event day board." Reused in new
 places: "Loading event…", "Try again", "Dismiss", "Describe the event", and the sign-in dialog's claim words.
 
@@ -170,20 +200,42 @@ their own reason (among them the cancelled-event cases on the default branch's A
 faults in 47 steps, each failing the case named for it; and the repository's browser cases from the Diary or the
 planner to a sheet and a guest signing in: 146 passed, 0 failed, 4 skipped.
 
-Not yet run: the changes after that head. A sheet opened for a cancelled event says what is true of it; the claim notice
-holds focus across the retry the page makes by itself; Run of show's status region stays on the page before its words;
-and a sheet follows the server when its layout's events change, and says so. Their cases, the planted faults for them
-and the PostgreSQL cases for the two ways the layout's events change (one of two events cancelled, the only cancelled
-event booked again) are written and wait for a hosted run. The figures above are not theirs.
+Run on hosted runners at 5225328e5, the head that added a sheet opened for a cancelled event saying what is true of it,
+the claim notice holding focus across the retry the page makes by itself, Run of show's status region staying on the
+page before its words, and a sheet following the server when its layout's events change (by the scope the server last
+gave it): the whole web suite (9,558 passed and 24 skipped; 9,340 passed and 7 skipped), the web and API typechecks and
+lint; the web tests that walk the source (440 passed, 12 skipped) and the API's (49 passed, 19 skipped); the tooling
+tests; the new and edited cases (190 passed, and again three times over); the suites beside them (81, 987, 275, 1,263,
+280 and 24); the sheet's address on the default branch's router (10 passed, the same role table); on PostgreSQL the
+sheet's reads and ticks (32 passed, among them the two ways the layout's events change, each with a colleague's tick),
+the pack against its event (11), the sheet's times (23), the API beside them (129), and the sheet's admission as the
+default branch's API has it (8 passed: unchanged); that push's cases failing on the sources of the head before it and
+on the default branch's, for their own reasons; 63 planted faults (52 on the web, 11 on the API), each failing the case
+named for it; and the repository's browser cases from the Diary or the planner to a sheet and a guest signing in: 146
+passed, 0 failed, 0 passed on a later try, 4 skipped.
+
+The changes after that head (the sheet asking by its own address everywhere and following the server in either
+direction, the row's one turn, the alert's words for every move, and the status region taking no room while empty) are
+not in those figures. Their cases, their planted faults, the PostgreSQL cases that hold the server's answer to one
+address, and the browser measurement of the empty status region's spacing are written; their figures are in the pull
+request's description and in the note of the hosted run that carries them.
 
 The change is in the graphics check's scope: GrandHallRoom.test.tsx, which imports the 3D library, was edited (its
 router stand-in gained useSearchParams). The pull request's own run carries the check.
 
 ## Open
 
-- The sheet follows where its ticks are kept, and says so; it does not re-read its hours. The time card and "Setup from"
-  are read when the sheet is opened, so a sheet that followed the server to another event shows the earlier hours until
-  the sheet is opened again.
+- The sheet follows where its ticks are kept, and says so; it does not re-read its hours or its event context. The time
+  card and "Setup from", and the event context (Keep in view, the "Planned start" card), are read when the sheet is
+  opened, so a sheet that followed the server to another event shows the earlier hours and context until the sheet is
+  opened again.
+- A device with no sheet open. A tick queued offline for an event since cancelled is sent when the device's queue next
+  drains (a sheet of the app opened on it, the connection coming back), by the address it was made at, so the server
+  keeps it where it would keep a tap made then, which can be another event's checks, and nothing is said on that device.
+  A sheet for that address opened afterwards shows what the server holds, with no word of the move. Saying so on the
+  next open was not built: it needs the device to remember, for each sheet's address, where its checks were last shown,
+  which it has no store for, and a move seen by a device that was away may be a colleague's cancellation as well as its
+  own tick, so the words could not be sure. Follow-up: [[FOLLOW-UP NUMBER]].
 - The tick that finds the change lands on the new scope before the sheet can say so; it says so as soon as the answer
   to that tick comes back and the shared checks are read. If that read fails, the notice waits for the next read that
   succeeds (the sheet reads again each minute while it is in view, and when it comes back online or is shown again).
