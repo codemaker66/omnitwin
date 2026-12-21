@@ -128,7 +128,7 @@ export function HallkeeperWorkspace({ data, checks, onToggle, highlightedRowKey,
               setup works to, as the printed sheet gives it. */}
           <div className="hkf-time-card">
             {data.timing === null
-              ? <><span>{plannedAt !== null ? "Planned start" : context?.notGoingAhead === true ? "No longer going ahead" : "Not in the Diary yet"}</span><strong>{time(plannedAt)}</strong></>
+              ? <><span>{plannedAt !== null ? "Planned start" : "Not in the Diary yet"}</span><strong>{time(plannedAt)}</strong></>
               : <dl className="hkf-times">
                 <div><dt>Setup from</dt><dd className={times.noTimeToSet ? "hkf-time-late" : undefined}>{times.setupFrom === null ? <span className="hkf-time-unset">Not set</span> : clock(times.setupFrom)}</dd></div>
                 <div><dt>Ready by</dt><dd className={readyAfterGuests ? "hkf-time-late" : undefined}>{times.readyBy === null ? "Not provided" : clock(times.readyBy)}</dd></div>

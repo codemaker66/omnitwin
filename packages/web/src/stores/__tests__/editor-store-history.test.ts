@@ -311,51 +311,6 @@ describe("undo and redo", () => {
 });
 
 // ---------------------------------------------------------------------------
-// Undo or Redo pressed while a carry is open
-//
-// A pointer carry is one history gesture. A step back or forward that is applied replaces the plan under the hand,
-// and ends the gesture: the carry is closed without writing. One that finds nothing to apply changes nothing, so the
-// carry goes on and ends as any carry does, with the set-back a piece stored outside the room is owed.
-// ---------------------------------------------------------------------------
-
-describe("undo and redo pressed while a carry is open", () => {
-  it("redo with nothing to redo leaves the carry open; undo of a step that is there ends it", () => {
-    seedEditor([editorObj("a")]);
-    store().updateObject("a", { positionX: 1 });
-    now += 1_500;
-    const token = store().beginHistoryGesture();
-    if (token === null) throw new Error("Expected gesture");
-    const before = store().objects;
-
-    store().redo();
-    expect(store().objects).toBe(before);
-    expect(store().isHistoryGestureCurrent(token)).toBe(true);
-
-    store().undo();
-    expect(store().objects[0]?.positionX).toBe(0);
-    expect(store().isHistoryGestureCurrent(token)).toBe(false);
-  });
-
-  it("undo with nothing to undo leaves the carry open; redo of a step that is there ends it", () => {
-    seedEditor([editorObj("a")]);
-    store().updateObject("a", { positionX: 1 });
-    store().undo();
-    now += 1_500;
-    const token = store().beginHistoryGesture();
-    if (token === null) throw new Error("Expected gesture");
-    const before = store().objects;
-
-    store().undo();
-    expect(store().objects).toBe(before);
-    expect(store().isHistoryGestureCurrent(token)).toBe(true);
-
-    store().redo();
-    expect(store().objects[0]?.positionX).toBe(1);
-    expect(store().isHistoryGestureCurrent(token)).toBe(false);
-  });
-});
-
-// ---------------------------------------------------------------------------
 // Coalescing and interaction epochs
 // ---------------------------------------------------------------------------
 

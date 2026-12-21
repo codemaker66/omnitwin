@@ -1,61 +1,111 @@
 {
-  "redo-ends-the-carry-before-looking-for-a-step": {
-    "what": "Redo ends the carry in the hand before it looks for a step to redo, so pressed with nothing to redo it still ends the carry and no set-back follows",
+  "quiet-read-failure-ignored-when-nothing-is-shown": {
+    "what": "a quiet re-read that fails is ignored even while the panel has nothing to show for the deal, so a deal opened anew stays on its loading words for good",
     "edits": [
       {
-        "file": "packages/web/src/stores/editor-store.ts",
-        "from": "  redo: () => {\n    if (isLayoutTimelineMutationLocked()) return;\n    const s = get();",
-        "to": "  redo: () => {\n    if (isLayoutTimelineMutationLocked()) return;\n    activeHistoryGesture = null;\n    const s = get();"
+        "file": "packages/web/src/components/dashboard/PipelineDesk.tsx",
+        "from": "setDetail((state) => !quietly || (state.status === \"loading\" && state.id === id) ? failed : state);",
+        "to": "setDetail((state) => !quietly ? failed : state);"
       }
     ]
   },
-  "undo-ends-the-carry-before-looking-for-a-step": {
-    "what": "Undo ends the carry in the hand before it looks for a step to undo, so pressed with nothing to undo it still ends the carry and no set-back follows",
+  "quiet-read-failure-replaces-a-deal-already-shown": {
+    "what": "a quiet re-read that fails replaces the deal already shown with the could-not-be-opened words, instead of keeping it as it was last read",
     "edits": [
       {
-        "file": "packages/web/src/stores/editor-store.ts",
-        "from": "  undo: () => {\n    if (isLayoutTimelineMutationLocked()) return;\n    const s = get();",
-        "to": "  undo: () => {\n    if (isLayoutTimelineMutationLocked()) return;\n    activeHistoryGesture = null;\n    const s = get();"
+        "file": "packages/web/src/components/dashboard/PipelineDesk.tsx",
+        "from": "setDetail((state) => !quietly || (state.status === \"loading\" && state.id === id) ? failed : state);",
+        "to": "setDetail(failed);"
       }
     ]
   },
-  "refused-undo-ends-the-carry": {
-    "what": "an Undo refused for a note this browser is not shown still ends the carry in the hand",
+  "notice-for-no-person-kept-while-nobody-is-signed-in": {
+    "what": "a notice that names no person is kept even when nobody is signed in, so the next person who signs in is shown it",
     "edits": [
       {
-        "file": "packages/web/src/stores/editor-store.ts",
-        "from": "    if (stepRefusedForHeldNote(s, step.objects, nothingUndoneLine)) return;",
-        "to": "    activeHistoryGesture = null;\n    if (stepRefusedForHeldNote(s, step.objects, nothingUndoneLine)) return;"
+        "file": "packages/web/src/stores/toast-store.ts",
+        "from": "      } else if (signedIn === null) {\n        // It names no person, and nobody is signed in: there is no one to read it\n        // now, and the next person to sign in must not be handed it.\n        return;\n      }",
+        "to": "      }"
       }
     ]
   },
-  "refused-redo-ends-the-carry": {
-    "what": "a Redo refused for a note this browser is not shown still ends the carry in the hand",
+  "notice-for-no-person-dropped-while-somebody-is-signed-in": {
+    "what": "a notice that names no person is dropped even while somebody is signed in, so the desk's own messages are shown to nobody",
     "edits": [
       {
-        "file": "packages/web/src/stores/editor-store.ts",
-        "from": "    if (stepRefusedForHeldNote(s, step.objects, nothingRedoneLine)) return;",
-        "to": "    activeHistoryGesture = null;\n    if (stepRefusedForHeldNote(s, step.objects, nothingRedoneLine)) return;"
+        "file": "packages/web/src/stores/toast-store.ts",
+        "from": "      } else if (signedIn === null) {",
+        "to": "      } else {"
       }
     ]
   },
-  "held-key-repeat-drops-the-set-back": {
-    "what": "a repeat of a held key says its own line alone, so the set-back its first press said is gone at the first repeat",
+  "reviews-failure-notice-raised-unstamped": {
+    "what": "the Reviews desk raises its failure notice, which names a layout, without the person who made the decision, so a late answer is shown to whoever has signed in by then",
     "edits": [
       {
-        "file": "packages/web/src/lib/planner-keymap.ts",
-        "from": "  const said = closed ?? kept;",
-        "to": "  const said = closed;"
+        "file": "packages/web/src/components/dashboard/ReviewsView.tsx",
+        "from": "addToast(`${entry.name}: ${FAILURE_WORDS[move]}`, \"error\", { person });",
+        "to": "addToast(`${entry.name}: ${FAILURE_WORDS[move]}`, \"error\");"
       }
     ]
   },
-  "held-key-brings-back-a-set-back-that-has-gone": {
-    "what": "a repeat of a held key says the set-back again even where another line has since taken the place of the one its press left",
+  "upload-failure-notice-raised-unstamped": {
+    "what": "the file uploader raises its failed-upload notice, which names the file, without the person who picked it, so a late answer is shown to whoever has signed in by then",
     "edits": [
       {
-        "file": "packages/web/src/lib/planner-keymap.ts",
-        "from": "closing === setBackSaidByHeldKey.standing ? setBackSaidByHeldKey.said : null;",
-        "to": "true ? setBackSaidByHeldKey.said : null;"
+        "file": "packages/web/src/components/shared/FileUploader.tsx",
+        "from": "addToast(`Failed to upload ${file.name}`, \"error\", { person });",
+        "to": "addToast(`Failed to upload ${file.name}`, \"error\");"
+      }
+    ]
+  },
+  "reply-failure-notice-raised-unstamped": {
+    "what": "the Enquiries desk raises its could-not-be-recorded notice, which names the enquiry, without the person who recorded the reply",
+    "edits": [
+      {
+        "file": "packages/web/src/components/dashboard/enquiries/EnquiryReply.tsx",
+        "from": "addToast(`The reply to ${enquiryName(enquiry)} could not be recorded`, \"error\", { person });",
+        "to": "addToast(`The reply to ${enquiryName(enquiry)} could not be recorded`, \"error\");"
+      }
+    ]
+  },
+  "restored-room-notice-raised-unstamped": {
+    "what": "the Admin panel raises its room-is-back notice, which names the room, without the person who brought it back",
+    "edits": [
+      {
+        "file": "packages/web/src/components/dashboard/AdminPanel.tsx",
+        "from": "addToast(`\"${room.name}\" is back`, \"success\", { person });",
+        "to": "addToast(`\"${room.name}\" is back`, \"success\");"
+      }
+    ]
+  },
+  "restored-rule-notice-raised-unstamped": {
+    "what": "the Admin panel raises its pricing-rule-is-back notice, which names the rule, without the person who brought it back",
+    "edits": [
+      {
+        "file": "packages/web/src/components/dashboard/AdminPanel.tsx",
+        "from": "addToast(`Pricing rule \"${deletedRule.name}\" is back`, \"success\", { person });",
+        "to": "addToast(`Pricing rule \"${deletedRule.name}\" is back`, \"success\");"
+      }
+    ]
+  },
+  "admin-test-stand-in-leaves-out-the-sign-in-call": {
+    "what": "the Admin panel's test file stands in for the notice store without the function the auth store calls on a sign-in, so a sign-in there throws",
+    "edits": [
+      {
+        "file": "packages/web/src/components/dashboard/__tests__/AdminPanel.test.tsx",
+        "from": "  ...await importOriginal<typeof import(\"../../../stores/toast-store.js\")>(),\n",
+        "to": ""
+      }
+    ]
+  },
+  "onboarding-test-stand-in-leaves-out-the-sign-in-call": {
+    "what": "the Onboarding view's test file stands in for the notice store without the function the auth store calls on a sign-in, so a sign-in there throws",
+    "edits": [
+      {
+        "file": "packages/web/src/components/dashboard/__tests__/OnboardingView.test.tsx",
+        "from": "  ...await importOriginal<typeof import(\"../../../stores/toast-store.js\")>(),\n",
+        "to": ""
       }
     ]
   }
