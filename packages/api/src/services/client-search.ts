@@ -276,7 +276,11 @@ export async function searchClients(db: PeopleConn, query: string, scope: Client
     .orderBy(desc(match.rank(configurations.name)), desc(configurations.createdAt))
     .limit(LIMIT);
 
-  const [foundUsers, foundLeads, foundConfigurations] = await Promise.all([usersQuery, leadsQuery, configurationsQuery]);
+  // One after another: the route reads them in one transaction, on one
+  // connection, which runs one statement at a time.
+  const foundUsers = await usersQuery;
+  const foundLeads = await leadsQuery;
+  const foundConfigurations = await configurationsQuery;
   if (!scope.commercial) {
     return {
       users: foundUsers, guestLeads: foundLeads, configurations: foundConfigurations,
@@ -354,9 +358,10 @@ export async function searchClients(db: PeopleConn, query: string, scope: Client
     .orderBy(desc(match.rank(proposals.title)), desc(proposals.updatedAt))
     .limit(LIMIT);
 
-  const [foundContacts, foundAccounts, foundDeals, foundProposals] = await Promise.all([
-    contactsQuery, accountsQuery, dealsQuery, proposalsQuery,
-  ]);
+  const foundContacts = await contactsQuery;
+  const foundAccounts = await accountsQuery;
+  const foundDeals = await dealsQuery;
+  const foundProposals = await proposalsQuery;
   return {
     users: foundUsers, guestLeads: foundLeads, configurations: foundConfigurations,
     contacts: foundContacts, accounts: foundAccounts, deals: foundDeals, proposals: foundProposals,
