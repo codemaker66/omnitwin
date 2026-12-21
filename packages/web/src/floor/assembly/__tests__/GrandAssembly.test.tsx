@@ -456,6 +456,41 @@ describe("the Grand Assembly on its stage", () => {
     // A finger on the room now is the show's: the planner's touch arbiter starts nothing with it.
     expect(pressIsTheShows(new Event("pointerdown"))).toBe(true);
   });
+
+  it("leaves alone all that the newer Assembly holds when an older one, still holding the same request, leaves late", () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const olderCamera = vi.fn();
+    const newerCamera = vi.fn();
+    // The 3D view built again: the newer Assembly goes on its stage while the older one is still there, and a replay
+    // asked for is taken up by both. The newer one's frames are the ones that go on; the older has not yet had one.
+    const older = render(<GrandAssembly onCamera={olderCamera} />);
+    render(<><GrandAssembly onCamera={newerCamera} /><AssemblyReplay /></>);
+    act(() => { requestAssemblyReplay(); });
+    frame(0.1);
+    frame(0.1);
+    // The empty beat is not over: the room is held empty, the camera the show's, and the request not yet taken up.
+    expect(useAssemblyRecallStore.getState()).toMatchObject({ active: true });
+    expect(useAssemblyRecallStore.getState().request).not.toBeNull();
+    const held = currentFurniturePresentation();
+    expect(held).not.toBeNull();
+    const { restedAt, request } = useAssemblyRecallStore.getState();
+    olderCamera.mockClear();
+    newerCamera.mockClear();
+    // The older one leaves, late. It goes quietly: nothing the newer one holds is given back or let go.
+    older.unmount();
+    act(() => { vi.advanceTimersByTime(10); });
+    expect(currentFurniturePresentation(), "the room is still held empty").toBe(held);
+    expect(olderCamera, "the camera is not handed back by the older").not.toHaveBeenCalled();
+    expect(newerCamera).not.toHaveBeenCalled();
+    expect(useAssemblyRecallStore.getState(), "the planner's layers stay stepped back").toMatchObject({ active: true, fast: false, restedAt });
+    expect(useAssemblyRecallStore.getState().request, "the request is the newer one's to take up").toBe(request);
+    expect(useAssemblyRecallStore.getState().onStage).toBe(true);
+    // The newer show carries on to its end, holds its last frame for a beat, and gives the planner back.
+    playToRest();
+    for (let frames = 0; frames < 600 && useAssemblyRecallStore.getState().active; frames += 1) frame();
+    expect(useAssemblyRecallStore.getState()).toMatchObject({ active: false, request: null });
+    expect(newerCamera).toHaveBeenLastCalledWith(false);
+  });
 });
 
 describe("the Grand Assembly's hold before the show", () => {

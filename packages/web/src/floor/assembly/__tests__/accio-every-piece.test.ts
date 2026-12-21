@@ -12,7 +12,7 @@ import { ASSEMBLY_TICK_RATE, REST, createAssemblyPlayback, emptyPose, type Piece
 import { ACCIO_REVEAL_MARGIN, accioGrowthLimit, accioModel, accioWindows, planOutline, type AccioModel } from "../accio.js";
 import type { AssemblyPiece } from "../choreography.js";
 import { assemblyPieces, assemblySeed, createAssemblyShow, describePiece } from "../show.js";
-import { composePieceMatrix, savedPieceMatrix } from "../pose-matrix.js";
+import { composePieceMatrix } from "../pose-matrix.js";
 import { grandHallDinner180 } from "../fixture.js";
 
 // ---------------------------------------------------------------------------
@@ -24,11 +24,15 @@ import { grandHallDinner180 } from "../fixture.js";
 // Skip twice or Escape. Every piece of the catalogue is tried here, set against
 // every wall of the hall (at each end, before each opening and between them)
 // at four turns, as wall snapping sets it; each show must come to rest within
-// its clip, every piece exactly where it was placed. A piece the limit held
-// short where it stands is let out of it, and comes down onto its place in
-// front of the wall, never into the plaster; how far any piece goes into a
-// wall is measured and reported for each piece. A piece the limit left within
-// REST.scale of its size at its place came to rest before, and flies as it did.
+// its clip, its last frame in motion within 3 mm of where the piece was placed
+// (the show's final snap, which draws it exactly there, then moves it no more
+// than that). A piece the limit held short where it stands is let out of it,
+// and comes down onto its place in front of the walls, never into the plaster
+// of any of them; how far any piece goes into a wall is measured and reported
+// for each piece, those let out apart from the rest: a piece never let out
+// flies as it always has, tall ones tipping and swinging into the walls as they
+// did. A piece the limit left within REST.scale of its size at its place came
+// to rest before, and flies as it did.
 // ---------------------------------------------------------------------------
 
 const SEED = assemblySeed(null);
@@ -256,10 +260,11 @@ describe("the Grand Assembly with any piece set against any wall", () => {
 
   it.each(SHAPES)("comes to rest within its clip with $names set against every wall at four turns", ({ names, item }) => {
     const unfinished: string[] = [];
-    const drawn = new Matrix4();
-    const saved = new Matrix4();
     const pose = emptyPose();
-    const depths = { landingLimited: 0, flightLimited: 0, flightOthers: 0, otherWalls: 0, worst: "", speedJumpLimited: 0, speedJumpOthers: 0 };
+    const depths = {
+      landingLimited: 0, flightLimited: 0, flightOthers: 0, otherWallsLetOut: 0, otherWallsNeverLetOut: 0, worst: "", worstOther: "",
+      speedJumpLimited: 0, speedJumpOthers: 0, lastFrameGap: 0,
+    };
     let shows = 0;
     let limitedPlaces = 0;
     for (const wall of HALL_WALLS) {
@@ -283,6 +288,7 @@ describe("the Grand Assembly with any piece set against any wall", () => {
           // How far into a wall, beside its openings, the piece as drawn goes: through the whole show, and for a piece
           // let out of the limit, once it is coming down onto its place.
           let highest = Number.NEGATIVE_INFINITY;
+          let lastInMotion: { readonly x: number; readonly y: number; readonly z: number } | null = null;
           // The drawn speed along the floor, and how much it changes from one sample to the next while coming down.
           let last: { readonly x: number; readonly z: number; readonly vx: number; readonly vz: number } | null = null;
           const step = 2 / ASSEMBLY_TICK_RATE;
@@ -290,6 +296,7 @@ describe("the Grand Assembly with any piece set against any wall", () => {
             run.advanceTo(tick / ASSEMBLY_TICK_RATE);
             if (run.isDone(piece.id) || !run.pose(piece.id, pose) || !pose.visible) { last = null; continue; }
             highest = Math.max(highest, pose.y);
+            lastInMotion = { x: pose.x, y: pose.y, z: pose.z };
             const vx: number = last === null ? Number.NaN : (pose.x - last.x) / step;
             const vz: number = last === null ? Number.NaN : (pose.z - last.z) / step;
             if (last !== null && !Number.isNaN(last.vx) && pose.y < highest - 0.05) {
@@ -308,25 +315,35 @@ describe("the Grand Assembly with any piece set against any wall", () => {
             } else {
               depths.flightOthers = Math.max(depths.flightOthers, depth.window);
             }
-            depths.otherWalls = Math.max(depths.otherWalls, depth.others);
+            if (flight.limitedAtItsPlace) {
+              if (depth.others > depths.otherWallsLetOut) {
+                depths.otherWallsLetOut = depth.others;
+                depths.worstOther = `${where}, at ${(tick / ASSEMBLY_TICK_RATE).toFixed(3)} s`;
+              }
+            } else {
+              depths.otherWallsNeverLetOut = Math.max(depths.otherWallsNeverLetOut, depth.others);
+            }
           }
           if (!run.done()) {
             unfinished.push(`${where}: still under way at ${String(run.clipSeconds)} s (${run.live().join(", ") || "camera or lights"})`);
             continue;
           }
-          run.pose(piece.id, pose);
-          composePieceMatrix(pose, piece.scale, drawn);
-          savedPieceMatrix(piece.x, piece.y, piece.z, piece.rotationY, piece.scale, saved);
-          if (drawn.elements.some((value, index) => Math.abs(value - (saved.elements[index] ?? Number.NaN)) > 1e-6)) {
-            unfinished.push(`${where}: at rest away from where it was placed`);
-          }
+          // Once done a piece is drawn at its stored place by the engine itself, so only the last frame in motion says
+          // whether the show brought it there: the final snap moves it no more than this.
+          const gap = lastInMotion === null
+            ? Number.NaN
+            : Math.max(Math.abs(lastInMotion.x - piece.x), Math.abs(lastInMotion.y - piece.y), Math.abs(lastInMotion.z - piece.z));
+          depths.lastFrameGap = Math.max(depths.lastFrameGap, gap);
+          if (!(gap <= 0.003)) unfinished.push(`${where}: its last frame in motion is ${(gap * 1000).toFixed(1)} mm from where it was placed`);
         }
       }
     }
     const metres = (value: number): string => `${(value * 1000).toFixed(1)} mm`;
     console.log(`wall depths for ${names}: ${String(shows)} shows, ${String(limitedPlaces)} where the limit held it before;`
       + ` into the window wall coming down ${metres(depths.landingLimited)} (${depths.worst || "none"}), through the show`
-      + ` ${metres(depths.flightLimited)}; every other piece ${metres(depths.flightOthers)}; the other walls ${metres(depths.otherWalls)};`
+      + ` ${metres(depths.flightLimited)}; every other piece ${metres(depths.flightOthers)}; into the other walls, let out`
+      + ` ${metres(depths.otherWallsLetOut)} (${depths.worstOther || "none"}), never let out ${metres(depths.otherWallsNeverLetOut)};`
+      + ` the last frame in motion at most ${metres(depths.lastFrameGap)} from the place;`
       + ` the largest change of speed along the floor between samples 1/120 s apart coming down, let out`
       + ` ${depths.speedJumpLimited.toFixed(3)} m/s, every other piece ${depths.speedJumpOthers.toFixed(3)} m/s`);
     const record = process.env["ASSEMBLY_WALL_DEPTHS"];
@@ -336,7 +353,9 @@ describe("the Grand Assembly with any piece set against any wall", () => {
     }
     expect(shows).toBeGreaterThan(40);
     expect(unfinished).toEqual([]);
-    // A piece let out of the limit comes down onto its place in front of the window wall, never into its plaster.
+    // A piece let out of the limit comes down onto its place in front of the window wall, never into its plaster, and
+    // the same at every other wall of the hall, through the whole of its flight.
     expect(depths.landingLimited, depths.worst).toBeLessThanOrEqual(0.001);
+    expect(depths.otherWallsLetOut, depths.worstOther).toBeLessThanOrEqual(0.001);
   });
 });

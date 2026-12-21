@@ -55,9 +55,21 @@ vi.mock("../../../hooks/use-chunk-arrivals.js", () => ({
   useChunkArrivals: () => ({ loadedCount: 0, failedCount: 0, loadedUrls: new Set<string>(), failedUrls: new Set<string>(), markLoaded: vi.fn(), markFailed: vi.fn() }),
 }));
 vi.mock("../../../hooks/use-trades-hall-venue.js", () => ({ useTradesHallVenue: () => true }));
-// The show's own file does not arrive: asking for it fails, as a dropped download does.
-vi.mock("../../../floor/assembly/GrandAssembly.js", () => Promise.reject(new Error("Failed to fetch dynamically imported module")));
+// The show's own file does not arrive: asking for it fails, as a dropped download does. A build's preload helper
+// reports a script that will not load to the page first (Vite's `vite:preloadError`, which the stale-file rule
+// listens for), then the import rejects: once `report` is set, the next request for the file does that.
+const staleFile = vi.hoisted(() => ({ report: false, reported: 0 }));
+vi.mock("../../../floor/assembly/GrandAssembly.js", () => {
+  const failure = new TypeError("Failed to fetch dynamically imported module: /assets/GrandAssembly-old.js");
+  if (staleFile.report) {
+    staleFile.report = false;
+    staleFile.reported += 1;
+    window.dispatchEvent(Object.assign(new Event("vite:preloadError", { cancelable: true }), { payload: failure }));
+  }
+  return Promise.reject(failure);
+});
 
+const { CHUNK_RELOAD_GUARD_KEY, installStaleChunkReload, stalePage } = await import("../../../route-error-boundary.js");
 const { PlannerScene } = await import("../PlannerScene.js");
 const { useCockpitStore } = await import("../../../stores/cockpit-store.js");
 const { useEditorStore } = await import("../../../stores/editor-store.js");
@@ -157,6 +169,38 @@ describe("PlannerScene when the Grand Assembly's file cannot be had", () => {
     expect(useCockpitStore.getState().walkMode).toBe(true);
     expect(currentFurniturePresentation()).toBeNull();
     expect(recall.useAssemblyRecallStore.getState().request).toBeNull();
+  });
+
+  it("reloads nothing when the file will not load: the show is code the planner can do without, so the hall stands as it is", async () => {
+    // As the app does when it starts, with the app's own server answering: a reload would be served, so only the
+    // show's file being loaded as optional code stands between this failure and a reload in the middle of work.
+    installStaleChunkReload(window);
+    window.sessionStorage.clear();
+    const online = vi.spyOn(navigator, "onLine", "get").mockReturnValue(true);
+    vi.stubGlobal("fetch", vi.fn(() => Promise.resolve({ ok: true, status: 200 })));
+    const reload = vi.spyOn(stalePage, "reload").mockImplementation(() => undefined);
+    staleFile.reported = 0;
+    staleFile.report = true;
+    try {
+      render(<PlannerScene />);
+      // The file is asked for as the planner mounts: the page is told it will not load, and the import rejects.
+      await vi.waitFor(() => { expect(staleFile.reported, "the preload failure was reported once, as a build reports it").toBe(1); }, { timeout: 10_000 });
+      // Time for the stale-file rule to ask its server and reload, had it taken the failure for a stale page's.
+      await act(async () => { for (let turn = 0; turn < 60; turn += 1) await Promise.resolve(); });
+      expect(reload).not.toHaveBeenCalled();
+      expect(window.sessionStorage.getItem(CHUNK_RELOAD_GUARD_KEY)).toBeNull();
+      // The room carries on without the show: the 3D hall stands, nothing is held, the camera is the planner's.
+      expect(screen.getByTestId("r3f-canvas")).toBeTruthy();
+      expect(sceneElements().filter((element) => "onCamera" in element.props)).toEqual([]);
+      expect(currentFurniturePresentation()).toBeNull();
+      expect(recall.useAssemblyRecallStore.getState()).toMatchObject({ request: null, active: false, onStage: false });
+      expect(sceneComponent("CameraRig")?.props.suspended).toBe(false);
+    } finally {
+      reload.mockRestore();
+      online.mockRestore();
+      vi.unstubAllGlobals();
+      staleFile.report = false;
+    }
   });
 
   it("shows a layout opened afterwards in the same hall as placed at once, never held for the show", async () => {

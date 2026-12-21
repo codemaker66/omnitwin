@@ -13,6 +13,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 // show plays on, and once (where the device asks for reduced motion) as the
 // press that ends the show. Neither moves anything; after the show the same
 // hold lifts and moves the table as always.
+//
+// A finger (or the mouse) that goes on moving on the room during the show is
+// the show's for as long as it is down: nothing it does reaches the planner,
+// neither its moves nor its lift. A box selection started from where the last
+// press was, and left open by the lift the show keeps, would select pieces
+// nobody chose and hold the camera's keyboard pan. Each case looks after the
+// animation frame the box is updated on has run, and again once the show has
+// ended.
 // ---------------------------------------------------------------------------
 
 const state = vi.hoisted(() => ({
@@ -35,6 +43,7 @@ const { createTableGroup } = await import("../../lib/table-group.js");
 const { PLANNER_INTERACTION_FLOOR_NAME } = await import("../../lib/planner-interaction-floor.js");
 const { setPlannerFeaturesForTesting } = await import("../../lib/planner-features.js");
 const { LIFT_HOLD_MS } = await import("../../lib/touch-arbiter.js");
+const { isCameraKeyboardPanSuspendedByPlannerState } = await import("../../lib/camera-rig.js");
 const { useCatalogueStore } = await import("../../stores/catalogue-store.js");
 const { useCockpitStore } = await import("../../stores/cockpit-store.js");
 const { useEditorStore } = await import("../../stores/editor-store.js");
@@ -160,6 +169,17 @@ function finger(type: "pointerDown" | "pointerMove" | "pointerUp", x: number, y:
   });
 }
 
+/** The mouse with its left button down on the 3D view at (x, y), now. */
+function mouse(type: "pointerDown" | "pointerMove" | "pointerUp", x: number, y: number): void {
+  act(() => {
+    const event = createEvent[type](canvas, {
+      pointerId: 1, pointerType: "mouse", isPrimary: true, button: 0, buttons: type === "pointerUp" ? 0 : 1, clientX: x, clientY: y,
+    });
+    Object.defineProperty(event, "timeStamp", { value: now });
+    fireEvent(canvas, event);
+  });
+}
+
 /** Where the round's table shows on the 3D view through the camera as it is now. */
 function tableOnScreen(): { readonly x: number; readonly y: number } {
   const at = new Vector3(ROUND.x, 0.5, ROUND.z).project(camera);
@@ -201,6 +221,42 @@ function carryTheTable(): void {
   finger("pointerUp", at.x - 60, at.y);
 }
 
+/** A pointer put down on the table and moved across the room in eight steps, one frame apart, then lifted. */
+function swipeAcrossTheRoom(kind: "touch" | "mouse"): void {
+  const put = (type: "pointerDown" | "pointerMove" | "pointerUp", x: number, y: number): void => {
+    if (kind === "touch") finger(type, x, y);
+    else mouse(type, x, y);
+  };
+  const at = tableOnScreen();
+  put("pointerDown", at.x, at.y);
+  advance(STEP_MS);
+  for (let step = 1; step <= 8; step += 1) {
+    put("pointerMove", at.x + 15 * step, at.y + 10 * step);
+    advance(STEP_MS);
+  }
+  put("pointerUp", at.x + 120, at.y + 80);
+}
+
+/** The animation frame a selection box is updated on, and the one after it. */
+function afterTheFrame(): void {
+  advance(2 * STEP_MS);
+}
+
+/**
+ * What the planner holds after a gesture the show kept for itself: nothing selected, no selection box, and so the
+ * camera's keyboard pan (suspended by either) free.
+ */
+function expectThePlannerUntouched(): void {
+  const selection = useSelectionStore.getState();
+  expect([...selection.selectedIds]).toEqual([]);
+  expect(selection.marqueeActive).toBe(false);
+  expect(isCameraKeyboardPanSuspendedByPlannerState({
+    catalogueDrawerOpen: false, catalogueSelectionActive: false, catalogueDragActive: false, cameraReferenceDraftOpen: false,
+    guidelineActive: false, markupActive: false, measurementActive: false,
+    selectedItemCount: selection.selectedIds.size, marqueeActive: selection.marqueeActive,
+  })).toBe(false);
+}
+
 /** Which of the two the window lets hear a press first: each adds its listener as it mounts. */
 const ORDERS: readonly { readonly first: string; readonly then: string; readonly selectionFirst: boolean }[] = [
   { first: "the planner's selection", then: "the show", selectionFirst: true },
@@ -232,8 +288,12 @@ describe.each(ORDERS)("a finger on a landed table during the Grand Hall's openin
     holdOnTheTable(() => { expect(useAssemblyRecallStore.getState()).toMatchObject({ active: true, fast: true }); });
     expect(usePlacementStore.getState().placedItems).toBe(placed);
     expect(tableAt()).toEqual(before);
-    expect(useSelectionStore.getState().selectedIds.size).toBe(0);
+    // The frame a selection box would be updated on has run: still nothing selected, no box, the keys free.
+    afterTheFrame();
+    expectThePlannerUntouched();
     playToRest();
+    afterTheFrame();
+    expectThePlannerUntouched();
     carryTheTable();
     expect(tableAt().x).not.toBeCloseTo(before.x, 2);
   });
@@ -247,8 +307,91 @@ describe.each(ORDERS)("a finger on a landed table during the Grand Hall's openin
     holdOnTheTable(() => { expect(useAssemblyRecallStore.getState().active).toBe(false); });
     expect(usePlacementStore.getState().placedItems).toBe(placed);
     expect(tableAt()).toEqual(before);
-    expect(useSelectionStore.getState().selectedIds.size).toBe(0);
+    // The show is over, and the finger that ended it moved and lifted: the planner has none of it.
+    afterTheFrame();
+    expectThePlannerUntouched();
     carryTheTable();
     expect(tableAt().x).not.toBeCloseTo(before.x, 2);
+  });
+
+  it("starts no selection box for a finger moved only 6 px on the room, as it moves, as it lifts, after the next frame and once the show has ended", () => {
+    startTheShow();
+    const at = tableOnScreen();
+    finger("pointerDown", at.x + 30, at.y + 30);
+    advance(STEP_MS);
+    finger("pointerMove", at.x + 36, at.y + 30);
+    expectThePlannerUntouched();
+    finger("pointerUp", at.x + 36, at.y + 30);
+    afterTheFrame();
+    expectThePlannerUntouched();
+    playToRest();
+    afterTheFrame();
+    expectThePlannerUntouched();
+  });
+
+  it("starts no selection box for a long swipe across the room, as it moves, as it lifts, after the next frame and once the show has ended", () => {
+    startTheShow();
+    const before = tableAt();
+    swipeAcrossTheRoom("touch");
+    afterTheFrame();
+    expectThePlannerUntouched();
+    playToRest();
+    afterTheFrame();
+    expectThePlannerUntouched();
+    expect(tableAt()).toEqual(before);
+  });
+
+  it("starts no selection box for a mouse drag across the room, as it moves, as it lifts, after the next frame and once the show has ended", () => {
+    startTheShow();
+    const before = tableAt();
+    swipeAcrossTheRoom("mouse");
+    afterTheFrame();
+    expectThePlannerUntouched();
+    playToRest();
+    afterTheFrame();
+    expectThePlannerUntouched();
+    expect(tableAt()).toEqual(before);
+  });
+
+  it("keeps a finger that goes on moving after the show has ended under it from starting a selection box", () => {
+    startTheShow();
+    const at = tableOnScreen();
+    finger("pointerDown", at.x, at.y);
+    // The press hurried the show, and the show comes to its end while the finger is still down.
+    playToRest();
+    for (let step = 1; step <= 6; step += 1) {
+      finger("pointerMove", at.x + 18 * step, at.y + 12 * step);
+      advance(STEP_MS);
+    }
+    expectThePlannerUntouched();
+    finger("pointerUp", at.x + 108, at.y + 72);
+    afterTheFrame();
+    expectThePlannerUntouched();
+    // The next press is the planner's own again: the same hold lifts and carries the table.
+    const before = tableAt();
+    carryTheTable();
+    expect(tableAt().x).not.toBeCloseTo(before.x, 2);
+  });
+
+  it("keeps each of two fingers on the room from the planner, the first one's moves too once the second is down", () => {
+    startTheShow();
+    const at = tableOnScreen();
+    finger("pointerDown", at.x, at.y);
+    // A second finger goes down: a pinch, for the show a press like the first.
+    act(() => {
+      const second = createEvent.pointerDown(canvas, { pointerId: 2, pointerType: "touch", isPrimary: false, button: 0, buttons: 1, clientX: at.x + 80, clientY: at.y });
+      Object.defineProperty(second, "timeStamp", { value: now });
+      fireEvent(canvas, second);
+    });
+    for (let step = 1; step <= 6; step += 1) {
+      finger("pointerMove", at.x - 15 * step, at.y - 10 * step);
+      advance(STEP_MS);
+    }
+    afterTheFrame();
+    expectThePlannerUntouched();
+    finger("pointerUp", at.x - 90, at.y - 60);
+    playToRest();
+    afterTheFrame();
+    expectThePlannerUntouched();
   });
 });

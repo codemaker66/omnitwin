@@ -154,6 +154,12 @@ function trace(seed: number): Trace {
 const SEED = 20261026;
 const flown = trace(SEED);
 
+/**
+ * The longest a show is watched, seconds: far past any these layouts make (six trestles end to end take just over
+ * 10 s), so that every show is watched to its own end and the bound never cuts one short.
+ */
+const WATCH_LIMIT = 40;
+
 /** Sample points of a piece in its own frame, base at y = 0: a round's rim and top, a chair's box. */
 function bodyPoints(piece: AssemblyPiece): Vector3[] {
   const points: Vector3[] = [];
@@ -171,7 +177,7 @@ function bodyPoints(piece: AssemblyPiece): Vector3[] {
 }
 
 /**
- * Flies the show at the tick rate and lists every time one piece passes into
+ * Flies the show at the tick rate, to its own end, and lists every time one piece passes into
  * another: two in the air (each an upright cylinder, tipped as it is), or one
  * in the air into a piece already down (its body's points inside the other).
  */
@@ -185,7 +191,7 @@ function collisions(seed: number, flown: readonly AssemblyPiece[] = pieces): str
   const pose = emptyPose();
   const matrix = new Matrix4();
   const point = new Vector3();
-  for (let tick = 1; tick <= 10 * ASSEMBLY_TICK_RATE && !run.done(); tick++) {
+  for (let tick = 1; tick <= WATCH_LIMIT * ASSEMBLY_TICK_RATE && !run.done(); tick++) {
     const seconds = tick / ASSEMBLY_TICK_RATE;
     run.advanceTo(seconds);
     const aloft: { readonly id: string; readonly x: number; readonly y: number; readonly z: number; readonly reach: number; readonly rise: number }[] = [];
@@ -222,6 +228,7 @@ function collisions(seed: number, flown: readonly AssemblyPiece[] = pieces): str
       }
     }
   }
+  expect(run.done(), "the show was watched to its end").toBe(true);
   return [...found.values()];
 }
 
@@ -241,7 +248,7 @@ function insideAtRest(piece: AssemblyPiece, point: Vector3): number {
 }
 
 /**
- * Flies the show at the tick rate and finds the deepest a piece coming down goes into a neighbour already down: the
+ * Flies the show at the tick rate, to its own end, and finds the deepest a piece coming down goes into a neighbour already down: the
  * outline of its plan at its foot, its middle and its top, as drawn, inside the other's at its place, or the other's
  * inside it as drawn.
  */
@@ -250,7 +257,7 @@ function contactWithLanded(seed: number, flown: readonly AssemblyPiece[]): { rea
   const pose = emptyPose();
   let deepest = 0;
   let what = "";
-  for (let tick = 1; tick <= 10 * ASSEMBLY_TICK_RATE && !run.done(); tick++) {
+  for (let tick = 1; tick <= WATCH_LIMIT * ASSEMBLY_TICK_RATE && !run.done(); tick++) {
     run.advanceTo(tick / ASSEMBLY_TICK_RATE);
     for (const moving of flown) {
       if (run.isDone(moving.id) || !run.pose(moving.id, pose) || !pose.visible) continue;
@@ -277,7 +284,35 @@ function contactWithLanded(seed: number, flown: readonly AssemblyPiece[]): { rea
       }
     }
   }
+  expect(run.done(), "the show was watched to its end").toBe(true);
   return { deepest, what };
+}
+
+/** What planning a layout costs, counted in the model's own steps. */
+interface PlanWork {
+  /** Steps taken by a piece after it had landed: a settling tail followed on at its place. */
+  readonly afterLanding: number;
+  /** Flights begun: each piece flown alone through each window tried. */
+  readonly flights: number;
+  readonly model: AccioModel;
+}
+
+function planWork(flown: readonly AssemblyPiece[], seed: number): PlanWork {
+  const model = accioModel();
+  const step = model.step.bind(model);
+  const init = model.init.bind(model);
+  const work = { afterLanding: 0, inits: 0 };
+  model.step = (motion, dt) => {
+    if (motion.landed) work.afterLanding += 1;
+    step(motion, dt);
+  };
+  model.init = (motion, graph) => {
+    work.inits += 1;
+    init(motion, graph);
+  };
+  createAssemblyPlayback(flown, model, seed);
+  // The playback readies each piece once more itself, after the plan: those are not flights.
+  return { afterLanding: work.afterLanding, flights: work.inits - flown.length, model };
 }
 
 describe("the 180-seat Grand Hall dinner", () => {
@@ -490,6 +525,34 @@ describe("Accio, second pass", () => {
     // These stand end to end, touching. One coming down beside another already down meets it by no more than the 1 cm
     // allowed two in the air: it comes straight down, and broadens by a few millimetres as it sets its weight down.
     for (const [which, deepest] of Object.entries(intoLanded)) expect(deepest, which).toBeLessThanOrEqual(0.01);
+  });
+
+  it("flies no settling tail while it plans a layout with no piece let out of the window's limit: it takes the steps it always took", () => {
+    for (const seed of [SEED, 7]) {
+      const work = planWork(pieces, seed);
+      expect(work.flights, `seed ${String(seed)}: pieces flown through more than one window`).toBeGreaterThan(pieces.length);
+      expect(work.afterLanding, `seed ${String(seed)}: steps taken by a piece already landed`).toBe(0);
+    }
+  });
+
+  it("flies a settling tail only where a piece let out of the window's limit is concerned", () => {
+    const trestle = getCatalogueItemBySlug("trestle-6ft-white");
+    if (trestle === undefined) throw new Error("trestle-6ft-white is missing from the catalogue");
+    const byTheWall = (id: string, x: number): PlacedItem => ({
+      id, catalogueItemId: trestle.id, label: "", x, y: 0, z: -HALL_HALF_WIDTH + trestle.depth / 2, rotationY: 0, clothed: false, clothStyle: null, tableSetting: null, groupId: null,
+    });
+    // One trestle between two windows, let out of the limit, alone: all it flies on after landing is its own tail.
+    const alone = planWork(assemblyPieces([byTheWall("alone", 2.5)]), SEED);
+    expect(alone.model.flight("alone")?.limitedAtItsPlace).toBe(true);
+    const tail = alone.afterLanding;
+    expect(tail, "a tail of about 0.64 s at 240 Hz").toBeGreaterThan(100);
+    // The same trestle with the dinner: its own tail, and those of the flights that share its moments, and no more.
+    const dinner = assemblyPieces([...layout, byTheWall("alone", 2.5)]);
+    const busy = planWork(dinner, SEED);
+    expect(busy.model.flight("alone")?.limitedAtItsPlace).toBe(true);
+    expect(busy.afterLanding).toBeGreaterThanOrEqual(tail - 2);
+    // Following every flight on, which is what every trial flight would cost, would take flights times the tail.
+    expect(busy.afterLanding, `${String(busy.flights)} flights, a tail of ${String(tail)} steps`).toBeLessThan(0.6 * busy.flights * tail);
   });
 
   it("settles every piece exactly at its saved transform within the 8 s clip", () => {
