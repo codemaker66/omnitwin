@@ -235,7 +235,7 @@ router stand-in gained useSearchParams). The pull request's own run carries the 
   A sheet for that address opened afterwards shows what the server holds, with no word of the move. Saying so on the
   next open was not built: it needs the device to remember, for each sheet's address, where its checks were last shown,
   which it has no store for, and a move seen by a device that was away may be a colleague's cancellation as well as its
-  own tick, so the words could not be sure. Follow-up: [[FOLLOW-UP NUMBER]].
+  own tick, so the words could not be sure. Follow-up: T-974.
 - The tick that finds the change lands on the new scope before the sheet can say so; it says so as soon as the answer
   to that tick comes back and the shared checks are read. If that read fails, the notice waits for the next read that
   succeeds (the sheet reads again each minute while it is in view, and when it comes back online or is shown again).
