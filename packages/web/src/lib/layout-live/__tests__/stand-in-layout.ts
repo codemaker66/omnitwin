@@ -49,6 +49,24 @@ export type SaveFate =
   /** A gateway refuses it before the server stores anything (503). */
   | "unavailable";
 
+/** A save as it reaches the stand-in: who sent it, the revision it names, and the pieces it carries. */
+export interface SaveRequest {
+  readonly person: string;
+  readonly expectedRevision: number;
+  readonly objects: readonly BatchObjectInput[];
+}
+
+/**
+ * Test support for a rig that decides when each step of a save happens. The stand-in holds a save at the instant the store
+ * would take it, and again at the instant its answer would go; with no gate set it waits as its timing says, as it always did.
+ */
+export interface StandInGate {
+  /** The save has arrived. Settles when the rig lets it reach the store, with how it ends (as the fate of a save does). */
+  readonly commit: (request: SaveRequest) => Promise<SaveFate>;
+  /** The store has decided. Settles when the rig lets the answer go, or be lost as the fate says. */
+  readonly answer: (request: SaveRequest) => Promise<void>;
+}
+
 export interface Timing {
   readonly commitMs: number;
   readonly answerMs: number;
@@ -176,6 +194,8 @@ export class StandInServer {
   slowerBy: (person: string) => number = () => 0;
   /** Whether the live room admits this person; one it does not (a client on their own layout) is told nothing at all. */
   admits: (person: string) => boolean = () => true;
+  /** A rig that holds each save until it says; none (the default) leaves every save to wait as the timing says. */
+  gate: StandInGate | undefined = undefined;
   readonly guest: boolean;
   /** Whether it stores a new piece under the identity sent with it; an API from before identities ignores them. */
   knowsIdentities: boolean;
@@ -281,32 +301,37 @@ export class StandInServer {
     this.counts.saves += 1;
     const named = body.objects.flatMap((input) => [input.id, input.newId].flatMap((name) => name ?? []));
     this.namedTwice.push(...named.filter((id, index) => named.indexOf(id) !== index));
-    const fate = this.fate(person);
-    await wait(this.timing.commitMs + this.slowerBy(person));
+    const gate = this.gate;
+    const request: SaveRequest = { person, expectedRevision: body.expectedRevision, objects: body.objects };
+    // A gate lets the rig say when each wait ends, and how the save ends; with none, as the timing says.
+    const answerWait = (): Promise<void> => (gate === undefined ? wait(this.timing.answerMs) : gate.answer(request));
+    let fate = this.fate(person);
+    if (gate === undefined) await wait(this.timing.commitMs + this.slowerBy(person));
+    else fate = await gate.commit(request);
     if (fate === "dropped-before-commit") throw lostOnTheWay();
     if (fate === "unavailable") return json(503, { error: "Service unavailable", code: "SERVICE_UNAVAILABLE" });
     // As the API's validation of the body, which comes before the revision is read.
     if (this.#malformed(body.objects)) {
-      await wait(this.timing.answerMs);
+      await answerWait();
       if (ANSWER_LOST.has(fate)) throw lostOnTheWay();
       return json(400, { error: "Validation failed", code: "VALIDATION_ERROR" });
     }
     if (body.expectedRevision !== this.revision) {
       const refusal = this.#conflict(body.expectedRevision);
-      await wait(this.timing.answerMs);
+      await answerWait();
       if (ANSWER_LOST.has(fate)) throw lostOnTheWay();
       return refusal;
     }
     const refused = this.knowsIdentities ? this.#identityTaken(body.objects) : null;
     if (refused !== null) {
-      await wait(this.timing.answerMs);
+      await answerWait();
       if (ANSWER_LOST.has(fate)) throw lostOnTheWay();
       return refused;
     }
     const revision = this.#commit(person, this.#store(body.objects), fate === "answered");
     this.#announce(revision, person);
     const answer = [...this.rows];
-    await wait(this.timing.answerMs);
+    await answerWait();
     switch (fate) {
       case "answered": return json(200, { data: { objects: answer, revision } });
       case "dropped-after-commit": throw lostOnTheWay();
@@ -509,7 +534,14 @@ export class Planner {
   readonly held: { readonly atMs: number; readonly revision: number }[] = [];
   #unsubscribe: (() => void) | null = null;
 
-  constructor(readonly page: PlannerModules, readonly person: Person, readonly server: StandInServer) {}
+  /**
+   * `readGate`, when given, is what the live client reads a copy of the layout through, in place of the API client: a rig that
+   * decides when a read is served. With none, the live client reads as it always did.
+   */
+  constructor(
+    readonly page: PlannerModules, readonly person: Person, readonly server: StandInServer,
+    readonly readGate?: (configId: string) => Promise<Configuration>,
+  ) {}
 
   /** Opens the layout as the server holds it now, signed in and in the live room, unless a guest's. */
   open(): void {
@@ -545,7 +577,7 @@ export class Planner {
       url: "ws://stand-in.invalid/ws/configurations/x",
       openSocket: () => this.server.socketFor(this.person),
       getToken: () => Promise.resolve(this.person.userId),
-      fetchConfig: (configId) => configurations.getConfig(configId),
+      fetchConfig: this.readGate ?? ((configId) => configurations.getConfig(configId)),
       onCoEditorsChanged: (others) => { bridge.setAutoSaveDelayOverride(others > 0 ? live.CO_EDITING_AUTOSAVE_MS : null); },
       now: () => Date.now(),
     });
@@ -595,7 +627,7 @@ export class Planner {
       url: "ws://stand-in.invalid/ws/configurations/x",
       openSocket: () => this.server.socketFor(this.person),
       getToken: () => Promise.resolve(this.person.userId),
-      fetchConfig: (configId) => configurations.getConfig(configId),
+      fetchConfig: this.readGate ?? ((configId) => configurations.getConfig(configId)),
       onCoEditorsChanged: (others) => { bridge.setAutoSaveDelayOverride(others > 0 ? live.CO_EDITING_AUTOSAVE_MS : null); },
       now: () => Date.now(),
     });
