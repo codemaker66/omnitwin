@@ -91,7 +91,7 @@ async function answered(status: number, body: unknown): Promise<unknown> {
 }
 const LIMITED = await answered(429, BODIES.limit);
 const LIMIT_WORDS = "Enquiries from one internet connection are limited each hour, and this connection has reached the limit. "
-  + "Nothing you typed is lost. Send again within the hour, or ring the venue.";
+  + "Nothing you typed is lost. You can send it again when the limit clears, at most an hour from now, or ring the venue.";
 const LIMITED_NOW = `Your layout was not sent. ${LIMIT_WORDS}`;
 const REFUSED_BEFORE = `The layout you sent before did not reach the venue. ${LIMIT_WORDS}`;
 
@@ -291,16 +291,17 @@ describe("the sent screen says what was sent", () => {
   });
 
   // The enquiry keeps no copy of the layout: the venue's team opens the plan
-  // itself, as it is saved (EnquiryPanel's "Open their layout"). So a change
-  // made afterwards reaches them without a word, and sending again would make
-  // a second enquiry. The thank-you says so, and how to tell them of a change.
-  it("says that the team sees the layout as it is saved, and how to tell them of a change", async () => {
+  // itself, as last saved (EnquiryPanel's "Open their layout"), and a guest's
+  // plan can be changed until the venue takes it into review. So a change made
+  // afterwards reaches them without a word, and sending again would make a
+  // second enquiry. The thank-you says so, and how to tell them of a change.
+  it("says that the team opens the layout as last saved, and how to tell them of a change", async () => {
     await open();
     type(email(), "guest@example.test");
     pressSend();
     await nthSend(0).arrive();
     expect(screen.getByTestId("enquiry-changes").textContent)
-      .toBe("The team sees your layout as it is saved, so changes you make later reach them too. If you change something, mention it when they reply.");
+      .toBe("The team opens your layout as last saved, so changes you make later reach them too, until it is with them for review. If you change something, mention it when they reply.");
     expect(document.body.textContent).not.toMatch(/send it again/iu);
   });
 
@@ -310,7 +311,7 @@ describe("the sent screen says what was sent", () => {
     pressSend();
     await nthSend(0).arrive();
     expect(screen.getByTestId("enquiry-changes").textContent)
-      .toBe("The team sees your layout as it is saved, so changes you make later reach them too. If you change something, mention it when they reply, or ring the venue on +44 141 552 2418.");
+      .toBe("The team opens your layout as last saved, so changes you make later reach them too, until it is with them for review. If you change something, mention it when they reply, or ring the venue on +44 141 552 2418.");
     expect(within(screen.getByTestId("enquiry-changes")).getByRole("link", { name: "+44 141 552 2418" }).getAttribute("href")).toBe("tel:+441415522418");
   });
 
@@ -380,6 +381,7 @@ describe("the keyboard stays where it is while the enquiry is on its way", () =>
     expect(eventType().getAttribute("aria-disabled"), "it says it takes no choice").toBe("true");
     type(eventType(), "ceremony");
     expect(eventType().value).toBe("wedding");
+    act(() => { eventType().focus(); });
     expect(fireEvent.keyDown(eventType(), { key: "ArrowDown" }), "the key does nothing").toBe(false);
     expect(fireEvent.keyDown(eventType(), { key: "Tab" }), "Tab still moves on").toBe(true);
   });
@@ -754,9 +756,12 @@ describe("a Send with no answer", () => {
     expect(onSubmitted, "its opener is told all the same").toHaveBeenCalledTimes(1);
     vi.useRealTimers();
 
+    const kept = Array.from({ length: sessionStorage.length }, (_unused, index) => sessionStorage.key(index) ?? "")
+      .map((key) => `${key}=${sessionStorage.getItem(key) ?? ""}`).join("\n");
+    expect(kept, "the tab keeps that it arrived, never the address it went with").not.toContain("guest@example.test");
     await open();
     expect(screen.getByTestId("enquiry-before").textContent)
-      .toBe("The enquiry you sent before has arrived, and Sending Rooms will reply to guest@example.test. Sending now sends another.");
+      .toBe("The enquiry you sent before has arrived, and Sending Rooms will reply to the address you gave. Sending now sends another.");
     expect(describedAs(screen.getByRole("dialog"))).toBe(screen.getByTestId("enquiry-before").textContent);
     expect(describedAs(screen.getByRole("button", { name: "Send it again" }))).toBe(screen.getByTestId("enquiry-before").textContent);
     expect(screen.queryByText(MAY_HAVE_ARRIVED)).toBeNull();
@@ -922,6 +927,22 @@ describe("a Send with no answer", () => {
     expect(document.activeElement).toBe(email());
   });
 
+  // One Send's answer says nothing of another's: each Send without an answer
+  // may have arrived until its own answer comes.
+  it("still says a second Send may have arrived when the first one's answer comes and the second's never does", async () => {
+    await sendAndWait();
+    pass(LONG_ENOUGH);
+    pressSend("Send it again");
+    await nthSend(0).arrive();
+    expect(screen.getByRole("heading", { name: "Layout sent" })).toBeTruthy();
+    await nthSend(1).fail(new ApiError(0, "Network error — check your connection", "NETWORK_ERROR"));
+    vi.useRealTimers();
+    cleanup();
+    await open();
+    expect(screen.getByText(MAY_HAVE_ARRIVED), "the second may have arrived too").toBeTruthy();
+    expect(screen.getByRole("button", { name: "Send it again" })).toBeTruthy();
+  });
+
   it("shows the first answer while the second Send is on its way, then the second's, and can be put away between them", async () => {
     const { onClose } = await sendAndWait();
     pass(LONG_ENOUGH);
@@ -954,22 +975,15 @@ describe("a Send with no answer", () => {
 
 describe("an address is drawn as it was typed", () => {
   // The typeface draws a digit, an x and a digit as a times sign, which on a
-  // line that says where the reply goes would name another address.
-  it("in the email field, in what a form opened again says of it, and on the sent screen", async () => {
+  // line that says where the reply goes would name another address. A form
+  // opened again no longer names the address at all.
+  it("in the email field and on the sent screen", async () => {
     const exact = (element: Element): boolean => element.closest(".omni-enq-exact") !== null;
-    const { putAway } = await open();
-    type(email(), "guest.2x4@example.test");
-    holdTheClock();
-    pressSend();
-    pass(LONG_ENOUGH);
-    vi.useRealTimers();
-    putAway();
-    await nthSend(0).arrive();
     await open();
-    expect([exact(email()), exact(screen.getByText(/will reply to guest\.2x4@example\.test\./u))]).toEqual([true, true]);
     type(email(), "guest.2x4@example.test");
-    pressSend("Send it again");
-    await nthSend(1).arrive();
+    expect(exact(email())).toBe(true);
+    pressSend();
+    await nthSend(0).arrive();
     expect(exact(screen.getByText("guest.2x4@example.test"))).toBe(true);
   });
 });

@@ -23,13 +23,13 @@ DEVICES["desk-1366"] = { viewport: { width: 1366, height: 641 }, deviceScaleFact
 
 const NUMBER = "+44 141 552 2418";
 const LIMIT = "Enquiries from one internet connection are limited each hour, and this connection has reached the limit. Nothing you typed is lost. "
-  + `Send again within the hour, or ring the venue on ${NUMBER}.`;
+  + `You can send it again when the limit clears, at most an hour from now, or ring the venue on ${NUMBER}.`;
 const WORDS = {
   limitNow: `Your layout was not sent. ${LIMIT}`,
   limitBefore: `The layout you sent before did not reach the venue. ${LIMIT}`,
   date: "Your layout was not sent. The venue's system could not take the event date. Check it and send again.",
   plan: `Your layout was not sent. The venue is not taking enquiries for this plan. Ring the venue on ${NUMBER}.`,
-  changes: `The team sees your layout as it is saved, so changes you make later reach them too. If you change something, mention it when they reply, or ring the venue on ${NUMBER}.`,
+  changes: `The team opens your layout as last saved, so changes you make later reach them too, until it is with them for review. If you change something, mention it when they reply, or ring the venue on ${NUMBER}.`,
 };
 
 /**
@@ -146,8 +146,9 @@ async function axOf(page, expression) {
     const { nodes } = await cdp.send("Accessibility.getPartialAXTree", { objectId: result.objectId, fetchRelatives: false });
     const node = nodes.find((one) => !one.ignored) ?? nodes[0];
     if (node === undefined) return null;
-    const states = (node.properties ?? []).filter((one) => ["busy", "disabled", "readonly", "invalid"].includes(one.name) && one.value.value !== false && one.value.value !== "false")
-      .map((one) => (one.value.value === true || one.value.value === "true" ? one.name : `${one.name}=${String(one.value.value)}`));
+    // Chromium gives busy as 1, disabled and readonly as true, and invalid as a token ("true", "false", "spelling").
+    const states = (node.properties ?? []).filter((one) => ["busy", "disabled", "readonly", "invalid"].includes(one.name) && ![false, "false", 0, "0", undefined, null].includes(one.value.value))
+      .map((one) => one.name);
     return { role: node.role?.value ?? "", name: node.name?.value ?? "", description: node.description?.value ?? "", states };
   } finally {
     await cdp.detach().catch(() => undefined);
@@ -172,6 +173,7 @@ class Visit {
     say(`  ${file}: ${JSON.stringify(facts)}`);
     say(`    contrast: ${String(read.length)} painted words read, lowest ${lowest === undefined ? "none" : `${String(lowest.ratio)} "${lowest.text}"`}; under 4.5: ${faint.map((one) => `${String(one.ratio)} "${one.text}" (${one.size}${one.held ? ", held" : ""})`).join("; ") || "none"}`);
     if (skipped.length > 0) say(`    not painted there, so not read: ${skipped.map((one) => `"${one.text}" (${one.skipped})`).join("; ")}`);
+    for (const one of read.filter((word) => /^Sending your layout/u.test(word.text))) say(`    read: "${one.text}" at ${String(one.ratio)}:1`);
     const cut = await this.page.evaluate(CUT);
     if (cut.length > 0) say(`    laid out: ${cut.join("; ")}`);
   }
@@ -454,7 +456,7 @@ try {
       check(held8.length === 1 && held8[0].email === address && held8[0].guests === 120, "the venue holds one enquiry, with the address and the count as sent");
       check((receipt.match(/\S+@\S+/gu) ?? []).includes(address), "the sent screen names the address that was sent");
       if (AFTER) {
-        check(changes === WORDS.changes, `the sent screen says the team sees the layout as it is saved: "${changes}"`);
+        check(changes === WORDS.changes, `the sent screen says the team opens the layout as last saved: "${changes}"`);
         check(!/send it again and say what is different/iu.test(receipt), "and no longer says to send it again");
         check(heard8.statuses.some((one) => one.startsWith("Layout sent. ") && one.endsWith(` will reply to ${address}.`)), `the thank-you's status, there from the start, says it: ${JSON.stringify(heard8.statuses)}`);
       } else {
@@ -537,21 +539,23 @@ try {
       // A field the route cannot take: the form never sends one, so this Send's body is changed on its way.
       await visit.type("#ge-guests", "120");
       gate.rewrite = (body) => ({ ...body, eventDate: "2027-02-30" });
+      const focusBefore20 = await visit.focus();
       await visit.press("Send to Events Team");
-      await page.waitForFunction(() => document.querySelectorAll("[role=dialog] [role=alert]").length > 0, null, { timeout: 20000, polling: 200 });
+      await page.waitForFunction(() => document.querySelector("#enquiry-refusal") !== null, null, { timeout: 20000, polling: 200 });
       await page.waitForTimeout(400);
       const answer20 = gate.last();
       const heard20 = await visit.heard();
       await visit.take("20-refused-a-field", { heard: heard20 });
       say(`    the API answered ${String(answer20?.status)} ${String(answer20?.body).slice(0, 400)}`);
       check(answer20?.status === 400 && /"code":"VALIDATION_ERROR"/u.test(answer20.body) && /"path":\["eventDate"\]/u.test(answer20.body), "the API refused the event date, naming it");
-      if (AFTER) check(heard20.alerts.length === 1 && heard20.alerts[0] === WORDS.date && keptAt(heard20, ""), `said in the form's own words, once, with the keyboard where it was: ${JSON.stringify(heard20.alerts)} ${heard20.focus}`);
+      if (AFTER) check(heard20.alerts.length === 1 && heard20.alerts[0] === WORDS.date && keptAt(heard20, focusBefore20), `said in the form's own words, once, with the keyboard where it was: ${JSON.stringify(heard20.alerts)} ${heard20.focus}`);
       else note(`said: ${JSON.stringify(heard20.alerts)}; the keyboard on ${heard20.focus}`);
 
       // A plan the route takes no enquiries for: taken out of the database while the form is open.
       await api.rows("UPDATE configurations SET deleted_at = now() WHERE id = $1", [third]);
       await visit.press("Send to Events Team");
-      await page.waitForFunction((earlier) => [...document.querySelectorAll("[role=dialog] [role=alert]")].some((node) => node.textContent.replace(/\s+/gu, " ").trim() !== earlier), heard20.alerts[0] ?? "", { timeout: 20000, polling: 200 });
+      const earlier20 = await page.locator("#enquiry-refusal").innerText().catch(() => "");
+      await page.waitForFunction((earlier) => { const said = document.querySelector("#enquiry-refusal"); return said !== null && said.textContent.replace(/\s+/gu, " ").trim() !== earlier.replace(/\s+/gu, " ").trim(); }, earlier20, { timeout: 20000, polling: 200 });
       await page.waitForTimeout(400);
       const answer21 = gate.last();
       const heard21 = await visit.heard();
@@ -580,16 +584,17 @@ try {
       // As long as a person takes: the API keeps a Send made under 3 seconds after opening, but emails nobody.
       await page.waitForTimeout(3200);
       await sendUnanswered("Send to Events Team");
-      await gate.letGoAndWait(recordHas('"arrivedFor":"away\\.'));
+      await gate.letGoAndWait(recordHas(AFTER ? '"arrived":true' : '"arrivedFor":"away\\.'));
       await visit.pressSend();
       const heard17 = await visit.heard();
       const notice17 = visit.dialog().getByTestId("enquiry-before");
       const words17 = flat(await notice17.innerText().catch(() => ""));
-      const exact17 = await notice17.evaluate((node) => getComputedStyle(node).fontFeatureSettings).catch(() => null);
       const shown17 = await visit.inView(notice17);
-      await visit.take("17-arrived-while-away", { words: words17, noticeInView: shown17, heard: heard17, fontFeatures: exact17 });
-      check(/"calt" 0/u.test(exact17 ?? ""), `the address in it is drawn as typed (${String(exact17)})`);
+      const kept17 = await visit.kept();
+      await visit.take("17-arrived-while-away", { words: words17, noticeInView: shown17, heard: heard17, kept: kept17 });
       check(/has arrived/u.test(words17) && /Sending now sends another\./u.test(words17) && shown17, "opened again after it arrived while away, the form says so, in the window");
+      if (AFTER) check(words17 === "The enquiry you sent before has arrived, and Trades Hall of Glasgow will reply to the address you gave. Sending now sends another." && !JSON.stringify(kept17).includes(`away.${size}`), `and the tab keeps no address for it: ${JSON.stringify(kept17)}`);
+      else note(`the tab keeps for it: ${JSON.stringify(kept17)}`);
       check(heard17.dialogDescribed === words17 && heard17.sendDescribed === words17 && heard17.send === "Send it again", "and it is heard as the form opens and at Send");
       say(`    the venue holds: ${JSON.stringify(await api.enquiries(fourth))}`);
 
@@ -639,7 +644,7 @@ try {
       await visit.type("#ge-email", `away.${size}@example.test`);
       const focusBefore22 = await visit.focus();
       await visit.press("Send to Events Team");
-      await page.waitForFunction(() => document.querySelectorAll("[role=dialog] [role=alert]").length > 0, null, { timeout: 20000, polling: 200 });
+      await page.waitForFunction(() => document.querySelector("#enquiry-refusal") !== null, null, { timeout: 20000, polling: 200 });
       await page.waitForTimeout(400);
       const heard22 = await visit.heard();
       await visit.take("22-refused-for-the-hour", { heard: heard22 });
