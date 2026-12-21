@@ -134,6 +134,46 @@ describe("alerts on this device", () => {
     }
   });
 
+  it("removes nothing when the worker answers after the time limit, since the next person may be signed in by then", async () => {
+    let answer: ((registration: PushRegistrationLike) => void) | undefined;
+    const unsubscribe = vi.fn().mockResolvedValue(true);
+    const late: PushBrowser = {
+      ...fakeBrowser({}).browser,
+      serviceWorker: {
+        register: () => Promise.resolve(undefined),
+        ready: new Promise<PushRegistrationLike>((resolve) => { answer = resolve; }),
+      },
+    };
+    vi.useFakeTimers();
+    try {
+      const signOut = vi.fn();
+      forgetPushAlertsThen(signOut, late);
+      await vi.advanceTimersByTimeAsync(1500);
+      expect(signOut).toHaveBeenCalledOnce();
+      // The worker answers at last, with whatever subscription the browser holds now.
+      answer?.({ pushManager: {
+        getSubscription: () => Promise.resolve(subscriptionFixture(unsubscribe)),
+        subscribe: () => Promise.reject(new Error("unused")),
+      } });
+      await vi.advanceTimersByTimeAsync(100);
+      expect(mocks.removePushSubscription).not.toHaveBeenCalled();
+      expect(unsubscribe).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("removes nothing once another person is signed in, even inside the time limit", async () => {
+    const unsubscribe = vi.fn().mockResolvedValue(true);
+    let leaving = true;
+    const forgetting = forgetPushAlertsOnSignOut(fakeBrowser({ existing: subscriptionFixture(unsubscribe) }).browser, () => leaving);
+    // Another sign-in reaches the tab while the subscription is still being read.
+    leaving = false;
+    await forgetting;
+    expect(mocks.removePushSubscription).not.toHaveBeenCalled();
+    expect(unsubscribe).not.toHaveBeenCalled();
+  });
+
   it("turns on: asks the browser, subscribes with the server's key and saves the device, as a phone", async () => {
     const { browser, subscribe } = fakeBrowser({});
     expect(await subscribeThisDevice(VENUE, "phone", browser)).toBe("on");

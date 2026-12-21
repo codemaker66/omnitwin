@@ -57,31 +57,51 @@ export async function readPushAlertsState(browser: PushBrowser = browserPush()):
 
 const SIGN_OUT_FORGET_MS = 1500;
 
+function stillTheSamePerson(): boolean { return true; }
+
 /** Runs the sign-out once this device's alerts are forgotten; where push is
- *  unsupported there is nothing to forget and the sign-out runs at once. */
-export function forgetPushAlertsThen(then: () => void, browser: PushBrowser = browserPush()): void {
+ *  unsupported there is nothing to forget and the sign-out runs at once.
+ *  `stillLeaving` says whether the person who chose to leave is still the
+ *  one signed in here (leave-device.ts). */
+export function forgetPushAlertsThen(
+  then: () => void,
+  browser: PushBrowser = browserPush(),
+  stillLeaving: () => boolean = stillTheSamePerson,
+): void {
   if (!browser.pushSupported || browser.serviceWorker === undefined) {
     then();
     return;
   }
-  void forgetPushAlertsOnSignOut(browser).finally(then);
+  void forgetPushAlertsOnSignOut(browser, stillLeaving).finally(then);
 }
 
 /** On sign-out: the server forgets this device and the browser drops the
  *  subscription, each on its own; neither failing, nor taking long, holds
  *  the sign-out up. Reading the subscription is inside the same limit: the
  *  browser's `ready` waits for an active worker and never rejects, so where
- *  none could be registered it would hold the sign-out for good. */
-export async function forgetPushAlertsOnSignOut(browser: PushBrowser = browserPush()): Promise<void> {
+ *  none could be registered it would hold the sign-out for good.
+ *
+ *  Past the limit the sign-out has gone ahead and the next person may sign
+ *  in, so a subscription found later is left alone: the request to forget it
+ *  would carry their token, and the subscription may be theirs. The same holds
+ *  once `stillLeaving` says another person is signed in. Removal is attempted,
+ *  not confirmed: a server or browser that fails is not asked again. */
+export async function forgetPushAlertsOnSignOut(
+  browser: PushBrowser = browserPush(),
+  stillLeaving: () => boolean = stillTheSamePerson,
+): Promise<void> {
+  let expired = false;
   const forget = async (): Promise<void> => {
     const subscription = await currentSubscription(browser);
-    if (subscription === null) return;
+    if (subscription === null || expired || !stillLeaving()) return;
     await Promise.allSettled([
       removePushSubscription(subscription.endpoint),
       subscription.unsubscribe(),
     ]);
   };
-  const deadline = new Promise<void>((resolve) => { setTimeout(resolve, SIGN_OUT_FORGET_MS); });
+  const deadline = new Promise<void>((resolve) => {
+    setTimeout(() => { expired = true; resolve(); }, SIGN_OUT_FORGET_MS);
+  });
   await Promise.race([forget().catch(() => undefined), deadline]);
 }
 
