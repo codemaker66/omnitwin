@@ -2910,6 +2910,20 @@ describe("the next version", () => {
     expect(note.value).not.toContain("147");
   });
 
+  it("reads the capacity guidance's rooms from the open proposal's venue, never the signed-in person's", async () => {
+    // A platform administrator, signed in under one venue, opens another's proposal.
+    authState.user = { ...authState.user, venueId: "v1" };
+    existing = [proposal({ venueId: "v2" })];
+    const SALOON = { ...SEEDED_GRAND_HALL, id: "s2", venueId: "v2", name: "Saloon", slug: "saloon" };
+    mocks.listSpaces.mockImplementation((venueId: string) => Promise.resolve(venueId === "v2" ? [SALOON] : [SEEDED_GRAND_HALL]));
+    render(<ProposalsDesk />);
+    const panel = within(await openProposal());
+    const room = await panel.findByTestId<HTMLSelectElement>("capacity-space");
+    expect([...room.options].map((option) => option.textContent)).toEqual(["Saloon"]);
+    expect(mocks.listSpaces).toHaveBeenCalledWith("v2");
+    expect(mocks.listSpaces).not.toHaveBeenCalledWith("v1");
+  });
+
   it("inserting capacity guidance keeps a capacity note the booker already typed", async () => {
     mocks.listSpaces.mockResolvedValue([SEEDED_GRAND_HALL]);
     render(<ProposalsDesk />);

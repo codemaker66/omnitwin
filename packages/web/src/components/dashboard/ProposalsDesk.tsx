@@ -360,21 +360,23 @@ function PersonalDesk({ proposalId = null, onProposalShown, onOpenDeal, person }
   const [history] = usePart(openId, String(reads.history), loadHistory);
   const [comments] = usePart(openId, String(reads.comments), loadComments);
 
-  // The venue's rooms power the capacity guidance; without them the note is
-  // written by hand.
-  const [spaces, setSpaces] = useState<PartRead<readonly Space[]>>({ status: "loading", value: null });
-  const venueId = user?.venueId ?? null;
+  // The rooms of the venue whose proposal is open power the capacity
+  // guidance (not the signed-in person's own venue, which a platform
+  // administrator's may not be); without them the note is written by hand.
+  // Rooms read for another venue are never shown for this one.
+  const roomsVenueId = proposal?.venueId ?? null;
+  const [roomsRead, setRoomsRead] = useState<{ readonly venueId: string; readonly read: PartRead<readonly Space[]> } | null>(null);
   useEffect(() => {
-    if (venueId === null) {
-      setSpaces({ status: "ready", value: [] });
-      return;
-    }
+    if (roomsVenueId === null) return;
     let current = true;
-    listSpaces(venueId)
-      .then((rows) => { if (current) setSpaces({ status: "ready", value: rows }); })
-      .catch(() => { if (current) setSpaces({ status: "error", value: [] }); });
+    listSpaces(roomsVenueId)
+      .then((rows) => { if (current) setRoomsRead({ venueId: roomsVenueId, read: { status: "ready", value: rows } }); })
+      .catch(() => { if (current) setRoomsRead({ venueId: roomsVenueId, read: { status: "error", value: [] } }); });
     return () => { current = false; };
-  }, [venueId]);
+  }, [roomsVenueId]);
+  const spaces = useMemo((): PartRead<readonly Space[]> =>
+    roomsRead !== null && roomsRead.venueId === roomsVenueId ? roomsRead.read : { status: "loading", value: null },
+  [roomsRead, roomsVenueId]);
 
   // The address follows the proposal that is open.
   const targetId = target?.id ?? null;
