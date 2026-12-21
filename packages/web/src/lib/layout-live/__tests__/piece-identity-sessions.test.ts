@@ -413,6 +413,19 @@ function meets(story: readonly Moment[], steps: readonly OrderStep[]): readonly 
   return met.length >= steps.length ? met : null;
 }
 
+/** How many steps of an order the story gets through, in order, at best (a step's break sends it back to the start): all of them where `meets` finds it. */
+function reaches(story: readonly Moment[], steps: readonly OrderStep[]): number {
+  const met: Moment[] = [];
+  let furthest = 0;
+  for (const moment of story) {
+    if (met.length >= steps.length) break;
+    if (steps[met.length]?.breaks?.(moment, met) === true) met.splice(0);
+    if (steps[met.length]?.is(moment, met) === true) met.push(moment);
+    furthest = Math.max(furthest, met.length);
+  }
+  return furthest;
+}
+
 /** What the first seven moments of two orders share: a put-back taken away again, read after the colleague's was stored. */
 function colleaguePutBackSteps(who: number, table: string, other: number): readonly OrderStep[] {
   return [
@@ -517,6 +530,17 @@ const ORDERS: readonly Order[] = [
 /** Each table's mark in the rows of a layout: null where it stands by no put-back. */
 function marksOf(rows: readonly PlacedObject[]): Map<string, string | null> {
   return new Map(rows.map((row): [string, string | null] => [nameOf(row.positionY), markOf(row)]));
+}
+
+/** For each order, how many of these sessions got at least half its steps, and how many got all but its last (a count of none is then told from a near miss). */
+function reachedSummary(reached: readonly Readonly<Record<string, number>>[]): Record<string, { readonly halfway: number; readonly allButTheLast: number }> {
+  return Object.fromEntries(ORDERS.map((order): [string, { readonly halfway: number; readonly allButTheLast: number }] => {
+    const steps = order.steps(0, "t1", 1).length;
+    return [order.name, {
+      halfway: reached.filter((one) => (one[order.name] ?? 0) * 2 >= steps).length,
+      allButTheLast: reached.filter((one) => (one[order.name] ?? 0) >= steps - 1).length,
+    }];
+  }));
 }
 
 /** A row as a page of the previous release saves it: the mark of a put-back is not among its details. */
@@ -832,12 +856,7 @@ class ActsJudge {
    * person's page came to read (`held`, as the planner records them) among them: how the session ends is told elsewhere.
    */
   orders(held: readonly (readonly { readonly atMs: number; readonly revision: number }[])[]): string[] {
-    const marksAt = new Map(this.#story.flatMap((moment): [number, ReadonlyMap<string, string | null>][] => (moment.kind === "stored" ? [[moment.revision, moment.marks]] : [])));
-    const reads = held.flatMap((own, person) => own.map((read): Moment => ({
-      kind: "read", person, at: read.atMs, revision: read.revision, marks: marksAt.get(read.revision) ?? new Map(),
-    })));
-    const story = [...this.#story, ...reads].sort((a, b) => a.at - b.at);
-    const tables = new Set([...this.#everStored, ...this.#stored.keys(), ...story.flatMap((moment) => ("table" in moment ? [moment.table] : []))]);
+    const { story, tables } = this.#told(held);
     const found: string[] = [];
     for (const order of ORDERS) {
       for (const [who, person] of this.#people.entries()) {
@@ -848,6 +867,27 @@ class ActsJudge {
       }
     }
     return found;
+  }
+
+  /**
+   * How far each order's moments got in this session, at best, for either person and any table: the number of its steps
+   * met in order, all of them where the order was met. A count of none is then told from one that came close.
+   */
+  ordersReached(held: readonly (readonly { readonly atMs: number; readonly revision: number }[])[]): Record<string, number> {
+    const { story, tables } = this.#told(held);
+    return Object.fromEntries(ORDERS.map((order) => [order.name, Math.max(0, ...this.#people.flatMap((_, who) => [...tables]
+      .map((table) => reaches(story, order.steps(who, table, 1 - who)))))]));
+  }
+
+  /** The story with the copies each page came to read among its moments, in order, and every table it names. */
+  #told(held: readonly (readonly { readonly atMs: number; readonly revision: number }[])[]): { readonly story: readonly Moment[]; readonly tables: ReadonlySet<string> } {
+    const marksAt = new Map(this.#story.flatMap((moment): [number, ReadonlyMap<string, string | null>][] => (moment.kind === "stored" ? [[moment.revision, moment.marks]] : [])));
+    const reads = held.flatMap((own, person) => own.map((read): Moment => ({
+      kind: "read", person, at: read.atMs, revision: read.revision, marks: marksAt.get(read.revision) ?? new Map(),
+    })));
+    const story = [...this.#story, ...reads].sort((a, b) => a.at - b.at);
+    const tables = new Set([...this.#everStored, ...this.#stored.keys(), ...story.flatMap((moment) => ("table" in moment ? [moment.table] : []))]);
+    return { story, tables };
   }
 
   /** Whether this person's last act on the table put it back, and left it so: nothing else of theirs was done to it since. */
@@ -1273,6 +1313,8 @@ interface Outcome {
    */
   readonly orders: readonly string[];
   readonly ordersLosing: readonly string[];
+  /** How far each order's moments got, at best: its steps met in order, all of them where it was met. */
+  readonly ordersReached: Readonly<Record<string, number>>;
   /** A session played again from another planner's script: where it could not do what the script says. */
   readonly diverged?: readonly string[];
 }
@@ -1831,7 +1873,8 @@ async function session(
   const workGoneLive = desks.flatMap((_, person) => judge.workGoneLive(person));
   // The orders it met, and among them those whose table ends losing it or work: not a table that stands though its last act
   // was to take it away (that act given way), nor one placed again.
-  const orders = judge.orders(desks.map((desk) => desk.held));
+  const held = desks.map((desk) => desk.held);
+  const orders = judge.orders(held);
   const losses = [
     ...judge.unexplained.filter((line) => !line.startsWith("placed")), ...[...own, ...shared].filter((line) => !line.startsWith("back ")),
     ...nobodys, ...judge.putBacksTaken, ...judge.writtenOverBare, ...judge.writtenOverByAStep, ...workGivenWay, ...workGoneLive, ...judge.storedTwice,
@@ -1847,7 +1890,7 @@ async function session(
     workGivenWay, workGoneLive,
     own, shared, nobodys, neverSaved, changedWhileAsked, strays,
     unsettled: desks.some((desk) => desk.state.isDirty || desk.state.saveConflict !== null || desk.state.configRevision !== server.revision),
-    sceneMoves, wide, orders, ordersLosing,
+    sceneMoves, wide, orders, ordersLosing, ordersReached: judge.ordersReached(held),
     ...(replay === undefined ? {} : {
       diverged: [...diverged, ...(replay.fates.length > usedFates.size ? [`${String(replay.fates.length - usedFates.size)} scripted fates unused`] : [])],
     }),
@@ -1983,6 +2026,7 @@ for (const { name, variant, outside, wide, seeds } of FAMILIES) describe(name, (
     const summary = {
       variant, sessions: outcomes.length,
       ordersMet: metBy((one) => one.orders), ordersMetLosing: metBy((one) => one.ordersLosing),
+      ordersReached: reachedSummary(outcomes.map((one) => one.ordersReached)),
       asked: count((one) => one.asked).count, reloaded: count((one) => one.reloaded).count,
       storingUnheard: count((one) => one.storedUnheard > 0).count,
       refusedAnIdentity: count((one) => one.refusedIdentities > 0).count,
@@ -2228,6 +2272,7 @@ describe("a colleague away with kept work keeps their version with a table the o
     if (herePage === undefined || therePage === undefined || person === undefined || colleague === undefined) throw new Error("two pages");
     const failures: string[] = [];
     const outcomes: string[] = [];
+    const reached: Record<string, number>[] = [];
     let met = 0;
     for (let seed = 1; seed <= KEPT_SESSIONS; seed += 1) {
       localStorage.clear();
@@ -2354,8 +2399,10 @@ describe("a colleague away with kept work keeps their version with a table the o
       const twice = [...storedByName(server.rows)].filter(([, states]) => states.length > 1).map(([stored]) => stored);
       const settled = [here, there].every((desk) => !desk.state.isDirty && desk.state.saveConflict === null && desk.state.configRevision === server.revision);
       const orders = judge.orders([here.held, there.held]);
+      const ordersReached = judge.ordersReached([here.held, there.held]);
+      reached.push(ordersReached);
       const outcome = {
-        seed, table: name, keptBack, orders, ordersLosing: orders.filter((line) => [...judge.unexplained, ...twice, ...judge.putBacksTaken, ...judge.writtenOverBare,
+        seed, table: name, keptBack, orders, ordersReached, ordersLosing: orders.filter((line) => [...judge.unexplained, ...twice, ...judge.putBacksTaken, ...judge.writtenOverBare,
           ...judge.writtenOverByAStep, ...judge.storedTwice].some((loss) => loss.split(" ").includes(line.split(" ")[0] ?? ""))),
         unexplained: [...judge.unexplained], olderActs: [...judge.olderActs],
         putBacksTaken: [...judge.putBacksTaken], writtenOverBare: [...judge.writtenOverBare], writtenOverByAStep: [...judge.writtenOverByAStep],
@@ -2383,7 +2430,7 @@ describe("a colleague away with kept work keeps their version with a table the o
     const sessionsWrittenOverByAStep = outcomes.filter((line) => !line.includes("\"writtenOverByAStep\":[]")).length;
     const sessionsStoringATableTwice = outcomes.filter((line) => !line.includes("\"storedTwice\":[]")).length;
     const ordersMet = Object.fromEntries(ORDERS.map((order) => [order.name, outcomes.filter((line) => line.includes(`(${order.name})"`)).length]));
-    process.stdout.write(`${JSON.stringify({ variant: VARIANT, keptSessions: KEPT_SESSIONS, met, failures: failures.length, ordersMet, olderActSessions,
+    process.stdout.write(`${JSON.stringify({ variant: VARIANT, keptSessions: KEPT_SESSIONS, met, failures: failures.length, ordersMet, ordersReached: reachedSummary(reached), olderActSessions,
       sessionsTakingAwayAPutBack, sessionsWrittenOverByABarePutBack, sessionsWrittenOverByAStep, sessionsStoringATableTwice,
       firstFailing: failures.slice(0, 10).map((failure) => failure.split("\n")[0] ?? "") })}\n`);
     expect({ failures: failures.length, unplanned: [...unplanned.keys()], metEnough: met >= Math.ceil(KEPT_SESSIONS / 2) })
