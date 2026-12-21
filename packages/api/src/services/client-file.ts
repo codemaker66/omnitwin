@@ -627,7 +627,7 @@ function money(amountMinor: number, currency: string): string {
   return currency === "GBP" ? `£${amount}` : `${currency} ${amount}`;
 }
 
-function idsOf<T extends { id: string }>(rows: readonly T[]): string[] {
+function idsOf(rows: readonly { readonly id: string }[]): string[] {
   return rows.map((row) => row.id);
 }
 
@@ -705,7 +705,7 @@ async function gatherFile(
       entries.push({
         kind: "enquiry", id: row.id, at: row.createdAt.toISOString(), route: `/enquiries/${row.id}`,
         summary: line("Enquiry", row.eventType, dateOf(row.preferredDate),
-          row.estimatedGuests === null ? null : `${row.estimatedGuests} guests`, row.state),
+          row.estimatedGuests === null ? null : `${String(row.estimatedGuests)} guests`, row.state),
       });
     }
   }
@@ -763,9 +763,10 @@ async function gatherFile(
       }
       const tasks = await db.select().from(followUpTasks).where(inArray(followUpTasks.opportunityId, dealIds));
       for (const task of tasks) {
+        const due = dateOf(task.dueAt);
         entries.push({
           kind: "follow-up", id: task.id, at: task.createdAt.toISOString(), route: `/opportunities/${task.opportunityId}`,
-          summary: line("Follow-up", task.title, task.status, task.dueAt === null ? null : `due ${dateOf(task.dueAt)}`),
+          summary: line("Follow-up", task.title, task.status, due === null ? null : `due ${due}`),
         });
       }
     }
@@ -784,8 +785,8 @@ async function gatherFile(
       for (const version of versions) {
         entries.push({
           kind: "proposal-version", id: version.id, at: version.createdAt.toISOString(),
-          route: `/proposals/${version.proposalId}/versions/${version.version}`,
-          summary: line(`Proposal version ${version.version}`, titleOf.get(version.proposalId)),
+          route: `/proposals/${version.proposalId}/versions/${String(version.version)}`,
+          summary: line(`Proposal version ${String(version.version)}`, titleOf.get(version.proposalId)),
         });
       }
       // Agreements as the contract read shows them: a version whose document
@@ -796,7 +797,7 @@ async function gatherFile(
       for (const agreement of sound) {
         entries.push({
           kind: "agreement", id: agreement.id, at: agreement.createdAt.toISOString(), route: `/proposals/${agreement.proposalId}/contract`,
-          summary: line(`Agreement version ${agreement.version}`, titleOf.get(agreement.proposalId)),
+          summary: line(`Agreement version ${String(agreement.version)}`, titleOf.get(agreement.proposalId)),
         });
       }
       const versionOf = new Map(sound.map((row) => [row.id, row]));
@@ -807,7 +808,7 @@ async function gatherFile(
         if (agreement === undefined) continue;
         entries.push({
           kind: "signature", id: signature.id, at: signature.signedAt.toISOString(), route: `/proposals/${agreement.proposalId}/contract`,
-          summary: line("Agreement signed", signature.signerName, `version ${agreement.version}`),
+          summary: line("Agreement signed", signature.signerName, `version ${String(agreement.version)}`),
         });
       }
       const deposits = await db.select().from(proposalDepositRequests)
@@ -923,7 +924,7 @@ async function gatherFile(
     if (!canSeeRequest(actor, request)) continue;
     entries.push({
       kind: "request", id: request.id, at: request.createdAt.toISOString(), route: `/requests/${request.id}`,
-      summary: line("Request", request.kind, request.quantity === null ? null : `${request.quantity}`,
+      summary: line("Request", request.kind, request.quantity === null ? null : String(request.quantity),
         request.detail === null ? null : firstLine(request.detail, 100), request.state),
     });
   }
@@ -943,7 +944,7 @@ async function gatherFile(
     entries.push({
       kind: "conversation", id: thread.id, at: thread.createdAt.toISOString(), route: `/threads/${thread.id}`,
       summary: line("Conversation", thread.title ?? thread.subject, thread.audience === "staff-private" ? "staff only" : "with the client",
-        `${thread.messageCount} ${thread.messageCount === 1 ? "message" : "messages"}`),
+        `${String(thread.messageCount)} ${thread.messageCount === 1 ? "message" : "messages"}`),
     });
   }
 
