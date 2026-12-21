@@ -12,7 +12,7 @@ Row plans, as the database keeps every plan today:
 | `empty.json` | A plan with nothing in it. |
 | `odd-values.json` | One piece for each odd value a stored plan can hold. |
 | `group-id-odd.json` | Three tables with four chairs each. Two sets' stored group holds a space or an @; the third's is an ordinary id. |
-| `numbers-replaced.json` | Three pieces whose stored numbers no writer makes, each replaced, and one piece for each other report. |
+| `numbers-replaced.json` | Three pieces whose stored numbers no writer makes, each replaced; one piece for each of five other reports (a sort order below 0, a label too long, details that are no record and a group that is no text, each kept on the server, and a note that cannot be read); and one piece read as stored. |
 
 Each holds:
 

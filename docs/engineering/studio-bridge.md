@@ -121,7 +121,7 @@ Field names are Studio's own. A key Studio may leave out is optional here, and a
 | `rotationX`, `rotationZ` | radians, magnitude under 1,000. Studio needs exactly 0. | the columns |
 | `scale` | 0 to 100; a new piece is above 0 | held to 0.001 to 99.999 |
 | `sortOrder` | integer from 0, optional. Kept and never used: the order of `pieces` is the order. | not written; `sort_order` is the running position |
-| `groupId` | 1 to 120 characters with no space and no `@`, or null, optional. Ties a chair to a dining table. Both sides make it from a UUID, and the bound keeps out an address and a name written with a space. A row plan's group of any other text travels under an opaque id made from it (1.8). | `metadata.groupId` |
+| `groupId` | 1 to 120 characters with no space and no `@`, or null, optional. Ties a chair to a dining table. Both sides make it from a UUID, and the bound means it can hold no person's name or address. | `metadata.groupId` |
 | `clothed` | boolean or null, optional | `metadata.clothed`; a null is left out, as today's read of the rows expects |
 | `clothStyle` | `"white"`, `"black"` or null, optional | `metadata.clothStyle` |
 | `tableSetting` | null, `"dinner"`, or `"service-0"` to `"service-63"`, optional. Kept exactly. | `metadata.tableSetting`: `"dinner"` for `"dinner"` and for a service with plates, else null. `metadata.serviceToken`: the exact token, for a `service-` token only. |
@@ -183,33 +183,26 @@ The brief is stored with the plan its holder has. It is not a platform event: th
 | The sample-list marker | The device. The bridge sets it, so no sample list is made for a real plan. |
 | Lighting, cues, motion, sound, first visit, edge pan, movement | The device. |
 | A stack's height, a table's seats, `isStudioDefault` | Nowhere. Studio works them out as it reads. |
-| A lock on a piece, `locked` | Not in version 1. Studio reads one (`chairLayout.js` `protectedRows`, `layoutChange.js` `customFurniture`) and no Studio module sets one (READ). No writer of the platform stores one and no reader of the platform reads one, so a row's `metadata.locked` is no lock a planner set: it stays in `carried` with other services' keys. A record that holds one is not composed into a document. Carrying it would be a change of shape (1.10, item 7), agreed first. |
 
 ### 1.8 A document derived from rows
 
-`documentFromRows(rows)` is pure and used for every row plan. It never fails for a stored plan.
+`documentFromRows(rows, configuration)` is pure and used for every row plan. It never fails for a stored plan.
 
 | Row | Document |
 |---|---|
-| rows in order of `sort_order`; among rows of one `sort_order`, those whose `displayLabel` is only the word Table and a number, in any case, first, by that number; then id | `room.pieces` in that order, each with its `sortOrder` |
+| rows in order of `sort_order`, then id | `room.pieces` in that order, each with its `sortOrder` |
 | numeric columns | numbers |
 | known metadata keys, `displayLabel` | the fields of 1.3 |
-| a numeric column that is not a number, or is past its bound (only a hand puts one there) | 0, or 1 for a scale. The stored value stays on its row. |
-| `metadata.groupId` that is text the schema cannot hold: a space, an `@`, empty, longer than 120, or not well formed | The group is kept: every piece of it gets one opaque id, `planOpaqueGroupId(planId, text)`, `g-` and the first 32 hex digits of the SHA-256 of three lines, `venviewer.plan-group.v1`, the plan's id and the text as JSON. The older planner moves a table and its chairs together by any text, and Studio seats a chair at the nearest dining table of its group, so dropping it would part chairs from their tables. The id is the same on every read of the plan and differs from plan to plan; it holds no letter of the text and cannot be worked back to it, though somebody who holds the plan and already guesses the exact text can check the guess. Two texts of one plan share an id only if 128 bits of SHA-256 collide. The text stays in `carried`. |
 | a note the schema cannot hold, too long or not text | It stays on its row and goes nowhere else. That one piece is marked `noteHeld` for every reader. No other piece is affected. |
 | a stored key called `noteHeld`, `serviceToken`, `stackBaseId` or `stackLevel` | Nothing: ignored. On a row plan these are nobody's words. The piece gets no mark from it, and the key is not in `carried`, where it would pass for the projection's own. |
-| any other key, and a known key other than `notes` whose value does not fit (a `groupId` of text as well, beside its opaque id) | `carried` |
+| any other key, and a known key other than `notes` whose value does not fit | `carried` |
 | nothing | `tableSets`, `rigidGroups`, `plannedGuests` and `brief` are null. The stored `guest_count` stays where it is and travels as `plan.guestCount`, so it never stands in front of a number the organiser types later. |
-
-Every value the document does not carry as it is stored is named in the answer, piece by piece (`decisions`, 3.4): `number-replaced`, `group-opaque`, `kept-on-server` (with the document's name for the field, `details` when a row's details are not a record) and `note-unreadable`, by the piece's id and the field, never by the value. Another service's key is that service's, and is neither named nor reported. What the first save does with a group's stored text is open (10).
-
-The older planner stores a piece placed in its 3D room at `sort_order` 0 (E45), so in a row plan many pieces may tie. Studio numbers the dining tables in piece order (E44). The older planner writes "Table N" on a dining table only while its table numbers are on, and they are off unless a device asks for its newer frame (E42), so a table placed in its default frame is stored with no label. Tied pieces that wear such a label go by its number, and two that wear the same number go by id; tied pieces with none go by id. So when every dining table of a plan has one `sort_order` and they wear Table 1 to N, each number once, they keep their numbers when Studio first saves the plan. Otherwise (no label, a number missing or worn twice, or a table of a later `sort_order` wearing a lower number) Studio numbers them in this order (1.9), and a different `sort_order` still comes first. How many row plans tie, and how many wear such labels, is not known: no stored plan was read (E45). This order does not settle how an older plan keeps the numbers its organiser saw. Revised on 21 December 2026 from "then id", before any digest of a row plan is stored (S2), since the order is in every digest.
 
 ### 1.9 The projection, and facts beside the document
 
 `projectPlanDocument(stored)` is pure: one row for each piece and member in a depth-first walk, with the running position as `sort_order`. Row metadata is the piece's `carried` keys with the keys of 1.3 and 1.4 over them. The writer adds the note. Rows go through the existing batch writer, so each keeps its coordinate write token and today's rounding (E8). Which pieces are dining tables, and the 65 table setting tokens, are constants in `packages/types`, held equal to Studio's `catalogue` and `settingTokens` by a test that imports them.
 
-**What a table is called.** One function, `tableLabel`, for the projection and for the facts of 6.4. Studio numbers the dining tables from 1 in piece order and reads no label (E44). The older planner writes "Table N" on a dining table itself while its table numbers are on (E42), so a label of that form is taken for a number and not a person's words.
+**What a table is called.** One function, `tableLabel`, for the projection and for the facts of 6.4. Studio numbers the dining tables from 1 in piece order and reads no label (E44). The older planner writes "Table N" on every dining table by itself (E42), so a label of that form is a number and not a person's words.
 
 - A dining table with no label, or with one that is only the word Table and a number, in any case, is written with its number in Studio.
 - Any other label is a person's words and is written as it is.
@@ -235,7 +228,7 @@ A document save also keeps these true, in the same transaction:
 4. Cross checks: ids unique; a member matches its base; a room key belongs to the venue.
 5. Not checked by the server, because the rule is Studio's or not yet decided: door spaces, chair stock, stack heights, seats at a table.
 6. A stored value the schema cannot hold never stops a load (1.8). The 1,000 is a rule for saving: a row plan that already holds more is loaded whole, to look at.
-7. Every change of shape is a new schema name with a pure upgrade function. A bridge that meets a document it cannot read opens the plan to look at, says the planner needs reloading, and never saves. For that the answer is read in two steps (`readPlanLoadResponse`): the envelope, whole or refused, and then the document on its own, so a document of a later shape leaves the plan, its access and its revision readable.
+7. Every change of shape is a new schema name with a pure upgrade function. A bridge that meets a document it cannot read opens the plan to look at, says the planner needs reloading, and never saves.
 
 ### 1.11 The tests that show nothing is dropped
 
@@ -278,8 +271,6 @@ GET /plans/:ref
   ?view=approved         the latest approved frozen version (slice S5)
 ```
 
-No other query is taken. A request that holds any other key, or `view` with any other value, is refused, 400 `VALIDATION_ERROR`, before the sign-in or the plan is read, the same for every plan and none. A key this server does not name is never answered as if it were not there, so a later bridge's question is never given the live plan by a server that cannot answer it. The bridge never passes its page's own query on: Studio's names a tab `view`, and carries a quality, a trial, a guest count, a draft and more (READ, `app.js`, `roomSelection.js`), so that would be refused on every page, at once.
-
 Route names here are proposals; the behaviour is the contract. One route serves row plans and document plans, before and after a claim. The bridge never chooses between a public and a signed-in route.
 
 - **A token that is sent and not valid** answers 401 `SIGN_IN_ENDED`. It is never read as no token. The bridge asks the sign-in library for a fresh one once.
@@ -307,7 +298,7 @@ The venue's floor is admin, manager, staff and hallkeeper, at the plan's venue.
 | Signed in | 403 `PLAN_NOT_YOURS` |
 | Not signed in | 404 `PLAN_NOT_FOUND`, as today's public read answers. The words say both things this can mean, with "Sign in" (3.4) |
 | Anyone, at no such plan, or one deleted or swept | 404 `PLAN_NOT_FOUND` |
-| A bad reference, or a query the address does not name (3.1); too many requests | 400; 429 |
+| A bad reference; too many requests | 400; 429 |
 
 A reader's class, `as`, is the first of these that fits: `venue` or `platform`, `owner`, `maker` (a public preview, with its claim secret), `link` (a public preview, for anybody else, signed in or not).
 
@@ -318,7 +309,6 @@ A reader's class, `as`, is the first of these that fits: `venue` or `platform`, 
 | The plan's name, code, revision and review status; the venue; the room and its outline | yes | yes | yes | yes | yes |
 | Pieces, stacks, table services, labels, table sets, rigid groups, planned guests | yes | yes | yes | yes | yes |
 | Notes on pieces | yes | a mark in place of each | yes | yes | yes |
-| What the document does not carry as stored (`decisions`, 3.4) | yes | yes, but never that a note could not be read | yes | yes | yes |
 | The brief (from S3) | yes | withheld | yes | yes | yes |
 | The venue's note with a review, such as what it asks to change | yes | no | yes | yes | yes |
 | Frozen versions (from S3) | yes | no | yes | yes | yes |
@@ -350,7 +340,6 @@ Who may change it: a plan is editable in the review states it is editable in tod
   limits:  { pieces: 1000, bodyBytes, schemas: ["plan-document.v1"] },
   document: PlanDocumentV1,
   digest:  "<64 hex>",
-  decisions: { id, kind, field }[],    // 1.8
   guests:  null,                       // section 7, from S6
   serverNow
 } }
@@ -361,10 +350,8 @@ Who may change it: a plan is editable in the review states it is editable in tod
 - `access.mode` is `edit` exactly when a save from this caller would be accepted now. The bridge never finds out what a person may do by trying it. A row plan that could not be adopted now (8.5) is `view`, with `saving-not-open` or `room-not-furnished`. In S1 every plan is `view`.
 - `viewReason` is the first of these that holds: `snapshot`; the review state, as `sent`, `in-review`, `approved` or `archived`; `room-not-furnished`; `saving-not-open`.
 - `can.send` is null and `can.claim` false until slice S3 brings them.
-- The room and the venue are given even when they have since been taken out of use, because their plans still open. They are given as they are kept now, to every reader who may open the plan, a reader by link too.
-- A stored value that no writer makes and the answer cannot carry (a room's outline of fewer than three points, a room's measure that is not a number, a plan whose room is another venue's) is the server's failure: 500 `{ error, code }`, with the room named in the error log. It is never a 400, which would tell the person their request was wrong.
+- The room and the venue are given even when they have since been taken out of use, because their plans still open.
 - `withheld` names the sections this class of reader is not shown, whether or not the plan holds them. From S1 it is `["notes", "brief"]` for `link` and empty for the others.
-- `decisions` names every stored value of a piece that the document does not carry as it is stored (1.8), in the order of the pieces: `{ id, kind: "number-replaced", field }` with `field` one of the seven numeric fields; `{ id, kind: "group-opaque", field: "groupId" }`; `{ id, kind: "kept-on-server", field }` with `field` one of `sortOrder`, `groupId`, `clothed`, `clothStyle`, `tableSetting`, `chairStyle`, `centerpiece`, `label` or `details`; `{ id, kind: "note-unreadable", field: "notes" }`. Never a value. A reader who is not shown notes is not given `note-unreadable`: to them the note is withheld either way. A plan with a decision is answered as any other; what the bridge makes of one is its own (a plan whose numbers were replaced is not as stored, and a save would store the replacement). Empty for a plan read as it is stored.
 - The revision is in the body. The `ETag` header is not used: the cross-origin policy does not expose it (E24).
 
 Every refusal is `{ error, code }`. The bridge reports a failed load as `{ kind, code, message }` with `kind` one of `offline`, `not-found`, `sign-in-or-not-found`, `not-yours`, `signed-out`, `server`, `unsupported`.
@@ -445,7 +432,7 @@ A copy is clean when no save of it is unanswered and the digest of the document 
 
 ### 3.9 An empty plan, and what the room cannot show
 
-**Empty opens empty.** Studio writes sample tables only when the room record is missing. Given a record with no pieces it returns an empty layout and writes nothing (RUN). So for a plan with no pieces the bridge writes `{"objects":[],"rev":2,"when":…,"selected":null}`, with `groups` as 3.7 says: left out when the document's `tableSets` is null, as for every row plan, and `[]` when it is `[]`, so the two stay apart. Studio reads `groups` as a list that may be absent (READ, `room.groups?.`); that a record with no `groups` opens empty is for the first browser check below. The bridge writes the sample-list marker, and reads both back, before Studio starts. If that cannot be verified, Studio is not started. The first browser check of S1 sees an empty plan on screen with no table and no sample record.
+**Empty opens empty.** Studio writes sample tables only when the room record is missing. Given a record with no pieces it returns an empty layout and writes nothing (RUN). So for a plan with no pieces the bridge writes `{"objects":[],"groups":[],"rev":2,"when":…,"selected":null}` and the sample-list marker, and reads both back, before Studio starts. If that cannot be verified, Studio is not started. The first browser check of S1 sees an empty plan on screen with no table and no sample record.
 
 **A piece the room cannot show.** Studio refuses a whole room for one piece it does not allow. At load the bridge gives each piece, with its stack, to Studio's own `decode`, imported from its package, then the whole record. A piece refused alone is held aside, and so is a stack tied to a dining table, the one fault only the whole can show. What is held aside stays in the server's document and is not placed. Such a plan opens to look at, and the person is told how many pieces this room cannot show yet and that they are kept. The lasting fix is A10.
 
@@ -1102,8 +1089,6 @@ A row's number is its name: a row added later takes the next free number and sta
 
 **With Studio's builder.** The working copy and the way to it (3.6), and every row of 8.2.
 
-**Open for S2.** What the first save writes for a piece whose group travelled under an opaque id (1.8). Proposed: the opaque id, by the projection's own rule (the document's field over `carried`), so every row of the group carries one id and the older planner and the sheet group the same pieces as before; and adoption takes no `groupId` into `carried` beside the opaque id made from it, so the text, which may be a person's words, is kept only where the rows it replaced are kept. Until the save is built, nothing writes either.
-
 **Settled here, to be measured.**
 
 | Decision | Measured in |
@@ -1155,9 +1140,8 @@ The platform, at `eb49e9138`. READ unless marked. Paths without a package are in
 | E32 | What the privacy page says now about allergy notes | `packages/web/src/pages/LegalPage.tsx:138-141, 316-319, 583-587` |
 | E40 | The web application's token getter gives null for every cause: nobody signed in, or any error the sign-in library throws. A request then goes with no token. The library itself waits until it has loaded, however long, and then gives null when it holds no session (READ). With the browser offline and its token, good for a minute, run out, it throws its offline error after about 15 seconds of its own tries (its documentation; not run) | `packages/web/src/api/client.ts:41-49, 123-139`; `packages/web/src/components/auth/ClerkAuthBridge.tsx:31-60`; `@clerk/react` 6.11.0, `createGetToken`, `clerkLoaded` and `ClerkOfflineError` |
 | E41 | What today's sign-in check refuses: 401 for the token; 403 for no email address, one not verified, or no account here | `middleware/auth.ts:390-475`; `middleware/auth-email.ts:10-60`; `middleware/clerk-email.ts:100-125` |
-| E42 | The older planner labels a dining table it places with the lowest free "Table N" only while its `tableNumbers` feature is on; it is off by default, and only the newer frame (`?chrome=hud`, kept on the device that asked) turns it on. Otherwise a table is stored with no label, and the number shown on it is worked out from the floor each time and not stored. The sheet prints a piece's label as it stands | `packages/web/src/lib/placement.ts:795-828`; `packages/web/src/lib/planner-features.ts` (`tableNumbers`); `packages/web/src/stores/placement-store.ts` (`withTableNumbers`); `packages/web/src/components/planner-hud/HudFrame.tsx`; `packages/web/src/lib/floor-names.ts:8-23, 69-100`; `services/hallkeeper-sheet-v2-data.ts:200-213` |
+| E42 | The older planner labels every dining table it places with the lowest free "Table N"; the sheet prints a piece's label as it stands | `packages/web/src/lib/placement.ts:795-828`; `packages/web/src/lib/floor-names.ts:69-100`; `services/hallkeeper-sheet-v2-data.ts:200-213` |
 | E43 | What an error answer carries: `error`, `code` and `details`, and nothing else | `middleware/error-normalizer.ts:73-78, 152-190`; `index.ts:276-284`; `routes/public-configs.ts:452-459` |
-| E45 | A piece placed in the older planner's 3D room reaches the save at sort order 0, and the save and the batch writer store it as sent. How many stored plans tie is INFERRED: no stored plan was read. | `packages/web/src/components/editor/EditorBridge.tsx`: `placedItemToEditor`; `packages/web/src/stores/editor-store.ts`: `editorToBatch`; `lib/placed-object-batch.ts` |
 
 Studio, by module and function, at code build `84096cc4`.
 

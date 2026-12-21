@@ -488,5 +488,15 @@
   "file": "packages/types/src/plan-document.ts",
   "from": "return shown.stacked === undefined ? shown : { ...shown, stacked: shown.stacked.map(noteWithheld) };",
   "to": "return shown.stacked === undefined ? shown : { ...piece, stacked: shown.stacked.map(noteWithheld) };"
+ },
+ "a-group-id-escapes-letters-past-ascii": {
+  "file": "packages/types/src/plan-rows.ts",
+  "from": "${JSON.stringify(storedText)}",
+  "to": "${JSON.stringify(storedText).replace(/[\\u0080-\\uffff]/g, (c) => `\\\\u${c.charCodeAt(0).toString(16).padStart(4, \"0\")}`)}"
+ },
+ "a-character-past-the-basic-plane-is-hashed-in-halves": {
+  "file": "packages/types/src/canonical-layout-snapshot.ts",
+  "from": "if (codePoint >= 0xd800 && codePoint <= 0xdbff && index + 1 < input.length) {",
+  "to": "if (codePoint < 0 && codePoint >= 0xd800 && codePoint <= 0xdbff && index + 1 < input.length) {"
  }
 }

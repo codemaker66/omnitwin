@@ -197,7 +197,7 @@ describe("what the answer says of a stored value it does not carry as stored", (
   // cannot hold travels under an opaque id made from it, the same for the whole group, and never as itself.
   const at = (n: number, groupId: unknown, more: Partial<PlanRow> = {}): PlanRow =>
     row({ id: `00000000-0000-4000-8000-0000000000${String(n).padStart(2, "0")}`, sortOrder: n, metadata: { groupId, clothed: false }, ...more });
-  const TEXTS = ["top table", "set@north", "", "g".repeat(121), "tab\tbed", "a null \u0000 in it", "half a pair \ud83c"];
+  const TEXTS = ["top table", "set@north", "", "g".repeat(121), "tab\tbed", "a null \u0000 in it", "half a pair \ud83c", "M\u00fcller \u{1F33F} table"];
 
   it("keeps every group of text, under one opaque id for each group, made by the contract's rule", () => {
     const rows = [
@@ -229,6 +229,27 @@ describe("what the answer says of a stored value it does not carry as stored", (
       id: `00000000-0000-4000-8000-0000000000${String(m).padStart(2, "0")}`, kind: "group-opaque", field: "groupId",
     }))));
     expect(unfit.map(({ value }) => value)).toEqual(TEXTS.flatMap((text) => [text, text, text]));
+  });
+
+  it("makes the opaque id from the text's UTF-8 bytes, to published values worked out apart from this code", () => {
+    // Worked out from the rule's own words with node's crypto, and again with coreutils sha256sum, never by the function
+    // under test: three lines joined by one line feed each, none at the end (the rule's name, the plan's id in lower
+    // case, the text as JSON.stringify writes it), hashed as UTF-8; "g-" and the first 32 lower-case hex digits.
+    // JSON.stringify writes an accented letter and a character outside the basic plane as themselves, so these hold the
+    // UTF-8 step, which an engine or an encoder that escapes such characters would change. A name is the likely text.
+    const published = "c4e2a7d1-58f0-4b39-a6e3-91d7f02c5b18";
+    const pinned: readonly (readonly [string, string])[] = [
+      ["top table", "g-1e8f2b477e35e52892a53267e1bf5c2f"],
+      ["M\u00fcller family", "g-6419a4c2d80a863663e1e7b43bee57c4"],
+      ["table \u{1F33F} north", "g-29f81741ca2d5edf3a0159f2e0ada77a"],
+    ];
+    for (const [text, id] of pinned) {
+      expect(planOpaqueGroupId(published, text), JSON.stringify(text)).toBe(id);
+      expect(planOpaqueGroupId(published.toUpperCase(), text), JSON.stringify(text)).toBe(id);
+      const { document } = documentFromRows([at(1, text, { assetDefinitionId: TABLE }), at(2, text)], published);
+      expect(document.room.pieces.map((piece) => piece.groupId), JSON.stringify(text)).toEqual([id, id]);
+    }
+    expect(planOpaqueGroupId(PLAN, "M\u00fcller \u{1F33F} table")).toBe("g-f6d53ab30f560061d4735cd2bc65a6a5");
   });
 
   it("gives a group the same opaque id on every read and in any order of rows, and another in another plan", () => {

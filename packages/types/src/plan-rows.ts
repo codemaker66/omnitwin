@@ -43,9 +43,9 @@ import {
 //   - a note that cannot be held (too long, or not text) stays on its row and
 //     goes nowhere, not into `stored` either. Its piece says it holds one,
 //     whoever reads it;
-//   - `decisions` names, piece by piece, every stored value the document does
-//     not carry as it is stored: by the piece's id, the field and why, never by
-//     the value. It travels in the answer;
+//   - `decisions` names, piece by piece, every value of the document's own
+//     fields that it does not carry as it is stored: by the piece's id, the
+//     field and why, never by the value. It travels in the answer;
 //   - `unfit` names every known value that did not fit, with the value, for the
 //     server alone, so it can say so in its log by field and never by value.
 // ---------------------------------------------------------------------------
@@ -112,11 +112,16 @@ export const PLAN_OPAQUE_GROUP_RULE = "venviewer.plan-group.v1";
  * The id a stored group travels under when the document cannot hold its text: "g-" and 32 lower-case hex digits, the
  * first 128 bits of the SHA-256 of three lines, the rule's name, the plan's id and the stored text as JSON text.
  *
+ * The three lines are joined by one line feed each, none at the end; the plan's id is in lower case, the text is
+ * written by JSON.stringify as stored, and the whole is hashed as UTF-8.
+ *
  * It is the same for every piece of the group in the plan, on every read, and differs between plans, so the same text
- * in two plans cannot be matched by its id. It holds no letter of the text, and SHA-256 cannot be worked backwards;
- * what it does not stop is somebody who holds the plan and already guesses the exact text checking the guess. Two texts
- * in one plan share an id only if 128 bits of SHA-256 collide. A stored group that is written as an id of this form
- * joins that group: only a writer of the plan can store one, and it can as well store the group's own text.
+ * in two plans cannot be matched by its id. It holds none of the text, but it is not secret: the rule is public and
+ * whoever holds the plan holds its id, so candidate texts can be hashed and compared, and a short or common text, a
+ * name among them, can be found from the id by trying texts. It keeps the text out of the document, and nothing more.
+ * So nothing may store one until it is made with a key only the server holds, or until erasure can find and replace
+ * it. Two texts in one plan share an id only if 128 bits of SHA-256 collide. A stored group that is written as an id of
+ * this form joins that group: only a writer of the plan can store one, and it can as well store the group's own text.
  */
 export function planOpaqueGroupId(planId: string, storedText: string): string {
   // JSON text tells every text apart, half of a pair of characters too, and holds no line break of its own.

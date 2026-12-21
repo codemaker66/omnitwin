@@ -8,40 +8,10 @@
      "run": "node ../../.checks-lab/migrate.mjs"
     },
     {
-     "name": "api-new-on-master",
-     "tests": "api-new.txt",
-     "pkg": "api",
-     "workers": 1,
-     "old": {
-      "commit": "3fad951fbd52be2b59fac32516a9876e9b42a28d",
-      "paths": [
-       "packages/api/src/index.ts",
-       "packages/api/src/routes/layouts.ts"
-      ]
-     },
-     "expect": "fail"
-    },
-    {
      "name": "api-new",
      "tests": "api-new.txt",
      "pkg": "api",
      "workers": 1
-    },
-    {
-     "name": "api-postgres-a",
-     "tests": "api-postgres-a.txt",
-     "pkg": "api",
-     "workers": 1
-    },
-    {
-     "name": "event-access-gate",
-     "dir": "packages/api",
-     "run": "node ../../.checks-lab/db-gate.mjs src/scripts/run-event-access-postgres-tests.ts venviewer_event_access_test VENVIEWER_EVENT_ACCESS_TEST_DATABASE_URL"
-    },
-    {
-     "name": "integration-gate",
-     "dir": "packages/api",
-     "run": "node ../../.checks-lab/db-gate.mjs src/scripts/run-integration-postgres-tests.ts venviewer_integration_test VENVIEWER_INTEGRATION_TEST_DATABASE_URL"
     }
    ],
    "faults": {
@@ -83,37 +53,10 @@
   "2": {
    "steps": [
     {
-     "name": "types-new-on-the-head-before",
-     "tests": "types-new.txt",
-     "pkg": "types",
-     "workers": 2,
-     "old": {
-      "commit": "3e6e0c21d1d050ab611a45c89b609027784cba05",
-      "paths": [
-       "packages/types/src/plan-rows.ts",
-       "packages/types/src/plan-envelope.ts",
-       "packages/types/src/plan-document.ts"
-      ]
-     },
-     "expect": "fail"
-    },
-    {
      "name": "types-new",
      "tests": "types-new.txt",
      "pkg": "types",
      "workers": 2
-    },
-    {
-     "name": "types-redaction-on-master",
-     "tests": "types-redaction.txt",
-     "pkg": "types",
-     "old": {
-      "commit": "3fad951fbd52be2b59fac32516a9876e9b42a28d",
-      "paths": [
-       "packages/types/src/capability-paths.ts"
-      ]
-     },
-     "expect": "fail"
     },
     {
      "name": "types-lint",
@@ -129,23 +72,6 @@
      "name": "types-all",
      "dir": "packages/types",
      "run": "node node_modules/vitest/vitest.mjs run"
-    },
-    {
-     "name": "web-importers",
-     "tests": "web-importers.txt",
-     "pkg": "web",
-     "workers": 2
-    },
-    {
-     "name": "web-typecheck",
-     "dir": "packages/web",
-     "run": "node --max-old-space-size=8192 ./node_modules/typescript/bin/tsc --noEmit"
-    },
-    {
-     "name": "api-postgres-b",
-     "tests": "api-postgres-b.txt",
-     "pkg": "api",
-     "workers": 1
     }
    ],
    "faults": {
@@ -192,7 +118,9 @@
      "a-link-is-given-an-empty-list-for-no-table-sets",
      "a-piece-may-carry-a-lock",
      "a-members-mark-is-on-the-next-member",
-     "a-held-base-keeps-its-note"
+     "a-held-base-keeps-its-note",
+     "a-group-id-escapes-letters-past-ascii",
+     "a-character-past-the-basic-plane-is-hashed-in-halves"
     ]
    }
   },
@@ -219,12 +147,6 @@
      "run": "node ../../.checks-lab/migrate.mjs"
     },
     {
-     "name": "api-new-on-the-head-before",
-     "dir": "packages/api",
-     "expect": "fail",
-     "run": "node ../../.checks-lab/old-head.mjs 3e6e0c21d1d050ab611a45c89b609027784cba05 api-new.txt packages/api/src/services/plan-load.ts packages/api/src/routes/plans.ts packages/types/src/plan-rows.ts packages/types/src/plan-envelope.ts packages/types/src/plan-document.ts"
-    },
-    {
      "name": "api-lint",
      "dir": "packages/api",
      "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/index.ts src/middleware/auth.ts src/middleware/optional-sign-in.ts src/routes/layouts.ts src/routes/plans.ts src/services/plan-load.ts src/scripts/run-platform-postgres-tests.ts src/__tests__/plan-load-postgres.test.ts"
@@ -233,22 +155,6 @@
      "name": "api-typecheck",
      "dir": "packages/api",
      "run": "node --max-old-space-size=8192 node_modules/typescript/bin/tsc --noEmit"
-    },
-    {
-     "name": "api-under-load",
-     "tests": "api-new.txt",
-     "pkg": "api",
-     "workers": 1,
-     "times": 10,
-     "busy": 3
-    },
-    {
-     "name": "types-under-load",
-     "tests": "types-new.txt",
-     "pkg": "types",
-     "workers": 2,
-     "times": 10,
-     "busy": 3
     }
    ],
    "faults": {

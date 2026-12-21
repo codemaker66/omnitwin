@@ -4,6 +4,9 @@
 - Impact: 4. Effort: 3 days. Dependencies: T-923 (the platform on the Studio planner), of which this is the first
   slice's platform side. The bridge inside Studio's pages is a later part of the same task.
 - Source: slice S1 of [the contract](../../engineering/studio-bridge.md) between the Studio planner and the platform.
+  This change does not edit the contract. What it adds to the contract's words (the order of tied pieces, the report,
+  the opaque group id, the query rule, the lock, the two-step read) goes into the contract's next draft, in its own
+  change; until that lands, this record says what is built, and the section numbers below are that draft's.
 
 ## What has changed
 
@@ -37,8 +40,8 @@ was found (404 `PLAN_NOT_FOUND`), in the same words as for a plan that is not th
 not stand is refused (401 `SIGN_IN_ENDED`) and never read as no token.
 
 Whoever opens a public preview by its link is not shown the notes on its pieces, only that a piece has one, nor the
-venue's note with a review, nor that a note could not be read. Guest counts, names of tables and how they are dressed
-are shown to all, as today.
+venue's note with a review, nor, in this answer, that a note could not be read. Guest counts, names of tables and how
+they are dressed are shown to all, as today.
 
 A plan in a room since closed, or at a venue since taken out of use, opens as any other, with the room's name, size
 and outline and the venue's name and slug as they are kept now, to every reader who may open it, a reader by link
@@ -51,13 +54,14 @@ server does for it are those of a plan that is not there.
 
 ## What a stored plan gives
 
-Every stored plan opens, whatever its rows hold. The answer's `decisions` names, piece by piece, every stored value
-its document does not carry as stored, by the piece's id, the field and why, and never by the value:
+Every stored plan opens, whatever its rows hold. The answer's `decisions` names, piece by piece, every value of the
+document's own fields that it does not carry as stored, by the piece's id, the field and why, and never by the value
+(the four keys it ignores and other services' keys are neither carried nor named):
 
 - `number-replaced`: a place, turn or size that is not a number, or is past its bound, stands as 0, or 1 for a scale.
 - `group-opaque`: a group whose text the document cannot hold (a space, an @, empty, longer than 120) travels under
   one opaque id for the whole group in the plan, made from the plan's id and the text, so chairs stay with their
-  table. The text stays on the server.
+  table. The text itself stays on the server; the id is not secret (see the decision below).
 - `kept-on-server`: any other detail the document cannot hold, under the document's name for it.
 - `note-unreadable`: a note the document cannot hold; its piece is marked as holding one. Not told to a reader by
   link, to whom every note is withheld.
@@ -122,7 +126,7 @@ access, of what is withheld and of these, each of which the cases catch.
   this answer is one record a client reads whole, which cannot carry a measure that is no number, and must not show
   one venue's room under another venue's access. No writer makes either, and no stored room is known to hold one;
   the end check below counts them.
-- 21 December 2026. Tied pieces go by the number of a "Table N" label, then by id (the contract's 1.8, revised). The
+- 21 December 2026. Tied pieces go by the number of a "Table N" label, then by id (the contract's 1.8, as revised). The
   older planner stores a piece placed in its 3D room at sort order 0, and writes "Table N" on a dining table only
   while its table numbers are on, which they are not unless a device asks for its newer frame. So a table placed in
   its default frame is stored with no label, and tied tables with none go by id, as before. How many stored plans tie,
@@ -133,17 +137,23 @@ access, of what is withheld and of these, each of which the cases catch.
 - 21 December 2026. A group whose text the document cannot hold is kept, under an opaque id, and never dropped. Any
   text is a group to the older planner, which moves a table and its chairs together by it, and the Studio planner
   seats a chair at the nearest dining table of its group; as first built such a group was left out and the caller
-  told nothing, so chairs would come loose from their tables. The id is `g-` and the first 32 hex digits of the
-  SHA-256 of the rule's name, the plan's id and the text as JSON, on three lines: the same on every read, different in
-  every other plan, holding no letter of the text, which may be a person's words. It cannot be worked back to the
-  text, though somebody who holds the plan and guesses the exact text can check the guess.
-- 21 December 2026. The answer names every value its document does not carry as stored, piece by piece (`decisions`).
-  As first built a turn or a scale that was no number became 0 or 1 in silence. A plan with a decision is answered
-  as any other; the bridge decides what it may do with one.
+  told nothing, so chairs would come loose from their tables. The id is `g-` and the first 32 lower-case hex digits
+  of the SHA-256 of three lines joined by one line feed each, none at the end: the rule's name
+  (`venviewer.plan-group.v1`), the plan's id in lower case, and the text as `JSON.stringify` writes it, hashed as
+  UTF-8. It is the same on every read and different in every other plan. It holds none of the text, which may be a
+  person's words, but it is not secret: whoever holds the plan's id can hash candidate texts, so a short or common
+  text, a name among them, can be found from it by trying texts (an independent review measured about 342,000 tries a
+  second on one thread, so a billion names and forms in under an hour). It keeps the text out of the document and
+  stops plans being matched by it, and nothing more. This route gives the id only to readers who can already read the
+  text itself through today's routes. Test value: plan `c4e2a7d1-58f0-4b39-a6e3-91d7f02c5b18` with "top table" gives
+  `g-1e8f2b477e35e52892a53267e1bf5c2f`.
+- 21 December 2026. The answer names every value of the document's own fields that it does not carry as stored,
+  piece by piece (`decisions`). As first built a turn or a scale that was no number became 0 or 1 in silence. A plan
+  with a decision is answered as any other; the bridge decides what it may do with one.
 - 21 December 2026. No lock on a piece is carried. The Studio planner reads one, and no writer of the platform stores
   one, so a stored `metadata.locked` is no lock a planner set, and stays with other services' keys on the server.
 - 21 December 2026. No table sets and an empty list of them are two things, kept apart everywhere; the contract's 3.9
-  now writes the room record as its 3.7 does, with no `groups` for the first.
+  is to write the room record as its 3.7 does, with no `groups` for the first.
 - 21 December 2026. Any query this address does not name is refused, before the sign-in. A key the server does not
   name is never answered as if it were not there, and the Studio planner's own page query names a tab `view`, so
   passed on it would be taken for a frozen version on some pages and ignored on others.
@@ -154,7 +164,10 @@ access, of what is withheld and of these, each of which the cases catch.
   for an agreed design. The order of tied pieces stays as it is until then.
 - For slice S2: what the first save writes for a piece whose group travelled under an opaque id (the contract's 10).
   Proposed: the opaque id, so every row of the group carries one id and nothing groups them differently, and no copy
-  of the text taken into the stored document.
+  of the text taken into the stored document. Condition: an opaque id made from a person's words is those words for
+  erasure, which finds a person by their name as text and would not find it in a hex id. So nothing stores an opaque
+  id (in the document, the history, a frozen version or a device copy) until it is made with a key only the server
+  holds (an HMAC), or until the erasure can find and replace it.
 - For slice S2: a document a device sends must hold no `noteHeld` mark (the contract's 4.7). The document's schema
   accepts the mark both ways, so the save refuses or strips it itself.
 - Every other route's refusal for too many requests still has no seconds to wait in its body. The contract asks for
