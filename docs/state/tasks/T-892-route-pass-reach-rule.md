@@ -1,6 +1,6 @@
 # T-892: the production route pass applies the house rule for a control no person can reach
 
-- Status: done. Merged as #650, 16 December 2026.
+- Status: in review.
 - Impact: 2. Effort: half a day. Dependencies: none.
 - Source: T-762's proof runs of the production receipt, 16 December 2026.
 
@@ -31,9 +31,7 @@ existed, so nothing showed the gap until 16 December.
 - 16 December 2026, the release lead: the hidden field keeps no name. The audit follows the house rule; the front door
   does not change.
 
-## End check
+## Open
 
-- 16 December 2026: after this and T-762's route pass folder change had both merged, two production receipt runs with the
-  browser pass on read the deployed commit: 49822715250 (dispatched from the default branch) and 49823780216 (T-893's
-  proof, reading the web's deployed commit). Each ran all five route pass cases green, with no retry, and kept the report.
-  The release lead accepted both.
+- The end check: the first full production receipt run from the default branch, with the browser pass on, after this
+  and T-762's route pass folder change have both merged.
