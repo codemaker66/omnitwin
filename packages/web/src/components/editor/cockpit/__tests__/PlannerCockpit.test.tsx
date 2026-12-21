@@ -11,6 +11,7 @@ import {
   type LayoutTimelinePreviewFrameMetadata,
 } from "../../../../stores/layout-timeline-preview-store.js";
 import { isLayoutTimelineMutationLocked } from "../../../../lib/layout-timeline-preview-lock.js";
+import { registerEscapeLayer } from "../../../../lib/planner-keys.js";
 
 // The cockpit hosts the full editor (App) in its stage; mock it to a stand-in
 // so the test stays a structural shell test (no WebGL). The top bar reads
@@ -340,6 +341,71 @@ describe("PlannerCockpit", () => {
       expect(isLayoutTimelineMutationLocked()).toBe(false);
       expect(screen.queryByTestId("cockpit-preview-lock")).toBeNull();
       expect(screen.getByTestId("cockpit-dock-mock")).toBeTruthy();
+    });
+
+    // The cleared screen keeps the panel and the phase on purpose: hiding the
+    // tools must never swap a named phase for the live plan with nothing said.
+    it.each([
+      ["the crest's Hide the tools", (): void => { useChromePresenceStore.getState().toggleCleared(); }],
+      ["the \\ key", (): void => { fireEvent.keyDown(window, { key: "\\", code: "Backslash" }); }],
+    ] as const)("keeps the phase, its caption and its panel when the tools are hidden by %s", (_label, hide) => {
+      const exit = vi.fn();
+      const unregister = registerLayoutTimelinePreviewExit(exit);
+      try {
+        useLayoutTimelinePreviewStore.getState().settle(previewFrame("Dinner service"), []);
+        render(<PlannerCockpit />);
+        act(() => { hide(); });
+        expect(useChromePresenceStore.getState().cleared).toBe(true);
+        expect(exit).not.toHaveBeenCalled();
+        expect(useLayoutTimelinePreviewStore.getState().activeFrame?.phaseName).toBe("Dinner service");
+        expect(isLayoutTimelineMutationLocked()).toBe(true);
+        expect(caption().textContent).toBe("Showing the frozen layout for Dinner service. Nothing here changes your layout.");
+        expect(screen.getByTestId("cockpit-preview-lock")).toBeTruthy();
+
+        // The panel is still in sight, so Esc leaves the preview before it brings the tools back.
+        fireEvent.keyDown(window, { key: "Escape", code: "Escape" });
+        expect(exit).toHaveBeenCalledTimes(1);
+        expect(useChromePresenceStore.getState().cleared).toBe(true);
+      } finally {
+        unregister();
+        useChromePresenceStore.getState().resetCleared();
+      }
+    });
+
+    it("lets a panel already open close first, then leaves the preview", () => {
+      let panelOpen = true;
+      const closePanel = vi.fn(() => { panelOpen = false; });
+      const removePanel = registerEscapeLayer({ kind: "panel", isOpen: () => panelOpen, escape: closePanel });
+      const exit = vi.fn();
+      const unregister = registerLayoutTimelinePreviewExit(exit);
+      try {
+        useLayoutTimelinePreviewStore.getState().settle(previewFrame("Dinner service"), []);
+        render(<PlannerCockpit />);
+        fireEvent.keyDown(window, { key: "Escape", code: "Escape" });
+        expect(closePanel).toHaveBeenCalledTimes(1);
+        expect(exit).not.toHaveBeenCalled();
+        fireEvent.keyDown(window, { key: "Escape", code: "Escape" });
+        expect(exit).toHaveBeenCalledTimes(1);
+      } finally {
+        unregister();
+        removePanel();
+      }
+    });
+
+    it("says a gap in the schedule in the same plain words", () => {
+      useLayoutTimelinePreviewStore.getState().showScheduleGap("No room phase is scheduled now.");
+      render(<PlannerCockpit />);
+      expect(caption().textContent).toBe("Nothing is scheduled in the room at this time. Nothing is shown in its place.");
+    });
+
+    it("titles the panel by what the stage shows", () => {
+      useLayoutTimelinePreviewStore.getState().showUnavailable(null, "This phase is not in this room's timeline for this day.");
+      render(<PlannerCockpit />);
+      expect(within(screen.getByTestId("cockpit-preview-lock")).getByText("Room timeline")).toBeTruthy();
+      expect(screen.queryByText("Phase preview")).toBeNull();
+
+      act(() => { useLayoutTimelinePreviewStore.getState().settle(previewFrame("Dinner service"), []); });
+      expect(within(screen.getByTestId("cockpit-preview-lock")).getByText("Phase preview")).toBeTruthy();
     });
   });
 

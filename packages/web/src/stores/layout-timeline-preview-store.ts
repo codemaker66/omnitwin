@@ -72,6 +72,12 @@ export interface LayoutTimelinePreviewState {
   /** Renderer-local frozen room authority selected with the nearest endpoint. */
   readonly activeVenueRuntime: LayoutSnapshotVenueRuntimeReference | null;
   readonly unavailableMessage: string | null;
+  /**
+   * The phase a link named that the range read does not hold (removed, moved,
+   * or another room's). Nothing is shown in its place, and no phase is named
+   * over the empty stage. Every other change of what is shown sets it back.
+   */
+  readonly missingPhaseId: string | null;
   readonly currentItems: readonly PlacedItem[];
   /** Nearest immutable endpoint, updated only when the scrub crosses its midpoint. */
   readonly captureItems: readonly PlacedItem[];
@@ -86,6 +92,8 @@ export interface LayoutTimelinePreviewState {
     frame: LayoutTimelinePreviewFrameMetadata | null,
     message: string,
   ) => void;
+  /** A linked phase the range does not hold: the stage stays empty and locked, and says why. */
+  readonly showMissingPhase: (phaseId: string, message: string) => void;
   /** Keeps the scene empty and mutation-locked while an authoritative range is loading. */
   readonly showPending: (message: string) => void;
   /** Represents a real empty schedule interval without borrowing a phase identity. */
@@ -100,6 +108,7 @@ const CLEARED_PREVIEW = {
   activeFrame: null,
   activeVenueRuntime: null,
   unavailableMessage: null,
+  missingPhaseId: null,
   currentItems: [],
   captureItems: [],
   transition: null,
@@ -170,6 +179,7 @@ export const useLayoutTimelinePreviewStore = create<LayoutTimelinePreviewState>(
         activeFrame: input.toFrame,
         activeVenueRuntime: null,
         unavailableMessage: "No trustworthy frozen layout is available for this time.",
+        missingPhaseId: null,
         currentItems: [],
         captureItems: [],
         transition: null,
@@ -202,6 +212,7 @@ export const useLayoutTimelinePreviewStore = create<LayoutTimelinePreviewState>(
       activeFrame: input.fromFrame,
       activeVenueRuntime: input.fromFrame.venueRuntime,
       unavailableMessage: null,
+      missingPhaseId: null,
       currentItems: transition.fromItems,
       captureItems: transition.fromItems,
       transition,
@@ -242,6 +253,7 @@ export const useLayoutTimelinePreviewStore = create<LayoutTimelinePreviewState>(
         activeFrame: frame,
         activeVenueRuntime: null,
         unavailableMessage: "No trustworthy frozen layout is available for this time.",
+        missingPhaseId: null,
         currentItems: [],
         captureItems: [],
         transition: null,
@@ -256,6 +268,7 @@ export const useLayoutTimelinePreviewStore = create<LayoutTimelinePreviewState>(
       activeFrame: frame,
       activeVenueRuntime: frame.venueRuntime,
       unavailableMessage: null,
+      missingPhaseId: null,
       currentItems: items,
       captureItems: items,
       transition: null,
@@ -270,6 +283,22 @@ export const useLayoutTimelinePreviewStore = create<LayoutTimelinePreviewState>(
       activeFrame: frame,
       activeVenueRuntime: null,
       unavailableMessage: message,
+      missingPhaseId: null,
+      currentItems: [],
+      captureItems: [],
+      transition: null,
+    });
+  },
+
+  showMissingPhase: (phaseId, message) => {
+    setLayoutTimelineMutationLock(true);
+    set({
+      mode: "unavailable",
+      isLoading: false,
+      activeFrame: null,
+      activeVenueRuntime: null,
+      unavailableMessage: message,
+      missingPhaseId: phaseId,
       currentItems: [],
       captureItems: [],
       transition: null,
@@ -284,6 +313,7 @@ export const useLayoutTimelinePreviewStore = create<LayoutTimelinePreviewState>(
       activeFrame: null,
       activeVenueRuntime: null,
       unavailableMessage: message,
+      missingPhaseId: null,
       currentItems: [],
       captureItems: [],
       transition: null,
@@ -298,6 +328,7 @@ export const useLayoutTimelinePreviewStore = create<LayoutTimelinePreviewState>(
       activeFrame: null,
       activeVenueRuntime: null,
       unavailableMessage: message,
+      missingPhaseId: null,
       currentItems: [],
       captureItems: [],
       transition: null,

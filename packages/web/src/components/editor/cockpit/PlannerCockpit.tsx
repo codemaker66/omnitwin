@@ -41,7 +41,7 @@ function LayoutTimelinePreviewCaption(): ReactElement {
     : mode === "unavailable"
       ? `${message ?? "There is no frozen layout for this time."} Nothing is shown in its place.`
       : mode === "schedule-gap"
-        ? `Schedule gap · ${message ?? "No room phase is scheduled for this time"} · no room shell or saved layout shown`
+        ? "Nothing is scheduled in the room at this time. Nothing is shown in its place."
         : mode === "transition" && fromPhase !== null && toPhase !== null
           ? `Moving from ${fromPhase} to ${toPhase}. Nothing here changes your layout.`
           : `Showing the frozen layout for ${shownPhase ?? "this phase"}. Nothing here changes your layout.`;
@@ -61,16 +61,22 @@ function LayoutTimelinePreviewCaption(): ReactElement {
  * Stands in for the right dock while a preview holds the stage. Its button
  * and Esc leave the preview the way the timeline's own Exit preview does; the
  * key is named in the words, as only the planner's key owner names it in code.
+ *
+ * The preview's Esc stands where the selection's does in the ladder: after
+ * any popover or panel open over it, and before the tools hidden away. Hiding
+ * the tools closes popovers and panels but keeps this panel and its phase on
+ * screen, so it must not close the preview.
  */
 function PreviewLockPanel(): ReactElement {
-  useEscapeLayer("panel", { open: true, onEscape: () => { exitLayoutTimelinePreview(); } });
+  useEscapeLayer("selection", { open: true, onEscape: () => { exitLayoutTimelinePreview(); } });
+  const showsPhase = useLayoutTimelinePreviewStore((state) => state.activeFrame !== null);
   return (
     <aside
       className="cockpit-panel cockpit-preview-lock"
       data-testid="cockpit-preview-lock"
       aria-label="Phase preview editing lock"
     >
-      <span className="cockpit-preview-lock__title">Phase preview</span>
+      <span className="cockpit-preview-lock__title">{showsPhase ? "Phase preview" : "Room timeline"}</span>
       <strong>Editing is paused</strong>
       <p>Your layout is unchanged. Exit the preview, or press Esc, to edit it.</p>
       <button
