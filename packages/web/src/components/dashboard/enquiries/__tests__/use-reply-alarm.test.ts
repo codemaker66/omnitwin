@@ -1,4 +1,4 @@
-import { act, renderHook } from "@testing-library/react";
+import { act, cleanup, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ReplyAlarm } from "@omnitwin/types";
 import {
@@ -26,9 +26,12 @@ async function advance(ms: number): Promise<void> {
   await flush();
 }
 
+/** The browser's visibility change, sent inside act like every other step here. Then the read the hook asks for has
+ *  been made when this returns. Sent outside act, React answers it on a scheduler turn of its own, which act's wait
+ *  does not cover, so on a busy machine the check that follows can come first. */
 function setVisibility(state: DocumentVisibilityState): void {
   Object.defineProperty(document, "visibilityState", { configurable: true, get: () => state });
-  document.dispatchEvent(new Event("visibilitychange"));
+  act(() => { document.dispatchEvent(new Event("visibilitychange")); });
 }
 
 beforeEach(() => {
@@ -38,6 +41,9 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  // Vitest here has no globals, so nothing unmounts the hooks of earlier cases for us. Left mounted, each keeps
+  // listening for the desk being looked at and answers a later case's visibility change with a read of its own.
+  cleanup();
   vi.useRealTimers();
 });
 
