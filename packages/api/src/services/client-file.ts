@@ -24,7 +24,7 @@ import {
 import type { JwtUser } from "../middleware/auth.js";
 import { outerColumn } from "../utils/outer-column.js";
 import { canManageCommercial, canManageVenue, canReadDiary } from "../utils/query.js";
-import { leadGivenToVenue, OUTER_GUEST_LEAD } from "./client-search.js";
+import { leadGivenToVenue, OUTER_GUEST_LEAD, type ClientSearchResults } from "./client-search.js";
 import { storedDocument } from "./contracts.js";
 import { paymentView } from "./deposits.js";
 import { liveContact, readPersonProfile, type PeopleConn } from "./people-records.js";
@@ -279,6 +279,101 @@ export function linkedGroups(nodes: readonly LinkNode[], edges: PersonLinks["edg
   }
   return [...groups.values()];
 }
+
+// ---------------------------------------------------------------------------
+// One row for each human in a search
+// ---------------------------------------------------------------------------
+
+export interface PersonSearchRow {
+  /** The record their file opens on: their People Book person where the
+   *  caller reads the book, else their user, else their lead. */
+  readonly ref: PersonRef;
+  readonly name: string | null;
+  readonly email: string | null;
+  readonly phone: string | null;
+  /** Every record that stands for them here, found or linked. */
+  readonly records: readonly PersonRef[];
+  /** The best match among their records, 0 to 1. */
+  readonly rank: number;
+}
+
+const KIND_ORDER: Readonly<Record<PersonKind, number>> = { contact: 0, user: 1, lead: 2 };
+
+interface Candidate {
+  readonly ref: PersonRef;
+  readonly name: string | null;
+  readonly email: string | null;
+  readonly phone: string | null;
+  readonly rank: number;
+}
+
+/**
+ * The search's people, users and leads as one row for each human: records
+ * the stored links join (linkPeople) are one row. Across every venue (a
+ * platform admin's search) nothing is joined, since a link holds at one venue.
+ */
+export async function onePerHuman(
+  db: PeopleConn,
+  venueId: string | null,
+  commercial: boolean,
+  found: Pick<ClientSearchResults, "contacts" | "users" | "guestLeads">,
+): Promise<PersonSearchRow[]> {
+  const candidates: Candidate[] = [
+    ...(commercial ? found.contacts : []).map((row) => ({
+      ref: { kind: "contact" as const, id: row.id }, name: row.name, email: row.email, phone: row.phone, rank: row.rank,
+    })),
+    ...found.users.map((row) => ({
+      ref: { kind: "user" as const, id: row.id }, name: row.displayName, email: row.email, phone: row.phone, rank: row.rank,
+    })),
+    ...found.guestLeads.map((row) => ({
+      ref: { kind: "lead" as const, id: row.id }, name: row.name, email: row.email, phone: row.phone, rank: row.rank,
+    })),
+  ];
+  const byNode = new Map<LinkNode, Candidate>(candidates.map((candidate) => [nodeOf(candidate.ref.kind, candidate.ref.id), candidate]));
+
+  let groups: LinkNode[][];
+  if (venueId === null || candidates.length === 0) {
+    groups = [...byNode.keys()].map((node) => [node]);
+  } else {
+    const links = await linkPeople(db, venueId, candidates.map((candidate) => candidate.ref));
+    const nodes: LinkNode[] = [
+      ...byNode.keys(),
+      ...[...links.contacts].map((id) => nodeOf("contact", id)),
+      ...[...links.users].map((id) => nodeOf("user", id)),
+      ...[...links.leads.keys()].map((id) => nodeOf("lead", id)),
+    ];
+    groups = linkedGroups([...new Set(nodes)], links.edges);
+  }
+
+  const rows: PersonSearchRow[] = [];
+  for (const group of groups) {
+    const members = group.flatMap((node) => {
+      const candidate = byNode.get(node);
+      return candidate === undefined ? [] : [candidate];
+    }).sort((a, b) => KIND_ORDER[a.ref.kind] - KIND_ORDER[b.ref.kind] || b.rank - a.rank || a.ref.id.localeCompare(b.ref.id));
+    const lead = members[0];
+    if (lead === undefined) continue;
+    const records = group.flatMap((node): PersonRef[] => {
+      const [kind, id] = node.split(":") as [string, string];
+      if (kind === "contact" && commercial) return [{ kind: "contact", id }];
+      if (kind === "user" || kind === "lead") return [{ kind, id }];
+      return [];
+    }).sort((a, b) => KIND_ORDER[a.kind] - KIND_ORDER[b.kind] || a.id.localeCompare(b.id));
+    rows.push({
+      ref: lead.ref,
+      name: members.find((member) => member.name !== null)?.name ?? null,
+      email: members.find((member) => member.email !== null)?.email ?? null,
+      phone: members.find((member) => member.phone !== null)?.phone ?? null,
+      records,
+      rank: Math.max(...members.map((member) => member.rank)),
+    });
+  }
+  return rows.sort((a, b) => b.rank - a.rank || (a.name ?? "").localeCompare(b.name ?? "") || a.ref.id.localeCompare(b.ref.id))
+    .slice(0, PEOPLE_ROWS_LIMIT);
+}
+
+/** The most people one search lists. */
+const PEOPLE_ROWS_LIMIT = 20;
 
 // ---------------------------------------------------------------------------
 // The file

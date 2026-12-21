@@ -380,4 +380,47 @@ describe.skipIf(target === undefined)("client search on the migrated disposable 
     expect((await search("07700 900456", "hallkeeper")).contacts).toEqual([]);
     expect(((await search("07700 900457", "hallkeeper")).users as readonly { id: string }[]).map((row) => row.id)).toEqual([gregor]);
   });
+
+  it("lists one row for each human: the person, the account and the lead one enquiry joins", async () => {
+    const db = drizzle(pool, { schema });
+    const spaceId = await seedRoom();
+    const islaEmail = `isla-${randomUUID()}@search.invalid`;
+    const isla = randomUUID();
+    await db.insert(schema.users).values({ id: isla, email: islaEmail, name: "Isla Brodiekerr", role: "client" });
+    const [enquiry] = await db.insert(schema.enquiries).values({
+      venueId, spaceId, userId: isla, name: "Isla Brodiekerr", email: islaEmail, guestEmail: islaEmail, state: "submitted",
+    }).returning({ id: schema.enquiries.id });
+    if (enquiry === undefined) throw new Error("No enquiry");
+    const [lead] = await db.insert(schema.guestLeads).values({
+      email: islaEmail, name: "Isla Brodiekerr", firstEnquiryId: enquiry.id, convertedToUserId: isla,
+    }).returning({ id: schema.guestLeads.id });
+    const [person] = await db.insert(schema.contacts).values({
+      venueId, name: "Isla Brodiekerr", email: islaEmail, sourceEnquiryId: enquiry.id,
+    }).returning({ id: schema.contacts.id });
+    if (lead === undefined || person === undefined) throw new Error("No lead or person");
+    await pool.query("UPDATE enquiries SET contact_id = $1 WHERE id = $2", [person.id, enquiry.id]);
+    const [ross] = await db.insert(schema.contacts).values({ venueId, name: "Ross Brodiekerr" }).returning({ id: schema.contacts.id });
+    // Another venue's person with her name and email is not her.
+    await db.insert(schema.contacts).values({ venueId: otherVenueId, name: "Isla Brodiekerr", email: islaEmail });
+
+    interface PersonRow { ref: { kind: string; id: string }; name: string | null; records: { kind: string; id: string }[] }
+    const rows = async (role: string): Promise<PersonRow[]> => {
+      const response = await server.inject({ method: "GET", url: "/clients/search?q=brodiekerr", headers: bearer(role) });
+      expect(response.statusCode).toBe(200);
+      return response.json<{ data: { people: PersonRow[] } }>().data.people;
+    };
+    const office = await rows("staff");
+    expect(office).toHaveLength(2);
+    expect(office).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        ref: { kind: "contact", id: person.id }, name: "Isla Brodiekerr",
+        records: [{ kind: "contact", id: person.id }, { kind: "user", id: isla }, { kind: "lead", id: lead.id }],
+      }),
+      expect.objectContaining({ ref: { kind: "contact", id: ross?.id }, records: [{ kind: "contact", id: ross?.id }] }),
+    ]));
+    // A hallkeeper: the same human as one row, opened on the account, with no People Book.
+    expect(await rows("hallkeeper")).toEqual([
+      expect.objectContaining({ ref: { kind: "user", id: isla }, records: [{ kind: "user", id: isla }, { kind: "lead", id: lead.id }] }),
+    ]);
+  });
 });

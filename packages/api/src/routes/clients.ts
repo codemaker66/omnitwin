@@ -11,7 +11,7 @@ import { canManageCommercial, canReadClients } from "../utils/query.js";
 import {
   contactProfile, leadGivenToVenue, OUTER_GUEST_LEAD, searchClients, type GuestLeadColumns,
 } from "../services/client-search.js";
-import { PERSON_KINDS, readPersonFile } from "../services/client-file.js";
+import { onePerHuman, PERSON_KINDS, readPersonFile } from "../services/client-file.js";
 
 // ---------------------------------------------------------------------------
 // Zod schemas
@@ -80,11 +80,12 @@ export async function clientRoutes(
     // commercial record (contacts, accounts, deals, proposals) is found only
     // by the roles that work it (services/client-search.ts).
     const venueId = isPlatformAdmin(request.user) ? null : request.user.venueId;
-    const results = await searchClients(db, query.data.q, {
-      venueId,
-      commercial: canManageCommercial(request.user, request.user.venueId ?? ""),
-    });
-    return { data: results };
+    const commercial = canManageCommercial(request.user, request.user.venueId ?? "");
+    const results = await searchClients(db, query.data.q, { venueId, commercial });
+    // One row for each human: the person, user and lead the records join
+    // (services/client-file.ts), beside the lists by kind the desk shows.
+    const people = await onePerHuman(db, venueId, commercial, results);
+    return { data: { ...results, people } };
   });
 
   // GET /clients/file/:kind/:id — one person's whole history at the venue,
