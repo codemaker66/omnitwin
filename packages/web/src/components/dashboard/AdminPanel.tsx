@@ -156,6 +156,7 @@ interface TextFieldProps {
   readonly min?: string;
   readonly describedBy?: string;
   readonly invalid?: boolean;
+  readonly disabled?: boolean;
 }
 
 function TextField({
@@ -169,6 +170,7 @@ function TextField({
   min,
   describedBy,
   invalid = false,
+  disabled = false,
 }: TextFieldProps): ReactElement {
   return (
     <label className="admin-panel-field">
@@ -179,6 +181,7 @@ function TextField({
         placeholder={placeholder}
         step={step}
         min={min}
+        disabled={disabled}
         aria-describedby={describedBy}
         aria-invalid={invalid ? true : undefined}
         onChange={(event) => {
@@ -198,14 +201,16 @@ interface SelectFieldProps {
   readonly value: string;
   readonly onChange: (value: string) => void;
   readonly children: ReactNode;
+  readonly disabled?: boolean;
 }
 
-function SelectField({ label, value, onChange, children }: SelectFieldProps): ReactElement {
+function SelectField({ label, value, onChange, children, disabled = false }: SelectFieldProps): ReactElement {
   return (
     <label className="admin-panel-field">
       <span>{label}</span>
       <select
         value={value}
+        disabled={disabled}
         onChange={(event) => {
           onChange(event.target.value);
         }}
@@ -984,8 +989,10 @@ export function AdminPanel(): ReactElement {
               </>
             )}
           >
-            <TextField label="Rule Name" value={ruleName} onChange={setRuleName} placeholder="Grand Hall Half Day" />
-            <SelectField label="Space (optional)" value={ruleSpaceId} onChange={setRuleSpaceId}>
+            {/* Every field is held while a save is on its way: the form closes once
+                it lands, so words typed meanwhile would go with it. */}
+            <TextField label="Rule Name" value={ruleName} onChange={setRuleName} placeholder="Grand Hall Half Day" disabled={savingRule} />
+            <SelectField label="Space (optional)" value={ruleSpaceId} onChange={setRuleSpaceId} disabled={savingRule}>
               <option value="">Venue-wide</option>
               {ruleRoomMissing ? <option value={ruleFormOpened.spaceId}>Room no longer listed (as entered)</option> : null}
               {selectedVenue.spaces.map((space) => (
@@ -995,6 +1002,7 @@ export function AdminPanel(): ReactElement {
             <SelectField
               label="Type"
               value={ruleType}
+              disabled={savingRule}
               onChange={(value) => {
                 setRuleType(value as PricingRule["type"]);
               }}
@@ -1008,7 +1016,7 @@ export function AdminPanel(): ReactElement {
                   keeps its type. */}
               {ruleForm.mode === "edit" && ruleForm.rule.type === "tiered" ? <option value="tiered">Tiered (as entered)</option> : null}
             </SelectField>
-            <TextField label="Amount (GBP)" value={ruleAmount} onChange={setRuleAmount} type="number" step="0.01" min="0" placeholder="500" />
+            <TextField label="Amount (GBP)" value={ruleAmount} onChange={setRuleAmount} type="number" step="0.01" min="0" placeholder="500" disabled={savingRule} />
             <fieldset className="admin-panel-fieldset">
               <legend>Time of day</legend>
               <div className="admin-panel-field-row">
@@ -1018,6 +1026,7 @@ export function AdminPanel(): ReactElement {
                   type="time"
                   describedBy="pricing-rule-window-note"
                   invalid={ruleWindowNote !== null}
+                  disabled={savingRule}
                   onChange={setRuleFrom}
                   onPartial={setRuleFromPartial}
                 />
@@ -1027,6 +1036,7 @@ export function AdminPanel(): ReactElement {
                   type="time"
                   describedBy="pricing-rule-window-note"
                   invalid={ruleWindowNote !== null}
+                  disabled={savingRule}
                   onChange={setRuleUntil}
                   onPartial={setRuleUntilPartial}
                 />

@@ -672,6 +672,41 @@ describe("AdminPanel pricing rule windows", () => {
     });
   });
 
+  it("holds every field of the rule form while a change saves, and closes once it has", async () => {
+    let answer: (rule: PricingRule) => void = () => undefined;
+    mocks.updatePricingRule.mockReturnValueOnce(new Promise<PricingRule>((resolve) => { answer = resolve; }));
+    await renderOpenedVenue();
+    fireEvent.click(screen.getByRole("button", { name: "Edit pricing rule Grand Hall Half Day" }));
+    const dialog = screen.getByRole("dialog", { name: "Edit Pricing Rule" });
+    fireEvent.change(within(dialog).getByLabelText("Rule Name"), { target: { value: "Grand Hall Morning" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save Changes" }));
+
+    // Words typed now would go with the form when the save closes it.
+    for (const label of ["Rule Name", "Space (optional)", "Type", "Amount (GBP)", "Applies from", "Applies until"]) {
+      expect(within(dialog).getByLabelText<HTMLInputElement>(label).disabled).toBe(true);
+    }
+    await act(async () => { answer(pricingRuleFixture({ name: "Grand Hall Morning" })); });
+    await waitFor(() => { expect(screen.queryByRole("dialog", { name: "Edit Pricing Rule" })).toBeNull(); });
+  });
+
+  it("gives every field of the rule form back, as typed, when a change is refused", async () => {
+    let refuse: (error: unknown) => void = () => undefined;
+    mocks.updatePricingRule.mockReturnValueOnce(new Promise<PricingRule>((_resolve, reject) => { refuse = reject; }));
+    await renderOpenedVenue();
+    fireEvent.click(screen.getByRole("button", { name: "Edit pricing rule Grand Hall Half Day" }));
+    const dialog = screen.getByRole("dialog", { name: "Edit Pricing Rule" });
+    fireEvent.change(within(dialog).getByLabelText("Rule Name"), { target: { value: "Grand Hall Morning" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save Changes" }));
+    expect(within(dialog).getByLabelText<HTMLInputElement>("Amount (GBP)").disabled).toBe(true);
+
+    await act(async () => { refuse(Object.assign(new Error("Validation failed"), { status: 400, code: "VALIDATION_ERROR" })); });
+    await waitFor(() => { expect(within(dialog).getByLabelText<HTMLInputElement>("Rule Name").disabled).toBe(false); });
+    for (const label of ["Space (optional)", "Type", "Amount (GBP)", "Applies from", "Applies until"]) {
+      expect(within(dialog).getByLabelText<HTMLInputElement>(label).disabled).toBe(false);
+    }
+    expect(within(dialog).getByLabelText<HTMLInputElement>("Rule Name").value).toBe("Grand Hall Morning");
+  });
+
   it("holds Save Changes until something is changed, and a stray click closes only an untouched edit", async () => {
     await renderOpenedVenue();
     fireEvent.click(screen.getByRole("button", { name: "Edit pricing rule Grand Hall Half Day" }));
