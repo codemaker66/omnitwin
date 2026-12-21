@@ -1,0 +1,19 @@
+/* The viewer is premultiplied over the page. Keep the plan surround separate
+   from the light in the model and from the event's date and weather. */
+body.drafting:not(.clean) main::before{
+  background:
+    radial-gradient(ellipse at 37% 32%,rgba(135,102,66,.17),transparent 52%),
+    radial-gradient(ellipse at 52% 41%,#273038 0,#141d26 54%,#090f15 94%);
+  filter:none;
+  opacity:1;
+  z-index:-1
+}
+body.drafting:not(.clean) main::after{
+  background:linear-gradient(180deg,rgba(2,7,11,.3),transparent 17%,transparent 78%,rgba(3,7,12,.19));
+  box-shadow:inset 0 0 100px #03070c47
+}
+body.drafting:not(.clean) #hint{
+  background:#171d23eb;
+  color:#ffe4b6;
+  border-color:#edd3a64a
+}
