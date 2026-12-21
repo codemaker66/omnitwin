@@ -621,6 +621,24 @@ describe("the conversation", () => {
     expect(await thread.findByText("The client")).toBeTruthy();
   });
 
+  it("keeps words typed while a message is on its way, and clears only the message that posted", async () => {
+    mockGetProposalShare.mockResolvedValue(fixtureProposal());
+    let posted: (value: unknown) => void = () => undefined;
+    mockCommentOnProposalShare.mockReturnValue(new Promise((resolve) => { posted = resolve; }));
+    renderTokenPage();
+    const thread = within(await screen.findByTestId("proposal-comments"));
+    const box = thread.getByTestId<HTMLTextAreaElement>("comment-input");
+    fireEvent.change(box, { target: { value: "Can we add a cheese table?" } });
+    fireEvent.click(thread.getByTestId("comment-submit"));
+    await waitFor(() => { expect(mockCommentOnProposalShare).toHaveBeenCalledWith("client-token", { body: "Can we add a cheese table?", kind: "comment", version: 1 }); });
+    // A second thought, typed after the first while it travels.
+    fireEvent.change(box, { target: { value: "Can we add a cheese table? And a later finish, until 1am?" } });
+    posted({ kind: "comment" });
+    await waitFor(() => { expect(screen.getByTestId<HTMLButtonElement>("comment-submit").textContent).toBe("Send the message"); });
+    expect(screen.getByTestId<HTMLTextAreaElement>("comment-input").value).toBe("And a later finish, until 1am?");
+    expect(mockCommentOnProposalShare).toHaveBeenCalledTimes(1);
+  });
+
   it("says whose each message is by where it came from, never by the name typed alone", async () => {
     mockGetProposalShare.mockResolvedValue(fixtureProposal({
       comments: [

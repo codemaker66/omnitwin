@@ -419,6 +419,14 @@ function Decision({ proposal, token, shareCode, onAnswered }: DecisionProps): Re
 // The conversation (links only; the older share code has no comment route)
 // ---------------------------------------------------------------------------
 
+/** What stays in the message box once a message has posted: the words typed
+ *  after it, never the sent words again, and nothing typed meanwhile lost. */
+function wordsAfterSending(current: string, sent: string): string {
+  if (current === sent) return "";
+  if (current.startsWith(sent)) return current.slice(sent.length).trimStart();
+  return current;
+}
+
 function Conversation({ proposal, token, onPosted }: {
   readonly proposal: PublicProposal;
   readonly token: string;
@@ -454,10 +462,13 @@ function Conversation({ proposal, token, onPosted }: {
     if (posting || text.trim() === "") return;
     setPosting(true);
     setFailure(null);
+    // The box stays open while the message travels; what is typed meanwhile
+    // is the next message, kept when this one lands.
+    const sent = text;
     // With the version on the page, so the venue team is told which one it is about.
-    commentOnProposalShare(token, { body: text.trim(), kind: "comment", version: proposal.version })
+    commentOnProposalShare(token, { body: sent.trim(), kind: "comment", version: proposal.version })
       .then(() => onPosted())
-      .then(() => { setText(""); })
+      .then(() => { setText((current) => wordsAfterSending(current, sent)); })
       .catch(async (error: unknown) => {
         // Refused, the proposal is read again first, and the words then
         // chosen from what that read shows.
