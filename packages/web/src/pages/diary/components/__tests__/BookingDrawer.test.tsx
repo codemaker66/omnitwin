@@ -2058,6 +2058,79 @@ describe("BookingDrawer — keeps what was typed: a next step waits for changes 
     expect(within(question).getByLabelText<HTMLInputElement>("Next action due").value).toBe("2026-10-01T10:00");
   });
 
+  /** The drawer open on `entry`, its Save answered with the booking as saved
+   *  with `saved` changed. */
+  function renderSavingAs(entry: CalendarBookingEntry, saved: Partial<Booking>): {
+    readonly onSaved: ReturnType<typeof vi.fn<(message: string, booking?: Booking, staysOpenOver?: CalendarBookingEntry) => void>>;
+    readonly onClose: ReturnType<typeof vi.fn<() => void>>;
+  } {
+    const answer = (changedElsewhere(entry, [], { updatedAt: "2026-09-16T08:01:00.000Z", ...saved }).details as { booking: Booking }).booking;
+    updateBookingMock.mockResolvedValue(answer);
+    transitionBookingMock.mockResolvedValue({ booking: answer, promotedToFirst: [] });
+    const onSaved = vi.fn<(message: string, booking?: Booking, staysOpenOver?: CalendarBookingEntry) => void>();
+    const onClose = vi.fn<() => void>();
+    render(
+      <BookingDrawer mode={{ kind: "edit", booking: entry }} rooms={ROOMS} venueId={VENUE} role="staff" nowMs={NOW}
+        onClose={onClose} onSaved={onSaved} />,
+    );
+    return { onSaved, onClose };
+  }
+
+  it("keeps an ending and its reason open through the Save it waited for, then takes the ending with that reason", async () => {
+    const { onSaved, onClose } = renderSavingAs(guild, { notes: "Released: they chose the Saloon" });
+    fireEvent.click(screen.getByRole("button", { name: "Release…" }));
+    const reason = within(screen.getByRole("group", { name: "Release Guild dinner?" }))
+      .getByLabelText<HTMLTextAreaElement>("Reason (optional, kept with this change)");
+    fireEvent.change(reason, { target: { value: "They chose the Saloon" } });
+    writeNote("Released: they chose the Saloon");
+    fireEvent.click(screen.getByRole("button", { name: "Release it" }));
+    expect(transitionBookingMock).not.toHaveBeenCalled();
+
+    // As the line says: Save first.
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => { expect(onSaved).toHaveBeenCalledTimes(1); });
+    expect(updateBookingMock).toHaveBeenCalledWith(BOOKING_ID, {
+      notes: "Released: they chose the Saloon", seen: { notes: "Doors at 18:00" },
+    });
+    // Said as saved, and the drawer stays open over the booking as saved.
+    expect(onSaved.mock.calls[0]?.[0]).toBe("Saved Guild dinner.");
+    expect(onSaved.mock.calls[0]?.[2]).toMatchObject({ id: BOOKING_ID, notes: "Released: they chose the Saloon" });
+    expect(onClose).not.toHaveBeenCalled();
+    // The question and its reason are as they were; the form holds nothing unsaved.
+    const question = screen.getByRole("group", { name: "Release Guild dinner?" });
+    expect(within(question).getByLabelText<HTMLTextAreaElement>("Reason (optional, kept with this change)").value).toBe("They chose the Saloon");
+    expect(screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Notes" }).value).toBe("Released: they chose the Saloon");
+    expect(within(question).queryByRole("alert")).toBeNull();
+
+    // The release now goes, with the reason typed before the save.
+    fireEvent.click(within(question).getByRole("button", { name: "Release it" }));
+    await waitFor(() => { expect(transitionBookingMock).toHaveBeenCalledTimes(1); });
+    expect(transitionBookingMock.mock.calls[0]?.[0]).toBe(BOOKING_ID);
+    expect(transitionBookingMock.mock.calls[0]?.[2]).toBe("They chose the Saloon");
+  });
+
+  it("keeps the step to provisional and its details open through the Save it waited for", async () => {
+    const { onSaved, onClose } = renderSavingAs(interest, { notes: "Doors at 18:30" });
+    fireEvent.click(screen.getByRole("button", { name: "Make it provisional…" }));
+    fireEvent.change(within(screen.getByRole("group", { name: "Make Guild dinner provisional?" })).getByLabelText("Next action due"),
+      { target: { value: "2026-10-01T10:00" } });
+    writeNote("Doors at 18:30");
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => { expect(onSaved).toHaveBeenCalledTimes(1); });
+    expect(onSaved.mock.calls[0]?.[2]).toMatchObject({ id: BOOKING_ID, notes: "Doors at 18:30" });
+    expect(onClose).not.toHaveBeenCalled();
+    const question = screen.getByRole("group", { name: "Make Guild dinner provisional?" });
+    expect(within(question).getByLabelText<HTMLInputElement>("Next action due").value).toBe("2026-10-01T10:00");
+  });
+
+  it("still closes with the save when no next step is being asked", async () => {
+    const { onSaved } = renderSavingAs(guild, { notes: "Doors at 18:30" });
+    writeNote("Doors at 18:30");
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => { expect(onSaved).toHaveBeenCalledTimes(1); });
+    expect(onSaved.mock.calls[0]?.[2]).toBeUndefined();
+  });
+
   it("waits over a change a save would refuse as it stands, and names its field", () => {
     const onSaved = renderAt(guild);
     fireEvent.change(screen.getByRole("textbox", { name: "Title" }), { target: { value: "" } });

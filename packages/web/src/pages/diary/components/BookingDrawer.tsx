@@ -102,8 +102,11 @@ export interface BookingDrawerProps {
   /** A change made: what to say, and for a change to a booking that was
    *  already there, the booking as the API gave it back. The board holds it
    *  until it has read the booking again, and drops an Undo of a move it
-   *  outdates. */
-  readonly onSaved: (message: string, saved?: Booking) => void;
+   *  outdates. `staysOpenOver`: the drawer stays open, over the booking as
+   *  saved, because a next step is still being asked in it (an ending, the
+   *  step to provisional) with what was typed there; absent, the drawer is
+   *  done and closes. */
+  readonly onSaved: (message: string, saved?: Booking, staysOpenOver?: CalendarBookingEntry) => void;
   /** The other active holds crossing an edited booking's room and time, as
    *  the board has them, so ending it can say who stands first after. */
   readonly contested?: readonly CalendarBookingEntry[];
@@ -757,9 +760,26 @@ export function BookingDrawer(props: BookingDrawerProps): ReactElement {
     // Each field it changes says what the drawer showed of it, and a change
     // of a hold's details that it saw a hold.
     const seen = seenForSave(result.payload, mode.booking);
-    updateBookingAsSeen(mode.booking.id, { ...result.payload, seen })
+    // A next step asked in the drawer and not yet taken (an ending with its
+    // reason, the step to provisional with its details) is not closed by the
+    // save: the drawer stays open over the booking as saved, the question as
+    // it was, so the step can be taken from it.
+    const was = mode.booking;
+    const stepAsked = ending !== null || promotion !== null;
+    updateBookingAsSeen(was.id, { ...result.payload, seen })
       .then((booking) => {
-        onSaved(BOARD_COPY.drawer.saved(booking.title), booking);
+        const said = BOARD_COPY.drawer.saved(booking.title);
+        if (!stepAsked) {
+          onSaved(said, booking);
+          return;
+        }
+        const current = entryAsItStands(was, booking);
+        setAsItStands(current);
+        setForm(initialDrawerForm({ kind: "edit", booking: namedFromBoard(current, boardCopy) }));
+        setChangedElsewhere(null);
+        setNoteChoice(null);
+        setNoteWaitSaid(false);
+        onSaved(said, booking, current);
       })
       .catch(async (caught: unknown) => {
         const refusal = await refusedOverChange(caught, seen, result.payload);
