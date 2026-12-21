@@ -1,7 +1,8 @@
 # T-940: the journeys
 
-- Status: built on its branch; in review. The journeys themselves run in a browser only in the Journeys workflow,
-  which the branch's first push starts.
+- Status: built on its branch, master merged on 21 December; in review as a draft pull request. The journeys
+  themselves run in a browser only in the Journeys workflow, which skips drafts: it first runs when the pull request
+  is marked ready.
 - Impact and effort: not set. Dependencies: none. Part of T-924 (goal 23), which counts a job only when its
   journey passes.
 - Source: goal 23, [the house behind the room](../../../goals/23-the-house-behind-the-room.md): a job counts only
@@ -60,7 +61,8 @@
 
 ## Checked
 
-On the machine this was built on, which could not run a browser, after master was merged:
+On the machine this was built on, which could not run a browser, after master was merged on 20 December (the
+merge of 21 December touched none of this suite's files; its checks are the pull request's own CI):
 
 - The measure's own checks, with no browser (the targets file, the judging of a count, the completeness of a run,
   the report, and the report tool run as the workflow runs it, with five faults planted in made-up runs): 35 of 35
@@ -74,11 +76,21 @@ On the machine this was built on, which could not run a browser, after master wa
   answer, read once straight after the API began to listen; the stack now waits for that answer before it says it
   is ready, and says the answer when it is not.
 - The e2e typecheck found that job 16's read-back read a booking's fields before narrowing to bookings; fixed.
+- The lint of the journeys' files found the hand counter lifting the clipboard's methods off their object; it now
+  wraps them in place. The lint after that change is the pull request's CI.
+- The GPU scope rule, on this branch's own change and on the merged head against master, asks for no GPU run.
 
-Not run here: the hand counter's own checks and the four journeys, which need a browser. The Journeys workflow runs
-them on the first push; the job's duration on that run belongs in the pull request.
+Not run here: the hand counter's own checks and the four journeys, which need a browser; the typecheck, lint and
+test suites after the merge of 21 December. The Journeys workflow runs the first two once the pull request is ready
+for review; the job's duration on that run belongs in the pull request.
 
 ## Open
 
 - Making the Journeys workflow a required check.
 - The journeys of the other sixteen jobs: each arrives with the change that completes its job.
+- The browser fence sees a request's first address only: a page on this machine that redirects to another origin
+  is followed by the browser without passing the fence again (Playwright routes the first address of a redirect).
+  The journeys' own stack serves no such redirect. Closing it means fetching inside the fence without following
+  redirects, with a check of its own.
+- The run summary states the job's duration only when the journeys step ran; a run that failed before it shows the
+  job's time in the workflow's own timing instead.
