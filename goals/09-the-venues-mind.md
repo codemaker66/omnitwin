@@ -42,7 +42,7 @@ M9 Bounded delegation: the admin grants revocable scopes (HUMAN.md 16); shadow r
 
 ## Done when
 
-A date change, a guest-count change, a stock shortage and an unanswered request each run from suggestion through approval, execution and current instructions on staging, and the hard cases pass: no feasible option, contradictory facts, concurrent changes, permissions, stale approval, duplicate execution, partial failure, revocation, recovery. A real brief (HUMAN.md 13) yields alternatives the venue admin finds useful with a no-fit case. Scenarios replay bit-identically by seed. Every recommendation cites the venue's evidence. The admin-effort baseline is measured before any improvement factor is stated.
+A date change, a guest-count change, a stock shortage and an unanswered request each run from suggestion through approval, execution and current instructions on staging, and the hard cases pass: no feasible option, contradictory facts, concurrent changes, permissions, stale approval, duplicate execution, partial failure, revocation, recovery. A real brief (HUMAN.md 13) yields alternatives Elaine finds useful with a no-fit case. Scenarios replay bit-identically by seed. Every recommendation cites the venue's evidence. The admin-effort baseline is measured before any improvement factor is stated.
 
 ## Verify
 
