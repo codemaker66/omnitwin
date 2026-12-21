@@ -2,3 +2,4 @@ src/components/editor/__tests__/VisitorPlanLinkActions.test.tsx
 src/components/editor/__tests__/VisitorPlanPdfActions.test.tsx
 src/components/editor/__tests__/visitor-plan-pdf-as-drawn.test.tsx
 src/lib/__tests__/saved-as-drawn.test.ts
+src/components/editor/__tests__/GuestEnquiryModal.test.tsx

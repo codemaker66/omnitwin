@@ -37,12 +37,20 @@ swept away unnoticed.
   by the name the planner shows (below). It has no prices, no capacity verdict,
   no id, no short code and no URL. The footer gives the way forward: the venue's
   events team confirms prices, availability and what the room can hold.
-- `hooks/use-visitor-plan-pdf.ts` flushes the autosave first, so the file matches
-  the screen, then fetches the PDF and keeps it on the device as a `File`. If the
-  drawn geometry changes afterwards, the file is withdrawn ("The plan has
-  changed since this PDF was made.") rather than offered stale. Where the browser
-  can share files, `navigator.share` hands it to the phone's share sheet;
-  everywhere else, Download.
+- `hooks/use-visitor-plan-pdf.ts` first calls `lib/saved-as-drawn`, then fetches
+  the PDF and keeps it on the device as a `File`. One flush is not enough: a save
+  carries the pieces as they were when it left, so a chair moved on its way is
+  still unsaved when it lands. `savedAsDrawn` saves again until the editor store
+  says nothing is unsaved and nothing is on its way (it reads the store, not the
+  flush's answer, which is false for a flush that meets another caller's save),
+  waits for a piece in the hand to be put down, asks for at most five saves and
+  30 seconds, answers false whenever it cannot say yes, and stops when its
+  caller's signal is aborted (the PDF's Cancel). The file is withdrawn ("The
+  plan has changed since this PDF was made.") when the drawn geometry changes
+  afterwards, or when the furniture saved by the time it arrives differs from
+  the furniture saved when it was asked for. Where the browser can share files,
+  `navigator.share` hands it to the phone's share sheet; everywhere else,
+  Download.
 
 ## The view-only link (round 2, migration `configuration_view_tokens`)
 
@@ -59,12 +67,15 @@ swept away unnoticed.
   `POST /public/configurations/:configId/view-tokens` makes a link (10 an hour;
   only for a plan whose PDF could be drawn; at most 5 working links per plan,
   then 409 `VIEW_LINK_LIMIT`; a row lock on the plan keeps concurrent requests
-  inside the limit); `GET …/view-tokens` lists working links without tokens;
+  inside the limit); `GET …/view-tokens` lists working links without tokens.
+  Each link, made or listed, carries its venue's `timezone` (optional in
+  `PlanViewLinkSchema`, so a page or an API from before it works in either order);
   `POST …/view-tokens/:linkId/revoke` stops one (POST, as the other public
   configuration writes are; idempotent, keeps the first stop time; another
   plan's id answers 404).
 - **Recipient routes** (the token only): `GET /public/plan-views/:token` returns
-  `PlanViewSchema` (room, venue, outline, footprints and counts by planner name,
+  `PlanViewSchema` (room, venue, the room's whole outline whatever its number of
+  points, footprints and counts by planner name,
   the provenance line, last changed, when the link stops), never an id, short
   code or price; `GET /public/plan-views/:token/plan.pdf` is the same PDF. Both
   are `no-store`, `noindex` and `no-referrer`. Every token that does not work
@@ -80,7 +91,10 @@ swept away unnoticed.
   is live: it shows the plan as saved, including later changes. Claiming the
   plan into an account ends the link (it reads public previews only).
 - **Web.** `api/plan-view.ts`; `hooks/use-visitor-plan-links.ts` (save first,
-  make, copy, list, stop); `components/editor/VisitorPlanLinkActions.tsx`, shown
+  make, copy, list, stop; the list is read again after any failed make, so a link
+  whose answer was lost is listed with its Stop; the last day is read in the
+  venue's clock, as the recipient's page reads it);
+  `components/editor/VisitorPlanLinkActions.tsx` (Stop asks first in the row), shown
   as "Or send a link" beside the PDF in the Share lens and in the phone's "Send
   your plan" sheet (the top-bar button is now named "Send your plan"). The
   recipient's page is `pages/PlanViewPage.tsx` at `/plan-view/:token`: an ivory
@@ -115,5 +129,6 @@ VENVIEWER_VISITOR_PLAN_TEST_DATABASE_URL=postgresql://postgres@127.0.0.1:55417/v
 TZ=UTC pnpm --filter @omnitwin/types exec vitest run src/__tests__/plan-view.test.ts src/__tests__/asset-catalogue.test.ts --maxWorkers=1
 TZ=UTC pnpm --filter @omnitwin/web exec vitest run src/components/editor/__tests__/VisitorPlanPdfActions.test.tsx \
   src/components/editor/__tests__/VisitorPlanLinkActions.test.tsx src/pages/__tests__/PlanViewPage.test.tsx \
-  src/lib/__tests__/plan-view-drawing.test.ts --maxWorkers=1
+  src/lib/__tests__/plan-view-drawing.test.ts src/lib/__tests__/saved-as-drawn.test.ts \
+  src/components/editor/__tests__/visitor-plan-pdf-as-drawn.test.tsx --maxWorkers=1
 ```

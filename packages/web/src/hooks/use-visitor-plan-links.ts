@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { IssuedPlanViewLink, PlanViewLink } from "@omnitwin/types";
 import { ApiError } from "../api/client.js";
 import {
@@ -44,7 +44,12 @@ export type PlanLinkState =
     /** Copies the browser has refused so far: each one is a fresh press to answer. */
     readonly copyRefusals: number;
   }
-  | { readonly phase: "error"; readonly message: string };
+  | {
+    readonly phase: "error";
+    readonly message: string;
+    /** No answer came: the link may have been made all the same. */
+    readonly mayExist: boolean;
+  };
 
 export type PlanLinkListState =
   | { readonly phase: "loading" }
@@ -54,9 +59,11 @@ export type PlanLinkListState =
 export interface VisitorPlanLinks {
   readonly state: PlanLinkState;
   readonly list: PlanLinkListState;
+  /** When each listed link was made, as its row says it (see linkMadeLabels). */
+  readonly madeLabels: ReadonlyMap<string, string>;
   /** The link being stopped, if any. */
   readonly stoppingId: string | null;
-  /** A short line after stopping a link, or after a stop that failed. */
+  /** A short line after stopping a link, or after a stop that failed, naming the link. */
   readonly stopNote: string | null;
   readonly make: () => void;
   readonly copyAgain: () => void;
@@ -67,31 +74,46 @@ export interface VisitorPlanLinks {
 export const PLAN_LINK_UNSAVED_MESSAGE =
   "Your latest change hasn't saved, so the link would show an older plan. Check the connection and try again.";
 export const PLAN_LINK_PREVIEW_MESSAGE = "Exit the room timeline preview, then make the link.";
-export const PLAN_LINK_STOPPED_NOTE = "Stopped. Anyone holding that link now sees that it no longer works.";
-export const PLAN_LINK_STOP_FAILED_NOTE = "That link couldn't be stopped. Check the connection and try again.";
-/** A make whose answer never came: the link may have been made all the same. */
-export const PLAN_LINK_NO_ANSWER_MESSAGE =
-  "No link came back. If one was made, it is now among your working links, where you can stop it. Check the connection and try again.";
+/** A make whose answer never came. Where the working links are listed, PLAN_LINK_MAY_BE_LISTED follows it. */
+export const PLAN_LINK_NO_ANSWER_MESSAGE = "No link came back. Check the connection and try again.";
+/** Said after the no-answer message only where the working links are listed, below it. */
+export const PLAN_LINK_MAY_BE_LISTED = "If one was made, it is listed below, where you can stop it.";
 
-export function planLinkErrorMessage(error: unknown): string {
+/** The line after a stop, naming the link by when it was made, as its row did. */
+export function planLinkStoppedNote(madeAt: string): string {
+  return `Stopped the link made ${madeAt}. Anyone holding it now sees that it no longer works.`;
+}
+
+export function planLinkStopFailedNote(madeAt: string): string {
+  return `The link made ${madeAt} couldn't be stopped. Check the connection and try again.`;
+}
+
+/** What to say when a link could not be made, and whether one may have been made all the same. */
+export function planLinkFailure(error: unknown): { readonly message: string; readonly mayExist: boolean } {
+  const refused = (message: string): { readonly message: string; readonly mayExist: boolean } => ({ message, mayExist: false });
   if (error instanceof ApiError) {
     if (error.status === 404) {
-      return "This plan isn't stored any more, so there is nothing to link to. Reload the page to start a new plan.";
+      return refused("This plan isn't stored any more, so there is nothing to link to. Reload the page to start a new plan.");
     }
     if (error.status === 409 && error.code === "VIEW_LINK_LIMIT") {
-      return "This plan already has five working links. Stop one below to make another.";
+      return refused("This plan already has five working links. Stop one below to make another.");
     }
     if (error.status === 429) {
-      return "Several links have been made from this connection in the last hour. Try again in an hour, or share the plan as a PDF.";
+      return refused("Several links have been made from this connection in the last hour. Try again in an hour, or share the plan as a PDF.");
     }
     // Any other refusal: the server said no, so nothing was made.
     if (error.status >= 400 && error.status < 500) {
-      return "The link couldn't be made. Check the connection and try again, or share the plan as a PDF.";
+      return refused("The link couldn't be made. Check the connection and try again, or share the plan as a PDF.");
     }
   }
   // No answer, a failure on the server's side, or an answer nobody can read:
   // the link may have been made before the answer was lost.
-  return PLAN_LINK_NO_ANSWER_MESSAGE;
+  return { message: PLAN_LINK_NO_ANSWER_MESSAGE, mayExist: true };
+}
+
+/** The words alone, for a caller that shows no list of working links. */
+export function planLinkErrorMessage(error: unknown): string {
+  return planLinkFailure(error).message;
 }
 
 /** "17 Oct, 14:02" in the organiser's own clock; "17 Oct, 14:02:41" with the seconds. */
@@ -159,20 +181,44 @@ async function copyText(text: string): Promise<boolean> {
 
 type Owned<T> = T & { readonly configId: string | null };
 
+/** A stop that was answered, for the line that names its link. */
+interface StopAnswer {
+  readonly configId: string;
+  readonly link: PlanViewLink;
+  readonly stopped: boolean;
+}
+
 const IDLE: PlanLinkState = { phase: "idle" };
 const LOADING: PlanLinkListState = { phase: "loading" };
+const NONE: readonly PlanViewLink[] = [];
 
 export function useVisitorPlanLinks(configId: string | null): VisitorPlanLinks {
   const [owned, setOwned] = useState<Owned<PlanLinkState>>({ configId, ...IDLE });
   const [ownedList, setOwnedList] = useState<Owned<PlanLinkListState>>({ configId, ...LOADING });
   const [stoppingId, setStoppingId] = useState<string | null>(null);
-  const [stopNote, setStopNote] = useState<string | null>(null);
+  const [stopAnswer, setStopAnswer] = useState<StopAnswer | null>(null);
+  const [ownedStopped, setOwnedStopped] = useState<Owned<{ readonly links: readonly PlanViewLink[] }>>({ configId, links: NONE });
   const [listVersion, setListVersion] = useState(0);
   const operationRef = useRef(0);
 
   // Links belong to the plan they were made for; another plan starts afresh.
   const state: PlanLinkState = owned.configId === configId ? owned : IDLE;
   const list: PlanLinkListState = ownedList.configId === configId ? ownedList : LOADING;
+  const listed = list.phase === "ready" ? list.links : NONE;
+  const stoppedHere = ownedStopped.configId === configId ? ownedStopped.links : NONE;
+
+  // A link stopped here still counts among those that share its minute, so a
+  // row shown to the second keeps its seconds once its neighbour has gone,
+  // and the line after the stop names the stopped link as its row did.
+  const madeLabels = useMemo(() => {
+    const ids = new Set(listed.map((link) => link.id));
+    return linkMadeLabels([...listed, ...stoppedHere.filter((link) => !ids.has(link.id))]);
+  }, [listed, stoppedHere]);
+  const answered = stopAnswer !== null && stopAnswer.configId === configId ? stopAnswer : null;
+  const answeredAt = answered === null ? "" : madeLabels.get(answered.link.id) ?? formatLinkMade(answered.link.createdAt);
+  const stopNote = answered === null
+    ? null
+    : answered.stopped ? planLinkStoppedNote(answeredAt) : planLinkStopFailedNote(answeredAt);
 
   useEffect(() => () => { operationRef.current += 1; }, [configId]);
 
@@ -202,9 +248,9 @@ export function useVisitorPlanLinks(configId: string | null): VisitorPlanLinks {
   const make = useCallback((): void => {
     if (configId === null || making) return;
     const planId: string = configId;
-    setStopNote(null);
+    setStopAnswer(null);
     if (isLayoutTimelineMutationLocked()) {
-      setOwned({ configId: planId, phase: "error", message: PLAN_LINK_PREVIEW_MESSAGE });
+      setOwned({ configId: planId, phase: "error", message: PLAN_LINK_PREVIEW_MESSAGE, mayExist: false });
       return;
     }
     const operation = ++operationRef.current;
@@ -218,7 +264,7 @@ export function useVisitorPlanLinks(configId: string | null): VisitorPlanLinks {
         const saved = await flushAutoSave();
         if (!isCurrent()) return;
         if (!saved) {
-          setOwned({ configId: planId, phase: "error", message: PLAN_LINK_UNSAVED_MESSAGE });
+          setOwned({ configId: planId, phase: "error", message: PLAN_LINK_UNSAVED_MESSAGE, mayExist: false });
           return;
         }
         let link: IssuedPlanViewLink;
@@ -226,7 +272,7 @@ export function useVisitorPlanLinks(configId: string | null): VisitorPlanLinks {
           link = await createPlanViewLink(planId);
         } catch (error) {
           if (!isCurrent()) return;
-          setOwned({ configId: planId, phase: "error", message: planLinkErrorMessage(error) });
+          setOwned({ configId: planId, phase: "error", ...planLinkFailure(error) });
           // Whatever went wrong, the working links are read again: a link made
           // before its answer was lost, or the five that refused this one,
           // are then listed with their Stop.
@@ -244,7 +290,7 @@ export function useVisitorPlanLinks(configId: string | null): VisitorPlanLinks {
         setListVersion((version) => version + 1);
       } catch (error) {
         if (!isCurrent()) return;
-        setOwned({ configId: planId, phase: "error", message: planLinkErrorMessage(error) });
+        setOwned({ configId: planId, phase: "error", ...planLinkFailure(error) });
       }
     })();
   }, [configId, making]);
@@ -261,14 +307,19 @@ export function useVisitorPlanLinks(configId: string | null): VisitorPlanLinks {
   }, [configId, madeUrl]);
 
   const stop = useCallback((linkId: string): void => {
-    if (configId === null || stoppingId !== null) return;
+    const link = listed.find((listedLink) => listedLink.id === linkId);
+    if (configId === null || stoppingId !== null || link === undefined) return;
     const planId: string = configId;
     setStoppingId(linkId);
-    setStopNote(null);
+    setStopAnswer(null);
     stopPlanViewLink(planId, linkId).then(
       () => {
         setStoppingId(null);
-        setStopNote(PLAN_LINK_STOPPED_NOTE);
+        setStopAnswer({ configId: planId, link, stopped: true });
+        setOwnedStopped((current) => ({
+          configId: planId,
+          links: [...(current.configId === planId ? current.links : NONE), link],
+        }));
         // The link just made is no longer one to copy.
         setOwned((current) => current.configId === planId && current.phase === "made" && current.linkId === linkId
           ? { configId: planId, phase: "idle" }
@@ -279,10 +330,10 @@ export function useVisitorPlanLinks(configId: string | null): VisitorPlanLinks {
       },
       () => {
         setStoppingId(null);
-        setStopNote(PLAN_LINK_STOP_FAILED_NOTE);
+        setStopAnswer({ configId: planId, link, stopped: false });
       },
     );
-  }, [configId, stoppingId]);
+  }, [configId, listed, stoppingId]);
 
-  return { state, list, stoppingId, stopNote, make, copyAgain, stop, reloadList };
+  return { state, list, madeLabels, stoppingId, stopNote, make, copyAgain, stop, reloadList };
 }

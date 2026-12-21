@@ -26,8 +26,8 @@
  },
  "helper-one-save-is-enough": {
   "file": "packages/web/src/lib/saved-as-drawn.ts",
-  "from": "if (landed && !isDirty && !isSaving) return true;",
-  "to": "if (landed) return true;"
+  "from": "    if (!isDirty && !isSaving) return true;",
+  "to": "    if (landed) return true;"
  },
  "helper-has-no-bound": {
   "file": "packages/web/src/lib/saved-as-drawn.ts",
@@ -46,8 +46,8 @@
  },
  "helper-says-yes-to-a-refusal": {
   "file": "packages/web/src/lib/saved-as-drawn.ts",
-  "from": "if (!landed && !isEditorGestureActive()) return false;",
-  "to": "if (!landed && !isEditorGestureActive()) return true;"
+  "from": "if (!landed && !isSaving && !isEditorGestureActive()) return false;",
+  "to": "if (!landed && !isSaving && !isEditorGestureActive()) return true;"
  },
  "helper-says-yes-at-its-limit": {
   "file": "packages/web/src/lib/saved-as-drawn.ts",
@@ -71,8 +71,8 @@
  },
  "a-lost-answer-called-a-refusal": {
   "file": "packages/web/src/hooks/use-visitor-plan-links.ts",
-  "from": "  return PLAN_LINK_NO_ANSWER_MESSAGE;\n}",
-  "to": "  return \"The link couldn't be made. Check the connection and try again, or share the plan as a PDF.\";\n}"
+  "from": "  return { message: PLAN_LINK_NO_ANSWER_MESSAGE, mayExist: true };",
+  "to": "  return refused(\"The link couldn't be made. Check the connection and try again, or share the plan as a PDF.\");"
  },
  "year-in-the-browsers-clock": {
   "file": "packages/web/src/hooks/use-visitor-plan-links.ts",
@@ -111,7 +111,7 @@
  },
  "copy-refused-not-selected": {
   "file": "packages/web/src/components/editor/VisitorPlanLinkActions.tsx",
-  "from": "    field.focus();\n    field.select();\n    setSelectedForCopy(true);",
+  "from": "    field.focus();\n    selectWhole(field);\n    setSelectedForCopy(true);",
   "to": "    setSelectedForCopy(true);"
  },
  "copy-refused-takes-the-keyboard": {
@@ -173,5 +173,85 @@
   "file": "packages/api/src/services/plan-view-links.ts",
   "from": "  const [plan] = await db.select({ timezone: venues.timezone })\n    .from(configurations)\n    .leftJoin(venues, eq(venues.id, configurations.venueId))\n    .where(and(\n      eq(configurations.id, configId),\n      eq(configurations.isPublicPreview, true),",
   "to": "  const [plan] = await db.select({ timezone: venues.timezone })\n    .from(configurations)\n    .leftJoin(venues, eq(venues.id, configurations.venueId))\n    .where(and(\n      eq(configurations.id, configId),"
+ },
+ "helper-trusts-a-refused-flush": {
+  "file": "packages/web/src/lib/saved-as-drawn.ts",
+  "from": "    if (!isDirty && !isSaving) return true;",
+  "to": "    if (landed && !isDirty && !isSaving) return true;"
+ },
+ "helper-calls-another-save-a-failure": {
+  "file": "packages/web/src/lib/saved-as-drawn.ts",
+  "from": "if (!landed && !isSaving && !isEditorGestureActive()) return false;",
+  "to": "if (!landed && !isEditorGestureActive()) return false;"
+ },
+ "helper-as-it-was": {
+  "file": "packages/web/src/lib/saved-as-drawn.ts",
+  "from": "    if (!isDirty && !isSaving) return true;\n    // Refused or failed, unless a piece was picked up just before it went, or\n    // a save is still on its way (the next flush waits for it).\n    if (!landed && !isSaving && !isEditorGestureActive()) return false;",
+  "to": "    if (landed && !isDirty && !isSaving) return true;\n    if (!landed && !isEditorGestureActive()) return false;"
+ },
+ "helper-goes-on-after-its-caller-stops": {
+  "file": "packages/web/src/lib/saved-as-drawn.ts",
+  "from": "  signal?.addEventListener(\"abort\", stop);\n",
+  "to": ""
+ },
+ "helper-starts-after-its-caller-stopped": {
+  "file": "packages/web/src/lib/saved-as-drawn.ts",
+  "from": "  if (signal?.aborted === true) return false;\n",
+  "to": ""
+ },
+ "pdf-cancel-leaves-the-saves": {
+  "file": "packages/web/src/hooks/use-visitor-plan-pdf.ts",
+  "from": "await savedAsDrawn(controller.signal);",
+  "to": "await savedAsDrawn();"
+ },
+ "seconds-lost-after-a-stop": {
+  "file": "packages/web/src/hooks/use-visitor-plan-links.ts",
+  "from": "return linkMadeLabels([...listed, ...stoppedHere.filter((link) => !ids.has(link.id))]);",
+  "to": "return linkMadeLabels(listed);"
+ },
+ "stop-note-names-no-link": {
+  "file": "packages/web/src/hooks/use-visitor-plan-links.ts",
+  "from": "  return `Stopped the link made ${madeAt}. Anyone holding it now sees that it no longer works.`;",
+  "to": "  return \"Stopped. Anyone holding that link now sees that it no longer works.\";"
+ },
+ "stop-failed-note-names-no-link": {
+  "file": "packages/web/src/hooks/use-visitor-plan-links.ts",
+  "from": "  return `The link made ${madeAt} couldn't be stopped. Check the connection and try again.`;",
+  "to": "  return \"That link couldn't be stopped. Check the connection and try again.\";"
+ },
+ "stop-note-said-twice": {
+  "file": "packages/web/src/components/editor/VisitorPlanLinkActions.tsx",
+  "from": "  const announcement = made === null\n    ? \"\"",
+  "to": "  const announcement = made === null\n    ? stopNote ?? \"\""
+ },
+ "escape-closes-the-sheet-too": {
+  "file": "packages/web/src/components/editor/VisitorPlanLinkActions.tsx",
+  "from": "                        event.preventDefault();\n                        keep(link.id);",
+  "to": "                        keep(link.id);"
+ },
+ "copy-refused-shows-the-tokens-end": {
+  "file": "packages/web/src/components/editor/VisitorPlanLinkActions.tsx",
+  "from": "  field.setSelectionRange(0, field.value.length, \"backward\");\n  field.scrollLeft = 0;",
+  "to": "  field.select();"
+ },
+ "refused-instruction-in-the-faint-hint": {
+  "file": "packages/web/src/components/editor/VisitorPlanLinkActions.tsx",
+  "from": "    instruction: \"visitor-link__instruction\",",
+  "to": "    instruction: \"lens-panel__note\","
+ },
+ "the-enquiry-told-of-a-list": {
+  "file": "packages/web/src/hooks/use-visitor-plan-links.ts",
+  "from": "export const PLAN_LINK_NO_ANSWER_MESSAGE = \"No link came back. Check the connection and try again.\";",
+  "to": "export const PLAN_LINK_NO_ANSWER_MESSAGE = \"No link came back. If one was made, it is listed below, where you can stop it. Check the connection and try again.\";"
+ },
+ "a-lost-link-not-pointed-to": {
+  "file": "packages/web/src/components/editor/VisitorPlanLinkActions.tsx",
+  "from": "state.mayExist && list.phase === \"ready\"",
+  "to": "false"
+ },
+ "pointed-to-a-list-that-failed": {
+  "file": "packages/web/src/components/editor/VisitorPlanLinkActions.tsx",
+  "from": "state.mayExist && list.phase === \"ready\"",
+  "to": "state.mayExist"
  }
 }

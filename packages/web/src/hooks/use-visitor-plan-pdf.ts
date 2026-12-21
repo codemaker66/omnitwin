@@ -22,7 +22,8 @@ import {
 // if it changed on the way, until what is saved is what is on screen
 // (lib/saved-as-drawn). If the plan changes after the PDF was made, the result
 // says so instead of offering an out-of-date file. The person can stop waiting
-// at any moment: nothing is kept, and the save goes on as it would have.
+// at any moment: nothing is kept, no further save is asked for on the PDF's
+// account, and a save already on its way lands as it would have.
 // ---------------------------------------------------------------------------
 
 export type VisitorPlanPdfState =
@@ -166,7 +167,7 @@ export function useVisitorPlanPdf(configId: string | null, roomName: string): Vi
 
     void (async () => {
       try {
-        const saved = await savedAsDrawn();
+        const saved = await savedAsDrawn(controller.signal);
         if (!isCurrent()) return;
         if (!saved) {
           setOwned({ configId: planId, phase: "error", message: VISITOR_PDF_UNSAVED_MESSAGE });
