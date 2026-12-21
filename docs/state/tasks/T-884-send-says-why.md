@@ -1,6 +1,6 @@
 # T-884: Send says why a layout did not go
 
-- Status: done. [#674](https://github.com/codemaker66/omnitwin/pull/674) merged on 19 December 2026 (master eb49e9138) and is live on production, where a read-only check passed the same day (below).
+- Status: in-progress. In review.
 - Impact: 4. Effort: 2 days. Dependencies: T-817.
 - Source: found in the T-817 pass, 9 December 2026, by reading the code; seen in a real browser on 16 December.
 
@@ -35,16 +35,6 @@ On a desk the sentence stands over the button, at its width, and the view switch
   - In a browser (Playwright's Chromium), on the production build, against a stand-in API: with the last save failed, and again with the device offline, master says nothing when Send is pressed and leaves the form closed; with the change the sentence stands beside the button, inside the window, with nothing drawn over it and lying over nothing a person presses or reads, on a desk at 1366 by 641, 1100 by 700 and 960 by 600 and by touch at 393 by 852 and 320 by 568; opened by an event link it stands clear of the schedule card, folded and open, at 1366 by 641, 1100 by 700 and 960 by 600; pressed again once saves get through, the form opens and the sentence has gone. The other seven sentences were not staged in a browser.
 - Someone with no part in writing the change read it three times, at different forms of it, and passed it at none as it stood. The third read, of the pull request's first head, found that the clash sentence's advice (reload the page) settled nothing and that the words were stored at the press; the sentence now points to the save notice where one is showing and advises nothing where none is, and the words are read from the planner as it is now. The first read's points are answered in the sentences and the order they are checked in. The second found no way for the page to say "Not sent" of a layout that was sent; what it asked for is in the change (the room kept while a press is tried, the clash sentence, a stricter browser case) or under Open.
 - Not checked: the heads-up chrome's Send sheet in a browser; the staff room timeline at the foot of a desk window (it stands where the schedule card stands, which was measured); Safari; a real phone in the hand; a real screen reader.
-
-## 19 December 2026: merged, and checked live
-
-- Live on production, 19 December 2026, 21:50 UTC, read-only. The check ran in Playwright's Chromium on a GitHub-hosted runner, drawing in software, at a desk size of 1100 by 700 with a mouse, as a visitor, from an instrument branch that is never merged. The draft the planner makes on opening was answered inside the browser by a stand-in, and so was everything the planner then read or saved of that draft. Any other write to the API would have been refused there, and a write to any other host would have been listed; there was neither. One visit; 15 checks of 15.
-- The press. The stand-in was given one round table and the planner was opened on it. The table was chosen and moved with the arrow keys, and the stand-in refused the save that followed, as a server in trouble would. Send to Events Team was then pressed: no form opened, and the panel said "Not sent: your latest changes did not save. Send again to try once more."
-- Where it stands. The sentence stood over the Send button, ending 8 pixels above it, and was itself on the screen at each of five points across it. The view switch stood 9 pixels above the sentence, moved up 87 pixels for it, and the Send button stayed where it was and was itself on the screen across its width.
-- The way on. Once the stand-in let saves through, the same press opened the form to send, the sentence and the room made for it were gone, and the stand-in held the table where it had been moved to. The form was closed unsent: nothing of the check went to the venue.
-- The control: against a build of master from before the fix (ae619ccb8) four of the 15 fail, each on what it is for: nothing is said, so there are no words to stand over the button or to be on top, and the view switch has not moved. Against a build of the deployed commit all 15 pass.
-- The web's production deployment at the check was eb49e9138's (19 December 2026, 21:20 UTC), and the page's entry script was `/assets/index-BGs7TelY.js`.
-- Not checked live: the other eight sentences, the phone's top bar, the heads-up chrome's sheet, and anything under Open below.
 
 ## Open
 

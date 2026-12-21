@@ -102,22 +102,19 @@ export async function proposalTemplateRoutes(
 ): Promise<void> {
   const { db } = opts;
 
-  const readTemplates = (conn: Pick<Database, "select">, venueId: string, where: SQL | undefined) => conn.select(TEMPLATE_COLUMNS)
+  const readTemplates = (venueId: string, where: SQL | undefined) => db.select(TEMPLATE_COLUMNS)
     .from(proposalTemplates)
     .leftJoin(spaces, eq(spaces.id, proposalTemplates.spaceId))
     .leftJoin(users, eq(users.id, proposalTemplates.updatedBy))
     .where(and(eq(proposalTemplates.venueId, venueId), where));
 
-  /** Read on a change's own transaction before it commits. Read after, it could be refused in a full pool: the
-   *  template stood, the person was told 503, and sending it again was refused as a name already taken, or as a
-   *  change by someone else, when it was their own. */
-  const liveTemplate = async (conn: Pick<Database, "select">, venueId: string, id: string): Promise<TemplateRow | undefined> => {
-    const [row] = await readTemplates(conn, venueId, and(eq(proposalTemplates.id, id), isNull(proposalTemplates.deletedAt))).limit(1);
+  const liveTemplate = async (venueId: string, id: string): Promise<TemplateRow | undefined> => {
+    const [row] = await readTemplates(venueId, and(eq(proposalTemplates.id, id), isNull(proposalTemplates.deletedAt))).limit(1);
     return row;
   };
 
   const liveByName = async (venueId: string, name: string): Promise<TemplateRow | undefined> => {
-    const [row] = await readTemplates(db, venueId, and(
+    const [row] = await readTemplates(venueId, and(
       sql`lower(${proposalTemplates.name}) = lower(${name})`,
       isNull(proposalTemplates.deletedAt),
     )).limit(1);
@@ -195,7 +192,7 @@ export async function proposalTemplateRoutes(
     if (!await venueExists(venueId)) {
       return reply.status(404).send({ error: "Venue not found", code: "NOT_FOUND" });
     }
-    const rows = await readTemplates(db, venueId, isNull(proposalTemplates.deletedAt))
+    const rows = await readTemplates(venueId, isNull(proposalTemplates.deletedAt))
       .orderBy(sql`lower(${proposalTemplates.name})`, proposalTemplates.id);
     return { data: rows.map(serialize) };
   });
@@ -221,10 +218,9 @@ export async function proposalTemplateRoutes(
     if (refusal !== null) return reply.status(422).send(refusal);
 
     const now = new Date();
-    let row: TemplateRow | undefined;
+    let createdId: string;
     try {
-      row = await db.transaction(async (tx) => {
-      const [created] = await tx.insert(proposalTemplates).values({
+      const [created] = await db.insert(proposalTemplates).values({
         venueId,
         spaceId: parsed.data.spaceId,
         occasion: parsed.data.occasion,
@@ -237,12 +233,12 @@ export async function proposalTemplateRoutes(
         updatedAt: now,
       }).returning({ id: proposalTemplates.id });
       if (created === undefined) throw new Error("proposal template insert returned no row");
-      return liveTemplate(tx, venueId, created.id);
-      });
+      createdId = created.id;
     } catch (error) {
       if (!isUniqueViolation(error)) throw error;
       return nameTaken(reply, venueId, parsed.data.name);
     }
+    const row = await liveTemplate(venueId, createdId);
     if (row === undefined) throw new Error("proposal template could not be read back");
     return reply.status(201).send({ data: serialize(row) });
   });
@@ -265,12 +261,11 @@ export async function proposalTemplateRoutes(
     const refusal = await refusalFor(venueId, parsed.data);
     if (refusal !== null) return reply.status(422).send(refusal);
 
-    let answer: { readonly replaced: boolean; readonly row: TemplateRow | undefined };
+    let replaced: { id: string } | undefined;
     try {
-      answer = await db.transaction(async (tx) => {
       // The precondition sits in the UPDATE's own WHERE, so a colleague's
       // newer change is never overwritten by someone who had not seen it.
-      const [replaced] = await tx.update(proposalTemplates)
+      [replaced] = await db.update(proposalTemplates)
         .set({
           spaceId: parsed.data.spaceId,
           occasion: parsed.data.occasion,
@@ -287,17 +282,15 @@ export async function proposalTemplateRoutes(
           sameInstant(proposalTemplates.updatedAt, parsed.data.expectedUpdatedAt),
         ))
         .returning({ id: proposalTemplates.id });
-      return { replaced: replaced !== undefined, row: await liveTemplate(tx, venueId, id) };
-      });
     } catch (error) {
       if (!isUniqueViolation(error)) throw error;
       return nameTaken(reply, venueId, parsed.data.name);
     }
-    const { replaced, row } = answer;
+    const row = await liveTemplate(venueId, id);
     if (row === undefined) {
       return reply.status(404).send({ error: "Template not found", code: "NOT_FOUND" });
     }
-    if (!replaced) {
+    if (replaced === undefined) {
       return reply.status(409).send({
         error: "Someone changed this template a moment ago. Here is what it says now.",
         code: "TEMPLATE_CHANGED",
@@ -340,15 +333,12 @@ export async function proposalTemplateRoutes(
     if (!canManageCommercial(request.user, venueId)) {
       return reply.status(403).send({ error: "Insufficient permissions", code: "FORBIDDEN" });
     }
-    let answer: { readonly restored: boolean; readonly row: TemplateRow | undefined };
+    let restored: { id: string; name: string } | undefined;
     try {
-      answer = await db.transaction(async (tx) => {
-      const [restored] = await tx.update(proposalTemplates)
+      [restored] = await db.update(proposalTemplates)
         .set({ deletedAt: null, deletedBy: null })
         .where(and(eq(proposalTemplates.id, id), eq(proposalTemplates.venueId, venueId), isNotNull(proposalTemplates.deletedAt)))
         .returning({ id: proposalTemplates.id, name: proposalTemplates.name });
-      return { restored: restored !== undefined, row: restored === undefined ? undefined : await liveTemplate(tx, venueId, id) };
-      });
     } catch (error) {
       if (!isUniqueViolation(error)) throw error;
       const [removed] = await db.select({ name: proposalTemplates.name }).from(proposalTemplates)
@@ -356,10 +346,10 @@ export async function proposalTemplateRoutes(
         .limit(1);
       return nameTaken(reply, venueId, removed?.name ?? "");
     }
-    const { restored, row } = answer;
-    if (!restored) {
+    if (restored === undefined) {
       return reply.status(404).send({ error: "Template not found", code: "NOT_FOUND" });
     }
+    const row = await liveTemplate(venueId, id);
     if (row === undefined) throw new Error("restored proposal template could not be read back");
     return { data: serialize(row) };
   });

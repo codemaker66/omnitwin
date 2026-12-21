@@ -207,4 +207,5 @@ export interface StatusMetrics {
   readonly seatsArePlaced: boolean;
   readonly roundCount: number;
   readonly floorUsedPercent: number;
+  readonly fireEgressClear: boolean;
 }

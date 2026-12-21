@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Database } from "../db/client.js";
 import * as schema from "../db/schema.js";
 import { opsHandoffRoutes } from "../routes/ops-handoff.js";
+import { eventRoutes } from "../routes/events.js";
 import { loadProposalEventContext } from "../routes/proposals.js";
 import { getEventDayOpsBoard, loadEventForOpsBoard, updateOpsTaskStatus } from "../services/event-day-ops.js";
 import { approveSnapshot, createSnapshot } from "../services/sheet-snapshot.js";
@@ -58,6 +59,7 @@ describe.skipIf(target === undefined)("compiling an event's handoff pack again, 
     db = drizzle(pool, { schema });
     server = Fastify({ logger: { level: "warn", stream: { write: (line: string) => { logLines.push(line); } } } });
     await server.register(opsHandoffRoutes, { db, prefix: "/ops" });
+    await server.register(eventRoutes, { db, prefix: "/events" });
     await server.ready();
   });
   afterAll(async () => { await server?.close(); await pool?.end(); await observer?.end(); });
@@ -363,5 +365,33 @@ describe.skipIf(target === undefined)("compiling an event's handoff pack again, 
     const shown = (await board(f)).handoffPack?.pack.id;
     expect(shown).toBe(first.json<PackBody>().data.pack.id);
     expect((await loadProposalEventContext(db, proposal))?.handoffPackId).toBe(shown);
+  });
+
+  // The planner's Run of show, opened by a hallkeeper from the event: the
+  // layout is already linked, so the pack is compiled against the event and
+  // the event day board shows it. The events route refuses the hallkeeper a
+  // link of their own, and the compiler refuses an event no link stands for,
+  // so nothing the hallkeeper does widens what the event reaches.
+  it("compiles a hallkeeper's pack against the event its layout is already linked to, and the board shows it", async () => {
+    const f = await fixture();
+    const hallkeeperId = randomUUID();
+    await db.insert(schema.users).values({ id: hallkeeperId, venueId: f.venueId, email: `hallkeeper-${hallkeeperId}`, name: "TEST ONLY hallkeeper", role: "hallkeeper" });
+    const hallkeeper = { authorization: `Bearer ${JSON.stringify({ id: hallkeeperId, email: `hallkeeper-${hallkeeperId}`, role: "hallkeeper", platformRole: "none", venueId: f.venueId })}` };
+
+    const compiled = await server.inject({ method: "POST", url: `/ops/handoff-packs/from-configuration/${f.configId}`, headers: hallkeeper, payload: { eventId: f.eventId } });
+    expect(compiled.statusCode, compiled.body).toBe(201);
+    const pack = compiled.json<PackBody>().data.pack;
+    expect((await board(f)).handoffPack?.pack.id).toBe(pack.id);
+
+    // A link of their own is the events route's to refuse.
+    const other = await layout({ venueId: f.venueId, roomId: f.roomId, userId: f.userId, eventId: f.eventId, headers: f.headers });
+    await db.delete(schema.eventConfigurationLinks).where(eq(schema.eventConfigurationLinks.configurationId, other.configId));
+    const linked = await server.inject({ method: "POST", url: `/events/${f.eventId}/configuration-links`, headers: hallkeeper,
+      payload: { configurationId: other.configId, linkType: "source_configuration" } });
+    expect(linked.statusCode, linked.body).toBe(403);
+    const unlinked = await server.inject({ method: "POST", url: `/ops/handoff-packs/from-configuration/${other.configId}`, headers: hallkeeper, payload: { eventId: f.eventId } });
+    expect(unlinked.statusCode, unlinked.body).toBe(409);
+    expect(unlinked.json<{ code: string }>().code).toBe("EVENT_CONFIGURATION_BINDING_REQUIRED");
+    expect((await board(f)).handoffPack?.pack.id).toBe(pack.id);
   });
 });
