@@ -17,6 +17,8 @@ export const PLATFORM_POSTGRES_TEST_FILES = [
   // What the planner records is written: one Lay out is one action of every piece it placed.
   "src/__tests__/action-log-postgres.test.ts",
   "src/__tests__/client-search-postgres.test.ts",
+  // One person, one file: a user, a guest lead and a People Book person read as one history, each role its own share.
+  "src/__tests__/client-file-postgres.test.ts",
   // A guest lead is read only by the venue its name and phone were given to (audit enquiries-crm-4).
   "src/__tests__/guest-lead-tenancy-postgres.test.ts",
   // Per-row subqueries name the outer row by its table (utils/outer-column.ts).
