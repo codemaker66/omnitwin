@@ -1,7 +1,8 @@
 # T-919: a table cannot be let go outside the room, the drag keeps it under the hand, and a refused save says which piece
 
-- Status: in review, pull request #688 (open, ready). The first review of its head 4c2486455 did not pass it and asked
-  for one push; this record includes that push (its answers are under Review). Merged: no. Deployed: no.
+- Status: in review, pull request #688 (open, ready, scoped to the GPU gate). The reviews of its heads 4c2486455 and
+  e56444421 did not pass it; each asked for one push, and this record includes both (their answers are under Review).
+  Merged: no. Deployed: no.
 - Impact: 4. Effort: 2 days. Dependencies: none. #645 is in the default branch and merged into this branch. #643
   changes the editor store, which this change does not touch. #586 changes `BlueprintPage.tsx` too: whichever lands
   second carries the rule into the other.
@@ -45,6 +46,12 @@
   holds the layout still, the gesture is closed with nothing set back and nothing said. Set back first, it wrote the
   old scene into the placement store; the scene's bridge carries that to the editor at once, so the old scene landed
   over the new plan, marked unsaved, and the next save could send it.
+- **A key that edits the selection closes a carry in the hand first, the + and - keys included.** The arrows, R, Delete,
+  C and the group keys always did; the seat keys did not. Their edit starts a new undo step, which made the carry's
+  gesture stale, and the next move of the pointer then closed it without the set-back: a piece stored outside, carried
+  to a new place outside, stayed there and the next save was refused. Now a piece standing where a save refuses it goes
+  back where it was taken up before the seats change. One carry still ends without a set-back, by design: a save whose
+  answer cannot be matched to the pieces sent lands during it (see Limits).
 - **A typed X or Z is never left standing in the field.** Past a wall, the piece goes to the wall, the field shows
   the number it now has, and the line says so, for example "Stopped at the room's wall: X is −9.652 m." Refused, the field shows
   the number it still has.
@@ -58,20 +65,29 @@
   the table afresh, so one can come to stand past a wall beside which the table was set: a 6 ft round with one chair,
   stopped at the Grand Hall's west wall, takes its third chair about 0.17 m past the stored outline (by arithmetic on
   the catalogue's sizes), and the next save is refused, the refusal this change sets out to end. Such a change is not
-  made and says why: "Seats not changed: a chair would stand outside the room's walls." The rule is a turn's: a chair
-  new to the layout, or one that moves, is judged on its centre by the save's own function; a chair that stays where
-  it stands is not judged. Where several tables are re-seated at once, one whose chairs a wall refuses is left as it
-  is while the others change. A chair's footprint can still cross a wall the planner draws, made and marked as before,
+  made, and the line names the tables left as they were and, where other tables did change, which: "Seats not changed
+  at Table 4: a chair would stand outside the room's walls." or, with two tables selected, one at the wall and one
+  free, "Seats changed at Table 7. Seats not changed at Table 4: a chair would stand outside the room's walls." Tables
+  are named as the planner names a piece anywhere ("Table 4", "Tables 3 and 9", "a table"). It read "Seats not
+  changed" for every selection with a table stopped by a wall, even where other tables changed, and named none. The
+  rule is a turn's: a chair new to the layout, or one that moves, is judged on its centre by the save's own function;
+  a chair that stays where it stands is not judged. Where several tables are re-seated at once, one whose chairs a
+  wall refuses is left as it is while the others change. A chair's footprint can still cross a wall the planner
+  draws, made and marked as before,
   as with a turn.
 - **A refused save says which piece.** When a save is refused for a piece outside the room, the banner reads, for
   example, "Couldn't save — Table 3 stands outside the room's walls. Move it back inside to save; your changes are
   held in this tab until then." and offers Show, which selects the piece (the 3D selection and the inspector, and
   the 2D plan's selection). Retry is not offered for it: retrying sends the same refusal, and the change that brings
   the piece back saves. Once the pieces a save would have refused are back inside, before the next save has landed,
-  it no longer says that anything stands outside: "The next save can go: every piece it would have refused is back
-  inside the room's walls. Your changes are held in this tab until they save: press Retry, or your next change will
-  try again." It says that the next save can go, and no more: a piece stored outside and left where it is stored is not
-  judged by a save, so it can still stand outside while the next save goes. Every other refused save ends the API's own
+  it no longer says that anything stands outside: "The next save can go: no piece would be refused now for standing
+  outside the room's walls. Your changes are held in this tab until they save: press Retry, or your next change will
+  try again." It says that the next save can go and that no piece would be refused, and no more. It said that every
+  piece it would have refused "is back inside the room's walls", which is untrue where a piece stored outside was
+  dragged in the 2D plan to another place outside and then undone (it is back where it is stored, still outside), or
+  where a piece stored outside was left where it is stored: a save does not judge a piece re-sent where it is
+  stored, so either can still stand outside while the next save goes. A piece removed is not sent. Every other refused
+  save ends the API's own
   sentence once (it read "floor plan.. Your").
 
 ## One rule
@@ -89,7 +105,8 @@ piece's footprint as every other judge of the planner does, and as the API's lay
 (`computeRotatedFootprint`). A test holds every room the planner opens to drawing its floor inside its stored
 outline. The planner's floor stands inside the stored outline (the Grand Hall's walls are drawn at the
 scan's 21.135 m, its row stores 21.14 m), so a piece whose footprint stands on the floor always saves. A piece
-already through a wall when a move begins may move along it or out of it, never deeper.
+already through a wall when a move begins may move along it or out of it, never deeper than it began, each piece by
+its own depth (per piece, not per wall: see Limits).
 
 ## Near the camera's own height: the facts and the bound
 
@@ -153,11 +170,39 @@ of up to five marches (the diagonal, and the two orders of the slide). So the co
 walls it is carried toward, times those places; a 200-piece set whose pieces stand far from them costs what the near
 ones cost.
 
-A case holds the counts exactly (`lib/__tests__/room-edge-set.test.ts`): 200 chairs in the Grand Hall carried 3 m west,
-the 170 chairs from 6.9 m west of the middle eastward add exactly one question each. The time per move is not
-asserted. A lab probe times it for 200 chairs in the Saloon (a shaped room) and in the Grand Hall, with the hand far
-past the wall, before and after this change, and prints the median, the 95th percentile and the slowest, with the
-cloud the runner is on. It was not run on the machine this was written on.
+The box a piece is swept across grows with the move, which during a drag is where the hand is: from the lowest orbit a
+pointer near the horizon puts it tens of metres past the wall, and every piece was then in play again, as before the
+prefilter. So the move is cut first (`cutToBounds` in `lib/room-edge.ts`). While every moving piece stands wholly on
+the floor and a save keeps it, the set can go no further than the floor's bounding box leaves it: no place past that is
+kept. The move (dx, dz) is cut to the room the set has to the floor's bounds, a hair past (`BOUND_SLACK`, a hundredth of
+a millimetre, more than the floor test's own millionth of a metre, so the cut never takes a place the rule keeps and the
+cut move is still one the rule refuses), before the pieces are filtered. A set with a piece through a wall, or one a
+save would refuse, is not cut. The bound: a move tries at most 3 (|dx| + |dz|) / 0.05 m + 125 places for the cut move
+(the strides of the diagonal and of the four slides, and 24 halvings for each of the five marches), and each try asks
+about at most every piece the move can bring near a wall; so the work of a move is at most the pieces times that, and
+does not depend on where the hand is. What it does not do: it does not lower that bound for a large set gathered far
+from the walls and carried toward one with the hand beyond it, where every piece in the box is asked at each stride of
+the room's own width; the probe below measures that case. A hand far past a wall now leaves the set where a hand a hair
+past it leaves it: flush against the wall, sliding along it as far as the hand's other coordinate asks.
+
+Cases hold the counts exactly (`lib/__tests__/room-edge-set.test.ts`): 200 chairs in the Grand Hall carried 3 m west,
+the 170 chairs from 6.9 m west of the middle eastward add exactly one question each; and the same set asks exactly as
+much with the hand a room-width (21.135 m) and three room-widths (63.4 m) past the wall as with the hand 3 m past it,
+and ends flush with the wall, in the room, also at a corner. The time per move is not asserted.
+
+The probe (a lab probe, not in the tree, not a case, asserting nothing on time): it builds 200 banquet chairs on a
+half-metre grid of the places where a chair stands wholly in the room as the planner draws it, spread evenly over the
+room, carries the set 6 m west (it stops flush against the west wall), then times 30 moves by `performance.now()`
+around one `keepInRoom` call each, the hand 0.2 m, 0.4 m, ... 6.0 m past the wall, drifting 0.4 sin(step) m along it,
+three passes: 90 moves, and prints the median, the 95th percentile and the slowest, with the cloud the runner is on.
+Its first version, on a hosted runner on Microsoft's cloud, before (4c2486455's rule file) and after (e56444421's), the
+hand 0.2 m to 6.0 m past the wall on every move: in the Saloon, a median of 7.83 ms to 2.85 ms, 12.39 ms to 4.63 ms at
+the 95th percentile, 14.98 ms to 5.85 ms at the slowest; in the Grand Hall, 0.36 ms to 0.19 ms, 0.69 ms to 0.37 ms, 0.75
+ms to 0.72 ms. That probe did not put the hand further than 6 m past the wall, which is where the cost of a far hand
+showed. This push's probe adds the hand one room-width and three room-widths past the wall, for the same spread set
+and for 200 chairs gathered in the middle of the room and carried to the wall from where they stand, with the hand's
+distance on every line, before (e56444421's rule file) and after; its figures are in the pull request's description
+and in the lane's note, and not here.
 
 ## What it does not do
 
@@ -194,8 +239,25 @@ Chromium on a live stack passed here and failed on the default branch: a table c
 low and a high camera, let go and saved, 0.0 mm through every wall, a projector screen from a standing eye, and the
 refused save's banner.
 
-On this push, nothing has run yet: its cases, faults and probe are written, and the lane runs them on the head. Each
-case below is written to fail on 4c2486455, by what it asserts, and to pass with the repair; the run is what shows it:
+On e56444421 (the last push, with the second review's cases), on hosted runners, read raw by the release lead on trees
+equal to that head: the web and API typechecks, the web package's whole lint and the tooling tests passed; the whole web
+unit suite passed in its two halves (9,579 passed with 24 skipped, and 9,373 passed with 7 skipped, as in CI); the 52
+new and edited cases passed, and three more times. On the sources as 4c2486455 had them, the cases that push wrote
+failed, by assertion: the plan replaced under a carry 3 of 3, the seats beside a wall 2, the words once the pieces are
+back inside 2 of 2, the camera brought down mid-carry 1 of 1, and the 200-chair set's questions (4,883 asked where
+1,253 are due). On the default branch's sources the new cases failed: the hand 21 of 21, the keys 12 of 12, the banner 5
+of 5, the 2D plan 1 of 1. All 28 planted faults ended in exit 1, each on the case named for it. The repository's own
+browser cases that carry, nudge, turn, place or pick a piece: 71 cases, 68 passed, 0 failed, 0 passed on a later try, 3
+skipped (the specs' own). Ten cases in Chromium on a live stack passed on that head and failed on the default branch's
+sources (first on the carry): a table carried by its top past each wall of the Grand Hall at a low and a high camera
+stopped at it, 0.0 mm through every wall, and its mid-drag place was the pointer's path to within 0.5 mm. The edge's cost, from the first probe (the hand 0.2 m to 6.0 m past the wall, 90 moves each; see the cost
+section for how it measures): in the Saloon, a median of 7.83 ms before and 2.85 ms after, in the Grand Hall 0.36 ms
+before and 0.19 ms after.
+
+On this push (the third), nothing is claimed here: its cases, faults and probe are written, and the lane runs them on the
+head. This push's own figures (the suites, its cases, its planted faults, the browser cases and the cost probe's new
+lines) are in the pull request's description and in the lane's note. Each case below is written to fail on
+e56444421, by what it asserts, and to pass with the repair; the run is what shows it:
 
 - `components/__tests__/SelectionSystem.room-edge.test.tsx`: the grabbed point under the pointer over generated
   camera heights, grab heights and pieces, for a mouse, a pen and a finger; a microphone stand and a screen grabbed
@@ -214,7 +276,7 @@ case below is written to fail on 4c2486455, by what it asserts, and to pass with
   API's rule refuses, and Show selects them; the words; once the piece is back inside; one full stop.
 - `data/__tests__/drawn-floor-inside-stored.test.ts`: every room the planner opens draws its floor inside its stored
   outline. It holds on master too, by design.
-- This push's cases:
+- The second push's cases (they passed on e56444421 and failed on 4c2486455):
   - `components/__tests__/SelectionSystem.plan-replaced.test.tsx`: a piece stored outside, carried further out, with the
     scene's bridge mounted; the plan then replaced by a reload (the new plan stands as loaded, nothing marked unsaved,
     nothing said), by Ctrl+Z (the undone plan stands, nothing said), and by a history preview (nothing moved, nothing
@@ -229,11 +291,32 @@ case below is written to fail on 4c2486455, by what it asserts, and to pass with
   - `lib/__tests__/room-edge-set.test.ts`: 200 chairs carried 3 m west past the Grand Hall's wall stop a millimetre
     inside it with every chair in the room, and the questions asked of the API's rule for the whole set are those for
     its 30 western chairs plus one for each of the other 170.
-- A lab probe (not a case) times one pointer move for 200 chairs carried past a wall in the Saloon and in the Grand
-  Hall, before and after, and says which cloud the runner is on.
+- This push's cases:
+  - `components/__tests__/SelectionSystem.room-edge.test.tsx`, a seat key pressed while a table stored outside the room
+    is carried: a round with four chairs stored 0.23 m past the Grand Hall's west wall, carried further out, then the
+    + key (one case) or the - key (another): the table is back where it was taken up, and no piece stands outside at
+    a place other than the one it was stored at. On e56444421 the first assertion (the table's x is -10.8) fails: the
+    next pointer move closes the stale gesture without the set-back, and the table stays at about -11.2;
+  - `__tests__/save-error-toast-outside-room.test.tsx`: a piece stored outside, dragged to another place outside
+    (the banner names it), then undone (one case) or removed (another): the line is the new words and says neither
+    "back inside" nor "every piece", and offers Retry. On e56444421 it says every piece it would have refused is back
+    inside the room's walls. The two cases of the words once the pieces are back inside are edited to the new words;
+  - `lib/__tests__/room-edge-keys.test.tsx`: two tables selected, one stopped at the wall and one free: the free table
+    takes its third chair, the wall's table keeps its two, and the line is "Seats changed at Table 7. Seats not
+    changed at Table 4: a chair would stand outside the room's walls." On e56444421 it is "Seats not changed: ...". The
+    two seat cases of one table (the keys, and the chair dialog) are edited to name the table;
+  - `lib/__tests__/room-edge-set.test.ts`: the 200 chairs ask exactly the questions with the hand a room-width and
+    three room-widths past the wall that they ask with the hand 3 m past it, end flush with the wall, and at a corner
+    are in the room. On e56444421 the far hands ask about all 200 chairs at every place (the box grew with the move).
+- A lab probe (not a case) times one pointer move for 200 chairs, spread over the room and gathered in its middle, in the
+  Saloon and in the Grand Hall, the hand 0.2 m to 6 m, one room-width and three room-widths past the wall, before
+  (e56444421's rule file) and after, with the hand's distance on every line, and says which cloud the runner is on.
+- Planted faults added: the + key leaves the carry open, the - key leaves the carry open, the back-inside line says that
+  every piece is back inside (retargeted at the new words), the seats line names no table, and the move is not cut to
+  the floor's bounds: five, each failing the case named for it.
 - To be checked, on this head: the cases on hosted runners, three times, on the pushed head's sources and on the default
   branch's (where each must fail); one planted fault per rule; the web and API typechecks; the web package's whole
-  lint; the planner's browser specs; and the ten live cases in Chromium.
+  lint; the planner's browser specs; and the ten live cases in Chromium. No browser case was added by this push.
 
 ## Review
 
@@ -249,6 +332,22 @@ The first review of 4c2486455: no blocker, one major and seven minor; six answer
 
 Recommended, not done, and named under Limits: the depth a piece may keep through a wall holds per piece and not per
 wall; a move is judged where it lands and not along its path.
+
+The second review of e56444421: no blocker and no major finding; the six answers above held, and four minor findings
+and the record were left for one more push.
+
+1. The + and - keys did not close a carry in the hand as the other editing keys do, so a piece stored outside, carried to
+   a new place outside, was left there (above): they close it first now. A save that lands during a carry and whose
+   answer cannot be matched to the pieces sent also ends it without a set-back: left as a limit, with the reason
+   (Limits).
+2. The back-inside line could still be untrue (a piece dragged to another place outside, then undone or removed): the
+   words say only that no piece would be refused now (above).
+3. The edge's cost was cut and not bounded: a hand far past a wall put every piece back in play. The move is cut to the
+   floor's bounds first, and the bound is said (cost section).
+4. "Seats not changed" was posted when other tables did change and named none: it names the tables left as they were
+   and says which changed (above).
+5. This record: the last push's results are in Checked, with the edge figures, the hand's distance and how the probe
+   measures; "never deeper" carries its per-piece qualifier here and in `lib/room-edge.ts`.
 
 ## Open
 
@@ -277,6 +376,21 @@ wall; a move is judged where it lands and not along its path.
   first.
 - Where several tables are re-seated at once, one table kept for a held note and one stopped by a wall say only the
   note's line.
+- A save that lands during a carry, and whose answer cannot be matched to the pieces sent (the rows it inserted differ in
+  number from the new pieces it sent, `placedIdsOf` in the editor store), ends the carry where it stands, outside, with no
+  set-back. It needs a save in flight that lands during the carry. The editor drops the carry's gesture at that save
+  and empties its history, because the answer cannot identify the pieces the carry holds; the scene closes the carry
+  from the editor's own update of itself, while that update is being made (the editor's subscription in
+  `SelectionSystem.tsx`, run by the update that installs the answer). A set-back there would be a write to the
+  placement store made from inside that update, while the scene's bridge is itself mirroring the answer into it, in an
+  order that reading does not settle; it could name pieces by ids that very save could not match (a piece the save
+  placed has a local id, and its row in the answer could not be matched to it); and it could not be the carry's one undo
+  step, because the history it belongs to has just been emptied. So it is not made. The piece stands where the carry left it; the next save is refused by name, with Show, as
+  for any piece outside. No case reaches it. (Read, not run.)
+- The edge's cost is bounded by the room and the set, not by the hand, and the bound is not small: 200 chairs gathered far
+  from a wall and carried toward it, the hand beyond it, are asked about at every stride of the room's width. The
+  probe's lines for the gathered set show it; making it smaller (asking each place only about the pieces near a wall at
+  that place) is a change of its own.
 - "Move it clear" made part of the way, where the walls stop a slide after it has cleared a door, can leave the piece
   overlapping another, marked as any overlap is.
 - Not done, by the owner's direction of 19 December 2026 (a newer planner is to replace these screens):
