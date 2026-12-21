@@ -320,7 +320,9 @@ export function MobilePlannerTopBar({
             }}
             aria-label="Send to Events Team"
             onClick={sendLayout}
-            disabled={sending || timelinePreviewActive}
+            disabled={timelinePreviewActive}
+            aria-disabled={sending || undefined}
+            aria-busy={sending}
             title={timelinePreviewActive
               ? "Exit the room timeline preview before sending this saved plan."
               : undefined}
@@ -328,6 +330,10 @@ export function MobilePlannerTopBar({
             {sending && <ActivityIndicator size={18} />}
             {sending ? "Sending" : timelinePreviewActive ? "Exit preview" : "Send"}
           </button>
+        ) : null}
+        {/* The button's name stays "Send to Events Team": what it is doing is said beside it, in a region there from the start. */}
+        {isPublicPreview && objectCount > 0 && configId !== null ? (
+          <span className="vv-sr-only" aria-live="polite" aria-atomic="true" data-testid="send-working">{sending ? "Preparing layout" : ""}</span>
         ) : null}
         {/* Under the buttons, across the bar: the save notice has the foot of the screen. */}
         {/* One region, there from the start: a notice put into the page already holding its words is not reliably read out. */}

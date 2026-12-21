@@ -9,7 +9,7 @@ Use the signed-in founder account on venviewer.com. Hallkeeper is a primary navi
 3. Open the [approved Grand Hall sheet](https://venviewer.com/hallkeeper/3b18bfc3-4a40-4723-8130-13134c80e16e). Show the approval version, saved floor plan, setup categories, quantities, practical instructions and PDF control. Select categories or highlight layout items without marking checks during the presentation.
 4. Open the [compiled handoff pack](https://venviewer.com/ops/handoff/b57fda8d-4dfb-4f85-a1ee-0a0b953096f5). Its compiled version is distinct from current shared checklist progress.
 
-At verification, the event was named “DEMO ONLY - Elaine room-planning rehearsal 2026-09-07 - do not book or send”; its approved configuration sheet retains “DEMO ONLY - Codex planner rehearsal 2026-09-06 - do not book or send”. Keep the existing records and approved layout intact. The approved sheet supplies zero guests; furniture counts do not establish attendance. Sheet times labelled indicative are estimates, not confirmed doors or a room-release decision.
+At verification, the event was named “DEMO ONLY - [the venue admin] room-planning rehearsal 2026-09-07 - do not book or send”; its approved configuration sheet retains “DEMO ONLY - Codex planner rehearsal 2026-09-06 - do not book or send”. Keep the existing records and approved layout intact. The approved sheet supplies zero guests; furniture counts do not establish attendance. Sheet times labelled indicative are estimates, not confirmed doors or a room-release decision.
 
 ## Then show the full workflow design
 
