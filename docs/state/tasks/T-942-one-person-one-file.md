@@ -91,7 +91,16 @@
   sign in with one account, and whom the venue keeps apart, in two files without it" in
   `client-file-postgres.test.ts`, failed before the change in a run of that file (1 failed, 13 passed: the first
   person's file held the account). It was not run after the change, because the disposable database was not
-  running; the pull request's CI runs it.
+  running; the pull request's CI runs it. Three faults planted in the grouping were each caught by the first file:
+  never setting an account aside (its first case), setting aside whatever stands at a link not taken (its first and
+  third), and reading an account as shared whether or not its two people are kept apart (its second).
+- The main branch was merged in on 22 December. One file was changed on both sides, the list of PostgreSQL suites:
+  it keeps this change's suite, the plan-read suite the main branch added, and that branch's eight-minute limit.
+  Run on the merged tree while building: `client-file-links.test.ts` 3 of 3, and eslint on the three files the
+  shared account changed, with no finding. The API typecheck there reported 81 errors, none in a file this change
+  touches: each is an export the shared types lacked, or follows from one, because the shared-types package linked
+  into that tree was behind the main branch. The pull request's CI builds the types first, then runs the typecheck
+  and every suite.
 
 ## Open
 
