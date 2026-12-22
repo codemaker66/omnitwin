@@ -337,4 +337,187 @@ describe.skipIf(target === undefined)("client search on the migrated disposable 
       .map(({ id, objectCount }) => ({ id, objectCount }));
     expect(layouts).toEqual(expect.arrayContaining([{ id: kirstyFirst, objectCount: 3 }, { id: kirstySecond, objectCount: 0 }]));
   });
+  async function seedRoom(venue: string = venueId): Promise<string> {
+    const db = drizzle(pool, { schema });
+    const [room] = await db.insert(schema.spaces).values({
+      venueId: venue, name: "Phone room", slug: `phone-${randomUUID()}`, widthM: "10", lengthM: "10", heightM: "3", floorPlanOutline: [],
+    }).returning({ id: schema.spaces.id });
+    if (room === undefined) throw new Error("No room");
+    return room.id;
+  }
+
+  it("finds a person by their phone however it was typed", async () => {
+    const db = drizzle(pool, { schema });
+    const spaceId = await seedRoom();
+    // A People Book person holds a phone point, stored normalised.
+    const [shona] = await db.insert(schema.contacts).values({ venueId, name: "Shona Callwell", phone: "07700900456" }).returning();
+    if (shona === undefined) throw new Error("No person");
+    await db.insert(schema.contactPoints).values({
+      venueId, contactId: shona.id, kind: "phone", value: "07700900456", displayValue: "07700 900456", isPrimary: true,
+    });
+    // A signed-in client and a guest lead keep the number as they typed it,
+    // here in its international forms, found by the national one.
+    const gregor = randomUUID();
+    await db.insert(schema.users).values({ id: gregor, email: `gregor-${gregor}@search.invalid`, name: "Gregor Callwell", phone: "+ 44 7700 900457", role: "client" });
+    await pool.query(
+      "INSERT INTO enquiries (venue_id, space_id, user_id, name, email, state) VALUES ($1, $2, $3, 'Gregor Callwell', $4, 'submitted')",
+      [venueId, spaceId, gregor, `gregor-${gregor}@search.invalid`],
+    );
+    const leadEmail = `catriona-${randomUUID()}@search.invalid`;
+    const { rows: [asked] } = await pool.query<{ id: string }>(
+      "INSERT INTO enquiries (venue_id, space_id, name, email, guest_email, state) VALUES ($1, $2, 'Catriona Callwell', $3, $4, 'submitted') RETURNING id",
+      [venueId, spaceId, leadEmail, leadEmail],
+    );
+    await pool.query("INSERT INTO guest_leads (email, phone, name, first_enquiry_id) VALUES ($1, '0044 7700 900458', 'Catriona Callwell', $2)",
+      [leadEmail, asked?.id]);
+
+    expect((await search("07700 900456")).contacts.map((row) => row.name)).toEqual(["Shona Callwell"]);
+    expect((await search("+447700900456")).contacts.map((row) => row.name)).toEqual(["Shona Callwell"]);
+    const user = await search("07700 900457");
+    expect((user.users as readonly { id: string }[]).map((row) => row.id)).toEqual([gregor]);
+    const lead = await search("07700 900458");
+    expect((lead.guestLeads as readonly { email: string }[]).map((row) => row.email)).toEqual([leadEmail]);
+    // A hallkeeper finds the user by phone, never the People Book.
+    expect((await search("07700 900456", "hallkeeper")).contacts).toEqual([]);
+    expect(((await search("07700 900457", "hallkeeper")).users as readonly { id: string }[]).map((row) => row.id)).toEqual([gregor]);
+  });
+
+  it("finds an account by its phone at its own venue only, though another venue's account has the same number", async () => {
+    const db = drizzle(pool, { schema });
+    // One number, as each of them typed it, on an account at each venue. An
+    // account is a venue's by its enquiry there.
+    const account = async (venue: string, name: string, phone: string): Promise<{ id: string; email: string }> => {
+      const id = randomUUID();
+      const email = `ringwell-${randomUUID()}@search.invalid`;
+      await db.insert(schema.users).values({ id, email, name, phone, role: "client" });
+      await pool.query(
+        "INSERT INTO enquiries (venue_id, space_id, user_id, name, email, state) VALUES ($1, $2, $3, $4, $5, 'submitted')",
+        [venue, await seedRoom(venue), id, name, email],
+      );
+      return { id, email };
+    };
+    const ours = await account(venueId, "Hamish Ringwell", "07700 900461");
+    const theirs = await account(otherVenueId, "Rory Ringwell", "+44 7700 900461");
+
+    const found = async (venue: string): Promise<{ ids: string[]; body: string }> => {
+      const answer = await search("07700 900461", "staff", venue);
+      return { ids: (answer.users as readonly { id: string }[]).map((row) => row.id), body: JSON.stringify(answer) };
+    };
+    const here = await found(venueId);
+    const there = await found(otherVenueId);
+    expect(here.ids).toEqual([ours.id]);
+    expect(there.ids).toEqual([theirs.id]);
+    // Nothing of the other venue's account anywhere in either answer.
+    for (const text of [theirs.id, theirs.email]) expect(here.body).not.toContain(text);
+    for (const text of [ours.id, ours.email]) expect(there.body).not.toContain(text);
+  });
+
+  it("finds a People Book person by their phone at their own venue only, though another venue's person has the same number", async () => {
+    const db = drizzle(pool, { schema });
+    // One number on a phone point at each venue, stored normalised, under two names.
+    const person = async (venue: string, name: string): Promise<string> => {
+      const [row] = await db.insert(schema.contacts).values({ venueId: venue, name, phone: "07700900462" }).returning({ id: schema.contacts.id });
+      if (row === undefined) throw new Error("No person");
+      await db.insert(schema.contactPoints).values({
+        venueId: venue, contactId: row.id, kind: "phone", value: "07700900462", displayValue: "07700 900462", isPrimary: true,
+      });
+      return row.id;
+    };
+    const ours = await person(venueId, "Una Dialwell");
+    const theirs = await person(otherVenueId, "Struan Tollwell");
+
+    for (const typed of ["07700 900462", "+447700900462"]) {
+      const here = await search(typed);
+      const there = await search(typed, "staff", otherVenueId);
+      expect(here.contacts.map((row) => row.id), typed).toEqual([ours]);
+      expect(there.contacts.map((row) => row.id), typed).toEqual([theirs]);
+      // Nothing of the other venue's person anywhere in either answer.
+      for (const text of [theirs, "Struan Tollwell"]) expect(JSON.stringify(here), typed).not.toContain(text);
+      for (const text of [ours, "Una Dialwell"]) expect(JSON.stringify(there), typed).not.toContain(text);
+    }
+  });
+
+  it("lists one row for each human: the person, the account and the lead one enquiry joins", async () => {
+    const db = drizzle(pool, { schema });
+    const spaceId = await seedRoom();
+    const islaEmail = `isla-${randomUUID()}@search.invalid`;
+    const isla = randomUUID();
+    await db.insert(schema.users).values({ id: isla, email: islaEmail, name: "Isla Brodiekerr", role: "client" });
+    const [enquiry] = await db.insert(schema.enquiries).values({
+      venueId, spaceId, userId: isla, name: "Isla Brodiekerr", email: islaEmail, guestEmail: islaEmail, state: "submitted",
+    }).returning({ id: schema.enquiries.id });
+    if (enquiry === undefined) throw new Error("No enquiry");
+    const [lead] = await db.insert(schema.guestLeads).values({
+      email: islaEmail, name: "Isla Brodiekerr", firstEnquiryId: enquiry.id, convertedToUserId: isla,
+    }).returning({ id: schema.guestLeads.id });
+    const [person] = await db.insert(schema.contacts).values({
+      venueId, name: "Isla Brodiekerr", email: islaEmail, sourceEnquiryId: enquiry.id,
+    }).returning({ id: schema.contacts.id });
+    if (lead === undefined || person === undefined) throw new Error("No lead or person");
+    await pool.query("UPDATE enquiries SET contact_id = $1 WHERE id = $2", [person.id, enquiry.id]);
+    const [ross] = await db.insert(schema.contacts).values({ venueId, name: "Ross Brodiekerr" }).returning({ id: schema.contacts.id });
+    // Another venue's person with her name and email is not her.
+    await db.insert(schema.contacts).values({ venueId: otherVenueId, name: "Isla Brodiekerr", email: islaEmail });
+
+    interface PersonRow { ref: { kind: string; id: string }; name: string | null; records: { kind: string; id: string }[] }
+    const rows = async (role: string): Promise<PersonRow[]> => {
+      const response = await server.inject({ method: "GET", url: "/clients/search?q=brodiekerr", headers: bearer(role) });
+      expect(response.statusCode).toBe(200);
+      return response.json<{ data: { people: PersonRow[] } }>().data.people;
+    };
+    const office = await rows("staff");
+    expect(office).toHaveLength(2);
+    expect(office).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        ref: { kind: "contact", id: person.id }, name: "Isla Brodiekerr",
+        records: [{ kind: "contact", id: person.id }, { kind: "user", id: isla }, { kind: "lead", id: lead.id }],
+      }),
+      expect.objectContaining({ ref: { kind: "contact", id: ross?.id }, records: [{ kind: "contact", id: ross?.id }] }),
+    ]));
+    // A hallkeeper: the same human as one row, opened on the account, with no People Book.
+    expect(await rows("hallkeeper")).toEqual([
+      expect.objectContaining({ ref: { kind: "user", id: isla }, records: [{ kind: "user", id: isla }, { kind: "lead", id: lead.id }] }),
+    ]);
+  });
+
+  it("names a row by the account's own name, and opens it on the person, when the phone matched the account alone", async () => {
+    const db = drizzle(pool, { schema });
+    const spaceId = await seedRoom();
+    const account = randomUUID();
+    await db.insert(schema.users).values({
+      id: account, email: `${account}@search.invalid`, name: "Morven Phonecall", phone: "07700 900777", role: "client",
+    });
+    // The People Book person her enquiry is linked to holds no phone point.
+    const [person] = await db.insert(schema.contacts).values({ venueId, name: "Morven Phonecall" }).returning({ id: schema.contacts.id });
+    await pool.query(
+      "INSERT INTO enquiries (venue_id, space_id, user_id, contact_id, name, email, state) VALUES ($1, $2, $3, $4, 'Morven Phonecall', $5, 'submitted')",
+      [venueId, spaceId, account, person?.id, `${account}@search.invalid`],
+    );
+    const response = await server.inject({ method: "GET", url: `/clients/search?q=${encodeURIComponent("07700 900777")}`, headers: bearer("staff") });
+    expect(response.statusCode).toBe(200);
+    const people = response.json<{ data: { people: { ref: { kind: string; id: string }; name: string | null }[] } }>().data.people;
+    expect(people).toEqual([expect.objectContaining({ ref: { kind: "contact", id: person?.id }, name: "Morven Phonecall" })]);
+  });
+
+  it("never names another venue's organisation or client through a reference that points across venues", async () => {
+    const db = drizzle(pool, { schema });
+    // The database keys check the id alone, so a row can name another
+    // venue's organisation or person; the search must not follow it there.
+    const [lochside] = await db.insert(schema.clientAccounts).values({ venueId: otherVenueId, name: "Lochside Holdings" }).returning();
+    const [iona] = await db.insert(schema.contacts).values({ venueId: otherVenueId, name: "Iona Lochside" }).returning();
+    const [rhoda] = await db.insert(schema.contacts).values({ venueId, name: "Rhoda Quarrier", clientAccountId: lochside?.id }).returning();
+    await db.insert(schema.opportunities).values({ venueId, title: "Quarrier dinner", primaryContactId: iona?.id });
+    if (rhoda === undefined) throw new Error("No person");
+
+    const found = await search("quarrier");
+    expect(found.contacts).toEqual([expect.objectContaining({ name: "Rhoda Quarrier", accountName: null })]);
+    expect(found.deals).toEqual([expect.objectContaining({ title: "Quarrier dinner", contactName: null })]);
+    // Nor is the deal found by the other venue's person's name.
+    const byTheirName = await search("lochside");
+    expect(byTheirName).toMatchObject({ contacts: [], accounts: [], deals: [] });
+    const profile = await server.inject({ method: "GET", url: `/clients/contacts/${rhoda.id}/profile`, headers: bearer("sales") });
+    expect(profile.statusCode).toBe(200);
+    expect(profile.json<{ data: { contact: { account: unknown } } }>().data.contact.account).toBeNull();
+    for (const body of [JSON.stringify(found), JSON.stringify(byTheirName), profile.body]) expect(body).not.toContain("Lochside");
+  });
 });

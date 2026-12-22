@@ -2910,6 +2910,64 @@ describe("the next version", () => {
     expect(note.value).not.toContain("147");
   });
 
+  it("reads the capacity guidance's rooms from the open proposal's venue, never the signed-in person's", async () => {
+    // A platform administrator, signed in under one venue, opens another's proposal.
+    authState.user = { ...authState.user, venueId: "v1" };
+    existing = [proposal({ venueId: "v2" })];
+    const SALOON = { ...SEEDED_GRAND_HALL, id: "s2", venueId: "v2", name: "Saloon", slug: "saloon" };
+    mocks.listSpaces.mockImplementation((venueId: string) => Promise.resolve(venueId === "v2" ? [SALOON] : [SEEDED_GRAND_HALL]));
+    render(<ProposalsDesk />);
+    const panel = within(await openProposal());
+    const room = await panel.findByTestId<HTMLSelectElement>("capacity-space");
+    expect([...room.options].map((option) => option.textContent)).toEqual(["Saloon"]);
+    expect(mocks.listSpaces).toHaveBeenCalledWith("v2");
+    expect(mocks.listSpaces).not.toHaveBeenCalledWith("v1");
+  });
+
+  it("never shows one venue's rooms in the capacity guidance of another venue's proposal while that venue's rooms are read", async () => {
+    // A platform administrator with proposals of two venues in the ledger.
+    existing = [proposal(), proposal({ id: "p2", venueId: "v2", title: "Winter dinner" })];
+    const SALOON = { ...SEEDED_GRAND_HALL, id: "s2", venueId: "v2", name: "Saloon", slug: "saloon" };
+    let read: (rooms: unknown[]) => void = () => undefined;
+    const reading = new Promise<unknown[]>((resolve) => { read = resolve; });
+    mocks.listSpaces.mockImplementation((venueId: string) => venueId === "v2" ? reading : Promise.resolve([SEEDED_GRAND_HALL]));
+    render(<ProposalsDesk />);
+    let panel = within(await openProposal());
+    const first = await panel.findByTestId<HTMLSelectElement>("capacity-space");
+    expect([...first.options].map((option) => option.textContent)).toEqual(["Grand Hall"]);
+    // The other venue's proposal is opened, and its rooms are still being read.
+    panel = within(await openProposal("p2", "Winter dinner"));
+    await waitFor(() => { expect(mocks.listSpaces).toHaveBeenCalledWith("v2"); });
+    expect(panel.queryByTestId("capacity-space")).toBeNull();
+    expect(panel.getByText("Reading the rooms for guidance…")).toBeTruthy();
+    await act(async () => { read([SALOON]); await reading; });
+    const second = await panel.findByTestId<HTMLSelectElement>("capacity-space");
+    expect([...second.options].map((option) => option.textContent)).toEqual(["Saloon"]);
+  });
+
+  it("inserting capacity guidance keeps a capacity note the booker already typed", async () => {
+    mocks.listSpaces.mockResolvedValue([SEEDED_GRAND_HALL]);
+    render(<ProposalsDesk />);
+    const panel = within(await openProposal());
+    const note = await panel.findByTestId<HTMLInputElement>("composer-capacity");
+    fireEvent.change(note, { target: { value: "Dinner for 160 with a dance floor, confirmed by Jo." } });
+    await waitFor(() => { expect(panel.getByTestId<HTMLButtonElement>("capacity-insert").disabled).toBe(false); });
+    fireEvent.click(panel.getByTestId("capacity-insert"));
+    expect(note.value).toBe(
+      "Dinner for 160 with a dance floor, confirmed by Jo. "
+      + "The venue publishes 180 for dinner in the Grand Hall (Published guide · Trades Hall · 9 Jul 2026). "
+      + "Final numbers depend on the layout and are confirmed by the venue team.",
+    );
+    // Words that leave no room for the guidance stay as they are, and the desk says why.
+    fireEvent.change(note, { target: { value: "y".repeat(480) } });
+    fireEvent.click(panel.getByTestId("capacity-insert"));
+    expect(note.value).toBe("y".repeat(480));
+    expect(panel.getByTestId("capacity-insert-problem").textContent).toMatch(/^Nothing was put in: the note holds 500 characters/u);
+    // Shortened, the note no longer stands as it was said of.
+    fireEvent.change(note, { target: { value: "y".repeat(40) } });
+    expect(panel.queryByTestId("capacity-insert-problem")).toBeNull();
+  });
+
   it("never tells the client the 339 standing worked out from floor area, only the published 250", async () => {
     mocks.listSpaces.mockResolvedValue([SEEDED_GRAND_HALL]);
     render(<ProposalsDesk />);
@@ -2927,6 +2985,21 @@ describe("the next version", () => {
       "The venue publishes 250 for reception in the Grand Hall (Published guide · Trades Hall · 9 Jul 2026). "
       + "300 guests is more than the published 250 for reception; the venue team will say what is possible.",
     );
+  });
+
+  it("stops saying a refused insert once the guidance itself changes, the note left as it was", async () => {
+    mocks.listSpaces.mockResolvedValue([SEEDED_GRAND_HALL]);
+    render(<ProposalsDesk />);
+    const panel = within(await openProposal());
+    const note = await panel.findByTestId<HTMLInputElement>("composer-capacity");
+    fireEvent.change(note, { target: { value: "y".repeat(480) } });
+    await waitFor(() => { expect(panel.getByTestId<HTMLButtonElement>("capacity-insert").disabled).toBe(false); });
+    fireEvent.click(panel.getByTestId("capacity-insert"));
+    expect(panel.getByTestId("capacity-insert-problem")).toBeTruthy();
+    // Other guidance, not yet tried: the refusal said of the first no longer stands.
+    fireEvent.change(panel.getByTestId("capacity-style"), { target: { value: "theatre" } });
+    await waitFor(() => { expect(panel.queryByTestId("capacity-insert-problem")).toBeNull(); });
+    expect(note.value).toBe("y".repeat(480));
   });
 
   it("states no figure for another venue's room of the same name", async () => {
@@ -2992,6 +3065,144 @@ describe("the conversation and the history", () => {
     await act(async () => { settle?.(clientComment({ id: "c2", authorType: "staff" })); await posting; });
     expect(mocks.postProposalComment).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("keeps an unfinished reply when another proposal is opened, and never offers again one that posted meanwhile", async () => {
+    existing = [proposal(), proposal({ id: "p2", title: "Winter dinner" })];
+    let settle: ((value: unknown) => void) | undefined;
+    const posting = new Promise<unknown>((resolve) => { settle = resolve; });
+    mocks.postProposalComment.mockReturnValue(posting);
+    render(<ProposalsDesk />);
+    let panel = within(await openProposal());
+    fireEvent.change(panel.getByTestId("reply-input"), { target: { value: "We can hold the date until Friday." } });
+    panel = within(await openProposal("p2", "Winter dinner"));
+    expect(panel.getByTestId<HTMLTextAreaElement>("reply-input").value).toBe("");
+    // Not posted and not on screen, yet still the booker's: a reload asks first.
+    expect(reloadHeld()).toBe(true);
+    panel = within(await openProposal("p1", "Autumn gala"));
+    expect(panel.getByTestId<HTMLTextAreaElement>("reply-input").value).toBe("We can hold the date until Friday.");
+
+    // Posted, and answered only after another proposal was opened: on return the box is empty.
+    fireEvent.click(panel.getByTestId("reply-submit"));
+    await waitFor(() => { expect(mocks.postProposalComment).toHaveBeenCalledWith("p1", "We can hold the date until Friday."); });
+    await openProposal("p2", "Winter dinner");
+    await act(async () => { settle?.(clientComment({ id: "c2", authorType: "staff" })); await posting; });
+    panel = within(await openProposal("p1", "Autumn gala"));
+    expect(panel.getByTestId<HTMLTextAreaElement>("reply-input").value).toBe("");
+    expect(reloadHeld()).toBe(false);
+  });
+
+  it("offers no second press of a reply still on its way when the desk is left and opened again", async () => {
+    let settle: ((value: unknown) => void) | undefined;
+    const posting = new Promise<unknown>((resolve) => { settle = resolve; });
+    mocks.postProposalComment.mockReturnValue(posting);
+    const first = render(<ProposalsDesk />);
+    let panel = within(await openProposal());
+    fireEvent.change(panel.getByTestId("reply-input"), { target: { value: "We can hold the date until Friday." } });
+    fireEvent.click(panel.getByTestId("reply-submit"));
+    await waitFor(() => { expect(mocks.postProposalComment).toHaveBeenCalledTimes(1); });
+    // Another part of the dashboard, and back, while the reply travels.
+    first.unmount();
+    render(<ProposalsDesk />);
+    panel = within(await openProposal());
+    expect(panel.getByTestId<HTMLButtonElement>("reply-submit").disabled).toBe(true);
+    expect(panel.getByTestId<HTMLTextAreaElement>("reply-input").disabled).toBe(true);
+    await act(async () => { settle?.(clientComment({ id: "c2", authorType: "staff" })); await posting; });
+    await waitFor(() => { expect(panel.getByTestId<HTMLTextAreaElement>("reply-input").value).toBe(""); });
+    expect(panel.getByTestId<HTMLTextAreaElement>("reply-input").disabled).toBe(false);
+    expect(mocks.postProposalComment).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves another proposal's reply box open while a reply posts on the first", async () => {
+    existing = [proposal(), proposal({ id: "p2", title: "Winter dinner" })];
+    mocks.postProposalComment.mockReturnValue(new Promise(() => undefined));
+    render(<ProposalsDesk />);
+    let panel = within(await openProposal());
+    fireEvent.change(panel.getByTestId("reply-input"), { target: { value: "We can hold the date until Friday." } });
+    fireEvent.click(panel.getByTestId("reply-submit"));
+    await waitFor(() => { expect(mocks.postProposalComment).toHaveBeenCalledTimes(1); });
+    panel = within(await openProposal("p2", "Winter dinner"));
+    // Nothing is on its way from this proposal: its box takes words, and says nothing is posting.
+    expect(panel.getByTestId<HTMLTextAreaElement>("reply-input").disabled).toBe(false);
+    expect(panel.getByTestId("reply-submit").textContent).toBe("Post the reply");
+  });
+
+  it("reads the conversation again when a reply's answer is lost, and keeps the words, said as unconfirmed, only when the reply is not there", async () => {
+    mocks.postProposalComment.mockRejectedValueOnce(new ApiError(0, "Network error — check your connection", "NETWORK_ERROR"));
+    let reread: (rows: unknown[]) => void = () => undefined;
+    const reading = new Promise<unknown[]>((resolve) => { reread = resolve; });
+    mocks.getProposalComments
+      .mockResolvedValueOnce([clientComment()])
+      .mockReturnValueOnce(reading);
+    render(<ProposalsDesk />);
+    const panel = within(await openProposal());
+    await panel.findByTestId("comment-client");
+    fireEvent.change(panel.getByTestId("reply-input"), { target: { value: "We can hold the date until Friday." } });
+    fireEvent.click(panel.getByTestId("reply-submit"));
+    await waitFor(() => { expect(mocks.getProposalComments).toHaveBeenCalledTimes(2); });
+    // Nothing is offered again, or said to have failed, while the conversation is read.
+    expect(panel.getByTestId<HTMLButtonElement>("reply-submit").disabled).toBe(true);
+    expect(panel.queryByTestId("reply-error")).toBeNull();
+
+    await act(async () => { reread([clientComment()]); await reading; });
+    expect((await panel.findByTestId("reply-error")).textContent).toBe(
+      "We could not confirm whether the reply was posted. The conversation, read again just now, does not show it, so your words are still here to post again.",
+    );
+    expect(panel.getByTestId<HTMLTextAreaElement>("reply-input").value).toBe("We can hold the date until Friday.");
+    expect(mocks.postProposalComment).toHaveBeenCalledTimes(1);
+  });
+
+  it("takes a reply whose answer was lost as posted when the conversation read again shows it, and offers it no second time", async () => {
+    mocks.postProposalComment.mockRejectedValueOnce(new ApiError(502, "Bad gateway", "BAD_GATEWAY"));
+    const arrived = clientComment({ id: "c2", authorType: "staff", authorName: "Venue team", body: "We can hold the date until Friday." });
+    mocks.getProposalComments.mockResolvedValueOnce([clientComment()]).mockResolvedValue([clientComment(), arrived]);
+    render(<ProposalsDesk />);
+    const panel = within(await openProposal());
+    await panel.findByTestId("comment-client");
+    fireEvent.change(panel.getByTestId("reply-input"), { target: { value: "We can hold the date until Friday." } });
+    fireEvent.click(panel.getByTestId("reply-submit"));
+
+    await waitFor(() => { expect(panel.getByTestId<HTMLTextAreaElement>("reply-input").value).toBe(""); });
+    expect(panel.queryByTestId("reply-error")).toBeNull();
+    expect(await panel.findByText("We can hold the date until Friday.")).toBeTruthy();
+    expect(mocks.postProposalComment).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not take an earlier reply of the same words for the one whose answer was lost: the words stay, said as unconfirmed", async () => {
+    mocks.postProposalComment.mockRejectedValueOnce(new ApiError(0, "Network error — check your connection", "NETWORK_ERROR"));
+    // Said once already, and now written again.
+    const earlier = clientComment({ id: "comment-earlier", authorType: "staff", authorName: "Venue team", body: "We can hold the date until Friday." });
+    mocks.getProposalComments.mockResolvedValue([clientComment(), earlier]);
+    render(<ProposalsDesk />);
+    const panel = within(await openProposal());
+    await panel.findByTestId("comment-client");
+    fireEvent.change(panel.getByTestId("reply-input"), { target: { value: "We can hold the date until Friday." } });
+    fireEvent.click(panel.getByTestId("reply-submit"));
+    await waitFor(() => {
+      expect(panel.queryByTestId("reply-error")?.textContent).toBe(
+        "We could not confirm whether the reply was posted. The conversation, read again just now, does not show it, so your words are still here to post again.",
+      );
+    });
+    expect(panel.getByTestId<HTMLTextAreaElement>("reply-input").value).toBe("We can hold the date until Friday.");
+    expect(mocks.postProposalComment).toHaveBeenCalledTimes(1);
+  });
+
+  it("says the conversation could not be checked when it cannot be read again after a reply's answer is lost, never that it does not show the reply", async () => {
+    const lost = new ApiError(0, "Network error — check your connection", "NETWORK_ERROR");
+    mocks.postProposalComment.mockRejectedValueOnce(lost);
+    mocks.getProposalComments.mockResolvedValueOnce([clientComment()]).mockRejectedValueOnce(lost).mockResolvedValue([clientComment()]);
+    render(<ProposalsDesk />);
+    const panel = within(await openProposal());
+    await panel.findByTestId("comment-client");
+    fireEvent.change(panel.getByTestId("reply-input"), { target: { value: "We can hold the date until Friday." } });
+    fireEvent.click(panel.getByTestId("reply-submit"));
+    await waitFor(() => {
+      expect(panel.queryByTestId("reply-error")?.textContent).toBe(
+        "We could not confirm whether the reply was posted, and the conversation could not be checked for it. Your words are still here: look at the conversation before posting them again.",
+      );
+    });
+    expect(panel.getByTestId<HTMLTextAreaElement>("reply-input").value).toBe("We can hold the date until Friday.");
+    expect(mocks.postProposalComment).toHaveBeenCalledTimes(1);
   });
 
   it("names who wrote each message as it was recorded, never by the name the client typed", async () => {
