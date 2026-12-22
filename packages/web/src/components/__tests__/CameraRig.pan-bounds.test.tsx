@@ -313,6 +313,7 @@ function mount(smooth = true, footprint: FloorFootprint | null = null, room = di
 
 beforeEach(() => {
   useCockpitStore.getState().reset();
+  useTouchGestureStore.setState(useTouchGestureStore.getInitialState(), true);
   useBookmarkStore.setState({ tour: null, transition: null, pendingNavigationId: null, activeReferenceId: null });
   harness.size = { width: 1600, height: 1000 };
   harness.camera = new PerspectiveCamera(55, 1600 / 1000, 0.1, 200);

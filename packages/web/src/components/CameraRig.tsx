@@ -271,7 +271,7 @@ export function CameraRig({ dimensions, footprint = null, smoothControls = true,
    * (a finger the touch arbiter holds included) and their end has not come. A
    * finger that lands while the controls are off (the person's-eye view, a tour,
    * a glide, a suspension) never starts them: alone, it turns nothing even once
-   * they are back on, and no end will come for it (T-806).
+   * they are back on, and its lift brings no end (T-806).
    */
   const controlsTookGesture = useRef(false);
   useEffect(() => {
@@ -657,7 +657,7 @@ export function CameraRig({ dimensions, footprint = null, smoothControls = true,
   // looking round. The orbit took the touch's start as usual, so once it may
   // rotate again it catches up from where the finger landed. A finger the
   // controls never took (it landed while they were off) is no gesture of the
-  // orbit's: no end would come to close it, and an earlier gesture's settle
+  // orbit's: its lift would bring no end to close it, and an earlier gesture's settle
   // runs on.
   useEffect(() => useTouchGestureStore.subscribe((state, previous) => {
     const controls = controlsRef.current;

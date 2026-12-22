@@ -70,9 +70,9 @@ room stands in for it and the rig recovers once:
   canvas, a wheel turned in the last 0.3 s, the camera's interaction flag or a
   piece dragged in from the catalogue; in the planner the scene holds that flag
   for 0.45 s after each wheel tick, or for 0.42 s after the pointer then leaves
-  the scene or lets a button go, whichever came last, so there a wheel can hold
-  the view for up to about 0.87 s, less where the rig's own settle lets the flag
-  go first), no
+  the scene or lets a button go, whichever came last, less where the rig's own
+  settle lets the flag go first; so there one tick can hold the view for as long
+  as the pointer goes on leaving or letting a button go within that time), no
   arrow key held that went to the view (`lib/planner-keys.ts` decides at each
   keydown by whether its target owns the arrows, `focusOwnsArrows`, and
   `arrowHeldOnTheView` reads it: a pan or a nudge of what is selected counts, and,
@@ -96,7 +96,8 @@ room stands in for it and the rig recovers once:
   or Walk or a suspension takes the camera; a glide, a tour or the person's-eye
   view does not end it. A finger that landed while the controls were off, in the
   person's-eye view, a tour, a glide or a suspension, never starts them: alone it
-  turns nothing, and no end would come to close a gesture handed over for it),
+  turns nothing, and its lift brings no end to close a gesture handed over for
+  it),
   never merely while the cockpit's
   interaction flag
   is on, which the scene also holds after a wheel tick or a button's release when
