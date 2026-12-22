@@ -31,7 +31,8 @@ import "./slot-conversation.css";
 // receipts the server recorded ("Seen by Elaine 14:02"); everybody else's
 // messages carry none. Live frames nudge the open thread to fetch forward from
 // its cursor; a reconnect waits for caughtUp and then refetches, as every
-// surface on the socket does.
+// surface on the socket does. A read that failed says so, and an empty
+// conversation is only ever called empty once it has been read.
 //
 // Words being written belong to the thread they were typed in and to the
 // person who typed them (lib/unsent-words.ts): another tab opened never
@@ -160,10 +161,12 @@ export function SlotConversation({ bookingId, roomName, requests }: SlotConversa
   const meId = user?.id ?? null;
 
   const [threads, setThreads] = useState<readonly Thread[] | null>(null);
-  const [threadsError, setThreadsError] = useState<string | null>(null);
+  const [threadsNotRead, setThreadsNotRead] = useState(false);
   const [selectedKey, setSelectedKey] = useState(FLOOR_KEY);
   const [pages, setPages] = useState<ReadonlyMap<string, ThreadPage>>(() => new Map());
-  const [loadingThreadId, setLoadingThreadId] = useState<string | null>(null);
+  /** Threads whose last read failed: what is shown of them may be behind. */
+  const [notRead, setNotRead] = useState<ReadonlySet<string>>(() => new Set());
+  const [retrying, setRetrying] = useState(false);
   const [announcement, setAnnouncement] = useState("");
   const [notedIds, setNotedIds] = useState<ReadonlySet<string>>(() => new Set(noted));
   const pagesRef = useRef(pages);
@@ -171,13 +174,23 @@ export function SlotConversation({ bookingId, roomName, requests }: SlotConversa
 
   // --- the threads of this slot -------------------------------------------
   const requestKey = requests.map((request) => request.threadId ?? "").join("|");
-  const loadThreads = useCallback((): void => {
+  const latestList = useRef(0);
+  const loadThreads = useCallback(async (): Promise<void> => {
     if (venueId === null) return;
-    void listThreads(venueId, { bookingId })
-      .then((rows) => { setThreads(rows); setThreadsError(null); })
-      .catch((cause: unknown) => { setThreadsError(messageFor(cause)); setThreads((current) => current ?? []); });
+    latestList.current += 1;
+    const mine = latestList.current;
+    try {
+      const rows = await listThreads(venueId, { bookingId });
+      if (mine !== latestList.current) return;
+      setThreads(rows);
+      setThreadsNotRead(false);
+    } catch {
+      if (mine !== latestList.current) return;
+      setThreadsNotRead(true);
+      setThreads((current) => current ?? []);
+    }
   }, [venueId, bookingId]);
-  useEffect(() => { loadThreads(); }, [loadThreads, requestKey]);
+  useEffect(() => { void loadThreads(); }, [loadThreads, requestKey]);
 
   const tabs = useMemo<readonly Tab[]>(() => {
     const rows = threads ?? [];
@@ -203,52 +216,67 @@ export function SlotConversation({ bookingId, roomName, requests }: SlotConversa
   const page = selectedThreadId === null ? undefined : pages.get(selectedThreadId);
 
   // --- messages, from the cursor -------------------------------------------
-  const fetchThread = useCallback((threadId: string, replace: boolean): void => {
-    const after = replace ? 0 : pagesRef.current.get(threadId)?.cursor ?? 0;
-    if (replace || after === 0) setLoadingThreadId((current) => current ?? threadId);
-    void listMessages(threadId, { after, limit: PAGE_LIMIT })
-      .then((fresh) => {
-        const before = pagesRef.current.get(threadId);
-        const known = new Set(before?.messages.map((message) => message.id) ?? []);
+  /** A thread a live message has just told this screen of. */
+  const arrivedThread = useRef<string | null>(null);
+  const fetchThread = useCallback(async (threadId: string, replace: boolean): Promise<void> => {
+    // What was already written when a thread is opened is there to read, not news.
+    const history = pagesRef.current.get(threadId) === undefined && arrivedThread.current !== threadId;
+    arrivedThread.current = null;
+    let after = replace ? 0 : pagesRef.current.get(threadId)?.cursor ?? 0;
+    let whole = replace;
+    let more: boolean;
+    try {
+      do {
+        const fresh = await listMessages(threadId, { after, limit: PAGE_LIMIT });
+        const known = new Set(pagesRef.current.get(threadId)?.messages.map((message) => message.id) ?? []);
         const newcomer = fresh.messages.find((message) => !known.has(message.id) && message.authorUserId !== meId && message.kind !== "system");
-        if (newcomer !== undefined && before !== undefined) setAnnouncement(`New message from ${newcomer.authorName}`);
-        setPages((current) => {
-          const next = new Map(current);
-          next.set(threadId, mergePage(current.get(threadId), { messages: fresh.messages, cursor: fresh.cursor }, replace));
-          return next;
-        });
-      })
-      .catch(() => {
-        // The thread keeps what it had; the next nudge or reopen asks again.
-      })
-      .finally(() => { setLoadingThreadId((current) => (current === threadId ? null : current)); });
+        if (newcomer !== undefined && !history) setAnnouncement(`New message from ${newcomer.authorName}`);
+        const replacing = whole;
+        setPages((current) => new Map(current).set(threadId, mergePage(current.get(threadId), { messages: fresh.messages, cursor: fresh.cursor }, replacing)));
+        // A full page is not the end of the thread: its newest is further on.
+        more = fresh.messages.length >= PAGE_LIMIT && fresh.cursor > after;
+        after = fresh.cursor;
+        whole = false;
+      } while (more);
+      setNotRead((current) => new Set([...current].filter((id) => id !== threadId)));
+    } catch {
+      // The thread keeps what it had, and says that it may be behind.
+      setNotRead((current) => new Set(current).add(threadId));
+    }
   }, [meId]);
 
   useEffect(() => {
     if (selectedThreadId === null) return;
-    fetchThread(selectedThreadId, pagesRef.current.get(selectedThreadId) === undefined);
+    void fetchThread(selectedThreadId, pagesRef.current.get(selectedThreadId) === undefined);
   }, [selectedThreadId, fetchThread]);
 
-  // Live: a message in the open thread fetches forward; caughtUp after a
+  // Live: a message in the open thread fetches forward, and one in a thread of
+  // this slot that is not here yet (a colleague's first note, a conversation
+  // the office has just opened) reads the slot's threads; caughtUp after a
   // reconnect refetches it and the thread list; a request step (a system
   // line the request wrote) nudges the request's own thread.
   const selectedRequestId = selected?.thread?.requestId ?? null;
   const onLive = useCallback((event: ConversationLiveEvent): void => {
     if (event.kind === "message") {
-      if (selectedThreadId !== null && event.event.threadId === selectedThreadId) fetchThread(selectedThreadId, false);
+      const { threadId, bookingId: about } = event.event;
+      if (threadId === selectedThreadId) void fetchThread(threadId, false);
+      else if (about === bookingId && !(threads ?? []).some((row) => row.id === threadId)) {
+        arrivedThread.current = threadId;
+        void loadThreads();
+      }
       return;
     }
     if (event.kind === "caughtUp") {
-      loadThreads();
-      if (selectedThreadId !== null) fetchThread(selectedThreadId, true);
+      void loadThreads();
+      if (selectedThreadId !== null) void fetchThread(selectedThreadId, true);
     }
-  }, [selectedThreadId, fetchThread, loadThreads]);
+  }, [selectedThreadId, fetchThread, loadThreads, bookingId, threads]);
   useConversationLive(venueId !== null, onLive);
   useEffect(() => {
     if (venueId === null) return;
     return subscribeRequestsLive((event) => {
       if (event.kind !== "request" || event.venueId !== venueId) return;
-      if (selectedThreadId !== null && selectedRequestId !== null && event.requestId === selectedRequestId) fetchThread(selectedThreadId, false);
+      if (selectedThreadId !== null && selectedRequestId !== null && event.requestId === selectedRequestId) void fetchThread(selectedThreadId, false);
     });
   }, [venueId, selectedThreadId, selectedRequestId, fetchThread]);
 
@@ -323,7 +351,8 @@ export function SlotConversation({ bookingId, roomName, requests }: SlotConversa
   if (venueId === null || selected === null) return null;
   const clientFacing = selected.audience === "client-facing";
   const composerLabel = clientFacing ? "Reply to the client" : "Note to the floor";
-  const loading = threads === null || (selectedThreadId !== null && loadingThreadId === selectedThreadId && page === undefined);
+  const behind = threadsNotRead || (selectedThreadId !== null && notRead.has(selectedThreadId));
+  const loading = threads === null || (selectedThreadId !== null && page === undefined && !behind);
   const panelId = `vv-conversation-panel-${bookingId}`;
 
   return (
@@ -348,10 +377,34 @@ export function SlotConversation({ bookingId, roomName, requests }: SlotConversa
       </div>
 
       <div id={panelId} role="tabpanel" aria-labelledby={`vv-conversation-tab-${bookingId}-${selected.key}`} className="vv-conversation-panel">
-        {threadsError !== null && <p className="vv-conversation-note" role="alert">{threadsError}</p>}
+        {behind && (
+          <div className="vv-conversation-actions">
+            <p className="vv-conversation-note" role="alert">
+              {page === undefined || page.messages.length === 0
+                ? "This conversation could not be read just now."
+                : "This conversation could not be read just now, so what is here may be out of date."}
+            </p>
+            <button
+              type="button"
+              className="vv-request-action"
+              disabled={retrying}
+              aria-busy={retrying}
+              onClick={() => {
+                setRetrying(true);
+                void Promise.all([
+                  threadsNotRead ? loadThreads() : undefined,
+                  selectedThreadId === null ? undefined : fetchThread(selectedThreadId, page === undefined),
+                ]).finally(() => { setRetrying(false); });
+              }}
+            >
+              {retrying ? <ActivityIndicator size={16} /> : null}
+              {retrying ? "Reading…" : "Try again"}
+            </button>
+          </div>
+        )}
         {loading ? (
           <ActivityStatus>Opening the conversation…</ActivityStatus>
-        ) : page === undefined || page.messages.length === 0 ? (
+        ) : page === undefined || page.messages.length === 0 ? !behind && (
           <p className="vv-conversation-note">
             {selected.thread === null
               ? "No notes yet. The first one opens the floor’s thread for this slot."

@@ -196,6 +196,139 @@ describe("a note sent while the thread is being read", () => {
   });
 });
 
+describe("what the slot's threads hold", () => {
+  const floor = thread({ id: FLOOR_THREAD, audience: "staff-private", subject: "booking" });
+  const withClient = thread({ id: "00000000-0000-4000-8000-00000000c003", audience: "client-facing", subject: "booking" });
+  const fromFiona = (cursor: number, body: string): Message => message({
+    id: `00000000-0000-4000-8000-0000001${String(cursor).padStart(5, "0")}`, threadId: FLOOR_THREAD, cursor, authorUserId: FIONA, authorName: "Fiona", authorRole: "hallkeeper", body,
+  });
+  const UNREAD = "This conversation could not be read just now.";
+  const BEHIND = "This conversation could not be read just now, so what is here may be out of date.";
+  const said = (): string => document.querySelector(".vv-conversation-announcer")?.textContent ?? "";
+  const rows = (): readonly HTMLElement[] => within(screen.getByRole("list", { name: "Messages" })).getAllByRole("listitem");
+
+  async function arrives(row: Thread, bookingId: string = BOOKING): Promise<void> {
+    await act(async () => {
+      for (const listener of listeners) {
+        listener({
+          kind: "conversation", venueId: VENUE,
+          event: {
+            type: "conversation.event", venueId: VENUE, kind: "message.sent", threadId: row.id, audience: row.audience, subject: row.subject, bookingId,
+            eventId: null, requestId: null, messageId: "00000000-0000-4000-8000-00000000e099", cursor: 1, actorUserId: FIONA, at: "2026-10-10T09:06:00.000Z", serverNowMs: Date.now(),
+          },
+        });
+      }
+      await Promise.resolve();
+    });
+  }
+  /** A house that answers a read as the real one does: the oldest after the cursor, a page at most. */
+  function houseHolds(all: () => readonly Message[]): void {
+    mocks.messages.mockImplementation((_threadId: string, query: { readonly after: number; readonly limit: number }) =>
+      Promise.resolve(page(floor, all().filter((row) => row.cursor > query.after).slice(0, query.limit))));
+  }
+
+  it("shows a colleague's first note to someone already looking at the empty conversation, and says so once", async () => {
+    mocks.threads.mockResolvedValueOnce([]).mockResolvedValue([floor]);
+    houseHolds(() => [fromFiona(1, "Fire door 3 is wedged, leave it.")]);
+    renderSlot();
+    await screen.findByText(/^No notes yet/u);
+    // One about another booking is none of this slot's business.
+    await arrives(floor, "00000000-0000-4000-8000-0000000000b9");
+    expect(mocks.threads).toHaveBeenCalledTimes(1);
+
+    await arrives(floor);
+    expect(await screen.findByText("Fire door 3 is wedged, leave it.")).toBeTruthy();
+    expect(screen.queryByText(/^No notes yet/u)).toBeNull();
+    expect(said()).toBe("New message from Fiona");
+  });
+
+  it("shows the conversation the office has just opened with the client, and leaves the note being written alone", async () => {
+    mocks.threads.mockResolvedValueOnce([floor]).mockResolvedValue([floor, withClient]);
+    houseHolds(() => [fromFiona(1, "Doors at six.")]);
+    renderSlot();
+    await screen.findByText("Doors at six.");
+    fireEvent.change(screen.getByLabelText("Note to the floor"), { target: { value: "Keep door 3 shut." } });
+    await arrives(withClient);
+    expect(await screen.findByRole("tab", { name: /With the client/u })).toBeTruthy();
+    expect(screen.getByRole("tab", { name: "Floor notes" }).getAttribute("aria-selected")).toBe("true");
+    expect(screen.getByLabelText("Note to the floor")).toHaveProperty("value", "Keep door 3 shut.");
+  });
+
+  const long = Array.from({ length: 201 }, (_unused, index) => fromFiona(index + 1, `Note ${String(index + 1)}.`));
+
+  it("reads a long conversation to its newest message, each once, as history and not as news", async () => {
+    mocks.threads.mockResolvedValue([floor]);
+    houseHolds(() => long);
+    renderSlot();
+    expect(await screen.findByText("Note 201.")).toBeTruthy();
+    expect(rows()).toHaveLength(201);
+    expect(mocks.messages.mock.calls.map((call) => (call[1] as { after: number }).after)).toEqual([0, 200]);
+    expect(said()).toBe("");
+  });
+
+  it("keeps a note sent while the rest of a long conversation is still being read", async () => {
+    mocks.threads.mockResolvedValue([floor]);
+    let rest: () => void = () => undefined;
+    const own = message({ id: "00000000-0000-4000-8000-00000000e012", threadId: FLOOR_THREAD, cursor: 202, authorUserId: elaine.id, authorName: "Elaine", authorRole: "hallkeeper", body: "Chairs out by five." });
+    mocks.messages.mockResolvedValueOnce(page(floor, long.slice(0, 200)))
+      .mockReturnValueOnce(new Promise((resolve) => { rest = () => { resolve(page(floor, long.slice(200))); }; }));
+    mocks.sendMessage.mockResolvedValue(own);
+    renderSlot();
+    await screen.findByText("Note 200.");
+    fireEvent.change(screen.getByLabelText("Note to the floor"), { target: { value: own.body } });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    await screen.findByText("Chairs out by five.");
+    await act(async () => { rest(); await Promise.resolve(); });
+    await screen.findByText("Note 201.");
+    expect(rows().slice(-3).map((row) => row.querySelector(".vv-message-body")?.textContent)).toEqual(["Note 200.", "Note 201.", "Chairs out by five."]);
+  });
+
+  it("says a long conversation may be out of date when the rest of it could not be read, and reads on when asked", async () => {
+    mocks.threads.mockResolvedValue([floor]);
+    houseHolds(() => long);
+    mocks.messages.mockResolvedValueOnce(page(floor, long.slice(0, 200))).mockRejectedValueOnce(new Error("Unavailable"));
+    renderSlot();
+    expect((await screen.findByText(BEHIND)).getAttribute("role")).toBe("alert");
+    expect(rows()).toHaveLength(200);
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("Note 201.")).toBeTruthy();
+    expect(rows()).toHaveLength(201);
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("never calls a conversation empty that it could not read", async () => {
+    mocks.threads.mockResolvedValue([floor]);
+    houseHolds(() => [fromFiona(1, "Doors at six.")]);
+    let answer: () => void = () => undefined;
+    mocks.messages.mockRejectedValueOnce(new Error("Unavailable"))
+      .mockReturnValueOnce(new Promise((resolve) => { answer = () => { resolve(page(floor, [fromFiona(1, "Doors at six.")])); }; }));
+    renderSlot();
+    expect((await screen.findByText(UNREAD)).getAttribute("role")).toBe("alert");
+    expect(screen.queryByText("Nothing said here yet.")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(screen.getByRole("button", { name: "Reading…" })).toHaveProperty("disabled", true);
+    await act(async () => { answer(); await Promise.resolve(); });
+    expect(await screen.findByText("Doors at six.")).toBeTruthy();
+    expect(screen.queryByText(UNREAD)).toBeNull();
+
+    // A later read that fails leaves what is there, and says it may be behind.
+    mocks.messages.mockRejectedValueOnce(new Error("Unavailable"));
+    await arrives(floor);
+    expect((await screen.findByText(BEHIND)).getAttribute("role")).toBe("alert");
+    expect(screen.getByText("Doors at six.")).toBeTruthy();
+  });
+
+  it("does not say that a slot has no notes when its conversations could not be read", async () => {
+    mocks.threads.mockRejectedValueOnce(new Error("Unavailable")).mockResolvedValue([]);
+    renderSlot();
+    await screen.findByText(UNREAD);
+    expect(screen.queryByText(/^No notes yet/u)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText(/^No notes yet/u)).toBeTruthy();
+    expect(screen.queryByText(UNREAD)).toBeNull();
+  });
+});
+
 describe("audiences", () => {
   it("badges a client-facing request thread, labels its composer for the client, and marks a message read once", async () => {
     const floor = thread({ id: FLOOR_THREAD, audience: "staff-private", subject: "booking" });
