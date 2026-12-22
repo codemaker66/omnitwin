@@ -103,6 +103,7 @@ describe.skipIf(target === undefined)("one person, one file, on the migrated dis
     const spaceId = await room(venueId);
     const otherSpaceId = await room(otherVenueId);
     ids["space"] = spaceId;
+    ids["otherSpace"] = otherSpaceId;
 
     // The account she signed in with.
     ids["user"] = randomUUID();
@@ -413,6 +414,168 @@ describe.skipIf(target === undefined)("one person, one file, on the migrated dis
       expect(response.body).not.toContain("900999");
       expect(response.body).not.toContain("kenzie-account");
     }
+  });
+
+  /** A file as the route answers it: what it lists, and every word it sent. */
+  async function answered(ref: string, role = "staff"): Promise<{ opened: LiveFile; body: string }> {
+    const response = await open(ref, role);
+    expect(response.statusCode, `${role} ${ref}`).toBe(200);
+    expect(response.headers["cache-control"], `${role} ${ref}`).toBe("private, no-store");
+    return { opened:response.json<{ data: LiveFile }>().data, body: response.body };
+  }
+
+  it("shows nothing of an account that only ever dealt with another venue, though that venue holds an enquiry it sent from an address this venue's lead stands for", async () => {
+    const db = drizzle(pool, { schema });
+    // Eilidh enquired here as a guest, and her lead is this venue's. Under the
+    // same address another venue holds an enquiry of its own, sent from an
+    // account that has only ever dealt with that venue.
+    const address = `eilidh-${venueId}@file.invalid`;
+    const asked = only(await db.insert(schema.enquiries).values({
+      venueId, spaceId: id("space"), name: "Eilidh Gatewell", email: address, guestEmail: address, guestName: "Eilidh Gatewell",
+      guestPhone: "07700 900311", state: "submitted",
+    }).returning({ id: schema.enquiries.id }), "Eilidh's enquiry").id;
+    const lead = only(await db.insert(schema.guestLeads).values({
+      email: address, phone: "07700 900311", name: "Eilidh Gatewell", firstEnquiryId: asked,
+    }).returning({ id: schema.guestLeads.id }), "Eilidh's lead").id;
+    const account = randomUUID();
+    await db.insert(schema.users).values({
+      id: account, email: `farbank-${venueId}@file.invalid`, name: "Tavish Farbank", phone: "07700 900888", role: "client",
+    });
+    const theirs = only(await db.insert(schema.enquiries).values({
+      venueId: otherVenueId, spaceId: id("otherSpace"), userId: account, name: "Tavish Farbank", email: address, guestEmail: address,
+      state: "submitted",
+    }).returning({ id: schema.enquiries.id }), "the other venue's enquiry").id;
+    const notThisVenues = [account, theirs, "Farbank", "farbank-", "900888"];
+
+    // Her file is her lead and her enquiry here, in her own words.
+    const { opened, body } = await answered(`lead/${lead}`);
+    expect(opened.person).toEqual({
+      name: "Eilidh Gatewell", emails: [address], phones: ["07700 900311"], records: [{ kind: "lead", id: lead }],
+    });
+    expect(opened.entries.map((entry) => entry.id)).toEqual([asked]);
+    // Nothing in it names the account, its address or its phone, nor the other venue's enquiry.
+    for (const text of notThisVenues) expect(body, text).not.toContain(text);
+
+    // The search lists her as her lead alone, and names nothing of the account either.
+    const response = await server.inject({ method: "GET", url: "/clients/search?q=gatewell", headers: bearer("staff") });
+    expect(response.statusCode).toBe(200);
+    const people = response.json<{ data: { people: { ref: Ref; records: Ref[] }[] } }>().data.people;
+    expect(people.map((row) => ({ ref: row.ref, records: row.records }))).toEqual([
+      { ref: { kind: "lead", id: lead }, records: [{ kind: "lead", id: lead }] },
+    ]);
+    for (const text of notThisVenues) expect(response.body, text).not.toContain(text);
+  });
+
+  /** A People Book person of this venue, with an enquiry filed under them and a deal of their own. */
+  async function clientHere(first: string, surname: string): Promise<{ person: string; enquiry: string; deal: string }> {
+    const db = drizzle(pool, { schema });
+    const name = `${first} ${surname}`;
+    const address = `${first.toLowerCase()}-${venueId}@file.invalid`;
+    const person = only(await db.insert(schema.contacts).values({ venueId, name, email: address })
+      .returning({ id: schema.contacts.id }), name).id;
+    const enquiry = only(await db.insert(schema.enquiries).values({
+      venueId, spaceId: id("space"), contactId: person, name, email: address, state: "submitted",
+    }).returning({ id: schema.enquiries.id }), `${name}'s enquiry`).id;
+    const deal = only(await db.insert(schema.opportunities).values({
+      venueId, title: `${surname} supper`, primaryContactId: person, sourceEnquiryId: enquiry,
+    }).returning({ id: schema.opportunities.id }), `${name}'s deal`).id;
+    return { person, enquiry, deal };
+  }
+
+  it("lists no deal of another venue that names this venue's person or their enquiry, nor its notes or follow-ups", async () => {
+    const db = drizzle(pool, { schema });
+    const ours = await clientHere("Greer", "Tallowmere");
+    // The database checks each of these references by its id alone, so a deal
+    // at another venue can name this venue's person as its client, or this
+    // venue's enquiry as where it came from.
+    const withHer = only(await db.insert(schema.opportunities).values({
+      venueId: otherVenueId, title: "Harbourside banquet", primaryContactId: ours.person,
+    }).returning({ id: schema.opportunities.id }), "another venue's deal with her").id;
+    const note = only(await db.insert(schema.activities).values({ opportunityId: withHer, type: "call", body: "Harbourside rang about parking" })
+      .returning({ id: schema.activities.id }), "its note").id;
+    const followUp = only(await db.insert(schema.followUpTasks).values({ opportunityId: withHer, title: "Send the Harbourside menu" })
+      .returning({ id: schema.followUpTasks.id }), "its follow-up").id;
+    const fromHerEnquiry = only(await db.insert(schema.opportunities).values({
+      venueId: otherVenueId, title: "Harbourside reception", sourceEnquiryId: ours.enquiry,
+    }).returning({ id: schema.opportunities.id }), "another venue's deal from her enquiry").id;
+
+    // Her file is her own enquiry and her own deal, and nothing of the other venue's.
+    const { opened, body } = await answered(`contact/${ours.person}`, "admin");
+    expect(opened.person.records).toEqual([{ kind: "contact", id: ours.person }]);
+    expect(opened.entries.map((entry) => entry.id).sort()).toEqual([ours.enquiry, ours.deal].sort());
+    for (const text of [withHer, note, followUp, fromHerEnquiry, "Harbourside"]) expect(body, text).not.toContain(text);
+  });
+
+  it("lists no proposal of another venue that names this venue's enquiry or deal, nor any version of it", async () => {
+    const db = drizzle(pool, { schema });
+    const ours = await clientHere("Innes", "Quillbank");
+    const own = only(await db.insert(schema.proposals).values({
+      venueId, opportunityId: ours.deal, enquiryId: ours.enquiry, title: "Quillbank supper proposal",
+    }).returning({ id: schema.proposals.id }), "his own proposal").id;
+    // As a deal's, a proposal's enquiry and its deal are each checked by id alone.
+    const payload: ProposalVersionPayload = {
+      schemaVersion: PROPOSAL_VERSION_PAYLOAD_SCHEMA_VERSION,
+      title: "Harbourside dinner proposal",
+      clientMessage: null,
+      configurationId: null,
+      layoutRevision: null,
+      capacityNote: null,
+      quote: {
+        quoteId: null, currency: "GBP",
+        lineItems: [{ description: "Room hire", quantity: 1, unitAmountMinor: 80_000, lineTotalMinor: 80_000 }],
+        subtotalMinor: 80_000, totalMinor: 80_000,
+      },
+      facts: { eventDate: "2027-09-18", guestCount: 60, occasion: "dinner", roomName: "TEST ONLY room", roomSlug: "room" },
+    };
+    const fromHisEnquiry = only(await db.insert(schema.proposals).values({
+      venueId: otherVenueId, enquiryId: ours.enquiry, title: "Harbourside dinner proposal", currentVersion: 1,
+    }).returning({ id: schema.proposals.id }), "another venue's proposal from his enquiry").id;
+    const version = only(await db.insert(schema.proposalVersions).values({
+      proposalId: fromHisEnquiry, version: 1, payload, sourceHash: proposalVersionPayloadDigest(payload),
+    }).returning({ id: schema.proposalVersions.id }), "its version").id;
+    const forHisDeal = only(await db.insert(schema.proposals).values({
+      venueId: otherVenueId, opportunityId: ours.deal, title: "Harbourside supper proposal",
+    }).returning({ id: schema.proposals.id }), "another venue's proposal for his deal").id;
+
+    // His file is his own enquiry, deal and proposal, and nothing of the other venue's.
+    const { opened, body } = await answered(`contact/${ours.person}`, "admin");
+    expect(opened.entries.map((entry) => entry.id).sort()).toEqual([ours.enquiry, ours.deal, own].sort());
+    for (const text of [fromHisEnquiry, version, forHisDeal, "Harbourside"]) expect(body, text).not.toContain(text);
+  });
+
+  it("lists no event of another venue that names this venue's deal", async () => {
+    const db = drizzle(pool, { schema });
+    const ours = await clientHere("Mirren", "Galaday");
+    const own = only(await db.insert(schema.events).values({ venueId, name: "Galaday supper", opportunityId: ours.deal })
+      .returning({ id: schema.events.id }), "her own event").id;
+    // An event's deal is checked by its id alone.
+    const theirs = only(await db.insert(schema.events).values({ venueId: otherVenueId, name: "Harbourside ceilidh", opportunityId: ours.deal })
+      .returning({ id: schema.events.id }), "another venue's event of her deal").id;
+
+    // Her file is her own enquiry, deal and event, and nothing of the other venue's.
+    const { opened, body } = await answered(`contact/${ours.person}`, "admin");
+    expect(opened.entries.map((entry) => entry.id).sort()).toEqual([ours.enquiry, ours.deal, own].sort());
+    for (const text of [theirs, "Harbourside"]) expect(body, text).not.toContain(text);
+  });
+
+  it("lists no Diary booking of another venue that names this venue's enquiry", async () => {
+    const db = drizzle(pool, { schema });
+    const ours = await clientHere("Struan", "Daybook");
+    // A show-round and a first interest hold no event; each names the enquiry
+    // it came from, which the database checks by its id alone.
+    const booking = async (venue: string, spaceId: string, kind: "viewing" | "prospect", title: string): Promise<string> =>
+      only(await db.insert(schema.bookings).values({
+        venueId: venue, spaceId, kind, title, enquiryId: ours.enquiry,
+        startsAt: new Date("2027-05-04T14:00:00.000Z"), endsAt: new Date("2027-05-04T15:00:00.000Z"),
+      }).returning({ id: schema.bookings.id }), title).id;
+    const own = await booking(venueId, id("space"), "viewing", "Daybook show-round");
+    const theirShowRound = await booking(otherVenueId, id("otherSpace"), "viewing", "Harbourside show-round");
+    const theirInterest = await booking(otherVenueId, id("otherSpace"), "prospect", "Harbourside interest");
+
+    // His file is his own enquiry, deal and show-round, and nothing of the other venue's.
+    const { opened, body } = await answered(`contact/${ours.person}`, "admin");
+    expect(opened.entries.map((entry) => entry.id).sort()).toEqual([ours.enquiry, ours.deal, own].sort());
+    for (const text of [theirShowRound, theirInterest, "Harbourside"]) expect(body, text).not.toContain(text);
   });
 
   it("keeps two people who share an inbox, one of them made from the other's enquiry, in two files", async () => {
