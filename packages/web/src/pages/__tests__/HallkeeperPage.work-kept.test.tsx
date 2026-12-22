@@ -112,11 +112,16 @@ function giveClipboard(clipboard: { readonly writeText: (text: string) => Promis
 }
 
 /** The API, as far as one sheet's ticks go. A write the server takes sets the
- *  row and answers 200; `onWrite` may answer otherwise for the nth write. */
-function serve(onWrite?: (write: Write, nth: number) => Answer | Promise<Answer>): VenueServer {
+ *  row and answers 200; `onWrite` may answer otherwise for the nth write, and
+ *  `onRead` for the nth read of the shared checks ("give": as they stand). */
+function serve(
+  onWrite?: (write: Write, nth: number) => Answer | Promise<Answer>,
+  onRead?: (nth: number) => "give" | Response | Promise<"give" | Response>,
+): VenueServer {
   const ticks = new Set<string>();
   const writes: Write[] = [];
   let ending: (() => Promise<Response>) | null = null;
+  let reads = 0;
   const json = (data: unknown): Response => new Response(JSON.stringify({ data }), { status: 200 });
   vi.stubGlobal("fetch", vi.fn(async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
     const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
@@ -134,6 +139,9 @@ function serve(onWrite?: (write: Write, nth: number) => Answer | Promise<Answer>
       return json({ configId: CONFIG_A, eventId: null, rowKey: write.rowKey, checked: write.checked });
     }
     if (ending !== null) return ending();
+    reads += 1;
+    const read = await (onRead?.(reads) ?? "give");
+    if (read !== "give") return read;
     const checked: Record<string, string> = {};
     for (const rowKey of ticks) checked[rowKey] = "2026-09-07T08:00:00.000Z";
     return json({ configId: CONFIG_A, eventId: null, linkedEvents: 0, checked });
@@ -354,6 +362,152 @@ describe("a tick is on the device before it is sent", () => {
     });
     expect(await screen.findByRole("status", { name: ONE_PENDING })).toBeTruthy();
     expect(server.ticked()).toBe(false);
+  });
+});
+
+// The same silence when the sheet is opened or its checks are read again: the
+// server's checks are shown without the device's, and the device's own ticks
+// are laid over them once it answers.
+describe("a sheet opens though the device never answers", () => {
+  const LOADING = "Loading sheet…";
+  const SILENT = /^This device has not answered yet, so a check made here and not yet sent may be missing below\./u;
+  const other = (): HTMLElement => screen.getByRole("checkbox", { name: /Lectern/u });
+  const isTicked = (element: HTMLElement): boolean => element.getAttribute("aria-checked") === "true";
+  const cameOnline = (): void => { act(() => { window.dispatchEvent(new Event("online")); }); };
+
+  /** A sheet opened on a device that says nothing, a moment after it was opened. */
+  async function openOnSilentDevice(): Promise<void> {
+    silenceDevice("everything");
+    runWaitsByHand();
+    mount();
+    await pass(0);
+    await pass(1_500);
+  }
+
+  it("shows the sheet and the shared checks after a moment, says what may be missing, and sends the ticks made there", async () => {
+    const server = serve();
+    server.set(OTHER_ROW_KEY, true);
+    await openOnSilentDevice();
+    expect(screen.queryByText(LOADING)).toBeNull();
+    expect(isTicked(other())).toBe(true);
+    expect(isTicked(rowNow())).toBe(false);
+    expect(screen.getByText(SILENT).getAttribute("role")).toBe("status");
+
+    fireEvent.click(rowNow());
+    await pass(1_500);
+    expect(server.ticked()).toBe(true);
+    await pass(60_000);
+    expect(isTicked(rowNow())).toBe(true);
+    expect(isTicked(other())).toBe(true);
+  });
+
+  it("never says it of a device that answers", async () => {
+    serve();
+    await openSheet();
+    await pass(1_500);
+    expect(screen.queryByText(SILENT)).toBeNull();
+  });
+
+  it("lays the ticks the device held over the shared checks once it answers", async () => {
+    await enqueueProgress(CONFIG_A, ROW_KEY, true, null, null);
+    const server = serve(() => unavailable());
+    server.set(OTHER_ROW_KEY, true);
+    await openOnSilentDevice();
+    expect(isTicked(rowNow())).toBe(false);
+
+    await answerFromDevice();
+    await pass(0);
+    expect(isTicked(rowNow())).toBe(true);
+    expect(isTicked(other())).toBe(true);
+    expect(screen.queryByText(SILENT)).toBeNull();
+    expect(screen.getByRole("status", { name: ONE_PENDING })).toBeTruthy();
+  });
+
+  it("leaves a row tapped meanwhile as it was tapped when the device answers with an older tick", async () => {
+    await enqueueProgress(CONFIG_A, ROW_KEY, true, null, null);
+    const server = serve();
+    await openOnSilentDevice();
+    fireEvent.click(rowNow());
+    await pass(1_500);
+    fireEvent.click(rowNow());
+    await pass(1_500);
+    expect(server.writes).toEqual([{ rowKey: ROW_KEY, checked: true }, { rowKey: ROW_KEY, checked: false }]);
+
+    await answerFromDevice();
+    await pass(0);
+    expect(isTicked(rowNow())).toBe(false);
+    expect(server.ticked()).toBe(false);
+  });
+
+  it("shows the ticks of a device that answered while the shared checks were still being read", async () => {
+    await enqueueProgress(CONFIG_A, ROW_KEY, true, null, null);
+    const read = deferred<"give">();
+    // The sync that begins once the device answers finds no server.
+    serve(() => unavailable(), (nth) => (nth === 1 ? read.promise : unavailable()));
+    await openOnSilentDevice();
+    await answerFromDevice();
+    await pass(0);
+    expect(screen.getByText(LOADING)).toBeTruthy();
+    await act(async () => { read.resolve("give"); await Promise.resolve(); });
+    await pass(0);
+    expect(isTicked(rowNow())).toBe(true);
+    expect(screen.queryByText(SILENT)).toBeNull();
+  });
+
+  it("reloads the shared checks after a moment, and lays the device's ticks over them once it answers", async () => {
+    await enqueueProgress(CONFIG_A, ROW_KEY, true, null, null);
+    let away = true;
+    const server = serve(() => unavailable(), () => (away ? unavailable() : "give"));
+    server.set(OTHER_ROW_KEY, true);
+    mount();
+    fireEvent.click(await screen.findByRole("button", { name: "Reload checks" }));
+    expect(await screen.findByText(/Shared checks still could not be loaded\./u)).toBeTruthy();
+    runWaitsByHand();
+    silenceDevice("everything");
+    away = false;
+    // What the device last said stands in for it.
+    fireEvent.click(screen.getByRole("button", { name: "Reload checks" }));
+    await pass(1_500);
+    expect(screen.queryByRole("button", { name: /Reload/u })).toBeNull();
+    expect(isTicked(other())).toBe(true);
+    expect(isTicked(rowNow())).toBe(true);
+    expect(screen.getByText(SILENT)).toBeTruthy();
+
+    await answerFromDevice();
+    await pass(0);
+    expect(isTicked(rowNow())).toBe(true);
+    expect(screen.queryByText(SILENT)).toBeNull();
+  });
+
+  it("goes on reading a colleague's ticks when the device falls silent, and keeps its own waiting ticks on the sheet", async () => {
+    const server = serve(() => unavailable());
+    await openSheet();
+    fireEvent.click(rowNow());
+    await pass(100);
+    expect(screen.getByRole("status", { name: ONE_PENDING })).toBeTruthy();
+    silenceDevice("everything");
+    server.set(OTHER_ROW_KEY, true);
+    cameOnline();
+    await pass(1_500);
+    expect(isTicked(other())).toBe(true);
+    expect(isTicked(rowNow())).toBe(true);
+    expect(screen.getByText(SILENT)).toBeTruthy();
+    expect(screen.getByRole("status", { name: ONE_PENDING })).toBeTruthy();
+  });
+
+  it("says nothing of the device to a reader who makes no checks", async () => {
+    const before = useAuthStore.getState().user;
+    useAuthStore.getState().setUser({ id: "00000000-0000-4000-8000-0000000000c1", name: "Fiona", email: "fiona@example.test", role: "client", platformRole: "none", venueId: null });
+    try {
+      const server = serve();
+      server.set(OTHER_ROW_KEY, true);
+      await openOnSilentDevice();
+      expect(isTicked(other())).toBe(true);
+      expect(screen.queryByText(SILENT)).toBeNull();
+    } finally {
+      cleanup();
+      useAuthStore.getState().setUser(before);
+    }
   });
 });
 

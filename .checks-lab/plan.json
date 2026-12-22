@@ -1,0 +1,78 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "sheet-cases-on-old-code",
+     "tests": "sheet.txt",
+     "pkg": "web",
+     "old": {
+      "commit": "ad2dabd3158591eb429750e92d6626951060d975",
+      "paths": [
+       "packages/web/src/pages/HallkeeperPage.tsx"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "sheet-cases",
+     "tests": "sheets.txt",
+     "pkg": "web"
+    },
+    {
+     "name": "sheet-cases-under-load",
+     "tests": "sheet.txt",
+     "pkg": "web",
+     "times": 6,
+     "busy": 3
+    }
+   ],
+   "faults": {
+    "against": "sheet.txt",
+    "pkg": "web",
+    "names": [
+     "the-wait-without-an-end",
+     "the-notice-left-out",
+     "the-notice-shown-to-a-reader",
+     "the-notice-kept-after-the-answer",
+     "the-late-answer-thrown-away",
+     "laid-over-a-row-tapped-since",
+     "an-answer-before-the-servers-not-read",
+     "what-the-device-last-said-forgotten"
+    ]
+   }
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "typecheck-every-package",
+     "dir": ".",
+     "run": "pnpm -r typecheck"
+    },
+    {
+     "name": "lint-every-package",
+     "dir": ".",
+     "run": "pnpm -r --no-bail lint"
+    }
+   ]
+  },
+  "3": {
+   "steps": [
+    {
+     "name": "whole-web-suite-first-half",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/vitest/vitest.mjs run --shard=1/2"
+    }
+   ]
+  },
+  "4": {
+   "steps": [
+    {
+     "name": "whole-web-suite-second-half",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/vitest/vitest.mjs run --shard=2/2"
+    }
+   ]
+  }
+ }
+}
