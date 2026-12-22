@@ -100,12 +100,15 @@ export async function forgetPushAlertsOnSignOut(
   stillLeaving: () => boolean = stillTheSamePerson,
 ): Promise<void> {
   let expired = false;
+  // Asked again after each wait: the limit can pass, and another person can
+  // sign in, while the browser is answering.
+  const overtaken = (): boolean => expired || !stillLeaving();
   const forget = async (): Promise<void> => {
     if (!browser.pushSupported || browser.serviceWorker === undefined) return;
     const registration = await browser.serviceWorker.ready;
-    if (expired || !stillLeaving()) return;
+    if (overtaken()) return;
     const subscription = await registration.pushManager.getSubscription();
-    if (expired || !stillLeaving()) return;
+    if (overtaken()) return;
     await Promise.allSettled([
       closeShownAlerts(registration),
       ...(subscription === null ? [] : [removePushSubscription(subscription.endpoint), subscription.unsubscribe()]),

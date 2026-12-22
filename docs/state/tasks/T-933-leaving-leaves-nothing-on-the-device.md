@@ -93,18 +93,20 @@ No API change and no migration.
   answer, the sign-in page's return address, the form kept per venue). One per-venue case failed there at the
   receipt's new words before reaching its move, so its per-venue part is not shown failing. The other new cases of
   that round (the late alert lookup, the way out overtaken by another sign-in, Discard asking again, the header's one
-  press, shown alerts closed) have not been run on the code before their fixes; each asserts what that code did not
-  do, by reading.
-- Green at the final code: `WorkspaceAccess.test.tsx` 37 of 37 and `LeavingTheDevice.test.tsx` 18 of 18.
-  `push-alerts.test.ts` (three new cases), `DashboardLayout.test.tsx` and the other files that render these
-  components are left to the pull request's CI.
-- Planted faults (each fix undone in the smallest way, its test run, the fix restored): five run, five caught (the
-  read before the time limit, the refusal outside the staff pages signing out without asking, the question never
-  drawn, the form leaving the page during a check, the form not tied to the sign-in). The last two were planted on an
-  earlier form of the request card, since replaced. The others are listed in the pull request and have not run.
-- Not run locally: the web package's typecheck and lint, the whole suites and the browser suites (the pull request's
-  CI runs them), and a walk through the access card in a browser (it shows only under the real sign-in provider; the
-  local stack's sign-in bypass skips it).
+  press, shown alerts closed) were not run locally on the code before their fixes; the hosted run below does it.
+- On hosted machines before the push, on this change joined with master: the files of new cases on master's own
+  code (for each new case, whether it fails there), the same files on the final code, the whole web suite, the web
+  package's typecheck, lint of the changed files, the new cases five times over beside busy processes, and planted
+  faults (each decision of the change undone in the smallest way, against the cases that must catch it). The pull
+  request gives the figures, names the new cases that pass on master too, and lists every fault.
+- The first hosted run found two things no local run had. The lint rule that refuses a condition it can prove
+  constant read the alert code's second look at the time limit as always false; both looks now go through one
+  function. And an existing test's stand-in for the router lacked what the access card now reads from it. Two cases
+  were added for the second look (the browser's answer about the subscription coming after the limit; another
+  sign-in while it is still answering): with that look taken out both fail and the file's other twelve pass (run
+  locally), and with it back all fourteen pass.
+- Not run: the browser suites (the pull request's CI runs them), and a walk through the access card in a browser (it
+  shows only under the real sign-in provider; the local stack's sign-in bypass skips it).
 
 ## Open
 
