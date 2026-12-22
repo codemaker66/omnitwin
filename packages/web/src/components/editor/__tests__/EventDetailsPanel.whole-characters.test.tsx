@@ -79,14 +79,19 @@ interface FieldRow {
   readonly read: (instructions: EventInstructions) => string | undefined;
   /** False when the action log deliberately does not carry the field's text. */
   readonly logged: boolean;
+  /** So many plain characters that the field takes, where a run of one letter will not do. */
+  readonly plain?: (length: number) => string;
 }
+
+/** An address of so many characters: one cut short in its middle would hold Save (EventDetailsPanel.contact-email.test.tsx). */
+const longAddress = (length: number): string => ["x".repeat(length - "@example.com".length), "example.com"].join("@");
 
 const FIELDS: readonly FieldRow[] = [
   { field: "door label", limit: 100, seed: "seed-door-label", read: (i) => i.doorSchedule?.entries[0]?.label, logged: true },
   { field: "day-of contact name", limit: 120, seed: "seed-contact-name", read: (i) => i.dayOfContact?.name, logged: true },
   { field: "day-of contact role", limit: 120, seed: "seed-contact-role", read: (i) => i.dayOfContact?.role, logged: true },
   { field: "day-of contact phone", limit: 40, seed: "seed-contact-phone", read: (i) => i.dayOfContact?.phone, logged: true },
-  { field: "day-of contact email", limit: 255, seed: SEED_CONTACT, read: (i) => i.dayOfContact?.email, logged: true },
+  { field: "day-of contact email", limit: 255, seed: SEED_CONTACT, read: (i) => i.dayOfContact?.email, logged: true, plain: longAddress },
   { field: "phase deadline reason", limit: 200, seed: "seed-deadline-reason", read: (i) => i.phaseDeadlines[0]?.reason, logged: true },
   { field: "door event note", limit: 200, seed: "seed-door-event-note", read: (i) => i.doorSchedule?.entries[0]?.events[0]?.note, logged: true },
   { field: "responsible person", limit: 200, seed: "seed-responsible-person", read: (i) => i.protectedPremises?.responsiblePerson, logged: true },
@@ -117,7 +122,7 @@ describe("event details cut typed text on a whole character", () => {
     render(<EventDetailsPanel open onClose={() => undefined} />);
     const input = await screen.findByDisplayValue(row.seed);
 
-    const kept = "x".repeat(row.limit - 1);
+    const kept = (row.plain ?? ((length) => "x".repeat(length)))(row.limit - 1);
     const typed = `${kept}\u{1F95C} tail`;
     // The first half of the emoji sits on the last unit the limit allows.
     expect(typed.length).toBeGreaterThan(row.limit);

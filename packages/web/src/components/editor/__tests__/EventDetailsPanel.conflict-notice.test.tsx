@@ -792,15 +792,17 @@ describe("a save refused for another reason, in the sheet's own words (T-935)", 
   });
 
   it("names the field the route could not take, from what the sheet sent", async () => {
-    // The route reads the body with the same schema, and answers with Zod's own issues.
-    patchMock.mockImplementationOnce((_id, body) => Promise.reject(notReadable(body)));
+    // The sheet itself holds an address it can see is unfinished (T-1016). This one is whole, and the route refuses it all
+    // the same, with Zod's own issues.
+    const whole = ["sarah", "events.test"].join("@");
+    patchMock.mockImplementationOnce((_id, body) => Promise.reject(notReadable({ instructions: { ...body.instructions, dayOfContact: { ...body.instructions.dayOfContact, email: "sarah@" } } })));
     await open();
     fireEvent.click(screen.getByRole("button", { name: "+ Add day-of contact" }));
     type(screen.getByLabelText(/^Name/u), "Sarah Reid");
-    type(screen.getByLabelText("Email"), "sarah@");
+    type(screen.getByLabelText("Email"), whole);
     press("Save");
 
     expect((await within(footer()).findByRole("alert")).textContent).toBe("Day-of contact, Email can't be saved as it is, so nothing was saved. Check it, then save again.");
-    expect(screen.getByLabelText("Email")).toHaveProperty("value", "sarah@");
+    expect(screen.getByLabelText("Email")).toHaveProperty("value", whole);
   });
 });
