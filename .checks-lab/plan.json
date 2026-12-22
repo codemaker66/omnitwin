@@ -1,0 +1,375 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "links-cases-on-master-code",
+     "tests": "web-links.txt",
+     "pkg": "web",
+     "old": {
+      "commit": "e82dcf47a01f252419ab4e2c0e8392d88379ad3b",
+      "paths": [
+       "packages/web/src/hooks/use-visitor-plan-links.ts",
+       "packages/web/src/components/editor/VisitorPlanLinkActions.tsx"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "enquiry-cases-on-master-code",
+     "tests": "web-enquiry.txt",
+     "pkg": "web",
+     "old": {
+      "commit": "e82dcf47a01f252419ab4e2c0e8392d88379ad3b",
+      "paths": [
+       "packages/web/src/hooks/use-visitor-plan-links.ts",
+       "packages/web/src/components/editor/VisitorPlanLinkActions.tsx"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "sending-cases-on-master-code",
+     "tests": "web-sending.txt",
+     "pkg": "web",
+     "old": {
+      "commit": "e82dcf47a01f252419ab4e2c0e8392d88379ad3b",
+      "paths": [
+       "packages/web/src/hooks/use-visitor-plan-links.ts",
+       "packages/web/src/components/editor/VisitorPlanLinkActions.tsx"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "pdf-cases-on-master-code",
+     "tests": "web-pdf.txt",
+     "pkg": "web",
+     "old": {
+      "commit": "e82dcf47a01f252419ab4e2c0e8392d88379ad3b",
+      "paths": [
+       "packages/web/src/hooks/use-visitor-plan-pdf.ts",
+       "packages/web/src/components/editor/VisitorPlanPdfActions.tsx"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "as-drawn-cases-on-master-code",
+     "tests": "web-as-drawn.txt",
+     "pkg": "web",
+     "old": {
+      "commit": "e82dcf47a01f252419ab4e2c0e8392d88379ad3b",
+      "paths": [
+       "packages/web/src/hooks/use-visitor-plan-pdf.ts",
+       "packages/web/src/components/editor/VisitorPlanPdfActions.tsx"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "as-drawn-cases-on-the-previous-version",
+     "tests": "web-as-drawn.txt",
+     "pkg": "web",
+     "old": {
+      "commit": "8619e120894628ae9bb55a48ddae2699a697d992",
+      "paths": [
+       "packages/web/src/hooks/use-visitor-plan-pdf.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "enquiry-cases-as-master-has-them",
+     "tests": "web-enquiry.txt",
+     "pkg": "web",
+     "old": {
+      "commit": "e82dcf47a01f252419ab4e2c0e8392d88379ad3b",
+      "paths": [
+       "packages/web/src/components/editor/__tests__/GuestEnquiryModal.test.tsx"
+      ]
+     }
+    },
+    {
+     "name": "sending-cases-as-master-has-them",
+     "tests": "web-sending.txt",
+     "pkg": "web",
+     "old": {
+      "commit": "e82dcf47a01f252419ab4e2c0e8392d88379ad3b",
+      "paths": [
+       "packages/web/src/components/editor/__tests__/GuestEnquiryModal.sending.test.tsx"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "web-new-cases",
+     "tests": "web-new.txt",
+     "pkg": "web"
+    },
+    {
+     "name": "web-lint",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/components/editor/VisitorPlanLinkActions.tsx src/components/editor/VisitorPlanPdfActions.tsx src/components/editor/__tests__/GuestEnquiryModal.sending.test.tsx src/components/editor/__tests__/GuestEnquiryModal.test.tsx src/components/editor/__tests__/VisitorPlanLinkActions.test.tsx src/components/editor/__tests__/VisitorPlanPdfActions.test.tsx src/components/editor/__tests__/visitor-plan-pdf-as-drawn.test.tsx src/components/editor/cockpit/__tests__/ShareLensPanel.test.tsx src/hooks/use-visitor-plan-links.ts src/hooks/use-visitor-plan-pdf.ts src/lib/__tests__/saved-as-drawn.test.ts src/lib/saved-as-drawn.ts src/test/saved-plan-api.ts"
+    }
+   ],
+   "faults": {
+    "against": "web-links.txt",
+    "pkg": "web",
+    "names": [
+     "list-read-again-only-on-success",
+     "a-lost-answer-called-a-refusal",
+     "year-in-the-browsers-clock",
+     "unknown-zone-not-utc",
+     "seconds-never-shown",
+     "row-day-in-the-browsers-clock",
+     "made-day-in-the-browsers-clock",
+     "stop-without-asking",
+     "keyboard-not-on-keep-it",
+     "copy-refused-not-selected",
+     "copy-refused-takes-the-keyboard",
+     "copy-refused-selected-after-paint",
+     "key-named-on-a-phone",
+     "words-leave-out-the-account",
+     "seconds-lost-after-a-stop",
+     "stop-note-names-no-link",
+     "stop-failed-note-names-no-link",
+     "stop-note-said-twice",
+     "escape-closes-the-sheet-too",
+     "copy-refused-shows-the-tokens-end",
+     "refused-instruction-in-the-faint-hint",
+     "the-alert-points-below-by-itself",
+     "a-lost-link-not-pointed-to",
+     "pointed-to-a-list-that-failed",
+     "helper-flushes-into-a-conflict",
+     "link-clash-called-unsaved",
+     "link-trusts-one-flush",
+     "stopped-link-listed-again",
+     "may-be-listed-before-the-read",
+     "may-be-listed-inside-the-alert",
+     "make-switched-off-while-working",
+     "made-leaves-the-keyboard-on-the-page",
+     "make-another-leaves-the-keyboard-on-the-page",
+     "stop-switched-off-while-stopping",
+     "a-busy-stop-asks",
+     "stopping-leaves-the-keyboard-on-the-page",
+     "reload-leaves-the-keyboard-on-the-page",
+     "stop-line-after-the-list",
+     "limit-words-kept-after-a-stop",
+     "a-failed-stop-takes-back-the-limit"
+    ]
+   }
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "web-importers",
+     "tests": "web-importers.txt",
+     "pkg": "web",
+     "workers": 4
+    },
+    {
+     "name": "web-typecheck-src",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/typescript/bin/tsc --noEmit"
+    },
+    {
+     "name": "web-typecheck-e2e",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/typescript/bin/tsc -p e2e --noEmit"
+    },
+    {
+     "name": "package-scope",
+     "run": "node --test .github/scripts/package-scope.test.mjs"
+    }
+   ],
+   "faults": {
+    "against": "web-pdf-all.txt",
+    "pkg": "web",
+    "names": [
+     "pdf-signature-from-the-screen",
+     "pdf-a-save-while-drawn-is-ignored",
+     "pdf-cancel-leaves-the-request",
+     "pdf-cancel-keeps-the-late-answer",
+     "pdf-no-cancel-shown",
+     "helper-one-save-is-enough",
+     "helper-has-no-bound",
+     "helper-saves-fifty-times",
+     "helper-has-no-time-limit",
+     "helper-says-yes-to-a-refusal",
+     "helper-says-yes-at-its-limit",
+     "helper-saves-mid-move",
+     "helper-ignores-another-plan",
+     "helper-trusts-a-refused-flush",
+     "helper-calls-another-save-a-failure",
+     "helper-as-it-was",
+     "helper-goes-on-after-its-caller-stops",
+     "helper-starts-after-its-caller-stopped",
+     "pdf-cancel-leaves-the-saves",
+     "helper-ignores-a-conflict",
+     "pdf-clash-called-unsaved",
+     "prepare-switched-off-while-preparing",
+     "ready-leaves-the-keyboard-on-the-page",
+     "ready-puts-the-keyboard-on-prepare",
+     "refusal-leaves-the-keyboard-on-cancel",
+     "pdf-clash-met-while-drawn-offered",
+     "pdf-compares-only-at-the-end",
+     "pdf-watches-only-what-it-learns",
+     "pdf-watches-only-what-it-sends",
+     "pdf-any-save-withdraws-it",
+     "pdf-any-answer-withdraws-it",
+     "pdf-goes-on-watching"
+    ]
+   }
+  },
+  "3": {
+   "steps": [
+    {
+     "name": "types-cases-on-master-code",
+     "tests": "types-new.txt",
+     "pkg": "types",
+     "old": {
+      "commit": "e82dcf47a01f252419ab4e2c0e8392d88379ad3b",
+      "paths": [
+       "packages/types/src/plan-view.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "types-new-cases",
+     "tests": "types-new.txt",
+     "pkg": "types"
+    },
+    {
+     "name": "types-all",
+     "dir": "packages/types",
+     "run": "node node_modules/vitest/vitest.mjs run"
+    },
+    {
+     "name": "types-lint",
+     "dir": "packages/types",
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/plan-view.test.ts src/plan-view.ts"
+    },
+    {
+     "name": "types-typecheck",
+     "dir": "packages/types",
+     "run": "node ./node_modules/typescript/bin/tsc --noEmit"
+    },
+    {
+     "name": "api-cases-on-master-code-and-types",
+     "dir": "packages/api",
+     "old": {
+      "commit": "e82dcf47a01f252419ab4e2c0e8392d88379ad3b",
+      "paths": [
+       "packages/api/src/services/plan-view-links.ts",
+       "packages/types/src/plan-view.ts"
+      ]
+     },
+     "run": "(cd ../types && node ./node_modules/typescript/bin/tsc --project tsconfig.build.json) && node node_modules/vitest/vitest.mjs run src/__tests__/plan-view-links-postgres.test.ts --reporter=verbose",
+     "expect": "fail"
+    },
+    {
+     "name": "types-built-again-from-the-candidate",
+     "dir": "packages/types",
+     "run": "node ./node_modules/typescript/bin/tsc --project tsconfig.build.json"
+    },
+    {
+     "name": "api-new-cases",
+     "tests": "api-new.txt",
+     "pkg": "api",
+     "workers": 1
+    },
+    {
+     "name": "api-importers",
+     "tests": "api-importers.txt",
+     "pkg": "api",
+     "workers": 2
+    },
+    {
+     "name": "api-lint",
+     "dir": "packages/api",
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/plan-view-links-postgres.test.ts src/services/plan-view-links.ts"
+    },
+    {
+     "name": "api-typecheck",
+     "dir": "packages/api",
+     "run": "node --max-old-space-size=8192 node_modules/typescript/bin/tsc --noEmit"
+    },
+    {
+     "name": "frames-master-build",
+     "run": "bash .checks-lab/build-frames.sh e82dcf47a01f252419ab4e2c0e8392d88379ad3b \"$RUNNER_TEMP/builds/master\""
+    },
+    {
+     "name": "frames-master",
+     "run": "QOL_SOFTWARE=1 FRAMES_RESULTS=\"$LAB_OUT/results-3.txt\" node .checks-lab/journey-sent-screen-links.mjs --build \"$RUNNER_TEMP/builds/master\" --label master --out \"$LAB_OUT/frames\""
+    },
+    {
+     "name": "checkout-put-back",
+     "run": "git reset --quiet HEAD -- packages && git checkout --quiet -- packages && git clean -fdq -- packages && pnpm --filter @omnitwin/types build && test -z \"$(git status --porcelain -- packages)\""
+    }
+   ],
+   "faults": {
+    "against": "types-new.txt",
+    "pkg": "types",
+    "workers": 2,
+    "names": [
+     "outline-limited-to-1000-again",
+     "a-bad-zone-hides-the-link",
+     "the-zone-is-required"
+    ]
+   }
+  },
+  "4": {
+   "steps": [
+    {
+     "name": "web-under-load",
+     "tests": "web-new.txt",
+     "pkg": "web",
+     "times": 10,
+     "busy": 3
+    },
+    {
+     "name": "api-under-load",
+     "tests": "api-new.txt",
+     "pkg": "api",
+     "workers": 1,
+     "times": 10,
+     "busy": 3
+    },
+    {
+     "name": "types-under-load",
+     "tests": "types-new.txt",
+     "pkg": "types",
+     "workers": 2,
+     "times": 10,
+     "busy": 3
+    },
+    {
+     "name": "frames-after-build",
+     "run": "bash .checks-lab/build-frames.sh HEAD \"$RUNNER_TEMP/builds/after\""
+    },
+    {
+     "name": "frames-after",
+     "run": "QOL_SOFTWARE=1 FRAMES_RESULTS=\"$LAB_OUT/results-4.txt\" node .checks-lab/journey-sent-screen-links.mjs --build \"$RUNNER_TEMP/builds/after\" --label after --out \"$LAB_OUT/frames\""
+    },
+    {
+     "name": "frames-left-the-checkout-as-it-was",
+     "run": "test -z \"$(git status --porcelain -- packages)\""
+    }
+   ],
+   "faults": {
+    "against": "api-new.txt",
+    "pkg": "api",
+    "workers": 1,
+    "names": [
+     "a-link-names-no-zone",
+     "the-list-names-another-zone",
+     "a-new-link-names-another-zone",
+     "a-room-is-cut-short",
+     "a-claimed-plan-lists-its-links"
+    ]
+   }
+  }
+ }
+}

@@ -1,0 +1,402 @@
+{
+ "pdf-signature-from-the-screen": {
+  "file": "packages/web/src/hooks/use-visitor-plan-pdf.ts",
+  "from": "drawnSignature: watched.mayShowAnother ? null : drawnSignature,",
+  "to": "drawnSignature: planDrawingSignature(useEditorStore.getState().objects),"
+ },
+ "pdf-a-save-while-drawn-is-ignored": {
+  "file": "packages/web/src/hooks/use-visitor-plan-pdf.ts",
+  "from": "drawnSignature: watched.mayShowAnother ? null : drawnSignature,",
+  "to": "drawnSignature,"
+ },
+ "pdf-cancel-leaves-the-request": {
+  "file": "packages/web/src/hooks/use-visitor-plan-pdf.ts",
+  "from": "    operationRef.current += 1;\n    abortRef.current?.abort();\n    abortRef.current = null;\n    setOwned({ configId, ...IDLE });",
+  "to": "    operationRef.current += 1;\n    abortRef.current = null;\n    setOwned({ configId, ...IDLE });"
+ },
+ "pdf-cancel-keeps-the-late-answer": {
+  "file": "packages/web/src/hooks/use-visitor-plan-pdf.ts",
+  "from": "    operationRef.current += 1;\n    abortRef.current?.abort();\n    abortRef.current = null;\n    setOwned({ configId, ...IDLE });",
+  "to": "    abortRef.current = null;\n    setOwned({ configId, ...IDLE });"
+ },
+ "pdf-no-cancel-shown": {
+  "file": "packages/web/src/components/editor/VisitorPlanPdfActions.tsx",
+  "from": "{preparing && (\n            <button",
+  "to": "{false && (\n            <button"
+ },
+ "helper-one-save-is-enough": {
+  "file": "packages/web/src/lib/saved-as-drawn.ts",
+  "from": "    if (!isDirty && !isSaving) return true;",
+  "to": "    if (landed) return true;"
+ },
+ "helper-has-no-bound": {
+  "file": "packages/web/src/lib/saved-as-drawn.ts",
+  "from": "for (let saves = 0; saves < SAVES_AT_MOST; saves += 1) {",
+  "to": "for (let saves = 0; ; saves += 1) {"
+ },
+ "helper-saves-fifty-times": {
+  "file": "packages/web/src/lib/saved-as-drawn.ts",
+  "from": "export const SAVES_AT_MOST = 5;",
+  "to": "export const SAVES_AT_MOST = 50;"
+ },
+ "helper-has-no-time-limit": {
+  "file": "packages/web/src/lib/saved-as-drawn.ts",
+  "from": "export const SAVED_AS_DRAWN_LIMIT_MS = 30_000;",
+  "to": "export const SAVED_AS_DRAWN_LIMIT_MS = 30_000_000;"
+ },
+ "helper-says-yes-to-a-refusal": {
+  "file": "packages/web/src/lib/saved-as-drawn.ts",
+  "from": "if (!landed && !isSaving && !isEditorGestureActive()) return false;",
+  "to": "if (!landed && !isSaving && !isEditorGestureActive()) return true;"
+ },
+ "helper-says-yes-at-its-limit": {
+  "file": "packages/web/src/lib/saved-as-drawn.ts",
+  "from": "      over = true;\n      resolve(false);",
+  "to": "      over = true;\n      resolve(true as false);"
+ },
+ "helper-saves-mid-move": {
+  "file": "packages/web/src/lib/saved-as-drawn.ts",
+  "from": "while (useEditorStore.getState().isDirty && isEditorGestureActive()) {",
+  "to": "while (false) {"
+ },
+ "helper-ignores-another-plan": {
+  "file": "packages/web/src/lib/saved-as-drawn.ts",
+  "from": "    const landed = await flushAutoSave();\n    if (isOver() || !isCurrentEditorSession(session)) return false;",
+  "to": "    const landed = await flushAutoSave();\n    if (isOver()) return false;"
+ },
+ "list-read-again-only-on-success": {
+  "file": "packages/web/src/hooks/use-visitor-plan-links.ts",
+  "from": "          setReadAfterFailure({ configId: planId, read: readAgain() });\n          return;\n        }",
+  "to": "          return;\n        }"
+ },
+ "a-lost-answer-called-a-refusal": {
+  "file": "packages/web/src/hooks/use-visitor-plan-links.ts",
+  "from": "  return { message: PLAN_LINK_NO_ANSWER_MESSAGE, mayExist: true };",
+  "to": "  return refused(\"The link couldn't be made. Check the connection and try again, or share the plan as a PDF.\");"
+ },
+ "year-in-the-browsers-clock": {
+  "file": "packages/web/src/hooks/use-visitor-plan-links.ts",
+  "from": "const sameYear = until.year === dayInClock(now, timeZone).year;",
+  "to": "const sameYear = until.year === dayInClock(now, undefined).year;"
+ },
+ "unknown-zone-not-utc": {
+  "file": "packages/web/src/hooks/use-visitor-plan-links.ts",
+  "from": "    parts = read(\"UTC\");",
+  "to": "    parts = read(undefined);"
+ },
+ "seconds-never-shown": {
+  "file": "packages/web/src/hooks/use-visitor-plan-links.ts",
+  "from": "(minutes.get(minute) ?? 0) > 1",
+  "to": "(minutes.get(minute) ?? 0) > 9"
+ },
+ "row-day-in-the-browsers-clock": {
+  "file": "packages/web/src/components/editor/VisitorPlanLinkActions.tsx",
+  "from": "formatLinkUntil(link.expiresAt, link.timezone)",
+  "to": "formatLinkUntil(link.expiresAt)"
+ },
+ "made-day-in-the-browsers-clock": {
+  "file": "packages/web/src/components/editor/VisitorPlanLinkActions.tsx",
+  "from": "formatLinkUntil(made.expiresAt, made.timezone)",
+  "to": "formatLinkUntil(made.expiresAt)"
+ },
+ "stop-without-asking": {
+  "file": "packages/web/src/components/editor/VisitorPlanLinkActions.tsx",
+  "from": "onClick={() => { if (stoppingId === null) setAsking(link.id); }}",
+  "to": "onClick={() => { stop(link.id); }}"
+ },
+ "keyboard-not-on-keep-it": {
+  "file": "packages/web/src/components/editor/VisitorPlanLinkActions.tsx",
+  "from": "      keepRef.current?.focus();\n      return;",
+  "to": "      return;"
+ },
+ "copy-refused-not-selected": {
+  "file": "packages/web/src/components/editor/VisitorPlanLinkActions.tsx",
+  "from": "    field.focus();\n    selectWhole(field);\n    setSelectedForCopy(true);",
+  "to": "    setSelectedForCopy(true);"
+ },
+ "copy-refused-takes-the-keyboard": {
+  "file": "packages/web/src/components/editor/VisitorPlanLinkActions.tsx",
+  "from": "if (typingElsewhere(field)) {",
+  "to": "if (field === null) {"
+ },
+ "copy-refused-selected-after-paint": {
+  "file": "packages/web/src/components/editor/VisitorPlanLinkActions.tsx",
+  "from": "  useLayoutEffect(() => {\n    const field = fieldRef.current;",
+  "to": "  useEffect(() => {\n    const field = fieldRef.current;"
+ },
+ "key-named-on-a-phone": {
+  "file": "packages/web/src/components/editor/VisitorPlanLinkActions.tsx",
+  "from": "if (!keyboard) return \"copy it from the box.\";",
+  "to": "if (keyboard === null) return \"copy it from the box.\";"
+ },
+ "words-leave-out-the-account": {
+  "file": "packages/web/src/components/editor/VisitorPlanLinkActions.tsx",
+  "from": "days, unless you stop it or save the plan to an account. The plan",
+  "to": "days unless you stop it. The plan"
+ },
+ "outline-limited-to-1000-again": {
+  "file": "packages/types/src/plan-view.ts",
+  "from": "outline: z.array(z.object({ x: z.number(), z: z.number() })).min(3),",
+  "to": "outline: z.array(z.object({ x: z.number(), z: z.number() })).min(3).max(1000),"
+ },
+ "a-bad-zone-hides-the-link": {
+  "file": "packages/types/src/plan-view.ts",
+  "from": "timezone: z.string().min(1).max(100).optional().catch(undefined),",
+  "to": "timezone: z.string().min(1).max(100).optional(),"
+ },
+ "the-zone-is-required": {
+  "file": "packages/types/src/plan-view.ts",
+  "from": "timezone: z.string().min(1).max(100).optional().catch(undefined),",
+  "to": "timezone: z.string().min(1).max(100),"
+ },
+ "a-link-names-no-zone": {
+  "file": "packages/api/src/services/plan-view-links.ts",
+  "from": "    ...(timezone === null ? {} : { timezone }),",
+  "to": ""
+ },
+ "the-list-names-another-zone": {
+  "file": "packages/api/src/services/plan-view-links.ts",
+  "from": "rows.map((row) => linkOf(row, preview.timezone))",
+  "to": "rows.map((row) => linkOf(row, \"Europe/London\"))"
+ },
+ "a-new-link-names-another-zone": {
+  "file": "packages/api/src/services/plan-view-links.ts",
+  "from": "link: { ...linkOf(row, visitorPlan.timezone), token }",
+  "to": "link: { ...linkOf(row, \"Europe/London\"), token }"
+ },
+ "a-room-is-cut-short": {
+  "file": "packages/api/src/services/plan-view-links.ts",
+  "from": "outline: plan.floorPlan.outline.map(({ x, z }) => ({ x, z })),",
+  "to": "outline: plan.floorPlan.outline.slice(0, 1000).map(({ x, z }) => ({ x, z })),"
+ },
+ "a-claimed-plan-lists-its-links": {
+  "file": "packages/api/src/services/plan-view-links.ts",
+  "from": "  const [plan] = await db.select({ timezone: venues.timezone })\n    .from(configurations)\n    .leftJoin(venues, eq(venues.id, configurations.venueId))\n    .where(and(\n      eq(configurations.id, configId),\n      eq(configurations.isPublicPreview, true),",
+  "to": "  const [plan] = await db.select({ timezone: venues.timezone })\n    .from(configurations)\n    .leftJoin(venues, eq(venues.id, configurations.venueId))\n    .where(and(\n      eq(configurations.id, configId),"
+ },
+ "helper-trusts-a-refused-flush": {
+  "file": "packages/web/src/lib/saved-as-drawn.ts",
+  "from": "    if (!isDirty && !isSaving) return true;",
+  "to": "    if (landed && !isDirty && !isSaving) return true;"
+ },
+ "helper-calls-another-save-a-failure": {
+  "file": "packages/web/src/lib/saved-as-drawn.ts",
+  "from": "if (!landed && !isSaving && !isEditorGestureActive()) return false;",
+  "to": "if (!landed && !isEditorGestureActive()) return false;"
+ },
+ "helper-as-it-was": {
+  "file": "packages/web/src/lib/saved-as-drawn.ts",
+  "from": "    if (!isDirty && !isSaving) return true;\n    // Refused or failed, unless a piece was picked up just before it went, or\n    // a save is still on its way (the next flush waits for it).\n    if (!landed && !isSaving && !isEditorGestureActive()) return false;",
+  "to": "    if (landed && !isDirty && !isSaving) return true;\n    if (!landed && !isEditorGestureActive()) return false;"
+ },
+ "helper-goes-on-after-its-caller-stops": {
+  "file": "packages/web/src/lib/saved-as-drawn.ts",
+  "from": "  signal?.addEventListener(\"abort\", stop);\n",
+  "to": ""
+ },
+ "helper-starts-after-its-caller-stopped": {
+  "file": "packages/web/src/lib/saved-as-drawn.ts",
+  "from": "  if (signal?.aborted === true) return false;\n",
+  "to": ""
+ },
+ "pdf-cancel-leaves-the-saves": {
+  "file": "packages/web/src/hooks/use-visitor-plan-pdf.ts",
+  "from": "await savedAsDrawn(controller.signal);",
+  "to": "await savedAsDrawn();"
+ },
+ "seconds-lost-after-a-stop": {
+  "file": "packages/web/src/hooks/use-visitor-plan-links.ts",
+  "from": "return linkMadeLabels([...listed, ...stoppedHere.filter((link) => !ids.has(link.id))]);",
+  "to": "return linkMadeLabels(listed);"
+ },
+ "stop-note-names-no-link": {
+  "file": "packages/web/src/hooks/use-visitor-plan-links.ts",
+  "from": "  return `Stopped the link made ${madeAt}. Anyone holding it now sees that it no longer works.`;",
+  "to": "  return \"Stopped. Anyone holding that link now sees that it no longer works.\";"
+ },
+ "stop-failed-note-names-no-link": {
+  "file": "packages/web/src/hooks/use-visitor-plan-links.ts",
+  "from": "  return `The link made ${madeAt} couldn't be stopped. Check the connection and try again.`;",
+  "to": "  return \"That link couldn't be stopped. Check the connection and try again.\";"
+ },
+ "stop-note-said-twice": {
+  "file": "packages/web/src/components/editor/VisitorPlanLinkActions.tsx",
+  "from": "  const announcement = made === null\n    ? \"\"",
+  "to": "  const announcement = made === null\n    ? stopNote ?? \"\""
+ },
+ "escape-closes-the-sheet-too": {
+  "file": "packages/web/src/components/editor/VisitorPlanLinkActions.tsx",
+  "from": "                        event.preventDefault();\n                        keep(link.id);",
+  "to": "                        keep(link.id);"
+ },
+ "copy-refused-shows-the-tokens-end": {
+  "file": "packages/web/src/components/editor/VisitorPlanLinkActions.tsx",
+  "from": "  field.setSelectionRange(0, field.value.length, \"backward\");\n  field.scrollLeft = 0;",
+  "to": "  field.select();"
+ },
+ "refused-instruction-in-the-faint-hint": {
+  "file": "packages/web/src/components/editor/VisitorPlanLinkActions.tsx",
+  "from": "    instruction: \"visitor-link__instruction\",",
+  "to": "    instruction: \"lens-panel__note\","
+ },
+ "a-lost-link-not-pointed-to": {
+  "file": "packages/web/src/hooks/use-visitor-plan-links.ts",
+  "from": "  const madeMayBeListed = state.phase === \"error\" && state.mayExist && read.phase === \"ready\"\n    && readAfterFailure !== null && readAfterFailure.configId === configId && read.read >= readAfterFailure.read;",
+  "to": "  const madeMayBeListed = false;"
+ },
+ "pointed-to-a-list-that-failed": {
+  "file": "packages/web/src/hooks/use-visitor-plan-links.ts",
+  "from": "  const madeMayBeListed = state.phase === \"error\" && state.mayExist && read.phase === \"ready\"\n    && readAfterFailure !== null && readAfterFailure.configId === configId && read.read >= readAfterFailure.read;",
+  "to": "  const madeMayBeListed = state.phase === \"error\" && state.mayExist\n    && (read.phase !== \"ready\" || read.read >= (readAfterFailure?.read ?? 0));"
+ },
+ "helper-ignores-a-conflict": {
+  "file": "packages/web/src/lib/saved-as-drawn.ts",
+  "from": "const conflictStands = (): boolean => useEditorStore.getState().saveConflict !== null;",
+  "to": "const conflictStands = (): boolean => false;"
+ },
+ "helper-flushes-into-a-conflict": {
+  "file": "packages/web/src/lib/saved-as-drawn.ts",
+  "from": "  const session = captureEditorSession();\n  if (conflictStands()) return false;\n",
+  "to": "  const session = captureEditorSession();\n"
+ },
+ "pdf-clash-called-unsaved": {
+  "file": "packages/web/src/hooks/use-visitor-plan-pdf.ts",
+  "from": "message: clash ? VISITOR_PDF_CLASH_MESSAGE : VISITOR_PDF_UNSAVED_MESSAGE",
+  "to": "message: VISITOR_PDF_UNSAVED_MESSAGE"
+ },
+ "link-clash-called-unsaved": {
+  "file": "packages/web/src/hooks/use-visitor-plan-links.ts",
+  "from": "message: clash ? PLAN_LINK_CLASH_MESSAGE : PLAN_LINK_UNSAVED_MESSAGE",
+  "to": "message: PLAN_LINK_UNSAVED_MESSAGE"
+ },
+ "link-trusts-one-flush": {
+  "file": "packages/web/src/hooks/use-visitor-plan-links.ts",
+  "from": "const saved = await savedAsDrawn();",
+  "to": "const saved = await (await import(\"../components/editor/EditorBridge.js\")).flushAutoSave();"
+ },
+ "stopped-link-listed-again": {
+  "file": "packages/web/src/hooks/use-visitor-plan-links.ts",
+  "from": "    return { phase: \"ready\", links: read.links.filter((link) => !stopped.has(link.id)) };",
+  "to": "    return { phase: \"ready\", links: read.links };"
+ },
+ "may-be-listed-before-the-read": {
+  "file": "packages/web/src/hooks/use-visitor-plan-links.ts",
+  "from": "  const madeMayBeListed = state.phase === \"error\" && state.mayExist && read.phase === \"ready\"\n    && readAfterFailure !== null && readAfterFailure.configId === configId && read.read >= readAfterFailure.read;",
+  "to": "  const madeMayBeListed = state.phase === \"error\" && state.mayExist && read.phase === \"ready\";"
+ },
+ "may-be-listed-inside-the-alert": {
+  "file": "packages/web/src/components/editor/VisitorPlanLinkActions.tsx",
+  "from": "<span role=\"alert\" data-testid=\"visitor-link-error\">{state.message}</span>",
+  "to": "<span role=\"alert\" data-testid=\"visitor-link-error\">{state.message}{madeMayBeListed ? ` ${PLAN_LINK_MAY_BE_LISTED}` : \"\"}</span>"
+ },
+ "make-switched-off-while-working": {
+  "file": "packages/web/src/components/editor/VisitorPlanLinkActions.tsx",
+  "from": "aria-disabled={making || undefined}",
+  "to": "disabled={making}"
+ },
+ "made-leaves-the-keyboard-on-the-page": {
+  "file": "packages/web/src/components/editor/VisitorPlanLinkActions.tsx",
+  "from": "    if (copiedNow && keyboardDropped()) copyRef.current?.focus();\n",
+  "to": ""
+ },
+ "make-another-leaves-the-keyboard-on-the-page": {
+  "file": "packages/web/src/components/editor/VisitorPlanLinkActions.tsx",
+  "from": "      if (keyboardDropped()) makeRef.current?.focus();\n",
+  "to": ""
+ },
+ "stop-switched-off-while-stopping": {
+  "file": "packages/web/src/components/editor/VisitorPlanLinkActions.tsx",
+  "from": "aria-disabled={stoppingId !== null || undefined}",
+  "to": "disabled={stoppingId !== null}"
+ },
+ "a-busy-stop-asks": {
+  "file": "packages/web/src/components/editor/VisitorPlanLinkActions.tsx",
+  "from": "onClick={() => { if (stoppingId === null) setAsking(link.id); }}",
+  "to": "onClick={() => { setAsking(link.id); }}"
+ },
+ "stopping-leaves-the-keyboard-on-the-page": {
+  "file": "packages/web/src/components/editor/VisitorPlanLinkActions.tsx",
+  "from": "                            backTo.current = link.id;\n                            stopAsked.current = true;",
+  "to": "                            stopAsked.current = true;"
+ },
+ "reload-leaves-the-keyboard-on-the-page": {
+  "file": "packages/web/src/components/editor/VisitorPlanLinkActions.tsx",
+  "from": "              reloadPressed.current = true;\n",
+  "to": ""
+ },
+ "prepare-switched-off-while-preparing": {
+  "file": "packages/web/src/components/editor/VisitorPlanPdfActions.tsx",
+  "from": "aria-disabled={preparing || undefined}",
+  "to": "disabled={preparing}"
+ },
+ "ready-leaves-the-keyboard-on-the-page": {
+  "file": "packages/web/src/components/editor/VisitorPlanPdfActions.tsx",
+  "from": "    if (!cancelled && !keyboardDropped()) return;",
+  "to": "    if (!cancelled) return;"
+ },
+ "ready-puts-the-keyboard-on-prepare": {
+  "file": "packages/web/src/components/editor/VisitorPlanPdfActions.tsx",
+  "from": "    (offer ?? prepareRef.current)?.focus();",
+  "to": "    prepareRef.current?.focus();"
+ },
+ "refusal-leaves-the-keyboard-on-cancel": {
+  "file": "packages/web/src/components/editor/VisitorPlanPdfActions.tsx",
+  "from": "    (offer ?? prepareRef.current)?.focus();",
+  "to": "    offer?.focus();"
+ },
+ "stop-line-after-the-list": {
+  "file": "packages/web/src/components/editor/VisitorPlanLinkActions.tsx",
+  "from": "      {stopLine}\n\n      {unavailableReason !== null ? (\n        <p className={c.note} data-testid=\"visitor-link-unavailable\">{unavailableReason}</p>\n      ) : made === null && (\n        <>\n          <button\n            ref={makeRef}\n            type=\"button\"\n            className={c.button}\n            onClick={make}\n            aria-disabled={making || undefined}\n            aria-busy={making}\n            data-testid=\"visitor-link-make\"\n          >\n            {making && <ActivityIndicator size={18} />}\n            {making ? \"Making the link…\" : state.phase === \"error\" ? \"Try again\" : \"Copy a view-only link\"}\n          </button>\n          {state.phase === \"idle\" && (\n            <>\n              <p className={c.hint} data-testid=\"visitor-link-consequence\">{PLAN_LINK_CONSEQUENCE}</p>\n              <p className={c.hint} data-testid=\"visitor-link-retention\">{PLAN_LINK_RETENTION}</p>\n            </>\n          )}\n        </>\n      )}\n\n      {state.phase === \"error\" && (\n        // One line on screen, but only its first part is the alert. The pointer to the list joins it once the list\n        // read since the failure has answered, outside the alert, so the alert is not said again.\n        <p className={c.error}>\n          <span role=\"alert\" data-testid=\"visitor-link-error\">{state.message}</span>\n          {madeMayBeListed && <>{\" \"}<span data-testid=\"visitor-link-may-be-listed\">{PLAN_LINK_MAY_BE_LISTED}</span></>}\n        </p>\n      )}\n\n      {made !== null && (\n        <div className={c.result} data-testid=\"visitor-link-result\">\n          <span className={c.resultLabel}>{made.copied ? \"Link copied\" : \"Your view-only link\"}</span>\n          <input\n            ref={fieldRef}\n            className=\"visitor-link__url visitor-pdf__target\"\n            type=\"text\"\n            readOnly\n            value={made.url}\n            aria-label=\"View-only link\"\n            aria-describedby={refused ? refusedId : undefined}\n            onFocus={(event) => { selectWhole(event.currentTarget); }}\n            data-testid=\"visitor-link-url\"\n          />\n          {refused && (\n            <p className={c.instruction} id={refusedId} data-testid=\"visitor-link-copy-refused\">\n              {COPY_REFUSED} {selectedForCopy ? `The link is selected: ${copyByHand()}` : \"Copy the link from the box.\"}\n            </p>\n          )}\n          <p className={c.detail} data-testid=\"visitor-link-until\">\n            Works until {formatLinkUntil(made.expiresAt, made.timezone)}, unless you stop it or save the plan to an\n            account. Nobody can change the plan through it.\n          </p>\n          <div className={c.actions}>\n            <button type=\"button\" ref={copyRef} className={c.chip} onClick={copyAgain} data-testid=\"visitor-link-copy\">\n              {made.copied ? \"Copy again\" : \"Copy\"}\n            </button>\n            <button type=\"button\" className={c.chip} onClick={make} data-testid=\"visitor-link-another\">\n              Make another\n            </button>\n          </div>\n          <p className={c.hint}>\n            This link can&apos;t be shown again once you leave; you can stop it below or make another.\n          </p>\n        </div>\n      )}\n\n      {list.phase === \"ready\" && list.links.length > 0 && (\n        <div className=\"visitor-link__list-wrap\" data-testid=\"visitor-link-list\">\n          <span className={c.resultLabel}>Working links</span>\n          <ul className=\"visitor-link__list\">\n            {list.links.map((link) => {\n              const madeAt = madeLabels.get(link.id) ?? \"\";\n              const stopping = stoppingId === link.id;\n              return (\n                <li key={link.id} className=\"visitor-link__row\">\n                  <span className=\"visitor-link__row-text\">\n                    Made {madeAt} · works until {formatLinkUntil(link.expiresAt, link.timezone)}\n                  </span>\n                  {asking === link.id ? (\n                    <div\n                      className=\"visitor-link__ask\"\n                      role=\"group\"\n                      aria-labelledby={askedId}\n                      onKeyDown={(event) => {\n                        if (event.key !== \"Escape\") return;\n                        // Answered here, so the planner's own Escape (which would close\n                        // the sheet, and the link shown once with it) waits for another press.\n                        event.preventDefault();\n                        keep(link.id);\n                      }}\n                    >\n                      <p className=\"visitor-link__question\" id={askedId}>{PLAN_LINK_STOP_QUESTION}</p>\n                      <div className={c.actions}>\n                        <button\n                          type=\"button\"\n                          className={c.chip}\n                          onClick={() => {\n                            backTo.current = link.id;\n                            stopAsked.current = true;\n                            setAsking(null);\n                            stop(link.id);\n                          }}\n                        >\n                          Stop it\n                        </button>\n                        <button type=\"button\" ref={keepRef} className={c.chip} onClick={() => { keep(link.id); }}>\n                          Keep it\n                        </button>\n                      </div>\n                    </div>\n                  ) : (\n                    <button\n                      type=\"button\"\n                      ref={(button) => {\n                        if (button === null) stopButtons.current.delete(link.id);\n                        else stopButtons.current.set(link.id, button);\n                      }}\n                      className={`${c.chip} visitor-link__stop`}\n                      onClick={() => { if (stoppingId === null) setAsking(link.id); }}\n                      aria-disabled={stoppingId !== null || undefined}\n                      aria-busy={stopping}\n                      aria-label={stopping ? `Stopping the link made ${madeAt}` : `Stop the link made ${madeAt}`}\n                      data-testid=\"visitor-link-stop\"\n                    >\n                      {stopping && <ActivityIndicator size={14} />}\n                      {stopping ? \"Stopping…\" : \"Stop\"}\n                    </button>\n                  )}\n                </li>\n              );\n            })}\n          </ul>\n        </div>\n      )}\n\n      {list.phase === \"error\" && (\n        <div className={c.actions} data-testid=\"visitor-link-list-error\">\n          <p className={c.note}>The links already made couldn&apos;t be loaded.</p>\n          <button\n            type=\"button\"\n            className={c.chip}\n            onClick={() => {\n              reloadPressed.current = true;\n              reloadList();\n            }}\n          >\n            Load them again\n          </button>\n        </div>\n      )}\n    </div>\n  );\n}\n",
+  "to": "\n      {unavailableReason !== null ? (\n        <p className={c.note} data-testid=\"visitor-link-unavailable\">{unavailableReason}</p>\n      ) : made === null && (\n        <>\n          <button\n            ref={makeRef}\n            type=\"button\"\n            className={c.button}\n            onClick={make}\n            aria-disabled={making || undefined}\n            aria-busy={making}\n            data-testid=\"visitor-link-make\"\n          >\n            {making && <ActivityIndicator size={18} />}\n            {making ? \"Making the link…\" : state.phase === \"error\" ? \"Try again\" : \"Copy a view-only link\"}\n          </button>\n          {state.phase === \"idle\" && (\n            <>\n              <p className={c.hint} data-testid=\"visitor-link-consequence\">{PLAN_LINK_CONSEQUENCE}</p>\n              <p className={c.hint} data-testid=\"visitor-link-retention\">{PLAN_LINK_RETENTION}</p>\n            </>\n          )}\n        </>\n      )}\n\n      {state.phase === \"error\" && (\n        // One line on screen, but only its first part is the alert. The pointer to the list joins it once the list\n        // read since the failure has answered, outside the alert, so the alert is not said again.\n        <p className={c.error}>\n          <span role=\"alert\" data-testid=\"visitor-link-error\">{state.message}</span>\n          {madeMayBeListed && <>{\" \"}<span data-testid=\"visitor-link-may-be-listed\">{PLAN_LINK_MAY_BE_LISTED}</span></>}\n        </p>\n      )}\n\n      {made !== null && (\n        <div className={c.result} data-testid=\"visitor-link-result\">\n          <span className={c.resultLabel}>{made.copied ? \"Link copied\" : \"Your view-only link\"}</span>\n          <input\n            ref={fieldRef}\n            className=\"visitor-link__url visitor-pdf__target\"\n            type=\"text\"\n            readOnly\n            value={made.url}\n            aria-label=\"View-only link\"\n            aria-describedby={refused ? refusedId : undefined}\n            onFocus={(event) => { selectWhole(event.currentTarget); }}\n            data-testid=\"visitor-link-url\"\n          />\n          {refused && (\n            <p className={c.instruction} id={refusedId} data-testid=\"visitor-link-copy-refused\">\n              {COPY_REFUSED} {selectedForCopy ? `The link is selected: ${copyByHand()}` : \"Copy the link from the box.\"}\n            </p>\n          )}\n          <p className={c.detail} data-testid=\"visitor-link-until\">\n            Works until {formatLinkUntil(made.expiresAt, made.timezone)}, unless you stop it or save the plan to an\n            account. Nobody can change the plan through it.\n          </p>\n          <div className={c.actions}>\n            <button type=\"button\" ref={copyRef} className={c.chip} onClick={copyAgain} data-testid=\"visitor-link-copy\">\n              {made.copied ? \"Copy again\" : \"Copy\"}\n            </button>\n            <button type=\"button\" className={c.chip} onClick={make} data-testid=\"visitor-link-another\">\n              Make another\n            </button>\n          </div>\n          <p className={c.hint}>\n            This link can&apos;t be shown again once you leave; you can stop it below or make another.\n          </p>\n        </div>\n      )}\n\n      {list.phase === \"ready\" && list.links.length > 0 && (\n        <div className=\"visitor-link__list-wrap\" data-testid=\"visitor-link-list\">\n          <span className={c.resultLabel}>Working links</span>\n          <ul className=\"visitor-link__list\">\n            {list.links.map((link) => {\n              const madeAt = madeLabels.get(link.id) ?? \"\";\n              const stopping = stoppingId === link.id;\n              return (\n                <li key={link.id} className=\"visitor-link__row\">\n                  <span className=\"visitor-link__row-text\">\n                    Made {madeAt} · works until {formatLinkUntil(link.expiresAt, link.timezone)}\n                  </span>\n                  {asking === link.id ? (\n                    <div\n                      className=\"visitor-link__ask\"\n                      role=\"group\"\n                      aria-labelledby={askedId}\n                      onKeyDown={(event) => {\n                        if (event.key !== \"Escape\") return;\n                        // Answered here, so the planner's own Escape (which would close\n                        // the sheet, and the link shown once with it) waits for another press.\n                        event.preventDefault();\n                        keep(link.id);\n                      }}\n                    >\n                      <p className=\"visitor-link__question\" id={askedId}>{PLAN_LINK_STOP_QUESTION}</p>\n                      <div className={c.actions}>\n                        <button\n                          type=\"button\"\n                          className={c.chip}\n                          onClick={() => {\n                            backTo.current = link.id;\n                            stopAsked.current = true;\n                            setAsking(null);\n                            stop(link.id);\n                          }}\n                        >\n                          Stop it\n                        </button>\n                        <button type=\"button\" ref={keepRef} className={c.chip} onClick={() => { keep(link.id); }}>\n                          Keep it\n                        </button>\n                      </div>\n                    </div>\n                  ) : (\n                    <button\n                      type=\"button\"\n                      ref={(button) => {\n                        if (button === null) stopButtons.current.delete(link.id);\n                        else stopButtons.current.set(link.id, button);\n                      }}\n                      className={`${c.chip} visitor-link__stop`}\n                      onClick={() => { if (stoppingId === null) setAsking(link.id); }}\n                      aria-disabled={stoppingId !== null || undefined}\n                      aria-busy={stopping}\n                      aria-label={stopping ? `Stopping the link made ${madeAt}` : `Stop the link made ${madeAt}`}\n                      data-testid=\"visitor-link-stop\"\n                    >\n                      {stopping && <ActivityIndicator size={14} />}\n                      {stopping ? \"Stopping…\" : \"Stop\"}\n                    </button>\n                  )}\n                </li>\n              );\n            })}\n          </ul>\n        </div>\n      )}\n\n      {list.phase === \"error\" && (\n        <div className={c.actions} data-testid=\"visitor-link-list-error\">\n          <p className={c.note}>The links already made couldn&apos;t be loaded.</p>\n          <button\n            type=\"button\"\n            className={c.chip}\n            onClick={() => {\n              reloadPressed.current = true;\n              reloadList();\n            }}\n          >\n            Load them again\n          </button>\n        </div>\n      )}\n      {stopLine}\n    </div>\n  );\n}\n"
+ },
+ "limit-words-kept-after-a-stop": {
+  "file": "packages/web/src/hooks/use-visitor-plan-links.ts",
+  "from": "&& ((current.phase === \"made\" && current.linkId === linkId) || current.phase === \"error\")",
+  "to": "&& current.phase === \"made\" && current.linkId === linkId"
+ },
+ "a-failed-stop-takes-back-the-limit": {
+  "file": "packages/web/src/hooks/use-visitor-plan-links.ts",
+  "from": "setStopAnswer({ configId: planId, link, stopped: false });",
+  "to": "setStopAnswer({ configId: planId, link, stopped: false }); setOwned((current) => (current.phase === \"error\" ? { configId: planId, phase: \"idle\" } : current));"
+ },
+ "pdf-clash-met-while-drawn-offered": {
+  "file": "packages/web/src/hooks/use-visitor-plan-pdf.ts",
+  "from": "if (useEditorStore.getState().saveConflict !== null) {",
+  "to": "if (false && useEditorStore.getState().saveConflict !== null) {"
+ },
+ "the-alert-points-below-by-itself": {
+  "file": "packages/web/src/hooks/use-visitor-plan-links.ts",
+  "from": "export const PLAN_LINK_NO_ANSWER_MESSAGE = \"No link came back. Check the connection and try again.\";",
+  "to": "export const PLAN_LINK_NO_ANSWER_MESSAGE = \"No link came back. If one was made, it is listed below, where you can stop it. Check the connection and try again.\";"
+ },
+ "pdf-compares-only-at-the-end": {
+  "file": "packages/web/src/hooks/use-visitor-plan-pdf.ts",
+  "from": "drawnSignature: watched.mayShowAnother ? null : drawnSignature,",
+  "to": "drawnSignature: planDrawingSignature(useEditorStore.getState().baseObjects) === savedSignature ? drawnSignature : null,"
+ },
+ "pdf-watches-only-what-it-learns": {
+  "file": "packages/web/src/hooks/use-visitor-plan-pdf.ts",
+  "from": "if (sent || learnt) watched.mayShowAnother = true;",
+  "to": "if (learnt) watched.mayShowAnother = true;"
+ },
+ "pdf-watches-only-what-it-sends": {
+  "file": "packages/web/src/hooks/use-visitor-plan-pdf.ts",
+  "from": "if (sent || learnt) watched.mayShowAnother = true;",
+  "to": "if (sent) watched.mayShowAnother = true;"
+ },
+ "pdf-any-save-withdraws-it": {
+  "file": "packages/web/src/hooks/use-visitor-plan-pdf.ts",
+  "from": "const sent = now.isSaving && !before.isSaving && planDrawingSignature(now.objects) !== drawnSignature;",
+  "to": "const sent = now.isSaving && !before.isSaving;"
+ },
+ "pdf-any-answer-withdraws-it": {
+  "file": "packages/web/src/hooks/use-visitor-plan-pdf.ts",
+  "from": "const learnt = now.baseObjects !== before.baseObjects && planDrawingSignature(now.baseObjects) !== savedSignature;",
+  "to": "const learnt = now.baseObjects !== before.baseObjects;"
+ },
+ "pdf-goes-on-watching": {
+  "file": "packages/web/src/hooks/use-visitor-plan-pdf.ts",
+  "from": "await fetchVisitorPlanPdf(planId, controller.signal).finally(stopWatching);",
+  "to": "await fetchVisitorPlanPdf(planId, controller.signal); void stopWatching;"
+ }
+}
