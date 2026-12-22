@@ -733,7 +733,7 @@ export function PricingDesk(): ReactElement {
             onUndoRetire={(rule) => { restore(rule, rule.isActive, "notice"); }}
             onUndoDismiss={undoDismiss}
             onDone={() => { setNotice(null); }} />
-          <div className="pdk-notice-slot" role="status">
+          <div role="status">
             <NotSavedYet intro="Not saved yet:" items={notSaved} />
           </div>
           {read.status === "ready" && read.refreshing && <ActivityStatus className="enq-sheet__activity">Reading the price list again…</ActivityStatus>}
