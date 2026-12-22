@@ -47,7 +47,8 @@ import { canSeeRequest } from "./requests.js";
 // and person read is the venue's own (leads by leadGivenToVenue), so another
 // venue's record under the same email is never reached. An address two
 // people share joins nobody, and two people the venue keeps apart are never
-// one file, whatever else links them (linkPeople, linkedGroups).
+// one file, whatever else links them; an account both of them sign in with
+// joins neither (linkPeople, linkedGroups).
 //
 // The People Book is the commercial record: a caller who may not read it
 // (a hallkeeper) is linked through users, leads and enquiries alone, and no
@@ -340,12 +341,35 @@ async function leadRows(db: PeopleConn, ids: readonly string[]): Promise<{ id: s
  * strongest link first (LINK_PRECEDENCE). Two people the venue has decided
  * are two (keptApart) are never one group: a link that would join them is
  * not taken, so each keeps what its stronger links hold.
+ *
+ * An account at such a link (one sign-in whose enquiries are two kept-apart
+ * people's: a household's) is shared, as an address two people hold is: it
+ * joins nobody. Its links are set aside and the people made again, so the
+ * account stands alone and what only it reached is in neither person's group,
+ * whichever of them its links reached first.
  */
 export function linkedGroups(
   nodes: readonly LinkNode[],
   edges: PersonLinks["edges"],
   keptApart: ReadonlySet<string> = new Set(),
 ): LinkNode[][] {
+  const shared = new Set<LinkNode>();
+  for (;;) {
+    const made = uniteLinks(nodes, edges.filter(([a, b]) => !shared.has(a) && !shared.has(b)), keptApart);
+    const accounts = made.refused.flatMap(([a, b]) => [a, b]).filter((node) => node.startsWith("user:") && !shared.has(node));
+    if (accounts.length === 0) return made.groups;
+    for (const account of accounts) shared.add(account);
+  }
+}
+
+/** One pass of linkedGroups: the groups, and the links not taken because
+ *  they would have joined two people the venue keeps apart. */
+function uniteLinks(
+  nodes: readonly LinkNode[],
+  edges: PersonLinks["edges"],
+  keptApart: ReadonlySet<string>,
+): { groups: LinkNode[][]; refused: LinkEdge[] } {
+  const refused: LinkEdge[] = [];
   const parent = new Map<LinkNode, LinkNode>();
   /** The People Book people in each group, by its root. */
   const people = new Map<LinkNode, Set<string>>();
@@ -372,7 +396,8 @@ export function linkedGroups(
   for (const node of nodes) add(node);
   const ordered = edges.map((edge, index) => ({ edge, index }))
     .sort((x, y) => LINK_PRECEDENCE.indexOf(x.edge[2]) - LINK_PRECEDENCE.indexOf(y.edge[2]) || x.index - y.index);
-  for (const { edge: [a, b] } of ordered) {
+  for (const { edge } of ordered) {
+    const [a, b] = edge;
     add(a);
     add(b);
     const rootA = find(a);
@@ -380,7 +405,10 @@ export function linkedGroups(
     if (rootA === rootB) continue;
     const peopleA = people.get(rootA) ?? new Set<string>();
     const peopleB = people.get(rootB) ?? new Set<string>();
-    if (keptFrom(peopleA, peopleB)) continue;
+    if (keptFrom(peopleA, peopleB)) {
+      refused.push(edge);
+      continue;
+    }
     const [root, child] = rootA < rootB ? [rootA, rootB] : [rootB, rootA];
     parent.set(child, root);
     people.set(root, new Set([...peopleA, ...peopleB]));
@@ -391,7 +419,7 @@ export function linkedGroups(
     const root = find(node);
     groups.set(root, [...(groups.get(root) ?? []), node]);
   }
-  return [...groups.values()];
+  return { groups: [...groups.values()], refused };
 }
 
 /** Every node the links reached. */

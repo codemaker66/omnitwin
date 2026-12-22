@@ -466,6 +466,69 @@ describe.skipIf(target === undefined)("one person, one file, on the migrated dis
     expect(people).toHaveLength(3);
   });
 
+  it("keeps two people who sign in with one account, and whom the venue keeps apart, in two files without it", async () => {
+    const db = drizzle(pool, { schema });
+    // One household account sent Isla's enquiry and Tom's, and one more that
+    // names nobody; a layout of the account's became an event.
+    const account = randomUUID();
+    await db.insert(schema.users).values({ id: account, email: `${account}@file.invalid`, name: "Rennie household", role: "client" });
+    const person = async (name: string): Promise<string> => only(await db.insert(schema.contacts).values({
+      venueId, name, email: `${name.split(" ")[0]?.toLowerCase() ?? "person"}-rennie-${venueId}@file.invalid`,
+    }).returning({ id: schema.contacts.id }), name).id;
+    const isla = await person("Isla Rennie");
+    const tom = await person("Tom Rennie");
+    await pool.query(
+      "INSERT INTO contact_kept_apart (venue_id, low_contact_id, high_contact_id) VALUES ($1, LEAST($2::uuid, $3::uuid), GREATEST($2::uuid, $3::uuid))",
+      [venueId, isla, tom],
+    );
+    const enquiry = async (name: string, contactId: string | null, createdAt: string): Promise<string> => only(await db.insert(schema.enquiries).values({
+      venueId, spaceId: id("space"), userId: account, contactId, name, email: `${account}@file.invalid`, state: "submitted",
+      createdAt: new Date(createdAt),
+    }).returning({ id: schema.enquiries.id }), `${name}'s enquiry`).id;
+    const islaEnquiry = await enquiry("Isla Rennie", isla, "2026-10-01T09:00:00.000Z");
+    const tomEnquiry = await enquiry("Tom Rennie", tom, "2026-10-02T09:00:00.000Z");
+    const unnamed = await enquiry("Rennie household", null, "2026-10-03T09:00:00.000Z");
+    const deal = async (title: string, contactId: string): Promise<string> => only(await db.insert(schema.opportunities).values({
+      venueId, title, primaryContactId: contactId,
+    }).returning({ id: schema.opportunities.id }), title).id;
+    const islaDeal = await deal("Rennie wedding", isla);
+    const tomDeal = await deal("Rennie retirement", tom);
+    const layout = only(await db.insert(schema.configurations).values({
+      venueId, spaceId: id("space"), userId: account, name: "TEST ONLY layout", layoutStyle: "custom",
+    }).returning({ id: schema.configurations.id }), "the account's layout").id;
+    const event = only(await db.insert(schema.events).values({ venueId, name: "Rennie supper" })
+      .returning({ id: schema.events.id }), "event").id;
+    await db.insert(schema.eventConfigurationLinks).values({ eventId: event, configurationId: layout, linkType: "source_configuration" });
+    const theAccounts = [unnamed, event];
+
+    // Each file holds its person's own records and none of the account's, from
+    // whichever side it is opened.
+    const islaFile = await file(`contact/${isla}`, "admin");
+    expect(islaFile.person.records).toEqual([{ kind: "contact", id: isla }]);
+    expect(islaFile.entries.map((entry) => entry.id).sort()).toEqual([islaEnquiry, islaDeal].sort());
+    const tomFile = await file(`contact/${tom}`, "admin");
+    expect(tomFile.person.records).toEqual([{ kind: "contact", id: tom }]);
+    expect(tomFile.entries.map((entry) => entry.id).sort()).toEqual([tomEnquiry, tomDeal].sort());
+    for (const opened of [islaFile, tomFile]) {
+      expect(opened.person.emails).not.toContain(`${account}@file.invalid`);
+      for (const theirs of theAccounts) expect(opened.entries.map((entry) => entry.id)).not.toContain(theirs);
+    }
+    // Opened on the account, neither of them is in it.
+    const accountFile = await file(`user/${account}`, "admin");
+    expect(accountFile.person.records).toEqual([{ kind: "user", id: account }]);
+    for (const theirs of [islaEnquiry, islaDeal, tomEnquiry, tomDeal]) {
+      expect(accountFile.entries.map((entry) => entry.id)).not.toContain(theirs);
+    }
+    // The search lists the two of them, and the account, as a row each.
+    const response = await server.inject({ method: "GET", url: "/clients/search?q=rennie", headers: bearer("staff") });
+    expect(response.statusCode).toBe(200);
+    const people = response.json<{ data: { people: { records: Ref[] }[] } }>().data.people;
+    expect(people.map((row) => row.records)).toEqual(expect.arrayContaining([
+      [{ kind: "contact", id: isla }], [{ kind: "contact", id: tom }], [{ kind: "user", id: account }],
+    ]));
+    expect(people).toHaveLength(3);
+  });
+
   it("leaves a deal made from someone's enquiry, and taken over by another person, in that other person's file", async () => {
     const db = drizzle(pool, { schema });
     const person = async (name: string): Promise<string> => only(await db.insert(schema.contacts).values({
