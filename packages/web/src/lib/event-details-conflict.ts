@@ -59,6 +59,16 @@ export function instructionsConflictWords(again: boolean): string {
     : "These details changed after you opened them, and what you typed is still here, but not saved.";
 }
 
+/**
+ * What the sheet says when a save had no answer and the layout then shows some
+ * of its fields as they were when the sheet opened, written since (T-1016,
+ * event-details-put-back). Nothing has been refused, and it is not known that
+ * anybody put them back.
+ */
+export function putBackWords(): string {
+  return "Your last save had no answer. Somebody may have put these details back as they were, and what you typed is still here, but not saved.";
+}
+
 /** What the sheet says once the saved values are in those sections, and whether anything typed elsewhere is still to be saved. */
 export function savedValuesTakenWords(titles: readonly string[], unsaved: boolean): string {
   return `Now showing what is saved in ${inWords(titles)}.${unsaved ? " Your other changes are not saved yet." : ""}`;

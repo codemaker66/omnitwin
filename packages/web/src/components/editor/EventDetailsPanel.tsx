@@ -61,10 +61,13 @@ import {
 } from "../../lib/dietary-memory.js";
 import {
   allergyNoteIn,
+  asOpened,
   instructionsConflictOf,
   instructionsConflictWords,
   instructionsSaved,
+  putBackWords,
   savedValuesTakenWords,
+  type InstructionsCollision,
   type InstructionsConflict,
 } from "../../lib/event-details-conflict.js";
 import { saveFailureWords } from "../../lib/event-details-save-failure.js";
@@ -77,6 +80,7 @@ import {
   stillCollides,
   type SectionKey,
 } from "../../lib/event-details-saved-values.js";
+import { layoutReading, putBackSince, type LayoutReading } from "../../lib/event-details-put-back.js";
 import {
   UNANSWERED_SAVE_MAY_LAND_MS,
   openedAfterUnanswered,
@@ -129,9 +133,14 @@ interface UnansweredSave {
   readonly until: number;
 }
 
-/** A save refused over a change made since the sheet opened (T-935). */
+/**
+ * A save refused over a change made since the sheet opened (T-935), or not
+ * sent, since the layout shows that a colleague may have put a field back after
+ * a save with no answer (`putBack`, T-1016).
+ */
 interface RefusedSave {
   readonly refusal: InstructionsConflict;
+  readonly putBack?: boolean;
   /** The instructions that save sent. */
   readonly sent: EventInstructions;
   /** It was sent over an earlier refusal, and the layout had changed again by then. */
@@ -213,6 +222,9 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
   // the person's two values the draft does not show (openedFor). Emptied when a
   // save lands or the sheet is filled afresh.
   const unsettledRef = useRef<readonly Unsettled[]>([]);
+  // The layout as it was last read, or as a save's answer gave it: what a reading after a save with no answer is held
+  // against, to tell a field a colleague has put back from one that save never reached (T-1016).
+  const readingRef = useRef<LayoutReading | null>(null);
   // The client's remembered allergy note ("ask once, then remember"). Off
   // unless the signed-in account is a client's and this is their own layout.
   const [memory, setMemory] = useState<DietaryMemoryState>(MEMORY_OFF);
@@ -261,6 +273,8 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
         // against the canonical shape the panel edits.
         const parsed = ConfigurationMetadataSchema.nullable().safeParse(config.metadata ?? null);
         const loaded = parsed.success ? parsed.data?.instructions : undefined;
+
+        readingRef.current = layoutReading(config, loaded === undefined ? emptyEventInstructions() : asOpened(loaded));
 
         // Only the client's own layout offers the box: nobody agrees on
         // someone else's behalf.
@@ -667,12 +681,15 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
       if (unanswered !== null) {
         // The last save had no answer. What the layout really holds decides what
         // is still to be saved; nothing is sent, or called saved, on a guess.
-        const read = (): Promise<(CheckedSave & { readonly held: EventInstructions }) | null> =>
-          checkUnansweredSave(inTime(getConfig(configId)), unanswered.base, unanswered.sent, payload);
+        const read = (): Promise<CheckedLayout | null> => checkUnansweredSave(inTime(getConfig(configId)), unanswered.base, unanswered.sent, payload);
+        // What sending the draft would write over although a colleague may have put it back to how this sheet opened it
+        // (T-1016). Held against the reading the sheet stood on when that save was sent.
+        const putBack = ({ opened: copy, reading }: CheckedLayout): readonly InstructionsCollision[] =>
+          putBackSince(opened, unanswered.sent, readingRef.current, reading).filter((one) => stillCollides(one, copy, payload));
         const readFrom = Date.now();
         let checked = await read();
         if (!stillThisSheet()) return;
-        if (checked !== null && checked.mayStillLand && readFrom < unanswered.until) {
+        if (checked !== null && (checked.mayStillLand || putBack(checked).length > 0) && readFrom < unanswered.until) {
           // It could still land, over something the person no longer wants. A reading proves it is not there only once it
           // can no longer land, and one begun before then may be older than its landing, however late it answers. Part of
           // it found there proves no more: a colleague may have saved the same words. So the layout is read again once it
@@ -690,10 +707,14 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
           setError(LAST_SAVE_NOT_CHECKED);
           return;
         }
+        const asked = putBack(checked);
+        // Asked about, a field is settled: that save can no longer land, and what the layout holds there is known.
+        const unsettled = unsettledApartFrom(checked.unsettled, asked.map(({ at }) => at));
         before = checked.opened;
         serverStateRef.current = before;
-        unsettledRef.current = checked.unsettled;
-        base = openedFor(before, checked.unsettled, payload);
+        unsettledRef.current = unsettled;
+        readingRef.current = checked.reading;
+        base = openedFor(before, unsettled, payload);
         changed = JSON.stringify(base) !== JSON.stringify(payload);
         foundStored = checked.stored;
         setUnanswered(null);
@@ -709,6 +730,11 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
             inverse: redactAllergyNote({ instructions: unanswered.base }),
           });
           setMemory((m) => (m.prefilled ? { ...m, prefilled: false } : m));
+        }
+        if (asked.length > 0) {
+          // Nothing is sent: the API would take these fields as nobody's and write over them.
+          setConflict({ refusal: { sections: [...new Set(asked.map(({ at }) => at.split(".")[0] ?? at))], collisions: asked }, sent: payload, again: false, putBack: true });
+          return;
         }
         if (!changed) standOn(checked.held);
       }
@@ -740,6 +766,7 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
           });
           // Nor is a copy read since what was saved.
           if (serverStateRef.current === before) {
+            readingRef.current = layoutReading(answer, saved);
             standOn(saved ?? null);
             setSavedAt(new Date());
           }
@@ -1057,7 +1084,7 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
 
   const signInRequired = isPublicPreview;
   const saveBlocked = computeSaveBlocked({ saving, loading, configId, state });
-  const noticeWords = instructionsConflictWords(conflict?.again === true);
+  const noticeWords = conflict?.putBack === true ? putBackWords() : instructionsConflictWords(conflict?.again === true);
   const takenWords = taken !== null && taken.draft === state ? savedValuesTakenWords(taken.titles, unsaved) : null;
   // Only this layout's failure: another layout's is not this one's to show.
   const failedLoad = loadError !== null && loadError.configId === configId ? loadError : null;
@@ -1472,6 +1499,12 @@ async function layoutAllergyNoteNow(configId: string): Promise<string | null> {
   return allergyNoteIn(config.metadata);
 }
 
+/** The layout as it is read after a save that had no answer. */
+interface CheckedLayout extends CheckedSave {
+  readonly held: EventInstructions;
+  readonly reading: LayoutReading | null;
+}
+
 /**
  * What became of a save that had no answer, from the layout as it is read now
  * (T-935); null when that cannot be told, because it was not read or does not
@@ -1479,11 +1512,12 @@ async function layoutAllergyNoteNow(configId: string): Promise<string | null> {
  */
 async function checkUnansweredSave(
   layout: Promise<{ readonly metadata?: unknown }>, opened: EventInstructions, sent: EventInstructions, draft: EventInstructions,
-): Promise<(CheckedSave & { readonly held: EventInstructions }) | null> {
+): Promise<CheckedLayout | null> {
   try {
-    const held = instructionsSaved({ metadata: (await layout).metadata }) ?? null;
+    const read = await layout;
+    const held = instructionsSaved({ metadata: read.metadata }) ?? null;
     const checked = held === null ? null : openedAfterUnanswered(opened, sent, held, draft);
-    return held === null || checked === null ? null : { ...checked, held };
+    return held === null || checked === null ? null : { ...checked, held, reading: layoutReading(read, held) };
   } catch {
     return null;
   }
