@@ -248,6 +248,61 @@ describe("terms begun before a newer version was prepared", () => {
   });
 });
 
+describe("a save over a version this page has not read", () => {
+  const NEWER: StaffContractVersion = {
+    ...VERSION, id: "3b5a4f6e-7d8c-4e9f-8ab1-2c3d4e5f6a7b", version: 2,
+    document: { ...VERSION.document, contractVersion: 2, terms: "1. Deposit 20%." },
+  };
+  const refusal = (version: number): ApiError => new ApiError(409,
+    `Nothing was saved. Version ${String(version)} was prepared after you began these terms, and its terms are not in them.`, "NEWER_CONTRACT_VERSION");
+  const alerts = (): (string | null)[] => screen.queryAllByRole("alert").map((alert) => alert.textContent);
+  const words = (): string | null => { const box = screen.getByTestId("contract-terms"); return box instanceof HTMLTextAreaElement ? box.value : null; };
+
+  it("is refused, keeps the words, shows the newer version's terms, and saves over it at a second press", async () => {
+    let answer: (view: StaffContractView) => void = () => undefined;
+    mockGet.mockResolvedValueOnce(view([VERSION])).mockReturnValueOnce(new Promise((resolve) => { answer = resolve; }));
+    mockPrepare.mockRejectedValueOnce(refusal(2));
+    render(<ContractPanel proposal={PROPOSAL} />);
+    fireEvent.click(await screen.findByTestId("contract-change"));
+    fireEvent.change(screen.getByTestId("contract-terms"), { target: { value: "1. Deposit 30%." } });
+    fireEvent.click(screen.getByTestId("contract-save"));
+    await waitFor(() => { expect(alerts()).toEqual([refusal(2).message]); });
+    expect(mockPrepare).toHaveBeenLastCalledWith(PROPOSAL.id, { terms: "1. Deposit 30%.", version: 3, basedOn: 1 });
+    // The contract is read again: version 2 is named once, with its own terms to read, and the words stay.
+    await act(async () => { answer(view([NEWER, VERSION])); await Promise.resolve(); });
+    expect(alerts()).toEqual(["Version 2 was prepared after you began these terms, and its terms are not in them. Save yours as version 3, or keep version 2."]);
+    expect(screen.getByTestId("contract-newer-terms").textContent).toBe("Terms of version 21. Deposit 20%.");
+    expect(words()).toBe("1. Deposit 30%.");
+    mockPrepare.mockReturnValueOnce(new Promise(() => undefined));
+    fireEvent.click(screen.getByTestId("contract-save"));
+    expect(mockPrepare).toHaveBeenLastCalledWith(PROPOSAL.id, { terms: "1. Deposit 30%.", version: 3, basedOn: 2 });
+  });
+
+  it("keeps a first version's form open over the one a colleague prepared first", async () => {
+    mockGet.mockResolvedValueOnce(view([])).mockResolvedValue(view([VERSION]));
+    mockPrepare.mockRejectedValueOnce(refusal(1));
+    render(<ContractPanel proposal={PROPOSAL} />);
+    fireEvent.change(await screen.findByTestId("contract-terms"), { target: { value: "1. Deposit 30%." } });
+    fireEvent.click(screen.getByTestId("contract-save"));
+    expect(mockPrepare).toHaveBeenLastCalledWith(PROPOSAL.id, { terms: "1. Deposit 30%.", version: 3, basedOn: 0 });
+    await waitFor(() => { expect(screen.getByTestId("contract-version").textContent).toContain("Version 1, prepared"); });
+    expect(words()).toBe("1. Deposit 30%.");
+    expect(alerts()).toEqual(["Version 1 was prepared after you began these terms, and its terms are not in them. Save yours as version 2, or keep version 1."]);
+  });
+
+  it("goes on saying nothing was saved when the contract cannot be read again", async () => {
+    mockGet.mockResolvedValueOnce(view([VERSION])).mockRejectedValue(new Error("offline"));
+    mockPrepare.mockRejectedValueOnce(refusal(2));
+    render(<ContractPanel proposal={PROPOSAL} />);
+    fireEvent.click(await screen.findByTestId("contract-change"));
+    fireEvent.change(screen.getByTestId("contract-terms"), { target: { value: "1. Deposit 30%." } });
+    fireEvent.click(screen.getByTestId("contract-save"));
+    await waitFor(() => { expect(mockGet).toHaveBeenCalledTimes(2); });
+    await waitFor(() => { expect(alerts()).toEqual([refusal(2).message]); });
+    expect(words()).toBe("1. Deposit 30%.");
+  });
+});
+
 describe("terms being written are their writer's, until they are saved", () => {
   const WRITER: AuthUser = { id: "u1", email: "writer@trades.test", role: "staff", platformRole: "none", venueId: PROPOSAL.venueId, name: "First booker" };
   const COLLEAGUE: AuthUser = { ...WRITER, id: "u2", email: "colleague@trades.test", name: "Second booker" };

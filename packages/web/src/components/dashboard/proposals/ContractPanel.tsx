@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type ReactElement } from "react";
-import { MAX_CONTRACT_TERMS_LENGTH, type StaffContractVersion, type StaffContractView } from "@omnitwin/types";
+import { MAX_CONTRACT_TERMS_LENGTH, NEWER_CONTRACT_VERSION, type StaffContractVersion, type StaffContractView } from "@omnitwin/types";
 import { ApiError } from "../../../api/client.js";
 import { getProposalContract, prepareProposalContract } from "../../../api/contracts.js";
 import type { DeskProposal } from "../../../api/proposals.js";
@@ -87,16 +87,18 @@ export function ContractPanel({ proposal, readOnly = false, readKey = 0, onDue }
           <div className="enq-actions"><button type="button" className="enq-quiet" onClick={() => { setLoad({ kind: "loading" }); read(); }}>Try again</button></div>
         </>
       )}
-      {load.kind === "ready" && <ContractBody proposal={proposal} view={load.view} readOnly={readOnly} onChanged={changed} />}
+      {load.kind === "ready" && <ContractBody proposal={proposal} view={load.view} readOnly={readOnly} onChanged={changed} onOutOfDate={read} />}
     </section>
   );
 }
 
-function ContractBody({ proposal, view, readOnly, onChanged }: {
+function ContractBody({ proposal, view, readOnly, onChanged, onOutOfDate }: {
   readonly proposal: DeskProposal;
   readonly view: StaffContractView;
   readonly readOnly: boolean;
   readonly onChanged: (made: StaffContractVersion) => void;
+  /** A newer version than the one shown is on record: read the contract again. */
+  readonly onOutOfDate: () => void;
 }): ReactElement {
   // Terms being written are kept for the person and the proposal while the
   // page is open (proposal-memory.ts): coming back to the proposal opens them again.
@@ -131,6 +133,8 @@ function ContractBody({ proposal, view, readOnly, onChanged }: {
       ) : latest === null || editing ? (
         <PrepareContract proposal={proposal} person={person} acceptedVersion={acceptedVersion} latest={latest}
           onDone={(made) => { setEditing(false); onChanged(made); }}
+          // The form stays open over the version found, a colleague's first one included.
+          onNewer={() => { setEditing(true); onOutOfDate(); }}
           onCancel={latest === null ? null : () => { rememberTerms(person, proposal.id, null); setEditing(false); }} />
       ) : (
         <div className="enq-actions">
@@ -168,12 +172,13 @@ function SignatureRecord({ version }: { readonly version: StaffContractVersion }
   );
 }
 
-function PrepareContract({ proposal, person, acceptedVersion, latest, onDone, onCancel }: {
+function PrepareContract({ proposal, person, acceptedVersion, latest, onDone, onNewer, onCancel }: {
   readonly proposal: DeskProposal;
   readonly person: string;
   readonly acceptedVersion: number;
   readonly latest: StaffContractVersion | null;
   readonly onDone: (made: StaffContractVersion) => void;
+  readonly onNewer: () => void;
   readonly onCancel: (() => void) | null;
 }): ReactElement {
   const termsId = useId();
@@ -193,6 +198,10 @@ function PrepareContract({ proposal, person, acceptedVersion, latest, onDone, on
   };
   const [working, setWorking] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
+  // A save refused for a newer version, and the version shown at that press:
+  // said until the newer one is read, which the sentence below then names.
+  const [refused, setRefused] = useState<{ readonly words: string; readonly shown: number } | null>(null);
+  const shown = latest?.version ?? 0;
   const next = (latest?.version ?? 0) + 1;
   // A version prepared since the words were begun, found on coming back to
   // the proposal or read while the form is open: its terms are not in them,
@@ -206,10 +215,18 @@ function PrepareContract({ proposal, person, acceptedVersion, latest, onDone, on
     if (working || terms.trim() === "") return;
     setWorking(true);
     setFailure(null);
-    prepareProposalContract(proposal.id, { terms: terms.trim(), version: acceptedVersion }).then(
+    setRefused(null);
+    // Saved over the version shown here, which the form names when it is newer than
+    // the words: one prepared since and not shown yet is refused, never put aside unseen.
+    prepareProposalContract(proposal.id, { terms: terms.trim(), version: acceptedVersion, basedOn: shown }).then(
       (made) => { rememberTerms(person, proposal.id, null); setWorking(false); onDone(made); },
       (error: unknown) => {
         setWorking(false);
+        if (error instanceof ApiError && error.code === NEWER_CONTRACT_VERSION) {
+          setRefused({ words: error.message, shown });
+          onNewer();
+          return;
+        }
         setFailure(error instanceof ApiError && error.status !== 500 && error.message !== "" ? error.message : "The contract did not save. Please try again.");
       },
     );
@@ -233,6 +250,12 @@ function PrepareContract({ proposal, person, acceptedVersion, latest, onDone, on
         </p>
       )}
       {overtaken !== null && <p className="enq-next__hint" role="alert">{overtaken}</p>}
+      {overtaken !== null && latest !== null && (
+        <details className="pr-contract__earlier" data-testid="contract-newer-terms">
+          <summary>Terms of version {String(latest.version)}</summary>
+          <p className="pr-contract__terms">{latest.document.terms}</p>
+        </details>
+      )}
       <div className="enq-actions">
         <button type="submit" className="enq-cta" disabled={working || terms.trim() === ""} aria-busy={working} data-testid="contract-save">
           {working && <ActivityIndicator size={18} />}
@@ -242,6 +265,7 @@ function PrepareContract({ proposal, person, acceptedVersion, latest, onDone, on
       </div>
       <p className="enq-next__hint">The client sees it on their link. Nothing is emailed.</p>
       {failure !== null && <p className="enq-confirm__error" role="alert">{failure}</p>}
+      {refused !== null && refused.shown === shown && <p className="enq-confirm__error" role="alert">{refused.words}</p>}
     </form>
   );
 }
