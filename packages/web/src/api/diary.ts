@@ -248,16 +248,19 @@ function refusedSeenAsUnknownField(caught: unknown): boolean {
  *
  * Removed by T-896 once no page can meet an API from before: the API that
  * knows the word is live, and no rollback to one without it is planned.
+ *
+ * `bound` bounds each REST request as updateBooking does (the When ribbon
+ * bounds its own moves).
  */
-export async function updateBookingAsSeen(bookingId: string, patch: EditBookingPatch): Promise<Booking> {
+export async function updateBookingAsSeen(bookingId: string, patch: EditBookingPatch, bound?: BookingRequestBound): Promise<Booking> {
   try {
-    return await updateBooking(bookingId, patch);
+    return await updateBooking(bookingId, patch, bound);
   } catch (caught) {
     if (patch.seen === undefined || !refusedSeenAsUnknownField(caught)) throw caught;
     // Once per page, so its use can be counted until it is removed.
     reportFailure("seen-refused-by-an-older-api");
     const { seen: _unknownToTheOlderApi, ...asBefore } = patch;
-    return updateBooking(bookingId, asBefore);
+    return updateBooking(bookingId, asBefore, bound);
   }
 }
 

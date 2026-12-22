@@ -356,6 +356,31 @@ describe.skipIf(target === undefined)("booking mutation concurrency on migrated 
     expect(await stored(row.id)).toMatchObject({ startsAt: new Date(before.startsAt), endsAt: new Date(before.endsAt) });
   });
 
+  it("refuses a move over an evening someone else has shortened since, although the start already is what the move sets, and changes nothing (T-1000)", async () => {
+    const f = await fixture(), row = first(f);
+    const hours = (start: string, end: string) => ({ startsAt: `2030-01-10T${start}:00.000Z`, endsAt: `2030-01-10T${end}:00.000Z` });
+    const shown = { spaceId: row.spaceId, ...hours("18:00", "22:00") };
+    await db.update(schema.bookings).set({ startsAt: new Date(shown.startsAt), endsAt: new Date(shown.endsAt) }).where(eq(schema.bookings.id, row.id));
+    // A colleague makes it start an hour later, so the evening is an hour shorter.
+    const shorter = hours("19:00", "22:00");
+    expect(await updateBookingCore(db, f.actor, row.id, { startsAt: shorter.startsAt, seen: { startsAt: shown.startsAt } })).toMatchObject({ ok: true });
+    const before = await stored(row.id);
+    // Someone who still sees 18:00 to 22:00 moves it an hour later, keeping its length.
+    const refusal = refusedOver(await updateBookingCore(db, f.actor, row.id, { spaceId: row.spaceId, ...hours("19:00", "23:00"), seen: shown }));
+    expect(refusal.fields).toEqual(["startsAt"]);
+    expect(refusal.booking).toMatchObject({ id: row.id, ...shorter });
+    expect(await stored(row.id)).toEqual(before);
+  });
+
+  it("takes the same move sent twice, its first answer lost, and leaves the booking where the first put it (T-1000)", async () => {
+    const f = await fixture(), row = first(f);
+    const shown = { spaceId: row.spaceId, startsAt: "2030-01-10T10:00:00.000Z", endsAt: "2030-01-10T12:00:00.000Z" };
+    const move = { spaceId: row.spaceId, startsAt: "2030-01-10T11:00:00.000Z", endsAt: "2030-01-10T13:00:00.000Z", seen: shown };
+    expect(await updateBookingCore(db, f.actor, row.id, move)).toMatchObject({ ok: true });
+    expect(await updateBookingCore(db, f.actor, row.id, move)).toMatchObject({ ok: true });
+    expect(await stored(row.id)).toMatchObject({ startsAt: new Date(move.startsAt), endsAt: new Date(move.endsAt) });
+  });
+
   it("never lets Undo move a booking that someone else has moved since, and changes nothing", async () => {
     const f = await fixture(), row = first(f);
     const otherRoom = randomUUID();

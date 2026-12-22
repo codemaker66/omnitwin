@@ -1160,6 +1160,33 @@ describe("BookingDrawer — a change made elsewhere since it opened", () => {
     expect(updateBookingMock.mock.calls[1]).toEqual([BOOKING_ID, { title: "Guild dinner", seen: { title: "Chamber supper" } }]);
   });
 
+  it("shows the evening as it was saved when a colleague has shortened it to start where the person's own later evening starts (T-1000)", async () => {
+    // Opened at 18:00 to 23:00 on the venue's clock. A colleague has it start at 19:00; the person moves the whole evening an hour later.
+    const evening = booking({ startsAt: "2026-09-18T17:00:00.000Z", endsAt: "2026-09-18T22:00:00.000Z" });
+    const later = { startsAt: "2026-09-18T18:00:00.000Z", endsAt: "2026-09-18T23:00:00.000Z" };
+    updateBookingMock
+      .mockRejectedValueOnce(changedElsewhere(saved(evening, { startsAt: later.startsAt }), ["startsAt"]))
+      .mockResolvedValueOnce({ title: evening.title });
+    renderOpened(evening);
+    fireEvent.change(screen.getByLabelText("Starts"), { target: { value: "2026-09-18T19:00" } });
+    fireEvent.change(screen.getByLabelText("Ends"), { target: { value: "2026-09-19T00:00" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+
+    expect(await screen.findByText("This booking was changed elsewhere at 15:32, so nothing was saved. The saved version is shown beside yours.")).toBeTruthy();
+    // The start is theirs and the person's alike; the end is what the two differ in.
+    const beside = screen.getAllByText(/^Saved elsewhere: /u);
+    expect(beside).toHaveLength(1);
+    expect(beside[0]?.textContent).toMatch(/23:00/u);
+    expect(beside[0]?.closest("label")?.textContent).toMatch(/^Ends/u);
+    expect(screen.getByLabelText<HTMLInputElement>(/^Ends/u).value).toBe("2026-09-19T00:00");
+
+    // Pressed again, knowing it: only the end is sent, over the end they were shown.
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => { expect(updateBookingMock).toHaveBeenCalledTimes(2); });
+    expect(updateBookingMock.mock.calls[0]).toEqual([BOOKING_ID, { ...later, seen: { startsAt: evening.startsAt, endsAt: evening.endsAt } }]);
+    expect(updateBookingMock.mock.calls[1]).toEqual([BOOKING_ID, { endsAt: later.endsAt, seen: { endsAt: evening.endsAt } }]);
+  });
+
   it("says a step pressed on a booking moved elsewhere since, shows it as it now stands, and keeps the reason typed", async () => {
     const guild = booking({ kind: "hold", state: "hold", title: "Guild dinner", rank: 2, decisionAt: "2026-09-30T11:00:00.000Z" });
     const moved = saved(guild, { startsAt: "2026-09-18T16:00:00.000Z", endsAt: "2026-09-18T21:00:00.000Z" });

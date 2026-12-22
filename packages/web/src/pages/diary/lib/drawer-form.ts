@@ -1,4 +1,5 @@
 import {
+  BOOKING_HOUR_FIELDS,
   BookViewingSchema,
   ConvertEnquirySchema,
   CreateBookingSchema,
@@ -600,7 +601,10 @@ function stillBeside<Field extends string>(
 
 /** The edit form against a newer copy of its booking, by that rule. A field
  *  the form no longer shows (a hold's details on a booking confirmed
- *  elsewhere) keeps the draft, is never sent and is never contested. A field
+ *  elsewhere) keeps the draft, is never sent and is never contested. The two
+ *  hours are one thing, as the API judges them: where either was changed
+ *  elsewhere, each hour the person changed is contested unless it is the hour
+ *  now saved, so the evening as it stands is always on the form. A field
  *  already shown beside the draft (`beside`) stays contested while it still
  *  differs; `carried` names those that stay only for that. */
 export function rebaseDrawerForm(
@@ -613,10 +617,15 @@ export function rebaseDrawerForm(
   const newer = initialDrawerForm({ kind: "edit", booking: now });
   const taken: Partial<Record<StringDrawerField, string>> = {};
   const contested: DrawerField[] = [];
+  const hoursChanged = BOOKING_HOUR_FIELDS.some((hour) => !sameFormValue(filled[hour], newer[hour]));
   for (const field of STRING_DRAWER_FIELDS) {
     const outcome = fieldOnNewerCopy(form[field], filled[field], newer[field]);
-    if (outcome === "takes-newer") taken[field] = newer[field];
-    else if (outcome === "contested" && fieldShown(field, newer.kind)) contested.push(field);
+    if (outcome === "takes-newer") {
+      taken[field] = newer[field];
+      continue;
+    }
+    const hourOfTheTwo = hoursChanged && (field === "startsAt" || field === "endsAt") && !sameFormValue(form[field], newer[field]);
+    if ((outcome === "contested" || hourOfTheTwo) && fieldShown(field, newer.kind)) contested.push(field);
   }
   const joint = fieldOnNewerCopy(form.jointFlag, filled.jointFlag, newer.jointFlag);
   if (joint === "contested" && fieldShown("jointFlag", newer.kind)) contested.push("jointFlag");

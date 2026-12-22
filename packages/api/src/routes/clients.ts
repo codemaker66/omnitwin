@@ -2,7 +2,7 @@ import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { eq, and, asc, inArray, isNull, sql } from "drizzle-orm";
 import {
-  users, configurations, enquiries, guestLeads,
+  users, configurations, contacts, enquiries, guestLeads,
 } from "../db/schema.js";
 import type { Database } from "../db/client.js";
 import { outerColumn } from "../utils/outer-column.js";
@@ -11,6 +11,7 @@ import { canManageCommercial, canReadClients } from "../utils/query.js";
 import {
   contactProfile, leadGivenToVenue, OUTER_GUEST_LEAD, searchClients, type GuestLeadColumns,
 } from "../services/client-search.js";
+import { onePerHuman, PERSON_KINDS, readPersonFile } from "../services/client-file.js";
 
 // ---------------------------------------------------------------------------
 // Zod schemas
@@ -20,6 +21,8 @@ const SearchQuery = z.object({ q: z.string().trim().min(2).max(200) });
 const UserIdParam = z.object({ userId: z.uuid() });
 const LeadIdParam = z.object({ leadId: z.uuid() });
 const ContactIdParam = z.object({ contactId: z.uuid() });
+const PersonFileParams = z.object({ kind: z.enum(PERSON_KINDS), id: z.uuid() });
+const PersonFileQuery = z.object({ venueId: z.uuid().optional() });
 
 /** The enquiries that are still live: new, in review, or approved. */
 const LIVE_ENQUIRY_STATES = ["submitted", "under_review", "approved"] as const;
@@ -27,6 +30,8 @@ const LIVE_ENQUIRY_STATES = ["submitted", "under_review", "approved"] as const;
 /** A lead row under the alias `gl`, for the subquery below. */
 const ALIASED_GUEST_LEAD: GuestLeadColumns = {
   email: sql`gl.email`,
+  name: sql`gl.name`,
+  phone: sql`gl.phone`,
   firstEnquiryId: sql`gl.first_enquiry_id`,
   createdAt: sql`gl.created_at`,
   updatedAt: sql`gl.updated_at`,
@@ -77,11 +82,56 @@ export async function clientRoutes(
     // commercial record (contacts, accounts, deals, proposals) is found only
     // by the roles that work it (services/client-search.ts).
     const venueId = isPlatformAdmin(request.user) ? null : request.user.venueId;
-    const results = await searchClients(db, query.data.q, {
-      venueId,
-      commercial: canManageCommercial(request.user, request.user.venueId ?? ""),
-    });
-    return { data: results };
+    const commercial = canManageCommercial(request.user, request.user.venueId ?? "");
+    // One snapshot for the lists and the grouping, so a merge or an erasure
+    // committed meanwhile is seen by both or by neither.
+    const { results, people } = await db.transaction(async (tx) => {
+      const found = await searchClients(tx, query.data.q, { venueId, commercial });
+      // One row for each human: the person, user and lead the records join
+      // (services/client-file.ts), beside the lists by kind the desk shows;
+      // peopleComplete is false when the links ran past what one search follows.
+      return { results: found, people: await onePerHuman(tx, venueId, commercial, found) };
+    }, { isolationLevel: "repeatable read", accessMode: "read only" });
+    return { data: { ...results, people: people.rows, peopleComplete: people.complete } };
+  });
+
+  // GET /clients/file/:kind/:id — one person's whole history at the venue,
+  // opened from any record that stands for them (a People Book person, a
+  // signed-in user or a guest lead). Each entry only for the roles that read
+  // it on its own route; another venue's person is not found. A platform
+  // admin names the venue (?venueId=), or reads a person at their own venue.
+  server.get("/file/:kind/:id", { preHandler: [authenticate] }, async (request, reply) => {
+    // A client's requests and conversations, as their own reads keep them:
+    // never stored by a browser or a shared cache.
+    reply.header("Cache-Control", "private, no-store");
+    const params = PersonFileParams.safeParse(request.params);
+    const query = PersonFileQuery.safeParse(request.query);
+    if (!params.success || !query.success) {
+      return reply.status(400).send({ error: "Invalid client reference", code: "VALIDATION_ERROR" });
+    }
+    let venueId = request.user.venueId;
+    if (isPlatformAdmin(request.user)) {
+      venueId = query.data.venueId ?? venueId;
+      if (venueId === null && params.data.kind === "contact") {
+        const [person] = await db.select({ venueId: contacts.venueId }).from(contacts)
+          .where(eq(contacts.id, params.data.id)).limit(1);
+        venueId = person?.venueId ?? null;
+      }
+      if (venueId === null) {
+        return reply.status(400).send({ error: "Name the venue whose record to read", code: "VENUE_REQUIRED" });
+      }
+    }
+    if (venueId === null || !canReadClients(request.user, venueId)) {
+      return reply.status(403).send({ error: "Insufficient permissions", code: "FORBIDDEN" });
+    }
+    const answer = await readPersonFile(db, request.user, venueId, params.data);
+    if (answer.outcome === "forbidden") {
+      return reply.status(403).send({ error: "Insufficient permissions", code: "FORBIDDEN" });
+    }
+    if (answer.outcome === "not-found") {
+      return reply.status(404).send({ error: "Client not found", code: "NOT_FOUND" });
+    }
+    return { data: answer.file };
   });
 
   // GET /clients/contacts/:contactId/profile — a contact, their organisation,
