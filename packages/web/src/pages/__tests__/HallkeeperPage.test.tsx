@@ -168,6 +168,26 @@ describe("HallkeeperPage approved snapshot failures", () => {
     expect(screen.getByRole("button", { name: "Download PDF" }).hasAttribute("disabled")).toBe(false);
   });
 
+  // A visitor's plan is read and saved over by whoever holds its id, and a
+  // downloaded file is forwarded: its name never carries the layout's id.
+  it("names the downloaded PDF without the layout's id", async () => {
+    const names: string[] = [];
+    vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:test");
+    vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined);
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) { names.push(this.download); });
+    vi.stubGlobal("fetch", vi.fn((input: string | URL | Request): Promise<Response> => {
+      const url = requestUrl(input);
+      if (url.includes("/sheet?")) return Promise.resolve(new Response("%PDF-1.7 fixture", { headers: { "Content-Type": "application/pdf" } }));
+      if (url.endsWith("/v2")) return Promise.resolve(jsonResponse(sheet(CONFIG_A, "Current dinner")));
+      return Promise.resolve(jsonResponse({ checked: {} }));
+    }));
+    mount();
+    await screen.findByText("Current dinner", { exact: true, selector: "p" });
+    fireEvent.click(screen.getByRole("button", { name: "Download PDF" }));
+    await screen.findByText("PDF download started.");
+    expect(names).toEqual(["hallkeeper-sheet.pdf"]);
+  });
+
   it("ignores an old PDF integrity failure after navigating A to B to A without retiring the new download", async () => {
     const oldPdf = deferred<Response>();
     const newPdf = deferred<Response>();
