@@ -57,6 +57,8 @@ const RAW_SQL = new Map<string, { readonly count: number; readonly why: string }
   ["scripts/verify-migration-0024.ts", { count: 1, why: "a count read of a named table" }],
   ["services/people-retention.ts", { count: 2, why: "an alias, in the WHERE clauses of the 24-month pass's reading" }],
   ["services/people-search.ts", { count: 1, why: "a table name of a literal union, in a WHERE clause" }],
+  ["services/piece-note-retention.ts", { count: 1, why: "a SET LOCAL lock_timeout" }],
+  ["services/sheet-paper-check.ts", { count: 1, why: "a bytea constant, in a read of a layout by its link" }],
   ["services/web-vitals.ts", { count: 1, why: "a SET LOCAL statement_timeout" }],
   ["utils/user-display-name.ts", { count: 1, why: "a number" }],
 ]);
