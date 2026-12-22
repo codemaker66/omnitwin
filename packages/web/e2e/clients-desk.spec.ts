@@ -64,7 +64,7 @@ const FOUND: Readonly<Record<string, SearchResults>> = {
 };
 
 const AILSA: LiveClientFile = {
-  status: "live", complete: true, layouts: [],
+  status: "live", complete: true, enquiriesElsewhere: 0, layouts: [],
   person: {
     name: "Ailsa Henderson", emails: ["ailsa.henderson@example.test"], phones: ["0141 555 0142"], organisation: "Henderson Family", role: "Bride",
     records: [{ kind: "contact", id: AILSA_ID }, { kind: "lead", id: AILSA_LEAD_ID }],

@@ -23,15 +23,17 @@
   does not know yet is "Another record".
 - **It claims no more than it knows.** Its own words for: a history that is not whole; a file that could not be read, with
   Try again; one the role may not open, with who can; one that is gone; an expired sign-in; a person joined to someone
-  else, whose file opens and says so; and what a role is not shown ("with the venue since at least"). An answer for one
-  client never lands on another's page. A role is offered only the desks it opens, and a saved layout only where the
-  planner opens it.
+  else, whose file opens and says so; and what a role is not shown ("with the venue since at least"). Where other
+  enquiries came from the same account or address and are filed under other people, it says how many and where they are
+  (`enquiriesElsewhere` in the file), never that there are none, and leaves out every figure that would say none. An
+  answer for one client never lands on another's page. A role is offered only the desks it opens, and a saved layout only
+  where the planner opens it.
 - **Days are the venue's clock.** An entry now also sends what it is made of (`facts`), instants among them, so the page
   reads the day in the venue's zone: a booking at 00:30 in summer is on its own day. The line and the route an entry had
   before are unchanged, and `facts` is optional, so a page and an API of different ages still work together.
 - "With the venue since" is the first thing on record, never the day an account was made.
-- **An enquiry a shared account sent for nobody named** is now in that account's own file, and in no one else's
-  (`personOf` in `services/client-file.ts`).
+- **An enquiry sent for nobody named, from an account or an inbox that two people share,** is now in that account's or
+  that guest's own file, and in no one else's (`personOf` and `linkPeople` in `services/client-file.ts`).
 - The person in a file also carries every email and phone the People Book holds, their organisation and their role, and the
   layouts their account saved. A platform administrator with no venue opens a person at the one venue that holds them;
   where two do, the API asks which and the page says so.
@@ -62,8 +64,8 @@
 ## Not run
 
 - Every PostgreSQL case, `client-file-postgres.test.ts` among them, which this change adds to: the shared account's enquiry,
-  the facts of every kind, the venue's own midnight, and a platform administrator's venue. They were read against the code
-  line by line. This pull request's CI runs them.
+  the shared inbox's, how many of either are in other people's files, the facts of every kind, the venue's own midnight,
+  and a platform administrator's venue. They were read against the code line by line. This pull request's CI runs them.
 - The journeys' stack and its `--check`, `scripts/check.sh`, the whole suites and the production build.
 
 ## Open

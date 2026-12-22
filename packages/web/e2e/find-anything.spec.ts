@@ -46,7 +46,7 @@ const HENDERSON: SearchResults = {
 };
 
 const AILSA_FILE: LiveClientFile = {
-  status: "live", complete: true, entries: [], layouts: [],
+  status: "live", complete: true, entries: [], enquiriesElsewhere: 0, layouts: [],
   person: {
     name: "Ailsa Henderson", emails: ["ailsa.henderson@example.test"], phones: ["0141 555 0142"], organisation: null, role: "Bride",
     records: [{ kind: "contact", id: AILSA_ID }],

@@ -71,7 +71,7 @@ const HENDERSON = results({
 /** Ailsa's file as the API answers it; each case gives what it changes. */
 function clientFile(person: Partial<LiveClientFile["person"]> = {}, entries?: LiveClientFile["entries"]): LiveClientFile {
   return {
-    status: "live", complete: true, layouts: [],
+    status: "live", complete: true, enquiriesElsewhere: 0, layouts: [],
     person: {
       name: "Ailsa Henderson", emails: ["ailsa@example.test"], phones: ["0141 555 0100"], records: [{ kind: "contact", id: AILSA }],
       organisation: "Henderson Family", role: "Bride", ...person,

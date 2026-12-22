@@ -493,17 +493,23 @@ function count(value: number, one: string, many: string): LifetimeFact {
 /** Since when, and for the commercial team what won deals were worth, each
  *  currency its own sum. "Since" is the first thing on record of them, never
  *  the day an account was made; a file that is not whole, or not all shown to
- *  this role, says only "at least". */
+ *  this role, says only "at least". Where enquiries of theirs are in other
+ *  files, or the API does not say, none on this page is not none: a fact that
+ *  would say so is left out. */
 function factsOf(file: LiveClientFile, reader: FileReader): LifetimeFact[] {
+  const allHere = file.enquiriesElsewhere === 0;
   const first = file.entries.reduce<string | null>((earliest, entry) =>
     (earliest === null || Date.parse(entry.at) < Date.parse(earliest) ? entry.at : earliest), null);
   const since = first === null ? null : venueDate(first);
-  const sinceFact: LifetimeFact = {
-    value: since ?? "Not recorded", label: file.complete && notShownWords(reader) === null ? "with the venue since" : "with the venue since at least",
+  const sinceFacts: LifetimeFact[] = since === null && !allHere ? [] : [{
+    value: since ?? "Not recorded",
+    label: file.complete && allHere && notShownWords(reader) === null ? "with the venue since" : "with the venue since at least",
     tone: since === null ? "muted" : "words",
-  };
+  }];
   if (!reader.commercial) {
-    return [sinceFact, count(file.entries.filter((entry) => entry.kind === "enquiry").length, "enquiry", "enquiries")];
+    const asked = file.entries.filter((entry) => entry.kind === "enquiry").length;
+    if (allHere) return [...sinceFacts, count(asked, "enquiry", "enquiries")];
+    return asked === 0 ? sinceFacts : [...sinceFacts, count(asked, "enquiry on this page", "enquiries on this page")];
   }
   const deals = file.entries.filter((entry) => entry.kind === "deal");
   const wonByCurrency = new Map<string, number>();
@@ -516,9 +522,10 @@ function factsOf(file: LiveClientFile, reader: FileReader): LifetimeFact[] {
     }
   }
   const worth = [...wonByCurrency].map(([currency, minor]) => formatMinorAsCurrency(minor, currency)).join(" + ");
-  return [sinceFact, count(deals.length, "deal", "deals"),
-    won === 0 ? { value: "None yet", label: "won", tone: "muted" }
-      : worth === "" ? { value: won.toLocaleString("en-GB"), label: "won, worth not recorded" } : { value: worth, label: "won" }];
+  const dealsFacts = deals.length === 0 && !allHere ? [] : [count(deals.length, "deal", "deals")];
+  if (won === 0) return [...sinceFacts, ...dealsFacts, ...(allHere ? [{ value: "None yet", label: "won", tone: "muted" } as const] : [])];
+  return [...sinceFacts, ...dealsFacts,
+    worth === "" ? { value: won.toLocaleString("en-GB"), label: "won, worth not recorded" } : { value: worth, label: "won" }];
 }
 
 /** Every record of the file once: what is still to come, soonest first, then
@@ -593,4 +600,23 @@ export function notShownWords(reader: FileReader): string | null {
     ...(reader.diary ? [] : ["Diary bookings"]),
   ];
   return kept.length === 0 ? null : `Your role is not shown ${sentence(kept)}, so there may be more on record.`;
+}
+
+/** The enquiries sent from an account or an address of theirs that this page
+ *  does not hold, and where this reader finds them; null where there are none,
+ *  or where an API from before it said does not say. */
+export function elsewhereWords(file: LiveClientFile, reader: FileReader): string | null {
+  const elsewhere = file.enquiriesElsewhere ?? 0;
+  if (elsewhere === 0) return null;
+  const one = elsewhere === 1;
+  const filed = reader.commercial ? `, and in the file of whoever ${one ? "it is" : "they are"} filed under` : "";
+  return `${elsewhere.toLocaleString("en-GB")} ${one ? "enquiry" : "enquiries"} from the same account or email address ${one ? "is" : "are"} not on this page. ${
+    one ? "It is" : "They are"} on the Enquiries desk${filed}.`;
+}
+
+/** What a page with no line on it says: that there is no enquiry, only where
+ *  the API says there is none. */
+export function nothingWords(file: LiveClientFile, reader: FileReader): string {
+  if (file.enquiriesElsewhere === 0) return "Nothing is recorded with them yet: no enquiry, no booking.";
+  return elsewhereWords(file, reader) ?? "This page holds no enquiry and no booking.";
 }

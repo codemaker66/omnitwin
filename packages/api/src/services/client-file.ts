@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, isNotNull, isNull, notInArray, or, sql, type SQL } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, isNull, notExists, notInArray, or, sql, type SQL } from "drizzle-orm";
 import {
   CLIENT_FILE_ENTRY_KINDS, CLIENT_RECORD_KINDS, deriveBookingState, normaliseEmail, normalisePhone, threadAudienceAdmits,
   type ClientFileFacts, type ClientFileLayout,
@@ -124,7 +124,10 @@ function nodeOf(kind: PersonKind | "enquiry", id: string): LinkNode {
  * Book will not link an enquiry by: people-link.ts), or one the venue's
  * enquiries file under two different people or two different accounts, joins
  * nobody: neither the lead that stands for it nor its other enquiries are
- * reached by it. Which of the records reached are one person is
+ * reached by it. An enquiry from it that names nobody (no account sent it,
+ * and no live person is filed on it or was made from it) is in no other file,
+ * so it is the lead's own, as one a shared account sent is the account's
+ * (personOf). Which of the records reached are one person is
  * linkedGroups' to settle, from the links alone. The People Book's marks
  * that two people are two (contact_kept_apart) are not read: two of its
  * people are never one person here, marked or not, so no mark is needed,
@@ -225,11 +228,20 @@ export async function linkPeople(
     // Enquiries that name a person, a user or a lead already reached (by an
     // address that is one person's), or that a person reached came from.
     const leadEmails = await unsharedOf(leads.values());
+    const sharedEmails = [...new Set(leads.values())].filter((email) => !leadEmails.has(email));
     const reach: SQL[] = [];
     if (userIds.size > 0) reach.push(inArray(enquiries.userId, [...userIds]));
     if (leadEmails.size > 0) reach.push(inArray(enquiries.guestEmail, [...leadEmails]));
     if (contactIds.size > 0) reach.push(inArray(enquiries.contactId, [...contactIds]));
     if (sourcedBy.size > 0) reach.push(inArray(enquiries.id, [...sourcedBy.keys()]));
+    if (sharedEmails.length > 0) {
+      const nobodys = and(inArray(enquiries.guestEmail, sharedEmails), isNull(enquiries.userId), notExists(
+        db.select({ one: sql`1` }).from(contacts).where(and(
+          or(eq(contacts.id, enquiries.contactId), eq(contacts.sourceEnquiryId, enquiries.id)), eq(contacts.venueId, venueId), liveContact(),
+        )),
+      ));
+      if (nobodys !== undefined) reach.push(nobodys);
+    }
     // At the limit the read still asks for one more row, so a link left to
     // follow is known, never taken for the end of the history.
     const room = Math.max(MAX_ENQUIRIES - enquiryIds.size, 0);
@@ -303,7 +315,9 @@ export async function linkPeople(
       edges.push([nodeOf("lead", lead.id), nodeOf("user", lead.convertedToUserId), "lead-user"]);
     }
     for (const row of found) {
-      if (row.guestEmail === null || !followed.has(row.guestEmail)) continue;
+      if (row.guestEmail === null) continue;
+      const nobodys = row.userId === null && !contactIds.has(row.contactId ?? "") && !sourcedBy.has(row.id);
+      if (!followed.has(row.guestEmail) && !nobodys) continue;
       for (const [leadId, email] of leads) {
         if (email === row.guestEmail) edges.push([nodeOf("enquiry", row.id), nodeOf("lead", leadId), "enquiry-lead"]);
       }
@@ -598,6 +612,10 @@ export interface PersonFile {
     readonly role: string | null;
   };
   readonly entries: readonly FileEntry[];
+  /** The venue's enquiries sent from an account or an address of theirs that
+   *  are not in this file: two people use it, and each enquiry is in the file
+   *  of whoever it is filed under. Never read as "no enquiry". */
+  readonly enquiriesElsewhere: number;
   /** The layouts their account owns at the venue, newest first, as the
    *  account's own profile lists them (routes/clients.ts). */
   readonly layouts: readonly ClientFileLayout[];
@@ -1086,6 +1104,9 @@ async function gatherFile(
     ...leadRowsFound.map((row) => ({ kind: "lead" as const, id: row.id })),
   ];
   const inTheBook = (kind: "email" | "phone"): string[] => points.flatMap((point) => (point.kind === kind ? [point.written] : []));
+  const addresses = distinctBy([
+    ...inTheBook("email"), ...people.map((row) => row.email), ...userRows.map((row) => row.email), ...leadRowsFound.map((row) => row.email),
+  ], normaliseEmail);
   const name = people[0]?.name ?? userRows.find((row) => row.name !== null)?.name
     ?? leadRowsFound.find((row) => row.name !== null)?.name ?? enquiryRows[0]?.name ?? null;
   return {
@@ -1093,9 +1114,7 @@ async function gatherFile(
     complete: links.complete,
     person: {
       name,
-      emails: distinctBy([
-        ...inTheBook("email"), ...people.map((row) => row.email), ...userRows.map((row) => row.email), ...leadRowsFound.map((row) => row.email),
-      ], normaliseEmail),
+      emails: addresses,
       phones: distinctBy([
         ...inTheBook("phone"), ...people.map((row) => row.phone), ...userRows.map((row) => row.phone), ...leadRowsFound.map((row) => row.phone),
       ], normalisePhone),
@@ -1105,6 +1124,26 @@ async function gatherFile(
       role: people.find((row) => row.role !== null && row.role.trim() !== "")?.role ?? null,
     },
     entries,
+    enquiriesElsewhere: await countEnquiriesElsewhere(db, venueId, userIds, addresses, enquiryIds),
     layouts: ownedLayouts,
   };
+}
+
+/** How many of the venue's enquiries came from these accounts, or from these
+ *  addresses however they were typed, and are not among those shown. */
+async function countEnquiriesElsewhere(
+  db: PeopleConn,
+  venueId: string,
+  accounts: readonly string[],
+  addresses: readonly string[],
+  shown: readonly string[],
+): Promise<number> {
+  const keys = addresses.flatMap((address) => normaliseEmail(address) ?? []);
+  const from: SQL[] = [];
+  if (accounts.length > 0) from.push(inArray(enquiries.userId, [...accounts]));
+  if (keys.length > 0) from.push(inArray(sql`lower(btrim(${enquiries.guestEmail}))`, keys));
+  if (from.length === 0) return 0;
+  const [row] = await db.select({ count: sql<number>`count(*)::int` }).from(enquiries)
+    .where(and(eq(enquiries.venueId, venueId), or(...from), shown.length === 0 ? undefined : notInArray(enquiries.id, [...shown])));
+  return row?.count ?? 0;
 }

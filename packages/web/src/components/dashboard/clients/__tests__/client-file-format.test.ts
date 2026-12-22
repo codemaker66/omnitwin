@@ -4,7 +4,8 @@ import {
   type ClientFileEntry, type ClientFileEntryKind, type ClientFileFacts, type LiveClientFile,
 } from "@omnitwin/types";
 import {
-  detailWords, entryKindWords, entryStateWords, entryTypeWords, fileMoment, fileSpan, fileView, lineLabel, notShownWords, recordsWords,
+  detailWords, elsewhereWords, entryKindWords, entryStateWords, entryTypeWords, fileMoment, fileSpan, fileView, lineLabel, notShownWords,
+  nothingWords, recordsWords,
   type FileLine, type FileReader, type FileView,
 } from "../client-file-format.js";
 
@@ -45,9 +46,9 @@ function entry(kind: ClientFileEntryKind, at: string, facts?: ClientFileFacts, i
   return { kind, id, at, summary: "an older page's line", route: ROUTES[kind](id), ...(facts === undefined ? {} : { facts }) };
 }
 
-function file(entries: readonly ClientFileEntry[], complete = true): LiveClientFile {
+function file(entries: readonly ClientFileEntry[], complete = true, enquiriesElsewhere: number | undefined = 0): LiveClientFile {
   return {
-    status: "live", complete, entries: [...entries], layouts: [],
+    status: "live", complete, entries: [...entries], layouts: [], enquiriesElsewhere,
     person: { name: "Ailsa Henderson", emails: [], phones: [], records: [], organisation: null, role: null },
   };
 }
@@ -336,6 +337,46 @@ describe("the facts at the head of the file", () => {
 
   it("tells a role that reads no deals how often they enquired instead", () => {
     expect(facts([entry("enquiry", "2026-07-11T09:00:00.000Z", {})], HALLKEEPER)[1]).toEqual({ value: "1", label: "enquiry" });
+  });
+});
+
+describe("enquiries from their account or address that are not in the file", () => {
+  const asked = entry("enquiry", "2026-07-11T09:00:00.000Z", { state: "submitted" });
+  const elsewhere = (entries: readonly ClientFileEntry[], count: number | undefined): LiveClientFile => ({ ...file(entries), enquiriesElsewhere: count });
+
+  it("says how many there are and where each reader finds them, and nothing where there are none", () => {
+    expect(elsewhereWords(elsewhere([], 2), EVERYTHING)).toBe(
+      "2 enquiries from the same account or email address are not on this page. They are on the Enquiries desk, and in the file of whoever they are filed under.");
+    expect(elsewhereWords(elsewhere([asked], 1), SALES)).toBe(
+      "1 enquiry from the same account or email address is not on this page. It is on the Enquiries desk, and in the file of whoever it is filed under.");
+    // The People Book, where most of them are filed, is not a hallkeeper's to open.
+    expect(elsewhereWords(elsewhere([], 2), HALLKEEPER)).toBe(
+      "2 enquiries from the same account or email address are not on this page. They are on the Enquiries desk.");
+    expect(elsewhereWords(elsewhere([], 0), EVERYTHING)).toBeNull();
+    expect(elsewhereWords(elsewhere([], undefined), EVERYTHING)).toBeNull();
+  });
+
+  it("says there is no enquiry only where the API says there is none", () => {
+    expect(nothingWords(elsewhere([], 0), EVERYTHING)).toBe("Nothing is recorded with them yet: no enquiry, no booking.");
+    expect(nothingWords(elsewhere([], 2), EVERYTHING)).toBe(elsewhereWords(elsewhere([], 2), EVERYTHING));
+    // An API from before it said.
+    expect(nothingWords(elsewhere([], undefined), EVERYTHING)).toBe("This page holds no enquiry and no booking.");
+  });
+
+  it("counts none of a thing only where every enquiry of theirs is on the page", () => {
+    const labels = (count: number | undefined, reader: FileReader, entries: readonly ClientFileEntry[] = []): string[] =>
+      fileView(elsewhere(entries, count), reader, NOW).facts.map((fact) => `${fact.value} ${fact.label}`);
+    for (const count of [2, undefined]) {
+      expect(labels(count, EVERYTHING), String(count)).toEqual([]);
+      expect(labels(count, HALLKEEPER), String(count)).toEqual([]);
+      // What is on the page is still counted, as what is on the page.
+      expect(labels(count, EVERYTHING, [asked]), String(count)).toEqual(["11 Jul 2026 with the venue since at least"]);
+      expect(labels(count, HALLKEEPER, [asked]), String(count)).toEqual(["11 Jul 2026 with the venue since at least", "1 enquiry on this page"]);
+      expect(labels(count, EVERYTHING, [asked, entry("deal", "2026-07-12T09:00:00.000Z", { state: "won", won: true, amountMinor: 100_000, currency: "GBP" })]), String(count))
+        .toEqual(["11 Jul 2026 with the venue since at least", "1 deal", "£1,000.00 won"]);
+    }
+    expect(labels(0, EVERYTHING)).toEqual(["Not recorded with the venue since", "0 deals", "None yet won"]);
+    expect(labels(0, HALLKEEPER)).toEqual(["Not recorded with the venue since at least", "0 enquiries"]);
   });
 });
 

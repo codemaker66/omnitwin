@@ -30,6 +30,10 @@ describe("a client's file", () => {
     expect(ClientFileSchema.parse(LIVE)).toEqual(LIVE);
   });
 
+  it("keeps how many of their enquiries are not in the file", () => {
+    expect(ClientFileSchema.parse({ ...LIVE, enquiriesElsewhere: 2 })).toEqual({ ...LIVE, enquiriesElsewhere: 2 });
+  });
+
   it("reads a kind of line, or of record, it does not know yet, and refuses an answer that is neither a file nor a merge", () => {
     const newer = {
       ...LIVE,

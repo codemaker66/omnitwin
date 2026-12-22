@@ -56,7 +56,7 @@ const STAFF: AuthUser = { id: "staff-1", email: "staff@example.test", name: "Cat
 
 function clientFile(id: string, name: string): LiveClientFile {
   return {
-    status: "live", complete: true, entries: [], layouts: [],
+    status: "live", complete: true, entries: [], enquiriesElsewhere: 0, layouts: [],
     person: { name, emails: [`${id}@example.test`], phones: [], records: [{ kind: "contact", id }], organisation: null, role: null },
   };
 }

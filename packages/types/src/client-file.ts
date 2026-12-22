@@ -152,6 +152,10 @@ export const LiveClientFileSchema = z.object({
     role: z.string().nullable().optional(),
   }),
   entries: z.array(ClientFileEntrySchema),
+  /** How many of the venue's enquiries came from an account or an email
+   *  address of theirs and are not in this file, since two people use it.
+   *  Absent from an API from before it said. */
+  enquiriesElsewhere: z.number().optional(),
   layouts: z.array(ClientFileLayoutSchema).optional(),
 });
 export type LiveClientFile = z.infer<typeof LiveClientFileSchema>;

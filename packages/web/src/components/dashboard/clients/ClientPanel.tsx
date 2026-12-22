@@ -9,7 +9,9 @@ import { COMMERCIAL_ROLES, opensDiary } from "../../../lib/role-capabilities.js"
 import { useAuthStore } from "../../../stores/auth-store.js";
 import { ActivityStatus } from "../../shared/Activity.js";
 import { venueDate } from "../enquiries/enquiry-desk-format.js";
-import { detailWords, fileView, lineLabel, notShownWords, recordsWords, type FileLine, type FileReader } from "./client-file-format.js";
+import {
+  detailWords, elsewhereWords, fileView, lineLabel, nothingWords, notShownWords, recordsWords, type FileLine, type FileReader,
+} from "./client-file-format.js";
 import type { ClientRef } from "./clients-desk-format.js";
 
 // ---------------------------------------------------------------------------
@@ -187,6 +189,7 @@ function ClientFileBody(props: ClientPanelProps & { readonly file: LiveClientFil
   const records = recordsWords(person.records);
   const notShown = notShownWords(reader);
   const empty = view.toCome.length === 0 && view.history.length === 0;
+  const elsewhere = empty ? null : elsewhereWords(file, reader);
   const line = (entry: FileLine, dated: string): ReactElement => <Line key={entry.key} line={entry} dated={dated} {...props} />;
 
   return (
@@ -202,6 +205,7 @@ function ClientFileBody(props: ClientPanelProps & { readonly file: LiveClientFil
           This is not the whole history. They have more linked records than one page follows, so other enquiries, and what came of them, may be missing.
         </p>
       )}
+      {elsewhere !== null && <p className="cl-said" role="note">{elsewhere}</p>}
       {(person.emails.length > 0 || person.phones.length > 0) ? (
         <div className="enq-contact cl-reach">
           {person.emails.map((email) => <a key={email} href={`mailto:${email}`}>{email}</a>)}
@@ -210,14 +214,16 @@ function ClientFileBody(props: ClientPanelProps & { readonly file: LiveClientFil
       ) : <p className="enq-next__hint">No email address or phone number is recorded.</p>}
       {records !== "" && <p className="cl-records">{records}</p>}
 
-      <dl className="enq-facts cl-facts">
-        {view.facts.map((fact) => (
-          <div key={fact.label}>
-            <dt>{fact.label}</dt>
-            <dd className={fact.tone === "muted" ? "enq-facts__muted" : fact.tone === "words" ? "enq-facts__room" : undefined}>{fact.value}</dd>
-          </div>
-        ))}
-      </dl>
+      {view.facts.length > 0 && (
+        <dl className="enq-facts cl-facts">
+          {view.facts.map((fact) => (
+            <div key={fact.label}>
+              <dt>{fact.label}</dt>
+              <dd className={fact.tone === "muted" ? "enq-facts__muted" : fact.tone === "words" ? "enq-facts__room" : undefined}>{fact.value}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
 
       {view.toCome.length > 0 && (
         <section className="enq-section">
@@ -229,7 +235,7 @@ function ClientFileBody(props: ClientPanelProps & { readonly file: LiveClientFil
         <h3>History</h3>
         {view.history.length === 0 && (
           <p className="enq-next__hint">
-            {empty ? "Nothing is recorded with them yet: no enquiry, no booking." : "Nothing before what is still to come."}
+            {empty ? nothingWords(file, reader) : "Nothing before what is still to come."}
           </p>
         )}
         {view.history.map((year) => (

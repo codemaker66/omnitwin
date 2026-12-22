@@ -29,7 +29,7 @@ vi.mock("../../../../api/clients.js", async (importOriginal) => ({
 function live(name: string, overrides: Partial<Omit<LiveClientFile, "person">> & { readonly person?: Partial<LiveClientFile["person"]> } = {}): LiveClientFile {
   const { person, ...rest } = overrides;
   return {
-    status: "live", complete: true, entries: [], layouts: [], ...rest,
+    status: "live", complete: true, entries: [], layouts: [], enquiriesElsewhere: 0, ...rest,
     person: { name, emails: [], phones: [], records: [], organisation: null, role: null, ...person },
   };
 }
@@ -102,6 +102,30 @@ describe("a client's file", () => {
     expect(screen.getByText("Nothing is recorded with them yet: no enquiry, no booking.")).toBeDefined();
     expect(screen.getByText("No email address or phone number is recorded.")).toBeDefined();
     expect(screen.queryByRole("heading", { name: "Still to come" })).toBeNull();
+  });
+
+  it("never says that somebody who enquired has not, and says where their enquiries are", async () => {
+    const guest = { records: [{ kind: "lead", id: "3" }] };
+    mocks.getClientFile.mockResolvedValue(live("Ailsa Henderson", { enquiriesElsewhere: 2, person: guest }));
+    render(panel(AILSA));
+    await heading("Ailsa Henderson");
+    const says = "2 enquiries from the same account or email address are not on this page. They are on the Enquiries desk, and in the file of whoever they are filed under.";
+    expect(screen.getAllByText(says)).toHaveLength(1);
+    expect(screen.getByText(says).closest("section")?.querySelector("h3")?.textContent).toBe("History");
+    for (const untrue of [/Nothing is recorded/u, /no enquiry/u, /Not recorded/u, /None yet/u, /^0$/u]) expect(screen.queryByText(untrue), String(untrue)).toBeNull();
+    expect(document.querySelector(".cl-facts")).toBeNull();
+    cleanup();
+
+    // With a history of its own to show, it is said above the history, where a file that is not whole says so.
+    mocks.getClientFile.mockResolvedValue(live("Ailsa Henderson", {
+      enquiriesElsewhere: 2, person: guest,
+      entries: [{ kind: "enquiry", id: "asked", at: "2025-11-02T09:00:00.000Z", summary: "", route: "/enquiries/asked", facts: { state: "approved", type: "wedding" } }],
+    }));
+    render(panel(AILSA));
+    await heading("Ailsa Henderson");
+    expect(screen.getByRole("note").textContent).toBe(says);
+    expect(screen.getAllByText(says)).toHaveLength(1);
+    expect(screen.getByText("with the venue since at least")).toBeDefined();
   });
 
   it("reads each day on the venue's clock whatever the reader's own", async () => {
