@@ -305,7 +305,8 @@ export function EventBriefReader({ venueId, spaceId, roomName, onFill }: EventBr
         // used (T-656). A proxy's 503 is a failure to try again.
         if (error instanceof ApiError && ((error.status === 503 && error.code === "AI_ASSISTANT_DISABLED")
           || (error.status === 429 && error.code === AI_BUDGET_REACHED))) {
-          markEventBriefReaderUnavailable();
+          // The allowance is this venue's own; AI is off for them all.
+          markEventBriefReaderUnavailable(error.status === 429 ? venueId : undefined);
           setStep({ kind: "gone" });
           return;
         }
@@ -432,7 +433,8 @@ export function EventBriefReader({ venueId, spaceId, roomName, onFill }: EventBr
             />
           </label>
           <p className="ea-reader__help" id={`${ids}-help`}>
-            Email addresses and phone numbers are taken out before it is read. Ctrl + Enter reads it.
+            “Read the brief” sends these words to Anthropic, whose AI reads them for Venviewer. Venviewer first takes out the email
+            addresses and phone numbers it recognises; names and everything else go as written. Ctrl + Enter reads it.
           </p>
 
           <div className="ea-reader__actions">
