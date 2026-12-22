@@ -1,0 +1,230 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "words-as-pushed-SubmitForReviewPanel.venue-answer",
+     "tests": "one-SubmitForReviewPanel.venue-answer.txt",
+     "pkg": "web",
+     "old": {
+      "commit": "88f92bd89c6c8d169de18230c806fa2f7866dc67",
+      "paths": [
+       "packages/web/src/components/editor/SubmitForReviewPanel.tsx",
+       "packages/web/src/components/editor/review-move-refusal.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "words-as-pushed-submit-what-is-on-screen",
+     "tests": "one-submit-what-is-on-screen.txt",
+     "pkg": "web",
+     "old": {
+      "commit": "88f92bd89c6c8d169de18230c806fa2f7866dc67",
+      "paths": [
+       "packages/web/src/components/editor/SubmitForReviewPanel.tsx",
+       "packages/web/src/components/editor/review-move-refusal.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "words-as-pushed-review-move-refusal",
+     "tests": "one-review-move-refusal.txt",
+     "pkg": "web",
+     "old": {
+      "commit": "88f92bd89c6c8d169de18230c806fa2f7866dc67",
+      "paths": [
+       "packages/web/src/components/editor/SubmitForReviewPanel.tsx",
+       "packages/web/src/components/editor/review-move-refusal.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "new-cases",
+     "tests": "new.txt",
+     "pkg": "web"
+    },
+    {
+     "name": "lint",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/components/editor/SubmitForReviewPanel.tsx src/components/editor/review-move-refusal.ts src/components/editor/__tests__/SubmitForReviewPanel.venue-answer.test.tsx src/components/editor/__tests__/submit-what-is-on-screen.test.tsx src/components/editor/__tests__/review-move-refusal.test.ts"
+    }
+   ],
+   "faults": {
+    "against": "faults-panel.txt",
+    "pkg": "web",
+    "names": [
+     "check-once-only",
+     "a-move-in-hand-not-waited-for",
+     "sends-whatever-changed",
+     "rounds-without-end",
+     "one-save-is-enough",
+     "no-history-read",
+     "answer-outlives-a-new-send",
+     "another-plans-late-answer-taken",
+     "note-trimmed-to-a-line",
+     "history-failure-unsaid",
+     "status-failure-hides-panel",
+     "buttons-ignore-the-api",
+     "draft-arrives-folded",
+     "failure-left-folded",
+     "who-is-emailed-unsaid",
+     "practice-review-said-as-emailed",
+     "withdraw-unexplained",
+     "gangway-words-back",
+     "aisle-check-failure-said-twice",
+     "aisle-check-failure-never-opens",
+     "piece-in-hand-not-waited-for",
+     "late-read-taken",
+     "note-try-again-during-send",
+     "refusal-unsaid-aloud",
+     "refusal-forgotten-once-saved",
+     "refusal-not-in-label",
+     "empty-floor-sent",
+     "panel-gone-on-empty-floor",
+     "submit-on-empty-floor",
+     "escape-taken-before-touched",
+     "sent-unsaid",
+     "withdrawn-unsaid"
+    ]
+   }
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "importers",
+     "tests": "importers.txt",
+     "pkg": "web",
+     "workers": 4
+    },
+    {
+     "name": "web-guards",
+     "tests": "guards.txt",
+     "pkg": "web",
+     "workers": 4
+    },
+    {
+     "name": "typecheck-web-src",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/typescript/bin/tsc --noEmit"
+    },
+    {
+     "name": "typecheck-web-e2e",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/typescript/bin/tsc -p e2e --noEmit"
+    },
+    {
+     "name": "browser-gate-tests",
+     "run": "node --test .github/gpu/reconcile-browser.test.mjs .github/gpu/gpu-scope.test.mjs"
+    }
+   ]
+  },
+  "3": {
+   "steps": [
+    {
+     "name": "install-browser",
+     "run": "bash .checks-lab/install-browser.sh"
+    },
+    {
+     "name": "browser-cases",
+     "run": "PART=3 bash .checks-lab/e2e.sh browser-cases"
+    },
+    {
+     "name": "build",
+     "run": "bash .checks-lab/build-frames.sh HEAD \"$RUNNER_TEMP/builds/after\""
+    },
+    {
+     "name": "photographs-refused",
+     "run": "QOL_SOFTWARE=1 FRAMES_RESULTS=\"$LAB_OUT/results-3.txt\" node .checks-lab/journey-refused.mjs --build \"$RUNNER_TEMP/builds/after\" --label after --out \"$LAB_OUT/frames\""
+    }
+   ],
+   "faults": {
+    "against": "faults-panel.txt",
+    "pkg": "web",
+    "names": [
+     "keyboard-left-on-page",
+     "approval-said-reversible",
+     "not-known-called-not-checked",
+     "next-step-unsaid",
+     "not-sent-again-said-as-sent",
+     "try-again-carried-to-another-plan",
+     "failed-move-not-read-again",
+     "set-aside-reading-keeps-panel-busy",
+     "refusal-hidden-on-empty-floor",
+     "refusal-said-saved-on-empty-floor",
+     "empty-floor-sentence-stays",
+     "try-again-carried-through-a-closed-plan",
+     "history-failure-unsaid-after-withdraw",
+     "saved-now-said-while-status-unread",
+     "opens-over-the-room-at-the-first-piece",
+     "submit-switched-off-while-busy",
+     "withdraw-switched-off-while-busy",
+     "second-press-goes-through",
+     "busy-submit-loses-its-name",
+     "working-words-unsaid",
+     "said-line-inserted-with-its-words",
+     "status-try-again-switched-off",
+     "aisle-try-again-switched-off",
+     "keyboard-not-back-after-a-reading",
+     "failure-said-again-by-the-open-summary",
+     "keyboard-requests-counted-again-from-one",
+     "keyboard-not-on-to-the-send",
+     "save-said-failed",
+     "answer-promised-at-once",
+     "note-said-to-exist",
+     "administrator-told-held",
+     "api-words-shown"
+    ]
+   }
+  },
+  "4": {
+   "steps": [
+    {
+     "name": "under-load",
+     "tests": "three.txt",
+     "pkg": "web",
+     "times": 10,
+     "busy": 3
+    }
+   ],
+   "faults": {
+    "against": "faults-panel.txt",
+    "pkg": "web",
+    "names": [
+     "lost-answer-said-not-sent",
+     "limit-said-in-other-words",
+     "lock-conflict-said-in-other-words",
+     "panel-says-the-api-words-it-was-given",
+     "second-submit-in-one-turn",
+     "second-withdraw-in-one-turn",
+     "second-aisle-try-in-one-turn",
+     "aisle-try-never-lets-go",
+     "another-layouts-try-ends-this-ones",
+     "clash-met-on-the-way-sent-over",
+     "clash-said-as-not-saved-yet",
+     "clash-points-to-a-notice-put-away",
+     "ordinary-failure-said-as-a-clash",
+     "gone-said-as-not-gone",
+     "taken-back-said-as-not-taken-back",
+     "still-with-the-venue-said-as-nothing-taken-back",
+     "account-refused-said-as-gone",
+     "where-it-stands-not-read",
+     "unknown-state-said-as-gone",
+     "cut-off-answer-in-the-browsers-words",
+     "given-up-request-said-as-not-gone",
+     "own-words-lost",
+     "lock-on-a-save-said-as-not-saved-yet",
+     "unsaved-changes-unsaid-under-the-lock",
+     "lock-on-the-aisle-check-not-known",
+     "lock-on-a-send-said-as-an-aisle-check",
+     "try-again-beside-the-lock",
+     "lock-on-try-again-unsaid",
+     "lock-on-try-again-not-read-again",
+     "lock-on-try-again-said-beside-the-old-refusal"
+    ]
+   }
+  }
+ }
+}

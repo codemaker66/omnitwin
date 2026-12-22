@@ -315,7 +315,7 @@ describe("recording the review of a piece set against a wall", () => {
     const writes: (GangwayReview | null | undefined)[] = [];
     const recorded = recordGangwayReview({
       flush: () => Promise.resolve(true),
-      read: () => Promise.resolve({}),
+      read: () => Promise.resolve({ metadata: {}, revision: 1 }),
       // The API's PATCH /configurations/:id answers 400 VALIDATION_ERROR to metadata this schema refuses (routes/configurations.ts).
       write: (_configId, metadata) => {
         const parsed = ConfigurationMetadataSchema.safeParse(metadata);

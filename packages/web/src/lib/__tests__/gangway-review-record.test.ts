@@ -11,11 +11,18 @@ import { usePlacementStore } from "../../stores/placement-store.js";
 import { useRoomDimensionsStore } from "../../stores/room-dimensions-store.js";
 import {
   GANGWAY_RECORD_DELAY_MS,
+  GANGWAY_RECORD_RETRIES,
+  GANGWAY_RECORD_RETRY_MS,
+  GangwayReviewNotSavedError,
+  isGangwayReviewNotSaved,
   layoutGangwayReview,
   recordGangwayReview,
   resetGangwayReviewRecordForTesting,
+  retryGangwayReviewRecord,
   scheduleGangwayReviewRecord,
   storedGangwayReview,
+  subscribeGangwayReviewNotSaved,
+  type StoredLayout,
 } from "../gangway-review-record.js";
 import type { PlacedItem } from "../placement.js";
 import { cardParamsFor, stampSetup } from "../setup-cards.js";
@@ -54,18 +61,23 @@ function offWindowWall(gap: number): readonly PlacedItem[] {
   return stampSetup(params, { x: 0, z: -HALL.length / 2 + gap + CHAIR_REACH }, 0, ids).map((piece) => ({ ...piece, groupId: "group-window" }));
 }
 
-/** A fake API: the layout's stored metadata, and every write it took. */
-function fakeApi(initial: Record<string, unknown> | null = null): {
-  readonly read: (configId: string) => Promise<unknown>;
+/** The revision of the layout's pieces the fake API holds, and the tab with it, unless a case moves one on. */
+const REVISION = 4;
+
+/** A fake API: the layout's stored metadata and the revision of its pieces, and every write it took. */
+function fakeApi(initial: Record<string, unknown> | null = null, revision = REVISION): {
+  readonly read: (configId: string) => Promise<StoredLayout>;
   readonly write: (configId: string, metadata: { readonly gangwayReview?: GangwayReview | null }) => Promise<unknown>;
   readonly writes: { readonly configId: string; readonly review: GangwayReview | null | undefined }[];
   readonly reads: () => number;
+  readonly readFor: string[];
 } {
   let metadata: Record<string, unknown> | null = initial;
   let reads = 0;
+  const readFor: string[] = [];
   const writes: { readonly configId: string; readonly review: GangwayReview | null | undefined }[] = [];
   return {
-    read: () => { reads += 1; return Promise.resolve(metadata); },
+    read: (configId) => { reads += 1; readFor.push(configId); return Promise.resolve({ metadata, revision }); },
     write: (configId, next) => {
       writes.push({ configId, review: next.gangwayReview });
       metadata = { ...(metadata ?? {}), gangwayReview: next.gangwayReview };
@@ -73,6 +85,7 @@ function fakeApi(initial: Record<string, unknown> | null = null): {
     },
     writes,
     reads: () => reads,
+    readFor,
   };
 }
 
@@ -80,7 +93,8 @@ beforeEach(() => {
   counter = 0;
   resetGangwayReviewRecordForTesting();
   useRoomDimensionsStore.setState({ dimensions: HALL, roomId: GRAND_HALL_SPACE.id });
-  useEditorStore.setState({ configId: "cfg-1", isPublicPreview: false, space: GRAND_HALL_SPACE, spaceId: GRAND_HALL_SPACE.id });
+  useEditorStore.setState({ configId: "cfg-1", isPublicPreview: false, space: GRAND_HALL_SPACE, spaceId: GRAND_HALL_SPACE.id,
+    configRevision: REVISION, isDirty: false, isSaving: false });
   // As the planner's room hook sets it for the recorded Grand Hall: its doors, exits and walls' names.
   useDoorClearSpaceStore.getState().setRecordedRoom("grand-hall");
   usePlacementStore.setState({ placedItems: [...offFireplaceWall(0.8)] });
@@ -207,6 +221,282 @@ describe("recording it with the layout", () => {
     expect(api.writes).toHaveLength(1);
     expect(api.writes[0]?.review).toEqual(layoutGangwayReview(usePlacementStore.getState().placedItems, HALL, null, null));
     expect(api.writes[0]?.review?.items).toHaveLength(1);
+  });
+});
+
+// A review that could not be saved was said nowhere until Submit refused. It is tried again by itself, for the layout
+// that failed and only from a tab holding that layout as stored; once those tries are spent its layout is named for
+// the review panel until a record of it succeeds. A record a person waits on (a submit, Try again) names it at once.
+describe("a review that could not be saved with the layout", () => {
+  /** The fake API, refusing its first `refusals` writes as a server that did not answer would. */
+  function refusingWrites(refusals: number, revision = REVISION): ReturnType<typeof fakeApi> & { readonly tried: () => number } {
+    const api = fakeApi(null, revision);
+    let left = refusals;
+    let tried = 0;
+    return {
+      ...api,
+      write: (configId, metadata) => {
+        tried += 1;
+        if (left > 0) { left -= 1; return Promise.reject(new Error("Network error")); }
+        return api.write(configId, metadata);
+      },
+      tried: () => tried,
+    };
+  }
+  const flush = (): Promise<boolean> => Promise.resolve(true);
+
+  it("is tried again by itself a while after it failed, and saved then, without a word meanwhile", async () => {
+    vi.useFakeTimers();
+    const heard = vi.fn();
+    const stop = subscribeGangwayReviewNotSaved(heard);
+    const api = refusingWrites(1);
+    scheduleGangwayReviewRecord({ ...api, flush });
+    await vi.advanceTimersByTimeAsync(GANGWAY_RECORD_DELAY_MS);
+    expect(api.tried()).toBe(1);
+    await vi.advanceTimersByTimeAsync(GANGWAY_RECORD_RETRY_MS - 1);
+    expect(api.tried()).toBe(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(api.tried()).toBe(2);
+    expect(api.writes).toHaveLength(1);
+    // A blip its own try mends is never put in front of the person.
+    expect(heard).not.toHaveBeenCalled();
+    expect(isGangwayReviewNotSaved("cfg-1")).toBe(false);
+    stop();
+  });
+
+  it("names its layout once its own tries are spent, not before, and stops trying by itself", async () => {
+    vi.useFakeTimers();
+    const api = refusingWrites(Infinity);
+    scheduleGangwayReviewRecord({ ...api, flush });
+    await vi.advanceTimersByTimeAsync(GANGWAY_RECORD_DELAY_MS + GANGWAY_RECORD_RETRY_MS * (GANGWAY_RECORD_RETRIES - 1));
+    expect(api.tried()).toBe(GANGWAY_RECORD_RETRIES);
+    expect(isGangwayReviewNotSaved("cfg-1")).toBe(false);
+    await vi.advanceTimersByTimeAsync(GANGWAY_RECORD_RETRY_MS);
+    expect(api.tried()).toBe(1 + GANGWAY_RECORD_RETRIES);
+    expect(isGangwayReviewNotSaved("cfg-1")).toBe(true);
+    await vi.advanceTimersByTimeAsync(GANGWAY_RECORD_RETRY_MS * 3);
+    expect(api.tried()).toBe(1 + GANGWAY_RECORD_RETRIES);
+    expect(isGangwayReviewNotSaved("cfg-1")).toBe(true);
+  });
+
+  it("rejects as a review that was not saved when the stored one cannot be read either, and names it at once", async () => {
+    const api = fakeApi();
+    await expect(recordGangwayReview({ ...api, read: () => Promise.reject(new Error("Network error")) }))
+      .rejects.toBeInstanceOf(GangwayReviewNotSavedError);
+    expect(isGangwayReviewNotSaved("cfg-1")).toBe(true);
+    expect(api.writes).toHaveLength(0);
+  });
+
+  it("leaves a layout that did not save to its own save, and does not call that an unsaved aisle check", async () => {
+    vi.useFakeTimers();
+    const api = refusingWrites(0);
+    const unsaved = vi.fn(() => Promise.resolve(false));
+    scheduleGangwayReviewRecord({ ...api, flush: unsaved });
+    await vi.advanceTimersByTimeAsync(GANGWAY_RECORD_DELAY_MS + GANGWAY_RECORD_RETRY_MS * (GANGWAY_RECORD_RETRIES + 1));
+    expect(unsaved).toHaveBeenCalledTimes(1);
+    expect(isGangwayReviewNotSaved("cfg-1")).toBe(false);
+  });
+
+  it("is saved at once by Try again, with what the schedule was given, in place of the try still waiting", async () => {
+    vi.useFakeTimers();
+    const api = refusingWrites(1);
+    const given = vi.fn(flush);
+    scheduleGangwayReviewRecord({ ...api, flush: given });
+    await vi.advanceTimersByTimeAsync(GANGWAY_RECORD_DELAY_MS);
+    expect(api.tried()).toBe(1);
+    await expect(retryGangwayReviewRecord()).resolves.toBe(true);
+    expect([api.tried(), given.mock.calls.length, isGangwayReviewNotSaved("cfg-1")]).toEqual([2, 2, false]);
+    await vi.advanceTimersByTimeAsync(GANGWAY_RECORD_RETRY_MS * 2);
+    expect(api.tried()).toBe(2);
+  });
+
+  it("is cleared by the submit's own record of the same layout", async () => {
+    const api = refusingWrites(1);
+    await expect(recordGangwayReview(api)).rejects.toBeInstanceOf(GangwayReviewNotSavedError);
+    expect(isGangwayReviewNotSaved("cfg-1")).toBe(true);
+    await recordGangwayReview(api);
+    expect(isGangwayReviewNotSaved("cfg-1")).toBe(false);
+  });
+
+  it("keeps a change's own pause when the change came while the failed write was out", async () => {
+    vi.useFakeTimers();
+    const api = fakeApi();
+    let refuse: (reason: Error) => void = () => undefined;
+    let first = true;
+    const write: typeof api.write = (configId, metadata) => {
+      if (!first) return api.write(configId, metadata);
+      first = false;
+      return new Promise((_resolve, reject) => { refuse = reject; });
+    };
+    scheduleGangwayReviewRecord({ ...api, write, flush });
+    await vi.advanceTimersByTimeAsync(GANGWAY_RECORD_DELAY_MS);
+    // A chair moved while the write is out asks for its own record, a moment after it.
+    scheduleGangwayReviewRecord({ ...api, write, flush });
+    refuse(new Error("Network error"));
+    await vi.advanceTimersByTimeAsync(GANGWAY_RECORD_DELAY_MS);
+    expect(api.writes).toHaveLength(1);
+  });
+
+  it("tries again only for the layout that failed: another opened since is neither read nor written, and the one that failed is named", async () => {
+    vi.useFakeTimers();
+    const api = fakeApi();
+    let refuse: (reason: Error) => void = () => undefined;
+    let first = true;
+    const read: typeof api.read = (configId) => {
+      if (!first) return api.read(configId);
+      first = false;
+      api.readFor.push(configId);
+      return new Promise((_resolve, reject) => { refuse = reject; });
+    };
+    scheduleGangwayReviewRecord({ ...api, read, flush });
+    await vi.advanceTimersByTimeAsync(GANGWAY_RECORD_DELAY_MS);
+    // cfg-1's read is out; the person opens cfg-2 in the same room, then the read fails.
+    useEditorStore.setState({ configId: "cfg-2" });
+    refuse(new Error("Network error"));
+    await vi.advanceTimersByTimeAsync(GANGWAY_RECORD_RETRY_MS * (GANGWAY_RECORD_RETRIES + 1));
+    expect(api.readFor).toEqual(["cfg-1"]);
+    expect(api.writes).toHaveLength(0);
+    // cfg-1's aisle check is still not saved, and is said when it is open again.
+    expect(isGangwayReviewNotSaved("cfg-1")).toBe(true);
+  });
+
+  it("writes nothing by itself from a tab whose pieces are older than the server's, and says nothing of it", async () => {
+    vi.useFakeTimers();
+    const heard = vi.fn();
+    const stop = subscribeGangwayReviewNotSaved(heard);
+    // Another tab has saved the layout since this one last did: the server holds a later revision.
+    const api = refusingWrites(1, REVISION + 1);
+    scheduleGangwayReviewRecord({ ...api, flush });
+    await vi.advanceTimersByTimeAsync(GANGWAY_RECORD_DELAY_MS + GANGWAY_RECORD_RETRY_MS * (GANGWAY_RECORD_RETRIES + 1));
+    // The first record was this tab's own (its person's change); the try made by itself read, and wrote nothing.
+    expect([api.tried(), api.reads(), api.writes.length]).toEqual([1, 2, 0]);
+    expect(heard).not.toHaveBeenCalled();
+    stop();
+  });
+
+  it("does nothing by itself to a layout opened while its try waited behind another record, and names the layout it was for", async () => {
+    vi.useFakeTimers();
+    const api = refusingWrites(1);
+    scheduleGangwayReviewRecord({ ...api, flush });
+    await vi.advanceTimersByTimeAsync(GANGWAY_RECORD_DELAY_MS);
+    expect(api.tried()).toBe(1);
+    // A record the person asked for holds the queue (its save is slow) when the try by itself comes due.
+    let saved: (done: boolean) => void = () => undefined;
+    const slowSave = new Promise<boolean>((resolve) => { saved = resolve; });
+    const asked = recordGangwayReview({ ...api, flush: () => slowSave });
+    await vi.advanceTimersByTimeAsync(GANGWAY_RECORD_RETRY_MS);
+    // Before either runs on, the person opens cfg-2 in the same room.
+    useEditorStore.setState({ configId: "cfg-2" });
+    saved(true);
+    await asked;
+    await vi.advanceTimersByTimeAsync(GANGWAY_RECORD_RETRY_MS * 2);
+    expect(api.readFor).toEqual(["cfg-1"]);
+    expect(api.writes).toHaveLength(0);
+    // cfg-1's aisle check is still not saved, so it is said when cfg-1 is open again; nothing is said of cfg-2.
+    expect([isGangwayReviewNotSaved("cfg-1"), isGangwayReviewNotSaved("cfg-2")]).toEqual([true, false]);
+  });
+
+  it("keeps each layout's own mark: another layout's failure, its try by itself, or its success leaves it as it is", async () => {
+    vi.useFakeTimers();
+    const api = refusingWrites(Infinity);
+    // cfg-1 changes, and its record and both its own tries fail while it is open.
+    scheduleGangwayReviewRecord({ ...api, flush });
+    await vi.advanceTimersByTimeAsync(GANGWAY_RECORD_DELAY_MS);
+    // The person opens cfg-2 and sends it; that record fails too, and names cfg-2 at once.
+    useEditorStore.setState({ configId: "cfg-2" });
+    await expect(recordGangwayReview(api)).rejects.toBeInstanceOf(GangwayReviewNotSavedError);
+    // cfg-1's own try comes due with cfg-2 open: cfg-1 is named, and cfg-2 stays named.
+    await vi.advanceTimersByTimeAsync(GANGWAY_RECORD_RETRY_MS);
+    expect([isGangwayReviewNotSaved("cfg-1"), isGangwayReviewNotSaved("cfg-2")]).toEqual([true, true]);
+    // cfg-2's record succeeds: only cfg-2 is no longer named.
+    const saving = fakeApi();
+    await recordGangwayReview(saving);
+    expect([isGangwayReviewNotSaved("cfg-1"), isGangwayReviewNotSaved("cfg-2")]).toEqual([true, false]);
+    // And cfg-1's, once it is open again and saved.
+    useEditorStore.setState({ configId: "cfg-1" });
+    await recordGangwayReview(saving);
+    expect([isGangwayReviewNotSaved("cfg-1"), isGangwayReviewNotSaved("cfg-2")]).toEqual([false, false]);
+  });
+
+  it("owes nothing more once a record of the layout succeeds: a try still waiting is called off", async () => {
+    vi.useFakeTimers();
+    const api = refusingWrites(1);
+    scheduleGangwayReviewRecord({ ...api, flush });
+    await vi.advanceTimersByTimeAsync(GANGWAY_RECORD_DELAY_MS);
+    // The submit's own record saves it.
+    await recordGangwayReview(api);
+    expect(api.writes).toHaveLength(1);
+    // The person opens another layout before the try would have come due: nothing is said of the saved one.
+    useEditorStore.setState({ configId: "cfg-2" });
+    await vi.advanceTimersByTimeAsync(GANGWAY_RECORD_RETRY_MS * (GANGWAY_RECORD_RETRIES + 1));
+    expect(isGangwayReviewNotSaved("cfg-1")).toBe(false);
+    expect(api.readFor).toEqual(["cfg-1", "cfg-1"]);
+  });
+
+  it("names the layout whose try is still owed when another layout's change takes its place", async () => {
+    vi.useFakeTimers();
+    const api = refusingWrites(1);
+    scheduleGangwayReviewRecord({ ...api, flush });
+    await vi.advanceTimersByTimeAsync(GANGWAY_RECORD_DELAY_MS);
+    useEditorStore.setState({ configId: "cfg-2" });
+    // A change on cfg-2 asks for cfg-2's record before cfg-1's try came due.
+    scheduleGangwayReviewRecord({ ...api, flush });
+    expect(isGangwayReviewNotSaved("cfg-1")).toBe(true);
+    await vi.advanceTimersByTimeAsync(GANGWAY_RECORD_DELAY_MS);
+    expect(api.writes.map((write) => write.configId)).toEqual(["cfg-2"]);
+  });
+
+  it("writes nothing by itself when a newer layout arrived while the stored one was read", async () => {
+    vi.useFakeTimers();
+    const api = refusingWrites(1);
+    let first = true;
+    const read: typeof api.read = (configId) => {
+      if (first) { first = false; return api.read(configId); }
+      // The pinches were worked out from this tab's pieces; another tab's save arrives here while they are read.
+      useEditorStore.setState({ configRevision: REVISION + 1 });
+      return Promise.resolve({ metadata: null, revision: REVISION + 1 });
+    };
+    scheduleGangwayReviewRecord({ ...api, read, flush });
+    await vi.advanceTimersByTimeAsync(GANGWAY_RECORD_DELAY_MS + GANGWAY_RECORD_RETRY_MS);
+    expect([api.tried(), api.writes.length]).toEqual([1, 0]);
+  });
+
+  it("writes nothing by itself when the tab saved a newer layout while the stored one was read", async () => {
+    vi.useFakeTimers();
+    const api = refusingWrites(1);
+    let first = true;
+    const read: typeof api.read = (configId) => {
+      if (first) { first = false; return api.read(configId); }
+      // The server answers the revision the pinches were worked out from; this tab's own next save lands meanwhile.
+      useEditorStore.setState({ configRevision: REVISION + 1 });
+      return Promise.resolve({ metadata: null, revision: REVISION });
+    };
+    scheduleGangwayReviewRecord({ ...api, read, flush });
+    await vi.advanceTimersByTimeAsync(GANGWAY_RECORD_DELAY_MS + GANGWAY_RECORD_RETRY_MS);
+    expect([api.tried(), api.writes.length]).toEqual([1, 0]);
+  });
+
+  it("does not start again from the beginning when its layout's room is no longer the one it holds: it names the layout", async () => {
+    vi.useFakeTimers();
+    const api = refusingWrites(1);
+    scheduleGangwayReviewRecord({ ...api, flush });
+    await vi.advanceTimersByTimeAsync(GANGWAY_RECORD_DELAY_MS);
+    useRoomDimensionsStore.setState({ roomId: "space-saloon" });
+    await vi.advanceTimersByTimeAsync(GANGWAY_RECORD_RETRY_MS);
+    expect(isGangwayReviewNotSaved("cfg-1")).toBe(true);
+    useRoomDimensionsStore.setState({ roomId: GRAND_HALL_SPACE.id });
+    await vi.advanceTimersByTimeAsync(GANGWAY_RECORD_DELAY_MS + GANGWAY_RECORD_RETRY_MS * 3);
+    expect(api.reads()).toBe(1);
+  });
+
+  it("writes nothing by itself while the tab has a change unsaved: that change asks for its own record", async () => {
+    vi.useFakeTimers();
+    const api = refusingWrites(1);
+    scheduleGangwayReviewRecord({ ...api, flush });
+    await vi.advanceTimersByTimeAsync(GANGWAY_RECORD_DELAY_MS);
+    useEditorStore.setState({ isDirty: true });
+    await vi.advanceTimersByTimeAsync(GANGWAY_RECORD_RETRY_MS);
+    expect([api.tried(), api.writes.length]).toEqual([1, 0]);
   });
 });
 
