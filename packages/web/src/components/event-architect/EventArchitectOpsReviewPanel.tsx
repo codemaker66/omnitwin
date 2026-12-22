@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent, type ReactElement } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactElement } from "react";
 import { Check, CircleAlert, FileCheck2, LockKeyhole, ShieldCheck } from "lucide-react";
 import { ActivityIndicator, ActivityStatus } from "../shared/Activity.js";
 import type {
@@ -11,6 +11,7 @@ import {
   createEventArchitectOpsReview,
   getEventArchitectOpsReview,
 } from "../../api/event-architect.js";
+import { ApiError } from "../../api/client.js";
 
 interface WitnessDraft {
   readonly sourceLabel: string;
@@ -37,6 +38,26 @@ const WITNESS_KINDS = [
   "reviewed_route_model",
   "venue_operations_signoff",
 ] as const satisfies readonly EventArchitectOpsEvidenceKind[];
+
+const MINUTE_MS = 60 * 1000;
+const HOUR_MS = 60 * MINUTE_MS;
+const DAY_MS = 24 * HOUR_MS;
+/** The longest a browser's timer can be set for; one set for longer fires at once. */
+const LONGEST_TIMER_MS = 2 ** 31 - 1;
+
+/** What the panel reads of a candidate: which one it is, and the digests a
+ *  review is held to. */
+interface ReviewedCandidate extends Pick<EventArchitectCandidate, "candidateId" | "snapshotDigest"> {
+  readonly validation: Pick<EventArchitectCandidate["validation"], "proofDigest">;
+  readonly guestFlowEvidence: Pick<EventArchitectCandidate["guestFlowEvidence"], "artifactHash">;
+}
+
+/** The gate as it stands at `now`: an approval past its last moment has run
+ *  out, whatever the server said when it was read. */
+function gateAt(gate: EventArchitectOpsReviewGate | null, now: number): EventArchitectOpsReviewGate | null {
+  if (gate?.status !== "approved" || gate.activeArtifact === null || Date.parse(gate.activeArtifact.validUntil) > now) return gate;
+  return { ...gate, status: "expired", blockingForOpsCompilation: true };
+}
 
 function localDateTime(date: Date): string {
   const offsetMs = date.getTimezoneOffset() * 60_000;
@@ -73,30 +94,76 @@ function statusCopy(gate: EventArchitectOpsReviewGate | null): string {
 }
 
 export function EventArchitectOpsReviewPanel(props: {
-  readonly candidate: EventArchitectCandidate;
+  readonly candidate: ReviewedCandidate;
   readonly requestDigest: string;
   readonly canReview: boolean;
 }): ReactElement {
-  const [gate, setGate] = useState<EventArchitectOpsReviewGate | null>(null);
+  const [readGate, setReadGate] = useState<EventArchitectOpsReviewGate | null>(null);
+  const [now, setNow] = useState(() => Date.now());
+  const gate = gateAt(readGate, now);
   const [draft, setDraft] = useState<ReviewDraft>(initialDraft);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const idempotencyRef = useRef<{ readonly fingerprint: string; readonly key: string } | null>(null);
+  const validUntilRef = useRef<HTMLInputElement>(null);
+  const observedRefs = useRef(new Map<EventArchitectOpsEvidenceKind, HTMLInputElement>());
+  // A read begun before a review was recorded, or before a later read, is not shown over it.
+  const answers = useRef(0);
+  const { candidateId } = props.candidate;
+
+  const showGate = useCallback((next: EventArchitectOpsReviewGate) => {
+    answers.current += 1;
+    setNow(Date.now());
+    setReadGate(next);
+  }, []);
 
   useEffect(() => {
     const controller = new AbortController();
     setLoading(true);
     setError(null);
-    void getEventArchitectOpsReview(props.candidate.candidateId, controller.signal)
-      .then(setGate)
+    setReadGate(null);
+    const asked = answers.current;
+    void getEventArchitectOpsReview(candidateId, controller.signal)
+      .then((read) => { if (!controller.signal.aborted && asked === answers.current) showGate(read); })
       .catch((caught: unknown) => {
-        if (caught instanceof DOMException && caught.name === "AbortError") return;
+        if (controller.signal.aborted || (caught instanceof DOMException && caught.name === "AbortError")) return;
         setError("Ops review could not be loaded.");
       })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => { controller.abort(); };
-  }, [props.candidate.candidateId]);
+  }, [candidateId, showGate]);
+
+  // The gate again for a screen left open: when the approval it shows runs
+  // out, and when the person comes back to the page. What is on screen stays
+  // if the read fails, and nothing they are writing is touched.
+  const approvedUntil = readGate?.status === "approved" ? readGate.activeArtifact?.validUntil ?? null : null;
+  useEffect(() => {
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const readAgain = (): void => {
+      const asked = answers.current;
+      setNow(Date.now());
+      getEventArchitectOpsReview(candidateId, controller.signal).then(
+        (read) => { if (!controller.signal.aborted && asked === answers.current) showGate(read); },
+        () => undefined,
+      );
+    };
+    const wait = (): void => {
+      if (approvedUntil === null) return;
+      const left = Date.parse(approvedUntil) - Date.now();
+      if (left < 0) return;
+      timer = setTimeout(left > LONGEST_TIMER_MS ? wait : readAgain, Math.min(left, LONGEST_TIMER_MS));
+    };
+    const onVisible = (): void => { if (document.visibilityState === "visible") readAgain(); };
+    wait();
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      controller.abort();
+      clearTimeout(timer);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [approvedUntil, candidateId, showGate]);
 
   const updateWitness = (
     kind: EventArchitectOpsEvidenceKind,
@@ -138,13 +205,36 @@ export function EventArchitectOpsReviewPanel(props: {
     idempotencyRef.current = { fingerprint, key };
     setSubmitting(true);
     setError(null);
-    void createEventArchitectOpsReview(props.candidate.candidateId, {
+    void createEventArchitectOpsReview(candidateId, {
       idempotencyKey: key,
       ...envelope,
-    }).then(setGate).catch(() => {
-      setError("The review artifact was not recorded. Verify every SHA-256 digest, authority, and validity date, then retry.");
+    }).then(showGate).catch((caught: unknown) => {
+      // Only the server's own refusal says that nothing was recorded. A dropped
+      // connection, an answer this page cannot read and a fault on the way are
+      // none of them that: the review may well be on record.
+      if (!(caught instanceof ApiError) || caught.status < 400 || caught.status >= 500) {
+        setError("We could not confirm whether the review was recorded. Record it again: unchanged, it is recorded once.");
+        return;
+      }
+      if (caught.code !== "INVALID_REVIEW_VALIDITY") {
+        setError(`${caught.message.replace(/\.$/u, "")}. Nothing was recorded.`);
+        return;
+      }
+      // The server gives one reason for two dates: evidence seen in the
+      // future, and a review that runs for too short or too long a time.
+      const early = witnesses.find((witness) => Date.parse(witness.observedAt) > Date.now());
+      setError(early === undefined
+        ? "Valid until must be between one hour and 90 days from now. Nothing was recorded."
+        : `${WITNESS_LABELS[early.kind]}: Observed at cannot be later than now. Nothing was recorded.`);
+      (early === undefined ? validUntilRef.current : observedRefs.current.get(early.kind))?.focus();
     }).finally(() => { setSubmitting(false); });
   };
+
+  // The dates the server takes, as of this drawing: every keystroke draws again.
+  const drawnAt = Date.now();
+  const earliestUntil = localDateTime(new Date(drawnAt + HOUR_MS + 5 * MINUTE_MS));
+  const latestUntil = localDateTime(new Date(drawnAt + 90 * DAY_MS - 5 * MINUTE_MS));
+  const latestObserved = localDateTime(new Date(drawnAt));
 
   const latest = gate?.history[0] ?? null;
   const digestLabel = latest?.artifactDigest.slice(0, 12) ?? "none";
@@ -186,7 +276,7 @@ export function EventArchitectOpsReviewPanel(props: {
         <form className="event-architect-ops-form" onSubmit={submit}>
           <div className="event-architect-ops-decision-row">
             <label><span>Decision</span><select value={draft.decision} onChange={(event) => { setDraft((current) => ({ ...current, decision: event.target.value === "rejected" ? "rejected" : "approved" })); }}><option value="approved">Approve for Ops admission</option><option value="rejected">Reject for Ops admission</option></select></label>
-            <label><span>Valid until</span><input type="datetime-local" value={draft.validUntil} onChange={(event) => { setDraft((current) => ({ ...current, validUntil: event.target.value })); }} required /></label>
+            <label><span>Valid until</span><input ref={validUntilRef} type="datetime-local" min={earliestUntil} max={latestUntil} value={draft.validUntil} onChange={(event) => { setDraft((current) => ({ ...current, validUntil: event.target.value })); }} required /></label>
           </div>
 
           <div className="event-architect-ops-witnesses">
@@ -196,7 +286,7 @@ export function EventArchitectOpsReviewPanel(props: {
                 <label><span>Source label</span><input value={draft.witnesses[kind].sourceLabel} onChange={(event) => { updateWitness(kind, { sourceLabel: event.target.value }); }} minLength={3} maxLength={200} required /></label>
                 <label><span>Source reference</span><input value={draft.witnesses[kind].sourceReference} onChange={(event) => { updateWitness(kind, { sourceReference: event.target.value }); }} minLength={3} maxLength={500} placeholder="Document URL, registry ID, or controlled path" required /></label>
                 <label><span>SHA-256 content digest</span><input value={draft.witnesses[kind].contentDigest} onChange={(event) => { updateWitness(kind, { contentDigest: event.target.value }); }} pattern="[a-fA-F0-9]{64}" maxLength={64} spellCheck={false} required /></label>
-                <label><span>Observed at</span><input type="datetime-local" value={draft.witnesses[kind].observedAt} onChange={(event) => { updateWitness(kind, { observedAt: event.target.value }); }} required /></label>
+                <label><span>Observed at</span><input ref={(input) => { if (input === null) observedRefs.current.delete(kind); else observedRefs.current.set(kind, input); }} type="datetime-local" max={latestObserved} value={draft.witnesses[kind].observedAt} onChange={(event) => { updateWitness(kind, { observedAt: event.target.value }); }} required /></label>
               </fieldset>
             ))}
           </div>

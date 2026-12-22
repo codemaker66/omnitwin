@@ -15,13 +15,14 @@ import { getEventBriefReaderStatus } from "../api/event-architect.js";
 // ---------------------------------------------------------------------------
 
 const pending = new Map<string, Promise<boolean>>();
-const listeners = new Set<(available: boolean) => void>();
+const listeners = new Set<{ readonly venueId: string; readonly tell: (available: boolean) => void }>();
 
-/** For the rest of the visit, offers no brief reading: the server said AI
- *  is off, or out of credit (503), so a control that cannot work goes. */
-export function markEventBriefReaderUnavailable(): void {
-  for (const venueId of pending.keys()) pending.set(venueId, Promise.resolve(false));
-  for (const listener of listeners) listener(false);
+/** For the rest of the visit, offers no brief reading, so a control that
+ *  cannot work goes: at one venue, whose allowance for the month is used, or
+ *  (none named) everywhere, when the server said AI is off or out of credit. */
+export function markEventBriefReaderUnavailable(venueId?: string): void {
+  for (const known of venueId === undefined ? [...pending.keys()] : [venueId]) pending.set(known, Promise.resolve(false));
+  for (const listener of listeners) if (venueId === undefined || listener.venueId === venueId) listener.tell(false);
 }
 
 /** Forgets the shared answers. For tests. */
@@ -51,8 +52,9 @@ export function useEventBriefReaderAvailable(venueId: string): boolean | undefin
       (configured) => { if (!cancelled) setAvailable(configured); },
       () => { if (!cancelled) setAvailable(false); },
     );
-    listeners.add(setAvailable);
-    return () => { cancelled = true; listeners.delete(setAvailable); };
+    const listener = { venueId, tell: setAvailable };
+    listeners.add(listener);
+    return () => { cancelled = true; listeners.delete(listener); };
   }, [venueId]);
   return available;
 }
