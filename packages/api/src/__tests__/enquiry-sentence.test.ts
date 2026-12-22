@@ -9,7 +9,9 @@ import { readEnquirySentence, venueToday } from "../services/enquiry-sentence.js
 // read as nothing, so a row also says what must NOT be read (a phone number
 // that looks like a date, a surname that is a month, a year beside a guest
 // count, a start time, a price). Read against Monday 21 December 2026 on the
-// venue's clock, with Trades Hall's four rooms.
+// venue's clock unless the row says another day, with Trades Hall's four
+// rooms. "Next year" and the next such day are the same in December, so rows
+// about years are asked in February too.
 // ---------------------------------------------------------------------------
 
 const GRAND_HALL = { spaceId: "11111111-1111-4111-8111-111111111111", name: "Grand Hall" };
@@ -18,11 +20,17 @@ const RECEPTION_ROOM = { spaceId: "33333333-3333-4333-8333-333333333333", name: 
 const ROBERT_ADAM_ROOM = { spaceId: "44444444-4444-4444-8444-444444444444", name: "Robert Adam Room" };
 const ROOMS = [GRAND_HALL, SALOON, RECEPTION_ROOM, ROBERT_ADAM_ROOM];
 const TODAY = "2026-12-21";
+/** Monday 1 February 2027: most of a year's days are still to come. */
+const FEBRUARY = "2027-02-01";
+/** Saturday 26 December 2026. */
+const SATURDAY = "2026-12-26";
 
 type Field = "name" | "phone" | "email" | "date" | "guests" | "occasion" | "room";
 
 interface Row {
   readonly sentence: string;
+  /** The venue's day it is asked on, when not TODAY. */
+  readonly on?: string;
   readonly name?: string;
   readonly phone?: string;
   readonly email?: string;
@@ -158,12 +166,74 @@ const ROWS: readonly Row[] = [
   // An abbreviation after a name is not part of it, and a name may have letters beyond English.
   { sentence: "Call from Jane Smith AGM for 80", name: "Jane Smith", occasion: "conference", guests: 80, notUnderstood: [] },
   { sentence: "Call from Anne Müller re wedding", name: "Anne Müller", occasion: "wedding", notUnderstood: [] },
+  // A year said beside the date is the date's year.
+  { sentence: "Wedding on 14 June next year", on: FEBRUARY, occasion: "wedding", date: "2028-06-14", notUnderstood: [] },
+  { sentence: "Wedding on 14 June next year", occasion: "wedding", date: "2027-06-14", notUnderstood: [] },
+  { sentence: "Wedding on 12 August in 2028", on: FEBRUARY, occasion: "wedding", date: "2028-08-12", notUnderstood: [] },
+  { sentence: "In 2028, on 12 August, dinner for 90", occasion: "dinner", date: "2028-08-12", guests: 90, notUnderstood: [] },
+  { sentence: "August 2028, the 12th, a dinner", on: FEBRUARY, occasion: "dinner", date: "2028-08-12", notUnderstood: [] },
+  { sentence: "Dinner 14/6 next year, 80 guests", on: FEBRUARY, occasion: "dinner", date: "2028-06-14", guests: 80, notUnderstood: [] },
+  { sentence: "Saturday 17 June next year, wedding", on: FEBRUARY, occasion: "wedding", date: "2028-06-17", notUnderstood: [] },
+  { sentence: "Conference on 14 June this year", on: FEBRUARY, occasion: "conference", date: "2027-06-14", notUnderstood: [] },
+  { sentence: "Conference on 14 June this year", occasion: "conference", date: "2026-06-14", guessed: ["date"], notUnderstood: [] },
+  // A year said elsewhere is used as a guess; one that cannot be the event's is not used, and is said.
+  { sentence: "Wedding next year for 100, thinking 14 June",
+    on: FEBRUARY, occasion: "wedding", guests: 100, date: "2028-06-14", guessed: ["date"], notUnderstood: ["thinking"] },
+  { sentence: "Married in 2019, dinner on 14 June",
+    on: FEBRUARY, occasion: "dinner", date: "2027-06-14", guessed: ["date"], notUnderstood: ["Married in 2019"] },
+  { sentence: "Wedding on 14 June in two years", on: FEBRUARY, occasion: "wedding", date: "2027-06-14", guessed: ["date"], notUnderstood: ["two years"] },
+  { sentence: "Wedding on 14 June 2027 or 2028", on: FEBRUARY, occasion: "wedding", date: "2027-06-14", guessed: ["date"], notUnderstood: ["2028"] },
+  { sentence: "Call today about a wedding next year", on: FEBRUARY, occasion: "wedding", date: "2027-02-01", guessed: ["date"], notUnderstood: ["next year"] },
+  // 2027 has no 29 February.
+  { sentence: "Wedding on 29 February next year", occasion: "wedding", date: "2028-02-29", guessed: ["date"], notUnderstood: ["next year"] },
+  // A time written with four figures is not a year.
+  { sentence: "Dinner on 14 June at 2030", on: FEBRUARY, occasion: "dinner", date: "2027-06-14", notUnderstood: ["2030"] },
+  // So many weeks after the coming day.
+  { sentence: "Dinner a week on Saturday", occasion: "dinner", date: "2027-01-02", notUnderstood: [] },
+  { sentence: "Dinner a week on Saturday", on: FEBRUARY, occasion: "dinner", date: "2027-02-13", notUnderstood: [] },
+  // Said on a Saturday, it may be counted from today.
+  { sentence: "Dinner a week on Saturday", on: SATURDAY, occasion: "dinner", date: "2027-01-09", guessed: ["date"], notUnderstood: [] },
+  { sentence: "Dinner on Saturday week for 40", occasion: "dinner", date: "2027-01-02", guests: 40, notUnderstood: [] },
+  { sentence: "Dinner two weeks on Friday", occasion: "dinner", date: "2027-01-08", notUnderstood: [] },
+  { sentence: "Dinner a fortnight on Saturday", occasion: "dinner", date: "2027-01-09", notUnderstood: [] },
+  { sentence: "Meeting a week today", occasion: "conference", date: "2026-12-28", guessed: ["occasion"], notUnderstood: [] },
+  { sentence: "Dinner on Friday next week", occasion: "dinner", date: "2027-01-01", notUnderstood: [] },
+  { sentence: "Dinner next week on Friday", on: SATURDAY, occasion: "dinner", date: "2027-01-01", notUnderstood: [] },
+  // It may be a stay of a week, or a week with a name: a guess.
+  { sentence: "Concert for a week on Saturday", occasion: "concert", date: "2027-01-02", guessed: ["date"], notUnderstood: [] },
+  { sentence: "Freshers week on Saturday, a ceilidh",
+    occasion: "private", date: "2027-01-02", guessed: ["date"], notUnderstood: ["Freshers"] },
+  // Weeks that move nothing are said, not passed over.
+  { sentence: "Rehearsal twice a week on Friday", date: "2026-12-25", guessed: ["date"], notUnderstood: ["Rehearsal twice a week"] },
+  { sentence: "Conference week commencing 3 May", occasion: "conference", date: "2027-05-03", guessed: ["date"], notUnderstood: ["week commencing"] },
+  // A run of days keeps the first.
+  { sentence: "Conference 3rd to 5th May", occasion: "conference", date: "2027-05-03", guessed: ["date"], notUnderstood: [] },
+  { sentence: "Conference 3-5 May for 80", occasion: "conference", date: "2027-05-03", guests: 80, guessed: ["date"], notUnderstood: [] },
+  { sentence: "Conference 3-5 May next year", on: FEBRUARY, occasion: "conference", date: "2028-05-03", guessed: ["date"], notUnderstood: [] },
+  { sentence: "Conference 12-13 June", occasion: "conference", date: "2027-06-12", guessed: ["date"], notUnderstood: [] },
+  { sentence: "Conference May 3rd to 5th", occasion: "conference", date: "2027-05-03", guessed: ["date"], notUnderstood: [] },
+  { sentence: "Conference 28th to 2nd March", occasion: "conference", date: "2027-02-28", guessed: ["date"], notUnderstood: [] },
+  { sentence: "Dinner on the 14th or 21st of March", occasion: "dinner", date: "2027-03-14", guessed: ["date"], notUnderstood: [] },
+  { sentence: "Conference 4 June to 6 June 2028", on: FEBRUARY, occasion: "conference", date: "2028-06-04", guessed: ["date"], notUnderstood: [] },
+  { sentence: "Dinner this Friday or Saturday", occasion: "dinner", date: "2026-12-25", guessed: ["date"], notUnderstood: [] },
+  // Not a run: people, then a day.
+  { sentence: "Dinner for 12, 14 March", occasion: "dinner", guests: 12, date: "2027-03-14", notUnderstood: [] },
+  { sentence: "Dinner for 30 and 14 March", occasion: "dinner", guests: 30, date: "2027-03-14", notUnderstood: [] },
+  { sentence: "Dinner March 14 and 20 guests", occasion: "dinner", guests: 20, date: "2027-03-14", notUnderstood: [] },
+  // A month said apart from its day.
+  { sentence: "Wedding in June, 100 guests, maybe the 14th",
+    occasion: "wedding", guests: 100, date: "2027-06-14", guessed: ["date"], notUnderstood: ["maybe"] },
+  // "They may" is not the month.
+  { sentence: "They may want the 14th for a dinner", occasion: "dinner", date: "2027-01-14", guessed: ["date"], notUnderstood: ["may"] },
+  // One word after "call from" may be a company or a place.
+  { sentence: "Call from Barclays, dinner for 80", name: "Barclays", occasion: "dinner", guests: 80, guessed: ["name"], notUnderstood: [] },
+  { sentence: "Enquiry from Edinburgh about a wedding", name: "Edinburgh", occasion: "wedding", guessed: ["name"], notUnderstood: [] },
 ];
 
 const FIELDS: readonly Field[] = ["name", "phone", "email", "date", "guests", "occasion", "room"];
 
-function read(sentence: string): EnquirySentenceReading {
-  return readEnquirySentence(sentence, { today: TODAY, timeZone: "Europe/London", rooms: ROOMS });
+function read(sentence: string, today = TODAY): EnquirySentenceReading {
+  return readEnquirySentence(sentence, { today, timeZone: "Europe/London", rooms: ROOMS });
 }
 
 describe("one sentence read into an enquiry's fields", () => {
@@ -171,10 +241,10 @@ describe("one sentence read into an enquiry's fields", () => {
     expect(ROWS.length).toBeGreaterThanOrEqual(40);
   });
 
-  it.each(ROWS.map((row) => [row.sentence, row] as const))("%s", (_, row) => {
-    const reading = read(row.sentence);
+  it.each(ROWS.map((row) => [row.on === undefined ? row.sentence : `${row.sentence} (asked on ${row.on})`, row] as const))("%s", (_, row) => {
+    const reading = read(row.sentence, row.on);
     expect(() => EnquirySentenceReadingSchema.parse(reading)).not.toThrow();
-    expect(reading.today).toBe(TODAY);
+    expect(reading.today).toBe(row.on ?? TODAY);
     const guessed = new Set<Field>(row.guessed ?? []);
     for (const field of FIELDS) {
       const expected = row[field];
@@ -205,6 +275,36 @@ describe("one sentence read into an enquiry's fields", () => {
     expect(read("between 100 and 120 people").guests?.why).toBe("A range, 100 to 120: the larger is kept, so the room fits.");
     expect(read("wedding, 300").guests?.why).toBe("A number on its own: read as the guest count.");
     expect(read("from Sarah").name?.why).toBe("Read after \"from\", which can also name a place or a company.");
+    expect(read("Call from Barclays").name?.why).toBe("Read after \"call from\", which can also name a place or a company.");
+    expect(read("a wedding next year, maybe 14 June", FEBRUARY).date?.why).toBe("The year is taken from \"next year\".");
+    expect(read("married in 2019, dinner on 14 June").date?.why).toBe("The sentence says \"in 2019\" too, which was not used.");
+    expect(read("on 14 June in two years").date?.why).toBe("The sentence says \"in two years\" too, which was not used.");
+    expect(read("in June, for dinner, the 14th").date?.why).toBe("The month is taken from \"in June\".");
+    expect(read("a week on Saturday", SATURDAY).date?.why).toBe("\"a week on Saturday\" read as Saturday 9 January; it may be Saturday 2 January.");
+    expect(read("for a week on Saturday").date?.why).toBe("\"for a week on Saturday\" read as Saturday 2 January; it may be a stay that starts on Saturday 26 December.");
+    expect(read("twice a week on Friday").date?.why).toBe("The sentence says \"a week\" too, which was not used.");
+    expect(read("a week after 14 March").date?.why).toBe("The sentence says \"a week after\" before it, which was not used.");
+    expect(read("3rd to 5th May").date?.why).toBe("Several days, 3 May to 5 May 2027: the first is kept.");
+    expect(read("the 14th or 21st of March").date?.why).toBe("The sentence names 21 March 2027 too.");
+    expect(read("this Friday or Saturday").date?.why).toBe("The sentence names Saturday 26 December too.");
+  });
+
+  it("moves a day by the weeks said, whichever day of the week it is asked on", () => {
+    const at = (iso: string): number => Date.parse(`${iso}T00:00:00Z`) / 86_400_000;
+    const names = ["Thursday", "Friday", "Saturday", "Sunday", "Monday", "Tuesday", "Wednesday"]; // 1 January 1970 was a Thursday.
+    for (let ahead = 0; ahead < 7; ahead += 1) {
+      const today = new Date((at(TODAY) + ahead) * 86_400_000).toISOString().slice(0, 10);
+      for (const name of names) {
+        const coming = read(`dinner on ${name}`, today).date?.value ?? "";
+        expect(names[at(coming) % 7]).toBe(name);
+        const sameDay = names[at(today) % 7] === name;
+        for (const [words, days] of [[`a week on ${name}`, 7], [`on ${name} week`, 7], [`two weeks from ${name}`, 14], [`a fortnight on ${name}`, 14]] as const) {
+          const { date } = read(`dinner ${words}`, today);
+          expect({ today, words, days: at(date?.value ?? "") - at(coming) }).toEqual({ today, words, days });
+          expect({ today, words, confidence: date?.confidence }).toEqual({ today, words, confidence: sameDay ? "guessed" : "read" });
+        }
+      }
+    }
   });
 
   it("reads a date with no year as the next such day on or after the venue's today", () => {
@@ -226,6 +326,8 @@ describe("one sentence read into an enquiry's fields", () => {
     read("1".repeat(2000));
     read("a ".repeat(1000));
     read("for for for for ".repeat(125));
+    read("a week on the 3rd to 5th of next year in June or ".repeat(40));
+    read("1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-".repeat(50));
     expect(performance.now() - started).toBeLessThan(1000);
   });
 });
