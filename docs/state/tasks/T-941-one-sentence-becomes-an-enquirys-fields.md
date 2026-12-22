@@ -45,6 +45,11 @@ the fields first, and a later change keeps them.
 - A run of days keeps the first, as a guess that names the last or the others: "3rd to 5th May", "12-13 June", "28th to
   2nd March" (28 February), "the 14th or 21st of March", "this Friday or Saturday".
 - One capitalised word after "call from" or "enquiry from" is a guess: it may be a company or a place.
+- The day of a call is not the day of the event: "called today, wedding in June", "phoned on Friday", "call from Sarah Jones
+  today". It is not read as a date, nor sent back as not understood. A date with its month straight after "rang" is let go
+  only when another date is said; alone it is kept, as a guess that says it may be the day of the call.
+- A month, or a number of months, said beside a day counted from today ("in June, on Saturday if possible") makes the date a
+  guess that says it was not used.
 - It does not over-read: a phone number's digits are never a date or a guest count; "Mrs March" and "Ellen March" are
   names; a year is never a guest count and a guest count is never a year; a start time ("at 7", "7.30", "7 to 10 pm"),
   a price, nights and tables are not guests; a "40th birthday" or "25th wedding anniversary" is not a date and not a
@@ -70,7 +75,7 @@ call", J3.4). From the enquiry routes it will need:
 
 ## How it is checked
 
-- `packages/api/src/__tests__/enquiry-sentence.test.ts`: a table of 106 sentences as an office might type them, each
+- `packages/api/src/__tests__/enquiry-sentence.test.ts`: a table of 121 sentences as an office might type them, each
   with every field it must read; a field a row does not name must be read as nothing, so each row also says what must
   not be read. Read against Monday 21 December 2026 with Trades Hall's four rooms; the rows about
   years are asked on 1 February 2027 too, since in December "next year" and the next such day are the same, and two on
@@ -106,4 +111,6 @@ against the code, and an independent reading ran the reader on an earlier versio
 - Two rooms, two numbers or two dates in one sentence keep the first and say the other in the guess's reason.
 - Found by an independent reading on 22 December and left for a later change: "31 June" reads 31 as the guest count;
   "120pax" and "120ish" are not read; a date written 2027-03-14 is not read; a guest count and an email address have no
-  upper limit of their own; "Mr Smith's daughter" keeps the 's; Hogmanay and other named days are not read.
+  upper limit of their own; "Mr Smith's daughter" keeps the 's; Hogmanay and other named days are not read, also
+  beside a weekday ("on Thursday, Hogmanay"); and "before", "after", "by" or "any date except" 14 June reads 14 June, though
+  it is a bound and not the day. The last two must be right before any screen reads this.
