@@ -21,9 +21,9 @@ import {
 
 // T-935: a refused save's collided values, in the sheet's own words and put
 // into the sheet. Times are written as the sheet's own time fields show them,
-// by this device's clock, so the cases build them from local times.
+// by the venue's clock (T-1016), whatever this device's says.
 
-const at = (day: number, hour: number, minute = 0): string => new Date(2026, 11, day, hour, minute).toISOString();
+const at = (day: number, hour: number, minute = 0): string => new Date(Date.UTC(2026, 11, day, hour, minute)).toISOString();
 
 const CONTACT = { name: "Sarah Reid", role: "Planner", phone: "+44 7700 900111", email: "sarah@example.test" };
 const OPENED: EventInstructions = {
@@ -39,8 +39,8 @@ const OPENED: EventInstructions = {
 };
 
 /** One collided value as the notice shows it; the draft is the opening copy unless the case says otherwise. */
-function shown(collision: InstructionsCollision, draft: EventInstructions = OPENED, opened: EventInstructions = OPENED): SavedField {
-  const [field] = savedFields([collision], opened, draft, draft);
+function shown(collision: InstructionsCollision, draft: EventInstructions = OPENED, opened: EventInstructions = OPENED, timeZone = "UTC"): SavedField {
+  const [field] = savedFields([collision], opened, draft, draft, timeZone);
   if (field === undefined) throw new Error("nothing is shown");
   return field;
 }

@@ -41,6 +41,8 @@ import { useAuthStore } from "../../stores/auth-store.js";
 import { useLayoutTimelinePreviewStore } from "../../stores/layout-timeline-preview-store.js";
 import { isLayoutTimelineMutationLocked } from "../../lib/layout-timeline-preview-lock.js";
 import { cutToLength } from "../../lib/whole-characters.js";
+import { useVenueClock } from "../../pages/hallkeeper/lib/use-venue-timezone.js";
+import { deviceZone, zoneNote } from "../hallkeeper/sheet-facts.js";
 import { logPlannerAction } from "../../stores/planner-action-log.js";
 import { patchConfigMetadata, getConfig } from "../../api/configurations.js";
 import { ApiError } from "../../api/client.js";
@@ -82,6 +84,8 @@ import {
   type SectionKey,
 } from "../../lib/event-details-saved-values.js";
 import { layoutReading, putBackSince, type LayoutReading } from "../../lib/event-details-put-back.js";
+import { NEW_DEADLINE, NEW_DOOR_EVENT, draftNotes, whySaveWaits, withoutBlankRows } from "../../lib/event-details-draft.js";
+import { NO_WHOLE_TIME, isWholeTime, venueClockOf } from "../../lib/event-details-times.js";
 import { hidesWhatWasSent, unreadOutcome, unreadToReplace, unreadWords } from "../../lib/event-details-unread.js";
 import {
   UNANSWERED_SAVE_MAY_LAND_MS,
@@ -96,7 +100,8 @@ import { RememberDietaryNote } from "./RememberDietaryNote.js";
 import { EventDetailsCloseQuestion } from "./EventDetailsCloseQuestion.js";
 import { EventDetailsLeavingGuard } from "./EventDetailsLeavingGuard.js";
 import { EventDetailsConflictNotice } from "./EventDetailsConflictNotice.js";
-import { fieldNotes, goldNoteStyle, type FieldNotes } from "./EventDetailsFieldNotes.js";
+import { fieldNotes, goldNoteStyle, type FieldNote, type FieldNotes } from "./EventDetailsFieldNotes.js";
+import { EventDetailsTimeField } from "./EventDetailsTimeField.js";
 import { GOLD, BORDER, CARD_BG, INPUT_BG, TEXT_MUT, TEXT_SEC } from "../../constants/ui-palette.js";
 
 // ---------------------------------------------------------------------------
@@ -164,6 +169,9 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
   // opened it. Escape closes as Close does (requestClose, below).
   const configId = useEditorStore((s) => s.configId);
   const isPublicPreview = useEditorStore((s) => s.isPublicPreview);
+  // Every time on the sheet is by the venue's clock, whoever has it open and wherever they are (T-1016).
+  const venueId = useEditorStore((s) => s.venueId);
+  const timeZone = venueClockOf(useVenueClock(open ? venueId : null).timeZone);
   const timelinePreviewActive = useLayoutTimelinePreviewStore((state) => state.mode !== "inactive");
   // `state === null` means "not hydrated yet" — distinct from
   // `emptyEventInstructions()` which represents a real saved-empty blob.
@@ -378,7 +386,7 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
   const collisions = conflict === null || draftAsSent === null || opened === null
     ? []
     : conflict.refusal.collisions.filter((one) => stillCollides(one, opened, draftAsSent));
-  const collided = conflict === null || state === null || opened === null ? [] : savedFields(collisions, opened, conflict.sent, state);
+  const collided = conflict === null || state === null || opened === null ? [] : savedFields(collisions, opened, conflict.sent, state, timeZone);
   // While a save of the person's answer has had no answer itself, what the layout holds there is not known: the notice gives
   // way to that failure, and to Save, which reads the layout first.
   const choosing = open && collided.length > 0 && unanswered === null;
@@ -877,7 +885,7 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
       if (prev.phaseDeadlines.length >= SETUP_PHASES.length) return prev;
       return {
         ...prev,
-        phaseDeadlines: [...prev.phaseDeadlines, { phase: "furniture", deadline: defaultDeadlineTime(), reason: "" }],
+        phaseDeadlines: [...prev.phaseDeadlines, NEW_DEADLINE],
       };
     });
   };
@@ -1013,17 +1021,12 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
   const addDoorEvent = (doorIdx: number): void => {
     setState((prev) => {
       if (prev === null || prev.doorSchedule === null) return prev;
-      const next: DoorEvent = {
-        at: defaultDeadlineTime(),
-        kind: "open",
-        note: "",
-      };
       return {
         ...prev,
         doorSchedule: {
           entries: prev.doorSchedule.entries.map((e, i) =>
             i === doorIdx && e.events.length < 10
-              ? { ...e, events: [...e.events, next] }
+              ? { ...e, events: [...e.events, NEW_DOOR_EVENT] }
               : e,
           ),
         },
@@ -1091,16 +1094,24 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
   };
 
   const standsOn = serverStateRef.current;
-  const notes = fieldNotes(notesId, standsOn === null || draftAsSent === null
+  const notShown: readonly FieldNote[] = standsOn === null || draftAsSent === null
     ? []
-    : unread.map((one) => ({ at: one.at, kind: "notShown", words: unreadWords(one, unreadOutcome(one, standsOn, draftAsSent)) })));
+    : unread.map((one) => ({ at: one.at, kind: "notShown", words: unreadWords(one, unreadOutcome(one, standsOn, draftAsSent)) }));
+  const onDraft = state === null ? [] : draftNotes(state);
+  const notes = fieldNotes(notesId, [...notShown, ...onDraft]);
   const signInRequired = isPublicPreview;
-  const saveBlocked = computeSaveBlocked({ saving, loading, configId, state });
+  // What the draft still needs before any of it can be saved, said beside the field and again by Save, which may be a long
+  // way from it (T-1016).
+  const waitsFor = state !== null && contactHasNoName(state.dayOfContact) ? CONTACT_NEEDS_A_NAME : whySaveWaits(onDraft);
+  const saveBlocked = computeSaveBlocked({ saving, loading, configId, state }) || waitsFor !== null;
+  const heldWords = waitsFor !== null && unsavedOrUnknown ? waitsFor : null;
+  const otherClock = zoneNote(timeZone, deviceZone());
+  const byTheVenuesClock = otherClock === null ? undefined : `Times here are ${otherClock}, by the venue's clock.`;
   const noticeWords = conflict?.putBack === true ? putBackWords() : instructionsConflictWords(conflict?.again === true);
   const takenWords = taken !== null && taken.draft === state ? savedValuesTakenWords(taken.titles, unsaved) : null;
   // Only this layout's failure: another layout's is not this one's to show.
   const failedLoad = loadError !== null && loadError.configId === configId ? loadError : null;
-  const waitingWords = leavingAsked ? LEAVING_ONCE_SAVED : CLOSING_ONCE_SAVED;
+  const onceSaved = leavingAsked ? LEAVING_ONCE_SAVED : CLOSING_ONCE_SAVED;
 
   const sheet = (
     <div
@@ -1259,32 +1270,29 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
                 />
               </Section>
 
-              <Section part="phaseDeadlines" notes={notes} hint="Overrides the default setup deadline.">
+              <Section part="phaseDeadlines" notes={notes} hint={["Overrides the default setup deadline.", byTheVenuesClock].filter((line) => line !== undefined).join(" ")}>
                 {state.phaseDeadlines.map((d, i) => (
-                  <div key={`${String(i)}-${d.phase}`} style={{ display: "grid", gridTemplateColumns: "120px 160px 1fr 28px", gap: 6, alignItems: "center", marginBottom: 6 }}>
-                    <select value={d.phase} onChange={(e) => { updateDeadline(i, { phase: e.target.value as SetupPhase }); }} style={inputStyle}>
-                      {SETUP_PHASES.map((p) => <option key={p} value={p}>{PHASE_METADATA[p].label}</option>)}
-                    </select>
-                    <input
-                      type="datetime-local"
-                      value={toDateTimeLocal(d.deadline)}
-                      onChange={(e) => {
-                        // Preserve the previously-saved deadline on empty or
-                        // unparseable input. Coercing to `now` would silently
-                        // corrupt a real milestone when the user hits backspace
-                        // or a mobile picker emits a transient empty value.
-                        const next = fromDateTimeLocal(e.target.value, d.deadline);
-                        updateDeadline(i, { deadline: next });
-                      }}
-                      style={inputStyle}
-                    />
-                    <input
-                      type="text" value={d.reason}
-                      onChange={(e) => { updateDeadline(i, { reason: cutToLength(e.target.value, 200) }); }}
-                      placeholder="Reason (optional)"
-                      style={inputStyle}
-                    />
-                    <button type="button" onClick={() => { removeDeadline(i); }} aria-label="Remove deadline" style={iconBtnStyle}>×</button>
+                  <div key={`${String(i)}-${d.phase}`} style={{ marginBottom: 6 }}>
+                    <div style={{ display: "grid", gridTemplateColumns: "120px 160px 1fr 28px", gap: 6, alignItems: "center" }}>
+                      <select value={d.phase} onChange={(e) => { updateDeadline(i, { phase: e.target.value as SetupPhase }); }} style={inputStyle}>
+                        {SETUP_PHASES.map((p) => <option key={p} value={p}>{PHASE_METADATA[p].label}</option>)}
+                      </select>
+                      <EventDetailsTimeField
+                        value={d.deadline}
+                        timeZone={timeZone}
+                        onChange={(deadline) => { updateDeadline(i, { deadline }); }}
+                        style={inputStyle}
+                        {...notes.ties(`phaseDeadlines.${String(i)}.deadline`)}
+                      />
+                      <input
+                        type="text" value={d.reason}
+                        onChange={(e) => { updateDeadline(i, { reason: cutToLength(e.target.value, 200) }); }}
+                        placeholder="Reason (optional)"
+                        style={inputStyle}
+                      />
+                      <button type="button" onClick={() => { removeDeadline(i); }} aria-label="Remove deadline" style={iconBtnStyle}>×</button>
+                    </div>
+                    {notes.under(`phaseDeadlines.${String(i)}.deadline`)}
                   </div>
                 ))}
                 {state.phaseDeadlines.length < SETUP_PHASES.length && (
@@ -1326,7 +1334,7 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
                 )}
               </Section>
 
-              <Section part="doorSchedule" notes={notes}>
+              <Section part="doorSchedule" notes={notes} hint={state.doorSchedule === null ? undefined : byTheVenuesClock}>
                 {state.doorSchedule === null ? (
                   <button type="button" onClick={addDoorSchedule} style={secondaryBtnStyle}>
                     + Add door schedule
@@ -1334,6 +1342,8 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
                 ) : (
                   <DoorScheduleEditor
                     value={state.doorSchedule}
+                    timeZone={timeZone}
+                    notes={notes}
                     onAddDoor={addDoor}
                     onRemoveDoor={removeDoor}
                     onUpdateDoorLabel={updateDoorLabel}
@@ -1357,6 +1367,8 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
                 ) : (
                   <ProtectedPremisesEditor
                     value={state.protectedPremises}
+                    timeZone={timeZone}
+                    byTheVenuesClock={byTheVenuesClock}
                     notes={notes}
                     onChange={updateProtectedPremises}
                     onClear={clearProtectedPremises}
@@ -1374,7 +1386,7 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
           ...(choosing ? { flex: "0 1 auto", minHeight: 0, overflowY: "auto", overscrollBehavior: "contain" } : {}),
         }}>
           {/* In the page before it has anything to say: a region that arrives already holding its words is not reliably announced. */}
-          <p className="vv-sr-only" role="status">{closing === "saving" ? waitingWords : checking ? CHECKING_LAST_SAVE : choosing && noticeSaid ? noticeWords : takenWords ?? ""}</p>
+          <p className="vv-sr-only" role="status">{closing === "saving" ? onceSaved : checking ? CHECKING_LAST_SAVE : choosing && noticeSaid ? noticeWords : takenWords ?? heldWords ?? ""}</p>
           {choosing && (
             <EventDetailsConflictNotice
               noticeRef={noticeRef}
@@ -1387,7 +1399,7 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
               canReplace={!saveBlocked && savedCopy !== null}
               replaceWaitsFor={state !== null && contactHasNoName(state.dayOfContact)
                 ? "The day-of contact needs a name first."
-                : savedCopy === null ? "A saved value can't be shown here, so yours can't replace it." : null}
+                : savedCopy === null ? "A saved value can't be shown here, so yours can't replace it." : waitsFor}
               onReplace={replaceWithMine}
               fieldsOnly={savedCopy !== null}
               onUseSaved={takeWhatIsSaved}
@@ -1402,7 +1414,7 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
           {closing === "asking" ? (
             <EventDetailsCloseQuestion
               firstAnswerRef={firstAnswerRef}
-              blockedBy={choosing ? CHOICE_STILL_TO_MAKE : state !== null && contactHasNoName(state.dayOfContact) ? CONTACT_NEEDS_A_NAME : savingLocked ? NO_SAVING_IN_A_PREVIEW : null}
+              blockedBy={choosing ? CHOICE_STILL_TO_MAKE : waitsFor !== null ? waitsFor : savingLocked ? NO_SAVING_IN_A_PREVIEW : null}
               leaving={leavingAsked}
               words={unanswered !== null ? LAST_SAVE_UNKNOWN : undefined}
               onSave={() => { askToClose("saving", leavingAsked); void handleSave(); }}
@@ -1411,10 +1423,10 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
             />
           ) : (
             <div style={{ flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
-              <div style={{ fontSize: 11, color: TEXT_SEC }} aria-hidden={closing === "saving" || checking || takenWords !== null}>
+              <div style={{ fontSize: 11, color: TEXT_SEC }} aria-hidden={closing === "saving" || checking || takenWords !== null || heldWords !== null}>
                 {closing === "saving"
-                  ? waitingWords
-                  : checking ? CHECKING_LAST_SAVE : takenWords ?? (unsavedOrUnknown
+                  ? onceSaved
+                  : checking ? CHECKING_LAST_SAVE : takenWords ?? heldWords ?? (unsavedOrUnknown
                     ? "Unsaved changes"
                     : savedAt !== null ? `Saved at ${savedAt.toLocaleTimeString()}` : "No unsaved changes")}
               </div>
@@ -1589,20 +1601,8 @@ export function normalizeForSave(state: EventInstructions): EventInstructions {
   // entering anything never writes a key or moves the sheet's sourceHash.
   // An entered record always travels with the save: the sheet sends its whole
   // set, so one left out would be saved as removed.
-  return { ...state, dayOfContact, protectedPremises: normalizeProtectedPremises(state.protectedPremises) };
-}
-
-/**
- * Convert a browser datetime-local string (e.g. "2026-06-15T18:00") to
- * ISO UTC. Empty or unparseable input returns `fallback` unchanged,
- * which preserves a previously-saved deadline instead of silently
- * coercing to the current time.
- */
-export function fromDateTimeLocal(local: string, fallback: string): string {
-  if (local === "") return fallback;
-  const d = new Date(local);
-  if (Number.isNaN(d.getTime())) return fallback;
-  return d.toISOString();
+  // A deadline or a door's time that was added and never touched is left out (T-1016).
+  return { ...withoutBlankRows(state), dayOfContact, protectedPremises: normalizeProtectedPremises(state.protectedPremises) };
 }
 
 // ---------------------------------------------------------------------------
@@ -1667,31 +1667,6 @@ const iconBtnStyle: React.CSSProperties = {
   cursor: "pointer", fontSize: 14,
   fontFamily: "inherit",
 };
-
-/**
- * Convert an ISO UTC string back to a datetime-local-compatible string.
- * Strips seconds and the trailing Z, and uses local time components.
- */
-function toDateTimeLocal(iso: string): string {
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return "";
-  const pad = (n: number): string => String(n).padStart(2, "0");
-  const yyyy = d.getFullYear();
-  const mm = pad(d.getMonth() + 1);
-  const dd = pad(d.getDate());
-  const hh = pad(d.getHours());
-  const mi = pad(d.getMinutes());
-  return `${String(yyyy)}-${mm}-${dd}T${hh}:${mi}`;
-}
-
-function defaultDeadlineTime(): string {
-  // Default to "tomorrow at 16:30 local" — sane starting point for
-  // events scheduled in the next few days. The planner changes it.
-  const d = new Date();
-  d.setDate(d.getDate() + 1);
-  d.setHours(16, 30, 0, 0);
-  return d.toISOString();
-}
 
 // ---------------------------------------------------------------------------
 // Accessibility editor — flags, hearing-loop zone, wheelchair spaces,
@@ -1879,6 +1854,9 @@ function DietaryEditor({ value, notes, onChange, onClear, memoryControl }: Dieta
 
 interface DoorScheduleEditorProps {
   readonly value: DoorSchedule;
+  /** The venue's. */
+  readonly timeZone: string;
+  readonly notes: FieldNotes;
   readonly onAddDoor: () => void;
   readonly onRemoveDoor: (doorIdx: number) => void;
   readonly onUpdateDoorLabel: (doorIdx: number, label: string) => void;
@@ -1924,51 +1902,50 @@ function DoorScheduleEditor(props: DoorScheduleEditorProps): React.ReactElement 
           </div>
 
           {door.events.map((ev, eventIdx) => (
-            <div
-              key={eventIdx}
-              style={{
-                display: "grid",
-                gridTemplateColumns: "90px 160px 1fr 28px",
-                gap: 6,
-                alignItems: "center",
-                marginBottom: 6,
-              }}
-            >
-              <select
-                value={ev.kind}
-                onChange={(e) => {
-                  props.onUpdateEvent(doorIdx, eventIdx, { kind: e.target.value as DoorEventType });
+            <div key={eventIdx} style={{ marginBottom: 6 }}>
+              <div
+                style={{
+                  display: "grid",
+                  gridTemplateColumns: "90px 160px 1fr 28px",
+                  gap: 6,
+                  alignItems: "center",
                 }}
-                style={inputStyle}
               >
-                {DOOR_EVENT_TYPES.map((k) => (
-                  <option key={k} value={k}>{k === "open" ? "Open" : "Lock"}</option>
-                ))}
-              </select>
-              <input
-                type="datetime-local"
-                value={toDateTimeLocal(ev.at)}
-                onChange={(e) => {
-                  const next = fromDateTimeLocal(e.target.value, ev.at);
-                  props.onUpdateEvent(doorIdx, eventIdx, { at: next });
-                }}
-                style={inputStyle}
-              />
-              <input
-                type="text"
-                value={ev.note}
-                onChange={(e) => { props.onUpdateEvent(doorIdx, eventIdx, { note: cutToLength(e.target.value, 200) }); }}
-                placeholder="Note (optional) — e.g. after VIP arrival"
-                style={inputStyle}
-              />
-              <button
-                type="button"
-                onClick={() => { props.onRemoveEvent(doorIdx, eventIdx); }}
-                aria-label="Remove event"
-                style={iconBtnStyle}
-              >
-                ×
-              </button>
+                <select
+                  value={ev.kind}
+                  onChange={(e) => {
+                    props.onUpdateEvent(doorIdx, eventIdx, { kind: e.target.value as DoorEventType });
+                  }}
+                  style={inputStyle}
+                >
+                  {DOOR_EVENT_TYPES.map((k) => (
+                    <option key={k} value={k}>{k === "open" ? "Open" : "Lock"}</option>
+                  ))}
+                </select>
+                <EventDetailsTimeField
+                  value={ev.at}
+                  timeZone={props.timeZone}
+                  onChange={(at) => { props.onUpdateEvent(doorIdx, eventIdx, { at }); }}
+                  style={inputStyle}
+                  {...props.notes.ties(`doorSchedule.entries.${String(doorIdx)}.events.${String(eventIdx)}.at`)}
+                />
+                <input
+                  type="text"
+                  value={ev.note}
+                  onChange={(e) => { props.onUpdateEvent(doorIdx, eventIdx, { note: cutToLength(e.target.value, 200) }); }}
+                  placeholder="Note (optional) — e.g. after VIP arrival"
+                  style={inputStyle}
+                />
+                <button
+                  type="button"
+                  onClick={() => { props.onRemoveEvent(doorIdx, eventIdx); }}
+                  aria-label="Remove event"
+                  style={iconBtnStyle}
+                >
+                  ×
+                </button>
+              </div>
+              {props.notes.under(`doorSchedule.entries.${String(doorIdx)}.events.${String(eventIdx)}.at`)}
             </div>
           ))}
 
@@ -2015,12 +1992,18 @@ function fromTriState(value: TriState): boolean | undefined {
 
 interface ProtectedPremisesEditorProps {
   readonly value: ProtectedPremises;
+  /** The venue's, and a line that says so where this device's clock says another time. */
+  readonly timeZone: string;
+  readonly byTheVenuesClock: string | undefined;
   readonly notes: FieldNotes;
   readonly onChange: (change: (current: ProtectedPremises) => ProtectedPremises) => void;
   readonly onClear: () => void;
 }
 
-function ProtectedPremisesEditor({ value, notes, onChange, onClear }: ProtectedPremisesEditorProps): React.ReactElement {
+function ProtectedPremisesEditor({ value, timeZone, byTheVenuesClock, notes, onChange, onClear }: ProtectedPremisesEditorProps): React.ReactElement {
+  const briefingLineId = useId();
+  const [briefingUnfinished, setBriefingUnfinished] = useState(false);
+  const briefingLine = briefingUnfinished && value.briefingAt === undefined ? "Left out until it has a date and a time." : byTheVenuesClock;
   const updateProcedure = (procedure: ProtectionProcedure, patch: Partial<ProcedureBriefing>): void => {
     onChange((current) => ({
       ...current,
@@ -2096,16 +2079,13 @@ function ProtectedPremisesEditor({ value, notes, onChange, onClear }: ProtectedP
 
       <div style={{ display: "grid", gridTemplateColumns: "1fr auto", gap: 6, alignItems: "end" }}>
         <Field label="Team briefing time">
-          <input
-            type="datetime-local"
-            value={value.briefingAt === undefined ? "" : toDateTimeLocal(value.briefingAt)}
-            onChange={(e) => {
-              const local = e.target.value;
-              const parsed = local === "" ? undefined : new Date(local);
-              const briefingAt = parsed === undefined || Number.isNaN(parsed.getTime()) ? undefined : parsed.toISOString();
-              onChange((current) => ({ ...current, briefingAt }));
-            }}
+          <EventDetailsTimeField
+            value={value.briefingAt ?? NO_WHOLE_TIME}
+            timeZone={timeZone}
+            onChange={(at) => { onChange((current) => ({ ...current, briefingAt: isWholeTime(at) ? at : undefined })); }}
+            onLeft={setBriefingUnfinished}
             style={inputStyle}
+            aria-describedby={briefingLine === undefined ? undefined : briefingLineId}
           />
         </Field>
         {value.briefingAt !== undefined && (
@@ -2114,6 +2094,7 @@ function ProtectedPremisesEditor({ value, notes, onChange, onClear }: ProtectedP
           </button>
         )}
       </div>
+      {briefingLine !== undefined && <p id={briefingLineId} style={{ margin: "-8px 0 0", fontSize: 12, color: TEXT_SEC }}>{briefingLine}</p>}
 
       <div style={{ padding: 10, border: `1px solid ${BORDER}`, borderRadius: 6, background: "rgba(255,255,255,0.02)" }}>
         <ChoiceGroup

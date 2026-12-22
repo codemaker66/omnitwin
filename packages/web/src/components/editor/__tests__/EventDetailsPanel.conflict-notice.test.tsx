@@ -378,7 +378,7 @@ describe("what the sheet shows when a save meets a change made since it was open
     expect([...document.querySelectorAll("[data-part]")].map((part) => part.firstElementChild?.textContent)).toEqual([
       "Special instructions", "Day-of contact", "Access & load-in notes", "Phase deadlines", "Accessibility", "Dietary", "Door schedule", "Martyn's Law readiness",
     ]);
-    for (const { at, section, title, label } of savedFields(places.map((at) => ({ at })), everything, everything, everything)) {
+    for (const { at, section, title, label } of savedFields(places.map((at) => ({ at })), everything, everything, everything, "UTC")) {
       const part = document.querySelector(`[data-part="${section ?? ""}"]`);
       expect(part?.firstElementChild?.textContent, at).toBe(title);
       if (label === null) continue;
