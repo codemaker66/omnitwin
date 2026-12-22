@@ -1979,6 +1979,47 @@ describe.skipIf(target === undefined)("erasure and the 24-month pass follow the 
     expect(await names(made)).toEqual({ name: "Jean Lastname", client_name: "Jean Lastname" });
   });
 
+  it("an edit of an enquiry's name takes its events the lower id first, as a booking moved between two of them does: waiting for the lower, it holds neither", async () => {
+    const v = await venueIn(pool, "an edit beside a booking's move");
+    const asked = await enquiry(v, { name: "Kenneth Oldname", eventType: "venue-enquiry", replied: true });
+    const deals = [
+      await deal(v, { title: "TEST ONLY Kenneth's dinner", enquiryId: asked }),
+      await deal(v, { title: "TEST ONLY Kenneth's lunch", enquiryId: asked }),
+    ];
+    await join();
+    const [lower, higher] = (await Promise.all(deals.map((id) => eventOf("opportunities", id)))).sort();
+    if (lower === undefined || higher === undefined) throw new Error("Two events");
+    expect(lower).not.toBe(higher);
+    // The lower id is the later event, and its row is written last: a read of the venue's events that names no order,
+    // by the table or by an index of theirs, meets the higher id first.
+    for (const [id, day] of [[higher, "2030-05-01"], [lower, "2031-05-01"]]) {
+      await pool.query("UPDATE events SET starts_at = $2::date + time '18:00', ends_at = $2::date + time '23:00' WHERE id = $1", [id, day]);
+    }
+    const mover = await pool.connect();
+    let open = false;
+    try {
+      await mover.query("BEGIN");
+      open = true;
+      await mover.query("SELECT id FROM events WHERE id = $1 FOR NO KEY UPDATE", [lower]);
+      const editing = edit(v, asked, { name: "Kenneth Newname" });
+      try {
+        await waitForLockWait(`%"events"%`);
+        // The move's second event is free: NOWAIT is refused where the edit holds it.
+        await mover.query("SELECT id FROM events WHERE id = $1 FOR NO KEY UPDATE NOWAIT", [higher]);
+      } finally {
+        await mover.query("ROLLBACK");
+        open = false;
+        await editing;
+      }
+      expect((await editing).statusCode).toBe(200);
+    } finally {
+      if (open) await mover.query("ROLLBACK");
+      mover.release();
+    }
+    expect(await names(lower)).toMatchObject({ client_name: "Kenneth Newname" });
+    expect(await names(higher)).toMatchObject({ client_name: "Kenneth Newname" });
+  });
+
   it("the whole way: the join names the event, staff rename the enquiry, and the 24-month pass removing it leaves the event neither name", async () => {
     const v = await venueIn(pool, "edit, then the 24-month pass");
     const { personId: kirsten } = await keptByAnInk(v, "Kirsten Keptwell");

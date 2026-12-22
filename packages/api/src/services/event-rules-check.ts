@@ -132,7 +132,7 @@ export function describeFailure(failure: unknown): string {
  * on a client in use between two statements reaches no pool handler, and the
  * command's process handlers name it (scripts/check-booking-event-bind.ts).
  */
-export function openEventRulesConnection(databaseUrl: string, report: (line: string) => void): DatabaseConnection {
+export function openEventRulesConnection(databaseUrl: string, report: (line: string) => void): Pick<DatabaseConnection, "db" | "close"> {
   const pool = isLocalDatabaseUrl(databaseUrl)
     ? new PgPool({ connectionString: databaseUrl })
     : new NeonPool({ connectionString: databaseUrl, idleTimeoutMillis: NEON_POOL_IDLE_TIMEOUT_MS });

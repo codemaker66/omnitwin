@@ -1569,7 +1569,10 @@ async function unnameLeftEvents(
  * They take the new name as the join would write it, or "Event" and no
  * client when the join would copy none. Nothing changes when the old name
  * gave no copy (blank, or holding an "@"): an event the join named "Event"
- * keeps that name. Returns the events changed.
+ * keeps that name. The events are locked before any is written, the lower id
+ * first, as a booking moved between two events locks them: in no fixed order,
+ * the two could each hold one and wait for the other. Returns the events
+ * changed.
  */
 export async function followEnquiryName(
   tx: PeopleTx,
@@ -1588,12 +1591,16 @@ export async function followEnquiryName(
       or ("made"."subject_kind" = 'proposal' and "made"."subject_id" in (select p."id" from "proposals" as p where p."enquiry_id" = ${enquiryId}))))`;
   const nameFollows = sql`(${forIt} and "ev"."name" = ${before})`;
   const clientFollows = sql`((${forIt} or ${forItsDealOrProposal}) and "ev"."client_name" = ${before})`;
+  const follow = sql`"ev"."venue_id" = ${input.venueId} and (${nameFollows} or ${clientFollows})`;
+  const held = await tx.execute<{ id: string }>(sql`
+    select "ev"."id" from "events" as "ev" where ${follow} order by "ev"."id" for no key update of "ev"`);
+  if (held.rows.length === 0) return [];
   const followed = await tx.execute<{ id: string }>(sql`
     update "events" as "ev" set
       "name" = case when ${nameFollows} then ${after ?? UNNAMED_EVENT} else "ev"."name" end,
       "client_name" = case when ${clientFollows} then ${after ?? null} else "ev"."client_name" end
-    where "ev"."venue_id" = ${input.venueId}
-      and (${nameFollows} or ${clientFollows})
+    where "ev"."id" in (${sql.join(held.rows.map((row) => sql`${row.id}::uuid`), sql`, `)})
+      and ${follow}
     returning "ev"."id"`);
   return followed.rows.map((row) => row.id);
 }

@@ -793,6 +793,30 @@ Each of these runs in production only on the founder's word, in a transaction wi
         AND e.deleted_at IS NULL AND e.venue_id = q.venue_id AND e.id <> q.event_id);
   ```
 
+- **An event still named after a person erased, or renamed, during the switch-over.**
+  The migration's join has copied the name onto the event it made, and an instance
+  still running the previous release follows none of the three links: it erases the
+  person, or changes the enquiry's name, and leaves the event as it was. Nothing
+  finds that copy afterwards. **So nobody is erased and no enquiry is renamed from
+  the start of the migration until the new release alone is live.** Read afterwards
+  (by id alone, never the name) the events the join made for an enquiry that has
+  gone since:
+
+  ```sql
+  SELECT DISTINCT j.venue_id, j.event_id
+  FROM event_link_joins j
+  JOIN events e ON e.id = j.event_id AND e.venue_id = j.venue_id
+  WHERE j.subject_kind = 'enquiry' AND j.event_made AND j.undone_at IS NULL
+    AND NOT EXISTS (SELECT 1 FROM enquiries q WHERE q.id = j.subject_id)
+    AND (e.name <> 'Event' OR e.client_name IS NOT NULL);
+  ```
+
+  Read once right after the release, each row is such an erasure (later on, a name
+  staff typed on an event still in use is listed too). A person renames the event
+  `Event` and clears its client name. An enquiry renamed in those minutes is put
+  right in the enquiry itself: its old name back, saved, then the new one, saved. The
+  event holds the old name, and follows the second edit.
+
 ## Rolling back
 
 Every production step below is taken only on the founder's word. The order is the

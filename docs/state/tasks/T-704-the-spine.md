@@ -29,8 +29,15 @@
 - The newest default branch is merged in. The migration takes number 0117, after the two that go before it. Its time
   in the journal must be later than theirs, or production would pass over it.
 
+- A reader who had not worked on this read the default branch's new server code against the spine's rules: none is
+  broken. It found that the merged API did not compile (the default branch had added a required member to
+  `DatabaseConnection`), that an edit of an enquiry's name could deadlock with a booking moved between two of its events,
+  and that the note did not say what an erasure or a rename by the old release leaves behind during the switch-over. All
+  three are put right.
+
 ## Before it merges
 
+- T-807, the database gate in two jobs: this adds six files to it.
 - The owner's read-only count of what the join would touch in production. If two venues or more have such records, the
   join must settle each venue in rounds of its own first (T-808).
 - A database slot of its own, with nothing else merging until its release is live and read.
@@ -38,5 +45,4 @@
 ## Follow-ups
 
 - T-763: the 24-month pass's reading and its step agree in every case.
-- T-807: the database gate runs as two processes.
 - T-808: the join settles each venue in rounds of its own, before a second venue's old records are brought in.
