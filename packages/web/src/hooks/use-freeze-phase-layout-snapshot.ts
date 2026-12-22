@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import type {
   FreezePhaseLayoutSnapshotBody,
   FreezePhaseLayoutSnapshotParams,
@@ -19,6 +19,9 @@ export interface FreezePhaseLayoutSnapshotState {
 
 /** An answer that may have come after the freeze was saved: no connection, an answer that could not be read, a server fault. */
 const NOT_CONFIRMED = "The freeze was not confirmed. Reload the planner to see whether it was saved.";
+
+/** A preview holds the planner's editing lock, so a freeze not yet sent is not sent. */
+const PREVIEW_OPENED = "A preview opened before the freeze was sent, so nothing was frozen. Exit the preview and freeze again.";
 
 /** Refusals of a freeze, each given before anything is saved, by their code, in the planner's words. */
 const REFUSED: Readonly<Record<string, string>> = {
@@ -65,16 +68,24 @@ export interface UseFreezePhaseLayoutSnapshotResult extends FreezePhaseLayoutSna
     params: FreezePhaseLayoutSnapshotParams,
     body: FreezePhaseLayoutSnapshotBody,
   ) => Promise<FreezePhaseLayoutSnapshotResponse | null>;
+  /** Why the last freeze gave no result, for whoever pressed it to read once it has answered: `error` goes with the
+   *  component it was pressed on, and the answer can come after that has gone. */
+  readonly refusalRef: { readonly current: string | null };
 }
 
 export function useFreezePhaseLayoutSnapshot(): UseFreezePhaseLayoutSnapshotResult {
   const [state, setState] = useState<FreezePhaseLayoutSnapshotState>(INITIAL_STATE);
+  const refusalRef = useRef<string | null>(null);
 
   const freeze = useCallback(async (
     params: FreezePhaseLayoutSnapshotParams,
     body: FreezePhaseLayoutSnapshotBody,
   ): Promise<FreezePhaseLayoutSnapshotResponse | null> => {
-    if (isLayoutTimelineMutationLocked()) return null;
+    if (isLayoutTimelineMutationLocked()) {
+      refusalRef.current = PREVIEW_OPENED;
+      return null;
+    }
+    refusalRef.current = null;
     setState({ status: "saving", result: null, error: null, errorCode: null });
     try {
       const result = await freezePhaseLayoutSnapshot(params, body);
@@ -82,10 +93,11 @@ export function useFreezePhaseLayoutSnapshot(): UseFreezePhaseLayoutSnapshotResu
       return result;
     } catch (error) {
       const errorCode = error instanceof ApiError ? error.code : "UNKNOWN";
-      setState({ status: "error", result: null, error: freezeRefusalWords(error), errorCode });
+      refusalRef.current = freezeRefusalWords(error);
+      setState({ status: "error", result: null, error: refusalRef.current, errorCode });
       return null;
     }
   }, []);
 
-  return { ...state, freeze };
+  return { ...state, freeze, refusalRef };
 }

@@ -101,7 +101,7 @@ describe("useFreezePhaseLayoutSnapshot", () => {
 
     await act(async () => { await result.current.freeze(PARAMS, BODY); });
 
-    expect(result.current).toMatchObject({ status: "error", error: words, result: null });
+    expect(result.current).toMatchObject({ status: "error", error: words, result: null, refusalRef: { current: words } });
     if (body !== null) {
       expect(result.current.errorCode).toBe(body.code);
       expect(result.current.error).not.toBe(body.error);
@@ -141,6 +141,16 @@ describe("useFreezePhaseLayoutSnapshot", () => {
     expect(freezeResult).toBeNull();
     expect(mocks.freeze).not.toHaveBeenCalled();
     expect(result.current.status).toBe("idle");
+    expect(result.current.refusalRef.current).toBe("A preview opened before the freeze was sent, so nothing was frozen. Exit the preview and freeze again.");
+  });
+
+  it("keeps no refusal from the freeze before", async () => {
+    mocks.freeze.mockRejectedValueOnce(new ApiError(409, "Freeze conflict.", "FREEZE_CONFLICT")).mockResolvedValueOnce(RESULT);
+    const { result } = renderHook(() => useFreezePhaseLayoutSnapshot());
+    await act(async () => { await result.current.freeze(PARAMS, BODY); });
+    expect(result.current.refusalRef.current).toBe(FAILED_CHECKS);
+    await act(async () => { await result.current.freeze(PARAMS, BODY); });
+    expect(result.current.refusalRef.current).toBeNull();
   });
 
   it("reconciles a dispatched success even if preview starts while the request is in flight", async () => {

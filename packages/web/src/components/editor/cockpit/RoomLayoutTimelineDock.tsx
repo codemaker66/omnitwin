@@ -89,6 +89,9 @@ const FULL_PLAYBACK_MS = 20_000;
 /** The spring's hard settle bound: motion never exceeds this, so a paused
  *  tab or a giant frame gap lands cleanly instead of replaying. */
 const KEYFRAME_SPRING_MAX_MS = 900;
+
+/** How long a freeze that was saved stays said in the bar's own line. One that was not stays until it is acted on. */
+const SAVED_NEWS_MS = 8_000;
 export const MAX_MOUNTED_TIMELINE_THUMBNAILS = 7;
 const EMPTY_FRAMES: readonly RoomLayoutTimelineFrame[] = [];
 /** Said on the stage while a preview waits on a range being read. */
@@ -386,14 +389,28 @@ function focusAfterPreviewExit(doc: Document, dock: HTMLElement | null): void {
   else target.focus({ preventScroll: true });
 }
 
-/** The phase a freeze has just been saved for, while the timeline is read again to show it. */
+/** The phase the bar was on when a freeze was saved, while the timeline is read again to show it and after. */
 interface FrozenReadBack {
-  /** The room, plan and range the freeze was saved in. */
+  /** The room, plan and range the bar was on. */
   readonly rangeKey: string;
   readonly eventId: string;
   readonly phaseId: string;
+  readonly phaseName: string;
   /** The read in hand when the freeze was saved; the read back is any other. */
   readonly readBefore: RoomLayoutTimelineResponse | null;
+  /** The read back is in hand. */
+  readonly landed: boolean;
+}
+
+/** What came of a freeze that its own action was no longer there to say: a preview had opened, the plan had changed,
+ *  or the bar had moved to another day. */
+interface FreezeNews {
+  /** The room and plan it was pressed in. On another's bar it is not said. */
+  readonly contextKey: string;
+  readonly phaseName: string;
+  /** Null from the press on, so that the words arrive in a region already there. */
+  readonly words: string | null;
+  readonly failed: boolean;
 }
 
 /** What the stage beside the bar holds, so the bar never contradicts it. */
@@ -599,17 +616,32 @@ export function RoomLayoutTimelineDock({ initiallyCollapsed = false }: { readonl
   const previewContextKeyRef = useRef(previewContextKey);
   // A freeze just saved is read back into the timeline, and that read takes
   // the range's phases away until it lands. The freeze action, its word and
-  // the keyboard's place on it stay for that phase meanwhile, through a read
-  // that fails as well, until a read lands or the room, plan or range
-  // changes. Cleared while rendering: the read that lands gives the phase its
-  // own action back in that same render, so the action stays as it was.
+  // the keyboard's place on it stay for the bar's phase meanwhile, through a
+  // read that fails as well, until a read lands or the room, plan or range
+  // changes. The bar is still on that phase once the read lands, wherever the
+  // phase now stands among the others: the next press is for the phase the
+  // last one was for, never for the first of the day. Settled while rendering:
+  // the read that lands gives the phase its own action back in that same
+  // render, so the action stays as it was.
   const freezeRangeKey = `${previewContextKey}~${scope}~${anchorDate}`;
   const [frozenReadBack, setFrozenReadBack] = useState<FrozenReadBack | null>(null);
-  if (
-    frozenReadBack !== null
-    && (frozenReadBack.rangeKey !== freezeRangeKey
-      || (timelineResponseMatchesSelection && timelineData !== frozenReadBack.readBefore))
-  ) setFrozenReadBack(null);
+  const readBackIndex = frozenReadBack === null || frozenReadBack.rangeKey !== freezeRangeKey
+    ? -1
+    : frames.findIndex((frame) => frame.phaseId === frozenReadBack.phaseId);
+  if (frozenReadBack !== null) {
+    if (frozenReadBack.rangeKey !== freezeRangeKey) setFrozenReadBack(null);
+    else if (!frozenReadBack.landed && timelineResponseMatchesSelection && timelineData !== frozenReadBack.readBefore) {
+      setFrozenReadBack({ ...frozenReadBack, landed: true });
+      if (!previewActive && readBackIndex >= 0) setActiveIndex(readBackIndex);
+    }
+  }
+  const [freezeNews, setFreezeNews] = useState<FreezeNews | null>(null);
+  if (freezeNews !== null && freezeNews.contextKey !== previewContextKey) setFreezeNews(null);
+  useEffect(() => {
+    if (freezeNews === null || freezeNews.words === null || freezeNews.failed) return;
+    const timer = setTimeout(() => { setFreezeNews((said) => said === freezeNews ? null : said); }, SAVED_NEWS_MS);
+    return () => { clearTimeout(timer); };
+  }, [freezeNews]);
   // The bar's failure news that the stage has already said during a preview,
   // so the bar, taking its voice back when the preview ends, does not say it
   // again as an alert. Kept while the bar's news stays the same.
@@ -915,6 +947,25 @@ export function RoomLayoutTimelineDock({ initiallyCollapsed = false }: { readonl
     };
   }, [availableIndices, displayRange, playing]);
 
+  // Where the bar is now, for a freeze whose answer comes after it has moved:
+  // the phase the stage shows, or is moving to, else the one chosen here.
+  const barNowRef = useRef<{ readonly rangeKey: string; readonly frame: RoomLayoutTimelineFrame | null; readonly read: RoomLayoutTimelineResponse | null }>({
+    rangeKey: freezeRangeKey, frame: null, read: null,
+  });
+  useLayoutEffect(() => {
+    barNowRef.current = { rangeKey: freezeRangeKey, frame: activeFrame ?? null, read: timelineData };
+  }, [activeFrame, freezeRangeKey, timelineData]);
+  const { refresh: readTimeline } = timeline;
+  const readFreezeBack = useCallback((): void => {
+    const { rangeKey, frame, read } = barNowRef.current;
+    const toward = useLayoutTimelinePreviewStore.getState().transition?.toFrame ?? null;
+    const on = toward ?? frame;
+    if (on !== null) {
+      setFrozenReadBack({ rangeKey, eventId: on.eventId, phaseId: on.phaseId, phaseName: on.phaseName, readBefore: read, landed: false });
+    }
+    readTimeline();
+  }, [readTimeline]);
+
   useLayoutEffect(() => {
     if (previewContextKeyRef.current === previewContextKey) return;
     previewContextKeyRef.current = previewContextKey;
@@ -995,8 +1046,10 @@ export function RoomLayoutTimelineDock({ initiallyCollapsed = false }: { readonl
     if (initialEngageKeyRef.current === engageKey) return;
     initialEngageKeyRef.current = engageKey;
     resetMotion();
+    // A freeze read back has had its say in this picture, below, once.
+    setFrozenReadBack((held) => held?.landed === true ? null : held);
     if (!previewRequestedRef.current) {
-      const index = availableIndices[0] ?? 0;
+      const index = readBackIndex >= 0 ? readBackIndex : availableIndices[0] ?? 0;
       setActiveIndex(index);
       visualFrameIndexRef.current = index;
       cursorRef.current = index;
@@ -1011,7 +1064,8 @@ export function RoomLayoutTimelineDock({ initiallyCollapsed = false }: { readonl
       else if (!settleFrame(requestedIndex)) showUnavailableFrame(requestedIndex);
       return;
     }
-    const initialIndex = availableIndices[0];
+    // A freeze read back leaves the stage on the phase it was showing.
+    const initialIndex = readBackIndex >= 0 ? readBackIndex : availableIndices[0];
     if (initialIndex === undefined) {
       const truthfulFrame = frames[0];
       setActiveIndex(0);
@@ -1030,6 +1084,7 @@ export function RoomLayoutTimelineDock({ initiallyCollapsed = false }: { readonl
     frames,
     phaseCount,
     previewContextKey,
+    readBackIndex,
     settleFrame,
     showLinkedPhaseNotHere,
     showUnavailableFrame,
@@ -1578,7 +1633,8 @@ export function RoomLayoutTimelineDock({ initiallyCollapsed = false }: { readonl
     && !previewActive
     ? frozenReadBack
     : undefined;
-  const freezeAction: Pick<RoomLayoutTimelineFrame, "eventId" | "phaseId"> | undefined = freezeActionFrame ?? frozenPhaseBeingRead;
+  const freezeAction: Pick<RoomLayoutTimelineFrame, "eventId" | "phaseId" | "phaseName"> | undefined = freezeActionFrame ?? frozenPhaseBeingRead;
+  const freezeWords = freezeNews?.words ?? null;
 
   // Wave E: a timeline only communicates change. One scheduled phase has no
   // transition to scrub, so the presentation yields the space back. The
@@ -1588,6 +1644,7 @@ export function RoomLayoutTimelineDock({ initiallyCollapsed = false }: { readonl
     && phaseCount === 1
     && !previewActive
     && freezeActionFrame === undefined
+    && freezeWords === null
   ) return null;
 
   return (
@@ -1673,10 +1730,10 @@ export function RoomLayoutTimelineDock({ initiallyCollapsed = false }: { readonl
                 eventId={freezeAction.eventId}
                 phaseId={freezeAction.phaseId}
                 configurationId={configurationId}
-                onFrozen={() => {
-                  setFrozenReadBack({ rangeKey: freezeRangeKey, eventId: freezeAction.eventId, phaseId: freezeAction.phaseId, readBefore: timelineData });
-                  timeline.refresh();
-                }}
+                readingBack={frozenReadBack !== null && !frozenReadBack.landed}
+                onPressed={() => { setFreezeNews({ contextKey: previewContextKey, phaseName: freezeAction.phaseName, words: null, failed: false }); }}
+                onFrozen={readFreezeBack}
+                onAnswerUnseen={(words, failed) => { setFreezeNews({ contextKey: previewContextKey, phaseName: freezeAction.phaseName, words, failed }); }}
               />
             ) : null}
             {previewActive ? (
@@ -1696,6 +1753,18 @@ export function RoomLayoutTimelineDock({ initiallyCollapsed = false }: { readonl
           </div>
         ) : null}
       </header>
+
+      {freezeNews !== null ? (
+        <p
+          className={`layout-freeze-news${freezeWords === null ? " is-quiet" : ""}${freezeNews.failed ? " is-failed" : ""}`}
+          role={freezeNews.failed ? "alert" : "status"}
+          data-testid="layout-freeze-news"
+        >
+          {freezeWords === null ? null : (
+            <>{freezeNews.failed ? <CircleAlert size={14} aria-hidden="true" /> : null}<span>{`${freezeNews.phaseName}: ${freezeWords}`}</span></>
+          )}
+        </p>
+      ) : null}
 
       {!effectiveCollapsed ? (
         <div className="layout-timeline__body">

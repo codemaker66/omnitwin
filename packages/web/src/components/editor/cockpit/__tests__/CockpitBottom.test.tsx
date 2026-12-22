@@ -724,7 +724,7 @@ describe("CockpitBottom room layout timeline", () => {
   it.each([
     ["lands", (): RoomLayoutTimelineResponse => response([frame(ARRIVAL_ID, "Guest arrival", 0, available(snapshotWith(0, 100), "45454545-4545-4545-8545-454545454545"))])],
     ["fails", (): Error => new ApiError(503, "The service is unavailable.", "SERVICE_UNAVAILABLE")],
-  ] as const)("keeps the freeze, its word and the keyboard on it while the timeline is read back, a read that %s", async (_label, readBack) => {
+  ] as const)("keeps the freeze, its word and the keyboard on it while the timeline is read back, a read that %s", async (ending, readBack) => {
     timelineApi.getRoomLayoutTimeline.mockResolvedValueOnce(response([arrival]));
     const reading = deferred<RoomLayoutTimelineResponse>();
     timelineApi.getRoomLayoutTimeline.mockReturnValueOnce(reading.promise);
@@ -740,14 +740,15 @@ describe("CockpitBottom room layout timeline", () => {
     await waitFor(() => {
       expect(screen.getByTestId("cockpit-bottom").querySelector(".layout-compact-state")?.textContent).toBe("Opening the room's timeline…");
     });
-    const held = (): void => {
+    const held = (takesAPress: boolean): void => {
       expect(freeze.isConnected).toBe(true);
       expect(document.activeElement).toBe(freeze);
       expect(freeze.hasAttribute("disabled")).toBe(false);
-      expect(freeze.getAttribute("aria-disabled")).toBe("true");
+      expect(freeze.getAttribute("aria-disabled")).toBe(takesAPress ? null : "true");
       expect(screen.getByText("Frozen layout saved.")).toBeTruthy();
     };
-    held();
+    held(false);
+    fireEvent.click(freeze);
 
     const answer = readBack();
     await act(async () => {
@@ -758,7 +759,8 @@ describe("CockpitBottom room layout timeline", () => {
     await waitFor(() => {
       expect(screen.getByTestId("cockpit-bottom").querySelector(".layout-compact-state")?.textContent).not.toBe("Opening the room's timeline…");
     });
-    held();
+    // Once the read has landed the freeze can be pressed again; after one that failed, not before a read that lands.
+    held(ending === "lands");
     expect(timelineApi.freezePhaseLayoutSnapshot).toHaveBeenCalledTimes(1);
   });
 
@@ -2688,5 +2690,226 @@ describe("CockpitBottom room layout timeline", () => {
       .toBeLessThanOrEqual(MAX_MOUNTED_TIMELINE_THUMBNAILS);
     expect(Array.from({ length: 20 }, (_, index) => shouldMountTimelineThumbnail(index, 10))
       .filter(Boolean)).toHaveLength(MAX_MOUNTED_TIMELINE_THUMBNAILS);
+  });
+
+  // The freeze writes what the hallkeeper sets out from, so its answer is for
+  // the phase it was pressed on: the bar stays there once the timeline is read
+  // back, and an answer that comes after the action has gone is said all the
+  // same, naming its phase.
+  describe("a freeze and what comes of it on a day of several phases", () => {
+    const FREEZE = "Freeze current saved plan";
+    const SAVED = "Frozen layout saved.";
+    const NOT_CONFIRMED = "The freeze was not confirmed. Reload the planner to see whether it was saved.";
+    const partyFrozen = frame(PARTY_ID, "Evening party", 6, available(snapshotWith(5, 150), "45454545-4545-4545-8545-454545454545"));
+
+    /** The phase the bar is on: the one its next freeze is for. */
+    const phaseOnBar = (): string | null =>
+      screen.getByTestId("cockpit-bottom").querySelector('.layout-phase[aria-pressed="true"] .layout-phase__name')?.textContent ?? null;
+    const phase = (name: string): HTMLElement => {
+      const found = [...document.querySelectorAll<HTMLElement>(".layout-phase")].find((one) => one.querySelector(".layout-phase__name")?.textContent === name);
+      if (found === undefined) throw new Error(`no ${name} on the bar`);
+      return found;
+    };
+    const frozenFor = (): readonly string[] => timelineApi.freezePhaseLayoutSnapshot.mock.calls.map(([params]) => params.phaseId);
+
+    /** The day opened on the evening party by a link, and its preview left: the bar is on the party. */
+    async function onTheParty(frames: readonly RoomLayoutTimelineFrame[] = [arrival, dinner, party]): Promise<HTMLElement> {
+      timelineApi.getRoomLayoutTimeline.mockResolvedValueOnce(response(frames));
+      eventsApi.getEventPhaseGraph.mockResolvedValue(linkedEventGraph(START, [ARRIVAL_ID, DINNER_ID, PARTY_ID, LEADING_ID]));
+      renderBottom(`/plan/cfg-1?eventId=${EVENT_ID}&timelineScope=day&timelineDate=2026-07-18&timelinePhaseId=${PARTY_ID}`);
+      fireEvent.click(await screen.findByRole("button", { name: "Exit preview" }));
+      const freeze = await screen.findByRole("button", { name: FREEZE });
+      expect(phaseOnBar()).toBe("Evening party");
+      return freeze;
+    }
+
+    beforeEach(() => {
+      // Moves between phases settle in one step, so no case waits on a spring.
+      vi.spyOn(window, "matchMedia").mockImplementation((query: string): MediaQueryList => ({
+        matches: query.includes("prefers-reduced-motion"),
+        media: query,
+        onchange: null,
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        dispatchEvent: vi.fn(() => false),
+      }));
+      useEditorStore.setState({ configRevision: 7 });
+    });
+    afterEach(() => { useEditorStore.setState({ configRevision: null, isDirty: false }); });
+
+    it.each([
+      ["the same phases", [arrival, dinner, partyFrozen]],
+      ["a phase a colleague added before it", [frame(LEADING_ID, "Drinks", -1, available(snapshotWith(1, 90), "17171717-1717-4717-8717-171717171717")), arrival, dinner, partyFrozen]],
+    ] as const)("stays on the phase it froze once the timeline is read back with %s, so a second press is for that phase", async (_label, readBack) => {
+      const reading = deferred<RoomLayoutTimelineResponse>();
+      const freeze = await onTheParty();
+      timelineApi.getRoomLayoutTimeline.mockReturnValue(reading.promise);
+      timelineApi.freezePhaseLayoutSnapshot.mockResolvedValueOnce(freezeResult(PARTY_ID));
+      freeze.focus();
+      fireEvent.click(freeze);
+      expect(await screen.findByText(SAVED)).toBeTruthy();
+      await waitFor(() => { expect(phaseOnBar()).toBeNull(); });
+
+      await act(async () => { reading.resolve(response(readBack)); await Promise.resolve(); });
+      await waitFor(() => { expect(phaseOnBar()).not.toBeNull(); });
+      expect(phaseOnBar()).toBe("Evening party");
+      expect(freeze.isConnected).toBe(true);
+      expect(document.activeElement).toBe(freeze);
+      expect(screen.getByText(SAVED)).toBeTruthy();
+
+      // The server holds it already, and says so.
+      timelineApi.freezePhaseLayoutSnapshot.mockResolvedValueOnce({ ...freezeResult(PARTY_ID), outcome: "already_current" });
+      fireEvent.click(screen.getByRole("button", { name: FREEZE }));
+      expect(await screen.findByText("This frozen layout is already current.")).toBeTruthy();
+      expect(frozenFor()).toEqual([PARTY_ID, PARTY_ID]);
+    });
+
+    it("can be pressed again for a plan a colleague has changed since, and claims nothing for it before", async () => {
+      const freeze = await onTheParty();
+      timelineApi.getRoomLayoutTimeline.mockResolvedValue(response([arrival, dinner, partyFrozen]));
+      timelineApi.freezePhaseLayoutSnapshot.mockResolvedValue(freezeResult(PARTY_ID));
+      fireEvent.click(freeze);
+      expect(await screen.findByText(SAVED)).toBeTruthy();
+      await waitFor(() => { expect(timelineApi.getRoomLayoutTimeline).toHaveBeenCalledTimes(2); });
+      await waitFor(() => { expect(phaseOnBar()).toBe("Evening party"); });
+
+      // Their save reaches this planner, which had nothing unsaved of its own.
+      act(() => { useEditorStore.setState({ configRevision: 8 }); });
+      expect(screen.queryByText(SAVED)).toBeNull();
+      const again = screen.getByRole("button", { name: FREEZE });
+      expect(again.getAttribute("aria-disabled")).toBeNull();
+      fireEvent.click(again);
+      expect(await screen.findByText(SAVED)).toBeTruthy();
+      expect(frozenFor()).toEqual([PARTY_ID, PARTY_ID]);
+    });
+
+    it("answers a press after a lost answer with what the server holds", async () => {
+      const freeze = await onTheParty();
+      timelineApi.getRoomLayoutTimeline.mockResolvedValue(response([arrival, dinner, partyFrozen]));
+      timelineApi.freezePhaseLayoutSnapshot.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+      fireEvent.click(freeze);
+      expect((await screen.findByRole("alert")).textContent).toBe(NOT_CONFIRMED);
+      expect(freeze.getAttribute("aria-disabled")).toBeNull();
+
+      timelineApi.freezePhaseLayoutSnapshot.mockResolvedValueOnce({ ...freezeResult(PARTY_ID), outcome: "already_current" });
+      fireEvent.click(freeze);
+      expect(await screen.findByText("This frozen layout is already current.")).toBeTruthy();
+      expect(screen.queryByRole("alert")).toBeNull();
+      expect(frozenFor()).toEqual([PARTY_ID, PARTY_ID]);
+    });
+
+    it.each([
+      ["once it is shown", true],
+      ["while the stage is still moving to it", false],
+    ] as const)("says a freeze saved after another phase was opened, %s, and leaves that phase on the stage", async (_label, shown) => {
+      const answer = deferred<FreezePhaseLayoutSnapshotResponse>();
+      const freeze = await onTheParty();
+      timelineApi.getRoomLayoutTimeline.mockResolvedValue(response([arrival, dinner, partyFrozen]));
+      timelineApi.freezePhaseLayoutSnapshot.mockReturnValueOnce(answer.promise);
+      fireEvent.click(freeze);
+      await waitFor(() => { expect(frozenFor()).toEqual([PARTY_ID]); });
+      fireEvent.click(phase("Dinner service"));
+      if (shown) await waitFor(() => { expect(useLayoutTimelinePreviewStore.getState().mode).toBe("keyframe"); });
+      else expect(useLayoutTimelinePreviewStore.getState().mode).toBe("transition");
+
+      await act(async () => { answer.resolve(freezeResult(PARTY_ID)); await answer.promise; });
+      expect((await screen.findByText(`Evening party: ${SAVED}`)).closest("p")?.getAttribute("role")).toBe("status");
+      await waitFor(() => { expect(timelineApi.getRoomLayoutTimeline).toHaveBeenCalledTimes(2); });
+      await waitFor(() => { expect(useLayoutTimelinePreviewStore.getState().mode).toBe("keyframe"); });
+      expect(useLayoutTimelinePreviewStore.getState().activeFrame?.phaseId).toBe(DINNER_ID);
+    });
+
+    it("lets the line of a freeze that was saved go by itself, and keeps the line of one that was not", async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      try {
+        const saved = deferred<FreezePhaseLayoutSnapshotResponse>();
+        const freeze = await onTheParty();
+        timelineApi.getRoomLayoutTimeline.mockResolvedValue(response([arrival, dinner, partyFrozen]));
+        timelineApi.freezePhaseLayoutSnapshot.mockReturnValueOnce(saved.promise);
+        fireEvent.click(freeze);
+        await waitFor(() => { expect(frozenFor()).toEqual([PARTY_ID]); });
+        fireEvent.click(phase("Dinner service"));
+        await act(async () => { saved.resolve(freezeResult(PARTY_ID)); await saved.promise; });
+        expect(await screen.findByText(`Evening party: ${SAVED}`)).toBeTruthy();
+        await act(async () => { await vi.advanceTimersByTimeAsync(8_100); });
+        expect(screen.queryByText(`Evening party: ${SAVED}`)).toBeNull();
+
+        const lost = deferred<FreezePhaseLayoutSnapshotResponse>();
+        timelineApi.freezePhaseLayoutSnapshot.mockReturnValueOnce(lost.promise);
+        fireEvent.click(await screen.findByRole("button", { name: "Exit preview" }));
+        fireEvent.click(await screen.findByRole("button", { name: FREEZE }));
+        await waitFor(() => { expect(frozenFor()).toEqual([PARTY_ID, DINNER_ID]); });
+        fireEvent.click(phase("Evening party"));
+        await act(async () => { lost.reject(new TypeError("Failed to fetch")); await Promise.resolve(); });
+        await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+        expect(screen.getByRole("alert").textContent).toBe(`Dinner service: ${NOT_CONFIRMED}`);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("says a freeze that was not confirmed after another phase was opened, until the next freeze is pressed", async () => {
+      const answer = deferred<FreezePhaseLayoutSnapshotResponse>();
+      const freeze = await onTheParty();
+      timelineApi.freezePhaseLayoutSnapshot.mockReturnValueOnce(answer.promise);
+      fireEvent.click(freeze);
+      await waitFor(() => { expect(frozenFor()).toEqual([PARTY_ID]); });
+      fireEvent.click(phase("Dinner service"));
+      await waitFor(() => { expect(useLayoutTimelinePreviewStore.getState().mode).toBe("keyframe"); });
+
+      await act(async () => { answer.reject(new TypeError("Failed to fetch")); await Promise.resolve(); });
+      const said = `Evening party: ${NOT_CONFIRMED}`;
+      expect((await screen.findByRole("alert")).textContent).toBe(said);
+      fireEvent.click(screen.getByRole("button", { name: "Exit preview" }));
+      expect(screen.getByRole("alert").textContent).toBe(said);
+
+      timelineApi.freezePhaseLayoutSnapshot.mockReturnValueOnce(new Promise(() => undefined));
+      fireEvent.click(await screen.findByRole("button", { name: FREEZE }));
+      await waitFor(() => { expect(screen.queryByRole("alert")).toBeNull(); });
+    });
+
+    it("says it on another day too, and keeps it to the plan it was for", async () => {
+      const answer = deferred<FreezePhaseLayoutSnapshotResponse>();
+      const freeze = await onTheParty();
+      timelineApi.getRoomLayoutTimeline.mockImplementation((query) => Promise.resolve(responseForQuery(query, [])));
+      timelineApi.freezePhaseLayoutSnapshot.mockReturnValueOnce(answer.promise);
+      fireEvent.click(freeze);
+      await waitFor(() => { expect(frozenFor()).toEqual([PARTY_ID]); });
+      fireEvent.click(screen.getByRole("button", { name: "Next day" }));
+      await waitFor(() => { expect(screen.queryByRole("button", { name: /freez/iu })).toBeNull(); });
+
+      await act(async () => { answer.reject(new ApiError(409, "Changed.", "CONFIGURATION_CHANGED_DURING_FREEZE")); await Promise.resolve(); });
+      expect((await screen.findByRole("alert")).textContent)
+        .toBe("Evening party: The layout changed while it was being frozen, so nothing was frozen. Try again.");
+      act(() => { useEditorStore.setState({ configId: "56565656-5656-4656-8656-565656565656" }); });
+      expect(screen.queryByText(/^Evening party:/u)).toBeNull();
+    });
+
+    it("sends nothing once another phase is open, and says that nothing was frozen", async () => {
+      const freeze = await onTheParty();
+      // Both in one breath: the preview opens before the freeze is sent.
+      fireEvent.click(freeze);
+      fireEvent.click(phase("Dinner service"));
+      expect((await screen.findByRole("alert")).textContent)
+        .toBe("Evening party: A preview opened before the freeze was sent, so nothing was frozen. Exit the preview and freeze again.");
+      expect(timelineApi.freezePhaseLayoutSnapshot).not.toHaveBeenCalled();
+    });
+
+    it("says how a freeze ended on a day of one phase whose plan changed meanwhile, when the bar has gone", async () => {
+      const answer = deferred<FreezePhaseLayoutSnapshotResponse>();
+      timelineApi.getRoomLayoutTimeline.mockResolvedValue(response([arrival]));
+      eventsApi.getEventPhaseGraph.mockResolvedValue(linkedEventGraph(START, [ARRIVAL_ID]));
+      timelineApi.freezePhaseLayoutSnapshot.mockReturnValueOnce(answer.promise);
+      renderBottom(`/plan/cfg-1?eventId=${EVENT_ID}&timelineScope=day&timelineDate=2026-07-18`);
+      fireEvent.click(await screen.findByRole("button", { name: FREEZE }));
+      await waitFor(() => { expect(frozenFor()).toEqual([ARRIVAL_ID]); });
+      act(() => { useEditorStore.setState({ isDirty: true }); });
+      expect(screen.queryByTestId("cockpit-bottom")).toBeNull();
+
+      await act(async () => { answer.reject(new ApiError(503, "The service is unavailable.", "SERVICE_UNAVAILABLE")); await Promise.resolve(); });
+      expect((await screen.findByRole("alert")).textContent).toBe(`Guest arrival: ${NOT_CONFIRMED}`);
+    });
   });
 });
