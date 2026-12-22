@@ -837,6 +837,9 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
     }
     const draft = draftWithSaved(collisions, state, savedCopy);
     serverStateRef.current = savedCopy;
+    // A refusal says what the layout holds there now, and not when it was written: the reading before it is older than
+    // the copy the sheet stands on, and a later one held against it would show the colleague's own save as a put-back.
+    if (conflict?.putBack !== true) readingRef.current = null;
     // Those fields stand on what is saved now, whatever a save with no answer left unsettled there (T-935).
     const settled = collisions.map(({ at }) => at);
     unsettledRef.current = unsettledApartFrom(unsettledRef.current, settled);

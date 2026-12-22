@@ -21,7 +21,8 @@ import { AS_FIRST_ADDED, isRecord, readsTheSame, readsTheSameAt, sameValue } fro
 // table, a gangway review, the kind of event, a review of the layout, a claim.
 // All but the first leave something else changed on the layout. So the time
 // counts only where it has moved and nothing else has: then somebody saved
-// event details, and left every one of them as it was.
+// event details, and left every one of them as it was. One write passes for that
+// and is not: the kind of event the layout already had, chosen or sent again.
 //
 // Where something else has changed too, nobody is asked, since a table moved
 // alone looks the same. The same fields put back beside a table moved are then

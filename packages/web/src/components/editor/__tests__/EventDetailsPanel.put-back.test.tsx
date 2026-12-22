@@ -119,6 +119,23 @@ describe("a field put back by somebody else after a save with no answer (T-1016)
     expect(saves()).toBe(1);
   });
 
+  it("is asked about again, when the person took what was saved, typed once more and lost that save too", async () => {
+    await openSheet();
+    await mineLost("neverArrives");
+    changedAndPutBack();
+    await saveAgain();
+    await waitFor(() => { expect(notice()).not.toBeNull(); });
+    press("Use what is saved");
+    type(instructions(), "Mine after all");
+    await saveWithNoAnswer("neverArrives");
+    changedAndPutBack();
+
+    await saveAgain();
+
+    await waitFor(() => { expect(notice()?.textContent).toContain(PUT_BACK); });
+    expect(layout.details().specialInstructions).toBe("Old text");
+  });
+
   it("is asked about alone, where the rest of that save is on the layout", async () => {
     await openSheet();
     type(access(), "Side door only.");
@@ -235,6 +252,25 @@ describe("a save after one with no answer that asks nobody (T-1016)", () => {
     await saved();
     expect(notice()).toBeNull();
     expect(layout.details().specialInstructions).toBe("Mine, and more");
+  });
+
+  it("when that save was typed over a colleague's words, taken from a refusal", async () => {
+    await openSheet();
+    type(instructions(), "Mine");
+    layout.colleague({ specialInstructions: "Theirs" });
+    press("Save");
+    await waitFor(() => { expect(notice()).not.toBeNull(); });
+    press("Use what is saved");
+    expect(instructions()).toHaveProperty("value", "Theirs");
+    // The sheet stands on the colleague's words now, and nobody has written anything since.
+    type(instructions(), "Theirs, by the side door");
+    await saveWithNoAnswer("neverArrives");
+
+    await saveAgain();
+
+    await saved();
+    expect(notice()).toBeNull();
+    expect(layout.details().specialInstructions).toBe("Theirs, by the side door");
   });
 
   it("on an ordinary save, which reads nothing first", async () => {
