@@ -761,6 +761,26 @@ describe("the conversation", () => {
     expect(screen.getByTestId("kept-draft").textContent).toBe("And a later finish, until 1am?");
   });
 
+  it("shows a message typed while the last one posted when the proposal closes as it lands, to send another way", async () => {
+    mockGetProposalShare
+      .mockResolvedValueOnce(fixtureProposal())
+      .mockResolvedValueOnce(fixtureProposal({ status: "accepted", accepted: { by: "Bea Crawford", at: "2026-06-12T09:00:00.000Z" } }));
+    let posted: (value: unknown) => void = () => undefined;
+    mockCommentOnProposalShare.mockReturnValue(new Promise((resolve) => { posted = resolve; }));
+    renderTokenPage();
+    const thread = within(await screen.findByTestId("proposal-comments"));
+    const box = thread.getByTestId<HTMLTextAreaElement>("comment-input");
+    fireEvent.change(box, { target: { value: "Can we add a cheese table?" } });
+    fireEvent.click(thread.getByTestId("comment-submit"));
+    await waitFor(() => { expect(mockCommentOnProposalShare).toHaveBeenCalledTimes(1); });
+    fireEvent.change(box, { target: { value: "Can we add a cheese table? And a later finish, until 1am?" } });
+    posted({ kind: "comment" });
+    // Accepted meanwhile: the box has gone, and the words not yet sent are still on the page.
+    await waitFor(() => { expect(screen.queryByTestId("comment-input")).toBeNull(); });
+    expect(screen.queryByTestId("kept-message")?.textContent).toBe("And a later finish, until 1am?");
+    expect(within(screen.getByTestId("proposal-comments")).getByRole("alert").textContent).toBe("This proposal is no longer taking messages here.");
+  });
+
   it("says whose each message is by where it came from, never by the name typed alone", async () => {
     mockGetProposalShare.mockResolvedValue(fixtureProposal({
       comments: [
