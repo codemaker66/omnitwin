@@ -1,6 +1,6 @@
 # T-959: a link to a phase opens that phase or says it cannot
 
-- Status: in-progress. Built on its own branch; in review once its pull request opens.
+- Status: in review, in the pull request that adds this file. No API change and no migration.
 - Impact: 4. Effort: 1 day. Dependencies: none. The When ribbon's own fixes (T-939) change the ribbon, not its fold.
 - Source: findings of the December 2026 review of the planner, taken by goal 22: the room timeline's part of its
   batch "Opening the right event, phase and venue". Two were rated high: someone setting the room on the night could
@@ -53,9 +53,9 @@ nothing is shown. The timeline's bar shows the same news without saying it again
 a refused sign-in or a failed read a second time, the last as an alert. The caption stays in place, empty and out of
 sight, while no preview holds the stage, so the first words of a preview arrive in a region already there, as a screen
 reader needs in order to say them (a region put on the page already holding its words is often not read), as when a
-preview starts from the timeline's bar (Next day, Day or Week, Jump to event). With no preview, the bar speaks as before, except that a failure the stage has already
-said comes back as a status: an alert there, with focus moving to the timeline, would have said it a second time. A
-failure that arrives with no preview is still an alert.
+preview starts from the timeline's bar (Next day, Day or Week, Jump to event). With no preview, the bar speaks as before,
+except that a failure the stage has already said comes back as a status: an alert there, with focus moving to the
+timeline, would have said it a second time. A failure that arrives with no preview is still an alert.
 
 The reason a phase has no layout is said in the planner's own words, chosen by the reason the timeline gives: "This is
 the room's turnaround between phases." for a room flip, "No layout has been frozen for this phase.", "This phase's
@@ -180,22 +180,36 @@ already pressed goes once the Diary answers, folded or not, as it does with the 
 
 ## Checked
 
-- Hosted runners, on an instrument branch of these commits (never merged): the new cases fail on the code before the
-  change, each for its own reason, and pass after it; the cases added after each review also fail on the change as it
-  stood before that review; the test files that import a changed module and the source guards; lint; typecheck of the
-  web app and its browser tests; the new cases ten times beside three busy processes; sixty-five planted faults, each
-  caught. The freeze's refusal words are tested against the route's own answers, read through the real transport.
-- As drawn: a production build opened as venue staff against a stand-in API, before and after, at 1366 by 641 and 390
-  by 844: a link to a phase the day does not hold (on a day of several phases and of one), a link to a phase that is
-  there with the panel, the tools hidden during it, Esc from the phase, the panel's Exit preview and where focus lands,
-  the stage while the next day is read, a gap in the schedule, and a read refused for a sign-in.
-- Where a real browser leaves focus after each way out: the panel's Exit preview on the plain screen, with the tools
-  hidden, with the bottom bar folded, and with no timeline left (the left dock folded as well, or not); the bar's own
-  Exit preview with the bottom bar folded, on a phone, and on a phone and a tablet when it takes the timeline away. Also
-  as drawn: a link to a room flip on a day of one phase; Next to a day with no phases, or whose read fails, then
-  Previous back; a preview started from the bar, its words arriving in the stage's voice that was there before them;
-  Exit preview after a failed read; the freeze pressed from the keyboard, while it works, while the timeline is read
-  back and after, and a freeze refused.
+On hosted runners, run 51168933183 on 22 December 2026, on commit e4c1a10df (joined with master 7c2f43602) by way of an
+instrument branch that is never merged. After it this record changed, and master's 49ded698c (#747) was joined: it moves
+one package of the API's mail renderer in the lockfile, and nothing the planner is made of.
+
+- The six test files this change adds to, 248 cases, pass; ten more runs beside three busy processes had no failure.
+  With the source files as master has them 115 of the 248 fail, ten of those because they call something master does not
+  have. With the timeline's and the freeze's files as they stood on this branch on 21 December, 43 of the 172 cases for
+  the two fail.
+- 89 faults planted in the change, one at a time: the cases caught each.
+- The 139 test files that import a changed module, the 168 source guards and the ribbon's own 18 test files as master
+  has them: no failure. Lint, and the typecheck of the web app and of its browser tests: clean.
+- The freeze's refusal words are tested against the route's own answers, read through the real transport.
+- As drawn: a production build in Chromium against a stand-in API, before and after, at 1366 by 641, 820 by 1180 and 390
+  by 844, though not every screen at every size; 76 pictures after, each looked at. Opened as venue staff: a link to a
+  phase that is there and to one that is not (on a day of several phases and of one), the tools hidden, Esc and the
+  panel's Exit preview, the next day while it is read, a gap in the schedule, a read that fails, is refused, or needs a
+  sign-in, a room flip on a day of one phase, the freeze pressed from the keyboard and refused, a freeze whose button has
+  gone when it ends, and the ribbon's fold. Opened as a client: a link that staff copied.
+- Where the keyboard goes after each way out: the panel's Exit preview on the plain screen, with the tools hidden, with
+  the bottom bar folded, and with no timeline left (the left dock folded as well, or not); the bar's own with the bottom
+  bar folded, on a phone, and on a phone and a tablet when it takes the timeline away.
+- The stage is drawn a moment after its words, on master too, so a phase's layout can still be there under "Nothing is
+  shown in its place." In 30 tries at two sizes it went each time, within 2.4 seconds in software drawing (within 3.6 on
+  master's code). In one picture the hall is still drawn under a preview's words; two of master's show the same.
+- The run is marked failed because of its own test kit: the journey that times the stage took no picture, which the kit
+  counts as a fault, and on master's code one journey read a line of the bar that only this change draws. Neither is a
+  check that the change failed.
+
+Not checked: a screen reader, a real phone or tablet, the freeze against the real API, and the two browser checks in
+`packages/web/scripts` that are run by hand.
 
 ## Open
 
@@ -210,10 +224,12 @@ already pressed goes once the Diary answers, folded or not, as it does with the 
 - A phase chosen after opening a link (a chip, or the slider) is not what the timeline settles on when the same range is
   read again during the preview (after a new sign-in, for one): it settles on the link's phase, which choosing a chip
   does not change, and the address follows. Before this change such a read left the stage on the opening words.
-- The timeline's own Exit preview button is 28 px tall. On a 390 px phone the top row of its bar has not room for all it
-  holds: during a preview the date is cut, and while the freeze is offered the Day and Week switch and the day's arrows
-  are squeezed, or out of sight beside a word on the freeze. This was so before; "Frozen layout saved." now stays there,
-  where it went at once, until another phase is chosen or the plan changes.
+- The timeline's own Exit preview button is 28 px tall. On a 390 px phone it is whole and inside the screen, but the
+  top row of the bar has not room for all it holds. During a preview the date between the arrows is cut at both ends
+  ("t, 13 Feb 2"), or at its last figure when the bar is folded. While the freeze is offered the date is cut or gone, and
+  beside a word on the freeze the Day and Week switch and the day's arrows are squeezed or out of sight. After a failed
+  read the folded bar cuts the foot of its Retry button. All of this was so before; "Frozen layout saved." now stays
+  there, where it went at once, until another phase is chosen or the plan changes.
 - A phase preview still takes the When ribbon off the screen (the fold is not drawn during a preview), so a time typed
   in it and not sent is lost when a preview opens.
 - The room's timeline is for the venue's own team. A client or a planner who opens a link that staff copied during a
