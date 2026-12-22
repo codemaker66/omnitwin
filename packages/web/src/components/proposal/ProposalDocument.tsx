@@ -93,7 +93,7 @@ export function ProposalDocument({ proposal, band, conversation, decision, showS
         {proposal.layoutSnapshot !== null && proposal.layoutSnapshot !== undefined && (
           <section className="pd-section" aria-labelledby={layoutId}>
             <h2 id={layoutId}>The layout</h2>
-            <ProposalLayoutVisual snapshot={proposal.layoutSnapshot} tone="ivory" />
+            <ProposalLayoutVisual snapshot={proposal.layoutSnapshot} />
             <p className="pd-aside">Seen from above, to scale.</p>
           </section>
         )}
