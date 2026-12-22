@@ -52,7 +52,7 @@
     {
      "name": "lint-every-package",
      "dir": ".",
-     "run": "pnpm -r lint"
+     "run": "pnpm -r --no-bail lint"
     }
    ]
   }

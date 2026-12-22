@@ -322,7 +322,7 @@ function handsOfRow(row: Readonly<Record<string, unknown>>): Hands | null {
   if (!isCount(clicks) || !isCount(fields) || !Array.isArray(left)) return null;
   const departures = left as readonly unknown[];
   if (!departures.every((one) => typeof one === "string")) return null;
-  return { clicks, fields, left: departures as readonly string[] };
+  return { clicks, fields, left: departures };
 }
 
 /**
