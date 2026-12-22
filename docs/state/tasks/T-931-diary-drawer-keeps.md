@@ -5,7 +5,8 @@
 - Impact: 2. Effort: two to three days. Dependencies: none.
 - Source: a reading of the Diary's drawer, board and booking routes against the code on the default branch, two items
   read afterwards (the board's hold of a venue's reads when the server refuses them, and the Day view's drag across
-  midnight), and an independent review of the branch on 21 December.
+  midnight), an independent review of the branch on 21 December, and a reading of the whole branch before its push on
+  22 December.
 
 ## What has changed
 
@@ -29,16 +30,26 @@ Each item below is one commit holding its test and its fix.
   stays open. `routes/bookings.ts` (viewing handler only), `api/diary.ts`, `BookingDrawer.tsx`, `board-copy.ts`.
 - A save that lands closes only the drawer that sent it, not a drawer opened since. `DiaryBoardPage.tsx`.
 - When the board's work stops being this account's at this venue (another venue, another account, or the server
-  refusing the diary), the drawer and the changeover sheet close, a move's notice and its Undo go with the board's Undo
-  history, a drag or a move waiting to be confirmed is cancelled, an enquiry waiting to open a drawer is dropped, and a
-  drawer's save or refusal, or a move, landing afterwards is not applied. `DiaryBoardPage.tsx`.
+  refusing the diary: see the refusal item below for what counts as one), the drawer and the changeover sheet close, a
+  move's notice and its Undo go with the board's Undo history, a drag or a move waiting to be confirmed is cancelled,
+  an enquiry waiting to open a drawer is dropped, and a drawer's save or refusal, or a move, landing afterwards is not
+  applied. `DiaryBoardPage.tsx`.
 - A hold reminder goes only about a hold still live with the decision date the pass read, and only to someone who
   still owns it: both are read again just before each reminder, and again before each retry after a mail provider
   failure it may recover from. `services/hold-reminders.ts`, `services/email.ts` (an optional check before a retry).
-- A read of the venue's diary refused with 401 or 403 (the range on screen, or one read ahead, also one landing just
+- A read of the venue's diary that the server refuses (the range on screen, or one read ahead, also one landing just
   after the refusal) drops everything read for the venue: the board, the ranges kept for a quick return and the rooms.
-  The board says why. A read that fails on its way still keeps the board. `hooks/useCalendar.ts`,
+  The board says why. A refusal is a 403 (the account may no longer read the venue's diary), or a 401 once nobody is
+  signed in any more. A read that fails on its way still keeps the board. `hooks/useCalendar.ts`,
   `DiaryBoardPage.tsx`, `board-copy.ts`.
+- A read answered 401 while the person is still signed in is not a refusal. It is a passing one: the request went
+  without a token because the sign-in provider could not be reached for a moment, or with one that expired on a slow
+  connection or while the laptop slept. The board, the booking drawer and what was typed in it stay (a note, a reason,
+  a new booking being written), and a save already on its way is still said when it lands. The person meets the line
+  the board already had for a refresh that failed, "Couldn't refresh at ..." with Try again; the next refresh reads
+  the range again. A read ahead answered 401 says nothing, as any read ahead that fails, and the week is read when it
+  is visited. Before this item the branch counted every 401 as a refusal and closed the drawer; the default branch
+  never did. The rule is the one `lib/event-kind-record.ts` keeps for its own writes. `hooks/useCalendar.ts`.
 - The Day view counts the next and previous days' confirmed bookings, already read ahead, while a booking is dragged:
   an evening moved to 19:00 to 02:00 now meets a confirmed booking at 00:30 the next morning in the same room, on the
   night the clocks go back as on any other. The day shown decides for every booking it holds, drawn or not.
@@ -57,23 +68,37 @@ What ran on this machine, each run logged:
   PostgreSQL; the board page's refused-read and past-midnight cases (4 of 4 failed).
 - Passing after their fixes, on the default branch of 19 December: the whole drawer file, the whole board page file
   and the viewing cases on PostgreSQL.
-- On 21 December, at this change's final code: the whole drawer file passed (110 of 110) and the whole board page
+- On 21 December, at the code as it then stood: the whole drawer file passed (110 of 110) and the whole board page
   file passed (116 of 116). The drawer's new cases for a save with a question open and for emptied fields, run on the
   drawer and form as they were before those fixes: 8 of 9 failed with assertion failures, the one passing being the
   guard "still closes with the save when no next step is being asked".
+- On 22 December, with the default branch merged in, for the item on a 401 while the person is still signed in:
+  - Failing first, on the calendar hook as it was before the item. The board page's block "keeps what was typed: a
+    read answered 401 while the person is still signed in" with the refusal block: 5 failed (the drawer gone, the note
+    gone, the new booking's drawer gone, the save that landed not said, no "Couldn't refresh" line) and 6 passed (a
+    refresh answered 500, a 403, and the refusal block's four). The calendar hook's file: its 3 new cases failed and
+    its other 25 passed.
+  - With the item: the whole calendar hook's file passed (28 of 28) and the whole board page file passed (123 of
+    123). eslint on the three files the item changed: clean.
+  - One planted fault, by hand (a 401 counted as a refusal whoever is signed in): the same 5 board page cases failed
+    and the same 6 passed; the file was put back, the tree was clean, and the 11 cases passed again.
+  - The installed packages on this machine hold a build of the shared types package from before the default branch
+    was merged in, so these runs do not stand in for the hosted run on the final code.
 
 Not run on this machine, left to the pull request's CI:
 
-- The calendar hook's file, failing first and passing.
+- The web and api typechecks, the full suites, and the drawer file since the default branch was merged in.
 - Every api case added or changed on 20 and 21 December, failing first and passing: the reminder cases on PostgreSQL,
-  the host id case, the mailer's retry check.
+  the host id case, the mailer's retry check. No PostgreSQL case ran on 22 December.
 - Failing first for the board page's cases added on 21 December (the let-go cases, the linked enquiry after a venue
-  change, the day shown when cancelled bookings are hidden).
-- The web and api typechecks, eslint on the changed files, the full suites and every planted fault.
+  change, the day shown when cancelled bookings are hidden), and for the calendar hook's cases added before
+  22 December (the refusal block, the read ahead that lands just after a refusal).
+- eslint on the files changed before 22 December, and every planted fault but the one above.
 
 ## Open
 
 - Switching the drawer to another booking, a new booking or a changeover while it holds unsaved changes, or while its
-  save is on its way, still replaces it. Recommended: the switch waits and says so, as a next step does, until the
-  person saves or discards; a founder's decision on that behaviour is needed before it is built.
-- The planted-fault runs for every behaviour, and the CI runs listed above.
+  save is on its way, still replaces it, and what was typed in it is lost, as it is on the default branch today. It is
+  left out of this change and is the next one: the switch waits and says so, the rule this change already sets for a
+  next step, until the person saves or discards.
+- The planted-fault runs for every other behaviour, and the CI runs listed above.
