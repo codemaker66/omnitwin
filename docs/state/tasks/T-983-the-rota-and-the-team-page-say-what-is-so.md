@@ -35,3 +35,5 @@ Source: four findings of the December review of the platform.
 
 - A person on the team with no accepted invitation on record still shows the day their account was made, as the only date
   there is. Saying "not recorded" there needs a change to the page as well.
+- Someone on the team from before invitations were recorded, who later accepts one for another role, shows the day of that
+  one: there is no older date on record.
