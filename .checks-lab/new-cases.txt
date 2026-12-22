@@ -43,3 +43,4 @@ files it with Trades Hall when the return address /plan names no venue's planner
 files it with Trades Hall when the return address https://elsewhere.example.test/v/city-rooms/plan names no venue's planner of this site
 says a request may have arrived when no answer came, since sending again may record it twice
 says a request may have arrived when the server failed, since sending again may record it twice
+says a request may have arrived when the answer could not be read, since sending again may record it twice
