@@ -164,8 +164,8 @@ export function openedFor(opened: EventInstructions, unsettled: readonly Unsettl
   return read.success ? asOpened(read.data) : opened;
 }
 
-/** The unsettled places that none of `places` covers: what is still unsettled once those are. */
-export function unsettledApartFrom(unsettled: readonly Unsettled[], places: readonly string[]): readonly Unsettled[] {
+/** The unsettled places that none of `places` covers: what is still unsettled once those are. So for any list of places. */
+export function unsettledApartFrom<T extends { readonly at: string }>(unsettled: readonly T[], places: readonly string[]): readonly T[] {
   const covers = (place: string, at: string): boolean => at === place || at.startsWith(`${place}.`) || place.startsWith(`${at}.`);
   return unsettled.filter(({ at }) => !places.some((place) => covers(place, at)));
 }

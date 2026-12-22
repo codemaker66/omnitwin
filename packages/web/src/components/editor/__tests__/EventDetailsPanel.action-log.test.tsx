@@ -76,13 +76,22 @@ describe("event details save actions", () => {
     expect(secondInverse.instructions.specialInstructions).toBe("New text");
   });
 
-  it("cuts the instructions at their length on a whole character, so the saved and logged text holds no half emoji", async () => {
+  it("logs nothing of instructions past their length, which are kept and not cut, and logs them whole once shortened", async () => {
     const textarea = await openPanelAndAwaitHydration();
-    fireEvent.change(textarea, { target: { value: `${"a".repeat(3999)}\u{1F95C} at table 5` } });
+    // An emoji takes two of the 4,000 units, and stands across the last of them.
+    const tooLong = `${"a".repeat(3999)}\u{1F95C}`;
+    fireEvent.change(textarea, { target: { value: tooLong } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await new Promise((resolve) => { setTimeout(resolve, 0); });
+    expect(textarea).toHaveProperty("value", tooLong);
+    expect(patchMock).not.toHaveBeenCalled();
+    expect(loggedIntents()).toEqual([]);
+
+    fireEvent.change(textarea, { target: { value: tooLong.slice(1) } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => { expect(loggedIntents()).toEqual(["event.details.update"]); });
     const payload = useActionLogStore.getState().entries[0]?.payload as { instructions: { specialInstructions: string } };
-    expect(payload.instructions.specialInstructions).toBe("a".repeat(3999));
+    expect(payload.instructions.specialInstructions).toBe(tooLong.slice(1));
   });
 
   it("a save that changes nothing writes nothing and stays out of the log", async () => {

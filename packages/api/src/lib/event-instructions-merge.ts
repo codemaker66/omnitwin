@@ -3,9 +3,11 @@ import {
   emptyAccessibilityRequirements,
   emptyDietarySummary,
   emptyDoorSchedule,
-  emptyEventInstructions,
+  instructionsAsStored,
   normalizeProtectedPremises,
+  readEventInstructions,
   type EventInstructions,
+  type UnreadInstruction,
 } from "@omnitwin/types";
 
 // ---------------------------------------------------------------------------
@@ -45,6 +47,14 @@ import {
 // three copies are compared as the sheet holds them: parsed with their
 // defaults, the Martyn's Law record normalised, so a key that an older record
 // lacks is never taken for a change.
+//
+// A stored field that no longer reads as event details (a person's erasure can
+// leave one, event-instructions-read.ts) is kept as it is stored: every sheet
+// has it blank, so a save that leaves it alone changes nothing there, and one
+// that puts something in its place is a collision like any other. A sheet that
+// told the person which field it is sends that collision with the save (T-1016).
+// One such field used to make the whole stored set read as empty, and any save
+// wrote over all of it.
 // ---------------------------------------------------------------------------
 
 /** One value changed on the sheet and elsewhere, differently. */
@@ -56,7 +66,13 @@ export interface InstructionsCollision {
 }
 
 export type InstructionsMerge =
-  | { readonly kind: "merged"; readonly instructions: EventInstructions }
+  | {
+    readonly kind: "merged";
+    /** The merged set as it reads, a stored field that does not left blank. */
+    readonly instructions: EventInstructions;
+    /** The set to store: the same, with each such field as it is stored. */
+    readonly stored: Readonly<Record<string, unknown>>;
+  }
   | {
     readonly kind: "conflict";
     /** The fields of the instructions (the sheet's sections) where the save collided, in the schema's order. */
@@ -102,28 +118,57 @@ export function instructionsChangedBody(merge: Extract<InstructionsMerge, { kind
 }
 
 /**
- * Stored instructions as the sheet would hold them on opening: parsed with
- * their defaults, the Martyn's Law record normalised. Anything that does not
- * read as instructions (none stored, or a value written from outside the
- * route) is the empty set, which is what the sheet opens with then.
+ * Stored instructions as the sheet would hold them on opening: read with
+ * their defaults, the Martyn's Law record normalised, and a field that does not
+ * read left blank (`unreadIn` names those). None stored, or a value that is no
+ * set of fields at all, is the empty set, which is what the sheet opens with
+ * then.
  */
 export function settledInstructions(value: unknown): EventInstructions {
-  const parsed = EventInstructionsSchema.safeParse(value);
-  return parsed.success ? settle(parsed.data) : emptyEventInstructions();
+  return settle(readEventInstructions(value).instructions);
+}
+
+/** The stored fields that do not read as event details, each with what is stored there. */
+export function unreadIn(value: unknown): readonly UnreadInstruction[] {
+  return readEventInstructions(value).unread;
 }
 
 /**
  * Merges a sheet's save onto the instructions as stored now. `toReplace` is
  * the collisions a refusal told the person of, when they chose their own over
- * them. See the note at the top.
+ * them; `unread` the stored fields that `current` has blank because they do not
+ * read. See the note at the top.
  */
-export function mergeInstructions(base: EventInstructions, mine: EventInstructions, current: EventInstructions, toReplace: readonly InstructionsCollision[] = []): InstructionsMerge {
+export function mergeInstructions(
+  base: EventInstructions, mine: EventInstructions, current: EventInstructions,
+  toReplace: readonly InstructionsCollision[] = [], unread: readonly UnreadInstruction[] = [],
+): InstructionsMerge {
   const collisions: InstructionsCollision[] = [];
-  const merged = mergeValue(plain(settle(base)), plain(settle(mine)), plain(settle(current)), [], collisions);
+  const [opened, sent, held] = [settle(base), settle(mine), settle(current)];
+  // Blank on the sheet as it opened and blank still: left alone, whatever else of its section changed, a contact's name included.
+  const left = unread.filter(({ at }) => leftBlank(at.split("."), opened, sent, held));
+  const merged = mergeValue(
+    plain(instructionsAsStored(opened, left)), plain(instructionsAsStored(sent, left)), plain(instructionsAsStored(held, unread)), [], collisions,
+  );
   const told = collisions.every(({ at, stored }) => toReplace.some((one) => one.at === at && readsTheSame(one.stored, stored)));
-  if (told) return { kind: "merged", instructions: settle(EventInstructionsSchema.parse(merged)) };
+  if (told) return { kind: "merged", ...keptAsStored(merged, unread) };
   const collided = new Set(collisions.map(({ at }) => at.split(".")[0]));
   return { kind: "conflict", sections: Object.keys(EventInstructionsSchema.shape).filter((section) => collided.has(section)), collisions };
+}
+
+/** Whether both of the sheet's copies have the section a field is in, and the field in both as `blank` has it. */
+function leftBlank(path: readonly string[], opened: unknown, sent: unknown, blank: unknown): boolean {
+  const [key, ...rest] = path;
+  if (key === undefined) return sameValue(opened, blank) && sameValue(sent, blank);
+  return isRecord(opened) && isRecord(sent) && isRecord(blank) && leftBlank(rest, opened[key], sent[key], blank[key]);
+}
+
+/** The merged set. Nothing in it may fail to read but what is stored so already: anything else throws, as a value nobody checked. */
+function keptAsStored(merged: unknown, unread: readonly UnreadInstruction[]): Omit<Extract<InstructionsMerge, { kind: "merged" }>, "kind"> {
+  const read = readEventInstructions(merged);
+  if (!read.unread.every(({ at, stored }) => unread.some((one) => one.at === at && sameValue(one.stored, stored)))) EventInstructionsSchema.parse(merged);
+  const instructions = settle(read.instructions);
+  return { instructions, stored: instructionsAsStored(instructions, read.unread) };
 }
 
 function settle(instructions: EventInstructions): EventInstructions {
@@ -131,7 +176,7 @@ function settle(instructions: EventInstructions): EventInstructions {
 }
 
 /** As JSON holds it: an absent key and a key holding undefined are the same. */
-function plain(value: EventInstructions): unknown {
+function plain(value: Readonly<Record<string, unknown>>): unknown {
   return JSON.parse(JSON.stringify(value)) as unknown;
 }
 

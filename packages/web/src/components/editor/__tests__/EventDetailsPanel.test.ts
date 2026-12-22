@@ -4,14 +4,14 @@ import type { EventInstructions } from "@omnitwin/types";
 import {
   computeSaveBlocked,
   normalizeForSave,
-  fromDateTimeLocal,
 } from "../EventDetailsPanel.js";
 
 // ---------------------------------------------------------------------------
 // Pure-helper tests for EventDetailsPanel.
 //
-// These cover the invariants that earned review findings (bugs 005, 012,
-// 026, merged_bug_001). Each invariant, if it broke, would silently
+// These cover the invariants that earned review findings (bugs 012, 026,
+// merged_bug_001; bug 005, a time never coerced to now, is in
+// lib/__tests__/event-details-times.test.ts). Each invariant, if it broke, would silently
 // corrupt planner-authored event data — the exact failure mode the
 // reviewers flagged. The helpers are pure so we can exercise them
 // without React / jsdom / store plumbing.
@@ -114,33 +114,5 @@ describe("normalizeForSave", () => {
       protectedPremises: { dutyLead: { name: " Sarah Kerr ", role: "" }, procedures: { evacuation: { briefed: false, note: "" } } },
     });
     expect(out.protectedPremises).toEqual({ dutyLead: { name: "Sarah Kerr" }, procedures: { evacuation: { briefed: false } } });
-  });
-});
-
-describe("fromDateTimeLocal (bug_005)", () => {
-  const fallback = "2026-06-15T14:30:00.000Z";
-
-  it("returns the fallback unchanged when input is empty", () => {
-    expect(fromDateTimeLocal("", fallback)).toBe(fallback);
-  });
-
-  it("returns the fallback unchanged when input is unparseable", () => {
-    expect(fromDateTimeLocal("not-a-date", fallback)).toBe(fallback);
-  });
-
-  it("converts a valid local datetime to ISO UTC", () => {
-    const result = fromDateTimeLocal("2026-06-15T10:00", fallback);
-    expect(result).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
-    expect(result).not.toBe(fallback);
-  });
-
-  it("is idempotent on empty input — never coerces to an advancing `now` sentinel", () => {
-    // Regression guard for the original bug: new Date().toISOString()
-    // would advance across successive calls, silently rewriting the
-    // deadline on every keystroke. Fallback path must be stable.
-    const a = fromDateTimeLocal("", fallback);
-    const b = fromDateTimeLocal("", fallback);
-    expect(a).toBe(b);
-    expect(a).toBe(fallback);
   });
 });

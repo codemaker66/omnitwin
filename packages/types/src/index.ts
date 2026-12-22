@@ -1569,6 +1569,14 @@ export {
   type PlacedObjectMetadata,
 } from "./hallkeeper-instructions.js";
 
+// Stored event details read field by field, for the sheet that edits them and the API that saves them (T-1016).
+export {
+  instructionsAsStored,
+  readEventInstructions,
+  type ReadInstructions,
+  type UnreadInstruction,
+} from "./event-instructions-read.js";
+
 export {
   PROTECTION_PROCEDURES,
   ProtectionProcedureSchema,

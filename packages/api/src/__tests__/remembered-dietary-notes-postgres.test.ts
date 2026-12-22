@@ -9,11 +9,17 @@ import {
   DIETARY_MEMORY_RETENTION,
   RememberedDietaryNoteSchema,
   dietaryMemoryConsentWording,
+  emptyDietarySummary,
+  emptyEventInstructions,
+  type EventInstructions,
 } from "@omnitwin/types";
 import * as schema from "../db/schema.js";
+import { configurationRoutes } from "../routes/configurations.js";
 import { dietaryMemoryRoutes } from "../routes/dietary-memory.js";
+import { peopleRoutes } from "../routes/people.js";
 import { removeUnusedRememberedNotes } from "../services/dietary-memory.js";
 import { DIETARY_NOTE_DAYS_AFTER_EVENT, removeLapsedDietaryNotes } from "../services/dietary-retention.js";
+import { openPeopleFixture, type PeopleFixture } from "./support/people-platform-fixture.js";
 
 // ---------------------------------------------------------------------------
 // Remembered allergy notes ("ask once, then remember"), on Goal 12's migrated
@@ -288,5 +294,106 @@ describe.skipIf(target === undefined)("remembered allergy notes on migrated Post
     await insert(NOTE, false);
     await expect(insert(NOTE, false)).rejects.toMatchObject({ code: "23505" });
     await insert(null, true);
+  });
+});
+
+// T-1016: the two passes that change a layout's Event details from outside
+// the sheet, each run for real, and what a sheet left open beside it then
+// saves. Another field is saved, and the rest stays as the pass left it; the
+// field the pass changed is asked about.
+describe.skipIf(target === undefined)("Event details saved beside an erasure and the allergy note's retention", { timeout: 30_000 }, () => {
+  let f: PeopleFixture;
+  let spaceId: string;
+  beforeAll(async () => {
+    f = await openPeopleFixture(async (server, db) => {
+      await server.register(configurationRoutes, { db, prefix: "/configurations" });
+      await server.register(peopleRoutes, { db, prefix: "/people" });
+    });
+    spaceId = randomUUID();
+    await f.db.insert(schema.spaces).values({ id: spaceId, venueId: f.venueId, name: "TEST ONLY Saloon", slug: `saloon-${spaceId}`,
+      widthM: "8", lengthM: "12", heightM: "4", floorPlanOutline: [{ x: 0, y: 0 }, { x: 8, y: 0 }, { x: 8, y: 12 }, { x: 0, y: 12 }] });
+  }, 120_000);
+  afterAll(async () => {
+    if (f !== undefined) {
+      for (const table of ["proposals", "event_plan_notifications", "events", "configurations"]) await f.pool.query(`DELETE FROM ${table} WHERE venue_id = $1`, [f.venueId]);
+      // An erasure records who asked for it.
+      await f.pool.query("DELETE FROM general_audit_log WHERE actor_user_id = ANY($1::uuid[])", [Object.values(f.users)]);
+    }
+    await f?.close();
+  });
+
+  async function layoutWith(instructions: EventInstructions): Promise<string> {
+    const id = randomUUID();
+    await f.db.insert(schema.configurations).values({ id, venueId: f.venueId, spaceId, name: "TEST ONLY dinner", layoutStyle: "dinner-rounds", metadata: { instructions } });
+    return id;
+  }
+  async function details(id: string): Promise<unknown> {
+    const { rows } = await f.pool.query<{ details: unknown }>("SELECT metadata -> 'instructions' AS details FROM configurations WHERE id = $1", [id]);
+    return rows[0]?.details;
+  }
+  const save = (id: string, base: EventInstructions, mine: EventInstructions, over: readonly { at: string; stored: unknown }[] = []) => f.server.inject({
+    method: "PATCH", url: `/configurations/${id}`, headers: f.bearer("staff"),
+    payload: { metadata: { instructions: mine }, instructionsBase: base, ...(over.length === 0 ? {} : { instructionsToReplace: over }) },
+  });
+
+  it("keeps everything else an erasure left when the words it put in no longer read, and asks before writing over those", async () => {
+    // Her address ends the planner's, and her name stands in a note at its full length: "Erased" is a letter longer.
+    const tail = `smith-${randomUUID().slice(0, 8)}@example.test`;
+    const opened: EventInstructions = {
+      ...emptyEventInstructions(),
+      specialInstructions: "Li Na arrives first. ".padEnd(4000, "x"),
+      dayOfContact: { name: "Anna Reid", role: "Planner", phone: "0141 000 0000", email: `anna.${tail}` },
+      dietary: { ...emptyDietarySummary(), vegetarian: 4, otherAllergies: NOTE },
+    };
+    const layoutId = await layoutWith(opened);
+    const person = await f.addPerson({ name: "Li Na", emails: [tail] });
+    const [enquiry] = await f.db.insert(schema.enquiries).values({ venueId: f.venueId, spaceId, name: "Li Na", guestName: "Li Na", email: tail, guestEmail: tail, contactId: person })
+      .returning({ id: schema.enquiries.id });
+    await f.db.insert(schema.proposals).values({ venueId: f.venueId, enquiryId: enquiry?.id ?? null, title: "TEST ONLY quote", configurationId: layoutId });
+
+    const erased = await f.server.inject({ method: "POST", url: `/people/${person}/erase`, headers: f.bearer("admin"), payload: {} });
+    expect(erased.statusCode, erased.body).toBe(200);
+    const left = await details(layoutId) as EventInstructions;
+    expect(left.specialInstructions).toBe("Erased arrives first. ".padEnd(4001, "x"));
+    expect(left.dayOfContact?.email).toBe("anna.Erased");
+
+    // The sheet was open before the erasure, and saves another field.
+    const other = await save(layoutId, opened, { ...opened, accessNotes: "South door." });
+    expect(other.statusCode, other.body).toBe(200);
+    expect(await details(layoutId)).toEqual({ ...left, accessNotes: "South door." });
+
+    // The same field: asked.
+    const same = await save(layoutId, opened, { ...opened, specialInstructions: "Board arrives 18:45." });
+    expect(same.statusCode).toBe(409);
+    expect(same.json<{ details: unknown }>().details).toEqual({ sections: ["specialInstructions"], collisions: [{ at: "specialInstructions", stored: left.specialInstructions }] });
+    expect(await details(layoutId)).toEqual({ ...left, accessNotes: "South door." });
+
+    // A sheet opened since has the two blank, was told which, and puts new words in one.
+    const shown: EventInstructions = { ...left, accessNotes: "South door.", specialInstructions: "", dayOfContact: { name: "Anna Reid", role: "Planner", phone: "0141 000 0000", email: "" } };
+    const knowing = await save(layoutId, shown, { ...shown, specialInstructions: "Board arrives 18:45." }, [{ at: "specialInstructions", stored: left.specialInstructions }]);
+    expect(knowing.statusCode, knowing.body).toBe(200);
+    expect(await details(layoutId)).toEqual({ ...left, accessNotes: "South door.", specialInstructions: "Board arrives 18:45." });
+  });
+
+  it("leaves the note gone once its retention has removed it, and asks a sheet that changed it", async () => {
+    const opened: EventInstructions = { ...emptyEventInstructions(), specialInstructions: "Board arrives 18:45.", dietary: { ...emptyDietarySummary(), vegetarian: 4, otherAllergies: NOTE } };
+    const layoutId = await layoutWith(opened);
+    const eventId = randomUUID();
+    const endsAt = new Date(Date.now() - 2 * DAY_MS);
+    await f.db.insert(schema.events).values({ id: eventId, venueId: f.venueId, name: "TEST ONLY dinner", startsAt: new Date(endsAt.getTime() - 5 * 3600_000), endsAt });
+    await f.db.insert(schema.eventConfigurationLinks).values({ eventId, configurationId: layoutId, linkType: "source_configuration" });
+
+    await removeLapsedDietaryNotes(f.db, { now: new Date(endsAt.getTime() + (DIETARY_NOTE_DAYS_AFTER_EVENT + 1) * DAY_MS) });
+    const left = { ...opened, dietary: { ...opened.dietary, otherAllergies: "" } };
+    expect(await details(layoutId)).toEqual(left);
+
+    const other = await save(layoutId, opened, { ...opened, accessNotes: "South door." });
+    expect(other.statusCode, other.body).toBe(200);
+    expect(await details(layoutId)).toEqual({ ...left, accessNotes: "South door." });
+
+    const same = await save(layoutId, opened, { ...opened, dietary: { ...emptyDietarySummary(), vegetarian: 4, otherAllergies: `${NOTE} One: nuts.` } });
+    expect(same.statusCode).toBe(409);
+    expect(same.json<{ details: unknown }>().details).toEqual({ sections: ["dietary"], collisions: [{ at: "dietary.otherAllergies", stored: "" }] });
+    expect(await details(layoutId)).toEqual({ ...left, accessNotes: "South door." });
   });
 });
