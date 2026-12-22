@@ -1,8 +1,10 @@
 import { and, asc, eq, inArray, isNull } from "drizzle-orm";
 import {
+  BOOKING_CHANGED_SINCE_SEEN,
   BookingSchema,
   VIEWING_BOOKING_KIND,
   VIEWING_HAS_NO_EVENT_MESSAGE,
+  bookingFieldsChangedSinceSeen,
   bookingKindNeedsEvent,
   bookingStateToColumns,
   deriveBookingState,
@@ -10,6 +12,8 @@ import {
   sha256Hex,
   stableCanonicalJson,
   type Booking,
+  type BookingChangedSinceSeen,
+  type BookingSeen,
   type BookingState,
   type CreateBookingInput,
   type TransitionBookingInput,
@@ -28,6 +32,7 @@ import { jointlyPromoted, writePromotionNotices, type HoldExit, type PromotionNo
 import { bindBookingToEvent, movePhasesWithBooking, syncEventStatus, syncEventStatuses, type BindTarget } from "./event-binding.js";
 import { lockLiveRoom } from "./room-liveness.js";
 import { recordBookingMove } from "./booking-move-feed.js";
+import { moveArrivalsWithBooking } from "./supplier-arrivals.js";
 
 // ---------------------------------------------------------------------------
 // Booking mutation cores (T-537; Canon §9) — extracted VERBATIM from the
@@ -230,6 +235,53 @@ const BOOKING_STATE_CHANGED: BookingMutationDeny = {
   code: "BOOKING_STATE_CHANGED",
   error: "This booking changed while you were working — reload the diary and try again.",
 };
+
+/**
+ * What the person saw, judged against the booking as it stands (the owner's
+ * decision of 5 December 2026): a field stored as neither what they saw nor
+ * what they are setting was changed by someone else since (the two hours
+ * judged as one thing), and the whole write is refused, naming the fields,
+ * with the booking as it stands so the person is shown what was saved. Null when the write may go ahead. A write
+ * goes ahead only on a judgement made with the booking read under its row
+ * lock, so nothing can change between that judgement and the write: an
+ * update is judged only there. A step is also judged once before its locks,
+ * which can only refuse it sooner, and one found changed while it waited is
+ * told with the booking read after its transaction (staleAsSeen); neither of
+ * those lets a write through.
+ */
+function changedSinceSeen(
+  row: BookingRow,
+  seen: BookingSeen,
+  setting: Parameters<typeof bookingFieldsChangedSinceSeen>[2],
+): BookingMutationDeny | null {
+  const booking = serializeBooking(row);
+  const fields = bookingFieldsChangedSinceSeen(booking, seen, setting);
+  if (fields.length === 0) return null;
+  const details: BookingChangedSinceSeen = { fields, booking };
+  return {
+    ok: false,
+    status: 409,
+    code: BOOKING_CHANGED_SINCE_SEEN,
+    error: "This booking was changed elsewhere after it was opened here, so nothing was saved.",
+    details,
+  };
+}
+
+/** A step found changed while it waited for its locks: told as what the
+ *  person saw when they said, with the booking as it stands now; otherwise
+ *  as before. */
+async function staleAsSeen(
+  conn: BookingDbConn,
+  actor: MutationActor,
+  bookingId: string,
+  seen: BookingSeen | undefined,
+  setting: Parameters<typeof bookingFieldsChangedSinceSeen>[2],
+): Promise<BookingMutationDeny> {
+  if (seen === undefined) return BOOKING_STATE_CHANGED;
+  const now = await loadAccessibleBooking(conn, actor, bookingId);
+  if ("ok" in now) return now;
+  return changedSinceSeen(now, seen, setting) ?? BOOKING_STATE_CHANGED;
+}
 
 function validationDeny(details: unknown): BookingMutationDeny {
   return {
@@ -463,8 +515,24 @@ async function updateBookingLocked(
     };
   }
 
+  // The fields this changes, as the person saw them: judged here, under the
+  // lock, before anything else is read or written. A write that says nothing
+  // of what it saw (a page from before this) is judged as before.
+  const { seen, ...changes } = patch;
+  if (seen !== undefined) {
+    const refused = changedSinceSeen(row, seen, changes);
+    if (refused !== null) return refused;
+  }
+
   if (patch.rank !== undefined && row.kind !== "hold") {
     return validationDeny([{ path: ["rank"], message: "Only a provisional hold has an option number." }]);
+  }
+  // A decision is a hold's to make: a date set on a booking confirmed, or not
+  // yet provisional, is one nobody is asked to keep (an extension pressed on a
+  // hold someone else has confirmed since, from a page that says nothing of
+  // what it saw).
+  if (patch.decisionAt !== undefined && row.kind !== "hold") {
+    return validationDeny([{ path: ["decisionAt"], message: "Only a provisional hold has a decision date." }]);
   }
   // A viewing is a show-round for its enquiry, never part of an event
   // (bookings_viewing_has_no_event backs this at the database).
@@ -570,12 +638,16 @@ async function updateBookingLocked(
   const timesChanged = updated.startsAt.getTime() !== row.startsAt.getTime()
     || updated.endsAt.getTime() !== row.endsAt.getTime();
   const roomChanged = updated.spaceId !== row.spaceId;
+  // Its suppliers' planned times follow it: moved whole, they move with it;
+  // a change of length moves none of them; one marked in stays on the day
+  // they came (plannedAfterMove, services/supplier-arrivals.ts).
+  await moveArrivalsWithBooking(conn, row.id, { startsAt: row.startsAt, endsAt: row.endsAt }, { startsAt: updated.startsAt, endsAt: updated.endsAt });
   if (row.eventId !== null && updated.eventId === row.eventId && (timesChanged || roomChanged)) {
     await movePhasesWithBooking(conn, {
       bookingId: row.id,
       eventId: row.eventId,
       from: { spaceId: row.spaceId, startsAt: row.startsAt, endsAt: row.endsAt },
-      to: { spaceId: updated.spaceId, startsAt: updated.startsAt },
+      to: { spaceId: updated.spaceId, startsAt: updated.startsAt, endsAt: updated.endsAt },
     });
   }
   // The floor reads the move on the Day Board until someone acknowledges it
@@ -605,6 +677,18 @@ export async function transitionBookingCore(
 ): Promise<BookingMutationResult> {
   const row = await loadAccessibleBooking(conn, actor, bookingId);
   if ("ok" in row) return row;
+
+  // The standing, room and hours the person pressed this on, and the hold
+  // details they saw: a booking moved, retimed, confirmed or ended by someone
+  // else since is answered as it stands now, before any rule of the step is
+  // read against it. Judged again under the lock below. A role that never
+  // takes a step is refused for its role, as before.
+  const seen = body.seen;
+  const holdGiven = body.hold ?? {};
+  if (seen !== undefined && DIARY_WRITE_ROLES.has(actor.role)) {
+    const refused = changedSinceSeen(row, seen, holdGiven);
+    if (refused !== null) return refused;
+  }
 
   const currentState = deriveBookingState(row.kind, row.status);
   const toState: BookingState = body.toState;
@@ -728,6 +812,11 @@ export async function transitionBookingCore(
       // exit is legitimate: preserve that current rank rather than restoring
       // our earlier observation. No ladder/history writes precede this check.
       const current = await loadAccessibleBooking(tx, actor, row.id, true);
+      // What the person saw, judged again now that nothing can change it.
+      if (!("ok" in current) && seen !== undefined) {
+        const refused = changedSinceSeen(current, seen, holdGiven);
+        if (refused !== null) return refused;
+      }
       if ("ok" in current || current.kind !== row.kind || current.status !== row.status
         || current.venueId !== row.venueId || current.spaceId !== row.spaceId || current.eventId !== row.eventId
         || current.startsAt.getTime() !== row.startsAt.getTime() || current.endsAt.getTime() !== row.endsAt.getTime()) {
@@ -874,8 +963,9 @@ export async function transitionBookingCore(
       return { updated, resequence, promotionNotices };
     });
 
-    if (outcome === "stale") return BOOKING_STATE_CHANGED;
+    if (outcome === "stale") return await staleAsSeen(conn, actor, row.id, seen, holdGiven);
     if (outcome === "room_deleted") return ROOM_DELETED;
+    if ("ok" in outcome) return outcome;
     return {
       ok: true,
       status: 200,
@@ -885,7 +975,7 @@ export async function transitionBookingCore(
       promotionNotices: outcome.promotionNotices,
     };
   } catch (error) {
-    if (error instanceof StaleTransition) return BOOKING_STATE_CHANGED;
+    if (error instanceof StaleTransition) return staleAsSeen(conn, actor, row.id, seen, holdGiven);
     const code = pgErrorCode(error);
     // The joint-first race, lost: another coordinator inked this slot
     // between our read and our write. The exclusion constraint arbitrated.

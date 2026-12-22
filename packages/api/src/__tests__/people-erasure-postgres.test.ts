@@ -1,8 +1,10 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { sql } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/node-postgres";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { LightMyRequestResponse } from "fastify";
-import { Client } from "pg";
+import { Client, Pool } from "pg";
+import type { Database } from "../db/client.js";
 import * as schema from "../db/schema.js";
 import { eventRoutes } from "../routes/events.js";
 import { peopleRoutes } from "../routes/people.js";
@@ -444,6 +446,40 @@ describe.skipIf(PLATFORM_TARGET === undefined)("erasing a person on the migrated
     expect(await count("event_plan_notifications WHERE id = $1", [formNotice])).toBe(0);
     expect(await value("SELECT h.note AS value FROM booking_status_history AS h JOIN bookings AS b ON b.id = h.booking_id WHERE b.event_id = $1", [hold]))
       .toBe("Released: Erased chose June elsewhere");
+  });
+
+  it("takes their name out of a supplier's contact and the office's note on their booking, and keeps the supplier and the door's marks", async () => {
+    const email = `supplier-${randomUUID().slice(0, 8)}@example.test`;
+    const person = await f.addPerson({ name: "Morag Erasable", emails: [email] });
+    peopleIds.push(person);
+    const asked = await enquiry({ email, contactId: person });
+    const hold = await bookedEvent({ enquiryId: asked, kind: "hold", status: "released" });
+    // Before the hold was released the office planned the florist, writing
+    // her name into the supplier's contact and its note; the floor marked
+    // them in (the staff member's name is the door's record).
+    const arrival = await f.pool.query<{ id: string }>(
+      `INSERT INTO booking_supplier_arrivals (venue_id, booking_id, supplier_name, arrives_at, contact, note, arrived_at, arrived_by_name)
+       SELECT venue_id, id, 'Thistle & Fern Flowers', starts_at - interval '3 hours', 'Morag Erasable', $2, starts_at - interval '3 hours', 'Jamie Floor'
+       FROM bookings WHERE event_id = $1 RETURNING id`,
+      [hold, "Morag Erasable's sister brings the vases"],
+    );
+    const arrivalId = arrival.rows[0]?.id ?? "";
+    await f.pool.query(
+      `INSERT INTO booking_supplier_arrival_events (venue_id, booking_id, arrival_id, supplier_name, action, actor_name)
+       SELECT venue_id, booking_id, id, supplier_name, 'arrived', 'Jamie Floor' FROM booking_supplier_arrivals WHERE id = $1`,
+      [arrivalId],
+    );
+    const erased = await post(`/people/${person}/erase`, "admin");
+    expect(erased.statusCode, erased.body).toBe(200);
+    const row = (await f.pool.query<{ contact: string | null; note: string | null; supplier_name: string; arrived_by_name: string | null; revision: number }>(
+      "SELECT contact, note, supplier_name, arrived_by_name, revision FROM booking_supplier_arrivals WHERE id = $1", [arrivalId],
+    )).rows[0];
+    // Her name leaves the office's words; the revision moves, so a form opened
+    // before cannot save them back. The supplier and who marked them in stay.
+    expect(row).toEqual({
+      contact: "Erased", note: "Erased's sister brings the vases", supplier_name: "Thistle & Fern Flowers", arrived_by_name: "Jamie Floor", revision: 2,
+    });
+    expect(await value("SELECT actor_name AS value FROM booking_supplier_arrival_events WHERE arrival_id = $1", [arrivalId])).toBe("Jamie Floor");
   });
 
   it("refuses a person whose event was inked straight onto it after their enquiry's hold was released", async () => {
@@ -2126,6 +2162,65 @@ describe.skipIf(PLATFORM_TARGET === undefined)("erasing a person on the migrated
     expect(await count("enquiries WHERE id = $1", [asked])).toBe(0);
     expect(await count("guest_leads WHERE email = $1", [old])).toBe(0);
     expect(await count("contacts WHERE id = $1 AND erased_at IS NULL", [partner])).toBe(1);
+  });
+
+  it("sends nothing of the 24-month pass outside a transaction that turns PostgreSQL's compiler off first", async () => {
+    // Each connection's own statements, in the order it was sent them.
+    const sent: string[][] = [];
+    const pool = new Pool({ connectionString: PLATFORM_TARGET, max: 3 });
+    pool.on("connect", (client) => {
+      const mine: string[] = [];
+      sent.push(mine);
+      const query = client.query.bind(client) as (...args: unknown[]) => unknown;
+      Object.assign(client, { query: (...args: unknown[]): unknown => {
+        const [first] = args;
+        mine.push((typeof first === "string" ? first : (first as { readonly text: string }).text).replace(/\s+/gu, " ").trim().toLowerCase());
+        return query(...args);
+      } });
+    });
+    const db: Database = drizzle(pool, { schema });
+    // The oldest of all, so that the one step of each kind this night may take is theirs.
+    const long = new Date("1999-01-01T12:00:00Z");
+    const email = `long.gone-${randomUUID().slice(0, 8)}@example.test`;
+    const person = await f.addPerson({ name: "Long Gone", emails: [email] });
+    peopleIds.push(person);
+    const theirs = await enquiry({ email, contactId: person });
+    const lone = await enquiry({ email: `long.gone.lone-${randomUUID().slice(0, 8)}@example.test` });
+    leadEmails.push(email);
+    await f.pool.query("UPDATE contacts SET created_at = $2, updated_at = $2, last_contact_at = $2 WHERE id = $1", [person, long]);
+    await f.pool.query("UPDATE enquiries SET created_at = $2, updated_at = $2 WHERE id = ANY($1::uuid[])", [[theirs, lone], long]);
+    const night = { now: new Date("2024-03-01T12:00:00Z"), startsOn: new Date("2024-03-01T00:00:00Z"), limits: { people: 1, enquiries: 1, examined: 1 } };
+    try {
+      expect(await eraseLapsedPeople(db, { ...night, dryRun: true })).toMatchObject({ people: 1, enquiries: 2, failed: 0 });
+      expect(await eraseLapsedPeople(db, night)).toMatchObject({ people: 1, enquiries: 2, failed: 0 });
+    } finally {
+      await pool.end();
+    }
+    const wrong: string[] = [];
+    let transactions = 0;
+    // The cutoff is a sum that reads no table, so there is nothing in it to compile: it alone is asked plainly.
+    const cutoff = "select (extract(epoch from ($1::timestamptz - $2::int * interval '1 month')) * 1000)::float8 as ms";
+    let cutoffs = 0;
+    for (const statements of sent) {
+      let open = false;
+      for (const [at, statement] of statements.entries()) {
+        if (/^begin\b/u.test(statement)) {
+          open = true;
+          transactions += 1;
+          if (statements[at + 1] !== "set local jit = off") wrong.push(`first after begin: ${String(statements[at + 1]).slice(0, 90)}`);
+        } else if (!open && statement === cutoff) cutoffs += 1;
+        else if (!open) wrong.push(`outside a transaction: ${statement.slice(0, 90)}`);
+        else if (/^(?:commit|rollback)$/u.test(statement)) open = false;
+        else if (statement.startsWith("set ") && statement !== "set local jit = off") wrong.push(`a setting that outlasts it: ${statement}`);
+      }
+    }
+    expect(wrong).toEqual([]);
+    // A rehearsal is one transaction; a real night commits the two reads and
+    // each of its two steps on its own. Each asks its cutoff once before.
+    expect(transactions).toBe(1 + 4);
+    expect(cutoffs).toBe(2);
+    // The two reads the pass takes its candidates from are among them.
+    expect(sent.flat().filter((statement) => statement.startsWith('select c."id", c."venue_id" as "venueid"'))).toHaveLength(2);
   });
 
   it("erases people and lone enquiries 24 months after the last contact of any kind, and rehearses it exactly", async () => {

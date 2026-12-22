@@ -1,10 +1,10 @@
 import Fastify, { type FastifyInstance } from "fastify";
 import { randomUUID } from "node:crypto";
-import { Pool } from "pg";
+import { Client, Pool } from "pg";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { getTableConfig, type PgTable } from "drizzle-orm/pg-core";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { PricingAdviceSchema, type PricingAdvice } from "@omnitwin/types";
+import { PriceEstimateResponseSchema, PricingAdviceSchema, type PricingAdvice } from "@omnitwin/types";
 import * as schema from "../db/schema.js";
 import { pricingDeskRoutes } from "../routes/pricing-desk.js";
 import { pricingRuleRoutes } from "../routes/pricing-rules.js";
@@ -31,9 +31,13 @@ if (testUrl !== undefined) {
   }
 }
 
-const VENUE = "47474747-4747-4747-8747-474747474747";
+// The venue's and the hall's ids hold letters on purpose: the cases that
+// spell an id in capitals need capitals to be a different text. An id of
+// digits only is the same text in capitals, and those cases could not fail.
+const VENUE = "47474747-4747-4747-8747-4747474747ab";
 const OTHER_VENUE = "47474747-4747-4747-8747-474747474999";
-const HALL = "48484848-4848-4848-8848-484848484801";
+const HALL = "48484848-4848-4848-8848-4848484848cd";
+const SALOON = "48484848-4848-4848-8848-484848484802";
 const OTHER_ROOM = "48484848-4848-4848-8848-484848484899";
 const EVENING = "49494949-4949-4949-8949-494949494901";
 const PAUSED = "49494949-4949-4949-8949-494949494902";
@@ -50,6 +54,7 @@ function headers(role: string, id: string, venueId: string = VENUE): { authoriza
   return { authorization: `Bearer ${JSON.stringify({ id, email: `${role}@example.test`, role, platformRole: "none", venueId })}` };
 }
 const asManager = headers("manager", MANAGER);
+const asAdmin = headers("admin", ADMIN);
 const asSales = headers("sales", "50505050-5050-4050-8050-505050505004");
 
 function isoDate(ms: number): string {
@@ -281,6 +286,321 @@ describe.skipIf(testUrl === undefined)("the Pricing desk on isolated PostgreSQL"
         expect(read.body).not.toContain("3150");
       }
     }
+  });
+
+  // One rate from one suggestion. Accepting a suggestion adds a rate for its
+  // date; the same suggestion accepted again, by a second press or by a
+  // colleague, would add a second rate, and both would be charged.
+  const suggestion = `${EVENING}:${dates.target}:raise`;
+  function accept(who: { authorization: string }, change: Record<string, unknown> = {}, venueId: string = VENUE) {
+    return server.inject({
+      method: "POST", url: `/venues/${venueId}/pricing`, headers: who,
+      payload: {
+        name: `Grand Hall — Evening, ${dates.target}`, type: "flat_rate", amount: 3150, spaceId: HALL,
+        appliesFrom: "19:00", appliesUntil: "00:30", validFrom: dates.target, validTo: dates.target, adviceKey: suggestion,
+        ...change,
+      },
+    });
+  }
+  /** The rates on the list for the suggestion's date alone. */
+  async function ratesForTheDate(): Promise<readonly { id: string; amount: string }[]> {
+    return (await pool.query<{ id: string; amount: string }>(
+      "SELECT id, amount FROM pricing_rules WHERE valid_from = $1 AND deleted_at IS NULL ORDER BY created_at, id", [dates.target],
+    )).rows;
+  }
+  /** What an evening in the Grand Hall on the suggestion's date comes to. */
+  async function eveningTotal(): Promise<number> {
+    const res = await server.inject({
+      method: "POST", url: `/venues/${VENUE}/pricing/estimate`, headers: asSales,
+      payload: { spaceId: HALL, eventDate: dates.target, startTime: "19:00", endTime: "23:00", guestCount: 120 },
+    });
+    expect(res.statusCode).toBe(200);
+    return res.json<{ data: { total: number } }>().data.total;
+  }
+  const idOf = (res: Awaited<ReturnType<typeof accept>>): string => res.json<{ data: { id: string } }>().data.id;
+
+  /**
+   * Two requests held inside the database before either can finish, so
+   * neither can have seen what the other wrote: a table both must read or
+   * write is locked from a third connection until both are waiting, then let
+   * go. The waits are read from a fourth connection outside any transaction,
+   * so each look is fresh: inside one transaction PostgreSQL answers
+   * pg_stat_activity from the first look it took.
+   */
+  async function bothHeldThenLetGo<A, B>(one: () => Promise<A>, other: () => Promise<B>): Promise<readonly [A, B]> {
+    const gate = new Client({ connectionString: testUrl, options: `-c search_path=${fixtureSchema}` });
+    const watcher = new Client({ connectionString: testUrl });
+    await gate.connect();
+    await watcher.connect();
+    try {
+      await gate.query("BEGIN");
+      await gate.query("LOCK TABLE general_audit_log IN ACCESS EXCLUSIVE MODE");
+      const both = Promise.all([one(), other()]);
+      const waiting = async (): Promise<number> => Number((await watcher.query<{ count: string }>(
+        "SELECT count(*) FROM pg_stat_activity WHERE application_name = $1 AND wait_event_type = 'Lock'", [fixtureSchema],
+      )).rows[0]?.count ?? 0);
+      const deadline = Date.now() + 8_000;
+      while (await waiting() < 2) {
+        if (Date.now() > deadline) throw new Error(`only ${String(await waiting())} of the two requests reached the database`);
+        await new Promise((resolve) => setTimeout(resolve, 25));
+      }
+      await gate.query("COMMIT");
+      return await both;
+    } finally {
+      await gate.query("ROLLBACK").catch(() => undefined);
+      await gate.end();
+      await watcher.end();
+    }
+  }
+
+  it("adds one rate when a colleague accepts a suggestion already accepted, and answers with the rate that stands", async () => {
+    const first = await accept(asManager);
+    expect(first.statusCode).toBe(201);
+    const second = await accept(asAdmin);
+    expect(await eveningTotal()).toBe(3150);
+    expect(await ratesForTheDate()).toEqual([{ id: idOf(first), amount: "3150.00" }]);
+    expect(second.statusCode).toBe(200);
+    expect(idOf(second)).toBe(idOf(first));
+    // The record says once that the rate was added, by the first.
+    const added = await pool.query<{ actor_user_id: string }>(
+      "SELECT actor_user_id FROM general_audit_log WHERE action = 'pricing_rule.created' AND target_id = $1", [idOf(first)],
+    );
+    expect(added.rows).toEqual([{ actor_user_id: MANAGER }]);
+    // Another suggestion, for the week after, is its own rate.
+    const other = await accept(asAdmin, {
+      name: `Grand Hall — Evening, ${dates.next}`, validFrom: dates.next, validTo: dates.next, adviceKey: `${EVENING}:${dates.next}:raise`,
+    });
+    expect(other.statusCode).toBe(201);
+    expect(idOf(other)).not.toBe(idOf(first));
+  });
+
+  it("adds one rate when two managers accept the same suggestion at the same moment", async () => {
+    const [one, other] = await bothHeldThenLetGo(() => accept(asManager), () => accept(asAdmin));
+    expect(await eveningTotal()).toBe(3150);
+    expect(await ratesForTheDate()).toHaveLength(1);
+    expect([one.statusCode, other.statusCode].sort()).toEqual([200, 201]);
+    expect(idOf(one)).toBe(idOf(other));
+    expect((await pool.query("SELECT 1 FROM general_audit_log WHERE action = 'pricing_rule.created'")).rowCount).toBe(1);
+  });
+
+  // PostgreSQL reads an id the same however its letters are cased, so the
+  // routes do too: one venue's suggestion is held as one, a room's id in
+  // capitals is the same room, and the estimate prices it.
+  it("adds one rate when a platform administrator spells the venue's id in capitals and a manager does not, at the same moment", async () => {
+    const asPlatform = { authorization: `Bearer ${JSON.stringify({ id: randomUUID(), email: "platform@example.test", role: "admin", platformRole: "admin", venueId: null })}` };
+    const [one, other] = await bothHeldThenLetGo(() => accept(asManager), () => accept(asPlatform, {}, VENUE.toUpperCase()));
+    expect(await eveningTotal()).toBe(3150);
+    expect(await ratesForTheDate()).toHaveLength(1);
+    expect([one.statusCode, other.statusCode].sort()).toEqual([200, 201]);
+    expect(idOf(one)).toBe(idOf(other));
+  });
+
+  it("takes a room's or the venue's id in capitals as the same id: a repeat is the same rate, and the estimate prices the room", async () => {
+    const first = await accept(asManager);
+    expect(first.statusCode).toBe(201);
+    const repeat = await accept(asAdmin, { spaceId: HALL.toUpperCase() });
+    expect(repeat.statusCode, repeat.body).toBe(200);
+    expect(idOf(repeat)).toBe(idOf(first));
+    expect(await ratesForTheDate()).toEqual([{ id: idOf(first), amount: "3150.00" }]);
+
+    for (const [venueId, spaceId] of [[VENUE, HALL.toUpperCase()], [VENUE.toUpperCase(), HALL]] as const) {
+      const priced = await server.inject({
+        method: "POST", url: `/venues/${venueId}/pricing/estimate`, headers: asSales,
+        payload: { spaceId, eventDate: dates.target, startTime: "19:00", endTime: "23:00", guestCount: 120 },
+      });
+      expect(priced.statusCode, `${venueId} ${spaceId}: ${priced.body}`).toBe(200);
+      expect(priced.json<{ data: unknown }>().data).toMatchObject({
+        lineItems: [{ ruleName: `Grand Hall — Evening, ${dates.target}`, amount: 3150 }], total: 3150,
+      });
+    }
+  });
+
+  it("refuses a second acceptance that asks for a different price, names the rate that stands, and adds nothing", async () => {
+    const first = await accept(asManager);
+    expect(first.statusCode).toBe(201);
+    const dearer = await accept(asAdmin, { amount: 3300 });
+    expect(dearer.statusCode).toBe(409);
+    expect(dearer.json()).toEqual({
+      error: `“Grand Hall — Evening, ${dates.target}” is already on the price list from this suggestion, so nothing was added. Change that rate if it should be different.`,
+      code: "SUGGESTION_ALREADY_FOLLOWED",
+    });
+    // A second press for the rate as it stands is still answered with it.
+    expect((await accept(asManager)).statusCode).toBe(200);
+    // Any other field a person sets makes it a different rate too.
+    for (const change of [{ name: "Grand Hall — Evening, raised" }, { isActive: false }, { appliesUntil: "23:30" }, { dayOfWeekModifiers: { saturday: 1.1 } }]) {
+      expect((await accept(asAdmin, change)).statusCode, JSON.stringify(change)).toBe(409);
+    }
+    expect(await ratesForTheDate()).toEqual([{ id: idOf(first), amount: "3150.00" }]);
+    expect(await eveningTotal()).toBe(3150);
+  });
+
+  function retire(id: string, who: { authorization: string } = asManager) {
+    return server.inject({ method: "DELETE", url: `/venues/${VENUE}/pricing/${id}`, headers: who });
+  }
+  /** The Pricing desk's Undo of a deleted rate. */
+  function undo(id: string, who: { authorization: string } = asManager) {
+    return server.inject({ method: "POST", url: `/venues/${VENUE}/pricing/${id}/restore`, headers: who, payload: {} });
+  }
+  const NOT_BROUGHT_BACK = {
+    error: `“Grand Hall — Evening, ${dates.target}” is on the price list from the same suggestion, so this rate was not brought back. Change that rate if it should be different.`,
+    code: "SUGGESTION_ALREADY_FOLLOWED",
+  };
+
+  it("adds a rate again from a suggestion whose earlier rate was retired", async () => {
+    const first = await accept(asManager);
+    const retired = await retire(idOf(first));
+    expect(retired.statusCode).toBe(204);
+    expect(await eveningTotal()).toBe(2800);
+    const again = await accept(asAdmin);
+    expect(again.statusCode).toBe(201);
+    expect(idOf(again)).not.toBe(idOf(first));
+    expect(await ratesForTheDate()).toEqual([{ id: idOf(again), amount: "3150.00" }]);
+    expect(await eveningTotal()).toBe(3150);
+
+    // The first rate's Undo, pressed in a tab still open from before, would
+    // put the suggestion on the list twice and both would be charged: it is
+    // refused with the rate that stands named, and the first stays deleted.
+    const undone = await undo(idOf(first));
+    expect(undone.statusCode, undone.body).toBe(409);
+    expect(undone.json()).toEqual(NOT_BROUGHT_BACK);
+    expect(await ratesForTheDate()).toEqual([{ id: idOf(again), amount: "3150.00" }]);
+    expect(await eveningTotal()).toBe(3150);
+    expect((await pool.query("SELECT 1 FROM general_audit_log WHERE action = 'pricing_rule.restored'")).rowCount).toBe(0);
+
+    // Once the rate that stands is deleted too, the first comes back.
+    expect((await retire(idOf(again), asAdmin)).statusCode).toBe(204);
+    const back = await undo(idOf(first));
+    expect(back.statusCode, back.body).toBe(200);
+    expect(await ratesForTheDate()).toEqual([{ id: idOf(first), amount: "3150.00" }]);
+    expect(await eveningTotal()).toBe(3150);
+  });
+
+  it("brings back one rate when the Undo of two deleted rates from one suggestion is pressed at the same moment", async () => {
+    const first = await accept(asManager);
+    expect((await retire(idOf(first))).statusCode).toBe(204);
+    const second = await accept(asAdmin);
+    expect(second.statusCode).toBe(201);
+    expect((await retire(idOf(second), asAdmin)).statusCode).toBe(204);
+    expect(await eveningTotal()).toBe(2800);
+
+    const [one, other] = await bothHeldThenLetGo(() => undo(idOf(first)), () => undo(idOf(second), asAdmin));
+    expect([one.statusCode, other.statusCode].sort()).toEqual([200, 409]);
+    expect([one, other].find((res) => res.statusCode === 409)?.json()).toEqual(NOT_BROUGHT_BACK);
+    expect(await ratesForTheDate()).toHaveLength(1);
+    expect(await eveningTotal()).toBe(3150);
+    expect((await pool.query("SELECT 1 FROM general_audit_log WHERE action = 'pricing_rule.restored'")).rowCount).toBe(1);
+  });
+
+  it("still adds two rates that follow no suggestion: they are two charges, as before", async () => {
+    const sent = { adviceKey: undefined };
+    expect((await accept(asManager, sent)).statusCode).toBe(201);
+    expect((await accept(asAdmin, sent)).statusCode).toBe(201);
+    expect(await ratesForTheDate()).toHaveLength(2);
+    expect(await eveningTotal()).toBe(6300);
+  });
+
+  // No screen sends a currency, so a rate held in another one can only have
+  // been written straight through the API. The estimate stays a pound figure.
+  it("gives an estimate in pounds on a price list that holds a rate in another currency: that rate is never added, and is named", async () => {
+    await pool.query("INSERT INTO spaces (id, venue_id, name, slug, sort_order) VALUES ($1, $2, 'Saloon', 'saloon', 1)", [SALOON, VENUE]);
+    const euroRate = `INSERT INTO pricing_rules (venue_id, space_id, name, type, amount, currency, is_active, created_at)
+      VALUES ($1, $2, $3, $4, $5, 'EUR', true, $6)`;
+    // Another room's rate, and the venue's oldest: it does not name the currency.
+    await pool.query(euroRate, [VENUE, SALOON, "Saloon hire", "flat_rate", "900.00", new Date("2020-01-01T09:00:00Z")]);
+    // A venue-wide price a head, which holds for an evening in the Grand Hall.
+    await pool.query(euroRate, [VENUE, null, "Dinner", "per_head", "50.00", new Date("2020-01-02T09:00:00Z")]);
+
+    const res = await server.inject({
+      method: "POST", url: `/venues/${VENUE}/pricing/estimate`, headers: asSales,
+      payload: { spaceId: HALL, eventDate: dates.next, startTime: "19:00", endTime: "23:00", guestCount: 120 },
+    });
+    expect(res.statusCode).toBe(200);
+    const estimate = PriceEstimateResponseSchema.safeParse(res.json<{ data: unknown }>().data);
+    if (!estimate.success) throw new Error(estimate.error.message);
+    expect(estimate.data).toEqual({
+      lineItems: [{ ruleName: "Grand Hall — Evening", description: "Flat rate", amount: 2800 }],
+      subtotal: 2800, modifiers: [], total: 2800, currency: "GBP",
+      otherCurrencyRates: [{ ruleName: "Dinner", currency: "EUR" }],
+    });
+  });
+
+  // A rate is saved only with what its columns hold: ten digits of pounds
+  // and whole pence for the amount, whole numbers for the least hours and guests,
+  // and pounds as the currency. Past those PostgreSQL itself refuses the row,
+  // so the route says no first, with the field named and the reason in the
+  // words the Pricing desk shows.
+  const PRICE_TOO_HIGH = "A price can be at most £1,000,000.";
+  const POUNDS_ONLY = "Prices are in pounds (GBP). No other currency can be saved.";
+  const TOO_MUCH: readonly (readonly [Record<string, unknown>, string])[] = [
+    [{ amount: 100_000_000 }, `amount: ${PRICE_TOO_HIGH}`],
+    [{ amount: 1_000_000.01 }, `amount: ${PRICE_TOO_HIGH}`],
+    // The column would keep £1.13; a repeat of the same £1.125 would then be
+    // judged a different price.
+    [{ amount: 1.125 }, "amount: A price is in pounds and pence: at most two figures after the point."],
+    // A tier's price is a price: the estimate charged £10,000,000 that the
+    // proposal's price list could not read.
+    [{ type: "tiered", tiers: [{ upTo: 100, amount: 10_000_000 }] }, `tiers: ${PRICE_TOO_HIGH}`],
+    [{ type: "per_hour", minHours: 3_000_000_000 }, "minHours: The least hours a rate charges for can be at most 168, one week."],
+    [{ type: "per_head", minGuests: 3_000_000_000 }, "minGuests: The least guests a rate charges for can be at most 10,000."],
+    [{ currency: "USD" }, `currency: ${POUNDS_ONLY}`],
+    [{ currency: "EUR" }, `currency: ${POUNDS_ONLY}`],
+  ];
+
+  function refusedFields(res: { statusCode: number; body: string }, about: string): readonly string[] {
+    expect(res.statusCode, `${about}: ${res.body}`).toBe(400);
+    const body = JSON.parse(res.body) as { code?: string; details?: readonly { path?: readonly (string | number)[]; message?: string }[] };
+    expect(body.code, about).toBe("VALIDATION_ERROR");
+    return (body.details ?? []).map((issue) => `${String(issue.path?.[0])}: ${String(issue.message)}`);
+  }
+
+  it("refuses a new rate its columns could not hold, naming the field, and writes nothing", async () => {
+    for (const [fields, field] of TOO_MUCH) {
+      const res = await server.inject({
+        method: "POST", url: `/venues/${VENUE}/pricing`, headers: asManager,
+        payload: { name: "Too much", type: "flat_rate", amount: 100, spaceId: HALL, ...fields },
+      });
+      expect(refusedFields(res, JSON.stringify(fields))).toEqual([field]);
+    }
+    expect((await pool.query("SELECT 1 FROM pricing_rules WHERE name = 'Too much'")).rowCount).toBe(0);
+    expect((await pool.query("SELECT 1 FROM general_audit_log")).rowCount).toBe(0);
+  });
+
+  it("keeps the most a price can be, £1,000,000, exactly as sent", async () => {
+    const res = await server.inject({
+      method: "POST", url: `/venues/${VENUE}/pricing`, headers: asManager,
+      payload: { name: "Whole venue, a week", type: "per_hour", amount: 1_000_000, minHours: 168, minGuests: 10_000 },
+    });
+    expect(res.statusCode, res.body).toBe(201);
+    const stored = await pool.query<{ amount: string; currency: string; min_hours: number; min_guests: number }>(
+      "SELECT amount, currency, min_hours, min_guests FROM pricing_rules WHERE name = 'Whole venue, a week'",
+    );
+    expect(stored.rows).toEqual([{ amount: "1000000.00", currency: "GBP", min_hours: 168, min_guests: 10_000 }]);
+  });
+
+  it("refuses a change a rate's columns could not hold, naming the field, and leaves the rate as it was", async () => {
+    const stored = () => pool.query("SELECT amount, currency, min_hours, min_guests, type, updated_at FROM pricing_rules WHERE id = $1", [EVENING]);
+    const before = (await stored()).rows;
+    for (const [fields, field] of TOO_MUCH) {
+      const res = await server.inject({ method: "PATCH", url: `/venues/${VENUE}/pricing/${EVENING}`, headers: asManager, payload: fields });
+      expect(refusedFields(res, JSON.stringify(fields))).toEqual([field]);
+    }
+    expect((await stored()).rows).toEqual(before);
+    expect((await pool.query("SELECT 1 FROM general_audit_log")).rowCount).toBe(0);
+  });
+
+  it("changes a rate that is held in another currency without putting it into pounds unasked, and puts it into pounds when asked", async () => {
+    const EURO_RATE = "49494949-4949-4949-8949-494949494950";
+    await pool.query(`INSERT INTO pricing_rules (id, venue_id, space_id, name, type, amount, currency, is_active)
+      VALUES ($1, $2, $3, 'Dinner', 'per_head', '50.00', 'EUR', false)`, [EURO_RATE, VENUE, HALL]);
+    const patch = (payload: Record<string, unknown>) =>
+      server.inject({ method: "PATCH", url: `/venues/${VENUE}/pricing/${EURO_RATE}`, headers: asManager, payload });
+    const held = async () => (await pool.query<{ amount: string; currency: string; is_active: boolean }>(
+      "SELECT amount, currency, is_active FROM pricing_rules WHERE id = $1", [EURO_RATE])).rows[0];
+
+    expect((await patch({ amount: 55 })).statusCode).toBe(200);
+    expect(await held()).toEqual({ amount: "55.00", currency: "EUR", is_active: false });
+    expect((await patch({ currency: "GBP" })).statusCode).toBe(200);
+    expect(await held()).toEqual({ amount: "55.00", currency: "GBP", is_active: false });
   });
 
   it("refuses a saved rate whose dates would run backwards", async () => {

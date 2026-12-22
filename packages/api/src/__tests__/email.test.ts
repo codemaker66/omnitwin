@@ -399,9 +399,16 @@ vi.mock("resend", () => ({
   },
 }));
 
+// What error monitoring was handed, in place of the monitoring library.
+const monitoring = vi.hoisted(() => ({ report: vi.fn<(error: unknown, tags: Readonly<Record<string, string>>) => void>() }));
+vi.mock("../observability/sentry.js", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../observability/sentry.js")>(),
+  captureBackgroundError: monitoring.report,
+}));
+
 // Import AFTER vi.mock so the mocked Resend is used.
 const emailModule = await import("../services/email.js");
-const { sendEmail, __resetResendClientForTests } = emailModule;
+const { sendEmail, sendEmailAsync, __resetResendClientForTests } = emailModule;
 
 describe("sendEmail — idempotency", () => {
   const basePayload = { to: "alice@example.com", subject: "Hello", html: "<p>Hi</p>" };
@@ -512,6 +519,39 @@ describe("sendEmail — retry behaviour", () => {
     const sentEvent = logger.logs.find((l) => l.obj["event"] === "email.sent");
     expect(sentEvent).toBeDefined();
     expect(sentEvent?.obj["providerMessageId"]).toBe("msg-42");
+  });
+
+  it("asks before each retry whether the email is still to go, and stops, recorded as failed, when it is not", async () => {
+    // A failure the provider may recover from, then one it would have taken.
+    resendSendMock
+      .mockResolvedValueOnce({ error: { statusCode: 503, message: "busy" } })
+      .mockResolvedValueOnce({ data: { id: "msg-too-late" }, error: null });
+    const db = makeFakeDb();
+    const logger = makeCaptureLogger();
+    // The recipient stopped being the one to tell during the pause.
+    const stillWanted = vi.fn<() => Promise<boolean>>().mockResolvedValue(false);
+    const ok = await sendEmail(basePayload, {
+      db: db as never, idempotencyKey: "k-no-longer", logger, sleep: () => Promise.resolve(), stillWanted,
+    });
+
+    expect(ok).toBe(false);
+    expect(stillWanted).toHaveBeenCalledTimes(1);
+    expect(resendSendMock).toHaveBeenCalledTimes(1);
+    expect(db.rows[0]?.status).toBe("failed");
+  });
+
+  it("goes on retrying while the email is still to go", async () => {
+    resendSendMock
+      .mockResolvedValueOnce({ error: { statusCode: 503, message: "busy" } })
+      .mockResolvedValueOnce({ data: { id: "msg-wanted" }, error: null });
+    const db = makeFakeDb();
+    const stillWanted = vi.fn<() => Promise<boolean>>().mockResolvedValue(true);
+    const ok = await sendEmail(basePayload, {
+      db: db as never, idempotencyKey: "k-still-wanted", logger: makeCaptureLogger(), sleep: () => Promise.resolve(), stillWanted,
+    });
+    expect(ok).toBe(true);
+    expect(resendSendMock).toHaveBeenCalledTimes(2);
+    expect(db.rows[0]).toMatchObject({ status: "sent", providerMessageId: "msg-wanted" });
   });
 
   it("does NOT retry a 4xx permanent failure — one attempt, row marked failed", async () => {
@@ -803,5 +843,70 @@ describe("sendEmail — the recipient's address stays out of the API log", () =>
 
     expect(eventsOf(logger.lines)).toEqual(["email.audit_insert_failed"]);
     expectNoAddress(logger.lines);
+  });
+
+  // Whole-repository audit, December 2026: sendEmailAsync's catch was empty on
+  // the word that sendEmail logs every failure, but a send that rejects is one
+  // it did not log (here the dev-mode record), and it vanished without a line.
+  // It is logged, and reported to error monitoring by its event and key.
+  it("when a fire-and-forget send fails where sendEmail logs nothing, it is logged and reported by its key, not swallowed", async () => {
+    monitoring.report.mockClear();
+    delete process.env["RESEND_API_KEY"];
+    const failingDb = {
+      insert: () => ({ values: () => Promise.resolve() }),
+      update: () => ({
+        set: () => ({
+          where: () => Promise.reject(new Error(
+            `Failed query: update "email_sends" set "status" = $1 where "idempotency_key" = $2\nparams: dev_mode,${ADDRESS}`,
+          )),
+        }),
+      }),
+    };
+    const logger = apiLogger();
+    sendEmailAsync(payload, { db: failingDb as never, idempotencyKey: "enquiry-acknowledged:e3", logger: logger.log });
+    await expect.poll(() => eventsOf(logger.lines)).toEqual(["email.dev_mode_skip", "email.send_threw"]);
+    await logger.close();
+
+    const threw = JSON.parse(logger.lines[1] ?? "{}") as { level?: number; idempotencyKey?: string; error?: string };
+    expect(threw).toMatchObject({ level: 50, idempotencyKey: "enquiry-acknowledged:e3" });
+    expect(threw.error).toContain("params: [redacted]");
+    expectNoAddress(logger.lines);
+    expect(monitoring.report.mock.calls.map(([error, tags]) => ({ failed: error instanceof Error, tags })),
+      "the failure is reported to error monitoring once, by its event and key")
+      .toEqual([{ failed: true, tags: { "email.event": "email.send_threw", "email.key": "enquiry-acknowledged:e3" } }]);
+  });
+
+  // A logger that throws is one reason a send rejects at all, and the same
+  // logger then throws again on the failure's own line. That second throw is
+  // caught: nothing is left as a rejection nobody catches (by Node's default
+  // the end of the process), and the report, made first, still goes.
+  it("when a fire-and-forget send fails and the logger throws on its line too, it is reported once and nothing is left unhandled", async () => {
+    monitoring.report.mockClear();
+    delete process.env["RESEND_API_KEY"];
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown): void => { unhandled.push(reason); };
+    process.on("unhandledRejection", onUnhandled);
+    try {
+      const failingDb = {
+        insert: () => ({ values: () => Promise.resolve() }),
+        update: () => ({ set: () => ({ where: () => Promise.reject(new Error("TEST ONLY: the dev-mode record could not be written")) }) }),
+      };
+      const brokenLogger: EmailLogger = {
+        info: () => undefined,
+        warn: () => undefined,
+        error: () => { throw new Error("TEST ONLY: the log line could not be written"); },
+      };
+      sendEmailAsync(payload, { db: failingDb as never, idempotencyKey: "enquiry-acknowledged:e4", logger: brokenLogger });
+      await expect.poll(() => monitoring.report.mock.calls.length).toBe(1);
+      // Long enough for a rejection nobody catches to be seen: it is announced
+      // after the microtasks that follow it have run.
+      await new Promise((resolve) => { setTimeout(resolve, 100); });
+
+      expect(unhandled, "the logger's second throw was left as a rejection nobody caught").toEqual([]);
+      expect(monitoring.report.mock.calls.map(([, tags]) => tags))
+        .toEqual([{ "email.event": "email.send_threw", "email.key": "enquiry-acknowledged:e4" }]);
+    } finally {
+      process.off("unhandledRejection", onUnhandled);
+    }
   });
 });

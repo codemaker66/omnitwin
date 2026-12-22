@@ -5,6 +5,7 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { ReferenceLoadoutRowSchema } from "@omnitwin/types";
 import * as schema from "../db/schema.js";
+import { validateEnv } from "../env.js";
 import { referenceLoadoutRoutes } from "../routes/reference-loadouts.js";
 import { referencePhotoRoutes } from "../routes/reference-photos.js";
 
@@ -13,7 +14,10 @@ import { referencePhotoRoutes } from "../routes/reference-photos.js";
 // count and cover photo are correlated subqueries; an unqualified "id" inside
 // them resolves to the subquery's own tables (reference_photos, files), which
 // made every list request fail with "column reference id is ambiguous" in
-// production (Sentry VENVIEWER-API-1) and counted the wrong rows.
+// production (Sentry VENVIEWER-API-1) and counted the wrong rows. The list is
+// read by the venue's staff, and counts only photos uploaded into the
+// loadout's own scope (T-668; reference-loadouts-private-postgres.test.ts
+// covers the refusals and the signing).
 // ---------------------------------------------------------------------------
 
 // The create and rename below authenticate with the test-mode bearer.
@@ -28,6 +32,19 @@ if (target !== undefined) {
 }
 
 const OUTLINE = [{ x: -10, y: -5 }, { x: 10, y: -5 }, { x: 10, y: 5 }, { x: -10, y: 5 }];
+// The private-upload connection the routes sign with; nothing is fetched.
+const ENV = validateEnv({
+  DATABASE_URL: "postgresql://unused/unused",
+  R2_ACCOUNT_ID: "publicaccount",
+  R2_ACCESS_KEY_ID: "PUBLICACCESSKEY",
+  R2_SECRET_ACCESS_KEY: "public-secret",
+  R2_BUCKET_NAME: "omnitwin-uploads-test",
+  R2_PUBLIC_URL: "https://pub-public-test.r2.dev",
+  PRIVATE_UPLOADS_R2_ACCOUNT_ID: "privateaccount",
+  PRIVATE_UPLOADS_R2_ACCESS_KEY_ID: "PRIVATEACCESSKEY",
+  PRIVATE_UPLOADS_R2_SECRET_ACCESS_KEY: "private-secret",
+  PRIVATE_UPLOADS_R2_BUCKET: "omnitwin-private-uploads-test",
+});
 
 interface ListedLoadout { readonly name: string; readonly photoCount: number; readonly coverFileKey: string | null }
 
@@ -42,7 +59,7 @@ describe.skipIf(target === undefined)("reference loadouts list through the real 
     expect((await pool.query<{ name: string }>("SELECT current_database() AS name")).rows[0]?.name).toBe("venviewer_platform_test");
     db = drizzle(pool, { schema });
     server = Fastify();
-    await server.register(referenceLoadoutRoutes, { db, prefix: "/venues/:venueId/spaces/:spaceId/loadouts" });
+    await server.register(referenceLoadoutRoutes, { db, env: ENV, prefix: "/venues/:venueId/spaces/:spaceId/loadouts" });
     await server.register(referencePhotoRoutes, { db, prefix: "/loadouts/:loadoutId/photos" });
     await server.ready();
   });
@@ -70,10 +87,10 @@ describe.skipIf(target === undefined)("reference loadouts list through the real 
     return { authorization: `Bearer ${JSON.stringify({ id: userId, email: `${userId}@loadouts.invalid`, name: "Fixture", role: "staff", venueId })}` };
   }
 
-  async function addPhoto(loadoutId: string, userId: string, sortOrder: number): Promise<string> {
-    const fileKey = `reference-photos/${randomUUID()}.jpg`;
+  async function addPhoto(venueId: string, loadoutId: string, userId: string, sortOrder: number): Promise<string> {
+    const fileKey = `private/venues/${venueId}/loadouts/${loadoutId}/${randomUUID()}.jpg`;
     const [file] = await db.insert(schema.files).values({
-      fileKey, filename: "setup.jpg", contentType: "image/jpeg", context: "reference_loadout", contextId: loadoutId, uploadedBy: userId,
+      fileKey, filename: "setup.jpg", contentType: "image/jpeg", context: "loadout", contextId: loadoutId, uploadedBy: userId,
     }).returning({ id: schema.files.id });
     if (file === undefined) throw new Error("File fixture was not inserted");
     await db.insert(schema.referencePhotos).values({ loadoutId, fileId: file.id, sortOrder });
@@ -104,9 +121,9 @@ describe.skipIf(target === undefined)("reference loadouts list through the real 
     const elsewhere = loadout("Other room", 2, otherSpaceId);
     const removed = loadout("Removed", 3, spaceId, new Date());
     await db.insert(schema.referenceLoadouts).values([dinner, theatre, elsewhere, removed]);
-    await addPhoto(dinner.id, userId, 1);
-    const cover = await addPhoto(dinner.id, userId, 0);
-    await addPhoto(elsewhere.id, userId, 0);
+    await addPhoto(venueId, dinner.id, userId, 1);
+    const cover = await addPhoto(venueId, dinner.id, userId, 0);
+    await addPhoto(venueId, elsewhere.id, userId, 0);
 
     const url = `/venues/${venueId}/spaces/${spaceId}/loadouts`;
     // Loadout photos are private venue uploads: an anonymous read gets no key.
@@ -131,14 +148,54 @@ describe.skipIf(target === undefined)("reference loadouts list through the real 
   // photo with those (it draws the picture from the key), so each successful
   // link, caption and reorder was reported as a failure, and a retry linked the
   // same photo twice.
+  it("gives photos added at once a place each, and one cover", async () => {
+    const { venueId, spaceId, userId } = await seedRoom();
+    const loadoutId = randomUUID();
+    await db.insert(schema.referenceLoadouts).values({ id: loadoutId, venueId, spaceId, name: "TEST ONLY photos at once", createdBy: userId });
+    const added = await Promise.all(Array.from({ length: 6 }, async (_, n) => {
+      const [file] = await db.insert(schema.files).values({
+        fileKey: `private/venues/${venueId}/loadouts/${loadoutId}/${randomUUID()}.jpg`, filename: `photo-${String(n)}.jpg`, contentType: "image/jpeg", context: "loadout", contextId: loadoutId, uploadedBy: userId,
+      }).returning({ id: schema.files.id });
+      if (file === undefined) throw new Error("File fixture was not inserted");
+      return file.id;
+    }));
+    // Someone else holds the loadout until all six are waiting for it, so they overlap.
+    const holder = await pool.connect();
+    try {
+      await holder.query("BEGIN");
+      await holder.query("SELECT id FROM reference_loadouts WHERE id = $1 FOR UPDATE", [loadoutId]);
+      const answers = added.map((fileId) => server.inject({ method: "POST", url: `/loadouts/${loadoutId}/photos`, headers: staffHeaders(userId, venueId), payload: { fileId } }));
+      await new Promise((resolve) => { setTimeout(resolve, 300); });
+      await holder.query("COMMIT");
+      expect((await Promise.all(answers)).map((answer) => answer.statusCode)).toEqual([201, 201, 201, 201, 201, 201]);
+    } finally {
+      holder.release();
+    }
+    const places = (await pool.query<{ sort_order: number }>("SELECT sort_order FROM reference_photos WHERE loadout_id = $1 ORDER BY sort_order", [loadoutId])).rows.map((row) => row.sort_order);
+    expect(places).toEqual([0, 1, 2, 3, 4, 5]);
+  });
+
+  it("shows the earlier first, in the list and in the loadout, where two photos already share a place", async () => {
+    const { venueId, spaceId, userId } = await seedRoom();
+    const loadoutId = randomUUID();
+    await db.insert(schema.referenceLoadouts).values({ id: loadoutId, venueId, spaceId, name: "TEST ONLY shared place", createdBy: userId });
+    const keys = [await addPhoto(venueId, loadoutId, userId, 0), await addPhoto(venueId, loadoutId, userId, 0)];
+    // The one linked second is dated first.
+    await pool.query("UPDATE reference_photos SET created_at = now() - interval '1 hour' WHERE file_id = (SELECT id FROM files WHERE file_key = $1)", [keys[1]]);
+    const listed = await server.inject({ method: "GET", url: `/venues/${venueId}/spaces/${spaceId}/loadouts`, headers: staffHeaders(userId, venueId) });
+    expect(listed.json<{ data: ListedLoadout[] }>().data[0]?.coverFileKey).toBe(keys[1]);
+    const detail = await server.inject({ method: "GET", url: `/venues/${venueId}/spaces/${spaceId}/loadouts/${loadoutId}`, headers: staffHeaders(userId, venueId) });
+    expect(detail.json<{ data: { photos: { fileKey: string }[] } }>().data.photos.map((photo) => photo.fileKey)).toEqual([keys[1], keys[0]]);
+  });
+
   it("answers each photo write with the photo as the detail read gives it, its file's key, name and type included (contract-a-2)", async () => {
     const { venueId, spaceId, userId } = await seedRoom();
     const headers = { authorization: `Bearer ${JSON.stringify({ id: userId, email: `${userId}@loadouts.invalid`, name: "Fixture", role: "staff", venueId })}` };
     const loadoutId = randomUUID();
     await db.insert(schema.referenceLoadouts).values({ id: loadoutId, venueId, spaceId, name: "TEST ONLY photo contract", createdBy: userId });
-    /** A photo as the browser's upload leaves it: a files row for this loadout, not yet linked. */
+    /** A photo as the browser's upload leaves it: a files row in this loadout's scope, not yet linked. */
     const uploaded = async (filename: string): Promise<{ id: string; fileKey: string }> => {
-      const fileKey = `reference-photos/${randomUUID()}.jpg`;
+      const fileKey = `private/venues/${venueId}/loadouts/${loadoutId}/${randomUUID()}.jpg`;
       const [file] = await db.insert(schema.files).values({
         fileKey, filename, contentType: "image/jpeg", context: "loadout", contextId: loadoutId, uploadedBy: userId,
       }).returning({ id: schema.files.id });
@@ -172,10 +229,14 @@ describe.skipIf(target === undefined)("reference loadouts list through the real 
       { ...asRead(wide, "wide.jpg", "From the stage", 1), id: first.id },
     ]);
 
-    // Exactly what opening the loadout then reads.
+    // Exactly what opening the loadout then reads, with each photo's
+    // five-minute signed read URL beside it (T-668).
     const detail = await server.inject({ method: "GET", url: `/venues/${venueId}/spaces/${spaceId}/loadouts/${loadoutId}`, headers });
     expect(detail.statusCode, detail.body).toBe(200);
     expect(detail.headers["cache-control"]).toBe("private, no-store");
-    expect(detail.json<{ data: { photos: unknown[] } }>().data.photos).toEqual(inOrder);
+    expect(detail.json<{ data: { photos: unknown[] } }>().data.photos).toEqual([
+      { ...asRead(close, "close.jpg", null, 0), id: secondPhoto.id, readUrl: expect.stringContaining(close.fileKey) as unknown },
+      { ...asRead(wide, "wide.jpg", "From the stage", 1), id: first.id, readUrl: expect.stringContaining(wide.fileKey) as unknown },
+    ]);
   });
 });

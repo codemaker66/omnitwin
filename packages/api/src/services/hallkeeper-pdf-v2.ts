@@ -40,7 +40,11 @@ export async function generateSheetPdfV2(sheet: HallkeeperSheetV2): Promise<Buff
 
   const PDFDocument = (await import("pdfkit")).default;
   const qrTarget = sheetQrTarget(data);
-  const marks: CopyMarks = { qr: await qrModules(qrTarget.url), caption: qrTarget.caption, copyLine: sheetCopyLine(data) };
+  const marks: CopyMarks = {
+    qr: qrTarget === null ? null : await qrModules(qrTarget.url),
+    caption: qrTarget?.caption ?? "",
+    copyLine: sheetCopyLine(data),
+  };
 
   return new Promise<Buffer>((resolve, reject) => {
     const chunks: Buffer[] = [];
@@ -110,13 +114,13 @@ async function qrModules(url: string): Promise<string[] | null> {
  * What the page-1 QR code opens, and the line that says so. A served sheet
  * carries a paper check: its QR leads to the no-sign-in page that answers
  * only whether this copy is current, and carries this copy's printed minute
- * so that page can repeat it when there is no signal. Without one (an
- * encoder failure) the QR stays the sign-in link.
+ * so that page can repeat it when there is no signal. Without one (its code
+ * could not be encoded) the sheet prints no code at all, as the browser print
+ * does: the sheet's own address names the layout by its id, and a visitor's
+ * plan is read and saved over by whoever holds that id.
  */
-export function sheetQrTarget(data: HallkeeperSheetV2): { readonly url: string; readonly caption: string } {
-  if (data.paperCheck === undefined) {
-    return { url: data.webViewUrl, caption: "Scan to open this sheet on a phone (sign-in needed)." };
-  }
+export function sheetQrTarget(data: HallkeeperSheetV2): { readonly url: string; readonly caption: string } | null {
+  if (data.paperCheck === undefined) return null;
   const printed = venueWallClock(data.generatedAt, data.venue.timezone);
   return {
     url: printed === null ? data.paperCheck.url : withPrintedAt(data.paperCheck.url, printed),

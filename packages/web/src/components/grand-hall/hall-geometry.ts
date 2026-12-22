@@ -13,7 +13,7 @@ import { HallBuilders, type HallGeometryStats, type HallMaterialKey } from "./ha
 import { HALL_HALF_LENGTH, HALL_HALF_WIDTH } from "./hall-spec.js";
 import { buildHallWalls, buildHallWallsSteps } from "./hall-walls.js";
 import { drain, type Steps } from "./hall-slices.js";
-import { buildHallCeiling } from "./hall-ceiling.js";
+import { buildHallCeilingSteps } from "./hall-ceiling.js";
 import { buildGlazingBars, buildGlazingReveals } from "./hall-glazing.js";
 import { buildThresholds } from "./hall-wall-body.js";
 import type { WallRelief } from "./hall-relief.js";
@@ -31,18 +31,22 @@ export function floorUv(x: number, z: number): [number, number] {
   return [(x + HALL_HALF_LENGTH) / (HALL_HALF_LENGTH * 2), (z + HALL_HALF_WIDTH) / (HALL_HALF_WIDTH * 2)];
 }
 
-/** The floor as a grid fine enough for its light pools and corner shading. */
-function buildFloor(hb: HallBuilders): void {
-  hb.withRole("floor", () => {
+/** The floor as a grid fine enough for its light pools and corner shading, yielded in row slices. */
+function* buildFloorSteps(hb: HallBuilders): Steps<void> {
+  const previousRole = hb.role;
+  hb.role = "floor";
+  try {
     const floor = hb.get("floor");
     const x0 = -HALL_HALF_LENGTH;
     const z0 = -HALL_HALF_WIDTH;
-    floor.quadFacing(
+    yield* floor.quadFacingSteps(
       [x0, 0, z0], [-x0, 0, z0], [-x0, 0, -z0], [x0, 0, -z0],
       floorUv(x0, z0), floorUv(-x0, z0), floorUv(-x0, -z0), floorUv(x0, -z0),
       [0, 1, 0], 0.25,
     );
-  });
+  } finally {
+    hb.role = previousRole;
+  }
 }
 
 function timed(build: (hb: HallBuilders) => void): HallGeometry {
@@ -54,14 +58,30 @@ function timed(build: (hb: HallBuilders) => void): HallGeometry {
   return { geometries, stats, buildMs: now() - started };
 }
 
+/** The floor, the coffered ceiling and the dome, and the windows' glazing bars and outer reveals, as a sliced build. */
+export function* buildHallGeometrySteps(): Steps<HallGeometry> {
+  const timer = { spent: 0 };
+  const hb = new HallBuilders();
+  yield* timedSteps(buildFloorSteps(hb), timer);
+  yield;
+  yield* timedSteps(buildHallCeilingSteps(hb), timer);
+  yield;
+  const now = (): number => (typeof performance !== "undefined" ? performance.now() : Date.now());
+  let started = now();
+  buildGlazingBars(hb);
+  timer.spent += now() - started;
+  yield;
+  started = now();
+  buildGlazingReveals(hb);
+  timer.spent += now() - started;
+  yield;
+  const { geometries, stats } = yield* timedSteps(hb.buildSteps(), timer);
+  return { geometries, stats, buildMs: timer.spent };
+}
+
 /** The floor, the coffered ceiling and the dome, and the windows' glazing bars and outer reveals. */
 export function buildHallGeometry(): HallGeometry {
-  return timed((hb) => {
-    buildFloor(hb);
-    buildHallCeiling(hb);
-    buildGlazingBars(hb);
-    buildGlazingReveals(hb);
-  });
+  return drain(buildHallGeometrySteps());
 }
 
 /**
@@ -87,6 +107,29 @@ const cachedWalls = new WeakMap<WallRelief, HallGeometry>();
 export function hallGeometry(): HallGeometry {
   cachedRoom ??= buildHallGeometry();
   return cachedRoom;
+}
+
+/** hallGeometry as a sliced build, populating the shared cache as it finishes. */
+export function* hallGeometrySteps(): Steps<HallGeometry> {
+  if (cachedRoom !== null) return cachedRoom;
+  cachedRoom = yield* buildHallGeometrySteps();
+  return cachedRoom;
+}
+
+/** Flat placeholder walls as a sliced build, populating the shared cache as it finishes. */
+export function* hallFlatWallsSteps(): Steps<HallGeometry> {
+  if (cachedFlatWalls !== null) return cachedFlatWalls;
+  const timer = { spent: 0 };
+  const hb = new HallBuilders();
+  yield* timedSteps(buildHallWallsSteps(hb, null), timer);
+  const { geometries, stats } = yield* timedSteps(hb.buildSteps(), timer);
+  cachedFlatWalls = { geometries, stats, buildMs: timer.spent };
+  return cachedFlatWalls;
+}
+
+/** Whether the initial static room caches (floor/ceiling/dome, flat walls, thresholds) are already warm. */
+export function isHallBaseGeometryReady(): boolean {
+  return cachedRoom !== null && cachedFlatWalls !== null && cachedThresholds !== null;
 }
 
 /** The doorways' thresholds, built on first use and shared by every canvas. */

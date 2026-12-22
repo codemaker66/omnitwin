@@ -47,6 +47,8 @@ import type { PlacedItem } from "../../../../lib/placement.js";
 import { rememberVenueSlug, resetTradesHallVenueReads } from "../../../../hooks/use-trades-hall-venue.js";
 import { roomGeometries } from "../../../../data/room-geometries.js";
 import { plannerRoomOf } from "../../../../lib/room-floor.js";
+import { drawnPierRuns } from "../../../../lib/__tests__/drawn-pier-runs.js";
+import { letter, registerEscapeLayer, registerKeyBindings } from "../../../../lib/planner-keys.js";
 
 const CONFIG_ID = "11111111-1111-4111-8111-111111111111";
 
@@ -166,8 +168,46 @@ describe("ShareLensPanel", () => {
     expect(screen.getByTestId("visitor-link-make").textContent).toBe("Copy a view-only link");
     expect(screen.getByTestId("visitor-link-consequence").textContent).toMatch(/without prices, and cannot change it/u);
     expect(screen.getByTestId("visitor-link-retention").textContent)
-      .toBe("It works for 30 days unless you stop it, and the plan is kept while it works.");
+      .toBe("It works for 30 days, unless you stop it or save the plan to an account. The plan is kept while it works.");
     await waitFor(() => { expect(mocks.listPlanViewLinks).toHaveBeenCalledWith(CONFIG_ID, expect.any(AbortSignal)); });
+  });
+
+  it("answers Escape and holds the planner's keys only while the keyboard is on Stop's question", async () => {
+    mocks.listPlanViewLinks.mockResolvedValue([{
+      id: "33333333-3333-4333-8333-333333333333", prefix: "AbCdEfGh",
+      createdAt: "2026-10-15T09:30:00.000Z", expiresAt: "2026-11-14T09:30:00.000Z",
+    }]);
+    useEditorStore.setState({ configId: CONFIG_ID, isPublicPreview: true });
+    const measure = vi.fn();
+    const closePanel = vi.fn();
+    const takeAway = [
+      registerKeyBindings([{ keys: letter("m"), run: measure }]),
+      registerEscapeLayer({ kind: "panel", isOpen: () => true, escape: closePanel }),
+    ];
+    try {
+      render(<ShareLensPanel />);
+      fireEvent.click(await screen.findByTestId("visitor-link-stop"));
+      const keep = screen.getByRole("button", { name: "Keep it" });
+
+      // On the question: no shortcut runs under it, and Escape keeps the link and goes no further.
+      expect(document.activeElement).toBe(keep);
+      fireEvent.keyDown(keep, { key: "m", code: "KeyM" });
+      expect(measure).not.toHaveBeenCalled();
+      fireEvent.keyDown(keep, { key: "Escape", code: "Escape" });
+      expect(screen.queryByRole("button", { name: "Keep it" })).toBeNull();
+      expect(closePanel).not.toHaveBeenCalled();
+
+      // Asked again, and left standing: in the room the planner's keys are the planner's.
+      fireEvent.click(screen.getByTestId("visitor-link-stop"));
+      screen.getByRole("button", { name: "Keep it" }).blur();
+      fireEvent.keyDown(document.body, { key: "m", code: "KeyM" });
+      expect(measure).toHaveBeenCalledTimes(1);
+      fireEvent.keyDown(document.body, { key: "Escape", code: "Escape" });
+      expect(closePanel).toHaveBeenCalledTimes(1);
+      expect(screen.getByRole("button", { name: "Keep it" })).toBeTruthy();
+    } finally {
+      for (const undo of takeAway) undo();
+    }
   });
 
   it("asks for a saved plan before a link, as it does before a PDF", () => {
@@ -295,7 +335,7 @@ describe("ShareLensPanel", () => {
     shareRoom(slug);
     const geometry = roomGeometries[name];
     if (geometry === undefined) throw new Error(`No drawn walls for ${name}`);
-    useRoomDimensionsStore.setState({ dimensions: plannerRoomOf(geometry.wallPolygon, geometry.ceilingHeight) });
+    useRoomDimensionsStore.setState({ dimensions: plannerRoomOf(geometry.wallPolygon, geometry.ceilingHeight, drawnPierRuns(name)) });
     render(<ShareLensPanel />);
     await act(async () => { await Promise.resolve(); });
     expect(screen.getByText(roomSummary)).toBeTruthy();
@@ -387,5 +427,132 @@ describe("ShareLensPanel", () => {
     render(<ShareLensPanel />);
     expect(screen.queryByTestId("share-seat-fix-action")).toBeNull();
     expect(screen.queryByTestId("share-seat-fix-statement")).toBeNull();
+  });
+});
+
+// Audit editor-cockpit-2-1 and web-lib-state-6: the link, the event title and
+// the message to the client belong to the layout they were made in. Another
+// layout opened in the same tab (the Slate's room switch, Open in planner,
+// back and forward) must not offer one client's link, or carry one client's
+// title and message into the next client's proposal.
+describe("share state belongs to the layout it was made in", () => {
+  const OTHER_ID = "22222222-2222-4222-8222-222222222222";
+
+  function chainAnswers(proposalId: string): void {
+    mocks.createProposal.mockResolvedValue({ id: proposalId, title: "Event plan" });
+    mocks.createProposalVersion.mockResolvedValue({});
+    mocks.transitionProposal.mockResolvedValue({});
+  }
+
+  it("leaves nothing of one layout's link, title or message on the next layout opened in the tab", () => {
+    signInStaff();
+    useEditorStore.setState({ configId: CONFIG_ID });
+    render(<ShareLensPanel />);
+    act(() => {
+      useShareStore.getState().setEventTitle("Duncan wedding");
+      useShareStore.getState().setClientMessage("Dear Mrs Duncan, here is your plan.");
+      useShareStore.getState().setLastShareUrl("https://venue.test/proposal-share/a", "p-a");
+    });
+    expect(screen.getByTestId("share-url").textContent).toBe("https://venue.test/proposal-share/a");
+
+    act(() => { useEditorStore.setState({ configId: OTHER_ID }); });
+    expect(screen.queryByTestId("share-url")).toBeNull();
+    expect(screen.queryByTestId("share-preview")).toBeNull();
+    expect(screen.getByTestId<HTMLInputElement>("share-title").value).toBe("");
+    expect(screen.getByTestId<HTMLTextAreaElement>("share-message").value).toBe("");
+    expect(screen.getByTestId("share-create").textContent).toBe("Create client share link");
+  });
+
+  it("keeps the link, title and message while the same layout stays open and its other state changes", () => {
+    signInStaff();
+    useEditorStore.setState({ configId: CONFIG_ID, configRevision: 1, isPublicPreview: false });
+    render(<ShareLensPanel />);
+    act(() => {
+      useShareStore.getState().setEventTitle("Duncan wedding");
+      useShareStore.getState().setClientMessage("Dear Mrs Duncan, here is your plan.");
+      useShareStore.getState().setLastShareUrl("https://venue.test/proposal-share/a", "p-a");
+    });
+
+    // An edit, an autosave landing and a save under way: the layout is the same one.
+    const changes: readonly (readonly [string, () => void])[] = [
+      ["unsaved", () => { useEditorStore.setState({ isDirty: true }); }],
+      ["a new revision", () => { useEditorStore.setState({ configRevision: 2 }); }],
+      ["a piece placed", () => { useEditorStore.getState().addObject("test-chair", 0, 0, 0); }],
+      ["saving", () => { useEditorStore.setState({ isSaving: true }); }],
+    ];
+    for (const [change, apply] of changes) {
+      act(apply);
+      expect(screen.getByTestId<HTMLInputElement>("share-title").value, change).toBe("Duncan wedding");
+      expect(screen.getByTestId<HTMLTextAreaElement>("share-message").value, change).toBe("Dear Mrs Duncan, here is your plan.");
+      expect(screen.queryByTestId("share-url")?.textContent, change).toBe("https://venue.test/proposal-share/a");
+    }
+    expect(useEditorStore.getState()).toMatchObject({ configId: CONFIG_ID, configRevision: 2, isDirty: true, isSaving: true });
+    expect(useEditorStore.getState().objects).toHaveLength(1);
+  });
+
+  it("never shows a link that lands after another layout has opened", async () => {
+    signInStaff();
+    useEditorStore.setState({ configId: CONFIG_ID });
+    chainAnswers("p-a");
+    let landToken: ((token: unknown) => void) | undefined;
+    mocks.createProposalShareToken.mockImplementation(() => new Promise((resolve) => { landToken = resolve; }));
+
+    render(<ShareLensPanel />);
+    fireEvent.click(screen.getByTestId("share-create"));
+    await waitFor(() => { expect(mocks.createProposalShareToken).toHaveBeenCalledWith("p-a"); });
+    expect(screen.getByTestId("share-create").textContent).toContain("Creating link");
+
+    act(() => { useEditorStore.setState({ configId: OTHER_ID }); });
+    // The other layout's lens is its own: nothing of the first one's request is under way there.
+    expect(screen.getByTestId("share-create").textContent).toBe("Create client share link");
+
+    await act(async () => {
+      landToken?.({ token: "tok-a", shareUrl: "/proposal-share/tok-a", tokenPrefix: "tok", proposal: {} });
+      await Promise.resolve();
+    });
+    expect(screen.queryByTestId("share-url")).toBeNull();
+    expect(useShareStore.getState().lastShareUrl).toBeNull();
+    expect(useShareStore.getState().lastShareProposalId).toBeNull();
+  });
+
+  it("offers a link that lands once the layout it was made in is open again", async () => {
+    signInStaff();
+    useEditorStore.setState({ configId: CONFIG_ID });
+    chainAnswers("p-a");
+    let landToken: ((token: unknown) => void) | undefined;
+    mocks.createProposalShareToken.mockImplementation(() => new Promise((resolve) => { landToken = resolve; }));
+
+    render(<ShareLensPanel />);
+    fireEvent.click(screen.getByTestId("share-create"));
+    await waitFor(() => { expect(mocks.createProposalShareToken).toHaveBeenCalledWith("p-a"); });
+    act(() => { useEditorStore.setState({ configId: OTHER_ID }); });
+    act(() => { useEditorStore.setState({ configId: CONFIG_ID }); });
+
+    await act(async () => {
+      landToken?.({ token: "tok-a", shareUrl: "/proposal-share/tok-a", tokenPrefix: "tok", proposal: {} });
+      await Promise.resolve();
+    });
+    // It is this layout's own proposal, offered where it was made.
+    expect(screen.getByTestId("share-url").textContent).toContain("/proposal-share/tok-a");
+    expect(useShareStore.getState().lastShareProposalId).toBe("p-a");
+  });
+
+  it("shows the next layout no error from the last one's request", async () => {
+    signInStaff();
+    useEditorStore.setState({ configId: CONFIG_ID });
+    chainAnswers("p-a");
+    let refuseToken: ((reason: Error) => void) | undefined;
+    mocks.createProposalShareToken.mockImplementation(() => new Promise((_resolve, reject) => { refuseToken = reject; }));
+
+    render(<ShareLensPanel />);
+    fireEvent.click(screen.getByTestId("share-create"));
+    await waitFor(() => { expect(mocks.createProposalShareToken).toHaveBeenCalledWith("p-a"); });
+    act(() => { useEditorStore.setState({ configId: OTHER_ID }); });
+
+    await act(async () => {
+      refuseToken?.(new Error("network"));
+      await Promise.resolve();
+    });
+    expect(screen.queryByTestId("share-error")).toBeNull();
   });
 });

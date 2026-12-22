@@ -5,6 +5,7 @@ import {
   activities,
   bookings,
   bookingStatusHistory,
+  bookingSupplierArrivals,
   clientAccounts,
   configurationLayoutRevisions,
   configurations,
@@ -125,7 +126,8 @@ import { liveContact, type PeopleTx } from "./people-records.js";
 //     them and the reasons given for decisions on them, events, their phases,
 //     acknowledgements and BEOs, layouts and the sheets issued from them,
 //     proposals and every text of their versions, staff comments and status
-//     notes, change feed entries and notices) keep their row and lose the person's
+//     notes, change feed entries and notices, and the contact and the office's
+//     note on their bookings' supplier arrivals) keep their row and lose the person's
 //     full name and addresses from their text
 //     (services/people-erasure-text.ts). A first or family name alone is
 //     left ("Will" and "May" are words too), and so is a full name another
@@ -133,6 +135,12 @@ import { liveContact, type PeopleTx } from "./people-records.js";
 //     erased whole (migration 0108): on a booking pencilled from their
 //     enquiries it always is; on their other bookings, and on another
 //     person's deal made from their enquiry, when it names them.
+//   - a supplier arrival keeps its supplier's name, category and door, and
+//     the door history keeps its copy of the supplier's name: the name and
+//     the door are the venue's record of who was in the building (Blake, 12
+//     November 2026). A client the office entered as the supplier keeps
+//     their name there; the erasure runbook
+//     (docs/operations/erasure-requests.md) says what is done by hand.
 // Other venues' records of the same person are theirs to erase: nothing here
 // crosses the venue, except the guest lead, which has no venue.
 // ---------------------------------------------------------------------------
@@ -967,6 +975,10 @@ interface Reword {
    *  becomes "Erased". Fields a client typed are found by the elsewhere
    *  search, whose casing joins the names. */
   readonly nameOnly?: readonly string[];
+  /** A row a form edits from the revision it read (a supplier arrival): the
+   *  revision counted on, and when it changed set, with the words, so a form
+   *  opened before the erasure is refused rather than saving them back. */
+  readonly revision?: { readonly counter: string; readonly changedAt: string };
 }
 
 /** Rewrites the columns of each matching row without the names, row by row;
@@ -992,6 +1004,10 @@ async function reword(tx: PeopleTx, target: Reword, names: readonly string[]): P
       sets.push(sql`${sql.identifier(column)} = ${limit === null ? after : after.slice(0, limit)}`);
     }
     if (sets.length === 0) continue;
+    if (target.revision !== undefined) {
+      const counter = sql.identifier(target.revision.counter);
+      sets.push(sql`${counter} = ${counter} + 1`, sql`${sql.identifier(target.revision.changedAt)} = now()`);
+    }
     const id = String(row["id"]);
     await tx.execute(sql`update ${sql.identifier(target.table)} set ${sql.join(sets, sql`, `)} where "id" = ${id}::uuid`);
     changed.push(id);
@@ -1140,6 +1156,13 @@ export async function removeEnquiryRecords(tx: PeopleTx, records: ErasureRecords
     { table: "bookings", columns: { title: 200, notes: null, next_action: 500 }, where: among(bookings.id, bookingIds) },
     // The note staff type on a Diary transition (a release, a hold put back).
     { table: "booking_status_history", columns: { note: null }, where: among(bookingStatusHistory.bookingId, bookingIds) },
+    // Who to ring for a supplier on the day, and the office's note about
+    // them, on those bookings (free text that can name the client). The
+    // supplier's name, times and door, and the names of the staff who marked
+    // the door, stay as the venue's record (Blake, 12 November 2026). Held
+    // after the bookings, as every arrival writer takes them.
+    { table: "booking_supplier_arrivals", columns: { contact: 160, note: 500 }, where: among(bookingSupplierArrivals.bookingId, bookingIds),
+      revision: { counter: "revision", changedAt: "updated_at" } },
     // Requests, conversations and acknowledgements about those bookings and events.
     { table: "requests", columns: { detail: null, outcome_note: null },
       where: or(among(requests.bookingId, bookingIds), among(requests.eventId, eventIds)) ?? sql`false` },

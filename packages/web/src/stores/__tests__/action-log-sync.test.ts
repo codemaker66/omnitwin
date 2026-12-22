@@ -1,7 +1,8 @@
 import { describe, expect, it, beforeEach, vi } from "vitest";
 import type { Action } from "@omnitwin/types";
-import { ACTION_LOG_MAX_BATCH } from "@omnitwin/types";
-import { flushActionLog, type ActionLogPost } from "../action-log-sync.js";
+import { ACTION_LOG_MAX_BATCH, ACTION_LOG_MAX_REQUEST_BYTES, ACTION_MAX_BYTES, ActionLogBatchSchema } from "@omnitwin/types";
+import { ApiError } from "../../api/client.js";
+import { flushActionLog, resetActionLogSyncForTests, type ActionLogPost } from "../action-log-sync.js";
 import {
   ACTION_LOG_FOLD_COUNT,
   MAX_ACTION_LOG_ENTRIES,
@@ -33,8 +34,37 @@ function seedLog(count: number, sent = 0): void {
   useActionLogStore.getState().markSent(sent);
 }
 
+/** What the action-log route states about itself in its answers. */
+const LIMITS = { actionBytes: ACTION_MAX_BYTES, requestBytes: ACTION_LOG_MAX_REQUEST_BYTES, batchActions: ACTION_LOG_MAX_BATCH };
+
+/** The API as the browser meets it: a body over its request limit is
+ *  refused whole (413), a batch its schema refuses gets 400 naming the
+ *  entries, an accepted batch is recorded, and every answer states its limits. */
+function apiLikePost(recorded: string[]): ActionLogPost {
+  return vi.fn<ActionLogPost>((_configId, batch) => {
+    const body = JSON.stringify(batch);
+    if (new TextEncoder().encode(body).length > LIMITS.requestBytes) {
+      return Promise.reject(new ApiError(413, "Request body is too large", "PAYLOAD_TOO_LARGE", undefined, { limits: LIMITS }));
+    }
+    const parsed = ActionLogBatchSchema.safeParse(JSON.parse(body));
+    if (!parsed.success) {
+      const details = parsed.error.issues.slice(0, 5);
+      return Promise.reject(new ApiError(400, "Invalid action batch", "VALIDATION_ERROR", details, { details, limits: LIMITS }));
+    }
+    recorded.push(...parsed.data.actions.map((action) => action.id));
+    return Promise.resolve({ accepted: parsed.data.actions.length, duplicates: 0, limits: LIMITS });
+  });
+}
+
+/** The action ids of every request a post was given, refused or not. */
+function posted(post: ActionLogPost): readonly (readonly string[])[] {
+  return vi.mocked(post).mock.calls.map(([, batch]) => batch.actions.map((action) => action.id));
+}
+
 beforeEach(() => {
+  resetActionLogSyncForTests();
   useActionLogStore.getState().reset();
+  vi.spyOn(console, "warn").mockImplementation(() => undefined);
 });
 
 describe("action-log store sent cursor", () => {
@@ -46,6 +76,21 @@ describe("action-log store sent cursor", () => {
     expect(useActionLogStore.getState().sentCount).toBe(2);
     useActionLogStore.getState().beginLog("cfg-other");
     expect(useActionLogStore.getState().sentCount).toBe(0);
+  });
+
+  it("keeps an entry set aside once, never moves the cursor over an earlier unsent entry, and keeps the list across layouts", () => {
+    seedLog(3);
+    const entry = testAction(1);
+    useActionLogStore.getState().setAsideAction("cfg-sync-test", entry, "refused", 120);
+    useActionLogStore.getState().setAsideAction("cfg-sync-test", entry, "refused", 120);
+    expect(useActionLogStore.getState().setAside).toEqual([{ configId: "cfg-sync-test", action: entry, reason: "refused", bytes: 120 }]);
+    // Entry 0 is still unsent, so the cursor stays before it.
+    expect(useActionLogStore.getState().sentCount).toBe(0);
+    // Once entry 0 is recorded the cursor passes it and the set-aside entry.
+    useActionLogStore.getState().markSentThrough(testAction(0).id);
+    expect(useActionLogStore.getState().sentCount).toBe(2);
+    useActionLogStore.getState().beginLog("cfg-other");
+    expect(useActionLogStore.getState().setAside).toHaveLength(1);
   });
 });
 
@@ -197,6 +242,94 @@ describe("flushActionLog", () => {
     await flushing;
 
     expect(useActionLogStore.getState().sentCount).toBe(0); // B's tail still unsent
+  });
+
+  it("still sends every chunk of the old layout's unsent log when another layout is opened mid-flush", async () => {
+    // Opening another layout starts a fresh log (beginLog), so the flush's
+    // own snapshot is the only copy of the old layout's unsent entries left:
+    // stopping after the first chunk would lose the rest.
+    const count = ACTION_LOG_MAX_BATCH * 2 + 200;
+    seedLog(count);
+    const sent: { readonly configId: string; readonly ids: readonly string[] }[] = [];
+    let releaseFirst: (() => void) | undefined;
+    const post = vi.fn<ActionLogPost>((configId, batch) => {
+      sent.push({ configId, ids: batch.actions.map((action) => action.id) });
+      const answer = { accepted: batch.actions.length, duplicates: 0 };
+      if (sent.length > 1) return Promise.resolve(answer);
+      return new Promise<{ accepted: number; duplicates: number }>((resolve) => { releaseFirst = () => { resolve(answer); }; });
+    });
+
+    const flushing = flushActionLog({ revision: 1, post });
+    useActionLogStore.getState().beginLog("cfg-after-switch");
+    useActionLogStore.getState().append(testAction(90_000));
+    if (releaseFirst === undefined) throw new Error("post never started");
+    releaseFirst();
+    await flushing;
+
+    expect(sent.map((batch) => batch.configId)).toEqual(["cfg-sync-test", "cfg-sync-test", "cfg-sync-test"]);
+    expect(sent.flatMap((batch) => batch.ids)).toEqual(Array.from({ length: count }, (_, n) => testAction(n).id));
+    // The new layout's log is its own: nothing of it was sent or marked sent.
+    // These last two checks cannot fail, so they are no proof that the flush
+    // skips a late acknowledgement once another layout is open. An
+    // acknowledgement moves the cursor only to the entry with the same id in
+    // the log open now, and the new log's one entry has an id the old log
+    // never had, so its cursor stays at 0 with that check or without it.
+    expect(useActionLogStore.getState().sentCount).toBe(0);
+    expect(useActionLogStore.getState().entries).toHaveLength(1);
+  });
+
+  it("sets aside an entry the API's schema refuses, keeps it, and still records every entry behind it", async () => {
+    seedLog(0);
+    const refused: Action = { ...testAction(1), intent: "Object Place" };
+    useActionLogStore.getState().append(testAction(0));
+    useActionLogStore.getState().append(refused);
+    useActionLogStore.getState().append(testAction(2));
+    const recorded: string[] = [];
+    const post = apiLikePost(recorded);
+
+    // Two save boundaries: the refused entry is never sent again.
+    await flushActionLog({ revision: 1, post });
+    await flushActionLog({ revision: 2, post });
+
+    expect(recorded).toEqual([testAction(0).id, testAction(2).id]);
+    // Sent once, in the request the API refused naming it; never again.
+    expect(posted(post).filter((ids) => ids.includes(refused.id))).toHaveLength(1);
+    const state = useActionLogStore.getState();
+    expect(state.sentCount).toBe(3);
+    expect(state.setAside).toEqual([{ configId: "cfg-sync-test", action: refused, reason: "refused", bytes: new TextEncoder().encode(JSON.stringify(refused)).length }]);
+    expect(state.entries).toContain(refused);
+  });
+
+  it("packs large entries into requests the API's body limit takes, in order", async () => {
+    seedLog(0);
+    // A dozen gestures of about 300 kB each, as a long afternoon of layouts makes.
+    const big = Array.from({ length: 12 }, (_, n) => ({ ...testAction(n), payload: { pieces: "x".repeat(300_000), n } }));
+    for (const action of big) useActionLogStore.getState().append(action);
+    const recorded: string[] = [];
+    const post = apiLikePost(recorded);
+
+    await flushActionLog({ revision: 1, post });
+
+    expect(recorded).toEqual(big.map((action) => action.id));
+    expect(useActionLogStore.getState().sentCount).toBe(12);
+    expect(useActionLogStore.getState().setAside).toEqual([]);
+  });
+
+  it("sets aside an entry too large to travel even alone, and records the rest", async () => {
+    seedLog(0);
+    const huge: Action = { ...testAction(1), payload: { strokes: "x".repeat(ACTION_LOG_MAX_REQUEST_BYTES) } };
+    useActionLogStore.getState().append(testAction(0));
+    useActionLogStore.getState().append(huge);
+    useActionLogStore.getState().append(testAction(2));
+    const recorded: string[] = [];
+    const post = apiLikePost(recorded);
+
+    await flushActionLog({ revision: 1, post });
+
+    expect(recorded).toEqual([testAction(0).id, testAction(2).id]);
+    expect(posted(post).flat()).not.toContain(huge.id);
+    expect(useActionLogStore.getState().setAside.map((entry) => [entry.action.id, entry.reason])).toEqual([[huge.id, "too-large"]]);
+    expect(useActionLogStore.getState().sentCount).toBe(3);
   });
 
   it("skips silently with no open log or nothing unsent", async () => {

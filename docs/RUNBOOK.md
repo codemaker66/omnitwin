@@ -5,7 +5,7 @@ need to do a deploy / migration / env change and don't want to re-learn the
 plumbing from scratch. Complement to `docs/PRODUCTION.md` (first-time
 provisioning).
 
-Last updated: 2026-04-20.
+Last updated: 2026-04-20; the lines for Claude on 22 December 2026.
 
 ---
 
@@ -44,7 +44,8 @@ Do not mark T-060, T-061, or T-062 complete from documentation alone. They close
 
 ### Web (Vercel)
 
-1. Commit, push `master`. Vercel builds automatically (1-2 min).
+1. Merge the change to `master` ([how a change ships](../.claude/conventions/shipping-changes.md)).
+   Vercel builds automatically (1-2 min).
 2. If a build doesn't appear: check Vercel dashboard → `omnitwin-web` →
    Deployments. A stuck build usually means the Git integration was
    disconnected.
@@ -61,7 +62,7 @@ Do not mark T-060, T-061, or T-062 complete from documentation alone. They close
 2. First build is slow (~2-3 min: Docker multi-stage + pnpm install +
    tsc build). Subsequent builds with cached layers: ~45-60s.
 3. Deploy status: `railway status`, or via Claude
-   `mcp__railway__list-deployments`.
+   `mcp__railway__list_deployments`.
 
 ---
 
@@ -83,13 +84,14 @@ Railway → Deployments → find the last green deployment → "..." menu →
 
 ### API runtime
 
-- **Claude:** `mcp__railway__get-logs workspacePath=C:/Users/blake/omnitwin2 logType=deploy lines=100`
+- **Claude:** `mcp__railway__get_logs log_type=deploy lines=100`
 - **CLI:** `railway logs`
-- Filter: append `filter="@level:error"` or `filter="rate limit"` to either.
+- Filter: `level=error` or `search="rate limit"` for Claude,
+  `--filter "@level:error"` for the CLI.
 
 ### API build
 
-Same tool with `logType=build`. Shows the Dockerfile stage where a build
+Same tool with `log_type=build`. Shows the Dockerfile stage where a build
 actually failed — `[deps 4/9] RUN npm install -g pnpm@...`, etc.
 
 ### Web
@@ -126,12 +128,11 @@ validates `env.ts` on startup, exits with a clear error).
 railway variables --set "VARNAME=value" --service @omnitwin/api
 ```
 
-Or via Claude:
-```
-mcp__railway__set-variables variables=["VARNAME=value"] service=@omnitwin/api
-```
+A secret never goes through a chat: Blake sets it on Railway's own site. Claude
+changes no live variable without his yes, because the change puts the server
+live again.
 
-Setting a var triggers a redeploy by default. Pass `skipDeploys: true` to
+Setting a var triggers a redeploy by default. Pass `--skip-deploys` to
 batch multiple var changes and redeploy once at the end.
 
 ### Reading current vars
@@ -140,10 +141,8 @@ batch multiple var changes and redeploy once at the end.
 railway variables --service @omnitwin/api
 ```
 
-Or via Claude:
-```
-mcp__railway__list-variables service=@omnitwin/api
-```
+Not in a chat: Claude's `mcp__railway__list_variables` answers with every value,
+secrets included, and so does this command with `--kv` or `--json`.
 
 ---
 
@@ -195,7 +194,7 @@ the ledger was the rule. They are a record, not a path for new migrations.
 - To look at the schema itself, read-only:
 
 ```
-mcp__neon__get_database_tables projectId=misty-pine-24061977
+mcp__neon__get_database_tables project_id=misty-pine-24061977
 ```
 
   or query `information_schema.columns` for a new column:
@@ -218,10 +217,10 @@ that note describes April, not now. This section was corrected on 11 November
 ## "API is returning 500s"
 
 1. Check `/health/ready` — if that's 500, the issue is startup/env/DB.
-2. Check `mcp__railway__get-logs logType=deploy lines=50` for the actual
+2. Check `mcp__railway__get_logs log_type=deploy lines=50` for the actual
    error.
 3. Common culprits:
-   - **Missing env var** — crashed with `Environment validation failed: XYZ`. Fix: set via `mcp__railway__set-variables`.
+   - **Missing env var** — crashed with `Environment validation failed: XYZ`. Fix: Blake sets it on Railway's site.
    - **Missing table/column** — `relation "..." does not exist` or `column "..." does not exist`. The deploy applies migrations (see above): read the Railway deployment log for the pre-deploy line and why it failed. Do not apply the SQL by hand.
    - **DB connection** — `ECONNREFUSED`, `password authentication failed`. Fix: check Neon dashboard → project suspended? Password rotated? `DATABASE_URL` still valid?
    - **Clerk auth** — `Invalid publishable key`. Fix: confirm `CLERK_PUBLISHABLE_KEY` / `CLERK_SECRET_KEY` match the active Clerk instance.
@@ -268,27 +267,17 @@ that note describes April, not now. This section was corrected on 11 November
 
 ---
 
-## Claude Code permission shortcuts
+## What Claude Code is refused
 
-The `.claude/settings.json` file can pre-authorize repetitive production
-actions so Claude doesn't re-prompt every time:
-
-```json
-{
-  "permissions": {
-    "allow": [
-      "Bash(git push origin master)",
-      "mcp__railway__deploy",
-      "mcp__railway__set-variables",
-      "mcp__neon__run_sql_transaction"
-    ]
-  }
-}
-```
-
-Add more as needed. Do NOT add destructive-by-default actions
-(`mcp__neon__delete_project`, `Bash(git push --force)`) — keep those
-per-confirmation.
+The permission rules in `.claude/settings.json` only refuse; they allow nothing
+in advance. They close the usual ways to put the server or the website live from
+a PC, to migrate or seed a database, to delete the live one or a copy of it, to
+throw away unsaved work and to read secret files. They can't catch every way, so
+[AGENTS.md](../AGENTS.md#closed-doors) closes the same doors by rule, and only
+Blake opens one. Don't add an `allow` line for any of them, nor for a push to
+`master` or a change of the live variables, which put something live too. A chat
+takes the file of the folder it starts in, so a checkout that is behind has older
+rules.
 
 ---
 
@@ -296,9 +285,9 @@ per-confirmation.
 
 1. **What's broken?** Hit `/health/ready` (API) and `/` (web). Note the
    codes.
-2. **Check the latest deploy.** `mcp__railway__list-deployments limit=3`.
+2. **Check the latest deploy.** `mcp__railway__list_deployments limit=3`.
    Recent FAILED status? That's your first suspect.
-3. **Pull runtime logs.** `mcp__railway__get-logs logType=deploy lines=50`.
+3. **Pull runtime logs.** `mcp__railway__get_logs log_type=deploy lines=50`.
    Look for panics, stack traces, "relation does not exist", env errors.
 4. **Rollback decision.**
    - Last green deploy < 24h old and can't identify the bug in 2 minutes

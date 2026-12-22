@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { TRADES_HALL_ROOMS } from "@omnitwin/types";
 import type { Space } from "../../../../api/spaces.js";
 
 // The modelled Grand Hall is Trades Hall's; the venue read is answered here.
@@ -11,10 +12,11 @@ const { useAuthStore } = await import("../../../../stores/auth-store.js");
 const { CanvasLayerControls, HallViewSheetControls } = await import("../CanvasLayerControls.js");
 const { NativeSplatLayer } = await import("../../../scene/NativeSplatLayer.js");
 
+// The Grand Hall as production stores its row: the recorded hall, whose capture alone the planner mounts (T-773 R3).
 const GRAND_HALL: Space = {
   id: "s-gh", venueId: "v-th", name: "Grand Hall", slug: "grand-hall",
-  widthM: "21", lengthM: "10.5", heightM: "7",
-  floorPlanOutline: [{ x: 0, y: 0 }, { x: 21, y: 0 }, { x: 21, y: 10.5 }, { x: 0, y: 10.5 }],
+  widthM: "21.14", lengthM: "10.59", heightM: "7",
+  floorPlanOutline: [...TRADES_HALL_ROOMS[0].floorPlanOutline],
 };
 
 function openAt(search: string): void {

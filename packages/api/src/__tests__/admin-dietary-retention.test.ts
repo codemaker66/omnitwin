@@ -6,24 +6,30 @@ import type { FastifyInstance } from "fastify";
 // (fix-first item 18): who may run it, that the rehearsal changes nothing,
 // and that the real pass runs with no storage step (sheets are never stored).
 // The same endpoints run the remembered notes' unused period ("ask once,
-// then remember"). Both passes are proven in their -postgres tests.
+// then remember"), and clear suppliers' contacts and notes a year after their
+// booking ends. Each pass is proven in its -postgres test.
 // ---------------------------------------------------------------------------
 
 process.env["DATABASE_URL"] = "postgresql://mock:mock@localhost/mock";
 process.env["JWT_SECRET"] = "test-jwt-secret-that-is-at-least-32-characters-long";
 process.env["CLERK_SECRET_KEY"] = "sk_test_not_a_real_clerk_secret_key";
 
-const RESULT = { dryRun: false, layouts: 2, sheets: 3, actionLog: 5,
-  pieceNotes: { layouts: 1, pieces: 4, revisions: 2, sheets: 1, actionLog: 3, opsTasks: 1 } };
+const RESULT = { dryRun: false, layouts: 2, sheets: 3, actionLog: 5, allergyFailures: [],
+  pieceNotes: { layouts: 1, pieces: 4, revisions: 2, sheets: 1, actionLog: 3, opsTasks: 1, failed: 0, failedStates: [] } };
 
 const removeLapsedDietaryNotes = vi.fn();
-vi.mock("../services/dietary-retention.js", () => ({
+vi.mock("../services/dietary-retention.js", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../services/dietary-retention.js")>(),
   removeLapsedDietaryNotes: (...args: unknown[]) => removeLapsedDietaryNotes(...args) as unknown,
 }));
 const removeUnusedRememberedNotes = vi.fn();
 vi.mock("../services/dietary-memory.js", async (importOriginal) => ({
   ...await importOriginal<typeof import("../services/dietary-memory.js")>(),
   removeUnusedRememberedNotes: (...args: unknown[]) => removeUnusedRememberedNotes(...args) as unknown,
+}));
+const clearLapsedSupplierContacts = vi.fn();
+vi.mock("../services/supplier-arrival-retention.js", () => ({
+  clearLapsedSupplierContacts: (...args: unknown[]) => clearLapsedSupplierContacts(...args) as unknown,
 }));
 const eraseLapsedPeople = vi.fn();
 vi.mock("../services/people-retention.js", async (importOriginal) => ({
@@ -46,6 +52,9 @@ beforeEach(() => {
   vi.stubEnv("PEOPLE_RETENTION_STARTS_ON", "");
   removeLapsedDietaryNotes.mockReset();
   removeUnusedRememberedNotes.mockReset();
+  clearLapsedSupplierContacts.mockReset();
+  // A default for the cases that are not about suppliers.
+  clearLapsedSupplierContacts.mockResolvedValue({ dryRun: false, arrivals: 0 });
   eraseLapsedPeople.mockReset();
   eraseLapsedPeople.mockResolvedValue({ dryRun: false, off: false, people: 2, keptForBooking: 1, enquiries: 3, deferred: { people: 4, enquiries: 1 }, outOfTime: false });
 });
@@ -101,6 +110,7 @@ describe("POST /admin/cleanup", () => {
   it("removes lapsed notes and says what it did", async () => {
     removeLapsedDietaryNotes.mockResolvedValueOnce(RESULT);
     removeUnusedRememberedNotes.mockResolvedValueOnce({ dryRun: false, removed: 1 });
+    clearLapsedSupplierContacts.mockResolvedValueOnce({ dryRun: false, arrivals: 6 });
     const res = await server.inject({
       method: "POST", url: "/admin/cleanup", headers: { authorization: `Bearer ${platformAdmin}` },
     });
@@ -113,9 +123,46 @@ describe("POST /admin/cleanup", () => {
     expect(body.message).toContain("removed 1 remembered note(s) unused for the agreed period");
     expect(body.message).toContain("erased 2 person(s) and 3 enquiry(ies) 24 months after the last contact, leaving 5 for another run");
     expect(eraseLapsedPeople.mock.calls[0]?.[1]).toBeUndefined();
+    expect(body.message).toContain("cleared the contact and note from 6 supplier arrival(s) past their retention");
+    // A clean run says nothing of failures.
+    expect(body.message).not.toContain("failed");
     expect(removeUnusedRememberedNotes.mock.calls[0]?.[1]).toBeUndefined();
+    expect(clearLapsedSupplierContacts.mock.calls[0]?.[1]).toBeUndefined();
     // The real pass: no dry run and no storage step.
     expect(removeLapsedDietaryNotes.mock.calls[0]?.[1]).toBeUndefined();
+  });
+
+  it("says in the job's own sentences when a layout or a person's step failed, and still answers 200", async () => {
+    removeLapsedDietaryNotes.mockResolvedValueOnce({ ...RESULT,
+      pieceNotes: { ...RESULT.pieceNotes, failed: 3, failedStates: ["55P03", "40P01", "55P03"] } });
+    removeUnusedRememberedNotes.mockResolvedValueOnce({ dryRun: false, removed: 0 });
+    eraseLapsedPeople.mockResolvedValueOnce({ dryRun: false, off: false, people: 0, keptForBooking: 0, enquiries: 0, failed: 1,
+      failedStates: ["40001"], deferred: { people: 0, enquiries: 0 }, outOfTime: false });
+    const res = await server.inject({
+      method: "POST", url: "/admin/cleanup", headers: { authorization: `Bearer ${platformAdmin}` },
+    });
+    expect(res.statusCode).toBe(200);
+    const message = res.json<{ data: { message: string } }>().data.message;
+    expect(message).toContain("removed the notes on single pieces from 1 layout(s); 3 layout(s) failed their piece-note removal (SQLSTATE 55P03, 40P01); the next night tries them again;");
+    expect(message).toContain("leaving 0 for another run; 1 person or enquiry step(s) failed (SQLSTATE 40001); the next night tries them again;");
+  });
+
+  it("says in the job's own sentences which allergy copies kept their note, still answers 200, and runs the passes behind it", async () => {
+    removeLapsedDietaryNotes.mockResolvedValueOnce({ ...RESULT, allergyFailures: [
+      { copy: "layouts", layouts: 1, failedStates: ["55P03"] },
+      { copy: "actionLog", layouts: null, failedStates: ["57014"] },
+    ] });
+    removeUnusedRememberedNotes.mockResolvedValueOnce({ dryRun: false, removed: 2 });
+    const res = await server.inject({
+      method: "POST", url: "/admin/cleanup", headers: { authorization: `Bearer ${platformAdmin}` },
+    });
+    expect(res.statusCode).toBe(200);
+    const message = res.json<{ data: { message: string } }>().data.message;
+    expect(message).toContain("and from 5 logged change(s); 1 layout(s) kept their allergy note (SQLSTATE 55P03); the next night tries them again;"
+      + " The logged changes kept their allergy notes (SQLSTATE 57014); the next night tries them again; removed the notes on single pieces");
+    expect(message).toContain("removed 2 remembered note(s) unused for the agreed period");
+    expect(eraseLapsedPeople).toHaveBeenCalledTimes(1);
+    expect(clearLapsedSupplierContacts).toHaveBeenCalledTimes(1);
   });
 
   it("says the 24-month pass is off, and why, while no first day has come", async () => {
@@ -130,5 +177,24 @@ describe("POST /admin/cleanup", () => {
     const message = res.json<{ data: { message: string } }>().data.message;
     expect(message).toContain("the 24-month people pass is off (PEOPLE_RETENTION_STARTS_ON is unset)");
     expect(message).not.toContain("24 months after the last contact");
+  });
+});
+
+describe("POST /admin/retention/supplier-contacts (the rehearsal)", () => {
+  it("is for platform administrators only, and runs the pass as a dry run", async () => {
+    expect((await server.inject({ method: "POST", url: "/admin/retention/supplier-contacts" })).statusCode).toBe(401);
+    const refused = await server.inject({
+      method: "POST", url: "/admin/retention/supplier-contacts", headers: { authorization: `Bearer ${venueAdmin}` },
+    });
+    expect(refused.statusCode).toBe(403);
+    expect(clearLapsedSupplierContacts).not.toHaveBeenCalled();
+
+    clearLapsedSupplierContacts.mockResolvedValueOnce({ dryRun: true, arrivals: 2 });
+    const res = await server.inject({
+      method: "POST", url: "/admin/retention/supplier-contacts", headers: { authorization: `Bearer ${platformAdmin}` },
+    });
+    expect(res.statusCode).toBe(200);
+    expect(res.json<{ data: unknown }>().data).toEqual({ dryRun: true, arrivals: 2 });
+    expect(clearLapsedSupplierContacts.mock.calls[0]?.[1]).toEqual({ dryRun: true });
   });
 });

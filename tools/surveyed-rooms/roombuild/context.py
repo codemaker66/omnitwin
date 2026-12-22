@@ -363,6 +363,9 @@ class Room:
         for thing in self.things():
             repairs = [f"mirrored about u {thing['mirror']['about']:g} on {thing['mirror']['wall']}"] if "mirror" in thing else []
             repairs += [f"holes to {thing['closeHoles']:g} m round closed"] if "closeHoles" in thing else []
+            if "legs" in thing:     # a mirrored thing lists the legs of the side it keeps, and each is built again as its reflection
+                count = len(thing["legs"]["at"]) * (2 if "mirror" in thing else 1)
+                repairs += [f"{count} {'leg' if count == 1 else 'legs'} rebuilt below {thing['legs']['top']:g} m"]
             add("B28", f"thing {thing['id']}", "; ".join([f"before {', '.join(b['wall'] for b in thing['walls'])}"] + repairs))
         if os.environ.get("SURVEYED_ROOMS_TEST_DEPTH_SIZE"):
             add("B21", "projection", os.environ["SURVEYED_ROOMS_TEST_DEPTH_SIZE"])

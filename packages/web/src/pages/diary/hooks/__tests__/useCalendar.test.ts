@@ -1,12 +1,23 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import type { CalendarResponse } from "@omnitwin/types";
+import { ApiError } from "../../../../api/client.js";
+import { useAuthStore } from "../../../../stores/auth-store.js";
 import { CALENDAR_REUSE_MS, useCalendar } from "../useCalendar.js";
 import { boardRange } from "../../lib/board-time.js";
 
 const { getCalendar } = vi.hoisted(() => ({ getCalendar: vi.fn() }));
 vi.mock("../../../../api/diary.js", () => ({ getCalendar }));
-afterEach(() => { cleanup(); vi.resetAllMocks(); vi.restoreAllMocks(); });
+/** Nobody is signed in unless a case signs someone in: the calendar asks the
+ *  sign-in store only when a read is answered 401. */
+const signOut = (): void => { useAuthStore.setState({ user: null, isAuthenticated: false, isLoading: false, error: null }); };
+const signIn = (): void => {
+  useAuthStore.setState({
+    user: { id: "user-a", email: "staff@venue.example.test", role: "staff", platformRole: "none", venueId: "venue-a", name: "Test Staff" },
+    isAuthenticated: true, isLoading: false, error: null,
+  });
+};
+afterEach(() => { cleanup(); vi.resetAllMocks(); vi.restoreAllMocks(); signOut(); });
 const first = boardRange(Date.parse("2026-09-07T12:00Z"), "week");
 const second = boardRange(Date.parse("2026-09-14T12:00Z"), "week");
 const response = (venueId: string): CalendarResponse => ({ venueId,
@@ -301,5 +312,204 @@ describe("useCalendar keeps the board steady (roadmap N3)", () => {
     rerender({ range: second, next: [] });
     expect(result.current.status).toBe("loading");
     await waitFor(() => { expect(result.current.status).toBe("ready"); });
+  });
+});
+
+// A page that must tell a read begun after some moment from one begun before
+// it (the When ribbon, after a write that got no answer) goes by these numbers,
+// not by the device's clock.
+describe("useCalendar numbers its reads", () => {
+  const flush = async (): Promise<void> => { await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 0); }); }); };
+
+  it("numbers every read as it sets out, a read ahead included: readNumber is the number of the read on screen, and latestReadNumber the latest to set out, landed or not", async () => {
+    const own = deferred<CalendarResponse>();
+    getCalendar.mockResolvedValueOnce(response("venue-a")).mockResolvedValueOnce(response("venue-a")).mockReturnValueOnce(own.promise);
+    const { result, rerender } = renderHook(({ range, next }) => useCalendar("venue-a", range, next),
+      { initialProps: { range: first, next: [second] } });
+    expect(result.current.readNumber).toBeNull();
+    expect(result.current.latestReadNumber()).toBe(1);
+    await waitFor(() => { expect(getCalendar).toHaveBeenCalledTimes(2); });
+    await flush();
+    // The range's own read is on screen; the read ahead of the next range set out after it landed.
+    expect(result.current.readNumber).toBe(1);
+    expect(result.current.latestReadNumber()).toBe(2);
+
+    // On arrival the read ahead shows at once, under its own number, while the range's own read sets out.
+    rerender({ range: second, next: [] });
+    expect(result.current.readNumber).toBe(2);
+    expect(result.current.latestReadNumber()).toBe(3);
+    await act(async () => { own.resolve(response("venue-a")); await own.promise; });
+    expect(result.current.readNumber).toBe(3);
+    expect(result.current.latestReadNumber()).toBe(3);
+  });
+});
+
+// A read answered 401 while someone is still signed in is a passing one: the
+// request went without a token because the sign-in provider could not be
+// reached for a moment, or with one that had expired. It is a read that
+// failed on its way: the board keeps what it read, says when the refresh
+// failed, and the read is tried again like any other that failed.
+describe("useCalendar keeps the board through a 401 while the person is still signed in", () => {
+  const flush = async (): Promise<void> => { await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 0); }); }); };
+  const sessionExpired = (): ApiError => new ApiError(401, "Session expired — please sign in again", "UNAUTHORIZED");
+
+  it("keeps the range on screen, the week just left and the frame when a read is answered 401, and says when the refresh failed", async () => {
+    signIn();
+    getCalendar.mockResolvedValueOnce(response("venue-a")).mockResolvedValueOnce(response("venue-a"))
+      .mockRejectedValueOnce(sessionExpired()).mockImplementation(() => new Promise(() => undefined));
+    const { result, rerender } = renderHook(({ range, next }) => useCalendar("venue-a", range, next),
+      { initialProps: { range: first, next: [second] } });
+    await waitFor(() => { expect(getCalendar).toHaveBeenCalledTimes(2); });
+    await flush();
+
+    // On to the week read ahead: shown at once and read again, which is answered 401.
+    rerender({ range: second, next: [] });
+    expect(result.current.data).not.toBeNull();
+    await waitFor(() => { expect(result.current.refreshFailedAtMs).not.toBeNull(); });
+    expect(result.current.refused).toBeNull();
+    expect(result.current.status).toBe("ready");
+    expect(result.current.data?.venueId).toBe("venue-a");
+    expect(result.current.frame?.venueId).toBe("venue-a");
+    expect(result.current.error).toBeNull();
+    expect(result.current.isRefreshing).toBe(false);
+
+    // The week just left, read moments ago, still shows at once.
+    rerender({ range: first, next: [] });
+    expect(result.current.data?.venueId).toBe("venue-a");
+    expect(result.current.refused).toBeNull();
+  });
+
+  it("reads the range again after a 401, by the path any failed refresh takes, and the failure goes once it lands", async () => {
+    signIn();
+    getCalendar.mockResolvedValueOnce(response("venue-a")).mockRejectedValueOnce(sessionExpired()).mockResolvedValueOnce(response("venue-a"));
+    const { result } = renderHook(() => useCalendar("venue-a", first));
+    await waitFor(() => { expect(result.current.status).toBe("ready"); });
+
+    act(() => { result.current.refetch(); });
+    await waitFor(() => { expect(result.current.refreshFailedAtMs).not.toBeNull(); });
+    expect(result.current.refused).toBeNull();
+    expect(result.current.data?.venueId).toBe("venue-a");
+
+    act(() => { result.current.refetch(); });
+    expect(result.current.refreshFailedAtMs).toBeNull();
+    expect(result.current.isRefreshing).toBe(true);
+    await waitFor(() => { expect(result.current.isRefreshing).toBe(false); });
+    expect(getCalendar).toHaveBeenCalledTimes(3);
+    expect(result.current.refreshFailedAtMs).toBeNull();
+    expect(result.current.refused).toBeNull();
+    expect(result.current.status).toBe("ready");
+  });
+
+  it("says nothing when a read ahead is answered 401: the range on screen stays, and the visit reads the range itself", async () => {
+    signIn();
+    getCalendar.mockResolvedValueOnce(response("venue-a")).mockRejectedValueOnce(sessionExpired())
+      .mockResolvedValueOnce(response("venue-a"));
+    const { result, rerender } = renderHook(({ range, next }) => useCalendar("venue-a", range, next),
+      { initialProps: { range: first, next: [second] } });
+    await waitFor(() => { expect(getCalendar).toHaveBeenCalledTimes(2); });
+    await flush();
+    expect(result.current.status).toBe("ready");
+    expect(result.current.data?.venueId).toBe("venue-a");
+    expect(result.current.frame?.venueId).toBe("venue-a");
+    expect(result.current.refused).toBeNull();
+    expect(result.current.error).toBeNull();
+    expect(result.current.refreshFailedAtMs).toBeNull();
+
+    rerender({ range: second, next: [] });
+    expect(result.current.status).toBe("loading");
+    await waitFor(() => { expect(result.current.status).toBe("ready"); });
+    expect(getCalendar).toHaveBeenCalledTimes(3);
+  });
+});
+
+// A read the server refuses (the person may no longer read the venue's diary,
+// or it is answered 401 with nobody signed in any more) is not one that failed
+// on its way: nothing read before is kept, neither the range on screen, the
+// ranges kept for a return, nor the venue's frame. A read that failed on its
+// way, a 401 while someone is still signed in among them, keeps the board
+// (above).
+describe("useCalendar lets go of the venue's diary when the server refuses it", () => {
+  const flush = async (): Promise<void> => { await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 0); }); }); };
+  const third = boardRange(Date.parse("2026-08-31T12:00Z"), "week");
+
+  it.each([
+    [403, "while the person is signed in", true, new ApiError(403, "Forbidden", "FORBIDDEN")],
+    [401, "with nobody signed in any more", false, new ApiError(401, "Session expired — please sign in again", "UNAUTHORIZED")],
+  ] as const)("drops the range on screen, the week just left and the frame when a read is answered %i %s", async (status, _who, signedIn, refusal) => {
+    if (signedIn) signIn();
+    getCalendar.mockResolvedValueOnce(response("venue-a")).mockResolvedValueOnce(response("venue-a"))
+      .mockRejectedValueOnce(refusal).mockImplementation(() => new Promise(() => undefined));
+    const { result, rerender } = renderHook(({ range, next }) => useCalendar("venue-a", range, next),
+      { initialProps: { range: first, next: [second] } });
+    await waitFor(() => { expect(getCalendar).toHaveBeenCalledTimes(2); });
+    await flush();
+    expect(result.current.refused).toBeNull();
+
+    // On to the week read ahead: shown at once and read again, which is refused.
+    rerender({ range: second, next: [] });
+    expect(result.current.data).not.toBeNull();
+    await waitFor(() => { expect(result.current.status).toBe("error"); });
+    expect(result.current.data).toBeNull();
+    expect(result.current.frame).toBeNull();
+    expect(result.current.refused).toBe(status);
+    expect(result.current.error).toBe(refusal.message);
+    expect(result.current.refreshFailedAtMs).toBeNull();
+
+    // The week just left, read moments ago, waits for a read of its own.
+    rerender({ range: first, next: [] });
+    expect(result.current.data).toBeNull();
+    expect(result.current.frame).toBeNull();
+    expect(result.current.status).toBe("loading");
+  });
+
+  it("lets go when a read ahead is refused, and keeps nothing another read ahead brings in after", async () => {
+    const later = deferred<CalendarResponse>();
+    getCalendar.mockResolvedValueOnce(response("venue-a")).mockRejectedValueOnce(new ApiError(403, "Forbidden", "FORBIDDEN"))
+      .mockReturnValueOnce(later.promise).mockImplementation(() => new Promise(() => undefined));
+    const { result } = renderHook(({ range, next }) => useCalendar("venue-a", range, next),
+      { initialProps: { range: first, next: [second, third] } });
+    await waitFor(() => { expect(result.current.refused).toBe(403); });
+    expect(result.current.data).toBeNull();
+    expect(result.current.frame).toBeNull();
+    expect(result.current.status).toBe("error");
+
+    await act(async () => { later.resolve(response("venue-a")); await later.promise; });
+    expect(result.current.data).toBeNull();
+    expect(result.current.frame).toBeNull();
+  });
+
+  it("keeps nothing a read ahead brings in when it lands just after the refusal, before the board renders", async () => {
+    const refusedAhead = deferred<CalendarResponse>();
+    const later = deferred<CalendarResponse>();
+    getCalendar.mockResolvedValueOnce(response("venue-a")).mockReturnValueOnce(refusedAhead.promise)
+      .mockReturnValueOnce(later.promise).mockImplementation(() => new Promise(() => undefined));
+    const { result } = renderHook(({ range, next }) => useCalendar("venue-a", range, next),
+      { initialProps: { range: first, next: [second, third] } });
+    await waitFor(() => { expect(getCalendar).toHaveBeenCalledTimes(3); });
+
+    // Both answers come before the board renders again: the refusal is
+    // handled first, and the other read ahead lands straight after it.
+    await act(async () => {
+      refusedAhead.reject(new ApiError(403, "Forbidden", "FORBIDDEN"));
+      for (let turn = 0; turn < 5; turn += 1) await Promise.resolve();
+      later.resolve(response("venue-a"));
+      await Promise.allSettled([refusedAhead.promise, later.promise]);
+      for (let turn = 0; turn < 5; turn += 1) await Promise.resolve();
+    });
+    expect(result.current.refused).toBe(403);
+    expect(result.current.data).toBeNull();
+    expect(result.current.frame).toBeNull();
+    expect(result.current.ahead).toHaveLength(0);
+  });
+
+  it("reads the venue again on Try again, and shows it once allowed", async () => {
+    getCalendar.mockRejectedValueOnce(new ApiError(403, "Forbidden", "FORBIDDEN")).mockResolvedValueOnce(response("venue-a"));
+    const { result } = renderHook(() => useCalendar("venue-a", first));
+    await waitFor(() => { expect(result.current.refused).toBe(403); });
+    act(() => { result.current.refetch(); });
+    expect(result.current.refused).toBeNull();
+    await waitFor(() => { expect(result.current.status).toBe("ready"); });
+    expect(result.current.data?.venueId).toBe("venue-a");
+    expect(result.current.refused).toBeNull();
   });
 });

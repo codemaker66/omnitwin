@@ -9,8 +9,7 @@ import { useAuthStore } from "../../../stores/auth-store.js";
 // G4 Slice 2: saving event details logs event.details.update whose inverse
 // is the blob the server held BEFORE the save — hydrated at panel-open and
 // advanced after each successful save, so chained saves chain their
-// inverses. A save that changes nothing still PATCHes (behaviour is
-// untouched) but stays out of the log.
+// inverses. A save that changes nothing writes nothing and logs nothing.
 
 const { getConfigMock, patchMock } = vi.hoisted(() => ({
   getConfigMock: vi.fn(),
@@ -77,12 +76,39 @@ describe("event details save actions", () => {
     expect(secondInverse.instructions.specialInstructions).toBe("New text");
   });
 
-  it("a save that changes nothing still PATCHes but stays out of the log", async () => {
+  it("cuts the instructions at their length on a whole character, so the saved and logged text holds no half emoji", async () => {
+    const textarea = await openPanelAndAwaitHydration();
+    fireEvent.change(textarea, { target: { value: `${"a".repeat(3999)}\u{1F95C} at table 5` } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => { expect(loggedIntents()).toEqual(["event.details.update"]); });
+    const payload = useActionLogStore.getState().entries[0]?.payload as { instructions: { specialInstructions: string } };
+    expect(payload.instructions.specialInstructions).toBe("a".repeat(3999));
+  });
+
+  it("a save that changes nothing writes nothing and stays out of the log", async () => {
+    // The PATCH replaces the whole instructions blob, and the sheet read it
+    // only when it opened. An untouched sheet saved after a colleague's save
+    // would put its stale copy back over theirs, allergy note and all.
     await openPanelAndAwaitHydration();
 
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
-    await waitFor(() => { expect(patchMock).toHaveBeenCalledTimes(1); });
+    // Give a PATCH, had one been started, the time to start.
+    await new Promise((resolve) => { setTimeout(resolve, 0); });
 
+    expect(patchMock).not.toHaveBeenCalled();
+    expect(loggedIntents()).toEqual([]);
+    expect(screen.getByText("No unsaved changes")).toBeTruthy();
+  });
+
+  it("an edit undone before saving writes nothing either", async () => {
+    const textarea = await openPanelAndAwaitHydration();
+
+    fireEvent.change(textarea, { target: { value: "New text" } });
+    fireEvent.change(textarea, { target: { value: "Old text" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await new Promise((resolve) => { setTimeout(resolve, 0); });
+
+    expect(patchMock).not.toHaveBeenCalled();
     expect(loggedIntents()).toEqual([]);
   });
 
@@ -109,9 +135,10 @@ describe("event details save actions", () => {
 
     if (releasePatch === undefined) throw new Error("patch was never started");
     releasePatch();
-    await waitFor(() => { expect(screen.getByText(/Saved at/)).toBeTruthy(); });
+    await waitFor(() => { expect(screen.queryByRole("button", { name: "Saving…" })).toBeNull(); });
 
     expect(loggedIntents()).toEqual([]); // B's log carries no fabricated A-record
+    expect(screen.queryByText(/Saved at/)).toBeNull(); // nor is B's sheet called saved
   });
 
   it("a save that lands after the sheet is closed and reopened logs what the server held before it, not nothing", async () => {
@@ -126,8 +153,8 @@ describe("event details save actions", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => { expect(patchMock).toHaveBeenCalledTimes(1); });
 
-    // Escape and Close work during a save; reopening starts a fresh read,
-    // which is still in flight when the PATCH lands.
+    // Closed from outside during the save and opened again, the sheet starts
+    // a fresh read, which is still in flight when the PATCH lands.
     getConfigMock.mockImplementationOnce(() => new Promise(() => undefined));
     rerender(<EventDetailsPanel open={false} onClose={() => undefined} />);
     rerender(<EventDetailsPanel open onClose={() => undefined} />);
@@ -173,12 +200,15 @@ describe("event details keep unsaved edits", () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
-  it("still closes on the Close button with unsaved edits", async () => {
+  // It closed at once, and the edits with it, until T-881. What it asks, and every answer, is in
+  // EventDetailsPanel.closing.test.tsx.
+  it("asks before the Close button closes it over unsaved edits", async () => {
     const onClose = vi.fn();
     render(<EventDetailsPanel open onClose={onClose} />);
     fireEvent.change(await screen.findByDisplayValue("Old text"), { target: { value: "New text" } });
     fireEvent.click(screen.getAllByRole("button", { name: "Close" })[0] ?? document.body);
-    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByRole("alertdialog", { name: "Save before closing?" })).toBeTruthy();
   });
 });
 

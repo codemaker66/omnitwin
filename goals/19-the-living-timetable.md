@@ -1,6 +1,6 @@
 # 19 · The living timetable — plan the room, set the when, and the house sees it live
 
-Written Thursday 8 October 2026 by the Fable 5.1 session at Blake's request: "can you create a plan for this and think of every component i may have missed that is neccessary to make it truly real world ready, then write a ./goal for me to give to you in the following prompts". Task **T-651** (written as T-646; that id was already allocated on origin/master to the Startups application, so S0 re-numbered it). Status: active since 8 October 2026, when Blake pasted the block below. Written against origin/master `5eec476e`; re-verified at S0 against `01a779b8`, see "Re-verified at S0" under "Where we are".
+Written Thursday 8 October 2026 by the Fable 5.1 session at Blake's request to create a plan for this, to think of every component he may have missed that is necessary to make it truly ready for the real world, and then to write a ./goal for him to give in the following prompts. Task **T-651** (written as T-646; that id was already allocated on origin/master to the Startups application, so S0 re-numbered it). Status: active since 8 October 2026, when Blake pasted the block below. Written against origin/master `5eec476e`; re-verified at S0 against `01a779b8`, see "Re-verified at S0" under "Where we are".
 
 ## The /goal block
 
@@ -34,8 +34,8 @@ Not here: the visual quality of the captured room (T-632, goal 13), the cinemati
 - **There is no messaging model**: no threads, messages, receipts or requests anywhere in the schema (plan 18 §1 found the same). Proposal comments exist behind a share token. Email goes through Resend (`services/email.ts`, `email-templates.tsx`); `event_plan_notifications` and `email_sends` exist. No PWA manifest, no service worker, no push.
 - **Roles**: `client, planner, staff, hallkeeper, admin` in `packages/types/src/user.ts`. `canWriteBookings` is staff and admin; `canManageVenue` includes hallkeepers and is read scope, never an approval gate. Goal 15 settled that professions map to scoped capabilities, not new global roles.
 - **Sheets**: the Ops Compiler compiles approved frozen snapshots; the approved sheet and its PDF are live (T-633).
-- **Register**: Blake selected the ivory, forest green, pale copper and sage direction on 6 September (`.claude/conventions/product-experience.md`); the dark "line of light" prescriptions in goals 01, 04 and 05 are proposals he did not approve. His timetable reference (`D:\downloads folder\venuebookingconceptimage9+.png`, the Devonshire House command centre; also `docs/plan/reference/day-board/command-centre-week-board.png`) is dark leather and brass: room photographs on the lanes, a NOW plaque, dimensioned gaps, annotations and an UNPLACED rail. The three-identity usability run (HUMAN.md 1) and the people matrix (HUMAN.md 8) have not happened; `docs/operations/people-matrix.md` does not exist.
-- **Repository**: origin/master `5eec476e`; migrations on origin run to `0085_proposal_templates.sql`; the shared checkout `C:\Users\blake\omnitwin2` is 831 commits behind and dirty across lanes. Vercel publishes every master push; Railway rebuilds the API from master pushes touching `packages/api` or `packages/types`; migrations are applied by hand, first. T-601 coordinates releases.
+- **Register**: Blake selected the ivory, forest green, pale copper and sage direction on 6 September (`.claude/conventions/product-experience.md`); the dark "line of light" prescriptions in goals 01, 04 and 05 are proposals he did not approve. His timetable reference (`venuebookingconceptimage9+.png`, the Devonshire House command centre; also `docs/plan/reference/day-board/command-centre-week-board.png`) is dark leather and brass: room photographs on the lanes, a NOW plaque, dimensioned gaps, annotations and an UNPLACED rail. The three-identity usability run (HUMAN.md 1) and the people matrix (HUMAN.md 8) have not happened; `docs/operations/people-matrix.md` does not exist.
+- **Repository**: origin/master `5eec476e`; migrations on origin run to `0085_proposal_templates.sql`; the shared checkout is 831 commits behind and dirty across lanes. Vercel publishes every master push; Railway rebuilds the API from master pushes touching `packages/api` or `packages/types`; migrations are applied by hand, first. T-601 coordinates releases.
 
 ### Re-verified at S0 (8 October 2026, origin/master `01a779b8`)
 
@@ -192,7 +192,7 @@ Verify: `pnpm --filter @omnitwin/types test`; `pnpm --filter @omnitwin/api exec 
 
 **S8 Kiosk and phone hardening (one day).** Token refresh, rollover, Wake Lock, burn-in drift, print links, and the Guided Access note in `docs/operations/hallkeeper-wall-display.md`. Verify: a 26-hour simulated clock in a unit test for rollover and refresh; the stale band e2e.
 
-**S9 Delivery and the run (two days).** Rehearse the whole sentence on a Vercel preview with a disposable Neon branch and three identities; migrate production first; deploy API, then web, through the serial lane; verify the changed live flow with test ink and delete it; run HUMAN.md 1 with Elaine and a working hallkeeper (next action found in five seconds, a request acknowledged in fifteen; report n and every failure); publish `docs/reports/living-timetable-2026-10.md`.
+**S9 Delivery and the run (two days).** Rehearse the whole sentence on a Vercel preview with a disposable Neon branch and three identities; migrate production first; deploy API, then web, through the serial lane; verify the changed live flow with test ink and delete it; run HUMAN.md 1 with the venue admin and a working hallkeeper (next action found in five seconds, a request acknowledged in fifteen; report n and every failure); publish `docs/reports/living-timetable-2026-10.md`.
 
 ## Done when
 
@@ -213,14 +213,14 @@ Local stack: portable Postgres on 54329, the ws bridge on 54331, the API on 3011
 
 ## Forbidden
 
-A second clock, or any time written outside a booking. A generic chat widget, chat bubbles, avatars in circles, unread badges that shout. Widening a thread's audience. `canManageVenue` as an approval gate; a new global role per profession. A message or request that mutates an event, a time, a layout or stock. A pulse that never quiets (the live breath is the one exception, and it stops with the connection); anything that strobes; colour carrying meaning alone. A fabricated delivered or seen state. A decorative paperclip. Email as the source of truth. Pushing the shared checkout. A 60 fps claim without a device name. Working in `C:\Users\blake\omnitwin2`.
+A second clock, or any time written outside a booking. A generic chat widget, chat bubbles, avatars in circles, unread badges that shout. Widening a thread's audience. `canManageVenue` as an approval gate; a new global role per profession. A message or request that mutates an event, a time, a layout or stock. A pulse that never quiets (the live breath is the one exception, and it stops with the connection); anything that strobes; colour carrying meaning alone. A fabricated delivered or seen state. A decorative paperclip. Email as the source of truth. Pushing the shared checkout. A 60 fps claim without a device name. Working in the shared checkout.
 
 ## Human inputs
 
 1. **The wall register.** D7 makes the wall display dark, from your reference, and keeps the office and phone in the selected ivory register. Say "wall dark, as decided" or "all ivory". **Answered 10 October 2026: dark, as built.**
 2. **The people matrix.** Correct `docs/operations/people-matrix.md` when S0 produces it: who receives each request kind, who covers, escalation windows, quiet hours, who may approve timing. Until then the D8 defaults apply. **Answered 10 October 2026 on the two decisions asked: who may ink a time is staff and admin only (the code change lands with S6); escalation now 2 min, soon 5 min, routine 15 min, email quiet hours 22:00 to 07:00 (S7). The usual owner per kind, the duty admin by name and manager approvals keep the matrix's defaults until S7 asks.**
-3. **A hallkeeper on production.** Invite one real hallkeeper account (or Elaine's) through the existing onboarding so S9 can run the three-identity live check without impersonation. **In progress 10 October 2026: Blake invites a hallkeeper email and signs in once; the email follows, then the three-identity check runs.**
-4. **Already asked, not asked again:** the room tone (HUMAN.md 6) for the chime; a phone and an iPad for a day (HUMAN.md 3) so the 60 fps lines lose the word "emulated"; Elaine and a working hallkeeper for 60 to 90 minutes (HUMAN.md 1).
+3. **A hallkeeper on production.** Invite one real hallkeeper account (or the venue admin's) through the existing onboarding so S9 can run the three-identity live check without impersonation. **In progress 10 October 2026: Blake invites a hallkeeper email and signs in once; the email follows, then the three-identity check runs.**
+4. **Already asked, not asked again:** the room tone (HUMAN.md 6) for the chime; a phone and an iPad for a day (HUMAN.md 3) so the 60 fps lines lose the word "emulated"; the venue admin and a working hallkeeper for 60 to 90 minutes (HUMAN.md 1).
 
 ## Unlocks
 

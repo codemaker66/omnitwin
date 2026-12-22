@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactElement, type RefObject } from "react";
-import { LAYOUT_STYLES, MAX_CLIENT_MESSAGE_LENGTH, occasionLabel, type LayoutStyle, type ProposalNextVersion } from "@omnitwin/types";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type MouseEvent, type ReactElement, type RefObject } from "react";
+import { LAYOUT_STYLES, MAX_CLIENT_MESSAGE_LENGTH, occasionLabel, type AcceptedDue, type DepositDue, type LayoutStyle, type ProposalNextVersion } from "@omnitwin/types";
 import { ArrowLeft, ArrowUpRight, ChevronDown, ChevronUp, Sparkles, X } from "lucide-react";
 import type { DeskProposal, ProposalCommentRow, ProposalHistoryEntry, StaffProposalVersion } from "../../../api/proposals.js";
 import type { Space } from "../../../api/spaces.js";
@@ -12,9 +12,9 @@ import { ActivityIndicator, ActivityStatus } from "../../shared/Activity.js";
 import { commentAuthor } from "../../proposal/proposal-document-format.js";
 import { eventDateParts, eventLead, eventWeekday, venueMoment } from "../enquiries/enquiry-desk-format.js";
 import {
-  EMPTY_LINE, aiWordsWatch, checkIsFor, lineHasWords, composerLayoutLine, composerStartWords, draftChanges, draftDiffers, draftFromVersion, droppedChanges, historyMoments,
-  layoutChoice, layoutFact, linkOpenedSentence, linkVersionWords, notCarriedWords, putAsideWords, savedLayoutWords, type ComposerDraft,
-  type KeptVersion, type LayoutChoice, type QuoteLineDraft, type TakenCheck,
+  CAPACITY_NOTE_LIMIT, EMPTY_LINE, aiWordsWatch, checkIsFor, lineHasWords, noteWithGuidance, composerLayoutLine, composerStartWords, draftChanges, draftDiffers, draftFromVersion, droppedChanges, dueSentences,
+  dueStillStanding, historyMoments, latestVersionWords, layoutChoice, layoutFact, linkOpenedSentence, linkVersionWords, notCarriedWords, putAsideWords, recordsShown, savedLayoutWords,
+  type ComposerDraft, type KeptVersion, type LayoutChoice, type QuoteLineDraft, type SectionDue, type TakenCheck,
 } from "./proposals-desk-format.js";
 import { ProposalChip } from "./ProposalsStages.js";
 import { PriceList } from "./PriceList.js";
@@ -53,11 +53,21 @@ export interface PanelNavigation {
 }
 
 /** What the panel is doing, so only that control waits. */
-export type ProposalWork = "link" | "withdraw" | "archive" | "version" | "reply" | "layout" | null;
+export type ProposalWork = "link" | "withdraw" | "archive" | "archive-unsigned" | "version" | "reply" | "layout" | null;
 
 export interface ProposalFailure {
   readonly where: "step" | "version" | "reply" | "layout";
   readonly message: string;
+  /** A step refused because a deposit or a signature is still due: what is due. */
+  readonly due?: AcceptedDue;
+  /** The contract version that refusal named as unsigned: named back, it
+   *  archives without the signature when nothing else is due. */
+  readonly unsignedVersion?: string;
+  /** That version's number. */
+  readonly unsignedNumber?: number;
+  /** That version's number when it was prepared since the second step was
+   *  offered: said before the step is offered again. */
+  readonly preparedSince?: number;
   /** For a version: the composer whose save failed. */
   readonly composer?: number;
   /** The proposal had moved on, so it is being read again. */
@@ -76,6 +86,20 @@ export interface Said {
 export interface DraftMemory {
   readonly recall: () => WrittenDraft | null;
   readonly remember: (written: WrittenDraft | null) => void;
+}
+
+/** Where the open proposal's reply to the client is kept while it is being
+ *  written (proposal-memory.ts), so opening another proposal loses none of it. */
+export interface ReplyMemory {
+  readonly subscribe: (listener: () => void) => () => void;
+  readonly recall: () => string;
+  readonly remember: (words: string) => void;
+  /** The reply posted: forgets its words, unless others were written since. */
+  readonly posted: (words: string) => void;
+  /** Whether a reply on this proposal is on its way, from this desk or one
+   *  that was left while it travelled. */
+  readonly sending: () => boolean;
+  readonly markSending: (sending: boolean) => void;
 }
 
 export interface ProposalPanelProps {
@@ -98,6 +122,7 @@ export interface ProposalPanelProps {
   readonly checkRetrying: boolean;
   readonly onRetryCheck: () => void;
   readonly memory: DraftMemory | null;
+  readonly replyMemory: ReplyMemory | null;
   /** Said when words are kept to copy, apart from what a step says. */
   readonly keptNote: Said | null;
   readonly history: PartRead<readonly ProposalHistoryEntry[]>;
@@ -114,6 +139,8 @@ export interface ProposalPanelProps {
   /** Each resolves true once done, so the panel can put its question away. */
   readonly onMakeLink: () => Promise<boolean>;
   readonly onTransition: (to: "withdrawn" | "archived") => Promise<boolean>;
+  /** Archives without the signature, naming the version a refusal said is unsigned. */
+  readonly onArchiveUnsigned: (contractVersionId: string) => Promise<boolean>;
   /** `composer` names the composer saving, which still holds the words
    *  should the version not save. `basedOn` is the version the words started
    *  from (0 for the first), so a version saved meanwhile by someone else is
@@ -137,6 +164,9 @@ export interface ProposalPanelProps {
   readonly onRetryHistory: () => void;
   readonly onRetryComments: () => void;
   readonly onOpenDeal: ((opportunityId: string) => void) | null;
+  /** Counts each time the contract and the deposit are to be read again: a
+   *  step refused for what is due on them, or a move made. */
+  readonly recordsRead: number;
 }
 
 const LINKABLE = ["draft", "changes_requested", "sent"];
@@ -181,6 +211,17 @@ export function ProposalPanel(props: ProposalPanelProps): ReactElement {
   const occasion = occasionLabel(proposal.eventType);
   const context = proposal.dealTitle ?? occasion;
   const sectionRef = useRef<HTMLElement>(null);
+  const records = recordsShown(proposal);
+  // What the contract and the deposit sections last read is due on them, so a
+  // refusal's reason goes once its section reads otherwise.
+  const [depositRead, setDepositRead] = useState<SectionDue<DepositDue> | null>(null);
+  const [contractRead, setContractRead] = useState<SectionDue<"unsigned"> | null>(null);
+  const onDepositDue = useCallback((due: DepositDue | null, read: number): void => {
+    setDepositRead((current) => current?.due === due && current.read === read ? current : { due, read });
+  }, []);
+  const onContractDue = useCallback((due: "unsigned" | null, read: number, latest: number | null): void => {
+    setContractRead((current) => current?.due === due && current.read === read && current.latest === latest ? current : { due, read, latest });
+  }, []);
 
   // Words written in a composer the proposal then moves on from (a version
   // saved elsewhere, or the proposal sent or closed meanwhile) are kept to
@@ -314,10 +355,15 @@ export function ProposalPanel(props: ProposalPanelProps): ReactElement {
           </div>
         )}
 
-        <NextStep {...props} templateWork={templateWork} />
-        {/* Once accepted, the contract and the deposit (Plan 19 L5). */}
-        {proposal.status === "accepted" && <ContractPanel key={`contract-${proposal.id}`} proposal={proposal} />}
-        {proposal.status === "accepted" && <DepositPanel key={proposal.id} proposal={proposal} />}
+        <NextStep {...props} templateWork={templateWork} depositRead={depositRead} contractRead={contractRead} />
+        {/* The contract and the deposit (Plan 19 L5): worked on once accepted,
+            and read only once archived from acceptance. */}
+        {records !== null && (
+          <ContractPanel key={`contract-${proposal.id}`} proposal={proposal} readOnly={records === "read only"} readKey={props.recordsRead} onDue={onContractDue} />
+        )}
+        {records !== null && (
+          <DepositPanel key={proposal.id} proposal={proposal} readOnly={records === "read only"} readKey={props.recordsRead} onDue={onDepositDue} />
+        )}
         {start === "closed" ? <KeptDraft {...props} holder={null} /> : <Composer {...props} start={start} report={report} onGoing={onFormGoing} onTemplateWork={setTemplateWork} />}
         <LatestQuote {...props} />
         <Conversation {...props} />
@@ -417,7 +463,11 @@ function Facts({ proposal, nowMs, check, working, failure, onLayout, headingRef 
 // The one next step, asked first where it cannot be taken back
 // ---------------------------------------------------------------------------
 
-function NextStep({ proposal, shareUrl, working, failure, onMakeLink, onTransition, templateWork }: ProposalPanelProps & { readonly templateWork: boolean }): ReactElement {
+function NextStep({ proposal, shareUrl, working, failure, onMakeLink, onTransition, onArchiveUnsigned, templateWork, recordsRead, depositRead, contractRead }: ProposalPanelProps & {
+  readonly templateWork: boolean;
+  readonly depositRead: SectionDue<DepositDue> | null;
+  readonly contractRead: SectionDue<"unsigned"> | null;
+}): ReactElement {
   const headingId = useId();
   const questionId = useId();
   const [asking, setAsking] = useState<"link" | "withdraw" | null>(null);
@@ -427,6 +477,13 @@ function NextStep({ proposal, shareUrl, working, failure, onMakeLink, onTransiti
   const sendsNewer = sent && proposal.sentVersion !== null && proposal.sentVersion !== proposal.currentVersion;
   const canLink = LINKABLE.includes(proposal.status) && proposal.currentVersion >= 1;
   const busy = working !== null || templateWork;
+  // The reasons a refusal gave that still stand, or null when none is left to say.
+  const standingDue = failure?.where === "step" && failure.due !== undefined ? dueStillStanding(failure.due, recordsRead, depositRead, contractRead, failure.unsignedNumber) : null;
+  const standing = standingDue !== null && dueSentences(standingDue).length > 0 ? standingDue : null;
+  // Refused for the signature alone (a deposit due has no way past): the
+  // version to name in archiving without it. The control stays while it works.
+  const unsignedVersion = standing !== null && standing.deposit === null && standing.contract === "unsigned" ? failure?.unsignedVersion ?? null : null;
+  const archivingUnsigned = working === "archive-unsigned";
 
   // Once the link is made, focus goes to copying it, the booker's next step,
   // unless they have moved on meanwhile.
@@ -550,9 +607,49 @@ function NextStep({ proposal, shareUrl, working, failure, onMakeLink, onTransiti
           </div>
         </div>
       )}
-      {failure?.where === "step" && <p className="enq-confirm__error" role="alert">{failure.message}</p>}
+      {/* Spoken only when the refusal named no reason. Otherwise it comes as the
+          last reason goes, often by the person's own withdrawal below, and would
+          be heard as that withdrawal having failed. */}
+      {failure?.where === "step" && standing === null
+        && <p className="enq-confirm__error" role={failure.due === undefined ? "alert" : undefined}>{failure.message}</p>}
+      {/* Refused for what is still due: why, one sentence each, and the way
+          on that is already there (the deposit's own section, below). A
+          reason goes once its section reads otherwise; with none left, the
+          plain words above still say the press did not go through. */}
+      {standing !== null && (
+        <>
+          <div role="alert" data-testid="archive-due">
+            {unsignedVersion !== null && failure?.preparedSince !== undefined && (
+              <p className="enq-confirm__error" data-testid="contract-now-latest">{latestVersionWords(failure.preparedSince)}</p>
+            )}
+            {dueSentences(standing).map((sentence) => <p key={sentence} className="enq-confirm__error">{sentence}</p>)}
+          </div>
+          {standing.deposit !== null && (
+            <div className="enq-actions">
+              <button type="button" className="enq-quiet" data-testid="show-deposit" onClick={showDeposit}>Show the deposit</button>
+            </div>
+          )}
+        </>
+      )}
+      {(unsignedVersion !== null || archivingUnsigned) && (
+        <div className="enq-actions">
+          <button type="button" className="enq-quiet" data-testid="archive-unsigned" disabled={busy} aria-busy={archivingUnsigned}
+            onClick={() => { if (unsignedVersion !== null) void onArchiveUnsigned(unsignedVersion); }}>
+            {archivingUnsigned && <ActivityIndicator size={18} />}
+            {archivingUnsigned ? "Archiving…" : "Archive without the signature"}
+          </button>
+        </div>
+      )}
     </section>
   );
+}
+
+/** Brings the deposit's own section into view, with focus on its Withdraw when it has one. */
+function showDeposit(event: MouseEvent<HTMLButtonElement>): void {
+  const section = event.currentTarget.closest(".pr-panel")?.querySelector<HTMLElement>("[data-testid='deposit-panel']") ?? null;
+  if (section === null) return;
+  section.scrollIntoView({ block: "center" });
+  (section.querySelector<HTMLElement>("[data-testid='deposit-withdraw']") ?? section).focus();
 }
 
 // ---------------------------------------------------------------------------
@@ -1013,10 +1110,11 @@ function ComposerForm(props: ComposerFormProps): ReactElement {
         <AIMessageDraft proposalId={proposal.id} canUse={!held} onUse={takeAIDraft} onShown={seeAI} />
         <label className="pr-field">
           <span>Capacity note</span>
-          <input data-testid="composer-capacity" maxLength={500} value={draft.capacityNote} disabled={saving}
+          <input data-testid="composer-capacity" maxLength={CAPACITY_NOTE_LIMIT} value={draft.capacityNote} disabled={saving}
             onChange={(event) => { setDraft((current) => ({ ...current, capacityNote: event.target.value })); }} />
         </label>
-        <CapacityGuidance spaces={spaces} disabled={saving} onInsert={(note) => { setDraft((current) => ({ ...current, capacityNote: note })); }} />
+        <CapacityGuidance spaces={spaces} disabled={saving} note={draft.capacityNote}
+          onInsert={(note) => { setDraft((current) => ({ ...current, capacityNote: note })); }} />
 
         <div className="pr-quote">
           <p className="pr-quote__title">Quote</p>
@@ -1095,15 +1193,19 @@ function ComposerForm(props: ComposerFormProps): ReactElement {
  *  docs/engineering/planner-honest-numbers.md). Floor area ÷ generic spacing
  *  (339 standing in a Grand Hall published at 250) stays on this staff
  *  screen as an estimate and is never put in the note. */
-function CapacityGuidance({ spaces, disabled, onInsert }: {
+function CapacityGuidance({ spaces, disabled, note, onInsert }: {
   readonly spaces: PartRead<readonly Space[]>;
   readonly disabled: boolean;
+  /** The note as the booker has it: the guidance goes after their words, never over them. */
+  readonly note: string;
   readonly onInsert: (note: string) => void;
 }): ReactElement | null {
   const rooms = spaces.value ?? [];
   const [spaceId, setSpaceId] = useState("");
   const [guests, setGuests] = useState("");
   const [style, setStyle] = useState<LayoutStyle>("dinner-rounds");
+  // Said for the note and the guidance as they stood at the press; once either changes, it no longer stands.
+  const [insertProblem, setInsertProblem] = useState<{ readonly note: string; readonly guidance: string; readonly problem: string } | null>(null);
   const space = rooms.find((room) => room.id === spaceId) ?? rooms[0] ?? null;
   // Only Trades Hall's own rooms carry its figures, read by venue, not by room name.
   const venueStatus = useTradesHallVenueStatus(space?.venueId ?? null);
@@ -1148,10 +1250,18 @@ function CapacityGuidance({ spaces, disabled, onInsert }: {
       {clientNote === null && <ActivityStatus>Reading the venue's published figures…</ActivityStatus>}
       <div className="enq-actions">
         <button type="button" className="enq-quiet" data-testid="capacity-insert" disabled={disabled || clientNote === null}
-          onClick={() => { if (clientNote !== null) onInsert(clientNote); }}>
+          onClick={() => {
+            if (clientNote === null) return;
+            const inserted = noteWithGuidance(note, clientNote);
+            setInsertProblem(inserted.ok ? null : { note, guidance: clientNote, problem: inserted.problem });
+            if (inserted.ok) onInsert(inserted.note);
+          }}>
           Insert into the capacity note
         </button>
       </div>
+      {insertProblem !== null && insertProblem.note === note && insertProblem.guidance === clientNote && (
+        <p className="enq-confirm__error" role="alert" data-testid="capacity-insert-problem">{insertProblem.problem}</p>
+      )}
     </div>
   );
 }
@@ -1197,13 +1307,34 @@ function LatestQuote({ proposal, latest, onRetryLatest }: ProposalPanelProps): R
   );
 }
 
-function Conversation({ comments, working, failure, onReply, onRetryComments }: ProposalPanelProps): ReactElement {
+const NO_SUBSCRIPTION = (): (() => void) => () => undefined;
+
+function Conversation({ comments, working, failure, onReply, onRetryComments, replyMemory }: ProposalPanelProps): ReactElement {
   const headingId = useId();
-  const [reply, setReply] = useState("");
+  // The reply lives with the proposal it is written for, not with this panel,
+  // which another proposal replaces.
+  const [unkept, setUnkept] = useState("");
+  const kept = useSyncExternalStore(replyMemory?.subscribe ?? NO_SUBSCRIPTION, () => replyMemory?.recall() ?? "");
+  const reply = replyMemory === null ? unkept : kept;
+  const setReply = (words: string): void => {
+    if (replyMemory === null) setUnkept(words);
+    else replyMemory.remember(words);
+  };
   const rows = comments.value ?? [];
-  const posting = working === "reply";
+  const sendingKept = useSyncExternalStore(replyMemory?.subscribe ?? NO_SUBSCRIPTION, () => replyMemory?.sending() ?? false);
+  // This proposal's own reply on its way, not one posting from another proposal.
+  const posting = replyMemory === null ? working === "reply" : sendingKept;
   const post = (): void => {
-    void onReply(reply).then((posted) => { if (posted) setReply(""); });
+    const sent = reply;
+    // Bound to this proposal: a reply that posts after another was opened, or
+    // after the desk was left, is forgotten here, and never offered again.
+    const memory = replyMemory;
+    memory?.markSending(true);
+    void onReply(sent).then((posted) => {
+      if (!posted) return;
+      if (memory === null) setUnkept((current) => current === sent ? "" : current);
+      else memory.posted(sent);
+    }).finally(() => { memory?.markSending(false); });
   };
   return (
     <section className="enq-section" aria-labelledby={headingId} data-testid="proposal-conversation">
@@ -1239,7 +1370,7 @@ function Conversation({ comments, working, failure, onReply, onRetryComments }: 
       </label>
       {failure?.where === "reply" && <p className="enq-confirm__error" role="alert" data-testid="reply-error">{failure.message}</p>}
       <div className="enq-actions">
-        <button type="button" className="enq-quiet" data-testid="reply-submit" disabled={working !== null || reply.trim() === ""} aria-busy={posting} onClick={post}>
+        <button type="button" className="enq-quiet" data-testid="reply-submit" disabled={working !== null || posting || reply.trim() === ""} aria-busy={posting} onClick={post}>
           {posting && <ActivityIndicator size={18} />}
           {posting ? "Posting…" : "Post the reply"}
         </button>

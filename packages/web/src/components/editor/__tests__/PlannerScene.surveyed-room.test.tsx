@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi, type Mock, type MockIn
 import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { SpaceSchema, type SpaceDimensions } from "@omnitwin/types";
+import { SpaceSchema, TRADES_HALL_ROOMS, type SpaceDimensions } from "@omnitwin/types";
 import { Children, isValidElement, type ReactElement, type ReactNode } from "react";
 import { PerspectiveCamera, Scene } from "three";
 import { encodeReliefFile, flatCeilingEntry, flatWallEntry } from "../../surveyed-room/__tests__/fixtures/relief-file.js";
@@ -57,9 +57,9 @@ const { useEditorStore } = await import("../../../stores/editor-store.js");
 const { useLayoutTimelinePreviewStore } = await import("../../../stores/layout-timeline-preview-store.js");
 const { useSurveyedRoomStore } = await import("../../../stores/surveyed-room-store.js");
 const { surveyedRoomCaption, surveyedRoomWorking } = await import("../../surveyed-room/room-status.js");
-const { resolveRoomGeometry } = await import("../../../data/room-geometries.js");
 const { computeCameraTarget, computeDefaultCameraPosition } = await import("../../../lib/camera-rig.js");
 const { surveyedRoomOpeningPose } = await import("../../surveyed-room/room-opening-view.js");
+const { SURVEYED_ROOMS } = await import("../../surveyed-room/room-registry.js");
 const { HALL_VIEW_POSES } = await import("../../grand-hall/HallViewDirector.js");
 
 function sceneElements(children: ReactNode = canvasChildren.current): ReactElement<Record<string, unknown>>[] {
@@ -81,15 +81,28 @@ const STAGED = `?rooms=surveyed&roomsBase=${FOLDER}&roomsRev=1`;
 const FIXTURE_TEXT = readFileSync(path.resolve("src/components/surveyed-room/__tests__/fixtures/saloon-survey.fixture.json"), "utf-8");
 
 interface RawSaloon {
+  revision: number;
   walls: { reliefId: string; length: number; height: number }[];
   ceiling: { extent: { x: [number, number]; z: [number, number] } };
   files: Record<string, { bytes: number; sha256: string }>;
 }
 type FetchFn = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
 
-/** Serves the Saloon's survey from its folder; `missing` names a file the server does not have. */
-function serveSaloon(missing: string | null = null): Mock<FetchFn> {
+/** The revision the registry lists the Saloon at: a folder served for the LISTED room holds that revision's record. */
+function listedSaloonRevision(): number {
+  const listed = SURVEYED_ROOMS.get("saloon");
+  if (listed === undefined) throw new Error("the registry lists no Saloon");
+  return listed.revision;
+}
+
+/**
+ * Serves the Saloon's survey from its folder; `missing` names a file the server does not have. The record is the
+ * fixture's own revision, 1, as a staged folder is asked for here, unless `revision` gives another: the load refuses
+ * a record of any revision but the one it asked for.
+ */
+function serveSaloon(missing: string | null = null, revision: number | null = null): Mock<FetchFn> {
   const record = JSON.parse(FIXTURE_TEXT) as RawSaloon;
+  if (revision !== null) record.revision = revision;
   const walls = encodeReliefFile(record.walls.map((wall) => flatWallEntry(wall.reliefId, wall.length, wall.height)));
   const ceiling = encodeReliefFile([flatCeilingEntry("ceiling", record.ceiling.extent.x, record.ceiling.extent.z)]);
   const zero = "0".repeat(64);
@@ -108,13 +121,15 @@ function serveSaloon(missing: string | null = null): Mock<FetchFn> {
   return fake;
 }
 
-/** Sets the planner's room: a new space object each time, as the editor's store sets one on every load. */
+/** Sets the planner's room: a new space object each time, as the editor's store sets one on every load. The Grand
+ *  Hall is stored as production stores it, the recorded row, which alone is the modelled hall (T-773 R3). */
 function chooseRoom(name: string, slug: string): void {
   const id = "00000000-0000-4000-8000-000000000662";
+  const hall = name === "Grand Hall";
   useEditorStore.setState({ configId: id, space: SpaceSchema.parse({
     id, venueId: "00000000-0000-4000-8000-000000000099", name, slug,
-    description: null, widthM: "12", lengthM: "7", heightM: "5.4",
-    floorPlanOutline: [{ x: -6, y: -3.5 }, { x: 6, y: -3.5 }, { x: 6, y: 3.5 }, { x: -6, y: 3.5 }],
+    description: null, widthM: hall ? "21.14" : "12", lengthM: hall ? "10.59" : "7", heightM: "5.4",
+    floorPlanOutline: hall ? TRADES_HALL_ROOMS[0].floorPlanOutline : [{ x: -6, y: -3.5 }, { x: 6, y: -3.5 }, { x: 6, y: 3.5 }, { x: -6, y: 3.5 }],
     meshUrl: null, thumbnailUrl: null, sortOrder: 3,
     createdAt: "2026-09-06T00:00:00.000Z", updatedAt: "2026-09-06T00:00:00.000Z",
   }) });
@@ -182,7 +197,12 @@ describe("PlannerScene with a surveyed room", () => {
     render(<PlannerScene />);
     await settle();
     expect(drawing()).toEqual(PLAIN_SHELL);
-    expect(sceneComponent("RoomMesh")?.props).toEqual({ geometry: resolveRoomGeometry({ name: "Saloon", heightM: "5.4", floorPlanOutline: [] }), variant: "generic", includeLighting: false });
+    // The room as stored, drawn from its own outline (T-773's third release): the 12 × 7 m row, under the Saloon's 5.4 m ceiling.
+    expect(sceneComponent("RoomMesh")?.props).toEqual({
+      geometry: { wallPolygon: [[-6, -3.5], [6, -3.5], [6, 3.5], [-6, 3.5]], ceilingHeight: 5.4, features: [], hasDome: false, domeRadius: 0 },
+      variant: "generic",
+      includeLighting: false,
+    });
     expect(String(sceneComponent("PlannerScenePrecompiler")?.props.signature)).toContain(":generic:");
     // And opens on the planner's own view of it: no pose of the room's own.
     expect(sceneComponent("CameraRig")?.props.defaultPose).toBeNull();
@@ -366,7 +386,8 @@ describe("PlannerScene with a surveyed room", () => {
   });
 
   it("opens the listed Saloon on its own chosen view, fitted to each window, where the switch is on", async () => {
-    serveSaloon();
+    // The listed room's folder holds the record of the listed revision, as its published set does.
+    serveSaloon(null, listedSaloonRevision());
     openPlanner("?rooms=surveyed");
     chooseRoom("Saloon", "saloon");
     render(<PlannerScene />);

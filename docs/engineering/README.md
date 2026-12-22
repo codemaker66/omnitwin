@@ -16,6 +16,7 @@ to current code and useful checks; it is not another layer of instructions.
 | The enquiry funnel (first replies, proposal visits, viewings, lost reasons, attribution, engagement) | [The enquiry funnel](enquiry-funnel.md), [12-month baseline plan](enquiry-baseline-plan.md), `services/enquiry-funnel.ts` | The first reply only moves earlier; engagement belongs to one enquiry or proposal of the venue's and never follows an anonymous visitor; browser-sent attribution and engagement stay dark until the privacy notice describes them |
 | Field web vitals and the two-minute phone enquiry (goal 07) | [Web vitals](web-vitals.md), `observability/web-vitals.ts`, `routes/public-web-vitals.ts`, `scripts/phone-enquiry-timing.mjs` | A report carries a route's pattern, a device class and four numbers, never an address; off until the privacy page describes it (`VITE_WEB_VITALS_SAMPLE_RATE`, `WEB_VITALS_COLLECTION`) |
 | People Book (people, organisations, merges) | [Design](../superpowers/specs/2026-10-18-people-book-design.md), `packages/api/src/routes/people.ts`, `services/people-*.ts`, `scripts/check-people-book.ts`, `packages/api/drizzle/0098_people_book.sql` | Venue-scoped, with composite keys to the venue. `contacts.email`, `phone` and `client_account_id` mirror the primary contact point or membership: change the point or membership, then `refreshContactMirror`; a blank email cannot be stored (`contacts_email_not_blank`). Locks are taken in one order: advisory locks, then contacts `FOR UPDATE` by ascending id, then the rows that point at them. A merge leaves a tombstone (`merged_into_id` with `deleted_at`), so existing readers drop it unchanged; undo is last-in, first-out per survivor, within 720 hours, and restores to the microsecond. A public enquiry links to its person in a savepoint and answers the same 201 whatever happened. |
+| Supplier arrivals on the Day Board | [Note](supplier-arrivals.md), `routes/supplier-arrivals.ts`, `services/supplier-arrivals.ts`, `pages/hallkeeper/DayBoardSuppliers.tsx` | Venue-scoped with a composite key to the booking's venue; a booking off the Diary takes its suppliers off the board, and anyone still in stays in the API's read but on no board until the building's list (#365); a move carries everyone not marked in, a change of length no one, and a supplier marked in stays on the day they came; adds and changes hold the booking FOR SHARE; first tap wins; contact and note cleared a year after the booking, door-mark names kept |
 | Deposits and contract signatures (Plan 19 L5) | [Note](deposits-and-signatures.md), `routes/deposits.ts`, `routes/contracts.ts`, `routes/stripe-webhook.ts`, `services/payments/` | Stripe test mode only (startup and every payment route refuse a non-`sk_test_` key); the accepted version (`sent_version` and its hash), never `current_version`; webhooks applied once, in any order, as facts; contract versions and signatures immutable; no IP address kept |
 | Deploy ordering and readiness | [Deploy ordering](deploy-ordering.md), [Current deploy flow](../operations/deploy-flow-current.md), `packages/api/src/db/migration-readiness.ts` | The pre-deploy command migrates before Railway promotes (PR #63); `/health/ready` refuses while the image's migration journal is ahead of the database (T-653), the second layer |
 | Venue team and offboarding (invitations, removal from the Team tab, a deleted Clerk account) | [Access notes](live-coediting.md#operating-limits), `routes/venue-team.ts`, `services/workspace-invitations.ts`, `services/venue-team-removal.ts`, `services/offboarding.ts`, `routes/webhooks.ts`, `middleware/auth.ts` | The email's lock before any users row; a removal takes its venue's lock first and judges the remover again from the row; a removal never takes a venue's last administrator (a Clerk account deletion still can); a removal gives the venue only that venue's layouts and enquiries |
@@ -28,6 +29,8 @@ to current code and useful checks; it is not another layer of instructions.
 | Surveyed rooms (any room drawn from its `survey.json`) | [Note](surveyed-rooms.md), `packages/web/src/components/surveyed-room/`, `/dev/surveyed-room` | The record is the contract and is checked whole; a room loads whole or fails by name, never half; every triangle faces the room; nothing of a room in a shader; the Grand Hall keeps its own code |
 | Live co-editing | [Note](live-coediting.md), `packages/web/src/lib/layout-live/`, `packages/api/src/ws/layout-live.ts` | The batch save's revision compare-and-swap is the only writer; live ops are never stored; owner and venue floor only; one API replica |
 | Planner saving (autosave, the device copy, leaving the page or the layout) | [Note](planner-saving.md), `components/editor/EditorBridge.tsx`, `stores/editor-store.ts` (`saveDocument`, `saveBeforeLayoutChange`), `lib/anonymous-planner-draft.ts` | Hiding or closing sends unsaved work (keepalive when small); the device copy is the guarantee for a close; another layout waits up to 2 s for the open one's work; a restored copy is one undo step, and one the server already holds is no conflict |
+| Trades Hall Studio and the platform: the bridge (goal 22, contract at draft 1; only the load is built, next row) | [The contract](studio-bridge.md), [the parity table](studio-parity.md), [the task](../state/tasks/T-923-the-platform-on-studio.md) | The stored document is the record of a plan Studio has saved, and its rows are a projection written in the same transaction; the bridge is the only code that knows both sides; no note and no guest's name in any store identified by a digest; Studio's source is imported unchanged, and a change inside it needs its builder's agreement |
+| Opening a plan with one read (`GET /plans/:ref`) | `routes/plans.ts`, `services/plan-load.ts`, `middleware/optional-sign-in.ts`, `packages/types/src/plan-*.ts`, [task](../state/tasks/T-925-open-a-plan-with-one-read.md) | The public-preview flag opens a plan, never the lack of an owner; a token that does not stand is refused, never read as none; every stored plan gives a document, what does not fit stays on the server and is named piece by piece, never by value, and a group of text travels under an opaque id; no query but the two the contract names; one code allowance with `/layouts/resolve` |
 | Planner rendering | [Note](planner-rendering.md), `PlannerRenderPipeline`, `lib/render-quality.ts`, `scripts/planner-tour.mjs` | One profile per device, resolution independent of motion; no shader compiled during a gesture; measure on the declared scene and device |
 | Planner figures (capacity, rigging, power, egress, costs) | [Note](planner-honest-numbers.md), `lib/planner-truth.ts`, `lib/unrecorded-ask.ts`, `hooks/use-planner-truth.ts` | A figure shows who stated it and when; computed counts and example rates are staff-only; facts nobody recorded read "Not recorded" with a person to ask; no within/fits/pass verdict on a safety question (guarded in `public-claim-guard.test.ts` and `banned-verdicts.test.tsx`) |
 | Planner auto-fill and seat shortfall | [Note](planner-auto-fill.md), `lib/auto-fill.ts`, `lib/auto-layout.ts`, `lib/seat-shortfall.ts`, `lib/placement-cap.ts`, `cockpit/AutoFillPrompt.tsx`, `cockpit/SeatShortfallFix.tsx` | Auto-fill asks "How many guests?" and states what it will place before it does; spacing is 0.6 m clear behind every chair, never a capacity, with the published figure beside it; a shortfall gets one action, written once so one undo takes it back; an item at its cap says why |
@@ -77,7 +80,7 @@ that the target is safe for destructive fixtures. The end-to-end suite
 `venviewer_integration_test` database on 127.0.0.1:55477, the only target its
 guard accepts. Unset, it skips; any other value fails the run.
 `pnpm --filter @omnitwin/api test:integration-db` is its required gate, run by
-CI's Test job on a fresh database: it migrates that database to the checkout's
+CI's Test (database gates) job on a fresh database: it migrates that database to the checkout's
 journal (refusing a drifted one), seeds it once (`src/db/seed.ts`, only while
 it has no Trades Hall venue), runs the suite and fails unless the report shows
 every test ran and passed. Its receipts are in `.test-results/integration-db/`.
@@ -87,7 +90,93 @@ every test ran and passed. Its receipts are in `.test-results/integration-db/`.
 `packages/api/src/__tests__/route-atomicity-postgres.test.ts` exercises actual
 PostgreSQL row locks, competing requests and rollback through the route handlers.
 It intentionally accepts only its loopback test database and never reads
-`DATABASE_URL`. The CI Test job provisions the same disposable PostgreSQL 16 target.
+`DATABASE_URL`. Each of CI's Test (API) jobs provisions the same disposable PostgreSQL 16 target.
+
+CI's required Test check is six job definitions and ten runs. Side by side run
+the database gates above, Vitest for the smaller packages (with the web app's
+claim guard), the web app's Vitest in two shards, and the API's Vitest with its
+PostgreSQL suites in four shards. Vitest's `--shard` gives every API test file
+to exactly one shard, so no one report holds every required PostgreSQL suite:
+each shard checks the suites in its own report and writes a receipt, and a job
+then requires every suite named in `REQUIRED_POSTGRES_TEST_FILES` to have run
+every test in exactly one shard (`.github/scripts/api-required-suites.mjs`). The
+last job, named Test, passes only when all of those did and the browser gate
+tooling job did too.
+
+A pull request into the default branch that changes nothing but the task list,
+the task record files and the session logs skips every job but Test, which
+passes on that decision; a push to master is always run in full. The `changes`
+job in `.github/workflows/ci.yml` states the three conditions, and
+`.github/scripts/record-only-scope.mjs` holds the rule for which files count.
+The skip is safe only while no skipped check reads those files, and a check
+that does must take them out of `RECORD_PATHS` in the same change. A tooling
+test (`.github/scripts/record-only-scope.test.mjs`) searches the tracked code
+and config outside `docs/` for a line that could be such a read. It finds a
+line that names the record files; names `docs` as a folder, by itself or at the
+end of a path; names `docs/state` or anything below it; has anything but a
+plain name straight after `docs/` (a glob, a pattern, a path built in place);
+or picks out markdown files by a glob, a quoted `.md`, or a pattern in which
+`.md` ends the name or is one of a group of endings. It fails on any such line
+that is not listed, by its own words and with a reason, in
+`.github/scripts/record-only-scope.known-mentions.json`, and on a listed line
+that has gone from its file. A search cannot find a walk that names nothing,
+such as a tool handed the whole repository. Nor can it find a path put together
+from parts it does not know, or a file ending compared without its dot. Review
+holds those.
+
+The browser cases that need no GPU run in eight shards. The number is
+`BROWSER_POLICY.cpuShards` in `.github/gpu/reconcile-browser.mjs`, and the same
+tooling test holds the workflow's matrix to it. Playwright cuts the ordered
+cases into shards by count, so the workflow gives each shard a share of the
+count (`PWTEST_SHARD_WEIGHTS`), chosen from measured times so that no shard
+holds far more than the rest. They cannot be made equal: a shard's cases
+together take up to half as long again on one runner as on the next. To
+rebalance them after the suite has changed, download the shard results of two
+or three runs and run the reporter `.github/scripts/e2e-shard-weights.mjs` (its
+header gives the command), then put the line it prints into the E2E job. The
+variable is one Playwright's runner reads but does not document, so after a
+Playwright upgrade check that the cases per shard in a run's
+`reconciliation.json` still equal the shares. The shares never decide what
+runs: the browser release gate requires every such case from the eight shards,
+each once. The shards start once the gate tooling has passed. A
+full run by itself then uses every runner that may run at once, so one more
+shard anywhere makes another job wait for a runner, and while another run is
+in flight the jobs of both wait.
+
+A pull request into the default branch that changes only the web app skips the
+API's jobs: the database gates, the API's Vitest shards, the check across them
+and the API image. One that changes only the API skips the web app's Vitest
+shards, the browser shards, the GPU scope job and the browser release gate.
+Lint, typecheck, build and the smaller packages' tests run on both, and a push
+to master is always run in full. `.github/scripts/package-scope.mjs` holds the
+rule, and the `changes` job states its conditions and what stands in the release
+gate's place for an API-only change (the committed-source policy run by the
+scope job, no GPU run owed, and Test requiring the gate tooling). The two
+packages do not import each other, but tests read files across the line. Every
+file or folder that a skipped job reads in the other package is named in
+`LEFT_IN_FULL_SCOPE` in that script, and a change to one of them runs every job;
+so does a git attributes file anywhere in either package, or a second manifest
+(`package.yaml`, `package.json5`) at the top of one. A tooling test
+(`.github/scripts/package-scope.test.mjs`) searches both packages and the
+`Dockerfile` for a line that could be such a read: one that names the other
+package or the `packages` folder, climbs to the other package by a relative
+path, or names git as a program (a word of a command, quoted or not, or the end
+of a path; the test says after and before which characters). It fails on any
+such line that is not listed, by its own words, in
+`.github/scripts/package-scope.known-reads.json`, and it holds every name in
+`LEFT_IN_FULL_SCOPE` to the tracked tree. When it fails on a line of yours: if
+the line reads the other package, add what it reads to `LEFT_IN_FULL_SCOPE` and
+list the line with that path; if it reads nothing, list the line with the
+reason. A listed line that climbs to a path of the other package, or holds one
+as a quoted string by itself, must name that path as a read whatever its reason
+says. A path read from the file's own folder says so on its line
+(`resolve(import.meta.dirname, ...)` or `join` of `node:path`, or
+`new URL(..., import.meta.url)`); a glob handed to the bundler is written with
+the bundler's alias; and a quoted path that is only data is said in a sentence
+or put together from its parts. Either edit changes `.github`, so that pull
+request runs in full. Only those files are searched, and a search cannot find a
+walk that names nothing, a path put together from parts it does not know, or
+git started under another name: review holds those.
 
 For local Docker verification (development-only credentials):
 
@@ -134,7 +223,7 @@ on future experiments.
 | --- | --- |
 | Loading, saving or other visible work | [Activity convention](../../.claude/conventions/loading-and-working-motion.md) |
 | Prices, the Pricing desk, rates for particular dates, pricing suggestions, competitor prices or the competitor watch (comp set, dated captures, who won a lost deal, the page-change check) | [Pricing desk](pricing-desk.md) |
-| Visible composition or interaction | [Product experience](../../.claude/conventions/product-experience.md) |
+| Visible composition or interaction, and how things move | [Product experience](../../.claude/conventions/product-experience.md) |
 | What AI assistants and search engines may read (`/mcp`, schema.org) | [Public venue discovery](public-venue-discovery.md) |
 | An organiser's plan without an account (the plan PDF; the read-only link awaiting a migration) | [Visitor plan hand-off](visitor-plan-handoff.md) |
 | What an AI draft sends a provider, the model rule, what a draft may say | [AI drafts](ai-drafts.md) |
@@ -159,13 +248,14 @@ on future experiments.
 | Raw SQL subqueries inside a Drizzle select | [Bare columns belong to the subquery](../../.claude/gotchas/drizzle-single-table-subquery-columns.md) |
 | Writing URL search params from hooks or loops | [setSearchParams builds on its render](../../.claude/gotchas/react-router-search-param-writes.md) |
 | Zod defaults and patches, refined objects, request arrays, test UUIDs, issue codes | [zod 4 semantics](../../.claude/gotchas/zod4-semantics.md) |
+| What the public pages load first: static imports, fonts, the splat manifest | [Front-door weight](../../.claude/gotchas/front-door-weight.md) |
 | Docker build arguments | [ARG scope](../../.claude/gotchas/dockerfile-arg-scope.md) |
 | Deploying the API or adding a migration | [Deploy ordering](deploy-ordering.md) |
+| A Neon branch, compute, connection string, restore or bill, or a query that runs on a timer | [Neon](neon.md) |
 | Adding a kind of work that runs later, or reading Stuck work | [The job list](the-job-list.md) |
 | Supplier passes, the supplier's page or their acknowledgements | [Supplier passes](supplier-passes.md) |
+| What a client or planner may see of their event | [Client event access](event-client-access.md) |
 | Deposits, Stripe, the webhook or the contract's signature | [Deposits and contract signatures](deposits-and-signatures.md) |
 | Windows pycolmap/database work | [pycolmap traps](../../.claude/gotchas/pycolmap-windows-traps.md) |
 
-The existing directories are retained for stable references. Vendored design
-skills are listed in [the skills README](../../.claude/skills/README.md); use only
-relevant skills supported by the current host.
+The existing directories are retained for stable references.

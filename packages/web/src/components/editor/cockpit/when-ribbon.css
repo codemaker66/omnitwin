@@ -51,6 +51,14 @@
   text-overflow: ellipsis;
 }
 
+/* With no bar, the note is what the ribbon has to say: as legible as the day
+   beside it, and whole, on a second line where it needs one. */
+.when-ribbon__note--alone {
+  font-size: 0.74rem;
+  color: rgba(244, 239, 230, 0.8);
+  white-space: normal;
+}
+
 .when-ribbon__link {
   color: var(--house-accent-copper, #c98a5b);
   background: none;
@@ -236,15 +244,50 @@
 
 /* --- foot ----------------------------------------------------------------- */
 
+/* What must be answered or read (the questions, then the sentence) stands on
+   a line of its own at the ribbon's free edge, away from where the planner
+   holds the box (WhenRibbon.tsx says why). The ribbon clips what runs past
+   its edge, so the line wraps instead, and its buttons stay whole. */
+.when-ribbon__say {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  min-width: 0;
+}
+
+/* The foot is one row as tall as its buttons, at rest and while a question
+   stands, so nothing in it moves the strip. Where the row is too short, what
+   gives way does so in turn: the disclosure first, then the price down to its
+   amount (the no-slot note down to its first words), then the work in hand
+   down to its mark and first letters, and the legend's end last, so the
+   marker times a person is setting stay whole on a laptop. While a save is
+   out beside "Confirm this time", the row cannot hold the times, the amount
+   and the working line together, and the price gives way wholly: the working
+   line is the only sign the change is being saved. The buttons never give
+   way. The working mark, taller than the row, overhangs it. */
 .when-ribbon__foot {
   display: flex;
   align-items: center;
   gap: 12px;
-  min-height: 16px;
+  height: 1.25rem;
   min-width: 0;
+}
+.when-ribbon__foot > .when-ribbon__button,
+.when-ribbon__foot > .when-ribbon__toggle { flex: none; }
+.when-ribbon__foot > .when-ribbon__disclosure { flex: 0 1000000000 auto; }
+.when-ribbon__foot > .when-ribbon__price { flex: 0 1000000 auto; min-width: 3.75rem; }
+.when-ribbon__foot > .vv-activity-status { flex: 0 1000 auto; min-width: 3.75rem; overflow: hidden; }
+.when-ribbon__foot > .vv-activity-status ~ .when-ribbon__price:has(~ .when-ribbon__button) { min-width: 0; }
+.when-ribbon__foot > .when-ribbon__legend { flex: 0 1 auto; }
+.when-ribbon__foot .vv-activity-status__label {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .when-ribbon__disclosure {
+  min-width: 0;
   font-size: 0.6875rem;
   color: rgba(244, 239, 230, 0.42);
   white-space: nowrap;
@@ -255,11 +298,17 @@
 .when-ribbon__confirm,
 .when-ribbon__notice {
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 4px 8px;
+  max-width: 100%;
+  min-width: 0;
   font-size: 0.7rem;
-  white-space: nowrap;
 }
+
+/* What is said of a time typed in the field stands on a line of its own,
+   under what is said of the bar. */
+.when-ribbon__aside { flex-basis: 100%; }
 
 .when-ribbon__confirm { color: var(--house-text-1, #f4efe6); }
 /* A warning is not the accent. Fix round 1 swept these onto copper, the
@@ -279,12 +328,20 @@
   border: 1px solid rgba(246, 241, 232, 0.22);
   border-radius: 5px;
   padding: 2px 9px;
+  white-space: nowrap;
   cursor: pointer;
 }
 
 .when-ribbon__button--primary {
   background: rgba(201, 138, 91, 0.22);
   border-color: rgba(201, 138, 91, 0.6);
+}
+
+/* A button that cannot be pressed now looks it, beside a sentence that says
+   why. */
+.when-ribbon__button:disabled {
+  opacity: 0.4;
+  cursor: default;
 }
 
 .when-ribbon__button:focus-visible {
@@ -368,6 +425,9 @@
   font-size: 0.6875rem;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   color: rgba(244, 239, 230, 0.8);
 }
 .when-ribbon__price { color: var(--house-accent-copper, #c98a5b); }

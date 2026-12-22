@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { WORKSPACE_COLOURS } from "@omnitwin/types";
+import { VENUE_TEAM_ROLE_SUMMARIES, WORKSPACE_COLOURS } from "@omnitwin/types";
 import {
   EMAIL_TEXT_PAIRS,
   configApproved,
@@ -96,7 +96,7 @@ async function letterheadEmails(): Promise<readonly { readonly name: string; rea
     }),
     venueTeamInvitation({
       venueName: "Trades Hall Glasgow", inviterName: "Elaine", email: "sam@example.test", roleLabel: "Hallkeeper",
-      roleSummary: "The room on the day: sheets, setup and requests", openUntil: "Tuesday 24 November 2026",
+      roleSummary: VENUE_TEAM_ROLE_SUMMARIES.hallkeeper, openUntil: "Tuesday 24 November 2026",
       signUpUrl: "https://example.test/register",
     }),
   ]);

@@ -127,8 +127,6 @@ interface LinePlan {
   /** The ids, lower-cased, of the entries a quote line added from the list
    *  holds it by: the one that stands and the one the template saved. */
   readonly ruleIds?: readonly string[];
-  /** Whether a dated rate takes the place of the entry the template saved. */
-  readonly replaced?: boolean;
 }
 
 function comparable(words: string): string {
@@ -225,7 +223,7 @@ export function applyTemplate(
     const known = unique([comparable(rule.name), comparable(savedRule.name), comparable(saved.name)]);
     const ruleIds = unique([rule.id.toLowerCase(), savedRule.id.toLowerCase()]);
     const plan = (quantity: string, say: LinePlan["say"], focus: LinePlan["focus"]): LinePlan => ({
-      line: line(quantity), say, focus, known, entry: { rule, offer }, ruleIds, replaced: standing !== undefined,
+      line: line(quantity), say, focus, known, entry: { rule, offer }, ruleIds,
     });
 
     if (rule.type !== saved.ruleType) {
@@ -266,18 +264,24 @@ export function applyTemplate(
 
   const already: string[] = [];
   const plans: LinePlan[] = [];
-  /** Whether each entry planned so far stands in for a saved one, by its id. */
-  const planned = new Map<string, boolean>();
+  /** The lines planned so far for each entry, by its id. */
+  const plannedFor = new Map<string, number>();
+  /** The lines each saved entry has asked of each entry so far. */
+  const askedOf = new Map<string, number>();
   for (const saved of template.lines) {
     const plan = planLine(saved);
     if (plan === null) continue;
     // A template holding both the everyday rate and the dated one prices both
-    // by the dated one on its date: it is added once, as the list offers it.
+    // by the dated one on its date: they are one charge, added once, as the
+    // list offers it. A saved entry held twice is still two charges.
     const entryId = plan.entry?.rule.id.toLowerCase();
-    if (entryId !== undefined) {
-      const earlier = planned.get(entryId);
-      if (earlier !== undefined && (earlier || plan.replaced === true)) continue;
-      planned.set(entryId, plan.replaced === true);
+    if (entryId !== undefined && saved.kind === "price_list") {
+      const asking = `${entryId} ${saved.pricingRuleId.toLowerCase()}`;
+      const asked = (askedOf.get(asking) ?? 0) + 1;
+      askedOf.set(asking, asked);
+      const lines = plannedFor.get(entryId) ?? 0;
+      if (asked <= lines) continue;
+      plannedFor.set(entryId, lines + 1);
     }
     const quoted = mode === "add" ? inQuote(plan) : undefined;
     if (quoted !== undefined) {

@@ -7,7 +7,7 @@ import rawBody from "fastify-raw-body";
 import { constants as zlibConstants } from "node:zlib";
 import { getImageDecoderRuntime } from "@omnitwin/reconstruction-foundry";
 import { validateEnv, type Env } from "./env.js";
-import { createDbConnection } from "./db/client.js";
+import { createDbConnection, HEALTH_PROBE_MS } from "./db/client.js";
 import { readBuildTimestamp } from "./lib/build-stamp.js";
 import { loadBundledJournal, readMigrationReadiness } from "./db/migration-readiness.js";
 import { setAuthDb } from "./middleware/auth.js";
@@ -32,6 +32,7 @@ import { forwardBookRoutes } from "./routes/forward-book.js";
 import { proposalTemplateRoutes } from "./routes/proposal-templates.js";
 import { proposalMessageDraftRoutes } from "./routes/proposal-message-draft.js";
 import { enquirySummaryDraftRoutes } from "./routes/enquiry-summary-draft.js";
+import { enquiryIntakeRoutes } from "./routes/enquiry-intake.js";
 import { decisionRoutes } from "./routes/decisions.js";
 import { rotaRoutes } from "./routes/rota.js";
 import { venueTeamRoutes } from "./routes/venue-team.js";
@@ -39,7 +40,8 @@ import { referenceLoadoutRoutes } from "./routes/reference-loadouts.js";
 import { referencePhotoRoutes } from "./routes/reference-photos.js";
 import { publicConfigRoutes } from "./routes/public-configs.js";
 import { publicPlanViewRoutes } from "./routes/public-plan-views.js";
-import { layoutRoutes } from "./routes/layouts.js";
+import { layoutRoutes, PLAN_CODE_LIMIT } from "./routes/layouts.js";
+import { planRoutes } from "./routes/plans.js";
 import { publicEnquiryRoutes } from "./routes/public-enquiries.js";
 import { drizzleQuizRunStore, publicQuizRunRoutes } from "./routes/public-quiz-runs.js";
 import { publicSheetCheckRoutes } from "./routes/public-sheet-check.js";
@@ -63,6 +65,7 @@ import { adminAssetRoutes, assetRoutes } from "./routes/assets.js";
 import { runtimePackagePreviewRoutes } from "./routes/runtime-package-previews.js";
 import { eventPhaseRoutes, eventRoutes } from "./routes/events.js";
 import { clientEventScheduleRoutes } from "./routes/client-event-schedule.js";
+import { eventPlanningContextRoutes } from "./routes/event-planning-context.js";
 import { clientHomeRoutes } from "./routes/client-home.js";
 import { windowProposalRoutes } from "./routes/window-proposals.js";
 import { roomDayRoutes } from "./routes/room-day.js";
@@ -70,6 +73,8 @@ import { eventPlanLifecycleRoutes, notificationRoutes } from "./routes/event-pla
 import { requestRoutes, venueRequestRoutes } from "./routes/requests.js";
 import { pushRoutes } from "./routes/push.js";
 import { venueObservationRoutes } from "./routes/observations.js";
+import { supplierArrivalRoutes } from "./routes/supplier-arrivals.js";
+import { buildingCheckRoutes } from "./routes/building-checks.js";
 import { clientConversationRoutes, messageRoutes, threadRoutes, venueThreadRoutes } from "./routes/conversations.js";
 import { evidenceItemRoutes, evidencePackRoutes, reviewGateRoutes, truthModeRoutes } from "./routes/evidence-runtime.js";
 import { eventDayEventRoutes, eventDayOpsTaskRoutes } from "./routes/event-day-ops.js";
@@ -103,14 +108,16 @@ import { adminFoundryDerivativeRightsRoutes } from "./routes/foundry-derivative-
 import { FoundryDerivativeExecutionCandidatesService } from "./services/foundry-derivative-execution-candidates.js";
 import { FoundryDerivativeRightsCustodyService } from "./services/foundry-derivative-rights-custody.js";
 import { createReconstructionFoundryService } from "./services/reconstruction-foundry-integrations.js";
-import { registerAutoSave } from "./ws/auto-save.js";
+import { registerLayoutSocket } from "./ws/layout-socket.js";
 import { registerDiaryLive } from "./ws/diary-live.js";
 import websocket from "@fastify/websocket";
-import { initSentry, buildSentryCapture } from "./observability/sentry.js";
+import { captureBackgroundError, initSentry, buildSentryCapture } from "./observability/sentry.js";
+import { unhandledRejectionHandler } from "./observability/unhandled-rejection.js";
 import { apiLoggerOptions, type LogLineStream } from "./observability/health-redaction.js";
 import { registerDefaultSubscribers } from "./observability/subscribers.js";
 import { registerSecurityHeaders } from "./middleware/security-headers.js";
 import { registerRequestId } from "./middleware/request-id.js";
+import { registerConnectionBudget } from "./middleware/connection-budget.js";
 import { registerErrorNormalizer } from "./middleware/error-normalizer.js";
 import { registerMetrics } from "./observability/metrics.js";
 import { registerJobWorkerHealth } from "./services/jobs/health.js";
@@ -126,6 +133,12 @@ import { jobLoggerFrom, startJobs } from "./services/jobs/runtime.js";
  * seconds) can come first; the job then comes back as a lost claim.
  */
 const JOB_WORKER_STOP_GRACE_MS = 18_000;
+
+/** Fastify's connectionTimeout, Node's socket idle timeout: a request that
+ *  says nothing this long has its socket dropped, and the person meets the
+ *  proxy's error. A request's budget for database waits ends a whole wait
+ *  before it (middleware/connection-budget.ts). */
+const SOCKET_IDLE_TIMEOUT_MS = 30_000;
 
 // ---------------------------------------------------------------------------
 // OMNITWIN API — Fastify server entry point
@@ -192,7 +205,7 @@ export async function buildServer(env: Env = validateEnv(), options: BuildServer
       ? apiLoggerOptions(isDev ? "development" : isTest ? "test" : "production")
       : apiLoggerOptions("production", options.logStream),
     bodyLimit: 2_000_000,
-    connectionTimeout: 30_000,
+    connectionTimeout: SOCKET_IDLE_TIMEOUT_MS,
     requestTimeout: 60_000,
     keepAliveTimeout: 5_000,
     trustProxy: true,
@@ -410,7 +423,27 @@ export async function buildServer(env: Env = validateEnv(), options: BuildServer
   });
 
   // --- Database ---
-  const connection = createDbConnection(env.DATABASE_URL);
+  // A person's request has one budget for all its waits in a full pool, begun
+  // once its body is in and ending a whole wait before its socket would be
+  // dropped, a person's wait (10 s) at most each time; then it is answered 503
+  // (db/connection-wait.ts, middleware/connection-budget.ts). What runs
+  // outside a request, or after its answer, takes the pool's own limit, a
+  // minute. One line when requests begin to be refused and one when they are
+  // answered again.
+  registerConnectionBudget(server, { socketTimeoutMs: SOCKET_IDLE_TIMEOUT_MS });
+  const connection = createDbConnection(env.DATABASE_URL, {
+    onConnectionWait: (event) => {
+      if (event.kind === "refusing") {
+        server.log.error({ event: "db.connection_wait.refusing", code: event.code, limitMs: event.limitMs, ...event.counts },
+          event.limitMs === 0
+            ? "Requests are refused: their time for waiting had run out while the pool was full"
+            : "Requests are refused: no database connection came within the limit");
+      } else {
+        server.log.info({ event: "db.connection_wait.answering", refused: event.refused, forMs: event.forMs },
+          "Requests are answered again");
+      }
+    },
+  });
   const db = connection.db;
   server.addHook("onClose", async () => { await connection.close(); });
 
@@ -449,26 +482,24 @@ export async function buildServer(env: Env = validateEnv(), options: BuildServer
   // unreachable (a partial-outage state that /health cannot distinguish from
   // "everything fine"). Returns 200 on success, 503 with a structured error
   // code on failure.
-  const dbProbe = async (_request: unknown, reply: { status: (n: number) => void }): Promise<
-    | { status: "ok" }
-    | { status: "degraded"; code: "DB_UNREACHABLE"; message: string }
-  > => {
-    try {
-      // Cheapest possible query — forces a round-trip without reading
-      // any rows. Drizzle + neondatabase/serverless establishes the
-      // connection lazily on first query, so this also catches the
-      // "DATABASE_URL points at a dead endpoint" case.
-      const { sql } = await import("drizzle-orm");
-      await db.execute(sql`SELECT 1`);
-      return { status: "ok" as const };
-    } catch (err) {
-      reply.status(503);
-      return {
-        status: "degraded" as const,
-        code: "DB_UNREACHABLE",
-        message: err instanceof Error ? err.message : String(err),
-      };
-    }
+  //
+  // Both checks answer within HEALTH_PROBE_MS whatever the pool is doing, a
+  // second more when a connection came only at the end (T-889): 503
+  // DB_POOL_FULL when every connection is in use and none came free, 503
+  // DB_UNREACHABLE when no connection could be made or SELECT 1 did not
+  // answer. Asked however often while the pool is full, they add at most one
+  // waiter each to its queue (db/client.ts, prober). The messages are fixed
+  // words: a driver's message can name the database's user or host.
+  type Degraded = { status: "degraded"; code: "DB_UNREACHABLE" | "DB_POOL_FULL"; message: string };
+  const degraded = (outcome: "pool-full" | "unreachable"): Degraded => (outcome === "pool-full"
+    ? { status: "degraded", code: "DB_POOL_FULL", message: `Every database connection is in use and none came free within ${String(HEALTH_PROBE_MS / 1000)} s.` }
+    : { status: "degraded", code: "DB_UNREACHABLE", message: `The database could not be reached within ${String(HEALTH_PROBE_MS / 1000)} s.` });
+  const reachability = connection.prober(() => Promise.resolve(null));
+  const dbProbe = async (_request: unknown, reply: { status: (n: number) => void }): Promise<{ status: "ok" } | Degraded> => {
+    const outcome = await reachability();
+    if (outcome.status === "ok") return { status: "ok" as const };
+    reply.status(503);
+    return degraded(outcome.status === "pool-full" ? "pool-full" : "unreachable");
   };
   server.get("/health/db", dbProbe);
 
@@ -480,23 +511,29 @@ export async function buildServer(env: Env = validateEnv(), options: BuildServer
   // of drizzle.__drizzle_migrations holds the switch until the migration
   // lands (docs/operations/deploy-flow-current.md). A server that cannot read
   // its own journal never boots, so it can never claim readiness by accident.
+  // SELECT 1 and the migrations read share one connection and one limit.
   const bundledJournal = await loadBundledJournal();
-  const readinessProbe = async (request: unknown, reply: { status: (n: number) => void }): Promise<
+  const readiness = connection.prober((session) => readMigrationReadiness(session, bundledJournal));
+  const readinessProbe = async (_request: unknown, reply: { status: (n: number) => void }): Promise<
     | { status: "ok"; migrations: { applied: number; local: number } }
-    | { status: "degraded"; code: "DB_UNREACHABLE"; message: string }
+    | Degraded
     | { status: "degraded"; code: "MIGRATIONS_PENDING"; message: string; pendingTags: readonly string[]; migrations: { applied: number; local: number } }
   > => {
-    const reachable = await dbProbe(request, reply);
-    if (reachable.status !== "ok") return reachable;
-    const readiness = await readMigrationReadiness(db, bundledJournal);
-    const migrations = { applied: readiness.applied, local: readiness.local };
-    if (readiness.pendingTags.length > 0) {
+    const outcome = await readiness();
+    // The migrations read failed after SELECT 1 answered: the error handler answers it, as before.
+    if (outcome.status === "read-failed") throw outcome.error;
+    if (outcome.status !== "ok") {
+      reply.status(503);
+      return degraded(outcome.status);
+    }
+    const migrations = { applied: outcome.value.applied, local: outcome.value.local };
+    if (outcome.value.pendingTags.length > 0) {
       reply.status(503);
       return {
         status: "degraded" as const,
         code: "MIGRATIONS_PENDING",
-        message: `${String(readiness.pendingTags.length)} bundled migration(s) not yet applied; waiting for the Deploy workflow.`,
-        pendingTags: readiness.pendingTags,
+        message: `${String(outcome.value.pendingTags.length)} bundled migration(s) not yet applied; waiting for the Deploy workflow.`,
+        pendingTags: outcome.value.pendingTags,
         migrations,
       };
     }
@@ -536,6 +573,8 @@ export async function buildServer(env: Env = validateEnv(), options: BuildServer
   await server.register(placedObjectRoutes, { db, prefix: "/configurations/:configId/objects" });
   await server.register(actionLogRoutes, { db, prefix: "/configurations/:configId/actions" });
   await server.register(enquiryRoutes, { db, prefix: "/enquiries" });
+  // A caller's sentence read into an enquiry's fields for the venue's own team; writes nothing (T-941).
+  await server.register(enquiryIntakeRoutes, { db, prefix: "/venues" });
   await server.register(uploadRoutes, { db, env, prefix: "/uploads" });
   await server.register(pricingRuleRoutes, { db, prefix: "/venues/:venueId/pricing" });
   await server.register(pricingDeskRoutes, { db, prefix: "/venues/:venueId/pricing-desk" });
@@ -549,13 +588,18 @@ export async function buildServer(env: Env = validateEnv(), options: BuildServer
   await server.register(rotaRoutes, { db, prefix: "/venues/:venueId/rota" });
   // The venue team: venue administrators invite their own staff (Plan 19 L1).
   await server.register(venueTeamRoutes, { db, prefix: "/venues/:venueId/team" });
-  await server.register(referenceLoadoutRoutes, { db, prefix: "/venues/:venueId/spaces/:spaceId/loadouts" });
+  await server.register(referenceLoadoutRoutes, { db, env, prefix: "/venues/:venueId/spaces/:spaceId/loadouts" });
   await server.register(referencePhotoRoutes, { db, prefix: "/loadouts/:loadoutId/photos" });
   await server.register(publicConfigRoutes, { db, prefix: "/public" });
   // A visitor's view-only links (fix-first item 11): the organiser makes and
   // stops them with the plan's id; a recipient only reads through the token.
   await server.register(publicPlanViewRoutes, { db, prefix: "/public" });
-  await server.register(layoutRoutes, { db, prefix: "/layouts" });
+  // A plan's six-character code is tried on either of these, and one limiter
+  // counts both: each would otherwise have an allowance of its own.
+  const codeLimit = server.rateLimit(PLAN_CODE_LIMIT);
+  await server.register(layoutRoutes, { db, codeLimit, prefix: "/layouts" });
+  // Opening a plan with one read, with an account or without (T-925).
+  await server.register(planRoutes, { db, codeLimit, prefix: "/plans" });
   await server.register(publicEnquiryRoutes, { db, prefix: "/public" });
   await server.register(publicWebVitalsRoutes, { db, prefix: "/public", ...options.webVitals });
   await server.register(publicQuizRunRoutes, { store: drizzleQuizRunStore(db), prefix: "/public" });
@@ -618,6 +662,7 @@ export async function buildServer(env: Env = validateEnv(), options: BuildServer
   await server.register(roomLayoutTimelineRoutes, { db, prefix: "/calendar" });
   await server.register(eventRoutes, { db, prefix: "/events" });
   await server.register(clientEventScheduleRoutes, { db, prefix: "/events" });
+  await server.register(eventPlanningContextRoutes, { db, prefix: "/events" });
   await server.register(clientHomeRoutes, { db, prefix: "/client-home" });
   await server.register(windowProposalRoutes, { db, prefix: "/events" });
   await server.register(roomDayRoutes, { db, prefix: "/events" });
@@ -627,6 +672,10 @@ export async function buildServer(env: Env = validateEnv(), options: BuildServer
   await server.register(venueRequestRoutes, { db, prefix: "/venues" });
   await server.register(requestRoutes, { db, prefix: "/requests" });
   await server.register(venueObservationRoutes, { db, prefix: "/venues" });
+  // Supplier arrivals on the Day Board: the office enters them, the floor marks the door (T-692).
+  await server.register(supplierArrivalRoutes, { db, prefix: "/venues" });
+  // Opening and lock-up: the venue's own checks, ticked each day on the Day Board (T-693).
+  await server.register(buildingCheckRoutes, { db, prefix: "/venues" });
   await server.register(venueThreadRoutes, { db, prefix: "/venues" });
   await server.register(aiUsageRoutes, { db, env, prefix: "/venues" });
   await server.register(threadRoutes, { db, prefix: "/threads" });
@@ -677,10 +726,10 @@ export async function buildServer(env: Env = validateEnv(), options: BuildServer
   // WebSocketServer.close() dozens of times. Scoping retains the plugin-owned
   // upgrade-listener cleanup and gives the websocket server one close hook.
   await server.register(async (websocketScope) => {
-    // 1 MiB per message: a 500-object autosave batch is ~150 KB and a live-op
-    // frame is capped at 128 KB; ws's own default is 100 MiB.
+    // 1 MiB per message: a live-op frame is capped at 128 KB; ws's own default
+    // is 100 MiB.
     await websocketScope.register(websocket, { options: { maxPayload: 1024 * 1024 } });
-    await registerAutoSave(websocketScope, db);
+    await registerLayoutSocket(websocketScope, db);
     await registerDiaryLive(websocketScope, db);
   });
 
@@ -767,4 +816,8 @@ if (isDirectRun) {
 
   process.on("SIGTERM", () => { shutdown("SIGTERM"); });
   process.on("SIGINT", () => { shutdown("SIGINT"); });
+  process.on("unhandledRejection", unhandledRejectionHandler({
+    log: (fields, message) => { server.log.error(fields, message); },
+    report: captureBackgroundError,
+  }));
 }

@@ -7,7 +7,7 @@
 - [Full workflow and proposed implementation contract](workflow.md): lifecycle, contact exchanges, screen family, physical work, changes, cover, handover, print/offline, failure behaviour, source-inspected integration gaps, delivery order and field acceptance.
 - [Master image direction and eight copyable prompts](image-prompts.md): day sheet, room setup, change review, phone/offline, deliveries, break cover, A4 print and venue memory/work order. Blake generates the images.
 - [Unmodified supplied visual reference](style-reference.png), hash checked against the original clipboard file.
-- Interactive conversation concept at `C:/Users/blake/.codex/visualizations/2026/09/07/01a07bad-cdd7-72f2-88e3-2ff82e1fe7fe/hallkeeper-day.html`. It is a 27 KB fragment with local illustrative interactions, not an application integration.
+- Interactive conversation concept, `hallkeeper-day.html`, kept in Codex's local data folder. It is a 27 KB fragment with local illustrative interactions, not an application integration.
 
 ## Review and verification
 

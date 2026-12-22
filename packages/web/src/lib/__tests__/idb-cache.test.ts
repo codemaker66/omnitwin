@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { isStale, memoryBackend, withBackend } from "../idb-cache.js";
+import { isStale, memoryBackend, withBackend, type CacheBackend } from "../idb-cache.js";
 
 // ---------------------------------------------------------------------------
 // idb-cache — tests against the in-memory backend
@@ -76,6 +76,38 @@ describe("withBackend", () => {
     const handle = withBackend<string>(backend);
     await handle.upsert("k", (current) => (current === null ? "fresh" : "kept"));
     expect((await handle.get("k"))?.value).toBe("fresh");
+  });
+});
+
+describe("deletePrefix", () => {
+  it("deletes every key that starts with the prefix and leaves the rest", async () => {
+    const backend = memoryBackend();
+    const handle = withBackend<number>(backend);
+    await handle.put("plan-a:1", 1);
+    await handle.put("plan-a:2", 2);
+    await handle.put("plan-ab:3", 3);
+    await handle.put("plan-b:4", 4);
+    await handle.deletePrefix("plan-a:");
+    expect((await handle.list()).map((row) => row.key).sort()).toEqual(["plan-ab:3", "plan-b:4"]);
+  });
+
+  it("falls back to one delete per key on a backend without it, and rejects when the store refuses", async () => {
+    const inner = memoryBackend();
+    const keyByKey: CacheBackend = {
+      get: (key) => inner.get(key),
+      put: (key, value) => inner.put(key, value),
+      delete: (key) => inner.delete(key),
+      deleteIf: (key, matches) => inner.deleteIf(key, matches),
+      upsert: (key, compute) => inner.upsert(key, compute),
+      list: () => inner.list(),
+    };
+    const handle = withBackend<number>(keyByKey);
+    await handle.put("p:1", 1);
+    await handle.put("q:2", 2);
+    await handle.deletePrefix("p:");
+    expect((await handle.list()).map((row) => row.key)).toEqual(["q:2"]);
+    const refusing = withBackend<number>({ ...keyByKey, list: () => Promise.reject(new Error("refused")) });
+    await expect(refusing.deletePrefix("q:")).rejects.toThrow("refused");
   });
 });
 

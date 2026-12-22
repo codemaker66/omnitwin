@@ -30,6 +30,7 @@ export {
   CreateSpaceSchema,
   polygonBoundingBox,
   polygonAreaM2,
+  MAX_DIMENSION_METRES,
   type SpaceId,
   type SpaceDimensions,
   type FloorPlanPoint,
@@ -118,6 +119,17 @@ export {
   UpdateEventSchema,
   CreateEventPhaseSchema,
   UpdateEventPhaseSchema,
+  EVENT_PHASE_MOVE_MAX_CHANGES,
+  EVENT_PHASE_MOVE_MAX_NUMBER,
+  EventPhasePlacementSchema,
+  EventPhaseMoveBookingSchema,
+  bookingHoldsPhase,
+  EventPhaseMoveChangeSchema,
+  EventPhaseMoveCreateSchema,
+  EventPhaseMoveSchema,
+  EventPhaseMoveResultSchema,
+  EVENT_PHASE_MOVE_REFUSAL_CODES,
+  EventPhaseMoveRefusalSchema,
   CreateEventScenarioSchema,
   CreateLayoutVariantSchema,
   CreateEventConfigurationLinkSchema,
@@ -147,6 +159,15 @@ export {
   type UpdateEvent,
   type CreateEventPhase,
   type UpdateEventPhase,
+  type EventPhasePlacement,
+  type EventPhaseMoveBooking,
+  type BookingSpan,
+  type PhaseSpan,
+  type EventPhaseMoveChange,
+  type EventPhaseMoveCreate,
+  type EventPhaseMove,
+  type EventPhaseMoveResult,
+  type EventPhaseMoveRefusal,
   type CreateEventScenario,
   type CreateLayoutVariant,
   type CreateEventConfigurationLink,
@@ -273,6 +294,7 @@ export {
   TaskGroupKindSchema,
   SequenceKindSchema,
   SafeOpsTextSchema,
+  PUBLIC_CLAIM_PHRASES,
   HandoffPackSchema,
   TaskGroupSchema,
   OpsTaskSchema,
@@ -407,6 +429,9 @@ export {
   TaskAssignmentStatusSchema,
   OpsStatusUpdateKindSchema,
   EventDaySafeTextSchema,
+  EventDayStaffTextSchema,
+  STAFF_WORDS_HEADER,
+  STAFF_WORDS_AS_WRITTEN,
   EventDayIssueSchema,
   TaskAssignmentSchema,
   TaskCompletionEventSchema,
@@ -1119,10 +1144,12 @@ export {
   TierSchema,
   PricingRuleSchema,
   CreatePricingRuleSchema,
+  SavedPriceSchema,
   PriceEstimateRequestSchema,
   PriceEstimateResponseSchema,
   LineItemSchema,
   ModifierSchema,
+  OtherCurrencyRateSchema,
   type PricingRuleId,
   type Currency,
   type PricingType,
@@ -1133,6 +1160,7 @@ export {
   type PriceEstimateResponse,
   type LineItem,
   type Modifier,
+  type OtherCurrencyRate,
 } from "./pricing.js";
 
 // --- T-427 phase 1: proposal/quote domain objects (schema layer; API routes
@@ -1289,6 +1317,12 @@ export {
   PackageSelectionSchema,
   CreateOpportunitySchema,
   UpdateOpportunitySchema,
+  OPPORTUNITY_SEEN_FIELDS,
+  OpportunitySeenFieldSchema,
+  OpportunitySeenSchema,
+  OPPORTUNITY_CHANGED_SINCE_SEEN,
+  OpportunityChangedSinceSeenSchema,
+  opportunityFieldsChangedSinceSeen,
   CreateActivitySchema,
   CreateFollowUpTaskSchema,
   UpdateFollowUpTaskSchema,
@@ -1323,6 +1357,10 @@ export {
   type PackageSelection,
   type CreateOpportunity,
   type UpdateOpportunity,
+  type OpportunitySeenField,
+  type OpportunitySeen,
+  type OpportunitySeenValue,
+  type OpportunityChangedSinceSeen,
   type CreateActivity,
   type CreateFollowUpTask,
   type UpdateFollowUpTask,
@@ -1502,6 +1540,10 @@ export * from "./sheet-paper-check.js";
 
 // What moves at a changeover: from one booking's layout to the next one's in a room.
 export * from "./changeover.js";
+// Supplier arrivals: who comes to the building for a booking, when, and at which door (T-692).
+export * from "./supplier-arrivals.js";
+// Opening and lock-up: the building's own checks, ticked each day (T-693).
+export * from "./building-checks.js";
 
 // The hallkeeper's brief derived from a sheet (day in order, store list,
 // setup steps, plan markers, keep-in-view facts), shared by paper and screen.
@@ -2616,6 +2658,8 @@ export * from "./room-layout-timeline.js";
 export * from "./staff-rota.js";
 export * from "./staff-rota-checks.js";
 
+// A look over a value's depth, keys and numbers before a schema reads it.
+export * from "./json-shape.js";
 // G4 (03 §1): the one Action envelope — LIVE from Slice 1 (web action log).
 export * from "./action.js";
 export * from "./action-log-batch.js";
@@ -2627,6 +2671,7 @@ export * from "./venue-inventory-availability.js";
 export * from "./venue-inventory-adjustment.js";
 export * from "./inventory-reservations.js";
 export * from "./client-event-schedule.js";
+export * from "./event-planning-context.js";
 export * from "./client-home.js";
 
 // Ship Friday slice 10: the one-tap request from the floor and its ladder.
@@ -2670,6 +2715,7 @@ export * from "./competitor-watch.js";
 // The enquiry funnel (migration 0100): first replies, where enquiries come from,
 // proposal link visits, and engagement attached to an enquiry or a proposal.
 export * from "./enquiry-funnel.js";
+export * from "./enquiry-intake.js";
 // Field web vitals (goal 07): a sampled page load's LCP, INP, CLS and TTFB by
 // route pattern and device class, for p75 on production.
 export * from "./web-vitals.js";
@@ -2689,3 +2735,11 @@ export * from "./reference-loadouts.js";
 export * from "./decision.js";
 // The job list (T-702): Stuck work for platform administrators.
 export * from "./jobs.js";
+// The plan document and the one read that opens a plan (T-925): the typed
+// document, its digests and limits, the document a plan's rows give, what a
+// table is laid with, the rooms Studio furnishes, and the load's answer.
+export * from "./plan-table-service.js";
+export * from "./plan-document.js";
+export * from "./plan-rows.js";
+export * from "./plan-rooms.js";
+export * from "./plan-envelope.js";
