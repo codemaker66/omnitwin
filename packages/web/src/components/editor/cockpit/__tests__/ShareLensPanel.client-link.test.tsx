@@ -47,12 +47,16 @@ const PROPOSAL_ID = "55555555-5555-4555-8555-555555555555";
 // canTransitionProposal (state-machines/proposal.ts) of the person's own role,
 // with no pass for a platform administrator.
 // ---------------------------------------------------------------------------
-const API = resolve(import.meta.dirname, "../../../../../../api/src");
-const source = (path: string): string => readFileSync(resolve(API, path), "utf8").replace(/\r\n/gu, "\n");
-const querySource = source("utils/query.ts");
-const proposalsSource = source("routes/proposals.ts");
-const authSource = source("middleware/auth.ts");
-const stateSource = source("state-machines/proposal.ts");
+const API_ACCESS = resolve(import.meta.dirname, "../../../../../../api/src/utils/query.ts");
+const API_PROPOSALS = resolve(import.meta.dirname, "../../../../../../api/src/routes/proposals.ts");
+const API_SIGN_IN = resolve(import.meta.dirname, "../../../../../../api/src/middleware/auth.ts");
+const API_PROPOSAL_MOVES = resolve(import.meta.dirname, "../../../../../../api/src/state-machines/proposal.ts");
+const API_SERVER = resolve(import.meta.dirname, "../../../../../../api/src/index.ts");
+const source = (path: string): string => readFileSync(path, "utf8").replace(/\r\n/gu, "\n");
+const querySource = source(API_ACCESS);
+const proposalsSource = source(API_PROPOSALS);
+const authSource = source(API_SIGN_IN);
+const stateSource = source(API_PROPOSAL_MOVES);
 
 function rolesIn(text: string, declaration: RegExp, what: string): ReadonlySet<string> {
   const declared = declaration.exec(text);
@@ -372,10 +376,12 @@ describe("what a link made here does", () => {
     ["marking it sent", "transitionProposal", 2, "No link was made. It is not known whether the proposal was marked as sent: check it in Proposals before making another."],
     ["making the link", "createProposalShareToken", 3, "The proposal is marked as sent, but it is not known whether its link was made. Make the link from Proposals."],
   ] as const)("says what may now be true when the answer to %s was lost or failed, and no cause it cannot know", async (_step, failing, at, words) => {
-    // No answer at all; a server that failed partway, as the app's client reports it; an answer in a shape the app does not know.
+    // No answer at all; a server that failed partway, as the app's client reports it; a request that ran out of time, the
+    // one 4xx that is no refusal (lib/unheard-save); an answer in a shape the app does not know.
     const ways: readonly ApiError[] = [
       new ApiError(0, "Network error — check your connection", "NETWORK_ERROR"),
       await answered(503, {}),
+      await answered(408, {}),
       new ApiError(0, "Server returned an unexpected response shape", "RESPONSE_VALIDATION_ERROR"),
     ];
     for (const way of ways) {
@@ -387,7 +393,7 @@ describe("what a link made here does", () => {
       mocks[failing].mockRejectedValue(way);
       render(<ShareLensPanel />);
       fireEvent.click(screen.getByTestId("share-create"));
-      expect(await stopSaid(), way.code).toBe(words);
+      expect(await stopSaid(), `${way.code} ${String(way.status)}`).toBe(words);
       chain.forEach((mock, index) => { expect(mock).toHaveBeenCalledTimes(index <= at ? 1 : 0); });
     }
   });
@@ -415,7 +421,7 @@ describe("what a link made here does", () => {
   it("reads every refusal it answers from the route that sends it", () => {
     expect(route('server.post("/", { preHandler: [authenticate] }'))
       .toContain('return reply.status(403).send({ error: "Only venue staff or admin can create proposals for this venue", code: "FORBIDDEN" });');
-    const index = source("index.ts");
+    const index = source(API_SERVER);
     expect(index).toContain('error: "Too many requests — please slow down.",\n      code: "RATE_LIMITED",\n      retryAfterSeconds: Math.ceil(context.ttl / 1000),');
     expect(index).toMatch(/await server\.register\(rateLimit, \{\n {4}max: 100,\n {4}timeWindow: "1 minute",/u);
   });
@@ -492,6 +498,14 @@ describe("copying the link", () => {
     if (document.activeElement !== field) return "";
     return field.value.slice(field.selectionStart ?? 0, field.selectionEnd ?? 0);
   };
+  /** The copy was refused: the words are in the region, there and empty from the start, and the link is selected. */
+  async function refusalShown(): Promise<void> {
+    await waitFor(() => {
+      expect(screen.getByTestId("share-copy-refused").textContent)
+        .toBe("The browser did not allow copying. The link is selected: copy it from the box.");
+      expect(selected()).toBe("https://venue.test/proposal-share/tok");
+    });
+  }
 
   it("gives making, copying and the preview a finger's height", () => {
     const copy = linkReady();
@@ -504,18 +518,15 @@ describe("copying the link", () => {
     clipboard({ writeText: vi.fn().mockRejectedValue(new Error("denied")) });
     const copy = linkReady();
     fireEvent.click(copy);
-    expect((await screen.findByTestId("share-copy-refused")).textContent)
-      .toBe("The browser did not allow copying. The link is selected: copy it from the box.");
-    expect(selected()).toBe("https://venue.test/proposal-share/tok");
+    await refusalShown();
     expect(copy.textContent).toBe("Copy link");
   });
 
-  it("does the same where the page has no clipboard at all", () => {
+  it("does the same where the page has no clipboard at all", async () => {
     clipboard(undefined);
     const copy = linkReady();
     fireEvent.click(copy);
-    expect(screen.getByTestId("share-copy-refused")).toBeTruthy();
-    expect(selected()).toBe("https://venue.test/proposal-share/tok");
+    await refusalShown();
   });
 
   it("says Copied, and nothing about refusing, when the copy is made", async () => {

@@ -8,6 +8,7 @@ import { EventLinkedPlannerBootstrap, startsEventLayouts } from "../EventLinkedP
 import { useAuthStore, type AuthUser } from "../../../stores/auth-store.js";
 import { ApiError, api } from "../../../api/client.js";
 import { authRouteWithReturnTo } from "../../../lib/auth-return.js";
+import { forgetEventLayoutStartsOf } from "../../../lib/event-layout-starts.js";
 
 // Starting a layout for an event that has none in this room: the requests are
 // the only network here (the signed-in create and link routes, the event, its
@@ -55,9 +56,12 @@ let person: AuthUser = STAFF;
 let cases = 0;
 
 // The API's own rules and answers, read from its source rather than copied.
-const API = resolve(import.meta.dirname, "../../../../../api/src");
-const apiSource = (path: string): string => readFileSync(resolve(API, path), "utf8").replace(/\r\n/gu, "\n");
-const querySource = apiSource("utils/query.ts");
+const API_ACCESS = resolve(import.meta.dirname, "../../../../../api/src/utils/query.ts");
+const API_LAYOUTS = resolve(import.meta.dirname, "../../../../../api/src/routes/configurations.ts");
+const API_EVENTS = resolve(import.meta.dirname, "../../../../../api/src/routes/events.ts");
+const API_SERVER = resolve(import.meta.dirname, "../../../../../api/src/index.ts");
+const source = (path: string): string => readFileSync(path, "utf8").replace(/\r\n/gu, "\n");
+const querySource = source(API_ACCESS);
 
 // The bodies the routes send when they refuse, each pinned to its route's source in "reads every refusal it answers".
 const SPACE_GONE = { error: "Space not found", code: "NOT_FOUND" };
@@ -138,6 +142,10 @@ async function news(container: ParentNode = document): Promise<string> {
     if (words === "") throw new Error("nothing said yet");
     return words;
   });
+}
+/** The keyboard goes to this control: waited for, as React runs its effects a moment after the change they follow. */
+async function keyboardGoesTo(control: () => HTMLElement): Promise<void> {
+  await vi.waitFor(() => { expect(document.activeElement).toBe(control()); });
 }
 const lost = (): ApiError => new ApiError(0, "Network error — check your connection", "NETWORK_ERROR");
 /** What the app's own client makes of a route's answer, its status and body read through api/client.ts. */
@@ -351,7 +359,7 @@ describe("starting a layout", () => {
     button.focus();
     fireEvent.click(button);
     expect(await screen.findByRole("heading", { name: "Choose a saved layout" })).toBeTruthy();
-    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Open Colleague's layout" }));
+    await keyboardGoesTo(() => screen.getByRole("button", { name: "Open Colleague's layout" }));
     expect(mocks.post).not.toHaveBeenCalled();
   });
 
@@ -369,7 +377,7 @@ describe("starting a layout", () => {
     expect(screen.queryByText(/A layout started here/u)).toBeNull();
     expect(screen.getByRole("button", { name: "Check again" })).toBeTruthy();
     // The start the keyboard was on has gone: the keyboard is on the way on, never the bare page.
-    expect(document.activeElement).toBe(screen.getByRole("link", { name: "Open event operations" }));
+    await keyboardGoesTo(() => screen.getByRole("link", { name: "Open event operations" }));
   });
 
   it("tells a session that has run out to sign in again, with the way back, offers no start until then, and the keyboard goes to Sign in", async () => {
@@ -385,7 +393,7 @@ describe("starting a layout", () => {
     expect(screen.queryByRole("button", { name: /^(Try again|Start a layout for this event|Check again)$/u })).toBeNull();
     expect(screen.queryByText(/This account cannot/u)).toBeNull();
     expect(mocks.post).not.toHaveBeenCalled();
-    expect(document.activeElement).toBe(signInLink);
+    await keyboardGoesTo(() => signInLink);
   });
 
   it("never takes the keyboard from a control that has it when a start is withdrawn", async () => {
@@ -403,6 +411,8 @@ describe("starting a layout", () => {
     await act(async () => { read?.({ ...graph(), event: { ...graph().event, venueId: OTHER_VENUE } }); await Promise.resolve(); });
     expect(await news()).toBe("This account cannot start a layout for this event.");
     expect(screen.getByRole("button", { name: "Check again" })).toBe(checkAgain);
+    // Looked at once every effect of the stop has run: a keyboard taken a moment later would be seen here.
+    await act(async () => { await new Promise((done) => { setTimeout(done, 50); }); });
     expect(document.activeElement).toBe(checkAgain);
   });
 
@@ -426,7 +436,7 @@ describe("starting a layout", () => {
     await news();
     // The stop leaves one way on, and Check again has gone: the keyboard is on the way on, never the bare page.
     expect(screen.queryByRole("button", { name: "Check again" })).toBeNull();
-    expect(document.activeElement).toBe(screen.getByRole(role, { name: wayOn }));
+    await keyboardGoesTo(() => screen.getByRole(role, { name: wayOn }));
   });
 
   it("says the layout was made and kept when it may not be linked, offers no second start, and the keyboard goes to the way on", async () => {
@@ -443,20 +453,20 @@ describe("starting a layout", () => {
     expect(screen.queryByRole("button", { name: /^(Try again|Start a layout for this event)$/u })).toBeNull();
     expect(screen.getByRole("button", { name: "Check again" })).toBeTruthy();
     expect(mocks.post).toHaveBeenCalledTimes(1);
-    expect(document.activeElement).toBe(screen.getByRole("link", { name: "Open event operations" }));
+    await keyboardGoesTo(() => screen.getByRole("link", { name: "Open event operations" }));
   });
 });
 
 describe("a stop is told in this screen's own words, from the status the route answers", () => {
   it("reads every refusal it answers from the route that sends it", () => {
-    const configurations = apiSource("routes/configurations.ts");
+    const configurations = source(API_LAYOUTS);
     expect(configurations).toContain('return reply.status(404).send({ error: "Space not found", code: "NOT_FOUND" });');
     expect(configurations).toContain('return reply.status(400).send({ error: "Validation failed", code: "VALIDATION_ERROR", details: parsed.error.issues });');
-    const events = apiSource("routes/events.ts");
+    const events = source(API_EVENTS);
     expect(events).toContain('void reply.status(404).send({ error: "Event not found", code: "NOT_FOUND" });');
     expect(events).toContain('return reply.status(403).send({ error: "Insufficient permissions", code: "FORBIDDEN" });');
     // The API's limit of requests a minute, for every route: its body, and that the window is a minute.
-    const index = apiSource("index.ts");
+    const index = source(API_SERVER);
     expect(index).toContain('error: "Too many requests — please slow down.",\n      code: "RATE_LIMITED",\n      retryAfterSeconds: Math.ceil(context.ttl / 1000),');
     expect(index).toMatch(/await server\.register\(rateLimit, \{\n {4}max: 100,\n {4}timeWindow: "1 minute",/u);
   });
@@ -472,7 +482,7 @@ describe("a stop is told in this screen's own words, from the status the route a
     expect(window.localStorage.getItem(KEY)).toBeNull();
     expect(screen.queryByRole("button", { name: /^(Try again|Start a layout for this event)$/u })).toBeNull();
     // The words name Check again, so the keyboard goes there.
-    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Check again" }));
+    await keyboardGoesTo(() => screen.getByRole("button", { name: "Check again" }));
     expect(mocks.post).toHaveBeenCalledTimes(1);
   });
 
@@ -791,12 +801,17 @@ describe("a lost answer never makes a second layout", () => {
     expect(mocks.linkEventConfiguration).toHaveBeenCalledWith(EVENT, { configurationId: MADE, linkType: "source_configuration" });
   });
 
-  it("says the same of a server that failed, and makes it once more only when the lost press made nothing", async () => {
+  it.each([
+    ["a server that failed", 503],
+    // The one 4xx that is no refusal, as for the planner's saves (lib/unheard-save): the request may have been carried out.
+    ["a request that ran out of time", 408],
+  ] as const)("says the same of %s, and makes it once more only when the lost press made nothing", async (_what, status) => {
     signIn();
-    mocks.post.mockRejectedValueOnce(await answered(503, {}));
+    mocks.post.mockRejectedValueOnce(await answered(status, {}));
     show();
     fireEvent.click(await startButton());
     expect(await news()).toBe("It is not known whether the layout was made. Try again in a minute: it opens the layout if it was made, rather than making a second.");
+    expect(keptNow()).toMatchObject({ name: "Duncan wedding", before: [PREVIOUS, OLDER], configurationId: null });
     // A plan of that name from before the press, one in another room, or one linked to another event, is not the one it made.
     mocks.getClientHome.mockResolvedValue(home(
       plan("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", { space: { id: SALOON.id, name: SALOON.name } }),
@@ -822,9 +837,12 @@ describe("a lost answer never makes a second layout", () => {
     expect(window.localStorage.getItem(KEY)).toBeNull();
   });
 
-  it("links the layout made, without making another, when only the link's answer was lost", async () => {
+  it.each([
+    ["was lost", (): Promise<ApiError> => Promise.resolve(lost())],
+    ["ran out of time", (): Promise<ApiError> => answered(408, {})],
+  ] as const)("links the layout made, without making another, when only the link's answer %s", async (_what, why) => {
     signIn();
-    mocks.linkEventConfiguration.mockRejectedValueOnce(lost());
+    mocks.linkEventConfiguration.mockRejectedValueOnce(await why());
     show();
     fireEvent.click(await startButton());
     expect(await news()).toBe("The layout was made but is not linked to this event yet. Try again links it and opens it.");
@@ -866,19 +884,91 @@ describe("what is kept on this device, and for how long", () => {
     expect(mocks.linkEventConfiguration).toHaveBeenCalledWith(EVENT, { configurationId: MADE, linkType: "source_configuration" });
   });
 
-  it("removes every press kept past its day, or in no shape a press is kept in, as an event link opens", async () => {
+  it("keeps a press when its person's session only runs out, and links the layout it made once they are back", async () => {
     signIn();
-    const old = `venviewer.eventLayoutStart.${EVENT_2}.${ROOM.id}`;
-    const broken = `venviewer.eventLayoutStart.${EVENT}.${SALOON.id}`;
-    window.localStorage.setItem(KEY, kept({ since: Date.now() - 60_000 }));
-    window.localStorage.setItem(old, kept({ since: Date.now() - DAY_MS - 1_000, userId: "someone-else" }));
-    window.localStorage.setItem(broken, "{\"version\":1");
-    window.localStorage.setItem("venviewer.something-else", "kept");
+    let land: ((value: unknown) => void) | undefined;
+    mocks.post.mockImplementation(() => new Promise((resolve) => { land = resolve; }));
+    const screenThen = show();
+    fireEvent.click(await startButton());
+    await vi.waitFor(() => { expect(mocks.post).toHaveBeenCalledTimes(1); });
+    // Nobody pressed Sign out: the session ended by itself, and the answer came after.
+    act(() => { useAuthStore.getState().logout(); });
+    await act(async () => { land?.({ id: MADE, spaceId: ROOM.id, venueId: VENUE }); await Promise.resolve(); });
+    await vi.waitFor(() => { expect(keptNow()).toMatchObject({ configurationId: MADE, askedAt: null }); });
+    expect(mocks.linkEventConfiguration).not.toHaveBeenCalled();
+    screenThen.unmount();
+    signIn();
     show();
-    await startButton();
-    expect(window.localStorage.getItem(old)).toBeNull();
-    expect(window.localStorage.getItem(broken)).toBeNull();
-    expect(window.localStorage.getItem(KEY)).not.toBeNull();
-    expect(window.localStorage.getItem("venviewer.something-else")).toBe("kept");
+    fireEvent.click(await startButton());
+    expect((await screen.findByTestId("opened")).textContent).toBe(`/plan/${MADE}?${LINK_SEARCH}`);
+    expect(mocks.post).toHaveBeenCalledTimes(1);
+    expect(mocks.linkEventConfiguration).toHaveBeenCalledWith(EVENT, { configurationId: MADE, linkType: "source_configuration" });
+  });
+});
+
+// Signing out takes the person's kept starts off the device (components/auth/sign-out-layouts.tsx, through
+// lib/event-layout-starts): a press they left under way must not put its own back when its answer comes.
+describe("a press whose person signs out", () => {
+  /** Sign out, as every way out of the app does it: what is kept goes first, then, a moment later, the account. */
+  const takeWhatIsKept = (): void => { act(() => { forgetEventLayoutStartsOf(person.id); }); };
+  const accountGoes = (): void => { act(() => { useAuthStore.getState().logout(); }); };
+
+  it.each([
+    ["comes", (land: (value: unknown) => void): void => { land({ id: MADE, spaceId: ROOM.id, venueId: VENUE }); }],
+    ["names another room, and comes", (land: (value: unknown) => void): void => { land({ id: MADE, spaceId: SALOON.id, venueId: VENUE }); }],
+  ] as const)("keeps nothing on the device and links nothing when the answer %s after that", async (_how, answer) => {
+    signIn();
+    let land: ((value: unknown) => void) | undefined;
+    mocks.post.mockImplementation(() => new Promise((resolve) => { land = resolve; }));
+    show();
+    fireEvent.click(await startButton());
+    await vi.waitFor(() => { expect(mocks.post).toHaveBeenCalledTimes(1); });
+    expect(keptNow()).not.toBeNull();
+    takeWhatIsKept();
+    // Before the account itself has gone, which waits for the device's alerts, and after it.
+    await act(async () => { if (land !== undefined) answer(land); await new Promise((done) => { setTimeout(done, 20); }); });
+    expect(window.localStorage.getItem(KEY)).toBeNull();
+    accountGoes();
+    expect(window.localStorage.getItem(KEY)).toBeNull();
+    expect(mocks.linkEventConfiguration).not.toHaveBeenCalled();
+  });
+
+  it("asks for no layout when the reads before it end after that, and keeps nothing", async () => {
+    signIn();
+    let read: ((value: unknown) => void) | undefined;
+    mocks.getClientHome.mockImplementation(() => new Promise((resolve) => { read = resolve; }));
+    show();
+    fireEvent.click(await startButton());
+    await vi.waitFor(() => { expect(read).toBeDefined(); });
+    takeWhatIsKept();
+    await act(async () => { read?.(home(plan(PREVIOUS))); await new Promise((done) => { setTimeout(done, 20); }); });
+    expect(mocks.post).not.toHaveBeenCalled();
+    expect(window.localStorage.getItem(KEY)).toBeNull();
+  });
+
+  // A stop's words say what the next press will do ("it opens the layout if it was made"), and it can do that only from
+  // what was kept.
+  it.each([
+    ["its answer is lost", mocks.post, (_land: (value: unknown) => void, fail: (reason: unknown) => void): void => { fail(lost()); }],
+    ["its answer names another room", mocks.post, (land: (value: unknown) => void): void => { land({ id: MADE, spaceId: SALOON.id, venueId: VENUE }); }],
+    ["the link's answer is lost", mocks.linkEventConfiguration, (_land: (value: unknown) => void, fail: (reason: unknown) => void): void => { fail(lost()); }],
+  ] as const)("promises nothing about its layout when %s and they are back in the same tab: what would have settled it has gone", async (_how, request, answer) => {
+    signIn();
+    let land: ((value: unknown) => void) | undefined;
+    let fail: ((reason: unknown) => void) | undefined;
+    request.mockImplementation(() => new Promise((resolve, reject) => { land = resolve; fail = reject; }));
+    show();
+    fireEvent.click(await startButton());
+    await vi.waitFor(() => { expect(request).toHaveBeenCalledTimes(1); });
+    takeWhatIsKept();
+    accountGoes();
+    // The same person signs in again while the request is still out: the screen shows it at work.
+    act(() => { signIn(); });
+    await workingStart();
+    await act(async () => { if (land !== undefined && fail !== undefined) answer(land, fail); await Promise.resolve(); });
+    await vi.waitFor(() => { expect(document.querySelector("button[aria-busy='true']")).toBeNull(); });
+    expect(screen.getByRole("alert").textContent).toBe("");
+    expect(await startButton()).toBeTruthy();
+    expect(window.localStorage.getItem(KEY)).toBeNull();
   });
 });

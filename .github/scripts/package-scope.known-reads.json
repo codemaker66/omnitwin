@@ -144,6 +144,38 @@
         "const API_ENQUIRY_ROUTE = resolve(import.meta.dirname, \"../../../../../api/src/routes/public-enquiries.ts\");"
       ]
     },
+    "packages/web/src/components/editor/__tests__/EventLinkedPlannerBootstrap.start.test.tsx": {
+      "why": "Reads who may write an event, what the create and the event routes answer when they refuse, and the limit of requests a minute, to hold who is offered a start for an event's layout, and what the screen says of each stop, to the API's own rules.",
+      "reads": [
+        "packages/api/src/index.ts",
+        "packages/api/src/routes/configurations.ts",
+        "packages/api/src/routes/events.ts",
+        "packages/api/src/utils/query.ts"
+      ],
+      "lines": [
+        "const API_ACCESS = resolve(import.meta.dirname, \"../../../../../api/src/utils/query.ts\");",
+        "const API_LAYOUTS = resolve(import.meta.dirname, \"../../../../../api/src/routes/configurations.ts\");",
+        "const API_EVENTS = resolve(import.meta.dirname, \"../../../../../api/src/routes/events.ts\");",
+        "const API_SERVER = resolve(import.meta.dirname, \"../../../../../api/src/index.ts\");"
+      ]
+    },
+    "packages/web/src/components/editor/cockpit/__tests__/ShareLensPanel.client-link.test.tsx": {
+      "why": "Reads who the proposal routes answer, the move to sent by role, and the limit of requests a minute, to hold who is offered a client link, and what the lens says of each refusal, to the API's own rules.",
+      "reads": [
+        "packages/api/src/index.ts",
+        "packages/api/src/middleware/auth.ts",
+        "packages/api/src/routes/proposals.ts",
+        "packages/api/src/state-machines/proposal.ts",
+        "packages/api/src/utils/query.ts"
+      ],
+      "lines": [
+        "const API_ACCESS = resolve(import.meta.dirname, \"../../../../../../api/src/utils/query.ts\");",
+        "const API_PROPOSALS = resolve(import.meta.dirname, \"../../../../../../api/src/routes/proposals.ts\");",
+        "const API_SIGN_IN = resolve(import.meta.dirname, \"../../../../../../api/src/middleware/auth.ts\");",
+        "const API_PROPOSAL_MOVES = resolve(import.meta.dirname, \"../../../../../../api/src/state-machines/proposal.ts\");",
+        "const API_SERVER = resolve(import.meta.dirname, \"../../../../../../api/src/index.ts\");"
+      ]
+    },
     "packages/web/src/pages/TradesHallVisualPage.tsx": {
       "why": "A state of the replay panel, named after where its data came from. It is a word, not a path.",
       "lines": [

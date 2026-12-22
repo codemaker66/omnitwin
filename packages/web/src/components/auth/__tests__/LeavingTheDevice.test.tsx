@@ -405,3 +405,75 @@ describe("the access card's way out, after a person was confirmed in this tab", 
     expect(mocks.order).toEqual([]);
   });
 });
+
+// A press on "Start a layout for this event" is kept on the device until it is
+// settled (lib/event-layout-starts), and it names the event: at a shared desk
+// the next person would have the last one's event on their device.
+describe("every way out takes the person's unsettled starts of event layouts off the device, and nobody else's", () => {
+  const mine = "venviewer.eventLayoutStart.event-1.room-1";
+  const theirs = "venviewer.eventLayoutStart.event-2.room-1";
+  const draft = "venviewer:planner-draft:admin-1:cfg-1";
+  const startOf = (userId: string): string => JSON.stringify({
+    version: 1, userId, name: "Duncan wedding", since: Date.now(), before: [], askedAt: Date.now(), configurationId: null,
+  });
+
+  /** Ida's page, then the card in its place: her check could not be made again. */
+  function accessCardForIda(): void {
+    useAuthStore.getState().beginAccessCheck(admin.email, "clerk_ida");
+    useAuthStore.getState().confirmUser(admin);
+    render(<WorkspaceAccessGate><h1>Venue operations</h1></WorkspaceAccessGate>);
+    act(() => { useAuthStore.getState().failAccessCheck("We could not confirm your venue access.", false); });
+  }
+
+  const another = startOf("someone-else");
+  beforeEach(() => { localStorage.setItem(mine, startOf(admin.id)); localStorage.setItem(theirs, another); });
+  afterEach(() => { for (const key of [mine, theirs, draft]) localStorage.removeItem(key); });
+
+  it.each([
+    ["the staff header's Sign Out", async () => {
+      render(<MemoryRouter initialEntries={["/dashboard?view=inventory"]}><DashboardLayout activeView="inventory">
+        <h1>Inventory</h1>
+      </DashboardLayout></MemoryRouter>);
+      fireEvent.click(await screen.findByRole("button", { name: "Account: Ida Larkspur" }));
+      fireEvent.click(screen.getByRole("button", { name: "Sign Out" }));
+    }],
+    ["a refusal's Use another account", async () => {
+      render(<MemoryRouter initialEntries={["/hallkeeper/config-1"]}>
+        <ProtectedRoute allowedRoles={["hallkeeper"]}><h1>Sheet</h1></ProtectedRoute>
+      </MemoryRouter>);
+      fireEvent.click(await findRefusalExit());
+    }],
+    ["the access card's Use another account, for the person confirmed in this tab", async () => {
+      accessCardForIda();
+      fireEvent.click(await screen.findByRole("button", { name: "Use another account" }));
+    }],
+    ["the client home's Sign out", async () => {
+      useAuthStore.getState().setUser({ ...admin, role: "client", venueId: null });
+      mocks.clientHome.mockResolvedValue({ events: [], plans: [], planTotal: 0 });
+      render(<MemoryRouter initialEntries={["/events"]}><ClientHomePage /></MemoryRouter>);
+      fireEvent.click(await screen.findByRole("button", { name: "Sign out" }));
+    }],
+  ] as const)("by %s", async (_way, leave) => {
+    await leave();
+    await waitFor(() => { expect(mocks.order).toEqual([SERVER_FORGETS, BROWSER_DROPS, SIGNS_OUT]); });
+    expect(localStorage.getItem(mine)).toBeNull();
+    expect(localStorage.getItem(theirs)).toBe(another);
+  });
+
+  it("only once they choose to go, where layout changes not saved are asked about first", async () => {
+    localStorage.setItem(draft, JSON.stringify({ version: 1, updatedAtMs: Date.now(), hasUnsavedLocalChanges: true }));
+    accessCardForIda();
+    fireEvent.click(await screen.findByRole("button", { name: "Use another account" }));
+    const question = await screen.findByRole("dialog", { name: "Sign out with layout changes not saved?" });
+    fireEvent.click(within(question).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => { expect(screen.queryByRole("dialog")).toBeNull(); });
+    expect(localStorage.getItem(mine)).not.toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Use another account" }));
+    const again = await screen.findByRole("dialog", { name: "Sign out with layout changes not saved?" });
+    fireEvent.click(within(again).getByRole("button", { name: "Discard and sign out" }));
+    await waitFor(() => { expect(mocks.order).toEqual([SERVER_FORGETS, BROWSER_DROPS, SIGNS_OUT]); });
+    expect(localStorage.getItem(mine)).toBeNull();
+    expect(localStorage.getItem(theirs)).not.toBeNull();
+  });
+});

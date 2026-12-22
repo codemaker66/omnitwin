@@ -31,7 +31,8 @@ import { useVisitorPlanPdf } from "../../../hooks/use-visitor-plan-pdf.js";
 import { useVisitorPlanLinks } from "../../../hooks/use-visitor-plan-links.js";
 import { VisitorPlanPdfActions } from "../VisitorPlanPdfActions.js";
 import { VisitorPlanLinkActions } from "../VisitorPlanLinkActions.js";
-import { flushAutoSave } from "../EditorBridge.js";
+import { savedAsDrawn } from "../../../lib/saved-as-drawn.js";
+import { saveMayHaveLanded } from "../../../lib/unheard-save.js";
 import { ApiError } from "../../../api/client.js";
 import { CLIENT_SIDE_ROLES, COMMERCIAL_ROLES, hasRole } from "../../../lib/role-capabilities.js";
 
@@ -88,17 +89,15 @@ export function makesClientLinks(user: Person | null, planVenueId: string | null
 
 /** The step a client link stopped at. */
 type ShareStep = "save" | "proposal" | "version" | "sent" | "link";
+const LAYOUT_NOT_SAVED = "No link was made: the layout is not confirmed as saved yet. Once it has saved, try again.";
 /**
- * What is true after each step stops: when the API refused it (a 4xx), the
- * step did nothing; when its answer was lost or failed, it is not known
- * whether it was done.
+ * What is true after each step stops: when the API refused it (any 4xx but a
+ * 408, the rule the planner's saves go by), the step did nothing; when its
+ * answer was lost or failed, it is not known whether it was done.
  */
 const SHARE_STEP_ERRORS: Readonly<Record<ShareStep, { readonly refused: string; readonly unanswered: string }>> = {
-  // The save says nothing of its cause here: the planner shows why a save did not land, where it shows saving.
-  save: {
-    refused: "No link was made: the layout's latest changes did not save. Once they have saved, try again.",
-    unanswered: "No link was made: the layout's latest changes did not save. Once they have saved, try again.",
-  },
+  // Not "did not save": a save whose answer was lost may have landed. The planner itself says why, where it shows saving.
+  save: { refused: LAYOUT_NOT_SAVED, unanswered: LAYOUT_NOT_SAVED },
   proposal: {
     refused: "No link was made: the proposal could not be made from this layout.",
     unanswered: "No link was made. It is not known whether a proposal was made: check Proposals before making another.",
@@ -275,9 +274,8 @@ function StaffShareLens(): ReactElement {
     return polygonAreaM2(floor.outline.map(([x, z]) => ({ x, y: z }))) / (RENDER_SCALE * RENDER_SCALE);
   }, [dimensions]);
 
-  const draft = useMemo(
-    () => buildShareProposalDraft({
-      placedItems,
+  const about = useMemo(
+    () => ({
       roomWidthM: dimensions.width / RENDER_SCALE,
       roomLengthM: dimensions.length / RENDER_SCALE,
       roomFloorAreaM2: floorAreaM2,
@@ -287,8 +285,9 @@ function StaffShareLens(): ReactElement {
       published,
       roomSizeWithheld,
     }),
-    [placedItems, dimensions, floorAreaM2, plannedGuestCount, eventTitle, roomName, published, roomSizeWithheld],
+    [dimensions, floorAreaM2, plannedGuestCount, eventTitle, roomName, published, roomSizeWithheld],
   );
+  const draft = useMemo(() => buildShareProposalDraft({ ...about, placedItems }), [about, placedItems]);
 
   const canShare = configId !== null && planVenueId !== null && makesClientLinks(user, planVenueId);
   // After a stop that left a proposal (or may have), its own place is the way on, and a press is plainly a new proposal.
@@ -325,16 +324,19 @@ function StaffShareLens(): ReactElement {
     let proposalId: string | null = null;
     const run = async (): Promise<void> => {
       // The server draws the version's layout from the layout as saved
-      // (routes/proposals.ts, takenAtSave) and takes its words from this
-      // draft, read from the layout on screen. So the changes the autosave is
-      // still waiting to send go first, as on every other send path, and
-      // nothing is frozen or sent unless they landed (audit web-lib-state-2).
-      if (!await flushAutoSave()) throw new Error("The layout's latest changes did not save.");
+      // (routes/proposals.ts, takenAtSave) and takes its words from the lens.
+      // So the layout is saved until nothing on screen is unsaved, as for the
+      // PDF and a visitor's link (lib/saved-as-drawn), and nothing is frozen
+      // or sent until then. A piece placed meanwhile is in what saved, so the
+      // layout's words are read from it, not as they stood at the press.
+      if (!await savedAsDrawn()) throw new Error("The layout is not confirmed as saved.");
+      const asSaved = buildShareProposalDraft({ ...about, placedItems: usePlacementStore.getState().placedItems });
+      const payload = ProposalVersionPayloadSchema.parse(buildShareVersionPayloadCandidate(asSaved, configId, clientMessage));
       step = "proposal";
-      const proposal = await createProposal({ venueId: planVenueId, title: draft.title, configurationId: configId });
+      const proposal = await createProposal({ venueId: planVenueId, title: payload.title, configurationId: configId });
       proposalId = proposal.id;
       step = "version";
-      await createProposalVersion(proposal.id, parsed.data);
+      await createProposalVersion(proposal.id, payload);
       step = "sent";
       await transitionProposal(proposal.id, "sent");
       step = "link";
@@ -351,7 +353,7 @@ function StaffShareLens(): ReactElement {
 
     run().catch((error: unknown) => {
       // Refused, the step did nothing; with its answer lost or failed it may have been done, and nothing says it was not.
-      const refused = error instanceof ApiError && error.status >= 400 && error.status < 500;
+      const refused = error instanceof ApiError && !saveMayHaveLanded(error);
       const words = SHARE_STEP_ERRORS[step];
       const because = refused && step === "proposal" ? PROPOSAL_REFUSED_BECAUSE[error.status] : undefined;
       setFailure({

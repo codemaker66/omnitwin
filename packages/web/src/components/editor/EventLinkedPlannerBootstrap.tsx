@@ -13,6 +13,10 @@ import { api, ApiError } from "../../api/client.js";
 import { getEventPhaseGraph, linkEventConfiguration } from "../../api/events.js";
 import { getVenue } from "../../api/spaces.js";
 import { getClientHome } from "../../api/client-home.js";
+import { saveMayHaveLanded } from "../../lib/unheard-save.js";
+import {
+  eventLayoutSignOutsOf, eventLayoutStartKey, forgetEventLayoutStart, keepEventLayoutStart, readEventLayoutStart,
+} from "../../lib/event-layout-starts.js";
 
 interface Props {
   readonly eventId: string;
@@ -42,24 +46,26 @@ function authKey(state: ReturnType<typeof useAuthStore.getState>): string {
 //   one press under way: a screen left and opened again joins it;
 // - in the browser's other tabs, a press waits for it (Web Locks) and then
 //   reads what it did;
-// - what a press has done is kept on this device, and used for a day at most,
-//   with the time it asked for the layout. It is removed once the layout is
-//   linked, the ask is refused or a linked layout is found; one past its day
-//   is removed by the next event link opened in this browser. That time is
-//   cleared when the API answers the ask; an ask with no answer keeps it, as
-//   the API may still be making the layout. A press that finds an ask from
-//   the last minute with no answer (the page was reloaded, the answer was
-//   lost, or the browser has no Web Locks) waits for it. Any other press
-//   whose answer never came back is settled from the signed-in person's own
-//   plans (GET /client-home, newest first) before anything is made again: a
-//   plan that was not there before that press, in this room, under the name
-//   it was given, is the one it made.
+// - what a press has done is kept on this device (lib/event-layout-starts),
+//   and used for a day at most, with the time it asked for the layout. It is
+//   removed once the layout is linked, the ask is refused or a linked layout
+//   is found, and when its person signs out. That time is cleared when the
+//   API answers the ask; an ask with no answer keeps it, as the API may still
+//   be making the layout. A press that finds an ask from the last minute with
+//   no answer (the page was reloaded, the answer was lost, or the browser has
+//   no Web Locks) waits for it. Any other press whose answer never came back
+//   is settled from the signed-in person's own plans (GET /client-home,
+//   newest first) before anything is made again: a plan that was not there
+//   before that press, in this room, under the name it was given, is the one
+//   it made.
 // A layout linked to the event meanwhile, by a colleague or another tab, is
 // opened instead of making another. Where the browser has no Web Locks (a
 // page not served securely), the kept time covers a press only from its ask,
 // not its reads before it. A press on another device, while one here is still
-// out, can make a second layout: nothing here can see it. Only a key on the
-// create route closes that.
+// out, can make a second layout: nothing here can see it. So can a press
+// after its person signed out with the one before it not settled, as what was
+// kept of that one went with them. Only a key on the create route closes
+// either.
 // ---------------------------------------------------------------------------
 
 interface Person {
@@ -89,11 +95,6 @@ export function startsEventLayouts(user: Person | null, eventVenueId: string): b
  * only a key on the create route closes that.
  */
 const ASK_LIMIT_MS = 60_000;
-/**
- * How long a kept press is used: a day. One kept longer is not used; it is removed by the next event link opened in
- * this browser, and stays until then.
- */
-const KEPT_FOR_MS = 24 * 60 * 60_000;
 /** Within this of now, either way: a clock set back is not taken to make an old time recent, or a new one old for long. */
 const within = (at: number, span: number): boolean => Math.abs(Date.now() - at) < span;
 
@@ -114,62 +115,14 @@ type StartRecord = z.infer<typeof StartRecordSchema>;
 
 const CreatedLayoutSchema = z.object({ id: ConfigurationIdSchema, spaceId: SpaceIdSchema, venueId: VenueIdSchema });
 
-/** Where a press is kept on this device. */
-const START_KEY_PREFIX = "venviewer.eventLayoutStart.";
-function eventLayoutStartKey(eventId: string, roomId: string): string {
-  return `${START_KEY_PREFIX}${eventId}.${roomId}`;
-}
-/** This tab's copy of a kept press, for when the browser refuses to store it. */
-const startMemory = new Map<string, StartRecord>();
-
-/** A kept press still in its day, or null. */
-function keptStart(value: unknown): StartRecord | null {
-  const parsed = StartRecordSchema.safeParse(value);
-  return parsed.success && within(parsed.data.since, KEPT_FOR_MS) ? parsed.data : null;
-}
-
-/** Removes every press kept on this device past its day, or in a shape no press is kept in: called as an event link opens. */
-function forgetOldStarts(): void {
-  for (const [key, record] of startMemory) if (keptStart(record) === null) startMemory.delete(key);
-  try {
-    const stale: string[] = [];
-    for (let index = 0; index < window.localStorage.length; index += 1) {
-      const key = window.localStorage.key(index);
-      if (key === null || !key.startsWith(START_KEY_PREFIX)) continue;
-      let value: unknown = null;
-      try { value = JSON.parse(window.localStorage.getItem(key) ?? "null") as unknown; } catch { value = null; }
-      if (keptStart(value) === null) stale.push(key);
-    }
-    for (const key of stale) window.localStorage.removeItem(key);
-  } catch {
-    // The browser refused its storage: nothing is kept there to remove.
-  }
-}
-
+/** This person's own kept press, still in its day (lib/event-layout-starts), or null. */
 function readStartRecord(key: string, userId: string): StartRecord | null {
-  let stored: unknown = null;
-  try { const text = window.localStorage.getItem(key); stored = text === null ? null : JSON.parse(text) as unknown; } catch { stored = null; }
-  const own = (value: unknown): StartRecord | null => {
-    const kept = keptStart(value);
-    return kept !== null && kept.userId === userId ? kept : null;
-  };
-  const kept = own(stored);
-  const remembered = own(startMemory.get(key) ?? null);
+  const kept = readEventLayoutStart(key, userId);
+  const stored = StartRecordSchema.safeParse(kept.stored).data ?? null;
+  const remembered = StartRecordSchema.safeParse(kept.remembered).data ?? null;
   // A record that names the layout made knows more than one that does not.
   if (remembered !== null && remembered.configurationId !== null) return remembered;
-  return kept ?? remembered;
-}
-
-function writeStartRecord(key: string, record: StartRecord | null): void {
-  try {
-    if (record === null) window.localStorage.removeItem(key);
-    else window.localStorage.setItem(key, JSON.stringify(record));
-    startMemory.delete(key);
-  } catch {
-    // The browser refused: the copy in memory stands for this tab.
-    if (record === null) startMemory.delete(key);
-    else startMemory.set(key, record);
-  }
+  return stored ?? remembered;
 }
 
 /** The layout an earlier press made, if its answer was lost: new since that press, in this room, under its name. */
@@ -210,8 +163,8 @@ function refusalOf(error: unknown): StopReason | null {
     default: return null;
   }
 }
-/** The API answered, and did nothing: a refusal. */
-const isRefusal = (error: unknown): boolean => error instanceof ApiError && error.status >= 400 && error.status < 500;
+/** The API answered, and did nothing: a refusal, by the rule the planner's saves go by (any 4xx but a 408). */
+const isRefusal = (error: unknown): boolean => !saveMayHaveLanded(error);
 /**
  * A request before the ask stopped, so nothing was made: said as no answer, and the connection the thing to check, only
  * where no answer came (api/client.ts's NETWORK_ERROR); a server's failure or another refusal names no cause.
@@ -263,7 +216,7 @@ async function startEventLayout(input: {
   readonly spaceSlug: string;
   readonly name: string;
   readonly user: Person & { readonly id: string };
-  /** Still the person who pressed: a press for anyone else stops, and links nothing. */
+  /** Still the person who pressed, and not one signing out: a press for anyone else stops, and links nothing. */
   readonly samePerson: () => boolean;
 }): Promise<StartOutcome> {
   const current = <T,>(value: T): T => { if (!input.samePerson()) throw new StartSuperseded(); return value; };
@@ -292,6 +245,12 @@ async function startEventLayout(input: {
   const key = eventLayoutStartKey(input.eventId, roomId);
   return underStartLock(key, async (): Promise<StartOutcome> => {
     if (!input.samePerson()) throw new StartSuperseded();
+    /** Signing out, in this tab or another, takes what is kept of a press off the device while it is still under way. */
+    const isKept = (): boolean => readStartRecord(key, input.user.id) !== null;
+    /** How far the press has come: nothing of it is put back once it has been taken off the device. */
+    const note = (record: StartRecord): void => { if (isKept()) keepEventLayoutStart(key, record); };
+    /** A stop whose words say what the next press will do, which it can only while this one is kept for it to read. */
+    const whileKept = (why: StopReason): StartStopped | StartSuperseded => (isKept() ? new StartStopped(why) : new StartSuperseded());
     const earlier = readStartRecord(key, input.user.id);
     let configurationId = earlier?.configurationId ?? null;
     if (configurationId === null) {
@@ -305,7 +264,7 @@ async function startEventLayout(input: {
           ...(input.venueSlug === undefined ? {} : { venueSlug: input.venueSlug }),
         }));
         if (now.layouts.length > 0) {
-          writeStartRecord(key, null);
+          forgetEventLayoutStart(key);
           return { kind: "found", data: now };
         }
         home = current(await getClientHome());
@@ -318,25 +277,26 @@ async function startEventLayout(input: {
         const asked: StartRecord = { version: 1, userId: input.user.id, name: input.name, since: earlier?.since ?? Date.now(),
           before: home.plans.map((plan) => plan.id), askedAt: Date.now(), configurationId: null };
         record = asked;
-        writeStartRecord(key, asked);
+        keepEventLayoutStart(key, asked);
         let made: z.infer<typeof CreatedLayoutSchema>;
         try {
           made = await api.post("/configurations", { spaceId: roomId, venueId: eventVenueId, name: input.name, layoutStyle: "custom" },
             undefined, CreatedLayoutSchema);
         } catch (error) {
-          // A refusal made nothing. Without one the API may still be making it: the ask keeps its time, so a press in
-          // the next minute waits for it, and one after that settles it from the person's plans first.
-          const refused = isRefusal(error);
-          writeStartRecord(key, refused ? null : asked);
-          throw new StartStopped(refusalOf(error) ?? (refused ? "nothing-made" : "answer-lost"));
+          // Without a refusal the API may still be making it: the ask stays as it was kept, so a press in the next
+          // minute waits for it, and one after that settles it from the person's plans first.
+          if (!isRefusal(error)) throw whileKept("answer-lost");
+          // A refusal made nothing.
+          forgetEventLayoutStart(key);
+          throw new StartStopped(refusalOf(error) ?? "nothing-made");
         }
         if (made.spaceId !== roomId || made.venueId !== eventVenueId) {
-          writeStartRecord(key, { ...asked, askedAt: null });
-          throw new StartStopped("answer-lost");
+          note({ ...asked, askedAt: null });
+          throw whileKept("answer-lost");
         }
         configurationId = made.id;
       }
-      if (record !== null) writeStartRecord(key, { ...record, askedAt: null, configurationId });
+      if (record !== null) note({ ...record, askedAt: null, configurationId });
     }
 
     if (!input.samePerson()) throw new StartSuperseded();
@@ -345,9 +305,9 @@ async function startEventLayout(input: {
     } catch (error) {
       // The layout stays kept on this device, so the next press that may link it does, and makes no other.
       const why = refusalOf(error);
-      throw new StartStopped(why === "signed-out" || why === "busy" ? why : isRefusal(error) ? "link-refused" : "not-linked");
+      throw whileKept(why === "signed-out" || why === "busy" ? why : isRefusal(error) ? "link-refused" : "not-linked");
     }
-    writeStartRecord(key, null);
+    forgetEventLayoutStart(key);
     return { kind: "open", configurationId };
   });
 }
@@ -401,8 +361,6 @@ export function EventLinkedPlannerBootstrap({ eventId, venueSlug, spaceSlug, car
   const latestKey = useRef(requestKey);
   useLayoutEffect(() => { latestKey.current = requestKey; }, [requestKey]);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
-  // A press kept on this device past its day leaves it as an event link opens.
-  useEffect(() => { forgetOldStarts(); }, []);
   // Only where the control that had the keyboard has gone (the start, or Check again): never taken from one that still has it.
   useLayoutEffect(() => {
     const had = handBack.current;
@@ -524,11 +482,12 @@ export function EventLinkedPlannerBootstrap({ eventId, venueSlug, spaceSlug, car
       return;
     }
     const pressedBy = authorizationKey;
+    const signOuts = eventLayoutSignOutsOf(user.id);
     const target = pressTarget;
     const name = data.eventName.trim().slice(0, 200);
     const press: Promise<StartOutcome> = startEventLayout({
       eventId, ...(venueSlug === undefined ? {} : { venueSlug }), spaceSlug, name: name.length === 0 ? "Event layout" : name,
-      user, samePerson: () => authKey(useAuthStore.getState()) === pressedBy,
+      user, samePerson: () => authKey(useAuthStore.getState()) === pressedBy && eventLayoutSignOutsOf(user.id) === signOuts,
     }).finally(() => { if (startsUnderWay.get(target) === press) startsUnderWay.delete(target); });
     startsUnderWay.set(target, press);
     follow(press, requestKey, pressedAs);
