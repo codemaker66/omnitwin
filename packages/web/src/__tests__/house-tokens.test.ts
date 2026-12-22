@@ -675,7 +675,7 @@ const PAGE_TYPE_FLOOR_PX = 12;
 const NOT_A_PAGE: readonly RegExp[] = [
   /^App\.css$/, // the planner's own header, deck and HUD
   /^components[\\/](?:editor|planner-chrome|planner-hud|truth|evidence)[\\/]/,
-  /^components[\\/](?:BookmarkPanel|CameraReferenceComposer|CirculationOverlay|MeasurementOverlay|PlacementHint|SectionSlider|TapeMeasure|WallTogglePanel)\.tsx$/,
+  /^components[\\/](?:CameraReferenceComposer|CirculationOverlay|MeasurementOverlay|PlacementHint|SectionSlider|TapeMeasure|WallTogglePanel)\.tsx$/,
   /^components[\\/]shared[\\/](?:FloatingWidgetFrame|RouteArrival)\.css$/,
   /^pages[\\/](?:BlueprintPage\.tsx|EvidenceChipFixturePage\.css|RoomWalkPage\.css|RoomShowcasePage\.css|TradesHallVisualPage\.css)$/,
   /^pages[\\/](?:landing|living-hall)[\\/]/,
