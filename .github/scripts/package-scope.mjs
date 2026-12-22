@@ -59,6 +59,8 @@ export const LEFT_IN_FULL_SCOPE = Object.freeze({
     'packages/api/src/__tests__/fixtures/price-parity-cases.json',
     'packages/api/src/__tests__/fixtures/served-wedding-sheet.json',
     'packages/api/src/middleware/auth.ts',
+    'packages/api/src/middleware/error-normalizer.ts',
+    'packages/api/src/routes/configuration-reviews.ts',
     'packages/api/src/routes/configurations.ts',
     'packages/api/src/routes/events.ts',
     'packages/api/src/routes/proposals.ts',
@@ -67,9 +69,11 @@ export const LEFT_IN_FULL_SCOPE = Object.freeze({
     'packages/api/src/index.ts',
     'packages/api/src/services/email-templates.tsx',
     'packages/api/src/services/hallkeeper-pdf-v2.ts',
+    'packages/api/src/services/internal-demo-review.ts',
     'packages/api/src/services/layout-planning-policy.ts',
     'packages/api/src/state-machines/proposal.ts',
     'packages/api/src/utils/query.ts',
+    'packages/api/src/utils/sql-state.ts',
   ]),
 });
 

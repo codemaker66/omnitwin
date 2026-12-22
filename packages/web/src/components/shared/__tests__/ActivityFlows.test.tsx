@@ -34,9 +34,9 @@ describe("shared operation feedback", () => {
     act(() => { report?.({ loaded: 3, total: 5, percent: 60 }); });
     expect(screen.getByRole("progressbar").getAttribute("aria-valuenow")).toBe("60");
     await act(async () => { finish?.({ fileId: "photo-1", publicUrl: null }); await Promise.resolve(); });
+    expect(await screen.findByText("Done")).toBeTruthy();
     expect(screen.queryByRole("status")).toBeNull();
-    expect(screen.getByText("Done")).toBeTruthy();
-    expect(onUploaded).toHaveBeenCalledWith("photo-1", "hall.jpg");
+    expect(onUploaded).toHaveBeenCalledWith("photo-1", "hall.jpg", null);
   });
 
   it("replaces failed upload motion with an actionable error", async () => {
@@ -51,6 +51,21 @@ describe("shared operation feedback", () => {
     expect(screen.queryByRole("status")).toBeNull();
     expect(screen.getByRole("alert").textContent).toBe("Connection lost");
     expect(screen.getByRole("button", { name: "Retry" })).toBeTruthy();
+  });
+
+  it("says a photograph is too large to the person who gave it, by its name, and uploads the others", async () => {
+    vi.mocked(uploadFile).mockResolvedValue({ fileId: "photo-1", publicUrl: null });
+    act(() => { useAuthStore.getState().setUser(UPLOADER); });
+    const { container } = render(<FileUploader context="venue" contextId="venue-1" onUploaded={vi.fn()} />);
+    const input = container.querySelector("input");
+    if (input === null) throw new Error("Upload input missing");
+    const large = new File([new Uint8Array(10 * 1024 * 1024 + 1)], "too-large.jpg", { type: "image/jpeg" });
+    fireEvent.change(input, { target: { files: [large, new File(["image"], "hall.jpg", { type: "image/jpeg" })] } });
+    expect(await screen.findByText("Done")).toBeTruthy();
+    expect(useToastStore.getState().toasts.map(({ message, person }) => ({ message, person }))).toEqual([
+      { message: "too-large.jpg exceeds 10 MB limit", person: UPLOADER.id },
+    ]);
+    expect(vi.mocked(uploadFile).mock.calls.map((call) => call[0].name)).toEqual(["hall.jpg"]);
   });
 
   describe("a failed upload says so in a notice naming the file, for the person who made it alone", () => {

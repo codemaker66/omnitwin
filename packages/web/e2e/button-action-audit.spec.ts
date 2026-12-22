@@ -2840,7 +2840,9 @@ test.describe("SS++ deep modal, drawer, role, disabled, and error states", () =>
     });
     await expect.poll(() => mock.uploadedFileNames).toContain("setup-photo.jpg");
     await expect.poll(() => mock.linkedFileIds).toContain(UPLOADED_FILE_ID);
-    await expect(page.getByText("setup-photo.jpg")).toBeVisible();
+    // The photo's own card, and the upload's line, which stays above it to say that it is done.
+    await expect(page.getByRole("button", { name: "Remove setup-photo.jpg" })).toBeVisible();
+    await expect(page.locator("[data-upload-row='done']")).toContainText("setup-photo.jpg");
 
     await page.getByRole("button", { name: "Room entrance" }).click();
     await page.getByLabel("Caption for setup-entrance.jpg").fill("Main doors remain clear");
