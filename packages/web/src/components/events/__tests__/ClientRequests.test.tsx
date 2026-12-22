@@ -1,7 +1,8 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ClientEventScheduleSlot, ConversationSnapshot, Message, Thread, VenueRequest } from "@omnitwin/types";
 import { ApiError } from "../../../api/client.js";
+import { forgetUnsentWords } from "../../../lib/unsent-words.js";
 import { useAuthStore, type AuthUser } from "../../../stores/auth-store.js";
 import {
   ClientRequests,
@@ -87,6 +88,7 @@ let conversationNow: ConversationSnapshot | (() => Promise<ConversationSnapshot>
 
 beforeEach(() => {
   vi.resetAllMocks();
+  forgetUnsentWords();
   requestsNow = [];
   conversationNow = snapshot();
   mocks.list.mockImplementation(() => Promise.resolve(requestsNow));
@@ -182,6 +184,129 @@ describe("asking the house", () => {
     const region = screen.getByRole("region", { name: "Requests" });
     expect(within(region).getByText("The house has not held a slot for this event yet, so there is nothing to ask about.")).toBeTruthy();
     expect(within(region).queryByRole("button", { name: "Ask for something" })).toBeNull();
+  });
+});
+
+describe("a request written and not yet sent", () => {
+  const LOST = new ApiError(0, "Network error — check your connection", "NETWORK_ERROR");
+  const region = (): HTMLElement => screen.getByRole("region", { name: "Requests" });
+  const ask = (): void => { fireEvent.click(within(region()).getByRole("button", { name: "Ask for something" })); };
+  const howMany = (): HTMLInputElement => within(region()).getByLabelText<HTMLInputElement>("How many");
+  const toAdd = (): HTMLInputElement => within(region()).getByLabelText<HTMLInputElement>("Anything to add");
+  const write = (box: HTMLInputElement, words: string): void => { fireEvent.change(box, { target: { value: words } }); };
+  const press = (name: string): void => { fireEvent.click(within(region()).getByRole("button", { name })); };
+  const reloadIsAsked = (): boolean => !window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
+  type Asked = Parameters<typeof made>[0] & { readonly idempotencyKey: string };
+  const asked = (index: number): Asked => mocks.create.mock.calls[index]?.[1] as Asked;
+
+  /** A house that keeps one request for each key, and answers a key it knows with the request it kept. */
+  function house(): { readonly kept: Map<string, VenueRequest>; readonly take: (input: Asked) => VenueRequest } {
+    const kept = new Map<string, VenueRequest>();
+    return {
+      kept,
+      take: (input) => {
+        const known = kept.get(input.idempotencyKey);
+        if (known !== undefined) return known;
+        const request = { ...made(input), id: `00000000-0000-4000-8000-0000000000d${String(kept.size + 1)}` };
+        kept.set(input.idempotencyKey, request);
+        requestsNow = [request, ...requestsNow];
+        return request;
+      },
+    };
+  }
+
+  it("does not take a correction for a retry: the first request stands once, the changed one waits to be sent", async () => {
+    const { kept, take } = house();
+    // The house records the first and its answer is lost on the way back.
+    mocks.create.mockImplementationOnce((_eventId: string, input: Asked) => { take(input); return Promise.reject(LOST); })
+      .mockImplementation((_eventId: string, input: Asked) => Promise.resolve(take(input)));
+    renderRequests();
+    ask();
+    write(howMany(), "10");
+    press("Send it");
+    await within(region()).findByRole("button", { name: "Send again" });
+    write(howMany(), "12");
+    press("Send again");
+
+    expect((await within(region()).findByText(/The house already has your request for Chairs × 10/u)).getAttribute("role")).toBe("alert");
+    expect(asked(1).idempotencyKey).toBe(asked(0).idempotencyKey);
+    expect(howMany().value).toBe("12");
+    expect([...kept.values()].map((request) => request.quantity)).toEqual([10]);
+
+    press("Send it");
+    await waitFor(() => { expect(within(region()).queryByLabelText("How many")).toBeNull(); });
+    expect(asked(2)).toMatchObject({ quantity: 12 });
+    expect(asked(2).idempotencyKey).not.toBe(asked(0).idempotencyKey);
+    const list = within(region()).getByRole("list", { name: "Your requests" });
+    expect(within(list).getAllByText(/^Chairs × 1[02]$/u)).toHaveLength(2);
+  });
+
+  it("keeps what was changed while the request was on its way, and says the house has the first", async () => {
+    const { take } = house();
+    let land: () => void = () => undefined;
+    mocks.create.mockImplementationOnce((_eventId: string, input: Asked) => new Promise<VenueRequest>((resolve) => { land = () => { resolve(take(input)); }; }));
+    renderRequests();
+    ask();
+    write(toAdd(), "By the north door.");
+    press("Send it");
+    write(toAdd(), "By the north door, with the red seats.");
+    await act(async () => { land(); await Promise.resolve(); });
+    expect(await within(region()).findByText(/The house already has your request for Chairs/u)).toBeTruthy();
+    expect(toAdd().value).toBe("By the north door, with the red seats.");
+    expect(within(region()).getByRole("button", { name: "Send it" })).toHaveProperty("disabled", false);
+  });
+
+  it("keeps the words, and the key of a send nobody could confirm, when the form is put away and opened again", async () => {
+    const { kept, take } = house();
+    mocks.create.mockImplementationOnce((_eventId: string, input: Asked) => { take(input); return Promise.reject(LOST); })
+      .mockImplementation((_eventId: string, input: Asked) => Promise.resolve(take(input)));
+    renderRequests();
+    ask();
+    write(toAdd(), "By the north door.");
+    press("Send it");
+    await within(region()).findByRole("alert");
+    expect(reloadIsAsked()).toBe(true);
+    press("Not now");
+    expect(within(region()).queryByLabelText("Anything to add")).toBeNull();
+    // Put away by the person, it no longer holds up a reload.
+    expect(reloadIsAsked()).toBe(false);
+    ask();
+    expect(toAdd().value).toBe("By the north door.");
+    press("Send again");
+    await waitFor(() => { expect(within(region()).queryByLabelText("Anything to add")).toBeNull(); });
+    expect(asked(1).idempotencyKey).toBe(asked(0).idempotencyKey);
+    expect(kept.size).toBe(1);
+    // Sent, it is let go: the next form starts empty.
+    ask();
+    expect(toAdd().value).toBe("");
+  });
+
+  it("opens the form again to say so when a request put away on its way did not go", async () => {
+    let refuse: () => void = () => undefined;
+    mocks.create.mockImplementationOnce(() => new Promise<VenueRequest>((_resolve, reject) => { refuse = () => { reject(LOST); }; }));
+    renderRequests();
+    ask();
+    write(toAdd(), "By the north door.");
+    press("Send it");
+    press("Not now");
+    await act(async () => { refuse(); await Promise.resolve(); });
+    expect((await within(region()).findByRole("alert")).textContent).toBe(OFFLINE_NOT_SENT);
+    expect(toAdd().value).toBe("By the north door.");
+  });
+
+  it("does not move a request to another room when the one chosen is no longer held", () => {
+    const { rerender } = render(<ClientRequests eventId={EVENT} slots={[live, later]} timeZone="Europe/London" pollMs={40} />);
+    ask();
+    write(toAdd(), "By the north door.");
+    const room = within(region()).getByLabelText("Room and time");
+    fireEvent.change(room, { target: { value: later.bookingId } });
+    rerender(<ClientRequests eventId={EVENT} slots={[live]} timeZone="Europe/London" pollMs={40} />);
+    expect(room).toHaveProperty("value", "");
+    expect(within(room).getByText("That slot is no longer held. Choose another.")).toBeTruthy();
+    expect(within(region()).getByRole("button", { name: "Send it" })).toHaveProperty("disabled", true);
+    expect(toAdd().value).toBe("By the north door.");
+    fireEvent.change(room, { target: { value: live.bookingId } });
+    expect(within(region()).getByRole("button", { name: "Send it" })).toHaveProperty("disabled", false);
   });
 });
 

@@ -16,6 +16,8 @@ import { ApiError } from "../../api/client.js";
 import { createEventRequest } from "../../api/conversations.js";
 import { useEventConversation } from "../../hooks/use-event-conversation.js";
 import { useEventRequests } from "../../hooks/use-event-requests.js";
+import { unsentWords, useUnsentWords } from "../../lib/unsent-words.js";
+import { useAuthStore } from "../../stores/auth-store.js";
 import { mintRequestKey } from "../requests/requests-context.js";
 import { ActivityIndicator, ActivityStatus } from "../shared/Activity.js";
 import "./client-requests.css";
@@ -39,13 +41,17 @@ import "./client-requests.css";
 // poll fetches goes unshown.
 //
 // Honest states: "Sending…" while the request travels, then the true one.
-// Offline keeps the draft and its key, so "Send again" replays the same
-// request rather than making a second. A revoked link closes the composer and
-// the reads the same instant, with one plain sentence.
+// The draft and its key are kept for the person and the event while the page
+// is open (lib/unsent-words.ts), whatever the page reads again meanwhile, so
+// "Send again" replays the same request rather than making a second. The house
+// answers a key it knows with the request it kept; where that is not what the
+// form says now, the form keeps what differs and says it has not been sent. A
+// revoked link closes the composer and the reads the same instant, with one
+// plain sentence.
 // ---------------------------------------------------------------------------
 
 export const SENT_WAITING = "Sent · waiting for the house";
-export const OFFLINE_NOT_SENT = "Not sent — you’re offline. Your request is kept here; send it again when you’re back.";
+export const OFFLINE_NOT_SENT = "No answer came back, so this page cannot tell whether the house has your request. It is kept here; send it again when you’re back online, and it will not be asked for twice.";
 export const LINK_REVOKED = "This event is no longer linked to your account.";
 
 const COUNTABLE: readonly RequestKind[] = COUNTABLE_REQUEST_KINDS;
@@ -165,26 +171,76 @@ function isOffline(cause: unknown): boolean {
   return cause instanceof ApiError && cause.code === "NETWORK_ERROR";
 }
 
-function Composer({ eventId, slots, timeZone, closed, onMade, onClose }: {
+/** A request being written, and what became of its last send. */
+interface AskDraft {
+  /** False while it is put away with "Not now": kept, not on the page. */
+  readonly open: boolean;
+  readonly kind: RequestKind;
+  readonly urgency: RequestUrgency;
+  readonly quantity: string;
+  readonly detail: string;
+  /** Null until it is chosen, or sent, as the slot suggested. */
+  readonly bookingId: string | null;
+  /** One key per request: a resend after a failure, or after being offline,
+   *  is the same request to the house. */
+  readonly key: string;
+  readonly sending: boolean;
+  readonly failure: { readonly offline: boolean; readonly message: string } | null;
+}
+
+const asks = unsentWords<AskDraft>((draft) => draft.open && (draft.detail.trim() !== "" || draft.quantity !== ""));
+
+function newAsk(): AskDraft {
+  return { open: true, kind: "chairs", urgency: "soon", quantity: "", detail: "", bookingId: null, key: mintRequestKey(), sending: false, failure: null };
+}
+
+/** What the form asks for, as the house would keep it. */
+function askedFor(draft: AskDraft): Pick<VenueRequest, "bookingId" | "kind" | "urgency" | "quantity" | "detail"> {
+  const quantity = Number.parseInt(draft.quantity, 10);
+  return {
+    bookingId: draft.bookingId,
+    kind: draft.kind,
+    urgency: draft.urgency,
+    quantity: COUNTABLE.includes(draft.kind) && Number.isFinite(quantity) && quantity > 0 ? quantity : null,
+    detail: draft.detail.trim() === "" ? null : draft.detail.trim(),
+  };
+}
+
+/** What is left of the draft once the house has answered with the request it
+ *  holds under its key: nothing, when that is what the form says. Changed
+ *  since (while it was on its way, or after a send whose answer was lost), the
+ *  form keeps the change as a request of its own, not yet sent. */
+function afterAsking(draft: AskDraft, made: VenueRequest): AskDraft | null {
+  const now = askedFor(draft);
+  if (now.bookingId === made.bookingId && now.kind === made.kind && now.urgency === made.urgency && now.quantity === made.quantity && now.detail === made.detail) return null;
+  return {
+    ...draft,
+    open: true,
+    key: mintRequestKey(),
+    sending: false,
+    failure: {
+      offline: false,
+      message: `The house already has your request for ${whatWasAsked(made)}, as you first sent it. What you have changed here has not been sent. “Send it” asks for it as a second request.`,
+    },
+  };
+}
+
+function Composer({ draft, onChange, eventId, slots, timeZone, closed, onMade }: {
+  readonly draft: AskDraft;
+  /** Changes this draft wherever it is kept, so an answer that comes once the
+   *  page has moved on still settles it. */
+  readonly onChange: (next: (current: AskDraft) => AskDraft | null) => void;
   readonly eventId: string;
   readonly slots: readonly ClientEventScheduleSlot[];
   readonly timeZone: string;
   readonly closed: boolean;
   readonly onMade: (request: VenueRequest) => void;
-  readonly onClose: () => void;
 }): ReactElement {
-  const [kind, setKind] = useState<RequestKind>("chairs");
-  const [urgency, setUrgency] = useState<RequestUrgency>("soon");
-  const [quantity, setQuantity] = useState("");
-  const [detail, setDetail] = useState("");
-  const [bookingId, setBookingId] = useState(() => preferredSlot(slots, Date.now())?.bookingId ?? "");
-  // One key per draft: a resend after a failure, or after being offline, is
-  // the same request to the house.
-  const [idempotencyKey, setIdempotencyKey] = useState(mintRequestKey);
-  const [sending, setSending] = useState(false);
-  const [failure, setFailure] = useState<{ readonly offline: boolean; readonly message: string } | null>(null);
+  const { kind, urgency, quantity, detail, sending, failure } = draft;
+  const [suggested] = useState(() => preferredSlot(slots, Date.now())?.bookingId ?? "");
+  const bookingId = draft.bookingId ?? suggested;
+  const set = (changes: Partial<AskDraft>): void => { onChange((current) => ({ ...current, ...changes })); };
   const countable = COUNTABLE.includes(kind);
-  const parsedQuantity = Number.parseInt(quantity, 10);
   const slot = slots.find((candidate) => candidate.bookingId === bookingId) ?? null;
 
   return (
@@ -194,33 +250,28 @@ function Composer({ eventId, slots, timeZone, closed, onMade, onClose }: {
       onSubmit={(event) => {
         event.preventDefault();
         if (sending || closed || slot === null) return;
-        setSending(true);
-        setFailure(null);
-        void createEventRequest(eventId, {
-          bookingId: slot.bookingId,
-          kind,
-          urgency,
-          quantity: countable && Number.isFinite(parsedQuantity) && parsedQuantity > 0 ? parsedQuantity : null,
-          detail: detail.trim() === "" ? null : detail.trim(),
-          idempotencyKey,
-        })
+        set({ sending: true, failure: null, bookingId: slot.bookingId });
+        void createEventRequest(eventId, { ...askedFor(draft), bookingId: slot.bookingId, idempotencyKey: draft.key })
           .then((made) => {
             onMade(made);
-            setIdempotencyKey(mintRequestKey());
-            onClose();
+            onChange((current) => afterAsking(current, made));
           })
           .catch((cause: unknown) => {
-            setFailure(isOffline(cause)
-              ? { offline: true, message: OFFLINE_NOT_SENT }
-              : { offline: false, message: cause instanceof Error && cause.message !== "" ? cause.message : "That could not be sent — try again in a moment." });
-          })
-          .finally(() => { setSending(false); });
+            // Open again if it was put away meanwhile: it says so where it was written.
+            set({
+              open: true,
+              sending: false,
+              failure: isOffline(cause)
+                ? { offline: true, message: OFFLINE_NOT_SENT }
+                : { offline: false, message: cause instanceof Error && cause.message !== "" ? cause.message : "That could not be sent — try again in a moment." },
+            });
+          });
       }}
     >
       <fieldset className="client-request-choices">
         <legend>What do you need?</legend>
         {REQUEST_KINDS.map((option) => (
-          <button key={option} type="button" className="client-request-choice" aria-pressed={kind === option} onClick={() => { setKind(option); }}>
+          <button key={option} type="button" className="client-request-choice" aria-pressed={kind === option} onClick={() => { set({ kind: option }); }}>
             {describeRequestKind(option)}
           </button>
         ))}
@@ -229,14 +280,14 @@ function Composer({ eventId, slots, timeZone, closed, onMade, onClose }: {
       {countable && (
         <label className="client-request-field client-request-field--number">
           How many
-          <input type="number" min={1} max={999} inputMode="numeric" value={quantity} onChange={(event) => { setQuantity(event.target.value); }} />
+          <input type="number" min={1} max={999} inputMode="numeric" value={quantity} onChange={(event) => { set({ quantity: event.target.value }); }} />
         </label>
       )}
 
       <fieldset className="client-request-choices">
         <legend>How soon?</legend>
         {REQUEST_URGENCIES.map((option) => (
-          <button key={option} type="button" className="client-request-choice" aria-pressed={urgency === option} onClick={() => { setUrgency(option); }}>
+          <button key={option} type="button" className="client-request-choice" aria-pressed={urgency === option} onClick={() => { set({ urgency: option }); }}>
             {describeRequestUrgency(option)}
           </button>
         ))}
@@ -244,7 +295,8 @@ function Composer({ eventId, slots, timeZone, closed, onMade, onClose }: {
 
       <label className="client-request-field">
         Room and time
-        <select value={bookingId} onChange={(event) => { setBookingId(event.target.value); }}>
+        <select value={slot?.bookingId ?? ""} onChange={(event) => { set({ bookingId: event.target.value }); }}>
+          {slot === null && <option value="" disabled>That slot is no longer held. Choose another.</option>}
           {slots.map((candidate) => (
             <option key={candidate.bookingId} value={candidate.bookingId}>{slotLabel(candidate, timeZone)}</option>
           ))}
@@ -253,7 +305,7 @@ function Composer({ eventId, slots, timeZone, closed, onMade, onClose }: {
 
       <label className="client-request-field">
         Anything to add
-        <input type="text" maxLength={500} value={detail} onChange={(event) => { setDetail(event.target.value); }} />
+        <input type="text" maxLength={500} value={detail} onChange={(event) => { set({ detail: event.target.value }); }} />
       </label>
 
       <div className="client-request-actions">
@@ -261,7 +313,7 @@ function Composer({ eventId, slots, timeZone, closed, onMade, onClose }: {
           {sending ? <ActivityIndicator size={16} /> : null}
           {sending ? "Sending…" : failure?.offline === true ? "Send again" : "Send it"}
         </button>
-        <button type="button" className="client-event-button client-request-cancel" onClick={onClose}>Not now</button>
+        <button type="button" className="client-event-button client-request-cancel" onClick={() => { set({ open: false }); }}>Not now</button>
       </div>
       {failure !== null && !sending && <p className="client-request-error" role="alert">{failure.message}</p>}
     </form>
@@ -272,7 +324,8 @@ export function ClientRequests({ eventId, slots, timeZone, pollMs }: ClientReque
   const pollOptions = pollMs === undefined ? {} : { pollMs };
   const conversation = useEventConversation(eventId, pollOptions);
   const requests = useEventRequests(eventId, pollOptions);
-  const [composing, setComposing] = useState(false);
+  const person = useAuthStore((state) => state.user?.id ?? "");
+  const draft = useUnsentWords(asks, person, eventId);
   const closed = conversation.closed || requests.closed;
   const [announcement, setAnnouncement] = useState("");
   const spoken = useRef<ReadonlyMap<string, string> | null>(null);
@@ -354,20 +407,28 @@ export function ClientRequests({ eventId, slots, timeZone, pollMs }: ClientReque
 
       {/* A revoked link does not take the composer away mid-sentence: it
           stays, with Send it refused, under the one sentence that says why. */}
-      {slots.length > 0 && (composing
+      {draft?.open === true
         ? (
           <Composer
+            draft={draft}
+            onChange={(next) => { asks.change(person, eventId, (current) => (current === null ? null : next(current))); }}
             eventId={eventId}
             slots={slots}
             timeZone={timeZone}
             closed={closed}
             onMade={requests.merge}
-            onClose={() => { setComposing(false); }}
           />
         )
-        : (
-          <button type="button" className="client-event-button" disabled={closed} onClick={() => { setComposing(true); }}>Ask for something</button>
-        ))}
+        : slots.length > 0 && (
+          <button
+            type="button"
+            className="client-event-button"
+            disabled={closed}
+            onClick={() => { asks.change(person, eventId, (current) => (current === null ? newAsk() : { ...current, open: true })); }}
+          >
+            Ask for something
+          </button>
+        )}
 
       {requests.status === "loading" && requests.requests.length === 0 && !closed && (
         <ActivityStatus>Reading your requests…</ActivityStatus>
