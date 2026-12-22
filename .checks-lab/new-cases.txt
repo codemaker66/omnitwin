@@ -32,3 +32,14 @@ signs out all the same on a device whose worker never became ready
 closes the alerts the device still shows, subscribed or not, so the next person does not read the last one's
 removes nothing when the worker answers after the time limit, since the next person may be signed in by then
 removes nothing once another person is signed in, even inside the time limit
+removes nothing when the browser's answer about the subscription comes after the time limit
+removes nothing when another person signs in while the browser is still answering about the subscription
+from the access card's Use another account while access is checking
+from the access card's Use another account while access is pending
+from the access card's Use another account while access is error
+files a request made at /v/trades-hall-glasgow/plan with Trades Hall, under the slug the enquiry route knows
+files a request made at /v/trades-hall/plan with Trades Hall, under the slug the enquiry route knows
+files it with Trades Hall when the return address /plan names no venue's planner of this site
+files it with Trades Hall when the return address https://elsewhere.example.test/v/city-rooms/plan names no venue's planner of this site
+says a request may have arrived when no answer came, since sending again may record it twice
+says a request may have arrived when the server failed, since sending again may record it twice

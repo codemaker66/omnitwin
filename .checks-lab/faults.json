@@ -1,4 +1,149 @@
 {
+ "time-limit-never-reached": {
+  "file": "packages/web/src/lib/push-alerts.ts",
+  "from": "    setTimeout(() => { expired = true; resolve(); }, SIGN_OUT_FORGET_MS);",
+  "to": "    setTimeout(() => { resolve(); }, SIGN_OUT_FORGET_MS);"
+ },
+ "limit-not-asked-about": {
+  "file": "packages/web/src/lib/push-alerts.ts",
+  "from": "  const overtaken = (): boolean => expired || !stillLeaving();",
+  "to": "  const overtaken = (): boolean => !stillLeaving();"
+ },
+ "sign-in-not-asked-about": {
+  "file": "packages/web/src/lib/push-alerts.ts",
+  "from": "  const overtaken = (): boolean => expired || !stillLeaving();",
+  "to": "  const overtaken = (): boolean => expired;"
+ },
+ "not-asked-again-after-the-lookup": {
+  "file": "packages/web/src/lib/push-alerts.ts",
+  "from": "    const subscription = await registration.pushManager.getSubscription();\n    if (overtaken()) return;",
+  "to": "    const subscription = await registration.pushManager.getSubscription();"
+ },
+ "sign-in-never-checked": {
+  "file": "packages/web/src/lib/push-alerts.ts",
+  "from": "  let expired = false;",
+  "to": "  let expired = false; stillLeaving = () => true;"
+ },
+ "shown-alerts-not-closed": {
+  "file": "packages/web/src/lib/push-alerts.ts",
+  "from": "      closeShownAlerts(registration),",
+  "to": "      Promise.resolve(),"
+ },
+ "f02-shared-path-forgets-nothing": {
+  "file": "packages/web/src/components/auth/leave-device.ts",
+  "from": "    forgetPushAlertsThen(() => {",
+  "to": "    ((then) => { then(); })(() => {"
+ },
+ "f03-signs-out-before-forgetting": {
+  "file": "packages/web/src/components/auth/leave-device.ts",
+  "from": "    onLeaving?.();",
+  "to": "    onLeaving?.(); signOut();"
+ },
+ "sign-in-not-checked-before-the-sign-out": {
+  "file": "packages/web/src/components/auth/leave-device.ts",
+  "from": "      if (!stillLeaving()) {",
+  "to": "      if (false) {"
+ },
+ "page-not-held-again": {
+  "file": "packages/web/src/components/auth/leave-device.ts",
+  "from": "        onOvertaken?.();",
+  "to": "        void 0;"
+ },
+ "nobody-remembered-as-confirmed": {
+  "file": "packages/web/src/components/auth/confirmed-here.ts",
+  "from": "    lastConfirmed = { identity: state.accessIdentity, person: state.user.id };",
+  "to": "    lastConfirmed = null;"
+ },
+ "confirmed-person-given-to-another-sign-in": {
+  "file": "packages/web/src/components/auth/confirmed-here.ts",
+  "from": "lastConfirmed !== null && lastConfirmed.identity === identity ?",
+  "to": "lastConfirmed !== null ?"
+ },
+ "count-not-taken-again-at-discard": {
+  "file": "packages/web/src/components/auth/sign-out-layouts.tsx",
+  "from": "    if (layouts > now.layouts) {",
+  "to": "    if (false) {"
+ },
+ "f06-header-skips-shared-path": {
+  "file": "packages/web/src/components/dashboard/DashboardLayout.tsx",
+  "from": "  const handleSignOut = (): void => {\n    // Asked first; then this device's alerts are forgotten, while the token",
+  "to": "  const handleSignOut = (): void => {\n    props.askFirst(() => { props.onLocalSignOut(); void signOut(); }); return;\n    // Asked first; then this device's alerts are forgotten, while the token"
+ },
+ "button-not-marked-as-going": {
+  "file": "packages/web/src/components/dashboard/DashboardLayout.tsx",
+  "from": "      onLeaving: () => { setLeaving(true); },",
+  "to": "      onLeaving: () => undefined,"
+ },
+ "client-home-skips-shared-path": {
+  "file": "packages/web/src/pages/ClientHomePage.tsx",
+  "from": "  const handle = (): void => {\n    leaveThisDevice({",
+  "to": "  const handle = (): void => {\n    askFirst(() => { setSigningOut(true); setFailed(false); void finish(); }); return;\n    leaveThisDevice({"
+ },
+ "f05-access-card-skips-shared-path": {
+  "file": "packages/web/src/components/auth/WorkspaceAccessGate.tsx",
+  "from": "onClick={() => { leaveThisDevice({ askFirst: keptWork.askFirst, onLeaving, onOvertaken, signOut }); }}>",
+  "to": "onClick={() => { keptWork.askFirst(() => { onLeaving(); signOut(); }); }}>"
+ },
+ "question-not-tied-to-the-sign-in": {
+  "file": "packages/web/src/components/auth/WorkspaceAccessGate.tsx",
+  "from": "<UseAnotherAccount key={accessIdentity ?? \"\"} identity={accessIdentity}",
+  "to": "<UseAnotherAccount key=\"one\" identity={accessIdentity}"
+ },
+ "f09-form-forgotten-at-a-check": {
+  "file": "packages/web/src/components/auth/WorkspaceAccessGate.tsx",
+  "from": "  const checking = accessStatus === \"checking\";",
+  "to": "  const checking = accessStatus === \"checking\"; if (checking && requests.signIn !== \"\") setRequests({ signIn: \"\", byVenue: {} });"
+ },
+ "f10-form-shared-between-sign-ins": {
+  "file": "packages/web/src/components/auth/WorkspaceAccessGate.tsx",
+  "from": "memory={(requests.signIn === signIn ? requests.byVenue[desk.venueSlug] : undefined) ?? FRESH_REQUEST}",
+  "to": "memory={requests.byVenue[desk.venueSlug] ?? FRESH_REQUEST}"
+ },
+ "late-answer-not-checked-against-the-sign-in": {
+  "file": "packages/web/src/components/auth/WorkspaceAccessGate.tsx",
+  "from": "    if (signInAt(useAuthStore.getState()) !== signIn) return;",
+  "to": "    void 0;"
+ },
+ "one-form-for-every-venue": {
+  "file": "packages/web/src/components/auth/WorkspaceAccessGate.tsx",
+  "from": "(requests.signIn === signIn ? requests.byVenue[desk.venueSlug] : undefined)",
+  "to": "(requests.signIn === signIn ? requests.byVenue[Object.keys(requests.byVenue)[0] ?? desk.venueSlug] : undefined)"
+ },
+ "f11-fixed-venue-back": {
+  "file": "packages/web/src/components/auth/WorkspaceAccessGate.tsx",
+  "from": "  if (addressVenueSlug !== undefined && !isTradesHallVenueSlug(addressVenueSlug)) {",
+  "to": "  if (false) {"
+ },
+ "route-code-not-checked": {
+  "file": "packages/web/src/components/auth/WorkspaceAccessGate.tsx",
+  "from": "  if (error.status === 404 && error.code === \"NOT_FOUND\") return \"unreachable\";",
+  "to": "  if (error.status === 404) return \"unreachable\";"
+ },
+ "f12-not-found-said-as-did-not-send": {
+  "file": "packages/web/src/components/auth/WorkspaceAccessGate.tsx",
+  "from": "  if (error.status === 404 && error.code === \"NOT_FOUND\") return \"unreachable\";",
+  "to": "  if (false) return \"unreachable\";"
+ },
+ "lost-answer-said-as-did-not-send": {
+  "file": "packages/web/src/components/auth/WorkspaceAccessGate.tsx",
+  "from": "  if (!(error instanceof ApiError)) return \"unconfirmed\";",
+  "to": "  if (!(error instanceof ApiError)) return \"error\";"
+ },
+ "server-failure-said-as-did-not-send": {
+  "file": "packages/web/src/components/auth/WorkspaceAccessGate.tsx",
+  "from": "  if (error.status >= 400 && error.status < 500) return \"error\";",
+  "to": "  if (error.status >= 400) return \"error\";"
+ },
+ "send-kept-once-the-venue-takes-no-requests": {
+  "file": "packages/web/src/components/auth/WorkspaceAccessGate.tsx",
+  "from": "      {state !== \"unreachable\" && (",
+  "to": "      {true && ("
+ },
+ "return-address-ignored": {
+  "file": "packages/web/src/components/auth/WorkspaceAccessGate.tsx",
+  "from": "  const returnTo = getAuthReturnTo(window.location.search);",
+  "to": "  const returnTo = null;"
+ },
  "f01-read-outside-limit": {
   "file": "packages/web/src/lib/push-alerts.ts",
   "from": "  await Promise.race([forget().catch(() => undefined), deadline]);",

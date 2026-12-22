@@ -191,6 +191,56 @@ describe("alerts on this device", () => {
     expect(unsubscribe).not.toHaveBeenCalled();
   });
 
+  // A browser whose worker is ready at once, and whose answer about the
+  // subscription comes only when the case gives it.
+  function slowToAnswer(): { readonly browser: PushBrowser; readonly asked: () => boolean; readonly answer: (subscription: PushSubscriptionLike) => void } {
+    let give: ((subscription: PushSubscriptionLike | null) => void) | undefined;
+    const browser: PushBrowser = {
+      ...fakeBrowser({}).browser,
+      serviceWorker: {
+        register: () => Promise.resolve(undefined),
+        ready: Promise.resolve({ pushManager: {
+          getSubscription: () => new Promise<PushSubscriptionLike | null>((resolve) => { give = resolve; }),
+          subscribe: () => Promise.reject(new Error("unused")),
+        } }),
+      },
+    };
+    return { browser, asked: () => give !== undefined, answer: (subscription) => { give?.(subscription); } };
+  }
+
+  it("removes nothing when the browser's answer about the subscription comes after the time limit", async () => {
+    const unsubscribe = vi.fn().mockResolvedValue(true);
+    const slow = slowToAnswer();
+    vi.useFakeTimers();
+    try {
+      const signOut = vi.fn();
+      forgetPushAlertsThen(signOut, slow.browser);
+      await vi.advanceTimersByTimeAsync(1500);
+      expect(signOut).toHaveBeenCalledOnce();
+      expect(slow.asked()).toBe(true);
+      slow.answer(subscriptionFixture(unsubscribe));
+      await vi.advanceTimersByTimeAsync(100);
+      expect(mocks.removePushSubscription).not.toHaveBeenCalled();
+      expect(unsubscribe).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("removes nothing when another person signs in while the browser is still answering about the subscription", async () => {
+    const unsubscribe = vi.fn().mockResolvedValue(true);
+    const slow = slowToAnswer();
+    let leaving = true;
+    const forgetting = forgetPushAlertsOnSignOut(slow.browser, () => leaving);
+    // The person leaving was still the one signed in when the browser was asked.
+    await vi.waitFor(() => { expect(slow.asked()).toBe(true); });
+    leaving = false;
+    slow.answer(subscriptionFixture(unsubscribe));
+    await forgetting;
+    expect(mocks.removePushSubscription).not.toHaveBeenCalled();
+    expect(unsubscribe).not.toHaveBeenCalled();
+  });
+
   it("turns on: asks the browser, subscribes with the server's key and saves the device, as a phone", async () => {
     const { browser, subscribe } = fakeBrowser({});
     expect(await subscribeThisDevice(VENUE, "phone", browser)).toBe("on");
