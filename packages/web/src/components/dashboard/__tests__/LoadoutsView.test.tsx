@@ -61,7 +61,7 @@ vi.mock("../../../api/spaces.js", () => ({
 }));
 
 vi.mock("../../../stores/auth-store.js", () => ({
-  useAuthStore: (selector: (state: typeof authState) => unknown): unknown => selector(authState),
+  useAuthStore: Object.assign((selector: (state: typeof authState) => unknown): unknown => selector(authState), { getState: () => authState }),
 }));
 
 vi.mock("../../../stores/toast-store.js", () => ({
@@ -70,10 +70,10 @@ vi.mock("../../../stores/toast-store.js", () => ({
 }));
 
 vi.mock("../../shared/FileUploader.js", () => ({
-  FileUploader: (props: { readonly onUploaded: (fileId: string, filename: string) => void }) => (
+  FileUploader: (props: { readonly onUploaded: (fileId: string, filename: string, person: string | null) => Promise<void> }) => (
     <button
       type="button"
-      onClick={() => { props.onUploaded("00000000-0000-4000-8000-000000008099", "uploaded.jpg"); }}
+      onClick={() => { void props.onUploaded("00000000-0000-4000-8000-000000008099", "uploaded.jpg", authState.user?.id ?? null); }}
     >
       Mock upload
     </button>

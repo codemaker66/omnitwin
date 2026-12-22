@@ -12,6 +12,7 @@ import {
   UpdateOpportunitySchema,
   isValidOpportunityStageTransition,
   opportunityFieldsChangedSinceSeen,
+  type OpportunityLostTo,
   type OpportunitySeenField,
   type OpportunitySeenValue,
   type OpportunityStage,
@@ -99,6 +100,42 @@ function seenFormOf(row: typeof opportunities.$inferSelect): Record<OpportunityS
 /** What a change sets, of the fields a person can say they saw. */
 function settingOf(patch: UpdateOpportunity): Partial<Record<OpportunitySeenField, OpportunitySeenValue>> {
   return Object.fromEntries(OPPORTUNITY_SEEN_FIELDS.map((field) => [field, patch[field]]));
+}
+
+/**
+ * Whether the deal's newest line of history is this very closing: this
+ * person's move to this stage, for this reason and with this winner. Their
+ * first press then landed and only its answer was lost. Space around the
+ * reason aside, any other word, person, venue or figure is another closing.
+ */
+async function isClosingOnRecord(tx: PeopleTx, opportunityId: string, closing: {
+  readonly stage: OpportunityStage;
+  readonly actorId: string;
+  readonly note: string | null | undefined;
+  readonly lostTo: OpportunityLostTo | undefined;
+}): Promise<boolean> {
+  const [last] = await tx.select({
+    toStage: opportunityStatusHistory.toStage,
+    changedBy: opportunityStatusHistory.changedBy,
+    note: opportunityStatusHistory.note,
+    competitorId: competitorLosses.competitorId,
+    otherName: competitorLosses.otherName,
+    clientFigureMinor: competitorLosses.clientFigureMinor,
+    clientFigureBasis: competitorLosses.clientFigureBasis,
+  })
+    .from(opportunityStatusHistory)
+    .leftJoin(competitorLosses, eq(competitorLosses.statusHistoryId, opportunityStatusHistory.id))
+    .where(eq(opportunityStatusHistory.opportunityId, opportunityId))
+    .orderBy(desc(opportunityStatusHistory.createdAt), desc(opportunityStatusHistory.id))
+    .limit(1);
+  return last !== undefined
+    && last.toStage === closing.stage
+    && last.changedBy === closing.actorId
+    && (last.note ?? "").trim() === (closing.note ?? "").trim()
+    && last.competitorId === (closing.lostTo?.competitorId ?? null)
+    && last.otherName === (closing.lostTo?.otherName ?? null)
+    && last.clientFigureMinor === (closing.lostTo?.clientFigureMinor ?? null)
+    && last.clientFigureBasis === (closing.lostTo?.clientFigureBasis ?? null);
 }
 
 function isoToDate(value: string | null | undefined): Date | null {
@@ -534,7 +571,7 @@ export async function opportunityRoutes(
     type Updated =
       | { kind: "refused"; refusal: LinkRefusal }
       | { kind: "stage_refused"; refusal: StageRefusal }
-      | { kind: "stage_changed" }
+      | { kind: "stage_changed"; opportunity?: typeof opportunities.$inferSelect }
       | { kind: "changed_since_seen"; fields: OpportunitySeenField[]; opportunity: typeof opportunities.$inferSelect }
       | { kind: "not_found" }
       | { kind: "updated"; opportunity: typeof opportunities.$inferSelect };
@@ -546,6 +583,27 @@ export async function opportunityRoutes(
       // the reverse of a merge's order (see holdContact).
       const refusal = await refuseLinks(tx, opportunity.venueId, parsed.data);
       if (refusal !== null) return { kind: "refused", refusal };
+      // A deal closed already, being closed again with a reason or a winner:
+      // saved when it is the very closing on record, and otherwise refused
+      // with the deal as it stands, so nobody's reason is called saved and
+      // thrown away. Before the stage's refusal, which would tell a person
+      // whose first press landed that a winner cannot be named. A page from
+      // before this says nothing of what it saw, and is answered as before.
+      const seen = parsed.data.seen;
+      if (seen !== undefined && toStage !== undefined && CLOSING_STAGES.has(toStage)
+        && ((parsed.data.note ?? "").trim() !== "" || lostTo !== undefined)) {
+        const [locked] = await tx.select().from(opportunities)
+          .where(eq(opportunities.id, opportunity.id))
+          .limit(1)
+          .for("no key update");
+        if (locked === undefined) return { kind: "not_found" };
+        if (locked.stage === toStage) {
+          const onRecord = await isClosingOnRecord(tx, locked.id, { stage: toStage, actorId: request.user.id, note: parsed.data.note, lostTo });
+          if (!onRecord) return { kind: "stage_changed", opportunity: locked };
+          // Anything else the change sets is still to be judged and written.
+          if (Object.values(settingOf(parsed.data)).every((value) => value === undefined)) return { kind: "updated", opportunity: locked };
+        }
+      }
       if (stageRefusal !== null) return { kind: "stage_refused", refusal: stageRefusal };
       // What the person saw of the fields this changes, judged under the
       // deal's row lock: the lock the UPDATE below takes (FOR NO KEY UPDATE),
@@ -559,7 +617,6 @@ export async function opportunityRoutes(
       // as before. Only what the change writes is judged: a press on the stage
       // the deal already has writes neither step nor date, and so judges
       // neither, though it says what it saw of them.
-      const seen = parsed.data.seen;
       if (seen !== undefined) {
         const [locked] = await tx.select().from(opportunities)
           .where(eq(opportunities.id, opportunity.id))
@@ -628,7 +685,8 @@ export async function opportunityRoutes(
     switch (outcome.kind) {
       case "refused": return reply.status(outcome.refusal.status).send(outcome.refusal.body);
       case "stage_refused": return reply.status(422).send(outcome.refusal);
-      case "stage_changed": return reply.status(409).send(STAGE_CHANGED);
+      case "stage_changed": return reply.status(409).send(outcome.opportunity === undefined ? STAGE_CHANGED
+        : { ...STAGE_CHANGED, details: { opportunity: outcome.opportunity } });
       case "changed_since_seen": return reply.status(409).send({
         error: CHANGED_SINCE_SEEN_WORDS,
         code: OPPORTUNITY_CHANGED_SINCE_SEEN,
