@@ -208,7 +208,7 @@ function placeScore(place: FindPlace, needle: string): number {
   return SCORE.none;
 }
 
-/** Accents set aside, so "eilis" is how Éilis begins. */
+/** Accents set aside: a name typed without them begins as the name does. */
 function plain(text: string): string {
   return text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 }
