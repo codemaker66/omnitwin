@@ -75,6 +75,30 @@
           "expect": "fail"
         },
         {
+          "name": "place-cases-on-the-previous-head",
+          "tests": "place.txt",
+          "pkg": "web",
+          "old": {
+            "commit": "4b7f61ac167771e4acef4b1c2d08db7b511bf992",
+            "paths": [
+              "packages/web/src/components/editor/cockpit/WhenRibbon.tsx"
+            ]
+          },
+          "expect": "fail"
+        },
+        {
+          "name": "sweep-on-the-previous-head",
+          "tests": "sweep.txt",
+          "pkg": "web",
+          "old": {
+            "commit": "4b7f61ac167771e4acef4b1c2d08db7b511bf992",
+            "paths": [
+              "packages/web/src/components/editor/cockpit/WhenRibbon.tsx"
+            ]
+          },
+          "expect": "fail"
+        },
+        {
           "name": "new-cases",
           "tests": "new.txt",
           "pkg": "web"
@@ -82,12 +106,12 @@
         {
           "name": "all-ribbon-cases-in-new-york",
           "dir": "packages/web",
-          "run": "cp ../../.checks-lab/new-york.config.txt new-york.config.ts && cp ../../.checks-lab/zone-check.txt zone-check.ts && node node_modules/vitest/vitest.mjs run src/components/editor/cockpit/__tests__/WhenRibbon.question-place.test.tsx src/components/editor/cockpit/__tests__/WhenRibbon.question-keys.test.tsx src/components/editor/cockpit/__tests__/WhenRibbon.clock-change.test.tsx src/components/editor/cockpit/__tests__/WhenRibbon.test.tsx src/components/editor/cockpit/__tests__/WhenRibbon.client.test.tsx --config new-york.config.ts --reporter=verbose; s=$?; rm -f new-york.config.ts zone-check.ts; exit $s"
+          "run": "cp ../../.checks-lab/new-york.config.txt new-york.config.ts && cp ../../.checks-lab/zone-check.txt zone-check.ts && node node_modules/vitest/vitest.mjs run src/components/editor/cockpit/__tests__/WhenRibbon.question-place.test.tsx src/components/editor/cockpit/__tests__/WhenRibbon.question-keys.test.tsx src/components/editor/cockpit/__tests__/WhenRibbon.clock-change.test.tsx src/components/editor/cockpit/__tests__/WhenRibbon.question-sweep.test.tsx src/components/editor/cockpit/__tests__/WhenRibbon.test.tsx src/components/editor/cockpit/__tests__/WhenRibbon.client.test.tsx --config new-york.config.ts --reporter=verbose; s=$?; rm -f new-york.config.ts zone-check.ts; exit $s"
         },
         {
           "name": "lint",
           "dir": "packages/web",
-          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/components/editor/cockpit/WhenRibbon.tsx src/components/editor/cockpit/__tests__/WhenRibbon.question-place.test.tsx src/components/editor/cockpit/__tests__/WhenRibbon.question-keys.test.tsx src/components/editor/cockpit/__tests__/WhenRibbon.clock-change.test.tsx src/components/editor/cockpit/__tests__/WhenRibbon.test.tsx"
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/components/editor/cockpit/WhenRibbon.tsx src/components/editor/cockpit/__tests__/WhenRibbon.question-place.test.tsx src/components/editor/cockpit/__tests__/WhenRibbon.question-keys.test.tsx src/components/editor/cockpit/__tests__/WhenRibbon.clock-change.test.tsx src/components/editor/cockpit/__tests__/WhenRibbon.question-sweep.test.tsx src/components/editor/cockpit/__tests__/WhenRibbon.test.tsx"
         }
       ],
       "faults": {
@@ -105,7 +129,20 @@
           "bar-dragged-on-the-old-scale",
           "start-dragged-on-the-old-scale",
           "marker-dragged-on-the-old-scale",
-          "tap-counts-as-a-pull"
+          "tap-counts-as-a-pull",
+          "bar-follows-the-hand-on-the-old-scale",
+          "stopped-at-a-booking-on-the-old-scale",
+          "gives-past-a-booking-on-the-old-scale",
+          "spring-lands-on-the-old-scale",
+          "slides-home-on-the-old-scale",
+          "bar-placed-on-the-old-scale",
+          "bar-as-long-as-on-the-old-scale",
+          "labels-placed-on-the-old-scale",
+          "now-placed-on-the-old-scale",
+          "turnaround-placed-on-the-old-scale",
+          "other-booking-placed-on-the-old-scale",
+          "landing-place-on-the-old-scale",
+          "markers-placed-on-the-old-scale"
         ]
       }
     },
@@ -124,22 +161,16 @@
         }
       ],
       "faults": {
-        "against": "clock.txt",
+        "against": "sweep.txt",
         "pkg": "web",
         "names": [
-          "bar-follows-the-hand-on-the-old-scale",
-          "stopped-at-a-booking-on-the-old-scale",
-          "gives-past-a-booking-on-the-old-scale",
-          "spring-lands-on-the-old-scale",
-          "slides-home-on-the-old-scale",
-          "bar-placed-on-the-old-scale",
-          "bar-as-long-as-on-the-old-scale",
-          "labels-placed-on-the-old-scale",
-          "now-placed-on-the-old-scale",
-          "turnaround-placed-on-the-old-scale",
-          "other-booking-placed-on-the-old-scale",
-          "landing-place-on-the-old-scale",
-          "markers-placed-on-the-old-scale"
+          "a-close-leaves-the-question-counted-as-asked",
+          "the-question-counts-as-asked-only-once-drawn",
+          "a-typed-time-closes-a-question-not-yet-drawn",
+          "a-press-as-the-question-is-asked-is-taken",
+          "offset-kept-when-the-question-opens",
+          "never-sets-off-for-home",
+          "offset-kept-when-the-move-goes-out"
         ]
       }
     },
@@ -189,7 +220,11 @@
           "an-end-from-a-hold-jumps-home",
           "a-press-as-the-question-is-asked-is-taken",
           "the-question-counts-as-asked-only-once-drawn",
-          "an-end-tap-drops-the-landings-warning"
+          "an-end-tap-drops-the-landings-warning",
+          "a-close-leaves-the-question-counted-as-asked",
+          "a-typed-time-closes-a-question-not-yet-drawn",
+          "a-typed-time-closes-over-a-newer-question",
+          "a-typed-time-never-closes-the-question"
         ]
       }
     },

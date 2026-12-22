@@ -43,6 +43,7 @@ src/components/editor/cockpit/__tests__/WhenRibbon.client.test.tsx
 src/components/editor/cockpit/__tests__/WhenRibbon.clock-change.test.tsx
 src/components/editor/cockpit/__tests__/WhenRibbon.question-keys.test.tsx
 src/components/editor/cockpit/__tests__/WhenRibbon.question-place.test.tsx
+src/components/editor/cockpit/__tests__/WhenRibbon.question-sweep.test.tsx
 src/components/editor/cockpit/__tests__/WhenRibbon.test.tsx
 src/components/editor/cockpit/__tests__/banned-verdicts.test.tsx
 src/components/editor/cockpit/__tests__/chrome-fold-css.test.ts

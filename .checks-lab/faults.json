@@ -71,7 +71,7 @@
   },
   "a-move-press-takes-the-bar-from-home": {
     "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
-    "from": "          : springRef.current.state.value + (held === null ? 0 : msToPx(held.proposedStartMs - booking.startMs));",
+    "from": "          : springRef.current.state.value + (keysHeld === null ? 0 : msToPx(keysHeld.proposedStartMs - booking.startMs));",
     "to": "          : 0;"
   },
   "the-pull-measured-from-the-press": {
@@ -111,12 +111,12 @@
   },
   "a-held-hour-left-out-of-the-middles-offset": {
     "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
-    "from": "          : springRef.current.state.value + (held === null ? 0 : msToPx(held.proposedStartMs - booking.startMs));",
+    "from": "          : springRef.current.state.value + (keysHeld === null ? 0 : msToPx(keysHeld.proposedStartMs - booking.startMs));",
     "to": "          : springRef.current.state.value;"
   },
   "an-end-taken-at-the-bookings-hours-over-a-hold": {
     "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
-    "from": "const endFromHold = mode === \"move\" ? null : held;",
+    "from": "const endFromHold = mode === \"move\" ? null : keysHeld;",
     "to": "const endFromHold = null;"
   },
   "an-end-tapped-from-a-hold-sends-it": {
@@ -141,13 +141,33 @@
   },
   "the-question-counts-as-asked-only-once-drawn": {
     "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
-    "from": "    pendingRef.current = asked;\n    setPending(asked);",
-    "to": "    setPending(asked);"
+    "from": "    asked.current = next;\n    setDrawn(next);\n  }, []);\n",
+    "to": "    setDrawn(next);\n  }, []);\n  useLayoutEffect(() => {\n    asked.current = drawn;\n  }, [drawn]);\n"
   },
   "an-end-tap-drops-the-landings-warning": {
     "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
     "from": "            : { ...taken, bufferHit: landing.bufferHit, coveredInkTitle: landing.coveredInkTitle }",
     "to": "            : taken"
+  },
+  "a-close-leaves-the-question-counted-as-asked": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "    asked.current = next;\n",
+    "to": "    if (next !== null) asked.current = next;\n"
+  },
+  "a-typed-time-closes-a-question-not-yet-drawn": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "    if (drawn !== null && drawn === pendingRef.current) setQuestion(null);\n",
+    "to": "    if (pendingRef.current !== null) setQuestion(null);\n"
+  },
+  "a-typed-time-closes-over-a-newer-question": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "    if (drawn !== null && drawn === pendingRef.current) setQuestion(null);\n",
+    "to": "    if (drawn !== null) setQuestion(null);\n"
+  },
+  "a-typed-time-never-closes-the-question": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "    if (drawn !== null && drawn === pendingRef.current) setQuestion(null);\n",
+    "to": ""
   },
   "undo-from-the-keys-says-nothing": {
     "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
@@ -221,8 +241,8 @@
   },
   "escape-in-the-field-gives-a-move-question-the-bar": {
     "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
-    "from": "      setPending(null);\n    },\n    returnFocusTo: barUnlessField,",
-    "to": "      setPending(null);\n    },\n    returnFocusTo: ingotRef,"
+    "from": "      setQuestion(null);\n    },\n    returnFocusTo: barUnlessField,",
+    "to": "      setQuestion(null);\n    },\n    returnFocusTo: ingotRef,"
   },
   "escape-in-the-field-gives-a-confirmation-the-bar": {
     "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
