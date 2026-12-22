@@ -482,7 +482,7 @@ describe("view-only link", () => {
     expect(screen.queryByTestId("visitor-link-error")).toBeNull();
     expect(screen.queryByText(/five working links/u)).toBeNull();
     expect(screen.getByTestId("visitor-link-make").textContent).toBe("Copy a view-only link");
-    expect(document.activeElement).toBe(note);
+    await waitFor(() => { expect(document.activeElement).toBe(note); });
   });
 
   it("takes back the pointer to a link made all the same once that link is stopped", async () => {
@@ -594,7 +594,7 @@ describe("view-only link", () => {
     expect(mocks.stop).toHaveBeenCalledTimes(1);
     expect(mocks.stop).toHaveBeenCalledWith(CONFIG_ID, MADE.id);
     const note = await screen.findByTestId("visitor-link-stop-note");
-    expect(document.activeElement).toBe(note);
+    await waitFor(() => { expect(document.activeElement).toBe(note); });
   });
 
   it("says so when a link could not be stopped, once, and keeps it listed", async () => {
@@ -606,7 +606,7 @@ describe("view-only link", () => {
     const note = await screen.findByTestId("visitor-link-stop-note");
     expect(note.textContent).toBe("The link made 15 Oct, 09:30 couldn't be stopped. Check the connection and try again.");
     expect(within(screen.getByTestId("visitor-link-list")).getAllByRole("listitem")).toHaveLength(1);
-    expect(document.activeElement).toBe(note);
+    await waitFor(() => { expect(document.activeElement).toBe(note); });
     expect(announced(note.textContent)).toBe(false);
   });
 
@@ -627,7 +627,7 @@ describe("view-only link", () => {
     expect(rows.map((row) => row.textContent?.split(" · ")[0])).toEqual(["Made 15 Oct, 09:30:41"]);
     expect(screen.getByTestId("visitor-link-stop").getAttribute("aria-label")).toBe("Stop the link made 15 Oct, 09:30:41");
     // Said once: the keyboard is taken to the line, and the polite region does not say it again.
-    expect(document.activeElement).toBe(note);
+    await waitFor(() => { expect(document.activeElement).toBe(note); });
     expect(announced(note.textContent)).toBe(false);
   });
 
@@ -642,7 +642,7 @@ describe("view-only link", () => {
     await screen.findAllByTestId("visitor-link-stop");
     stopRow(1);
     const note = await screen.findByTestId("visitor-link-stop-note");
-    expect(document.activeElement).toBe(note);
+    await waitFor(() => { expect(document.activeElement).toBe(note); });
     // The trap wraps Tab only from the last control it counts; a line after that one would let Tab leave the
     // dialog for the page behind it. The next control after the line is in the sheet, and it is this block's own.
     const next = tabbable(screen.getByTestId("visitor-pdf-sheet")).find((control) => follows(note, control));

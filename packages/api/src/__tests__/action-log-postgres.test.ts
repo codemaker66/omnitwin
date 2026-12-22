@@ -637,20 +637,30 @@ describe.skipIf(target === undefined)("the action log on migrated PostgreSQL: wh
       const writeHistory = (planner: Actor, configId: string) =>
         send(planner, "POST", `/configurations/${configId}/actions`, { batchId: randomUUID(), revision: 1, actions: [gesture(planner.id, "Place", [piece(1, 0)], [])] });
 
-      // A person's first request is counted by its address, before the server
-      // knows whose it is; the hundred after it are theirs.
+      // A person's first request on a route is counted by its address, before
+      // the server knows whose it is; those after it are theirs: a hundred for
+      // the history, 120 for the saves, a hundred for most other requests.
       const first = await plannersLayout();
       const history: number[] = [];
       for (let n = 0; n < 102; n += 1) history.push(await writeHistory(first.planner, first.configId));
       expect(history).toEqual([...Array<number>(101).fill(200), 429]);
       expect(await saveLayout(first.planner, first.configId)).toBe(200);
 
+      // Every save after the first names a revision the layout has left behind:
+      // it is refused for that (409), and it counts all the same.
       const second = await plannersLayout();
-      const reads: number[] = [];
-      for (let n = 0; n < 102; n += 1) reads.push(await send(second.planner, "GET", `/configurations/${second.configId}/objects`));
-      expect(reads).toEqual([...Array<number>(101).fill(200), 429]);
-      expect(await saveLayout(second.planner, second.configId)).toBe(429);
+      const saves: number[] = [];
+      for (let n = 0; n < 122; n += 1) saves.push(await saveLayout(second.planner, second.configId));
+      expect(saves).toEqual([200, ...Array<number>(120).fill(409), 429]);
       expect(await writeHistory(second.planner, second.configId)).toBe(200);
+
+      // With the hundred that most requests share used up, both still answer.
+      const third = await plannersLayout();
+      const reads: number[] = [];
+      for (let n = 0; n < 102; n += 1) reads.push(await send(third.planner, "GET", `/configurations/${third.configId}/objects`));
+      expect(reads).toEqual([...Array<number>(101).fill(200), 429]);
+      expect(await saveLayout(third.planner, third.configId)).toBe(200);
+      expect(await writeHistory(third.planner, third.configId)).toBe(200);
     } finally {
       await whole.close();
     }

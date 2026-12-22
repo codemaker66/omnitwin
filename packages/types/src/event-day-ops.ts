@@ -70,6 +70,47 @@ export type EventDaySafeText = z.infer<typeof EventDaySafeTextSchema>;
  */
 export const EventDayStaffTextSchema = z.string().trim().min(1).max(4000);
 
+/**
+ * The first thing in a text that PostgreSQL cannot store as written, or null:
+ * a NUL character, which its text columns refuse, or half of a surrogate pair
+ * (an emoji cut in two), which has no UTF-8 form. Either passes a length
+ * check. Without this, an issue holding a NUL failed at the insert with a
+ * server error, so a report queued on a tablet with it was sent again for
+ * ever; half of an emoji was stored as the replacement character, so the
+ * words kept were not the words written.
+ */
+export function unstorableCharacter(text: string): "a NUL character" | "half of a surrogate pair" | null {
+  for (let index = 0; index < text.length; index += 1) {
+    const unit = text.charCodeAt(index);
+    if (unit === 0) return "a NUL character";
+    if (unit >= 0xd800 && unit <= 0xdbff) {
+      const next = text.charCodeAt(index + 1);
+      if (!(next >= 0xdc00 && next <= 0xdfff)) return "half of a surrogate pair";
+      index += 1;
+    } else if (unit >= 0xdc00 && unit <= 0xdfff) {
+      return "half of a surrogate pair";
+    }
+  }
+  return null;
+}
+
+/** Refuses, on the way in, text the database cannot store. As a format, not
+ *  a custom rule: the event-day board reads a custom refusal of an issue's
+ *  detail or a task's note as the public-wording rule of an API from before
+ *  staff's own words, and keeps the change waiting for one that takes them,
+ *  while no API takes this. */
+function refuseUnstorable(text: string, ctx: z.RefinementCtx<string>): void {
+  const problem = unstorableCharacter(text);
+  if (problem !== null) ctx.addIssue({ code: "invalid_format", format: "storable_text", message: `Holds ${problem}, which cannot be stored.` });
+}
+
+/** An issue's title, as written in. */
+const IssueTitleInputSchema = z.string().trim().min(1).max(180).superRefine(refuseUnstorable);
+/** Staff's own words, as written in. */
+const StaffTextInputSchema = EventDayStaffTextSchema.superRefine(refuseUnstorable);
+/** Words under the public-wording rule, as written in. */
+const SafeTextInputSchema = EventDaySafeTextSchema.superRefine(refuseUnstorable);
+
 /** The request header a page sends to be served staff's own words as written
  *  (EventDayStaffTextSchema), with its one value. */
 export const STAFF_WORDS_HEADER = "x-staff-words";
@@ -195,8 +236,8 @@ const IdempotencyKeySchema = z.string().trim().min(1).max(160);
 export const UpdateOpsTaskStatusInputSchema = z.object({
   status: OpsTaskStatusSchema,
   idempotencyKey: IdempotencyKeySchema.optional(),
-  /** Staff's own words (EventDayStaffTextSchema). */
-  note: EventDayStaffTextSchema.nullable().optional(),
+  /** Staff's own words (EventDayStaffTextSchema), storable. */
+  note: StaffTextInputSchema.nullable().optional(),
   /** The status the server last held, as the event-day board knew it, when
    *  this status was pressed: moved on only by the board's own earlier
    *  presses that have landed, never the board's drawn, unconfirmed status
@@ -233,21 +274,21 @@ export const CreateEventDayIssueInputSchema = z.object({
   id: EventDayIssueIdSchema.optional(),
   phaseId: EventPhaseIdSchema.nullable().optional(),
   opsTaskId: OpsTaskIdSchema.nullable().optional(),
-  title: z.string().trim().min(1).max(180),
-  /** Staff's own words (EventDayStaffTextSchema). */
-  detail: EventDayStaffTextSchema,
+  title: IssueTitleInputSchema,
+  /** Staff's own words (EventDayStaffTextSchema), storable. */
+  detail: StaffTextInputSchema,
   severity: EventDayIssueSeveritySchema.default("attention"),
-  escalationNote: EventDaySafeTextSchema.nullable().optional(),
+  escalationNote: SafeTextInputSchema.nullable().optional(),
 }).strict();
 export type CreateEventDayIssueInput = z.infer<typeof CreateEventDayIssueInputSchema>;
 
 export const UpdateEventDayIssueInputSchema = z.object({
   status: EventDayIssueStatusSchema.optional(),
   severity: EventDayIssueSeveritySchema.optional(),
-  title: z.string().trim().min(1).max(180).optional(),
-  detail: EventDayStaffTextSchema.optional(),
+  title: IssueTitleInputSchema.optional(),
+  detail: StaffTextInputSchema.optional(),
   assignedTo: UserIdSchema.nullable().optional(),
-  escalationNote: EventDaySafeTextSchema.nullable().optional(),
+  escalationNote: SafeTextInputSchema.nullable().optional(),
 }).strict().refine((input) => Object.keys(input).length > 0, {
   message: "At least one issue field must be provided.",
 });

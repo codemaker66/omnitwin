@@ -9,7 +9,7 @@ import { ActivityStatus } from "../shared/Activity.js";
 import { deskGreeting, eventDateParts, eventLead, venueYear } from "./enquiries/enquiry-desk-format.js";
 import { ClientPanel } from "./clients/ClientPanel.js";
 import {
-  enquiryStateWords, groupResults, groupStartingPoints, initials, rowLabel, sameClient,
+  enquiryStateWords, groupResults, groupStartingPoints, initials, PEOPLE_MAY_REPEAT, peopleMayRepeat, rowLabel, sameClient, standsFor,
   type ClientRef, type ResultGroup, type ResultRow,
 } from "./clients/clients-desk-format.js";
 import "./enquiries/EnquiriesDesk.css";
@@ -18,7 +18,8 @@ import "./clients/ClientsDesk.css";
 // ---------------------------------------------------------------------------
 // ClientsDesk — find a client while they are on the phone (roadmap X1).
 //
-// One search over people, organisations, deals, proposals and layouts, where
+// One search over people, organisations, deals, proposals and layouts, one row
+// for one human however many records stand for them, where
 // a near spelling is found too ("Mcdonald" finds "MacDonald"). Before anything
 // is typed the desk shows whose events come next and who was last in touch.
 // A client opens in the forest panel beside the list, with its place in the
@@ -169,8 +170,7 @@ export function ClientsDesk(props: ClientsDeskProps): ReactElement {
   const found = groups.reduce((sum, group) => sum + group.rows.length, 0);
   // One row stands for the open client: the one it was opened from, or its
   // first row (a person comes before their organisation).
-  const clientRows = client === null ? [] : groups.flatMap((group) => group.rows)
-    .filter((row) => "ref" in row && sameClient(row.ref, client));
+  const clientRows = groups.flatMap((group) => group.rows).filter((row) => standsFor(row, client));
   const currentKey = (clientRows.find((row) => row.key === lastOpenedRef.current) ?? clientRows[0])?.key ?? null;
 
   const openClient = (ref: ClientRef, key: string): void => {
@@ -182,6 +182,10 @@ export function ClientsDesk(props: ClientsDeskProps): ReactElement {
 
   const activate = (row: ResultRow): void => {
     switch (row.kind) {
+      case "person":
+        // Open already, from another of their records: it is the same file.
+        openClient(client !== null && standsFor(row, client) ? client : row.ref, row.key);
+        return;
       case "user":
       case "lead":
       case "contact":
@@ -301,6 +305,9 @@ export function ClientsDesk(props: ClientsDeskProps): ReactElement {
                 : `${found.toLocaleString("en-GB")} found for “${query}”.`)
               : null}
           </p>
+          {query.length >= 2 && search.status === "ready" && peopleMayRepeat(search.results) && (
+            <p className="cl-quiet-note">{PEOPLE_MAY_REPEAT}</p>
+          )}
           {query.length >= 2 && search.status === "loading" && (
             <ActivityStatus className="enq-sheet__activity">Searching…</ActivityStatus>
           )}
@@ -351,6 +358,8 @@ export function ClientsDesk(props: ClientsDeskProps): ReactElement {
           client={client}
           layout={wide ? "wide" : "single"}
           headingRef={panelHeadingRef}
+          canSeeCommercial={canSeeCommercial}
+          nowMs={nowMs}
           onClose={close}
           onViewEnquiry={props.onViewEnquiry}
           onOpenDeal={props.onOpenDeal}

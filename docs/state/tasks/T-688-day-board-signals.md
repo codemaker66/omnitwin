@@ -59,3 +59,10 @@ wall and a 1280 by 720 wall, and cross 13:05 on a running clock with and
 without reduced motion.
 
 To do later: say a new instruction to screen readers (WCAG 4.1.3).
+
+## 22 December 2026
+
+The edges and pulses are carried into the board that puts the sentence first
+([T-753](T-753-day-board-sentence-first.md)). There, a request takes no edge,
+because the cards draw no request: the next action and the panel of unclaimed
+requests say it.
