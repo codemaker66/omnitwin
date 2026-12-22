@@ -1,0 +1,173 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "api-suite-shard-1-of-4",
+     "dir": "packages/api",
+     "run": "pnpm run test --shard=1/4"
+    },
+    {
+     "name": "api-suite-shard-2-of-4",
+     "dir": "packages/api",
+     "run": "pnpm run test --shard=2/4"
+    }
+   ],
+   "faults": {
+    "against": "reader.txt",
+    "pkg": "api",
+    "names": [
+     "phone-not-covered-once-read",
+     "hyphenated-date-taken-as-a-phone",
+     "guest-count-taken-into-a-phone",
+     "guest-count-taken-as-a-year",
+     "year-taken-as-a-guest-count",
+     "month-taken-into-a-name",
+     "wrong-weekday-not-said",
+     "todays-own-date-taken-as-next-years",
+     "next-friday-taken-as-the-coming-one",
+     "a-time-with-a-dot-taken-as-a-date",
+     "rooms-read-after-the-occasion",
+     "year-beside-a-date-not-used",
+     "year-said-elsewhere-not-used",
+     "year-said-elsewhere-taken-as-plain",
+     "unused-year-passed-over",
+     "a-time-in-four-figures-taken-as-a-year",
+     "vague-year-passed-over",
+     "joined-year-passed-over",
+     "a-week-on-taken-as-the-coming-day",
+     "a-fortnight-taken-as-a-week",
+     "saturday-week-not-read",
+     "same-weekday-taken-as-plain",
+     "stay-of-a-week-taken-as-plain",
+     "named-week-taken-as-plain",
+     "weekly-taken-as-a-week-on",
+     "next-week-read-after-a-week-on"
+    ]
+   }
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "api-suite-shard-3-of-4",
+     "dir": "packages/api",
+     "run": "pnpm run test --shard=3/4"
+    },
+    {
+     "name": "api-suite-shard-4-of-4",
+     "dir": "packages/api",
+     "run": "pnpm run test --shard=4/4"
+    }
+   ],
+   "faults": {
+    "against": "reader.txt",
+    "pkg": "api",
+    "names": [
+     "unused-weeks-passed-over",
+     "week-before-a-date-passed-over",
+     "run-read-as-its-last-day",
+     "run-after-its-month-read-as-one-day",
+     "run-taken-as-plain",
+     "run-into-the-next-month-kept-in-one",
+     "people-taken-as-the-first-of-a-run",
+     "guests-taken-into-a-run",
+     "joined-weekday-passed-over",
+     "first-of-two-dates-keeps-its-own-year",
+     "month-said-apart-not-used",
+     "they-may-taken-as-the-month",
+     "one-word-caller-taken-as-a-person",
+     "called-today-taken-as-the-event",
+     "today-she-rang-taken-as-the-event",
+     "call-today-taken-as-the-event",
+     "what-a-call-was-about-taken-as-its-day",
+     "only-date-of-a-note-let-go",
+     "doubt-about-the-calls-day-passed-over",
+     "month-beside-a-weekday-passed-over",
+     "many-months-passed-over",
+     "year-before-a-colon-not-seen",
+     "date-let-go-with-the-call-not-named",
+     "day-of-the-call-named-as-another-date",
+     "date-let-go-without-the-next-ones-year"
+    ]
+   }
+  },
+  "3": {
+   "steps": [
+    {
+     "name": "types-whole-suite",
+     "dir": "packages/types",
+     "run": "node node_modules/vitest/vitest.mjs run"
+    },
+    {
+     "name": "typecheck-every-package",
+     "dir": ".",
+     "run": "pnpm -r typecheck"
+    },
+    {
+     "name": "lint-every-package",
+     "dir": ".",
+     "run": "pnpm -r --no-bail lint"
+    }
+   ]
+  },
+  "4": {
+   "steps": [
+    {
+     "name": "reader-cases",
+     "tests": "reader.txt",
+     "pkg": "api"
+    },
+    {
+     "name": "reader-cases-under-load",
+     "tests": "reader.txt",
+     "pkg": "api",
+     "times": 10,
+     "busy": 3
+    },
+    {
+     "name": "types-cases",
+     "tests": "types.txt",
+     "pkg": "types"
+    },
+    {
+     "name": "route-cases-on-postgresql",
+     "tests": "db.txt",
+     "pkg": "api"
+    },
+    {
+     "name": "route-cases-under-load",
+     "tests": "db.txt",
+     "pkg": "api",
+     "times": 5,
+     "busy": 3
+    },
+    {
+     "name": "types-fault",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs t"
+    }
+   ],
+   "faults": {
+    "against": "db.txt",
+    "pkg": "api",
+    "names": [
+     "gate-widened-to-platform-admins",
+     "closed-venue-answered",
+     "rooms-of-every-venue",
+     "removed-rooms-matched",
+     "venues-clock-ignored"
+    ]
+   }
+  },
+  "t": {
+   "steps": [],
+   "faults": {
+    "against": "types.txt",
+    "pkg": "types",
+    "names": [
+     "guess-without-a-reason-accepted"
+    ]
+   }
+  }
+ }
+}

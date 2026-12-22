@@ -1,0 +1,2 @@
+Checks of one change: a sentence about a phone call read into an enquiry's fields (T-941).
+The API's whole suite in the four shards CI uses, the types suite, typecheck and lint of every package; the reader's table of sentences, the route on a disposable PostgreSQL and the shapes, repeated beside busy processes; and one decision changed at a time to see that a case notices. Nothing here is part of the product.

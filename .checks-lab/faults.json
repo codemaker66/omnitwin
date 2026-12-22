@@ -1,0 +1,287 @@
+{
+ "phone-not-covered-once-read": {
+  "file": "packages/api/src/services/enquiry-sentence.ts",
+  "from": "for (const hit of found) sentence.cover(hit.start, hit.end);\n  const from = sentence.words(first.start, first.end);\n  const other = others[0];\n  if (other !== undefined) {\n    return field(first.value, from, `The sentence holds another number",
+  "to": "const from = sentence.words(first.start, first.end);\n  const other = others[0];\n  if (other !== undefined) {\n    return field(first.value, from, `The sentence holds another number"
+ },
+ "hyphenated-date-taken-as-a-phone": {
+  "file": "packages/api/src/services/enquiry-sentence.ts",
+  "from": "  if (DASHED_DATE.test(run)) return null;\n",
+  "to": ""
+ },
+ "guest-count-taken-into-a-phone": {
+  "file": "packages/api/src/services/enquiry-sentence.ts",
+  "from": "const beforeGuests = BEFORE_GUEST_NOUN.test(sentence.slice(offset + end));",
+  "to": "const beforeGuests = BEFORE_GUEST_NOUN.test(\"\");"
+ },
+ "guest-count-taken-as-a-year": {
+  "file": "packages/api/src/services/enquiry-sentence.ts",
+  "from": "const YEAR_AFTER = `((?:19|20)\\\\d{2}|['’]\\\\d{2})(?![\\\\w])(?!\\\\s+${GUEST_NOUNS})`;",
+  "to": "const YEAR_AFTER = `(\\\\d{4}|['’]\\\\d{2})(?![\\\\w])`;"
+ },
+ "year-taken-as-a-guest-count": {
+  "file": "packages/api/src/services/enquiry-sentence.ts",
+  "from": "    if (isYear(reading.value)) continue;\n",
+  "to": ""
+ },
+ "month-taken-into-a-name": {
+  "file": "packages/api/src/services/enquiry-sentence.ts",
+  "from": " && !isMonthBeforeDay\n",
+  "to": "\n"
+ },
+ "wrong-weekday-not-said": {
+  "file": "packages/api/src/services/enquiry-sentence.ts",
+  "from": "if (said !== null && said !== weekdayOf(day)) {",
+  "to": "if (said !== null && said < 0) {"
+ },
+ "todays-own-date-taken-as-next-years": {
+  "file": "packages/api/src/services/enquiry-sentence.ts",
+  "from": "if (candidate !== null && serial(candidate) >= serial(today)) return candidate;",
+  "to": "if (candidate !== null && serial(candidate) > serial(today)) return candidate;"
+ },
+ "next-friday-taken-as-the-coming-one": {
+  "file": "packages/api/src/services/enquiry-sentence.ts",
+  "from": "if ((found[1] ?? \"\").toLowerCase() !== \"next\") return { day: coming, why: null };",
+  "to": "if (found[1] !== \"\") return { day: coming, why: null };"
+ },
+ "a-time-with-a-dot-taken-as-a-date": {
+  "file": "packages/api/src/services/enquiry-sentence.ts",
+  "from": "  if (!dashed && found[3] === \".\" && written === undefined) return null;\n",
+  "to": ""
+ },
+ "rooms-read-after-the-occasion": {
+  "file": "packages/api/src/services/enquiry-sentence.ts",
+  "from": "  const room = readRoom(sentence, context.rooms);\n  const name = readName(sentence);\n  const date = readDate(sentence, context.today);\n  const guests = readGuests(sentence);\n  const occasion = readOccasion(sentence);\n",
+  "to": "  const name = readName(sentence);\n  const date = readDate(sentence, context.today);\n  const guests = readGuests(sentence);\n  const occasion = readOccasion(sentence);\n  const room = readRoom(sentence, context.rooms);\n"
+ },
+ "year-beside-a-date-not-used": {
+  "file": "packages/api/src/services/enquiry-sentence.ts",
+  "from": "const said = near ?? (hit.year === \"filled in\" ? ahead : undefined);",
+  "to": "const said = hit.year === \"filled in\" && near === undefined ? ahead : undefined;"
+ },
+ "year-said-elsewhere-not-used": {
+  "file": "packages/api/src/services/enquiry-sentence.ts",
+  "from": "const said = near ?? (hit.year === \"filled in\" ? ahead : undefined);",
+  "to": "const said = near;"
+ },
+ "year-said-elsewhere-taken-as-plain": {
+  "file": "packages/api/src/services/enquiry-sentence.ts",
+  "from": "used !== undefined && near === undefined ? `The year is taken",
+  "to": "used !== undefined && near === null ? `The year is taken"
+ },
+ "unused-year-passed-over": {
+  "file": "packages/api/src/services/enquiry-sentence.ts",
+  "from": "unused === undefined ? null : `The sentence says",
+  "to": "unused !== null ? null : `The sentence says"
+ },
+ "a-time-in-four-figures-taken-as-a-year": {
+  "file": "packages/api/src/services/enquiry-sentence.ts",
+  "from": "(?<!\\\\b(?:at|from|until|till|to|by|before|after)\\\\s)(?<![\\\\w£$€.,:/+-])(?:(?:in",
+  "to": "(?<![\\\\w£$€.,:/+-])(?:(?:in"
+ },
+ "vague-year-passed-over": {
+  "file": "packages/api/src/services/enquiry-sentence.ts",
+  "from": "if (vague.done !== true && first.year !== \"said\") notes.push",
+  "to": "if (vague.done === undefined) notes.push"
+ },
+ "joined-year-passed-over": {
+  "file": "packages/api/src/services/enquiry-sentence.ts",
+  "from": "if (joinedYear !== null) notes.push",
+  "to": "if (joinedYear === undefined) notes.push"
+ },
+ "a-week-on-taken-as-the-coming-day": {
+  "file": "packages/api/src/services/enquiry-sentence.ts",
+  "from": "const day = fromSerial(serial(coming) + weeks * 7);",
+  "to": "const day = fromSerial(serial(coming) + weeks * 0);"
+ },
+ "a-fortnight-taken-as-a-week": {
+  "file": "packages/api/src/services/enquiry-sentence.ts",
+  "from": "? count * 2 : count;",
+  "to": "? count : count;"
+ },
+ "saturday-week-not-read": {
+  "file": "packages/api/src/services/enquiry-sentence.ts",
+  "from": "for (const hit of matches(sentence.open, DAY_WEEK)) take(hit, readDayWeek(today, hit), counted);\n",
+  "to": ""
+ },
+ "same-weekday-taken-as-plain": {
+  "file": "packages/api/src/services/enquiry-sentence.ts",
+  "from": "if (weekdayNumber(dayWord) === weekdayOf(today)) {",
+  "to": "if (weekdayNumber(dayWord) === -1) {"
+ },
+ "stay-of-a-week-taken-as-plain": {
+  "file": "packages/api/src/services/enquiry-sentence.ts",
+  "from": "  if (lead === \"for\") return weeksAfter(",
+  "to": "  if (lead === \"never\") return weeksAfter("
+ },
+ "named-week-taken-as-plain": {
+  "file": "packages/api/src/services/enquiry-sentence.ts",
+  "from": "  if (found[2] === undefined) return weeksAfter(",
+  "to": "  if (found[2] === \"\") return weeksAfter("
+ },
+ "weekly-taken-as-a-week-on": {
+  "file": "packages/api/src/services/enquiry-sentence.ts",
+  "from": "  if (NOT_WEEKS_ON.test(before)) return null;\n",
+  "to": ""
+ },
+ "next-week-read-after-a-week-on": {
+  "file": "packages/api/src/services/enquiry-sentence.ts",
+  "from": "  for (const hit of matches(sentence.open, WEEK_THEN_DAY)) take(hit, readDayOfWeek(today, hit[2] ?? \"\", hit[1] ?? \"\"), counted);\n",
+  "to": ""
+ },
+ "unused-weeks-passed-over": {
+  "file": "packages/api/src/services/enquiry-sentence.ts",
+  "from": "if (weeks.done !== true) notes.push",
+  "to": "if (weeks.done === undefined) notes.push"
+ },
+ "week-before-a-date-passed-over": {
+  "file": "packages/api/src/services/enquiry-sentence.ts",
+  "from": "if (before !== null) notes.push",
+  "to": "if (before === undefined) notes.push"
+ },
+ "run-read-as-its-last-day": {
+  "file": "packages/api/src/services/enquiry-sentence.ts",
+  "from": "  for (const hit of matches(sentence.open, DAYS_MONTH)) {",
+  "to": "  for (const hit of matches(\"\", DAYS_MONTH)) {"
+ },
+ "run-after-its-month-read-as-one-day": {
+  "file": "packages/api/src/services/enquiry-sentence.ts",
+  "from": "  for (const hit of matches(sentence.open, MONTH_DAYS)) {",
+  "to": "  for (const hit of matches(\"\", MONTH_DAYS)) {"
+ },
+ "run-taken-as-plain": {
+  "file": "packages/api/src/services/enquiry-sentence.ts",
+  "from": "    why: reasons(\n      range ?",
+  "to": "    why: parts.length > 1 ? null : reasons(\n      range ?"
+ },
+ "run-into-the-next-month-kept-in-one": {
+  "file": "packages/api/src/services/enquiry-sentence.ts",
+  "from": "const crosses = range && last.day < first.day;",
+  "to": "const crosses = range && last.day < 0;"
+ },
+ "people-taken-as-the-first-of-a-run": {
+  "file": "packages/api/src/services/enquiry-sentence.ts",
+  "from": "  if (last.day < first.day && !range && !first.ordinal) return null;\n",
+  "to": ""
+ },
+ "guests-taken-into-a-run": {
+  "file": "packages/api/src/services/enquiry-sentence.ts",
+  "from": "(${RUN_DAYS})(?![\\\\w/-])(?!\\\\s+${GUEST_NOUNS})",
+  "to": "(${RUN_DAYS})(?![\\\\w/-])"
+ },
+ "joined-weekday-passed-over": {
+  "file": "packages/api/src/services/enquiry-sentence.ts",
+  "from": "if (joined !== null && other !== null) {",
+  "to": "if (joined === undefined && other !== null) {"
+ },
+ "first-of-two-dates-keeps-its-own-year": {
+  "file": "packages/api/src/services/enquiry-sentence.ts",
+  "from": "const joined = settled.map((hit, at) => withNextsYear(open, hit, settled[at + 1]));",
+  "to": "const joined = settled.map((hit) => withNextsYear(open, hit, undefined));"
+ },
+ "month-said-apart-not-used": {
+  "file": "packages/api/src/services/enquiry-sentence.ts",
+  "from": "const month = near ?? (months.length === 1 ? months[0] : undefined);",
+  "to": "const month = near;"
+ },
+ "they-may-taken-as-the-month": {
+  "file": "packages/api/src/services/enquiry-sentence.ts",
+  "from": "    if (hit[1] === undefined && /^(?:may|mar|march)$/u.test(word)) continue;\n",
+  "to": ""
+ },
+ "one-word-caller-taken-as-a-person": {
+  "file": "packages/api/src/services/enquiry-sentence.ts",
+  "from": "why: bareFrom || oneWordFrom",
+  "to": "why: bareFrom"
+ },
+ "called-today-taken-as-the-event": {
+  "file": "packages/api/src/services/enquiry-sentence.ts",
+  "from": "const ofTheCall = (hit: DateHit): boolean => CALL_BEFORE.test(open.slice(0, hit.start)) ||",
+  "to": "const ofTheCall = (hit: DateHit): boolean => CALL_BEFORE.test(\"\") ||"
+ },
+ "today-she-rang-taken-as-the-event": {
+  "file": "packages/api/src/services/enquiry-sentence.ts",
+  "from": "|| CALL_AFTER.test(open.slice(hit.end))\n",
+  "to": "|| CALL_AFTER.test(\"\")\n"
+ },
+ "call-today-taken-as-the-event": {
+  "file": "packages/api/src/services/enquiry-sentence.ts",
+  "from": "|| (afterCallNoun(hit) && serial(hit.day) === serial(today));",
+  "to": "|| (afterCallNoun(hit) && serial(hit.day) < 0);"
+ },
+ "what-a-call-was-about-taken-as-its-day": {
+  "file": "packages/api/src/services/enquiry-sentence.ts",
+  "from": "(?:\\\\s+(?!(?:about|re|regarding|for|want\\\\w*|ask\\\\w*|look\\\\w*|need\\\\w*|book\\\\w*)(?![\\\\w]))[^",
+  "to": "(?:\\\\s+[^"
+ },
+ "only-date-of-a-note-let-go": {
+  "file": "packages/api/src/services/enquiry-sentence.ts",
+  "from": "const dates = onlyTheCalls ? said.filter((hit) => hit.year !== \"from today\") : events;",
+  "to": "const dates = events;"
+ },
+ "doubt-about-the-calls-day-passed-over": {
+  "file": "packages/api/src/services/enquiry-sentence.ts",
+  "from": "mayBeTheCalls ? \"It may be the day of the call.\" : null,",
+  "to": "null,"
+ },
+ "month-beside-a-weekday-passed-over": {
+  "file": "packages/api/src/services/enquiry-sentence.ts",
+  "from": "    if (month !== undefined) notes.push",
+  "to": "    if (month === null) notes.push"
+ },
+ "many-months-passed-over": {
+  "file": "packages/api/src/services/enquiry-sentence.ts",
+  "from": "if (manyMonths.done !== true) notes.push",
+  "to": "if (manyMonths.done === undefined) notes.push"
+ },
+ "year-before-a-colon-not-seen": {
+  "file": "packages/api/src/services/enquiry-sentence.ts",
+  "from": "(?:['’]s)?(?![\\\\w%/-]|[.,:]\\\\d)(?!\\\\s+${GUEST_NOUNS})`,\n  \"giu\",\n);\n/** A year that is said",
+  "to": "(?:['’]s)?(?![\\\\w%:/-]|[.,]\\\\d)(?!\\\\s+${GUEST_NOUNS})`,\n  \"giu\",\n);\n/** A year that is said"
+ },
+ "gate-widened-to-platform-admins": {
+  "file": "packages/api/src/routes/enquiry-intake.ts",
+  "from": "if (!isVenueCommercialMember(request.user, venueId)) {",
+  "to": "if (!isVenueCommercialMember(request.user, venueId) && request.user.platformRole !== \"admin\") {"
+ },
+ "closed-venue-answered": {
+  "file": "packages/api/src/routes/enquiry-intake.ts",
+  "from": ".where(and(eq(venues.id, venueId), isNull(venues.deletedAt)))",
+  "to": ".where(eq(venues.id, venueId))"
+ },
+ "rooms-of-every-venue": {
+  "file": "packages/api/src/routes/enquiry-intake.ts",
+  "from": ".where(and(eq(spaces.venueId, venueId), isNull(spaces.deletedAt)))",
+  "to": ".where(isNull(spaces.deletedAt))"
+ },
+ "removed-rooms-matched": {
+  "file": "packages/api/src/routes/enquiry-intake.ts",
+  "from": ".where(and(eq(spaces.venueId, venueId), isNull(spaces.deletedAt)))",
+  "to": ".where(eq(spaces.venueId, venueId))"
+ },
+ "venues-clock-ignored": {
+  "file": "packages/api/src/routes/enquiry-intake.ts",
+  "from": "const clock = todayAt(now(), venue.timezone);",
+  "to": "const clock = todayAt(now(), \"Europe/London\");"
+ },
+ "guess-without-a-reason-accepted": {
+  "file": "packages/types/src/enquiry-intake.ts",
+  "from": "return (field.confidence === \"guessed\") === (field.why !== null);",
+  "to": "return field.confidence.length > 0;"
+ },
+ "date-let-go-with-the-call-not-named": {
+  "file": "packages/api/src/services/enquiry-sentence.ts",
+  "from": "const letGo = onlyTheCalls ? [] : said.filter((hit) => ofTheCall(hit) && hit.year !== \"from today\");",
+  "to": "const letGo: DateHit[] = [];"
+ },
+ "day-of-the-call-named-as-another-date": {
+  "file": "packages/api/src/services/enquiry-sentence.ts",
+  "from": "said.filter((hit) => ofTheCall(hit) && hit.year !== \"from today\");",
+  "to": "said.filter((hit) => ofTheCall(hit));"
+ },
+ "date-let-go-without-the-next-ones-year": {
+  "file": "packages/api/src/services/enquiry-sentence.ts",
+  "from": "const joined = settled.map((hit, at) => withNextsYear(open, hit, settled[at + 1]));",
+  "to": "const joined = settled.map((hit, at) => letGo.includes(hit) ? hit : withNextsYear(open, hit, settled[at + 1]));"
+ }
+}
