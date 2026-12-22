@@ -12,7 +12,6 @@ src/__tests__/blueprint-status-ask.test.tsx
 src/__tests__/front-door-routes.test.tsx
 src/__tests__/hud-chunk-isolation.test.ts
 src/__tests__/route-error-boundary.test.tsx
-src/__tests__/save-error-toast-outside-room.test.tsx
 src/__tests__/self-hosted-font-files.test.ts
 src/__tests__/self-hosted-slim-fonts.test.ts
 src/__tests__/splat-access.test.tsx

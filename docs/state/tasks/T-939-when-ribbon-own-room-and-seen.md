@@ -1,6 +1,6 @@
 # T-939 and T-894: the When ribbon changes only its own room's booking, and says what the person saw
 
-- Status: in review.
+- Status: done. Merged as #724 on 22 December 2026; the live planner's script held its new sentences the same day.
 - Impact: 3 (lost work on the live planner: a booking time written over). Effort: one day, and one more to make it
   again over the ribbon as #699 left it.
 - Dependencies: the When ribbon pull request #618 (T-798), the Diary's "what the person saw" rule (#631) and the
@@ -24,7 +24,7 @@
   Either way the ribbon says what became of the booking (moved, moved to another room, confirmed, moved and
   confirmed, left the Diary, moved to another event, or changed) and what the person can do, sends nothing more,
   holds the bar and reads the Diary again until a read lands. Undo says it saw the booking where the move put it, so it
-  is refused when a colleague has moved the booking since (but see the Diary's rule under Open).
+  is refused when a colleague has moved the booking since (T-1000 closed the one way past that rule).
 - After such a refusal, or a confirmation that got no answer, a bar that has gone to another booking of the same event
   in this room says so, with its day and hours. Two options can have the same title and hours, and the same question
   would otherwise be asked of the wrong one, word for word. With nothing of the event left in this room, the sentence
@@ -183,13 +183,6 @@ after it change this record only. The hosted checks are run 51031854969, the pic
 
 ## Open
 
-- The Diary's rule judges a booking's start and end apart (`bookingFieldsChangedSinceSeen`, from #631): an hour that
-  already is what the write sets passes, whoever set it. Seen 18:00 – 22:00, made 19:00 – 22:00 by a colleague, then
-  moved an hour later by the person: 19:00 – 23:00 is accepted, and the colleague's shorter evening is gone with
-  nothing said. An Undo can do the same after a colleague has pulled one end back. The Diary's own drag shares the
-  rule. Found by an independent read, and shown by asking the rule with these hours: it names
-  nothing. It needs a change of its own. The smallest: forgive "already
-  as set" only when both hours are stored as the write sets them, which is a write sent twice.
 - The notes that stand in the bar's place read only the 90 days either side of the event's date as first read. A booking
   put off further than that while the plan is open is told as "no booking in the Diary now", which is not so.
 - Bookings that run past midnight (T-945) are a separate task at the same ribbon.

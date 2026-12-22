@@ -1,6 +1,6 @@
 import { useId, useLayoutEffect, useRef, useState, type ReactElement, type ReactNode, type RefObject } from "react";
 import { ActivityIndicator } from "../shared/Activity.js";
-import { firstFewLines, type SavedField } from "../../lib/event-details-saved-values.js";
+import { cutWhereAlike, type SavedField } from "../../lib/event-details-saved-values.js";
 import { GOLD, TEXT_SEC } from "../../constants/ui-palette.js";
 
 // ---------------------------------------------------------------------------
@@ -14,7 +14,9 @@ import { GOLD, TEXT_SEC } from "../../constants/ui-palette.js";
 // The sheet moves the keyboard here when a save is refused, so it is read once,
 // from its sentence and the values, and not as a live region too. The values
 // are never cut short to make room: in a short window the footer scrolls as a
-// whole, and the answers come after the values.
+// whole, and the answers come after the values. Two long ones are cut to their
+// first lines only where all that leaves out is the same in both, so what they
+// differ in is always there to see before either answer is pressed.
 // ---------------------------------------------------------------------------
 
 export interface EventDetailsConflictNoticeProps {
@@ -75,9 +77,8 @@ function SavedValue({ field, whole, onWhole }: {
     wasWhole.current = whole;
     if (opened) rowRef.current?.focus();
   }, [whole]);
-  const short = firstFewLines(field.words);
-  const shortMine = firstFewLines(field.mine);
-  const cut = short !== field.words || shortMine !== field.mine;
+  const short = cutWhereAlike(field.words, field.mine);
+  const { saved, mine } = whole || short === null ? { saved: field.words, mine: field.mine } : short;
   const name = field.label === null ? field.title : `${field.title}, ${field.label}`;
   const value = (says: string, label: string, words: ReactNode, colour: string): ReactElement => (
     <div data-says={says} style={{ display: "flex", columnGap: 8, alignItems: "baseline" }}>
@@ -92,9 +93,9 @@ function SavedValue({ field, whole, onWhole }: {
         {field.label !== null && <span style={{ color: TEXT_SEC }}>{" "}{field.label}</span>}
       </dt>
       <dd style={{ margin: 0, minWidth: 0, display: "flex", flexDirection: "column", rowGap: 2 }}>
-        {value("saved", "Saved now", whole ? field.words : short, "#eee")}
-        {field.mine !== "" && value("yours", "Yours", whole ? field.mine : shortMine, TEXT_SEC)}
-        {cut && (
+        {value("saved", "Saved now", saved, "#eee")}
+        {mine !== "" && value("yours", "Yours", mine, TEXT_SEC)}
+        {short !== null && (
           <button
             type="button" aria-expanded={whole} onClick={() => { onWhole(!whole); }}
             style={{

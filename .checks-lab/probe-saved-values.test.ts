@@ -6,7 +6,7 @@ import {
 } from "@omnitwin/types";
 import { mergeInstructions, type InstructionsCollision } from "../../../../api/src/lib/event-instructions-merge.js";
 import { normalizeForSave } from "../../components/editor/EventDetailsPanel.js";
-import { draftWithSaved, openedWithSaved, savedFields, stillCollides } from "../event-details-saved-values.js";
+import { cutWhereAlike, draftWithSaved, openedWithSaved, savedFields, stillCollides } from "../event-details-saved-values.js";
 
 // Checks lab, measuring only: the sheet's own handling of a refused save against the API's own merge, over many made-up
 // layouts. Values come from small sets, so that two people often change the same field.
@@ -18,7 +18,9 @@ let seed = 935;
 function random(): number { seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }
 const pick = <T>(from: readonly T[]): T => from[Math.floor(random() * from.length)] as T;
 const maybe = <T>(make: () => T, share = 0.5): T | undefined => random() < share ? make() : undefined;
-const words = (): string => pick(["", "North", "South", "A longer note, with a comma"]);
+// Some of them long: five lines two people share, with one of them their own, at the end or at the beginning.
+const SHARED = "Coats left\nPiper at ten\nNo candles\nFire exit clear";
+const words = (): string => pick(["", "North", "South", "A longer note, with a comma", `${SHARED}\nNorth`, `${SHARED}\nSouth`, `North\n${SHARED}`, `South\n${SHARED}`]);
 const times = (): string => pick(["2026-12-12T16:30:00.000Z", "2026-12-12T17:00:00.000Z", "2026-12-12T23:30:00.000Z"]);
 
 const contact = (): EventInstructions["dayOfContact"] => ({ name: pick(["Sarah", "Tom"]), role: words(), phone: pick(["", "111", "222"]), email: pick(["", "a@example.test", "b@example.test"]) });
@@ -71,7 +73,7 @@ function put(copy: unknown, [key, ...rest]: readonly string[], value: unknown): 
 
 describe("a refused save, answered with what is saved, against the API's own merge", () => {
   it("loses no typing, overwrites nothing, and does not collide there again", { timeout: 170000 }, () => {
-    const count = { layouts: 0, refused: 0, collisions: 0, nothingLeft: 0, changedBetween: 0, askedAgain: 0, typedOn: 0, settledByTyping: 0 };
+    const count = { layouts: 0, refused: 0, collisions: 0, cutShort: 0, longAndWhole: 0, nothingLeft: 0, changedBetween: 0, askedAgain: 0, typedOn: 0, settledByTyping: 0 };
     const places = new Set<string>();
     for (let n = 0; n < 12000; n += 1) {
       count.layouts += 1;
@@ -92,6 +94,21 @@ describe("a refused save, answered with what is saved, against the API's own mer
       const fields = savedFields(told, opened, sent, draft);
       expect(fields).toHaveLength(told.length);
       expect(fields.filter((field) => field.section === null || field.words.includes("can't be shown") || /[{}[\]"]/u.test(field.words)), seen).toEqual([]);
+
+      // Of a value the notice cuts short, every line left out stands in the person's own words too: nothing they would lose is out of sight.
+      for (const { at: place, words: whole, mine: own } of fields) {
+        const short = cutWhereAlike(whole, own);
+        if (short === null) {
+          if (whole.split("\n").length > 4) count.longAndWhole += 1;
+          continue;
+        }
+        count.cutShort += 1;
+        const readable = new Set([...short.saved.replace(/ ?…$/u, "").split("\n"), ...own.split("\n")]);
+        expect(whole.split("\n").filter((line) => !readable.has(line)), `${place} ${seen}`).toEqual([]);
+        // And where a line of the person's own is left out, the saved value has it.
+        const mineReadable = new Set([...short.mine.replace(/ ?…$/u, "").split("\n"), ...whole.split("\n")]);
+        expect(own.split("\n").filter((line) => !mineReadable.has(line)), `${place} ${seen}`).toEqual([]);
+      }
 
       // Use what is saved, then save: no collision, and the layout is the person's save with the saved values left in place.
       const saved = openedWithSaved(told, opened, sent);
@@ -132,5 +149,6 @@ describe("a refused save, answered with what is saved, against the API's own mer
     saw("counted", count);
     saw("places", [...places].sort());
     expect(count.refused).toBeGreaterThan(2000);
+    expect(Math.min(count.cutShort, count.longAndWhole)).toBeGreaterThan(100);
   });
 });

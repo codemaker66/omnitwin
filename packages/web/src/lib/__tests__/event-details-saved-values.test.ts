@@ -8,6 +8,7 @@ import {
 } from "@omnitwin/types";
 import type { InstructionsCollision } from "../event-details-conflict.js";
 import {
+  cutWhereAlike,
   draftWithSaved,
   firstFewLines,
   openedWithSaved,
@@ -147,6 +148,25 @@ describe("a long saved value (T-935)", () => {
       .toBe(`${"The board arrives by the side door. ".repeat(4).trim()} …`);
     // A cut never leaves half a character, nor nothing at all of one long word.
     expect(firstFewLines(`${"x".repeat(159)}${"\u{1F3F0}".repeat(40)}`)).toBe(`${"x".repeat(159)}…`);
+  });
+
+  it("is cut beside the person's own where all that leaves out is the same in both", () => {
+    const rest = "Two\nThree\nFour\nFive";
+    expect(cutWhereAlike(`Theirs\n${rest}`, `Mine\n${rest}`)).toEqual({ saved: "Theirs\nTwo\nThree…", mine: "Mine\nTwo\nThree…" });
+  });
+
+  const PARAGRAPH = `${"The board arrives by the side door. ".repeat(4)}until about`;
+  it.each<[string, string, string]>([
+    ["the last line of each differs", "One\nTwo\nThree\nFour\nTheirs", "One\nTwo\nThree\nFour\nMine"],
+    ["the saved one has a line more", "One\nTwo\nThree\nFour\nFive\nTheirs", "One\nTwo\nThree\nFour\nFive"],
+    ["the person's own has a line more", "One\nTwo\nThree\nFour\nFive", "One\nTwo\nThree\nFour\nFive\nMine"],
+    ["they differ in the word the cut falls in", `${PARAGRAPH} 19:30, when the front door opens for guests.`, `${PARAGRAPH} 19:45, when the front door opens for guests.`],
+    ["the person has nothing there", "One\nTwo\nThree\nFour\nTheirs", ""],
+    ["only the saved one is long", "One\nTwo\nThree\nFour\nTheirs", "Mine"],
+    ["only the person's own is long", "Theirs", "One\nTwo\nThree\nFour\nMine"],
+    ["neither is long", "Theirs", "Mine"],
+  ])("is not cut where %s", (_where, saved, mine) => {
+    expect(cutWhereAlike(saved, mine)).toBeNull();
   });
 });
 

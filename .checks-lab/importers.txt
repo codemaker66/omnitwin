@@ -27,6 +27,7 @@ src/__tests__/localstorage-cap.test.ts
 src/__tests__/pricing-dead-end.test.tsx
 src/__tests__/removal-receipts.test.tsx
 src/__tests__/replace-notes-undo.test.tsx
+src/__tests__/save-error-toast-outside-room.test.tsx
 src/__tests__/save-error-toast-timeline.test.tsx
 src/__tests__/save-send-panel.test.ts
 src/__tests__/send-after-a-clash.test.tsx

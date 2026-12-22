@@ -50,6 +50,8 @@ const OPENED: EventInstructions = {
 };
 const THEIRS: Collision = { at: "specialInstructions", stored: "Their text" };
 const THEIR_NOTE: Collision = { at: "dietary.otherAllergies", stored: "Two guests: sesame, severe." };
+/** What two people's long texts both go on with. After a first line of their own, both are cut to three lines, and all that is left out is the same. */
+const THE_SAME_AFTER = "Coats go to the Saloon.\nThe piper plays from the first landing.\nNo candles on the stage side.\nLast words.";
 
 const holding = (instructions: EventInstructions | null, userId: string | null = null): object => ({
   id: "cfg-evt", venueId: "venue-1", userId, metadata: instructions === null ? null : { instructions },
@@ -184,21 +186,81 @@ describe("what the sheet shows when a save meets a change made since it was open
     expect(screen.queryByDisplayValue("Main door")).toBeNull();
   });
 
-  it("cuts a long value to its first lines, with a way to read all of it and the answers still below", async () => {
-    const long = `${"The board arrives by the side door. ".repeat(12)}Last words.`;
-    refuseTheNextSave({ at: "specialInstructions", stored: long });
+  it("cuts a long value to its first lines where the rest is the same in both, with a way to read all of it", async () => {
+    const theirs = `Board arrives at 18:30 by the side door.\n${THE_SAME_AFTER}`;
+    const mine = `Board arrives at 18:45. Piper at 18:40.\n${THE_SAME_AFTER}`;
+    refuseTheNextSave({ at: "specialInstructions", stored: theirs });
     await open();
-    type(instructions(), "Piper arrives at 18:40");
+    type(instructions(), mine);
     press("Save");
     const notice = await findNotice();
-    expect(notice.textContent).not.toContain("Last words.");
+    expect(shown()).toEqual(["Special instructions: Board arrives at 18:30 by the side door.\nCoats go to the Saloon.\nThe piper plays from the first landing. …"]);
+    expect(yours()).toEqual(["Board arrives at 18:45. Piper at 18:40.\nCoats go to the Saloon.\nThe piper plays from the first landing. …"]);
 
     press("Show all of Special instructions");
-    expect(notice.textContent).toContain(long);
     // The keyboard is on the whole value, its title first, and not on "Show less" at its foot.
-    expect(document.activeElement?.textContent).toBe(`Special instructionsSaved now${long}YoursPiper arrives at 18:40Show less of Special instructions`);
+    expect(document.activeElement?.textContent).toBe(`Special instructionsSaved now${theirs}Yours${mine}Show less of Special instructions`);
     press("Show less of Special instructions");
     expect(notice.textContent).not.toContain("Last words.");
+  });
+
+  // A difference that a cut left out would read as none: two identical texts, or a section's counts without its allergy
+  // note, with "Replace with mine" one press away.
+  it("shows both whole where they differ past their first lines, so a line a colleague added at the end is on screen before it can be replaced", async () => {
+    const both = "Coats go to the Saloon.\nThe piper plays from the first landing.\nNo candles on the stage side.\nFire exit stays clear.";
+    const theirs = `${both}\nTable 4: severe peanut allergy, carries adrenaline.`;
+    const mine = `${both}\nBand loads in from 16:00 by the south door.`;
+    refuseTheNextSave({ at: "specialInstructions", stored: theirs });
+    await open();
+    type(instructions(), mine);
+    press("Save");
+    const notice = await findNotice();
+
+    expect(shown()).toEqual([`Special instructions: ${theirs}`]);
+    expect(yours()).toEqual([mine]);
+    // Nothing is left out, so nothing offers to show it.
+    expect(within(notice).getAllByRole("button").map((one) => one.textContent)).toEqual([
+      "Replace with mineSaves yours over what is shown.",
+      "Use what is savedDrops yours in this field only.",
+    ]);
+  });
+
+  const onTheDay = (hour: number): string => new Date(2026, 11, 12, hour).toISOString();
+  const doors = (lastNote: string): object => ({ entries: ["Front door", "Side door", "Service door", "Courtyard gate"].map((label, i) => ({
+    label, events: [{ at: onTheDay(15), kind: "open", note: "" }, { at: onTheDay(19), kind: "lock", note: i === 3 ? lastNote : "" }],
+  })) });
+  const deadlines = (lastReason: string): readonly object[] => ["structure", "furniture", "dress", "technical", "final"].map((phase, i) => ({
+    phase, deadline: onTheDay(11 + i), reason: i === 4 ? lastReason : "",
+  }));
+  it.each<[string, object, Collision, RegExp, string]>([
+    ["the last of four doors", { doorSchedule: doors("") }, { at: "doorSchedule", stored: doors("theirs") }, /^Note \(optional\)/u, "Courtyard gate: opens Sat 12 Dec, 15:00; locks Sat 12 Dec, 19:00"],
+    ["the last of five deadlines", { phaseDeadlines: deadlines("") }, { at: "phaseDeadlines", stored: deadlines("theirs") }, /^Reason \(optional\)/u, "Final Touches: Sat 12 Dec, 15:00"],
+  ])("shows both lists whole where it is %s that differs", async (_what, held, collision, field, last) => {
+    getConfigMock.mockResolvedValue(holding({ ...OPENED, ...held }));
+    refuseTheNextSave(collision);
+    await open();
+    type(screen.getAllByPlaceholderText(field).at(-1) ?? document.body, "mine");
+    press("Save");
+    const notice = await findNotice();
+
+    expect(partOf(within(notice).getByRole("definition"), "saved").split("\n").at(-1)).toBe(`${last} (theirs)`);
+    expect(partOf(within(notice).getByRole("definition"), "yours").split("\n").at(-1)).toBe(`${last} (mine)`);
+  });
+
+  it("shows a section the person removed whole, with the allergy note a colleague added at its foot", async () => {
+    const counts = { ...emptyDietarySummary(), vegetarian: 12, vegan: 3, glutenFree: 4, halal: 6 };
+    getConfigMock.mockResolvedValue(holding({ ...OPENED, dietary: counts }));
+    refuseTheNextSave({ at: "dietary", stored: { ...counts, otherAllergies: "Table 4: severe peanut allergy, carries adrenaline." } });
+    await open();
+    fireEvent.click(screen.getByRole("button", { name: "Remove dietary block" }));
+    press("Save");
+    await findNotice();
+
+    expect(shown()).toEqual([
+      "Dietary: Vegetarian: 12\nVegan: 3\nGluten-free: 4\nHalal: 6\nOther allergies / notes: Table 4: severe peanut allergy, carries adrenaline."
+      + "Yours is empty, so replacing this removes the whole section.",
+    ]);
+    expect(yours()).toEqual([""]);
   });
 
   it("has only the fields still to choose for, and lets Save back once the last is settled by typing", async () => {
@@ -579,11 +641,10 @@ describe("the keyboard and the closing question while the notice stands (T-935)"
   });
 
   it("asks one thing on closing, in the notice's place, and goes back to it as it was", async () => {
-    const long = `${"The board arrives by the side door. ".repeat(12)}Last words.`;
-    refuseTheNextSave({ at: "specialInstructions", stored: long });
+    refuseTheNextSave({ at: "specialInstructions", stored: `Board arrives at 18:30.\n${THE_SAME_AFTER}` });
     const onClose = vi.fn();
     await open(onClose);
-    type(instructions(), "Piper arrives at 18:40");
+    type(instructions(), `Board arrives at 18:45.\n${THE_SAME_AFTER}`);
     press("Save");
     const notice = await findNotice();
     press("Show all of Special instructions");

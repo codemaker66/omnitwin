@@ -1,7 +1,6 @@
 # T-998: contract terms begun from an older version are refused, not stored in silence
 
-- Status: part 1 of 2 (the API) built on its branch. Part 2 (the Proposals desk sends the version and shows the
-  refusal) follows once part 1 is live: the request's shape is strict, so an older API answers 400 to the new field.
+- Status: In review. Part 1 (the API) was merged on 22 December (#725); this is part 2, the Proposals desk.
 - Impact: 4. Effort: half a day for each part. Dependencies: part 2 needs part 1 live, and T-928.
 - Source: found while T-928 was read before its push; the same on the default branch.
 
@@ -23,6 +22,16 @@ first person's change, and nobody was told. It is the same when the client signe
   longer matches its hash is not shown to staff, so it is not counted: the newest version they are shown is.
 - Without `basedOn` a save is stored as before, so the page in use today is not affected.
 
+## What part 2 changes
+
+- The desk's contract form says which version its terms are saved over (`basedOn`, the one shown on the panel). When the
+  API answers that a newer version is on record, the words stay in the box, the form says nothing was saved, and the
+  contract is read again: the newer version is then named with its own terms to open, and a second press saves over it on
+  purpose.
+- Someone writing a first version while a colleague prepares one keeps their form open over the colleague's.
+- The sentence about a newer version is true whichever of the two came first: "Version N is on record now, and these terms
+  were not begun from it, so what it says may be missing from them."
+
 ## Checked
 
 - `packages/api/src/__tests__/contract-signatures-postgres.test.ts` holds seven cases for it, on migrated PostgreSQL
@@ -31,14 +40,15 @@ first person's change, and nobody was told. It is the same when the client signe
   file left out: five of the seven failed on the code before, all passed on this change, and eight times over beside three
   busy processes; 11 planted faults, all caught; the API's and the types' whole suites, the platform gate, typecheck and
   lint passed.
+- Part 2: `packages/web/src/components/dashboard/proposals/__tests__/ContractPanel.test.tsx`, "a save over a version this
+  page has not read" and "terms begun before a newer version was prepared".
+- 22 December, on GitHub's runners (run 51060166613), joined with the default branch at e82dcf47a and with two other finished
+  changes: 8 of the file's 21 cases failed on the code before, all 21 passed on this change, and eight times over beside
+  three busy processes; 8 planted faults, all caught; the web app's whole suite, typecheck and lint passed.
 
 ## Open
 
-- Part 2: the desk sends `basedOn`; on the refusal it reads the contract again, keeps the words in the box and says which
-  version is on record now, and a second press saves on purpose. The desk's own sentence says the newer version was
-  "prepared after you began these terms", which is not so in every order (a form left open and typed in later): part 2
-  puts it right.
-- Once part 2 is live the API must not be rolled back past part 1: the older shape answers 400 to `basedOn`, so no contract
+- Now that the desk sends `basedOn`, the API must not be rolled back past part 1: the older shape answers 400 to `basedOn`, so no contract
   could be saved from the desk.
 - Terms begun from the latest version are stored even when the client has signed it meanwhile, and the person saving is
   not told: `basedOn` says which version was shown, not whether it was signed. On the default branch too.

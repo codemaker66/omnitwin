@@ -19,7 +19,11 @@ import { instructionsChangedBody, mergeInstructions, settledInstructions } from 
 //      fields), every field it shows differently from the layout shows what the sheet last stood on (as loaded, as a
 //      landed save left it, or as taken from a notice), and the layout's value there is a colleague's: never one of the
 //      person's own saves.
-//   2. A person's save never replaces a colleague's value the person was never shown.
+//   2. A person's save never replaces a colleague's value the person was never shown. A value the notice cuts short was
+//      shown only if every line of it is on screen there or stands in the person's own words in the field.
+// In two walks of three the fields hold long texts that people share and add to: at the end, where a cut would leave the
+// addition out, or at the beginning, where the rest is the same in both. No colleague here puts a field back as it opened:
+// after a save with no answer, that cannot be told from a save that never landed, by any reading of the values.
 
 const OUT = process.env["LAB_OUT"] ?? process.env["PROBE_OUT"] ?? "";
 const saw = (line: string): void => { if (OUT !== "") appendFileSync(`${OUT}/walk-r4-observed.txt`, `${line}\n`, "utf8"); };
@@ -29,8 +33,14 @@ vi.mock("../../../api/configurations.js", () => ({ getConfig: getConfigMock, pat
 
 type Field = "specialInstructions" | "accessNotes";
 const FIELDS: readonly Field[] = ["specialInstructions", "accessNotes"];
-const PERSON: readonly string[] = ["Old", "Mine", "Mine2"];
-const COLLEAGUE: readonly string[] = ["Theirs", "Theirs2", "Theirs3"];
+const SHARED = "Coats go to the Saloon.\nThe piper plays from the first landing.\nNo candles on the stage side.\nFire exit stays clear.";
+type Shape = "short" | "added at the end" | "added at the beginning";
+const SHAPES: readonly Shape[] = ["short", "added at the end", "added at the beginning"];
+/** How long this walk's texts are, field by field. */
+let shape: Record<Field, Shape> = { specialInstructions: "short", accessNotes: "short" };
+const text = (field: Field, word: string): string => shape[field] === "short" ? word : shape[field] === "added at the end" ? `${SHARED}\n${word}` : `${word}\n${SHARED}`;
+const person = (field: Field): readonly string[] => ["Old", "Mine", "Mine2"].map((word) => text(field, word));
+const colleague = (field: Field): readonly string[] => ["Theirs", "Theirs2", "Theirs3"].map((word) => text(field, word));
 interface Collision { readonly at: string; readonly stored?: unknown }
 interface Options { readonly instructionsBase: EventInstructions; readonly instructionsToReplace?: readonly Collision[] }
 
@@ -48,6 +58,10 @@ let layout: EventInstructions = emptyEventInstructions();
 let by: Record<Field, "opening" | "person" | "colleague" | "discarded"> = { specialInstructions: "opening", accessNotes: "opening" };
 /** Colleague values the person has been shown, as "field=value". */
 let shown = new Set<string>();
+/** Every value a refusal has named, field by field, latest first: what a notice may be showing. */
+let told: Record<Field, string[]> = { specialInstructions: [], accessNotes: [] };
+/** What the walks met: how often a notice showed a value cut short, and whole though long. */
+const met = { cut: 0, wholeThoughLong: 0, refusals: 0 };
 let violations: string[] = [];
 let step = "";
 
@@ -60,6 +74,8 @@ function write(body: { readonly instructions: EventInstructions }, options: Opti
   const merge = mergeInstructions(base, mine, settledInstructions(json(layout)), json(options.instructionsToReplace ?? []));
   if (merge.kind === "conflict") {
     const refusal = json(instructionsChangedBody(merge));
+    met.refusals += 1;
+    for (const { at, stored } of refusal.details.collisions) if (at === "specialInstructions" || at === "accessNotes") told[at] = [String(stored), ...told[at]];
     throw new ApiError(409, refusal.error, refusal.code, refusal.details, refusal);
   }
   for (const field of FIELDS) {
@@ -118,8 +134,10 @@ const patch = (_id: string, body: { readonly instructions: EventInstructions }, 
 };
 
 /** Every walk begins on a layout of its own, with nothing of the last walk left on its way. */
-function fresh(): void {
-  layout = { ...emptyEventInstructions(), specialInstructions: "Old", accessNotes: "Old" };
+function fresh(shapes: Record<Field, Shape> = { specialInstructions: "short", accessNotes: "short" }): void {
+  shape = shapes;
+  told = { specialInstructions: [], accessNotes: [] };
+  layout = { ...emptyEventInstructions(), specialInstructions: text("specialInstructions", "Old"), accessNotes: text("accessNotes", "Old") };
   by = { specialInstructions: "opening", accessNotes: "opening" };
   shown = new Set();
   violations = [];
@@ -161,8 +179,8 @@ const status = (): string => {
   if (f === null) return "";
   return [...f.querySelectorAll("div")].map((one) => one.textContent ?? "").find((words) => /^(Saved at |No unsaved changes|Unsaved changes|Now showing what is saved|Checking your last save|Closing once)/u.test(words)) ?? "";
 };
-/** The saved value the notice shows for each field it asks about. */
-const noticeValues = (): Map<Field, string> => {
+/** The words on screen as the saved value of each field the notice asks about: its visible text, cut short or not. */
+const onScreen = (): Map<Field, string> => {
   const found = new Map<Field, string>();
   const group = notice();
   if (group === null) return found;
@@ -175,6 +193,13 @@ const noticeValues = (): Map<Field, string> => {
   return found;
 };
 
+/** The part of a value cut short that is on screen; all of one that is not. */
+const visiblePart = (words: string): string => words.replace(/ ?…$/u, "");
+/** The value a notice's words stand for: the latest one a refusal named that reads so, or begins so where the words are cut short. */
+const meant = (field: Field, words: string): string | null => told[field].find((value) => value === words || (words.endsWith("…") && value.startsWith(visiblePart(words)))) ?? null;
+/** The saved value the notice asks about in each field, whole. */
+const noticeValues = (): Map<Field, string> => new Map([...onScreen()].map(([field, words]): [Field, string] => [field, meant(field, words) ?? words]));
+
 /** What the sheet last stood on, field by field: as loaded, as a landed save left it, or as taken from a notice. */
 let stoodOn: Record<Field, string> = { specialInstructions: "Old", accessNotes: "Old" };
 /** The fields the last "Use what is saved" took, and their values then. */
@@ -185,7 +210,16 @@ function look(): void {
     const value = box(field)?.value;
     if (value !== undefined && by[field] === "colleague" && value === layout[field]) shown.add(`${field}=${value}`);
   }
-  for (const [field, value] of noticeValues()) shown.add(`${field}=${value}`);
+  for (const [field, words] of onScreen()) {
+    // Every value these words could stand for counts, if the person can read each line of it: on screen, or in their own words.
+    const lines = new Set([...visiblePart(words).split("\n"), ...(box(field)?.value ?? "").split("\n")]);
+    if (words.endsWith("…")) met.cut += 1;
+    else if (words.split("\n").length > 4) met.wholeThoughLong += 1;
+    for (const value of told[field]) {
+      if (value !== words && !(words.endsWith("…") && value.startsWith(visiblePart(words)))) continue;
+      if (value === words || value.split("\n").every((line) => lines.has(line))) shown.add(`${field}=${value}`);
+    }
+  }
 }
 
 function judge(): void {
@@ -220,13 +254,14 @@ async function quiesce(): Promise<void> {
 // ---- One walk --------------------------------------------------------------------------------------------------------
 
 async function walk(seed: number, steps: number): Promise<readonly string[]> {
-  fresh();
+  // By the walk's number, so that every pair of shapes is walked: one third of the walks as before, with both fields short.
+  fresh({ specialInstructions: SHAPES[seed % 3] ?? "short", accessNotes: SHAPES[seed % 3 === 0 ? 0 : Math.floor(seed / 3) % 3] ?? "short" });
   const pick = random(seed);
   const one = <T,>(list: readonly T[]): T => list[Math.floor(pick() * list.length)] as T;
   const onClose = vi.fn();
   const view = render(<EventDetailsPanel open onClose={onClose} />);
   await act(async () => { await vi.advanceTimersByTimeAsync(0); });
-  await screen.findByDisplayValue("Old", undefined, { timeout: 2000 }).catch(() => undefined);
+  if (box("specialInstructions")?.value !== layout.specialInstructions) throw new Error("the sheet did not open on the layout");
   stoodOn = { specialInstructions: layout.specialInstructions, accessNotes: layout.accessNotes };
   taken = new Map();
   const log: string[] = [];
@@ -285,8 +320,9 @@ async function walk(seed: number, steps: number): Promise<readonly string[]> {
       }
     } else if (choice < 0.5) {
       const field = one(FIELDS);
-      const values = asked !== null && pick() < 0.3 ? [...noticeValues().values()] : PERSON;
-      const value = one(values.length > 0 ? values : PERSON);
+      // Their own words, or in a third of the turns with a notice up, the saved ones it shows for that field.
+      const saved = asked !== null && pick() < 0.3 ? noticeValues().get(field) : undefined;
+      const value = saved ?? one(person(field));
       const target = box(field);
       step = `${log.length} type ${field}=${value}`;
       log.push(step);
@@ -296,7 +332,7 @@ async function walk(seed: number, steps: number): Promise<readonly string[]> {
       await send("Save");
     } else if (choice < 0.72) {
       const field = one(FIELDS);
-      const value = one(COLLEAGUE.filter((word) => word !== layout[field]));
+      const value = one(colleague(field).filter((words) => words !== layout[field]));
       step = `${log.length} colleague ${field}=${value}`;
       log.push(step);
       layout = { ...layout, [field]: value };
@@ -341,7 +377,10 @@ describe("random walks of the Event details sheet, judged by their own record", 
       }
     }
     saw(`walks ${String(WALKS)}, with a violation ${String(failed)}`);
+    saw(`met ${JSON.stringify(met)}`);
     for (const line of found) saw(line);
     expect(found).toEqual([]);
+    // Not proved by never being met.
+    if (WALKS >= 160) expect(Math.min(met.cut, met.wholeThoughLong)).toBeGreaterThan(20);
   }, 1_200_000);
 });

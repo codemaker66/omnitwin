@@ -221,13 +221,13 @@
  },
  "long-text-never-cut": {
   "file": "packages/web/src/lib/event-details-saved-values.ts",
-  "from": "  if (text.length <= LONG_TEXT && all.length <= LONG_LINES) return text;",
-  "to": "  if (text !== \"\") return text;"
+  "from": "  if (text.length <= LONG_TEXT && all.length <= LONG_LINES) return text.length;",
+  "to": "  if (text !== \"\") return text.length;"
  },
  "long-text-never-whole": {
   "file": "packages/web/src/components/editor/EventDetailsConflictNotice.tsx",
-  "from": "value(\"saved\", \"Saved now\", whole ? field.words : short, \"#eee\")",
-  "to": "value(\"saved\", \"Saved now\", short, \"#eee\")"
+  "from": "whole || short === null ? { saved: field.words",
+  "to": "short === null ? { saved: field.words"
  },
  "fields-answer-says-one": {
   "file": "packages/web/src/components/editor/EventDetailsConflictNotice.tsx",
@@ -491,8 +491,8 @@
  },
  "yours-not-shown": {
   "file": "packages/web/src/components/editor/EventDetailsConflictNotice.tsx",
-  "from": "{field.mine !== \"\" && value(",
-  "to": "{field.mine === \"never\" && value("
+  "from": "{mine !== \"\" && value(",
+  "to": "{mine === \"never\" && value("
  },
  "yours-from-the-saved-copy": {
   "file": "packages/web/src/lib/event-details-saved-values.ts",
@@ -758,5 +758,25 @@
   "file": "packages/api/src/routes/configurations.ts",
   "from": "(performance.now() - (arrivals.get(request) ?? Number.NEGATIVE_INFINITY))",
   "to": "0"
+ },
+ "difference-left-out": {
+  "file": "packages/web/src/lib/event-details-saved-values.ts",
+  "from": "  if (leftOut === \"\" || leftOut !== mine.slice(lengthOfFirstLines(mine))) return null;",
+  "to": "  if (leftOut === \"\" && mine.slice(lengthOfFirstLines(mine)) === \"\") return null;"
+ },
+ "difference-in-yours-left-out": {
+  "file": "packages/web/src/lib/event-details-saved-values.ts",
+  "from": "  if (leftOut === \"\" || leftOut !== mine.slice(lengthOfFirstLines(mine))) return null;",
+  "to": "  if (leftOut === \"\" || !mine.includes(leftOut)) return null;"
+ },
+ "short-values-called-cut": {
+  "file": "packages/web/src/lib/event-details-saved-values.ts",
+  "from": "  if (leftOut === \"\" || leftOut !== mine.slice(lengthOfFirstLines(mine))) return null;",
+  "to": "  if (leftOut !== mine.slice(lengthOfFirstLines(mine))) return null;"
+ },
+ "yours-never-cut": {
+  "file": "packages/web/src/lib/event-details-saved-values.ts",
+  "from": "  return { saved: firstFewLines(saved), mine: firstFewLines(mine) };",
+  "to": "  return { saved: firstFewLines(saved), mine };"
  }
 }

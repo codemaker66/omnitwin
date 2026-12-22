@@ -34,12 +34,14 @@ import {
 // Objects are merged key by key, so two people may change different dietary
 // counts, or the contact's phone and email, or each add the same block and
 // fill in different parts of it. A list (phase deadlines, doors), a piece of
-// text, a number and a block removed whole are each one value. So is a person
-// (the day-of contact, the duty lead) where the two copies name different
-// people: neither's details are put under the other's name. All three copies
-// are compared as the sheet holds them: parsed with their defaults, the
-// Martyn's Law record normalised, so a key that an older record lacks is never
-// taken for a change.
+// text, a number and a block removed whole are each one value. The Martyn's
+// Law record is not: it is absent when nothing in it is filled in, so removing
+// it empties each of its parts, and a part somebody added meanwhile stays. A
+// person (the day-of contact, the duty lead) is one value where the two copies
+// name different people: neither's details are put under the other's name. All
+// three copies are compared as the sheet holds them: parsed with their
+// defaults, the Martyn's Law record normalised, so a key that an older record
+// lacks is never taken for a change.
 // ---------------------------------------------------------------------------
 
 /** One value changed on the sheet and elsewhere, differently. */

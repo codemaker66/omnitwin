@@ -35,7 +35,8 @@ venue's staff had saved meanwhile.
   newer values would have stood above what shows with the answers in view below them. From the sentence, every value is
   passed again on the way down to the answers. A failure of either answer is said under the answers, where the person
   pressed, and the footer is brought down to it, clear of "More below", as far as the answer the keyboard is on stays
-  in sight. "Show all" shows the whole of a long value, and of the person's own. Close, the footer's only button while
+  in sight; where the keyboard had dropped to the page, giving it back to the notice does not scroll that reason away.
+  "Show all" shows the whole of a long value, and of the person's own. Close, the footer's only button while
   the notice stands, is 44 px tall, as the answers are.
 - The saved values are in the sheet's own words, never a key or JSON: text as it was written, long text cut to its
   first lines with "Show all"; a contact or a duty lead on one line; each deadline and each door on a line, with its
@@ -143,7 +144,8 @@ venue's staff had saved meanwhile.
 - A save without the opening copy is refused rather than taken whole as before, because an open page from before this
   change would otherwise go on reverting colleagues' notes until it is reloaded. The cost, during a deploy: a page
   opened before it must be reloaded to save Event details, and if the API restarts before the new web build is live,
-  Event details saves from every page are refused (nothing lost, the words kept) until it is.
+  Event details saves from every page are refused (nothing lost, the words kept) until it is. The other way round, the
+  new page's saves are taken whole by the old API, as before this change, until the API restarts; nothing is refused.
 - The collision is told in the sheet's gold, not the red of a failure: nothing went wrong on the person's side.
 - Using what is saved no longer drops everything typed and loads the sheet again, because losing typing that did not
   collide is a harm of its own. Each saved value goes into two copies: the draft, and the copy the sheet opened with,
@@ -184,9 +186,14 @@ venue's staff had saved meanwhile.
 
 ## Checked
 
-On GitHub's hosted Linux runners, from instrument branches that are never merged. The sheet's checks ran on this change
-as it stands; the API's ran on the API and its types as they stand, which this change's last answers left alone.
+On 22 December 2026, on this change merged with master as of `f2fba3f66`: hosted run 51057418745 (instrument commit
+`6265cdebe`, on a branch that is never merged) on GitHub's Linux runners, every step as it should be the first time.
+The frames in Chromium are of 21 December (run 50835041182, instrument commit `f75fe13a9`): the last point but one.
 
+- The callers. Event details is the only thing in the repository that sends a layout's instructions to this route: the
+  app, Studio's plan bundle, the shared types, the API's scripts and seeds, the browser tests, the Journeys, `tools`
+  and `scripts` were searched on the merged tree. The planner's two other writes of a layout's metadata, and Studio's
+  two, carry no instructions. The API tests whose saves of instructions should land send the opening copy.
 - The route, on a disposable PostgreSQL. `event-details-concurrent-save-postgres.test.ts` (12 cases) runs it with the
   saves really at once: a held row lock makes each save read the instructions and then wait at its write, the race two
   open sheets run. Two saves of different fields both keep their change; two of the same field give one 200 and one 409
@@ -196,39 +203,44 @@ as it stands; the API's ran on the API and its types as they stand, which this c
   review and an event kind written at the same moment are kept and not refused; a save without its opening copy gets
   428 and writes nothing; an older record's missing keys are not taken for changes; and a save held past its time at
   the row's lock, one whose time ran out before it could write, and one held before its handler began each answer 503
-  and write nothing. On the route before this change 9 of the 12 fail, and on the route before the time limit 3 of them.
+  and write nothing. On master's own route 9 of the 12 fail; the three that pass there are the gangway review
+  and the event kind kept beside a save, the older record's missing keys, and a save in time.
 - With the merge alone (`event-instructions-merge.test.ts`) and the list of PostgreSQL suites CI must run in full
-  (`required-postgres-suites-check.test.ts`, which fails for any test file that names a test database, skips without it
-  and is on no list), 49 API cases. Every API test file that imports the route or sends it a PATCH (11 files, 243
-  cases), the platform and integration PostgreSQL gates, API lint and typecheck: clean. 23 copies of the route, the
-  merge and the list, each with one decision removed or inverted: all caught.
+  (`required-postgres-suites-check.test.ts`), 49 API cases. The API test files that import the route or send it a
+  PATCH (11 files, 243 cases), and the 72 other files without a database that reach it through the server or read the
+  API's source (1,038 cases): all pass. The platform gate (80 files, 1,280 cases) and the integration gate (49 cases)
+  on PostgreSQL, API lint and typecheck: clean.
 - The sheet: 248 web cases in seven files (the notice, its saves, the save after one with no answer, closing, leaving,
-  and the two helpers). On the sheet as it was before the notice, 50 of the 57 cases of the notice and its saves fail.
-  On the sheet as it stood before its last answers, 22 cases fail: the footer brought back to the notice's sentence
-  when a save is refused again, for someone typing too; the keyboard given to the notice without the browser's own
-  scroll; the refusal from before a lost "Replace with mine" not shown again, while the next save is on its way or
-  after it fails for another reason; Save keeping the keyboard while it works; "Replace with mine" held over a value the
-  page cannot show; and a refusal said in the sheet's own words, not the API's, naming the field the route names.
-- Every web test file that imports the sheet, its modules or the planner page (90 files, 1,973 cases), lint on the
-  changed files, and the typecheck of the app and its browser tests: clean. 128 copies of the sheet and its helpers,
-  each with one decision removed or inverted, each against the new cases after a control run with nothing changed: all
-  caught. The new cases ten times over beside three busy processes: no failure.
+  and the two helpers). On master's own sheet 86 of them fail: all 42 of the notice, 12 of the 15 of its saves, 30 of
+  the 33 of the save after one with no answer, and 2 on leaving.
+- Every web test file that imports the sheet, its modules or the planner page (99 files, 2,250 cases, the list made
+  from the merged tree) passes, and so do the 247 files that reach them only through another module or that sweep the
+  source (4,742 cases; 26 more skipped themselves: 12 need a built site, which CI makes, and 14 are for a desk in a
+  phone's pass or the other way round). Lint on the changed files, and the typecheck of the app and of its browser
+  tests: clean.
+- 152 copies of the changed code, each with one decision removed or inverted (129 of the sheet and its helpers, 23 of
+  the route, the merge and the list), each against the new cases after a control run with nothing changed: all caught.
+- The new cases twenty times over beside three busy processes, the web's 248 and the API's 27: no failure. The case
+  that puts the keyboard on Close once the person's own is saved had failed once in ten such runs the day before,
+  because it read the keyboard before it had moved; it waits for it now, and passed all twenty.
 - Against the API's own merge: 12,000 made-up layouts; using what is saved and then saving never collides there again,
   never writes over the layout's values there, and keeps every other change typed or removed. 160 random walks of the
   real sheet against a stand-in that merges with the API's own module and lets a save land up to ten seconds late, also
   after a dropped connection, judged by their own record ("Saved at" or "No unsaved changes" beside the person's own
   late words; a colleague's words replaced unseen): none.
 - In Chromium, on a production build against a stand-in API, at 1366 by 641, 390 by 844, 320 by 568 and a phone on its
-  side: 72 frames, each meeting the rules that follow by its own measurements; the second refusal looked at by eye at
-  all four sizes, and every other new state at one size or more. After each refusal, the second after "Replace with
-  mine" met a further change included, the notice's sentence in view, the keyboard on the notice, and no saved value
-  above what shows; walking down to the answers, every collided field's title and first saved line in view on the way.
-  "More below" while more is below, no answer above a value, a refused answer's failure in view and clear of "More
-  below", and the footer's buttons 44 px tall or more. At 1366 by 641 and 320 by 568, with a slow answer: the keyboard
-  on Save while it works and after its refusal, said in the sheet's words; an email the route refuses, named as the
-  sheet names it; and "Replace with mine" held over a value the page cannot show. The same journey on the sheet as it
-  stood before its last answers shows the faults these answer.
-- Not checked: a screen reader (VoiceOver, NVDA); Safari and Firefox; a real phone; a live deploy.
+  side, on 21 December: 72 frames, each meeting the rules that follow by its own measurements. After each refusal, the
+  second after "Replace with mine" met a further change included, the notice's sentence in view, the keyboard on the
+  notice, and no saved value above what shows; walking down to the answers, every collided field's title and first
+  saved line in view on the way. "More below" while more is below, no answer above a value, a refused answer's failure
+  in view and clear of "More below", and the footer's buttons 44 px tall or more. At 1366 by 641 and 320 by 568, with a
+  slow answer: the keyboard on Save while it works and after its refusal, said in the sheet's words; an email the route
+  refuses, named as the sheet names it; and "Replace with mine" held over a value the page cannot show. Not
+  photographed again: since then the sheet's own files differ in one call, which gives the keyboard back to the notice
+  without the browser's scroll after a failed answer, and nothing they draw has changed.
+- Not checked: a screen reader (VoiceOver, NVDA); Safari and Firefox; a real phone; a live deploy. The four Journeys
+  (check a date, move a hold, see today's events, record a room observation) touch no layout and were not run here:
+  their own workflow runs them on the pull request.
 
 ## Open
 
@@ -253,6 +265,8 @@ as it stands; the API's ran on the API and its types as they stand, which this c
   field, and this person types one letter while that save is on its way and then deletes it. The layout is right; the
   sheet shows its own copy of the note until it is opened again.
 - The remember step's "Reopen the details to see it." can show when the sheet already shows the newer note.
+- A second sheet for these details, in Studio or anywhere else, must send the copy it opened with (`instructionsBase`)
+  beside what it saves, or this route answers 428.
 - Left as they were before this change, in the same sheet: "Try again" after a failed load is switched off while it
   loads, so the keyboard drops to the page there; a failed load and a failure of the remember step still give the API's
   own words beside the sheet's; the header's close cross is smaller than 44 px.

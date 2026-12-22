@@ -8,7 +8,7 @@
      "pkg": "api",
      "workers": 1,
      "old": {
-      "commit": "f2fba3f6680acc187674e94010871e89f0834a2d",
+      "commit": "dab3e2c03c5634d540a3230df2081cbf964a61dc",
       "paths": [
        "packages/api/src/routes/configurations.ts"
       ]
@@ -97,11 +97,24 @@
      "tests": "new.txt",
      "pkg": "web",
      "old": {
-      "commit": "f2fba3f6680acc187674e94010871e89f0834a2d",
+      "commit": "dab3e2c03c5634d540a3230df2081cbf964a61dc",
       "paths": [
        "packages/web/src/components/editor/EventDetailsPanel.tsx",
        "packages/web/src/components/editor/EventDetailsCloseQuestion.tsx",
        "packages/web/src/api/configurations.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "notice-cases-before-this-round",
+     "tests": "notice-cases.txt",
+     "pkg": "web",
+     "old": {
+      "commit": "6265cdebe567dc456155da223b1ad1e14778cb2c",
+      "paths": [
+       "packages/web/src/components/editor/EventDetailsConflictNotice.tsx",
+       "packages/web/src/lib/event-details-saved-values.ts"
       ]
      },
      "expect": "fail"
@@ -185,7 +198,9 @@
      "second-change-not-said",
      "whole-list-not-said",
      "emptying-not-said",
-     "empty-shown-as-nothing"
+     "empty-shown-as-nothing",
+     "out-of-the-sheets-order",
+     "long-text-never-cut"
     ]
    }
   },
@@ -199,15 +214,26 @@
     {
      "name": "probe-walks",
      "dir": "packages/web",
-     "run": "cp ../../.checks-lab/walk.test.tsx src/components/editor/__tests__/zz-walk.test.tsx && WALKS=160 node node_modules/vitest/vitest.mjs run src/components/editor/__tests__/zz-walk.test.tsx; s=$?; rm -f src/components/editor/__tests__/zz-walk.test.tsx; exit $s"
+     "run": "cp ../../.checks-lab/walk.test.tsx src/components/editor/__tests__/zz-walk.test.tsx && WALKS=480 node node_modules/vitest/vitest.mjs run src/components/editor/__tests__/zz-walk.test.tsx; s=$?; rm -f src/components/editor/__tests__/zz-walk.test.tsx; exit $s"
+    },
+    {
+     "name": "probe-walks-before-this-round",
+     "dir": "packages/web",
+     "run": "mkdir -p \"$LAB_OUT/before\"; export LAB_OUT=\"$LAB_OUT/before\"; cp ../../.checks-lab/walk.test.tsx src/components/editor/__tests__/zz-walk.test.tsx && WALKS=480 node node_modules/vitest/vitest.mjs run src/components/editor/__tests__/zz-walk.test.tsx; s=$?; rm -f src/components/editor/__tests__/zz-walk.test.tsx; exit $s",
+     "old": {
+      "commit": "6265cdebe567dc456155da223b1ad1e14778cb2c",
+      "paths": [
+       "packages/web/src/components/editor/EventDetailsConflictNotice.tsx",
+       "packages/web/src/lib/event-details-saved-values.ts"
+      ]
+     },
+     "expect": "fail"
     }
    ],
    "faults": {
     "against": "new.txt",
     "pkg": "web",
     "names": [
-     "out-of-the-sheets-order",
-     "long-text-never-cut",
      "long-text-never-whole",
      "fields-answer-says-one",
      "reload-does-not-say-so",
@@ -248,7 +274,11 @@
      "notice-beside-an-unanswered-answer",
      "browser-not-asked-after-unanswered",
      "closing-question-silent-on-unanswered",
-     "back-ignores-unanswered"
+     "back-ignores-unanswered",
+     "read-settles-while-it-could-land",
+     "second-read-skipped",
+     "late-landing-never-said",
+     "taken-back-never-waited-for"
     ]
    }
   },
@@ -274,10 +304,6 @@
     "against": "new.txt",
     "pkg": "web",
     "names": [
-     "read-settles-while-it-could-land",
-     "second-read-skipped",
-     "late-landing-never-said",
-     "taken-back-never-waited-for",
      "waits-for-the-same-words",
      "too-late-taken-as-unanswered",
      "unsettled-not-kept",
@@ -316,7 +342,11 @@
      "server-error-said-as-nothing-saved",
      "approved-said-as-in-review",
      "list-place-not-named",
-     "failed-answer-focus-scrolls-the-footer"
+     "failed-answer-focus-scrolls-the-footer",
+     "difference-left-out",
+     "difference-in-yours-left-out",
+     "short-values-called-cut",
+     "yours-never-cut"
     ]
    }
   }

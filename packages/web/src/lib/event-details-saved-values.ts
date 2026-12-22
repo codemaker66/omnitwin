@@ -246,14 +246,33 @@ const SHORT_TEXT = 160;
 const SHORT_LINES = 3;
 const WORD_OR_TWO = /\n[^\n]{0,24}$/u;
 
-/** The first few lines of a long value, ending in "…"; the whole of one that is not long. */
-export function firstFewLines(text: string): string {
+/** How much of a long value its first few lines are; all of one that is not long. */
+function lengthOfFirstLines(text: string): number {
   const all = text.split("\n");
-  if (text.length <= LONG_TEXT && all.length <= LONG_LINES) return text;
+  if (text.length <= LONG_TEXT && all.length <= LONG_LINES) return text.length;
   const first = all.slice(0, SHORT_LINES).join("\n");
   const cut = cutToLength(first, SHORT_TEXT);
-  const kept = (cut === first ? first : cut.replace(/\s+\S*$/u, "").replace(WORD_OR_TWO, "")).trimEnd();
+  return (cut === first ? first : cut.replace(/\s+\S*$/u, "").replace(WORD_OR_TWO, "")).trimEnd().length;
+}
+
+/** The first few lines of a long value, ending in "…"; the whole of one that is not long. */
+export function firstFewLines(text: string): string {
+  const kept = text.slice(0, lengthOfFirstLines(text));
+  if (kept === text) return text;
   return /[.!?]$/u.test(kept) ? `${kept} …` : `${kept}…`;
+}
+
+/**
+ * The saved value and the person's own, each cut to its first few lines, where
+ * what that leaves out is the same in both. Null where it is not, or where
+ * nothing is long: both are then shown whole. The person is choosing between
+ * the two, and a difference left out reads as none: two texts that begin alike
+ * look the same, and a section's allergy note is its last line.
+ */
+export function cutWhereAlike(saved: string, mine: string): { readonly saved: string; readonly mine: string } | null {
+  const leftOut = saved.slice(lengthOfFirstLines(saved));
+  if (leftOut === "" || leftOut !== mine.slice(lengthOfFirstLines(mine))) return null;
+  return { saved: firstFewLines(saved), mine: firstFewLines(mine) };
 }
 
 // ---------------------------------------------------------------------------
