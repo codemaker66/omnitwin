@@ -1236,7 +1236,7 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
                         {...notes.ties("dayOfContact.phone")}
                       />
                     </Field>
-                    <Field label="Email">
+                    <Field label="Email" under={notes.under("dayOfContact.email")}>
                       <input
                         type="email" value={state.dayOfContact.email}
                         onChange={(e) => { updateContact({ email: cutToLength(e.target.value, 255) }); }}
@@ -1621,8 +1621,12 @@ function Section({ part, hint, notes, children }: { part: SectionKey; hint?: str
   );
 }
 
-function Field({ label, children, error }: { label: string; children: React.ReactNode; error?: string | null }): React.ReactElement {
-  return (
+function Field({ label, children, error, under }: {
+  label: string; children: React.ReactNode; error?: string | null;
+  /** What the sheet says about the field, outside its label: in it, that would be part of the field's name. */
+  under?: readonly React.ReactElement[];
+}): React.ReactElement {
+  const field = (
     <label style={{ display: "flex", flexDirection: "column", gap: 3 }}>
       <span style={{ fontSize: 11, color: TEXT_MUT, textTransform: "uppercase", letterSpacing: "0.04em" }}>{label}</span>
       {children}
@@ -1631,6 +1635,7 @@ function Field({ label, children, error }: { label: string; children: React.Reac
       )}
     </label>
   );
+  return under === undefined ? field : <div>{field}{under}</div>;
 }
 
 const inputStyle: React.CSSProperties = {

@@ -1,4 +1,4 @@
-import { PROTECTED_PREMISES_NOTES_MAX, type DoorEvent, type DoorScheduleEntry, type EventInstructions, type PhaseDeadline } from "@omnitwin/types";
+import { DayOfContactSchema, PROTECTED_PREMISES_NOTES_MAX, type DoorEvent, type DoorScheduleEntry, type EventInstructions, type PhaseDeadline } from "@omnitwin/types";
 import { AS_FIRST_ADDED, placeInWords, readsTheSame } from "./event-details-saved-values.js";
 import { NO_TIME_YET, isWholeTime } from "./event-details-times.js";
 
@@ -101,6 +101,15 @@ function labelNote(at: string, door: DoorScheduleEntry, blank: boolean): readonl
     : { at, kind: "holds", words: "Needs a label.", bySave: "A door needs a label before this can be saved." }];
 }
 
+/** The contact's address by the API's own rule, before the API is asked. Empty is no address, and fine. */
+function emailNote(contact: EventInstructions["dayOfContact"]): readonly DraftNote[] {
+  if (contact === null || DayOfContactSchema.shape.email.safeParse(contact.email).success) return [];
+  return [{
+    at: "dayOfContact.email", kind: "holds", words: "Not a whole email address yet. Finish it, or leave this empty.",
+    bySave: "The day-of contact's email needs finishing before this can be saved.",
+  }];
+}
+
 /** What the sheet says about the draft as it stands, `opened` being the copy it stands on. */
 export function draftNotes(draft: EventInstructions, opened: EventInstructions | null): readonly DraftNote[] {
   const time = (at: string, whole: string, blank: boolean, bySave: string): readonly DraftNote[] => {
@@ -108,6 +117,7 @@ export function draftNotes(draft: EventInstructions, opened: EventInstructions |
     return [blank ? { at, kind: "leftOut", words: LEFT_OUT_WITHOUT_A_TIME, bySave: null } : { at, kind: "holds", words: NEEDS_A_TIME, bySave }];
   };
   return [
+    ...emailNote(draft.dayOfContact),
     ...TEXT_BOXES.flatMap(({ at, max, sent }) => lengthNote(at, sent(draft).length, max)),
     ...draft.phaseDeadlines.flatMap((one, i) =>
       time(`phaseDeadlines.${String(i)}.deadline`, one.deadline, isBlankDeadline(one), "A phase deadline needs a date and a time before this can be saved.")),
