@@ -10,6 +10,10 @@ import {
   type QueuedProgressOp,
 } from "../../lib/progress-sync-queue.js";
 
+// A tap that cannot reach the server is queued only where the device keeps
+// it; happy-dom has no IndexedDB, so the page is given a stand-in that does.
+vi.mock("../../lib/idb-cache.js", async (importOriginal) =>
+  (await import("../../test/device-store.js")).withDeviceStores(await importOriginal()));
 vi.mock("../../api/client.js", () => ({ getAuthToken: vi.fn().mockResolvedValue(null) }));
 vi.mock("../../components/hallkeeper/HallkeeperStatusBanner.js", () => ({
   HallkeeperStatusBanner: () => null,
@@ -17,11 +21,17 @@ vi.mock("../../components/hallkeeper/HallkeeperStatusBanner.js", () => ({
 vi.mock("../../components/hallkeeper/useHallkeeperContext.js", () => ({
   useHallkeeperContext: () => ({ status: "idle", context: null, error: null, retry: vi.fn() }),
 }));
-vi.mock("../../lib/progress-sync-queue.js", async (importOriginal) => ({
-  ...await importOriginal<typeof import("../../lib/progress-sync-queue.js")>(),
-  listPendingProgress: vi.fn().mockResolvedValue([]),
-  ackProgress: vi.fn().mockResolvedValue(undefined),
-}));
+vi.mock("../../lib/progress-sync-queue.js", async (importOriginal) => {
+  const ackProgress = vi.fn().mockResolvedValue(undefined);
+  return {
+    ...await importOriginal<typeof import("../../lib/progress-sync-queue.js")>(),
+    listPendingProgress: vi.fn().mockResolvedValue([]),
+    ackProgress,
+    // The sheet clears a tick only while its row still holds it. These cases
+    // keep their own queue, by key, so here a tick is cleared by its key.
+    ackProgressIf: vi.fn((op: QueuedProgressOp) => ackProgress(op.configId, op.rowKey, op.eventId ?? null).then(() => true)),
+  };
+});
 
 const CONFIG_A = "00000000-0000-4000-8000-000000000001";
 const CONFIG_B = "00000000-0000-4000-8000-000000000002";
