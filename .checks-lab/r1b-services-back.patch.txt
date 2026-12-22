@@ -1,0 +1,204 @@
+diff --git a/packages/api/src/services/people-erasure-text.ts b/packages/api/src/services/people-erasure-text.ts
+index 62c933a96..50df72ee9 100644
+--- a/packages/api/src/services/people-erasure-text.ts
++++ b/packages/api/src/services/people-erasure-text.ts
+@@ -108,18 +108 @@ export function withoutNames(text: string | null, names: readonly string[]): str
+ }
+-
+-/** The value with every string in it, at any depth, without the names; the
+- *  same value when nothing changed. Keys are left as they are. */
+-export function deepWithoutNames<T>(value: T, names: readonly string[]): T {
+-  if (typeof value === "string") return (withoutNames(value, names) ?? value) as T;
+-  if (Array.isArray(value)) {
+-    const items: unknown[] = value;
+-    const mapped = items.map((item) => deepWithoutNames(item, names));
+-    return (mapped.some((item, index) => item !== items[index]) ? mapped : value) as T;
+-  }
+-  if (typeof value === "object" && value !== null) {
+-    const entries = Object.entries(value);
+-    const mapped = entries.map(([key, item]) => [key, deepWithoutNames(item, names)] as const);
+-    return (mapped.some(([, item], index) => item !== entries[index]?.[1]) ? Object.fromEntries(mapped) : value) as T;
+-  }
+-  return value;
+-}
+diff --git a/packages/api/src/services/people-erasure.ts b/packages/api/src/services/people-erasure.ts
+index dd1c643e7..7ff172450 100644
+--- a/packages/api/src/services/people-erasure.ts
++++ b/packages/api/src/services/people-erasure.ts
+@@ -39,8 +39,5 @@ import {
+ } from "../db/schema.js";
+-import { planDocuments } from "../db/plan-schema.js";
+ import { outerColumn } from "../utils/outer-column.js";
+-import { declarePlanRowsWriter } from "../lib/plan-rows-guard.js";
+ import { lockGuestLead } from "./guest-lead-lock.js";
+-import { pieceDetailsWithoutNames, planDocumentWithoutNames, planRevisionWithoutNames } from "./people-erasure-plan.js";
+-import { deepWithoutNames, ERASED_TEXT, isAddress, isOnlyName, jsonTextPatterns, mentionPatterns, namesToErase, withoutNames } from "./people-erasure-text.js";
++import { ERASED_TEXT, isAddress, isOnlyName, jsonTextPatterns, mentionPatterns, namesToErase, withoutNames } from "./people-erasure-text.js";
+ import { liveContact, type PeopleTx } from "./people-records.js";
+@@ -1020,2 +1017,19 @@ async function reword(tx: PeopleTx, target: Reword, names: readonly string[]): P
+ 
++/** The value with every string in it, at any depth, without the names; the
++ *  same value when nothing changed. Keys are left as they are. */
++function deepWithoutNames<T>(value: T, names: readonly string[]): T {
++  if (typeof value === "string") return (withoutNames(value, names) ?? value) as T;
++  if (Array.isArray(value)) {
++    const items: unknown[] = value;
++    const mapped = items.map((item) => deepWithoutNames(item, names));
++    return (mapped.some((item, index) => item !== items[index]) ? mapped : value) as T;
++  }
++  if (typeof value === "object" && value !== null) {
++    const entries = Object.entries(value);
++    const mapped = entries.map(([key, item]) => [key, deepWithoutNames(item, names)] as const);
++    return (mapped.some(([, item], index) => item !== entries[index]?.[1]) ? Object.fromEntries(mapped) : value) as T;
++  }
++  return value;
++}
++
+ /** Their names out of every text of each version sent (title, message,
+@@ -1284,6 +1298,5 @@ function documentWithoutThem<T>(document: T, names: readonly string[], phones: r
+  * around another person's deal made from their enquiry), the pieces placed
+- * on them, the stored document of a layout kept as one (plan_documents), the
+- * layout's saved revisions (a piece's note and label), and every event sheet
+- * issued from them: a sheet freezes the layout's name and planner
+- * instructions (configuration_sheet_snapshots.payload). A sheet whose
++ * on them and the layout's saved revisions (a piece's note and label), and
++ * every event sheet issued from them: a sheet freezes the layout's name and
++ * planner instructions (configuration_sheet_snapshots.payload). A sheet whose
+  * payload changes loses its legacy public PDF address too, which rendered the
+@@ -1292,19 +1305,4 @@ function documentWithoutThem<T>(document: T, names: readonly string[], phones: r
+  * The rows were locked in around() as the other writers take them: the
+- * layout, then the pieces and revisions that name them, then its sheets. A
+- * stored document is taken here, after them: nothing else takes one without
+- * its layout's row, which this has held since around().
+- * The pieces of a layout kept as one document must still say what its stored
+- * document says afterwards, and the document be one that can be read
+- * (people-erasure-plan.ts has the rule for both). The document's digest is
+- * made again with it; one that could not be read before is reworded all the
+- * same and keeps its digest. When it was saved, and by whom, stay: an erasure
+- * is not a save. A layout with no stored document is given none. A saved
+- * revision that holds a stored document has it reworded by the same rule.
+- * Each layout in which any of these changed has its count of removals
+- * advanced by one, once however many of its rows changed, on the row held
+- * since around(): a save that compares the count with the one its copy was
+- * read at can then tell that words have gone since (no save reads the count
+- * yet). A layout of theirs in which nothing changed is not counted, and the
+- * layout's revision, its time and the note retention's own count do not move.
+- * Returns the rows changed; the count adds none.
++ * layout, then the pieces and revisions that name them, then its sheets.
++ * Returns the rows changed.
+  */
+@@ -1313,4 +1311,2 @@ async function rewordLayouts(tx: PeopleTx, records: ErasureRecords, names: reado
+   const changed: string[] = [];
+-  // The layouts in which any copy changed.
+-  const touched = new Set<string>();
+   const layoutIds = [...records.layoutIds];
+@@ -1324,14 +1320,7 @@ async function rewordLayouts(tx: PeopleTx, records: ErasureRecords, names: reado
+     changed.push(`configurations:${layout.id}`);
+-    touched.add(layout.id);
+   }
+-  const pieces = records.pieceIds.length === 0 ? [] : await tx
+-    .select({ id: placedObjects.id, configurationId: placedObjects.configurationId, metadata: placedObjects.metadata })
++  const pieces = records.pieceIds.length === 0 ? [] : await tx.select({ id: placedObjects.id, metadata: placedObjects.metadata })
+     .from(placedObjects).where(inArray(placedObjects.id, [...records.pieceIds])).for("no key update");
+-  // The database refuses a write to the rows of a plan kept as one document
+-  // unless its transaction has said which of their writers it is (the row
+-  // guard, lib/plan-rows-guard.ts). Said before the first piece is written,
+-  // for this transaction only; it changes nothing for a plan kept as rows.
+-  await declarePlanRowsWriter(tx, "erasure");
+   for (const piece of pieces) {
+-    const metadata = pieceDetailsWithoutNames(piece.metadata, names);
++    const metadata = deepWithoutNames(piece.metadata, names);
+     if (metadata === piece.metadata) continue;
+@@ -1339,22 +1328,8 @@ async function rewordLayouts(tx: PeopleTx, records: ErasureRecords, names: reado
+     changed.push(`placed_objects:${piece.id}`);
+-    touched.add(piece.configurationId);
+-  }
+-  // A layout kept as one document says the same again there. Every one of
+-  // theirs is read: a document can name them where no piece's row does.
+-  const plans = await tx.select({ configurationId: planDocuments.configurationId, document: planDocuments.document })
+-    .from(planDocuments).where(inArray(planDocuments.configurationId, layoutIds)).orderBy(planDocuments.configurationId).for("no key update");
+-  for (const plan of plans) {
+-    const reworded = planDocumentWithoutNames(plan.document, names);
+-    if (reworded === null) continue;
+-    const { document, contentDigest } = reworded;
+-    await tx.update(planDocuments).set(contentDigest === null ? { document } : { document, contentDigest })
+-      .where(eq(planDocuments.configurationId, plan.configurationId));
+-    changed.push(`plan_documents:${plan.configurationId}`);
+-    touched.add(plan.configurationId);
+   }
+   const revisions = records.revisionIds.length === 0 ? [] : await tx
+-    .select({ id: configurationLayoutRevisions.id, configurationId: configurationLayoutRevisions.configurationId, payload: configurationLayoutRevisions.payload })
++    .select({ id: configurationLayoutRevisions.id, payload: configurationLayoutRevisions.payload })
+     .from(configurationLayoutRevisions).where(inArray(configurationLayoutRevisions.id, [...records.revisionIds])).for("no key update");
+   for (const revision of revisions) {
+-    const payload = planRevisionWithoutNames(revision.payload, documentWithoutThem(revision.payload, names, records.phones), names);
++    const payload = documentWithoutThem(revision.payload, names, records.phones);
+     if (payload === revision.payload) continue;
+@@ -1362,6 +1337,4 @@ async function rewordLayouts(tx: PeopleTx, records: ErasureRecords, names: reado
+     changed.push(`configuration_layout_revisions:${revision.id}`);
+-    touched.add(revision.configurationId);
+   }
+-  const sheets = await tx
+-    .select({ id: configurationSheetSnapshots.id, configurationId: configurationSheetSnapshots.configurationId, payload: configurationSheetSnapshots.payload })
++  const sheets = await tx.select({ id: configurationSheetSnapshots.id, payload: configurationSheetSnapshots.payload })
+     .from(configurationSheetSnapshots)
+@@ -1377,8 +1350,2 @@ async function rewordLayouts(tx: PeopleTx, records: ErasureRecords, names: reado
+     changed.push(`configuration_sheet_snapshots:${sheet.id}`);
+-    touched.add(sheet.configurationId);
+-  }
+-  // Words were taken out of these layouts: each one's count of removals goes
+-  // up by one, in this transaction, on rows it has held since around().
+-  if (touched.size > 0) {
+-    await tx.update(configurations).set({ removals: sql`${configurations.removals} + 1` }).where(inArray(configurations.id, [...touched]));
+   }
+diff --git a/packages/api/src/services/piece-note-retention.ts b/packages/api/src/services/piece-note-retention.ts
+index bd0649876..1e3794842 100644
+--- a/packages/api/src/services/piece-note-retention.ts
++++ b/packages/api/src/services/piece-note-retention.ts
+@@ -13,3 +13,2 @@ import {
+ import type { Database } from "../db/client.js";
+-import { declarePlanRowsWriter } from "../lib/plan-rows-guard.js";
+ import { sqlStateOf } from "../utils/sql-state.js";
+@@ -402,12 +401,6 @@ async function removeLayoutPieceNotes(
+   // The locks a real run takes, in this order (a dry run takes none):
+-  //   1. the layout FOR NO KEY UPDATE, the lock an update of its row takes:
+-  //      the pass updates that row at its end (the count of removals), and
+-  //      takes that update's lock here, first, so it never has to strengthen
+-  //      a weaker one while another writer holds the row and waits for a
+-  //      piece. Every write that takes the layout's row (a save's advance of
+-  //      its revision, a change of its details, a single piece written, a
+-  //      claim, a review, an erasure) waits for the pass until it commits,
+-  //      and the pass waits for such a write, lockTimeoutMs at most. A row
+-  //      that only refers to the layout (a new history entry, a handoff
+-  //      pack) does not wait. A writer that held the layout has committed
++  //   1. the layout FOR KEY SHARE, which no planner edit waits on but an
++  //      undeclared signed-in save of a guest plan, which holds the layout
++  //      FOR UPDATE (routes/placed-objects.ts). A writer holding the layout
++  //      FOR UPDATE (an approval, an erasure, and that save) has committed
+   //      before anything below is read, so nothing it changed is written
+@@ -438,3 +431,3 @@ async function removeLayoutPieceNotes(
+     await setLockTimeout(tx, lockTimeoutMs);
+-    await tx.select({ id: configurations.id }).from(configurations).where(eq(configurations.id, configurationId)).for("no key update");
++    await tx.select({ id: configurations.id }).from(configurations).where(eq(configurations.id, configurationId)).for("key share");
+   }
+@@ -469,7 +462,2 @@ async function removeLayoutPieceNotes(
+   } else {
+-    // The database refuses a write to the rows of a plan kept as one
+-    // document unless its transaction has said which of their writers it is
+-    // (the row guard, lib/plan-rows-guard.ts). Said before the write, for
+-    // this transaction only; it changes nothing for a plan kept as rows.
+-    await declarePlanRowsWriter(tx, "retention");
+     found.pieces = await changedBy(tx, sql`update ${placedObjects} set metadata = ${placedObjects.metadata} - 'notes' where ${notedPieces}`);
+@@ -535,12 +523,2 @@ async function removeLayoutPieceNotes(
+   if (!dryRun && any) {
+-    // Words were taken out of the plan, so its count of removals goes up by
+-    // one, and the count at this pass's last removal with it. A save that
+-    // compares the count with the one its copy was read at can then tell
+-    // that words have gone since, and not store them again; no save reads
+-    // the count yet. Both right sides read the row as it was. On the row
+-    // held since lock 1, in this transaction: a pass that fails counts
+-    // nothing. The plan's revision and its time do not move.
+-    await tx.update(configurations)
+-      .set({ removals: sql`${configurations.removals} + 1`, notesRemovedAt: sql`${configurations.removals} + 1` })
+-      .where(eq(configurations.id, configurationId));
+     await tx.insert(generalAuditLog).values({

@@ -1,0 +1,1507 @@
+{
+ "the-save-id-leaves-out-the-plan": {
+  "file": "packages/types/src/plan-save-id.ts",
+  "from": "{ digest: input.digest, plan: input.planId.toLowerCase(), revision",
+  "to": "{ digest: input.digest, revision"
+ },
+ "the-save-id-leaves-out-withheld": {
+  "file": "packages/types/src/plan-save-id.ts",
+  "from": "revision: input.expectedRevision, withheld });",
+  "to": "revision: input.expectedRevision, withheld: withheld.slice(0, 0) });"
+ },
+ "withheld-order-changes-the-id": {
+  "file": "packages/types/src/plan-save-id.ts",
+  "from": "const withheld = [...new Set(input.withheld)].sort();",
+  "to": "const withheld = [...new Set(input.withheld)];"
+ },
+ "a-random-id-always-stands": {
+  "file": "packages/types/src/plan-save-id.ts",
+  "from": "return kind === \"random\" && input.withheld.includes(\"notes\") && documentCarriesNote;",
+  "to": "return kind === \"random\";"
+ },
+ "stack-members-are-not-projected": {
+  "file": "packages/types/src/plan-projection.ts",
+  "from": "of (piece.stacked ?? []).entries()) {",
+  "to": "of (piece.stacked ?? []).slice(0, 0).entries()) {"
+ },
+ "the-running-position-restarts-in-a-stack": {
+  "file": "packages/types/src/plan-projection.ts",
+  "from": "sortOrder: rows.length, metadata: detailsOf(member,",
+  "to": "sortOrder: index, metadata: detailsOf(member,"
+ },
+ "a-member-keeps-its-own-place": {
+  "file": "packages/types/src/plan-projection.ts",
+  "from": "assetDefinitionId: member.assetDefinitionId, ...place,",
+  "to": "assetDefinitionId: member.assetDefinitionId, ...placeOf(member),"
+ },
+ "a-service-with-plates-is-not-dinner": {
+  "file": "packages/types/src/plan-projection.ts",
+  "from": "(service & TABLE_SERVICE_PARTS.plates) !== 0 ? \"dinner\" : null",
+  "to": "null"
+ },
+ "a-note-is-carried-into-a-row": {
+  "file": "packages/types/src/plan-projection.ts",
+  "from": ".filter(([key]) => !NEVER_CARRIED_KEYS.includes(key));",
+  "to": ";"
+ },
+ "a-carried-key-lies-over-a-typed-key": {
+  "file": "packages/types/src/plan-projection.ts",
+  "from": "[...carried, ...typed]",
+  "to": "[...typed, ...carried]"
+ },
+ "two-rows-carry-one-table-number": {
+  "file": "packages/types/src/plan-projection.ts",
+  "from": "const free = number > tables && !worn.has(number);",
+  "to": "const free = true;"
+ },
+ "a-table-number-in-one-case-only": {
+  "file": "packages/types/src/plan-projection.ts",
+  "from": "=> planTableNumber(label);",
+  "to": "=> planTableNumber(typeof label === \"string\" && label.startsWith(\"Table \") ? label : undefined);"
+ },
+ "rounding-is-not-applied-before-comparing": {
+  "file": "packages/types/src/plan-projection.ts",
+  "from": "of projectPlanDocument(stored).map(rowAsStored)) {",
+  "to": "of projectPlanDocument(stored)) {"
+ },
+ "write-tokens-are-compared": {
+  "file": "packages/types/src/plan-projection.ts",
+  "from": "= [...PLAN_NUMBER_FIELDS, \"sortOrder\"];",
+  "to": "= [...PLAN_NUMBER_FIELDS, \"sortOrder\", \"coordinateWriteToken\" as \"sortOrder\"];"
+ },
+ "a-note-that-is-not-text-is-not-held": {
+  "file": "packages/types/src/plan-held.ts",
+  "from": "return note.success ? { notes: note.data } : { noteHeld: true };",
+  "to": "return note.success ? { notes: note.data } : {};"
+ },
+ "an-empty-note-is-held": {
+  "file": "packages/types/src/plan-held.ts",
+  "from": "return !notesShown && \"notes\" in read && read.notes !== \"\";",
+  "to": "return !notesShown && \"notes\" in read;"
+ },
+ "a-client-names-a-carried-key": {
+  "file": "packages/types/src/plan-held.ts",
+  "from": "carriedKeys(carriedOf(piece.id))",
+  "to": "carriedKeys((piece as { carried?: Readonly<Record<string, unknown>> }).carried ?? carriedOf(piece.id))"
+ },
+ "carried-is-in-the-content-digest": {
+  "file": "packages/types/src/plan-held.ts",
+  "from": "return planContentDigest(travelFromStored(stored, () => undefined));",
+  "to": "return planContentDigest(stored);"
+ },
+ "a-listed-text-is-off-the-list": {
+  "file": "packages/types/src/plan-texts.ts",
+  "from": "= [\"notes\", \"label\", \"chairStyle\", \"centerpiece\"];",
+  "to": "= [\"notes\", \"label\", \"chairStyle\"] as never;"
+ },
+ "the-clip-is-one-short": {
+  "file": "packages/types/src/plan-texts.ts",
+  "from": "characters < bound;",
+  "to": "characters < bound - 1;"
+ },
+ "a-carried-text-is-not-rewritten": {
+  "file": "packages/types/src/plan-texts.ts",
+  "from": "const carried = detailsRewritten(piece.carried, rewrite);",
+  "to": "const carried = piece.carried;"
+ },
+ "a-held-mark-is-accepted-in-a-save": {
+  "file": "packages/types/src/plan-save.ts",
+  "from": "const SentPieceSchema = PlanPieceSchema.omit({ noteHeld: true }).extend({",
+  "to": "const SentPieceSchema = PlanPieceSchema.extend({"
+ },
+ "a-value-is-in-the-issues": {
+  "file": "packages/types/src/plan-save.ts",
+  "from": "other.push({ path, rule: issue.code });",
+  "to": "other.push({ ...issue, path, rule: issue.code });"
+ },
+ "rows-give-an-empty-list-of-table-sets": {
+  "file": "packages/types/src/plan-rows.ts",
+  "from": "piece }) => piece), tableSets: null }",
+  "to": "piece }) => piece), tableSets: [] }"
+ },
+ "sent-rigid-groups-are-not-kept": {
+  "file": "packages/types/src/plan-held.ts",
+  "from": "    rigidGroups: document.rigidGroups, counts: { plannedGuests: document.counts.plannedGuests }, brief: document.brief,\n",
+  "to": "    rigidGroups: null, counts: { plannedGuests: document.counts.plannedGuests }, brief: document.brief,\n"
+ },
+ "stored-rigid-groups-do-not-travel": {
+  "file": "packages/types/src/plan-held.ts",
+  "from": "    rigidGroups: stored.rigidGroups, counts: { plannedGuests: stored.counts.plannedGuests }, brief: stored.brief,\n",
+  "to": "    rigidGroups: null, counts: { plannedGuests: stored.counts.plannedGuests }, brief: stored.brief,\n"
+ },
+ "an-opaque-group-is-kept": {
+  "file": "packages/types/src/plan-held.ts",
+  "to": "",
+  "from": "  if (planHoldsOpaqueGroup(document)) throw new RangeError(\"A group under an opaque id is kept in no stored document\");\n"
+ },
+ "a-refusal-of-the-sign-in-has-no-name": {
+  "file": "packages/types/src/plan-envelope.ts",
+  "from": "\"SIGN_IN_ENDED\", \"EMAIL_REQUIRED\", \"EMAIL_UNVERIFIED\", \"INVITATION_REQUIRED\",",
+  "to": "\"SIGN_IN_ENDED\","
+ },
+ "a-plan-with-no-owner-opens-by-link": {
+  "file": "packages/api/src/services/plan-access.ts",
+  "from": "  if (!plan.isPublicPreview) return null;\n",
+  "to": "  if (!plan.isPublicPreview && plan.ownerId !== null) return null;\n"
+ },
+ "any-plan-opens-by-link": {
+  "file": "packages/api/src/services/plan-access.ts",
+  "from": "  if (!plan.isPublicPreview) return null;\n",
+  "to": ""
+ },
+ "a-secret-opens-a-private-plan": {
+  "file": "packages/api/src/services/plan-access.ts",
+  "from": "  if (!plan.isPublicPreview) return null;\n",
+  "to": "  if (!plan.isPublicPreview) return await madeThisPlan(tx, plan.id, caller.claimSecret) ? \"maker\" : null;\n"
+ },
+ "any-venues-floor-is-the-venues": {
+  "file": "packages/api/src/services/plan-access.ts",
+  "from": "venueId: user.venueId, platformRole: \"none\" }, plan.venue.id)",
+  "to": "venueId: plan.venue.id, platformRole: \"none\" }, plan.venue.id)"
+ },
+ "every-account-is-the-owner": {
+  "file": "packages/api/src/services/plan-access.ts",
+  "from": "user.id === plan.ownerId ? \"owner\"",
+  "to": "user.id !== \"\" ? \"owner\""
+ },
+ "the-owner-is-a-stranger": {
+  "file": "packages/api/src/services/plan-access.ts",
+  "from": "return plan.ownerId !== null && user.id === plan.ownerId ? \"owner\" : null;",
+  "to": "return null;"
+ },
+ "a-platform-administrator-is-a-stranger": {
+  "file": "packages/api/src/services/plan-access.ts",
+  "from": "  if (isPlatformAdmin(user)) return \"platform\";\n",
+  "to": ""
+ },
+ "any-secret-is-the-makers": {
+  "file": "packages/api/src/services/plan-access.ts",
+  "from": "secret !== undefined && claimSecretMatches(secret.hash, presented)",
+  "to": "secret !== undefined"
+ },
+ "the-maker-is-a-link": {
+  "file": "packages/api/src/services/plan-access.ts",
+  "from": "? \"maker\" : \"link\"",
+  "to": "? \"link\" : \"link\""
+ },
+ "a-deleted-plan-opens": {
+  "file": "packages/api/src/services/plan-access.ts",
+  "from": ".where(and(named, isNull(configurations.deletedAt)))",
+  "to": ".where(and(named))"
+ },
+ "a-private-plan-is-told-to-nobody-signed-in": {
+  "file": "packages/api/src/services/plan-access.ts",
+  "from": "caller.user === null ? \"not-found\" : \"not-yours\"",
+  "to": "\"not-yours\""
+ },
+ "a-plan-not-yours-is-called-gone": {
+  "file": "packages/api/src/services/plan-access.ts",
+  "from": "caller.user === null ? \"not-found\" : \"not-yours\"",
+  "to": "\"not-found\""
+ },
+ "a-token-that-ended-is-no-token": {
+  "file": "packages/api/src/middleware/optional-sign-in.ts",
+  "from": "  if (!signIn.ok) {\n",
+  "to": "  if (!signIn.ok && signIn.status === 401) return { kind: \"nobody\" };\n  if (!signIn.ok) {\n"
+ },
+ "a-refused-person-is-a-stranger": {
+  "file": "packages/api/src/middleware/optional-sign-in.ts",
+  "from": "  if (!signIn.ok) {\n",
+  "to": "  if (!signIn.ok && signIn.status === 403) return { kind: \"nobody\" };\n  if (!signIn.ok) {\n"
+ },
+ "a-header-of-another-kind-is-no-token": {
+  "file": "packages/api/src/middleware/optional-sign-in.ts",
+  "from": "request.headers.authorization === undefined",
+  "to": "request.headers.authorization?.startsWith(\"Bearer \") !== true"
+ },
+ "a-link-is-shown-notes": {
+  "file": "packages/api/src/services/plan-load.ts",
+  "from": "byLink ? withNotesWithheld(read.document) : read.document",
+  "to": "read.document"
+ },
+ "the-owner-comes-first": {
+  "file": "packages/api/src/services/plan-access.ts",
+  "from": "  if (canManageVenue({ role: user.role, venueId: user.venueId, platformRole: \"none\" }, plan.venue.id)) return \"venue\";\n",
+  "to": "  if (plan.ownerId !== null && user.id === plan.ownerId) return \"owner\";\n  if (canManageVenue({ role: user.role, venueId: user.venueId, platformRole: \"none\" }, plan.venue.id)) return \"venue\";\n"
+ },
+ "the-platform-comes-first": {
+  "file": "packages/api/src/services/plan-access.ts",
+  "from": "  if (canManageVenue({ role: user.role, venueId: user.venueId, platformRole: \"none\" }, plan.venue.id)) return \"venue\";\n",
+  "to": "  if (isPlatformAdmin(user)) return \"platform\";\n  if (canManageVenue({ role: user.role, venueId: user.venueId, platformRole: \"none\" }, plan.venue.id)) return \"venue\";\n"
+ },
+ "the-venues-own-is-owned": {
+  "file": "packages/api/src/services/plan-access.ts",
+  "from": "return plan.ownerId === null ? \"venue\" : \"owned\";",
+  "to": "return \"owned\";"
+ },
+ "a-secret-of-any-plan-is-the-makers": {
+  "file": "packages/api/src/services/plan-access.ts",
+  "from": "    .where(eq(configurationClaimSecrets.configurationId, planId))\n",
+  "to": ""
+ },
+ "a-private-plan-reads-its-secret": {
+  "file": "packages/api/src/services/plan-access.ts",
+  "from": "  if (!plan.isPublicPreview) return null;\n  return await madeThisPlan(tx, plan.id, caller.claimSecret) ? \"maker\" : \"link\";\n",
+  "to": "  const made = await madeThisPlan(tx, plan.id, caller.claimSecret);\n  if (!plan.isPublicPreview) return null;\n  return made ? \"maker\" : \"link\";\n"
+ },
+ "a-private-plan-takes-longer-to-refuse": {
+  "file": "packages/api/src/services/plan-access.ts",
+  "from": "  if (reader === null) return notOpenTo(caller);\n",
+  "to": "  if (reader === null) {\n    await readPieces(tx, plan.id);\n    return notOpenTo(caller);\n  }\n"
+ },
+ "a-refused-sign-in-is-answered-as-ended": {
+  "file": "packages/api/src/middleware/optional-sign-in.ts",
+  "from": "refusal: signIn.status === 401 ? { ...signIn, body: SIGN_IN_ENDED } : signIn",
+  "to": "refusal: { ...signIn, body: SIGN_IN_ENDED }"
+ },
+ "a-closed-room-hides-its-plans": {
+  "file": "packages/api/src/services/plan-access.ts",
+  "from": "    .innerJoin(spaces, eq(spaces.id, configurations.spaceId))\n",
+  "to": "    .innerJoin(spaces, and(eq(spaces.id, configurations.spaceId), isNull(spaces.deletedAt)))\n"
+ },
+ "a-closed-venue-hides-its-plans": {
+  "file": "packages/api/src/services/plan-access.ts",
+  "from": "    .innerJoin(venues, eq(venues.id, configurations.venueId))\n",
+  "to": "    .innerJoin(venues, and(eq(venues.id, configurations.venueId), isNull(venues.deletedAt)))\n"
+ },
+ "an-unknown-query-is-let-through": {
+  "file": "packages/api/src/routes/plans.ts",
+  "from": "return frozen ? \"frozen-version\" : \"other\";",
+  "to": "return frozen ? \"frozen-version\" : \"nothing\";"
+ },
+ "studios-view-is-taken-for-a-frozen-version": {
+  "file": "packages/api/src/routes/plans.ts",
+  "from": "(key === \"view\" && value === \"approved\")",
+  "to": "key === \"view\""
+ },
+ "a-query-is-read-after-the-sign-in": {
+  "file": "packages/api/src/routes/plans.ts",
+  "from": "    const asked = queryAsked(request.query);\n",
+  "to": "    const asked = (await optionalSignIn(request)).kind === \"refused\" ? \"nothing\" : queryAsked(request.query);\n"
+ },
+ "the-maker-is-not-shown-notes": {
+  "file": "packages/api/src/services/plan-load.ts",
+  "from": "byLink ? withNotesWithheld(read.document) : read.document",
+  "to": "byLink || reader === \"maker\" ? withNotesWithheld(read.document) : read.document"
+ },
+ "a-link-is-shown-the-review-note": {
+  "file": "packages/api/src/services/plan-load.ts",
+  "from": "note: byLink ? null : plan.reviewNote",
+  "to": "note: plan.reviewNote"
+ },
+ "a-link-is-not-told-what-is-withheld": {
+  "file": "packages/api/src/services/plan-access.ts",
+  "from": "return reader === \"link\" ? [\"notes\", \"brief\"] : [];",
+  "to": "return [];"
+ },
+ "what-is-kept-on-the-server-travels": {
+  "file": "packages/api/src/services/plan-load.ts",
+  "from": "withNotesWithheld(read.document) : read.document",
+  "to": "withNotesWithheld(read.document) : read.stored as typeof read.document"
+ },
+ "the-digest-is-the-makers": {
+  "file": "packages/api/src/services/plan-load.ts",
+  "from": "digest: planDocumentDigest(document)",
+  "to": "digest: planDocumentDigest(read.document)"
+ },
+ "the-review-holds-the-venues-admin": {
+  "file": "packages/api/src/services/plan-access.ts",
+  "from": "? lockHolds(user, plan.venue.id, status)",
+  "to": "? !isPlannerEditable(status)"
+ },
+ "the-review-holds-nobody": {
+  "file": "packages/api/src/services/plan-access.ts",
+  "from": "const review = facts.reviewHolds ? REVIEW_REASONS[facts.reviewStatus] : null;",
+  "to": "const review = facts.reviewHolds ? null : null;"
+ },
+ "every-room-is-furnished": {
+  "file": "packages/api/src/services/plan-access.ts",
+  "from": "const furnished = studioFurnishes(plan.venue.slug, plan.space.slug);",
+  "to": "const furnished = plan.space.slug !== \"\";"
+ },
+ "a-link-may-withdraw": {
+  "file": "packages/api/src/services/plan-access.ts",
+  "from": "reader === \"owner\" ? \"client\" : user.role",
+  "to": "\"admin\""
+ },
+ "a-save-can-land-inside-a-load": {
+  "file": "packages/api/src/services/plan-load.ts",
+  "from": "isolationLevel: \"repeatable read\"",
+  "to": "isolationLevel: \"read committed\""
+ },
+ "the-code-limit-runs-too-late": {
+  "file": "packages/api/src/routes/plans.ts",
+  "from": "    onRequest: async function limitCodes",
+  "to": "    preHandler: async function limitCodes"
+ },
+ "codes-have-a-second-allowance": {
+  "file": "packages/api/src/index.ts",
+  "from": "await server.register(planRoutes, { db, codeLimit, prefix",
+  "to": "await server.register(planRoutes, { db, codeLimit: server.rateLimit(PLAN_CODE_LIMIT), prefix"
+ },
+ "a-refusal-may-be-kept": {
+  "file": "packages/api/src/routes/plans.ts",
+  "from": "      reply.header(\"Cache-Control\", \"private, no-store\");\n",
+  "to": ""
+ },
+ "a-frozen-version-is-answered-with-the-live-plan": {
+  "file": "packages/api/src/routes/plans.ts",
+  "from": "return frozen ? \"frozen-version\" : \"other\";",
+  "to": "return frozen ? \"nothing\" : \"other\";"
+ },
+ "a-log-line-names-a-public-preview": {
+  "file": "packages/api/src/routes/plans.ts",
+  "from": "...(planClass === \"preview\" ? {} : { configId: id })",
+  "to": "configId: id"
+ },
+ "a-log-line-holds-the-words": {
+  "file": "packages/api/src/routes/plans.ts",
+  "from": "        count: load.unfit.length,\n",
+  "to": "        count: load.unfit.length,\n        values: load.unfit,\n"
+ },
+ "the-room-comes-before-the-review": {
+  "file": "packages/api/src/services/plan-access.ts",
+  "from": "viewReason: review ?? (facts.furnished ? \"saving-not-open\" : \"room-not-furnished\")",
+  "to": "viewReason: facts.furnished ? review ?? \"saving-not-open\" : \"room-not-furnished\""
+ },
+ "a-plan-in-review-is-called-sent": {
+  "file": "packages/api/src/services/plan-access.ts",
+  "from": "under_review: \"in-review\",",
+  "to": "under_review: \"sent\","
+ },
+ "a-plan-is-open-to-change": {
+  "file": "packages/api/src/services/plan-access.ts",
+  "from": "mode: \"view\",",
+  "to": "mode: reader === \"venue\" ? \"edit\" : \"view\","
+ },
+ "the-maker-may-claim": {
+  "file": "packages/api/src/services/plan-load.ts",
+  "from": "can: { claim: false,",
+  "to": "can: { claim: reader === \"maker\","
+ },
+ "the-owner-may-send": {
+  "file": "packages/api/src/services/plan-load.ts",
+  "from": "send: null,",
+  "to": "send: reader === \"owner\" ? \"review\" : null,"
+ },
+ "a-link-has-the-general-body-limit": {
+  "file": "packages/api/src/services/plan-load.ts",
+  "from": "bodyBytes: byLink || reader === \"maker\" ?",
+  "to": "bodyBytes: reader === \"maker\" ?"
+ },
+ "the-maker-has-the-general-body-limit": {
+  "file": "packages/api/src/services/plan-load.ts",
+  "from": "bodyBytes: byLink || reader === \"maker\" ?",
+  "to": "bodyBytes: byLink ?"
+ },
+ "an-unreadable-room-is-a-bad-request": {
+  "file": "packages/api/src/services/plan-load.ts",
+  "from": "storedValue(FloorPlanOutlineSchema, plan.space.floorPlanOutline, `The outline of room ${plan.space.id}`)",
+  "to": "FloorPlanOutlineSchema.parse(plan.space.floorPlanOutline)"
+ },
+ "an-unreadable-room-is-not-named": {
+  "file": "packages/api/src/services/plan-access.ts",
+  "from": "throw new Error(`${what} cannot be read`, { cause: read.error });",
+  "to": "throw new Error(\"A stored value cannot be read\", { cause: read.error });"
+ },
+ "a-room-of-another-venue-is-shown": {
+  "file": "packages/api/src/services/plan-access.ts",
+  "from": "if (plan.space.venueId !== plan.venue.id) throw",
+  "to": "if (plan.space.venueId === \"\") throw"
+ },
+ "a-measure-that-is-no-number-is-sent": {
+  "file": "packages/api/src/services/plan-load.ts",
+  "from": "  if (Number.isFinite(measure)) return measure;\n",
+  "to": "  return measure;\n"
+ },
+ "groups-are-made-with-the-venues-id": {
+  "file": "packages/api/src/services/plan-load.ts",
+  "from": "documentFromRows(held.rows, plan.id)",
+  "to": "documentFromRows(held.rows, plan.venue.id)"
+ },
+ "a-link-is-told-a-note-cannot-be-read": {
+  "file": "packages/api/src/services/plan-load.ts",
+  "from": "!byLink || kind !== \"note-unreadable\"",
+  "to": "true"
+ },
+ "the-answer-says-nothing-of-what-it-replaced": {
+  "file": "packages/api/src/services/plan-load.ts",
+  "from": "      decisions,\n",
+  "to": "      decisions: [],\n"
+ },
+ "the-closed-route-charges": {
+  "file": "packages/api/src/routes/plan-save-routes.ts",
+  "from": "  save: () => Promise.resolve(SAVING_NOT_OPEN),\n",
+  "to": "  save: async (admitted) => {\n    const { GuestSaveBudget } = await import(\"../services/guest-save-budget.js\");\n    new GuestSaveBudget().charge(admitted.address, admitted.bytes, Date.now());\n    return SAVING_NOT_OPEN;\n  },\n"
+ },
+ "the-closed-route-answers-before-the-sign-in": {
+  "file": "packages/api/src/services/plan-save-admit.ts",
+  "from": "    return refused(400, \"DIGEST_MISMATCH\", \"The save's id is not that of the save received\");\n  }\n",
+  "to": "    return refused(400, \"DIGEST_MISMATCH\", \"The save's id is not that of the save received\");\n  }\n  return refused(409 as never, \"SAVING_NOT_OPEN\", \"Saving this plan is not open yet. Your changes stay on this device.\");\n"
+ },
+ "a-stranger-is-told-more-than-the-load-tells": {
+  "file": "packages/api/src/services/plan-save-admit.ts",
+  "from": "...planNotOpenedAnswer(opening.kind, caller.user) }",
+  "to": "...planNotOpenedAnswer(\"not-yours\", caller.user) }"
+ },
+ "the-save-id-is-not-checked": {
+  "file": "packages/api/src/services/plan-save-admit.ts",
+  "from": "if (!planSaveIdStands(saveId, named, planCarriesNote(save.document))) {",
+  "to": "if (named.planId === \"\") {"
+ },
+ "the-digest-is-not-checked": {
+  "file": "packages/api/src/services/plan-save-admit.ts",
+  "from": "if (planDocumentDigest(save.document) !== save.digest) {",
+  "to": "if (save.digest === \"\") {"
+ },
+ "a-value-is-in-the-answer": {
+  "file": "packages/api/src/services/plan-save-admit.ts",
+  "from": "return refused(422, code, \"This plan document cannot be saved as it is\", details);",
+  "to": "return refused(422, code, \"This plan document cannot be saved as it is\", { ...details, sent: body });"
+ },
+ "a-value-is-logged": {
+  "file": "packages/api/src/routes/plan-save-routes.ts",
+  "from": "    const outcome = await saving.save(admitted, request.log);\n",
+  "to": "    request.log.info({ save: admitted.request }, \"a save\");\n    const outcome = await saving.save(admitted, request.log);\n"
+ },
+ "depth-is-checked-after-the-schema": {
+  "file": "packages/api/src/services/plan-save-admit.ts",
+  "from": "  // Before any schema, and before anything else that walks the body by calling itself.\n  if (jsonDepth(body) > PLAN_SAVE_LIMITS.depth) return refused(400, \"VALIDATION_ERROR\", \"A save nests no deeper than a plan document\");\n\n  // The schema does not hold a document to the number of pieces, because a plan that already has more still opens.\n  if ((piecesSent(body) ?? 0) > PLAN_DOCUMENT_LIMITS.pieces) {\n    return refused(422, \"PLAN_DOCUMENT_INVALID\", \"This plan document cannot be saved as it is\", {\n      issues: [{ path: [\"document\", \"room\", \"pieces\"], rule: \"too_big\" }],\n    });\n  }\n  const parsed = PlanSaveRequestSchema.safeParse(body);\n  if (!parsed.success) {\n    const { code, details } = planSaveIssues(parsed.error);\n    return refused(422, code, \"This plan document cannot be saved as it is\", details);\n  }\n",
+  "to": "\n  // The schema does not hold a document to the number of pieces, because a plan that already has more still opens.\n  if ((piecesSent(body) ?? 0) > PLAN_DOCUMENT_LIMITS.pieces) {\n    return refused(422, \"PLAN_DOCUMENT_INVALID\", \"This plan document cannot be saved as it is\", {\n      issues: [{ path: [\"document\", \"room\", \"pieces\"], rule: \"too_big\" }],\n    });\n  }\n  const parsed = PlanSaveRequestSchema.safeParse(body);\n  if (!parsed.success) {\n    const { code, details } = planSaveIssues(parsed.error);\n    return refused(422, code, \"This plan document cannot be saved as it is\", details);\n  }\n  // Before any schema, and before anything else that walks the body by calling itself.\n  if (jsonDepth(body) > PLAN_SAVE_LIMITS.depth) return refused(400, \"VALIDATION_ERROR\", \"A save nests no deeper than a plan document\");\n"
+ },
+ "new-is-read-as-a-plan": {
+  "file": "packages/api/src/routes/plan-save-routes.ts",
+  "from": "  server.get(\"/new\", { onRequest: noStore }, async () => ({ data: { open: await saving.open() } }));\n",
+  "to": ""
+ },
+ "the-state-is-two-reads": {
+  "file": "packages/api/src/routes/plan-save-routes.ts",
+  "from": "  return db.transaction(async (tx) => {\n    const opening = await openPlanFor(tx, { id: planId }, caller);\n",
+  "to": "  const opening = await db.transaction((tx) => openPlanFor(tx, { id: planId }, caller), { isolationLevel: \"repeatable read\", accessMode: \"read only\" });\n  return db.transaction(async (tx) => {\n"
+ },
+ "the-state-gives-the-review-note": {
+  "file": "packages/api/src/routes/plan-save-routes.ts",
+  "from": "        reviewStatus,\n        access: {",
+  "to": "        reviewStatus,\n        reviewNote: plan.reviewNote,\n        access: {"
+ },
+ "removals-is-a-constant": {
+  "file": "packages/api/src/routes/plan-save-routes.ts",
+  "from": "removals: plan.removals,",
+  "to": "removals: 1,"
+ },
+ "the-verdicts-two-orders-are-one": {
+  "file": "packages/api/src/services/plan-access.ts",
+  "from": "viewReason: review ?? (facts.furnished ? \"saving-not-open\" : \"room-not-furnished\")",
+  "to": "viewReason: code === \"ROOM_NOT_FURNISHED\" ? \"room-not-furnished\" : code === \"SAVING_NOT_OPEN\" ? \"saving-not-open\" : review ?? \"saving-not-open\""
+ },
+ "the-state-read-builds-its-own-facts": {
+  "file": "packages/api/src/routes/plan-save-routes.ts",
+  "from": "    const { access, reviewStatus } = await planAccessOf(tx, plan, caller, reader, await saving.switches(tx));\n",
+  "to": "    const switches = await saving.switches(tx);\n    const { access: told, reviewStatus } = await planAccessOf(tx, plan, caller, reader, switches);\n    const access = switches.saveRoute === \"open\" && switches.adoption === \"open\" && told.viewReason === \"saving-not-open\" ? { ...told, mode: \"edit\" as const, viewReason: null } : told;\n"
+ },
+ "a-renumbered-plan-is-adopted": {
+  "file": "packages/api/src/services/plan-access.ts",
+  "from": "  return tableNumbering(read.document) !== \"differs\";",
+  "to": "  return true;"
+ },
+ "the-closed-route-announces": {
+  "file": "packages/api/src/routes/plan-save-routes.ts",
+  "from": "  save: () => Promise.resolve(SAVING_NOT_OPEN),\n",
+  "to": "  save: async (admitted, log) => {\n    const { emit } = await import(\"../observability/event-bus.js\");\n    emit(log as never, \"layout.changed\", { configId: admitted.planId } as never);\n    return SAVING_NOT_OPEN;\n  },\n"
+ },
+ "the-closed-route-writes": {
+  "file": "packages/api/src/routes/plan-save-routes.ts",
+  "from": "    const outcome = await saving.save(admitted, request.log);\n",
+  "to": "    await db.execute(`UPDATE configurations SET updated_at = now() WHERE id = '${admitted.planId}'`);\n    const outcome = await saving.save(admitted, request.log);\n"
+ },
+ "the-closed-route-makes-a-plan": {
+  "file": "packages/api/src/routes/plan-save-routes.ts",
+  "from": "  open: () => Promise.resolve(false),",
+  "to": "  open: () => Promise.resolve(true),"
+ },
+ "a-save-has-no-limit": {
+  "file": "packages/api/src/routes/plan-save-routes.ts",
+  "from": "    config: { rateLimit: SAVE_ALLOWANCE },\n",
+  "to": ""
+ },
+ "a-new-plan-has-no-limit": {
+  "file": "packages/api/src/routes/plan-save-routes.ts",
+  "from": "config: makeLimit === undefined ? { rateLimit: MAKE_ALLOWANCE } : {},",
+  "to": "config: {},"
+ },
+ "a-limit-says-no-seconds": {
+  "file": "packages/api/src/routes/plans.ts",
+  "from": "send({ error: message, code, details: { retryAfterSeconds } })",
+  "to": "send({ error: message, code })"
+ },
+ "the-body-limit-is-the-servers": {
+  "file": "packages/api/src/routes/plan-save-routes.ts",
+  "from": "    bodyLimit: PLAN_BODY_LIMIT_BYTES.general,\n    config: { rateLimit: SAVE_ALLOWANCE },\n",
+  "to": "    config: { rateLimit: SAVE_ALLOWANCE },\n"
+ },
+ "a-large-body-is-refused-in-other-words": {
+  "file": "packages/api/src/routes/plans.ts",
+  "from": "  if (error.code === BODY_TOO_LARGE.body.code) return reply.status(BODY_TOO_LARGE.status).send(BODY_TOO_LARGE.body);\n",
+  "to": ""
+ },
+ "the-smaller-limit-waits-for-the-plan": {
+  "file": "packages/api/src/services/plan-save-admit.ts",
+  "from": "  if (overTheSmallerLimitAtOnce(request)) return BODY_TOO_LARGE;\n\n  const planId",
+  "to": "  const planId"
+ },
+ "a-maker-who-is-signed-in-has-the-general-limit": {
+  "file": "packages/api/src/services/plan-save-admit.ts",
+  "from": "  if ((reader === \"maker\" || reader === \"link\") && bytes > PLAN_BODY_LIMIT_BYTES.byLink) return BODY_TOO_LARGE;\n",
+  "to": ""
+ },
+ "a-replaced-number-is-adopted": {
+  "file": "packages/api/src/services/plan-access.ts",
+  "from": "read.decisions.some(({ kind }) => kind === \"number-replaced\") || ",
+  "to": ""
+ },
+ "an-opaque-group-is-adopted": {
+  "file": "packages/api/src/services/plan-access.ts",
+  "from": " || planHoldsOpaqueGroup(read.document)) return false;",
+  "to": ") return false;"
+ },
+ "a-state-may-be-kept": {
+  "file": "packages/api/src/routes/plan-save-routes.ts",
+  "from": "server.get(\"/:id/state\", { onRequest: noStore }, ",
+  "to": "server.get(\"/:id/state\", "
+ },
+ "the-load-and-the-state-are-told-other-switches": {
+  "file": "packages/api/src/routes/plans.ts",
+  "from": "const { switches } = opts.saving ?? closedSaving;",
+  "to": "const { switches } = closedSaving;"
+ },
+ "a-document-plan-is-read-from-its-rows": {
+  "file": "packages/api/src/services/plan-load.ts",
+  "from": "if (plan.planFormat === 1) return { format: 1,",
+  "to": "if (plan.id !== \"\") return { format: 1,"
+ },
+ "a-missing-document-is-an-empty-plan": {
+  "file": "packages/api/src/services/plan-load.ts",
+  "from": "  if (stored === undefined) throw new Error(`${planInLog(plan)} is kept as a document and has none stored`);\n",
+  "to": "  if (stored === undefined) {\n    return { format: 2, notes: new Map(), document: { schema: \"plan-document.v1\", frame: \"omnitwin-render-xz\", room: { pieces: [], tableSets: null }, rigidGroups: null, counts: { plannedGuests: null }, brief: null } };\n  }\n"
+ },
+ "the-loads-removals-is-a-constant": {
+  "file": "packages/api/src/services/plan-load.ts",
+  "from": "removals: plan.removals,",
+  "to": "removals: 1,"
+ },
+ "a-document-plans-notes-are-lost": {
+  "file": "packages/api/src/services/plan-load.ts",
+  "from": "(id) => held.notes.get(id))",
+  "to": "() => undefined)"
+ },
+ "a-stored-document-is-not-checked": {
+  "file": "packages/api/src/services/plan-load.ts",
+  "from": "travelFromStored(storedDocument(plan, held.document), ",
+  "to": "travelFromStored(held.document as StoredPlanDocumentV1, "
+ },
+ "a-failure-names-a-public-preview": {
+  "file": "packages/api/src/services/plan-load.ts",
+  "from": "return plan.isPublicPreview ? `A public preview at venue ${plan.venue.id}` : `Plan ${plan.id}`;",
+  "to": "return `Plan ${plan.id}`;"
+ },
+ "a-documents-lost-note-is-not-said": {
+  "file": "packages/api/src/services/plan-load.ts",
+  "from": "decisions: unreadable.map((id) => ({ id, kind: \"note-unreadable\", field: \"notes\" })),",
+  "to": "decisions: [],"
+ },
+ "the-guard-admits-everyone": {
+  "file": "packages/api/drizzle/0115_plan_documents.sql",
+  "from": "IN ('document', 'retention', 'erasure') THEN",
+  "to": "IN ('', 'document', 'retention', 'erasure') THEN"
+ },
+ "the-guard-misses-deletes": {
+  "file": "packages/api/drizzle/0115_plan_documents.sql",
+  "from": "guarded.\"id\" = ANY (ARRAY(SELECT DISTINCT touched.\"configuration_id\" FROM plan_rows_old AS touched));",
+  "to": "guarded.\"id\" = ANY (ARRAY(SELECT DISTINCT touched.\"configuration_id\" FROM plan_rows_old AS touched WHERE false));"
+ },
+ "the-guard-misses-updates": {
+  "file": "packages/api/drizzle/0115_plan_documents.sql",
+  "from": "  ELSIF TG_OP = 'UPDATE' THEN\n    SELECT count(*) INTO document_plans",
+  "to": "  ELSIF TG_OP = 'UPDATE' THEN\n    SELECT 0 INTO document_plans"
+ },
+ "a-declaration-lasts-the-session": {
+  "file": "packages/api/src/lib/plan-rows-guard.ts",
+  "from": "${writer}, true)",
+  "to": "${writer}, false)"
+ },
+ "the-guard-refuses-a-plans-own-deletion": {
+  "file": "packages/api/drizzle/0115_plan_documents.sql",
+  "from": "guarded.\"id\" = ANY (ARRAY(SELECT DISTINCT touched.\"configuration_id\" FROM plan_rows_old AS touched));",
+  "to": "guarded.\"id\" = ANY (ARRAY(SELECT DISTINCT touched.\"configuration_id\" FROM plan_rows_old AS touched))\n        OR EXISTS (SELECT 1 FROM plan_rows_old AS orphan WHERE NOT EXISTS (SELECT 1 FROM \"configurations\" AS kept WHERE kept.\"id\" = orphan.\"configuration_id\"));"
+ },
+ "the-format-check-admits-two": {
+  "file": "packages/api/drizzle/0115_plan_documents.sql",
+  "from": "CHECK (\"plan_format\" IN (1));",
+  "to": "CHECK (\"plan_format\" IN (1, 2));"
+ },
+ "removals-starts-at-zero": {
+  "file": "packages/api/drizzle/0115_plan_documents.sql",
+  "from": "ADD COLUMN \"removals\" integer NOT NULL DEFAULT 1,",
+  "to": "ADD COLUMN \"removals\" integer NOT NULL DEFAULT 0,"
+ },
+ "a-document-outlives-its-plan": {
+  "file": "packages/api/drizzle/0115_plan_documents.sql",
+  "from": "\"configuration_id\" uuid PRIMARY KEY REFERENCES \"configurations\"(\"id\") ON DELETE CASCADE,",
+  "to": "\"configuration_id\" uuid PRIMARY KEY REFERENCES \"configurations\"(\"id\"),"
+ },
+ "two-saves-share-a-revision": {
+  "file": "packages/api/drizzle/0115_plan_documents.sql",
+  "from": "UNIQUE (\"configuration_id\", \"revision\")",
+  "to": "UNIQUE (\"configuration_id\", \"revision\", \"save_id\")"
+ },
+ "the-guard-goes-with-a-down-migration": {
+  "file": "packages/api/drizzle/meta/_journal.json",
+  "from": "      \"tag\": \"0115_plan_documents\",\n      \"breakpoints\": true\n    }\n  ]",
+  "to": "      \"tag\": \"0115_plan_documents\",\n      \"breakpoints\": true\n    },\n    {\n      \"idx\": 113,\n      \"version\": \"7\",\n      \"when\": 1797940800000,\n      \"tag\": \"0116_scratch_guard_down\",\n      \"breakpoints\": true\n    }\n  ]",
+  "create": {
+   "file": "packages/api/drizzle/0116_scratch_guard_down.sql",
+   "text": "-- A scratch migration planted by a check and never merged: it takes one of the row guard's triggers away.\nSET LOCAL lock_timeout = '5s';\n--> statement-breakpoint\nDROP TRIGGER \"placed_objects_plan_rows_guard_delete\" ON \"placed_objects\";\n--> statement-breakpoint\nSET LOCAL lock_timeout TO DEFAULT;\n"
+  }
+ },
+ "an-update-is-judged-by-the-plan-it-left-only": {
+  "file": "packages/api/drizzle/0115_plan_documents.sql",
+  "from": "\n          UNION\n          SELECT touched.\"configuration_id\" FROM plan_rows_new AS touched",
+  "to": ""
+ },
+ "an-update-is-judged-by-the-plan-it-joined-only": {
+  "file": "packages/api/drizzle/0115_plan_documents.sql",
+  "from": "          SELECT touched.\"configuration_id\" FROM plan_rows_old AS touched\n          UNION\n",
+  "to": ""
+ },
+ "any-word-is-a-declaration": {
+  "file": "packages/api/drizzle/0115_plan_documents.sql",
+  "from": "IN ('document', 'retention', 'erasure') THEN",
+  "to": "<> '' THEN"
+ },
+ "the-two-new-keys-have-no-meaning": {
+  "file": "packages/api/src/__tests__/preview-sweep-kept-postgres.test.ts",
+  "from": "  \"plan_documents.configuration_id\": GOES,\n  \"plan_document_saves.configuration_id\": GOES,\n",
+  "to": ""
+ },
+ "the-format-is-judged-before-the-write": {
+  "file": "packages/api/src/routes/public-configs.ts",
+  "from": "          rowPlanAtWrite(),\n",
+  "to": ""
+ },
+ "the-no-row-branch-forgets-the-format": {
+  "file": "packages/api/src/routes/public-configs.ts",
+  "from": "        if (await planFormatOf(tx, configId) === 2) return { status: \"format-newer\" as const };\n",
+  "to": ""
+ },
+ "the-locked-read-does-not-select-the-format": {
+  "file": "packages/api/src/middleware/require-editable-config.ts",
+  "from": "  const [row] = await tx.select({ reviewStatus: configurations.reviewStatus, venueId: configurations.venueId, planFormat: configurations.planFormat })\n    .from(configurations)\n    .where(and(eq(configurations.id, configId), isNull(configurations.deletedAt)))\n    .limit(1)\n    .for(\"share\");\n  if (row === undefined) return { status: \"not_found\" };\n  if (!isRowPlanFormat(row.planFormat)) return { status: \"format_newer\" };\n",
+  "to": "  const [early] = await tx.select({ planFormat: configurations.planFormat })\n    .from(configurations)\n    .where(and(eq(configurations.id, configId), isNull(configurations.deletedAt)))\n    .limit(1);\n  const [row] = await tx.select({ reviewStatus: configurations.reviewStatus, venueId: configurations.venueId })\n    .from(configurations)\n    .where(and(eq(configurations.id, configId), isNull(configurations.deletedAt)))\n    .limit(1)\n    .for(\"share\");\n  if (row === undefined) return { status: \"not_found\" };\n  if (early !== undefined && !isRowPlanFormat(early.planFormat)) return { status: \"format_newer\" };\n"
+ },
+ "the-format-is-named-after-the-lock": {
+  "file": "packages/api/src/middleware/require-editable-config.ts",
+  "from": "  if (!isRowPlanFormat(row.planFormat)) return { status: \"format_newer\" };\n  return lockHolds(user, row.venueId, row.reviewStatus) ? { status: \"locked\", reviewStatus: row.reviewStatus } : { status: \"editable\" };\n",
+  "to": "  if (lockHolds(user, row.venueId, row.reviewStatus)) return { status: \"locked\", reviewStatus: row.reviewStatus };\n  return isRowPlanFormat(row.planFormat) ? { status: \"editable\" } : { status: \"format_newer\" };\n"
+ },
+ "two-allowances": {
+  "file": "packages/api/src/routes/public-configs.ts",
+  "from": "  const saveBudget = opts.saveBudget ?? sharedGuestSaveBudget;\n",
+  "to": "  const saveBudget = opts.saveBudget ?? new (Object.getPrototypeOf(sharedGuestSaveBudget).constructor)();\n"
+ },
+ "the-create-ignores-the-shared-limiter": {
+  "file": "packages/api/src/routes/public-configs.ts",
+  "from": "  const createLimited: RouteShorthandOptions = opts.createLimit === undefined\n    ? { config: { rateLimit: { max: 60, timeWindow: \"1 hour\" } } }\n    : { onRequest: opts.createLimit };\n",
+  "to": "  const createLimited: RouteShorthandOptions = { config: { rateLimit: { max: 60, timeWindow: \"1 hour\" } } };\n"
+ },
+ "the-early-answer-comes-after-the-lock": {
+  "file": "packages/api/src/routes/public-configs.ts",
+  "from": "    if (!isRowPlanFormat(config.planFormat)) return reply.status(409).send(PLAN_FORMAT_NEWER_REFUSAL);\n    const locked = lockedFor(config.reviewStatus);\n    if (locked !== null) return reply.status(409).send(locked);\n",
+  "to": "    const locked = lockedFor(config.reviewStatus);\n    if (locked !== null) return reply.status(409).send(locked);\n    if (!isRowPlanFormat(config.planFormat)) return reply.status(409).send(PLAN_FORMAT_NEWER_REFUSAL);\n"
+ },
+ "the-early-answer-comes-after-the-revision": {
+  "file": "packages/api/src/routes/public-configs.ts",
+  "from": "    if (!isRowPlanFormat(config.planFormat)) return reply.status(409).send(PLAN_FORMAT_NEWER_REFUSAL);\n",
+  "to": "    if (!isRowPlanFormat(config.planFormat) && config.revision === parsed.data.expectedRevision) return reply.status(409).send(PLAN_FORMAT_NEWER_REFUSAL);\n"
+ },
+ "the-no-row-branch-names-the-lock-first": {
+  "file": "packages/api/src/routes/public-configs.ts",
+  "from": "        if (await planFormatOf(tx, configId) === 2) return { status: \"format-newer\" as const };\n",
+  "to": "        const [heldNow] = await tx.select({ reviewStatus: configurations.reviewStatus }).from(configurations).where(eq(configurations.id, configId)).limit(1);\n        if (await planFormatOf(tx, configId) === 2 && (heldNow === undefined || lockedFor(heldNow.reviewStatus) === null)) return { status: \"format-newer\" as const };\n"
+ },
+ "the-no-row-branch-names-the-revision-first": {
+  "file": "packages/api/src/routes/public-configs.ts",
+  "from": "        if (await planFormatOf(tx, configId) === 2) return { status: \"format-newer\" as const };\n",
+  "to": "        const [standsAt] = await tx.select({ revision: configurations.revision }).from(configurations).where(eq(configurations.id, configId)).limit(1);\n        if (await planFormatOf(tx, configId) === 2 && standsAt?.revision === parsed.data.expectedRevision) return { status: \"format-newer\" as const };\n"
+ },
+ "an-unknown-format-is-a-row-plan": {
+  "file": "packages/api/src/lib/plan-format.ts",
+  "from": "  return planFormat === ROW_PLAN_FORMAT;\n",
+  "to": "  return planFormat !== 2;\n"
+ },
+ "the-format-of-a-deleted-plan-is-read": {
+  "file": "packages/api/src/lib/plan-format.ts",
+  "from": "    .where(and(eq(configurations.id, configId), isNull(configurations.deletedAt)))\n",
+  "to": "    .where(eq(configurations.id, configId))\n"
+ },
+ "the-guard-reads-every-plan": {
+  "file": "packages/api/drizzle/0115_plan_documents.sql",
+  "from": "guarded.\"id\" = ANY (ARRAY(SELECT DISTINCT touched.\"configuration_id\" FROM plan_rows_new AS touched));",
+  "to": "guarded.\"id\" IN (SELECT touched.\"configuration_id\" FROM plan_rows_new AS touched);"
+ },
+ "the-verifier-repairs": {
+  "file": "packages/api/src/services/plan-verify.ts",
+  "from": "    mismatched += 1;\n",
+  "to": "    mismatched += 1;\n    const repaired = StoredPlanDocumentV1Schema.safeParse(plan.document);\n    if (repaired.success) {\n      const { projectPlanDocument } = await import(\"@omnitwin/types/plan-projection\");\n      const { declarePlanRowsWriter } = await import(\"../lib/plan-rows-guard.js\");\n      await db.transaction(async (tx) => {\n        await declarePlanRowsWriter(tx, \"document\");\n        for (const row of projectPlanDocument(repaired.data)) {\n          await tx.update(placedObjects).set({ positionX: String(row.positionX), positionZ: String(row.positionZ) }).where(eq(placedObjects.id, row.id));\n        }\n      });\n    }\n"
+ },
+ "the-verifier-names-a-value": {
+  "file": "packages/api/src/services/plan-verify.ts",
+  "from": "fields: counted(fields) },",
+  "to": "fields: counted(fields), rows: plan.rows.map((row) => row.metadata) },"
+ },
+ "a-missing-member-is-no-difference": {
+  "file": "packages/api/src/services/plan-verify.ts",
+  "from": ".map((difference) => difference.field);",
+  "to": ".map((difference) => difference.field).filter((field) => field !== \"row-missing\");"
+ },
+ "the-prune-takes-twenty-nine-days": {
+  "file": "packages/api/src/services/plan-verify.ts",
+  "from": "olderThanDays * DAY_MS",
+  "to": "(olderThanDays - 1) * DAY_MS"
+ },
+ "the-prune-takes-exactly-thirty-days": {
+  "file": "packages/api/src/services/plan-verify.ts",
+  "from": "olderThanDays * DAY_MS)",
+  "to": "olderThanDays * DAY_MS + 1)"
+ },
+ "a-plan-is-read-in-two-moments": {
+  "file": "packages/api/src/services/plan-verify.ts",
+  "from": "  }, { isolationLevel: \"repeatable read\", accessMode: \"read only\" });",
+  "to": "  });"
+ },
+ "an-unreadable-document-is-clean": {
+  "file": "packages/api/src/services/plan-verify.ts",
+  "from": "return [\"document-unreadable\"];",
+  "to": "return [];"
+ },
+ "a-plan-that-differs-leaves-the-job-green": {
+  "file": "packages/api/src/scripts/run-plan-nightly.ts",
+  "from": "      failures.push(new Error(",
+  "to": "      void (new Error("
+ },
+ "a-scratch-file-writes-a-pieces-row": {
+  "file": "packages/api/src/lib/plan-format.ts",
+  "from": "const ROW_PLAN_FORMAT = 1;",
+  "to": "const ROW_PLAN_FORMAT = 1;",
+  "create": {
+   "file": "packages/api/src/services/scratch-piece-writer.ts",
+   "text": "// A scratch file planted by a check and never merged.\nimport { eq } from \"drizzle-orm\";\nimport type { Database } from \"../db/client.js\";\nimport { placedObjects } from \"../db/schema.js\";\n\nexport async function straighten(db: Database, pieceId: string): Promise<void> {\n  await db.update(placedObjects).set({ rotationY: \"0\" }).where(eq(placedObjects.id, pieceId));\n}\n"
+  }
+ },
+ "a-scratch-migration-updates-pieces": {
+  "file": "packages/api/src/lib/plan-format.ts",
+  "from": "const ROW_PLAN_FORMAT = 1;",
+  "to": "const ROW_PLAN_FORMAT = 1;",
+  "create": {
+   "file": "packages/api/drizzle/0116_scratch_straighten_pieces.sql",
+   "text": "-- A scratch migration planted by a check and never merged.\nUPDATE \"placed_objects\" SET \"rotation_y\" = 0;\n"
+  }
+ },
+ "the-erasure-inserts-a-stored-document": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "async function lockRows(\n",
+  "to": "export async function keepADocument(tx: PeopleTx, planId: string): Promise<void> {\n  await tx.execute(sql`insert into plan_documents (configuration_id, schema, document, content_digest) values (${planId}, 'plan-document.v1', '{}', ${\"a\".repeat(64)})`);\n}\n\nasync function lockRows(\n"
+ },
+ "no-declaration-where-document-plans-can-exist": {
+  "file": "packages/api/src/lib/plan-format.ts",
+  "from": "const ROW_PLAN_FORMAT = 1;",
+  "to": "const ROW_PLAN_FORMAT = 1;",
+  "create": {
+   "file": "packages/api/drizzle/0116_scratch_plan_format_two.sql",
+   "text": "-- A scratch migration planted by a check and never merged: it admits plans kept as one document.\nALTER TABLE \"configurations\"\n  DROP CONSTRAINT \"configurations_plan_format_check\",\n  ADD CONSTRAINT \"configurations_plan_format_check\" CHECK (\"plan_format\" IN (1, 2));\n"
+  }
+ },
+ "a-scratch-file-makes-a-document-plan": {
+  "file": "packages/api/src/lib/plan-format.ts",
+  "from": "const ROW_PLAN_FORMAT = 1;",
+  "to": "const ROW_PLAN_FORMAT = 1;",
+  "create": {
+   "file": "packages/api/src/services/scratch-document-writer.ts",
+   "text": "// A scratch file planted by a check and never merged.\nimport { eq } from \"drizzle-orm\";\nimport type { Database } from \"../db/client.js\";\nimport { planDocuments, planDocumentSaves } from \"../db/plan-schema.js\";\nimport { configurations } from \"../db/schema.js\";\n\nexport async function adopt(db: Database, planId: string, saveId: string): Promise<void> {\n  await db.transaction(async (tx) => {\n    await tx.update(configurations).set({ planFormat: 2 }).where(eq(configurations.id, planId));\n    await tx.insert(planDocuments).values({ configurationId: planId, schema: \"plan-document.v1\", document: {}, contentDigest: \"a\".repeat(64) });\n    await tx.insert(planDocumentSaves).values({ configurationId: planId, saveId, revision: 2, notesInId: false });\n  });\n}\n"
+  }
+ },
+ "a-pieces-group-keeps-its-words": {
+  "file": "packages/types/src/plan-texts.ts",
+  "from": "const groupId = groupIdRewritten(piece.groupId, rewrite);",
+  "to": "const groupId = piece.groupId;"
+ },
+ "a-table-sets-group-keeps-its-words": {
+  "file": "packages/types/src/plan-texts.ts",
+  "from": "const groupId = groupIdRewritten(set.groupId, whole);",
+  "to": "const groupId = set.groupId;"
+ },
+ "a-table-sets-new-group-is-not-said": {
+  "file": "packages/types/src/plan-texts.ts",
+  "from": "\n    || tableSets?.some((set, index) => set !== sets?.[index]) === true;",
+  "to": ";"
+ },
+ "a-group-id-is-left-with-a-space": {
+  "file": "packages/types/src/plan-texts.ts",
+  "from": ".replace(/[\\s@]/gu, \"\")",
+  "to": ""
+ },
+ "a-group-id-passes-its-bound": {
+  "file": "packages/types/src/plan-texts.ts",
+  "from": ".slice(0, GROUP_ID_BOUND)",
+  "to": ""
+ },
+ "an-opaque-group-is-reworded": {
+  "file": "packages/types/src/plan-texts.ts",
+  "from": "  if (isPlanOpaqueGroupId(groupId)) return groupId;\n",
+  "to": ""
+ },
+ "a-rewording-makes-an-opaque-group": {
+  "file": "packages/types/src/plan-texts.ts",
+  "from": "rewritten === \"\" || isPlanOpaqueGroupId(rewritten)",
+  "to": "rewritten === \"\""
+ },
+ "a-rows-listed-text-is-not-clipped": {
+  "file": "packages/types/src/plan-texts.ts",
+  "from": "rewritten = clipListedText(listed.field, rewrite(value));",
+  "to": "rewritten = rewrite(value);"
+ },
+ "a-rows-text-no-field-takes-is-clipped": {
+  "file": "packages/types/src/plan-texts.ts",
+  "from": "if (typeof value === \"string\" && listed?.takes(value) === true) {",
+  "to": "if (typeof value === \"string\" && listed !== undefined) {"
+ },
+ "a-rows-empty-label-stays": {
+  "file": "packages/types/src/plan-texts.ts",
+  "from": "if (rewritten === \"\" && listed.field === \"label\") {",
+  "to": "if (rewritten === null) {"
+ },
+ "a-rows-group-is-reworded-as-any-text": {
+  "file": "packages/types/src/plan-texts.ts",
+  "from": "rewritten = groupIdRewritten(value, rewrite);",
+  "to": "rewritten = rewrite(value);"
+ },
+ "a-row-keeps-a-null-character": {
+  "file": "packages/types/src/plan-texts.ts",
+  "from": "  const whole = (text: string): string => storable(rewrite(text));\n  const isRecord",
+  "to": "  const whole = rewrite;\n  const isRecord"
+ },
+ "the-signed-in-batch-judges-the-format-early": {
+  "file": "packages/api/src/routes/placed-objects.ts",
+  "from": "          editableAtWrite(request.user, result.config.venueId),\n          rowPlanAtWrite(),\n",
+  "to": "          editableAtWrite(request.user, result.config.venueId),\n"
+ },
+ "the-signed-in-batch-forgets-the-format-when-nothing-was-written": {
+  "file": "packages/api/src/routes/placed-objects.ts",
+  "from": "        if (await planFormatOf(tx, configId) === 2) return { status: \"format-newer\" as const };\n",
+  "to": ""
+ },
+ "the-signed-in-batch-names-the-revision-first": {
+  "file": "packages/api/src/routes/placed-objects.ts",
+  "from": "    if (!isRowPlanFormat(result.config.planFormat)) return reply.status(409).send(PLAN_FORMAT_NEWER_REFUSAL);\n",
+  "to": ""
+ },
+ "a-single-piece-write-misses-the-format": {
+  "file": "packages/api/src/middleware/require-editable-config.ts",
+  "from": "  if (!isRowPlanFormat(row.planFormat)) return { status: \"format_newer\" };\n",
+  "to": ""
+ },
+ "the-piece-made-forgets-the-refusal": {
+  "file": "packages/api/src/routes/placed-objects.ts",
+  "from": "    if (created.status === \"format_newer\") return reply.status(409).send(PLAN_FORMAT_NEWER_REFUSAL);\n",
+  "to": ""
+ },
+ "the-piece-changed-forgets-the-refusal": {
+  "file": "packages/api/src/routes/placed-objects.ts",
+  "from": "    if (written.status === \"format_newer\") return reply.status(409).send(PLAN_FORMAT_NEWER_REFUSAL);\n",
+  "to": ""
+ },
+ "the-piece-removed-forgets-the-refusal": {
+  "file": "packages/api/src/routes/placed-objects.ts",
+  "from": "    if (removed.status === \"format_newer\") return reply.status(409).send(PLAN_FORMAT_NEWER_REFUSAL);\n",
+  "to": ""
+ },
+ "the-patch-writes-a-document-plans-guest-count": {
+  "file": "packages/api/src/routes/configurations.ts",
+  "from": "        parsed.data.guestCount === undefined ? undefined : rowPlanAtWrite(),\n",
+  "to": ""
+ },
+ "the-patch-refuses-without-a-guest-count": {
+  "file": "packages/api/src/routes/configurations.ts",
+  "from": "parsed.data.guestCount === undefined ? undefined : rowPlanAtWrite(),",
+  "to": "rowPlanAtWrite(),"
+ },
+ "the-patch-answers-retry-for-a-document-plan": {
+  "file": "packages/api/src/routes/configurations.ts",
+  "from": "      if (parsed.data.guestCount !== undefined && !isRowPlanFormat(now.planFormat)) return reply.status(409).send(PLAN_FORMAT_NEWER_REFUSAL);\n",
+  "to": ""
+ },
+ "the-check-names-the-lock-before-the-format": {
+  "file": "packages/api/src/middleware/require-editable-config.ts",
+  "from": "    if (!reads && !isRowPlanFormat(row.planFormat)) return;\n",
+  "to": ""
+ },
+ "a-read-in-review-goes-past-the-check": {
+  "file": "packages/api/src/middleware/require-editable-config.ts",
+  "from": "    if (!reads && !isRowPlanFormat(row.planFormat)) return;\n",
+  "to": "    if (!isRowPlanFormat(row.planFormat)) return;\n"
+ },
+ "a-signed-in-save-enters-the-history-as-a-documents": {
+  "file": "packages/api/src/routes/placed-objects.ts",
+  "from": "        source: \"authenticated_batch\",\n        actorUserId: request.user.id,\n        payload: {",
+  "to": "        source: \"plan_document\",\n        actorUserId: request.user.id,\n        payload: {"
+ },
+ "a-signed-in-save-names-the-revision-before": {
+  "file": "packages/api/src/routes/placed-objects.ts",
+  "from": "configurationRevisionEtag(saveResult.revision)",
+  "to": "configurationRevisionEtag(saveResult.revision - 1)"
+ },
+ "a-signed-in-save-is-announced-as-a-visitors": {
+  "file": "packages/api/src/routes/placed-objects.ts",
+  "from": "      actorUserId: request.user.id,\n      source: \"authenticated_batch\",\n      at:",
+  "to": "      actorUserId: request.user.id,\n      source: \"public_batch\",\n      at:"
+ },
+ "a-public-save-enters-the-history-as-a-documents": {
+  "file": "packages/api/src/routes/public-configs.ts",
+  "from": "        source: \"public_batch\",\n        actorUserId: null,\n        payload: {",
+  "to": "        source: \"plan_document\",\n        actorUserId: null,\n        payload: {"
+ },
+ "a-public-save-names-the-revision-before": {
+  "file": "packages/api/src/routes/public-configs.ts",
+  "from": "configurationRevisionEtag(saveResult.revision)",
+  "to": "configurationRevisionEtag(saveResult.revision - 1)"
+ },
+ "a-public-save-is-announced-as-staffs": {
+  "file": "packages/api/src/routes/public-configs.ts",
+  "from": "      actorUserId: null,\n      source: \"public_batch\",\n      at:",
+  "to": "      actorUserId: null,\n      source: \"authenticated_batch\",\n      at:"
+ },
+ "an-address-makes-twice-as-many-plans": {
+  "file": "packages/api/src/routes/public-configs.ts",
+  "from": "? { config: { rateLimit: { max: 60, timeWindow: \"1 hour\" } } }\n    : { onRequest: opts.createLimit };",
+  "to": "? { config: { rateLimit: { max: 120, timeWindow: \"1 hour\" } } }\n    : { onRequest: opts.createLimit };"
+ },
+ "a-spent-address-is-told-in-other-words": {
+  "file": "packages/api/src/routes/public-configs.ts",
+  "from": "return reply.status(429).send({ error: \"Too many requests — please slow down.\", code: \"RATE_LIMITED\" });",
+  "to": "return reply.status(429).send({ error: \"Too many requests\", code: \"RATE_LIMITED\" });"
+ },
+ "a-wrong-new-plan-is-not-told-the-field": {
+  "file": "packages/api/src/routes/public-configs.ts",
+  "from": "const parsed = CreatePublicConfigBody.safeParse(request.body);\n    if (!parsed.success) {\n      return reply.status(400).send({ error: \"Validation failed\", code: \"VALIDATION_ERROR\", details: parsed.error.issues });",
+  "to": "const parsed = CreatePublicConfigBody.safeParse(request.body);\n    if (!parsed.success) {\n      return reply.status(400).send({ error: \"Validation failed\", code: \"VALIDATION_ERROR\" });"
+ },
+ "a-claim-answers-the-api-s-own-columns": {
+  "file": "packages/api/src/routes/claim-config.ts",
+  "from": "configurationAnswer(outcome.config)",
+  "to": "outcome.config"
+ },
+ "the-list-answers-the-api-s-own-columns": {
+  "file": "packages/api/src/routes/configurations.ts",
+  "from": "rows.map(configurationAnswer)",
+  "to": "rows"
+ },
+ "a-plan-read-answers-the-api-s-own-columns": {
+  "file": "packages/api/src/routes/configurations.ts",
+  "from": "{ ...configurationAnswer(config), objects }",
+  "to": "{ ...config, objects }"
+ },
+ "a-plan-made-answers-the-api-s-own-columns": {
+  "file": "packages/api/src/routes/configurations.ts",
+  "from": "send({ data: configurationAnswer(config) })",
+  "to": "send({ data: config })"
+ },
+ "a-plan-changed-answers-the-api-s-own-columns": {
+  "file": "packages/api/src/routes/configurations.ts",
+  "from": "configurationAnswer(updated)",
+  "to": "updated"
+ },
+ "a-public-plan-made-answers-the-api-s-own-columns": {
+  "file": "packages/api/src/routes/public-configs.ts",
+  "from": "{ ...configurationAnswer(config), claimSecret, notesIncluded: true }",
+  "to": "{ ...config, claimSecret, notesIncluded: true }"
+ },
+ "a-picture-given-answers-the-api-s-own-columns": {
+  "file": "packages/api/src/routes/public-configs.ts",
+  "from": "const answered = configurationAnswer(updated);",
+  "to": "const answered = updated;"
+ },
+ "a-public-plan-read-answers-the-api-s-own-columns": {
+  "file": "packages/api/src/routes/public-configs.ts",
+  "from": "const answered = configurationAnswer(config);",
+  "to": "const answered = config;"
+ },
+ "a-table-handed-on-is-a-read": {
+  "file": "packages/api/src/__tests__/helpers/plan-writers.inventory.ts",
+  "from": "\"$count\", \"getTableColumns\"]",
+  "to": "\"$count\", \"getTableColumns\", \"getTableName\"]"
+ },
+ "a-second-name-for-the-table-is-not-looked-for": {
+  "file": "packages/api/src/__tests__/helpers/plan-writers.inventory.ts",
+  "from": "    if (DEFINITIONS.test(file)) {\n      judgeDefinition(node);\n",
+  "to": "    if (DEFINITIONS.test(file)) {\n"
+ },
+ "a-writer-need-not-hold-the-plan": {
+  "file": "packages/api/src/__tests__/helpers/plan-writers.inventory.ts",
+  "from": "if (entry.through === undefined && !site.holds())",
+  "to": "if (entry.through === null)"
+ },
+ "a-writer-may-be-reached-another-way": {
+  "file": "packages/api/src/__tests__/helpers/plan-writers.inventory.ts",
+  "from": "if (entry.through !== undefined && !site.reachedThrough(entry.through))",
+  "to": "if (entry.through === null)"
+ },
+ "who-calls-the-writer-is-not-looked-at": {
+  "file": "packages/api/src/__tests__/helpers/plan-writers.inventory.ts",
+  "from": "if (called !== undefined) findings.push(...callerFindings(tree.source, called));",
+  "to": "if (called === null) findings.push(...callerFindings(tree.source, called));"
+ },
+ "a-table-emptied-among-others-is-not-seen": {
+  "file": "packages/api/src/__tests__/helpers/plan-writers.inventory.ts",
+  "from": "copy|truncate(?:\\s+table)?(?:[^;]*,)?)",
+  "to": "copy|truncate(?:\\s+table)?)"
+ },
+ "a-second-statement-of-a-kind-passes": {
+  "file": "packages/api/src/__tests__/helpers/plan-writers.inventory.ts",
+  "from": "if (!many && sites.length > 1) findings.push(",
+  "to": "if (!many && sites.length > 2) findings.push("
+ },
+ "the-erasure-need-not-declare-itself": {
+  "file": "packages/api/src/__tests__/helpers/plan-writers.inventory.ts",
+  "from": "if (entry.class === 2 || (entry.class === 4 && admitted !== undefined)) {",
+  "to": "if (entry.class === 2) {"
+ },
+ "a-later-migration-may-leave-the-documents-behind": {
+  "file": "packages/api/src/__tests__/helpers/plan-writers.inventory.ts",
+  "from": "      if (!read.writes.some((write) => write.endsWith(\" plan_documents\"))) findings.push(`${tag} writes pieces' rows and not the documents they are written from`);\n",
+  "to": ""
+ },
+ "a-later-migration-need-not-declare-itself": {
+  "file": "packages/api/src/__tests__/helpers/plan-writers.inventory.ts",
+  "from": "      if (!read.declares) findings.push(`${tag} writes pieces' rows and does not declare itself for its transaction`);\n",
+  "to": ""
+ },
+ "a-route-does-not-look-at-what-it-held": {
+  "file": "packages/api/src/routes/placed-objects.ts",
+  "from": "    const removed = await db.transaction(async (tx) => {\n      const lock = await holdEditableRowPlan(tx, params.data.configId, request.user);\n      if (lock.status !== \"editable\") return lock;\n",
+  "to": "    const removed = await db.transaction(async (tx) => {\n      const lock = await holdEditableRowPlan(tx, params.data.configId, request.user);\n      if (lock.status === \"not_found\") return lock;\n"
+ },
+ "a-format-put-in-an-object-is-not-seen": {
+  "file": "packages/api/src/__tests__/helpers/plan-writers.inventory.ts",
+  "from": "if (written || !readAgain) formats.push(",
+  "to": "if (written) formats.push("
+ },
+ "a-migration-that-changes-the-formats-default-is-not-seen": {
+  "file": "packages/api/src/__tests__/helpers/plan-writers.inventory.ts",
+  "from": "\n      || /\\bplan_format\"?\\s+set\\s+default\\b/iu.test(code),",
+  "to": ","
+ },
+ "an-erasure-may-change-any-column-beside": {
+  "file": "packages/api/src/__tests__/helpers/plan-writers.inventory.ts",
+  "from": "write.columns.every((column) => may.columns?.includes(column) === true)",
+  "to": "write.columns.some((column) => may.columns?.includes(column) === true)"
+ },
+ "a-check-that-is-only-dropped-admits-nothing": {
+  "file": "packages/api/src/__tests__/helpers/plan-writers.inventory.ts",
+  "from": ".test(code)) return tag;",
+  "to": ".test(code)) continue;"
+ },
+ "two-checks-in-a-row-give-one-answer": {
+  "file": "packages/api/src/__tests__/plan-save-admit.test.ts",
+  "from": "answer: refusal(400, \"DIGEST_MISMATCH\", \"The save's id is not that of the save received\"), signInCalls: 0, openCalls: 0,",
+  "to": "answer: refusal(400, \"DIGEST_MISMATCH\", \"The digest is not that of the document received\"), signInCalls: 0, openCalls: 0,"
+ },
+ "the-migration-takes-a-column-away": {
+  "file": "packages/api/drizzle/0115_plan_documents.sql",
+  "from": "  ADD COLUMN \"removals\" integer NOT NULL DEFAULT 1,\n",
+  "to": "  ADD COLUMN \"removals\" integer NOT NULL DEFAULT 1,\n  DROP COLUMN \"thumbnail_url\",\n"
+ },
+ "the-history-forgets-a-source": {
+  "file": "packages/api/drizzle/0115_plan_documents.sql",
+  "from": "'authenticated_batch', 'event_architect_candidate', 'plan_document'",
+  "to": "'authenticated_batch', 'plan_document'"
+ },
+ "the-lock-wait-is-a-minute": {
+  "file": "packages/api/drizzle/0115_plan_documents.sql",
+  "from": "SET LOCAL lock_timeout = '5s';",
+  "to": "SET LOCAL lock_timeout = '60s';"
+ },
+ "the-lock-limit-is-not-given-back": {
+  "file": "packages/api/drizzle/0115_plan_documents.sql",
+  "from": "SET LOCAL lock_timeout TO DEFAULT;",
+  "to": "SELECT 1;"
+ },
+ "the-nightly-work-keeps-a-save-a-week": {
+  "file": "packages/api/src/scripts/run-plan-nightly.ts",
+  "from": "const SAVE_RECORDS_KEPT_DAYS = 30;",
+  "to": "const SAVE_RECORDS_KEPT_DAYS = 7;"
+ },
+ "a-failed-pass-holds-back-the-next": {
+  "file": "packages/api/src/scripts/run-plan-nightly.ts",
+  "from": "pass failed`);\n      return undefined;",
+  "to": "pass failed`);\n      throw error;"
+ },
+ "a-failed-pass-logs-its-error": {
+  "file": "packages/api/src/scripts/run-plan-nightly.ts",
+  "from": "log(`[plans] The ${name} pass failed`);",
+  "to": "log(`[plans] The ${name} pass failed: ${String(error)}`);"
+ },
+ "the-nightly-script-runs-when-it-is-imported": {
+  "file": "packages/api/src/scripts/run-plan-nightly.ts",
+  "from": "if (entry !== undefined && import.meta.url === pathToFileURL(resolve(entry)).href) {",
+  "to": "if (entry !== undefined) {"
+ },
+ "the-nightly-script-ends-green-after-a-failure": {
+  "file": "packages/api/src/scripts/run-plan-nightly.ts",
+  "from": "    console.error(`[plans] Failed: ${describeFailure(err)}`);\n    process.exit(1);",
+  "to": "    console.error(`[plans] Failed: ${describeFailure(err)}`);\n    process.exit(0);"
+ },
+ "the-nightly-script-prints-the-error": {
+  "file": "packages/api/src/scripts/run-plan-nightly.ts",
+  "from": "${describeFailure(err)}",
+  "to": "${String(err)}"
+ },
+ "the-nightly-script-is-green-while-it-waits": {
+  "file": "packages/api/src/scripts/run-plan-nightly.ts",
+  "from": "  process.exitCode = 1;\n",
+  "to": ""
+ },
+ "no-database-named-ends-green": {
+  "file": "packages/api/src/scripts/run-plan-nightly.ts",
+  "from": "    console.error(\"[plans] DATABASE_URL is not set\");\n    process.exit(1);",
+  "to": "    console.error(\"[plans] DATABASE_URL is not set\");\n    process.exit(0);"
+ },
+ "review-never-holds-a-reader-with-no-account": {
+  "file": "packages/api/src/services/plan-access.ts",
+  "from": "    : !isPlannerEditable(status);",
+  "to": "    : false;"
+ },
+ "a-save-logs-its-plan": {
+  "file": "packages/api/src/routes/plan-save-routes.ts",
+  "from": "    const outcome = await saving.save(admitted, request.log);\n",
+  "to": "    request.log.warn({ plan: (request.params as { id: string }).id }, \"a save was refused\");\n    const outcome = await saving.save(admitted, request.log);\n"
+ },
+ "the-guard-case-leaves-its-plans-counted": {
+  "file": "packages/api/src/__tests__/plan-rows-guard-postgres.test.ts",
+  "from": "      await client.query(\"VACUUM (ANALYZE) configurations\").catch(() => undefined);\n",
+  "to": ""
+ },
+ "a-version-somebody-else-saved-is-no-choice": {
+  "file": "packages/web/src/stores/editor-store.ts",
+  "from": "const conflict = parseRevisionConflict(err);",
+  "to": "const conflict = err instanceof ApiError && err.code === \"REVISION_CONFLICT\" ? null : parseRevisionConflict(err);"
+ },
+ "a-newer-plan-is-read-as-somebody-elses-save": {
+  "file": "packages/web/src/stores/editor-store.ts",
+  "from": "const conflict = parseRevisionConflict(err);",
+  "to": "const conflict = parseRevisionConflict(err) ?? (err instanceof ApiError && err.status === 409 ? { expectedRevision: 1, currentRevision: 2, message: err.message, changedBy: null, changedAt: null } : null);"
+ },
+ "a-refused-save-is-told-in-other-words": {
+  "file": "packages/web/src/stores/editor-store.ts",
+  "from": "saveError: refusedOverHeldNote(code) ? saidTogether(message, refusedClearsLine(get())) : message,",
+  "to": "saveError: \"Save failed\","
+ },
+ "a-refused-save-is-taken-for-saved": {
+  "file": "packages/web/src/stores/editor-store.ts",
+  "from": "    set({\n      isSaving: false,\n      // A refusal for a held note says",
+  "to": "    set({\n      isDirty: false,\n      isSaving: false,\n      // A refusal for a held note says"
+ },
+ "r1b-pass-does-not-hold-the-plan": {
+  "file": "packages/api/src/services/piece-note-retention.ts",
+  "from": "    await tx.select({ id: configurations.id }).from(configurations).where(eq(configurations.id, configurationId)).for(\"no key update\");\n",
+  "to": ""
+ },
+ "r1b-pass-holds-the-plan-too-weakly": {
+  "file": "packages/api/src/services/piece-note-retention.ts",
+  "from": "eq(configurations.id, configurationId)).for(\"no key update\");",
+  "to": "eq(configurations.id, configurationId)).for(\"key share\");"
+ },
+ "r1b-pass-holds-the-plan-too-hard": {
+  "file": "packages/api/src/services/piece-note-retention.ts",
+  "from": "eq(configurations.id, configurationId)).for(\"no key update\");",
+  "to": "eq(configurations.id, configurationId)).for(\"update\");"
+ },
+ "r1b-pass-counts-nothing": {
+  "file": "packages/api/src/services/piece-note-retention.ts",
+  "from": ".set({ removals: sql`${configurations.removals} + 1`, notesRemovedAt: sql`${configurations.removals} + 1` })",
+  "to": ".set({ removals: configurations.removals, notesRemovedAt: configurations.notesRemovedAt })"
+ },
+ "r1b-pass-moves-the-revision": {
+  "file": "packages/api/src/services/piece-note-retention.ts",
+  "from": ".set({ removals: sql`${configurations.removals} + 1`, notesRemovedAt: sql`${configurations.removals} + 1` })",
+  "to": ".set({ removals: sql`${configurations.removals} + 1`, notesRemovedAt: sql`${configurations.removals} + 1`, revision: sql`${configurations.revision} + 1` })"
+ },
+ "r1b-pass-moves-the-time": {
+  "file": "packages/api/src/services/piece-note-retention.ts",
+  "from": ".set({ removals: sql`${configurations.removals} + 1`, notesRemovedAt: sql`${configurations.removals} + 1` })",
+  "to": ".set({ removals: sql`${configurations.removals} + 1`, notesRemovedAt: sql`${configurations.removals} + 1`, updatedAt: new Date() })"
+ },
+ "r1b-pass-s-mark-does-not-follow": {
+  "file": "packages/api/src/services/piece-note-retention.ts",
+  "from": ".set({ removals: sql`${configurations.removals} + 1`, notesRemovedAt: sql`${configurations.removals} + 1` })",
+  "to": ".set({ removals: sql`${configurations.removals} + 1` })"
+ },
+ "r1b-dry-run-counts": {
+  "file": "packages/api/src/services/piece-note-retention.ts",
+  "from": "if (!dryRun && any) {",
+  "to": "if (any) {"
+ },
+ "r1b-pass-counts-where-nothing-was-taken": {
+  "file": "packages/api/src/services/piece-note-retention.ts",
+  "from": "if (!dryRun && any) {",
+  "to": "if (!dryRun) {"
+ },
+ "r1b-pass-does-not-say-who-it-is": {
+  "file": "packages/api/src/services/piece-note-retention.ts",
+  "from": "    await declarePlanRowsWriter(tx, \"retention\");\n",
+  "to": ""
+ },
+ "r1b-pass-counts-only-document-plans": {
+  "file": "packages/api/src/services/piece-note-retention.ts",
+  "from": "      .where(eq(configurations.id, configurationId));",
+  "to": "      .where(and(eq(configurations.id, configurationId), eq(configurations.planFormat, 2)));"
+ },
+ "r1b-erasure-does-not-say-who-it-is": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "  await declarePlanRowsWriter(tx, \"erasure\");\n",
+  "to": ""
+ },
+ "r1b-erasure-counts-nothing": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "    await tx.update(configurations).set({ removals: sql`${configurations.removals} + 1` }).where(inArray(configurations.id, [...touched]));\n",
+  "to": ""
+ },
+ "r1b-erasure-counts-once-a-copy": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "    touched.add(piece.configurationId);\n",
+  "to": "    touched.add(piece.configurationId);\n    await tx.update(configurations).set({ removals: sql`${configurations.removals} + 1` }).where(eq(configurations.id, piece.configurationId));\n"
+ },
+ "r1b-erasure-counts-every-plan-of-theirs": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "  if (touched.size > 0) {\n",
+  "to": "  for (const id of layoutIds) touched.add(id);\n  if (touched.size > 0) {\n"
+ },
+ "r1b-a-piece-s-change-does-not-count": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "    touched.add(piece.configurationId);\n",
+  "to": ""
+ },
+ "r1b-a-sheet-s-change-does-not-count": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "    touched.add(sheet.configurationId);\n",
+  "to": ""
+ },
+ "r1b-a-plan-s-own-name-does-not-count": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "    touched.add(layout.id);\n",
+  "to": ""
+ },
+ "r1b-a-history-entry-s-change-does-not-count": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "    touched.add(revision.configurationId);\n",
+  "to": ""
+ },
+ "r1b-a-document-s-change-does-not-count": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "    touched.add(plan.configurationId);\n",
+  "to": ""
+ },
+ "r1b-erasure-moves-the-revision": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "await tx.update(configurations).set({ removals: sql`${configurations.removals} + 1` }).where(inArray(configurations.id, [...touched]));",
+  "to": "await tx.update(configurations).set({ removals: sql`${configurations.removals} + 1`, revision: sql`${configurations.revision} + 1` }).where(inArray(configurations.id, [...touched]));"
+ },
+ "r1b-erasure-moves-the-time": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "await tx.update(configurations).set({ removals: sql`${configurations.removals} + 1` }).where(inArray(configurations.id, [...touched]));",
+  "to": "await tx.update(configurations).set({ removals: sql`${configurations.removals} + 1`, updatedAt: new Date() }).where(inArray(configurations.id, [...touched]));"
+ },
+ "r1b-erasure-moves-the-pass-s-mark": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "await tx.update(configurations).set({ removals: sql`${configurations.removals} + 1` }).where(inArray(configurations.id, [...touched]));",
+  "to": "await tx.update(configurations).set({ removals: sql`${configurations.removals} + 1`, notesRemovedAt: sql`${configurations.removals} + 1` }).where(inArray(configurations.id, [...touched]));"
+ },
+ "r1b-erasure-counts-only-document-plans": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "await tx.update(configurations).set({ removals: sql`${configurations.removals} + 1` }).where(inArray(configurations.id, [...touched]));",
+  "to": "await tx.update(configurations).set({ removals: sql`${configurations.removals} + 1` }).where(and(inArray(configurations.id, [...touched]), eq(configurations.planFormat, 2)));"
+ },
+ "r1b-erasure-leaves-the-stored-document": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "  for (const plan of plans) {",
+  "to": "  for (const plan of plans.slice(0, 0)) {"
+ },
+ "r1b-only-a-changed-plan-s-document-is-read": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "inArray(planDocuments.configurationId, layoutIds)",
+  "to": "inArray(planDocuments.configurationId, [...touched])"
+ },
+ "r1b-erasure-gives-a-row-plan-a-document": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "  for (const plan of plans) {",
+  "to": "  await tx.insert(planDocuments).values(layoutIds.map((configurationId) => ({ configurationId, schema: \"plan-document.v1\", document: {}, contentDigest: \"0\".repeat(64) }))).onConflictDoNothing();\n  for (const plan of plans) {"
+ },
+ "r1b-the-digest-is-not-made-again": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "{ document, contentDigest })",
+  "to": "{ document })"
+ },
+ "r1b-erasure-moves-the-document-s-time": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "{ document, contentDigest })",
+  "to": "{ document, contentDigest, updatedAt: new Date() })"
+ },
+ "r1b-erasure-forgets-who-saved-the-document": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "{ document, contentDigest })",
+  "to": "{ document, contentDigest, updatedBy: null })"
+ },
+ "r1b-a-row-is-not-cut": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "const metadata = pieceDetailsWithoutNames(piece.metadata, names);",
+  "to": "const metadata = deepWithoutNames(piece.metadata, names);"
+ },
+ "r1b-a-history-entry-s-document-is-only-reworded": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "planRevisionWithoutNames(revision.payload, documentWithoutThem(revision.payload, names, records.phones), names)",
+  "to": "documentWithoutThem(revision.payload, names, records.phones)"
+ },
+ "r1b-rule-does-not-cut-a-row": {
+  "file": "packages/api/src/services/people-erasure-plan.ts",
+  "from": "return rewritePlanRowTexts(details, without(names));",
+  "to": "return deepWithoutNames(details, names);"
+ },
+ "r1b-rule-leaves-the-row": {
+  "file": "packages/api/src/services/people-erasure-plan.ts",
+  "from": "return rewritePlanRowTexts(details, without(names));",
+  "to": "return details;"
+ },
+ "r1b-rule-does-not-cut-the-document": {
+  "file": "packages/api/src/services/people-erasure-plan.ts",
+  "from": "const { stored, changed } = rewriteStoredTexts(read.data, without(names));",
+  "to": "const stored = deepWithoutNames(read.data, names); const changed = stored !== read.data;"
+ },
+ "r1b-rule-leaves-the-document": {
+  "file": "packages/api/src/services/people-erasure-plan.ts",
+  "from": "return changed ? { document: stored, contentDigest: planStoredContentDigest(stored) } : null;",
+  "to": "return null;"
+ },
+ "r1b-rule-digests-the-old-document": {
+  "file": "packages/api/src/services/people-erasure-plan.ts",
+  "from": "contentDigest: planStoredContentDigest(stored)",
+  "to": "contentDigest: planStoredContentDigest(read.data)"
+ },
+ "r1b-rule-writes-a-document-that-names-nobody": {
+  "file": "packages/api/src/services/people-erasure-plan.ts",
+  "from": "return changed ? {",
+  "to": "return stored !== null ? {"
+ },
+ "r1b-rule-passes-over-an-unreadable-document": {
+  "file": "packages/api/src/services/people-erasure-plan.ts",
+  "from": "return reworded === document ? null : { document: reworded, contentDigest: null };",
+  "to": "return null;"
+ },
+ "r1b-rule-writes-an-unreadable-document-that-names-nobody": {
+  "file": "packages/api/src/services/people-erasure-plan.ts",
+  "from": "return reworded === document ? null : { document: reworded, contentDigest: null };",
+  "to": "return { document: reworded, contentDigest: null };"
+ },
+ "r1b-rule-leaves-a-history-entry-s-document-too-long": {
+  "file": "packages/api/src/services/people-erasure-plan.ts",
+  "from": "return held === null ? reworded : { ...reworded, document: held.document };",
+  "to": "return reworded;"
+ },
+ "r1b-rule-rewords-a-history-entry-s-document-twice": {
+  "file": "packages/api/src/services/people-erasure-plan.ts",
+  "from": "planDocumentWithoutNames(payload[\"document\"], names)",
+  "to": "planDocumentWithoutNames(reworded[\"document\"], names)"
+ },
+ "r1b-the-two-packages-leave-different-words": {
+  "file": "packages/api/src/services/people-erasure-text.ts",
+  "from": "export const ERASED_TEXT = \"Erased\";",
+  "to": "export const ERASED_TEXT = \"Removed\";"
+ },
+ "join-a-guest-count-is-written-on-a-document-plan": {
+  "file": "packages/api/src/routes/configurations.ts",
+  "from": "        parsed.data.guestCount === undefined ? undefined : rowPlanAtWrite(),\n",
+  "to": ""
+ },
+ "join-the-format-is-not-named": {
+  "file": "packages/api/src/routes/configurations.ts",
+  "from": "      if (parsed.data.guestCount !== undefined && !isRowPlanFormat(now.planFormat)) return reply.status(409).send(PLAN_FORMAT_NEWER_REFUSAL);\n",
+  "to": ""
+ },
+ "join-the-lock-is-named-before-the-format": {
+  "file": "packages/api/src/routes/configurations.ts",
+  "from": "      if (parsed.data.guestCount !== undefined && !isRowPlanFormat(now.planFormat)) return reply.status(409).send(PLAN_FORMAT_NEWER_REFUSAL);\n      if (lockHolds(request.user, config.venueId, now.reviewStatus)) return reply.status(409).send(configLockedBody(now.reviewStatus));\n",
+  "to": "      if (lockHolds(request.user, config.venueId, now.reviewStatus)) return reply.status(409).send(configLockedBody(now.reviewStatus));\n      if (parsed.data.guestCount !== undefined && !isRowPlanFormat(now.planFormat)) return reply.status(409).send(PLAN_FORMAT_NEWER_REFUSAL);\n"
+ },
+ "join-every-save-asks-for-a-row-plan": {
+  "file": "packages/api/src/routes/configurations.ts",
+  "from": "        parsed.data.guestCount === undefined ? undefined : rowPlanAtWrite(),\n",
+  "to": "        rowPlanAtWrite(),\n"
+ },
+ "join-the-answer-holds-the-api-s-own-columns": {
+  "file": "packages/api/src/routes/configurations.ts",
+  "from": "configurationAnswer(updated)",
+  "to": "updated"
+ },
+ "t935-write-unguarded": {
+  "file": "packages/api/src/routes/configurations.ts",
+  "from": "merging === null ? undefined : sql`${storedInstructions} is not distinct from ${seen}`,",
+  "to": "undefined,"
+ },
+ "t935-base-taken-as-stored": {
+  "file": "packages/api/src/routes/configurations.ts",
+  "from": "mergeInstructions(merging.base, merging.mine,",
+  "to": "mergeInstructions(settledInstructions(stored), merging.mine,"
+ },
+ "t935-no-merge-again": {
+  "file": "packages/api/src/routes/configurations.ts",
+  "from": "const INSTRUCTIONS_SAVE_ATTEMPTS = 4;",
+  "to": "const INSTRUCTIONS_SAVE_ATTEMPTS = 1;"
+ },
+ "t935-merge-again-on-old-read": {
+  "file": "packages/api/src/routes/configurations.ts",
+  "from": "      seen = now.instructions;",
+  "to": "      void now;"
+ },
+ "t935-old-page-accepted": {
+  "file": "packages/api/src/routes/configurations.ts",
+  "from": "if (sentInstructions !== undefined && instructionsBase === undefined) return reply.status(428).send(INSTRUCTIONS_BASE_REQUIRED_BODY);",
+  "to": "void INSTRUCTIONS_BASE_REQUIRED_BODY;"
+ },
+ "t935-choice-not-read": {
+  "file": "packages/api/src/routes/configurations.ts",
+  "from": "settledInstructions(stored), merging.toReplace);",
+  "to": "settledInstructions(stored));"
+ },
+ "t935-too-late-written-anyway": {
+  "file": "packages/api/src/routes/configurations.ts",
+  "from": "          if (left <= 0) return TOO_LATE;\n",
+  "to": ""
+ },
+ "t935-no-time-limit-on-the-write": {
+  "file": "packages/api/src/routes/configurations.ts",
+  "from": "          await tx.execute(sql`select set_config('statement_timeout', ${String(left)}, true)`);\n",
+  "to": ""
+ },
+ "t935-ended-write-answered-as-a-failure": {
+  "file": "packages/api/src/routes/configurations.ts",
+  "from": "          if (merging !== null && sqlStateOf(error) === \"57014\") return TOO_LATE;\n",
+  "to": ""
+ },
+ "t935-too-late-answered-as-written": {
+  "file": "packages/api/src/routes/configurations.ts",
+  "from": "      if (rows === TOO_LATE) return reply.status(503).send(INSTRUCTIONS_SAVE_TOO_LATE_BODY);",
+  "to": "      if (rows === TOO_LATE) return reply.status(200).send({ data: null });"
+ },
+ "t935-deadline-from-the-handler": {
+  "file": "packages/api/src/routes/configurations.ts",
+  "from": "(performance.now() - (arrivals.get(request) ?? Number.NEGATIVE_INFINITY))",
+  "to": "0"
+ }
+}

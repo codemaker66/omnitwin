@@ -1,0 +1,1394 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "database-gate-half-1",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/platform-gate.mjs --shard 1/2"
+    },
+    {
+     "name": "clean-database-after-half-1",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/fresh-platform-db.mjs"
+    },
+    {
+     "name": "readback",
+     "dir": "packages/api",
+     "run": "node --import tsx ../../.checks-lab/readback.mjs"
+    },
+    {
+     "name": "migrate",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/migrate.mjs"
+    },
+    {
+     "name": "types-on-the-skeleton",
+     "run": "node .checks-lab/on-skeleton.mjs types"
+    },
+    {
+     "name": "types-new",
+     "tests": "types-new.txt",
+     "pkg": "types",
+     "workers": 2
+    },
+    {
+     "name": "types-under-load",
+     "tests": "types-new.txt",
+     "pkg": "types",
+     "workers": 2,
+     "times": 10,
+     "busy": 3
+    },
+    {
+     "name": "types-lint",
+     "dir": "packages/types",
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/"
+    },
+    {
+     "name": "types-typecheck",
+     "dir": "packages/types",
+     "run": "node ./node_modules/typescript/bin/tsc --noEmit"
+    },
+    {
+     "name": "types-all",
+     "dir": "packages/types",
+     "run": "node node_modules/vitest/vitest.mjs run"
+    },
+    {
+     "name": "the-save-path-is-not-hidden",
+     "run": "node .checks-lab/hidden-path.mjs"
+    },
+    {
+     "name": "api-lint",
+     "dir": "packages/api",
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/helpers/document-plan.ts src/__tests__/helpers/plan-readers.ts src/__tests__/helpers/plan-writers.inventory.ts src/__tests__/helpers/stored-plans.ts src/__tests__/older-routes-answers-postgres.test.ts src/__tests__/older-routes-held-postgres.test.ts src/__tests__/older-routes-refuse-postgres.test.ts src/__tests__/placed-object-writers.inventory.test.ts src/__tests__/plan-access.test.ts src/__tests__/plan-closed-postgres.test.ts src/__tests__/plan-document-writers.inventory.test.ts src/__tests__/plan-documents-migration.test.ts src/__tests__/plan-load-postgres.test.ts src/__tests__/plan-rows-guard-postgres.test.ts src/__tests__/plan-save-admit.test.ts src/__tests__/plan-save-routes.test.ts src/__tests__/plan-state-postgres.test.ts src/__tests__/plan-verify-postgres.test.ts src/__tests__/preview-sweep-kept-postgres.test.ts src/__tests__/run-plan-nightly.test.ts src/db/plan-schema.ts src/db/schema.ts src/lib/configuration-answer.ts src/lib/plan-format.ts src/lib/plan-rows-guard.ts src/middleware/require-editable-config.ts src/routes/claim-config.ts src/routes/configurations.ts src/routes/placed-objects.ts src/routes/plan-save-routes.ts src/routes/plans.ts src/routes/public-configs.ts src/scripts/run-plan-nightly.ts src/scripts/run-platform-postgres-tests.ts src/services/guest-save-budget.ts src/services/plan-access.ts src/services/plan-load.ts src/services/plan-save-admit.ts src/services/plan-verify.ts"
+    },
+    {
+     "name": "api-typecheck",
+     "dir": "packages/api",
+     "run": "node --max-old-space-size=8192 node_modules/typescript/bin/tsc --noEmit"
+    },
+    {
+     "name": "web-lint",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/stores/__tests__/plan-format-newer.test.ts"
+    },
+    {
+     "name": "web-typecheck",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/typescript/bin/tsc --noEmit"
+    },
+    {
+     "name": "web-new",
+     "tests": "web-new.txt",
+     "pkg": "web",
+     "workers": 1
+    },
+    {
+     "name": "web-under-load",
+     "tests": "web-new.txt",
+     "pkg": "web",
+     "workers": 1,
+     "times": 10,
+     "busy": 3
+    },
+    {
+     "name": "a-version-somebody-else-saved-is-no-choice",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh a-version-somebody-else-saved-is-no-choice same src/stores/__tests__/plan-format-newer.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-newer-plan-is-read-as-somebody-elses-save",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh a-newer-plan-is-read-as-somebody-elses-save same src/stores/__tests__/plan-format-newer.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-refused-save-is-told-in-other-words",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh a-refused-save-is-told-in-other-words same src/stores/__tests__/plan-format-newer.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-refused-save-is-taken-for-saved",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh a-refused-save-is-taken-for-saved same src/stores/__tests__/plan-format-newer.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "sweep-key",
+     "tests": "sweep-key.txt",
+     "pkg": "api",
+     "workers": 1
+    },
+    {
+     "name": "the-two-new-keys-have-no-meaning",
+     "run": "bash .checks-lab/fault.sh the-two-new-keys-have-no-meaning same src/__tests__/preview-sweep-kept-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-declaration-lasts-the-session",
+     "run": "bash .checks-lab/fault.sh a-declaration-lasts-the-session same src/__tests__/plan-rows-guard-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "the-guard-admits-everyone",
+     "run": "bash .checks-lab/fault.sh the-guard-admits-everyone fresh src/__tests__/plan-rows-guard-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "the-guard-reads-every-plan",
+     "run": "bash .checks-lab/fault.sh the-guard-reads-every-plan fresh src/__tests__/plan-rows-guard-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "the-guard-misses-deletes",
+     "run": "bash .checks-lab/fault.sh the-guard-misses-deletes fresh src/__tests__/plan-rows-guard-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "the-guard-misses-updates",
+     "run": "bash .checks-lab/fault.sh the-guard-misses-updates fresh src/__tests__/plan-rows-guard-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "the-guard-refuses-a-plans-own-deletion",
+     "run": "bash .checks-lab/fault.sh the-guard-refuses-a-plans-own-deletion fresh src/__tests__/plan-rows-guard-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "the-format-check-admits-two",
+     "run": "bash .checks-lab/fault.sh the-format-check-admits-two fresh src/__tests__/plan-rows-guard-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "removals-starts-at-zero",
+     "run": "bash .checks-lab/fault.sh removals-starts-at-zero fresh src/__tests__/plan-rows-guard-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-document-outlives-its-plan",
+     "run": "bash .checks-lab/fault.sh a-document-outlives-its-plan fresh src/__tests__/plan-rows-guard-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "two-saves-share-a-revision",
+     "run": "bash .checks-lab/fault.sh two-saves-share-a-revision fresh src/__tests__/plan-rows-guard-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "the-guard-goes-with-a-down-migration",
+     "run": "bash .checks-lab/fault.sh the-guard-goes-with-a-down-migration fresh src/__tests__/plan-rows-guard-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "an-update-is-judged-by-the-plan-it-left-only",
+     "run": "bash .checks-lab/fault.sh an-update-is-judged-by-the-plan-it-left-only fresh src/__tests__/plan-rows-guard-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "an-update-is-judged-by-the-plan-it-joined-only",
+     "run": "bash .checks-lab/fault.sh an-update-is-judged-by-the-plan-it-joined-only fresh src/__tests__/plan-rows-guard-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "any-word-is-a-declaration",
+     "run": "bash .checks-lab/fault.sh any-word-is-a-declaration fresh src/__tests__/plan-rows-guard-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "the-down-migration-is-read",
+     "run": "bash .checks-lab/fault.sh the-guard-goes-with-a-down-migration same src/__tests__/plan-documents-migration.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "the-guard-case-leaves-its-plans-counted",
+     "run": "bash .checks-lab/fault.sh the-guard-case-leaves-its-plans-counted same src/__tests__/plan-rows-guard-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "static-the-guard-admits-everyone",
+     "run": "bash .checks-lab/fault.sh the-guard-admits-everyone same src/__tests__/plan-documents-migration.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "static-the-guard-misses-deletes",
+     "run": "bash .checks-lab/fault.sh the-guard-misses-deletes same src/__tests__/plan-documents-migration.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "static-the-guard-misses-updates",
+     "run": "bash .checks-lab/fault.sh the-guard-misses-updates same src/__tests__/plan-documents-migration.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "static-a-declaration-lasts-the-session",
+     "run": "bash .checks-lab/fault.sh a-declaration-lasts-the-session same src/__tests__/plan-documents-migration.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "static-the-guard-refuses-a-plans-own-deletion",
+     "run": "bash .checks-lab/fault.sh the-guard-refuses-a-plans-own-deletion same src/__tests__/plan-documents-migration.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "static-the-format-check-admits-two",
+     "run": "bash .checks-lab/fault.sh the-format-check-admits-two same src/__tests__/plan-documents-migration.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "static-removals-starts-at-zero",
+     "run": "bash .checks-lab/fault.sh removals-starts-at-zero same src/__tests__/plan-documents-migration.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "static-a-document-outlives-its-plan",
+     "run": "bash .checks-lab/fault.sh a-document-outlives-its-plan same src/__tests__/plan-documents-migration.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "static-two-saves-share-a-revision",
+     "run": "bash .checks-lab/fault.sh two-saves-share-a-revision same src/__tests__/plan-documents-migration.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "static-an-update-is-judged-by-the-plan-it-left-only",
+     "run": "bash .checks-lab/fault.sh an-update-is-judged-by-the-plan-it-left-only same src/__tests__/plan-documents-migration.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "static-an-update-is-judged-by-the-plan-it-joined-only",
+     "run": "bash .checks-lab/fault.sh an-update-is-judged-by-the-plan-it-joined-only same src/__tests__/plan-documents-migration.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "static-any-word-is-a-declaration",
+     "run": "bash .checks-lab/fault.sh any-word-is-a-declaration same src/__tests__/plan-documents-migration.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "static-the-guard-reads-every-plan",
+     "run": "bash .checks-lab/fault.sh the-guard-reads-every-plan same src/__tests__/plan-documents-migration.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "static-the-migration-takes-a-column-away",
+     "run": "bash .checks-lab/fault.sh the-migration-takes-a-column-away same src/__tests__/plan-documents-migration.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "static-the-history-forgets-a-source",
+     "run": "bash .checks-lab/fault.sh the-history-forgets-a-source same src/__tests__/plan-documents-migration.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "static-the-lock-wait-is-a-minute",
+     "run": "bash .checks-lab/fault.sh the-lock-wait-is-a-minute same src/__tests__/plan-documents-migration.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "static-the-lock-limit-is-not-given-back",
+     "run": "bash .checks-lab/fault.sh the-lock-limit-is-not-given-back same src/__tests__/plan-documents-migration.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "clean-database-after-the-faults",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/fresh-platform-db.mjs"
+    },
+    {
+     "name": "new-writers-after-the-faults",
+     "tests": "api-new-writers.txt",
+     "pkg": "api",
+     "workers": 1
+    },
+    {
+     "name": "new-routes-under-load",
+     "tests": "api-new-routes.txt",
+     "pkg": "api",
+     "workers": 1,
+     "times": 10,
+     "busy": 3
+    },
+    {
+     "name": "t935-beside-the-held-routes",
+     "tests": "t935-held.txt",
+     "pkg": "api",
+     "workers": 1
+    },
+    {
+     "name": "join-a-guest-count-is-written-on-a-document-plan",
+     "run": "bash .checks-lab/fault.sh join-a-guest-count-is-written-on-a-document-plan same src/__tests__/event-details-concurrent-save-postgres.test.ts src/__tests__/older-routes-refuse-postgres.test.ts src/__tests__/older-routes-held-postgres.test.ts src/__tests__/older-routes-answers-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "join-the-format-is-not-named",
+     "run": "bash .checks-lab/fault.sh join-the-format-is-not-named same src/__tests__/event-details-concurrent-save-postgres.test.ts src/__tests__/older-routes-refuse-postgres.test.ts src/__tests__/older-routes-held-postgres.test.ts src/__tests__/older-routes-answers-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "join-the-lock-is-named-before-the-format",
+     "run": "bash .checks-lab/fault.sh join-the-lock-is-named-before-the-format same src/__tests__/event-details-concurrent-save-postgres.test.ts src/__tests__/older-routes-refuse-postgres.test.ts src/__tests__/older-routes-held-postgres.test.ts src/__tests__/older-routes-answers-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "join-every-save-asks-for-a-row-plan",
+     "run": "bash .checks-lab/fault.sh join-every-save-asks-for-a-row-plan same src/__tests__/event-details-concurrent-save-postgres.test.ts src/__tests__/older-routes-refuse-postgres.test.ts src/__tests__/older-routes-held-postgres.test.ts src/__tests__/older-routes-answers-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "join-the-answer-holds-the-api-s-own-columns",
+     "run": "bash .checks-lab/fault.sh join-the-answer-holds-the-api-s-own-columns same src/__tests__/event-details-concurrent-save-postgres.test.ts src/__tests__/older-routes-refuse-postgres.test.ts src/__tests__/older-routes-held-postgres.test.ts src/__tests__/older-routes-answers-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "t935-write-unguarded",
+     "run": "bash .checks-lab/fault.sh t935-write-unguarded same src/__tests__/event-details-concurrent-save-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "t935-base-taken-as-stored",
+     "run": "bash .checks-lab/fault.sh t935-base-taken-as-stored same src/__tests__/event-details-concurrent-save-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "t935-no-merge-again",
+     "run": "bash .checks-lab/fault.sh t935-no-merge-again same src/__tests__/event-details-concurrent-save-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "t935-merge-again-on-old-read",
+     "run": "bash .checks-lab/fault.sh t935-merge-again-on-old-read same src/__tests__/event-details-concurrent-save-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "t935-old-page-accepted",
+     "run": "bash .checks-lab/fault.sh t935-old-page-accepted same src/__tests__/event-details-concurrent-save-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "t935-choice-not-read",
+     "run": "bash .checks-lab/fault.sh t935-choice-not-read same src/__tests__/event-details-concurrent-save-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "t935-too-late-written-anyway",
+     "run": "bash .checks-lab/fault.sh t935-too-late-written-anyway same src/__tests__/event-details-concurrent-save-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "t935-no-time-limit-on-the-write",
+     "run": "bash .checks-lab/fault.sh t935-no-time-limit-on-the-write same src/__tests__/event-details-concurrent-save-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "t935-ended-write-answered-as-a-failure",
+     "run": "bash .checks-lab/fault.sh t935-ended-write-answered-as-a-failure same src/__tests__/event-details-concurrent-save-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "t935-too-late-answered-as-written",
+     "run": "bash .checks-lab/fault.sh t935-too-late-answered-as-written same src/__tests__/event-details-concurrent-save-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "t935-deadline-from-the-handler",
+     "run": "bash .checks-lab/fault.sh t935-deadline-from-the-handler same src/__tests__/event-details-concurrent-save-postgres.test.ts",
+     "expect": "fail"
+    }
+   ],
+   "faults": {
+    "against": "types-new.txt",
+    "pkg": "types",
+    "workers": 2,
+    "names": [
+     "the-save-id-leaves-out-the-plan",
+     "the-save-id-leaves-out-withheld",
+     "withheld-order-changes-the-id",
+     "a-random-id-always-stands",
+     "stack-members-are-not-projected",
+     "the-running-position-restarts-in-a-stack",
+     "a-member-keeps-its-own-place",
+     "a-service-with-plates-is-not-dinner",
+     "a-note-is-carried-into-a-row",
+     "a-carried-key-lies-over-a-typed-key",
+     "two-rows-carry-one-table-number",
+     "a-table-number-in-one-case-only",
+     "rounding-is-not-applied-before-comparing",
+     "write-tokens-are-compared",
+     "a-note-that-is-not-text-is-not-held",
+     "an-empty-note-is-held",
+     "a-client-names-a-carried-key",
+     "carried-is-in-the-content-digest",
+     "a-listed-text-is-off-the-list",
+     "the-clip-is-one-short",
+     "a-carried-text-is-not-rewritten",
+     "a-held-mark-is-accepted-in-a-save",
+     "a-value-is-in-the-issues",
+     "rows-give-an-empty-list-of-table-sets",
+     "sent-rigid-groups-are-not-kept",
+     "stored-rigid-groups-do-not-travel",
+     "an-opaque-group-is-kept",
+     "a-refusal-of-the-sign-in-has-no-name",
+     "a-pieces-group-keeps-its-words",
+     "a-table-sets-group-keeps-its-words",
+     "a-table-sets-new-group-is-not-said",
+     "a-group-id-is-left-with-a-space",
+     "a-group-id-passes-its-bound",
+     "an-opaque-group-is-reworded",
+     "a-rewording-makes-an-opaque-group",
+     "a-rows-listed-text-is-not-clipped",
+     "a-rows-text-no-field-takes-is-clipped",
+     "a-rows-empty-label-stays",
+     "a-rows-group-is-reworded-as-any-text",
+     "a-row-keeps-a-null-character"
+    ]
+   }
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "migrate",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/migrate.mjs"
+    },
+    {
+     "name": "refuse-cases-on-master",
+     "dir": "packages/api",
+     "run": "node node_modules/vitest/vitest.mjs run src/__tests__/older-routes-refuse-postgres.test.ts --maxWorkers=1 --reporter=verbose --reporter=json --outputFile.json=\"$LAB_OUT/refuse-cases-on-master.json\"; node ../../.checks-lab/old-cases.mjs \"$LAB_OUT/refuse-cases-on-master.json\" refuse",
+     "old": {
+      "commit": "24cfd5b8c08ab01f2fac4a6219b1c29e32a9225d",
+      "paths": [
+       "packages/api/src/routes/public-configs.ts",
+       "packages/api/src/middleware/require-editable-config.ts",
+       "packages/api/src/services/guest-save-budget.ts"
+      ]
+     }
+    },
+    {
+     "name": "held-cases-on-master",
+     "dir": "packages/api",
+     "run": "node node_modules/vitest/vitest.mjs run src/__tests__/older-routes-held-postgres.test.ts --maxWorkers=1 --reporter=verbose --reporter=json --outputFile.json=\"$LAB_OUT/held-cases-on-master.json\"; node ../../.checks-lab/old-cases.mjs \"$LAB_OUT/held-cases-on-master.json\" held",
+     "old": {
+      "commit": "24cfd5b8c08ab01f2fac4a6219b1c29e32a9225d",
+      "paths": [
+       "packages/api/src/routes/placed-objects.ts",
+       "packages/api/src/routes/configurations.ts",
+       "packages/api/src/middleware/require-editable-config.ts"
+      ]
+     }
+    },
+    {
+     "name": "answers-cases-on-master",
+     "dir": "packages/api",
+     "run": "node node_modules/vitest/vitest.mjs run src/__tests__/older-routes-answers-postgres.test.ts --maxWorkers=1 --reporter=verbose --reporter=json --outputFile.json=\"$LAB_OUT/answers-cases-on-master.json\"; node ../../.checks-lab/old-cases.mjs \"$LAB_OUT/answers-cases-on-master.json\" answers",
+     "old": {
+      "commit": "24cfd5b8c08ab01f2fac4a6219b1c29e32a9225d",
+      "paths": [
+       "packages/api/src",
+       ":(exclude)packages/api/src/__tests__"
+      ]
+     }
+    },
+    {
+     "name": "load-on-the-skeleton",
+     "run": "node .checks-lab/on-skeleton.mjs load"
+    },
+    {
+     "name": "load-suite",
+     "tests": "api-load.txt",
+     "pkg": "api",
+     "workers": 1
+    },
+    {
+     "name": "api-postgres-a",
+     "tests": "api-postgres-a.txt",
+     "pkg": "api",
+     "workers": 1
+    },
+    {
+     "name": "event-access-gate",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/db-gate.mjs src/scripts/run-event-access-postgres-tests.ts venviewer_event_access_test VENVIEWER_EVENT_ACCESS_TEST_DATABASE_URL"
+    },
+    {
+     "name": "integration-gate",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/db-gate.mjs src/scripts/run-integration-postgres-tests.ts venviewer_integration_test VENVIEWER_INTEGRATION_TEST_DATABASE_URL"
+    },
+    {
+     "name": "the-format-is-judged-before-the-write",
+     "run": "bash .checks-lab/fault.sh the-format-is-judged-before-the-write same src/__tests__/older-routes-refuse-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "the-no-row-branch-forgets-the-format",
+     "run": "bash .checks-lab/fault.sh the-no-row-branch-forgets-the-format same src/__tests__/older-routes-refuse-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "the-locked-read-does-not-select-the-format",
+     "run": "bash .checks-lab/fault.sh the-locked-read-does-not-select-the-format same src/__tests__/older-routes-refuse-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "the-format-is-named-after-the-lock",
+     "run": "bash .checks-lab/fault.sh the-format-is-named-after-the-lock same src/__tests__/older-routes-refuse-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "two-allowances",
+     "run": "bash .checks-lab/fault.sh two-allowances same src/__tests__/older-routes-refuse-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "the-create-ignores-the-shared-limiter",
+     "run": "bash .checks-lab/fault.sh the-create-ignores-the-shared-limiter same src/__tests__/older-routes-refuse-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "the-early-answer-comes-after-the-lock",
+     "run": "bash .checks-lab/fault.sh the-early-answer-comes-after-the-lock same src/__tests__/older-routes-refuse-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "the-early-answer-comes-after-the-revision",
+     "run": "bash .checks-lab/fault.sh the-early-answer-comes-after-the-revision same src/__tests__/older-routes-refuse-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "the-no-row-branch-names-the-lock-first",
+     "run": "bash .checks-lab/fault.sh the-no-row-branch-names-the-lock-first same src/__tests__/older-routes-refuse-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "the-no-row-branch-names-the-revision-first",
+     "run": "bash .checks-lab/fault.sh the-no-row-branch-names-the-revision-first same src/__tests__/older-routes-refuse-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "an-unknown-format-is-a-row-plan",
+     "run": "bash .checks-lab/fault.sh an-unknown-format-is-a-row-plan same src/__tests__/older-routes-refuse-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "the-format-of-a-deleted-plan-is-read",
+     "run": "bash .checks-lab/fault.sh the-format-of-a-deleted-plan-is-read same src/__tests__/older-routes-refuse-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-public-save-enters-the-history-as-a-documents",
+     "run": "bash .checks-lab/fault.sh a-public-save-enters-the-history-as-a-documents same src/__tests__/older-routes-refuse-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-public-save-names-the-revision-before",
+     "run": "bash .checks-lab/fault.sh a-public-save-names-the-revision-before same src/__tests__/older-routes-refuse-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-public-save-is-announced-as-staffs",
+     "run": "bash .checks-lab/fault.sh a-public-save-is-announced-as-staffs same src/__tests__/older-routes-refuse-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "an-address-makes-twice-as-many-plans",
+     "run": "bash .checks-lab/fault.sh an-address-makes-twice-as-many-plans same src/__tests__/older-routes-answers-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-spent-address-is-told-in-other-words",
+     "run": "bash .checks-lab/fault.sh a-spent-address-is-told-in-other-words same src/__tests__/older-routes-answers-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-wrong-new-plan-is-not-told-the-field",
+     "run": "bash .checks-lab/fault.sh a-wrong-new-plan-is-not-told-the-field same src/__tests__/older-routes-answers-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-claim-answers-the-api-s-own-columns",
+     "run": "bash .checks-lab/fault.sh a-claim-answers-the-api-s-own-columns same src/__tests__/older-routes-answers-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "the-list-answers-the-api-s-own-columns",
+     "run": "bash .checks-lab/fault.sh the-list-answers-the-api-s-own-columns same src/__tests__/older-routes-answers-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-plan-read-answers-the-api-s-own-columns",
+     "run": "bash .checks-lab/fault.sh a-plan-read-answers-the-api-s-own-columns same src/__tests__/older-routes-answers-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-plan-made-answers-the-api-s-own-columns",
+     "run": "bash .checks-lab/fault.sh a-plan-made-answers-the-api-s-own-columns same src/__tests__/older-routes-answers-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-plan-changed-answers-the-api-s-own-columns",
+     "run": "bash .checks-lab/fault.sh a-plan-changed-answers-the-api-s-own-columns same src/__tests__/older-routes-answers-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-public-plan-made-answers-the-api-s-own-columns",
+     "run": "bash .checks-lab/fault.sh a-public-plan-made-answers-the-api-s-own-columns same src/__tests__/older-routes-answers-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-picture-given-answers-the-api-s-own-columns",
+     "run": "bash .checks-lab/fault.sh a-picture-given-answers-the-api-s-own-columns same src/__tests__/older-routes-answers-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-public-plan-read-answers-the-api-s-own-columns",
+     "run": "bash .checks-lab/fault.sh a-public-plan-read-answers-the-api-s-own-columns same src/__tests__/older-routes-answers-postgres.test.ts",
+     "expect": "fail"
+    }
+   ],
+   "faults": {
+    "against": "api-load.txt",
+    "pkg": "api",
+    "workers": 1,
+    "names": [
+     "a-plan-with-no-owner-opens-by-link",
+     "any-plan-opens-by-link",
+     "a-secret-opens-a-private-plan",
+     "any-venues-floor-is-the-venues",
+     "every-account-is-the-owner",
+     "the-owner-is-a-stranger",
+     "a-platform-administrator-is-a-stranger",
+     "any-secret-is-the-makers",
+     "the-maker-is-a-link",
+     "a-deleted-plan-opens",
+     "a-private-plan-is-told-to-nobody-signed-in",
+     "a-plan-not-yours-is-called-gone",
+     "a-token-that-ended-is-no-token",
+     "a-refused-person-is-a-stranger",
+     "a-header-of-another-kind-is-no-token",
+     "a-link-is-shown-notes",
+     "the-owner-comes-first",
+     "the-platform-comes-first",
+     "the-venues-own-is-owned",
+     "a-secret-of-any-plan-is-the-makers",
+     "a-private-plan-reads-its-secret",
+     "a-private-plan-takes-longer-to-refuse",
+     "a-refused-sign-in-is-answered-as-ended",
+     "a-closed-room-hides-its-plans",
+     "a-closed-venue-hides-its-plans",
+     "an-unknown-query-is-let-through",
+     "studios-view-is-taken-for-a-frozen-version",
+     "a-query-is-read-after-the-sign-in",
+     "the-maker-is-not-shown-notes",
+     "a-link-is-shown-the-review-note",
+     "a-link-is-not-told-what-is-withheld",
+     "what-is-kept-on-the-server-travels",
+     "the-digest-is-the-makers",
+     "the-review-holds-the-venues-admin",
+     "the-review-holds-nobody",
+     "every-room-is-furnished",
+     "a-link-may-withdraw",
+     "a-save-can-land-inside-a-load",
+     "the-code-limit-runs-too-late",
+     "codes-have-a-second-allowance",
+     "a-refusal-may-be-kept",
+     "a-frozen-version-is-answered-with-the-live-plan",
+     "a-log-line-names-a-public-preview",
+     "a-log-line-holds-the-words",
+     "the-room-comes-before-the-review",
+     "a-plan-in-review-is-called-sent",
+     "a-plan-is-open-to-change",
+     "the-maker-may-claim",
+     "the-owner-may-send",
+     "a-link-has-the-general-body-limit",
+     "the-maker-has-the-general-body-limit",
+     "an-unreadable-room-is-a-bad-request",
+     "an-unreadable-room-is-not-named",
+     "a-room-of-another-venue-is-shown",
+     "a-measure-that-is-no-number-is-sent",
+     "groups-are-made-with-the-venues-id",
+     "a-link-is-told-a-note-cannot-be-read",
+     "the-answer-says-nothing-of-what-it-replaced",
+     "a-document-plan-is-read-from-its-rows",
+     "a-missing-document-is-an-empty-plan",
+     "the-loads-removals-is-a-constant",
+     "a-document-plans-notes-are-lost",
+     "a-stored-document-is-not-checked",
+     "a-failure-names-a-public-preview",
+     "a-documents-lost-note-is-not-said"
+    ]
+   }
+  },
+  "3": {
+   "steps": [
+    {
+     "name": "platform-database-gate",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/platform-gate.mjs"
+    },
+    {
+     "name": "migrate-the-other-address",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/migrate.mjs"
+    },
+    {
+     "name": "new-writers",
+     "tests": "api-new-writers.txt",
+     "pkg": "api",
+     "workers": 1
+    },
+    {
+     "name": "new-writers-under-load",
+     "tests": "api-new-writers.txt",
+     "pkg": "api",
+     "workers": 1,
+     "times": 10,
+     "busy": 3
+    },
+    {
+     "name": "api-unit-all",
+     "tests": "api-unit-all.txt",
+     "pkg": "api",
+     "workers": 1
+    },
+    {
+     "name": "db-client-local-as-the-unit-job-runs-it",
+     "dir": "packages/api",
+     "run": "env -u VENVIEWER_PLATFORM_TEST_DATABASE_URL node node_modules/vitest/vitest.mjs run src/__tests__/db-client-local.test.ts --maxWorkers=1 --reporter=verbose"
+    },
+    {
+     "name": "clean-database-for-r1b",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/fresh-platform-db.mjs"
+    },
+    {
+     "name": "r1b-postgres",
+     "tests": "r1b-pg.txt",
+     "pkg": "api",
+     "workers": 1
+    },
+    {
+     "name": "r1b-plain",
+     "tests": "r1b-plain.txt",
+     "pkg": "api",
+     "workers": 1
+    },
+    {
+     "name": "r1b-on-the-releases-own-services",
+     "run": "bash .checks-lab/r1b-services-back.sh src/__tests__/piece-note-removals-postgres.test.ts src/__tests__/erasure-plan-document-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "r1b-pass-does-not-hold-the-plan",
+     "run": "bash .checks-lab/fault.sh r1b-pass-does-not-hold-the-plan same src/__tests__/piece-note-removals-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "r1b-pass-holds-the-plan-too-weakly",
+     "run": "bash .checks-lab/fault.sh r1b-pass-holds-the-plan-too-weakly same src/__tests__/piece-note-removals-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "r1b-pass-holds-the-plan-too-hard",
+     "run": "bash .checks-lab/fault.sh r1b-pass-holds-the-plan-too-hard same src/__tests__/piece-note-removals-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "r1b-pass-counts-nothing",
+     "run": "bash .checks-lab/fault.sh r1b-pass-counts-nothing same src/__tests__/piece-note-removals-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "r1b-pass-moves-the-revision",
+     "run": "bash .checks-lab/fault.sh r1b-pass-moves-the-revision same src/__tests__/piece-note-removals-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "r1b-pass-moves-the-time",
+     "run": "bash .checks-lab/fault.sh r1b-pass-moves-the-time same src/__tests__/piece-note-removals-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "r1b-pass-s-mark-does-not-follow",
+     "run": "bash .checks-lab/fault.sh r1b-pass-s-mark-does-not-follow same src/__tests__/piece-note-removals-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "r1b-dry-run-counts",
+     "run": "bash .checks-lab/fault.sh r1b-dry-run-counts same src/__tests__/piece-note-removals-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "r1b-pass-counts-where-nothing-was-taken",
+     "run": "bash .checks-lab/fault.sh r1b-pass-counts-where-nothing-was-taken same src/__tests__/piece-note-removals-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "r1b-pass-does-not-say-who-it-is",
+     "run": "bash .checks-lab/fault.sh r1b-pass-does-not-say-who-it-is same src/__tests__/piece-note-removals-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "r1b-pass-counts-only-document-plans",
+     "run": "bash .checks-lab/fault.sh r1b-pass-counts-only-document-plans same src/__tests__/piece-note-removals-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "r1b-erasure-does-not-say-who-it-is",
+     "run": "bash .checks-lab/fault.sh r1b-erasure-does-not-say-who-it-is same src/__tests__/erasure-plan-document-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "r1b-erasure-counts-nothing",
+     "run": "bash .checks-lab/fault.sh r1b-erasure-counts-nothing same src/__tests__/erasure-plan-document-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "r1b-erasure-counts-once-a-copy",
+     "run": "bash .checks-lab/fault.sh r1b-erasure-counts-once-a-copy same src/__tests__/erasure-plan-document-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "r1b-erasure-counts-every-plan-of-theirs",
+     "run": "bash .checks-lab/fault.sh r1b-erasure-counts-every-plan-of-theirs same src/__tests__/erasure-plan-document-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "r1b-a-piece-s-change-does-not-count",
+     "run": "bash .checks-lab/fault.sh r1b-a-piece-s-change-does-not-count same src/__tests__/erasure-plan-document-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "r1b-a-sheet-s-change-does-not-count",
+     "run": "bash .checks-lab/fault.sh r1b-a-sheet-s-change-does-not-count same src/__tests__/erasure-plan-document-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "r1b-a-plan-s-own-name-does-not-count",
+     "run": "bash .checks-lab/fault.sh r1b-a-plan-s-own-name-does-not-count same src/__tests__/erasure-plan-document-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "r1b-a-history-entry-s-change-does-not-count",
+     "run": "bash .checks-lab/fault.sh r1b-a-history-entry-s-change-does-not-count same src/__tests__/erasure-plan-document-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "r1b-a-document-s-change-does-not-count",
+     "run": "bash .checks-lab/fault.sh r1b-a-document-s-change-does-not-count same src/__tests__/erasure-plan-document-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "r1b-erasure-moves-the-revision",
+     "run": "bash .checks-lab/fault.sh r1b-erasure-moves-the-revision same src/__tests__/erasure-plan-document-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "r1b-erasure-moves-the-time",
+     "run": "bash .checks-lab/fault.sh r1b-erasure-moves-the-time same src/__tests__/erasure-plan-document-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "r1b-erasure-moves-the-pass-s-mark",
+     "run": "bash .checks-lab/fault.sh r1b-erasure-moves-the-pass-s-mark same src/__tests__/erasure-plan-document-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "r1b-erasure-counts-only-document-plans",
+     "run": "bash .checks-lab/fault.sh r1b-erasure-counts-only-document-plans same src/__tests__/erasure-plan-document-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "r1b-erasure-leaves-the-stored-document",
+     "run": "bash .checks-lab/fault.sh r1b-erasure-leaves-the-stored-document same src/__tests__/erasure-plan-document-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "r1b-only-a-changed-plan-s-document-is-read",
+     "run": "bash .checks-lab/fault.sh r1b-only-a-changed-plan-s-document-is-read same src/__tests__/erasure-plan-document-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "r1b-erasure-gives-a-row-plan-a-document",
+     "run": "bash .checks-lab/fault.sh r1b-erasure-gives-a-row-plan-a-document same src/__tests__/erasure-plan-document-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "r1b-the-digest-is-not-made-again",
+     "run": "bash .checks-lab/fault.sh r1b-the-digest-is-not-made-again same src/__tests__/erasure-plan-document-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "r1b-erasure-moves-the-document-s-time",
+     "run": "bash .checks-lab/fault.sh r1b-erasure-moves-the-document-s-time same src/__tests__/erasure-plan-document-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "r1b-erasure-forgets-who-saved-the-document",
+     "run": "bash .checks-lab/fault.sh r1b-erasure-forgets-who-saved-the-document same src/__tests__/erasure-plan-document-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "r1b-a-row-is-not-cut",
+     "run": "bash .checks-lab/fault.sh r1b-a-row-is-not-cut same src/__tests__/erasure-plan-document-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "r1b-a-history-entry-s-document-is-only-reworded",
+     "run": "bash .checks-lab/fault.sh r1b-a-history-entry-s-document-is-only-reworded same src/__tests__/erasure-plan-document-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "r1b-rule-does-not-cut-a-row",
+     "run": "bash .checks-lab/fault.sh r1b-rule-does-not-cut-a-row same src/__tests__/people-erasure-plan.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "r1b-rule-leaves-the-row",
+     "run": "bash .checks-lab/fault.sh r1b-rule-leaves-the-row same src/__tests__/people-erasure-plan.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "r1b-rule-does-not-cut-the-document",
+     "run": "bash .checks-lab/fault.sh r1b-rule-does-not-cut-the-document same src/__tests__/people-erasure-plan.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "r1b-rule-leaves-the-document",
+     "run": "bash .checks-lab/fault.sh r1b-rule-leaves-the-document same src/__tests__/people-erasure-plan.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "r1b-rule-digests-the-old-document",
+     "run": "bash .checks-lab/fault.sh r1b-rule-digests-the-old-document same src/__tests__/people-erasure-plan.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "r1b-rule-writes-a-document-that-names-nobody",
+     "run": "bash .checks-lab/fault.sh r1b-rule-writes-a-document-that-names-nobody same src/__tests__/people-erasure-plan.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "r1b-rule-passes-over-an-unreadable-document",
+     "run": "bash .checks-lab/fault.sh r1b-rule-passes-over-an-unreadable-document same src/__tests__/people-erasure-plan.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "r1b-rule-writes-an-unreadable-document-that-names-nobody",
+     "run": "bash .checks-lab/fault.sh r1b-rule-writes-an-unreadable-document-that-names-nobody same src/__tests__/people-erasure-plan.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "r1b-rule-leaves-a-history-entry-s-document-too-long",
+     "run": "bash .checks-lab/fault.sh r1b-rule-leaves-a-history-entry-s-document-too-long same src/__tests__/people-erasure-plan.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "r1b-rule-rewords-a-history-entry-s-document-twice",
+     "run": "bash .checks-lab/fault.sh r1b-rule-rewords-a-history-entry-s-document-twice same src/__tests__/people-erasure-plan.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "r1b-the-two-packages-leave-different-words",
+     "run": "bash .checks-lab/fault.sh r1b-the-two-packages-leave-different-words same src/__tests__/people-erasure-text.test.ts",
+     "expect": "fail"
+    }
+   ],
+   "faults": {
+    "against": "api-held.txt",
+    "pkg": "api",
+    "workers": 1,
+    "names": [
+     "the-signed-in-batch-judges-the-format-early",
+     "the-signed-in-batch-forgets-the-format-when-nothing-was-written",
+     "the-signed-in-batch-names-the-revision-first",
+     "a-single-piece-write-misses-the-format",
+     "the-piece-made-forgets-the-refusal",
+     "the-piece-changed-forgets-the-refusal",
+     "the-piece-removed-forgets-the-refusal",
+     "the-patch-writes-a-document-plans-guest-count",
+     "the-patch-refuses-without-a-guest-count",
+     "the-patch-answers-retry-for-a-document-plan",
+     "the-check-names-the-lock-before-the-format",
+     "a-read-in-review-goes-past-the-check",
+     "a-signed-in-save-enters-the-history-as-a-documents",
+     "a-signed-in-save-names-the-revision-before",
+     "a-signed-in-save-is-announced-as-a-visitors"
+    ]
+   }
+  },
+  "4": {
+   "steps": [
+    {
+     "name": "database-gate-half-2",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/platform-gate.mjs --shard 2/2"
+    },
+    {
+     "name": "clean-database-after-half-2",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/fresh-platform-db.mjs"
+    },
+    {
+     "name": "migrate",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/migrate.mjs"
+    },
+    {
+     "name": "saves-on-the-skeleton",
+     "run": "node .checks-lab/on-skeleton.mjs saves"
+    },
+    {
+     "name": "new-routes",
+     "tests": "api-new-routes.txt",
+     "pkg": "api",
+     "workers": 1
+    },
+    {
+     "name": "verify-on-skeleton",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/verify-on-skeleton.mjs"
+    },
+    {
+     "name": "the-verifier-repairs",
+     "run": "bash .checks-lab/fault.sh the-verifier-repairs same src/__tests__/plan-verify-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "the-verifier-names-a-value",
+     "run": "bash .checks-lab/fault.sh the-verifier-names-a-value same src/__tests__/plan-verify-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-missing-member-is-no-difference",
+     "run": "bash .checks-lab/fault.sh a-missing-member-is-no-difference same src/__tests__/plan-verify-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "the-prune-takes-twenty-nine-days",
+     "run": "bash .checks-lab/fault.sh the-prune-takes-twenty-nine-days same src/__tests__/plan-verify-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "the-prune-takes-exactly-thirty-days",
+     "run": "bash .checks-lab/fault.sh the-prune-takes-exactly-thirty-days same src/__tests__/plan-verify-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-plan-is-read-in-two-moments",
+     "run": "bash .checks-lab/fault.sh a-plan-is-read-in-two-moments same src/__tests__/plan-verify-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "an-unreadable-document-is-clean",
+     "run": "bash .checks-lab/fault.sh an-unreadable-document-is-clean same src/__tests__/plan-verify-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-plan-that-differs-leaves-the-job-green",
+     "run": "bash .checks-lab/fault.sh a-plan-that-differs-leaves-the-job-green same src/__tests__/run-plan-nightly.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-scratch-file-writes-a-pieces-row",
+     "run": "bash .checks-lab/fault.sh a-scratch-file-writes-a-pieces-row same src/__tests__/placed-object-writers.inventory.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-scratch-migration-updates-pieces",
+     "run": "bash .checks-lab/fault.sh a-scratch-migration-updates-pieces same src/__tests__/placed-object-writers.inventory.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "no-declaration-where-document-plans-can-exist",
+     "run": "bash .checks-lab/fault.sh no-declaration-where-document-plans-can-exist same src/__tests__/placed-object-writers.inventory.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "the-erasure-inserts-a-stored-document",
+     "run": "bash .checks-lab/fault.sh the-erasure-inserts-a-stored-document same src/__tests__/plan-document-writers.inventory.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-scratch-file-makes-a-document-plan",
+     "run": "bash .checks-lab/fault.sh a-scratch-file-makes-a-document-plan same src/__tests__/plan-document-writers.inventory.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-table-handed-on-is-a-read",
+     "run": "bash .checks-lab/fault.sh a-table-handed-on-is-a-read same src/__tests__/placed-object-writers.inventory.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-second-name-for-the-table-is-not-looked-for",
+     "run": "bash .checks-lab/fault.sh a-second-name-for-the-table-is-not-looked-for same src/__tests__/placed-object-writers.inventory.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-writer-need-not-hold-the-plan",
+     "run": "bash .checks-lab/fault.sh a-writer-need-not-hold-the-plan same src/__tests__/placed-object-writers.inventory.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-writer-may-be-reached-another-way",
+     "run": "bash .checks-lab/fault.sh a-writer-may-be-reached-another-way same src/__tests__/placed-object-writers.inventory.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "who-calls-the-writer-is-not-looked-at",
+     "run": "bash .checks-lab/fault.sh who-calls-the-writer-is-not-looked-at same src/__tests__/placed-object-writers.inventory.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-table-emptied-among-others-is-not-seen",
+     "run": "bash .checks-lab/fault.sh a-table-emptied-among-others-is-not-seen same src/__tests__/placed-object-writers.inventory.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-second-statement-of-a-kind-passes",
+     "run": "bash .checks-lab/fault.sh a-second-statement-of-a-kind-passes same src/__tests__/placed-object-writers.inventory.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "the-erasure-need-not-declare-itself",
+     "run": "bash .checks-lab/fault.sh the-erasure-need-not-declare-itself same src/__tests__/placed-object-writers.inventory.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-later-migration-may-leave-the-documents-behind",
+     "run": "bash .checks-lab/fault.sh a-later-migration-may-leave-the-documents-behind same src/__tests__/placed-object-writers.inventory.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-later-migration-need-not-declare-itself",
+     "run": "bash .checks-lab/fault.sh a-later-migration-need-not-declare-itself same src/__tests__/placed-object-writers.inventory.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-route-does-not-look-at-what-it-held",
+     "run": "bash .checks-lab/fault.sh a-route-does-not-look-at-what-it-held same src/__tests__/placed-object-writers.inventory.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-format-put-in-an-object-is-not-seen",
+     "run": "bash .checks-lab/fault.sh a-format-put-in-an-object-is-not-seen same src/__tests__/plan-document-writers.inventory.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-migration-that-changes-the-formats-default-is-not-seen",
+     "run": "bash .checks-lab/fault.sh a-migration-that-changes-the-formats-default-is-not-seen same src/__tests__/plan-document-writers.inventory.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "an-erasure-may-change-any-column-beside",
+     "run": "bash .checks-lab/fault.sh an-erasure-may-change-any-column-beside same src/__tests__/plan-document-writers.inventory.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-check-that-is-only-dropped-admits-nothing",
+     "run": "bash .checks-lab/fault.sh a-check-that-is-only-dropped-admits-nothing same src/__tests__/plan-document-writers.inventory.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "the-nightly-work-keeps-a-save-a-week",
+     "run": "bash .checks-lab/fault.sh the-nightly-work-keeps-a-save-a-week same src/__tests__/run-plan-nightly.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-failed-pass-holds-back-the-next",
+     "run": "bash .checks-lab/fault.sh a-failed-pass-holds-back-the-next same src/__tests__/run-plan-nightly.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-failed-pass-logs-its-error",
+     "run": "bash .checks-lab/fault.sh a-failed-pass-logs-its-error same src/__tests__/run-plan-nightly.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "the-nightly-script-runs-when-it-is-imported",
+     "run": "bash .checks-lab/fault.sh the-nightly-script-runs-when-it-is-imported same src/__tests__/run-plan-nightly.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "the-nightly-script-ends-green-after-a-failure",
+     "run": "bash .checks-lab/fault.sh the-nightly-script-ends-green-after-a-failure same src/__tests__/run-plan-nightly.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "the-nightly-script-prints-the-error",
+     "run": "bash .checks-lab/fault.sh the-nightly-script-prints-the-error same src/__tests__/run-plan-nightly.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "the-nightly-script-is-green-while-it-waits",
+     "run": "bash .checks-lab/fault.sh the-nightly-script-is-green-while-it-waits same src/__tests__/run-plan-nightly.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "no-database-named-ends-green",
+     "run": "bash .checks-lab/fault.sh no-database-named-ends-green same src/__tests__/run-plan-nightly.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "the-nightly-script-by-its-path",
+     "dir": "packages/api",
+     "run": "DATABASE_URL=\"$VENVIEWER_PLATFORM_TEST_DATABASE_URL\" node --import tsx src/scripts/run-plan-nightly.ts"
+    },
+    {
+     "name": "guard-cost-before-the-fix",
+     "dir": "packages/api",
+     "old": {
+      "commit": "5bcc123bf70220d3302f2378487c84dd82fda25d",
+      "paths": [
+       "packages/api/drizzle/0115_plan_documents.sql"
+      ]
+     },
+     "run": "VENVIEWER_GUARD_COST_TEST_DATABASE_URL=\"${VENVIEWER_GUARD_COST_TEST_DATABASE_URL/venviewer_guard_cost_test/venviewer_guard_cost_before_test}\" node --import tsx ../../.checks-lab/guard-cost.mjs; [ $? -eq 3 ]"
+    },
+    {
+     "name": "guard-cost-after-the-fix",
+     "dir": "packages/api",
+     "run": "node --import tsx ../../.checks-lab/guard-cost.mjs"
+    },
+    {
+     "name": "api-postgres-b",
+     "tests": "api-postgres-b.txt",
+     "pkg": "api",
+     "workers": 1
+    },
+    {
+     "name": "clean-database-for-the-way-back",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/fresh-platform-db.mjs"
+    },
+    {
+     "name": "the-deploy-gate-lets-this-release-on",
+     "dir": "packages/api",
+     "run": "node --import tsx ../../.checks-lab/neon-deploy.mjs gate 55476"
+    },
+    {
+     "name": "the-deploy-gate-refuses-the-image-before",
+     "dir": "packages/api",
+     "run": "node --import tsx ../../.checks-lab/neon-deploy.mjs gate 55476",
+     "old": {
+      "commit": "24cfd5b8c08ab01f2fac4a6219b1c29e32a9225d",
+      "paths": [
+       "packages/api/drizzle/meta/_journal.json"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "the-sweeps-file-as-it-was-fails-beside-the-tables",
+     "tests": "sweep-key.txt",
+     "pkg": "api",
+     "workers": 1,
+     "old": {
+      "commit": "24cfd5b8c08ab01f2fac4a6219b1c29e32a9225d",
+      "paths": [
+       "packages/api/src/__tests__/preview-sweep-kept-postgres.test.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "the-code-taken-back-and-three-things-kept",
+     "dir": "packages/api",
+     "run": "bash ../../.checks-lab/way-back.sh tests",
+     "old": {
+      "commit": "24cfd5b8c08ab01f2fac4a6219b1c29e32a9225d",
+      "paths": [
+       "packages",
+       ":(exclude)packages/api/drizzle/meta/_journal.json",
+       ":(exclude)packages/api/src/__tests__/preview-sweep-kept-postgres.test.ts"
+      ]
+     }
+    },
+    {
+     "name": "the-code-taken-back-and-the-database-gate",
+     "dir": "packages/api",
+     "run": "bash ../../.checks-lab/way-back.sh gate",
+     "old": {
+      "commit": "24cfd5b8c08ab01f2fac4a6219b1c29e32a9225d",
+      "paths": [
+       "packages",
+       ":(exclude)packages/api/drizzle/meta/_journal.json",
+       ":(exclude)packages/api/src/__tests__/preview-sweep-kept-postgres.test.ts"
+      ]
+     }
+    },
+    {
+     "name": "the-shared-types-of-this-release-again",
+     "dir": "packages/api",
+     "run": "bash ../../.checks-lab/way-back.sh types"
+    },
+    {
+     "name": "clean-database-after-the-way-back",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/fresh-platform-db.mjs"
+    },
+    {
+     "name": "postgres-17-stands",
+     "run": "bash .checks-lab/postgres-17.sh start"
+    },
+    {
+     "name": "migrated-on-17-through-neons-driver",
+     "dir": "packages/api",
+     "run": "node --import tsx ../../.checks-lab/neon-deploy.mjs migrate 55477"
+    },
+    {
+     "name": "the-deploy-gate-on-17",
+     "dir": "packages/api",
+     "run": "node --import tsx ../../.checks-lab/neon-deploy.mjs gate 55477"
+    },
+    {
+     "name": "new-files-on-17",
+     "dir": "packages/api",
+     "run": "VENVIEWER_PLATFORM_TEST_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:55477/venviewer_platform_test node node_modules/vitest/vitest.mjs run src/__tests__/older-routes-answers-postgres.test.ts src/__tests__/older-routes-held-postgres.test.ts src/__tests__/older-routes-refuse-postgres.test.ts src/__tests__/plan-closed-postgres.test.ts src/__tests__/plan-load-postgres.test.ts src/__tests__/plan-rows-guard-postgres.test.ts src/__tests__/plan-state-postgres.test.ts src/__tests__/plan-verify-postgres.test.ts --maxWorkers=1 --reporter=default --reporter=json --outputFile.json=\"$LAB_OUT/new-files-on-17.json\"; node ../../.checks-lab/report.mjs \"$LAB_OUT/new-files-on-17.json\" 8 pass"
+    },
+    {
+     "name": "postgres-17-is-gone",
+     "run": "bash .checks-lab/postgres-17.sh stop"
+    }
+   ],
+   "faults": {
+    "against": "api-saves.txt",
+    "pkg": "api",
+    "workers": 1,
+    "names": [
+     "the-closed-route-charges",
+     "the-closed-route-answers-before-the-sign-in",
+     "a-stranger-is-told-more-than-the-load-tells",
+     "the-save-id-is-not-checked",
+     "the-digest-is-not-checked",
+     "a-value-is-in-the-answer",
+     "a-value-is-logged",
+     "depth-is-checked-after-the-schema",
+     "new-is-read-as-a-plan",
+     "the-state-is-two-reads",
+     "the-state-gives-the-review-note",
+     "removals-is-a-constant",
+     "the-verdicts-two-orders-are-one",
+     "the-state-read-builds-its-own-facts",
+     "a-renumbered-plan-is-adopted",
+     "the-closed-route-announces",
+     "the-closed-route-writes",
+     "the-closed-route-makes-a-plan",
+     "a-save-has-no-limit",
+     "a-new-plan-has-no-limit",
+     "a-limit-says-no-seconds",
+     "the-body-limit-is-the-servers",
+     "a-large-body-is-refused-in-other-words",
+     "the-smaller-limit-waits-for-the-plan",
+     "a-maker-who-is-signed-in-has-the-general-limit",
+     "a-replaced-number-is-adopted",
+     "an-opaque-group-is-adopted",
+     "a-state-may-be-kept",
+     "the-load-and-the-state-are-told-other-switches",
+     "review-never-holds-a-reader-with-no-account",
+     "a-save-logs-its-plan",
+     "two-checks-in-a-row-give-one-answer"
+    ]
+   }
+  }
+ }
+}

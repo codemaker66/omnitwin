@@ -1,5 +1,6 @@
+import { PLAN_ERASED_WORD } from "@omnitwin/types/plan-texts";
 import { describe, expect, it } from "vitest";
-import { jsonTextPatterns, mentionPatterns, namesToErase, withoutNames } from "../services/people-erasure-text.js";
+import { ERASED_TEXT, jsonTextPatterns, mentionPatterns, namesToErase, withoutNames } from "../services/people-erasure-text.js";
 
 describe("taking an erased person's names out of kept text", () => {
   const morag = namesToErase(["Morag Smith", "Morag", "Smith", "morag@example.test"]);
@@ -79,5 +80,15 @@ describe("jsonTextPatterns", () => {
       expect(mentionPatterns([name]).some((pattern) => like(text, pattern)), name).toBe(false);
     }
     expect(jsonTextPatterns(["Isla Erasable"]).some((pattern) => like(JSON.stringify({ notes: "isla erasable's table" }), pattern))).toBe(true);
+  });
+});
+
+describe("the word an erasure leaves where a name was", () => {
+  // A plan's rows are reworded here and its stored document by the shared plan
+  // texts, each with its own constant; the two must come out reading the same.
+  it("is one word in the API's erasure and in the shared plan texts", () => {
+    expect(PLAN_ERASED_WORD).toBe(ERASED_TEXT);
+    // And it is the word the rewording writes: a text that is only the name becomes it.
+    expect(withoutNames("Isla Erasable", namesToErase(["Isla Erasable"]))).toBe(PLAN_ERASED_WORD);
   });
 });

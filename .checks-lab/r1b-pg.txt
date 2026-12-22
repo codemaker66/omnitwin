@@ -1,0 +1,5 @@
+src/__tests__/piece-note-removals-postgres.test.ts
+src/__tests__/erasure-plan-document-postgres.test.ts
+src/__tests__/dietary-retention-postgres.test.ts
+src/__tests__/signed-in-guest-notes-postgres.test.ts
+src/__tests__/people-erasure-postgres.test.ts

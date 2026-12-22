@@ -51,6 +51,10 @@ export const PLATFORM_POSTGRES_TEST_FILES = [
   "src/__tests__/db-client-local.test.ts",
   "src/__tests__/sheet-snapshot-retention-postgres.test.ts",
   "src/__tests__/dietary-retention-postgres.test.ts",
+  // The note-keeping pass and the plan it takes notes from: what it holds of the plan's own row, and a save that meets it.
+  "src/__tests__/piece-note-removals-postgres.test.ts",
+  // An erasure and the plans that name the person: a plan kept as one document beside a plan kept as rows, and what a save that meets it is told.
+  "src/__tests__/erasure-plan-document-postgres.test.ts",
   "src/__tests__/remembered-dietary-notes-postgres.test.ts",
   "src/__tests__/quote-permissions-postgres.test.ts",
   "src/__tests__/proposal-permissions-postgres.test.ts",
@@ -77,6 +81,19 @@ export const PLATFORM_POSTGRES_TEST_FILES = [
   "src/__tests__/guest-plan-privacy-postgres.test.ts",
   // ...and opened with one read, GET /plans/:ref: every kind of reader at every kind of plan, against today's routes (T-925).
   "src/__tests__/plan-load-postgres.test.ts",
+  // Saving a plan document while saving is closed: refused after every check, stored, charged and announced nowhere (T-926).
+  "src/__tests__/plan-closed-postgres.test.ts",
+  // Where a plan stands, held to what the load tells the same reader of the same plan (T-926).
+  "src/__tests__/plan-state-postgres.test.ts",
+  // A plan kept as one document has its rows written only by its declared writers, and a row plan's as before (T-926).
+  "src/__tests__/plan-rows-guard-postgres.test.ts",
+  // The older write routes refuse a plan kept as one document in the write itself, and save a row plan exactly as before (T-926).
+  "src/__tests__/older-routes-refuse-postgres.test.ts",
+  "src/__tests__/older-routes-held-postgres.test.ts",
+  // Their answers of a plan's own row send the keys they sent before the row had more (T-926).
+  "src/__tests__/older-routes-answers-postgres.test.ts",
+  // The nightly check of a document plan's rows against its stored document counts and names, and changes no plan (T-926).
+  "src/__tests__/plan-verify-postgres.test.ts",
   // ...and through the signed-in routes: a staff save that does not say it read them never loses them (T-759).
   "src/__tests__/signed-in-guest-notes-postgres.test.ts",
   "src/__tests__/role-vocabulary-postgres.test.ts",

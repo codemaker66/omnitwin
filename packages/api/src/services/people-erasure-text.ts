@@ -106,3 +106,20 @@ export function withoutNames(text: string | null, names: readonly string[]): str
   }
   return rewritten.replace(new RegExp(`${ERASED_TEXT}(?:[\\s,&]+${ERASED_TEXT})+`, "gu"), ERASED_TEXT);
 }
+
+/** The value with every string in it, at any depth, without the names; the
+ *  same value when nothing changed. Keys are left as they are. */
+export function deepWithoutNames<T>(value: T, names: readonly string[]): T {
+  if (typeof value === "string") return (withoutNames(value, names) ?? value) as T;
+  if (Array.isArray(value)) {
+    const items: unknown[] = value;
+    const mapped = items.map((item) => deepWithoutNames(item, names));
+    return (mapped.some((item, index) => item !== items[index]) ? mapped : value) as T;
+  }
+  if (typeof value === "object" && value !== null) {
+    const entries = Object.entries(value);
+    const mapped = entries.map(([key, item]) => [key, deepWithoutNames(item, names)] as const);
+    return (mapped.some(([, item], index) => item !== entries[index]?.[1]) ? Object.fromEntries(mapped) : value) as T;
+  }
+  return value;
+}

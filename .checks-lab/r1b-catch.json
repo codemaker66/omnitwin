@@ -1,0 +1,325 @@
+{
+ "r1b-pass-does-not-hold-the-plan": {
+  "test": "packages/api/src/__tests__/piece-note-removals-postgres.test.ts",
+  "cases": [
+   "holds the plan's row as an update of it does while it works, and no harder",
+   "waits at the plan's row for a save that holds it, takes the note that save wrote, and tells the next save from the same copy that words were removed"
+  ],
+  "why": "the pass takes notes from a plan it does not hold"
+ },
+ "r1b-pass-holds-the-plan-too-weakly": {
+  "test": "packages/api/src/__tests__/piece-note-removals-postgres.test.ts",
+  "cases": [
+   "holds the plan's row as an update of it does while it works, and no harder"
+  ],
+  "why": "a piece can be written while the pass works on its plan"
+ },
+ "r1b-pass-holds-the-plan-too-hard": {
+  "test": "packages/api/src/__tests__/piece-note-removals-postgres.test.ts",
+  "cases": [
+   "holds the plan's row as an update of it does while it works, and no harder"
+  ],
+  "why": "a new history entry or handoff pack waits for the pass"
+ },
+ "r1b-pass-counts-nothing": {
+  "test": "packages/api/src/__tests__/piece-note-removals-postgres.test.ts",
+  "cases": [
+   "counts one removal on the plan for a pass that took notes from it, and moves nothing else of the plan",
+   "tells a save whose copy was read before the pass that words were removed, and the note is not stored again",
+   "waits at the plan's row for a save that holds it, takes the note that save wrote, and tells the next save from the same copy that words were removed"
+  ],
+  "why": "a save cannot tell that words have gone"
+ },
+ "r1b-pass-moves-the-revision": {
+  "test": "packages/api/src/__tests__/piece-note-removals-postgres.test.ts",
+  "cases": [
+   "counts one removal on the plan for a pass that took notes from it, and moves nothing else of the plan"
+  ],
+  "why": "the pass looks like a save"
+ },
+ "r1b-pass-moves-the-time": {
+  "test": "packages/api/src/__tests__/piece-note-removals-postgres.test.ts",
+  "cases": [
+   "counts one removal on the plan for a pass that took notes from it, and moves nothing else of the plan"
+  ],
+  "why": "the plan looks changed by a person"
+ },
+ "r1b-pass-s-mark-does-not-follow": {
+  "test": "packages/api/src/__tests__/piece-note-removals-postgres.test.ts",
+  "cases": [
+   "counts one removal on the plan for a pass that took notes from it, and moves nothing else of the plan"
+  ],
+  "why": "the count at the pass's last removal stays behind"
+ },
+ "r1b-dry-run-counts": {
+  "test": "packages/api/src/__tests__/piece-note-removals-postgres.test.ts",
+  "cases": [
+   "counts nothing for a pass that took no note, for a dry run, or for a second pass over the same plan"
+  ],
+  "why": "a dry run counts and records"
+ },
+ "r1b-pass-counts-where-nothing-was-taken": {
+  "test": "packages/api/src/__tests__/piece-note-removals-postgres.test.ts",
+  "cases": [
+   "counts nothing for a pass that took no note, for a dry run, or for a second pass over the same plan"
+  ],
+  "why": "every plan's next save is refused for nothing"
+ },
+ "r1b-pass-does-not-say-who-it-is": {
+  "test": "packages/api/src/__tests__/piece-note-removals-postgres.test.ts",
+  "cases": [
+   "takes the note from a piece of a plan kept as one document, and leaves the stored document as it was"
+  ],
+  "why": "the database refuses the pass at a document plan"
+ },
+ "r1b-pass-counts-only-document-plans": {
+  "test": "packages/api/src/__tests__/piece-note-removals-postgres.test.ts",
+  "cases": [
+   "counts one removal on the plan for a pass that took notes from it, and moves nothing else of the plan",
+   "tells a save whose copy was read before the pass that words were removed, and the note is not stored again"
+  ],
+  "why": "a plan kept as rows is not counted"
+ },
+ "r1b-erasure-does-not-say-who-it-is": {
+  "test": "packages/api/src/__tests__/erasure-plan-document-postgres.test.ts",
+  "cases": [
+   "rewords a piece of a plan kept as one document when the person it names is erased",
+   "counts one removal on a plan kept as one document when an erasure rewords one of its pieces"
+  ],
+  "why": "the database refuses the erasure at a document plan"
+ },
+ "r1b-erasure-counts-nothing": {
+  "test": "packages/api/src/__tests__/erasure-plan-document-postgres.test.ts",
+  "cases": [
+   "counts one removal on each plan an erasure changed, however many of its copies changed, and none on a plan it left alone",
+   "counts one removal on a plan kept as one document when an erasure rewords one of its pieces",
+   "tells a save whose copy was read before the erasure that words were removed, when the save reaches the plan while the erasure holds it"
+  ],
+  "why": "an older copy can bring the name back"
+ },
+ "r1b-erasure-counts-once-a-copy": {
+  "test": "packages/api/src/__tests__/erasure-plan-document-postgres.test.ts",
+  "cases": [
+   "counts one removal on each plan an erasure changed, however many of its copies changed, and none on a plan it left alone"
+  ],
+  "why": "a plan named in three copies counts more than once"
+ },
+ "r1b-erasure-counts-every-plan-of-theirs": {
+  "test": "packages/api/src/__tests__/erasure-plan-document-postgres.test.ts",
+  "cases": [
+   "counts one removal on each plan an erasure changed, however many of its copies changed, and none on a plan it left alone",
+   "does not write a stored document that names the person nowhere, and does not count its plan"
+  ],
+  "why": "a plan that lost nothing has its next save refused"
+ },
+ "r1b-a-piece-s-change-does-not-count": {
+  "test": "packages/api/src/__tests__/erasure-plan-document-postgres.test.ts",
+  "cases": [
+   "counts one removal on a plan kept as one document when an erasure rewords one of its pieces",
+   "tells a save whose copy was read before the erasure that words were removed, when the save reaches the plan while the erasure holds it"
+  ],
+  "why": "a piece alone changed and nobody can tell"
+ },
+ "r1b-a-sheet-s-change-does-not-count": {
+  "test": "packages/api/src/__tests__/erasure-plan-document-postgres.test.ts",
+  "cases": [
+   "counts one removal on each plan an erasure changed, however many of its copies changed, and none on a plan it left alone"
+  ],
+  "why": "the plan named only in an issued sheet"
+ },
+ "r1b-a-plan-s-own-name-does-not-count": {
+  "test": "packages/api/src/__tests__/erasure-plan-document-postgres.test.ts",
+  "cases": [
+   "counts one removal on each plan an erasure changed, however many of its copies changed, and none on a plan it left alone"
+  ],
+  "why": "the plan named in its own name, and the one whose day-of contact is them"
+ },
+ "r1b-a-history-entry-s-change-does-not-count": {
+  "test": "packages/api/src/__tests__/erasure-plan-document-postgres.test.ts",
+  "cases": [
+   "counts one removal on each plan an erasure changed, however many of its copies changed, and none on a plan it left alone",
+   "rewords the stored document a history entry holds, which can still be read, and the entry's rows with it"
+  ],
+  "why": "the plan named only in its history"
+ },
+ "r1b-a-document-s-change-does-not-count": {
+  "test": "packages/api/src/__tests__/erasure-plan-document-postgres.test.ts",
+  "cases": [
+   "rewords and counts a plan that names a person only in its stored document"
+  ],
+  "why": "the plan of which only the document changed"
+ },
+ "r1b-erasure-moves-the-revision": {
+  "test": "packages/api/src/__tests__/erasure-plan-document-postgres.test.ts",
+  "cases": [
+   "counts one removal on each plan an erasure changed, however many of its copies changed, and none on a plan it left alone",
+   "counts one removal on a plan kept as one document when an erasure rewords one of its pieces"
+  ],
+  "why": "the erasure looks like a save"
+ },
+ "r1b-erasure-moves-the-time": {
+  "test": "packages/api/src/__tests__/erasure-plan-document-postgres.test.ts",
+  "cases": [
+   "counts one removal on each plan an erasure changed, however many of its copies changed, and none on a plan it left alone",
+   "counts one removal on a plan kept as one document when an erasure rewords one of its pieces"
+  ],
+  "why": "the plan looks changed by a person"
+ },
+ "r1b-erasure-moves-the-pass-s-mark": {
+  "test": "packages/api/src/__tests__/erasure-plan-document-postgres.test.ts",
+  "cases": [
+   "counts one removal on each plan an erasure changed, however many of its copies changed, and none on a plan it left alone",
+   "counts one removal on a plan kept as one document when an erasure rewords one of its pieces"
+  ],
+  "why": "an erasure is taken for the note pass"
+ },
+ "r1b-erasure-counts-only-document-plans": {
+  "test": "packages/api/src/__tests__/erasure-plan-document-postgres.test.ts",
+  "cases": [
+   "counts one removal on each plan an erasure changed, however many of its copies changed, and none on a plan it left alone",
+   "tells a save whose copy was read before the erasure that words were removed, when the save reaches the plan while the erasure holds it"
+  ],
+  "why": "a plan kept as rows is not counted"
+ },
+ "r1b-erasure-leaves-the-stored-document": {
+  "test": "packages/api/src/__tests__/erasure-plan-document-postgres.test.ts",
+  "cases": [
+   "takes a person's name out of a plan's stored document and its rows, which still say the same, and counts one removal",
+   "takes the name out of what a stored document keeps for other services, at any depth, on a piece and on what is stacked on it",
+   "keeps each text of a stored document and of its rows within its length when the word left for a name is longer than the name",
+   "rewords a text no document can hold on the row and in what the document keeps of it alike, and cuts neither",
+   "rewords and counts a plan that names a person only in its stored document",
+   "rewords a stored document that cannot be read, leaves its digest, and counts its plan",
+   "tells the same to a save of a plan kept as one document"
+  ],
+  "why": "the name stays in the stored document"
+ },
+ "r1b-only-a-changed-plan-s-document-is-read": {
+  "test": "packages/api/src/__tests__/erasure-plan-document-postgres.test.ts",
+  "cases": [
+   "rewords and counts a plan that names a person only in its stored document"
+  ],
+  "why": "a document that names them where no row does is passed over"
+ },
+ "r1b-erasure-gives-a-row-plan-a-document": {
+  "test": "packages/api/src/__tests__/erasure-plan-document-postgres.test.ts",
+  "cases": [
+   "writes no stored document for a plan kept as rows"
+  ],
+  "why": "a plan kept as rows is given a document"
+ },
+ "r1b-the-digest-is-not-made-again": {
+  "test": "packages/api/src/__tests__/erasure-plan-document-postgres.test.ts",
+  "cases": [
+   "takes a person's name out of a plan's stored document and its rows, which still say the same, and counts one removal"
+  ],
+  "why": "the next save trusts a digest of the old words"
+ },
+ "r1b-erasure-moves-the-document-s-time": {
+  "test": "packages/api/src/__tests__/erasure-plan-document-postgres.test.ts",
+  "cases": [
+   "takes a person's name out of a plan's stored document and its rows, which still say the same, and counts one removal"
+  ],
+  "why": "the erasure looks like a save of the document"
+ },
+ "r1b-erasure-forgets-who-saved-the-document": {
+  "test": "packages/api/src/__tests__/erasure-plan-document-postgres.test.ts",
+  "cases": [
+   "takes a person's name out of a plan's stored document and its rows, which still say the same, and counts one removal"
+  ],
+  "why": "who saved it is lost"
+ },
+ "r1b-a-row-is-not-cut": {
+  "test": "packages/api/src/__tests__/erasure-plan-document-postgres.test.ts",
+  "cases": [
+   "keeps each text of a stored document and of its rows within its length when the word left for a name is longer than the name",
+   "keeps a text of a plan kept as rows within its length, and one that was over it already whole"
+  ],
+  "why": "the row says 81 characters where the document has 80"
+ },
+ "r1b-a-history-entry-s-document-is-only-reworded": {
+  "test": "packages/api/src/__tests__/erasure-plan-document-postgres.test.ts",
+  "cases": [
+   "rewords the stored document a history entry holds, which can still be read, and the entry's rows with it"
+  ],
+  "why": "a history entry's document can no longer be read"
+ },
+ "r1b-rule-does-not-cut-a-row": {
+  "test": "packages/api/src/__tests__/people-erasure-plan.test.ts",
+  "cases": [
+   "keeps each text within its length when it fitted before",
+   "say the same of every piece, and the document is still one that can be read"
+  ],
+  "why": "a row's text outgrows its field"
+ },
+ "r1b-rule-leaves-the-row": {
+  "test": "packages/api/src/__tests__/people-erasure-plan.test.ts",
+  "cases": [
+   "takes the name out of every other text at any depth, whatever its length, and leaves everything else as it was"
+  ],
+  "why": "the name stays on the row"
+ },
+ "r1b-rule-does-not-cut-the-document": {
+  "test": "packages/api/src/__tests__/people-erasure-plan.test.ts",
+  "cases": [
+   "say the same of every piece, and the document is still one that can be read"
+  ],
+  "why": "the document can no longer be read"
+ },
+ "r1b-rule-leaves-the-document": {
+  "test": "packages/api/src/__tests__/people-erasure-plan.test.ts",
+  "cases": [
+   "rewords every text of a piece and of what is stacked on it, and makes the digest again"
+  ],
+  "why": "the name stays in a document that can be read"
+ },
+ "r1b-rule-digests-the-old-document": {
+  "test": "packages/api/src/__tests__/people-erasure-plan.test.ts",
+  "cases": [
+   "rewords every text of a piece and of what is stacked on it, and makes the digest again"
+  ],
+  "why": "the digest is of the old words"
+ },
+ "r1b-rule-writes-a-document-that-names-nobody": {
+  "test": "packages/api/src/__tests__/people-erasure-plan.test.ts",
+  "cases": [
+   "says nothing of a document that names them nowhere"
+  ],
+  "why": "every such plan's next save is refused for nothing"
+ },
+ "r1b-rule-passes-over-an-unreadable-document": {
+  "test": "packages/api/src/__tests__/people-erasure-plan.test.ts",
+  "cases": [
+   "rewords one that cannot be read as this version's document, at every depth, and makes no digest for it"
+  ],
+  "why": "an unreadable document keeps the name"
+ },
+ "r1b-rule-writes-an-unreadable-document-that-names-nobody": {
+  "test": "packages/api/src/__tests__/people-erasure-plan.test.ts",
+  "cases": [
+   "rewords one that cannot be read as this version's document, at every depth, and makes no digest for it"
+  ],
+  "why": "an unreadable document is written for nothing"
+ },
+ "r1b-rule-leaves-a-history-entry-s-document-too-long": {
+  "test": "packages/api/src/__tests__/people-erasure-plan.test.ts",
+  "cases": [
+   "keeps the stored document it holds one that can be read, and the rest as the erasure reworded it"
+  ],
+  "why": "a history entry's document can no longer be read"
+ },
+ "r1b-rule-rewords-a-history-entry-s-document-twice": {
+  "test": "packages/api/src/__tests__/people-erasure-plan.test.ts",
+  "cases": [
+   "keeps the stored document it holds one that can be read, and the rest as the erasure reworded it"
+  ],
+  "why": "it has outgrown its fields before it is read, so it is not cut"
+ },
+ "r1b-the-two-packages-leave-different-words": {
+  "test": "packages/api/src/__tests__/people-erasure-text.test.ts",
+  "cases": [
+   "is one word in the API's erasure and in the shared plan texts"
+  ],
+  "why": "the document and the row would say different words"
+ }
+}

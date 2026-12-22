@@ -1396,10 +1396,17 @@ describe.skipIf(target === undefined)("dietary note retention on migrated Postgr
     for (const one of [first, last]) expect((await stored(one)).config.metadata).toEqual(metadataWith(""));
     expect((await stored(held)).config.metadata).toEqual(metadataWith(NOTE));
     for (const one of [first, held, last]) expect((await stored(one)).sheet.payload).toEqual(metadataWith(""));
-    expect((await auditRows(held.configId)).map((row) => [row.action, row.metadata]))
-      .toEqual([["retention.allergy_note_failed", { copy: "layouts", sqlState: "55P03" }]]);
+    // The piece notes' pass takes each layout's row as an update does, so it waits for the held one too, and
+    // that layout fails there as well: one row for each failure, and nothing else.
+    expect(result.pieceNotes).toMatchObject({ failed: 1, failedStates: ["55P03"] });
+    const recorded = (await auditRows(held.configId)).map((row) => [row.action, row.metadata]);
+    expect(recorded).toHaveLength(2);
+    expect(recorded).toEqual(expect.arrayContaining([
+      ["retention.allergy_note_failed", { copy: "layouts", sqlState: "55P03" }],
+      ["retention.piece_notes_failed", { sqlState: "55P03" }],
+    ]));
     // The next night clears it.
-    expect((await nextNight()).allergyFailures).toEqual([]);
+    expect(await nextNight()).toMatchObject({ allergyFailures: [], pieceNotes: { failed: 0 } });
     expect((await stored(held)).config.metadata).toEqual(metadataWith(""));
   }, 30_000);
 
@@ -1517,28 +1524,40 @@ describe.skipIf(target === undefined)("dietary note retention on migrated Postgr
     const held = await layout({ events: [daysBefore(DIETARY_NOTE_DAYS_AFTER_EVENT + 1)] });
     const beside = await layout({ events: [daysBefore(DIETARY_NOTE_DAYS_AFTER_EVENT + 1)] });
     const copies = await pieceNotes(beside, "SECRET-SECOND-TRY seat 1");
-    const gate = await pool.connect();
+    // Two holders, so the logged row can be let go while the layout's row stays held: the piece notes' pass
+    // takes each layout's row as an update does, and the lapsed layouts come in no set order, so it may reach
+    // the held layout before or after the one beside it. Held until the pass has returned, the held layout
+    // fails there either way.
+    const layoutGate = await pool.connect();
+    const logGate = await pool.connect();
     const passes: Promise<unknown>[] = [];
     try {
-      await gate.query("begin");
-      await gate.query("select id from configurations where id = $1 for no key update", [held.configId]);
-      await gate.query("select id from action_log where id = $1 for update", [copies.logId]);
+      await layoutGate.query("begin");
+      await layoutGate.query("select id from configurations where id = $1 for no key update", [held.configId]);
+      await logGate.query("begin");
+      await logGate.query("select id from action_log where id = $1 for update", [copies.logId]);
       const pass = removeLapsedDietaryNotes(db, { now: NOW, lockTimeoutMs: 1000 });
       passes.push(pass);
       // The layouts' statement waits for the held one, then that layout alone; after that a piece note is waited for.
       await lockWaits(1, 'from "action_log"');
       const near = await stored(beside);
       expect({ layout: near.config.metadata, sheet: near.sheet.payload }).toEqual({ layout: metadataWith(""), sheet: metadataWith("") });
-      await gate.query("commit");
-      expect(await pass).toMatchObject({ allergyFailures: [{ copy: "layouts", layouts: 1, failedStates: ["55P03"] }], pieceNotes: { failed: 0 } });
+      await logGate.query("commit");
+      expect(await pass).toMatchObject({ allergyFailures: [{ copy: "layouts", layouts: 1, failedStates: ["55P03"] }],
+        pieceNotes: { failed: 1, failedStates: ["55P03"] } });
     } finally {
-      await gate.query("rollback").catch(() => undefined);
-      gate.release();
+      await logGate.query("rollback").catch(() => undefined);
+      logGate.release();
+      await layoutGate.query("rollback").catch(() => undefined);
+      layoutGate.release();
       await Promise.allSettled(passes);
     }
-    expect((await nextNight()).allergyFailures).toEqual([]);
+    expect(await nextNight()).toMatchObject({ allergyFailures: [], pieceNotes: { failed: 0 } });
     expect((await stored(held)).config.metadata).toEqual(metadataWith(""));
-  });
+    expect(JSON.stringify(await pieceCopies(beside, copies))).not.toContain("SECRET-SECOND-TRY");
+    // Three one-second lock timeouts are waited out here (the layouts' statement, the held layout alone, and the
+    // held layout's row in the piece notes' pass) beside two more nights: little room in the default ten seconds.
+  }, 30_000);
 
   it("rewrites and counts a layout's revisions and sheets once when two passes first meet at its saved revisions", async () => {
     // No noted logged row or piece: the two passes meet first at the saved revisions.
