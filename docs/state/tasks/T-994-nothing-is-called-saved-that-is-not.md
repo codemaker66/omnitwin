@@ -28,6 +28,7 @@
   again after a lost answer is not added twice.
 - **The loadout's page stays while it is read again.** It used to be taken away after every save, with the list of uploads
   and a name or caption being typed. If that read fails, the page says it may be behind and offers to read it again.
+  On a phone it keeps to the width of the screen, however long a file's name is.
 - A photo is not added, and no notice about it is shown, for a person who has signed in since. A refusal that names a room
   on the admin desk is kept for the person whose press it answers.
 - **An accepted proposal can be given a new client's link.** The client signs and pays there, a link is never shown twice,
