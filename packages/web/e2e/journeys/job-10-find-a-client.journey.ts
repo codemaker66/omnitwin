@@ -18,8 +18,10 @@ import { targetFor } from "./support/targets.js";
 // holding the page to it: every record that is stored is on the page once, and
 // nothing else is.
 //
-// The page sets what is to come apart from what is past, so the browser's clock
-// is fixed. Everything of hers is stored on fixed dates.
+// The page sets what is to come apart from what is past by the server's clock,
+// which it corrects its own by, so the browser keeps the real one. Everything
+// of hers is stored on fixed dates: what is past, from before this journey was
+// written, and what is to come, years after.
 // ---------------------------------------------------------------------------
 
 type RecordName = keyof JourneyStack["findAClient"]["history"];
@@ -29,14 +31,14 @@ const LINES: Readonly<Record<RecordName, { readonly says: string; readonly when:
   dinnerEnquiry: { says: "Enquiry, Dinner, for Sat 20 Sep 2025, Archived, 40 guests, Library", when: "Mon 3 Feb 2025, 10:20" },
   dinnerEvent: { says: "Event, Drummond anniversary dinner, Confirmed", when: "Sat 20 Sep 2025, 18:00–23:00" },
   dinnerBooking: { says: "Booking, Drummond anniversary dinner, Confirmed, Library", when: "Sat 20 Sep 2025, 18:00–23:00" },
-  weddingEnquiry: { says: "Enquiry, Wedding, for Sat 30 Aug 2031, Approved, 120 guests, Assembly Hall", when: "Mon 14 Oct 2030, 19:05" },
-  deal: { says: "Deal, Drummond wedding, Won, worth £4,800.00, for Sat 30 Aug 2031, 120 guests", when: "Tue 15 Oct 2030, 09:10" },
-  call: { says: "Call, Rang about the ceilidh band: they finish at midnight", when: "Mon 21 Oct 2030, 14:00" },
-  proposal: { says: "Proposal, Drummond wedding, Accepted, version 1 sent Mon 4 Nov 2030, 10:00", when: "Sun 3 Nov 2030, 15:00" },
-  proposalVersion: { says: "Proposal version 1, Drummond wedding", when: "Sun 3 Nov 2030, 15:30" },
-  agreement: { says: "Agreement, Drummond wedding, version 1", when: "Mon 18 Nov 2030, 09:00" },
-  signature: { says: "Agreement signed, Drummond wedding, by Elspeth Drummond, version 1", when: "Mon 25 Nov 2030, 16:40" },
-  followUp: { says: "Follow-up, Send the menu choices", when: "Due 15 Apr", ahead: true },
+  weddingEnquiry: { says: "Enquiry, Wedding, for Sat 30 Aug 2031, Approved, 120 guests, Assembly Hall", when: "Wed 14 Oct 2026, 19:05" },
+  deal: { says: "Deal, Drummond wedding, Won, worth £4,800.00, for Sat 30 Aug 2031, 120 guests", when: "Thu 15 Oct 2026, 09:10" },
+  call: { says: "Call, Rang about the ceilidh band: they finish at midnight", when: "Wed 21 Oct 2026, 14:00" },
+  proposal: { says: "Proposal, Drummond wedding, Accepted, version 1 sent Wed 4 Nov 2026, 10:00", when: "Tue 3 Nov 2026, 15:00" },
+  proposalVersion: { says: "Proposal version 1, Drummond wedding", when: "Tue 3 Nov 2026, 15:30" },
+  agreement: { says: "Agreement, Drummond wedding, version 1", when: "Wed 18 Nov 2026, 09:00" },
+  signature: { says: "Agreement signed, Drummond wedding, by Elspeth Drummond, version 1", when: "Wed 25 Nov 2026, 16:40" },
+  followUp: { says: "Follow-up, Send the menu choices", when: "Due 15 Apr 2031", ahead: true },
   weddingEvent: { says: "Event, Drummond wedding, Confirmed", when: "Sat 30 Aug 2031, 14:00–00:30", ahead: true },
   weddingBooking: { says: "Booking, Drummond wedding, Confirmed, Assembly Hall", when: "Sat 30 Aug 2031, 14:00–00:30", ahead: true },
 };
@@ -46,7 +48,6 @@ test("job 10: a client's whole history opens from their name, two presses from t
   const { findAClient, people } = await journeyStack();
   const { name, email, phone, standsAs, history, namesake } = findAClient;
   await countHands(context, WEB_ORIGIN);
-  await context.clock.setFixedTime(new Date(findAClient.clock));
   await signIn(context, people.staff);
   await landAfterSignIn(page, "/dashboard");
 

@@ -57,7 +57,6 @@ const Manifest = z.object({
   moveAHold: z.object({ clock: Instant, hold: SeededRecord, moveMinutes: z.number().int().positive() }),
   today: z.object({ anchoredAt: Instant, confirmed: SeededRecord, hold: SeededRecord, emptyRoom: Room }),
   findAClient: z.object({
-    clock: Instant,
     name: z.string().min(1),
     email: z.string().regex(/@example\.test$/u),
     phone: z.string().min(1),

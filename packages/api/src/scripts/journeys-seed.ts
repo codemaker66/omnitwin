@@ -20,9 +20,10 @@ import { insertBoundBookings } from "../services/event-binding.js";
 // events' own, which the Diary's writer gives; the manifest returned here is
 // what the stack hands the journeys, so the web side holds no id of its own.
 //
-// Three journeys read a date, so their records sit on fixed dates (June 2031;
-// for the client's history, 2025 to August 2031), and the manifest names the
-// clock their browser is set to. Two read the
+// Two journeys read a date, so their records sit on fixed dates (June 2031),
+// and the manifest names the clock their browser is set to. The client's
+// history sits on fixed dates too, but is read on the day it is run: what is
+// past is in 2025 and 2026, and what is to come is in 2031. Two read the
 // present (today's events, a fact about a room now): the API refuses a fact
 // ahead of its own clock, so their records are anchored on the clock the seed
 // is given, from an hour before it to five hours after.
@@ -101,7 +102,6 @@ export interface JourneysManifest {
   };
   /** Job 10: one client who is on record three times, and every record of their history. */
   readonly findAClient: {
-    readonly clock: string;
     readonly name: string;
     readonly email: string;
     readonly phone: string;
@@ -174,7 +174,7 @@ const madeAt = (at: string): { readonly createdAt: Date; readonly updatedAt: Dat
  */
 async function seedTheClientsHistory(db: Database): Promise<void> {
   const { name, email, phone, standsAs } = CLIENT;
-  await db.insert(users).values({ id: standsAs.userId, email, name, role: "client", ...madeAt("2030-10-14T19:00:00+01:00") });
+  await db.insert(users).values({ id: standsAs.userId, email, name, role: "client", ...madeAt("2026-10-14T19:00:00+01:00") });
   await db.insert(enquiries).values([
     {
       id: HISTORY.dinnerEnquiry.id, venueId: VENUE_ID, spaceId: ROOMS.library.id, userId: standsAs.userId, name, email,
@@ -184,7 +184,7 @@ async function seedTheClientsHistory(db: Database): Promise<void> {
     {
       id: HISTORY.weddingEnquiry.id, venueId: VENUE_ID, spaceId: ROOMS.assemblyHall.id, userId: standsAs.userId, name, email,
       state: "approved", eventType: "wedding", preferredDate: "2031-08-30", estimatedGuests: 120,
-      fixtureSource: JOURNEYS_FIXTURE_SOURCE, ...madeAt("2030-10-14T19:05:00+01:00"),
+      fixtureSource: JOURNEYS_FIXTURE_SOURCE, ...madeAt("2026-10-14T19:05:00+01:00"),
     },
   ]);
   await db.insert(guestLeads).values({
@@ -203,15 +203,15 @@ async function seedTheClientsHistory(db: Database): Promise<void> {
   await db.insert(opportunities).values({
     id: HISTORY.deal.id, venueId: VENUE_ID, title: "Drummond wedding", primaryContactId: standsAs.contactId, sourceEnquiryId: HISTORY.weddingEnquiry.id,
     ownerUserId: PEOPLE.sales.id, stage: "won", eventType: "wedding", preferredDate: "2031-08-30", guestCount: 120, estimatedValueMinor: 480_000,
-    closedAt: new Date("2030-11-25T16:40:00Z"), ...madeAt("2030-10-15T09:10:00+01:00"),
+    closedAt: new Date("2026-11-25T16:40:00Z"), ...madeAt("2026-10-15T09:10:00+01:00"),
   });
   await db.insert(activities).values({
     id: HISTORY.call.id, opportunityId: HISTORY.deal.id, type: "call", body: "Rang about the ceilidh band: they finish at midnight",
-    createdBy: PEOPLE.sales.id, createdAt: new Date("2030-10-21T14:00:00+01:00"),
+    createdBy: PEOPLE.sales.id, createdAt: new Date("2026-10-21T14:00:00+01:00"),
   });
   await db.insert(followUpTasks).values({
     id: HISTORY.followUp.id, opportunityId: HISTORY.deal.id, assignedTo: PEOPLE.staff.id, title: "Send the menu choices",
-    dueAt: new Date("2031-04-15T12:00:00+01:00"), ...madeAt("2031-01-20T11:00:00Z"),
+    dueAt: new Date("2031-04-15T12:00:00+01:00"), ...madeAt("2026-12-01T11:00:00Z"),
   });
 
   const payload: ProposalVersionPayload = {
@@ -226,15 +226,15 @@ async function seedTheClientsHistory(db: Database): Promise<void> {
   const proposalVersionHash = proposalVersionPayloadDigest(payload);
   await db.insert(proposals).values({
     id: HISTORY.proposal.id, venueId: VENUE_ID, opportunityId: HISTORY.deal.id, enquiryId: HISTORY.weddingEnquiry.id, title: payload.title,
-    status: "accepted", currentVersion: 1, sentVersion: 1, sentAt: new Date("2030-11-04T10:00:00Z"), acceptedName: name,
-    createdBy: PEOPLE.sales.id, ...madeAt("2030-11-03T15:00:00Z"),
+    status: "accepted", currentVersion: 1, sentVersion: 1, sentAt: new Date("2026-11-04T10:00:00Z"), acceptedName: name,
+    createdBy: PEOPLE.sales.id, ...madeAt("2026-11-03T15:00:00Z"),
   });
   await db.insert(proposalVersions).values({
     id: HISTORY.proposalVersion.id, proposalId: HISTORY.proposal.id, version: 1, payload, sourceHash: proposalVersionHash,
-    createdBy: PEOPLE.sales.id, createdAt: new Date("2030-11-03T15:30:00Z"),
+    createdBy: PEOPLE.sales.id, createdAt: new Date("2026-11-03T15:30:00Z"),
   });
   // Her agreement as the API makes one: a document whose stored hash it can check, without which no read shows it.
-  const preparedAt = new Date("2030-11-18T09:00:00Z");
+  const preparedAt = new Date("2026-11-18T09:00:00Z");
   const document = contractDocument(
     { proposalTitle: payload.title, proposalVersion: 1, proposalVersionHash, payload, venue: { name: "Journey House", address: "A fixture for the journeys suite; not a real venue" } },
     { name, email }, "Fixture terms for the journeys suite.", 1, preparedAt,
@@ -246,7 +246,7 @@ async function seedTheClientsHistory(db: Database): Promise<void> {
   });
   await db.insert(proposalContractSignatures).values({
     id: HISTORY.signature.id, venueId: VENUE_ID, contractVersionId: HISTORY.agreement.id, documentHash, signerName: name, signerEmail: email,
-    consentStatement: "A fixture's consent for the journeys suite.", signedAt: new Date("2030-11-25T16:40:00Z"),
+    consentStatement: "A fixture's consent for the journeys suite.", signedAt: new Date("2026-11-25T16:40:00Z"),
   });
 }
 
@@ -327,7 +327,7 @@ export async function seedJourneys(db: Database, nowMs: number): Promise<Journey
   } satisfies BookingInsert;
   const clientWedding = {
     ...base, id: HISTORY.weddingBooking.id, spaceId: ROOMS.assemblyHall.id, enquiryId: HISTORY.weddingEnquiry.id, kind: "ink",
-    title: "Drummond wedding", eventType: "wedding", ...madeAt("2030-11-26T09:00:00Z"),
+    title: "Drummond wedding", eventType: "wedding", ...madeAt("2026-11-26T09:00:00Z"),
     startsAt: new Date("2031-08-30T14:00:00+01:00"), endsAt: new Date("2031-08-31T00:30:00+01:00"),
   } satisfies BookingInsert;
 
@@ -359,7 +359,6 @@ export async function seedJourneys(db: Database, nowMs: number): Promise<Journey
       emptyRoom: { id: ROOMS.library.id, name: ROOMS.library.name },
     },
     findAClient: {
-      clock: "2031-03-03T10:00:00.000Z",
       ...CLIENT,
       history: { ...HISTORY, dinnerEvent: eventOf(clientDinner.id), weddingEvent: eventOf(clientWedding.id) },
       namesake: NAMESAKE,
