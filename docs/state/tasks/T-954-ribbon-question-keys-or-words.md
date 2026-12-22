@@ -78,12 +78,12 @@ accessibility event was read.
   Enter, a client's proposal, "Confirm this time" from the keys, the line that asks for Doors from the keys and by the
   pointer, Escape pressed in the time field over each kind of question, with an arrow and Backspace pressed next, and
   the line that asks for Doors asked again from Live's marker while it stands, then Escape, an arrow on the marker,
-  "Set Doors at …" or a time typed in the field. Of the 18 before the last five, 7 fail on the head first reviewed:
-  the keys went by way of the bar, or the question was given twice; the 11 that pass were right before, among them
-  the Doors line opened by the pointer, which is kept. The last five fail on the branch's previous head, each for the
-  reason it names: the keys stayed on the marker; the line's words were given after it had gone (after Escape, in
-  place of Live's new time after the arrow, and after "Set Doors at …"); and the keys were taken from the field to
-  "Leave it" at the first key typed.
+  "Set Doors at …" or a time typed in the field. Of the 18 before the last five, 7 fail on the head first reviewed
+  (`4c9676747`): the keys went by way of the bar, or the question was given twice; the 11 that pass were right
+  before, among them the Doors line opened by the pointer, which is kept. The last five fail on `90a61a19c`, each
+  for the reason it names: the keys stayed on the marker; the line's words were given after it had gone (after
+  Escape, in place of Live's new time after the arrow, and after "Set Doors at …"); and the keys were taken from the
+  field to "Leave it" at the first key typed.
 - Three older cases, of the bar's Enter, "Confirm this time" from the keys and the Doors line from the keys, had
   asserted the question in the live region as well as in the name the keys go into; they now assert the name alone,
   and fail on the head first reviewed.
@@ -104,7 +104,7 @@ accessibility event was read.
   - Live's marker moved a quarter earlier from the keys and Enter pressed, then Tab back to the marker and Enter again
     with the line standing: the keys go to "Leave it" again, in the line named "Set Doors first. …", and the live
     region is given no words. Escape then gives the keys to Live's marker and the live region nothing, and an arrow on
-    the marker gives "Live 14:30" alone. On the branch's previous head the second Enter left the keys on the marker,
+    the marker gives "Live 14:30" alone. On `90a61a19c` the second Enter left the keys on the marker,
     and Escape, or the arrow in place of Live's new time, gave the line's words with its choices after the line had
     gone. On master the second Enter left the keys on the marker too, and nothing of the line was given again.
 
@@ -115,3 +115,7 @@ accessibility event was read.
   keys go into it), one opened from the time field twice (as it appears, and by the live region), and one opened by
   a pointer once, where this record says the name alone, the live region alone, or nothing gives it.
 - Whether "Set" pressed in a screen reader's browse mode counts as the keys is not known.
+- While a question about a move stands, the bar's own name and the time written on it carry the asked hours, as on
+  master. The keys no longer pass the bar on their way into the question, but two Tabs from "Leave it" reach it:
+  under Undo's question it reads the hours asked about while the booking still stands at its own. Not changed here;
+  left for a follow-up.
