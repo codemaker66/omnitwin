@@ -180,8 +180,9 @@ export const ORPHANED_FILE_BATCH = 200;
 /**
  * Deletes loadout-context uploads that are older than 24 hours and have no
  * reference_photos entry, object first, then row. These are abandoned
- * presigned-URL uploads: the user received a presigned URL but never attached
- * the file to a loadout. Scoped to context='loadout' to avoid touching
+ * presigned-URL uploads, where the user received a presigned URL but never
+ * attached the file to a loadout, and photos since taken off their loadout
+ * (the Remove Photo dialog says that the file goes). Scoped to context='loadout' to avoid touching
  * venue/space/asset files which are referenced differently (direct URL
  * columns, not reference_photos). See F17 in audit findings.
  *

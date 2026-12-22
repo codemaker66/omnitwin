@@ -201,7 +201,7 @@ export async function referencePhotoRoutes(
     return { data: updated };
   });
 
-  // DELETE /loadouts/:loadoutId/photos/:id — hard delete link (file stays)
+  // DELETE /loadouts/:loadoutId/photos/:id — hard delete of the link. The nightly clean-up then deletes the file, once it is a day old (services/cleanup.ts cleanupOrphanedFiles).
   server.delete("/:id", { preHandler: [authenticate] }, async (request, reply) => {
     const params = PhotoIdParam.safeParse(request.params);
     if (!params.success) {

@@ -10,8 +10,8 @@ import { cleanupOrphanedFiles, type UploadObjectStore } from "../services/cleanu
 // ---------------------------------------------------------------------------
 // Orphaned uploads leave the bucket with their rows, on isolated PostgreSQL.
 //
-// An upload presigned for a loadout but never attached to it is an orphan
-// once it is a day old. The pass used to delete its row and leave the object
+// An upload presigned for a loadout but never attached to it, or taken off it
+// again, is an orphan once it is a day old. The pass used to delete its row and leave the object
 // in the bucket, with nothing pointing at it. Now each orphan's object is
 // deleted first, through the store, and only then its row; an object that
 // cannot be deleted keeps its row for the next run. The store here is a fake
@@ -96,6 +96,13 @@ describe.skipIf(testUrl === undefined)("orphaned uploads on isolated PostgreSQL"
     return { id, key };
   }
 
+  /** Puts the file on the loadout; returns the photo's id. */
+  async function attach(fileId: string): Promise<string> {
+    const id = randomUUID();
+    await pool.query("INSERT INTO reference_photos (id, loadout_id, file_id, sort_order) VALUES ($1, $2, $3, 0)", [id, LOADOUT, fileId]);
+    return id;
+  }
+
   async function rows(): Promise<string[]> {
     return (await pool.query<{ file_key: string }>("SELECT file_key FROM files ORDER BY file_key")).rows.map((row) => row.file_key);
   }
@@ -103,7 +110,7 @@ describe.skipIf(testUrl === undefined)("orphaned uploads on isolated PostgreSQL"
   it("deletes a day-old orphan's object, then its row, and leaves everything else", async () => {
     const orphan = await upload("abandoned", 2 * DAY);
     const attached = await upload("attached", 2 * DAY);
-    await pool.query("INSERT INTO reference_photos (id, loadout_id, file_id, sort_order) VALUES ($1, $2, $3, 0)", [randomUUID(), LOADOUT, attached.id]);
+    await attach(attached.id);
     const fresh = await upload("fresh", 2 * 60 * 60 * 1000);
     const venueFile = await upload("venue-plan", 2 * DAY, "venue");
     const store = new FakeStore();
@@ -112,6 +119,48 @@ describe.skipIf(testUrl === undefined)("orphaned uploads on isolated PostgreSQL"
 
     expect(store.removed).toEqual([orphan.key]);
     expect(await rows()).toEqual([attached.key, fresh.key, venueFile.key].sort());
+  });
+
+  it("deletes the object and the row of a photo taken off its loadout", async () => {
+    const photo = await upload("taken-off", 2 * DAY);
+    const link = await attach(photo.id);
+    const store = new FakeStore();
+    expect(await cleanupOrphanedFiles(db, store, NOW)).toEqual({ deleted: 0, kept: 0 });
+
+    await pool.query("DELETE FROM reference_photos WHERE id = $1", [link]);
+    expect(await cleanupOrphanedFiles(db, store, NOW)).toEqual({ deleted: 1, kept: 0 });
+
+    expect(store.removed).toEqual([photo.key]);
+    expect(await rows()).toEqual([]);
+  });
+
+  it("keeps a file put on a loadout just as the pass has read it as an orphan", async () => {
+    const attached = await upload("attached-meanwhile", 2 * DAY);
+    const orphan = await upload("abandoned", 2 * DAY);
+    const store = new FakeStore();
+    // The pass runs on a connection of its own, and the photo is stored between its first read and its second.
+    // The tables here have no foreign keys, so no lock on the file holds the photo back.
+    const client = await pool.connect();
+    const query = client.query.bind(client) as (...args: unknown[]) => Promise<unknown>;
+    let meanwhile = 0;
+    client.query = (async (...args: unknown[]) => {
+      const answer = await query(...args);
+      const [asked] = args;
+      const text = typeof asked === "string" ? asked : (asked as { readonly text?: string } | undefined)?.text ?? "";
+      if (/ for update/iu.test(text)) {
+        meanwhile += 1;
+        await attach(attached.id);
+      }
+      return answer;
+    }) as typeof client.query;
+    try {
+      expect(await cleanupOrphanedFiles(drizzle(client, { schema }), store, NOW)).toEqual({ deleted: 1, kept: 0 });
+    } finally {
+      client.release(true);
+    }
+    expect(meanwhile).toBe(1);
+    expect(store.removed).toEqual([orphan.key]);
+    expect(await rows()).toEqual([attached.key]);
   });
 
   it("keeps an orphan whose object could not be deleted, and deletes it on the next run", async () => {
