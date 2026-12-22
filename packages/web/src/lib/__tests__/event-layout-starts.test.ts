@@ -91,9 +91,13 @@ describe("a start past its day", () => {
     expect(delayed).toContain('import("./lib/event-layout-starts.js").then(({ forgetOldEventLayoutStarts }) => { forgetOldEventLayoutStarts(); })');
   });
 
-  it("is never given to a press, even before it has gone", () => {
+  it("is never given to a press, even before it has gone, nor is one from a clock since set back by more than a day", () => {
     keepEventLayoutStart(MINE, start("user-a", Date.now() - EVENT_LAYOUT_START_KEPT_MS - 1));
     expect(readEventLayoutStart(MINE, "user-a")).toEqual({ stored: null, remembered: null });
+    keepEventLayoutStart(MINE, start("user-a", Date.now() + 2 * EVENT_LAYOUT_START_KEPT_MS));
+    expect(readEventLayoutStart(MINE, "user-a")).toEqual({ stored: null, remembered: null });
+    forgetOldEventLayoutStarts();
+    expect(localStorage.getItem(MINE)).toBeNull();
   });
 });
 
