@@ -1,7 +1,6 @@
 # T-931: the Diary's booking drawer keeps what was typed
 
-- Status: in review. Draft pull request; hosted CI is its test runner for typecheck, lint, the full suites, every
-  case on PostgreSQL and the mailer's cases.
+- Status: In review.
 - Impact: 2. Effort: two to three days. Dependencies: none.
 - Source: a reading of the Diary's drawer, board and booking routes against the code on the default branch, two items
   read afterwards (the board's hold of a venue's reads when the server refuses them, and the Day view's drag across
@@ -56,6 +55,17 @@ Already repaired before this task, so unchanged here: the drawer's two-notes cor
 version arrives), repaired by #631.
 
 ## Checked
+
+On GitHub's runners, on 22 December, joined with the default branch:
+
+- Run 51048523331: all 69 new cases failed on the code before the change (62 in the web app, 7 in the API) and pass on it, with their
+  whole files, ten and five times over beside three busy processes. 75 planted faults, all caught but the first of two guards
+  that close the drawer at a refusal, where the second does the same in the same moment.
+- Run 51053042841: the web app's whole suite passed. The API's found that a send stopped before a retry was recorded at a second
+  place; it is recorded at the one place now.
+- Run 51062108234, together with one other finished change: the mailer's and the reminders' 86 cases, five more planted faults, all
+  caught, the Diary's cases, the types suite and lint passed, and the API's whole suite but for one case of the other change.
+  The typecheck refused one unused value in a test of this change; it is named so now, and the API's typecheck passes.
 
 What ran on this machine, each run logged:
 
