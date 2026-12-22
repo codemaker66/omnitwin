@@ -110,6 +110,13 @@ an enquiry's quote in pounds on a price list that holds a rate in another curren
 named". It has not run on this computer, with that fault planted or without it: no test PostgreSQL was running here.
 Lint passed on the file. It is left to the pull request's own runs.
 
+A planted-fault run on hosted runners, on the tree before that case and before the change below, caught 30 of 32
+planted faults. The two that were not caught were gaps in the tests, not in the code: the enquiry desk's route above,
+and the pricing desk's two cases about an id spelt in capitals. Those two cases built the venue's and the room's ids
+from digits only, so the id "in capitals" was the same text and neither case could fail. The two ids now hold
+letters (`packages/api/src/__tests__/pricing-desk-postgres.test.ts`). Whether each gap is now closed is shown by a
+second planted-fault run on the final tree; its result is in the pull request.
+
 ## Open
 
 - A dated rate replaces every everyday rate for its room, time and way of charging. Replacing only its own charge

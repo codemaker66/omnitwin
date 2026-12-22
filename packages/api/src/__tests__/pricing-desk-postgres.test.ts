@@ -31,9 +31,12 @@ if (testUrl !== undefined) {
   }
 }
 
-const VENUE = "47474747-4747-4747-8747-474747474747";
+// The venue's and the hall's ids hold letters on purpose: the cases that
+// spell an id in capitals need capitals to be a different text. An id of
+// digits only is the same text in capitals, and those cases could not fail.
+const VENUE = "47474747-4747-4747-8747-4747474747ab";
 const OTHER_VENUE = "47474747-4747-4747-8747-474747474999";
-const HALL = "48484848-4848-4848-8848-484848484801";
+const HALL = "48484848-4848-4848-8848-4848484848cd";
 const SALOON = "48484848-4848-4848-8848-484848484802";
 const OTHER_ROOM = "48484848-4848-4848-8848-484848484899";
 const EVENING = "49494949-4949-4949-8949-494949494901";
