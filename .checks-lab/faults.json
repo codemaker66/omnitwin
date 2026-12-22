@@ -1,0 +1,42 @@
+{
+ "the-wait-without-an-end": {
+  "file": "packages/web/src/pages/HallkeeperPage.tsx",
+  "from": "    const device = await answeredWithin(asked, DEVICE_WAIT_BEFORE_SENDING_MS);\n    if (mountedRef.current) setDeviceSilent(",
+  "to": "    const device = { answered: true as boolean, value: await asked };\n    if (mountedRef.current) setDeviceSilent("
+ },
+ "the-notice-left-out": {
+  "file": "packages/web/src/pages/HallkeeperPage.tsx",
+  "from": "{deviceSilent && !progressUnavailable && !checksReadOnly && ",
+  "to": "{deviceSilent && progressUnavailable && !checksReadOnly && "
+ },
+ "the-notice-shown-to-a-reader": {
+  "file": "packages/web/src/pages/HallkeeperPage.tsx",
+  "from": "{deviceSilent && !progressUnavailable && !checksReadOnly && ",
+  "to": "{deviceSilent && !progressUnavailable && "
+ },
+ "the-notice-kept-after-the-answer": {
+  "file": "packages/web/src/pages/HallkeeperPage.tsx",
+  "from": "      if (mountedRef.current) setDeviceSilent(false);\n",
+  "to": ""
+ },
+ "the-late-answer-thrown-away": {
+  "file": "packages/web/src/pages/HallkeeperPage.tsx",
+  "from": "      answeredLate();\n",
+  "to": ""
+ },
+ "laid-over-a-row-tapped-since": {
+  "file": "packages/web/src/pages/HallkeeperPage.tsx",
+  "from": "    const shown = shownChecks(checksRef.current, deviceTicksRef.current, sheetId, sheetEventId, since).checks;",
+  "to": "    const shown = shownChecks(checksRef.current, deviceTicksRef.current, sheetId, sheetEventId, since + 1_000).checks;"
+ },
+ "an-answer-before-the-servers-not-read": {
+  "file": "packages/web/src/pages/HallkeeperPage.tsx",
+  "from": "    return () => deviceTicksRef.current;\n",
+  "to": "    const then = deviceTicksRef.current;\n    return () => then;\n"
+ },
+ "what-the-device-last-said-forgotten": {
+  "file": "packages/web/src/pages/HallkeeperPage.tsx",
+  "from": "    return () => deviceTicksRef.current;\n",
+  "to": "    return () => [];\n"
+ }
+}

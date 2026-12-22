@@ -1,0 +1,109 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "browser-installed",
+     "dir": "packages/web",
+     "run": "timeout --kill-after=10 300 pnpm exec playwright install --with-deps chromium"
+    },
+    {
+     "name": "types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "sheet-cases-on-old-code",
+     "tests": "sheet.txt",
+     "pkg": "web",
+     "old": {
+      "commit": "ad2dabd3158591eb429750e92d6626951060d975",
+      "paths": [
+       "packages/web/src/pages/HallkeeperPage.tsx"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "sheet-cases-under-load",
+     "tests": "sheet.txt",
+     "pkg": "web",
+     "times": 8,
+     "busy": 3
+    }
+   ],
+   "faults": {
+    "against": "sheet.txt",
+    "pkg": "web",
+    "names": [
+     "the-wait-without-an-end",
+     "the-notice-left-out",
+     "the-notice-shown-to-a-reader",
+     "the-notice-kept-after-the-answer",
+     "the-late-answer-thrown-away",
+     "laid-over-a-row-tapped-since",
+     "an-answer-before-the-servers-not-read",
+     "what-the-device-last-said-forgotten"
+    ]
+   }
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "browser-installed",
+     "dir": "packages/web",
+     "run": "timeout --kill-after=10 300 pnpm exec playwright install --with-deps chromium"
+    },
+    {
+     "name": "types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "hallkeeper",
+     "dir": "packages/web",
+     "run": "E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/hallkeeper.spec.ts --reporter=list --retries=0"
+    },
+    {
+     "name": "event-day-offline",
+     "dir": "packages/web",
+     "run": "E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/event-day-offline.spec.ts --reporter=list --retries=0"
+    },
+    {
+     "name": "ops-handoff-print",
+     "dir": "packages/web",
+     "run": "E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/ops-handoff-print.spec.ts --reporter=list --retries=0"
+    }
+   ]
+  },
+  "3": {
+   "steps": [
+    {
+     "name": "browser-installed",
+     "dir": "packages/web",
+     "run": "timeout --kill-after=10 300 pnpm exec playwright install --with-deps chromium"
+    },
+    {
+     "name": "types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "button-action-audit",
+     "dir": "packages/web",
+     "run": "E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/button-action-audit.spec.ts --reporter=list --retries=0"
+    },
+    {
+     "name": "navigation",
+     "dir": "packages/web",
+     "run": "E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/navigation.spec.ts --reporter=list --retries=0"
+    },
+    {
+     "name": "staff-review",
+     "dir": "packages/web",
+     "run": "E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/staff-review.spec.ts --reporter=list --retries=0"
+    }
+   ]
+  }
+ }
+}
