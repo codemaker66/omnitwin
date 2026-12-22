@@ -88,6 +88,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  authState.user.venueId = VENUE;
   forgetAllDeskWords();
   noticesBelongTo(null);
   vi.restoreAllMocks();
@@ -169,6 +170,32 @@ describe("a rate not saved yet", () => {
     expect(field("Price, £")).toBe("1200");
   });
 
+  it("stays for the room it was begun for when another room has come first on the list since", async () => {
+    const shown = await openDesk();
+    add("Add a rate");
+    type("Price, £", "1200");
+    shown.unmount();
+    mocks.getPricingDesk.mockResolvedValue(desk({ rooms: [{ id: "aaaaaaaa-0000-4000-8000-000000000002", name: "Craftsmen's Room" }, { id: HALL, name: "Grand Hall" }] }));
+    await openDesk();
+    add("Add a rate");
+    expect(field("Price, £")).toBe("1200");
+    expect(field("Room")).toBe(HALL);
+  });
+
+  it("is listed at the venue it was written for, and at no other", async () => {
+    const shown = await openDesk();
+    await change("Evening hire");
+    type("Price, £", "2950");
+    shown.unmount();
+    authState.user.venueId = "v2";
+    const other = await openDesk();
+    expect(screen.queryByText("Not saved yet:")).toBeNull();
+    other.unmount();
+    authState.user.venueId = VENUE;
+    await openDesk();
+    expect(screen.getByText("Not saved yet:")).toBeTruthy();
+  });
+
   it("shows a colleague's price beside the one typed, takes the rest of theirs, and sends only what was typed", async () => {
     const shown = await openDesk();
     await change("Evening hire");
@@ -248,6 +275,34 @@ describe("a rate being saved", () => {
     expect(screen.getByText("Saved “Evening hire”.")).toBeTruthy();
     expect(screen.getByRole("complementary", { name: "Rate: Morning hire" })).toBeTruthy();
     expect(screen.queryByText("Not saved yet:")).toBeNull();
+  });
+
+  it("is not shown as saving in the form of another rate, which waits for it", async () => {
+    await openDesk();
+    mocks.updatePricingRule.mockReturnValue(later<DeskRule>().answer);
+    await change("Evening hire");
+    type("Price, £", "2950");
+    press("Save change");
+    await change("Morning hire");
+    type("Price, £", "950");
+    const form = screen.getByRole("form", { name: "Morning hire" });
+    expect(within(form).queryByText("Saving…")).toBeNull();
+    expect(within(form).getByRole<HTMLButtonElement>("button", { name: "Save change" }).disabled).toBe(true);
+    fireEvent.submit(form);
+    expect(mocks.updatePricingRule).toHaveBeenCalledTimes(1);
+  });
+
+  it("is not sent, by Enter either, once the rate has been retired", async () => {
+    await openDesk();
+    await change("Evening hire");
+    type("Price, £", "2950");
+    mocks.updatePricingRule.mockRejectedValue(noAnswer());
+    mocks.getPricingDesk.mockResolvedValue(desk({ rules: [morning], retired: [rule({ deletedAt: "2026-10-18T09:00:00.000Z" })] }));
+    press("Save change");
+    expect(await screen.findByText(/^This rate has been retired since you opened it\./u)).toBeTruthy();
+    fireEvent.submit(screen.getByRole("form", { name: "Evening hire" }));
+    expect(mocks.updatePricingRule).toHaveBeenCalledTimes(1);
+    expect(field("Price, £")).toBe("2950");
   });
 
   it("says by name what was not saved once the person has moved on, and keeps what they typed", async () => {
@@ -370,6 +425,18 @@ describe("the competitor watch's words", () => {
     expect(mocks.recordCapture.mock.calls[0]?.[2]).toMatchObject({ amountMinor: 7_500, evidenceFileId: "file-1" });
     expect(await screen.findByText("Recorded Dinner in the gallery for Glasgow Art Club.")).toBeTruthy();
     expect(unsavedWordsNamed("u1")).toEqual([]);
+  });
+
+  it("let a figure go by the press that says so", async () => {
+    await openWatch();
+    press(/^Glasgow Art Club\./u);
+    press("Record a figure");
+    type("Package, as they name it", "Dinner in the gallery");
+    press("Discard this figure");
+    expect(unsavedWordsNamed("u1")).toEqual([]);
+    expect(screen.queryByText("Not saved yet:")).toBeNull();
+    press("Record a figure");
+    expect(field("Package, as they name it")).toBe("");
   });
 
   it("take a kept screenshot out by a press, and put the keyboard on the way to choose another", async () => {

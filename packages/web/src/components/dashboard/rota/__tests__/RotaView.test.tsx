@@ -1,10 +1,10 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
+import { Link, MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { RotaShift, RotaWeek } from "@omnitwin/types";
 import { ApiError } from "../../../../api/client.js";
 import { useAuthStore } from "../../../../stores/auth-store.js";
-import { forgetAllDeskWords } from "../../desk-words.js";
+import { forgetAllDeskWords, forgetDeskWords, unsavedWordsNamed } from "../../desk-words.js";
 import { RotaView } from "../RotaView.js";
 import {
   CALLUM, CALLUM_FRIDAY, HALL, JAMIE, MORAG, MORAG_SATURDAY, RECORDS, UNFILLED_BAR, VENUE, WEDDING_EVENT, hallCalendar, rotaWeek, shift,
@@ -542,6 +542,23 @@ describe("RotaView keeps what is typed on a shift", () => {
     await screen.findByText("Week of 5 October 2026");
     expect(note().value).toBe("Nut allergy at table 4");
   });
+
+  it("in its own week when a link leads to another one: the panel is not laid over a week it does not belong to", async () => {
+    mocks.week.mockImplementation((_venue: string, start: string | null) =>
+      Promise.resolve(start === NEXT_WEEK.weekStart ? rotaWeek({ ...NEXT_WEEK, shifts: [] }) : rotaWeek()));
+    render(
+      <MemoryRouter initialEntries={["/dashboard?view=rota&week=2026-10-05"]}>
+        <Link to="/dashboard?view=rota&week=2026-10-12">The week after</Link>
+        <RotaView />
+      </MemoryRouter>,
+    );
+    await openShift(MORAG_SHIFT);
+    type("Nut allergy at table 4");
+    fireEvent.click(screen.getByRole("link", { name: "The week after" }));
+    await screen.findByText("Week of 12 October 2026");
+    expect(screen.queryByRole("complementary", { name: "Shift" })).toBeNull();
+    expect(notSaved()).toEqual(["Morag Sinclair, Saturday 10 October"]);
+  });
 });
 
 describe("RotaView says what became of a save, where it belongs", () => {
@@ -695,6 +712,31 @@ describe("RotaView says what became of a save, where it belongs", () => {
     expect(within(panelNow()).getByText("Morag Sinclair · Saturday 17 October")).toBeDefined();
     expect(within(panelNow()).queryByText(/no longer on this week/u)).toBeNull();
     expect(screen.queryByRole("button", { name: /^Morag Sinclair, Saturday/u })).toBeNull();
+  });
+
+  it("counts a shift saved into another week out of this one before the week is read again", async () => {
+    mocks.update.mockResolvedValue({ ...MORAG_SATURDAY, startsAt: "2026-10-17T07:30:00.000Z", endsAt: "2026-10-17T15:00:00.000Z", revision: 2 });
+    const { container } = renderView();
+    await openShift(MORAG_SHIFT);
+    expect(lede(container)).toMatch(/^3 shifts for 2 people\./u);
+    mocks.week.mockReturnValue(new Promise(() => undefined));
+    fireEvent.change(within(panelNow()).getByLabelText("Day"), { target: { value: "2026-10-17" } });
+    press("Save changes");
+    expect(await within(panelNow()).findByText("Saved.")).toBeDefined();
+    expect(lede(container)).toMatch(/^2 shifts for 1 person\./u);
+  });
+
+  it("does not bring back words let go at Sign Out while their save was on its way", async () => {
+    const first = held<RotaShift>();
+    mocks.update.mockReturnValueOnce(first.promise);
+    renderView();
+    await openShift(MORAG_SHIFT);
+    type("Nut allergy at table 4");
+    press("Save changes");
+    const person = useAuthStore.getState().user?.id ?? "";
+    act(() => { forgetDeskWords(person); });
+    await first.refuse(new ApiError(403, "Only administrators plan the rota.", "FORBIDDEN"));
+    expect(unsavedWordsNamed(person)).toEqual([]);
   });
 
   it("says that a shift somebody removed is gone, and keeps the words typed on it", async () => {

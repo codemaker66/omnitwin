@@ -220,6 +220,12 @@ describe("ShiftEditor", () => {
     expect(within(panel).getByText("Morag Sinclair will be told in the app.")).toBeDefined();
   });
 
+  it("never calls a person who has left the rota nobody", () => {
+    const panel = renderEditor(published({ staffMemberId: "00000000-0000-4000-8000-0000000000ee" }));
+    fireEvent.change(within(panel).getByLabelText("Note"), { target: { value: "Keys from the hallkeeper" } });
+    expect(within(panel).getByText(/^Someone no longer on the rota is not told of this: /u)).toBeDefined();
+  });
+
   it("asks to cancel the shift as it is recorded, whatever has been typed over it", () => {
     const panel = renderEditor(published());
     fireEvent.change(within(panel).getByLabelText("Day"), { target: { value: "2026-10-09" } });

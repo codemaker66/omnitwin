@@ -149,6 +149,24 @@ describe("StaffDrawer", () => {
     expect(mocks.update).toHaveBeenLastCalledWith(VENUE, CALLUM, expect.objectContaining({ phone: "07700 900123", expectedRevision: 4 }));
   });
 
+  it("asks once before it replaces a colleague's number that came with the week, not with a refusal", async () => {
+    const newer = { ...callum, phone: "0141 552 2004", revision: 4 };
+    const drawerOf = (records: readonly StaffRecord[]): ReactElement => (
+      <StaffDrawer venueId={VENUE} week={rotaWeek({ records: [...records] })} today="2026-10-05" openPersonId={CALLUM} onAside={onAside} onClose={onClose} onChanged={changed} />
+    );
+    const shown = render(drawerOf(RECORDS));
+    const drawer = screen.getByRole("region", { name: "Staff" });
+    fireEvent.change(within(drawer).getByLabelText("Phone"), { target: { value: "07700 900123" } });
+    shown.rerender(drawerOf(RECORDS.map((one) => one.id === CALLUM ? newer : one)));
+    mocks.update.mockResolvedValue({ ...newer, phone: "07700 900123", revision: 5 });
+    fireEvent.click(within(drawer).getByRole("button", { name: "Save" }));
+    expect((await within(drawer).findByRole("alert")).textContent).toMatch(/^Not saved yet: someone else has changed the same thing\./u);
+    expect(mocks.update).not.toHaveBeenCalled();
+    fireEvent.click(within(drawer).getByRole("button", { name: "Save" }));
+    await waitFor(() => { expect(mocks.update).toHaveBeenCalledTimes(1); });
+    expect(mocks.update).toHaveBeenCalledWith(VENUE, CALLUM, expect.objectContaining({ phone: "07700 900123", expectedRevision: 4 }));
+  });
+
   it("keeps what was typed when the list, or another person, is opened in its place, and undoes it only by a press", () => {
     render(<Drawer openPersonId={CALLUM} />);
     const drawer = screen.getByRole("region", { name: "Staff" });

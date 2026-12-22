@@ -2,9 +2,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { InventoryAssessment } from "@omnitwin/types";
 import { ApiError } from "../../../../api/client.js";
-import { forgetAllDeskWords, unsavedWordsNamed } from "../../desk-words.js";
+import { forgetAllDeskWords, keepWords, recallWords, unsavedWordsNamed } from "../../desk-words.js";
 import { InventoryDemand } from "../InventoryDemand.js";
-import { inventoryActionKey, writeInventoryAction } from "../inventory-action-pending.js";
+import { inventoryActionKey, writeInventoryAction, type InventoryPendingAction } from "../inventory-action-pending.js";
+import { keepTyped, typedFor } from "../stock-unsaved.js";
 import { demandAssessment, demandIds, demandRelease, demandRemedy, occupiedWindow } from "./inventory-demand-fixtures.js";
 
 // ---------------------------------------------------------------------------
@@ -122,6 +123,29 @@ describe("the reason for a reservation decision", () => {
     await assessedAgain();
     press(KEPT);
     expect(field(REASON)).toBe(WORDS);
+  });
+
+  it("is not written over by the older one an action still holds", () => {
+    const sent: InventoryPendingAction = { kind: "revoke", title: "McLaren wedding · Grand Hall", input: { commandId: demandIds.remedy, eventId: demandIds.event,
+      spaceId: demandIds.space, window: demandAssessment.window, expectedSourceDigest: "b".repeat(64), expectedAssessmentDigest: "a".repeat(64), reason: "Moved." } };
+    const typed = typedFor(venueId, sent);
+    if (typed?.form !== "reservation") throw new Error("fixture");
+    keepWords(actorId, "reservation", typed.record, { ...typed.words, reason: WORDS });
+    expect(keepTyped(actorId, venueId, sent)).toBe(true);
+    expect(recallWords(actorId, "reservation", typed.record)?.reason).toBe(WORDS);
+  });
+
+  it("is listed at the venue it was written for, and at no other", async () => {
+    const shown = show();
+    await open(REVIEW);
+    type(REASON, WORDS);
+    shown.unmount();
+    render(<InventoryDemand actorId={actorId} venueId="00000000-0000-4000-8000-0000000000fe" refreshKey={0} />);
+    await screen.findByRole("button", { name: REVIEW });
+    expect(screen.queryByText("Not recorded yet:")).toBeNull();
+    cleanup();
+    show();
+    expect(await screen.findByRole("button", { name: KEPT })).toBeTruthy();
   });
 
   it("is not called lost or listed twice while nobody can tell whether it was recorded, and goes once it was", async () => {
