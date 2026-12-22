@@ -159,6 +159,32 @@ describe("the Day Board's stylesheet", () => {
     expect(cascaded(rules(CSS), ".dayboard-detail.dayboard-tone-red").get("--db-tone-lit")).toBe("var(--house-brick-lit)");
   });
 
+  it("pulses a booking's edge from its resting look and back to it, under the booking's words", () => {
+    const stops = atBlocks(/@keyframes\s+lt-signal\s*\{/u).flatMap(rules);
+    // A first or last frame other than the edge at rest would make it jump as the pulse begins or ends.
+    const ends = stops.filter((stop) => stop.selectors.some((at) => ["0%", "from", "100%", "to"].includes(at)));
+    expect(ends).toEqual([]);
+    const middle = cascaded(stops, "50%");
+    expect(Number(middle.get("opacity"))).toBeLessThan(1);
+    expect(middle.get("transform")).toMatch(/^scaleX\(\.\d+\)$/u);
+    const edge = cascaded(SHEET, ".dayboard-signal");
+    expect([edge.get("opacity"), edge.get("transform")], "the edge rests at its full strength and width").toEqual([undefined, undefined]);
+    expect(cascaded(SHEET, ".dayboard-signal[data-pulse]").get("animation")).toBe("lt-signal 2s ease-in-out 2");
+    // Under the words, and never under the board: the slab keeps its own stack.
+    expect(edge.get("z-index")).toBe("-1");
+    expect(cascaded(SHEET, ".dayboard-slab").get("isolation")).toBe("isolate");
+    // What comes then wears one too, on a stack of its own.
+    const then = cascaded(SHEET, ".dayboard-then");
+    expect([then.get("position"), then.get("isolation")]).toEqual(["relative", "isolate"]);
+  });
+
+  it("shows the title while it holds the keyboard, on a day with no sentence to hold it", () => {
+    expect(cascaded(SHEET, ".dayboard-sr").get("clip-path")).toBe("inset(50%)");
+    const shown = cascaded(SHEET, ".dayboard-title.dayboard-sr:focus-visible");
+    expect([shown.get("position"), shown.get("width"), shown.get("height"), shown.get("clip-path"), shown.get("overflow")])
+      .toEqual(["static", "auto", "auto", "none", "visible"]);
+  });
+
   it("prints every room and every slot in words, hiding only the screen's chrome", () => {
     const print = atBlocks(/@media\s+print\s*\{/u).flatMap(rules);
     const hidden = new Set(print
@@ -177,7 +203,7 @@ describe("the Day Board's stylesheet", () => {
     expect(operational.filter((name) => hidden.has(name))).toEqual([]);
     // What paper does hide is the screen's own furniture.
     expect([...hidden].sort()).toEqual([
-      "dayboard-announcer", "dayboard-counts", "dayboard-days", "dayboard-detail-frame", "dayboard-legend",
+      "dayboard-announcer", "dayboard-counts", "dayboard-days", "dayboard-detail-frame", "dayboard-duty", "dayboard-legend",
       "dayboard-legend-toggle", "dayboard-next", "dayboard-overline-time", "dayboard-panel", "dayboard-print", "dayboard-rail",
       "dayboard-room-field", "dayboard-room-photo", "dayboard-status", "dayboard-today-toggle", "dayboard-tools",
       "dayboard-wall-foot",

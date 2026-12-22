@@ -20,6 +20,7 @@ import {
 import { VENUE_TIME_ZONE, formatWallDay, formatWallTime, msToWallInput } from "../../diary/lib/board-time.js";
 import { boardDate } from "./board-day-date.js";
 import { bookingStateLabel } from "../../diary/lib/board-overview.js";
+import { statedGuestCount } from "../../../lib/stated-guest-count.js";
 
 // ---------------------------------------------------------------------------
 // The Day Board state machine (Day Board S1; goal 19 S3 under D1, D3, D9).
@@ -125,6 +126,7 @@ export interface DayBoardSlot {
   readonly bookingId: string;
   readonly roomId: string;
   readonly eventId: string | null;
+  /** The event's guest count as stated, or null while nobody has given one. */
   readonly guestCount: number | null;
   readonly clientName: string | null;
   readonly phases: readonly CalendarPhaseEntry[];
@@ -396,12 +398,12 @@ export const DAY_BOARD_LEGEND: readonly { readonly tone: DayBoardTone; readonly 
   { tone: "red", label: "Changeover at risk", icon: "alert-triangle" },
 ];
 
-/** The legend's second channel: the ring a slot wears for its requests, and
- *  the band that outranks everything (D3). Worded as the ring and band are. */
-export const DAY_BOARD_RING_LEGEND: readonly { readonly key: "attention" | "urgent" | "owned" | "stale"; readonly label: string; readonly icon: DayBoardIcon }[] = [
+/** The legend's second channel: the next action's mark for a request nobody
+ *  has, and the band that outranks everything (D3). Only marks the board
+ *  draws: who has a request is said on the open slot, in words. */
+export const DAY_BOARD_RING_LEGEND: readonly { readonly key: "attention" | "urgent" | "stale"; readonly label: string; readonly icon: DayBoardIcon }[] = [
   { key: "attention", label: "Request · nobody has this", icon: "bell" },
-  { key: "urgent", label: "Urgent · nobody has this", icon: "alert-triangle" },
-  { key: "owned", label: "In hand", icon: "user-check" },
+  { key: "urgent", label: "Urgent · nobody has this", icon: "bell" },
   { key: "stale", label: "Offline or stale", icon: "wifi-off" },
 ];
 
@@ -862,7 +864,7 @@ export function deriveDayBoard(
         bookingId: entry.id,
         roomId: room.id,
         eventId: entry.eventId,
-        guestCount: entry.guestCount ?? null,
+        guestCount: statedGuestCount(entry.guestCount),
         clientName: entry.clientName ?? null,
         phases: bookingPhases,
         title: entry.title,

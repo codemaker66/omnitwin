@@ -1,6 +1,7 @@
 import { useId, useState, type CSSProperties, type ReactElement, type ReactNode } from "react";
+import type { BoardSignal, BoardTask } from "./lib/day-board-signals.js";
 import {
-  AlertTriangle, Bell, Check, Clock, DoorOpen, Link2, Radio, RotateCcw, UserCheck, Users, WifiOff, Wrench,
+  AlertTriangle, Bell, Check, Clock, DoorOpen, Hourglass, Link2, Radio, RotateCcw, Truck, UserCheck, Users, WifiOff, Wrench,
 } from "lucide-react";
 import { observationMeansOver } from "@omnitwin/types";
 import { formatMinutes, type DayBoardIcon, type DayBoardSlot } from "./lib/day-board-state.js";
@@ -45,6 +46,57 @@ export function roomAnchor(roomId: string): string {
   return `dayboard-room-${roomId}`;
 }
 
+const DUTY_ICONS: Readonly<Record<BoardTask["tone"], typeof Clock>> = {
+  finish: Hourglass,
+  supplier: Truck,
+  staffing: Users,
+  phase: Clock,
+};
+
+/** What the booking asks of the floor next, in its own colour and icon
+ *  whatever stronger thing has the edge. */
+function Duty({ task, wall }: { readonly task: BoardTask; readonly wall: boolean }): ReactElement {
+  const Icon = DUTY_ICONS[task.tone];
+  return <span className="dayboard-duty" data-duty={task.tone}><Icon size={wall ? 17 : 13} aria-hidden="true" />{task.words}</span>;
+}
+
+/** The edge a booking wears, under its words. A new number for `pulse` starts
+ *  its pulse afresh. */
+function Edge({ bookingId, pulse, onPulseEnd }: {
+  readonly bookingId: string;
+  readonly pulse: number | undefined;
+  readonly onPulseEnd: ((bookingId: string) => void) | undefined;
+}): ReactElement {
+  return (
+    <span
+      key={pulse ?? 0}
+      className="dayboard-signal"
+      data-pulse={pulse === undefined ? undefined : "true"}
+      onAnimationEnd={() => { onPulseEnd?.(bookingId); }}
+      aria-hidden="true"
+    />
+  );
+}
+
+/** A change nobody on the floor has acknowledged: a word in copper, never a
+ *  tint on the title. */
+function ChangedMark({ words, hidden = false }: { readonly words: string; readonly hidden?: boolean }): ReactElement {
+  return (
+    <span className="dayboard-slab-changed" aria-hidden={hidden ? "true" : undefined}>
+      <span className="dayboard-slab-changed-dot" />{words}
+    </span>
+  );
+}
+
+/** A function at risk whose reason the card does not give, in words. */
+function RiskMark({ words }: { readonly words: string }): ReactElement {
+  return <span className="dayboard-risk-mark"><AlertTriangle size={12} aria-hidden="true" />{words}</span>;
+}
+
+function changedWord(count: number): string {
+  return count === 1 ? "Changed" : `${String(count)} changes`;
+}
+
 /** The lead is what the room is doing now, or will do first; a line is a
  *  slot named under All of today. */
 export type SlabVariant = "lead" | "line";
@@ -76,11 +128,17 @@ export function turnRound(slot: DayBoardSlot, nowMs: number, crew: TurnRoundCrew
 }
 
 /** One slot on its room. The lead: the now line (the state's dot, icon and
- *  verb), the title, its facts, what was seen and why it is at risk. A line:
- *  the title, its verb, and only what that slot alone must say. A request on
- *  the slot is not drawn here: the panel and the next action carry it. */
-export function Slab({ slot, variant, nowMs, selected, onOpen, wall, frozen, changed = 0, crew = null, above = null }: {
+ *  verb), the title, its facts and what it asks of the floor next, what was
+ *  seen and why it is at risk. A line: the title, its verb, and only what
+ *  that slot alone must say. A request on the slot is not drawn here: the
+ *  panel and the next action carry it. */
+export function Slab({ slot, variant, nowMs, selected, onOpen, wall, frozen, changed = 0, crew = null, above = null, signal, pulse, onPulseEnd }: {
   readonly slot: DayBoardSlot;
+  /** What the booking asks of the floor now: its edge and its words. */
+  readonly signal?: BoardSignal | undefined;
+  /** The pulse its edge owes, while it owes one: a new number starts it afresh. */
+  readonly pulse?: number | undefined;
+  readonly onPulseEnd?: ((bookingId: string) => void) | undefined;
   readonly variant: SlabVariant;
   readonly nowMs: number;
   readonly selected: boolean;
@@ -98,6 +156,8 @@ export function Slab({ slot, variant, nowMs, selected, onOpen, wall, frozen, cha
   // The breath samples its phase the moment it begins: a new motion, or a
   // freeze lifting, starts a new animation and a new sample (D3 law 1).
   const phase = useBreathPhase(`${slot.motion}|${frozen ? "frozen" : "live"}`);
+  const task = signal?.task ?? null;
+  const duty = task === null ? null : <Duty task={task} wall={wall} />;
   const seen = seenLine(slot);
   // Spoken with the mark's own word in it ("Changed", "2 changes"), so the
   // name a voice user reads off the slab opens it (WCAG 2.5.3).
@@ -123,11 +183,12 @@ export function Slab({ slot, variant, nowMs, selected, onOpen, wall, frozen, cha
   // why it is at risk even where the room has said it above on screen: it
   // is heard one slot at a time.
   const spokenLinked = linked !== null && !wall ? `, ${linked}` : "";
-  const label = `${slot.title}, ${slotFacts(slot)}${spokenLinked}, ${slot.countdown}${changedWords === null ? "" : `, ${changedWords}`}${gap === null ? "" : `, ${gap}`}${shownWhy === null ? "" : `, ${shownWhy}`}${seen === null || wall ? "" : `, ${seen}`}`;
+  const label = `${slot.title}, ${slotFacts(slot)}${spokenLinked}, ${slot.countdown}${changedWords === null ? "" : `, ${changedWords}`}${gap === null ? "" : `, ${gap}`}${shownWhy === null ? "" : `, ${shownWhy}`}${seen === null || wall ? "" : `, ${seen}`}${task === null ? "" : `, ${task.words}`}`;
   const shownSeen = wall ? null : seen;
   const shared = {
     className: `dayboard-slab is-${variant} dayboard-tone-${slot.tone}${selected ? " is-selected" : ""}`,
     "data-state": slot.state,
+    "data-signal": signal?.tone,
     "data-tone": slot.tone,
     "data-motion": slot.motion,
     // What the board knows of the slot's requests, for whoever reads the
@@ -136,6 +197,7 @@ export function Slab({ slot, variant, nowMs, selected, onOpen, wall, frozen, cha
     "data-booking": slot.bookingId,
     style: { "--lt-epoch-phase-ms": String(phase) } as CSSProperties,
   };
+  const edge = signal === undefined ? null : <Edge bookingId={slot.bookingId} pulse={pulse} onPulseEnd={onPulseEnd} />;
   const verb = (
     <span className="dayboard-verb">
       <span className="dayboard-dot" aria-hidden="true" />
@@ -151,19 +213,15 @@ export function Slab({ slot, variant, nowMs, selected, onOpen, wall, frozen, cha
       </span>
     )
     : null;
-  // A change nobody on the floor has acknowledged: a word in copper beside
-  // the title, never a tint on it. Its words are in the label.
-  const mark = changed === 0 ? null : (
-    <span className="dayboard-slab-changed" aria-hidden="true">
-      <span className="dayboard-slab-changed-dot" />{changed === 1 ? "Changed" : `${String(changed)} changes`}
-    </span>
-  );
+  // Its words are in the label.
+  const mark = changed === 0 ? null : <ChangedMark words={changedWord(changed)} hidden />;
   const face = variant === "line"
     ? (
       <>
         <span className="dayboard-slab-title">{slot.title}</span>
         {mark}
         {verb}
+        {duty}
         {shownSeen !== null && <span className="dayboard-slab-seen">{shownSeen}</span>}
         {gap !== null && <span className="dayboard-gap-words is-short">{gap}</span>}
         {shownWhy !== null && !repeated && <span className="dayboard-slab-why">{shownWhy}</span>}
@@ -176,26 +234,71 @@ export function Slab({ slot, variant, nowMs, selected, onOpen, wall, frozen, cha
           <span className="dayboard-slab-title">{slot.title}</span>
           {mark}
         </span>
-        <span className="dayboard-slab-time">{slotFacts(slot)}</span>
+        <span className="dayboard-slab-time"><span>{slotFacts(slot)}</span>{duty}</span>
         {linked !== null && !wall && <span className="dayboard-linked"><Link2 size={12} aria-hidden="true" />{linked}</span>}
         {notes}
         {shownWhy !== null && <span className="dayboard-slab-why">{shownWhy}</span>}
       </>
     );
-  if (wall) return <div {...shared} role="group" aria-label={label}>{face}</div>;
+  if (wall) return <div {...shared} role="group" aria-label={label}>{edge}{face}</div>;
   return (
     <button {...shared} type="button" aria-pressed={selected} aria-label={label} onClick={() => { onOpen(slot.bookingId); }}>
+      {edge}
       {face}
     </button>
   );
+}
+
+/** What comes then, on the card's foot: "then 18:30 · Wedding dinner", with
+ *  what that function asks of the floor already, its change to read, and its
+ *  turn-round when that is short or has a crew. The wall says no turn-round. */
+function ThenLine({ words, slot, wall, atRisk, gap, changed, signal, pulse, onPulseEnd }: {
+  readonly words: string;
+  /** It is at risk, and the card gives another function's reason. */
+  readonly atRisk: boolean;
+  readonly slot: DayBoardSlot;
+  readonly wall: boolean;
+  readonly gap: string | null;
+  readonly changed: number;
+  readonly signal: BoardSignal | undefined;
+  readonly pulse: number | undefined;
+  readonly onPulseEnd: ((bookingId: string) => void) | undefined;
+}): ReactElement {
+  const task = signal?.task ?? null;
+  // Its state is not said here, so an edge for its state alone would be a
+  // colour with no words.
+  const edged = signal !== undefined && (task !== null || signal.tone === "changed" || signal.tone === "risk");
+  return (
+    <p className="dayboard-then" data-booking={slot.bookingId} data-signal={edged ? signal.tone : undefined}>
+      {edged && <Edge bookingId={slot.bookingId} pulse={pulse} onPulseEnd={onPulseEnd} />}
+      <span>{words}</span>
+      {atRisk && <RiskMark words="At risk" />}
+      {changed > 0 && <ChangedMark words={changedWord(changed)} />}
+      {task !== null && <Duty task={task} wall={wall} />}
+      {gap !== null && <span className={`dayboard-gap-words${slot.gapBefore?.short === true ? " is-short" : ""}`}>{gap}</span>}
+    </p>
+  );
+}
+
+/** What the fold hides, said on it in a few words and in full to a screen
+ *  reader. */
+interface FoldMark {
+  readonly key: string;
+  readonly face: ReactElement;
+  readonly spoken: string;
 }
 
 /** One room's card: its photograph, its name, the room as it is now, why it
  *  is at risk, what comes then and All of today. `children` is the open
  *  slot, when it unfolds under its own room (the narrow desk and the
  *  phone). */
-export function RoomCard({ day, nowMs, timeZone, venueSlug, today, selectedId, onOpen, wall, frozen, changed, crew, children }: {
+export function RoomCard({ day, nowMs, timeZone, venueSlug, today, selectedId, onOpen, wall, frozen, changed, crew, signals, pulses, onPulseEnd, children }: {
   readonly day: RoomDay;
+  /** What each booking asks of the floor now, by booking. */
+  readonly signals?: ReadonlyMap<string, BoardSignal> | undefined;
+  /** The pulses owed, by booking (useCuePulses). */
+  readonly pulses?: ReadonlyMap<string, number> | undefined;
+  readonly onPulseEnd?: ((bookingId: string) => void) | undefined;
   /** Changes to read, by booking. */
   readonly changed?: ReadonlyMap<string, number>;
   /** Who is on setup for each turn-round, by the booking it leads to. */
@@ -225,6 +328,9 @@ export function RoomCard({ day, nowMs, timeZone, venueSlug, today, selectedId, o
       wall={wall}
       frozen={frozen}
       changed={changed?.get(slot.bookingId) ?? 0}
+      signal={signals?.get(slot.bookingId)}
+      pulse={pulses?.get(slot.bookingId)}
+      onPulseEnd={onPulseEnd}
       crew={crew?.get(slot.bookingId) ?? null}
       above={above}
     />
@@ -245,13 +351,31 @@ export function RoomCard({ day, nowMs, timeZone, venueSlug, today, selectedId, o
     const said = [leadWhy, risk, ...day.others.slice(0, index).map((slot) => slot.exceptionDetail)];
     return said.includes(reason) ? reason : null;
   };
-  // A change to read on a slot folded under All of today marks the fold, in
-  // the slabs' own copper mark, so the card never hides one; unfolded, the
-  // slabs carry their own marks. It counts the functions that changed, not
-  // the changes: two slots of one event share its changes.
-  const foldedChanged = folds ? day.others.filter((slot) => (changed?.get(slot.bookingId) ?? 0) > 0).length : 0;
+  const next = day.next;
+  // The card's foot says the next function's turn-round when it is short or
+  // the rota has planned setup, as the wall never does.
+  const nextCrew = next === null ? null : crew?.get(next.bookingId) ?? null;
+  const nextGap = next === null || wall || (nextCrew === null && next.gapBefore?.short !== true) ? null : turnRound(next, nowMs, nextCrew);
+  // What a slot folded under All of today would say marks the fold, so the
+  // card never hides it; unfolded, the slabs say it themselves. What the next
+  // function would say is on the line beside the fold, and one function's
+  // reason for being at risk is on the card already.
+  // They count functions, not changes: two slots of one event share its changes.
+  const folded = folds ? day.others.filter((slot) => slot !== next) : [];
+  const foldedRisk = folded.filter((slot) => slot.state === "exception" && slot !== day.atRisk).length;
+  const foldedChanged = folded.filter((slot) => (changed?.get(slot.bookingId) ?? 0) > 0).length;
+  const foldedTask = folded.map((slot) => signals?.get(slot.bookingId)?.task ?? null).find((task) => task !== null) ?? null;
   const foldWords = today ? "All of today" : "All of the day";
-  const foldMarked = !unfolded && foldedChanged > 0;
+  const marks: FoldMark[] = [];
+  if (!unfolded && foldedRisk > 0) {
+    const words = `${String(foldedRisk)} at risk`;
+    marks.push({ key: "risk", face: <RiskMark words={words} />, spoken: words });
+  }
+  if (!unfolded && foldedChanged > 0) {
+    const words = `${String(foldedChanged)} changed`;
+    marks.push({ key: "changed", face: <ChangedMark words={words} />, spoken: `${words}, ${foldedChanged === 1 ? "a function with a change to read" : "functions with changes to read"}` });
+  }
+  if (!unfolded && foldedTask !== null) marks.push({ key: "task", face: <Duty task={foldedTask} wall={false} />, spoken: foldedTask.words });
   return (
     <li className="dayboard-room-item" id={roomAnchor(day.room.id)}>
       {/* Out of the tab order but focusable, so a room the day's sentence
@@ -280,22 +404,30 @@ export function RoomCard({ day, nowMs, timeZone, venueSlug, today, selectedId, o
           {risk !== null && <p className="dayboard-room-why">{risk}</p>}
           {(then !== null || folds) && (
             <div className="dayboard-room-foot">
-              {then !== null && <p className="dayboard-then">{then}</p>}
+              {then !== null && next !== null && (
+                <ThenLine
+                  words={then}
+                  slot={next}
+                  wall={wall}
+                  atRisk={next.state === "exception" && next !== day.atRisk}
+                  gap={nextGap}
+                  changed={changed?.get(next.bookingId) ?? 0}
+                  signal={signals?.get(next.bookingId)}
+                  pulse={pulses?.get(next.bookingId)}
+                  onPulseEnd={onPulseEnd}
+                />
+              )}
               {folds && (
                 <button
                   type="button"
                   className="dayboard-today-toggle"
                   aria-expanded={unfolded}
                   aria-controls={listId}
-                  aria-label={foldMarked ? `${foldWords}, ${foldedChanged === 1 ? "1 changed, a function with a change to read" : `${String(foldedChanged)} changed, functions with changes to read`}` : undefined}
+                  aria-label={marks.length > 0 ? [foldWords, ...marks.map((one) => one.spoken)].join(", ") : undefined}
                   onClick={() => { setUnfolded((open) => !open); }}
                 >
                   {foldWords}
-                  {foldMarked && (
-                    <span className="dayboard-slab-changed" aria-hidden="true">
-                      <span className="dayboard-slab-changed-dot" />{`${String(foldedChanged)} changed`}
-                    </span>
-                  )}
+                  {marks.map((one) => <span key={one.key} className="dayboard-fold-mark" aria-hidden="true">{one.face}</span>)}
                 </button>
               )}
             </div>

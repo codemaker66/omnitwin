@@ -27,6 +27,7 @@ import { dFdx, dFdy, dot, float, floor, fract, fwidth, hash, mix, positionWorld,
 import type { Node } from "three/webgpu";
 import { floorSheen } from "./hall-floor-light.js";
 import { HallFloorLights } from "./hall-floor-lights.js";
+import { drain, type Steps } from "./hall-slices.js";
 
 /** Width of one oak strip, metres (seam spacing measured on the survey's floor image). */
 export const FLOOR_BOARD_WIDTH = 0.073;
@@ -130,8 +131,8 @@ const OAK = {
 
 const GRAIN_SIZE: readonly [number, number] = [1024, 192];
 
-/** Periodic value noise on an integer lattice, so the texture tiles. */
-function latticeNoise(width: number, height: number, cellsX: number, cellsY: number, seed: number): Float32Array {
+/** Periodic value noise on an integer lattice, yielded every `yieldRows` rows so large maps never stall a frame. */
+function* latticeNoiseSteps(width: number, height: number, cellsX: number, cellsY: number, seed: number, yieldRows = 24): Steps<Float32Array> {
   const lattice = new Float32Array(cellsX * cellsY);
   let state = seed >>> 0;
   for (let i = 0; i < lattice.length; i++) {
@@ -143,6 +144,7 @@ function latticeNoise(width: number, height: number, cellsX: number, cellsY: num
   }
   const out = new Float32Array(width * height);
   for (let y = 0; y < height; y++) {
+    if (y > 0 && y % yieldRows === 0) yield;
     const gy = (y / height) * cellsY;
     const y0 = Math.floor(gy);
     const ty = gy - y0;
@@ -166,18 +168,18 @@ function latticeNoise(width: number, height: number, cellsX: number, cellsY: num
   return out;
 }
 
-/**
- * Oak grain as a tiling grey texture: long streaks along the board (low
- * frequency along, high across), a slow figure, and the short pale rays
- * that quarter-sawn oak shows.
- */
-export function generateOakGrain(width = GRAIN_SIZE[0], height = GRAIN_SIZE[1]): Uint8Array {
-  const streaks = latticeNoise(width, height, 24, 96, 0x9e3779b9);
-  const fine = latticeNoise(width, height, 64, 160, 0x7f4a7c15);
-  const figure = latticeNoise(width, height, 6, 12, 0x94d049bb);
-  const rays = latticeNoise(width, height, 160, 40, 0x2545f491);
+function* generateOakGrainSteps(width = GRAIN_SIZE[0], height = GRAIN_SIZE[1]): Steps<Uint8Array> {
+  const streaks = yield* latticeNoiseSteps(width, height, 24, 96, 0x9e3779b9, 16);
+  yield;
+  const fine = yield* latticeNoiseSteps(width, height, 64, 160, 0x7f4a7c15, 16);
+  yield;
+  const figure = yield* latticeNoiseSteps(width, height, 6, 12, 0x94d049bb, 16);
+  yield;
+  const rays = yield* latticeNoiseSteps(width, height, 160, 40, 0x2545f491, 16);
+  yield;
   const data = new Uint8Array(width * height);
   for (let i = 0; i < data.length; i++) {
+    if (i > 0 && i % 16384 === 0) yield;
     const streak = streaks[i] ?? 0;
     const f = fine[i] ?? 0;
     const fig = figure[i] ?? 0;
@@ -190,13 +192,19 @@ export function generateOakGrain(width = GRAIN_SIZE[0], height = GRAIN_SIZE[1]):
   return data;
 }
 
+/**
+ * Oak grain as a tiling grey texture: long streaks along the board (low
+ * frequency along, high across), a slow figure, and the short pale rays
+ * that quarter-sawn oak shows.
+ */
+export function generateOakGrain(width = GRAIN_SIZE[0], height = GRAIN_SIZE[1]): Uint8Array {
+  return drain(generateOakGrainSteps(width, height));
+}
+
 let grainTexture: DataTexture | null = null;
 
-/** The shared grain texture, generated on first use (never disposed: one per page). */
-export function oakGrainTexture(): DataTexture {
-  if (grainTexture !== null) return grainTexture;
-  const [width, height] = GRAIN_SIZE;
-  const created = new DataTexture(generateOakGrain(width, height), width, height, RedFormat, UnsignedByteType);
+function wrapGrainTexture(data: Uint8Array, width: number, height: number): DataTexture {
+  const created = new DataTexture(data, width, height, RedFormat, UnsignedByteType);
   created.wrapS = RepeatWrapping;
   created.wrapT = RepeatWrapping;
   created.magFilter = LinearFilter;
@@ -205,8 +213,28 @@ export function oakGrainTexture(): DataTexture {
   created.anisotropy = 8;
   created.needsUpdate = true;
   created.name = "grand-hall-oak-grain";
-  grainTexture = created;
   return created;
+}
+
+/** The shared grain texture, generated on first use (never disposed: one per page). */
+export function oakGrainTexture(): DataTexture {
+  if (grainTexture !== null) return grainTexture;
+  const [width, height] = GRAIN_SIZE;
+  grainTexture = wrapGrainTexture(generateOakGrain(width, height), width, height);
+  return grainTexture;
+}
+
+/** Sliced generator that builds and caches oakGrainTexture() without stalling a frame. */
+export function* oakGrainTextureSteps(): Steps<DataTexture> {
+  if (grainTexture !== null) return grainTexture;
+  const [width, height] = GRAIN_SIZE;
+  const data = yield* generateOakGrainSteps(width, height);
+  grainTexture = wrapGrainTexture(data, width, height);
+  return grainTexture;
+}
+
+export function isOakGrainReady(): boolean {
+  return grainTexture !== null;
 }
 
 /** How much of the boards' wear shows (0 none): the founder's choice of 29 November 2026, from frames at 0.3, 0.5 and 1. */
@@ -228,24 +256,30 @@ const WEAR_GREY = 0.3;
  * worn the real floor: the survey's floor photograph shows such patches,
  * greyer and duller than the boards round them.
  */
-export function generateFloorWear(size = WEAR_SIZE): Uint8Array {
-  const broad = latticeNoise(size, size, 5, 5, 0x51ed270b);
-  const middle = latticeNoise(size, size, 13, 13, 0x2f6b9a13);
-  const fine = latticeNoise(size, size, 31, 31, 0x7c3a5d91);
+function* generateFloorWearSteps(size = WEAR_SIZE): Steps<Uint8Array> {
+  const broad = yield* latticeNoiseSteps(size, size, 5, 5, 0x51ed270b, 24);
+  yield;
+  const middle = yield* latticeNoiseSteps(size, size, 13, 13, 0x2f6b9a13, 24);
+  yield;
+  const fine = yield* latticeNoiseSteps(size, size, 31, 31, 0x7c3a5d91, 24);
+  yield;
   const data = new Uint8Array(size * size);
   for (let i = 0; i < data.length; i++) {
+    if (i > 0 && i % 16384 === 0) yield;
     const value = 0.46 * (broad[i] ?? 0) + 0.34 * (middle[i] ?? 0) + 0.2 * (fine[i] ?? 0);
     data[i] = Math.max(0, Math.min(255, Math.round(value * 255)));
   }
   return data;
 }
 
+export function generateFloorWear(size = WEAR_SIZE): Uint8Array {
+  return drain(generateFloorWearSteps(size));
+}
+
 let wearTexture: DataTexture | null = null;
 
-/** The shared wear map, generated on first use (never disposed: one per page). */
-export function floorWearTexture(): DataTexture {
-  if (wearTexture !== null) return wearTexture;
-  const created = new DataTexture(generateFloorWear(WEAR_SIZE), WEAR_SIZE, WEAR_SIZE, RedFormat, UnsignedByteType);
+function wrapWearTexture(data: Uint8Array, size: number): DataTexture {
+  const created = new DataTexture(data, size, size, RedFormat, UnsignedByteType);
   created.wrapS = RepeatWrapping;
   created.wrapT = RepeatWrapping;
   created.magFilter = LinearFilter;
@@ -253,8 +287,26 @@ export function floorWearTexture(): DataTexture {
   created.generateMipmaps = true;
   created.needsUpdate = true;
   created.name = "grand-hall-floor-wear";
-  wearTexture = created;
   return created;
+}
+
+/** The shared wear map, generated on first use (never disposed: one per page). */
+export function floorWearTexture(): DataTexture {
+  if (wearTexture !== null) return wearTexture;
+  wearTexture = wrapWearTexture(generateFloorWear(WEAR_SIZE), WEAR_SIZE);
+  return wearTexture;
+}
+
+/** Sliced generator that builds and caches floorWearTexture() without stalling a frame. */
+export function* floorWearTextureSteps(): Steps<DataTexture> {
+  if (wearTexture !== null) return wearTexture;
+  const data = yield* generateFloorWearSteps(WEAR_SIZE);
+  wearTexture = wrapWearTexture(data, WEAR_SIZE);
+  return wearTexture;
+}
+
+export function isFloorWearReady(): boolean {
+  return wearTexture !== null;
 }
 
 /** Coverage of a seam line of half-width `half` at coordinate `d` (distance to it), antialiased. */

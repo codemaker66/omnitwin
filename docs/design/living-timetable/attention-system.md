@@ -41,6 +41,8 @@ Measured 10 November 2026, when the board moved onto the desks' sheet.
 | `--lt-sage-ink` | `var(--house-sage-text)` #2f5a3a | 6.78 | 7.47 | clear-down's dot and an owned ring's edge |
 | `--lt-faded` | `var(--house-slate-dot)` #8e9992 | edge only | edge only | done: the faded dot and bar; the words stay full ink |
 | `--lt-red` | `var(--hk-alert)` #c2503e | 3.98 | 4.38 | changeover at risk: the room's edge, the legend's dot and a short turn-round's rule on the bar; the words say why |
+| `--lt-phase` | #29658b | 5.39 | 5.94 | the next scheduled activity: the edge and its line's icon (T-688) |
+| `--lt-supplier` | #75518b | 5.42 | 5.98 | a supplier due soon or late: the edge and its line's icon, on the office view only (T-688) |
 | `--lt-ring` | `var(--house-copper-text)` #94491f | 5.55 | 6.11 | attention, urgent and owned: the copper ring and its halo |
 | `--lt-urgent-label` | `var(--house-brick-text)` #8a3522 | 6.86 | 7.56 | the URGENT word inside the ring and on the rail |
 | `--lt-stale-band` | `var(--house-slate-wash)` #e3e3db | surface | surface | the offline or stale band across the top |
@@ -100,6 +102,26 @@ Since 22 November 2026 (the sentence-first board, T-753) the room cards draw no 
 requests nobody has are the next action and the panel of unclaimed requests, and the
 attention and urgent cadences above breathe and pulse as a halo round the next action's
 mark, with the arrival stamp on it. The opened slot keeps each request's card.
+
+### One edge, one instruction (T-688)
+
+Each booking wears one steady edge in the colour of the most pressing thing about it, and
+one line of words for its own next instruction. The line keeps its own colour and icon when
+a risk takes the edge. A request takes no edge: the cards draw none (T-753). What comes then
+wears an edge too, but only for something it asks, a change to read or a risk, because its
+line does not say its state.
+
+The edge pulses twice, and only for an instruction that was not standing when the board last
+looked. It does not pulse for one that shows again as a stronger one goes, for a booking that
+has just appeared, or for the suppliers or the rota being read for the first time. An edge
+folded under All of today gives its two pulses when it is first on show, if what it is for
+still stands; the closed fold says meanwhile what it hides. A new risk pulses at
+`--lt-pulse-urgent`, everything else over 2 s. A frozen board
+keeps every edge and word and moves nothing; what changed meanwhile pulses once when it is
+live again. Under reduced motion the edge changes colour and the words say why.
+
+Heather (`--house-heather-*`) is not used here: it marks where something came from, never how
+it stands (`styles/house-tokens.css`).
 
 ### What the room was seen doing (S5)
 

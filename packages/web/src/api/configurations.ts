@@ -318,8 +318,12 @@ const PatchConfigResponseSchema = z.object({ id: z.string() }).loose();
 export async function patchConfigMetadata(
   configId: string,
   metadata: ConfigMetadataInput | null,
+  signal?: AbortSignal,
 ): Promise<unknown> {
-  return api.patch(`/configurations/${configId}`, { metadata }, PatchConfigResponseSchema);
+  const path = `/configurations/${configId}`;
+  return signal === undefined
+    ? api.patch(path, { metadata }, PatchConfigResponseSchema)
+    : api.patch(path, { metadata }, PatchConfigResponseSchema, { signal });
 }
 
 // ---------------------------------------------------------------------------

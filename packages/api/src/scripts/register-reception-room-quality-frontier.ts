@@ -281,11 +281,7 @@ export const RECEPTION_QUALITY_AUDITED_ASSETS = [
 
 const DEFAULT_RECEPTION_ASSET_DIRECTORY = resolve(
   fileURLToPath(new URL("../../../../", import.meta.url)),
-  "packages",
-  "web",
-  "public",
-  "splats",
-  "reception",
+  "packages/web/public/splats/reception",
 );
 
 export interface ReceptionFrontierAssetRecord {

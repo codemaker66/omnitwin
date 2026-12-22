@@ -1,19 +1,43 @@
 # =============================================================================
 # OMNITWIN — Continuous Integration
 # =============================================================================
-# Checks run against every push to master and every pull request targeting master:
+# Checks run against every push to master or a release branch, and every pull
+# request into either:
 #
 #   audit      - pnpm audit at moderate severity and above
 #   lint       — ESLint v9 across all packages, zero errors required
 #   typecheck  — `tsc --noEmit` across all packages, zero errors required
 #   build      — production builds across all packages
 #   native-image — actual Linux API image and native decoder boundary checks
-#   test       — required migrated PostgreSQL regressions, the API integration
-#                suite on a migrated and seeded database, and workspace Vitest
-#   e2e        — four CPU shards, with the exact GPU file excluded before sharding
+#   changes    — decides whether a pull request into the default branch changes
+#                anything but the record files (the task list, the task record
+#                files and the session logs); when it does not, every other
+#                job is skipped except Test, which passes on that decision. It
+#                also decides whether such a pull request changes only the web
+#                app, or only the API: the other side's jobs are then skipped,
+#                and Test passes on that decision too. A push is always run in
+#                full
+#   test       — four parts that run side by side, a check across the API
+#                shards once they have finished, and one job named Test that
+#                passes only when all of them did:
+#                  database gates — required migrated PostgreSQL regressions and
+#                                   the API integration suite on a migrated and
+#                                   seeded database
+#                  packages       — Vitest for every package but the API and the
+#                                   web app
+#                  web            — the web app's Vitest, in two shards
+#                  API            — the API's Vitest with its PostgreSQL suites,
+#                                   in four shards
+#                  API required suites — every required PostgreSQL suite ran
+#                                   every test, in exactly one of those shards
+#   e2e        — eight CPU shards sized by measured running time, with the
+#                exact GPU file excluded before sharding; they start once the
+#                gate tooling has passed
 #   gate-tooling — receipt, inventory, source and worker boundary regressions,
-#                  and the Railway watch list's shape (compared with
-#                  railway.json only if that file comes back)
+#                  the scope rules, the shard checks and this workflow's use of
+#                  them, and the Railway watch list's shape (compared with
+#                  railway.json only if that file comes back); Test requires
+#                  it, and so does the browser release gate
 #   gpu-scope    — decides whether the change reaches the renderer, tour or benchmark
 #   gpu-required — authenticated, bounded hardware run of all five Twin cases,
 #                  only for changes in the GPU scope (Blake, 26 September 2026)
@@ -46,8 +70,186 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  changes:
+    name: Change scope
+    # A pull request that changes nothing but the record files (the task list,
+    # the task record files and the session logs) skips every other job: a job
+    # skipped by its own condition counts as passed for a required check, and
+    # the Test job passes on this decision. Three conditions must all hold, and
+    # each fails closed.
+    #
+    #   1. The run is for a pull request into the default branch, and nothing
+    #      under .github/ differs between its base and its head. The step
+    #      below checks both in plain shell, without the scope script, so the
+    #      scope script that then runs is the base's reviewed copy and a change
+    #      to it can never judge itself. The workflow and its conditions are
+    #      the pull request's own: review holds them, and so does this
+    #      condition, since a pull request that changes them changes .github
+    #      and is never records only. The base is the merge commit's first
+    #      parent (exactly this change), read from the commit header as the
+    #      survey tools job reads it. The verdict is given only against the
+    #      default branch because a required check belongs to a head commit
+    #      and retargeting a pull request starts no run: a verdict reached
+    #      against a release branch would follow the commit to master.
+    #   2. .github/scripts/record-only-scope.mjs finds that every changed path
+    #      is a record file, added, modified or deleted as an ordinary file
+    #      under a safely named path.
+    #   3. The head still passes the committed-source policy
+    #      (.github/gpu/source_manifest.py): the one check that reads every
+    #      tracked path, record files included. The browser release gate runs
+    #      it too, so a records-only change that the policy would refuse (a
+    #      symlink, a name that differs from another only in case) runs in
+    #      full and is refused by that gate, as it was before this job existed.
+    #
+    # A push never takes this path. Its previous head may be a commit whose own
+    # run was cancelled or failed, so a push is always run in full and master's
+    # merged state is always tested before the Deploy workflow acts on it.
+    #
+    # Two jobs keep a failure here from ever reading as a pass. If this job
+    # fails or is cancelled, the jobs that need it are skipped, and then Test
+    # fails (its parts did not succeed and the change was not shown to be
+    # records only) and the browser release gate runs and refuses.
+    #
+    # The same job decides two narrower things for the same kind of pull
+    # request (into the default branch, .github untouched, so that the rule
+    # that runs is again the base's reviewed copy): whether every change lies
+    # in the web app, or every change lies in the API
+    # (.github/scripts/package-scope.mjs). The two packages share only
+    # @omnitwin/types and do not import each other. What a job of one side
+    # does read in the other (each package's manifest, which pnpm reads in
+    # every job, and a few files that tests read across the line) is named in
+    # that script and takes neither path, and a tooling test searches both
+    # packages and the Dockerfile for any further line that could be such a
+    # read.
+    #
+    #   Web only: the API's jobs are skipped (the database gates, the API's
+    #   Vitest shards, the check across them and the API image). They test the
+    #   API on its own databases and build its image from the API, the shared
+    #   packages and the lockfile; of the web app they read only what the rule
+    #   names. Every other job runs: lint, typecheck and build cover every
+    #   package, Test (packages) runs the claim guard and the smaller
+    #   packages, and the web app's tests, the browser shards and the browser
+    #   release gate check the change itself.
+    #
+    #   API only: the web app's Vitest shards, the browser shards, the GPU
+    #   scope job and the browser release gate are skipped. The browser cases
+    #   answer every API call themselves and start no backend, and of the API
+    #   they and the web app's tests read only what the rule names. What the
+    #   release gate would have held is held elsewhere. This job runs the
+    #   committed-source policy on the head, as it does for records. The rule
+    #   takes this path only when the GPU scope rule asks for no GPU run,
+    #   whose evidence the gate alone reads, so no GPU job has anything to
+    #   decide or to run. And Test requires the gate tooling job, which the
+    #   gate requires wherever it runs. Every other job runs.
+    #
+    # API Native Image and Browser release gate are required checks, and a job
+    # skipped by its own condition counts as passed. Each skip above therefore
+    # hangs on an output of this job. When this job did not succeed, no job
+    # that needs it and has no status function in its condition runs, whatever
+    # that output says: it is skipped after a failure, and cancelled with a
+    # cancelled run. Test and the release gate run all the same, and both ask
+    # first whether this job succeeded: an answer it gave before it failed
+    # counts for nothing, so Test fails and the release gate refuses, as above.
+    # Test accepts a skipped part only on one clear decision of this job, and
+    # then requires exactly that path's parts to have been skipped and every
+    # other part to have succeeded.
+    #
+    # Last, this job refuses a pull request that adds a line naming a folder on
+    # someone's own computer (.github/scripts/public-lines.mjs): the repository
+    # is public. A pull request of record files alone skips every job but this
+    # one and Test, and Test checks nothing out, so a check in any other job
+    # would not see it. A refusal fails this job, so the jobs that need it are
+    # skipped, Test fails and the release gate refuses, as above. The script is
+    # the pull request's own copy; a change to it changes .github, so review
+    # holds it.
+    runs-on: ubuntu-latest
+    # The same one-commit checkout as the GPU scope job, and the same limit.
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      record_only: ${{ steps.trust.outputs.trusted == 'true' && steps.scope.outputs.record_only == 'true' && steps.source.outputs.passed == 'true' }}
+      web_only: ${{ steps.trust.outputs.trusted == 'true' && steps.package.outputs.package_scope == 'web' }}
+      api_only: ${{ steps.trust.outputs.trusted == 'true' && steps.package.outputs.package_scope == 'api' && steps.source.outputs.passed == 'true' }}
+    steps:
+      - name: Checkout the head commit
+        if: github.event_name == 'pull_request'
+        uses: actions/checkout@v5
+
+      - name: Is this a pull request into the default branch that leaves .github as it was on its base?
+        id: trust
+        if: github.event_name == 'pull_request'
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          # The first parent of the merge commit, only when it has exactly two.
+          BASE_SHA=$(git cat-file -p HEAD | awk 'BEGIN { header = 1 } header && $0 == "" { header = 0 } header && $1 == "parent" { count++; if (count == 1) first = $2 } END { if (count == 2) print first }')
+          TRUSTED=false
+          if [ -n "${DEFAULT_BRANCH:-}" ] && [ "${GITHUB_BASE_REF:-}" = "$DEFAULT_BRANCH" ] \
+            && printf '%s' "$BASE_SHA" | grep -Eq '^[0-9a-f]{40}$' \
+            && [ "$BASE_SHA" != 0000000000000000000000000000000000000000 ] \
+            && git fetch --no-tags --depth=1 origin "$BASE_SHA" \
+            && git diff --quiet "$BASE_SHA" HEAD -- .github; then
+            TRUSTED=true
+            echo ".github is as it was at $BASE_SHA on $DEFAULT_BRANCH: the scope script that runs next is the reviewed copy."
+          else
+            echo "The pull request is not into the default branch, no base could be compared, or the change reaches .github: every job runs."
+          fi
+          echo "trusted=$TRUSTED" >> "$GITHUB_OUTPUT"
+          echo "base=$BASE_SHA" >> "$GITHUB_OUTPUT"
+
+      - name: Setup Node.js
+        if: steps.trust.outputs.trusted == 'true'
+        uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          package-manager-cache: false
+
+      - name: Does the change touch anything but plain record files?
+        id: scope
+        if: steps.trust.outputs.trusted == 'true'
+        env:
+          BASE_SHA: ${{ steps.trust.outputs.base }}
+        run: node .github/scripts/record-only-scope.mjs --base "$BASE_SHA" --head "$GITHUB_SHA"
+
+      - name: Does the change lie in the web app alone, or in the API alone?
+        id: package
+        if: steps.trust.outputs.trusted == 'true'
+        env:
+          BASE_SHA: ${{ steps.trust.outputs.base }}
+        run: node .github/scripts/package-scope.mjs --base "$BASE_SHA" --head "$GITHUB_SHA"
+
+      - name: Does the head still pass the committed-source policy?
+        id: source
+        # Asked wherever the browser release gate, which otherwise runs this
+        # policy, would be skipped: a records-only or an API-only change.
+        if: steps.scope.outputs.record_only == 'true' || steps.package.outputs.package_scope == 'api'
+        run: |
+          if python3 .github/gpu/source_manifest.py --repo "$GITHUB_WORKSPACE" --commit "$GITHUB_SHA" > /dev/null; then
+            echo "The committed-source policy accepts the head."
+            echo "passed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::The committed-source policy refuses the head, so every job runs and the browser release gate refuses."
+            echo "passed=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Does an added line name a folder on someone's own computer?
+        # Asked whatever the steps above answered. The base is there already when
+        # the trust step fetched it. With no base to compare, the step fails. A
+        # revert is usually urgent and brings back only what was there before, so
+        # a branch named as GitHub's Revert button names one is let through;
+        # review holds that it is one.
+        if: github.event_name == 'pull_request' && !startsWith(github.head_ref, 'revert-')
+        env:
+          BASE_SHA: ${{ steps.trust.outputs.base }}
+        run: |
+          git cat-file -e "$BASE_SHA^{commit}" 2> /dev/null || git fetch --no-tags --depth=1 origin "$BASE_SHA"
+          node .github/scripts/public-lines.mjs --base "$BASE_SHA" --head "$GITHUB_SHA"
+
   audit:
     name: Security Audit
+    needs: changes
+    if: needs.changes.outputs.record_only != 'true'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -62,16 +264,20 @@ jobs:
         uses: actions/setup-node@v5
         with:
           node-version: 22
-          cache: pnpm
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
+          package-manager-cache: false
 
       - name: Audit dependencies
+        # pnpm audit reads pnpm-lock.yaml and asks the registry about it; it
+        # needs no installed packages, so this job installs none. It is then
+        # done, like the other short jobs, before the browser shards start, and
+        # its runner is free for one of them: a full run by itself uses every
+        # runner that may run at once.
         run: pnpm audit --audit-level=moderate
 
   lint:
     name: Lint
+    needs: changes
+    if: needs.changes.outputs.record_only != 'true'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -100,6 +306,8 @@ jobs:
 
   typecheck:
     name: Typecheck
+    needs: changes
+    if: needs.changes.outputs.record_only != 'true'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -134,6 +342,8 @@ jobs:
   # BUILD configs are not the same as their --noEmit ones.
   build:
     name: Build
+    needs: changes
+    if: needs.changes.outputs.record_only != 'true'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -172,6 +382,9 @@ jobs:
 
   native-image:
     name: API Native Image
+    needs: changes
+    # An API-side job: skipped for a web-only change (see the scope job).
+    if: needs.changes.outputs.record_only != 'true' && needs.changes.outputs.web_only != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -188,6 +401,10 @@ jobs:
           printf 'event=%s\ncheckout=%s\npr_head=%s\npr_base=%s\n' \
             "$GITHUB_EVENT_NAME" "$GITHUB_SHA" "$PR_HEAD_SHA" "$PR_BASE_SHA" \
             > native-image-results/event-identity.txt
+          # The hosted runners' own Docker Hub login is rejected from 16 Dec 2026
+          # (actions/runner-images#15549). Drop it so the Dockerfile's syntax line and base
+          # images are pulled anonymously; remove this once that login works again (T-920).
+          docker logout || true
           docker build --platform linux/amd64 --iidfile native-image-results/image-id.txt \
             --build-arg BUILD_GIT_SHA="$GITHUB_SHA" \
             --build-arg BUILD_APP_VERSION=0.0.4 \
@@ -215,8 +432,21 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-  test:
-    name: Test
+  # The parts of the test suite. None reads what another writes: the database
+  # gates use the platform PostgreSQL service, each API shard uses a route
+  # service of its own, and the package and web runs use neither. They ran one
+  # after another in a single 41-minute job. Every step is the one that job
+  # ran, with the same command, except these:
+  #   - the package run leaves out the web app (--filter "!@omnitwin/web"),
+  #     which runs in two jobs of its own, each a shard of its Vitest (--shard);
+  #   - the API run is four jobs, each a shard of the API's Vitest (--shard);
+  #   - the check that the required PostgreSQL suites ran is made in each API
+  #     shard for the suites in that shard, and then once across the shards.
+  test-db-gates:
+    name: Test (database gates)
+    needs: changes
+    # An API-side job: skipped for a web-only change (see the scope job).
+    if: needs.changes.outputs.record_only != 'true' && needs.changes.outputs.web_only != 'true'
     runs-on: ubuntu-latest
     # Only checkout uses the token, read-only, and keeps no copy of it (below),
     # so the pull request's own code the gates run cannot read it. No step
@@ -224,27 +454,19 @@ jobs:
     permissions:
       contents: read
     services:
-      route-postgres:
-        image: postgres:16
-        env:
-          POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: postgres
-          POSTGRES_DB: venviewer_route_atomicity_test
-        ports:
-          - 55476:5432
-        options: >-
-          --health-cmd "pg_isready -U postgres -d venviewer_route_atomicity_test"
-          --health-interval 2s
-          --health-timeout 3s
-          --health-retries 20
       platform-postgres:
-        image: postgres:16
+        # postgres:16 by its digest on Google's public mirror of Docker Hub: the same bytes as
+        # Docker Hub's postgres:16, pulled without the hosted runners' own Docker Hub login, which
+        # was rejected from 16 Dec 2026 (actions/runner-images#15549). Refresh the digest with
+        # Docker Hub's postgres:16 (T-920).
+        image: mirror.gcr.io/library/postgres:16@sha256:a58e0deb74f7f4e9241cabc21dc18b9ba9d1e6d311fe099edbfd52fc8692c811
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
           POSTGRES_DB: venviewer_platform_test
         ports:
-          - 55477:5432
+          # Loopback only, so an outbound socket on the runner holding this port cannot block the bind (T-921).
+          - 127.0.0.1:55477:5432
         options: >-
           --health-cmd "pg_isready -U postgres -d venviewer_platform_test"
           --health-interval 2s
@@ -296,9 +518,6 @@ jobs:
           path: packages/api/.test-results/platform-db/
           if-no-files-found: warn
           retention-days: 7
-
-      - name: Claim safety guard
-        run: pnpm --filter @omnitwin/web exec vitest run src/__tests__/public-claim-guard.test.ts
 
       - name: Create dedicated event access test database
         env:
@@ -352,6 +571,49 @@ jobs:
           if-no-files-found: warn
           retention-days: 7
 
+  test-packages:
+    name: Test (packages)
+    needs: changes
+    if: needs.changes.outputs.record_only != 'true'
+    runs-on: ubuntu-latest
+    # Only checkout uses the token, read-only, and keeps no copy of it (below),
+    # so the pull request's own code the tests run cannot read it. No step
+    # uses a secret.
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          # No later step needs git credentials: install reads the registry,
+          # and the tests' git use is local.
+          persist-credentials: false
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4.4.0
+        with:
+          version: 9.15.4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build @omnitwin/types (required by api and web test runtimes)
+        # api/web tests import from `@omnitwin/types` which resolves to
+        # `dist/index.js` per the package's `main` / `exports` fields.
+        # Without this step vite's import-analysis fails at test time with
+        # "Failed to resolve entry for package @omnitwin/types". Source
+        # lives in src/ but runtime consumers need the compiled bundle.
+        run: pnpm --filter @omnitwin/types build
+
+      - name: Claim safety guard
+        run: pnpm --filter @omnitwin/web exec vitest run src/__tests__/public-claim-guard.test.ts
+
       - name: Setup Python for twin-forge E57 guards
         # tools/twin-forge's e57-script-guards.test.ts shells out to the
         # Python unittest suite under e57-scripts/tests. Those modules (and
@@ -370,6 +632,140 @@ jobs:
       - name: Python deps for twin-forge E57 guards
         run: python3 -m pip install numpy scipy Pillow pye57
 
+      - name: Test (Vitest, every package but the API and the web app)
+        # The same execution policy as `pnpm test` locally: serial workspaces
+        # avoid contention between heavy suites, while --no-bail ensures a
+        # failed package does not hide later failures. The web app and the API
+        # run in jobs of their own.
+        run: pnpm -r --workspace-concurrency=1 --no-bail --filter "!@omnitwin/api" --filter "!@omnitwin/web" run test
+
+  test-web:
+    name: Test (web ${{ matrix.shard }}/2)
+    needs: changes
+    # A web-side job: skipped for an API-only change (see the scope job).
+    if: needs.changes.outputs.record_only != 'true' && needs.changes.outputs.api_only != 'true'
+    runs-on: ubuntu-latest
+    # The web app's suite is three quarters of the non-API test time. Vitest
+    # splits its test files between the shards; together they run every file
+    # once. The package's `test` script runs whole in each shard, so its few
+    # seconds of review-page checks before Vitest run twice.
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    # Only checkout uses the token, read-only, and keeps no copy of it (below),
+    # so the pull request's own code the tests run cannot read it. No step
+    # uses a secret.
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          # No later step needs git credentials: install reads the registry,
+          # and the tests' git use is local.
+          persist-credentials: false
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4.4.0
+        with:
+          version: 9.15.4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build @omnitwin/types (required by api and web test runtimes)
+        # api/web tests import from `@omnitwin/types` which resolves to
+        # `dist/index.js` per the package's `main` / `exports` fields.
+        # Without this step vite's import-analysis fails at test time with
+        # "Failed to resolve entry for package @omnitwin/types". Source
+        # lives in src/ but runtime consumers need the compiled bundle.
+        run: pnpm --filter @omnitwin/types build
+
+      - name: Test (Vitest, the web app, shard ${{ matrix.shard }} of 2)
+        run: pnpm --filter @omnitwin/web run test --shard=${{ matrix.shard }}/2
+
+  test-api:
+    name: Test (API ${{ matrix.shard }}/4)
+    needs: changes
+    # An API-side job: skipped for a web-only change (see the scope job).
+    if: needs.changes.outputs.record_only != 'true' && needs.changes.outputs.web_only != 'true'
+    runs-on: ubuntu-latest
+    # Vitest runs the API's test files one after another (the package's
+    # vitest.config.ts), and most of a run is the start of each file, not its
+    # tests: one job spent 16 minutes on 458 files that test for four and a
+    # half. Vitest's own --shard gives each of four jobs a quarter of the
+    # files, and every file to exactly one of them. Each job has its own
+    # PostgreSQL service and makes every database, so every suite finds every
+    # database it needs, whichever shard it falls in. A database that several
+    # suites share holds only what the shard's earlier files left in it.
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    # A shard takes about five minutes. One that hangs would otherwise hold its
+    # runner for six hours.
+    timeout-minutes: 20
+    # Only checkout uses the token, read-only, and keeps no copy of it (below),
+    # so the pull request's own code the tests run cannot read it. No step
+    # uses a secret.
+    permissions:
+      contents: read
+    services:
+      route-postgres:
+        # postgres:16 by its digest on Google's public mirror of Docker Hub: the same bytes as
+        # Docker Hub's postgres:16, pulled without the hosted runners' own Docker Hub login, which
+        # was rejected from 16 Dec 2026 (actions/runner-images#15549). Refresh the digest with
+        # Docker Hub's postgres:16 (T-920).
+        image: mirror.gcr.io/library/postgres:16@sha256:a58e0deb74f7f4e9241cabc21dc18b9ba9d1e6d311fe099edbfd52fc8692c811
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: venviewer_route_atomicity_test
+        ports:
+          # Loopback only, so an outbound socket on the runner holding this port cannot block the bind (T-921).
+          - 127.0.0.1:55476:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d venviewer_route_atomicity_test"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          # No later step needs git credentials: install reads the registry,
+          # and the tests' git use is local.
+          persist-credentials: false
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4.4.0
+        with:
+          version: 9.15.4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build @omnitwin/types (required by api and web test runtimes)
+        # api/web tests import from `@omnitwin/types` which resolves to
+        # `dist/index.js` per the package's `main` / `exports` fields.
+        # Without this step vite's import-analysis fails at test time with
+        # "Failed to resolve entry for package @omnitwin/types". Source
+        # lives in src/ but runtime consumers need the compiled bundle.
+        run: pnpm --filter @omnitwin/types build
+
       - name: Create dedicated saved-plan review test database
         env:
           PGPASSWORD: postgres
@@ -383,9 +779,10 @@ jobs:
         # protected-premises-postgres, forward-book-postgres,
         # supplier-records-kept-postgres, enquiry-funnel-postgres and
         # enquiry-funnel-migration-postgres, hallkeeper-progress-postgres,
-        # venue-team-postgres and the L5 payments suites skip without their URLs; each
-        # migrates its own database and names it in its guard. The 0100
-        # migration test empties its database first, so it is never shared.
+        # venue-team-postgres, reference-loadouts-private-postgres and the L5
+        # payments suites skip without their URLs; each migrates its own
+        # database and names it in its guard. The 0100 migration test empties
+        # its database first, so it is never shared.
         env:
           PGPASSWORD: postgres
         run: >-
@@ -400,6 +797,7 @@ jobs:
           --command="CREATE DATABASE venviewer_enquiry_funnel_migration_test"
           --command="CREATE DATABASE venviewer_progress_test"
           --command="CREATE DATABASE venviewer_venue_team_test"
+          --command="CREATE DATABASE venviewer_reference_loadouts_test"
           --command="CREATE DATABASE venviewer_payments_test"
 
       - name: Create dedicated pricing guard test database
@@ -456,17 +854,12 @@ jobs:
           --command="CREATE DATABASE venviewer_s6_test"
           --command="CREATE DATABASE venviewer_jobs_test"
 
-      - name: Test (Vitest, every package but the API)
-        # The same execution policy as `pnpm test` locally: serial workspaces
-        # avoid contention between heavy suites, while --no-bail ensures a
-        # failed package does not hide later failures. The API runs next, on
-        # its own, so its JSON report can show which suites ran.
-        run: pnpm -r --workspace-concurrency=1 --no-bail --filter "!@omnitwin/api" run test
-
-      - name: Test (Vitest, API with its PostgreSQL suites)
-        # Runs even when the step above failed, as --no-bail did. The explicit
-        # reporters keep the default output and annotations and add the JSON
-        # report the next step reads.
+      - name: Test (Vitest, API with its PostgreSQL suites, shard ${{ matrix.shard }} of 4)
+        # The explicit reporters keep the default output and annotations and
+        # add the JSON report the next step reads. The step runs even when a
+        # step above failed (a database that could not be made, say), so that
+        # attempt still shows what every other suite did; the job fails all the
+        # same.
         if: ${{ !cancelled() }}
         env:
           # Ephemeral local fixture only; never load or override DATABASE_URL.
@@ -481,6 +874,7 @@ jobs:
           VENVIEWER_ENQUIRY_FUNNEL_MIGRATION_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:55476/venviewer_enquiry_funnel_migration_test
           VENVIEWER_PROGRESS_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:55476/venviewer_progress_test
           VENVIEWER_VENUE_TEAM_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:55476/venviewer_venue_team_test
+          VENVIEWER_REFERENCE_LOADOUTS_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:55476/venviewer_reference_loadouts_test
           # Plan 19 L5: deposits and contract signatures (helpers/payments-db.ts).
           VENVIEWER_PAYMENTS_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:55476/venviewer_payments_test
           VENVIEWER_PRICING_GUARD_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:55476/venviewer_pricing_guard_test
@@ -503,27 +897,177 @@ jobs:
           VENVIEWER_JOBS_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:55476/venviewer_jobs_test
         run: >-
           pnpm --filter @omnitwin/api run test
+          --shard=${{ matrix.shard }}/4
           --reporter=default --reporter=github-actions --reporter=json
           --outputFile=.test-results/api-vitest/report.json
 
-      - name: Required PostgreSQL suites ran
-        # Fails when any suite named in REQUIRED_POSTGRES_TEST_FILES is absent
-        # from the report or skipped a test: a database suite skips itself
-        # when its variable is unset, which left `pnpm test` green.
+      - name: Required PostgreSQL suites in this shard ran
+        # A database suite skips itself when its variable is unset, which left
+        # `pnpm test` green. This fails when a suite named in
+        # REQUIRED_POSTGRES_TEST_FILES is in this shard's report and skipped a
+        # test, and it writes a receipt of the suites that ran in full. A suite
+        # that is not in this report is another shard's: the next job requires
+        # every one of them of the four shards together.
         if: ${{ !cancelled() }}
-        run: pnpm --filter @omnitwin/api exec tsx src/scripts/check-required-postgres-suites.ts .test-results/api-vitest/report.json
+        run: >-
+          pnpm --filter @omnitwin/api exec tsx src/scripts/check-required-postgres-suites.ts
+          --shard ${{ matrix.shard }}/4
+          --receipt .test-results/api-vitest/required-suites.json
+          .test-results/api-vitest/report.json
 
-      - name: Upload API Vitest report
+      - name: Upload API Vitest report and required-suite receipt
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4
         with:
-          name: api-vitest-report-${{ github.run_id }}
+          name: api-vitest-report-${{ github.run_id }}-${{ github.run_attempt }}-shard-${{ matrix.shard }}
           path: packages/api/.test-results/api-vitest/
-          if-no-files-found: warn
+          # A shard that succeeds has written its receipt, so it always leaves
+          # an artifact for its own attempt.
+          if-no-files-found: error
           retention-days: 7
 
+  test-api-suites:
+    name: Test (API required suites)
+    # Reads the receipt of each API shard and passes only when every suite
+    # named in REQUIRED_POSTGRES_TEST_FILES ran every test in exactly one of
+    # them (.github/scripts/api-required-suites.mjs). It runs only when all four
+    # shards succeeded. When one did not, this job is skipped, and Test fails
+    # on the shard and on this job alike.
+    needs: [changes, test-api]
+    # An API-side job: skipped for a web-only change (see the scope job).
+    if: needs.changes.outputs.record_only != 'true' && needs.changes.outputs.web_only != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - name: Checkout the check alone
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          package-manager-cache: false
+
+      - name: Download the receipt of every API shard
+        # From every attempt of this run. When a failed job is run again by
+        # itself the shards that passed are not run again, and where their
+        # receipts are found they stand. Where they are not (they are kept seven
+        # days, and an earlier attempt's artifacts are not promised to a later
+        # one), the check below refuses, and "Re-run all jobs" makes each anew.
+        uses: actions/download-artifact@v4
+        with:
+          pattern: api-vitest-report-${{ github.run_id }}-*-shard-*
+          path: api-shard-artifacts
+
+      - name: Every required PostgreSQL suite ran in exactly one shard
+        # The check must print its verdict as well as succeed: a start that
+        # checked nothing prints none and exits 0. Under `shell: bash` a failed
+        # check fails the step through the pipe.
+        shell: bash
+        run: |
+          node .github/scripts/api-required-suites.mjs --artifacts-root api-shard-artifacts --shards 4 | tee api-required-suites.txt
+          grep -Eq '^All [1-9][0-9]* required PostgreSQL suites ran every test, each in exactly one of 4 shards \(' api-required-suites.txt
+
+  test:
+    name: Test
+    # The required check. It passes only when all five parts above and the
+    # browser gate tooling succeeded, or when the change scope job itself
+    # succeeded and made one clear decision (records only, web only or API
+    # only), exactly the parts which that decision leaves out were skipped and
+    # every other part succeeded. It always runs, so a part that failed, was
+    # cancelled or was skipped for any other reason shows as a failed check
+    # here, never as a skipped one, which a required check counts as passed.
+    # The gate tooling is a part because the browser release gate, which
+    # requires it wherever it runs, is itself skipped for an API-only change:
+    # a failed tooling test must still fail a required check there.
+    needs: [changes, test-db-gates, test-packages, test-web, test-api, test-api-suites, gate-tooling]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Every part passed, or was left out by one clear scope decision
+        env:
+          SCOPE_RESULT: ${{ needs.changes.result }}
+          RECORD_ONLY: ${{ needs.changes.outputs.record_only }}
+          WEB_ONLY: ${{ needs.changes.outputs.web_only }}
+          API_ONLY: ${{ needs.changes.outputs.api_only }}
+          DATABASE_GATES_RESULT: ${{ needs.test-db-gates.result }}
+          PACKAGES_RESULT: ${{ needs.test-packages.result }}
+          WEB_RESULT: ${{ needs.test-web.result }}
+          API_RESULT: ${{ needs.test-api.result }}
+          API_SUITES_RESULT: ${{ needs.test-api-suites.result }}
+          TOOLING_RESULT: ${{ needs.gate-tooling.result }}
+        run: |
+          echo "change scope:   $SCOPE_RESULT (records only: ${RECORD_ONLY:-not decided}, web only: ${WEB_ONLY:-not decided}, API only: ${API_ONLY:-not decided})"
+          echo "database gates: $DATABASE_GATES_RESULT"
+          echo "packages:       $PACKAGES_RESULT"
+          echo "web:            $WEB_RESULT"
+          echo "API:            $API_RESULT"
+          echo "API suites:     $API_SUITES_RESULT"
+          echo "gate tooling:   $TOOLING_RESULT"
+          # One clear decision by a scope job that succeeded names a path.
+          # Anything else is a full run: a scope job that did not succeed, no
+          # decision, an answer that is not plainly true or false, two at once.
+          DECISION=full
+          if [ "$SCOPE_RESULT" = success ]; then
+            case "$RECORD_ONLY/$WEB_ONLY/$API_ONLY" in
+              true/false/false) DECISION=records ;;
+              false/true/false) DECISION=web ;;
+              false/false/true) DECISION=api ;;
+            esac
+          fi
+          # What each part must have done on that path.
+          API_SIDE=success
+          WEB_SIDE=success
+          SHARED=success
+          case "$DECISION" in
+            records) API_SIDE=skipped; WEB_SIDE=skipped; SHARED=skipped ;;
+            web) API_SIDE=skipped ;;
+            api) WEB_SIDE=skipped ;;
+          esac
+          FAILED=false
+          require() {
+            if [ "$2" != "$3" ]; then
+              echo "::error::$1: $2, where the $DECISION path requires $3."
+              FAILED=true
+            fi
+          }
+          require "database gates" "$DATABASE_GATES_RESULT" "$API_SIDE"
+          require "packages" "$PACKAGES_RESULT" "$SHARED"
+          require "web" "$WEB_RESULT" "$WEB_SIDE"
+          require "API" "$API_RESULT" "$API_SIDE"
+          require "API suites" "$API_SUITES_RESULT" "$API_SIDE"
+          require "gate tooling" "$TOOLING_RESULT" "$SHARED"
+          if [ "$FAILED" = true ]; then
+            exit 1
+          fi
+          case "$DECISION" in
+            records) echo "The change touches only the record files, so every part was skipped by the scope rule." ;;
+            web) echo "The change touches only the web app: the API's parts were skipped by the scope rule, and every other part succeeded." ;;
+            api) echo "The change touches only the API: the web app's part was skipped by the scope rule, and every other part succeeded." ;;
+            *) echo "Every part succeeded." ;;
+          esac
+
   e2e:
-    name: E2E CPU (${{ matrix.shard }}/4)
+    name: E2E CPU (${{ matrix.shard }}/8)
+    # The shards wait for the gate tooling job, all of whose tests must pass
+    # first: the browser gate's own, the scope rule's and the shard checks'.
+    # When one fails the shards do not run and the release gate refuses, so no
+    # pass is lost, only that attempt's browser results. The wait also leaves
+    # the first half minute's runners to the short jobs, which are done before
+    # these start: a full run by itself uses every runner that may run at
+    # once, and these eight are its longest jobs. While another run is in
+    # flight they wait for a runner, as any job does.
+    needs: [changes, gate-tooling]
+    # A web-side job: skipped for an API-only change (see the scope job).
+    if: needs.changes.outputs.record_only != 'true' && needs.changes.outputs.api_only != 'true'
     # Pinned: ubuntu-latest became Ubuntu 26.04 (from 19 Oct 2026), where Playwright 1.59.1 refuses to
     # install Chromium ("does not support chromium on ubuntu26.04-x64"). Unpin with a Playwright that supports it.
     runs-on: ubuntu-24.04
@@ -533,7 +1077,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
     # Playwright's shorter global timeout leaves room to flush failure details
     # and upload screenshots/traces before Actions terminates the runner.
     timeout-minutes: 30
@@ -541,6 +1085,16 @@ jobs:
       # Descriptor-pinned capture bytes the planner specs serve; they are
       # staged before the tests run and never fetched inside them (T-654).
       E2E_CAPTURE_CACHE_DIR: /tmp/venviewer-e2e-captures-v1
+      # Playwright cuts the ordered cases into shards by count, and four shards
+      # of equal count took from 3.5 to 13 minutes. These are each shard's
+      # share of the count, chosen from measured times so that no shard holds
+      # far more than the rest; .github/scripts/e2e-shard-weights.mjs works
+      # them out. They cannot be made equal: a shard's cases together take up
+      # to half as long again on one runner as on the next. The listing and the
+      # run both read them. The shares only move the cuts between shards: the
+      # browser release gate requires every CPU case from the eight shards,
+      # each once, whatever the shares are.
+      PWTEST_SHARD_WEIGHTS: "117:20:37:67:31:49:97:27"
     steps:
       - name: Checkout
         uses: actions/checkout@v5
@@ -624,13 +1178,18 @@ jobs:
       - name: Record the scheduled browser inventory
         run: |
           mkdir -p packages/web/playwright-report
-          pnpm --filter @omnitwin/web exec playwright test --list --test-list-invert=../../.github/gpu/gpu-tests.txt --shard=${{ matrix.shard }}/4 --update-snapshots=none --reporter=json > packages/web/playwright-report/inventory.json
+          pnpm --filter @omnitwin/web exec playwright test --list --test-list-invert=../../.github/gpu/gpu-tests.txt --shard=${{ matrix.shard }}/8 --update-snapshots=none --reporter=json > packages/web/playwright-report/inventory.json
 
       - name: Run E2E tests
         # Native ANGLE/OpenGL capture tests need an X display. Playwright's
         # installed Ubuntu dependencies already include Xvfb; Chromium remains
         # headless, with the same scene detail, assertions and timing budgets.
-        run: xvfb-run --auto-servernum pnpm --filter @omnitwin/web e2e --test-list-invert=../../.github/gpu/gpu-tests.txt --shard=${{ matrix.shard }}/4 --update-snapshots=none
+        # The planner's page is loaded once before the first case, so that a
+        # shard's first planner case does not spend its own time limit on a
+        # freshly started server.
+        env:
+          E2E_WARM_UP: "1"
+        run: xvfb-run --auto-servernum pnpm --filter @omnitwin/web e2e --test-list-invert=../../.github/gpu/gpu-tests.txt --shard=${{ matrix.shard }}/8 --update-snapshots=none
 
       - name: Bind CPU artifacts to this checkout and run attempt
         if: always()
@@ -652,6 +1211,8 @@ jobs:
 
   gate-tooling:
     name: Browser gate tooling
+    needs: changes
+    if: needs.changes.outputs.record_only != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -668,6 +1229,23 @@ jobs:
 
       - name: Verify receipt, authenticated bridge and inventory boundaries
         run: node --test .github/gpu/*.test.mjs
+
+      - name: Verify the scope rules, the shard checks and this workflow's use of them
+        # The rules that let a pull request skip this workflow's jobs
+        # (.github/scripts/record-only-scope.mjs and package-scope.mjs), the
+        # scope job's own steps, and the conditions that tie every job to its
+        # decisions. The scope scripts that judge a pull request are its
+        # base's reviewed copies; the workflow and its conditions are the pull
+        # request's own, and a pull request that changes any of them changes
+        # .github, so it takes no fast path and these tests always run on it.
+        # They also run on a web-only and an API-only change, which is where
+        # a new read across the two packages would first appear: the search
+        # for one is among them. With them run the tests of the check that
+        # every required PostgreSQL suite ran in one API shard, of the browser
+        # shards' shares, and of the shard counts this workflow and those
+        # checks must agree on. Test and the browser release gate both need
+        # this job, so a failure here fails a required check on every path.
+        run: node --test .github/scripts/*.test.mjs
 
       - name: Verify committed source and isolated worker boundaries
         run: |
@@ -724,6 +1302,8 @@ jobs:
 
   survey-tools:
     name: Survey tools
+    needs: changes
+    if: needs.changes.outputs.record_only != 'true'
     # tools/surveyed-rooms builds a room's survey files by running the Grand
     # Hall's own scripts (tools/grand-hall-survey) through small seams, so an
     # edit to either folder can break the other. Its static, unit and gate
@@ -811,6 +1391,10 @@ jobs:
 
   gpu-scope:
     name: GPU scope
+    needs: changes
+    # Skipped for an API-only change: the package rule has already asked the
+    # GPU scope rule, and takes that path only when it asks for no GPU run.
+    if: needs.changes.outputs.record_only != 'true' && needs.changes.outputs.api_only != 'true'
     # The operator-run GPU benchmark is required only when a change can reach
     # what it measures: the renderer, the tour, the benchmark and the toolchain
     # that serves them, or the gate's own tooling under .github/gpu/ (all but its
@@ -924,8 +1508,15 @@ jobs:
 
   browser-gate:
     name: Browser release gate
-    needs: [gate-tooling, e2e, gpu-scope, gpu-required]
-    if: always()
+    needs: [changes, gate-tooling, e2e, gpu-scope, gpu-required]
+    # Runs whatever the jobs it needs did, so that a failed, cancelled or
+    # skipped browser job is refused here and never reads as a pass. The two
+    # exceptions are changes the scope job itself found to be records only or
+    # API only: no browser job ran for them and none was needed (the scope job
+    # says why, and what stands in this gate's place for an API-only change).
+    # If the scope job failed or was cancelled, this job still runs and
+    # refuses.
+    if: ${{ always() && !(needs.changes.result == 'success' && (needs.changes.outputs.record_only == 'true' || needs.changes.outputs.api_only == 'true')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 12
     permissions:

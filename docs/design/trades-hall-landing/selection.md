@@ -191,8 +191,8 @@ V1–v4 remain immutable historical versions; v1 also retains early typography i
 
 ## Preserved design sources
 
-- Option A: `C:/Users/blake/.codex/visualizations/2026/09/07/01a07bb7-4d06-7c42-90f6-81a87721e3dd/trades-hall-landing.html`
-- Selected Option B: `C:/Users/blake/.codex/visualizations/2026/09/07/01a07bb7-4d06-7c42-90f6-81a87721e3dd/trades-hall-option-b.html`
+- Option A: `trades-hall-landing.html`, in Codex's local data folder
+- Selected Option B: `trades-hall-option-b.html`, in Codex's local data folder
 - Option A SHA-256: `9b63a779bfb150f5918bd64ca6030a9a56399b236247c3c7b0d2af3be1154e41`.
 - Option B SHA-256: `03ff018ec455aa6566ea55db341e19b2f556520807bfe0292bc1796340095b30`.
 - Retained `cms-draft.html` SHA-256:

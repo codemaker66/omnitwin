@@ -131,7 +131,24 @@ describe("the form", () => {
     const draft = { ...original, amount: "2900", validFrom: "2027-01-01" };
     const reading = readDraft(draft);
     if (!reading.ok) throw new Error(reading.problem);
-    expect(changeOf(original, reading.body, draft)).toEqual({ amount: 2900, validFrom: "2027-01-01", validTo: null });
+    expect(changeOf(original, reading.body, draft)).toEqual({ amount: 2900, validFrom: "2027-01-01" });
+  });
+
+  it("sends a validity date alone when only that date changed, so a colleague's other date is not sent back", () => {
+    const original = draftOf(rule({ validFrom: "2027-06-01", validTo: "2027-06-30" }));
+    const change = (edit: Partial<typeof original>) => {
+      const draft = { ...original, ...edit };
+      const reading = readDraft(draft);
+      if (!reading.ok) throw new Error(reading.problem);
+      return changeOf(original, reading.body, draft);
+    };
+    expect(change({ validFrom: "2027-06-08" })).toEqual({ validFrom: "2027-06-08" });
+    expect(change({ validTo: "2027-06-20" })).toEqual({ validTo: "2027-06-20" });
+    // A date emptied is cleared; both changed are both sent.
+    expect(change({ validTo: "" })).toEqual({ validTo: null });
+    expect(change({ validFrom: "2027-07-01", validTo: "2027-07-31" })).toEqual({ validFrom: "2027-07-01", validTo: "2027-07-31" });
+    expect(change({ validFrom: "", validTo: "" })).toEqual({ validFrom: null, validTo: null });
+    expect(change({})).toEqual({});
   });
 });
 

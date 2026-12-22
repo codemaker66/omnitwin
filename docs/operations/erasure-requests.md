@@ -188,25 +188,34 @@ is the side rolled back, it answers `RETRY`. When the other side is, the review 
 person, and the erasure completes. That enquiry was not there when the erasure read theirs, so it keeps their name,
 address, phone and message, and their address's guest lead stays with it: erase both by hand (below).
 
-A hallkeeper's task tick, logged issue, issue update or acknowledgement, a sheet tick, a handoff compile and the
-piece-note retention take the event or the layout first, so they wait for the erasure instead of meeting it. A tick
-then writes only its status, and an issue update only the fields it names, quoting the title as its update returns
-it; a tick and a logged issue write their copy in the change feed, and its notices, in the same transaction, so an
-erasure that comes after them finds the copy with them; the compile and the retention read only after the lock, so
-they copy what the erasure left; an acknowledgement reads its change again and answers that it is not found if the
-erasure deleted it. Each waits as long as the erasure, or a
-people rehearsal (up to its 150-second budget), holds the rows. A request kept waiting past the API's 30-second
-connection timeout loses its connection while its write still commits; trying it again is safe (a tick sent with its
-idempotency key is answered from the first, an acknowledgement returns the one already made, an issue update applies
-the same change again), except for a logged issue: logging it again makes a second issue, with its own change-feed copy
-and notices, so look at the event's issues before logging it again.
+A hallkeeper's task tick, logged issue, issue update or acknowledgement, a sheet tick and a handoff compile take
+the event or the layout first, so they wait for the erasure instead of meeting it. A tick then writes only its
+status, and an issue update only the fields it names, quoting the title as its update returns it; a tick and a
+logged issue write their copy in the change feed, and its notices, in the same transaction, so an erasure that comes
+after them finds the copy with them; the compile reads only after the lock, so it copies what the erasure left; an
+acknowledgement reads its change again and answers that it is not found if the erasure deleted it. Each waits as
+long as the erasure, or a people rehearsal (up to its 150-second budget), holds the rows. A request kept waiting
+past the API's 30-second connection timeout loses its connection while its write still commits; trying it again is
+safe (a tick sent with its idempotency key is answered from the first, an acknowledgement returns the one already
+made, an issue update applies the same change again), except for a logged issue: logging it again makes a second
+issue, with its own change-feed copy and notices, so look at the event's issues before logging it again.
+
+The nightly note removal waits at most five seconds for a row. Past that it leaves the layout to the next run and
+the job ends red. So run an erasure by hand or a rehearsal only while no Scheduled Cleanup run is queued or under
+way, and run the clean-up again after one that overlapped.
 
 Then erase by hand what the booking or the contract does not need (section 3).
 
 **Still by hand after the route:** an account (step 3's last item); email receipts sent to their address that are
 not about one of their enquiries (`email_sends` by recipient: a planner account's review emails, for example);
 `quotes` and `follow_up_tasks` text; a phone number of theirs typed into free text, such as a supplier arrival's
-contact or note (the route takes out names and addresses, not numbers); any staff text that names them in words other than their full name or address
+contact or note (the route takes out names and addresses, not numbers); their name typed into an arrival on their
+bookings as the supplier, what they do or the door (the bride's mother, who is the client, bringing the favours in
+herself, entered as "Morag Smith (bride's family)"): the route takes names out of an arrival's contact and note only.
+The supplier's name and the door stay as the venue's record of who was in the building (Blake, 12 November 2026), and
+so does the door history's copy of the supplier's name, written with every mark, mark taken back and removal
+(`booking_supplier_arrival_events.supplier_name`): count them among what is kept when you reply (section 4). What
+they do is the office's own words: take their name out of it by hand, or with the office's Change; any staff text that names them in words other than their full name or address
 (their first name on its own, which the route leaves because "Will", "May" or "Rose" are words in other sentences
 too; a full name another live person at the venue also goes by; a name typed differently, a nickname; "the bride");
 an enquiry's in-app notice another enquiry kept here could equally have written (the same name within the same
@@ -227,8 +236,9 @@ or erase it by hand. Read the step 2 stores' text before replying.
 
 **Off until the venue names its first day.** Blake decided on 18 November 2026 to merge with the pass off until a
 start date is picked: erasure on request is live at merge, and the 24-month pass erases nothing until
-`PEOPLE_RETENTION_STARTS_ON` holds a date (YYYY-MM-DD): it erases from 00:00 UTC that day (the nightly job runs
-at 02:00 UTC). Set it as a repository variable (Settings,
+`PEOPLE_RETENTION_STARTS_ON` holds a date (YYYY-MM-DD): it erases from 00:00 UTC that day. The nightly job is
+scheduled for 02:00 UTC, but that is not when it runs: GitHub started the 20 runs to 14 December 2026 between 02:52 and 23:53 UTC,
+most of them in the working day. Check the workflow's runs, not the clock. Set it as a repository variable (Settings,
 Secrets and variables, Actions, Variables) for the nightly job, and in the API's environment for `POST /admin/cleanup`.
 Unset, empty or not a real date, the pass is off and nothing is read or changed; the night's log and the admin
 route say which (unset, not a date, or the day it starts).
@@ -251,7 +261,7 @@ The nightly cleanup (`scripts/run-cleanup.ts`, `services/people-retention.ts`) r
 Who is looked at is decided from their own records first: someone in touch through those, or kept for a booking or
 a contract with nothing left to remove, is never a candidate, so they cannot hold the queue up night after night.
 A night acts on at most 100 people and 200 lone enquiries, looks at no more than 500 of each, oldest first, starts
-no step after two and a half minutes (the job stops at five, and the passes after this one need their time), and
+no step after two and a half minutes (the job stops at thirty, and the passes after this one need their time), and
 leaves the rest for the next night (the People Book's backfill falls due together in 2028, so expect a few nights of
 catching up then). One person or enquiry failing is rolled back, counted with its SQLSTATE only, and tried again
 the next night; the job then fails, after every pass has run. The log carries counts and SQLSTATEs only.

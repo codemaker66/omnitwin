@@ -14,6 +14,7 @@ import {
   type ReactNode,
   type RefObject,
 } from "react";
+import { flushSync } from "react-dom";
 import { Link, useSearchParams } from "react-router-dom";
 import { ArrowLeft, ArrowRight, Bell, Clock, WifiOff } from "lucide-react";
 import { useAuthStore } from "../../stores/auth-store.js";
@@ -34,6 +35,8 @@ import { LeftTheDay, LeftTheDayList, leftWords } from "./DayBoardChanges.js";
 import { anyTurnRound, crewBySlot, crewOnPanel, turnRoundFrom, unstaffedTurnRounds, UNSTAFFED_HORIZON_MS } from "./lib/turn-round-crew.js";
 import { useRotaDay } from "./lib/use-rota-day.js";
 import { arrivalNotices, arrivalParts } from "./lib/supplier-notices.js";
+import { boardSignals } from "./lib/day-board-signals.js";
+import { useCuePulses } from "./lib/use-cue-pulses.js";
 import { useSupplierArrivals } from "./lib/use-supplier-arrivals.js";
 import { SUPPLIER_ARRIVAL_STAY_MS, buildingTickDays, type CalendarPhaseEntry } from "@omnitwin/types";
 import { buildingDay } from "./lib/building-day.js";
@@ -178,25 +181,34 @@ export { DayBoardSlotRequestsContext };
 export type { SlotRequestsComponent, SlotRequestsProps };
 
 const NEVER_CORRECTED = (): boolean => false;
-/** A booking's id as the API gives it: safe inside an attribute selector. */
-const BOOKING_ID = /^[0-9a-f-]+$/iu;
 
 /**
  * A slot that moves on its room's card (the next function becoming what the
  * room is doing) is drawn afresh in its new place, and a keyboard's place on
- * it would fall to the page. It is put back. A move the person made fires
- * focusout and lets the place go; a slot redrawn fires none.
+ * it would fall to the page. It is put back; on a slot that ended and went
+ * under a closed All of today, it goes to the button that shows it. A move
+ * the person made fires focusout and lets the place go; a slot redrawn fires
+ * none.
  */
 function useKeptSlabFocus(boardRef: RefObject<HTMLDivElement | null>): void {
-  const kept = useRef<string | null>(null);
+  const kept = useRef<{ readonly booking: string; readonly room: string } | null>(null);
   useEffect(() => {
     const board = boardRef.current;
     if (board === null) return;
     const onIn = (event: FocusEvent): void => {
       const slab = event.target instanceof Element ? event.target.closest<HTMLElement>(".dayboard-slab[data-booking]") : null;
-      kept.current = slab?.dataset.booking ?? null;
+      const booking = slab?.dataset.booking;
+      const room = slab?.closest<HTMLElement>(".dayboard-room")?.dataset.room;
+      kept.current = booking === undefined || room === undefined ? null : { booking, room };
     };
-    const onOut = (): void => { kept.current = null; };
+    // Chrome says that focus left while a focused slab is being removed, in
+    // the middle of the render that removes it: the place is still wanted
+    // then. A person's own move has nothing else running, so it is forgotten
+    // at once.
+    const onOut = (): void => {
+      const left = kept.current;
+      queueMicrotask(() => { if (kept.current === left) kept.current = null; });
+    };
     board.addEventListener("focusin", onIn);
     board.addEventListener("focusout", onOut);
     return () => {
@@ -205,11 +217,17 @@ function useKeptSlabFocus(boardRef: RefObject<HTMLDivElement | null>): void {
     };
   }, [boardRef]);
   useLayoutEffect(() => {
-    const booking = kept.current;
-    if (booking === null || !BOOKING_ID.test(booking)) return;
+    const board = boardRef.current;
+    if (kept.current === null || board === null) return;
+    const { booking, room } = kept.current;
     const active = document.activeElement;
     if (active !== null && active !== document.body) return;
-    boardRef.current?.querySelector<HTMLElement>(`.dayboard-slab[data-booking="${booking}"]`)?.focus({ preventScroll: true });
+    // A slot that moved under a closed All of today is in the page but takes
+    // no focus: the button that shows it does.
+    const slab = [...board.querySelectorAll<HTMLElement>(".dayboard-slab[data-booking]")]
+      .find((one) => one.dataset.booking === booking && one.closest("[hidden]") === null);
+    const card = [...board.querySelectorAll<HTMLElement>(".dayboard-room")].find((one) => one.dataset.room === room);
+    (slab ?? card?.querySelector<HTMLElement>(".dayboard-today-toggle") ?? card)?.focus({ preventScroll: true });
   });
 }
 
@@ -245,7 +263,10 @@ function Rail({ unowned, excludeId, today, onOpen }: {
   const listed = excludeId === null ? unowned : unowned.filter((item) => item.id !== excludeId);
   const shown = all ? listed : listed.slice(0, RAIL_PREVIEW);
   const urgent = unowned.filter((item) => item.urgency === "now").length;
-  const urgentListed = listed.some((item) => item.urgency === "now");
+  const order = listed.some((item) => item.urgency === "now") ? "urgent first, then the longest wait" : "longest wait first";
+  // The heading counts every one, so the note says where the one not listed is.
+  const above = listed.length < unowned.length;
+  const note = listed.length === 0 ? "It is the one to take now." : above ? `After the one to take now: ${order}` : order;
   return (
     <aside className="dayboard-rail" aria-label="Unclaimed requests" data-count={unowned.length}>
       <h2 className="dayboard-rail-title">Unclaimed requests</h2>
@@ -253,7 +274,7 @@ function Rail({ unowned, excludeId, today, onOpen }: {
         <span>{unowned.length === 0 ? "Nobody is waiting." : `${String(unowned.length)} waiting`}</span>
         {urgent > 0 && <span className="dayboard-rail-urgent">{urgent === 1 ? "1 urgent" : `${String(urgent)} urgent`}</span>}
       </p>
-      {listed.length > 0 && <p className="dayboard-rail-note">{urgentListed ? "urgent first, then the longest wait" : "longest wait first"}</p>}
+      {unowned.length > 0 && <p className="dayboard-rail-note">{note}</p>}
       {!today && <p className="dayboard-rail-note">Today’s requests.</p>}
       {shown.length > 0 && (
         <ul className="dayboard-rail-list">
@@ -275,7 +296,7 @@ function Rail({ unowned, excludeId, today, onOpen }: {
       )}
       {listed.length > RAIL_PREVIEW && (
         <button type="button" className="dayboard-rail-more" aria-expanded={all} onClick={() => { setAll((open) => !open); }}>
-          {all ? "Show fewer" : `Show all ${String(listed.length)}`}
+          {all ? "Show fewer" : `Show ${String(listed.length - RAIL_PREVIEW)} more`}
         </button>
       )}
     </aside>
@@ -360,23 +381,20 @@ function NextActionLine({ action, offer, arrived, frozen, onOpen, wall }: {
 
 /** The day's sentence, the headline: its counts in strong type. On a phone
  *  each room it names takes the reader to that room's card; on the office sheet it is where the keyboard goes when a notice it was in leaves. */
-function Summary({ parts, linkRooms, focusRef }: { readonly parts: readonly SummaryPart[]; readonly linkRooms: boolean; readonly focusRef?: RefObject<HTMLParagraphElement> }): ReactElement {
+function Summary({ parts, onRoom = null, focusRef }: {
+  readonly parts: readonly SummaryPart[];
+  /** Takes the reader to a room's card; null where the sentence links none. */
+  readonly onRoom?: ((roomId: string) => void) | null;
+  readonly focusRef?: RefObject<HTMLParagraphElement>;
+}): ReactElement {
   const named = (text: string, roomId: string | undefined, key: number): ReactNode => {
-    if (!linkRooms || roomId === undefined) return text;
-    const anchor = roomAnchor(roomId);
+    if (onRoom === null || roomId === undefined) return text;
     return (
       <a
         key={key}
         className="dayboard-summary-room"
-        href={`#${anchor}`}
-        onClick={(event) => {
-          event.preventDefault();
-          const card = document.getElementById(anchor);
-          card?.scrollIntoView({ block: "start" });
-          // The reader goes where the link points: the keyboard and a screen
-          // reader land on the room's card, not only the eye.
-          card?.querySelector<HTMLElement>(".dayboard-room")?.focus({ preventScroll: true });
-        }}
+        href={`#${roomAnchor(roomId)}`}
+        onClick={(event) => { event.preventDefault(); onRoom(roomId); }}
       >
         {text}
       </a>
@@ -596,6 +614,17 @@ export function DayBoardPage({ slotRequests }: DayBoardPageProps = {}): ReactEle
     setFocusState((current) => (current === next ? "all" : next));
     setRoomIdState("");
   }, []);
+  // The day's sentence names a room whatever a count or the list has narrowed
+  // the rooms to, so a room they hide has its card drawn before it is reached.
+  const reachRoom = useCallback((id: string): void => {
+    const anchor = roomAnchor(id);
+    if (document.getElementById(anchor) === null) flushSync(() => { chooseRoom(""); });
+    const card = document.getElementById(anchor);
+    card?.scrollIntoView({ block: "start" });
+    // The reader goes where the link points: the keyboard and a screen
+    // reader land on the room's card, not only the eye.
+    card?.querySelector<HTMLElement>(".dayboard-room")?.focus({ preventScroll: true });
+  }, [chooseRoom]);
 
   // Today, venue-local, ending at the venue's own boundary hour (04:00 by
   // default; midnight for a venue without settings): an event running to
@@ -651,9 +680,6 @@ export function DayBoardPage({ slotRequests }: DayBoardPageProps = {}): ReactEle
       : deriveDayBoard(data, nowMs, timeZone, requestsApi.requests, observationsApi.observations, dayBoundaryHour)),
     [data, nowMs, timeZone, requestsApi.requests, observationsApi.observations, dayBoundaryHour],
   );
-  const nextBoundaryMs = board?.nextBoundaryMs ?? null;
-  useEffect(() => { setBoundaryMs(nextBoundaryMs); }, [nextBoundaryMs]);
-
   const lanes = board?.lanes ?? NO_LANES;
   // What changed since the floor last looked, on the day's events: read by
   // everyone who reads the board, acknowledged from the slot by the floor.
@@ -881,6 +907,17 @@ export function DayBoardPage({ slotRequests }: DayBoardPageProps = {}): ReactEle
   // Only from a read that stands: a failed one names nobody as late.
   const supplierArrivals = suppliers.arrivals;
   const suppliersRead = suppliers.status === "ready";
+  // What each booking asks of the floor now. The crew is the one the slots
+  // and the sentence speak of: as last read, once the rota has been read.
+  // A frozen board keeps every word and edge, and only stops moving.
+  const readCrew = rota.readAtMs === null ? undefined : crew;
+  const readSuppliers = suppliersRead ? suppliers.byBooking : undefined;
+  const signals = useMemo(() => browsingToday
+    ? boardSignals(lanes, nowMs, changedBySlot, wall ? null : { crew: readCrew, suppliers: readSuppliers })
+    : null, [browsingToday, lanes, nowMs, changedBySlot, wall, readCrew, readSuppliers]);
+  const cues = useCuePulses(signals, frozen);
+  const nextBoundaryMs = Math.min(board?.nextBoundaryMs ?? Infinity, signals?.next ?? Infinity);
+  useEffect(() => { setBoundaryMs(Number.isFinite(nextBoundaryMs) ? nextBoundaryMs : null); }, [nextBoundaryMs]);
   const arrivals = useMemo(() => {
     if (!browsingToday || !suppliersRead) return undefined;
     const onBoard = new Set(lanes.flatMap((lane) => lane.slots.map((slot) => slot.bookingId)));
@@ -1139,6 +1176,9 @@ export function DayBoardPage({ slotRequests }: DayBoardPageProps = {}): ReactEle
           wall={wall}
           frozen={frozen}
           changed={changedBySlot}
+          signals={signals?.byBooking}
+          pulses={cues.pulses}
+          onPulseEnd={cues.ended}
           crew={crew}
         >
           {!beside && selected !== null && selected.room.id === day.room.id ? detail : null}
@@ -1187,7 +1227,7 @@ export function DayBoardPage({ slotRequests }: DayBoardPageProps = {}): ReactEle
               <div className="dayboard-wall-lead">
                 {overline}
                 <h1 className="dayboard-title dayboard-sr">The Day Board</h1>
-                {summary !== null && <Summary parts={summary} linkRooms={false} />}
+                {summary !== null && <Summary parts={summary} />}
               </div>
               <div className="dayboard-wall-clock">
                 <b>{formatWallTime(nowMs, timeZone)}</b>
@@ -1247,7 +1287,7 @@ export function DayBoardPage({ slotRequests }: DayBoardPageProps = {}): ReactEle
               </div>
             </div>
             <h1 className="dayboard-title dayboard-sr" id="dayboard-title" ref={titleRef} tabIndex={-1}>The Day Board</h1>
-            {summary !== null && <Summary parts={summary} linkRooms={phone} focusRef={sentenceRef} />}
+            {summary !== null && <Summary parts={summary} onRoom={phone ? reachRoom : null} focusRef={sentenceRef} />}
           </header>
 
           {nextLine}

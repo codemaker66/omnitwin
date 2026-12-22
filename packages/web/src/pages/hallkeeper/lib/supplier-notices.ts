@@ -17,7 +17,7 @@ import { countWord, listed, type SummaryPart } from "./day-board-rooms.js";
 
 export const ARRIVAL_LATE_AFTER_MS = 10 * 60_000;
 export const ARRIVAL_SOON_WITHIN_MS = 60 * 60_000;
-const LATE_FOR_MS = 3 * 3_600_000;
+export const LATE_FOR_MS = 3 * 3_600_000;
 /** Past this many, a clause counts the suppliers instead of naming them. */
 const NAMED_AT_MOST = 3;
 

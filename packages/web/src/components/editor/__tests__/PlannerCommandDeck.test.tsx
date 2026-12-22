@@ -1,4 +1,5 @@
 import { act, cleanup, createEvent, fireEvent, render, screen } from "@testing-library/react";
+import { TRADES_HALL_ROOMS } from "@omnitwin/types";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { resetAssemblyRecallForTests, useAssemblyRecallStore } from "../../../floor/assembly/recall.js";
 import { grandHallDinner180 } from "../../../floor/assembly/fixture.js";
@@ -281,7 +282,7 @@ describe("PlannerCommandDeck", () => {
   it("launches the actual staged hall path and withdraws it for stale or unknown capture frames", () => {
     useEditorStore.setState({ configId: "demo", space: {
       id: "hall", venueId: "venue", name: "Grand Hall", slug: "grand-hall",
-      widthM: "21", lengthM: "10.5", heightM: "7", floorPlanOutline: [],
+      widthM: "21.14", lengthM: "10.59", heightM: "7", floorPlanOutline: [...TRADES_HALL_ROOMS[0].floorPlanOutline],
     } });
     useRoomDimensionsStore.setState({ dimensions: { width: 21, length: 10.5, height: 7 } });
     const source = { configId: "demo", spaceId: "hall", layerMode: "splat" as const,
@@ -312,7 +313,7 @@ describe("PlannerCommandDeck", () => {
     beforeEach(() => {
       useEditorStore.setState({ configId: "demo", space: {
         id: "hall", venueId: "venue", name: "Grand Hall", slug: "grand-hall",
-        widthM: "21", lengthM: "10.5", heightM: "7", floorPlanOutline: [],
+        widthM: "21.14", lengthM: "10.59", heightM: "7", floorPlanOutline: [...TRADES_HALL_ROOMS[0].floorPlanOutline],
       } });
       act(() => { useAssemblyRecallStore.setState({ onStage: true }); });
     });
@@ -430,5 +431,26 @@ describe("PlannerCommandDeck", () => {
     expect(screen.getByText("Table selected")).toBeDefined();
     const undo = screen.getByTestId<HTMLButtonElement>("planner-command-action-undo");
     expect(undo.disabled).toBe(false);
+  });
+});
+
+// The deck says only what the device does with the drawing: kept on this
+// device, or, where its storage is refused or full, held in this tab alone.
+describe("the deck's words for the drawing", () => {
+  beforeEach(resetPlannerStores);
+  afterEach(() => {
+    cleanup();
+    useMarkupStore.setState({ keptOnDevice: true });
+    resetPlannerStores();
+  });
+
+  it("says the drawing is kept on this device only while the device keeps it", () => {
+    useMarkupStore.setState({ active: true, keptOnDevice: true });
+    render(<PlannerCommandDeck />);
+    expect(screen.getByText("Drawings for this layout are kept on this device.")).toBeDefined();
+
+    act(() => { useMarkupStore.setState({ keptOnDevice: false }); });
+    expect(screen.getByText("Drawings for this layout are kept in this tab until it closes.")).toBeDefined();
+    expect(screen.queryByText("Drawings for this layout are kept on this device.")).toBeNull();
   });
 });

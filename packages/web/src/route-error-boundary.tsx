@@ -249,8 +249,9 @@ function ConnectionCheck(): ReactElement {
   );
 }
 
-/** Every route under one pathless root that catches what they throw. A route
- *  with no element renders its children, so paths and matching are as before. */
-export function underRouteErrorBoundary(routes: RouteObject[]): RouteObject[] {
-  return [{ ErrorBoundary: RouteErrorFallback, children: routes }];
+/** Every route under one pathless root that catches what they throw. When an
+ *  optional root `element` is supplied it renders `<Outlet />` alongside any
+ *  persistent route-level host, keeping all child routes at the top level. */
+export function underRouteErrorBoundary(routes: RouteObject[], element?: ReactElement): RouteObject[] {
+  return [{ ErrorBoundary: RouteErrorFallback, ...(element !== undefined ? { element } : {}), children: routes }];
 }

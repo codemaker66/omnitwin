@@ -27,6 +27,21 @@ exclusive creation. The request binds repository/operator IDs, source commit/tre
 run/attempt, a random 32-character nonce, a 25-minute expiry, status context and
 trusted/profile/verifier digests. The trusted file follows `verify-receipt.mjs`'s
 unchanged contract. The original prepared directory stays in the hosted job.
+A request is issued only for an attempt shown to be running. GitHub reads the
+whole run as queued for as long as any job of it waits for a runner, however
+many of its jobs are running, so that reading is not waited on: it is settled by
+the GPU job of the assigned attempt, through the jobs API. That job must be the
+only one of its name there, of this run, attempt and commit, in progress and
+with no conclusion. It is the job preparation runs in, so a queued run costs it
+one more read and no wait (T-972). On 21 December 2026, with runners short, five
+GPU jobs that were running gave up on that reading after the five minutes then
+allowed. Where the job is not listed as started, preparation reads both again for
+up to five minutes, says once in the job's log that it is waiting, and fails
+after them; an ended GPU job, another attempt's or another commit's is refused at
+once. A read that GitHub does not answer (403, 429, a 5xx, a redirect, a timeout or
+a broken connection) is made again within the same five minutes. The window, the limit of the step that waits for
+evidence and two minutes for the rest must fit in the GPU job's time limit; a
+test holds that sum.
 
 The external trusted controller must independently admit the source, enforce
 single execution and expiry, verify the isolated worker's source/runtime and
@@ -49,7 +64,20 @@ The hosted waiter checks the still-active run attempt, paginates statuses newest
 first, verifies numeric creator ID, nonce/context and freshness, restricts the
 blob URL, verifies Git-object and SHA-256 identities, and reruns all existing raw
 receipt checks. Failure, wrong identity, missing data, cancellation and expiry
-return nonzero. A new run attempt requires a new request. Gate/history verification
+return nonzero. Every 20 seconds it reads the run and looks for the operator's
+status: two reads, whether the run reads queued or in progress. That number
+matters, because GitHub allows a repository's job tokens 1,000 reads an hour
+between them and several gates can be waiting at once. Once there is evidence, a
+run that reads queued is settled by its GPU job as in preparation. Where that job
+does not read in progress, no receipt is fetched and nothing is accepted.
+Evidence is accepted only between two readings of one poll that each show the
+attempt running, one before the receipt is fetched and one after it is verified.
+A read that GitHub does not answer, as above, holds its poll back: nothing is
+accepted on it, and the whole poll is made again. The job's log says once for
+each stretch of such polls why nothing is accepted. Any other run status ends the
+wait at once, and so do a GPU job that has ended, a failure the operator reports
+and an answer the waiter cannot use. An attempt not shown to be running on the
+last poll before expiry is refused. A new run attempt requires a new request. Gate/history verification
 may be repeated after expiry, but new evidence cannot be accepted after expiry.
 Receipt execution and status creation must lie within the original request window.
 

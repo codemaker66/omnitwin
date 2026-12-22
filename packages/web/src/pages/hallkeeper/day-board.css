@@ -44,6 +44,10 @@
   --lt-live: var(--house-ink-1);
   --lt-sage: var(--hk-sage, #a9c3a4);
   --lt-sage-ink: var(--house-sage-text);
+  /* The two instructions the ramp has no colour for. Not the house's loch or
+     heather, which are kept for an estimate and for words an AI drafted. */
+  --lt-phase: #29658b;
+  --lt-supplier: #75518b;
   --lt-faded: var(--house-slate-dot);
   --lt-red: var(--hk-alert, #c2503e);
   --lt-ring: var(--house-copper-text);
@@ -767,6 +771,12 @@ button.dayboard-count {
 }
 
 .dayboard-then {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 10px;
   min-width: 0;
   margin: 0;
   color: var(--house-ink-2);
@@ -790,6 +800,23 @@ button.dayboard-count {
   cursor: pointer;
 }
 
+/* What the fold hides, beside its words and not underlined with them. */
+.dayboard-fold-mark {
+  display: inline-block;
+  margin-left: 8px;
+  text-align: left;
+  vertical-align: middle;
+}
+
+.dayboard-risk-mark {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-weight: 600;
+}
+
+.dayboard-risk-mark > svg { flex: none; color: var(--lt-red); }
+
 @media (pointer: coarse) {
   .dayboard-today-toggle { min-height: 44px; }
 }
@@ -810,6 +837,8 @@ button.dayboard-count {
 
 .dayboard-slab {
   position: relative;
+  /* Its own ground, so the signal edge lies on it and under every word. */
+  isolation: isolate;
   box-sizing: border-box;
   margin: 0;
   border: 0;
@@ -1089,10 +1118,63 @@ button.dayboard-slab:active { transform: translateY(1px); }
   animation: lt-arrive var(--lt-arrival) var(--db-ease-out) 1;
 }
 
+/* One edge per booking, under its words and clear of the open slot's bar: on
+   the lead, on what comes then, and on a line under All of today. The ink,
+   the clock and the focus outline stay still. A new instruction dips the edge twice and
+   leaves it as it stands: no first or last frame is stated, so the pulse
+   begins and ends at the edge's own resting look and never jumps. */
+@keyframes lt-signal {
+  50% { opacity: .4; transform: scaleX(.62); }
+}
+
+@media screen {
+  .dayboard-slab[data-signal] { --signal: var(--db-tone); }
+  :is(.dayboard-slab, .dayboard-then)[data-signal="risk"] { --signal: var(--lt-red); }
+  :is(.dayboard-slab, .dayboard-then)[data-signal="changed"] { --signal: var(--lt-ring); }
+  :is(.dayboard-slab, .dayboard-then):is([data-signal="staffing"], [data-signal="finish"]),
+  .dayboard-duty:is([data-duty="staffing"], [data-duty="finish"]) { --signal: var(--lt-amber-deep); }
+  .dayboard-slab[data-signal="reset"] { --signal: var(--lt-sage-ink); }
+  :is(.dayboard-slab, .dayboard-then)[data-signal="supplier"], .dayboard-duty[data-duty="supplier"] { --signal: var(--lt-supplier); }
+  :is(.dayboard-slab, .dayboard-then)[data-signal="phase"], .dayboard-duty[data-duty="phase"] { --signal: var(--lt-phase); }
+  .dayboard-duty {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    max-width: 100%;
+    min-width: 0;
+    overflow-wrap: anywhere;
+    padding: 1px 7px;
+    border-radius: 4px;
+    color: var(--lt-ink);
+    background: color-mix(in srgb, var(--signal) 13%, var(--lt-ground));
+    font: 600 13px/1.35 var(--house-sans);
+  }
+  .dayboard-duty svg { flex: none; color: var(--signal); }
+  .dayboard-signal {
+    position: absolute;
+    z-index: -1;
+    pointer-events: none;
+    inset: 2px auto 2px 3px;
+    width: min(80%, 24rem);
+    border-left: 5px solid var(--signal);
+    border-radius: 3px;
+    background: linear-gradient(90deg, color-mix(in srgb, var(--signal) 8%, transparent), transparent);
+    transform-origin: left;
+  }
+  /* Three pixels clear of the words it stands beside, on every card. */
+  .is-lead .dayboard-signal { left: -2px; }
+  .is-line .dayboard-signal { left: -5px; }
+  .dayboard-then .dayboard-signal,
+  .dayboard[data-register="wall"] .is-lead .dayboard-signal { left: -8px; }
+  .dayboard-signal[data-pulse] { animation: lt-signal 2s ease-in-out 2; }
+  [data-signal="risk"] .dayboard-signal[data-pulse] { animation-duration: var(--lt-pulse-urgent); }
+}
+
 /* The socket down, offline or stale: every breath stops; the words still
    stand (D3 law 6). */
 .dayboard[data-frozen="true"] .dayboard-dot,
 .dayboard[data-frozen="true"] .dayboard-dot::after,
+.dayboard[data-frozen="true"] .dayboard-signal,
 .dayboard[data-frozen="true"] .dayboard-next-mark,
 .dayboard[data-frozen="true"] .dayboard-next-mark::after {
   animation: none;
@@ -1828,6 +1910,17 @@ button.dayboard-rail-item:disabled { cursor: default; }
 .dayboard-summary:focus-visible,
 .dayboard-title:focus-visible { outline: var(--vv-focus-ring, 2px solid var(--lt-focus)); outline-offset: 4px; }
 
+/* On a day with no sentence the title takes it, and shows while it holds it. */
+.dayboard-title.dayboard-sr:focus-visible {
+  position: static;
+  width: auto;
+  height: auto;
+  margin: 0;
+  overflow: visible;
+  clip-path: none;
+  white-space: normal;
+}
+
 /* --- the building: open by, lock up after, and its own checks --------------- */
 
 .dayboard-building {
@@ -2292,7 +2385,6 @@ button.dayboard-rail-item:disabled { cursor: default; }
 }
 
 .dayboard-chip-ring-urgent { --db-chip-tone: var(--lt-urgent-label); }
-.dayboard-chip-ring-owned { --db-chip-tone: var(--lt-sage-ink); box-shadow: inset 0 0 0 1.5px var(--lt-sage-ink); }
 
 .dayboard-chip-ring-stale {
   --db-chip-tone: var(--lt-stale-text);
@@ -2545,6 +2637,16 @@ button.dayboard-rail-item:disabled { cursor: default; }
 .dayboard[data-register="wall"] :is(.dayboard-slab-time, .dayboard-slab-why, .dayboard-room-why, .dayboard-then, .dayboard-now-free) {
   font-size: clamp(13px, 1.55vh, 17px);
 }
+/* What the floor is asked to do next reads as large as the facts beside it. */
+.dayboard[data-register="wall"] .dayboard-duty { font-size: clamp(13px, 1.55vh, 17px); }
+/* A reason is shortened before anything else on the card is cut: it is given
+   in full on the office view and the phone. */
+.dayboard[data-register="wall"] :is(.dayboard-slab-why, .dayboard-room-why) {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 1;
+}
 
 .dayboard[data-register="wall"] .dayboard-free {
   margin: 0;
@@ -2569,6 +2671,13 @@ button.dayboard-rail-item:disabled { cursor: default; }
    phone give in full. */
 @media (max-height: 820px) {
   .dayboard[data-register="wall"] :is(.dayboard-legend, .dayboard-slab-why, .dayboard-room-why, .dayboard-room-photo, .dayboard-slab-changed) { display: none; }
+  /* A short wall must still say why a booking has lit up. */
+  .dayboard[data-register="wall"] [data-signal="changed"] .dayboard-slab-changed {
+    display: inline-flex;
+    min-height: 0;
+    padding: 1px 5px;
+    font-size: 12px;
+  }
   .dayboard[data-register="wall"] .dayboard-room { grid-template-columns: minmax(0, 1fr); padding-left: 18px; }
   /* Seven rooms or more on a short screen: each keeps what it is doing;
      what comes then is a step away on the office view. */
@@ -2651,6 +2760,7 @@ button.dayboard-rail-item:disabled { cursor: default; }
   .dayboard-room-field,
   .dayboard-days,
   .dayboard-status,
+  .dayboard-duty,
   .dayboard-rail,
   .dayboard-panel,
   .dayboard-next,

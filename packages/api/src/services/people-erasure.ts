@@ -126,7 +126,8 @@ import { liveContact, type PeopleTx } from "./people-records.js";
 //     them and the reasons given for decisions on them, events, their phases,
 //     acknowledgements and BEOs, layouts and the sheets issued from them,
 //     proposals and every text of their versions, staff comments and status
-//     notes, change feed entries and notices) keep their row and lose the person's
+//     notes, change feed entries and notices, and the contact and the office's
+//     note on their bookings' supplier arrivals) keep their row and lose the person's
 //     full name and addresses from their text
 //     (services/people-erasure-text.ts). A first or family name alone is
 //     left ("Will" and "May" are words too), and so is a full name another
@@ -134,6 +135,12 @@ import { liveContact, type PeopleTx } from "./people-records.js";
 //     erased whole (migration 0108): on a booking pencilled from their
 //     enquiries it always is; on their other bookings, and on another
 //     person's deal made from their enquiry, when it names them.
+//   - a supplier arrival keeps its supplier's name, category and door, and
+//     the door history keeps its copy of the supplier's name: the name and
+//     the door are the venue's record of who was in the building (Blake, 12
+//     November 2026). A client the office entered as the supplier keeps
+//     their name there; the erasure runbook
+//     (docs/operations/erasure-requests.md) says what is done by hand.
 // Other venues' records of the same person are theirs to erase: nothing here
 // crosses the venue, except the guest lead, which has no venue.
 // ---------------------------------------------------------------------------

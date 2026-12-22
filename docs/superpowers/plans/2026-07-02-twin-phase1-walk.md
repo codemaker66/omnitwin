@@ -17,7 +17,7 @@
 - Public from day one ⇒ a11y (focus-visible, landmarks, contrast) + no horizontal overflow + graceful slow-network states are Phase-1 DoD, not polish.
 - Real tiles/manifest are NEVER committed (`packages/web/public/twin/` is gitignored); tests use small fixtures.
 - Manifest schema id is exactly `"twin/0"`; capture source is a discriminated union `matterport-e57 | xgrids-lcc | photo-mapanything` (spec §7.3).
-- Data inputs (do not mutate): `F:\downloads (some very important)\E57\cubemaps\scan_NNN_{front,back,left,right,up,down}.jpg` (894 files), `F:\downloads (some very important)\E57\poses.json` (149 entries, `{q:[w,x,y,z] as "rotation", t as "translation"}`, E57 frame: Z-up, metres, +X scanner-forward).
+- Data inputs (do not mutate): `E57/cubemaps/scan_NNN_{front,back,left,right,up,down}.jpg` on the capture drive (894 files), `E57/poses.json` on the capture drive (149 entries, `{q:[w,x,y,z] as "rotation", t as "translation"}`, E57 frame: Z-up, metres, +X scanner-forward).
 - Vercel/pnpm gotchas: heap flags stay pinned per `.claude/gotchas/windows-v8-heap.md`; new vitest configs copy `pool:"forks"` + `--max-old-space-size=8192`.
 
 ---
@@ -704,7 +704,7 @@ git commit -m "feat(twin-forge): webp tile conversion (2 LODs), bundle hashing, 
 - [ ] **Step 2: Run the forge**
 
 ```bash
-pnpm --filter @omnitwin/twin-forge forge -- --cubemaps "F:\downloads (some very important)\E57\cubemaps" --poses "F:\downloads (some very important)\E57\poses.json" --out "packages/web/public/twin/trades-hall" --venue trades-hall --name "Trades Hall Glasgow" --overrides tools/twin-forge/nav-overrides/trades-hall.json
+pnpm --filter @omnitwin/twin-forge forge -- --cubemaps "<E57 capture folder>/cubemaps" --poses "<E57 capture folder>/poses.json" --out "packages/web/public/twin/trades-hall" --venue trades-hall --name "Trades Hall Glasgow" --overrides tools/twin-forge/nav-overrides/trades-hall.json
 ```
 
 Expected: `forge complete: 149 nodes, ~300–450 edges, 1788 tiles written, 0 skipped, 0 missing`. Record actual numbers in the session log. Sanity: `manifest.json` parses with `TwinManifestSchema`; out dir ≈ 150–350 MB.
