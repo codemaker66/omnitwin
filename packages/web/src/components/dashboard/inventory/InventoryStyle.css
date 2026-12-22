@@ -177,8 +177,14 @@
   .inventory-hero-numbers > div { padding-inline: 0; border: 0; }
   .inventory-hero-numbers dd { font-size: 29px; letter-spacing: -.04em; }
   .inventory-hero-numbers dt { font-size: 12px; }
+  /* The item's own counts keep whole numbers, and go to a second row before they leave the sheet. */
+  .inventory-featured-copy .inventory-hero-numbers { display: flex; flex-wrap: wrap; gap: 12px 14px; }
+  .inventory-featured-copy .inventory-hero-numbers > div:last-child { width: min-content; }
+  .inventory-featured-copy .inventory-hero-numbers dd { overflow-wrap: normal; white-space: nowrap; }
   .inventory-secondary-items { margin: 15px 0 0; gap: 10px; }
-  .inventory-equipment-choice { gap: 6px; }
+  /* The picture stands over the name: beside it, "Microphone" is wider than what is left. */
+  .inventory-equipment-choice { flex-direction: column; align-items: flex-start; gap: 8px; }
+  .inventory-equipment-choice > .inventory-picture { flex: none; }
   .inventory-equipment-choice strong { font-size: 19px; }
   .inventory-equipment-choice > span > span { font-size: 12px; }
   .inventory-picture img { height: 82px; }
@@ -198,5 +204,8 @@
   .inventory-demand { padding: 24px 20px; }
   .inventory-window-fields { grid-template-columns: 1fr; }
   .inventory-editor--inline .inventory-field-help, .inventory-remedy-shortcut p { font-size: 13px; }
+}
+@media (max-width: 380px) {
+  .inventory-featured-item { grid-template-columns: 26% minmax(0, 1fr); gap: 12px; }
 }
 @media (prefers-reduced-motion: reduce) { .inventory-panel *, .inventory-editor * { animation: none; transition: none; scroll-behavior: auto; } }
