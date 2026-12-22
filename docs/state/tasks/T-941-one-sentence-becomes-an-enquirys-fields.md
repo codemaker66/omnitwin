@@ -75,7 +75,7 @@ call", J3.4). From the enquiry routes it will need:
 
 ## How it is checked
 
-- `packages/api/src/__tests__/enquiry-sentence.test.ts`: a table of 121 sentences as an office might type them, each
+- `packages/api/src/__tests__/enquiry-sentence.test.ts`: a table of 128 sentences as an office might type them, each
   with every field it must read; a field a row does not name must be read as nothing, so each row also says what must
   not be read. Read against Monday 21 December 2026 with Trades Hall's four rooms; the rows about
   years are asked on 1 February 2027 too, since in December "next year" and the next such day are the same, and two on

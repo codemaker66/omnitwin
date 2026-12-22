@@ -193,7 +193,15 @@ const ROWS: readonly Row[] = [
   { sentence: "Phoned on Friday, wants a wedding for 100", occasion: "wedding", guests: 100, notUnderstood: [] },
   { sentence: "Today Mrs Jones rang about a dinner on 14 March", name: "Mrs Jones", occasion: "dinner", date: "2027-03-14", notUnderstood: [] },
   { sentence: "Call from Sarah Jones today about a dinner on Saturday", name: "Sarah Jones", occasion: "dinner", date: "2026-12-26", notUnderstood: [] },
-  { sentence: "Called on 20 December re a wedding on 14 June", occasion: "wedding", date: "2027-06-14", notUnderstood: [] },
+  // A date with its own month after "called" may still be one they asked for: whatever is kept is a guess that names it.
+  { sentence: "Called on 20 December re a wedding on 14 June", occasion: "wedding", date: "2027-06-14", guessed: ["date"], notUnderstood: [] },
+  { sentence: "Called to see if 14 June or 5 July is free", date: "2027-07-05", guessed: ["date"], notUnderstood: ["see if", "free"] },
+  { sentence: "Called to hire the hall 14 June or 21 June", date: "2027-06-21", guessed: ["date"], notUnderstood: ["hire the hall"] },
+  { sentence: "Called to hire the hall 14 June, or 21 June instead", date: "2027-06-21", guessed: ["date"], notUnderstood: ["hire the hall", "instead"] },
+  { sentence: "Rang to hold 14 June, 15 June for a conference", occasion: "conference", date: "2027-06-15", guessed: ["date"], notUnderstood: ["hold"] },
+  { sentence: "Wedding 14 June Mrs Jones called, 5 July would do too", name: "Mrs Jones", occasion: "wedding", date: "2027-07-05", guessed: ["date"], notUnderstood: ["do too"] },
+  { sentence: "Wedding for 120 on 14 June she phoned, or 5 July", occasion: "wedding", guests: 120, date: "2027-07-05", guessed: ["date"], notUnderstood: [] },
+  { sentence: "Called to see if 14 June or 5 July 2028 is free", date: "2028-07-05", guessed: ["date"], notUnderstood: ["see if", "free"] },
   // What it was about comes first: the day is the event's.
   { sentence: "Called about a dinner on Friday", occasion: "dinner", date: "2026-12-25", notUnderstood: [] },
   { sentence: "Wedding enquiry 14 June for 80", occasion: "wedding", date: "2027-06-14", guests: 80, notUnderstood: [] },
@@ -301,6 +309,10 @@ describe("one sentence read into an enquiry's fields", () => {
     expect(read("married in 2019, dinner on 14 June").date?.why).toBe("The sentence says \"in 2019\" too, which was not used.");
     expect(read("on 14 June in two years").date?.why).toBe("The sentence says \"in two years\" too, which was not used.");
     expect(read("Rang 14 June wedding").date?.why).toBe("It may be the day of the call.");
+    expect(read("Called to see if 14 June or 5 July is free").date?.why).toBe("The sentence names 14 June 2027 too.");
+    expect(read("Called to see if 14 June or 5 July 2028 is free").date?.why).toBe("The sentence names 14 June 2028 too.");
+    // A day counted from today is the call's, and is let go without a word.
+    expect(read("Today Mrs Jones rang about a dinner on 14 March").date?.why).toBe(null);
     expect(read("in June, on Saturday").date?.why).toBe("The sentence says \"in June\" too, which was not used.");
     expect(read("in June, for dinner, the 14th").date?.why).toBe("The month is taken from \"in June\".");
     expect(read("a week on Saturday", SATURDAY).date?.why).toBe("\"a week on Saturday\" read as Saturday 9 January; it may be Saturday 2 January.");

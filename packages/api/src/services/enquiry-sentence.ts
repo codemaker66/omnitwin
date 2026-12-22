@@ -31,7 +31,8 @@ import {
 // between meanings, or filled in what the sentence left out, is "guessed" and
 // says why; so is a date beside a year, a month or a week that was said and not
 // used. A day after "called", "rang" or "spoke" is the day of the call, and is
-// not read as the event's.
+// not read as the event's; one with its own month is still named, because the
+// caller may have asked for it.
 // ---------------------------------------------------------------------------
 
 export interface EnquirySentenceContext {
@@ -930,15 +931,19 @@ function readDate(sentence: Sentence, todayIso: string): Field<string> | null {
   const onlyTheCalls = events.length === 0;
   const dates = onlyTheCalls ? said.filter((hit) => hit.year !== "from today") : events;
   if (dates.length === 0) return null;
+  // "Called to see if 14 June or 5 July is free": one with its own month that was let go may be a day
+  // they asked for, so it is still named beside the one kept.
+  const letGo = onlyTheCalls ? [] : said.filter((hit) => ofTheCall(hit) && hit.year !== "from today");
   const months = monthsSaid(open, today);
   const years = yearsSaid(open, today);
   const kept = dates[0];
   const mayBeTheCalls = onlyTheCalls || (kept !== undefined && afterCallNoun(kept));
-  const settled = dates.map((hit) => withYearSaid(sentence, open, today, withMonthSaid(sentence, open, today, hit, months), years));
+  const inOrder = said.filter((hit) => dates.includes(hit) || letGo.includes(hit));
+  const settled = inOrder.map((hit) => letGo.includes(hit) ? hit : withYearSaid(sentence, open, today, withMonthSaid(sentence, open, today, hit, months), years));
   const joined = settled.map((hit, at) => withNextsYear(open, hit, settled[at + 1]));
-  const [first, ...others] = joined;
+  const first = joined[inOrder.findIndex((hit) => dates.includes(hit))];
   if (first === undefined) return null;
-  const other = others.find((hit) => serial(hit.day) !== serial(first.day));
+  const other = joined.find((hit) => serial(hit.day) !== serial(first.day));
   const why = reasons(
     first.why,
     mayBeTheCalls ? "It may be the day of the call." : null,
