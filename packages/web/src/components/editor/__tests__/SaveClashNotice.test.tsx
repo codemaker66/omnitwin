@@ -53,7 +53,7 @@ describe("SaveClashNotice", () => {
     clash();
     render(<SaveClashNotice />);
     expect(within(notice()).getByRole("heading").textContent).toBe("Elaine changed this layout at 21:58.");
-    expect(notice().textContent).toContain("Elaine moved Table 3. Look at that version first if you like: Undo brings yours back. Keeping yours replaces it.");
+    expect(notice().textContent).toContain("Elaine moved Table 3. Look at that version first if you like: until you leave this layout, Undo brings yours back. Keeping yours replaces that version.");
     expect(within(notice()).getAllByRole("button").map((one) => one.textContent)).toEqual(["Show Elaine's version", "Keep mine", "Not now"]);
     // The old words asked for a reload, and counted revisions.
     expect(notice().textContent).not.toMatch(/reload|revision|server/iu);
@@ -65,27 +65,89 @@ describe("SaveClashNotice", () => {
   });
 
   it.each([
-    ["Show Elaine's version", showTheirVersion, keepMine, "Opening…"],
-    ["Keep mine", keepMine, showTheirVersion, "Saving…"],
-  ] as const)("does what %s says once, as the person is signed in, and shows that it is under way", async (name, asked, other, working) => {
+    ["Show Elaine's version", showTheirVersion, keepMine, "Opening the newer version…"],
+    ["Keep mine", keepMine, showTheirVersion, "Saving your version…"],
+  ] as const)("does what %s says once, as the person is signed in, and says that it is under way", async (name, asked, other, working) => {
     let answer: (done: boolean) => void = () => undefined;
     asked.mockReturnValueOnce(new Promise<boolean>((resolve) => { answer = resolve; }));
     clash();
     render(<SaveClashNotice />);
+    const pressed = button(name);
+    pressed.focus();
 
-    fireEvent.click(button(name));
+    // Twice before the page has drawn the first, as a double press is.
+    act(() => { fireEvent.click(pressed); fireEvent.click(pressed); });
 
     expect(asked).toHaveBeenCalledExactlyOnceWith(true);
-    const busy = button(working);
-    expect(busy.querySelector("[data-activity-indicator]")).not.toBeNull();
-    for (const one of within(notice()).getAllByRole("button")) expect(one.hasAttribute("disabled")).toBe(true);
-    fireEvent.click(busy);
+    // It keeps its name, the keyboard and its place; the line that is read out names the work.
+    expect(button(name)).toBe(pressed);
+    expect(document.activeElement).toBe(pressed);
+    expect(pressed.getAttribute("aria-busy")).toBe("true");
+    expect(pressed.querySelector("[data-activity-indicator]")).not.toBeNull();
+    expect(within(notice()).getAllByRole("status").map((line) => line.textContent)).toContain(working);
+    for (const one of ["Show Elaine's version", "Keep mine"]) {
+      expect(button(one).getAttribute("aria-disabled")).toBe("true");
+      expect(button(one).hasAttribute("disabled")).toBe(false);
+      fireEvent.click(button(one));
+    }
     expect(asked).toHaveBeenCalledTimes(1);
     expect(other).not.toHaveBeenCalled();
 
-    // Not carried out: the choice is still there to be made.
+    // Not carried out: the choice is still there to be made, and nothing says it is under way any more.
     await act(async () => { answer(false); await Promise.resolve(); });
-    expect(button(name).hasAttribute("disabled")).toBe(false);
+    expect(button(name).hasAttribute("aria-disabled")).toBe(false);
+    expect(document.activeElement).toBe(pressed);
+    expect(notice().textContent).not.toContain(working);
+    fireEvent.click(button(name));
+    expect(asked).toHaveBeenCalledTimes(2);
+  });
+
+  it("can be put away while a choice is carried out, and comes back with what stopped it if it was not", async () => {
+    let answer: (done: boolean) => void = () => undefined;
+    showTheirVersion.mockReturnValueOnce(new Promise<boolean>((resolve) => { answer = resolve; }));
+    clash();
+    render(<SaveClashNotice />);
+    fireEvent.click(button("Show Elaine's version"));
+    fireEvent.click(button("Not now"));
+    expect(screen.queryByRole("region")).toBeNull();
+
+    await act(async () => {
+      useEditorStore.setState({ saveError: "The newer version could not be read, so yours is still open. Try again.", saveErrorCode: null });
+      answer(false);
+      await Promise.resolve();
+    });
+
+    expect(within(notice()).getByRole("alert").textContent).toBe("The newer version could not be read, so yours is still open. Try again.");
+    expect(button("Show Elaine's version").hasAttribute("aria-disabled")).toBe(false);
+  });
+
+  it("hands a keyboard that was on it to the room when it goes, by a press or by itself, and takes none from elsewhere", () => {
+    clash();
+    render(<><main id="main-content" /><input aria-label="Guest name" /><SaveClashNotice /></>);
+    const room = screen.getByRole("main");
+    button("Not now").focus();
+    fireEvent.click(button("Not now"));
+    expect(document.activeElement).toBe(room);
+
+    // By itself: the live room settles it, or the choice is carried out.
+    act(() => { useEditorStore.getState().askAboutConflict(); });
+    button("Keep mine").focus();
+    act(() => { useEditorStore.setState({ saveConflict: null }); });
+    expect(document.activeElement).toBe(room);
+
+    // Somebody typing elsewhere keeps their place.
+    act(() => { clash(); });
+    screen.getByRole("textbox").focus();
+    act(() => { useEditorStore.setState({ saveConflict: null }); });
+    expect(document.activeElement).toBe(screen.getByRole("textbox"));
+  });
+
+  it("says a layout that has gone to the venue is locked, and where the changes are, instead of the server's words", () => {
+    clash();
+    useEditorStore.setState({ keptOnDevice: true, saveError: "Configuration is locked and cannot be edited while in review.", saveErrorCode: "CONFIG_LOCKED" });
+    render(<SaveClashNotice />);
+    expect(within(notice()).getByRole("alert").textContent).toMatch(/^This layout has gone to the venue and is locked, so the changes on this screen are not saved\. /u);
+    expect(notice().textContent).not.toMatch(/Configuration|review/u);
   });
 
   it("asks as a guest when nobody is signed in", () => {
@@ -152,7 +214,7 @@ describe("SaveClashNotice", () => {
     clash();
     render(<SaveClashNotice />);
     for (const name of ["Show Elaine's version", "Keep mine"]) {
-      expect(button(name).hasAttribute("disabled")).toBe(true);
+      expect(button(name).getAttribute("aria-disabled")).toBe("true");
       fireEvent.click(button(name));
     }
     expect(keepMine).not.toHaveBeenCalled();
@@ -160,6 +222,6 @@ describe("SaveClashNotice", () => {
     expect(notice().textContent).toContain("Close the preview of the event's phases first.");
 
     act(() => { useLayoutTimelinePreviewStore.getState().clear(); });
-    expect(button("Keep mine").hasAttribute("disabled")).toBe(false);
+    expect(button("Keep mine").hasAttribute("aria-disabled")).toBe(false);
   });
 });

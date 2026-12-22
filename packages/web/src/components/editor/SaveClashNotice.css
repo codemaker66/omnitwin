@@ -49,4 +49,5 @@
 
 .save-clash__choice.is-first { border-color: #c98a5b; background: #c98a5b; color: #141311; }
 .save-clash__choice:focus-visible { outline: 2px solid #f5f0e8; outline-offset: 2px; }
-.save-clash__choice:disabled { opacity: 0.6; cursor: default; }
+.save-clash__choice[aria-disabled="true"]:not([aria-busy="true"]) { opacity: 0.6; }
+.save-clash__choice[aria-disabled="true"] { cursor: default; }
