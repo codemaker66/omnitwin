@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "policyVersion": "venviewer-browser-partition-v1",
+  "policyVersion": "venviewer-browser-partition-v2",
   "sourceRunId": "35008947128",
   "sourceCommit": "037fcc83c4244936b7d94914966b682b0525e362",
   "sourceReports": [
@@ -1005,6 +1005,169 @@
       ],
       "expectedStatus": "passed",
       "limits": "This is reviewed inventory admission, not execution evidence. This case was absent from sourceRunId, sourceReports and the earlier admissions. It emulates the device's reduced-motion answer in hosted Chromium and answers the API by route mocks (house pattern), so it proves which openings play and which stay still, not how the show looks, and not a real device's own setting."
+    },
+    {
+      "date": "2026-12-14",
+      "reason": "The planner's two browser cases nearest their time limit, split so that each has room (T-876). `desktop keeps keyboard shortcut hints` keeps its name for the pointer's card, both accessible descriptions and a click's focus showing no card, and two cases take the rest: the card on keyboard focus with the Escape order, and the card whole beside the scrolling panel of a narrow window. `a signed-out visitor places and saves a table through touch` keeps its name for placing, answering, sending and the saved layout, and three cases take the rest: the catalogue's Close within reach on a small phone, the tap that opens the seats question not answering it, and a table set down after a cancelled question being the only one saved. One more case is new: a visitor who asks for reduced motion is shown the arrival without its film, and places and saves a table. Every assertion of the two former cases is in one of the seven.",
+      "sourceCommit": "41d664b901cf4dd57ed66f8685a7fc6d507bb570",
+      "sourceFile": "packages/web/e2e/editor-mobile-shell.spec.ts",
+      "sourceFileGitBlobSha256": "9a74df76d54fa32c9d08c526690d6ff39d8b4daef96f05f38f4ef0f42ce45928",
+      "inventoryCommand": "pnpm --filter @omnitwin/web exec playwright test --list --update-snapshots=none --reporter=json",
+      "inventorySha256": "62fa9da82a419abb9514bc170d93a52785a07209e87d247a7fac76d3d0828504",
+      "caseIds": [
+        "0566ce7e918d6e1cf20c-34792d5ff43a43e69a64",
+        "0566ce7e918d6e1cf20c-6821c8f3b9e216d3cc7f",
+        "0566ce7e918d6e1cf20c-68a9671622f0d300fd60",
+        "0566ce7e918d6e1cf20c-69eb8da2190c2f9d34da",
+        "0566ce7e918d6e1cf20c-839c8bef037127665620",
+        "0566ce7e918d6e1cf20c-da06f8ca065e5740ab5b"
+      ],
+      "expectedStatus": "passed",
+      "limits": "This is reviewed inventory admission, not execution evidence. These six cases were absent from sourceRunId, sourceReports and the earlier admissions; the two cases that keep their names keep their ids. They answer the API by route mocks (house pattern) and run in hosted Chromium on software-drawn frames, so they prove the planner's chrome, touch placement and saved layout there, not a real device's GPU, and the reduced-motion case proves the emulated answer, not a real device's own setting; every current case still requires execution in the hosted browser gate. The listing bytes carry the checkout's absolute paths and the listing's start time, so a re-listing reproduces this identity, not this hash."
+    },
+    {
+      "date": "2026-12-14",
+      "reason": "The arrival curtain on a saved layout's address holds until the layout's room is known (T-866, AL1): with the room's read held open while the canvas draws the plain fallback scene, the curtain stays up; once the read is let go, the known room's own frames lift it, and the arrival's announcer records that the gate lifted it, not the 16 s ceiling. The room is an uncaptured one, so no capture welcome takes the arrival over and the curtain is the one visitors meet.",
+      "sourceCommit": "f70f60c2876a67a00b0faf3f53d737337f441358",
+      "sourceFile": "packages/web/e2e/planner-arrival-curtain.spec.ts",
+      "sourceFileGitBlobSha256": "6e988e7cda44afd283c68ffc98a5eb87f6a3389e39f1b4b98f5f80189d2afb24",
+      "inventoryCommand": "pnpm --filter @omnitwin/web exec playwright test --list --project=chromium --update-snapshots=none --reporter=json",
+      "inventorySha256": "6484082fbb6ebb2eb13c355e98d51e21eb2fb2113f3199fa6b8ca63a254fd719",
+      "caseIds": [
+        "8d390f5dc479fa7de503-17a50ef44f09efb24c02"
+      ],
+      "expectedStatus": "passed",
+      "limits": "This is reviewed inventory admission, not execution evidence. This case was absent from sourceRunId, sourceReports and the earlier admissions. It answers the API by route mocks (house pattern) and holds one read open, so it proves when the curtain may lift on that address, not how long a real network or device takes. The listing carries its start time, so a re-listing reproduces this identity, not this hash."
+    },
+    {
+      "date": "2026-12-14",
+      "reason": "The warm-up that CI's browser shards run before their first case (T-876) loads the real planner, so it must let that page reach nothing but the development server, and that only by reading. Three cases hold it to that with two stand-in servers, one for the development server and one for the API: through a plain browser context the stand-in planner's API read, its write on open, its socket, its service worker's script and both of its writes as the page is left all arrive, and through the warm-up none does; a read that the server itself sends on to the API's origin does arrive there, and the warm-up fails for it; the same refusals hold when the app is told its API is served through the development server; and the warm-up refuses a server that is not on this machine, a configuration with no base URL and an API at the server's root before it loads the planner.",
+      "sourceCommit": "83ac651a8543b5b3a8c0819f28141fb9cf056810",
+      "sourceFile": "packages/web/e2e/warm-the-server.spec.ts",
+      "sourceFileGitBlobSha256": "6253bd5eb4441e64f1b154caef4f51d7f747f03756b04a9e0317c2921638d55c",
+      "inventoryCommand": "pnpm --filter @omnitwin/web exec playwright test --list --update-snapshots=none --reporter=json",
+      "inventorySha256": "72ec1c97a4fe5897808da59fd14b556c78e9faa5efeb80b125fcc20ed4bd3c38",
+      "caseIds": [
+        "ec20a0f1dafbbe94e724-20ac2ee2ae9426520ec7",
+        "ec20a0f1dafbbe94e724-260c571505a46d50d933",
+        "ec20a0f1dafbbe94e724-665b135f1421712b6d4a"
+      ],
+      "expectedStatus": "passed",
+      "limits": "This is reviewed inventory admission, not execution evidence. These three cases were absent from sourceRunId, sourceReports and the earlier admissions. They run the warm-up against stand-in servers on the test's own machine, so they prove what its browser context refuses there (other origins, writes, the API's address, other sockets, a service worker, and what a page sends as it is left) and that its last check fails on a redirected read; they do not prove that the real planner sends nothing else, that going offline adds anything behind the route, or the warm-up's effect on timing; every current case still requires execution in the hosted browser gate. The listing bytes carry the checkout's absolute paths and the listing's start time, so a re-listing reproduces this identity, not this hash."
+    },
+    {
+      "date": "2026-12-16",
+      "reason": "A layout's gangway review goes to the venue with the layout, and is worked out from the room's own size and doors, so a layout whose room is not known is not sent for approval (T-856). One case holds that refusal in a browser: the room's read fails, the review panel says that the room could not be loaded and to reload the page, the submit endpoint is not called, and the button stays.",
+      "sourceCommit": "dc0f874e0d655a60405a8a059a360354d3d078ee",
+      "sourceFile": "packages/web/e2e/planner-submit.spec.ts",
+      "sourceFileGitBlobSha256": "815ad51180f77733290ca55468bb2a583ca7e2e57c7d5c1b09b8411b98869663",
+      "inventoryCommand": "pnpm --filter @omnitwin/web exec playwright test --list --update-snapshots=none --reporter=json",
+      "inventorySha256": "21bb9b18bf70db9f149117894f41373e7b97a06125b6127ef0cf07faac6613e8",
+      "caseIds": [
+        "0f4d6526277b5a781f19-83c473162ec66a06abdf"
+      ],
+      "expectedStatus": "passed",
+      "limits": "This is reviewed inventory admission, not execution evidence. This case was absent from sourceRunId, sourceReports and the earlier admissions. It runs against a stand-in API on the test's own machine with the room's read aborted, so it proves what the panel says and that nothing is sent when that read fails; it does not prove the other sentence, said while a room is still loading, which a case on the page itself holds, nor what a real server's failures look like; every current case still requires execution in the hosted browser gate. The listing bytes carry the checkout's absolute paths and the listing's start time, so a re-listing reproduces this identity, not this hash."
+    },
+    {
+      "date": "2026-12-17",
+      "reason": "Named guest seating and portraits on the guest list, in a browser: twelve pasted guests are seated at the room's 12-seat round table; twelve portrait files are matched to guests by file name, and a thirteenth file that names no guest is left unmatched, never guessed; the table's ring then shows twelve portraits kept on the device (each re-encoded to WebP or JPEG of at most 40 KB in IndexedDB), and switches to Names (a first name and an initial shows) and to the ivory card; a round table stops at 12 seats while a long table goes to 13 of 24; one click swaps two guests' seats and the swap survives a reload; the private Host & VIP guide draws its twelve portraits on screen and in print media, each decoded over its guest's monogram, while Covers holds no guest name and no picture; and deleting the list removes its record from the list store and every portrait of the plan from the portrait store. No request but the plan's own read leaves the page. Re-admitted on 14 December 2026, when the case gained its print and list-store checks, and on 15 and 17 December 2026 at the next free index, after the planner mobile-shell (T-876), arrival-curtain (T-866), shard warm-up (T-876) and unknown-room (T-856) admissions.",
+      "sourceCommit": "ce713c0f80ad0cf4f57b5aa4f8100923d5191f2a",
+      "sourceFile": "packages/web/e2e/guest-list-portraits.spec.ts",
+      "sourceFileGitBlobSha256": "36b639a98ac25f6812aff81bb86f48f052005048637b558b8105b72c1820d066",
+      "inventoryCommand": "pnpm --filter @omnitwin/web exec playwright test --list --project=chromium --update-snapshots=none --reporter=json",
+      "inventorySha256": "fbe1dab753fbc375699bb4914d24c6a12c4a90d56b54a0e221fb851ea5f25a3f",
+      "caseIds": [
+        "d93e3c383c6d89c7f27e-7e89bd1713825fe84d61"
+      ],
+      "expectedStatus": "passed",
+      "limits": "This is reviewed inventory admission, not execution evidence. This case was absent from sourceRunId, sourceReports and the earlier admissions. It answers the plan read by a route mock and records every other off-origin request (house pattern), and its portraits are synthetic PNGs the test draws, so it proves the guest list's seating, portrait storage, print-media drawing and erasure in hosted Chromium (not a printer's output), not a real photograph's decode on a phone, nor what the production error reporter would send. The listing bytes carry the checkout's absolute paths and the listing's start time, so a re-listing reproduces this identity, not this hash."
+    },
+    {
+      "date": "2026-12-19",
+      "reason": "On a phone or a tablet the line that says why a tap set nothing down was drawn behind the bottom bar, the notice of a table in front of a door was covered by that table's own card once it was chosen, and the furniture list did not scroll under a finger that landed on a row (T-887). Three cases hold where these now stand, in a browser. A table is set down and the next is tapped onto the same spot: the line that answers is asked what is drawn over it, whether it is inside the window, and whether it stands one step of the column above the card of the piece in hand. Two run as a phone's own browser answers, at 320 by 568 with touch and a coarse pointer: a table in front of the fire exit is chosen with a tap, its notice is asked what is drawn over it at fifteen points, whether it is inside the window and one step above that table's card, and its button is pressed and the notice goes; and a finger lands on a row of the furniture list and goes up the screen by touch events given to the browser's own input code, the list scrolls, and no piece is picked up at any moment of it.",
+      "sourceCommit": "968ef409c838795f8a394422e84cd4ae90ae13ab",
+      "sourceFile": "packages/web/e2e/editor-mobile-shell.spec.ts",
+      "sourceFileGitBlobSha256": "88310fbd62201f7641b5ae91394063795156c5a7f93dc8abb12738375d4d6bb7",
+      "inventoryCommand": "pnpm --filter @omnitwin/web exec playwright test --list --update-snapshots=none --reporter=json",
+      "inventorySha256": "65ab8962bdd477bcd3f0dc7748c6372db674cc46a070e698f2b9f50510871de4",
+      "caseIds": [
+        "0566ce7e918d6e1cf20c-3f59a7f3cba851fcbd93",
+        "0566ce7e918d6e1cf20c-6a77b51bb020126cb71f",
+        "0566ce7e918d6e1cf20c-b7466a1ce42d592aaec8"
+      ],
+      "expectedStatus": "passed",
+      "limits": "This is reviewed inventory admission, not execution evidence. These cases were absent from sourceRunId, sourceReports and the earlier admissions. They run at one phone size against a stand-in API, the list's case in a plain room, so they prove where the notices stand and that the list scrolls there; they do not prove the same on a tablet, nor with a timeline open at the foot of the screen, where the column still reaches under the top bar, nor what a real finger, Safari or a pen does; every current case still requires execution in the hosted browser gate. The listing was made by the gate's own command at sourceCommit on a hosted runner; its bytes carry the checkout's absolute paths and the listing's start time, so a re-listing reproduces this identity, not this hash."
+    },
+    {
+      "date": "2026-12-19",
+      "reason": "A browser that refuses the site its storage, as one set to block site data does, opened every layout to the error screen, and a drawing on the floor was lost when the 3D view left the page (T-901). One case holds both in a browser, in a describe of its own that opens the planner once, refusing storage from the start: with both of the site's storages refused, a layout opens with the room drawn, a stroke is drawn, the 2D plan is opened and closed, the Draw tools' Undo still has the stroke, and the Draw tools say the drawing is kept in this tab until it closes.",
+      "sourceCommit": "d463cdf144b72dea5633f56b06b30c2a4a9e4133",
+      "sourceFile": "packages/web/e2e/editor.spec.ts",
+      "sourceFileGitBlobSha256": "3b1dffb301155c0952c54a0d1b5bc2574b31fb59c6f7df2d51a5cb0206b9fe3c",
+      "inventoryCommand": "pnpm --filter @omnitwin/web exec playwright test --list --update-snapshots=none --reporter=json",
+      "inventorySha256": "226723b0c562f9009732c6f2e2499c7d473c175bfac256821c619cc3a4fea093",
+      "caseIds": [
+        "d2f56d7d370f0ba02e91-fb2aedfcfa8e83bc9c9d"
+      ],
+      "expectedStatus": "passed",
+      "limits": "This is reviewed inventory admission, not execution evidence. This case was absent from sourceRunId, sourceReports and the earlier admissions. It refuses storage by making the page's own storage getters throw against a stand-in API on the test's own machine, so it proves that the planner opens and keeps one stroke through the 2D plan and back there; it does not prove a full storage, which unit cases hold, nor every browser's own refusal, nor the other shells that keep drawings; every current case still requires execution in the hosted browser gate. The listing was made by the gate's own command at sourceCommit on a hosted runner; its bytes carry the checkout's absolute paths and the listing's start time, so a re-listing reproduces this identity, not this hash."
+    },
+    {
+      "date": "2026-12-19",
+      "reason": "When the save before a guest's Send did not go through, nothing said that the layout had not been sent. Send now says why beside its button, and on a desk the sentence stands over the button while the view switch and the panel above step up for it: under the button is the foot of the window, where the planner's own notice of the failed save and a visitor's schedule card stand. That placement is a stylesheet's and a measured height's, which no component case has a layout to show, so one browser case holds it (T-884).",
+      "sourceCommit": "47da58e1cae497a3f4050e5ba4ffa47e84c48ae4",
+      "sourceFile": "packages/web/e2e/public-config-flow.spec.ts",
+      "sourceFileGitBlobSha256": "c863af9a457f071fadd6e180ad6e88632ab05941feea3ed41ba926ac317381a1",
+      "inventoryCommand": "pnpm --filter @omnitwin/web exec playwright test --list --update-snapshots=none --reporter=json",
+      "inventorySha256": "0b8936c32a8a8324f8b500e8c0585b832d8ea001bed6339cbcd3c09d8ae15137",
+      "caseIds": [
+        "098b539f18aead5c39f5-de75abf3efbe0ae356b2"
+      ],
+      "expectedStatus": "passed",
+      "limits": "This is reviewed inventory admission, not execution evidence. This case was absent from sourceRunId, sourceReports and the earlier admissions. It runs at one desk size, 1100 by 700, as a visitor with an event link against a stand-in API, with the save refused and then let through; it asks what is drawn over the sentence, what the sentence lies over and whether the controls beside it take a press, with the schedule card folded and open. It does not cover the other eight sentences, the phone's top bar, the heads-up chrome's sheet, the staff room timeline, a real screen reader or Safari."
+    },
+    {
+      "date": "2026-12-19",
+      "reason": "Removing a piece of furniture took it without a word. The planner now says what went, with an Undo beside the words. On a desk that line stands at the foot of the room, where the command deck, the hall's view bar and the room's caption also stand, and in a narrow window the side columns are drawn over the room: the line's place is measured from those in the page as the browser lays it out, which no component case has a layout to show, so one browser case holds it (T-906).",
+      "sourceCommit": "a013bcd33a67b1baae6fdd2e3582ae3c9494c4d2",
+      "sourceFile": "packages/web/e2e/public-config-flow.spec.ts",
+      "sourceFileGitBlobSha256": "4c852e1d7c2a334358e146a3bc43e80765ac219deb08c00f3661ae257530a86e",
+      "inventoryCommand": "pnpm --filter @omnitwin/web exec playwright test --list --update-snapshots=none --reporter=json",
+      "inventorySha256": "fc4ee12ced2642f92c9998b26f026b9ed4902eefc928da0e73fcb820167c9081",
+      "caseIds": [
+        "098b539f18aead5c39f5-c6f12b6766987c588618"
+      ],
+      "expectedStatus": "passed",
+      "limits": "This is reviewed inventory admission, not execution evidence. This case was absent from sourceRunId, sourceReports and the earlier admissions. It runs at two desk sizes, 1100 by 700 and 700 by 600, on a visitor's layout against a stand-in API, removing the layout's one table with the command deck's key, the second time under a long name; it asks whether the line is inside the window and clear of the deck, the view bar, the caption and the columns, whether nothing is drawn over its words, whether its key is whole and takes a pointer and a keyboard press, and whether Undo puts the table back. It does not cover the other ways of removing a piece, several pieces at once, the staff room timeline, the two-dimensional view, a real screen reader or Safari."
+    },
+    {
+      "date": "2026-12-19",
+      "reason": "On a phone the planner's own Undo is folded away under More, which is not offered while a piece is chosen, so a table removed by mistake had no way back in reach. The line that says what went now carries an Undo. The line takes no pointer, so that a tap meant for the room reaches the room, and its key alone does, by the stylesheet; under a long name the words wrap beside a key that keeps its size. Those are the browser's layout and its hit testing, so one browser case holds them (T-906).",
+      "sourceCommit": "a013bcd33a67b1baae6fdd2e3582ae3c9494c4d2",
+      "sourceFile": "packages/web/e2e/editor-mobile-shell.spec.ts",
+      "sourceFileGitBlobSha256": "f3d10dcf98ef7323fb3386163f4ceeea958a80131cf2b718e811ba4bb451b31a",
+      "inventoryCommand": "pnpm --filter @omnitwin/web exec playwright test --list --update-snapshots=none --reporter=json",
+      "inventorySha256": "fc4ee12ced2642f92c9998b26f026b9ed4902eefc928da0e73fcb820167c9081",
+      "caseIds": [
+        "0566ce7e918d6e1cf20c-4d7b2d3f3387d4da8dd1"
+      ],
+      "expectedStatus": "passed",
+      "limits": "This is reviewed inventory admission, not execution evidence. This case was absent from sourceRunId, sourceReports and the earlier admissions. It runs as a phone's own browser answers, with touch, as a visitor against a stand-in API, with one table under a long name, chosen by a tap and removed with the bar's Delete; it asks whether the line is inside the window and above the bar, whether the key is finger-sized, beside the wrapped words and takes a press at five points, whether the words let a tap through, and whether Undo puts the table back. It does not cover a phone on its side, the other ways of removing a piece, several pieces at once, a real screen reader or Safari."
+    },
+    {
+      "date": "2026-12-21",
+      "reason": "The page-load case timed the development server CI's browser shards serve, not the built site a visitor loads, and its 10 s left no room to see a regression on a site that showed its canvas in 0.5 to 1.3 s (T-944, T-965). It now runs in a job of its own against Vite's preview of the run's Build job dist, against a budget chosen from the built site's measured loads on both clouds' hosted runners, and its title names the budget, not ten seconds. The case b15d6361b2fc38288977-2af04d84518c9f1d1ff5 ('page loads within 10 seconds') is restated one for one.",
+      "sourceCommit": "d3ff130f1e4cb7fb19ccbbc18b2c0f0de642b5df",
+      "sourceFile": "packages/web/e2e/performance.spec.ts",
+      "sourceFileGitBlobSha256": "d0a02ad5a4a0e3f5ddbb63fe3b58b18b5688d21fecae59911a845b2636905995",
+      "inventoryCommand": "pnpm --filter @omnitwin/web exec playwright test --list --update-snapshots=none --reporter=json",
+      "inventorySha256": "b97cf29f6b6d6947db26cf9cc72df3685c15b42e25f1f013c491d3685ac7bd52",
+      "caseIds": [
+        "b15d6361b2fc38288977-ba13e1553c40e97fc8ea"
+      ],
+      "expectedStatus": "passed",
+      "limits": "This is reviewed inventory admission, not execution evidence. This case replaces the retired identity b15d6361b2fc38288977-2af04d84518c9f1d1ff5 one for one, so the inventory's total is unchanged; it moves from the CPU partition to the built-site partition, which the gate requires from the built-site job alone. Its identity was first computed by listing a stand-in spec with the same file name, describe and titles with the gate's own Playwright, which reproduced the retired identity exactly. The listing was made by the gate's own command on a hosted runner, in run 50716121409 at a proof commit whose packages/web is sourceCommit's, and holds 467 cases with this identity and without the retired one; its bytes carry the checkout's absolute paths and the listing's start time, so a re-listing reproduces this identity, not this hash. Every current case still requires execution in the hosted browser gate."
     }
   ],
   "cases": [
@@ -3235,9 +3398,9 @@
       "expectedStatus": "skipped"
     },
     {
-      "id": "b15d6361b2fc38288977-2af04d84518c9f1d1ff5",
+      "id": "b15d6361b2fc38288977-ba13e1553c40e97fc8ea",
       "file": "performance.spec.ts",
-      "title": "page loads within 10 seconds",
+      "title": "page loads within its budget, on the built site",
       "suitePath": [
         "performance.spec.ts",
         "Performance"
@@ -5804,6 +5967,217 @@
       "suitePath": [
         "grand-assembly.spec.ts",
         "Grand Assembly behind ?assembly=accio"
+      ],
+      "project": "chromium",
+      "expectedStatus": "passed"
+    },
+    {
+      "id": "0566ce7e918d6e1cf20c-34792d5ff43a43e69a64",
+      "file": "editor-mobile-shell.spec.ts",
+      "title": "a signed-out visitor's catalogue keeps Close within reach on a small phone",
+      "suitePath": [
+        "editor-mobile-shell.spec.ts",
+        "Small phone canvas placement"
+      ],
+      "project": "chromium",
+      "expectedStatus": "passed"
+    },
+    {
+      "id": "0566ce7e918d6e1cf20c-6821c8f3b9e216d3cc7f",
+      "file": "editor-mobile-shell.spec.ts",
+      "title": "a visitor who asks for reduced motion is shown the arrival without its film, and places and saves a table",
+      "suitePath": [
+        "editor-mobile-shell.spec.ts",
+        "Small phone canvas placement"
+      ],
+      "project": "chromium",
+      "expectedStatus": "passed"
+    },
+    {
+      "id": "0566ce7e918d6e1cf20c-68a9671622f0d300fd60",
+      "file": "editor-mobile-shell.spec.ts",
+      "title": "the tap that opens the seats question does not answer it",
+      "suitePath": [
+        "editor-mobile-shell.spec.ts",
+        "Small phone canvas placement"
+      ],
+      "project": "chromium",
+      "expectedStatus": "passed"
+    },
+    {
+      "id": "0566ce7e918d6e1cf20c-69eb8da2190c2f9d34da",
+      "file": "editor-mobile-shell.spec.ts",
+      "title": "desktop keeps a tool's hint whole beside the scrolling panel of a narrow window",
+      "suitePath": [
+        "editor-mobile-shell.spec.ts",
+        "3D planner mobile shell"
+      ],
+      "project": "chromium",
+      "expectedStatus": "passed"
+    },
+    {
+      "id": "0566ce7e918d6e1cf20c-839c8bef037127665620",
+      "file": "editor-mobile-shell.spec.ts",
+      "title": "a table set down after the seats question was cancelled is the only one saved",
+      "suitePath": [
+        "editor-mobile-shell.spec.ts",
+        "Small phone canvas placement"
+      ],
+      "project": "chromium",
+      "expectedStatus": "passed"
+    },
+    {
+      "id": "0566ce7e918d6e1cf20c-da06f8ca065e5740ab5b",
+      "file": "editor-mobile-shell.spec.ts",
+      "title": "desktop shows a tool's hint on keyboard focus, and Escape takes it down before the selection",
+      "suitePath": [
+        "editor-mobile-shell.spec.ts",
+        "3D planner mobile shell"
+      ],
+      "project": "chromium",
+      "expectedStatus": "passed"
+    },
+    {
+      "id": "8d390f5dc479fa7de503-17a50ef44f09efb24c02",
+      "file": "planner-arrival-curtain.spec.ts",
+      "title": "holds the arrival curtain on a saved layout's address until its room is read, then lifts",
+      "suitePath": [
+        "planner-arrival-curtain.spec.ts"
+      ],
+      "project": "chromium",
+      "expectedStatus": "passed"
+    },
+    {
+      "id": "ec20a0f1dafbbe94e724-20ac2ee2ae9426520ec7",
+      "file": "warm-the-server.spec.ts",
+      "title": "lets nothing reach an API on another origin, on open or as its page is left",
+      "suitePath": [
+        "warm-the-server.spec.ts",
+        "the browser shards' warm-up"
+      ],
+      "project": "chromium",
+      "expectedStatus": "passed"
+    },
+    {
+      "id": "ec20a0f1dafbbe94e724-260c571505a46d50d933",
+      "file": "warm-the-server.spec.ts",
+      "title": "refuses a server that is not on this machine, and an API at the server's root, before it loads the planner",
+      "suitePath": [
+        "warm-the-server.spec.ts",
+        "the browser shards' warm-up"
+      ],
+      "project": "chromium",
+      "expectedStatus": "passed"
+    },
+    {
+      "id": "ec20a0f1dafbbe94e724-665b135f1421712b6d4a",
+      "file": "warm-the-server.spec.ts",
+      "title": "lets nothing reach an API that is served through the development server",
+      "suitePath": [
+        "warm-the-server.spec.ts",
+        "the browser shards' warm-up"
+      ],
+      "project": "chromium",
+      "expectedStatus": "passed"
+    },
+    {
+      "id": "0f4d6526277b5a781f19-83c473162ec66a06abdf",
+      "file": "planner-submit.spec.ts",
+      "title": "a layout whose room could not be loaded is not sent, and the panel says to reload",
+      "suitePath": [
+        "planner-submit.spec.ts",
+        "Planner submit for review"
+      ],
+      "project": "chromium",
+      "expectedStatus": "passed"
+    },
+    {
+      "id": "d93e3c383c6d89c7f27e-7e89bd1713825fe84d61",
+      "file": "guest-list-portraits.spec.ts",
+      "title": "bulk-matches 12 portraits on a 12-seat round table, enforces round cap, swaps seats, prints host guide, and erases cleanly with zero egress",
+      "suitePath": [
+        "guest-list-portraits.spec.ts",
+        "named guest seating rings and local portraits"
+      ],
+      "project": "chromium",
+      "expectedStatus": "passed"
+    },
+    {
+      "id": "0566ce7e918d6e1cf20c-b7466a1ce42d592aaec8",
+      "file": "editor-mobile-shell.spec.ts",
+      "title": "a tap that can set nothing down says why above the bar and its card, where it can be read",
+      "suitePath": [
+        "editor-mobile-shell.spec.ts",
+        "Small phone canvas placement"
+      ],
+      "project": "chromium",
+      "expectedStatus": "passed"
+    },
+    {
+      "id": "0566ce7e918d6e1cf20c-6a77b51bb020126cb71f",
+      "file": "editor-mobile-shell.spec.ts",
+      "title": "the notice of a table before a door stands whole above that table's card, and its button moves the table clear",
+      "suitePath": [
+        "editor-mobile-shell.spec.ts",
+        "Small phone canvas placement",
+        "as a phone's own browser answers"
+      ],
+      "project": "chromium",
+      "expectedStatus": "passed"
+    },
+    {
+      "id": "0566ce7e918d6e1cf20c-3f59a7f3cba851fcbd93",
+      "file": "editor-mobile-shell.spec.ts",
+      "title": "the furniture list scrolls under a finger that lands on a row, and the finger picks nothing up",
+      "suitePath": [
+        "editor-mobile-shell.spec.ts",
+        "Small phone canvas placement",
+        "as a phone's own browser answers"
+      ],
+      "project": "chromium",
+      "expectedStatus": "passed"
+    },
+    {
+      "id": "d2f56d7d370f0ba02e91-fb2aedfcfa8e83bc9c9d",
+      "file": "editor.spec.ts",
+      "title": "a browser that refuses the site its storage opens the layout, and a drawing stays through the 2D plan and back",
+      "suitePath": [
+        "editor.spec.ts",
+        "A browser that refuses the site its storage"
+      ],
+      "project": "chromium",
+      "expectedStatus": "passed"
+    },
+    {
+      "id": "098b539f18aead5c39f5-de75abf3efbe0ae356b2",
+      "file": "public-config-flow.spec.ts",
+      "title": "a layout that could not be sent says why over the Send button, clear of the view switch, the save notice and the schedule card",
+      "suitePath": [
+        "public-config-flow.spec.ts",
+        "Editor with placed objects"
+      ],
+      "project": "chromium",
+      "expectedStatus": "passed"
+    },
+    {
+      "id": "098b539f18aead5c39f5-c6f12b6766987c588618",
+      "file": "public-config-flow.spec.ts",
+      "title": "a table removed on a desk is told of clear of the planner's bars and columns, in a narrow window too, and the Undo beside it puts the table back",
+      "suitePath": [
+        "public-config-flow.spec.ts",
+        "Editor with placed objects"
+      ],
+      "project": "chromium",
+      "expectedStatus": "passed"
+    },
+    {
+      "id": "0566ce7e918d6e1cf20c-4d7b2d3f3387d4da8dd1",
+      "file": "editor-mobile-shell.spec.ts",
+      "title": "a table removed on a phone is told of above the bar, and the Undo beside it takes a press and puts the table back",
+      "suitePath": [
+        "editor-mobile-shell.spec.ts",
+        "Small phone canvas placement",
+        "as a phone's own browser answers"
       ],
       "project": "chromium",
       "expectedStatus": "passed"

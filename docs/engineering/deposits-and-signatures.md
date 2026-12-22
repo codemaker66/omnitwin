@@ -58,10 +58,63 @@ at the merge slot, and in production since. Deposits stay off there until the St
   typed name, the email of record (named in the signed document), the time, the hash, the user agent, the statement
   word for word (the client sends back the statement it showed, and a changed one is refused), and the link's id
   and prefix. It keeps **no IP address**: the privacy page says so, and changing that needs the page changed first.
-  A trigger refuses UPDATE, DELETE and TRUNCATE of versions and signatures. A change makes a new version. The page
+  A trigger refuses UPDATE, DELETE and TRUNCATE of versions and signatures. A change makes a new version. A save may
+  say which version its terms were begun from (`basedOn`, 0 for none): when staff are shown a newer one it is refused
+  with 409 `NEWER_CONTRACT_VERSION`, asked under the proposal's hold, and nothing is stored. The page
   and the sign route ask the same question (`signable`), so the page never offers a signature the route refuses.
 - **Paying or signing confirms nothing.** Accepted price, payment, signature and a confirmed booking remain separate
   states (goal 06). Neither flow touches the Diary.
+- **An accepted proposal leaves accepted only with nothing due.** Archiving it, any other move the admin's override
+  makes out of accepted, and a platform admin's delete of it are refused with 409 `DEPOSIT_OR_SIGNATURE_DUE` while
+  money or a signature is due, and `details` says which (`{ deposit, contract, contractVersionId, contractVersion }`,
+  the last two naming the latest version, by id and number, when it is unsigned). `services/accepted-due.ts` reads it
+  inside the transaction that holds the proposal's row, the hold the deposit and contract routes take before adding
+  either and the client's Sign takes before keeping a signature; everything that changes the deposit without that hold
+  (a payment landing, a request withdrawn) only moves towards nothing due, so a read a moment behind refuses once and never archives with something due. The
+  one exception: Stripe reporting, late, another amount for a payment it reported paid turns the request into a
+  mismatch (once seen, a mismatch stays), which on a proposal already archived shows read only, for the venue to
+  settle in Stripe. Nothing else stops a proposal leaving accepted (no trigger guards the status), so any new way out
+  of accepted (a bulk archive, setting a contract aside, undoing an acceptance) has to ask `acceptedDue` first,
+  inside the same hold. Money is due on the request in force (`depositDue` in `packages/types/src/deposits.ts`,
+  which answers no for any withdrawn request):
+
+  | Request state (its attempts) | Due? | Why |
+  | --- | --- | --- |
+  | requested (page open, declined, bank payment failed, page lapsed) | yes, `unpaid` | the client can still pay |
+  | processing | yes, `paying` | a bank payment can still fail |
+  | mismatch (another amount or currency, or no amount) | yes, `mismatch` | the venue must look at it; it can be withdrawn |
+  | paid, partially_refunded | no | paid as asked; a refund is the venue's doing |
+  | refunded | no | this request can never be paid again |
+  | withdrawn, whatever its attempts came to (paid as withdrawn, a bank payment on its way, another amount) | no | not in force; what it holds is the venue's to settle in Stripe |
+
+  A signature is due while the latest contract version has none: an earlier signed version does not sign it, and an
+  earlier version left unsigned when its terms were replaced is never owed (it can no longer be signed). The desk
+  says why beside Archive, one sentence per reason, and leads to the deposit's own section; once a section below has
+  read again, its own reading stands (money still due in other words, or newly due, is said; only nothing due takes
+  a reason away, and the contract's only by a signature shown on the very version refused), and if none is left the desk still says
+  the press did not go through. Once archived from accepted, the desk shows the contract and the deposit read only,
+  as the client's link does.
+- **A signature alone has one way past; money due has none.** When the refusal names only the signature, the desk
+  offers "Archive without the signature", which sends the archive again with `unsignedContractVersionId`, the version
+  the refusal named. The transition route archives only if, under the same hold, nothing but that version's signature
+  is due (`archivesUnsigned` in `services/accepted-due.ts`): a deposit due, a version prepared since, or a version of
+  another proposal is refused as before, and the field is refused (400) on any other move or beside a note. When
+  the refusal names another version than the press sent, the desk says "Contract version N is now the latest."
+  before offering the step again. The API itself takes the step on a first request that names the unsigned version;
+  refusing once first is the desk's step. The history row the move writes in the same transaction is the record: who
+  (`changed_by`), when (`created_at`) and `note` "Archived with contract version N unsigned.", built only by
+  `archivedUnsignedNote` in `packages/types/src/deposits.ts`; if the row cannot be written, nothing is archived. The
+  transition route refuses (400) any caller's note that reads as those words once trimmed, on any move, and the desk
+  takes them as the record only on a move a person made from accepted to archived (`archivedUnsignedVersionIn`).
+  The history route names each person (`changedByName`, their display name or name; an account closed since keeps
+  it); only the venue's commercial team reaches it. The client's Sign keeps a signature under the same proposal
+  hold, checking under it that the contract can still be signed: a signature and that archive at the same moment
+  never both stand. Signed first, the archive is ordinary, with no such note; archived first, the client is told
+  `CONTRACT_NOT_SIGNABLE` and the team gets no "Contract signed" notice.
+- **No move is made twice.** Under the hold, a move into the status the proposal already has is refused (409
+  `PROPOSAL_STATUS_CHANGED`, the desk's "it changed" answer) for every role: a venue admin's second press of
+  Archive, from another tab or after a lost answer, would otherwise write a second archive from archived and close
+  the client's link.
 
 ## Checks
 
@@ -69,12 +122,13 @@ at the merge slot, and in production since. Deposits stay off there until the St
 pnpm --filter @omnitwin/api exec vitest run src/__tests__/stripe-test-mode-lock.test.ts src/__tests__/deposit-events.test.ts
 VENVIEWER_PAYMENTS_TEST_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:55476/venviewer_payments_test \
   pnpm --filter @omnitwin/api exec vitest run src/__tests__/stripe-webhook-postgres.test.ts src/__tests__/deposits-postgres.test.ts \
-  src/__tests__/contract-signatures-postgres.test.ts src/__tests__/one-event-pain-points-postgres.test.ts
+  src/__tests__/contract-signatures-postgres.test.ts src/__tests__/one-event-pain-points-postgres.test.ts \
+  src/__tests__/proposal-archive-due-postgres.test.ts
 pnpm --filter @omnitwin/web exec playwright test e2e/proposal-deposit.spec.ts e2e/proposal-contract.spec.ts --workers 1
 ```
 
 The Postgres suites accept only the loopback `venviewer_payments_test` database, which they migrate with the whole
-set. CI creates it in the Test job.
+set. CI creates it in each Test (API) job.
 
 ## Open
 
@@ -92,3 +146,13 @@ set. CI creates it in the Test job.
   refund is kept, so a failed refund still reads as refunded. Check it in Stripe.
 - A client who presses Pay on a request that no longer matches its accepted version notifies the team each time
   (rate-limited to 20 an hour per link).
+- A contract the client never signs is left on record unsigned once the venue archives without the signature; no
+  route takes a prepared version back (versions are immutable). Its deal stays won, and revenue's accepted count
+  includes it.
+- A payment Stripe reports on a withdrawn request (paid as it was withdrawn) can land after such an archive: a
+  withdrawn request is never due. It shows on the archived proposal, read only; settle it in Stripe.
+- A report from Stripe of another amount, arriving after the archive, turns a paid deposit into `mismatch` on an
+  archived proposal (a mismatch, once seen, stays). It shows on the desk, read only; check it in Stripe.
+- A proposal the admin's override moves out of accepted (once nothing is due) to anything but archived keeps its
+  contract and deposit in the database, but neither the client's link nor the desk shows them: both show them only
+  for a proposal archived straight from accepted.

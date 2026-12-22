@@ -614,6 +614,49 @@ describe("CockpitBottom room layout timeline", () => {
     expect(isRoundTimelineCollision("box")).toBe(false);
   });
 
+  it("leaves the Guests figure off where it is the event's count and nobody has stated one, and says a stated one", async () => {
+    // An event holds 0 until someone gives a count: 0 is not a count of guests.
+    // Two phases with no frozen layout and no count of their own: the figure is the event's.
+    const unsaved: RoomLayoutTimelineKeyframe = { state: "missing", reason: "no_snapshot", message: "No saved layout for this phase." };
+    const eventCount = (count: number): RoomLayoutTimelineFrame[] => [frame(ARRIVAL_ID, "Guest arrival", 0, unsaved), frame(PARTY_ID, "Evening party", 6, unsaved)]
+      .map((phase) => ({ ...phase, eventGuestCount: count, guestCount: null, figures: { ...phase.figures, guests: { value: count, source: "event" } } }));
+    const figure = (label: string): Element | null => document.querySelector(`.layout-metric[aria-label^="${label}:"]`);
+    timelineApi.getRoomLayoutTimeline.mockResolvedValue(response(eventCount(0)));
+    renderBottom("/plan/cfg-1?timelineScope=day&timelineDate=2026-07-18");
+    await screen.findByRole("slider", { name: /scrub room layout/i });
+    expect(figure("Seated capacity")).not.toBeNull();
+    expect(figure("Guests")).toBeNull();
+    cleanup();
+    timelineApi.getRoomLayoutTimeline.mockResolvedValue(response(eventCount(1)));
+    renderBottom("/plan/cfg-1?timelineScope=day&timelineDate=2026-07-18");
+    await screen.findByRole("slider", { name: /scrub room layout/i });
+    expect(figure("Guests")?.getAttribute("aria-label")).toBe("Guests: 1");
+    expect(figure("Guests")?.getAttribute("title")).toBe("Source: event.");
+  });
+
+  it("keeps a phase's own guest count of 0, and a frozen layout's, as the figure, with its source", async () => {
+    // A phase's or a frozen layout's own count is what is planned or laid out: 0 there is a fact.
+    const figure = (label: string): Element | null => document.querySelector(`.layout-metric[aria-label^="${label}:"]`);
+    const unsaved: RoomLayoutTimelineKeyframe = { state: "missing", reason: "no_snapshot", message: "No saved layout for this phase." };
+    const phaseOwn = [frame(ARRIVAL_ID, "Guest arrival", 0, unsaved), frame(PARTY_ID, "Evening party", 6, unsaved)]
+      .map((phase) => ({ ...phase, eventGuestCount: 0, guestCount: 0, figures: { ...phase.figures, guests: { value: 0, source: "phase" as const } } }));
+    timelineApi.getRoomLayoutTimeline.mockResolvedValue(response(phaseOwn));
+    renderBottom("/plan/cfg-1?timelineScope=day&timelineDate=2026-07-18");
+    await screen.findByRole("slider", { name: /scrub room layout/i });
+    expect(figure("Guests")?.getAttribute("aria-label")).toBe("Guests: 0");
+    expect(figure("Guests")?.getAttribute("title")).toBe("Source: phase.");
+    cleanup();
+    const frozen = [
+      frame(ARRIVAL_ID, "Guest arrival", 0, available(snapshotWith(0, 0), "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee")),
+      frame(PARTY_ID, "Evening party", 6, available(snapshotWith(4, 0), "12121212-1212-4212-8212-121212121212")),
+    ].map((phase) => ({ ...phase, eventGuestCount: 0 }));
+    timelineApi.getRoomLayoutTimeline.mockResolvedValue(response(frozen));
+    renderBottom("/plan/cfg-1?timelineScope=day&timelineDate=2026-07-18");
+    await screen.findByRole("slider", { name: /scrub room layout/i });
+    expect(figure("Guests")?.getAttribute("aria-label")).toBe("Guests: 0");
+    expect(figure("Guests")?.getAttribute("title")).toBe("Source: frozen snapshot.");
+  });
+
   it("shows an honest scoped empty state and retries a failed read", async () => {
     timelineApi.getRoomLayoutTimeline
       .mockRejectedValueOnce(new Error("offline"))

@@ -7,6 +7,7 @@ import type { PlacedItem } from "./placement.js";
 import { useEditorStore } from "../stores/editor-store.js";
 import { usePlacementStore } from "../stores/placement-store.js";
 import { useRoomDimensionsStore } from "../stores/room-dimensions-store.js";
+import { useDoorClearSpaceStore } from "../stores/door-clear-space-store.js";
 
 // ---------------------------------------------------------------------------
 // The layout's gangway review, kept with the layout (Blake's B5; QoL E-03)
@@ -25,6 +26,13 @@ import { useRoomDimensionsStore } from "../stores/room-dimensions-store.js";
 // read again just before each write, so the venue's latest decisions are kept.
 // A guest's preview stores nothing; its review is derived wherever it opens.
 //
+// It is worked out from the open layout's own room: its size, its doors and
+// its walls' names. Until that room has been read the planner stands in with
+// the Grand Hall's size and no doors, and the 2D plan, opened before it was,
+// goes on with them afterwards. Worked out from those, the review names
+// pinches the room does not have and loses the venue's decisions on those it
+// has. So it waits for the room, and is recorded once the room is there.
+//
 // An item's location, where it is a polygon, is the floor of its pinch, in
 // real metres (lib/auto-fill gangwayFloor). Whoever draws it fills it by the
 // nonzero rule: in a room with its own floor its parts may overlap, so the
@@ -39,11 +47,13 @@ export const GANGWAY_RECORD_DELAY_MS = 3000;
  * The room's pinches as derived now, open, its walls named as its staff name
  * them, judging the gangways Fill lays: clear of the room's doors where they
  * are recorded (lib/door-clear-spaces), wherever the review is read.
+ * `recordedRoom` is the recorded room whose survey the open room is, as the
+ * door store keeps it (the recorded Grand Hall's alone), never a space's slug.
  */
-function derivedItems(placedItems: readonly PlacedItem[], room: PlannerRoomDimensions, roomSlug: string | null): readonly GangwayReviewItem[] {
-  const wallNames = roomWallNames(roomSlug);
-  const doors = roomDoorClearSpaces(roomSlug);
-  return gangwayReview(placedItems, room, roomExits(roomSlug), {
+function derivedItems(placedItems: readonly PlacedItem[], room: PlannerRoomDimensions, recordedRoom: string | null): readonly GangwayReviewItem[] {
+  const wallNames = roomWallNames(recordedRoom);
+  const doors = roomDoorClearSpaces(recordedRoom);
+  return gangwayReview(placedItems, room, roomExits(recordedRoom), {
     ...(wallNames === undefined ? {} : { wallNames }),
     ...(doors === null ? {} : { doorSpaces: doorKeepOuts(doors) }),
   });
@@ -53,10 +63,10 @@ function derivedItems(placedItems: readonly PlacedItem[], room: PlannerRoomDimen
 export function layoutGangwayReview(
   placedItems: readonly PlacedItem[],
   room: PlannerRoomDimensions,
-  roomSlug: string | null,
+  recordedRoom: string | null,
   stored: GangwayReview | null,
 ): GangwayReview {
-  return { items: [...withGangwayDecisions(derivedItems(placedItems, room, roomSlug), stored?.items ?? [])] };
+  return { items: [...withGangwayDecisions(derivedItems(placedItems, room, recordedRoom), stored?.items ?? [])] };
 }
 
 /** The review stored with a layout's metadata, or null when there is none or it does not read as one. */
@@ -64,6 +74,21 @@ export function storedGangwayReview(metadata: unknown): GangwayReview | null {
   if (typeof metadata !== "object" || metadata === null) return null;
   const parsed = GangwayReviewSchema.safeParse((metadata as Record<string, unknown>)["gangwayReview"]);
   return parsed.success ? parsed.data : null;
+}
+
+/**
+ * The open layout's room has not been read, so there is nothing to work its
+ * review out from. The layout itself is saved by then. `readFailed` tells the
+ * two cases apart: the room's read has failed, and only reading the layout
+ * again makes it again, or its answer is still to come.
+ */
+export class GangwayRoomNotReadError extends Error {
+  readonly readFailed: boolean;
+  constructor(readFailed: boolean) {
+    super("The layout's room has not been read, so its gangway review was not recorded.");
+    this.name = "GangwayRoomNotReadError";
+    this.readFailed = readFailed;
+  }
 }
 
 export interface GangwayRecordDeps {
@@ -83,14 +108,27 @@ const DEFAULT_DEPS: GangwayRecordDeps = {
 /** The derived pinches this tab last recorded, per layout: unchanged pinches are not read or written again. */
 let recorded: { readonly configId: string; readonly derived: string } | null = null;
 let pending: ReturnType<typeof setTimeout> | null = null;
+/** Stops waiting for the open layout's room, while a review waits for it. */
+let stopWaitingForRoom: (() => void) | null = null;
 let running: Promise<boolean> = Promise.resolve(true);
+
+/**
+ * Whether the size and the doors the planner holds are the open layout's own
+ * room's. The size store names a room only once that room has been read
+ * (use-planner-room-dimensions), so this is false until then too.
+ */
+function holdsOwnRoom(): boolean {
+  const { spaceId } = useEditorStore.getState();
+  return spaceId !== null && useRoomDimensionsStore.getState().roomId === spaceId;
+}
 
 /**
  * Writes the open layout's gangway review with its metadata, read fresh so
  * the venue's decisions are kept, when it differs from the review stored. A
  * guest's preview, or no layout, records nothing (true: nothing is owed). A
  * layout with no pinch and none stored writes nothing either. Rejects when
- * the save or the write fails. Runs one at a time.
+ * the save or the write fails, and while the layout's own room is not known.
+ * Runs one at a time.
  */
 export function recordGangwayReview(deps: Partial<GangwayRecordDeps> = {}): Promise<boolean> {
   const use = { ...DEFAULT_DEPS, ...deps };
@@ -102,9 +140,9 @@ async function recordNow(deps: GangwayRecordDeps): Promise<boolean> {
   const { configId, isPublicPreview } = useEditorStore.getState();
   if (configId === null || isPublicPreview) return true;
   if (!(await deps.flush())) throw new Error("The layout did not save, so its gangway review was not recorded.");
-  const { space } = useEditorStore.getState();
   if (useEditorStore.getState().configId !== configId) return true;
-  const items = derivedItems(usePlacementStore.getState().placedItems, useRoomDimensionsStore.getState().dimensions, space?.slug ?? null);
+  if (!holdsOwnRoom()) throw new GangwayRoomNotReadError(useEditorStore.getState().spaceLoadFailed);
+  const items = derivedItems(usePlacementStore.getState().placedItems, useRoomDimensionsStore.getState().dimensions, useDoorClearSpaceStore.getState().recordedRoom);
   const stored = storedGangwayReview(await deps.read(configId));
   const review: GangwayReview = { items: [...withGangwayDecisions(items, stored?.items ?? [])] };
   const derived = JSON.stringify(items);
@@ -121,23 +159,38 @@ async function recordNow(deps: GangwayRecordDeps): Promise<boolean> {
  * Asks for the open layout's review to be recorded once its pinches have
  * stayed still for GANGWAY_RECORD_DELAY_MS. Pinches unchanged since the last
  * record cost nothing. A failed record is tried again at the next change, and
- * the submit records again before it goes (and stops if that fails).
+ * the submit records again before it goes (and stops if that fails). The
+ * layout is the one open as this is asked: another opened before the pause is
+ * over has had no change of its own to record.
  */
 export function scheduleGangwayReviewRecord(deps: Partial<GangwayRecordDeps>): void {
   if (pending !== null) clearTimeout(pending);
+  stopWaitingForRoom?.();
+  const askedFor = useEditorStore.getState().configId;
   pending = setTimeout(() => {
     pending = null;
-    const { configId, isPublicPreview, space } = useEditorStore.getState();
-    if (configId === null || isPublicPreview) return;
-    const derived = JSON.stringify(derivedItems(usePlacementStore.getState().placedItems, useRoomDimensionsStore.getState().dimensions, space?.slug ?? null));
+    const { configId, isPublicPreview } = useEditorStore.getState();
+    if (configId === null || configId !== askedFor || isPublicPreview) return;
+    if (!holdsOwnRoom()) { recordOnceRoomIsKnown(deps, configId); return; }
+    const derived = JSON.stringify(derivedItems(usePlacementStore.getState().placedItems, useRoomDimensionsStore.getState().dimensions, useDoorClearSpaceStore.getState().recordedRoom));
     if (recorded !== null && recorded.configId === configId && recorded.derived === derived) return;
     recordGangwayReview(deps).catch(() => { recorded = null; });
   }, GANGWAY_RECORD_DELAY_MS);
 }
 
+/** The layout has changed and its room is not known yet: asks again once it is, unless another layout is open by then. */
+function recordOnceRoomIsKnown(deps: Partial<GangwayRecordDeps>, configId: string): void {
+  const unsubscribe = useRoomDimensionsStore.subscribe(() => {
+    if (useEditorStore.getState().configId !== configId) stopWaitingForRoom?.();
+    else if (holdsOwnRoom()) scheduleGangwayReviewRecord(deps);
+  });
+  stopWaitingForRoom = () => { unsubscribe(); stopWaitingForRoom = null; };
+}
+
 /** Forgets what was recorded and any record waiting. */
 export function resetGangwayReviewRecordForTesting(): void {
   if (pending !== null) clearTimeout(pending);
+  stopWaitingForRoom?.();
   pending = null;
   recorded = null;
   running = Promise.resolve(true);

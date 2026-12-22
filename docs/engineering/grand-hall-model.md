@@ -636,7 +636,7 @@ from about 120 ms to 57 ms.
 
 The load's long tasks are shader compiles. On the phone profile at 4x CPU (dev server, RTX 4090,
 23 October; CPU profiles and a count of three's node builds by render context,
-`D:/claude/planner-polish-20261018/room/finish/perf/`): the room's first frame compiles every
+kept in the local `perf` folder): the room's first frame compiles every
 material for the scene pass in one task, 2.4-2.6 s with the room fixes (master 1.2-1.4 s); the
 first reflection capture compiles them for its own target, 1.0-1.3 s; master then rebuilt every
 material once more when the capture's texture became the environment, 2.1-2.4 s, which

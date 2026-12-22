@@ -15,7 +15,7 @@ import type {
   WorkspaceEntitlement,
   WorkspaceMembership,
 } from "@omnitwin/types";
-import { VALID_CONFIGURATION_REVIEW_TRANSITIONS, type ConfigurationReviewStatus } from "@omnitwin/types";
+import { TRADES_HALL_ROOMS, VALID_CONFIGURATION_REVIEW_TRANSITIONS, type ConfigurationReviewStatus } from "@omnitwin/types";
 import type { PendingReviewEntry, ReviewHistoryEntry } from "../src/api/configuration-reviews.js";
 import type { Activity, FollowUpTask, Opportunity, OpportunityDetail, PipelineSummary } from "../src/api/crm.js";
 import type { Loadout, LoadoutDetail, LoadoutDetailPhoto } from "../src/api/loadouts.js";
@@ -172,21 +172,17 @@ function venueDetailFixture() {
   };
 }
 
+/** The Grand Hall as production stores it: the recorded row, which alone the planner draws as the hall (T-773 R3). */
 function spaceFixture() {
   return {
     id: SPACE_ID,
     venueId: VENUE_ID,
     name: "Grand Hall",
     slug: "grand-hall",
-    widthM: "21",
-    lengthM: "10.5",
+    widthM: "21.14",
+    lengthM: "10.59",
     heightM: "7.5",
-    floorPlanOutline: [
-      { x: 0, y: 0 },
-      { x: 21, y: 0 },
-      { x: 21, y: 10.5 },
-      { x: 0, y: 10.5 },
-    ],
+    floorPlanOutline: [...TRADES_HALL_ROOMS[0].floorPlanOutline],
   };
 }
 
@@ -555,7 +551,7 @@ function onboardingCreateResultFixture(): CreateManagedOnboardingResult {
       workspaceId: ONBOARDING_WORKSPACE_ID,
       userId: null,
       invitationId: ownerInvitationId,
-      email: "owner@tradeshall.co.uk",
+      email: "owner@example.test",
       role: "owner",
       venueRole: "staff",
       status: "invited",
@@ -2989,17 +2985,17 @@ test.describe("SS++ deep modal, drawer, role, disabled, and error states", () =>
     await page.getByTestId("venue-name").fill("Trades Hall Glasgow");
     await expect(page.getByTestId("venue-slug")).toHaveValue("trades-hall-glasgow");
     await page.getByTestId("venue-address").fill("85 Glassford Street, Glasgow G1 1UH");
-    await page.getByTestId("owner-email").fill("owner@tradeshall.co.uk");
+    await page.getByTestId("owner-email").fill("owner@example.test");
     await page.getByText("Team, billing and setup options", { exact: true }).click();
-    await page.getByTestId("staff-emails").fill("events@tradeshall.co.uk\nops@tradeshall.co.uk\nevents@tradeshall.co.uk");
+    await page.getByTestId("staff-emails").fill("events@example.test\nops@example.test\nevents@example.test");
     await expect(create).toBeEnabled();
     const requestPromise = page.waitForRequest((request) => request.method() === "POST" && request.url().endsWith("/onboarding/managed-workspaces"));
     await create.click();
     const submitted = (await requestPromise).postDataJSON() as { readonly staffInvites: readonly { readonly email: string }[] };
-    expect(submitted.staffInvites.map((invite) => invite.email)).toEqual(["events@tradeshall.co.uk", "ops@tradeshall.co.uk"]);
+    expect(submitted.staffInvites.map((invite) => invite.email)).toEqual(["events@example.test", "ops@example.test"]);
 
     await expect.poll(() => mock.createdOnboarding).toContain("Trades Hall Trust");
-    await expect(page.getByText("Client workspace created. Access is recorded for owner@tradeshall.co.uk; share the account link below.", { exact: true })).toBeVisible();
+    await expect(page.getByText("Client workspace created. Access is recorded for owner@example.test; share the account link below.", { exact: true })).toBeVisible();
   });
 
   test("admin deployment controls invite staff and save reviewed rollout gates", async ({ page }) => {
@@ -3013,7 +3009,7 @@ test.describe("SS++ deep modal, drawer, role, disabled, and error states", () =>
     await expect(page.getByRole("heading", { name: "People & access" })).toBeVisible();
 
     const accessForm = page.getByRole("form", { name: "Grant venue access" });
-    for (const email of ["planner@tradeshall.co.uk", "ops@tradeshall.co.uk"]) {
+    for (const email of ["planner@example.test", "ops@example.test"]) {
       await accessForm.getByLabel("Email address").fill(email);
       await accessForm.getByLabel("Venue role").selectOption("staff");
       await accessForm.getByRole("button", { name: "Grant venue access", exact: true }).click();

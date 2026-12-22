@@ -1238,6 +1238,58 @@ describe.skipIf(testUrl === undefined)("the enquiry funnel on migrated PostgreSQ
     expect(cancelled.body["data"]).toMatchObject({ kind: "viewing", status: "cancelled" });
   });
 
+  it("answers a viewing asked for again as booked only when it is the same viewing: a different end, note, title or host is refused, and the first stands unchanged", async () => {
+    const enquiryId = await newEnquiry({ spaceId: saloon });
+    const slotAsked = interval(30);
+    const asked = { enquiryId, ...slotAsked, notes: "Meet at the front door" };
+    const first = await call("POST", "/bookings/viewings", asStaff(), asked);
+    expect(first.status).toBe(201);
+    const stands = first.body["data"] as { id: string; endsAt: string };
+
+    // The same enquiry, room and start, with something else asked of it: none
+    // of these is the viewing that stands, so none is answered as booked.
+    const later = new Date(Date.parse(slotAsked.endsAt) + 30 * 60_000).toISOString();
+    const differing: readonly (readonly [string, Record<string, unknown>])[] = [
+      ["a later end", { ...asked, endsAt: later }],
+      ["another note", { ...asked, notes: "Meet at the side door" }],
+      ["no note", { enquiryId, ...slotAsked }],
+      ["another title", { ...asked, title: "Fixture guest, second visit" }],
+      ["another host", { ...asked, ownerUserId: people.admin }],
+    ];
+    for (const [what, body] of differing) {
+      const res = await call("POST", "/bookings/viewings", asStaff(), body);
+      expect(res, what).toMatchObject({
+        status: 409,
+        body: { code: "VIEWING_EXISTS", details: { booking: {
+          id: stands.id, endsAt: stands.endsAt, notes: "Meet at the front door", title: "Fixture guest", ownerUserId: people.staff,
+        } } },
+      });
+    }
+    // A colleague asking for the very same viewing would host it: not the same either.
+    const colleague = await call("POST", "/bookings/viewings", as("admin", venue, people.admin), asked);
+    expect(colleague).toMatchObject({ status: 409, body: { code: "VIEWING_EXISTS" } });
+
+    // The same request again (a double press, a retry) is still the first
+    // viewing, also with the room, title and host said outright, and with the
+    // host's id written in capitals, which names the same person.
+    for (const body of [
+      asked,
+      { ...asked, spaceId: saloon, title: "Fixture guest", ownerUserId: people.staff },
+      { ...asked, ownerUserId: people.staff.toUpperCase() },
+    ]) {
+      const again = await call("POST", "/bookings/viewings", asStaff(), body);
+      expect(again.status, JSON.stringify(body)).toBe(200);
+      expect((again.body["data"] as { id: string }).id).toBe(stands.id);
+    }
+
+    // One viewing, exactly as it was first booked.
+    const rows = await pool.query<{ id: string; ends_at: Date; notes: string | null; title: string; owner_user_id: string | null }>(
+      "SELECT id, ends_at, notes, title, owner_user_id FROM bookings WHERE enquiry_id = $1 AND kind = 'viewing'", [enquiryId]);
+    expect(rows.rows).toEqual([{
+      id: stands.id, ends_at: new Date(slotAsked.endsAt), notes: "Meet at the front door", title: "Fixture guest", owner_user_id: people.staff,
+    }]);
+  });
+
   it("refuses a viewing outside the Diary's writers, another venue's room or host, or a room the guest never chose", async () => {
     const enquiryId = await newEnquiry();
     for (const headers of [asSales(), as("manager", venue, people.manager), as("hallkeeper", venue, people.hallkeeper),

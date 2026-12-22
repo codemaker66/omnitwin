@@ -32,6 +32,8 @@ const mocks = vi.hoisted(() => ({
   startReview: vi.fn(),
   withdrawReview: vi.fn(),
   addToast: vi.fn(),
+  /** The notice store itself, for the cases that look at what a later person would be shown. */
+  notices: null as (typeof import("../../../stores/toast-store.js"))["useToastStore"] | null,
   viewers: [] as ActiveReviewer[],
 }));
 
@@ -52,10 +54,16 @@ vi.mock("../../../hooks/use-review-viewers.js", () => ({
   useReviewViewers: () => ({ viewers: mocks.viewers, loading: false }),
 }));
 
-vi.mock("../../../stores/toast-store.js", () => ({
-  useToastStore: (selector: (state: { readonly addToast: typeof mocks.addToast }) => unknown): unknown =>
-    selector({ addToast: mocks.addToast }),
-}));
+vi.mock("../../../stores/toast-store.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../../stores/toast-store.js")>();
+  mocks.notices = actual.useToastStore;
+  return {
+    // The auth store tells the notices who is signed in: the store's own function.
+    noticesBelongTo: actual.noticesBelongTo,
+    useToastStore: (selector: (state: { readonly addToast: typeof mocks.addToast }) => unknown): unknown =>
+      selector({ addToast: mocks.addToast }),
+  };
+});
 
 function pendingReview(overrides: Partial<PendingReviewEntry> = {}): PendingReviewEntry {
   return {
@@ -153,6 +161,10 @@ function deferred<T>(): { promise: Promise<T>; resolve: (value: T) => void; reje
   };
 }
 
+/** The person reading the queue, and another who may sign in after them on the same computer. */
+const REVIEWER = { id: "00000000-0000-4000-8000-000000007030", name: "Catherine Tait", email: "", role: "staff", platformRole: "none" as const, venueId: VENUE_ID };
+const NEXT_PERSON = { ...REVIEWER, id: "00000000-0000-4000-8000-000000007031", name: "Fiona Grant" };
+
 /** Lays the desk out as a wide screen does: the queue and the panel side by side. */
 function wideDesk(): void {
   vi.spyOn(window, "matchMedia").mockImplementation((query: string): MediaQueryList => ({
@@ -198,6 +210,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  act(() => { useAuthStore.getState().logout(); });
   vi.useRealTimers();
   vi.restoreAllMocks();
 });
@@ -758,6 +771,7 @@ describe("decisions say who hears, and what happened", () => {
       pendingReview({ id: SECOND_ID, name: "Second review", reviewStatus: "under_review" }),
     ]);
     mocks.getAvailableTransitions.mockResolvedValue(IN_REVIEW);
+    act(() => { useAuthStore.getState().setUser(REVIEWER); });
     render(<ReviewsView />);
     await openReview();
     fireEvent.click(await screen.findByRole("button", { name: "Approve…" }));
@@ -780,7 +794,7 @@ describe("decisions say who hears, and what happened", () => {
     } else {
       expect(row("Reception Room review pack")).toBeDefined();
       expect(mocks.addToast).toHaveBeenCalledWith(
-        "Reception Room review pack: Approval did not save. The layout has not been approved and nobody was emailed.", "error");
+        "Reception Room review pack: Approval did not save. The layout has not been approved and nobody was emailed.", "error", { person: REVIEWER.id });
     }
   });
 
@@ -810,5 +824,205 @@ describe("decisions say who hears, and what happened", () => {
     expect(screen.getByText("Current staff review.")).toBeDefined();
     expect(screen.queryByText("Obsolete submitted history.")).toBeNull();
     expect(screen.queryByTestId("review-context-error")).toBeNull();
+  });
+});
+
+describe("a decision waits for the version it is made on", () => {
+  beforeEach(() => {
+    mocks.listPendingReviews.mockResolvedValue([pendingReview({ reviewStatus: "under_review" })]);
+    mocks.getAvailableTransitions.mockResolvedValue(IN_REVIEW);
+    mocks.rejectLayout.mockResolvedValue("rejected");
+  });
+
+  function decision(name: string): HTMLButtonElement {
+    return screen.getByRole<HTMLButtonElement>("button", { name });
+  }
+
+  it("holds Approve, Ask for changes and Reject while the submitted version is read, then names it", async () => {
+    const read = deferred<SnapshotEnvelope>();
+    mocks.getLatestSnapshot.mockReturnValue(read.promise);
+    render(<ReviewsView />);
+    await openReview();
+    await screen.findByRole("button", { name: "Approve…" });
+    for (const name of ["Approve…", "Ask for changes…", "Reject…"]) expect(decision(name).disabled, name).toBe(true);
+    // Withdrawing names no version, and stays open.
+    expect(decision("Withdraw…").disabled).toBe(false);
+    expect(screen.getAllByText("Reading the submitted plan…")).toHaveLength(2);
+    fireEvent.click(decision("Approve…"));
+    expect(screen.queryByTestId("review-confirm-approved")).toBeNull();
+
+    await act(async () => { read.resolve(snapshotEnvelope()); await read.promise; });
+    await waitFor(() => { expect(decision("Approve…").disabled).toBe(false); });
+    fireEvent.click(decision("Approve…"));
+    fireEvent.click(screen.getByRole("button", { name: "Approve and email" }));
+    await waitFor(() => { expect(mocks.approveLayout).toHaveBeenCalledWith(CONFIG_ID, undefined, undefined, SNAPSHOT_ID); });
+  });
+
+  it("holds them when the version could not be read, offers the retry beside them, and decides once it is read", async () => {
+    mocks.getLatestSnapshot.mockRejectedValueOnce(new Error("snapshot store offline")).mockResolvedValue(snapshotEnvelope());
+    render(<ReviewsView />);
+    await openReview();
+    const hold = await screen.findByTestId("review-plan-hold");
+    expect(hold.textContent).toContain("The submitted plan could not be read.");
+    for (const name of ["Approve…", "Ask for changes…", "Reject…"]) expect(decision(name).disabled, name).toBe(true);
+    expect(mocks.rejectLayout).not.toHaveBeenCalled();
+
+    fireEvent.click(within(hold).getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText(/^Version 2/u)).toBeDefined();
+    await waitFor(() => { expect(decision("Reject…").disabled).toBe(false); });
+    fireEvent.click(decision("Reject…"));
+    const confirm = screen.getByTestId("review-confirm-rejected");
+    fireEvent.change(within(confirm).getByLabelText("Why it cannot be approved"), { target: { value: "Not for this room." } });
+    fireEvent.click(within(confirm).getByRole("button", { name: "Reject" }));
+    await waitFor(() => { expect(mocks.rejectLayout).toHaveBeenCalledWith(CONFIG_ID, "Not for this room.", SNAPSHOT_ID); });
+  });
+
+  it("holds them again when a newer version arrives while a decision is made and cannot be read, and names it once read", async () => {
+    const newer: SnapshotEnvelope = { ...snapshotEnvelope(), id: "00000000-0000-4000-8000-000000007006", version: 3 };
+    mocks.getLatestSnapshot.mockResolvedValueOnce(snapshotEnvelope())
+      .mockRejectedValueOnce(new Error("snapshot store offline"))
+      .mockResolvedValue(newer);
+    mocks.rejectLayout.mockRejectedValueOnce(new ApiError(409, "A newer version was submitted", "SNAPSHOT_CONFLICT")).mockResolvedValue("rejected");
+    render(<ReviewsView />);
+    await openReview();
+    expect(await screen.findByText(/^Version 2/u)).toBeDefined();
+    fireEvent.click(await screen.findByRole("button", { name: "Reject…" }));
+    const confirm = screen.getByTestId("review-confirm-rejected");
+    fireEvent.change(within(confirm).getByLabelText("Why it cannot be approved"), { target: { value: "Not for this room." } });
+    fireEvent.click(within(confirm).getByRole("button", { name: "Reject" }));
+    await screen.findByTestId("review-moved-on");
+
+    // The plan read again failed: no decision goes without the version shown.
+    const hold = await screen.findByTestId("review-plan-hold");
+    expect(decision("Reject…").disabled).toBe(true);
+    fireEvent.click(within(hold).getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText(/^Version 3/u)).toBeDefined();
+    await waitFor(() => { expect(decision("Reject…").disabled).toBe(false); });
+    fireEvent.click(decision("Reject…"));
+    const again = screen.getByTestId("review-confirm-rejected");
+    fireEvent.change(within(again).getByLabelText("Why it cannot be approved"), { target: { value: "Still not for this room." } });
+    fireEvent.click(within(again).getByRole("button", { name: "Reject" }));
+    await waitFor(() => { expect(mocks.rejectLayout).toHaveBeenLastCalledWith(CONFIG_ID, "Still not for this room.", newer.id); });
+    expect(mocks.rejectLayout).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps the decisions open on a version read whose plan cannot be shown here, and names it", async () => {
+    // The stored plan no longer fits the sheet this desk draws: reading it again would fail the same way.
+    const unshown: SnapshotEnvelope = { ...snapshotEnvelope(), payload: { drawnBy: "an older sheet" } };
+    mocks.getLatestSnapshot.mockResolvedValue(unshown);
+    render(<ReviewsView />);
+    await openReview();
+    expect((await screen.findByTestId("review-plan-unshown")).textContent)
+      .toBe("Version 2 cannot be shown here: open the layout to look it over as it stands now.");
+    expect(screen.getByRole("link", { name: "Open the layout (opens in a new tab)" })).toBeDefined();
+    expect(screen.queryByTestId("review-plan-hold")).toBeNull();
+    await waitFor(() => { expect(decision("Approve…").disabled).toBe(false); });
+    fireEvent.click(decision("Approve…"));
+    fireEvent.click(screen.getByRole("button", { name: "Approve and email" }));
+    await waitFor(() => { expect(mocks.approveLayout).toHaveBeenCalledWith(CONFIG_ID, undefined, undefined, unshown.id); });
+  });
+
+  it("decides a layout with no submitted version on record as before, naming none", async () => {
+    mocks.getLatestSnapshot.mockRejectedValue(new ApiError(404, "No snapshot", "NOT_FOUND"));
+    render(<ReviewsView />);
+    await openReview();
+    expect(await screen.findByText("No submitted plan is on record for this layout.")).toBeDefined();
+    await waitFor(() => { expect(decision("Reject…").disabled).toBe(false); });
+    expect(screen.queryByTestId("review-plan-hold")).toBeNull();
+    fireEvent.click(decision("Reject…"));
+    const confirm = screen.getByTestId("review-confirm-rejected");
+    fireEvent.change(within(confirm).getByLabelText("Why it cannot be approved"), { target: { value: "Not for this room." } });
+    fireEvent.click(within(confirm).getByRole("button", { name: "Reject" }));
+    await waitFor(() => { expect(mocks.rejectLayout).toHaveBeenCalledWith(CONFIG_ID, "Not for this room.", undefined); });
+  });
+});
+
+// A decision still out answers late, after the person has opened another review: it is said in a notice naming the
+// layout. The notice store here is the real one, behind the desk's own call, so what a later person would be shown can
+// be looked at.
+describe("a failed decision that answers after the person has gone", () => {
+  const FAILED = "Reception Room review pack: Approval did not save. The layout has not been approved and nobody was emailed.";
+
+  function shown(): readonly string[] {
+    return (mocks.notices?.getState().toasts ?? []).map((toast) => toast.message);
+  }
+
+  /** Holds the first review's approval out and lists a second review, so a case can approve the first and open the second while the approval is still out. */
+  function approveThenOpenAnother(): { readonly failApproval: () => Promise<void> } {
+    const approval = deferred<{ reviewStatus: string; notificationPolicy: string }>();
+    mocks.approveLayout.mockReturnValueOnce(approval.promise);
+    mocks.listPendingReviews.mockResolvedValue([
+      pendingReview({ reviewStatus: "under_review" }),
+      pendingReview({ id: SECOND_ID, name: "Second review", reviewStatus: "under_review" }),
+    ]);
+    mocks.getAvailableTransitions.mockResolvedValue(IN_REVIEW);
+    return {
+      failApproval: async () => {
+        await act(async () => { approval.reject(new Error("Approval write rejected")); await approval.promise.catch(() => undefined); });
+      },
+    };
+  }
+
+  beforeEach(() => {
+    // The desk's own call raises the notice for real.
+    mocks.addToast.mockImplementation((message: string, type: "success" | "error" | "info", options?: { readonly stay?: boolean; readonly person?: string | null }) => {
+      mocks.notices?.getState().addToast(message, type, options);
+    });
+    mocks.notices?.setState({ toasts: [] });
+    act(() => { useAuthStore.getState().setUser(REVIEWER); });
+  });
+
+  afterEach(() => {
+    mocks.notices?.setState({ toasts: [] });
+    mocks.addToast.mockReset();
+  });
+
+  it("shows it to nobody once the person has signed out, the next person who signs in included", async () => {
+    const { failApproval } = approveThenOpenAnother();
+    const desk = render(<ReviewsView />);
+    await openReview();
+    fireEvent.click(await screen.findByRole("button", { name: "Approve…" }));
+    fireEvent.click(screen.getByRole("button", { name: "Approve and email" }));
+    fireEvent.click(row("Second review"));
+    await screen.findByRole("heading", { level: 2, name: "Second review" });
+    // The person leaves the desk and signs out with the approval still out.
+    desk.unmount();
+    act(() => { useAuthStore.getState().logout(); });
+    await failApproval();
+    expect(mocks.addToast).toHaveBeenCalledWith(FAILED, "error", { person: REVIEWER.id });
+    expect(shown()).toEqual([]);
+    // The next person signs in, without the page being loaded again.
+    act(() => { useAuthStore.getState().setUser(NEXT_PERSON); });
+    expect(shown()).toEqual([]);
+  });
+
+  it("shows it to nobody when the next person has already signed in by the time it fails", async () => {
+    const { failApproval } = approveThenOpenAnother();
+    const desk = render(<ReviewsView />);
+    await openReview();
+    fireEvent.click(await screen.findByRole("button", { name: "Approve…" }));
+    fireEvent.click(screen.getByRole("button", { name: "Approve and email" }));
+    fireEvent.click(row("Second review"));
+    await screen.findByRole("heading", { level: 2, name: "Second review" });
+    // The person signs out with the approval still out, and another signs in on the same computer before it answers.
+    desk.unmount();
+    act(() => { useAuthStore.getState().logout(); });
+    act(() => { useAuthStore.getState().setUser(NEXT_PERSON); });
+    await failApproval();
+    expect(mocks.addToast).toHaveBeenCalledWith(FAILED, "error", { person: REVIEWER.id });
+    expect(shown()).toEqual([]);
+  });
+
+  it("says it to the person who is still signed in", async () => {
+    const { failApproval } = approveThenOpenAnother();
+    render(<ReviewsView />);
+    await openReview();
+    fireEvent.click(await screen.findByRole("button", { name: "Approve…" }));
+    fireEvent.click(screen.getByRole("button", { name: "Approve and email" }));
+    fireEvent.click(row("Second review"));
+    await screen.findByRole("heading", { level: 2, name: "Second review" });
+    await failApproval();
+    expect(shown()).toEqual([FAILED]);
+    expect(mocks.notices?.getState().toasts.map((toast) => toast.person)).toEqual([REVIEWER.id]);
   });
 });

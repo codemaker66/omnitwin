@@ -8,7 +8,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 // when no layout is open, so on master the switch changed the address and the
 // old layout stayed on screen (measured in Chromium). The switch names the
 // layout it leaves; the page closes exactly that one, and the bootstrap opens
-// the room. Any other arrival at /plan keeps what is open.
+// the room. Any other arrival at /plan leaves an open layout the same way,
+// its work given its chance first: only the layout the page's own start-up
+// opened there stays (EditorPage.startup-requests.test.tsx).
 // ---------------------------------------------------------------------------
 
 vi.mock("../components/planner-chrome/PlannerChromeV2.js", () => ({ PlannerChromeV2: () => <div data-testid="planner-chrome-v2" /> }));
@@ -73,10 +75,12 @@ describe("the slate's room switch", () => {
     await act(async () => { await router.navigate(1); });
     await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 20); }); });
 
-    // Its work could be neither saved (the save failed) nor kept here: the layout stays open.
+    // Its work could be neither saved (the save failed) nor kept here: the layout stays open, at its own address.
     expect(useEditorStore.getState().configId).toBe("cfg-grand-hall");
     expect(useEditorStore.getState().isDirty).toBe(true);
     expect(spacesApi.listVenues).not.toHaveBeenCalled();
+    expect(router.state.location.pathname).toBe("/plan/cfg-grand-hall");
+    expect(await screen.findByTestId("planner-chrome-v2")).toBeTruthy();
   });
 
   it("closes a layout with nothing unsaved however the entry is reached", async () => {
@@ -92,19 +96,22 @@ describe("the slate's room switch", () => {
     expect(spacesApi.listVenues).toHaveBeenCalled();
   });
 
-  it("keeps what is open for any other arrival at /plan", async () => {
+  // This used to keep the open layout on screen under the room's address, where
+  // what the person changed was saved into it.
+  it.each([
+    ["with no switch", undefined],
+    ["by a switch that names another layout", "cfg-another"],
+  ] as const)("leaves what is open, nothing unsaved, for any other arrival at /plan (%s), so the room opens", async (_how, named) => {
     const router = createMemoryRouter(routes, { initialEntries: ["/plan/cfg-grand-hall?chrome=v2"] });
     render(<RouterProvider router={router} />);
     expect(await screen.findByTestId("planner-chrome-v2")).toBeTruthy();
 
     await act(async () => {
-      await router.navigate("/plan?space=saloon&chrome=v2");
+      await router.navigate("/plan?space=saloon&chrome=v2", named === undefined ? undefined : { state: roomSwitchState(named) });
     });
-    expect(useEditorStore.getState().configId).toBe("cfg-grand-hall");
-
-    await act(async () => {
-      await router.navigate("/plan?space=saloon&chrome=v2", { state: roomSwitchState("cfg-another") });
-    });
-    expect(useEditorStore.getState().configId).toBe("cfg-grand-hall");
+    await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 20); }); });
+    expect(useEditorStore.getState().configId).toBeNull();
+    expect(screen.queryByTestId("planner-chrome-v2")).toBeNull();
+    expect(spacesApi.listVenues).toHaveBeenCalled();
   });
 });

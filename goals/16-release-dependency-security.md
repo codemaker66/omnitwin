@@ -16,7 +16,7 @@ At creation, master/web is54ebfc61cdede41b7ae4355fd6fe0cccfe2085c5 and API is
 04dbd8bb89453a893cb882474002417a00ca46fc. Recheck before implementation and
 integration; these are a dated starting point, not a release lock.
 
-The [existing advisory applicability review](D:/codex/venviewer-event-access-20260914/evidence/security-advisory-applicability.md)
+The existing advisory applicability review
 recorded two high and six moderate findings against unchanged dependencies.
 The released manifests still contain Sharp0.35.3, js-yaml4.3.1 and Vitest4.1.8.
 The review identified Sharp0.35.4, js-yaml4.3.2 and Vitest4.1.11 as compatible

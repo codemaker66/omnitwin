@@ -131,6 +131,8 @@
 .reference-viewer .reference-when-ribbon { position: absolute; z-index: 26; left: calc(var(--reference-left) + 26px); bottom: 102px; max-width: calc(100% - 580px); border: 1px solid var(--cockpit-hairline); border-radius: 6px; background: #171612; font-size: 11px; }
 .reference-when-ribbon > summary { padding: 9px 12px; cursor: pointer; color: #d4c5a7; }
 .reference-when-ribbon[open] { min-width: min(680px, calc(100% - 580px)); }
+/* Open, the box takes its whole width, so the strip's scale follows the window alone and never what the ribbon is saying. */
+.reference-viewer .reference-when-ribbon[open] { width: calc(100% - 580px); }
 .reference-when-ribbon .when-ribbon { margin: 0; }
 .reference-viewer:has(> .cockpit-bottom:not(.is-collapsed)) .reference-when-ribbon { bottom: 311px; }
 .reference-viewer:has(> .cockpit-bottom:not(.is-collapsed)) .reference-left-dock { bottom: 326px; }
@@ -153,6 +155,9 @@ body:has(.reference-event-details) .reference-view-switch { width: 108px; right:
 body:has(.reference-viewer > .cockpit-bottom:not(.is-collapsed)) .reference-view-switch { bottom: 352px; }
 body:has(.reference-viewer > .cockpit-bottom:not(.is-collapsed)) .reference-handoff-action { bottom: 316px; }
 body:has(.reference-viewer > .cockpit-bottom:not(.is-collapsed)) .reference-event-details { bottom: 352px !important; }
+/* What Send says stands over its button, and SaveSendPanel tells its height: the switch and the panel above step up by it. */
+.reference-view-switch,
+.reference-inspector-dock, .reference-viewer > .cockpit-panel, .reference-viewer > .lens-panel, .reference-viewer > .cockpit-truth { margin-bottom: var(--send-words-rise, 0px); }
 .reference-viewer input, .reference-viewer textarea { user-select: text; }
 .reference-viewer button:focus-visible, .reference-viewer a:focus-visible, .reference-viewer summary:focus-visible { outline: var(--vv-focus-ring); outline-offset: var(--vv-focus-ring-offset); }
 @media (max-width: 1200px) {
@@ -165,6 +170,8 @@ body:has(.reference-viewer > .cockpit-bottom:not(.is-collapsed)) .reference-even
   .reference-layer-controls .cockpit-layer-btn { padding: 7px; }
   .reference-view-switch, .reference-handoff-action { width: 230px; }
   .reference-viewer .reference-when-ribbon { top: 82px; bottom: auto; }
+  /* Held by its top here, the ribbon says what must be answered at its foot, its free edge, so the strip stays put. */
+  .reference-viewer .reference-when-ribbon .when-ribbon__say { order: 1; }
 }
 @media (max-width: 1240px) {
   .reference-viewer > .cockpit-bottom.is-collapsed .layout-timeline__header { grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; }
@@ -183,4 +190,49 @@ body:has(.reference-viewer > .cockpit-bottom:not(.is-collapsed)) .reference-even
   .reference-viewer .cockpit-rail.is-named .cockpit-rail__button { padding-block: 2px; }
   .reference-viewer .cockpit-rail__divider { margin-top: 2px; padding-top: 6px; }
   .reference-viewer .reference-room-header { padding-top: 12px; padding-bottom: 10px; }
+}
+
+/* Living Threshold hand-off: keep the docks quietly recessed while the curtain
+   covers shader/surface setup, then glide them gently in from the edges on reveal. */
+.reference-viewer[data-threshold="covering"] .reference-left-dock,
+.reference-viewer[data-threshold="covering"] .reference-inspector-dock,
+.reference-viewer[data-threshold="covering"] > .cockpit-panel,
+.reference-viewer[data-threshold="covering"] > .lens-panel,
+.reference-viewer[data-threshold="covering"] > .cockpit-bottom,
+.reference-viewer[data-threshold="covering"] .planner-tool-pill,
+.reference-viewer[data-threshold="covering"] .reference-more-tools,
+.reference-viewer[data-threshold="covering"] .reference-layer-controls,
+.reference-viewer[data-threshold="covering"] .planner-command-deck.is-reference-compact {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.reference-viewer[data-threshold="covering"] .reference-left-dock { transform: translateX(-10px); }
+.reference-viewer[data-threshold="covering"] .reference-inspector-dock,
+.reference-viewer[data-threshold="covering"] > .cockpit-panel,
+.reference-viewer[data-threshold="covering"] > .lens-panel { transform: translateX(10px); }
+.reference-viewer[data-threshold="covering"] > .cockpit-bottom { transform: translateY(10px); }
+
+.reference-viewer[data-threshold="revealing"] .reference-left-dock,
+.reference-viewer[data-threshold="revealing"] .reference-inspector-dock,
+.reference-viewer[data-threshold="revealing"] > .cockpit-panel,
+.reference-viewer[data-threshold="revealing"] > .lens-panel,
+.reference-viewer[data-threshold="revealing"] > .cockpit-bottom,
+.reference-viewer[data-threshold="revealing"] .planner-tool-pill,
+.reference-viewer[data-threshold="revealing"] .reference-more-tools,
+.reference-viewer[data-threshold="revealing"] .reference-layer-controls,
+.reference-viewer[data-threshold="revealing"] .planner-command-deck.is-reference-compact {
+  transition:
+    opacity 440ms cubic-bezier(0.22, 1, 0.36, 1) 120ms,
+    transform 440ms cubic-bezier(0.22, 1, 0.36, 1) 120ms;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .reference-viewer[data-threshold="covering"] .reference-left-dock,
+  .reference-viewer[data-threshold="covering"] .reference-inspector-dock,
+  .reference-viewer[data-threshold="covering"] > .cockpit-panel,
+  .reference-viewer[data-threshold="covering"] > .lens-panel,
+  .reference-viewer[data-threshold="covering"] > .cockpit-bottom {
+    transform: none;
+  }
 }

@@ -2,12 +2,14 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { PlannerCanvasBoundary } from "../PlannerCanvasBoundary.js";
 import { PlannerWorkContext } from "../scene/planner-work.js";
+import { usePlannerArrivalStore } from "../../stores/planner-arrival-store.js";
 
 const reports = vi.hoisted(() => ({ reportFailure: vi.fn() }));
 vi.mock("../../observability/failure-reports.js", () => reports);
 
 afterEach(() => {
   cleanup();
+  usePlannerArrivalStore.getState().reset();
 });
 
 // A child that throws on first render (simulating a WebGL context failure),
@@ -74,6 +76,29 @@ describe("PlannerCanvasBoundary", () => {
     expect(screen.getByRole("alert").textContent).not.toContain("2D");
     expect(screen.queryByRole("button", { name: "Continue in 2D" })).toBeNull();
     expect(screen.getByRole("button", { name: /try 3d again/i })).toBeTruthy();
+
+    warn.mockRestore();
+    error.mockRestore();
+  });
+
+  it("lifts the arrival curtain at once, so the failure card and its way on are not hidden behind it", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    usePlannerArrivalStore.getState().beginArrival({ stage: "gpu" });
+    expect(usePlannerArrivalStore.getState().phase).toBe("covering");
+
+    shouldThrow = true;
+    render(
+      <PlannerWorkContext.Provider value={{ continueIn2d: vi.fn() }}>
+        <PlannerCanvasBoundary>
+          <MaybeBoom />
+        </PlannerCanvasBoundary>
+      </PlannerWorkContext.Provider>,
+    );
+
+    expect(screen.getByRole("alert").textContent).toContain("Your layout is safe");
+    // Not "revealing": the dissolve waits for GPU frames that a failed view will never draw.
+    expect(usePlannerArrivalStore.getState().phase).toBe("revealed");
 
     warn.mockRestore();
     error.mockRestore();

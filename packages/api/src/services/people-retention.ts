@@ -77,7 +77,7 @@ export const PEOPLE_RETENTION_MONTHS = 24;
 export const PEOPLE_PASS_LIMITS = { people: 100, enquiries: 200, examined: 500 } as const;
 
 /** No new step starts after this long, so the nightly job (cleanup.yml stops
- *  it at five minutes) keeps time for the passes after this one. Measured on
+ *  it at thirty minutes) keeps time for the passes after this one. Measured on
  *  the public run 43398620096: about 6 s an erasure, 3 s a look. */
 export const PEOPLE_PASS_BUDGET_MS = 150_000;
 
@@ -166,6 +166,14 @@ export interface PeopleRetentionResult {
   readonly outOfTime: boolean;
   /** Who was kept for a booking or a contract (ids only). */
   readonly kept: readonly KeptPerson[];
+}
+
+/** The scheduled job's sentence for the steps that failed, or null when none
+ *  did: a count and SQLSTATEs, never a person or a database message. */
+export function peopleFailureSentence(result: Pick<PeopleRetentionResult, "failed" | "failedStates">): string | null {
+  return result.failed > 0
+    ? `${String(result.failed)} person or enquiry step(s) failed (SQLSTATE ${[...new Set(result.failedStates)].join(", ")}); the next night tries them again`
+    : null;
 }
 
 /** The pass failed as a whole. Carries the SQLSTATE and nothing else: the
@@ -531,6 +539,24 @@ function loneEnquiryDue(cutoff: Date): SQL {
   ) ?? sql`false`;
 }
 
+/**
+ * A transaction of the pass, with PostgreSQL's just-in-time compiler off for
+ * as long as it lasts. The pass's read of people is a very large statement
+ * that finds few of them: once a venue holds a few thousand enquiries its
+ * estimated cost passes the mark at which PostgreSQL compiles and optimises
+ * the whole of it on every run, about 1,400 functions in 6 to 8 seconds, for
+ * a read that takes milliseconds. Every statement of the pass that reads or
+ * writes a table runs inside one of these: outside a transaction SET LOCAL
+ * does nothing, and a plain SET would stay on a pooled connection for whoever
+ * is given it next. Only the cutoff's sum, which reads none, is asked plainly.
+ */
+async function uncompiled<T>(db: Database, work: (tx: PeopleTx) => Promise<T>): Promise<T> {
+  return db.transaction(async (tx) => {
+    await tx.execute(sql`set local jit = off`);
+    return work(tx);
+  });
+}
+
 /** now minus 24 calendar months, as the database counts them. */
 async function cutoffFor(db: Database, now: Date): Promise<Date> {
   const result = await db.execute<{ ms: number | string }>(sql`
@@ -565,7 +591,7 @@ async function runPass(db: Database, options: PeopleRetentionOptions): Promise<P
 
   const rehearsed: { result: PeopleRetentionResult | null } = { result: null };
   try {
-    await db.transaction(async (outer) => {
+    await uncompiled(db, async (outer) => {
       rehearsed.result = await runSteps({ db, outer, cutoff, now, limits, dryRun, deadline });
       throw new Rehearsal();
     });
@@ -617,7 +643,7 @@ async function runSteps(input: {
     };
     let tally: Tally;
     try {
-      tally = outer === null ? await db.transaction(run) : await outer.transaction(run);
+      tally = outer === null ? await uncompiled(db, run) : await outer.transaction(run);
     } catch (error) {
       if (!(error instanceof Unchanged)) {
         failedStates.push(sqlStateOf(error) ?? "unknown");
@@ -633,14 +659,15 @@ async function runSteps(input: {
     return tally.people > 0 || tally.enquiries > 0;
   }
 
-  /** Reads the candidates where the steps run, so a rehearsal sees its own. */
-  async function candidates<T>(read: (reader: PeopleTx | Database) => Promise<T>): Promise<T> {
-    return outer === null ? read(db) : read(outer);
+  /** Reads the candidates where the steps run, so a rehearsal sees its own; on
+   *  a real night in a transaction that ends with the read, before any step. */
+  async function candidates<T>(read: (reader: PeopleTx) => Promise<T>): Promise<T> {
+    return outer === null ? uncompiled(db, read) : read(outer);
   }
 
   // Out of touch by their own records. Kept with nothing left to remove:
   // listed for the six-year rule, not looked at. The rest are tonight's queue.
-  const lapsed = (await (outer === null ? db.execute<LapsedRow>(lapsedPeople(cutoff)) : outer.execute<LapsedRow>(lapsedPeople(cutoff))))
+  const lapsed = (await candidates((reader) => reader.execute<LapsedRow>(lapsedPeople(cutoff))))
     .rows.filter((row) => row.lapsed);
   const keptAlready: KeptPerson[] = lapsed.filter((row) => row.kept && !row.spare)
     .map((row) => ({ venueId: row.venueId, personId: row.id }));

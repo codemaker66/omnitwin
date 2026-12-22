@@ -69,6 +69,45 @@ writing a new intent or changing the existing one:
   again and must still be the active attempt, so nothing is sent once it stops.
 - No POST starts once the request has expired.
 
+The publisher reads the run at three points: before anything is prepared, before
+the intent is written, and before each status send. GitHub reads a whole run as
+queued from the moment a later job of the same attempt is created until that job
+starts: two to three seconds when runners are free, and longer than a request
+lives when they are short. So after every reading of the admitted run, queued or
+in progress, the publisher also asks the jobs API for the attempt's GPU job, the
+one that waits for this result, by the hosted gate's rule (`HOSTED_GATE.md`,
+T-972). While that job is in progress publication goes on. While it has not
+started, both are read again every 5 s until the request expires, and nothing is
+written or sent: each step, and each status send, follows a reading that shows
+the job running. An ended GPU job is refused at once, also in a run that goes on
+without it. The publisher says so once on standard error when such a wait begins.
+No pause between queued readings goes on past the request's expiry, nor past
+30 minutes after the publisher started, the longest lifetime a request may have:
+the second bound matters at the first point, which comes before the local
+request is validated. What is under way at that moment still ends. At each of
+the three points the wait's last read of the run, and of its jobs, finishes. At the first point
+the publisher's own checks then run (the independent source, the request's
+validation, a read of the commit) before it refuses with `Request expired before
+publication preparation`. Before the intent, and before a status send, a second
+reading of the statuses and one more read of the run and of its jobs follow; only
+before a send are these read again when a read fails, and the second reading kept
+as `status-recheck-N.json`. That can take about eleven minutes if every read is
+slow. No intent is written and no status is sent after the limit.
+A GPU job still not in progress at the limit ends publication with `Request
+expired while the GPU job was not in progress ...`.
+
+A wait leaves what was known of GitHub's statuses as old as itself. After one,
+the statuses are read again, and the run after them: before the intent, a status
+under this request's context stops publication; before a status send, another
+status stops it, and this publication's own status from an earlier uncertain
+send is recorded without another POST. Each such read after the intent is kept
+as `status-recheck-N.json`.
+
+Any other reading of the run, such as a completed or cancelled attempt or
+another attempt, stops publication at once with `Wrong or inactive CI attempt`.
+That holds after the intent is written too: the intent stays and no further
+status is sent.
+
 Each uncertain send and each read back is kept beside the responses as
 `blob-post-N-uncertain.json`, `status-post-N-uncertain.json` and
 `status-read-N.json`, with only the publisher's own error wording. If the

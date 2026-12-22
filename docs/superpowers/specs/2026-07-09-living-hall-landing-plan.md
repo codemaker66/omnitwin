@@ -49,7 +49,7 @@ design-taste 6.5 · graphics-eng 6 · conversion 5.5 · claim-safety 6 · vetera
 
 ## Asset reality (verified on disk 2026-07-09)
 
-- **Reception Room runtime SOG exists**: `F:/VENVIEWER -- TH PROJECT SPLAT OUTPUTS/lcc2-result/data/3dgs/` — 7 tiles, ~63MB total, 2,002,122 splats (report.json), plus per-tile collision PLYs, env.sog, poses.json, and `New folder (2)/mesh-files/Reception Room.obj` (644KB room mesh — depth-prepass candidate). Open question: Spark 2.0.0 ingestion of LCC `.sog` container (fallback path: LCC Studio PLY export → @playcanvas/splat-transform → web SOGS).
+- **Reception Room runtime SOG exists**: `lcc2-result/data/3dgs/` in the splat outputs folder on the capture drive — 7 tiles, ~63MB total, 2,002,122 splats (report.json), plus per-tile collision PLYs, env.sog, poses.json, and `New folder (2)/mesh-files/Reception Room.obj` (644KB room mesh — depth-prepass candidate). Open question: Spark 2.0.0 ingestion of LCC `.sog` container (fallback path: LCC Studio PLY export → @playcanvas/splat-transform → web SOGS).
 - **Raw xbin captures exist for ALL rooms** (XGRIDS PortalCam): Grand Hall 41GB (2026-05-31), Saloon 29GB (2026-05-29), Robert Adam 14GB (2026-05-29), Reception 8.7GB (2026-06-01), DC Room 8.9GB, North/South Gallery ~5GB each, Lady Convenor 3.3GB.
 - Reception build record: scanned 908s, built 2026-06-08 (04:12:57), quality 3, walkSpeed 0.52 m/s.
 

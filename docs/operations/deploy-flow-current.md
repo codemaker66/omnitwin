@@ -22,7 +22,7 @@ system. T-093 owns the gated v1 deploy orchestration.
 | Web build config | `packages/web/vercel.json` builds `@omnitwin/types` then `@omnitwin/web`, outputs `dist`, rewrites SPA routes to `index.html`, and redirects `omnitwin-web.vercel.app` to `venviewer.com`. |
 | API deploy config | `.railway/railway.ts`, applied to Railway's stored settings, builds the root `Dockerfile`, starts `node --conditions=omnitwin-dist dist/index.js`, runs one replica, and probes `/health/ready`. |
 | API container | `Dockerfile` builds `@omnitwin/types` then `@omnitwin/api`, deploys a production-only API bundle, runs as a non-root user, and defines a `/health/live` Docker healthcheck. |
-| CI | `.github/workflows/ci.yml` runs audit, lint, typecheck, build, native image, tests, four E2E shards, the required GPU job and the browser release gate on pushes to `master` and `release/**` and on PRs targeting either. The GPU job needs a manual operator run per CI request (`.github/gpu/README.md`). |
+| CI | `.github/workflows/ci.yml` runs audit, lint, typecheck, build, native image, tests, eight E2E shards, the required GPU job and the browser release gate on pushes to `master` and `release/**` and on PRs targeting either. A PR into `master` that changes only the record files, only the web app or only the API skips the jobs its change cannot reach (the `changes` job says which). The GPU job needs a manual operator run per CI request (`.github/gpu/README.md`). |
 | Migration workflow | `.github/workflows/deploy.yml` runs only after the `CI` workflow succeeds on `master`, checks out the CI head SHA, and runs `pnpm --filter @omnitwin/api db:migrate` with the production `DATABASE_URL` secret. |
 | Manual ops workflows | `.github/workflows/apply-migration-0018.yml`, `.github/workflows/backfill-layout-urls.yml`, and `.github/workflows/cleanup.yml` are manual or scheduled database operations, not general deploy orchestration. |
 | Health probes | The API exposes `/health`, `/health/live`, `/health/db`, `/health/ready`, and `/health/version`. |
@@ -101,6 +101,14 @@ dashboards before a release.
 
     No note is exposed either way: staff on the signed-in routes always read
     the notes.
+  - Standing rule, from the day a planner that sends piece identities is live
+    (T-798, the planner's half of #638): never roll the API back past #638.
+    That step stores a new piece under the identity its planner made for it,
+    so a save sent again after its answer was lost places the piece once. An
+    API from before it drops the identity, and that save is stored a second
+    time on the same spot, where nobody sees it and every count is wrong.
+    Until such a planner is live no page sends an identity, and the rollback
+    is safe.
 - Manual database workflows exist for specific historical repairs; they are not
   a substitute for a general release process.
 

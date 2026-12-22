@@ -113,6 +113,17 @@ export async function latestContractVersion(db: Reader, proposalId: string): Pro
   return row;
 }
 
+/**
+ * The newest version the venue's staff are shown: the latest one whose stored
+ * document still matches its hash (staffContractVersions leaves out the rest).
+ */
+export async function latestShownContractVersion(db: Reader, proposalId: string): Promise<VersionRow | undefined> {
+  const rows = await db.select().from(proposalContractVersions)
+    .where(eq(proposalContractVersions.proposalId, proposalId))
+    .orderBy(desc(proposalContractVersions.version));
+  return rows.find((row) => storedDocument(row) !== null);
+}
+
 /** Every version, newest first, with its signature. A version whose document no longer matches its hash is left out and reported. */
 export async function staffContractVersions(db: Reader, proposalId: string, onCorrupt: (id: string) => void): Promise<StaffContractVersion[]> {
   const rows = await db.select().from(proposalContractVersions)
