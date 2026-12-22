@@ -8,7 +8,8 @@ require a greeting-only response or another prompt. Prescribed review formats an
 general motion heuristics yield to the requested deliverable, shared Activity
 convention, accessibility and current founder brief; use judgment and rendered
 evidence. `review-animations` remains user-invoked only. Vendored skill content and
-license notices are preserved; actual discovery depends on the host's capabilities.
+license notices are preserved, apart from the local changes listed below; actual
+discovery depends on the host's capabilities.
 
 ## Emil Kowalski design-engineering skills (vendored)
 
@@ -42,8 +43,8 @@ Where Emil's rules touch existing project feedback, **project feedback wins**:
 
 Source: https://github.com/neondatabase/agent-skills
 Installed at commit `51c7d594` (2026-10-16) with
-`npx neon@latest skills -s neon -s neon-postgres -y`; content hashes are in the root
-`skills-lock.json`. License: Apache-2.0 — see `LICENSE-neon-agent-skills`.
+`npx neon@latest skills -s neon -s neon-postgres -y`; the originals' content hashes are
+in the root `skills-lock.json`. License: Apache-2.0 — see `LICENSE-neon-agent-skills`.
 
 | Skill | What it does | Invocation |
 | --- | --- | --- |
@@ -53,6 +54,10 @@ Installed at commit `51c7d594` (2026-10-16) with
 To update: rerun the install command from the repo root. It needs Node.js 22.20.0 or
 newer, above the repo's 22.18.0 floor; with an older system Node, run the installer
 under a temporary newer one (`npx -p node@22` and call `neon/dist/cli.js` with it).
+
+Local changes to `neon/SKILL.md`, to make again after an update: the section that
+updates the skills in every session is removed, and problem reports go to Neon only
+when Blake asks.
 
 ### Project database rules
 

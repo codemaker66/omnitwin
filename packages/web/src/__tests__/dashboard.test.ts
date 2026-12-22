@@ -550,7 +550,9 @@ describe("uploads API", () => {
 
 describe("toast store", () => {
   it("adds and auto-removes toasts", async () => {
-    const { useToastStore } = await import("../stores/toast-store.js");
+    const { noticesBelongTo, useToastStore } = await import("../stores/toast-store.js");
+    // Somebody is signed in: a notice that names no person is kept for nobody otherwise.
+    noticesBelongTo("u1");
     expect(useToastStore.getState().toasts).toHaveLength(0);
     useToastStore.getState().addToast("Test", "success");
     expect(useToastStore.getState().toasts).toHaveLength(1);
@@ -558,7 +560,8 @@ describe("toast store", () => {
   });
 
   it("removes toast by id", async () => {
-    const { useToastStore } = await import("../stores/toast-store.js");
+    const { noticesBelongTo, useToastStore } = await import("../stores/toast-store.js");
+    noticesBelongTo("u1");
     useToastStore.getState().addToast("Remove me", "info");
     const id = useToastStore.getState().toasts[useToastStore.getState().toasts.length - 1]?.id ?? "";
     useToastStore.getState().removeToast(id);

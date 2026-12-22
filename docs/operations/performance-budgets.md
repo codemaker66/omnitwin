@@ -11,7 +11,7 @@ These budgets are guardrails for planner and operations quality. They are not gu
 | Route | Budget | Check |
 |---|---:|---|
 | Landing `/` | First usable content under 3 s on desktop broadband. | Playwright visual smoke and no-overflow tests. |
-| Planner `/plan/:id` | Canvas visible under 10 s in local E2E. | `packages/web/e2e/performance.spec.ts`. |
+| Planner `/plan/:id` | The built site shows the canvas within 3 s of navigation, on the page's own clock, served by Vite's preview of the Build job's dist on a hosted runner (measured 0.42 to 0.95 s on that clock in 204 loads on both clouds, T-965). | `packages/web/e2e/performance.spec.ts`, in CI's built-site job. |
 | Trades Hall visual `/dev/trades-hall-visual` | Shell and canvas visible under 15 s with no real asset required. | Trades Hall visual E2E and hardening screenshot smoke. |
 | Client proposal `/proposal/:shareCode` | Proposal content visible under 5 s with mocked API. | Hardening screenshot smoke. |
 | Dashboard analytics `/dashboard` | Analytics view visible under 5 s with mocked API. | Hardening screenshot smoke. |

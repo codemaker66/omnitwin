@@ -1,0 +1,129 @@
+{
+  "about": "What each everyday office job may cost a person, counted from the first screen after sign-in: clicks and typed fields. Every journey reads its target here and nowhere else. A number here is the measure, not a result: it is changed only by a decision, named in the pull request that changes it, and never moved to the value a run happened to show. `words` is the target as it was stated; `reading` says how the words became numbers and what else the journey asserts. A null number means the stated target gives no count for it. `pin`, where a job has one, is the exact count of the path its journey walks, held so that a path growing by one click fails even while it is still inside the target.",
+  "jobs": [
+    {
+      "n": 1,
+      "job": "Log an enquiry (by phone or walk-in)",
+      "target": { "clicks": 2, "fields": 1, "words": "By phone: 2 + one sentence, read back" },
+      "reading": "The sentence is one typed field."
+    },
+    {
+      "n": 2,
+      "job": "Reply to a web enquiry",
+      "target": { "clicks": 2, "fields": 0, "words": "2: read the draft, send" },
+      "reading": "Sent from the product: the journey also asserts one message at the mail provider, to the enquirer, in the venue's name."
+    },
+    {
+      "n": 3,
+      "job": "Check a date across rooms",
+      "target": { "clicks": 3, "fields": 1, "words": "Kept (1 to 3 + 1)" },
+      "reading": "The upper end of the stated range.",
+      "pin": { "clicks": 1, "fields": 1, "path": "Find from the staff header, then the date typed" }
+    },
+    {
+      "n": 4,
+      "job": "Place a provisional hold",
+      "target": { "clicks": 3, "fields": 0, "words": "3, dates filled from the venue's rule" },
+      "reading": "No typed field: the decision date and the next action come from the venue's rule."
+    },
+    {
+      "n": 5,
+      "job": "Move a hold",
+      "target": { "clicks": 3, "fields": 2, "words": "Kept (1 to 3 + 0 to 2)" },
+      "reading": "The upper end of the stated range.",
+      "pin": { "clicks": 3, "fields": 0, "path": "Diary, Timeline, then the hold dragged to its new time" }
+    },
+    {
+      "n": 6,
+      "job": "Build and send a proposal",
+      "target": { "clicks": 3, "fields": 0, "words": "3, sent from the product" },
+      "reading": "Sent from the product: the journey also asserts one message at the mail provider."
+    },
+    {
+      "n": 7,
+      "job": "Record a signed agreement",
+      "target": { "clicks": 3, "fields": 0, "words": "0 when the client signs; 3 by hand" },
+      "reading": "Two legs, and both must pass: 3 clicks and no typed field to record it by hand, and no staff action at all when the client signs."
+    },
+    {
+      "n": 8,
+      "job": "Record a deposit",
+      "target": { "clicks": 3, "fields": 0, "words": "0 by card or bank; 3 by hand" },
+      "reading": "Two legs, and both must pass: 3 clicks and no typed field to record it by hand, and no staff action for a card deposit taken in the provider's test mode."
+    },
+    {
+      "n": 9,
+      "job": "Confirm a booking",
+      "target": { "clicks": 1, "fields": 0, "words": "1, offered when the venue's rule is met" },
+      "reading": "One click on the confirmation the product offers; the journey also asserts what the confirmation rests on."
+    },
+    {
+      "n": 10,
+      "job": "Find a client and their history",
+      "target": { "clicks": 2, "fields": 1, "words": "2 + the name; the whole history on one page" },
+      "reading": "The name is one typed field; the journey also asserts every seeded record of the person appears once."
+    },
+    {
+      "n": 11,
+      "job": "Log a call or note",
+      "target": { "clicks": 2, "fields": 1, "words": "2, from anywhere" },
+      "reading": "The note's own words are one typed field."
+    },
+    {
+      "n": 12,
+      "job": "Update final numbers everywhere",
+      "target": { "clicks": null, "fields": 1, "words": "1 edit; every sheet follows; each department acknowledges" },
+      "reading": "No click count is stated. One edit is one typed number; the journey asserts one write and every copy following it."
+    },
+    {
+      "n": 13,
+      "job": "Change one line of the function sheet",
+      "target": { "clicks": 3, "fields": 1, "words": "3; old copies say superseded" },
+      "reading": "The changed line's words are one typed field."
+    },
+    {
+      "n": 14,
+      "job": "Approve a plan",
+      "target": { "clicks": 3, "fields": 0, "words": "3" },
+      "reading": "Counted by the planner's own journey; its row is copied here from that scorecard."
+    },
+    {
+      "n": 15,
+      "job": "Give a supplier what they need",
+      "target": { "clicks": 3, "fields": 0, "words": "3, sent from the product" },
+      "reading": "For a supplier already on file; sent from the product."
+    },
+    {
+      "n": 16,
+      "job": "See today's events",
+      "target": { "clicks": 1, "fields": 0, "words": "Kept (0 to 1)" },
+      "reading": "The upper end of the stated range: the office's path. A hallkeeper lands on the day itself, with no click.",
+      "pin": { "clicks": 1, "fields": 0, "path": "The Hallkeeper link in the staff header" }
+    },
+    {
+      "n": 17,
+      "job": "Record a room observation",
+      "target": { "clicks": 2, "fields": 0, "words": "Kept (2)" },
+      "reading": "The hallkeeper's path: the room's slot, then the fact.",
+      "pin": { "clicks": 2, "fields": 0, "path": "The room's slot on the Day Board, then the fact" }
+    },
+    {
+      "n": 18,
+      "job": "Answer a client's request",
+      "target": { "clicks": 3, "fields": 1, "words": "3" },
+      "reading": "The reply's words are one typed field."
+    },
+    {
+      "n": 19,
+      "job": "Raise an invoice or credit note",
+      "target": { "clicks": 3, "fields": 0, "words": "The invoice raises itself from the agreed schedule; a credit note in 3; VAT right" },
+      "reading": "Two legs, and both must pass: 3 clicks and no typed field for a full credit note, and no staff action for the invoice. The journey also asserts the VAT figures to the penny."
+    },
+    {
+      "n": 20,
+      "job": "Close out",
+      "target": { "clicks": null, "fields": null, "words": "A guided close of the building" },
+      "reading": "No numbers are stated. It passes when the close is recorded, the office sees it and nothing is left on paper."
+    }
+  ]
+}

@@ -1,0 +1,46 @@
+{
+  "about": "A held stack base and a held table: a dining table that holds a note, with four chairs about it, and three chairs stacked by the wall whose base holds a note.",
+  "room": {"venueSlug":"trades-hall-glasgow","spaceSlug":"grand-hall"},
+  "plan": {"name":"A held stack base and a held table","guestCount":4},
+  "document": {
+    "schema": "plan-document.v1",
+    "frame": "real_m_v1",
+    "room": {
+      "pieces": [
+        {"id":"7e1a3c5b-9d0f-4b24-86e8-1a3c5e7f9b01","assetDefinitionId":"a1ef4d89-7786-5878-bee1-87b3fac28200","positionX":-2,"positionY":0,"positionZ":1,"rotationX":0,"rotationY":0,"rotationZ":0,"scale":1,"clothed":true,"clothStyle":"white","tableSetting":"dinner","chairStyle":null,"centerpiece":null,"groupId":"set-8d2f4b6a-0c1e-4a73-b5d9-2f6e8a0c4b19","notes":"An invented note: the top table, speeches from here."},
+        {"id":"7e1a3c5b-9d0f-4b24-86e8-1a3c5e7f9b02","assetDefinitionId":"ea8b110e-b4a6-5185-8ee3-932d77508721","positionX":-2,"positionY":0,"positionZ":2.35,"rotationX":0,"rotationY":3.14159,"rotationZ":0,"scale":1,"clothed":false,"clothStyle":null,"tableSetting":null,"chairStyle":null,"centerpiece":null,"groupId":"set-8d2f4b6a-0c1e-4a73-b5d9-2f6e8a0c4b19"},
+        {"id":"7e1a3c5b-9d0f-4b24-86e8-1a3c5e7f9b03","assetDefinitionId":"ea8b110e-b4a6-5185-8ee3-932d77508721","positionX":-0.65,"positionY":0,"positionZ":1,"rotationX":0,"rotationY":4.71239,"rotationZ":0,"scale":1,"clothed":false,"clothStyle":null,"tableSetting":null,"chairStyle":null,"centerpiece":null,"groupId":"set-8d2f4b6a-0c1e-4a73-b5d9-2f6e8a0c4b19"},
+        {"id":"7e1a3c5b-9d0f-4b24-86e8-1a3c5e7f9b04","assetDefinitionId":"ea8b110e-b4a6-5185-8ee3-932d77508721","positionX":-2,"positionY":0,"positionZ":-0.35,"rotationX":0,"rotationY":6.28319,"rotationZ":0,"scale":1,"clothed":false,"clothStyle":null,"tableSetting":null,"chairStyle":null,"centerpiece":null,"groupId":"set-8d2f4b6a-0c1e-4a73-b5d9-2f6e8a0c4b19"},
+        {"id":"7e1a3c5b-9d0f-4b24-86e8-1a3c5e7f9b05","assetDefinitionId":"ea8b110e-b4a6-5185-8ee3-932d77508721","positionX":-3.35,"positionY":0,"positionZ":1,"rotationX":0,"rotationY":7.85398,"rotationZ":0,"scale":1,"clothed":false,"clothStyle":null,"tableSetting":null,"chairStyle":null,"centerpiece":null,"groupId":"set-8d2f4b6a-0c1e-4a73-b5d9-2f6e8a0c4b19"},
+        {"id":"7e1a3c5b-9d0f-4b24-86e8-1a3c5e7f9b10","assetDefinitionId":"ea8b110e-b4a6-5185-8ee3-932d77508721","positionX":6.5,"positionY":0,"positionZ":-4.2,"rotationX":0,"rotationY":0,"rotationZ":0,"scale":1,"clothed":false,"clothStyle":null,"tableSetting":null,"chairStyle":null,"centerpiece":null,"groupId":null,"notes":"An invented note: spare chairs, keep them dry.","stacked":[{"id":"7e1a3c5b-9d0f-4b24-86e8-1a3c5e7f9b11","assetDefinitionId":"ea8b110e-b4a6-5185-8ee3-932d77508721","positionX":6.5,"positionY":0,"positionZ":-4.2,"rotationX":0,"rotationY":0,"rotationZ":0,"scale":1,"clothed":false,"clothStyle":null,"tableSetting":null,"chairStyle":null,"centerpiece":null},{"id":"7e1a3c5b-9d0f-4b24-86e8-1a3c5e7f9b12","assetDefinitionId":"ea8b110e-b4a6-5185-8ee3-932d77508721","positionX":6.5,"positionY":0,"positionZ":-4.2,"rotationX":0,"rotationY":0,"rotationZ":0,"scale":1,"clothed":false,"clothStyle":null,"tableSetting":null,"chairStyle":null,"centerpiece":null}]}
+      ],
+      "tableSets": [
+        {"groupId":"set-8d2f4b6a-0c1e-4a73-b5d9-2f6e8a0c4b19","ids":["7e1a3c5b-9d0f-4b24-86e8-1a3c5e7f9b01","7e1a3c5b-9d0f-4b24-86e8-1a3c5e7f9b02","7e1a3c5b-9d0f-4b24-86e8-1a3c5e7f9b03","7e1a3c5b-9d0f-4b24-86e8-1a3c5e7f9b04","7e1a3c5b-9d0f-4b24-86e8-1a3c5e7f9b05"]}
+      ]
+    },
+    "rigidGroups": null,
+    "counts": {"plannedGuests":4},
+    "brief": null
+  },
+  "asLink": {
+    "schema": "plan-document.v1",
+    "frame": "real_m_v1",
+    "room": {
+      "pieces": [
+        {"id":"7e1a3c5b-9d0f-4b24-86e8-1a3c5e7f9b01","assetDefinitionId":"a1ef4d89-7786-5878-bee1-87b3fac28200","positionX":-2,"positionY":0,"positionZ":1,"rotationX":0,"rotationY":0,"rotationZ":0,"scale":1,"clothed":true,"clothStyle":"white","tableSetting":"dinner","chairStyle":null,"centerpiece":null,"groupId":"set-8d2f4b6a-0c1e-4a73-b5d9-2f6e8a0c4b19","noteHeld":true},
+        {"id":"7e1a3c5b-9d0f-4b24-86e8-1a3c5e7f9b02","assetDefinitionId":"ea8b110e-b4a6-5185-8ee3-932d77508721","positionX":-2,"positionY":0,"positionZ":2.35,"rotationX":0,"rotationY":3.14159,"rotationZ":0,"scale":1,"clothed":false,"clothStyle":null,"tableSetting":null,"chairStyle":null,"centerpiece":null,"groupId":"set-8d2f4b6a-0c1e-4a73-b5d9-2f6e8a0c4b19"},
+        {"id":"7e1a3c5b-9d0f-4b24-86e8-1a3c5e7f9b03","assetDefinitionId":"ea8b110e-b4a6-5185-8ee3-932d77508721","positionX":-0.65,"positionY":0,"positionZ":1,"rotationX":0,"rotationY":4.71239,"rotationZ":0,"scale":1,"clothed":false,"clothStyle":null,"tableSetting":null,"chairStyle":null,"centerpiece":null,"groupId":"set-8d2f4b6a-0c1e-4a73-b5d9-2f6e8a0c4b19"},
+        {"id":"7e1a3c5b-9d0f-4b24-86e8-1a3c5e7f9b04","assetDefinitionId":"ea8b110e-b4a6-5185-8ee3-932d77508721","positionX":-2,"positionY":0,"positionZ":-0.35,"rotationX":0,"rotationY":6.28319,"rotationZ":0,"scale":1,"clothed":false,"clothStyle":null,"tableSetting":null,"chairStyle":null,"centerpiece":null,"groupId":"set-8d2f4b6a-0c1e-4a73-b5d9-2f6e8a0c4b19"},
+        {"id":"7e1a3c5b-9d0f-4b24-86e8-1a3c5e7f9b05","assetDefinitionId":"ea8b110e-b4a6-5185-8ee3-932d77508721","positionX":-3.35,"positionY":0,"positionZ":1,"rotationX":0,"rotationY":7.85398,"rotationZ":0,"scale":1,"clothed":false,"clothStyle":null,"tableSetting":null,"chairStyle":null,"centerpiece":null,"groupId":"set-8d2f4b6a-0c1e-4a73-b5d9-2f6e8a0c4b19"},
+        {"id":"7e1a3c5b-9d0f-4b24-86e8-1a3c5e7f9b10","assetDefinitionId":"ea8b110e-b4a6-5185-8ee3-932d77508721","positionX":6.5,"positionY":0,"positionZ":-4.2,"rotationX":0,"rotationY":0,"rotationZ":0,"scale":1,"clothed":false,"clothStyle":null,"tableSetting":null,"chairStyle":null,"centerpiece":null,"groupId":null,"noteHeld":true,"stacked":[{"id":"7e1a3c5b-9d0f-4b24-86e8-1a3c5e7f9b11","assetDefinitionId":"ea8b110e-b4a6-5185-8ee3-932d77508721","positionX":6.5,"positionY":0,"positionZ":-4.2,"rotationX":0,"rotationY":0,"rotationZ":0,"scale":1,"clothed":false,"clothStyle":null,"tableSetting":null,"chairStyle":null,"centerpiece":null},{"id":"7e1a3c5b-9d0f-4b24-86e8-1a3c5e7f9b12","assetDefinitionId":"ea8b110e-b4a6-5185-8ee3-932d77508721","positionX":6.5,"positionY":0,"positionZ":-4.2,"rotationX":0,"rotationY":0,"rotationZ":0,"scale":1,"clothed":false,"clothStyle":null,"tableSetting":null,"chairStyle":null,"centerpiece":null}]}
+      ],
+      "tableSets": [
+        {"groupId":"set-8d2f4b6a-0c1e-4a73-b5d9-2f6e8a0c4b19","ids":["7e1a3c5b-9d0f-4b24-86e8-1a3c5e7f9b01","7e1a3c5b-9d0f-4b24-86e8-1a3c5e7f9b02","7e1a3c5b-9d0f-4b24-86e8-1a3c5e7f9b03","7e1a3c5b-9d0f-4b24-86e8-1a3c5e7f9b04","7e1a3c5b-9d0f-4b24-86e8-1a3c5e7f9b05"]}
+      ]
+    },
+    "rigidGroups": null,
+    "counts": {"plannedGuests":4},
+    "brief": null
+  },
+  "heldForLink": ["7e1a3c5b-9d0f-4b24-86e8-1a3c5e7f9b01","7e1a3c5b-9d0f-4b24-86e8-1a3c5e7f9b10"]
+}
