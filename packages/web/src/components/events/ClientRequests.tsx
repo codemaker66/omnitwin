@@ -16,7 +16,7 @@ import { ApiError } from "../../api/client.js";
 import { createEventRequest, reopenEventRequest } from "../../api/conversations.js";
 import { useEventConversation } from "../../hooks/use-event-conversation.js";
 import { useEventRequests } from "../../hooks/use-event-requests.js";
-import { clockSampleCount, correctedNowMs } from "../../lib/clock-offset.js";
+import { correctedNowMs } from "../../lib/clock-offset.js";
 import { unsentWords, useUnsentWords } from "../../lib/unsent-words.js";
 import { useAuthStore } from "../../stores/auth-store.js";
 import { mintRequestKey } from "../requests/requests-context.js";
@@ -266,7 +266,7 @@ function Composer({ draft, onChange, eventId, slots, timeZone, closed, onMade }:
   const { kind, urgency, quantity, detail, sending, failure } = draft;
   const countable = COUNTABLE.includes(kind);
   // The room in use when the form was opened, by the venue's clock: a phone an
-  // hour out is put right once the house has answered.
+  // hour out is put right once the house has answered, if nothing is written yet.
   const slot = draft.bookingId === null
     ? preferredSlot(slots, correctedNowMs(draft.openedAtMs))
     : slots.find((candidate) => candidate.bookingId === draft.bookingId) ?? null;
@@ -274,7 +274,7 @@ function Composer({ draft, onChange, eventId, slots, timeZone, closed, onMade }:
   // What is written is about the room it stands beside: from then on that
   // room stays, whatever the page reads.
   const write = (changes: Partial<AskDraft>): void => {
-    set(draft.bookingId === null && slot !== null && clockSampleCount() > 0 ? { bookingId: slot.bookingId, ...changes } : changes);
+    set(draft.bookingId === null && slot !== null ? { bookingId: slot.bookingId, ...changes } : changes);
   };
 
   return (

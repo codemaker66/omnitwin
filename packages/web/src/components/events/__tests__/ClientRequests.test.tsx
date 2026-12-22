@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ClientEventScheduleSlot, ConversationSnapshot, Message, Thread, VenueRequest } from "@omnitwin/types";
 import { ApiError } from "../../../api/client.js";
-import { __resetClockForTests } from "../../../lib/clock-offset.js";
+import { __resetClockForTests, clockSampleCount } from "../../../lib/clock-offset.js";
 import { forgetUnsentWords } from "../../../lib/unsent-words.js";
 import { useAuthStore, type AuthUser } from "../../../stores/auth-store.js";
 import {
@@ -338,6 +338,34 @@ describe("the slot suggested on a phone whose clock is wrong", () => {
     fireEvent.click(screen.getByRole("button", { name: "Send it" }));
     await waitFor(() => { expect(mocks.create).toHaveBeenCalledTimes(1); });
     expect(mocks.create.mock.calls[0]?.[1]).toMatchObject({ bookingId: hallNow.bookingId });
+  });
+
+  it("stays the room something was written beside when the venue's clock is read only afterwards, and is the one asked for", async () => {
+    let read: () => void = () => undefined;
+    conversationNow = () => new Promise<ConversationSnapshot>((resolve) => { read = () => { resolve(venueNow()); }; });
+    mocks.create.mockImplementation((_eventId: string, input: Parameters<typeof made>[0]) => Promise.resolve(made(input)));
+    render(<ClientRequests eventId={EVENT} slots={[hallNow, saloonNext]} timeZone="Europe/London" pollMs={60_000} />);
+    ask();
+    // Nothing has been read yet, so the phone's own clock makes the suggestion.
+    expect(room().value).toBe(saloonNext.bookingId);
+    fireEvent.change(screen.getByLabelText("How many"), { target: { value: "10" } });
+    await act(async () => { read(); await Promise.resolve(); });
+    await waitFor(() => { expect(clockSampleCount()).toBe(1); });
+    expect(room().value).toBe(saloonNext.bookingId);
+    fireEvent.click(screen.getByRole("button", { name: "Send it" }));
+    await waitFor(() => { expect(mocks.create).toHaveBeenCalledTimes(1); });
+    expect(mocks.create.mock.calls[0]?.[1]).toMatchObject({ bookingId: saloonNext.bookingId, quantity: 10 });
+  });
+
+  it("is not swapped for another when the schedule changes before the venue's clock was read", () => {
+    conversationNow = () => new Promise<ConversationSnapshot>(() => undefined);
+    const { rerender } = render(<ClientRequests eventId={EVENT} slots={[hallNow, saloonNext]} timeZone="Europe/London" pollMs={60_000} />);
+    ask();
+    fireEvent.change(screen.getByLabelText("How many"), { target: { value: "10" } });
+    rerender(<ClientRequests eventId={EVENT} slots={[hallNow]} timeZone="Europe/London" pollMs={60_000} />);
+    expect(clockSampleCount()).toBe(0);
+    expect(room().value).toBe("");
+    expect(screen.getByRole("button", { name: "Send it" })).toHaveProperty("disabled", true);
   });
 
   it("stays the room it was once something is written beside it, whatever the schedule holds later", async () => {
