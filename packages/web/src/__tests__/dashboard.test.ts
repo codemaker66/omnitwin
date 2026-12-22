@@ -8,8 +8,7 @@ import type { ReactNode } from "react";
 // Mock all API modules
 vi.mock("../api/clients.js", () => ({
   searchClients: vi.fn(),
-  getClientProfile: vi.fn(),
-  getLeadProfile: vi.fn(),
+  getClientFile: vi.fn(),
   getRecentEnquiries: vi.fn(),
 }));
 
@@ -508,8 +507,7 @@ describe("clients API", () => {
   it("exports all functions", async () => {
     const mod = await import("../api/clients.js");
     expect(typeof mod.searchClients).toBe("function");
-    expect(typeof mod.getClientProfile).toBe("function");
-    expect(typeof mod.getLeadProfile).toBe("function");
+    expect(typeof mod.getClientFile).toBe("function");
     expect(typeof mod.getRecentEnquiries).toBe("function");
   });
 });
