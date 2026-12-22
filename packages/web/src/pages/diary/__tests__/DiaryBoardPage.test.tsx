@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { MemoryRouter, useLocation } from "react-router-dom";
 import type { ReactElement } from "react";
 import { ApiError } from "../../../api/client.js";
-import type { Booking, CalendarBookingEntry, CalendarEntry, CalendarResponse } from "@omnitwin/types";
+import type { Booking, CalendarBookingEntry, CalendarEntry, CalendarResponse, TurnaroundRuleSetting, TurnaroundRulesResponse } from "@omnitwin/types";
 import { DiaryBoardPage } from "../DiaryBoardPage.js";
 import { useAuthStore } from "../../../stores/auth-store.js";
 import { welcomeStorageKey } from "../lib/welcome.js";
@@ -22,6 +22,8 @@ const {
   convertEnquiryMock,
   listEnquiriesMock,
   getEnquiryMock,
+  listTurnaroundRulesMock,
+  createTurnaroundRuleMock,
 } = vi.hoisted(() => ({
   getCalendarMock: vi.fn(),
   createBookingMock: vi.fn(),
@@ -32,6 +34,9 @@ const {
   convertEnquiryMock: vi.fn(),
   listEnquiriesMock: vi.fn(),
   getEnquiryMock: vi.fn(),
+  // Never answered unless a case says what the venue's times are.
+  listTurnaroundRulesMock: vi.fn(() => new Promise<TurnaroundRulesResponse>(() => undefined)),
+  createTurnaroundRuleMock: vi.fn(),
 }));
 
 // Goal 19 S7: the Diary reads the venue's window for its line about the screens;
@@ -57,11 +62,12 @@ vi.mock("../../../api/enquiries.js", () => ({
   getEnquiry: getEnquiryMock,
 }));
 
-// The changeover sheet reads the venue's times when it opens; the one case
-// that opens it never waits on them.
+// The changeover sheet reads the venue's times when it opens; only the case
+// that sets one waits on them.
 vi.mock("../../../api/turnaround-rules.js", async (importOriginal) => ({
   ...await importOriginal<typeof import("../../../api/turnaround-rules.js")>(),
-  listTurnaroundRules: () => new Promise<never>(() => undefined),
+  listTurnaroundRules: listTurnaroundRulesMock,
+  createTurnaroundRule: createTurnaroundRuleMock,
 }));
 
 // The board now wears the app shell (DashboardLayout), which renders a Clerk
@@ -2428,6 +2434,39 @@ describe("DiaryBoardPage — keeps what was typed: a drawer belongs to the venue
     expect(screen.queryByRole("dialog", { name: "Changeover" })).toBeNull();
   });
 
+  it("does not read the other venue's board for a changeover time that lands after the venue changed", async () => {
+    const read = fixture();
+    const chamber = read.entries.find((entry) => entry.id === INK_ID);
+    if (chamber?.entryType !== "booking") throw new Error("fixture changed");
+    getCalendarMock.mockResolvedValue({
+      ...read,
+      entries: [...read.entries, { ...chamber, id: BREAKFAST_ID, title: "Guild breakfast",
+        startsAt: "2026-09-18T07:00:00.000Z", endsAt: "2026-09-18T09:00:00.000Z" }],
+    });
+    listTurnaroundRulesMock.mockResolvedValueOnce({ rules: [], rooms: [{ id: GRAND_HALL, name: "Grand Hall" }], eventTypes: [] });
+    let land: (rule: TurnaroundRuleSetting) => void = () => undefined;
+    createTurnaroundRuleMock.mockReturnValueOnce(new Promise<TurnaroundRuleSetting>((resolve) => { land = resolve; }));
+    render(
+      <MemoryRouter initialEntries={["/diary?view=day&date=2026-09-18"]}>
+        <DiaryBoardPage />
+      </MemoryRouter>,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: /^Changeover in Grand Hall: .* between Guild breakfast and Chamber dinner/u }));
+    fireEvent.click(await screen.findByRole("button", { name: "Set a time for Grand Hall" }));
+    fireEvent.change(screen.getByRole("spinbutton", { name: "Minutes for Grand Hall, any event" }), { target: { value: "45" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => { expect(createTurnaroundRuleMock).toHaveBeenCalledTimes(1); });
+    getCalendarMock.mockResolvedValue({ ...read, venueId: OTHER_VENUE, entries: [], conflicts: { ...read.conflicts, conflicts: [] } });
+    moveToOtherVenue();
+    await waitFor(() => { expect(getCalendarMock.mock.calls.at(-1)?.[0]).toBe(OTHER_VENUE); });
+    await answered(() => undefined);
+    const readsBefore = getCalendarMock.mock.calls.length;
+
+    await answered(() => { land({ id: "00000000-0000-4000-8000-0000000000d1", venueId: VENUE, spaceId: GRAND_HALL, eventType: null, name: "Grand Hall", minutes: 45,
+      isActive: true, confirmedAt: "2026-09-16T08:00:00.000Z", updatedByName: "Morag Sinclair", createdAt: "2026-09-16T08:00:00.000Z", updatedAt: "2026-09-16T08:00:00.000Z" }); });
+    expect(getCalendarMock.mock.calls.length).toBe(readsBefore);
+  });
+
   it("applies nothing of a save that lands after the venue changed: no notice, and no read for it", async () => {
     let land: (saved: Booking) => void = () => undefined;
     updateBookingAsSeenMock.mockReset().mockReturnValueOnce(new Promise<Booking>((resolve) => { land = resolve; }));
@@ -2504,14 +2543,18 @@ describe("DiaryBoardPage — keeps what was typed: a drawer belongs to the venue
     // The first venue's refusal lands now: a colleague there had renamed it.
     await answered(() => { refuse(changedSince(macleodSavedAs("MacLeod reception"))); });
     expect(screen.queryByText(/MacLeod (?:wedding|ceilidh|reception)/u)).toBeNull();
+    expect(screen.getByText("No bookings in this range.")).toBeDefined();
     expect(weekReads()).toBe(readsBefore);
   });
 
   it("says nothing of a move that lands after the venue changed, and offers no Undo of it", async () => {
     const { land, weekReads } = await answeredAfterTheVenueChanged(moveMacLeod);
     const readsBefore = weekReads();
+    expect(screen.getByText("Saving booking moves…")).toBeDefined();
 
     await answered(() => { land(macleodSavedAs("MacLeod wedding", { startsAt: "2026-09-18T18:15:00.000Z", endsAt: "2026-09-18T23:15:00.000Z" })); });
+    expect(screen.queryByText("Saving booking moves…")).toBeNull();
+    expect(screen.getByText("No bookings in this range.")).toBeDefined();
     expect(screen.queryByText("Moved MacLeod wedding.")).toBeNull();
     expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
     // Ctrl+Z sends nothing to the first venue's booking either.
@@ -2523,14 +2566,32 @@ describe("DiaryBoardPage — keeps what was typed: a drawer belongs to the venue
   it("says nothing of a move that fails after the venue changed", async () => {
     const { refuse, weekReads } = await answeredAfterTheVenueChanged(moveMacLeod);
     const readsBefore = weekReads();
+    expect(screen.getByText("Saving booking moves…")).toBeDefined();
 
     await answered(() => { refuse(changedSince(macleodSavedAs("MacLeod wedding"))); });
+    expect(screen.queryByText("Saving booking moves…")).toBeNull();
+    expect(screen.getByText("No bookings in this range.")).toBeDefined();
     expect(screen.queryByText(/^MacLeod wedding has been moved/u)).toBeNull();
     expect(screen.queryByText("That move could not be saved — the board has been restored.")).toBeNull();
     expect(weekReads()).toBe(readsBefore);
   });
 
-  it("leaves a second person of the same venue, signed in under the open page, nothing the first one typed or opened", async () => {
+  it("draws a moved booking where the venue's own read has it, when the board comes back to the venue it was moved in", async () => {
+    const { land } = await answeredAfterTheVenueChanged(moveMacLeod);
+    await answered(() => { land(macleodSavedAs("MacLeod wedding", { startsAt: "2026-09-18T18:15:00.000Z", endsAt: "2026-09-18T23:15:00.000Z" })); });
+
+    // A colleague has moved it to the Saloon since.
+    const base = fixture();
+    getCalendarMock.mockResolvedValue({ ...base, entries: base.entries.map((entry) => (entry.entryType === "booking" && entry.id === HOLD_ID
+      ? { ...entry, spaceId: SALOON } : entry)) });
+    act(() => {
+      const current = useAuthStore.getState().user;
+      if (current !== null) useAuthStore.setState({ user: { ...current, venueId: VENUE } });
+    });
+    expect(await screen.findByRole("button", { name: /^MacLeod wedding — Provisional, .*Saloon/u })).toBeDefined();
+  });
+
+  it("leaves a second person of the same venue, signed in under the open page, no drawer, typed note, notice or Undo of the first one's", async () => {
     const COLLEAGUE_USER_ID = "00000000-0000-4000-8000-0000000000fe";
     window.localStorage.setItem(welcomeStorageKey(COLLEAGUE_USER_ID), "1");
     updateBookingAsSeenMock.mockReset().mockResolvedValue({});

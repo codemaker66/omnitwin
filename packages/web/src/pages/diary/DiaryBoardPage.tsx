@@ -903,6 +903,8 @@ export function DiaryBoardPage(): ReactElement {
     setUndoStack([]);
     setEnquiryDrag(null);
     setEnquiryLink(null);
+    // A place drawn ahead of a read that will never be waited for now.
+    setOverrides(new Map());
   }
 
   // Lifting a slip (T-619). A pointerdown used to call preventDefault() and
@@ -1641,7 +1643,7 @@ export function DiaryBoardPage(): ReactElement {
           gap={gapSheet.gap}
           canEdit={canEditChangeovers}
           onClose={closeGap}
-          onChanged={refetch}
+          onChanged={() => { if (boardEpoch === boardEpochRef.current) refetch(); }}
         />
       ) : null}
 

@@ -205,7 +205,7 @@ describe("runHoldReminderPassOnHolds", () => {
     // retry, whether the reminder is still to go, and the retry gets through.
     const told: string[] = [];
     const send: ReminderSend = async (payload, options) => {
-      if (payload.to === "before@venue.example.test") owners.set(handedOver.id, { email: "after@venue.example.test", name: "Elaine" });
+      if (payload.to === "before@venue.example.test") owners.set(handedOver.id, { email: "after@venue.example.test", name: "Moira" });
       if (options.stillWanted !== undefined && !(await options.stillWanted())) return false;
       told.push(payload.to);
       return true;
