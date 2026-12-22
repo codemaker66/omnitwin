@@ -122,8 +122,10 @@ export function TwinEnquiryModal({
         setMessageHolds((count) => count + 1);
         return;
       }
+      // The whole number the field shows: a number field takes 1e2 for 100,
+      // and reading it digit by digit would stop at the e.
       const parsedGuests =
-        guestCount.trim() === "" ? undefined : Number.parseInt(guestCount, 10);
+        guestCount.trim() === "" ? undefined : Math.trunc(Number(guestCount));
       const guests =
         parsedGuests !== undefined && Number.isFinite(parsedGuests) && parsedGuests >= 0
           ? parsedGuests

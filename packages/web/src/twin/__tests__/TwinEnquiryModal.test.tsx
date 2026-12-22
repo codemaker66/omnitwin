@@ -269,6 +269,36 @@ describe("TwinEnquiryModal", () => {
     expect(guests.checkValidity()).toBe(false);
   });
 
+  // A browser takes 1e2 in a number field as 100 and lets the form go, as the
+  // HTML standard has it. happy-dom's own check of a number field knows no
+  // exponent and holds a press on Send, so the form's submit is fired here as
+  // the browser fires it once its own check has passed.
+  it.each([
+    ["1e2", 100],
+    ["2e1", 20],
+  ] as const)("sends the whole number its guest count field shows, %s as %i", async (typed, count) => {
+    renderModal();
+    fireEvent.change(screen.getByLabelText(/^email/i), { target: { value: "guest@example.com" } });
+    fireEvent.change(screen.getByRole("spinbutton", { name: "Guests" }), { target: { value: typed } });
+    fireEvent.submit(screen.getByTestId("twin-enquiry-form"));
+    await waitFor(() => {
+      expect(submitMock, "the enquiry is sent").toHaveBeenCalledTimes(1);
+    });
+    expect(submitMock, "the guest count sent").toHaveBeenCalledWith(expect.objectContaining({ guestCount: count }));
+    await screen.findByRole("heading", { name: "Enquiry sent" });
+  });
+
+  it("sends a plain guest count as it is typed", async () => {
+    renderModal();
+    fireEvent.change(screen.getByLabelText(/^email/i), { target: { value: "guest@example.com" } });
+    fireEvent.change(screen.getByRole("spinbutton", { name: "Guests" }), { target: { value: "120" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send to the events team" }));
+    await waitFor(() => {
+      expect(submitMock).toHaveBeenCalledWith(expect.objectContaining({ guestCount: 120 }));
+    });
+    await screen.findByRole("heading", { name: "Enquiry sent" });
+  });
+
   // Blake, 12 November 2026: a hidden trap on the public forms. The form
   // sends what its hidden field holds and how long it was open before Send;
   // the API judges a hit, keeps the enquiry and emails nobody.
