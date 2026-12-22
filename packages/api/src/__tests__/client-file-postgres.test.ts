@@ -415,7 +415,7 @@ describe.skipIf(target === undefined)("one person, one file, on the migrated dis
     }
   });
 
-  it("keeps two people who share an inbox, and whom the venue keeps apart, in two files", async () => {
+  it("keeps two people who share an inbox, one of them made from the other's enquiry, in two files", async () => {
     const db = drizzle(pool, { schema });
     const inbox = `gilmours-${venueId}@file.invalid`;
     const person = async (name: string): Promise<string> => {
@@ -431,15 +431,12 @@ describe.skipIf(target === undefined)("one person, one file, on the migrated dis
     }).returning({ id: schema.enquiries.id }), `${name}'s enquiry`).id;
     const annaEnquiry = await enquiry("Anna Gilmour", anna);
     const benEnquiry = await enquiry("Ben Gilmour", ben);
-    // The lead the inbox's first enquiry wrote; Ben's record, made by the
-    // office from Anna's enquiry; and the venue's decision that they are two.
+    // The lead the inbox's first enquiry wrote, and Ben's record, made by the
+    // office from Anna's enquiry. Nobody has merged the two, and nobody has
+    // marked them as two people either.
     const lead = only(await db.insert(schema.guestLeads).values({ email: inbox, name: "Anna Gilmour", firstEnquiryId: annaEnquiry })
       .returning({ id: schema.guestLeads.id }), "the inbox's lead").id;
     await pool.query("UPDATE contacts SET source_enquiry_id = $1 WHERE id = $2", [annaEnquiry, ben]);
-    await pool.query(
-      "INSERT INTO contact_kept_apart (venue_id, low_contact_id, high_contact_id) VALUES ($1, LEAST($2::uuid, $3::uuid), GREATEST($2::uuid, $3::uuid))",
-      [venueId, anna, ben],
-    );
     const annaDeal = only(await db.insert(schema.opportunities).values({
       venueId, title: "Gilmour anniversary", primaryContactId: anna, sourceEnquiryId: annaEnquiry,
     }).returning({ id: schema.opportunities.id }), "Anna's deal").id;
@@ -466,10 +463,12 @@ describe.skipIf(target === undefined)("one person, one file, on the migrated dis
     expect(people).toHaveLength(3);
   });
 
-  it("keeps two people who sign in with one account, and whom the venue keeps apart, in two files without it", async () => {
+  it("keeps two people who enquire from one account in two files without it, though nobody has marked them as two", async () => {
     const db = drizzle(pool, { schema });
     // One household account sent Isla's enquiry and Tom's, and one more that
-    // names nobody; a layout of the account's became an event.
+    // names nobody; a layout of the account's became an event. Isla and Tom
+    // are two People Book people nobody has merged, and no mark says they
+    // are two: the state of every pair nobody has looked at.
     const account = randomUUID();
     await db.insert(schema.users).values({ id: account, email: `${account}@file.invalid`, name: "Rennie household", role: "client" });
     const person = async (name: string): Promise<string> => only(await db.insert(schema.contacts).values({
@@ -477,10 +476,6 @@ describe.skipIf(target === undefined)("one person, one file, on the migrated dis
     }).returning({ id: schema.contacts.id }), name).id;
     const isla = await person("Isla Rennie");
     const tom = await person("Tom Rennie");
-    await pool.query(
-      "INSERT INTO contact_kept_apart (venue_id, low_contact_id, high_contact_id) VALUES ($1, LEAST($2::uuid, $3::uuid), GREATEST($2::uuid, $3::uuid))",
-      [venueId, isla, tom],
-    );
     const enquiry = async (name: string, contactId: string | null, createdAt: string): Promise<string> => only(await db.insert(schema.enquiries).values({
       venueId, spaceId: id("space"), userId: account, contactId, name, email: `${account}@file.invalid`, state: "submitted",
       createdAt: new Date(createdAt),
@@ -513,18 +508,26 @@ describe.skipIf(target === undefined)("one person, one file, on the migrated dis
       expect(opened.person.emails).not.toContain(`${account}@file.invalid`);
       for (const theirs of theAccounts) expect(opened.entries.map((entry) => entry.id)).not.toContain(theirs);
     }
+    // Each file is named for its own person and lists that person's address alone.
+    expect(islaFile.person.name).toBe("Isla Rennie");
+    expect(islaFile.person.emails).toEqual([`isla-rennie-${venueId}@file.invalid`]);
+    expect(tomFile.person.name).toBe("Tom Rennie");
+    expect(tomFile.person.emails).toEqual([`tom-rennie-${venueId}@file.invalid`]);
     // Opened on the account, neither of them is in it.
     const accountFile = await file(`user/${account}`, "admin");
     expect(accountFile.person.records).toEqual([{ kind: "user", id: account }]);
     for (const theirs of [islaEnquiry, islaDeal, tomEnquiry, tomDeal]) {
       expect(accountFile.entries.map((entry) => entry.id)).not.toContain(theirs);
     }
-    // The search lists the two of them, and the account, as a row each.
+    // The search lists the two of them, and the account, as a row each, and
+    // each row is named for, and opens on, its own record.
     const response = await server.inject({ method: "GET", url: "/clients/search?q=rennie", headers: bearer("staff") });
     expect(response.statusCode).toBe(200);
-    const people = response.json<{ data: { people: { records: Ref[] }[] } }>().data.people;
-    expect(people.map((row) => row.records)).toEqual(expect.arrayContaining([
-      [{ kind: "contact", id: isla }], [{ kind: "contact", id: tom }], [{ kind: "user", id: account }],
+    const people = response.json<{ data: { people: { ref: Ref; name: string | null; records: Ref[] }[] } }>().data.people;
+    expect(people.map((row) => ({ ref: row.ref, name: row.name, records: row.records }))).toEqual(expect.arrayContaining([
+      { ref: { kind: "contact", id: isla }, name: "Isla Rennie", records: [{ kind: "contact", id: isla }] },
+      { ref: { kind: "contact", id: tom }, name: "Tom Rennie", records: [{ kind: "contact", id: tom }] },
+      { ref: { kind: "user", id: account }, name: "Rennie household", records: [{ kind: "user", id: account }] },
     ]));
     expect(people).toHaveLength(3);
   });

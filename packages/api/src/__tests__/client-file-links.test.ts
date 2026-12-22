@@ -6,6 +6,9 @@ import { linkedGroups, personOf, type LinkEdge, type LinkNode, type PersonLinks 
 // are one person. No database: the links are written out here as the walk
 // would have read them. The same rule on stored rows, through the route, is
 // in client-file-postgres.test.ts.
+//
+// Isla and Tom are two People Book people. Nobody has merged them, and nobody
+// has marked them as two either: the state of every pair nobody has looked at.
 // ---------------------------------------------------------------------------
 
 const ISLA = "10000000-0000-4000-8000-000000000001";
@@ -14,11 +17,6 @@ const ACCOUNT = "30000000-0000-4000-8000-000000000003";
 const ISLA_ENQUIRY = "40000000-0000-4000-8000-000000000004";
 const TOM_ENQUIRY = "50000000-0000-4000-8000-000000000005";
 const UNNAMED_ENQUIRY = "60000000-0000-4000-8000-000000000006";
-
-/** The venue's decision that two people are two, as the walk hands it on. */
-function keptApart(a: string, b: string): Set<string> {
-  return new Set([a < b ? `${a}:${b}` : `${b}:${a}`]);
-}
 
 function inOrder(groups: readonly (readonly LinkNode[])[]): string[][] {
   return groups.map((group) => [...group].sort()).sort((a, b) => a.join().localeCompare(b.join()));
@@ -44,10 +42,10 @@ const ORDERS: readonly (readonly LinkEdge[])[] = [
 ];
 
 describe("the people the stored links make", () => {
-  it("leaves an account two kept-apart people both enquired from, and what only it reached, with neither of them, whichever link is read first", () => {
+  it("leaves an account two people both enquired from, and what only it reached, with neither of them, whichever link is read first", () => {
     for (const sent of ORDERS) {
       const edges = [...sent, ...FILED];
-      expect(inOrder(linkedGroups(NODES, edges, keptApart(ISLA, TOM)))).toEqual([
+      expect(inOrder(linkedGroups(NODES, edges))).toEqual([
         [`contact:${ISLA}`, `enquiry:${ISLA_ENQUIRY}`],
         [`contact:${TOM}`, `enquiry:${TOM_ENQUIRY}`],
         [`enquiry:${UNNAMED_ENQUIRY}`],
@@ -63,7 +61,7 @@ describe("the people the stored links make", () => {
         leads: new Map(),
         enquiries: new Set([ISLA_ENQUIRY, TOM_ENQUIRY, UNNAMED_ENQUIRY]),
         edges,
-        keptApart: keptApart(ISLA, TOM),
+        keptApart: new Set(),
         complete: true,
       };
       for (const [person, enquiry] of [[ISLA, ISLA_ENQUIRY], [TOM, TOM_ENQUIRY]] as const) {
@@ -79,23 +77,28 @@ describe("the people the stored links make", () => {
     }
   });
 
-  it("still reads two people the venue has not kept apart, who enquire from one account, as one person", () => {
-    for (const sent of ORDERS) {
-      expect(inOrder(linkedGroups(NODES, [...sent, ...FILED]))).toEqual([[...NODES].sort()]);
+  it("keeps an account, and the enquiry it sent that names nobody, with the one person its other enquiries are filed under", () => {
+    // Tom's enquiry was not sent from the account: only Isla's and the one
+    // naming nobody were. The account is one person's, and so is what it reached.
+    for (const sent of [[ISLAS, NOBODYS], [NOBODYS, ISLAS]]) {
+      expect(inOrder(linkedGroups(NODES, [...sent, ...FILED]))).toEqual([
+        [`contact:${ISLA}`, `enquiry:${ISLA_ENQUIRY}`, `enquiry:${UNNAMED_ENQUIRY}`, `user:${ACCOUNT}`],
+        [`contact:${TOM}`, `enquiry:${TOM_ENQUIRY}`],
+      ]);
     }
   });
 
-  it("keeps an account with the one person its enquiries are filed under, though someone kept apart from them came from one of those enquiries", () => {
+  it("keeps an account with the one person its enquiries are filed under, though another person's record was made from one of those enquiries", () => {
     // Isla's enquiry, sent from her own account; the office made Tom's record
-    // from it, and keeps the two apart. The link not taken is Tom's to the
-    // enquiry: the account is at neither end of it, and stays Isla's.
+    // from it. The link not taken is Tom's to the enquiry: the account is at
+    // neither end of it, and stays Isla's.
     const nodes: LinkNode[] = [`contact:${ISLA}`, `contact:${TOM}`, `user:${ACCOUNT}`, `enquiry:${ISLA_ENQUIRY}`];
     const edges: LinkEdge[] = [
       sentBy(ISLA_ENQUIRY),
       [`enquiry:${ISLA_ENQUIRY}`, `contact:${TOM}`, "person-source"],
       [`enquiry:${ISLA_ENQUIRY}`, `contact:${ISLA}`, "enquiry-person"],
     ];
-    expect(inOrder(linkedGroups(nodes, edges, keptApart(ISLA, TOM)))).toEqual([
+    expect(inOrder(linkedGroups(nodes, edges))).toEqual([
       [`contact:${ISLA}`, `enquiry:${ISLA_ENQUIRY}`, `user:${ACCOUNT}`],
       [`contact:${TOM}`],
     ]);
