@@ -14,7 +14,7 @@ This file is written so a non-engineer can follow it. Every step says exactly wh
 - **🤖 Claude does** — I execute via MCPs, CLI, or code. You don't need to do anything beyond telling me "go".
 
 
-**How to send me a credential:** just paste it into our chat. I'll copy it into the right `.env`/Railway/Vercel variable and never print it back. If you prefer, paste `KEY=value` lines and I'll parse them.
+**A secret never goes through a chat.** Set each key and password yourself, on the site of the service that needs it: Railway for the API, Vercel for the web app, GitHub for the workflows. This guide is from April 2026, before the first launch. Where a step below still says to paste or send one to Claude, or has Claude hand one back, do this instead.
 
 
 ---
@@ -41,7 +41,7 @@ This file is written so a non-engineer can follow it. Every step says exactly wh
 ## Phase 1 — Accounts & credentials to create
 
 
-Tick each box when done. After each one, **paste the credential(s) into chat with Claude** and he'll wire them up.
+Tick each box when done. After each one, set the credential(s) on the site that needs them, and tell Claude only that it is done.
 
 
 ### 1.1 🧑 Domain registrar — `[BLAKE]`
@@ -824,7 +824,7 @@ Sorted by "need it at launch" → "need it at enterprise".
 | Claude needs | What you paste |
 |---|---|
 | Start Phase 3 | "Go — use my dev creds for staging first, we'll upgrade to prod creds later" |
-| Provision prod | All the `KEY=value` lines from Phase 1 |
+| Provision prod | "The Phase 1 keys are set" (never the keys) |
 | Set up status page & alerts | "Better Stack is up, phone `+44...` is the alert target" |
 | Wire Stripe billing | Your pricing tier decision (see 1.10) |
 | Launch | "All Phase 4 boxes ticked — GO" |
@@ -833,6 +833,6 @@ Sorted by "need it at launch" → "need it at enterprise".
 ---
 
 
-**Last updated:** 2026-04-19 · Living doc — keep it current as we go.
+**Last updated:** 2026-04-19; the lines on secrets on 22 December 2026 · Living doc — keep it current as we go.
 
 

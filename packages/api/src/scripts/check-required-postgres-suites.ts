@@ -41,6 +41,7 @@ export const REQUIRED_POSTGRES_TEST_FILES = [
   "src/__tests__/deal-stage-from-proposal-postgres.test.ts",
   "src/__tests__/enquiries-acknowledgement-postgres.test.ts",
   "src/__tests__/enquiry-files-postgres.test.ts",
+  "src/__tests__/enquiry-intake-postgres.test.ts",
   "src/__tests__/enquiry-source-migration-postgres.test.ts",
   "src/__tests__/enquiry-summary-draft-postgres.test.ts",
   "src/__tests__/opportunities-postgres.test.ts",

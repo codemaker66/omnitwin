@@ -32,6 +32,7 @@ import { forwardBookRoutes } from "./routes/forward-book.js";
 import { proposalTemplateRoutes } from "./routes/proposal-templates.js";
 import { proposalMessageDraftRoutes } from "./routes/proposal-message-draft.js";
 import { enquirySummaryDraftRoutes } from "./routes/enquiry-summary-draft.js";
+import { enquiryIntakeRoutes } from "./routes/enquiry-intake.js";
 import { decisionRoutes } from "./routes/decisions.js";
 import { rotaRoutes } from "./routes/rota.js";
 import { venueTeamRoutes } from "./routes/venue-team.js";
@@ -64,6 +65,7 @@ import { adminAssetRoutes, assetRoutes } from "./routes/assets.js";
 import { runtimePackagePreviewRoutes } from "./routes/runtime-package-previews.js";
 import { eventPhaseRoutes, eventRoutes } from "./routes/events.js";
 import { clientEventScheduleRoutes } from "./routes/client-event-schedule.js";
+import { eventPlanningContextRoutes } from "./routes/event-planning-context.js";
 import { clientHomeRoutes } from "./routes/client-home.js";
 import { windowProposalRoutes } from "./routes/window-proposals.js";
 import { roomDayRoutes } from "./routes/room-day.js";
@@ -109,7 +111,8 @@ import { createReconstructionFoundryService } from "./services/reconstruction-fo
 import { registerLayoutSocket } from "./ws/layout-socket.js";
 import { registerDiaryLive } from "./ws/diary-live.js";
 import websocket from "@fastify/websocket";
-import { initSentry, buildSentryCapture } from "./observability/sentry.js";
+import { captureBackgroundError, initSentry, buildSentryCapture } from "./observability/sentry.js";
+import { unhandledRejectionHandler } from "./observability/unhandled-rejection.js";
 import { apiLoggerOptions, type LogLineStream } from "./observability/health-redaction.js";
 import { registerDefaultSubscribers } from "./observability/subscribers.js";
 import { registerSecurityHeaders } from "./middleware/security-headers.js";
@@ -570,6 +573,8 @@ export async function buildServer(env: Env = validateEnv(), options: BuildServer
   await server.register(placedObjectRoutes, { db, prefix: "/configurations/:configId/objects" });
   await server.register(actionLogRoutes, { db, prefix: "/configurations/:configId/actions" });
   await server.register(enquiryRoutes, { db, prefix: "/enquiries" });
+  // A caller's sentence read into an enquiry's fields for the venue's own team; writes nothing (T-941).
+  await server.register(enquiryIntakeRoutes, { db, prefix: "/venues" });
   await server.register(uploadRoutes, { db, env, prefix: "/uploads" });
   await server.register(pricingRuleRoutes, { db, prefix: "/venues/:venueId/pricing" });
   await server.register(pricingDeskRoutes, { db, prefix: "/venues/:venueId/pricing-desk" });
@@ -657,6 +662,7 @@ export async function buildServer(env: Env = validateEnv(), options: BuildServer
   await server.register(roomLayoutTimelineRoutes, { db, prefix: "/calendar" });
   await server.register(eventRoutes, { db, prefix: "/events" });
   await server.register(clientEventScheduleRoutes, { db, prefix: "/events" });
+  await server.register(eventPlanningContextRoutes, { db, prefix: "/events" });
   await server.register(clientHomeRoutes, { db, prefix: "/client-home" });
   await server.register(windowProposalRoutes, { db, prefix: "/events" });
   await server.register(roomDayRoutes, { db, prefix: "/events" });
@@ -810,4 +816,8 @@ if (isDirectRun) {
 
   process.on("SIGTERM", () => { shutdown("SIGTERM"); });
   process.on("SIGINT", () => { shutdown("SIGINT"); });
+  process.on("unhandledRejection", unhandledRejectionHandler({
+    log: (fields, message) => { server.log.error(fields, message); },
+    report: captureBackgroundError,
+  }));
 }

@@ -60,8 +60,10 @@ export const PlanViewSchema = z.object({
   lastChangedAt: z.iso.datetime(),
   /** When this link stops working, unless the organiser stops it sooner. */
   linkExpiresAt: z.iso.datetime(),
-  /** Real metres on the floor plane (x across, z down the page). */
-  outline: z.array(z.object({ x: z.number(), z: z.number() })).min(3).max(1000),
+  /** Real metres on the floor plane (x across, z down the page): the room's own
+   *  outline, however many points it was recorded with. A limit here would not
+   *  shorten a room; it would leave its link one that nobody can open. */
+  outline: z.array(z.object({ x: z.number(), z: z.number() })).min(3),
   objects: z.array(PlanViewFootprintSchema).max(2000),
   items: z.array(PlanViewItemSchema).max(2000),
 });
@@ -73,6 +75,10 @@ export const PlanViewLinkSchema = z.object({
   prefix: z.string().min(4).max(16),
   createdAt: z.iso.datetime(),
   expiresAt: z.iso.datetime(),
+  /** The venue's IANA zone, so the organiser reads the same last day as the
+   *  person they send the link to. Absent from an API older than the field, and
+   *  read as absent if it is not a name: a clock never hides a link. */
+  timezone: z.string().min(1).max(100).optional().catch(undefined),
 });
 export type PlanViewLink = z.infer<typeof PlanViewLinkSchema>;
 

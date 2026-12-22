@@ -19,9 +19,11 @@ import { useBoardClock } from "../../pages/hallkeeper/lib/use-board-clock.js";
 import { ActivityIndicator, ActivityStatus } from "../shared/Activity.js";
 import { deskGreeting, venueYear, type SummaryPart } from "./enquiries/enquiry-desk-format.js";
 import {
-  COMPOSABLE, ProposalPanel, type DraftMemory, type PartRead, type ProposalFailure, type ProposalPanelProps, type ProposalWork, type Said,
+  COMPOSABLE, ProposalPanel, type DraftMemory, type ReplyMemory, type PartRead, type ProposalFailure, type ProposalPanelProps, type ProposalWork, type Said,
 } from "./proposals/ProposalPanel.js";
-import { recallDraft, recallKept, rememberDraft, subscribeKept, updateKept, type KeptCopies } from "./proposals/proposal-memory.js";
+import {
+  markReplySending, recallDraft, recallKept, recallReply, rememberDraft, rememberReply, replyPosted, replySending, subscribeKept, updateKept, type KeptCopies,
+} from "./proposals/proposal-memory.js";
 import { ProposalsLedger } from "./proposals/ProposalsLedger.js";
 import { ProposalsStages } from "./proposals/ProposalsStages.js";
 import {
@@ -83,6 +85,15 @@ const FAILURE_WORDS: Readonly<Record<ProposalFailure["where"], string>> = {
   reply: "The reply was not posted. Your words are still here.",
   layout: "The layout did not change. The proposal is as it was.",
 };
+
+/** A reply whose answer never came back, came back broken, or was a failure
+ *  of the server's own may have posted; a refusal (4xx) posted nothing. */
+function replyMayHavePosted(error: unknown): boolean {
+  return !(error instanceof ApiError) || error.status === 0 || error.status >= 500;
+}
+
+const REPLY_UNCONFIRMED_ABSENT = "We could not confirm whether the reply was posted. The conversation, read again just now, does not show it, so your words are still here to post again.";
+const REPLY_UNCONFIRMED_UNREAD = "We could not confirm whether the reply was posted, and the conversation could not be checked for it. Your words are still here: look at the conversation before posting them again.";
 
 /** The proposal moved before the request arrived (a client's answer, or a
  *  colleague), so nothing was done; the panel is read again to show it. */
@@ -260,6 +271,15 @@ function PersonalDesk({ proposalId = null, onProposalShown, onOpenDeal, person }
     recall: () => recallDraft(person, openId),
     remember: (written) => { rememberDraft(person, openId, written); },
   }, [person, openId]);
+  // The reply to the client being written on the open proposal, kept the same way.
+  const replyMemory = useMemo((): ReplyMemory | null => openId === null ? null : {
+    subscribe: subscribeKept,
+    recall: () => recallReply(person, openId),
+    remember: (words) => { rememberReply(person, openId, words); },
+    posted: (words) => { replyPosted(person, openId, words); },
+    sending: () => replySending(person, openId),
+    markSending: (sending) => { markReplySending(person, openId, sending); },
+  }, [person, openId]);
 
   /** Reads the list from its start; `keep` rows keeps as many as are shown.
    *  A read started later wins, and drops a next page still on its way. */
@@ -349,21 +369,23 @@ function PersonalDesk({ proposalId = null, onProposalShown, onOpenDeal, person }
   const [history] = usePart(openId, String(reads.history), loadHistory);
   const [comments] = usePart(openId, String(reads.comments), loadComments);
 
-  // The venue's rooms power the capacity guidance; without them the note is
-  // written by hand.
-  const [spaces, setSpaces] = useState<PartRead<readonly Space[]>>({ status: "loading", value: null });
-  const venueId = user?.venueId ?? null;
+  // The rooms of the venue whose proposal is open power the capacity
+  // guidance (not the signed-in person's own venue, which a platform
+  // administrator's may not be); without them the note is written by hand.
+  // Rooms read for another venue are never shown for this one.
+  const roomsVenueId = proposal?.venueId ?? null;
+  const [roomsRead, setRoomsRead] = useState<{ readonly venueId: string; readonly read: PartRead<readonly Space[]> } | null>(null);
   useEffect(() => {
-    if (venueId === null) {
-      setSpaces({ status: "ready", value: [] });
-      return;
-    }
+    if (roomsVenueId === null) return;
     let current = true;
-    listSpaces(venueId)
-      .then((rows) => { if (current) setSpaces({ status: "ready", value: rows }); })
-      .catch(() => { if (current) setSpaces({ status: "error", value: [] }); });
+    listSpaces(roomsVenueId)
+      .then((rows) => { if (current) setRoomsRead({ venueId: roomsVenueId, read: { status: "ready", value: rows } }); })
+      .catch(() => { if (current) setRoomsRead({ venueId: roomsVenueId, read: { status: "error", value: [] } }); });
     return () => { current = false; };
-  }, [venueId]);
+  }, [roomsVenueId]);
+  const spaces = useMemo((): PartRead<readonly Space[]> =>
+    roomsRead !== null && roomsRead.venueId === roomsVenueId ? roomsRead.read : { status: "loading", value: null },
+  [roomsRead, roomsVenueId]);
 
   // The address follows the proposal that is open.
   const targetId = target?.id ?? null;
@@ -765,7 +787,24 @@ function PersonalDesk({ proposalId = null, onProposalShown, onOpenDeal, person }
     if (claim !== null) {
       throw new RefusedHere(`The reply says "${claim}", a certainty the venue cannot show a client. Reword it and post again.`);
     }
-    await postProposalComment(id, body.trim());
+    const words = body.trim();
+    // The conversation as it stood at the press, so a reply read back can be
+    // told from one posted before; trusted only if it was read.
+    const known = comments.status === "ready" ? new Set((comments.value ?? []).map((row) => row.id)) : null;
+    try {
+      await postProposalComment(id, words);
+    } catch (error: unknown) {
+      if (!replyMayHavePosted(error)) throw error;
+      // The answer was lost, so it is not known whether the reply posted, and
+      // the API takes no key to answer a repeat with: the conversation is read
+      // again, with the reply held, before anything is offered again.
+      const rows = await getProposalComments(id).catch(() => null);
+      setReads((current) => ({ ...current, comments: current.comments + 1 }));
+      if (rows === null) throw new RefusedHere(REPLY_UNCONFIRMED_UNREAD);
+      const arrived = known !== null && rows.some((row) => !known.has(row.id) && row.authorType === "staff" && row.body === words);
+      if (arrived) return "The reply is posted.";
+      throw new RefusedHere(known === null ? REPLY_UNCONFIRMED_UNREAD : REPLY_UNCONFIRMED_ABSENT);
+    }
     setReads((current) => ({ ...current, comments: current.comments + 1 }));
     return "The reply is posted.";
   });
@@ -834,6 +873,7 @@ function PersonalDesk({ proposalId = null, onProposalShown, onOpenDeal, person }
       if (openId !== null) readAgain(openId, true);
     },
     memory,
+    replyMemory,
     keptNote,
     history,
     comments,
@@ -878,7 +918,7 @@ function PersonalDesk({ proposalId = null, onProposalShown, onOpenDeal, person }
           </header>
 
           {creating && (
-            <NewProposal venueId={venueId} onCancel={() => { setCreating(false); }}
+            <NewProposal venueId={user?.venueId ?? null} onCancel={() => { setCreating(false); }}
               onCreated={(id) => { setCreating(false); readList(Math.max(PAGE, rows.length + 1)); openProposal(id, true); }} />
           )}
 

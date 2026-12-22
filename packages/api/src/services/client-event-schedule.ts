@@ -18,13 +18,100 @@ import {
 } from "../db/schema.js";
 import { canManageVenue } from "../utils/query.js";
 
+type Reader = Pick<Database, "select">;
+
 /**
  * Authorization and projection share one committed database snapshot. No
  * creator, email, CRM label, public-preview flag, or historical snapshot is an
  * event participant grant. Reads starting after a committed link/owner/role
  * change must observe the changed access; an already-started read is scoped to
  * its repeatable-read snapshot.
+ *
+ * The grant on its own: the reader as stored now, the event and its venue, and
+ * the reader's live links to the event; null refuses. Run it inside the
+ * caller's repeatable-read transaction so the grant and the data the caller
+ * reads next are one snapshot (loadClientEventSchedule, and the event's
+ * planning context).
  */
+export async function readEventScheduleGrant(
+  tx: Reader,
+  userId: string,
+  eventId: string,
+  configurationId?: string,
+) {
+  const [actor] = await tx.select({
+    role: users.role,
+    platformRole: users.platformRole,
+    venueId: users.venueId,
+  }).from(users).where(eq(users.id, userId)).limit(1);
+  if (actor === undefined) return null;
+  const platformRole = PlatformRoleSchema.safeParse(actor.platformRole);
+  if (!platformRole.success) return null;
+
+  const [context] = await tx.select({
+    event: {
+      id: events.id,
+      venueId: events.venueId,
+      name: events.name,
+      eventType: events.eventType,
+      status: events.status,
+      startsAt: events.startsAt,
+      endsAt: events.endsAt,
+      guestCount: events.guestCount,
+    },
+    venue: { id: venues.id, name: venues.name, timezone: venues.timezone },
+  }).from(events)
+    .innerJoin(venues, eq(venues.id, events.venueId))
+    .where(and(eq(events.id, eventId), isNull(events.deletedAt), isNull(venues.deletedAt)))
+    .limit(1);
+  if (context === undefined) return null;
+  const managesVenue = canManageVenue({ ...actor, platformRole: platformRole.data }, context.venue.id);
+  if (!managesVenue && actor.role !== "client" && actor.role !== "planner") return null;
+
+  const links = await tx.select({
+    id: configurations.id,
+    name: configurations.name,
+    space: { id: spaces.id, name: spaces.name },
+  }).from(eventConfigurationLinks)
+    .innerJoin(configurations, eq(configurations.id, eventConfigurationLinks.configurationId))
+    .innerJoin(spaces, and(eq(spaces.id, configurations.spaceId), eq(spaces.venueId, context.venue.id)))
+    .leftJoin(layoutVariants, eq(layoutVariants.id, eventConfigurationLinks.layoutVariantId))
+    .where(and(
+      eq(eventConfigurationLinks.eventId, context.event.id),
+      eq(configurations.venueId, context.venue.id),
+      isNull(configurations.deletedAt),
+      isNull(spaces.deletedAt),
+      eq(configurations.isPublicPreview, false),
+      configurationId === undefined ? undefined : eq(configurations.id, configurationId),
+      // Sharing a layout changes its audience, not its owner's independent
+      // event relationship. Public viewers still have no ownership grant.
+      managesVenue ? undefined : eq(configurations.userId, userId),
+      or(
+        eq(eventConfigurationLinks.linkType, "source_configuration"),
+        eq(eventConfigurationLinks.linkType, "variant_configuration"),
+        eq(eventConfigurationLinks.linkType, "approved_snapshot_source"),
+      ),
+      // A variant link without its live variant is not a current grant.
+      or(
+        and(isNull(eventConfigurationLinks.layoutVariantId), or(
+          eq(eventConfigurationLinks.linkType, "source_configuration"),
+          eq(eventConfigurationLinks.linkType, "approved_snapshot_source"),
+        )),
+        and(
+          isNotNull(eventConfigurationLinks.layoutVariantId),
+          eq(layoutVariants.eventId, context.event.id),
+          eq(layoutVariants.configurationId, configurations.id),
+          or(eq(layoutVariants.status, "draft"), eq(layoutVariants.status, "candidate"), eq(layoutVariants.status, "approved")),
+        ),
+      ),
+    ))
+    .orderBy(asc(configurations.name), asc(configurations.id));
+  if ((!managesVenue || configurationId !== undefined) && links.length === 0) return null;
+  return { actor: { ...actor, platformRole: platformRole.data }, context, managesVenue, links };
+}
+
+export type EventScheduleGrant = NonNullable<Awaited<ReturnType<typeof readEventScheduleGrant>>>;
+
 export async function loadClientEventSchedule(
   db: Database,
   userId: string,
@@ -32,74 +119,9 @@ export async function loadClientEventSchedule(
   configurationId?: string,
 ): Promise<ClientEventSchedule | null> {
   return db.transaction(async (tx) => {
-    const [actor] = await tx.select({
-      role: users.role,
-      platformRole: users.platformRole,
-      venueId: users.venueId,
-    }).from(users).where(eq(users.id, userId)).limit(1);
-    if (actor === undefined) return null;
-    const platformRole = PlatformRoleSchema.safeParse(actor.platformRole);
-    if (!platformRole.success) return null;
-
-    const [context] = await tx.select({
-      event: {
-        id: events.id,
-        venueId: events.venueId,
-        name: events.name,
-        eventType: events.eventType,
-        status: events.status,
-        startsAt: events.startsAt,
-        endsAt: events.endsAt,
-        guestCount: events.guestCount,
-      },
-      venue: { id: venues.id, name: venues.name, timezone: venues.timezone },
-    }).from(events)
-      .innerJoin(venues, eq(venues.id, events.venueId))
-      .where(and(eq(events.id, eventId), isNull(events.deletedAt), isNull(venues.deletedAt)))
-      .limit(1);
-    if (context === undefined) return null;
-    const managesVenue = canManageVenue({ ...actor, platformRole: platformRole.data }, context.venue.id);
-    if (!managesVenue && actor.role !== "client" && actor.role !== "planner") return null;
-
-    const links = await tx.select({
-      id: configurations.id,
-      name: configurations.name,
-      space: { id: spaces.id, name: spaces.name },
-    }).from(eventConfigurationLinks)
-      .innerJoin(configurations, eq(configurations.id, eventConfigurationLinks.configurationId))
-      .innerJoin(spaces, and(eq(spaces.id, configurations.spaceId), eq(spaces.venueId, context.venue.id)))
-      .leftJoin(layoutVariants, eq(layoutVariants.id, eventConfigurationLinks.layoutVariantId))
-      .where(and(
-        eq(eventConfigurationLinks.eventId, context.event.id),
-        eq(configurations.venueId, context.venue.id),
-        isNull(configurations.deletedAt),
-        isNull(spaces.deletedAt),
-        eq(configurations.isPublicPreview, false),
-        configurationId === undefined ? undefined : eq(configurations.id, configurationId),
-        // Sharing a layout changes its audience, not its owner's independent
-        // event relationship. Public viewers still have no ownership grant.
-        managesVenue ? undefined : eq(configurations.userId, userId),
-        or(
-          eq(eventConfigurationLinks.linkType, "source_configuration"),
-          eq(eventConfigurationLinks.linkType, "variant_configuration"),
-          eq(eventConfigurationLinks.linkType, "approved_snapshot_source"),
-        ),
-        // A variant link without its live variant is not a current grant.
-        or(
-          and(isNull(eventConfigurationLinks.layoutVariantId), or(
-            eq(eventConfigurationLinks.linkType, "source_configuration"),
-            eq(eventConfigurationLinks.linkType, "approved_snapshot_source"),
-          )),
-          and(
-            isNotNull(eventConfigurationLinks.layoutVariantId),
-            eq(layoutVariants.eventId, context.event.id),
-            eq(layoutVariants.configurationId, configurations.id),
-            or(eq(layoutVariants.status, "draft"), eq(layoutVariants.status, "candidate"), eq(layoutVariants.status, "approved")),
-          ),
-        ),
-      ))
-      .orderBy(asc(configurations.name), asc(configurations.id));
-    if ((!managesVenue || configurationId !== undefined) && links.length === 0) return null;
+    const grant = await readEventScheduleGrant(tx, userId, eventId, configurationId);
+    if (grant === null) return null;
+    const { context, links } = grant;
 
     const phases = await tx.select({
       id: eventPhases.id,

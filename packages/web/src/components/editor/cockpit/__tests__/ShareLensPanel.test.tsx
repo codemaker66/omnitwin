@@ -48,6 +48,7 @@ import { rememberVenueSlug, resetTradesHallVenueReads } from "../../../../hooks/
 import { roomGeometries } from "../../../../data/room-geometries.js";
 import { plannerRoomOf } from "../../../../lib/room-floor.js";
 import { drawnPierRuns } from "../../../../lib/__tests__/drawn-pier-runs.js";
+import { letter, registerEscapeLayer, registerKeyBindings } from "../../../../lib/planner-keys.js";
 
 const CONFIG_ID = "11111111-1111-4111-8111-111111111111";
 
@@ -167,8 +168,46 @@ describe("ShareLensPanel", () => {
     expect(screen.getByTestId("visitor-link-make").textContent).toBe("Copy a view-only link");
     expect(screen.getByTestId("visitor-link-consequence").textContent).toMatch(/without prices, and cannot change it/u);
     expect(screen.getByTestId("visitor-link-retention").textContent)
-      .toBe("It works for 30 days unless you stop it, and the plan is kept while it works.");
+      .toBe("It works for 30 days, unless you stop it or save the plan to an account. The plan is kept while it works.");
     await waitFor(() => { expect(mocks.listPlanViewLinks).toHaveBeenCalledWith(CONFIG_ID, expect.any(AbortSignal)); });
+  });
+
+  it("answers Escape and holds the planner's keys only while the keyboard is on Stop's question", async () => {
+    mocks.listPlanViewLinks.mockResolvedValue([{
+      id: "33333333-3333-4333-8333-333333333333", prefix: "AbCdEfGh",
+      createdAt: "2026-10-15T09:30:00.000Z", expiresAt: "2026-11-14T09:30:00.000Z",
+    }]);
+    useEditorStore.setState({ configId: CONFIG_ID, isPublicPreview: true });
+    const measure = vi.fn();
+    const closePanel = vi.fn();
+    const takeAway = [
+      registerKeyBindings([{ keys: letter("m"), run: measure }]),
+      registerEscapeLayer({ kind: "panel", isOpen: () => true, escape: closePanel }),
+    ];
+    try {
+      render(<ShareLensPanel />);
+      fireEvent.click(await screen.findByTestId("visitor-link-stop"));
+      const keep = screen.getByRole("button", { name: "Keep it" });
+
+      // On the question: no shortcut runs under it, and Escape keeps the link and goes no further.
+      expect(document.activeElement).toBe(keep);
+      fireEvent.keyDown(keep, { key: "m", code: "KeyM" });
+      expect(measure).not.toHaveBeenCalled();
+      fireEvent.keyDown(keep, { key: "Escape", code: "Escape" });
+      expect(screen.queryByRole("button", { name: "Keep it" })).toBeNull();
+      expect(closePanel).not.toHaveBeenCalled();
+
+      // Asked again, and left standing: in the room the planner's keys are the planner's.
+      fireEvent.click(screen.getByTestId("visitor-link-stop"));
+      screen.getByRole("button", { name: "Keep it" }).blur();
+      fireEvent.keyDown(document.body, { key: "m", code: "KeyM" });
+      expect(measure).toHaveBeenCalledTimes(1);
+      fireEvent.keyDown(document.body, { key: "Escape", code: "Escape" });
+      expect(closePanel).toHaveBeenCalledTimes(1);
+      expect(screen.getByRole("button", { name: "Keep it" })).toBeTruthy();
+    } finally {
+      for (const undo of takeAway) undo();
+    }
   });
 
   it("asks for a saved plan before a link, as it does before a PDF", () => {

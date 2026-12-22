@@ -30,6 +30,7 @@ export {
   CreateSpaceSchema,
   polygonBoundingBox,
   polygonAreaM2,
+  MAX_DIMENSION_METRES,
   type SpaceId,
   type SpaceDimensions,
   type FloorPlanPoint,
@@ -1143,10 +1144,12 @@ export {
   TierSchema,
   PricingRuleSchema,
   CreatePricingRuleSchema,
+  SavedPriceSchema,
   PriceEstimateRequestSchema,
   PriceEstimateResponseSchema,
   LineItemSchema,
   ModifierSchema,
+  OtherCurrencyRateSchema,
   type PricingRuleId,
   type Currency,
   type PricingType,
@@ -1157,6 +1160,7 @@ export {
   type PriceEstimateResponse,
   type LineItem,
   type Modifier,
+  type OtherCurrencyRate,
 } from "./pricing.js";
 
 // --- T-427 phase 1: proposal/quote domain objects (schema layer; API routes
@@ -2654,6 +2658,8 @@ export * from "./room-layout-timeline.js";
 export * from "./staff-rota.js";
 export * from "./staff-rota-checks.js";
 
+// A look over a value's depth, keys and numbers before a schema reads it.
+export * from "./json-shape.js";
 // G4 (03 §1): the one Action envelope — LIVE from Slice 1 (web action log).
 export * from "./action.js";
 export * from "./action-log-batch.js";
@@ -2665,6 +2671,7 @@ export * from "./venue-inventory-availability.js";
 export * from "./venue-inventory-adjustment.js";
 export * from "./inventory-reservations.js";
 export * from "./client-event-schedule.js";
+export * from "./event-planning-context.js";
 export * from "./client-home.js";
 
 // Ship Friday slice 10: the one-tap request from the floor and its ladder.
@@ -2708,6 +2715,7 @@ export * from "./competitor-watch.js";
 // The enquiry funnel (migration 0100): first replies, where enquiries come from,
 // proposal link visits, and engagement attached to an enquiry or a proposal.
 export * from "./enquiry-funnel.js";
+export * from "./enquiry-intake.js";
 // Field web vitals (goal 07): a sampled page load's LCP, INP, CLS and TTFB by
 // route pattern and device class, for p75 on production.
 export * from "./web-vitals.js";

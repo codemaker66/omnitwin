@@ -17,6 +17,8 @@ export const PLATFORM_POSTGRES_TEST_FILES = [
   // What the planner records is written: one Lay out is one action of every piece it placed.
   "src/__tests__/action-log-postgres.test.ts",
   "src/__tests__/client-search-postgres.test.ts",
+  // One person, one file: a user, a guest lead and a People Book person read as one history, each role its own share.
+  "src/__tests__/client-file-postgres.test.ts",
   // A guest lead is read only by the venue its name and phone were given to (audit enquiries-crm-4).
   "src/__tests__/guest-lead-tenancy-postgres.test.ts",
   // Per-row subqueries name the outer row by its table (utils/outer-column.ts).
@@ -146,6 +148,8 @@ export const PLATFORM_POSTGRES_TEST_FILES = [
   "src/__tests__/event-architect-ops-review-postgres.test.ts",
   // A second compile of the same plan returns the event's pack: the floor keeps its ticks, suppliers hear of no change.
   "src/__tests__/ops-handoff-recompile-postgres.test.ts",
+  // ...and who may compile and read a pack: the venue's floor and a platform admin; the layout's owner, a pack bound to no event.
+  "src/__tests__/ops-handoff-access-postgres.test.ts",
   // A layout reached through a frozen phase plan: its event's ticks and times agree; an unrelated event gets neither.
   "src/__tests__/hallkeeper-phase-plan-postgres.test.ts",
   // A 200-character account name on the floor: taps, requests and their steps, the handover picker and the request's thread keep 160, never refuse.

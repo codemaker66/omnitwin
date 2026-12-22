@@ -223,7 +223,7 @@ on future experiments.
 | --- | --- |
 | Loading, saving or other visible work | [Activity convention](../../.claude/conventions/loading-and-working-motion.md) |
 | Prices, the Pricing desk, rates for particular dates, pricing suggestions, competitor prices or the competitor watch (comp set, dated captures, who won a lost deal, the page-change check) | [Pricing desk](pricing-desk.md) |
-| Visible composition or interaction | [Product experience](../../.claude/conventions/product-experience.md) |
+| Visible composition or interaction, and how things move | [Product experience](../../.claude/conventions/product-experience.md) |
 | What AI assistants and search engines may read (`/mcp`, schema.org) | [Public venue discovery](public-venue-discovery.md) |
 | An organiser's plan without an account (the plan PDF; the read-only link awaiting a migration) | [Visitor plan hand-off](visitor-plan-handoff.md) |
 | What an AI draft sends a provider, the model rule, what a draft may say | [AI drafts](ai-drafts.md) |
@@ -247,13 +247,14 @@ on future experiments.
 | Raw SQL subqueries inside a Drizzle select | [Bare columns belong to the subquery](../../.claude/gotchas/drizzle-single-table-subquery-columns.md) |
 | Writing URL search params from hooks or loops | [setSearchParams builds on its render](../../.claude/gotchas/react-router-search-param-writes.md) |
 | Zod defaults and patches, refined objects, request arrays, test UUIDs, issue codes | [zod 4 semantics](../../.claude/gotchas/zod4-semantics.md) |
+| What the public pages load first: static imports, fonts, the splat manifest | [Front-door weight](../../.claude/gotchas/front-door-weight.md) |
 | Docker build arguments | [ARG scope](../../.claude/gotchas/dockerfile-arg-scope.md) |
 | Deploying the API or adding a migration | [Deploy ordering](deploy-ordering.md) |
+| A Neon branch, compute, connection string, restore or bill, or a query that runs on a timer | [Neon](neon.md) |
 | Adding a kind of work that runs later, or reading Stuck work | [The job list](the-job-list.md) |
 | Supplier passes, the supplier's page or their acknowledgements | [Supplier passes](supplier-passes.md) |
+| What a client or planner may see of their event | [Client event access](event-client-access.md) |
 | Deposits, Stripe, the webhook or the contract's signature | [Deposits and contract signatures](deposits-and-signatures.md) |
 | Windows pycolmap/database work | [pycolmap traps](../../.claude/gotchas/pycolmap-windows-traps.md) |
 
-The existing directories are retained for stable references. Vendored design
-skills are listed in [the skills README](../../.claude/skills/README.md); use only
-relevant skills supported by the current host.
+The existing directories are retained for stable references.
