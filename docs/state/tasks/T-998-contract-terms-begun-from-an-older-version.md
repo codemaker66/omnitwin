@@ -42,6 +42,9 @@ first person's change, and nobody was told. It is the same when the client signe
   lint passed.
 - Part 2: `packages/web/src/components/dashboard/proposals/__tests__/ContractPanel.test.tsx`, "a save over a version this
   page has not read" and "terms begun before a newer version was prepared".
+- 22 December, on GitHub's runners (run 51060166613), joined with the default branch at e82dcf47a and with two other finished
+  changes: 8 of the file's 21 cases failed on the code before, all 21 passed on this change, and eight times over beside
+  three busy processes; 8 planted faults, all caught; the web app's whole suite, typecheck and lint passed.
 
 ## Open
 
