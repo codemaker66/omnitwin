@@ -1107,6 +1107,28 @@ test('the workflow\'s own union step passes only on the check\'s own verdict, fo
   assert.notEqual(statusOf(`not the check: ${verdict}`), 0);
 });
 
+test('the database gate\'s shards are one number in the job, the run and the artifact, and the two smaller gates run in one of them', () => {
+  const job = JOBS.get('test-db-gates'), text = job.lines.join('\n');
+  const shards = shardsOf(job), count = shards.length;
+  assert.deepEqual(shards, upTo(count));
+  assert.ok(count >= 2);
+  assert.ok(job.lines.includes(`    name: Test (database gates \${{ matrix.shard }}/${count})`));
+  // The gate deals its own list out by the number it is given and refuses a run that misses a file of its
+  // shard, so one job for each of 1 to `count`, each told that count, is every file once.
+  assert.ok(stepOf(job, `Required platform PostgreSQL migrations and regressions, shard \${{ matrix.shard }} of ${count}`).includes(
+    `        run: pnpm --filter @omnitwin/api run test:platform-db --shard \${{ matrix.shard }}/${count}`));
+  assert.equal([...text.matchAll(/--shard[= ]/gu)].length, 1);
+  // Two artifacts of one name in one run are refused, so each shard's receipt carries its number.
+  assert.ok(stepOf(job, 'Upload platform PostgreSQL receipts').includes('          name: platform-postgres-results-${{ github.run_id }}-shard-${{ matrix.shard }}'));
+  // The smaller gates run in one shard, named by a condition; a shard that is not in the matrix would run them nowhere.
+  const only = [...text.matchAll(/^ {8}if: (?:always\(\) && )?matrix\.shard == (\d+)$/gmu)].map((match) => Number(match[1]));
+  assert.equal(only.length, 6);
+  assert.deepEqual([...new Set(only)].filter((shard) => shards.includes(shard)), [only[0]]);
+  // Each of the three gates is still run, by its own command, once.
+  for (const command of ['run test:platform-db --shard', 'test:event-access-db', 'test:integration-db'])
+    assert.equal(text.split(`run: pnpm --filter @omnitwin/api ${command}`).length - 1, 1, command);
+});
+
 test('the web app\'s shards are one number in the job and its run', () => {
   const job = JOBS.get('test-web'), text = job.lines.join('\n');
   const shards = shardsOf(job), count = shards.length;
@@ -1195,8 +1217,13 @@ test('no step is skipped by a condition that nobody has looked at', () => {
       // step has read. Skipped by a revert too, which brings back only what was there before.
       [PUBLIC_STEP, PUBLIC_CONDITION]],
     'native-image': [['Upload native image receipts', 'always()']],
-    'test-db-gates': [['Upload platform PostgreSQL receipts', 'always()'], ['Upload event access PostgreSQL receipts', 'always()'],
-      ['Upload API integration suite receipts', 'always()']],
+    // The two smaller gates run in the second shard alone, which the shard test above requires to be in the matrix.
+    'test-db-gates': [['Upload platform PostgreSQL receipts', 'always()'], ['Create dedicated event access test database', 'matrix.shard == 2'],
+      ['Required event access PostgreSQL migrations and regressions', 'matrix.shard == 2'],
+      ['Upload event access PostgreSQL receipts', 'always() && matrix.shard == 2'],
+      ['Create dedicated API integration suite test database', 'matrix.shard == 2'],
+      ['Required API integration suite (migrated, seeded disposable database)', 'matrix.shard == 2'],
+      ['Upload API integration suite receipts', 'always() && matrix.shard == 2']],
     // These three run after a failed step, never less often than without a condition.
     'test-api': [['Test (Vitest, API with its PostgreSQL suites, shard ${{ matrix.shard }} of 4)', '${{ !cancelled() }}'],
       ['Required PostgreSQL suites in this shard ran', '${{ !cancelled() }}'], ['Upload API Vitest report and required-suite receipt', '${{ !cancelled() }}']],
