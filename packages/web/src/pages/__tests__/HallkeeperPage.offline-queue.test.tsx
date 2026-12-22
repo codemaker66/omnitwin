@@ -197,6 +197,8 @@ afterEach(async () => {
   cleanup();
   vi.useRealTimers();
   vi.unstubAllGlobals();
+  // What a device remembers of the scopes its sheets showed does not carry into the next case.
+  window.localStorage.clear();
   vi.mocked(getAuthToken).mockResolvedValue(null);
   for (const queued of await listPendingProgress()) await ackProgress(queued.configId, queued.rowKey, queued.eventId ?? null);
 });
@@ -516,18 +518,61 @@ describe("ticks still waiting to be sent stand on the sheet", () => {
     expect(screen.getByRole("status", { name: ONE_PENDING })).toBeTruthy();
   });
 
+  // This case used a 403, which now keeps the tick (the case below): a tick
+  // whose row the server no longer has is refused for good.
   it("takes a tick the server refuses for good back off the sheet", async () => {
     await enqueueProgress(CONFIG_A, ROW_KEY, true, null);
-    serve({ onWrite: () => new Response(null, { status: 403 }) });
+    serve({ onWrite: () => new Response(null, { status: 404 }) });
     mount();
     await queueIsEmpty();
     await row(false);
     expect(screen.queryByRole("status", { name: ONE_PENDING })).toBeNull();
   });
 
-  it("ignores an answer about another event's ticks: the sheet's own stay where its first read put them", async () => {
+  // A tablet goes round. Someone who may read the sheet but not tick it (who
+  // drew the layout, and is not of the venue's floor) signs in: the server refuses the last hallkeeper's
+  // queued tick for them (403), which says nothing of the tick. It stays on
+  // the device, holds back no other tick, asks nobody to sign in, and is sent
+  // once someone who may send it is signed in.
+  it("keeps a queued tick the server refuses for the person signed in now, sends the others, and sends it once someone who may is signed in", async () => {
+    await enqueueProgress(CONFIG_A, ROW_KEY, true, null);
+    await enqueueProgress(CONFIG_B, ROW_KEY, true, null);
+    let mayTick = false;
+    const server = serve({ onWrite: (write) => (mayTick || write.configId === CONFIG_B ? "take" : new Response(null, { status: 403 })) });
+    mount();
+    await waitFor(() => { expect(server.ticked(CONFIG_B)).toBe(true); });
+    await settle();
+
+    expect(await listPendingProgress()).toEqual([
+      expect.objectContaining({ configId: CONFIG_A, rowKey: ROW_KEY, desiredChecked: true }),
+    ]);
+    expect(server.ticked(CONFIG_A)).toBe(false);
+    expect(screen.queryByText(SIGN_IN_AGAIN)).toBeNull();
+
+    mayTick = true;
+    act(() => { window.dispatchEvent(new Event("online")); });
+    await queueIsEmpty();
+    expect(server.ticked(CONFIG_A)).toBe(true);
+  });
+
+  it("asks once for a sheet whose person may not tick it, not once for each of its ticks, and loses none of them", async () => {
+    await enqueueProgress(CONFIG_A, ROW_KEY, true, null);
+    await enqueueProgress(CONFIG_A, OTHER_ROW_KEY, true, null);
+    await enqueueProgress(CONFIG_B, ROW_KEY, true, null);
+    const server = serve({ onWrite: (write) => (write.configId === CONFIG_B ? "take" : new Response(null, { status: 403 })) });
+    mount();
+    await waitFor(() => { expect(server.ticked(CONFIG_B)).toBe(true); });
+    await settle();
+
+    expect(server.writes.filter((write) => write.configId === CONFIG_A)).toHaveLength(1);
+    expect((await listPendingProgress()).map((op) => op.rowKey).sort()).toEqual([ROW_KEY, OTHER_ROW_KEY].sort());
+  });
+
+  it("follows an answer about another event's ticks, and says so: a booking linked to the layout mid-setup", async () => {
     // The layout had no event when the sheet was opened. A booking is linked
-    // to it mid-setup, and the server now answers with that event's ticks.
+    // to it mid-setup, and the server now answers with that event's ticks:
+    // the sheet shows them, and says its checks count there now, rather than
+    // go on showing its own while a colleague's never arrive.
     let linked = false;
     const server = serve({
       onRead: () => (linked ? checksAnswer([ROW_KEY], { eventId: "00000000-0000-4000-8000-0000000000e1", linkedEvents: 1 }) : "take"),
@@ -539,8 +584,9 @@ describe("ticks still waiting to be sent stand on the sheet", () => {
     const readsBefore = server.reads();
     await showAgain();
     await waitFor(() => { expect(server.reads()).toBeGreaterThan(readsBefore); });
-    await settle();
-    expect((await row(false)).getAttribute("aria-checked")).toBe("false");
+    expect((await row(true)).getAttribute("aria-checked")).toBe("true");
+    expect((await screen.findByText(/changed after this sheet was opened/u)).textContent)
+      .toContain("Its checks now count on the only event going ahead");
   });
 });
 

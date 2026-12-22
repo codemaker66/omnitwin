@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { ApiError } from "../../../api/client.js";
+import { useAuthStore } from "../../../stores/auth-store.js";
 import { OnboardingView } from "../OnboardingView.js";
 import type { OnboardingSummary } from "@omnitwin/types";
 
@@ -23,7 +24,10 @@ vi.mock("../../../api/onboarding.js", () => ({
   verifyWorkspaceEntitlement: mocks.verifyWorkspaceEntitlement,
 }));
 
-vi.mock("../../../stores/toast-store.js", () => ({
+// Only the store's hook is stood in for; everything else it exports (the auth store calls noticesBelongTo on a
+// sign-in) is the store's own, so this stand-in cannot fall behind the store's surface.
+vi.mock("../../../stores/toast-store.js", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../../../stores/toast-store.js")>(),
   useToastStore: (selector: (state: { addToast: typeof mocks.addToast }) => unknown): unknown =>
     selector({ addToast: mocks.addToast }),
 }));
@@ -84,7 +88,7 @@ function populatedSummary(): OnboardingSummary {
       workspaceId,
       userId: null,
       invitationId: "00000000-0000-4000-8000-000000000005",
-      email: "owner@tradeshall.co.uk",
+      email: "owner@example.test",
       role: "owner",
       venueRole: "staff",
       status: "invited",
@@ -123,7 +127,7 @@ function populatedSummary(): OnboardingSummary {
       updatedAt: NOW,
     }],
     auditEvents: [],
-    invitations: [{ id: "00000000-0000-4000-8000-000000000005", email: "owner@tradeshall.co.uk", venueId,
+    invitations: [{ id: "00000000-0000-4000-8000-000000000005", email: "owner@example.test", venueId,
       role: "staff", status: "pending", expiresAt: "2099-01-01T00:00:00.000Z", acceptedAt: null, acceptedBy: null }],
   };
 }
@@ -161,8 +165,8 @@ describe("OnboardingView", () => {
     fireEvent.change(screen.getByTestId("organisation-name"), { target: { value: "Trades Hall Trust" } });
     fireEvent.change(screen.getByTestId("venue-name"), { target: { value: "Trades Hall Glasgow" } });
     fireEvent.change(screen.getByTestId("venue-address"), { target: { value: "85 Glassford Street, Glasgow G1 1UH" } });
-    fireEvent.change(screen.getByTestId("owner-email"), { target: { value: "owner@tradeshall.co.uk" } });
-    fireEvent.change(screen.getByTestId("staff-emails"), { target: { value: "events@tradeshall.co.uk\nops@tradeshall.co.uk" } });
+    fireEvent.change(screen.getByTestId("owner-email"), { target: { value: "owner@example.test" } });
+    fireEvent.change(screen.getByTestId("staff-emails"), { target: { value: "events@example.test\nops@example.test" } });
 
     fireEvent.click(screen.getByTestId("create-onboarding-workspace"));
 
@@ -179,14 +183,14 @@ describe("OnboardingView", () => {
           timezone: "Europe/London",
         },
         ownerInvite: {
-          email: "owner@tradeshall.co.uk",
+          email: "owner@example.test",
           name: null,
           workspaceRole: "owner",
           venueRole: "admin",
         },
         staffInvites: [
-          { email: "events@tradeshall.co.uk", workspaceRole: "staff", venueRole: "staff" },
-          { email: "ops@tradeshall.co.uk", workspaceRole: "staff", venueRole: "staff" },
+          { email: "events@example.test", workspaceRole: "staff", venueRole: "staff" },
+          { email: "ops@example.test", workspaceRole: "staff", venueRole: "staff" },
         ],
         entitlement: {
           planKey: "managed_deployment",
@@ -222,7 +226,7 @@ describe("OnboardingView", () => {
     render(<OnboardingView />);
 
     await screen.findByText("People & access");
-    fireEvent.change(screen.getByLabelText("Email address"), { target: { value: "planner@tradeshall.co.uk" } });
+    fireEvent.change(screen.getByLabelText("Email address"), { target: { value: "planner@example.test" } });
     fireEvent.change(screen.getByLabelText("Venue role"), { target: { value: "planner" } });
     fireEvent.click(screen.getByRole("button", { name: "Grant venue access" }));
 
@@ -231,12 +235,12 @@ describe("OnboardingView", () => {
         "00000000-0000-4000-8000-000000000002",
         {
           staffInvites: [
-            { email: "planner@tradeshall.co.uk", name: null, workspaceRole: "planner", venueRole: "planner" },
+            { email: "planner@example.test", name: null, workspaceRole: "planner", venueRole: "planner" },
           ],
         },
       );
     });
-    expect(await screen.findByText(/Access recorded for planner@tradeshall.co.uk/)).toBeTruthy();
+    expect(await screen.findByText(/Access recorded for planner@example.test/)).toBeTruthy();
   });
 
   it("updates deployment review and provider gates through real onboarding APIs", async () => {
@@ -341,11 +345,11 @@ describe("OnboardingView", () => {
   it("renews a saved invitation with an explicitly selected venue administrator role", async () => {
     mocks.getOnboardingSummary.mockResolvedValue(populatedSummary());
     render(<OnboardingView />);
-    fireEvent.click(await screen.findByRole("button", { name: "Manage access for owner@tradeshall.co.uk" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Manage access for owner@example.test" }));
     fireEvent.change(screen.getByLabelText("Venue role"), { target: { value: "admin" } });
     fireEvent.click(screen.getByRole("button", { name: "Save venue access" }));
     await waitFor(() => { expect(mocks.inviteWorkspaceMembers).toHaveBeenCalledWith("00000000-0000-4000-8000-000000000002", {
-      staffInvites: [{ email: "owner@tradeshall.co.uk", name: null, workspaceRole: "admin", venueRole: "admin" }],
+      staffInvites: [{ email: "owner@example.test", name: null, workspaceRole: "admin", venueRole: "admin" }],
     }); });
   });
 
@@ -354,7 +358,7 @@ describe("OnboardingView", () => {
     const refusal = "This person is a venue administrator, and Manage access cannot lower an administrator's access. Nothing has changed.";
     mocks.inviteWorkspaceMembers.mockRejectedValue(new ApiError(409, refusal, "ADMIN_DOWNGRADE_UNSUPPORTED"));
     render(<OnboardingView />);
-    fireEvent.click(await screen.findByRole("button", { name: "Manage access for owner@tradeshall.co.uk" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Manage access for owner@example.test" }));
     expect(screen.getByText(/A venue administrator keeps administration: it cannot be lowered here\./u)).toBeTruthy();
     fireEvent.change(screen.getByLabelText("Venue role"), { target: { value: "staff" } });
     fireEvent.click(screen.getByRole("button", { name: "Save venue access" }));
@@ -391,7 +395,7 @@ describe("OnboardingView", () => {
     mocks.getOnboardingSummary.mockResolvedValue(populatedSummary());
     mocks.revokeWorkspaceInvitation.mockRejectedValue(new Error("Invitation changed. Refresh before cancelling."));
     render(<OnboardingView />);
-    fireEvent.click(await screen.findByRole("button", { name: "Cancel invitation for owner@tradeshall.co.uk" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Cancel invitation for owner@example.test" }));
     expect(await screen.findByText("Invitation changed. Refresh before cancelling.")).toBeTruthy();
     expect(screen.getByText("Awaiting sign-in")).toBeTruthy();
     expect(mocks.revokeWorkspaceInvitation).toHaveBeenCalledWith("00000000-0000-4000-8000-000000000002", "00000000-0000-4000-8000-000000000004");
@@ -403,7 +407,7 @@ describe("OnboardingView", () => {
     await screen.findByText("People & access");
     fireEvent.click(screen.getByRole("button", { name: "Refresh clients" }));
     expect(await screen.findByText("The latest access state could not be loaded.")).toBeTruthy();
-    expect(screen.getByText("owner@tradeshall.co.uk")).toBeTruthy();
+    expect(screen.getByText("owner@example.test")).toBeTruthy();
   });
 
   it("updates the suggested organisation when changing venue while preserving a manually entered name", async () => {
@@ -437,5 +441,16 @@ describe("OnboardingView", () => {
     expect(screen.queryByRole("button", { name: "Save venue access" })).toBeNull();
     expect(screen.getByRole("button", { name: "Grant venue access" })).toHaveProperty("disabled", true);
     expect(mocks.inviteWorkspaceMembers).not.toHaveBeenCalled();
+  });
+
+  it("lets a person sign in and out while it is open, though the notice store here is a stand-in", async () => {
+    // The auth store tells the notice store who is signed in; the stand-in must offer everything the auth store calls.
+    render(<OnboardingView />);
+    await screen.findByText("New client workspace");
+    expect(() => { act(() => { useAuthStore.getState().setUser({ id: "u1", email: "", role: "staff", platformRole: "none", venueId: "v1", name: "Catherine Tait" }); }); }).not.toThrow();
+    expect(useAuthStore.getState().user?.id).toBe("u1");
+    expect(screen.getByText("New client workspace")).toBeTruthy();
+    expect(() => { act(() => { useAuthStore.getState().logout(); }); }).not.toThrow();
+    expect(useAuthStore.getState().user).toBeNull();
   });
 });

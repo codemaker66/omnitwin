@@ -1,4 +1,5 @@
 import { act, renderHook } from "@testing-library/react";
+import { TRADES_HALL_ROOMS } from "@omnitwin/types";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { buildShowcaseTour } from "../../../lib/camera-tour.js";
 import { resetAssemblyRecallForTests, useAssemblyRecallStore } from "../../../floor/assembly/recall.js";
@@ -227,7 +228,7 @@ describe("Present, kept current", () => {
 
   it("asks for a layout over an empty drawn hall that has no tour", () => {
     useEditorStore.setState({ space: {
-      id: "hall", venueId: "venue", name: "Grand Hall", slug: "grand-hall", widthM: "21", lengthM: "10.5", heightM: "7", floorPlanOutline: [],
+      id: "hall", venueId: "venue", name: "Grand Hall", slug: "grand-hall", widthM: "21.14", lengthM: "10.59", heightM: "7", floorPlanOutline: [...TRADES_HALL_ROOMS[0].floorPlanOutline],
     } });
     act(() => { useAssemblyRecallStore.setState({ onStage: true }); });
     const { result } = renderHook(() => usePlannerPresent());

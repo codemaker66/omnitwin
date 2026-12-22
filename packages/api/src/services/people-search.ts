@@ -2,10 +2,9 @@ import { sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import {
   ClientAccountKindSchema,
-  normalisePhone,
   type PeopleSearchResults,
 } from "@omnitwin/types";
-import { containsPattern, matcher } from "./client-search.js";
+import { containsPattern, matcher, phoneDigits } from "./client-search.js";
 import { liveAccount, liveContact, type PeopleConn } from "./people-records.js";
 
 // ---------------------------------------------------------------------------
@@ -25,9 +24,6 @@ import { liveAccount, liveContact, type PeopleConn } from "./people-records.js";
 /** The most people, and the most organisations, one search returns. */
 export const PEOPLE_SEARCH_LIMIT = 20;
 
-/** Fewest digits a query needs before it is taken for a phone number. */
-const PHONE_SEARCH_MIN_DIGITS = 6;
-
 const PersonRowSchema = z.object({
   id: z.uuid(),
   name: z.string(),
@@ -43,18 +39,6 @@ const OrganisationRowSchema = z.object({
   kind: ClientAccountKindSchema,
   member_count: z.number().int().nonnegative(),
 });
-
-/**
- * The digits to look for in phone points, or null when the query is not a
- * phone number: it holds a letter, or fewer than six digits once typed the way
- * points are stored (a leading +44 or 0044 is the national 0, any other +
- * is dropped, spaces and punctuation go).
- */
-function phoneDigits(query: string): string | null {
-  if (/\p{L}/u.test(query)) return null;
-  const digits = normalisePhone(query)?.replace(/\D/g, "") ?? "";
-  return digits.length >= PHONE_SEARCH_MIN_DIGITS ? digits : null;
-}
 
 /**
  * The live people and organisations at `scopeVenueId` (every venue when null)

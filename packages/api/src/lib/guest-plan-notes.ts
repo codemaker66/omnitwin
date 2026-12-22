@@ -16,9 +16,7 @@ import type { PlacedObjectBatchItem } from "./placed-object-batch.js";
 // other write of a guest plan's pieces holds to the notes the plan holds, and
 // is refused in the same words wherever it would lose one: the public and
 // signed-in batches and the single-piece change are settled here, note by
-// note; the single-piece removal and the planner socket's removals refuse to
-// take a piece that holds a note. The socket's updates cannot touch a note:
-// they never carry one, and keep the stored note.
+// note; the single-piece removal refuses to take a piece that holds a note.
 // ---------------------------------------------------------------------------
 
 type Transaction = Parameters<Parameters<Database["transaction"]>[0]>[0];

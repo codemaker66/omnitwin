@@ -17,6 +17,21 @@
         "packages/web/src/styles/fonts/files packages/api/assets/fonts"
       ]
     },
+    "packages/api/src/__tests__/dietary-retention-postgres.test.ts": {
+      "why": "Reads the file of places where the planner writes a piece's note, which the web app's action-log contract test holds to what the planner sends, and runs the real retention pass over an action of each kind with a note at each place.",
+      "reads": [
+        "packages/web/src/__tests__/fixtures/planner-note-places.json"
+      ],
+      "lines": [
+        "const file: unknown = JSON.parse(readFileSync(new URL(\"../../../web/src/__tests__/fixtures/planner-note-places.json\", import.meta.url), \"utf8\"));"
+      ]
+    },
+    "packages/api/src/__tests__/fixtures/price-parity-cases.json": {
+      "why": "A sentence in the table of cases that names the estimate and the price list it is priced by, and the two tests that read it. The table reads nothing; the web test that reads it is listed under its own name.",
+      "lines": [
+        "\"about\": \"One table, two readers. The venue's estimate (packages/api/src/services/price-calculator.ts) and the proposal's price list (packages/web/src/components/dashboard/proposals/price-list-format.ts) each price every case here, and each must give these pence for every rate and for the event. Read by packages/api/src/__tests__/price-parity.test.ts and packages/web/src/components/dashboard/proposals/__tests__/price-list-parity.test.ts. A rate's day or month uplift raises that rate's own unit price, which is rounded to the penny (a tie to the even penny) before it is multiplied by the guests or the hours. 2027-06-05 is a Saturday in June; 2027-06-08 is a Tuesday in June.\","
+      ]
+    },
     "packages/api/src/__tests__/fixtures/served-wedding-sheet.json": {
       "why": "A sentence in the fixture that says which web test renders it. The fixture reads nothing; the web test that reads it is listed under its own name.",
       "lines": [
@@ -80,6 +95,15 @@
         "\"../api/src/services/hallkeeper-pdf-v2.ts\","
       ]
     },
+    "packages/web/src/components/dashboard/proposals/__tests__/price-list-parity.test.ts": {
+      "why": "Prices the API's table of cases with the proposal's price list, so the price list and the venue's estimate are held to the same pence by one table.",
+      "reads": [
+        "packages/api/src/__tests__/fixtures/price-parity-cases.json"
+      ],
+      "lines": [
+        "resolve(import.meta.dirname, \"../../../../../../api/src/__tests__/fixtures/price-parity-cases.json\"), \"utf8\","
+      ]
+    },
     "packages/web/src/lib/guest-list/__tests__/no-names-leave.test.ts": {
       "why": "Where an import of the guest-list kit lands, counted from the web app's own src folder: its own API client folder. The test reads web files only.",
       "lines": [
@@ -107,6 +131,17 @@
       ],
       "lines": [
         "const route = readFileSync(resolve(import.meta.dirname, \"../../../../api/src/routes/public-configs.ts\"), \"utf8\");"
+      ]
+    },
+    "packages/web/src/components/editor/__tests__/GuestEnquiryModal.sending.test.tsx": {
+      "why": "Reads the API's enquiry route and its server file, to hold what the planner's Send form says of each refusal, and how long it waits for an answer, to what the API itself answers and allows.",
+      "reads": [
+        "packages/api/src/index.ts",
+        "packages/api/src/routes/public-enquiries.ts"
+      ],
+      "lines": [
+        "const API_SERVER = resolve(import.meta.dirname, \"../../../../../api/src/index.ts\");",
+        "const API_ENQUIRY_ROUTE = resolve(import.meta.dirname, \"../../../../../api/src/routes/public-enquiries.ts\");"
       ]
     },
     "packages/web/src/pages/TradesHallVisualPage.tsx": {

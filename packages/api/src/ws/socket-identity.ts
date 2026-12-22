@@ -9,8 +9,8 @@ import { users } from "../db/schema.js";
 //
 // A socket authenticates once, but its person can be offboarded (Clerk's
 // user.deleted webhook unlinks the row), moved to another venue or given
-// another role while it stays open. Every write a socket makes, and every
-// heartbeat, reads the row again: the role, venue and platform role it acts
+// another role while it stays open. Every Diary command a socket sends, and
+// every heartbeat, reads the row again: the role, venue and platform role it acts
 // with are the row's, never the ones it connected with.
 // ---------------------------------------------------------------------------
 
@@ -58,19 +58,12 @@ const USER_COLUMNS = {
   clerkId: users.clerkId,
 } as const;
 
-/**
- * Reads one socket's user. Inside a write's transaction pass `lock: true`:
- * the row is held FOR SHARE to the end of it, so a role change or an
- * offboarding waits for the write that read the old role, and a write that
- * starts after it reads the new one.
- */
+/** Reads one socket's user. */
 export async function readCurrentSocketUser(
   db: Pick<Database, "select">,
   identity: SocketIdentity,
-  options: { readonly lock: boolean },
 ): Promise<CurrentSocketUser | null> {
-  const query = db.select(USER_COLUMNS).from(users).where(eq(users.id, identity.userId)).limit(1);
-  const [row] = options.lock ? await query.for("share") : await query;
+  const [row] = await db.select(USER_COLUMNS).from(users).where(eq(users.id, identity.userId)).limit(1);
   return currentAuthority(row, identity);
 }
 

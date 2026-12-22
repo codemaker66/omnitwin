@@ -5,7 +5,7 @@ native r186 baseline. This decision supersedes the renderer choice in D-001/D-00
 historical evidence and source captures remain unchanged. The native renderer is
 deployed at `da944981`; [release evidence](../reports/native-splat-baseline-2026-09-18.md#production-delivery)
 records complete CI and live checks. Blake accepted the inspected native result
-on 18 September: “go ahead and cut out spark, i am satisfied with the results :)”.
+on 18 September, saying to go ahead and cut out Spark as he was satisfied with the results.
 This accepts the renderer migration; broader physical-device qualification remains
 separate.
 
@@ -348,7 +348,7 @@ measured surface rather than splats.
 - **Devices.** Phones cap at the low tier and tablets (iPad, Android) at medium
   (`classifyDeviceInContext`); a device never rises above its GPU tier.
 
-Evidence (build PC): `D:/claude/real-hall/evidence/i1a/` holds the before and
+Evidence (build PC): the local `i1a` evidence folder holds the before and
 after walk captures from the same pose, the WebGL2 capture, the planner captures
 with the photographed and matched floors, and the floor-arm crops.
 
@@ -477,7 +477,7 @@ contaminated above 15% foreign CPU: frames ran about 20% slower with other
 processes at 17-31%. Raising the browser's priority slowed GPU-bound frames by 22%
 and is not used. With several agent sessions active the background stays above that
 limit for hours, so decisive comparisons run in an agreed quiet window with the
-shared GPU lock held throughout. Scripts and receipts: `D:/claude/perf-20260929/`
+shared GPU lock held throughout. Scripts and receipts: the local `perf-20260929` folder
 (`bench/`, `evidence/`).
 
 ## Rolling 20-second profiler

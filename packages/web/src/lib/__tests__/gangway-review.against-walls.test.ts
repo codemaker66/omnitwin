@@ -48,7 +48,8 @@ const PLATFORM = piece("platform");
 
 afterEach(() => {
   resetGangwayReviewRecordForTesting();
-  useEditorStore.setState({ configId: null, isPublicPreview: false, space: null });
+  useEditorStore.setState({ configId: null, isPublicPreview: false, space: null, spaceId: null });
+  useRoomDimensionsStore.getState().setRoomId(null);
   useCatalogueStore.getState().clearSelection();
   usePlacementStore.setState({ placedItems: [], ghostPosition: null, ghostRotation: 0, ghostValid: false, ghostInvalidReason: null, snapEnabled: true });
   useChairDialogStore.getState().clearDialog();
@@ -309,7 +310,8 @@ describe("recording the review of a piece set against a wall", () => {
   it("writes the review of a screen along the Saloon's west wall: the schema the API holds a layout's metadata to takes it", async () => {
     const r = room("Saloon");
     clicked(r, SCREEN, [-6.435, -1.035], Math.PI / 2, false);
-    useEditorStore.setState({ configId: "cfg-saloon", isPublicPreview: false, space: SALOON });
+    useEditorStore.setState({ configId: "cfg-saloon", isPublicPreview: false, space: SALOON, spaceId: SALOON.id });
+    useRoomDimensionsStore.getState().setRoomId(SALOON.id);
     const writes: (GangwayReview | null | undefined)[] = [];
     const recorded = recordGangwayReview({
       flush: () => Promise.resolve(true),

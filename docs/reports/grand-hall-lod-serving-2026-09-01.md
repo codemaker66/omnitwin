@@ -37,7 +37,7 @@ gained its first page test). Typecheck and lint clean.
 
 Same instrument for both rows: headed Playwright Chromium on this machine
 (RTX 4090, ANGLE D3D11, 1600×900, DPR 1), synthetic 4 s pointer drag,
-`PerformanceObserver('longtask')`. Script and frames at `D:\claude\perf\`.
+`PerformanceObserver('longtask')`. Script and frames in a local folder.
 "Before" is production (all levels, tiles over the network from R2 via
 Vercel); "after" is the local dev server (finest level, tiles from disk), so
 the completion time favours "after" by the network; heap and drag do not.
@@ -75,6 +75,6 @@ heap, and froze the renderer for more than 45 s on every camera nudge.
   branch already selects 2.48 M for desktop and 1.24 M for mobile), and a
   DPR cap on the walk.
 - The Grand Hall's spawn puts the visitor into oversized near-field splats
-  on both before and after frames (`D:\claude\perf\*-loaded.png`). That is the
+  on both before and after frames (`*-loaded.png`, kept outside the repository). That is the
   room's `review` alignment (eye height derived at 3.0 m), not the level
   change; it is handled under the alignment decision, not here.

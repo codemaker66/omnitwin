@@ -10,13 +10,17 @@ export class ApiError extends Error {
   readonly status: number;
   readonly code: string;
   readonly details: unknown;
+  /** The error answer's parsed body, untrusted, for a caller that reads a
+   *  field this class does not lift out (the action log's stated limits). */
+  readonly body: unknown;
 
-  constructor(status: number, message: string, code: string, details?: unknown) {
+  constructor(status: number, message: string, code: string, details?: unknown, body?: unknown) {
     super(message);
     this.name = "ApiError";
     this.status = status;
     this.code = code;
     this.details = details;
+    this.body = body;
   }
 }
 
@@ -81,6 +85,10 @@ interface RequestOptions {
    *  `X-Plan-Claim-Secret`: the API returns such a plan's notes only to its
    *  maker. A header, never the address, so it stays out of logs and history. */
   readonly planClaimSecret?: string;
+  /** Further headers a module sends with this request, such as the one by
+   *  which a page asks for staff's own words as written (api/event-day-ops.ts).
+   *  Never the sign-in or the content type, which the client sets over them. */
+  readonly headers?: Readonly<Record<string, string>>;
 }
 
 /** Under the 64 KiB browsers allow all pending keepalive bodies together. */
@@ -109,11 +117,11 @@ function responseError(status: number, body: unknown): ApiError {
     ?? "UNKNOWN";
   const details = objectField(body, "details");
   return new ApiError(status, message, code,
-    details === undefined ? objectField(error, "details") : details);
+    details === undefined ? objectField(error, "details") : details, body);
 }
 
 async function request<T>(opts: RequestOptions, schema?: ResponseSchema<T>): Promise<T> {
-  const headers: Record<string, string> = {};
+  const headers: Record<string, string> = { ...opts.headers };
 
   if (opts.idempotencyKey !== undefined) {
     headers["Idempotency-Key"] = opts.idempotencyKey;
@@ -212,7 +220,7 @@ export const api = {
     path: string,
     schema?: ResponseSchema<T>,
     signal?: AbortSignal,
-    options?: { planClaimSecret?: string },
+    options?: { planClaimSecret?: string; headers?: Readonly<Record<string, string>> },
   ): Promise<T> =>
     request<T>({ method: "GET", path, signal, ...options }, schema),
 
@@ -231,7 +239,7 @@ export const api = {
     body?: unknown,
     skipAuth?: boolean,
     schema?: ResponseSchema<T>,
-    options?: { idempotencyKey?: string; signal?: AbortSignal; keepEnvelope?: boolean; keepalive?: boolean; planClaimSecret?: string },
+    options?: { idempotencyKey?: string; signal?: AbortSignal; keepEnvelope?: boolean; keepalive?: boolean; planClaimSecret?: string; headers?: Readonly<Record<string, string>> },
   ): Promise<T> =>
     request<T>({ method: "POST", path, body, skipAuth, ...options }, schema),
 
@@ -250,7 +258,7 @@ export const api = {
     path: string,
     body: unknown,
     schema?: ResponseSchema<T>,
-    options?: { idempotencyKey?: string },
+    options?: { idempotencyKey?: string; signal?: AbortSignal },
   ): Promise<T> =>
     request<T>({ method: "PATCH", path, body, ...options }, schema),
 

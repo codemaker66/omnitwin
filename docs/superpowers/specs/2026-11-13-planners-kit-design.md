@@ -1,8 +1,8 @@
 # The planner's kit: what an event planner can do alone, and free, at any venue
 
 **Approved by Blake on 13 November 2026**; his four answers are in section 7. Ledger row T-719, lane L4 of the
-2027 build ([the plan](2026-11-13-platform-plan-design.md), section 10 item 5: to "Are event planners a 2027
-goal?" Blake answered "Asap"). **Nothing here is built yet.** The build plan comes next, then the build with
+2027 build ([the plan](2026-11-13-platform-plan-design.md), section 10 item 5: to the question whether event
+planners are a 2027 goal, Blake answered as soon as possible). **Nothing here is built yet.** The build plan comes next, then the build with
 tests first. A mock-up of four screens goes with this design as a private page, kept outside the repository;
 he judged its look the same day. Nobody has yet watched a planner use any of this.
 
@@ -261,20 +261,10 @@ needs today (section 2). The kit adds nothing to them and never shows them on it
 a planner's own room they are not offered and the server refuses them, because no venue is there to answer for
 them. For a plan in a Venviewer venue's room they stay as they are, under that venue's own rules.
 
-**Who is responsible for the names when no venue is involved.** This is for the solicitor, not decided here.
-The position put to them: the planner decides who is on the list and why, so the planner is responsible for it
-(the controller), and Venviewer keeps it on the planner's instructions (the processor), under terms accepted at
-sign-up. The clearest rival says exactly this. Questions for the solicitor:
-
-1. Is that right when the planner is a private person, such as a couple? The law's household exemption covers
-   them, not the company that provides the tool.
-2. Do processor terms accepted on a screen suffice, and what must they say?
-3. How are guests told, when only their name is held and the planner never gives their address?
-4. Are 30 days after the event, and 14 days in backups, defensible?
-5. When a venue takes an event in, the venue becomes responsible for what it receives: what must happen at that
-   moment?
-6. Does a short written screening suffice for a names-only list, or is a full impact assessment needed?
-7. Children's names on a table plan, with no ages held.
+**Who is responsible for the names when no venue is involved.** This waits for a solicitor's reading and is not
+decided here. The 30 days after the event and the 14 days in backups, whether a names-only list needs a full impact
+assessment, what must happen when a venue takes an event in, and children's names on a table plan wait for that
+reading too.
 
 ### 5.8 Stages, and what each needs
 
@@ -349,14 +339,14 @@ already carries this pass).
 
 ## 7. What Blake decided, and what still waits on him
 
-Decided by Blake on 13 November 2026, by button. His answers are verbatim.
+Decided by Blake on 13 November 2026, by button.
 
 | Question | His answer |
 |---|---|
-| Do you approve the design: a planner owns their own event at any venue (approach B)? | "Approve it (Recommended)" |
-| Is the look of the mock-up's four screens right to build on? | "Yes, build on it (Recommended)" |
-| Is the test in section 8 the right test for the kit being done? | "Yes, that test (Recommended)" |
-| Who gets the kit first, and when may guests' names be kept on Venviewer's servers? | "Five invited planners (Recommended)". They work on their own devices, where no guest's name reaches us. Accounts that keep names, and sign-up for everyone, open after a solicitor has read the terms |
+| Do you approve the design: a planner owns their own event at any venue (approach B)? | Approve it, as recommended |
+| Is the look of the mock-up's four screens right to build on? | Yes, build on it, as recommended |
+| Is the test in section 8 the right test for the kit being done? | Yes, that test, as recommended |
+| Who gets the kit first, and when may guests' names be kept on Venviewer's servers? | Five invited planners, as recommended. They work on their own devices, where no guest's name reaches us. Accounts that keep names, and sign-up for everyone, open after a solicitor has read the terms |
 
 Still his, when they are built: the first version of the planner's terms and of the page for guests, before
 anyone outside sees them; and the words on the venue's page about Venviewer for venues.
@@ -390,8 +380,8 @@ name ever leaving a planner's own device.
 - On the deletion day only the names and seats go; a forgotten account goes after 24 months.
 - A venue's correction is a suggestion the planner accepts; the product stores no messages.
 - The diet and access fields a plan already has are refused for a plan in a planner's own room.
-- The planner is responsible for the names and Venviewer keeps them on instruction, as the position put to the
-  solicitor.
+- Who is responsible for the names when no venue is involved is not decided here: it waits for a solicitor's
+  reading (5.7).
 
 **Left to the builder:** the names of tables and columns; whether paper is the browser's own print or a PDF;
 how the browser keeps an unsaved list; which existing role a self-made account takes, provided the rule in

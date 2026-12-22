@@ -25,7 +25,7 @@ export const SpaceSlugSchema = z
 // (DB has separate widthM, lengthM, heightM numeric columns).
 // ---------------------------------------------------------------------------
 
-const MAX_DIMENSION_METRES = 200;
+export const MAX_DIMENSION_METRES = 200;
 const MAX_HEIGHT_METRES = 50;
 
 export const SpaceDimensionsSchema = z.object({

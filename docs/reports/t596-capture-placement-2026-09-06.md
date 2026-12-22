@@ -50,7 +50,7 @@ saved that result with no pending state or save error. The final capture was
 painted (12,096,360 triangles; loading caption hidden); the dedicated interaction
 mesh remained invisible. These counts establish the inspected scene, not FPS.
 
-Evidence: `D:/claude/venviewer-synthetic-interactive-20260906/`, including
+Evidence, in the local evidence folder, including
 `placement-capture-failure.json`, `placement-coach-overlap.jpg`,
 `chair-dialog-covered.jpg`, `chair-dialog-clear.jpg`, the before/after reopen
 JSON, catalogue-drag/invalid-drop JSON, `placement-final-state.json`, screenshots

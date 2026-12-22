@@ -1,6 +1,8 @@
 import { expect, test, type Locator, type Page, type TestInfo } from "@playwright/test";
 import type { Camera, Mesh, Scene, WebGLRenderer } from "three";
+import { TRADES_HALL_ROOMS } from "@omnitwin/types";
 import type { BatchObjectInput } from "../src/api/configurations.js";
+import { E2E_SPLAT_REFUSAL_KEY } from "../src/lib/splat-access.js";
 import { waitForCurtainGone } from "./support/plan-bootstrap.js";
 
 declare global {
@@ -96,21 +98,28 @@ const MOCK_CONFIG = {
   objects: [MOCK_OBJECT],
 };
 
+// The Grand Hall as production stores it: the registry's recorded row, centred on the origin, so the layout's table
+// at (0, 0) stands in the middle of the hall (T-773 R3 draws any other row named "Grand Hall" as stored).
 const MOCK_SPACE = {
   id: SPACE_ID,
   venueId: VENUE_ID,
   name: "Grand Hall",
   slug: "grand-hall",
-  widthM: "21",
-  lengthM: "10.5",
+  widthM: "21.14",
+  lengthM: "10.59",
   heightM: "7",
-  floorPlanOutline: [
-    { x: 0, y: 0 },
-    { x: 21, y: 0 },
-    { x: 21, y: 10.5 },
-    { x: 0, y: 10.5 },
-  ],
+  floorPlanOutline: TRADES_HALL_ROOMS[0].floorPlanOutline,
 };
+
+/** A stored piece, as the stand-in API answers with it. */
+type StoredObject = Omit<typeof MOCK_OBJECT, "metadata"> & { readonly metadata: Readonly<Record<string, string>> | null };
+/** A stored room. */
+type StoredSpace = Omit<typeof MOCK_SPACE, "floorPlanOutline"> & { readonly floorPlanOutline: readonly { readonly x: number; readonly y: number }[] };
+/** What a case puts in place of the layout's one table, or of the Grand Hall. */
+interface StandIn {
+  readonly objects?: readonly StoredObject[];
+  readonly space?: StoredSpace;
+}
 
 function expectWithinViewport(box: Box | null, viewport: ViewportCase): void {
   expect(box).not.toBeNull();
@@ -192,19 +201,21 @@ function expectOutsideSceneCenter(box: Box | null, viewport: ViewportCase): void
   expect(overlaps).toBe(false);
 }
 
-async function mockPlannerApis(page: Page, onSave?: (objects: readonly BatchObjectInput[]) => void): Promise<void> {
+async function mockPlannerApis(page: Page, onSave?: (objects: readonly BatchObjectInput[]) => void, standIn: StandIn = {}): Promise<void> {
+  const space: StoredSpace = standIn.space ?? MOCK_SPACE;
+  const config = { ...MOCK_CONFIG, objects: standIn.objects ?? MOCK_CONFIG.objects };
   await page.route(`${API}/venues/${VENUE_ID}`, (route) => {
     void route.fulfill({ json: { data: {
       id: VENUE_ID, name: "Trades Hall", slug: "trades-hall",
       address: "85 Glassford Street", logoUrl: null, brandColour: null,
-      spaces: [MOCK_SPACE],
+      spaces: [space],
     } } });
   });
   await page.route(`${API}/public/configurations/${CONFIG_ID}`, (route) => {
-    void route.fulfill({ json: { data: MOCK_CONFIG } });
+    void route.fulfill({ json: { data: config } });
   });
   await page.route(`${API}/venues/${VENUE_ID}/spaces/${SPACE_ID}`, (route) => {
-    void route.fulfill({ json: { data: MOCK_SPACE } });
+    void route.fulfill({ json: { data: space } });
   });
   await page.route(`${API}/public/configurations/${CONFIG_ID}/objects/batch`, (route) => {
     const body = route.request().postDataJSON() as { readonly objects: readonly BatchObjectInput[] };
@@ -218,7 +229,7 @@ async function mockPlannerApis(page: Page, onSave?: (objects: readonly BatchObje
     void route.fulfill({ json: { data: { objects, revision: 2 } } });
   });
   await page.route(`${API}/public/configurations/${CONFIG_ID}/thumbnail`, (route) => {
-    void route.fulfill({ json: { data: MOCK_CONFIG } });
+    void route.fulfill({ json: { data: config } });
   });
   await page.route(`${API}/assets/runtime-packages/latest*`, (route) => {
     void route.fulfill({ json: { data: null } });
@@ -470,8 +481,8 @@ test.describe("Small phone canvas placement", () => {
   const pastTheDoubleTapWindow = 800;
 
   /** Opens the planner as a signed-out visitor and returns the toolbar's Add. */
-  async function openAsVisitor(page: Page, onSave?: (objects: readonly BatchObjectInput[]) => void): Promise<Locator> {
-    await mockPlannerApis(page, onSave);
+  async function openAsVisitor(page: Page, onSave?: (objects: readonly BatchObjectInput[]) => void, standIn: StandIn = {}): Promise<Locator> {
+    await mockPlannerApis(page, onSave, standIn);
     await page.goto(`/plan/${CONFIG_ID}`);
     await expect(page.locator("canvas").first()).toBeVisible({ timeout: 15_000 });
     await expect(page.getByTestId("cockpit-shell")).toBeVisible();
@@ -610,6 +621,53 @@ test.describe("Small phone canvas placement", () => {
     await testInfo.attach("small-phone-placed-table", { body: await page.screenshot(), contentType: "image/png" });
   });
 
+  test("a tap that can set nothing down says why above the bar and its card, where it can be read", async ({ page }, testInfo) => {
+    const add = await openAsVisitor(page);
+    const chairs = await tapTheFloorWithATable(page, testInfo, add);
+    await page.waitForTimeout(pastTheDoubleTapWindow);
+    await chairs.getByRole("button", { name: "Table only", exact: true }).tap();
+    await expect(chairs).toBeHidden();
+
+    // The next table is in hand already. It is put where that one stands: the first clear floor point is the same one again.
+    const card = page.getByTestId("mobile-planner-sheet");
+    await expect(card).toBeVisible();
+    const taken = await visibleFloorPoint(page);
+    if (taken === null) throw new Error("No visible floor point where the first table stands");
+    await page.touchscreen.tap(taken.x, taken.y);
+    const line = page.getByTestId("placement-notice");
+    await expect(line).toBeVisible();
+    await expect(line).not.toHaveText("");
+
+    // It takes no pointer, so what is drawn over it is asked about with the pointer let through to it for a moment.
+    const stands = await line.evaluate((node) => {
+      node.style.pointerEvents = "auto";
+      const box = node.getBoundingClientRect();
+      const across = [0.04, 0.27, 0.5, 0.73, 0.96].map((share) => document.elementFromPoint(box.left + box.width * share, box.top + box.height / 2));
+      node.style.pointerEvents = "";
+      return {
+        words: node.textContent,
+        nothingOverIt: across.every((one) => one !== null && (one === node || node.contains(one))),
+        insideTheWindow: box.left >= 0 && box.top >= 0 && box.right <= innerWidth && box.bottom <= innerHeight,
+        foot: box.bottom,
+      };
+    });
+    // Measured first: the line clears itself after six seconds, and a screenshot can take that long on a busy runner.
+    await testInfo.attach("small-phone-refused-tap", { body: await page.screenshot(), contentType: "image/png" });
+    expect(stands, JSON.stringify(stands)).toMatchObject({ nothingOverIt: true, insideTheWindow: true });
+    // The notice about a table before a door, when there is one, stands in the same column and has no place of its own.
+    await expect(page.getByTestId("door-clear-notice-region")).toHaveCSS("position", "static");
+    // Nor does it cover the card that says what to do next.
+    expect(stands.foot).toBeLessThanOrEqual((await card.boundingBox())?.y ?? 0);
+    // It stands one step of the column above that card and not two: the distance the card keeps from the bar.
+    const steps = await card.evaluate((sheet, lineFoot) => {
+      const bar = sheet.nextElementSibling;
+      const box = sheet.getBoundingClientRect();
+      return bar === null ? null : { lineToCard: box.top - lineFoot, cardToBar: bar.getBoundingClientRect().top - box.bottom };
+    }, stands.foot);
+    if (steps === null) throw new Error("The card of the piece in hand has no bar under it");
+    expect(Math.abs(steps.lineToCard - steps.cardToBar), JSON.stringify(steps)).toBeLessThan(1);
+  });
+
   test("the tap that opens the seats question does not answer it", async ({ page }, testInfo) => {
     const add = await openAsVisitor(page);
     const chairs = await tapTheFloorWithATable(page, testInfo, add);
@@ -686,9 +744,14 @@ test.describe("Small phone canvas placement", () => {
   test("a visitor who asks for reduced motion is shown the arrival without its film, and places and saves a table", async ({ page }, testInfo) => {
     // Windows with Animation effects off and a phone with Reduce Motion on both answer the planner like this.
     await page.emulateMedia({ reducedMotion: "reduce" });
+    // This journey is made as a visitor to the product makes it: splats are refused, as a product host refuses them,
+    // so the drawn hall follows the arrival with no splat welcome between. The key must be there before the page's
+    // first script, and the page is then asked whether it took.
+    await page.addInitScript((key) => { window.localStorage.setItem(key, "off"); }, E2E_SPLAT_REFUSAL_KEY);
     const arrivalSeen = await watchTheArrival(page);
     let savedObjects: readonly BatchObjectInput[] = [];
     const add = await openAsVisitor(page, (objects) => { savedObjects = objects; });
+    expect(await page.evaluate<unknown>('import("/src/lib/splat-access.ts").then((access) => access.gaussianSplatsAvailable())')).toBe(false);
     const chairs = await tapTheFloorWithATable(page, testInfo, add);
     // The arrival came and showed its picture as the lit still, its film was never in the page, and by the time a
     // tap has landed it has gone.
@@ -703,5 +766,263 @@ test.describe("Small phone canvas placement", () => {
     expect(savedObjects.some((object) => object.id === MOCK_OBJECT.id)).toBe(true);
     // The confirmation has a reduced-motion entrance of its own.
     await expect(page.getByRole("dialog")).toBeVisible();
+  });
+
+  test.describe("as a phone's own browser answers", () => {
+    // What a phone's browser says of itself, which the cases above do not ask of it: a coarse pointer that cannot
+    // hover, and the viewport the page asks for. The planner's sentences and the foot of its screen follow those.
+    test.use({ isMobile: true });
+
+    // The fire exit is in the wall a phone's first view of the Grand Hall faces. Its clear space reaches 1.5 m into
+    // the room (lib/door-clear-spaces), and this table stands in it.
+    const TABLE_BEFORE_THE_FIRE_EXIT: StoredObject = {
+      ...MOCK_OBJECT, id: "e2e-mobile-obj-door", positionX: "-9.6", positionZ: "-3.235", metadata: { displayLabel: "Table 1" },
+    };
+
+    // Nothing in the list's case looks at the room, so its room is a plain one: the hall and its capture take most
+    // of a case's thirty seconds to draw on a busy runner.
+    const PLAIN_ROOM: StoredSpace = {
+      ...MOCK_SPACE, name: "List Room", slug: "list-room", widthM: "21", lengthM: "10",
+      floorPlanOutline: [{ x: -10.5, y: -5 }, { x: 10.5, y: -5 }, { x: 10.5, y: 5 }, { x: -10.5, y: 5 }],
+    };
+
+    /** The round table's top above the floor, metres (the catalogue's height for it). */
+    const TABLE_TOP_M = 0.76;
+
+    /** Where the camera draws a point of the room, if that is on the canvas with nothing over it. */
+    function drawnAt(page: Page, x: number, y: number, z: number): Promise<{ x: number; y: number } | null> {
+      return page.evaluate(async (world) => {
+        // Two frames on: the camera's own numbers change only as the room is drawn.
+        await new Promise<void>((drawn) => { requestAnimationFrame(() => { requestAnimationFrame(() => { drawn(); }); }); });
+        const runtime = window.__venPerf;
+        if (runtime === undefined) return null;
+        const bounds = runtime.gl.domElement.getBoundingClientRect();
+        const point = runtime.camera.position.clone().set(world.x, world.y, world.z).project(runtime.camera);
+        const at = { x: bounds.x + (point.x + 1) * bounds.width / 2, y: bounds.y + (1 - point.y) * bounds.height / 2 };
+        return point.z >= -1 && point.z <= 1 && document.elementFromPoint(at.x, at.y) === runtime.gl.domElement ? at : null;
+      }, { x, y, z });
+    }
+
+    test("the notice of a table before a door stands whole above that table's card, and its button moves the table clear", async ({ page }) => {
+      // As a visitor to the product meets the hall: its capture is refused, and the drawn hall is on screen sooner.
+      await page.addInitScript((key) => { window.localStorage.setItem(key, "off"); }, E2E_SPLAT_REFUSAL_KEY);
+      await openAsVisitor(page, undefined, { objects: [TABLE_BEFORE_THE_FIRE_EXIT] });
+      const notice = page.getByTestId("door-clear-notice");
+      await expect(notice).toBeVisible({ timeout: 15_000 });
+      await expect(page.getByTestId("door-clear-notice-line")).toHaveText("Table 1 is in front of the fire exit.");
+
+      // The table is chosen as a finger chooses it, with a tap where the camera draws the middle of its top, once
+      // the arrival's curtain has gone and the camera has come to rest: the same place twice, a quarter of a second apart.
+      await waitForCurtainGone(page);
+      let tableTop = await drawnAt(page, -9.6, TABLE_TOP_M, -3.235);
+      await expect.poll(async () => {
+        const was = tableTop;
+        await page.waitForTimeout(250);
+        tableTop = await drawnAt(page, -9.6, TABLE_TOP_M, -3.235);
+        return was !== null && tableTop !== null && Math.hypot(tableTop.x - was.x, tableTop.y - was.y) < 1;
+      }, { message: "the table before the fire exit is in view with nothing over it, and the camera is at rest" }).toBe(true);
+      if (tableTop === null) throw new Error("The table before the fire exit is not in view");
+      await page.touchscreen.tap(tableTop.x, tableTop.y);
+      const tablesCard = page.getByTestId("mobile-object-sheet");
+      await expect(tablesCard).toBeVisible();
+
+      const stands = await notice.evaluate(async (card) => {
+        await Promise.allSettled(card.getAnimations().map((animation) => animation.finished));
+        const box = card.getBoundingClientRect();
+        // Fifteen points: five across, near its top, through its middle and near its foot.
+        const points = [0.15, 0.5, 0.85].flatMap((down) => [0.04, 0.27, 0.5, 0.73, 0.96].map((across) => (
+          document.elementFromPoint(box.left + box.width * across, box.top + box.height * down)
+        )));
+        const sheet = document.querySelector("[data-testid=mobile-object-sheet]");
+        const under = sheet?.getBoundingClientRect();
+        const bar = sheet?.nextElementSibling?.getBoundingClientRect();
+        return {
+          box: { left: box.left, top: box.top, right: box.right, bottom: box.bottom },
+          nothingOverIt: points.every((one) => one !== null && (one === card || card.contains(one))),
+          insideTheWindow: box.left >= 0 && box.top >= 0 && box.right <= innerWidth && box.bottom <= innerHeight,
+          aboveTheTablesCard: under !== undefined && box.bottom <= under.top,
+          stepToTheCard: under === undefined ? null : under.top - box.bottom,
+          stepToTheBar: under === undefined || bar === undefined ? null : bar.top - under.bottom,
+        };
+      });
+      // No frame is attached: one of the hall can take seconds on a busy runner, and a failure brings its own.
+      expect(stands, JSON.stringify(stands)).toMatchObject({ nothingOverIt: true, insideTheWindow: true, aboveTheTablesCard: true });
+      // It stands one step of the column above that card: the distance the card keeps from the bar.
+      if (stands.stepToTheCard === null || stands.stepToTheBar === null) throw new Error("The chosen table's card has no bar under it");
+      expect(Math.abs(stands.stepToTheCard - stands.stepToTheBar), JSON.stringify(stands)).toBeLessThan(1);
+      // That card is the taller one a phone is shown: it says how a finger moves the table, which a mouse is not told.
+      await expect(tablesCard).toContainText("To move: hold for a moment, then drag.");
+
+      // Its one button is under a finger and does what it says: the table slides clear, and the notice goes.
+      await page.getByTestId("door-clear-notice-move").tap();
+      await expect(notice).toHaveCount(0);
+    });
+
+    // A table taken away by mistake (T-906). The line that says what went takes no pointer, so that a tap meant for
+    // the room behind it reaches the room; its Undo is the one part of it that does, by the stylesheet alone. On a
+    // phone the planner's own Undo is folded away under More, which is not offered while a piece is chosen.
+    test("a table removed on a phone is told of above the bar, and the Undo beside it takes a press and puts the table back", async ({ page }) => {
+      // A name long enough that the words wrap beside the key on a phone's width.
+      const table: StoredObject = { ...MOCK_OBJECT, id: "e2e-mobile-obj-removed", positionX: "0", positionZ: "0", metadata: { displayLabel: "The top table by the tall windows" } };
+      await openAsVisitor(page, () => undefined, { space: PLAIN_ROOM, objects: [table] });
+      await waitForCurtainGone(page);
+
+      // The table is chosen as a finger chooses it: a tap where the camera draws the middle of its top, once the
+      // camera has come to rest (the same place twice, a quarter of a second apart).
+      let tableTop = await drawnAt(page, 0, TABLE_TOP_M, 0);
+      await expect.poll(async () => {
+        const was = tableTop;
+        await page.waitForTimeout(250);
+        tableTop = await drawnAt(page, 0, TABLE_TOP_M, 0);
+        return was !== null && tableTop !== null && Math.hypot(tableTop.x - was.x, tableTop.y - was.y) < 1;
+      }, { message: "the table is in view with nothing over it, and the camera is at rest" }).toBe(true);
+      if (tableTop === null) throw new Error("The table is not in view");
+      await page.touchscreen.tap(tableTop.x, tableTop.y);
+      await expect(page.getByTestId("mobile-object-sheet")).toBeVisible();
+
+      const bar = page.getByTestId("planner-toolbar");
+      await bar.getByRole("button", { name: "Delete", exact: true }).tap();
+      const line = page.getByTestId("placement-notice");
+      await expect(line.locator("span")).toHaveText("Removed The top table by the tall windows");
+      const undo = line.getByRole("button", { name: "Undo", exact: true });
+      await expect(undo).toBeVisible();
+
+      const stands = await line.evaluate(async (said) => {
+        await Promise.allSettled(said.getAnimations().map((animation) => animation.finished));
+        const box = said.getBoundingClientRect();
+        const key = said.querySelector("button");
+        const keyBox = key?.getBoundingClientRect();
+        // Five points across the key: each must be the key itself, since the line around it lets a pointer through.
+        const onTheKey = keyBox === undefined || key === null ? [] : [0.1, 0.3, 0.5, 0.7, 0.9].map((across) => {
+          const hit = document.elementFromPoint(keyBox.left + keyBox.width * across, keyBox.top + keyBox.height / 2);
+          return hit !== null && (hit === key || key.contains(hit));
+        });
+        const words = said.querySelector("span")?.getBoundingClientRect();
+        const dock = document.querySelector(".mobile-planner-dock")?.getBoundingClientRect();
+        return {
+          insideTheWindow: box.left >= 0 && box.top >= 0 && box.right <= innerWidth && box.bottom <= innerHeight,
+          aboveTheBar: dock !== undefined && box.bottom <= dock.top,
+          keyTakesAPress: onTheKey.length === 5 && onTheKey.every(Boolean),
+          keyIsFingerSized: keyBox !== undefined && keyBox.width >= 44 && keyBox.height >= 44,
+          // The words wrap; the key keeps its size, beside them and inside the line.
+          keyBesideTheWords: keyBox !== undefined && words !== undefined && keyBox.left >= words.right - 0.5 && keyBox.right <= box.right + 0.5 && keyBox.top >= box.top - 0.5 && keyBox.bottom <= box.bottom + 0.5,
+          wordsWrap: words !== undefined && words.height > 30,
+          // The words themselves let a tap through to what is behind them.
+          wordsLetATapThrough: words !== undefined && !said.contains(document.elementFromPoint(words.left + words.width / 2, words.top + words.height / 2)),
+        };
+      });
+      expect(stands).toEqual({ insideTheWindow: true, aboveTheBar: true, keyTakesAPress: true, keyIsFingerSized: true, keyBesideTheWords: true, wordsWrap: true, wordsLetATapThrough: true });
+
+      // The removal is one step of the layout's history, and the key takes that step back: the table is in the
+      // layout again, and the line has gone.
+      const pieces = (): Promise<number> => page.evaluate(async () => {
+        const editor = await import("/src/stores/editor-store.ts") as { readonly useEditorStore: { getState(): { readonly objects: readonly unknown[] } } };
+        return editor.useEditorStore.getState().objects.length;
+      });
+      expect(await pieces()).toBe(0);
+      await undo.tap();
+      await expect(line).toHaveCount(0);
+      expect(await pieces()).toBe(1);
+    });
+
+    test("the furniture list scrolls under a finger that lands on a row, and the finger picks nothing up", async ({ page }, testInfo) => {
+      const add = await openAsVisitor(page, undefined, { space: PLAIN_ROOM });
+      await add.tap();
+      const list = page.getByRole("region", { name: "Furniture catalogue" });
+      await expect(list).toBeVisible();
+      // The list has slid in, and its rows have settled, before a finger lands on one.
+      await list.evaluate(async (panel) => { await Promise.allSettled(panel.getAnimations({ subtree: true }).map((animation) => animation.finished)); });
+
+      /** Brings `target` to the middle of the list's window. Where its centre then is, how far the list has gone, and how much of the list lies above it. */
+      const landOn = (target: Locator): Promise<{ x: number; y: number; scrolled: number; listAbove: number } | null> => target.evaluate(async (node) => {
+        node.scrollIntoView({ block: "center" });
+        // Two frames on: the browser's own input code learns where the list now is, and what may pan there, as it draws.
+        await new Promise<void>((drawn) => { requestAnimationFrame(() => { requestAnimationFrame(() => { drawn(); }); }); });
+        const panel = node.closest("[data-testid=furniture-panel]");
+        const scroller = panel === null ? undefined : [panel, ...Array.from(panel.querySelectorAll("*"))].find((one) => /auto|scroll/u.test(getComputedStyle(one).overflowY) && one.scrollHeight > one.clientHeight + 1);
+        if (panel === null || scroller === undefined) return null;
+        const box = node.getBoundingClientRect();
+        const at = { x: box.left + box.width / 2, y: box.top + box.height / 2 };
+        if (!node.contains(document.elementFromPoint(at.x, at.y))) return null;
+        return { ...at, scrolled: scroller.scrollTop, listAbove: at.y - panel.getBoundingClientRect().top };
+      });
+      /** How far down the list has gone now. */
+      const scrolledTo = (): Promise<number> => list.evaluate((panel) => (
+        [panel, ...Array.from(panel.querySelectorAll("*"))].find((one) => /auto|scroll/u.test(getComputedStyle(one).overflowY) && one.scrollHeight > one.clientHeight + 1)?.scrollTop ?? -1
+      ));
+      const cdp = await page.context().newCDPSession(page);
+      // A finger lands, goes 168 px up the screen in fourteen steps, rests and lifts, so nothing is flung. The touch
+      // is given to the browser's own input code, which scrolls or does not, as it would under a hand.
+      const TRAVEL = 168;
+      const swipeUpFrom = async (from: { readonly x: number; readonly y: number }): Promise<void> => {
+        const finger = (type: "touchStart" | "touchMove" | "touchEnd", y: number): Promise<unknown> => cdp.send("Input.dispatchTouchEvent", {
+          type, touchPoints: type === "touchEnd" ? [] : [{ x: Math.round(from.x), y: Math.round(y), id: 1 }],
+        });
+        await finger("touchStart", from.y);
+        for (let step = 1; step <= 14; step += 1) {
+          await finger("touchMove", from.y - step * (TRAVEL / 14));
+          await page.waitForTimeout(16);
+        }
+        await page.waitForTimeout(60);
+        await finger("touchEnd", 0);
+      };
+      /** How far the list went from `before`: read once it has gone further than a wobble, or after three seconds, and then at rest. */
+      const wentBy = async (before: number): Promise<number> => {
+        let now = await scrolledTo();
+        for (let waited = 0; waited < 3_000 && now - before <= 60; waited += 200) {
+          await page.waitForTimeout(200);
+          now = await scrolledTo();
+        }
+        let last: number;
+        do {
+          last = now;
+          await page.waitForTimeout(200);
+          now = await scrolledTo();
+        } while (now !== last);
+        return now - before;
+      };
+
+      const row = await landOn(list.getByTestId("catalogue-item-round-table-6ft"));
+      if (row === null) throw new Error("No furniture row is under a finger in the list's window");
+      // The whole of the finger's way up lies over the list.
+      expect(row.listAbove).toBeGreaterThan(TRAVEL + 8);
+      // Whether a piece is picked up at any moment of the swipe: the browser's own scroll would put it back at once,
+      // and a look afterwards would find nothing.
+      const watch = await page.evaluateHandle(() => {
+        const seen = { pickedUp: false };
+        const dragging = "omni-catalogue-dragging";
+        new MutationObserver((changes) => {
+          if (document.body.classList.contains(dragging) || changes.some((change) => (change.oldValue ?? "").includes(dragging))) seen.pickedUp = true;
+        }).observe(document.body, { attributes: true, attributeFilter: ["class"], attributeOldValue: true });
+        return seen;
+      });
+      await swipeUpFrom(row);
+      const went = await wentBy(row.scrolled);
+      await testInfo.attach("small-phone-list-swipe", { body: JSON.stringify({ from: row, fingerWentUpPx: TRAVEL, listWentPx: went }), contentType: "application/json" });
+      if (went <= 60) {
+        // A section's name has always let the list scroll. If the list goes from there, the rows are what stop it;
+        // if it does not go from there either, the browser never took the swipe and this run says nothing of rows.
+        const name = await landOn(list.getByTestId("category-header-chair"));
+        if (name === null) throw new Error("No section's name is under a finger in the list's window");
+        await swipeUpFrom(name);
+        const control = await wentBy(name.scrolled);
+        throw new Error(control > 60
+          ? `The furniture list went ${String(went)} px under a finger on a row, and ${String(control)} px under one on a section's name: its rows stop the scroll`
+          : `The browser scrolled the furniture list from nowhere (${String(went)} px from a row, ${String(control)} px from a section's name): it did not take the swipe, so this run says nothing of the rows`);
+      }
+
+      // The finger picked nothing up, at any moment of the swipe or after it: no piece is being dragged or is in hand,
+      // and the list is still open.
+      expect(await watch.evaluate((seen) => seen.pickedUp), "a piece was picked up during the swipe").toBe(false);
+      expect(await page.evaluate(() => document.body.classList.contains("omni-catalogue-dragging"))).toBe(false);
+      await expect(page.getByTestId("catalogue-drag-preview")).toHaveCount(0);
+      await expect(page.getByTestId("mobile-planner-sheet")).toHaveCount(0);
+      await expect(list).toBeVisible();
+      // And what the list says to a finger: what a tap sets down, and nothing of the brush, which a finger cannot paint.
+      const cards = page.getByTestId("catalogue-workflow-cards");
+      await expect(cards.getByText("Chairs", { exact: true })).toBeVisible();
+      await expect(cards.getByText("one per tap", { exact: true })).toBeVisible();
+      await expect(page.getByTestId("chair-brush-hint")).toHaveCount(0);
+    });
   });
 });

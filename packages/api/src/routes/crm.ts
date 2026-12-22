@@ -260,7 +260,8 @@ export async function crmRoutes(
     const stageRows = await db.select({
       stage: opportunities.stage,
       count: sql<number>`count(*)::int`,
-      value: sql<number>`coalesce(sum(${opportunities.estimatedValueMinor}), 0)`.mapWith(Number),
+      // Pounds only, as the board labels them; the count still has every deal.
+      value: sql<number>`coalesce(sum(${opportunities.estimatedValueMinor}) FILTER (WHERE ${opportunities.currency} = ${PIPELINE_VALUE_CURRENCY}), 0)`.mapWith(Number),
     })
       .from(opportunities)
       .where(where)

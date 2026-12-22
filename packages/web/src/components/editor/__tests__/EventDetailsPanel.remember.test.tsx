@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import {
   DIETARY_MEMORY_CONSENT,
   emptyDietarySummary,
@@ -128,6 +128,26 @@ describe("the first ask", () => {
     expect(patchMock.mock.invocationCallOrder[0]).toBeLessThan(rememberMock.mock.invocationCallOrder[0] ?? 0);
     await screen.findByText(/Remembered with your account since 17 October 2026\./u);
     expect(box().checked).toBe(true);
+  });
+
+  it("does not call the next layout's sheet saved when the note it was still remembering is", async () => {
+    getConfigMock.mockResolvedValue(layout({ dietaryNote: NOTE }));
+    let land: () => void = () => undefined;
+    rememberMock.mockReturnValueOnce(new Promise((resolve) => { land = () => { resolve(remembered()); }; }));
+    render(<EventDetailsPanel open onClose={() => undefined} />);
+    await screen.findByDisplayValue("Loaded");
+    fireEvent.click(box());
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => { expect(rememberMock).toHaveBeenCalledTimes(1); });
+    getConfigMock.mockResolvedValue(layout({ dietaryNote: "One guest: milk." }));
+    act(() => { useEditorStore.setState({ configId: "cfg-next" }); });
+    await screen.findByDisplayValue("One guest: milk.");
+
+    await act(async () => { land(); await Promise.resolve(); });
+
+    await waitFor(() => { expect(screen.queryByRole("button", { name: "Saving…" })).toBeNull(); });
+    expect(patchMock).not.toHaveBeenCalled();
+    expect(screen.queryByText(/^Saved at/u)).toBeNull();
   });
 
   it("says plainly when the layout saved but the note was not remembered", async () => {
@@ -337,6 +357,170 @@ describe("the next event", () => {
     expect(listMock).toHaveBeenCalledTimes(1);
     expect(screen.queryByDisplayValue(NOTE)).toBeNull();
     expect(screen.queryByRole("button", { name: "Fill in your remembered note" })).toBeNull();
+  });
+});
+
+// T-881: the sheet asks before it closes over something not saved.
+describe("closing the sheet over the allergy note", () => {
+  const closeSheet = (): void => { fireEvent.click(within(screen.getByRole("contentinfo")).getByRole("button", { name: "Close" })); };
+  const saveAndClose = (): void => { fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Save and close" })); };
+
+  it("asks about a note filled in from the last event, which is not on this layout until it is saved", async () => {
+    getConfigMock.mockResolvedValue(layout({ instructions: false }));
+    listMock.mockResolvedValue([remembered()]);
+    rememberMock.mockResolvedValue(remembered({ sourceLayout: { id: "cfg-now", name: "This year" } }));
+    const onClose = vi.fn();
+    render(<EventDetailsPanel open onClose={onClose} />);
+    await screen.findByDisplayValue(NOTE);
+
+    closeSheet();
+    expect(onClose).not.toHaveBeenCalled();
+    saveAndClose();
+
+    await waitFor(() => { expect(onClose).toHaveBeenCalledTimes(1); });
+    expect(patchMock.mock.calls[0]?.[1].instructions.dietary?.otherAllergies).toBe(NOTE);
+  });
+
+  it("has the browser ask nothing about a note the sheet filled in by itself, and ask once the client has changed something", async () => {
+    getConfigMock.mockResolvedValue(layout({ instructions: false }));
+    listMock.mockResolvedValue([remembered()]);
+    render(<EventDetailsPanel open onClose={() => undefined} />);
+    const note = await screen.findByDisplayValue(NOTE);
+    const browserAsks = (): boolean => {
+      const leaving = new Event("beforeunload", { cancelable: true });
+      window.dispatchEvent(leaving);
+      return leaving.defaultPrevented;
+    };
+    // Opened again after a reload, it is filled in again.
+    expect(browserAsks()).toBe(false);
+
+    fireEvent.change(note, { target: { value: `${NOTE} One: nuts.` } });
+
+    expect(browserAsks()).toBe(true);
+  });
+
+  it("asks about a box ticked while it waited for the save, and not over the box", async () => {
+    getConfigMock.mockResolvedValue(layout());
+    let land: () => void = () => undefined;
+    patchMock.mockImplementationOnce(() => new Promise<object>((resolve) => { land = () => { resolve({}); }; }));
+    const onClose = vi.fn();
+    render(<EventDetailsPanel open onClose={onClose} />);
+    await screen.findByDisplayValue("Loaded");
+    fireEvent.click(screen.getByRole("button", { name: /Add dietary counts/u }));
+    fireEvent.change(screen.getByPlaceholderText(/One guest: shellfish/u), { target: { value: NOTE } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => { expect(patchMock).toHaveBeenCalledTimes(1); });
+    closeSheet();
+
+    // A change of mind about the box is going on with the sheet too: the close is called off.
+    fireEvent.click(box());
+    await act(async () => { land(); await Promise.resolve(); });
+
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(onClose).not.toHaveBeenCalled();
+    closeSheet();
+    expect(screen.getByRole("alertdialog", { name: "Save before closing?" })).toBeTruthy();
+  });
+
+  it("stays called off when the box is put back as it was before the save lands", async () => {
+    getConfigMock.mockResolvedValue(layout());
+    let land: () => void = () => undefined;
+    patchMock.mockImplementationOnce(() => new Promise<object>((resolve) => { land = () => { resolve({}); }; }));
+    const onClose = vi.fn();
+    render(<EventDetailsPanel open onClose={onClose} />);
+    await screen.findByDisplayValue("Loaded");
+    fireEvent.click(screen.getByRole("button", { name: /Add dietary counts/u }));
+    fireEvent.change(screen.getByPlaceholderText(/One guest: shellfish/u), { target: { value: NOTE } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => { expect(patchMock).toHaveBeenCalledTimes(1); });
+    closeSheet();
+    fireEvent.click(box());
+    fireEvent.click(box());
+
+    await act(async () => { land(); await Promise.resolve(); });
+
+    await waitFor(() => { expect(screen.queryByRole("button", { name: "Saving…" })).toBeNull(); });
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+  });
+
+  it("does not close for a click beside it while the note is still being remembered, so that a refusal is seen", async () => {
+    getConfigMock.mockResolvedValue(layout({ instructions: false }));
+    listMock.mockResolvedValue([remembered()]);
+    let refuse: (reason: unknown) => void = () => undefined;
+    rememberMock.mockReturnValue(new Promise((_resolve, reject) => { refuse = reject; }));
+    const onClose = vi.fn();
+    render(<EventDetailsPanel open onClose={onClose} />);
+    await screen.findByDisplayValue(NOTE);
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    // The layout is saved by now, and nothing typed is unsaved; the note is still on its way to being remembered.
+    await waitFor(() => { expect(rememberMock).toHaveBeenCalledTimes(1); });
+
+    fireEvent.click(screen.getByRole("dialog", { name: "Event details" }));
+    expect(onClose).not.toHaveBeenCalled();
+
+    await act(async () => { refuse(new ApiError(503, "The service is busy.", "UNAVAILABLE")); await Promise.resolve(); });
+    expect((await screen.findByRole("alert")).textContent).toContain("the note was not remembered");
+  });
+
+  it("still asks when the save that landed changed what is remembered as well as the layout", async () => {
+    getConfigMock.mockResolvedValue(layout({ instructions: false }));
+    listMock.mockResolvedValue([remembered()]);
+    rememberMock.mockResolvedValue(remembered({ sourceLayout: { id: "cfg-now", name: "This year" } }));
+    let land: () => void = () => undefined;
+    patchMock.mockImplementationOnce(() => new Promise<object>((resolve) => { land = () => { resolve({}); }; }));
+    const onClose = vi.fn();
+    render(<EventDetailsPanel open onClose={onClose} />);
+    const note = await screen.findByDisplayValue(NOTE);
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => { expect(patchMock).toHaveBeenCalledTimes(1); });
+    fireEvent.change(note, { target: { value: `${NOTE} One: nuts.` } });
+    closeSheet();
+
+    await act(async () => { land(); await Promise.resolve(); });
+
+    expect(await screen.findByRole("alertdialog", { name: "Save before closing?" })).toBeTruthy();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("does not wait for ever for the note to be remembered, and does not say it was not", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      getConfigMock.mockResolvedValue(layout({ instructions: false }));
+      listMock.mockResolvedValue([remembered()]);
+      rememberMock.mockReturnValue(new Promise(() => undefined));
+      const onClose = vi.fn();
+      render(<EventDetailsPanel open onClose={onClose} />);
+      await screen.findByDisplayValue(NOTE);
+      closeSheet();
+      saveAndClose();
+      await waitFor(() => { expect(rememberMock).toHaveBeenCalledTimes(1); });
+      expect(onClose).not.toHaveBeenCalled();
+
+      await act(async () => { await vi.advanceTimersByTimeAsync(15_000); });
+
+      expect(screen.getByRole("alert").textContent).toBe("Your layout is saved, but the note may not have been remembered. The server did not answer in time. Save again to try once more.");
+      expect(onClose).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("closes once saved, and never asks again, when the words typed and ticked are the ones already remembered from this layout", async () => {
+    getConfigMock.mockResolvedValue(layout({ dietaryNote: "One guest: nuts." }));
+    listMock.mockResolvedValue([remembered({ sourceLayout: { id: "cfg-now", name: "This year" } })]);
+    const onClose = vi.fn();
+    render(<EventDetailsPanel open onClose={onClose} />);
+    fireEvent.change(await screen.findByDisplayValue("One guest: nuts."), { target: { value: NOTE } });
+    fireEvent.click(box());
+
+    closeSheet();
+    saveAndClose();
+
+    await waitFor(() => { expect(onClose).toHaveBeenCalledTimes(1); });
+    expect(patchMock).toHaveBeenCalledTimes(1);
+    expect(rememberMock).not.toHaveBeenCalled();
+    expect(screen.queryByRole("alertdialog")).toBeNull();
   });
 });
 

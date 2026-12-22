@@ -14,6 +14,52 @@ import { test, expect } from "@playwright/test";
 const API = "http://localhost:3001";
 const CONFIG_ID = "e2e-config-001";
 
+declare global {
+  interface Window { __firstCanvasShownAt?: number | null }
+}
+
+/**
+ * Records, in the page, when a canvas is first laid out and shown: a box of some size and not hidden, as Playwright
+ * counts an element visible. The time is the page's own, from the start of the tab's first navigation, so a reload
+ * cannot restart the clock.
+ *
+ * The page's own clock, and not the runner's, because the runner can only see the canvas when a check of its own gets a
+ * turn on the page's main thread. CI draws in software, and the planner's first render-pipeline compile there holds that
+ * thread for 2 to 3.5 s. When the compile began within a moment of the canvas appearing, the runner saw the canvas 4 to
+ * 6 s after the page had shown it (T-944).
+ */
+async function recordFirstCanvasShown(page: import("@playwright/test").Page): Promise<void> {
+  await page.addInitScript(() => {
+    if (window.top !== window) return;
+    let start = performance.timeOrigin;
+    try {
+      const stored = window.sessionStorage.getItem("e2e:first-canvas:start");
+      if (stored === null) window.sessionStorage.setItem("e2e:first-canvas:start", String(start));
+      else start = Number(stored);
+    } catch {
+      // Storage refused: this document's own navigation start is the clock left.
+    }
+    window.__firstCanvasShownAt = null;
+    const check = (): void => {
+      if (window.__firstCanvasShownAt !== null) return;
+      for (const canvas of document.querySelectorAll("canvas")) {
+        const box = canvas.getBoundingClientRect();
+        if (box.width > 0 && box.height > 0 && window.getComputedStyle(canvas).visibility !== "hidden") {
+          window.__firstCanvasShownAt = performance.timeOrigin + performance.now() - start;
+          return;
+        }
+      }
+    };
+    // Added elements catch the canvas as it arrives; frames and a timer catch one sized or shown by style alone. Each
+    // stops once the canvas has been seen.
+    const observer = new MutationObserver(() => { check(); if (window.__firstCanvasShownAt !== null) observer.disconnect(); });
+    observer.observe(document, { subtree: true, childList: true });
+    const frame = (): void => { check(); if (window.__firstCanvasShownAt === null) window.requestAnimationFrame(frame); };
+    window.requestAnimationFrame(frame);
+    const timer = window.setInterval(() => { check(); if (window.__firstCanvasShownAt !== null) window.clearInterval(timer); }, 100);
+  });
+}
+
 /** Register the mock route used by all editor-canvas tests. */
 async function mockEditorConfig(page: import("@playwright/test").Page): Promise<void> {
   await page.route(`${API}/public/configurations/${CONFIG_ID}`, (route) => {
@@ -34,14 +80,33 @@ async function mockEditorConfig(page: import("@playwright/test").Page): Promise<
   });
 }
 
+/**
+ * How soon the built site must show the planner's canvas, on the page's own clock (T-965). On that clock, served by
+ * Vite's preview of the Build job's dist as CI's built-site job serves it, 204 loads on 12 fresh hosted runners of both
+ * clouds took 0.42 to 0.95 s, a machine's first load no slower than its later ones. 3 s is 3.2 times the slowest of
+ * them. Not 2 s, about twice the slowest, because loads on different kinds of machine already ranged over more than
+ * twofold, and a retried case fails the release gate: the margin is against flaking. So it catches a regression of about three times
+ * or more, not a smaller one. docs/state/tasks/T-965-built-site-page-load.md has the figures.
+ */
+const BUILT_SITE_LOAD_BUDGET_MS = 3_000;
+
 test.describe("Performance", () => {
-  test("page loads within 10 seconds", async ({ page }) => {
+  // It times the built site a visitor loads. CI's built-site job serves the Build job's own dist with Vite's preview and
+  // runs this case there alone (.github/gpu/built-site-tests.txt); the development server the other cases use is not
+  // what it measures, so it skips there. To run it: build the web app, then run it with E2E_WEB_SERVER=preview.
+  test("page loads within its budget, on the built site", async ({ page }) => {
+    test.skip(process.env["E2E_WEB_SERVER"] !== "preview", "it times the built site, served by Vite's preview (E2E_WEB_SERVER=preview)");
     await mockEditorConfig(page);
-    const start = Date.now();
+    await recordFirstCanvasShown(page);
     await page.goto(`/plan/${CONFIG_ID}`);
     await page.waitForSelector("canvas", { timeout: 15_000 });
-    const elapsed = Date.now() - start;
-    expect(elapsed).toBeLessThan(10_000);
+    // The page's mark is taken as the canvas is shown, so it is there once the runner sees the canvas, or very soon after.
+    await expect.poll(() => page.evaluate(() => window.__firstCanvasShownAt ?? null), { timeout: 5_000 }).not.toBeNull();
+    const shownAt = await page.evaluate(() => window.__firstCanvasShownAt ?? null);
+    // Every run's report carries the time, so its headroom under the budget, and any drift towards it, can be read.
+    test.info().annotations.push({ type: "canvas shown, page clock",
+      description: `${shownAt === null ? "not recorded" : String(Math.round(shownAt))} ms of a ${String(BUILT_SITE_LOAD_BUDGET_MS)} ms budget` });
+    expect(shownAt, "when the page first showed a canvas, on its own clock").toBeLessThan(BUILT_SITE_LOAD_BUDGET_MS);
   });
 
   test("no uncaught JavaScript errors on load", async ({ page }) => {
