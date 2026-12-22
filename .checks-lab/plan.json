@@ -1,0 +1,17 @@
+{ "parts": {
+  "1": { "steps": [
+    { "name": "stray-process-and-the-server", "dir": ".", "run": "bash .checks-lab/stray.sh" }
+  ] },
+  "2": { "steps": [
+    { "name": "foundry-file", "dir": "tools/reconstruction-foundry", "run": "pnpm exec vitest run src/__tests__/local-offline-normalization-preview.test.ts" },
+    { "name": "planted-harmless-name-still-passes", "dir": ".", "run": "bash .checks-lab/plant.sh plantedHarmless" },
+    { "name": "planted-url-in-a-value-still-passes", "dir": ".", "run": "bash .checks-lab/plant.sh plantedHarmless 'a curl url command outputPath absolutePath'" },
+    { "name": "planted-outputPath", "dir": ".", "run": "bash .checks-lab/plant.sh outputPath", "expect": "fail" },
+    { "name": "planted-url", "dir": ".", "run": "bash .checks-lab/plant.sh url", "expect": "fail" },
+    { "name": "planted-command", "dir": ".", "run": "bash .checks-lab/plant.sh command", "expect": "fail" },
+    { "name": "planted-absolutePath", "dir": ".", "run": "bash .checks-lab/plant.sh absolutePath", "expect": "fail" },
+    { "name": "foundry-lint", "dir": ".", "run": "pnpm --filter @omnitwin/reconstruction-foundry-cli run lint" },
+    { "name": "foundry-typecheck", "dir": ".", "run": "pnpm --filter @omnitwin/reconstruction-foundry-cli run typecheck" },
+    { "name": "api-typecheck", "dir": ".", "run": "pnpm --filter @omnitwin/api run typecheck" }
+  ] }
+} }
