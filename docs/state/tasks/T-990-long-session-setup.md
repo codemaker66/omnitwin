@@ -1,7 +1,6 @@
 # T-990: long sessions check their own work, and agents stay out of what cannot be undone
 
-- Status: in review, as a pull request from `claude/t990-long-session-setup`, opened on 21 December 2026 on Blake's
-  go-ahead. Not merged. It changes the release tooling's rules, so it takes the full review path.
+- Status: opened on Blake's go-ahead, merged on 21 December 2026 (#709).
 - Impact: 3. Effort: half a day. Dependencies: none.
 - Source: Blake asked on 19 December 2026 to apply the claude.dev article "Rethinking Claude Code best practices"
   (16 December 2026) to this repository: steering by setup rather than by prompt, deny rules for what cannot be
@@ -79,8 +78,9 @@
 - `check.sh` checks what changed, not the whole repository: the full suites take most of an hour in CI, and the
   hook runs every time a cloud session ends a turn.
 - Vercel's MCP tools are left to auto mode's check: `create_deployment` also makes harmless preview deployments,
-  and `request_rollback` is how an incident is undone. Neon's `delete_branch` is left too: the Neon skill's
-  branch-first workflow makes and deletes test branches.
+  and `request_rollback` is how an incident is undone. Neon's `delete_branch` was left too, for the
+  Neon skill's branch-first workflow. That skill is gone, and T-1014 closed `delete_branch`, `delete_snapshot` and
+  `call_api` on 22 December 2026.
 - `git restore` is denied whole, so it also refuses `git restore --staged`; `git reset -- <path>` unstages
   without touching the working tree. A rule names the subcommand, so `git commit -m "... reset --hard ..."` is
   allowed; only a `git -C <folder>` command whose message holds one of these words is refused with it.
