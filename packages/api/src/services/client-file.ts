@@ -1,9 +1,13 @@
-import { and, eq, inArray, isNotNull, isNull, notInArray, or, sql, type SQL } from "drizzle-orm";
-import { normaliseEmail, threadAudienceAdmits } from "@omnitwin/types";
+import { and, desc, eq, inArray, isNotNull, isNull, notInArray, or, sql, type SQL } from "drizzle-orm";
+import {
+  CLIENT_FILE_ENTRY_KINDS, CLIENT_RECORD_KINDS, deriveBookingState, normaliseEmail, normalisePhone, threadAudienceAdmits,
+  type ClientFileFacts, type ClientFileLayout,
+} from "@omnitwin/types";
 import type { Database } from "../db/client.js";
 import {
   activities,
   bookings,
+  clientAccounts,
   configurations,
   contactPoints,
   contacts,
@@ -21,6 +25,7 @@ import {
   proposalVersions,
   proposals,
   requests,
+  spaces,
   threads,
   users,
 } from "../db/schema.js";
@@ -28,8 +33,9 @@ import type { JwtUser } from "../middleware/auth.js";
 import { outerColumn } from "../utils/outer-column.js";
 import { canManageCommercial, canManageVenue, canReadDiary } from "../utils/query.js";
 import { leadGivenToVenue, OUTER_GUEST_LEAD, userAtVenue, type ClientSearchResults } from "./client-search.js";
+import { dealWasWonSql } from "./commercial-pipeline.js";
 import { storedDocument } from "./contracts.js";
-import { paymentView } from "./deposits.js";
+import { paymentView, requestView } from "./deposits.js";
 import { liveContact, readPersonProfile, type PeopleConn } from "./people-records.js";
 import { canSeeRequest } from "./requests.js";
 
@@ -60,7 +66,7 @@ import { canSeeRequest } from "./requests.js";
 // never summarised.
 // ---------------------------------------------------------------------------
 
-export const PERSON_KINDS = ["contact", "user", "lead"] as const;
+export const PERSON_KINDS = CLIENT_RECORD_KINDS;
 export type PersonKind = (typeof PERSON_KINDS)[number];
 
 export interface PersonRef {
@@ -557,10 +563,7 @@ const PEOPLE_ROWS_LIMIT = 20;
 // The file
 // ---------------------------------------------------------------------------
 
-export const FILE_ENTRY_KINDS = [
-  "enquiry", "deal", "deal-note", "follow-up", "proposal", "proposal-version", "agreement", "signature",
-  "deposit-request", "deposit-payment", "booking", "event", "request", "conversation",
-] as const;
+export const FILE_ENTRY_KINDS = CLIENT_FILE_ENTRY_KINDS;
 export type FileEntryKind = (typeof FILE_ENTRY_KINDS)[number];
 
 export interface FileEntry {
@@ -572,6 +575,10 @@ export interface FileEntry {
   readonly summary: string;
   /** The API read a desk opens it with; the caller may read it there. */
   readonly route: string;
+  /** What the summary is made from, as stored: its instants, so a reader puts
+   *  each on the venue's own clock (the summary's days are UTC), and its state
+   *  and type, for the reader to word. Nothing its own route does not show. */
+  readonly facts: ClientFileFacts;
 }
 
 export interface PersonFile {
@@ -585,8 +592,14 @@ export interface PersonFile {
     readonly phones: readonly string[];
     /** Every record that stands for them here, as the caller may read. */
     readonly records: readonly PersonRef[];
+    /** Their organisation and their part in it (or in the event), where recorded. */
+    readonly organisation: string | null;
+    readonly role: string | null;
   };
   readonly entries: readonly FileEntry[];
+  /** The layouts their account owns at the venue, newest first, as the
+   *  account's own profile lists them (routes/clients.ts). */
+  readonly layouts: readonly ClientFileLayout[];
 }
 
 export interface MergedPersonFile {
@@ -646,6 +659,24 @@ function idsOf(rows: readonly { readonly id: string }[]): string[] {
   return rows.map((row) => row.id);
 }
 
+/** A stored instant as a line's fact, or nothing where none is stored. */
+function instant(value: Date | null): string | undefined {
+  return value?.toISOString();
+}
+
+/** Each value once, as first written, though it is written two ways: an
+ *  address in another case, a number with its spaces or its +44. */
+function distinctBy(values: readonly (string | null)[], keyOf: (value: string) => string | null): string[] {
+  const written = new Map<string, string>();
+  for (const value of values) {
+    const text = value?.trim() ?? "";
+    if (text === "") continue;
+    const key = keyOf(text) ?? text;
+    if (!written.has(key)) written.set(key, text);
+  }
+  return [...written.values()];
+}
+
 /**
  * The person `seed` stands for, at the venue, as `actor` may read them.
  * Another venue's record answers as no such record. A People Book person
@@ -699,10 +730,21 @@ async function gatherFile(
   // leads, then what their enquiries say.
   const people = contactIds.length === 0 ? [] : await db.select({
     id: contacts.id, name: contacts.name, email: contacts.email, phone: contacts.phone, createdAt: contacts.createdAt,
-  }).from(contacts).where(and(inArray(contacts.id, contactIds), eq(contacts.venueId, venueId), liveContact()))
+    role: contacts.roleLabel, organisation: clientAccounts.name,
+  }).from(contacts)
+    .leftJoin(clientAccounts, and(
+      eq(clientAccounts.id, contacts.clientAccountId), eq(clientAccounts.venueId, contacts.venueId), isNull(clientAccounts.deletedAt),
+    ))
+    .where(and(inArray(contacts.id, contactIds), eq(contacts.venueId, venueId), liveContact()))
     .orderBy(contacts.createdAt, contacts.id);
+  // Every address and number the book holds for them, the primary first.
+  const points = people.length === 0 ? [] : await db.select({ kind: contactPoints.kind, written: contactPoints.displayValue })
+    .from(contactPoints)
+    .where(and(inArray(contactPoints.contactId, idsOf(people)), eq(contactPoints.venueId, venueId)))
+    .orderBy(desc(contactPoints.isPrimary), contactPoints.createdAt, contactPoints.id);
   const userRows = userIds.length === 0 ? [] : await db.select({
     id: users.id, name: sql<string | null>`COALESCE(${users.displayName}, ${users.name})`, email: users.email, phone: users.phone,
+    organisation: users.organizationName,
   }).from(users).where(inArray(users.id, userIds)).orderBy(users.id);
   const leadIds = [...links.leads.keys()];
   const leadRowsFound = leadIds.length === 0 ? [] : await db.select({
@@ -712,8 +754,10 @@ async function gatherFile(
   const enquiryRows = enquiryIds.length === 0 ? [] : await db.select({
     id: enquiries.id, state: enquiries.state, name: enquiries.name, email: enquiries.email, guestPhone: enquiries.guestPhone,
     eventType: enquiries.eventType, preferredDate: enquiries.preferredDate, estimatedGuests: enquiries.estimatedGuests,
-    createdAt: enquiries.createdAt, layoutId: enquiries.configurationId,
-  }).from(enquiries).where(and(inArray(enquiries.id, enquiryIds), eq(enquiries.venueId, venueId)));
+    createdAt: enquiries.createdAt, layoutId: enquiries.configurationId, roomChosen: enquiries.roomChosen, room: spaces.name,
+  }).from(enquiries)
+    .leftJoin(spaces, and(eq(spaces.id, enquiries.spaceId), eq(spaces.venueId, enquiries.venueId)))
+    .where(and(inArray(enquiries.id, enquiryIds), eq(enquiries.venueId, venueId)));
   // Enquiries: the venue floor and the commercial team (canWorkEnquiry).
   if (floor || commercial) {
     for (const row of enquiryRows) {
@@ -721,6 +765,11 @@ async function gatherFile(
         kind: "enquiry", id: row.id, at: row.createdAt.toISOString(), route: `/enquiries/${row.id}`,
         summary: line("Enquiry", row.eventType, dateOf(row.preferredDate),
           row.estimatedGuests === null ? null : `${String(row.estimatedGuests)} guests`, row.state),
+        facts: {
+          state: row.state, type: row.eventType ?? undefined, day: row.preferredDate ?? undefined, guests: row.estimatedGuests ?? undefined,
+          // The room an enquiry that names none is filed under is not the guest's choice.
+          room: row.roomChosen ? row.room ?? undefined : undefined,
+        },
       });
     }
   }
@@ -736,7 +785,7 @@ async function gatherFile(
   if (enquiryIds.length > 0) dealReach.push(inArray(opportunities.sourceEnquiryId, enquiryIds));
   const dealsReached = dealReach.length === 0 ? [] : await db.select({
     id: opportunities.id, title: opportunities.title, stage: opportunities.stage, createdAt: opportunities.createdAt,
-    lead: opportunities.primaryContactId,
+    lead: opportunities.primaryContactId, valueMinor: opportunities.estimatedValueMinor, currency: opportunities.currency, won: dealWasWonSql(),
   }).from(opportunities).where(and(eq(opportunities.venueId, venueId), isNull(opportunities.deletedAt), or(...dealReach)));
   const ours = new Set(linkedContactIds);
   const otherLeads = [...new Set(dealsReached.flatMap((deal) => (deal.lead === null || ours.has(deal.lead) ? [] : [deal.lead])))];
@@ -755,7 +804,7 @@ async function gatherFile(
   if (enquiryIds.length > 0) proposalReach.push(inArray(proposals.enquiryId, enquiryIds));
   const proposalRows = (proposalReach.length === 0 ? [] : await db.select({
     id: proposals.id, title: proposals.title, status: proposals.status, createdAt: proposals.createdAt,
-    dealId: proposals.opportunityId, layoutId: proposals.configurationId,
+    dealId: proposals.opportunityId, layoutId: proposals.configurationId, sentAt: proposals.sentAt, sentVersion: proposals.sentVersion,
   }).from(proposals).where(and(eq(proposals.venueId, venueId), isNull(proposals.deletedAt), or(...proposalReach))))
     .filter((row) => ownDeal(row.dealId));
   const proposalIds = idsOf(proposalRows);
@@ -765,6 +814,10 @@ async function gatherFile(
       entries.push({
         kind: "deal", id: deal.id, at: deal.createdAt.toISOString(), route: `/opportunities/${deal.id}`,
         summary: line("Deal", deal.title, deal.stage),
+        facts: {
+          title: deal.title, state: deal.stage, won: deal.won,
+          ...(deal.valueMinor > 0 ? { amountMinor: deal.valueMinor, currency: deal.currency } : {}),
+        },
       });
     }
     if (dealIds.length > 0) {
@@ -774,6 +827,7 @@ async function gatherFile(
         entries.push({
           kind: "deal-note", id: note.id, at: note.createdAt.toISOString(), route: `/opportunities/${note.opportunityId}`,
           summary: line(kind, firstLine(note.body)),
+          facts: { type: note.type, text: firstLine(note.body) },
         });
       }
       const tasks = await db.select().from(followUpTasks).where(inArray(followUpTasks.opportunityId, dealIds));
@@ -782,6 +836,7 @@ async function gatherFile(
         entries.push({
           kind: "follow-up", id: task.id, at: task.createdAt.toISOString(), route: `/opportunities/${task.opportunityId}`,
           summary: line("Follow-up", task.title, task.status, due === null ? null : `due ${due}`),
+          facts: { title: task.title, state: task.status, dueAt: instant(task.dueAt), doneAt: instant(task.completedAt) },
         });
       }
     }
@@ -791,6 +846,7 @@ async function gatherFile(
       entries.push({
         kind: "proposal", id: proposal.id, at: proposal.createdAt.toISOString(), route: `/proposals/${proposal.id}`,
         summary: line("Proposal", proposal.title, proposal.status),
+        facts: { title: proposal.title, state: proposal.status, sentAt: instant(proposal.sentAt), version: proposal.sentVersion ?? undefined },
       });
     }
     if (proposalIds.length > 0) {
@@ -802,6 +858,7 @@ async function gatherFile(
           kind: "proposal-version", id: version.id, at: version.createdAt.toISOString(),
           route: `/proposals/${version.proposalId}/versions/${String(version.version)}`,
           summary: line(`Proposal version ${String(version.version)}`, titleOf.get(version.proposalId)),
+          facts: { title: titleOf.get(version.proposalId), version: version.version },
         });
       }
       // Agreements as the contract read shows them: a version whose document
@@ -813,6 +870,7 @@ async function gatherFile(
         entries.push({
           kind: "agreement", id: agreement.id, at: agreement.createdAt.toISOString(), route: `/proposals/${agreement.proposalId}/contract`,
           summary: line(`Agreement version ${String(agreement.version)}`, titleOf.get(agreement.proposalId)),
+          facts: { title: titleOf.get(agreement.proposalId), version: agreement.version },
         });
       }
       const versionOf = new Map(sound.map((row) => [row.id, row]));
@@ -824,25 +882,35 @@ async function gatherFile(
         entries.push({
           kind: "signature", id: signature.id, at: signature.signedAt.toISOString(), route: `/proposals/${agreement.proposalId}/contract`,
           summary: line("Agreement signed", signature.signerName, `version ${String(agreement.version)}`),
+          facts: { title: titleOf.get(agreement.proposalId), signer: signature.signerName, version: agreement.version },
         });
       }
       const deposits = await db.select().from(proposalDepositRequests)
         .where(and(inArray(proposalDepositRequests.proposalId, proposalIds), eq(proposalDepositRequests.venueId, venueId)));
+      const proposalOfDeposit = new Map(deposits.map((row) => [row.id, row.proposalId]));
+      const payments = deposits.length === 0 ? [] : await db.select().from(depositPayments)
+        .where(and(inArray(depositPayments.depositRequestId, idsOf(deposits)), eq(depositPayments.venueId, venueId)));
       for (const deposit of deposits) {
         entries.push({
           kind: "deposit-request", id: deposit.id, at: deposit.createdAt.toISOString(), route: `/proposals/${deposit.proposalId}/deposit`,
           summary: line("Deposit asked", money(deposit.amountMinor, deposit.currency), deposit.cancelledAt === null ? null : "cancelled"),
+          facts: {
+            title: titleOf.get(deposit.proposalId), amountMinor: deposit.amountMinor, currency: deposit.currency,
+            // Where it stands, as the deposit read says it.
+            state: requestView(deposit, payments.filter((payment) => payment.depositRequestId === deposit.id)).state,
+          },
         });
       }
-      const proposalOfDeposit = new Map(deposits.map((row) => [row.id, row.proposalId]));
-      const payments = deposits.length === 0 ? [] : await db.select().from(depositPayments)
-        .where(and(inArray(depositPayments.depositRequestId, idsOf(deposits)), eq(depositPayments.venueId, venueId)));
       for (const payment of payments) {
         entries.push({
           kind: "deposit-payment", id: payment.id, at: payment.createdAt.toISOString(),
           route: `/proposals/${proposalOfDeposit.get(payment.depositRequestId) ?? ""}/deposit`,
           // The state the deposit read shows: never "paid" for a payment reported without its amount.
           summary: line("Deposit payment", money(payment.amountMinor, payment.currency), paymentView(payment).state.replace(/_/gu, " ")),
+          facts: {
+            title: titleOf.get(proposalOfDeposit.get(payment.depositRequestId) ?? ""), amountMinor: payment.amountMinor, currency: payment.currency,
+            state: paymentView(payment).state,
+          },
         });
       }
     }
@@ -854,8 +922,13 @@ async function gatherFile(
   // reads a link (client-home.ts).
   const bookingsFromEnquiries = enquiryIds.length === 0 ? [] : await db.select({ eventId: bookings.eventId }).from(bookings)
     .where(and(eq(bookings.venueId, venueId), isNull(bookings.deletedAt), inArray(bookings.enquiryId, enquiryIds)));
-  const ownedLayouts = userIds.length === 0 ? [] : await db.select({ id: configurations.id }).from(configurations)
-    .where(and(inArray(configurations.userId, userIds), eq(configurations.venueId, venueId), isNull(configurations.deletedAt)));
+  const ownedLayouts = userIds.length === 0 ? [] : await db.select({
+    id: configurations.id, name: configurations.name, room: spaces.name,
+    pieces: sql<number>`(SELECT count(*)::int FROM placed_objects po WHERE po.configuration_id = ${outerColumn(configurations.id)})`,
+  }).from(configurations)
+    .leftJoin(spaces, and(eq(spaces.id, configurations.spaceId), eq(spaces.venueId, configurations.venueId)))
+    .where(and(inArray(configurations.userId, userIds), eq(configurations.venueId, venueId), isNull(configurations.deletedAt)))
+    .orderBy(desc(configurations.createdAt), configurations.id);
   const layoutIds = [...new Set([
     ...idsOf(ownedLayouts),
     ...enquiryRows.flatMap((row) => (row.layoutId === null ? [] : [row.layoutId])),
@@ -892,7 +965,7 @@ async function gatherFile(
   // An event of another person's deal is theirs, though a booking from one
   // of these enquiries was pencilled onto it.
   const eventRows = (eventReach.length === 0 ? [] : await db.select({
-    id: events.id, name: events.name, status: events.status, startsAt: events.startsAt, createdAt: events.createdAt,
+    id: events.id, name: events.name, status: events.status, startsAt: events.startsAt, endsAt: events.endsAt, createdAt: events.createdAt,
     dealId: events.opportunityId,
   }).from(events).where(and(eq(events.venueId, venueId), isNull(events.deletedAt), or(...eventReach))))
     .filter((row) => ownDeal(row.dealId));
@@ -903,6 +976,7 @@ async function gatherFile(
       entries.push({
         kind: "event", id: event.id, at: event.createdAt.toISOString(), route: `/events/${event.id}`,
         summary: line("Event", event.name, event.status, dateOf(event.startsAt)),
+        facts: { title: event.name, state: event.status, startsAt: instant(event.startsAt), endsAt: instant(event.endsAt), eventId: event.id },
       });
     }
   }
@@ -913,8 +987,11 @@ async function gatherFile(
   // A booking from their enquiry onto someone else's event is that event's.
   const bookingRows = (bookingReach.length === 0 ? [] : await db.select({
     id: bookings.id, title: bookings.title, kind: bookings.kind, status: bookings.status, startsAt: bookings.startsAt,
+    endsAt: bookings.endsAt, rank: bookings.rank, joint: bookings.jointFlag, room: spaces.name,
     createdAt: bookings.createdAt, eventId: bookings.eventId,
-  }).from(bookings).where(and(eq(bookings.venueId, venueId), isNull(bookings.deletedAt), or(...bookingReach))))
+  }).from(bookings)
+    .leftJoin(spaces, and(eq(spaces.id, bookings.spaceId), eq(spaces.venueId, bookings.venueId)))
+    .where(and(eq(bookings.venueId, venueId), isNull(bookings.deletedAt), or(...bookingReach))))
     .filter((row) => row.eventId === null || eventIds.includes(row.eventId));
   const bookingIds = idsOf(bookingRows);
   // Bookings: whoever reads the Diary.
@@ -923,6 +1000,11 @@ async function gatherFile(
       entries.push({
         kind: "booking", id: booking.id, at: booking.createdAt.toISOString(), route: `/bookings/${booking.id}`,
         summary: line("Diary", booking.title, booking.kind, booking.status, dateOf(booking.startsAt)),
+        facts: {
+          title: booking.title, state: deriveBookingState(booking.kind, booking.status), type: booking.kind,
+          startsAt: instant(booking.startsAt), endsAt: instant(booking.endsAt), room: booking.room ?? undefined,
+          rank: booking.rank ?? undefined, joint: booking.joint, bookingId: booking.id,
+        },
       });
     }
   }
@@ -941,6 +1023,11 @@ async function gatherFile(
       kind: "request", id: request.id, at: request.createdAt.toISOString(), route: `/requests/${request.id}`,
       summary: line("Request", request.kind, request.quantity === null ? null : String(request.quantity),
         request.detail === null ? null : firstLine(request.detail, 100), request.state),
+      facts: {
+        type: request.kind, state: request.state, outcome: request.outcome ?? undefined, quantity: request.quantity ?? undefined,
+        text: request.detail === null ? undefined : firstLine(request.detail, 100),
+        eventId: request.eventId ?? undefined, bookingId: request.bookingId ?? undefined,
+      },
     });
   }
 
@@ -960,6 +1047,10 @@ async function gatherFile(
       kind: "conversation", id: thread.id, at: thread.createdAt.toISOString(), route: `/threads/${thread.id}`,
       summary: line("Conversation", thread.title ?? thread.subject, thread.audience === "staff-private" ? "staff only" : "with the client",
         `${String(thread.messageCount)} ${thread.messageCount === 1 ? "message" : "messages"}`),
+      facts: {
+        title: thread.title ?? undefined, type: thread.audience, messages: thread.messageCount,
+        eventId: thread.eventId ?? undefined, bookingId: thread.bookingId ?? undefined,
+      },
     });
   }
 
@@ -970,8 +1061,7 @@ async function gatherFile(
     ...userRows.map((row) => ({ kind: "user" as const, id: row.id })),
     ...leadRowsFound.map((row) => ({ kind: "lead" as const, id: row.id })),
   ];
-  const distinct = (values: readonly (string | null)[]): string[] =>
-    [...new Set(values.flatMap((value) => (value === null || value.trim() === "" ? [] : [value.trim()])))];
+  const inTheBook = (kind: "email" | "phone"): string[] => points.flatMap((point) => (point.kind === kind ? [point.written] : []));
   const name = people[0]?.name ?? userRows.find((row) => row.name !== null)?.name
     ?? leadRowsFound.find((row) => row.name !== null)?.name ?? enquiryRows[0]?.name ?? null;
   return {
@@ -979,10 +1069,18 @@ async function gatherFile(
     complete: links.complete,
     person: {
       name,
-      emails: distinct([...people.map((row) => row.email), ...userRows.map((row) => row.email), ...leadRowsFound.map((row) => row.email)]),
-      phones: distinct([...people.map((row) => row.phone), ...userRows.map((row) => row.phone), ...leadRowsFound.map((row) => row.phone)]),
+      emails: distinctBy([
+        ...inTheBook("email"), ...people.map((row) => row.email), ...userRows.map((row) => row.email), ...leadRowsFound.map((row) => row.email),
+      ], normaliseEmail),
+      phones: distinctBy([
+        ...inTheBook("phone"), ...people.map((row) => row.phone), ...userRows.map((row) => row.phone), ...leadRowsFound.map((row) => row.phone),
+      ], normalisePhone),
       records,
+      organisation: people.find((row) => row.organisation !== null)?.organisation
+        ?? userRows.find((row) => row.organisation !== null && row.organisation.trim() !== "")?.organisation ?? null,
+      role: people.find((row) => row.role !== null && row.role.trim() !== "")?.role ?? null,
     },
     entries,
+    layouts: ownedLayouts,
   };
 }

@@ -4,13 +4,18 @@ import { Pool } from "pg";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
+  CLIENT_FILE_STATES,
+  CLIENT_FILE_TYPES,
+  ClientFileSchema,
   PROPOSAL_VERSION_PAYLOAD_SCHEMA_VERSION,
   contractDocumentDigest,
   proposalVersionPayloadDigest,
+  type LiveClientFile,
   type ProposalVersionPayload,
 } from "@omnitwin/types";
 import * as schema from "../db/schema.js";
 import { clientRoutes } from "../routes/clients.js";
+import { FILE_ENTRY_KINDS } from "../services/client-file.js";
 import { contractDocument } from "../services/contracts.js";
 
 // ---------------------------------------------------------------------------
@@ -337,6 +342,114 @@ describe.skipIf(target === undefined)("one person, one file, on the migrated dis
     expect(byId.get(id("clientThread"))).toMatchObject({ kind: "conversation", route: `/threads/${id("clientThread")}` });
     // The agreement whose document no longer matches its hash is left out, not summarised.
     expect(byId.has(id("brokenAgreement"))).toBe(false);
+  });
+
+  /** A file read against the shape both the API and the desk keep to. */
+  async function read(ref: string, role = "staff"): Promise<LiveClientFile> {
+    const response = await open(ref, role);
+    expect(response.statusCode, `${role} ${ref}`).toBe(200);
+    const parsed = ClientFileSchema.parse(response.json<{ data: unknown }>().data);
+    if (parsed.status !== "live") throw new Error("Expected a live file");
+    // Nothing is sent that the shape does not name.
+    expect(parsed).toEqual(response.json<{ data: unknown }>().data);
+    return parsed;
+  }
+
+  it("sends beside each line what its record stores: its instants, its state and its type, each one the shared lists name", async () => {
+    const opened = await read(`contact/${id("contact")}`);
+    // Her history has a line of every kind there is.
+    expect([...new Set(opened.entries.map((entry) => entry.kind))].sort()).toEqual([...FILE_ENTRY_KINDS].sort());
+    for (const kind of FILE_ENTRY_KINDS) {
+      for (const entry of opened.entries.filter((candidate) => candidate.kind === kind)) {
+        const states = CLIENT_FILE_STATES[kind];
+        const types = CLIENT_FILE_TYPES[kind];
+        if (states.length === 0) expect(entry.facts?.state, kind).toBeUndefined();
+        else expect(states, kind).toContain(entry.facts?.state);
+        if (types.length > 0) expect(types, kind).toContain(entry.facts?.type);
+      }
+    }
+    const factsOf = (name: string) => opened.entries.find((entry) => entry.id === id(name))?.facts;
+    expect(factsOf("firstEnquiry")).toEqual({ state: "submitted", type: "wedding", day: "2027-06-05", guests: 120, room: "TEST ONLY room" });
+    expect(factsOf("deal")).toEqual({ title: "Lindsay wedding", state: "proposal_sent", won: false });
+    expect(factsOf("note")).toEqual({ type: "call", text: "Rang about the menu" });
+    expect(factsOf("followUp")).toEqual({ title: "Send the tasting dates", state: "open" });
+    expect(factsOf("proposal")).toEqual({ title: "Lindsay wedding", state: "accepted", sentAt: "2026-11-06T09:00:00.000Z", version: 1 });
+    expect(factsOf("signature")).toEqual({ title: "Lindsay wedding", signer: "Morag Lindsay", version: 1 });
+    // One of its two attempts is a mismatch, so the deposit read calls the request one, and so does this.
+    expect(factsOf("deposit")).toEqual({ title: "Lindsay wedding", amountMinor: 25_000, currency: "GBP", state: "mismatch" });
+    expect(factsOf("payment")).toMatchObject({ amountMinor: 25_000, currency: "GBP", state: "paid" });
+    expect(factsOf("event")).toEqual({ title: "Lindsay wedding", state: "draft", startsAt: "2027-06-05T14:00:00.000Z", eventId: id("event") });
+    expect(factsOf("booking")).toEqual({
+      title: "Lindsay wedding", state: "ink", type: "ink", startsAt: "2027-06-05T14:00:00.000Z", endsAt: "2027-06-05T23:00:00.000Z",
+      room: "TEST ONLY room", joint: false, bookingId: id("booking"),
+    });
+    expect(factsOf("floorRequest")).toEqual({
+      type: "other", state: "sent", text: "A later start", eventId: id("event"), bookingId: id("booking"),
+    });
+    expect(factsOf("clientThread")).toEqual({ title: "Menu", type: "client-facing", messages: 0, eventId: id("event") });
+  });
+
+  it("sends the instant a booking begins, so one at half past midnight in summer is not read as the day before", async () => {
+    const db = drizzle(pool, { schema });
+    const ours = await clientHere("Ishbel", "Midsummer");
+    // 00:30 on Saturday 12 June 2027 in Glasgow, an hour ahead of UTC, and
+    // 00:30 on Tuesday 7 December 2027, level with it.
+    const booking = async (startsAt: string, endsAt: string, title: string): Promise<string> => only(await db.insert(schema.bookings).values({
+      venueId, spaceId: id("space"), kind: "viewing", title, enquiryId: ours.enquiry, startsAt: new Date(startsAt), endsAt: new Date(endsAt),
+    }).returning({ id: schema.bookings.id }), title).id;
+    const summer = await booking("2027-06-11T23:30:00.000Z", "2027-06-12T01:00:00.000Z", "Midsummer get-out");
+    const winter = await booking("2027-12-07T00:30:00.000Z", "2027-12-07T02:00:00.000Z", "Midwinter get-out");
+    const { entries } = await read(`contact/${ours.person}`);
+    const byId = new Map(entries.map((entry) => [entry.id, entry]));
+    expect(byId.get(summer)?.facts).toMatchObject({ startsAt: "2027-06-11T23:30:00.000Z", endsAt: "2027-06-12T01:00:00.000Z" });
+    expect(byId.get(winter)?.facts).toMatchObject({ startsAt: "2027-12-07T00:30:00.000Z", endsAt: "2027-12-07T02:00:00.000Z" });
+    // The line an older page shows is as it was.
+    expect(byId.get(summer)?.summary).toBe("Diary · Midsummer get-out · viewing · active · 2027-06-11");
+  });
+
+  it("names every address and number once, though each is written several ways, with their organisation and layouts, and the book's own to the commercial team alone", async () => {
+    const db = drizzle(pool, { schema });
+    const account = randomUUID();
+    const address = `catriona-${venueId}@file.invalid`;
+    await db.insert(schema.users).values({
+      id: account, email: address.toUpperCase(), name: "Catriona Dunsmuir", phone: "+44 7700 900456", organizationName: "Dunsmuir Events", role: "client",
+    });
+    const company = only(await db.insert(schema.clientAccounts).values({ venueId, name: "Dunsmuir and Daughters" })
+      .returning({ id: schema.clientAccounts.id }), "organisation").id;
+    const person = only(await db.insert(schema.contacts).values({
+      venueId, name: "Catriona Dunsmuir", email: address, phone: "07700900456", clientAccountId: company, roleLabel: "Mother of the bride",
+    }).returning({ id: schema.contacts.id }), "Catriona").id;
+    await db.insert(schema.contactPoints).values([
+      { venueId, contactId: person, kind: "email", value: address, displayValue: address, isPrimary: true, createdAt: new Date("2026-11-01T09:00:00.000Z") },
+      { venueId, contactId: person, kind: "email", value: `work-${address}`, displayValue: `work-${address}`, createdAt: new Date("2026-11-02T09:00:00.000Z") },
+      { venueId, contactId: person, kind: "phone", value: "07700900456", displayValue: "07700 900456", isPrimary: true },
+      { venueId, contactId: person, kind: "phone", value: "01415550101", displayValue: "0141 555 0101" },
+    ]);
+    await db.insert(schema.enquiries).values({
+      venueId, spaceId: id("space"), userId: account, contactId: person, name: "Catriona Dunsmuir", email: address, state: "submitted",
+    });
+    const layout = async (venue: string, room: string, name: string, deletedAt: Date | null = null): Promise<string> =>
+      only(await db.insert(schema.configurations).values({ venueId: venue, spaceId: room, userId: account, name, layoutStyle: "custom", deletedAt })
+        .returning({ id: schema.configurations.id }), name).id;
+    const theirs = await layout(venueId, id("space"), "Ceremony, theatre style");
+    await layout(venueId, id("space"), "Put away", new Date());
+    await layout(otherVenueId, id("otherSpace"), "Another venue's");
+
+    const opened = await read(`contact/${person}`);
+    expect(opened.person.emails).toEqual([address, `work-${address}`]);
+    expect(opened.person.phones).toEqual(["07700 900456", "0141 555 0101"]);
+    expect(opened.person.organisation).toBe("Dunsmuir and Daughters");
+    expect(opened.person.role).toBe("Mother of the bride");
+    expect(opened.layouts).toEqual([{ id: theirs, name: "Ceremony, theatre style", room: "TEST ONLY room", pieces: 0 }]);
+    // From her account a hallkeeper is given the account's own words, and nothing the People Book holds.
+    const response = await open(`user/${account}`, "hallkeeper");
+    expect(response.statusCode).toBe(200);
+    const floor = ClientFileSchema.parse(response.json<{ data: unknown }>().data);
+    expect(floor).toMatchObject({
+      person: { emails: [address.toUpperCase()], phones: ["+44 7700 900456"], organisation: "Dunsmuir Events", role: null },
+      layouts: [{ id: theirs }],
+    });
+    for (const text of ["Daughters", "Mother", "work-", "555 0101", person]) expect(response.body, text).not.toContain(text);
   });
 
   it("shows each role exactly what it reads on each record's own route", async () => {
