@@ -1,2 +1,2 @@
-Checks lab for one branch: the action log's write looks a request body over (depth, forbidden keys, numbers that are not finite, the count of actions) before any schema reads it (types, API, one web test).
-Measuring only, never merged: the new cases on the code before the change and after it, the case on a migrated PostgreSQL, the types suite, typechecks, lint, the route's cases under load, and planted faults, each one changed decision in the source against the cases that must catch it.
+Checks lab for one branch: the action log's write looks a request body over before any schema reads it (types, API, one web test).
+Measuring only, never merged: the API's whole suite in the four shards CI runs it in, with every disposable database CI gives it, and the web app's whole suite in its two halves.

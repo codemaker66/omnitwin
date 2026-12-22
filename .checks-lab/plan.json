@@ -3,205 +3,46 @@
   "1": {
    "steps": [
     {
-     "name": "types-built-as-the-parent-has-them",
-     "dir": "packages/types",
-     "run": "pnpm run clean && pnpm run build",
-     "old": {
-      "commit": "38119aa5c7ede29a735eaa53bfc6a9fe8e8a7e3f",
-      "paths": [
-       "packages/types/src/action.ts",
-       "packages/types/src/index.ts"
-      ]
-     }
+     "name": "api-suite-shard-1-of-4",
+     "dir": "packages/api",
+     "run": "pnpm run test --shard=1/4"
     },
     {
-     "name": "route-cases-on-old-code",
-     "tests": "route.txt",
-     "pkg": "api",
-     "old": {
-      "commit": "38119aa5c7ede29a735eaa53bfc6a9fe8e8a7e3f",
-      "paths": [
-       "packages/api/src/routes/action-log.ts",
-       "packages/types/src/action.ts",
-       "packages/types/src/index.ts"
-      ]
-     },
-     "expect": "fail"
-    },
-    {
-     "name": "action-cases-on-old-code",
-     "tests": "action.txt",
-     "pkg": "types",
-     "old": {
-      "commit": "38119aa5c7ede29a735eaa53bfc6a9fe8e8a7e3f",
-      "paths": [
-       "packages/types/src/action.ts",
-       "packages/types/src/index.ts"
-      ]
-     },
-     "expect": "fail"
-    },
-    {
-     "name": "each-new-case-on-old-code",
-     "dir": ".",
-     "run": "node -e 'const fs=require(\"fs\");const o=process.env.LAB_OUT;const a=JSON.parse(fs.readFileSync(o+\"/route-cases-on-old-code.json\",\"utf8\"));const b=JSON.parse(fs.readFileSync(o+\"/action-cases-on-old-code.json\",\"utf8\"));a.testResults.push(...b.testResults);fs.writeFileSync(o+\"/old-code-both.json\",JSON.stringify(a))' && node .checks-lab/old-code-cases.mjs \"$LAB_OUT/old-code-both.json\" \"$LAB_OUT/results-1.txt\" || echo \"the new cases named above pass on the old code too, or the reports could not be read\""
-    },
-    {
-     "name": "types-built-from-the-head",
-     "dir": "packages/types",
-     "run": "pnpm run clean && pnpm run build"
-    },
-    {
-     "name": "route-cases",
-     "tests": "route.txt",
-     "pkg": "api"
-    },
-    {
-     "name": "types-cases",
-     "tests": "types-new.txt",
-     "pkg": "types"
+     "name": "api-suite-shard-2-of-4",
+     "dir": "packages/api",
+     "run": "pnpm run test --shard=2/4"
     }
-   ],
-   "faults": {
-    "against": "shape.txt",
-    "names": [
-     "depth-limit-one-too-lax",
-     "depth-limit-one-too-strict",
-     "forbidden-key-looked-for-at-the-top-only",
-     "number-not-finite-let-through",
-     "long-keys-carried-whole",
-     "members-after-the-first-skipped",
-     "budget-check-removed",
-     "budget-one-too-strict",
-     "budget-that-is-no-budget-taken",
-     "all-members-read-on-entering-a-record"
-    ],
-    "pkg": "types"
-   }
+   ]
   },
   "2": {
    "steps": [
     {
-     "name": "types-suite",
-     "dir": "packages/types",
-     "run": "node node_modules/vitest/vitest.mjs run"
+     "name": "api-suite-shard-3-of-4",
+     "dir": "packages/api",
+     "run": "pnpm run test --shard=3/4"
     },
     {
-     "name": "web-contract-case",
-     "tests": "web-new.txt",
-     "pkg": "web"
-    },
-    {
-     "name": "web-importers",
-     "tests": "web-importers.txt",
-     "pkg": "web"
-    },
-    {
-     "name": "web-contract-case-with-the-value-depth-lowered",
-     "dir": ".",
-     "run": "sed -i 's/export const JSON_VALUE_MAX_DEPTH = 32;/export const JSON_VALUE_MAX_DEPTH = 4;/' packages/types/src/action.ts && grep -q 'JSON_VALUE_MAX_DEPTH = 4;' packages/types/src/action.ts && (cd packages/types && pnpm run clean && pnpm run build) || { echo 'the fault could not be planted: this step proves nothing'; git checkout --quiet HEAD -- packages/types/src/action.ts; exit 0; }; (cd packages/web && node node_modules/vitest/vitest.mjs run src/__tests__/action-log-contract.test.tsx); s=$?; git checkout --quiet HEAD -- packages/types/src/action.ts; (cd packages/types && pnpm run clean && pnpm run build) > /dev/null 2>&1; echo \"the contract test exit with the value depth lowered to 4: $s\"; exit $s",
-     "expect": "fail"
+     "name": "api-suite-shard-4-of-4",
+     "dir": "packages/api",
+     "run": "pnpm run test --shard=4/4"
     }
-   ],
-   "faults": {
-    "against": "action.txt",
-    "names": [
-     "value-check-skipped",
-     "value-depth-one-too-lax",
-     "value-depth-one-too-strict",
-     "value-told-of-no-forbidden-keys",
-     "value-depth-constant-moved",
-     "list-members-checked-again",
-     "record-members-checked-again"
-    ],
-    "pkg": "types"
-   }
+   ]
   },
   "3": {
    "steps": [
     {
-     "name": "platform-database-up",
-     "dir": ".",
-     "run": "bash .checks-lab/platform-db.sh"
-    },
-    {
-     "name": "migrated-database-tests",
-     "dir": ".",
-     "run": "VENVIEWER_PLATFORM_TEST_DATABASE_URL=\"${LAB_PG/%55476/55477}/venviewer_platform_test\" pnpm --filter @omnitwin/api test:platform-db"
-    },
-    {
-     "name": "database-case-on-old-code",
-     "dir": "packages/api",
-     "run": "VENVIEWER_PLATFORM_TEST_DATABASE_URL=\"${LAB_PG/%55476/55477}/venviewer_platform_test\" node node_modules/vitest/vitest.mjs run src/__tests__/action-log-postgres.test.ts",
-     "old": {
-      "commit": "38119aa5c7ede29a735eaa53bfc6a9fe8e8a7e3f",
-      "paths": [
-       "packages/api/src/routes/action-log.ts"
-      ]
-     },
-     "expect": "fail"
-    },
-    {
-     "name": "database-case",
-     "dir": "packages/api",
-     "run": "VENVIEWER_PLATFORM_TEST_DATABASE_URL=\"${LAB_PG/%55476/55477}/venviewer_platform_test\" node node_modules/vitest/vitest.mjs run src/__tests__/action-log-postgres.test.ts"
-    },
-    {
-     "name": "route-cases-under-load",
-     "tests": "route.txt",
-     "pkg": "api",
-     "times": 5,
-     "busy": 3
+     "name": "whole-web-suite-first-half",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/vitest/vitest.mjs run --shard=1/2"
     }
-   ],
-   "faults": {
-    "against": "route.txt",
-    "names": [
-     "body-look-over-removed",
-     "body-depth-one-too-lax",
-     "body-depth-one-too-strict",
-     "body-told-of-no-forbidden-keys",
-     "whole-path-sent",
-     "limits-left-out-of-the-refusal",
-     "count-removed",
-     "count-one-too-strict",
-     "count-only-after-the-look-over",
-     "fixed-words-removed"
-    ],
-    "pkg": "api"
-   }
+   ]
   },
   "4": {
    "steps": [
     {
-     "name": "typecheck-types",
-     "dir": "packages/types",
-     "run": "node ./node_modules/typescript/bin/tsc --noEmit"
-    },
-    {
-     "name": "typecheck-api",
-     "dir": "packages/api",
-     "run": "node --max-old-space-size=8192 ./node_modules/typescript/bin/tsc --noEmit"
-    },
-    {
-     "name": "typecheck-web",
+     "name": "whole-web-suite-second-half",
      "dir": "packages/web",
-     "run": "node --max-old-space-size=8192 ./node_modules/typescript/bin/tsc --noEmit && node --max-old-space-size=8192 ./node_modules/typescript/bin/tsc -p e2e --noEmit"
-    },
-    {
-     "name": "lint-types",
-     "dir": "packages/types",
-     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/action.test.ts src/__tests__/json-shape.test.ts src/action.ts src/index.ts src/json-shape.ts"
-    },
-    {
-     "name": "lint-api",
-     "dir": "packages/api",
-     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/action-log-postgres.test.ts src/__tests__/action-log-routes.test.ts src/routes/action-log.ts"
-    },
-    {
-     "name": "lint-web",
-     "dir": "packages/web",
-     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/action-log-contract.test.tsx"
+     "run": "node --max-old-space-size=8192 ./node_modules/vitest/vitest.mjs run --shard=2/2"
     }
    ]
   }

@@ -1,2 +1,0 @@
-src/__tests__/json-shape.test.ts
-src/__tests__/action.test.ts
