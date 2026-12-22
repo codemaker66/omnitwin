@@ -1,0 +1,2 @@
+src/__tests__/venue-team-role-words.test.ts
+src/__tests__/email-palette.test.ts

@@ -1,0 +1,2 @@
+Checks of one change (T-983): the staff rota asks for a break over shifts that run together, and the Team page says when a person joined and what each role opens.
+The API's whole suite in the four shards CI uses, the types suite, typecheck and lint of every package; the changed cases on the code before the change and on the change, repeated beside busy processes; and one decision changed at a time to see that a case notices.

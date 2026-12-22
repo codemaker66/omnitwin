@@ -1,0 +1,77 @@
+{
+ "shifts-that-meet-judged-alone": {
+  "file": "packages/types/src/staff-rota-checks.ts",
+  "from": "if (before === null || gap >= breakNeeded) {",
+  "to": "if (before === null || gap >= 0) {"
+ },
+ "a-long-gap-still-one-stretch": {
+  "file": "packages/types/src/staff-rota-checks.ts",
+  "from": "if (before === null || gap >= breakNeeded) {",
+  "to": "if (before === null) {"
+ },
+ "a-break-in-an-earlier-shift-forgotten": {
+  "file": "packages/types/src/staff-rota-checks.ts",
+  "from": "longestBreak: Math.max(before.longestBreak, breakMinutes, gap),",
+  "to": "longestBreak: Math.max(breakMinutes, gap),"
+ },
+ "short-breaks-added-up": {
+  "file": "packages/types/src/staff-rota-checks.ts",
+  "from": "longestBreak: Math.max(before.longestBreak, breakMinutes, gap),",
+  "to": "longestBreak: before.longestBreak + breakMinutes + gap,"
+ },
+ "hours-covered-twice-counted-twice": {
+  "file": "packages/types/src/staff-rota-checks.ts",
+  "from": "const added = Math.max(0, item.end - Math.max(item.start, before.end)) / MINUTE_MS;",
+  "to": "const added = (item.end - item.start) / MINUTE_MS;"
+ },
+ "stretch-said-on-every-shift": {
+  "file": "packages/types/src/staff-rota-checks.ts",
+  "from": "stretch.longestBreak < breakNeeded && !stretch.said && clash === undefined",
+  "to": "stretch.longestBreak < breakNeeded && clash === undefined"
+ },
+ "said-again-after-a-shift-that-said-it": {
+  "file": "packages/types/src/staff-rota-checks.ts",
+  "from": "      stretch = { ...stretch, said: true };\n      const has = shift.breakMinutes",
+  "to": "      const has = shift.breakMinutes"
+ },
+ "double-booking-asked-for-a-break-too": {
+  "file": "packages/types/src/staff-rota-checks.ts",
+  "from": "&& !stretch.said && clash === undefined",
+  "to": "&& !stretch.said"
+ },
+ "birthday-hours-refused": {
+  "file": "packages/types/src/staff-rota-checks.ts",
+  "from": "touchesWindow(current, 0, 4 * 60, timeZone, person.turns18On)",
+  "to": "touchesWindow(current, 0, 4 * 60, timeZone)"
+ },
+ "small-hours-of-the-eve-allowed": {
+  "file": "packages/types/src/staff-rota-checks.ts",
+  "from": "(until === null || day < until)",
+  "to": "(until === null || addRotaDays(day, 1) < until)"
+ },
+ "account-date-shown-as-joined": {
+  "file": "packages/api/src/routes/venue-team.ts",
+  "from": "joinedAt: (joined.get(row.id) ?? row.createdAt).toISOString(),",
+  "to": "joinedAt: row.createdAt.toISOString(),"
+ },
+ "a-role-change-moves-the-day": {
+  "file": "packages/api/src/routes/venue-team.ts",
+  "from": "at !== null && !joined.has(userId)) joined.set(userId, at);",
+  "to": "at !== null) joined.set(userId, at);"
+ },
+ "joined-from-before-they-left": {
+  "file": "packages/api/src/routes/venue-team.ts",
+  "from": "gt(generalAuditLog.createdAt, userInvitations.acceptedAt),",
+  "to": "sql`false`,"
+ },
+ "hallkeepers-decisions-not-said": {
+  "file": "packages/types/src/venue-team.ts",
+  "from": "The room on the day (sheets, setup and requests), and approving or declining enquiries",
+  "to": "The room on the day: sheets, setup and requests"
+ },
+ "staffs-hold-on-the-record-not-said": {
+  "file": "packages/types/src/venue-team.ts",
+  "from": "layouts and reviews, and the venue's details and rooms",
+  "to": "layouts and reviews"
+ }
+}

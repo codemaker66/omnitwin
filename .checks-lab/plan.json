@@ -1,0 +1,134 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "api-suite-shard-1-of-4",
+     "dir": "packages/api",
+     "run": "pnpm run test --shard=1/4"
+    },
+    {
+     "name": "api-suite-shard-2-of-4",
+     "dir": "packages/api",
+     "run": "pnpm run test --shard=2/4"
+    }
+   ]
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "api-suite-shard-3-of-4",
+     "dir": "packages/api",
+     "run": "pnpm run test --shard=3/4"
+    },
+    {
+     "name": "api-suite-shard-4-of-4",
+     "dir": "packages/api",
+     "run": "pnpm run test --shard=4/4"
+    }
+   ]
+  },
+  "3": {
+   "steps": [
+    {
+     "name": "types-whole-suite",
+     "dir": "packages/types",
+     "run": "node node_modules/vitest/vitest.mjs run"
+    },
+    {
+     "name": "typecheck-every-package",
+     "dir": ".",
+     "run": "pnpm -r typecheck"
+    },
+    {
+     "name": "lint-every-package",
+     "dir": ".",
+     "run": "pnpm -r --no-bail lint"
+    }
+   ]
+  },
+  "4": {
+   "steps": [
+    {
+     "name": "rota-cases-on-old-code",
+     "tests": "types.txt",
+     "pkg": "types",
+     "old": {
+      "commit": "f474ae1389679aef204a7dd74184e3c29a94f062",
+      "paths": [
+       "packages/types/src/staff-rota-checks.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "rota-cases",
+     "tests": "types.txt",
+     "pkg": "types"
+    },
+    {
+     "name": "team-cases-on-old-code",
+     "tests": "db.txt",
+     "pkg": "api",
+     "old": {
+      "commit": "f474ae1389679aef204a7dd74184e3c29a94f062",
+      "paths": [
+       "packages/api/src/routes/venue-team.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "team-cases",
+     "tests": "db.txt",
+     "pkg": "api"
+    },
+    {
+     "name": "role-words",
+     "tests": "words.txt",
+     "pkg": "api"
+    },
+    {
+     "name": "team-cases-under-load",
+     "tests": "db.txt",
+     "pkg": "api",
+     "times": 5,
+     "busy": 3
+    },
+    {
+     "name": "faults-t",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs t"
+    }
+   ],
+   "faults": {
+    "against": "db.txt",
+    "pkg": "api",
+    "names": [
+     "account-date-shown-as-joined",
+     "a-role-change-moves-the-day",
+     "joined-from-before-they-left"
+    ]
+   }
+  },
+  "t": {
+   "steps": [],
+   "faults": {
+    "against": "types.txt",
+    "pkg": "types",
+    "names": [
+     "shifts-that-meet-judged-alone",
+     "a-long-gap-still-one-stretch",
+     "a-break-in-an-earlier-shift-forgotten",
+     "short-breaks-added-up",
+     "hours-covered-twice-counted-twice",
+     "stretch-said-on-every-shift",
+     "said-again-after-a-shift-that-said-it",
+     "double-booking-asked-for-a-break-too",
+     "birthday-hours-refused",
+     "small-hours-of-the-eve-allowed"
+    ]
+   }
+  }
+ }
+}
