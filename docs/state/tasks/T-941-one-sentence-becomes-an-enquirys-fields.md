@@ -1,7 +1,7 @@
 # T-941: one sentence becomes an enquiry's fields
 
-- Status: built on its branch; its cases are left to the pull request's own run on hosted runners (below). Nothing is
-  merged or live.
+- Status: In review.
+- Checked before the push on hosted runners (below).
 - Impact: 4. Effort: 1 day. Dependencies: none. Part of goal 23, job 1 (log an enquiry taken by phone).
 - Source: goal 23's build order, slice J3.1.
 
@@ -98,9 +98,9 @@ call", J3.4). From the enquiry routes it will need:
   carries its reason and a plain reading never does.
 - On master these files cannot load: the reader, the route and the shapes do not exist there.
 
-None of these were run on this computer: its shared test queue did not start a run in the time allowed. They are left
-to the pull request's own run on hosted runners, with the typechecks and lint. The table was read through by hand
-against the code, and an independent reading ran the reader on an earlier version's table.
+On 22 December, on GitHub's runners (run 51050346785), joined with the default branch at f474ae138: the reader's 135 cases,
+the route's 25 on PostgreSQL and the shapes' 4 passed, the first two again and again beside three busy processes; 57 planted
+faults, one decision undone at a time, were all caught; the API's and the types' whole suites, typecheck and lint passed.
 
 ## Open
 
