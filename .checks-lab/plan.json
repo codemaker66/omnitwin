@@ -1,0 +1,132 @@
+{
+ "parts": {
+  "a": {
+   "steps": [
+    {
+     "name": "new-api-cases-on-old-code",
+     "tests": "new-api.txt",
+     "pkg": "api",
+     "old": {
+      "commit": "24cfd5b8c08ab01f2fac4a6219b1c29e32a9225d",
+      "paths": [
+       "packages/api/src/routes/clients.ts",
+       "packages/api/src/services/client-file.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "each-new-api-case-failed-on-old-code",
+     "dir": ".",
+     "run": "node .checks-lab/old-code-cases.mjs \"$LAB_OUT/new-api-cases-on-old-code.json\" \"$LAB_OUT/results-a.txt\" new-cases-api.txt"
+    },
+    {
+     "name": "new-api-cases",
+     "tests": "new-api.txt",
+     "pkg": "api"
+    },
+    {
+     "name": "importers-api",
+     "tests": "importers-api.txt",
+     "pkg": "api"
+    },
+    {
+     "name": "no-api-case-was-skipped",
+     "dir": ".",
+     "run": "[ \"$(grep -c -E '^(new-api-cases|importers-api) exit=0: .* 0 failed, 0 other ' \"$LAB_OUT/results-a.txt\")\" = 2 ]"
+    },
+    {
+     "name": "new-api-cases-under-load",
+     "tests": "new-api.txt",
+     "pkg": "api",
+     "times": 5,
+     "busy": 3
+    }
+   ],
+   "faults": {
+    "against": "new-api.txt",
+    "pkg": "api",
+    "names": [
+     "filed-enquiry-also-in-the-shared-accounts-file",
+     "shared-accounts-own-enquiry-in-no-file",
+     "shared-accounts-address-given-as-ones-own",
+     "shared-inbox-enquiry-in-no-file",
+     "shared-inbox-joins-two-people",
+     "other-venues-enquiries-counted",
+     "one-of-two-venues-chosen-in-silence",
+     "second-venue-not-looked-for",
+     "people-books-addresses-sent-to-everyone",
+     "archived-person-still-holds-an-enquiry",
+     "another-persons-sign-in-address-shown",
+     "deposit-state-without-its-payments",
+     "unvalued-deal-said-to-be-worth-nothing",
+     "other-venues-layouts-listed",
+     "deleted-layouts-listed",
+     "booking-state-as-its-row-has-it",
+     "whole-note-sent",
+     "booking-start-sent-as-a-day",
+     "last-written-number-wins",
+     "main-address-not-first",
+     "oldest-given-number-first",
+     "number-given-on-an-enquiry-left-out",
+     "address-given-on-an-enquiry-left-out",
+     "enquiries-in-the-file-counted-as-elsewhere",
+     "accounts-enquiries-not-counted",
+     "addresses-enquiries-not-counted",
+     "person-at-no-venue-asked-which",
+     "address-counted-only-as-it-was-typed",
+     "room-said-though-nobody-chose-it",
+     "address-of-an-enquiry-sent-signed-in-not-counted",
+     "address-shown-but-not-counted"
+    ]
+   }
+  },
+  "3": {
+   "steps": [
+    {
+     "name": "api-cases-and-faults-part-a",
+     "dir": ".",
+     "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs a"
+    }
+   ]
+  },
+  "1": {
+   "steps": [
+    {
+     "name": "browser-installed",
+     "dir": "packages/web",
+     "run": "timeout --kill-after=10 300 pnpm exec playwright install --with-deps chromium"
+    },
+    {
+     "name": "every-journey-against-the-real-api",
+     "dir": ".",
+     "run": "bash .checks-lab/platform-database.sh --unmigrated bash .checks-lab/journeys.sh"
+    },
+    {
+     "name": "one-record-left-out-is-noticed",
+     "dir": ".",
+     "run": "bash .checks-lab/one-record-left-out.sh"
+    }
+   ]
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "typecheck-every-package",
+     "dir": ".",
+     "run": "pnpm -r typecheck"
+    },
+    {
+     "name": "browser-specs-typecheck",
+     "dir": "packages/web",
+     "run": "node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json"
+    },
+    {
+     "name": "lint-every-package",
+     "dir": ".",
+     "run": "pnpm -r --no-bail lint"
+    }
+   ]
+  }
+ }
+}

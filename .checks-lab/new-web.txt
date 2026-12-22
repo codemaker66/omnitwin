@@ -1,0 +1,9 @@
+src/__tests__/dashboard.test.ts
+src/components/dashboard/__tests__/ClientsDesk.test.tsx
+src/components/dashboard/clients/__tests__/ClientPanel.test.tsx
+src/components/dashboard/clients/__tests__/client-file-format.test.ts
+src/components/dashboard/clients/__tests__/clients-desk-format.test.ts
+src/components/dashboard/find/__tests__/FindPalette.test.tsx
+src/components/dashboard/find/__tests__/find-model.test.ts
+src/pages/__tests__/DashboardPage.clients-search.test.tsx
+src/pages/diary/__tests__/DiaryBoardPage.render.test.tsx
