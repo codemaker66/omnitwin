@@ -1,0 +1,269 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "types-on-the-skeleton",
+     "run": "node .checks-lab/on-skeleton.mjs types"
+    },
+    {
+     "name": "types-new",
+     "tests": "types-new.txt",
+     "pkg": "types",
+     "workers": 2
+    },
+    {
+     "name": "types-under-load",
+     "tests": "types-new.txt",
+     "pkg": "types",
+     "workers": 2,
+     "times": 10,
+     "busy": 3
+    },
+    {
+     "name": "types-lint",
+     "dir": "packages/types",
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/"
+    },
+    {
+     "name": "types-typecheck",
+     "dir": "packages/types",
+     "run": "node ./node_modules/typescript/bin/tsc --noEmit"
+    },
+    {
+     "name": "types-all",
+     "dir": "packages/types",
+     "run": "node node_modules/vitest/vitest.mjs run"
+    },
+    {
+     "name": "migrate",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/migrate.mjs"
+    },
+    {
+     "name": "the-save-path-is-not-hidden",
+     "run": "node .checks-lab/hidden-path.mjs"
+    }
+   ],
+   "faults": {
+    "against": "types-new.txt",
+    "pkg": "types",
+    "workers": 2,
+    "names": [
+     "the-save-id-leaves-out-the-plan",
+     "the-save-id-leaves-out-withheld",
+     "withheld-order-changes-the-id",
+     "a-random-id-always-stands",
+     "stack-members-are-not-projected",
+     "the-running-position-restarts-in-a-stack",
+     "a-member-keeps-its-own-place",
+     "a-service-with-plates-is-not-dinner",
+     "a-note-is-carried-into-a-row",
+     "a-carried-key-lies-over-a-typed-key",
+     "two-rows-carry-one-table-number",
+     "a-table-number-in-one-case-only",
+     "rounding-is-not-applied-before-comparing",
+     "write-tokens-are-compared",
+     "a-note-that-is-not-text-is-not-held",
+     "an-empty-note-is-held",
+     "a-client-names-a-carried-key",
+     "carried-is-in-the-content-digest",
+     "a-listed-text-is-off-the-list",
+     "the-clip-is-one-short",
+     "a-carried-text-is-not-rewritten",
+     "a-held-mark-is-accepted-in-a-save",
+     "a-value-is-in-the-issues",
+     "rows-give-an-empty-list-of-table-sets",
+     "sent-rigid-groups-are-not-kept",
+     "stored-rigid-groups-do-not-travel",
+     "an-opaque-group-is-kept",
+     "a-refusal-of-the-sign-in-has-no-name"
+    ]
+   }
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "migrate",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/migrate.mjs"
+    },
+    {
+     "name": "load-on-the-skeleton",
+     "run": "node .checks-lab/on-skeleton.mjs load"
+    },
+    {
+     "name": "load-suite",
+     "tests": "api-load.txt",
+     "pkg": "api",
+     "workers": 1
+    }
+   ],
+   "faults": {
+    "against": "api-load.txt",
+    "pkg": "api",
+    "workers": 1,
+    "names": [
+     "a-plan-with-no-owner-opens-by-link",
+     "any-plan-opens-by-link",
+     "a-secret-opens-a-private-plan",
+     "any-venues-floor-is-the-venues",
+     "every-account-is-the-owner",
+     "the-owner-is-a-stranger",
+     "a-platform-administrator-is-a-stranger",
+     "any-secret-is-the-makers",
+     "the-maker-is-a-link",
+     "a-deleted-plan-opens",
+     "a-private-plan-is-told-to-nobody-signed-in",
+     "a-plan-not-yours-is-called-gone",
+     "a-token-that-ended-is-no-token",
+     "a-refused-person-is-a-stranger",
+     "a-header-of-another-kind-is-no-token",
+     "a-link-is-shown-notes",
+     "the-owner-comes-first",
+     "the-platform-comes-first",
+     "the-venues-own-is-owned",
+     "a-secret-of-any-plan-is-the-makers",
+     "a-private-plan-reads-its-secret",
+     "a-private-plan-takes-longer-to-refuse",
+     "a-refused-sign-in-is-answered-as-ended",
+     "a-closed-room-hides-its-plans",
+     "a-closed-venue-hides-its-plans",
+     "an-unknown-query-is-let-through",
+     "studios-view-is-taken-for-a-frozen-version",
+     "a-query-is-read-after-the-sign-in",
+     "the-maker-is-not-shown-notes",
+     "a-link-is-shown-the-review-note",
+     "a-link-is-not-told-what-is-withheld",
+     "what-is-kept-on-the-server-travels",
+     "the-digest-is-the-makers",
+     "the-review-holds-the-venues-admin",
+     "the-review-holds-nobody",
+     "every-room-is-furnished",
+     "a-link-may-withdraw",
+     "a-save-can-land-inside-a-load",
+     "the-code-limit-runs-too-late",
+     "codes-have-a-second-allowance",
+     "a-refusal-may-be-kept",
+     "a-frozen-version-is-answered-with-the-live-plan",
+     "a-log-line-names-a-public-preview",
+     "a-log-line-holds-the-words",
+     "the-room-comes-before-the-review",
+     "a-plan-in-review-is-called-sent",
+     "a-plan-is-open-to-change",
+     "the-maker-may-claim",
+     "the-owner-may-send",
+     "a-link-has-the-general-body-limit",
+     "the-maker-has-the-general-body-limit",
+     "an-unreadable-room-is-a-bad-request",
+     "an-unreadable-room-is-not-named",
+     "a-room-of-another-venue-is-shown",
+     "a-measure-that-is-no-number-is-sent",
+     "groups-are-made-with-the-venues-id",
+     "a-link-is-told-a-note-cannot-be-read",
+     "the-answer-says-nothing-of-what-it-replaced",
+     "a-document-plan-is-read-from-its-rows",
+     "a-missing-document-is-an-empty-plan",
+     "the-loads-removals-is-a-constant",
+     "a-document-plans-notes-are-lost",
+     "a-stored-document-is-not-checked",
+     "a-failure-names-a-public-preview",
+     "a-documents-lost-note-is-not-said"
+    ]
+   }
+  },
+  "3": {
+   "steps": [
+    {
+     "name": "platform-database-gate-with-the-new-files",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/platform-gate-with-new.mjs"
+    },
+    {
+     "name": "migrate",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/migrate.mjs"
+    },
+    {
+     "name": "under-load",
+     "tests": "api-new.txt",
+     "pkg": "api",
+     "workers": 1,
+     "times": 10,
+     "busy": 3
+    },
+    {
+     "name": "api-unit-all",
+     "tests": "api-unit-all.txt",
+     "pkg": "api",
+     "workers": 1
+    }
+   ]
+  },
+  "4": {
+   "steps": [
+    {
+     "name": "migrate",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/migrate.mjs"
+    },
+    {
+     "name": "saves-on-the-skeleton",
+     "run": "node .checks-lab/on-skeleton.mjs saves"
+    },
+    {
+     "name": "saves-new",
+     "tests": "api-saves.txt",
+     "pkg": "api",
+     "workers": 1
+    },
+    {
+     "name": "api-lint",
+     "dir": "packages/api",
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/routes/plans.ts src/routes/plan-save-routes.ts src/services/plan-load.ts src/services/plan-access.ts src/services/plan-save-admit.ts src/__tests__/plan-*.test.ts src/__tests__/helpers/plan-readers.ts src/__tests__/helpers/stored-plans.ts"
+    },
+    {
+     "name": "api-typecheck",
+     "dir": "packages/api",
+     "run": "node --max-old-space-size=8192 node_modules/typescript/bin/tsc --noEmit"
+    }
+   ],
+   "faults": {
+    "against": "api-saves.txt",
+    "pkg": "api",
+    "workers": 1,
+    "names": [
+     "the-closed-route-charges",
+     "the-closed-route-answers-before-the-sign-in",
+     "a-stranger-is-told-more-than-the-load-tells",
+     "the-save-id-is-not-checked",
+     "the-digest-is-not-checked",
+     "a-value-is-in-the-answer",
+     "a-value-is-logged",
+     "depth-is-checked-after-the-schema",
+     "new-is-read-as-a-plan",
+     "the-state-is-two-reads",
+     "the-state-gives-the-review-note",
+     "removals-is-a-constant",
+     "the-verdicts-two-orders-are-one",
+     "the-state-read-builds-its-own-facts",
+     "a-renumbered-plan-is-adopted",
+     "the-closed-route-announces",
+     "the-closed-route-writes",
+     "the-closed-route-makes-a-plan",
+     "a-save-has-no-limit",
+     "a-new-plan-has-no-limit",
+     "a-limit-says-no-seconds",
+     "the-body-limit-is-the-servers",
+     "a-large-body-is-refused-in-other-words",
+     "the-smaller-limit-waits-for-the-plan",
+     "a-maker-who-is-signed-in-has-the-general-limit",
+     "a-replaced-number-is-adopted",
+     "an-opaque-group-is-adopted",
+     "a-state-may-be-kept",
+     "the-load-and-the-state-are-told-other-switches"
+    ]
+   }
+  }
+ }
+}
