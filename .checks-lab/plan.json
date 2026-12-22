@@ -1,0 +1,245 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "new-cases-on-old-code",
+     "tests": "new-web.txt",
+     "pkg": "web",
+     "old": {
+      "commit": "12dfdb538fba01135c48fd7f3403f1f607aefa6c",
+      "paths": [
+       "packages/web/src/api/diary.ts",
+       "packages/web/src/pages/diary/DiaryBoardPage.tsx",
+       "packages/web/src/pages/diary/board-copy.ts",
+       "packages/web/src/pages/diary/components/BookingDrawer.tsx",
+       "packages/web/src/pages/diary/hooks/useCalendar.ts",
+       "packages/web/src/pages/diary/lib/drawer-form.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "each-new-case-failed-on-old-code",
+     "dir": ".",
+     "run": "node .checks-lab/old-code-cases.mjs \"$LAB_OUT/new-cases-on-old-code.json\" \"$LAB_OUT/results-1.txt\" new-cases-web.txt"
+    },
+    {
+     "name": "new-cases",
+     "tests": "new-web.txt",
+     "pkg": "web"
+    },
+    {
+     "name": "day-board-once",
+     "tests": "day-board.txt",
+     "pkg": "web"
+    },
+    {
+     "name": "lint-web",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/api/diary.ts src/pages/diary/DiaryBoardPage.tsx src/pages/diary/board-copy.ts src/pages/diary/components/BookingDrawer.tsx src/pages/diary/hooks/useCalendar.ts src/pages/diary/lib/drawer-form.ts src/pages/diary/__tests__/DiaryBoardPage.test.tsx src/pages/diary/components/__tests__/BookingDrawer.test.tsx src/pages/diary/hooks/__tests__/useCalendar.test.ts src/pages/hallkeeper/__tests__/DayBoardPage.test.tsx"
+    }
+   ],
+   "faults": {
+    "against": "drawer.txt",
+    "pkg": "web",
+    "names": [
+     "extend-goes-over-unsaved-changes",
+     "confirm-goes-over-unsaved-changes",
+     "ending-asked-before-goes-over-unsaved-changes",
+     "provisional-asked-before-goes-over-unsaved-changes",
+     "no-step-ever-waits",
+     "changed-note-not-counted-as-unsaved",
+     "emptied-field-said-as-saved",
+     "save-closes-over-an-open-ending",
+     "save-closes-over-an-open-step-to-provisional",
+     "saved-copy-not-taken-under-an-open-question",
+     "every-save-keeps-the-drawer-open",
+     "form-takes-typing-while-a-save-travels",
+     "focus-not-given-back",
+     "focus-taken-back-from-elsewhere",
+     "viewing-refusal-read-as-any-failure",
+     "standing-viewing-said-without-its-times",
+     "five-more-changed-fields-not-counted-as-unsaved",
+     "wait-line-stays-over-another-change"
+    ]
+   }
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "calendar-reads-part-h",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs h"
+    }
+   ],
+   "faults": {
+    "against": "page.txt",
+    "pkg": "web",
+    "names": [
+     "save-closes-whichever-drawer-is-open",
+     "save-never-closes-its-own-drawer",
+     "drawer-left-open-when-the-venue-changes",
+     "changeover-sheet-left-open-when-the-venue-changes",
+     "venue-change-not-seen",
+     "page-never-hears-of-a-refusal",
+     "refusal-does-not-end-the-boards-work",
+     "moved-notice-kept-after-a-refusal",
+     "undo-history-kept-after-a-refusal",
+     "drag-goes-on-after-a-refusal",
+     "board-work-never-counted-as-ended",
+     "late-save-applied-after-the-venue-changed",
+     "enquiry-of-another-venue-opens-a-drawer",
+     "refusal-said-as-the-servers-word",
+     "drag-judged-on-this-range-alone",
+     "drag-judged-on-the-bookings-drawn",
+     "neighbours-reads-not-handed-to-the-board",
+     "first-of-two-refusal-guards-removed",
+     "account-change-not-seen",
+     "page-closes-over-an-open-question",
+     "late-refusal-applied-after-the-venue-changed",
+     "late-move-said-after-the-venue-changed",
+     "late-move-failure-said-after-the-venue-changed",
+     "dragged-enquiry-kept-after-a-refusal",
+     "a-401-is-a-refusal-again",
+     "moved-place-kept-after-the-board-let-go",
+     "late-changeover-time-read-for-another-venue"
+    ]
+   }
+  },
+  "3": {
+   "steps": [
+    {
+     "name": "new-cases-under-load",
+     "tests": "new-web.txt",
+     "pkg": "web",
+     "times": 10,
+     "busy": 3
+    },
+    {
+     "name": "importers-web",
+     "tests": "importers-web.txt",
+     "pkg": "web",
+     "workers": 4
+    }
+   ]
+  },
+  "4": {
+   "steps": [
+    {
+     "name": "platform-database-ready",
+     "dir": ".",
+     "run": "bash .checks-lab/platform-database.sh echo ready"
+    },
+    {
+     "name": "reminders-and-api-cases-part-a",
+     "dir": ".",
+     "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs a"
+    },
+    {
+     "name": "viewings-part-b",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs b"
+    },
+    {
+     "name": "lint-api",
+     "dir": "packages/api",
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/routes/bookings.ts src/services/email.ts src/services/hold-reminders.ts src/__tests__/api-hot-paths-postgres.test.ts src/__tests__/email.test.ts src/__tests__/enquiry-funnel-postgres.test.ts src/__tests__/services/hold-reminders.test.ts"
+    }
+   ]
+  },
+  "a": {
+   "steps": [
+    {
+     "name": "new-api-cases-on-old-code",
+     "tests": "old-api.txt",
+     "pkg": "api",
+     "old": {
+      "commit": "12dfdb538fba01135c48fd7f3403f1f607aefa6c",
+      "paths": [
+       "packages/api/src/routes/bookings.ts",
+       "packages/api/src/services/email.ts",
+       "packages/api/src/services/hold-reminders.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "each-new-api-case-failed-on-old-code",
+     "dir": ".",
+     "run": "node .checks-lab/old-code-cases.mjs \"$LAB_OUT/new-api-cases-on-old-code.json\" \"$LAB_OUT/results-a.txt\" new-cases-api.txt"
+    },
+    {
+     "name": "new-api-cases",
+     "tests": "new-api.txt",
+     "pkg": "api"
+    },
+    {
+     "name": "importers-api",
+     "tests": "importers-api.txt",
+     "pkg": "api"
+    },
+    {
+     "name": "new-api-cases-under-load",
+     "tests": "new-api.txt",
+     "pkg": "api",
+     "times": 5,
+     "busy": 3
+    }
+   ],
+   "faults": {
+    "against": "reminders.txt",
+    "pkg": "api",
+    "names": [
+     "hold-not-read-again-before-its-reminder",
+     "owner-read-again-at-any-venue-in-any-role",
+     "owner-read-again-at-any-venue",
+     "owner-read-again-in-any-role",
+     "confirmed-hold-still-reminded",
+     "released-hold-still-reminded",
+     "deleted-hold-still-reminded",
+     "extended-hold-still-reminded",
+     "reminder-nobody-is-told-still-counted-due",
+     "changed-hold-still-counted-due",
+     "mailer-not-handed-the-check",
+     "check-asks-about-the-hold-alone",
+     "mailer-skips-the-check",
+     "mailer-stops-while-still-wanted",
+     "stopped-retry-not-recorded",
+     "hold-handed-over-during-the-pause-still-told-to-the-old-owner"
+    ]
+   }
+  },
+  "b": {
+   "faults": {
+    "against": "viewing.txt",
+    "pkg": "api",
+    "names": [
+     "viewing-with-another-note-answered-as-booked",
+     "viewing-with-another-end-answered-as-booked",
+     "viewing-with-another-title-answered-as-booked",
+     "viewing-with-another-host-answered-as-booked",
+     "any-viewing-asked-again-answered-as-booked",
+     "host-compared-letter-for-letter",
+     "refusal-does-not-carry-the-viewing"
+    ]
+   }
+  },
+  "h": {
+   "faults": {
+    "against": "hook.txt",
+    "pkg": "web",
+    "names": [
+     "refused-read-keeps-what-was-read",
+     "letting-go-keeps-the-bookings-read",
+     "letting-go-keeps-the-venues-frame",
+     "refused-read-ahead-says-nothing",
+     "401-with-nobody-signed-in-is-only-a-failed-read",
+     "403-is-only-a-failed-read",
+     "a-401-is-a-refusal-again",
+     "read-ahead-kept-after-a-refusal"
+    ]
+   }
+  }
+ }
+}

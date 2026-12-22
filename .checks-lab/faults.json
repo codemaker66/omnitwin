@@ -1,0 +1,377 @@
+{
+ "extend-goes-over-unsaved-changes": {
+  "file": "packages/web/src/pages/diary/components/BookingDrawer.tsx",
+  "from": "    if (waitsForUnsavedChanges()) return;\n    const day = formatInlineDay(extendTo, nowMs);",
+  "to": "    const day = formatInlineDay(extendTo, nowMs);"
+ },
+ "confirm-goes-over-unsaved-changes": {
+  "file": "packages/web/src/pages/diary/components/BookingDrawer.tsx",
+  "from": "    if (waitsForUnsavedChanges()) return;\n    if (toState === \"hold\" && mode.booking.kind === \"prospect\") {",
+  "to": "    if (toState === \"hold\" && mode.booking.kind === \"prospect\") {"
+ },
+ "ending-asked-before-goes-over-unsaved-changes": {
+  "file": "packages/web/src/pages/diary/components/BookingDrawer.tsx",
+  "from": "    if (waitsForUnsavedChanges()) return;\n    const toState = ending;",
+  "to": "    const toState = ending;"
+ },
+ "provisional-asked-before-goes-over-unsaved-changes": {
+  "file": "packages/web/src/pages/diary/components/BookingDrawer.tsx",
+  "from": "    if (waitsForUnsavedChanges()) return;\n    const result = promotionPayload(promotion);",
+  "to": "    const result = promotionPayload(promotion);"
+ },
+ "no-step-ever-waits": {
+  "file": "packages/web/src/pages/diary/components/BookingDrawer.tsx",
+  "from": "if (mode.kind !== \"edit\" || unsavedFields(form, mode.booking).length === 0) return false;",
+  "to": "if (mode.kind !== \"edit\" || unsavedFields(form, mode.booking).length >= 0) return false;"
+ },
+ "changed-note-not-counted-as-unsaved": {
+  "file": "packages/web/src/pages/diary/lib/drawer-form.ts",
+  "from": "  \"decisionAt\",\n  \"nextAction\",\n  \"nextActionDueAt\",\n  \"notes\",\n] as const satisfies readonly DrawerField[];",
+  "to": "  \"decisionAt\",\n  \"nextAction\",\n  \"nextActionDueAt\",\n] as const satisfies readonly DrawerField[];"
+ },
+ "emptied-field-said-as-saved": {
+  "file": "packages/web/src/pages/diary/lib/drawer-form.ts",
+  "from": "  if (Object.keys(emptied).length > 0) return { ok: false, fieldErrors: emptied };\n",
+  "to": ""
+ },
+ "save-closes-over-an-open-ending": {
+  "file": "packages/web/src/pages/diary/components/BookingDrawer.tsx",
+  "from": "const stepAsked = ending !== null || promotion !== null;",
+  "to": "const stepAsked = promotion !== null;"
+ },
+ "save-closes-over-an-open-step-to-provisional": {
+  "file": "packages/web/src/pages/diary/components/BookingDrawer.tsx",
+  "from": "const stepAsked = ending !== null || promotion !== null;",
+  "to": "const stepAsked = ending !== null;"
+ },
+ "saved-copy-not-taken-under-an-open-question": {
+  "file": "packages/web/src/pages/diary/components/BookingDrawer.tsx",
+  "from": "        setAsItStands(current);\n        setForm(initialDrawerForm({ kind: \"edit\", booking: namedFromBoard(current, boardCopy) }));",
+  "to": "        setForm(initialDrawerForm({ kind: \"edit\", booking: namedFromBoard(current, boardCopy) }));"
+ },
+ "every-save-keeps-the-drawer-open": {
+  "file": "packages/web/src/pages/diary/components/BookingDrawer.tsx",
+  "from": "const stepAsked = ending !== null || promotion !== null;",
+  "to": "const stepAsked = mode.kind === \"edit\";"
+ },
+ "form-takes-typing-while-a-save-travels": {
+  "file": "packages/web/src/pages/diary/components/BookingDrawer.tsx",
+  "from": "disabled={!canWriteDiary || busy}>",
+  "to": "disabled={!canWriteDiary}>"
+ },
+ "focus-not-given-back": {
+  "file": "packages/web/src/pages/diary/components/BookingDrawer.tsx",
+  "from": "if (active === null || active === document.body || active === before) before.focus();",
+  "to": "if (active === null || active === document.body || active === before) return;"
+ },
+ "focus-taken-back-from-elsewhere": {
+  "file": "packages/web/src/pages/diary/components/BookingDrawer.tsx",
+  "from": "if (active === null || active === document.body || active === before) before.focus();",
+  "to": "before.focus();"
+ },
+ "viewing-refusal-read-as-any-failure": {
+  "file": "packages/web/src/api/diary.ts",
+  "from": "if (!(caught instanceof ApiError) || caught.code !== VIEWING_EXISTS) return null;",
+  "to": "if (!(caught instanceof ApiError) || caught.code === VIEWING_EXISTS) return null;"
+ },
+ "standing-viewing-said-without-its-times": {
+  "file": "packages/web/src/pages/diary/components/BookingDrawer.tsx",
+  "from": "BOARD_COPY.drawer.viewingExists(already.stands === null ? null : bookingWhen(already.stands, nowMs))",
+  "to": "BOARD_COPY.drawer.viewingExists(null)"
+ },
+ "five-more-changed-fields-not-counted-as-unsaved": {
+  "file": "packages/web/src/pages/diary/lib/drawer-form.ts",
+  "from": "  \"eventType\",\n  \"startsAt\",\n  \"endsAt\",\n  \"rank\",\n  \"jointFlag\",\n  \"decisionAt\",\n  \"nextAction\",\n  \"nextActionDueAt\",\n  \"notes\",\n] as const satisfies readonly DrawerField[];",
+  "to": "  \"endsAt\",\n  \"jointFlag\",\n  \"nextActionDueAt\",\n  \"notes\",\n] as const satisfies readonly DrawerField[];"
+ },
+ "wait-line-stays-over-another-change": {
+  "file": "packages/web/src/pages/diary/components/BookingDrawer.tsx",
+  "from": "stepWait !== null && stepWait.over === form && mode.kind === \"edit\"",
+  "to": "stepWait !== null && mode.kind === \"edit\""
+ },
+ "save-closes-whichever-drawer-is-open": {
+  "file": "packages/web/src/pages/diary/DiaryBoardPage.tsx",
+  "from": "setDrawer((current) => (current?.nonce === nonce ? null : current));",
+  "to": "setDrawer(null);"
+ },
+ "save-never-closes-its-own-drawer": {
+  "file": "packages/web/src/pages/diary/DiaryBoardPage.tsx",
+  "from": "setDrawer((current) => (current?.nonce === nonce ? null : current));",
+  "to": "setDrawer((current) => current);"
+ },
+ "drawer-left-open-when-the-venue-changes": {
+  "file": "packages/web/src/pages/diary/DiaryBoardPage.tsx",
+  "from": "    setBoardEpoch((epoch) => epoch + 1);\n    setDrawer(null);\n",
+  "to": "    setBoardEpoch((epoch) => epoch + 1);\n"
+ },
+ "changeover-sheet-left-open-when-the-venue-changes": {
+  "file": "packages/web/src/pages/diary/DiaryBoardPage.tsx",
+  "from": "    setGapSheet(null);\n    setDrawerAsItStands(null);\n    setToast(null);\n",
+  "to": "    setDrawerAsItStands(null);\n    setToast(null);\n"
+ },
+ "venue-change-not-seen": {
+  "file": "packages/web/src/pages/diary/DiaryBoardPage.tsx",
+  "from": "`${userId ?? \"\"}|${venueId ?? \"\"}`",
+  "to": "`${userId ?? \"\"}`"
+ },
+ "page-never-hears-of-a-refusal": {
+  "file": "packages/web/src/pages/diary/DiaryBoardPage.tsx",
+  "from": "  const { data, frame, ahead, status, error, refused, refetch, refetchAndWait, isRefreshing, refreshFailedAtMs, readAtMs } = useCalendar(venueId, range, neighbours);",
+  "to": "  const { data, frame, ahead, status, error, refetch, refetchAndWait, isRefreshing, refreshFailedAtMs, readAtMs } = useCalendar(venueId, range, neighbours);\n  const refused = null as 401 | 403 | null;"
+ },
+ "refusal-does-not-end-the-boards-work": {
+  "file": "packages/web/src/pages/diary/DiaryBoardPage.tsx",
+  "from": "const boardOwner = refused === null ? `",
+  "to": "const boardOwner = refused === null || refused !== null ? `"
+ },
+ "moved-notice-kept-after-a-refusal": {
+  "file": "packages/web/src/pages/diary/DiaryBoardPage.tsx",
+  "from": "    setToast(null);\n    setUndoStack([]);\n",
+  "to": "    setUndoStack([]);\n"
+ },
+ "undo-history-kept-after-a-refusal": {
+  "file": "packages/web/src/pages/diary/DiaryBoardPage.tsx",
+  "from": "    setToast(null);\n    setUndoStack([]);\n",
+  "to": "    setToast(null);\n"
+ },
+ "drag-goes-on-after-a-refusal": {
+  "file": "packages/web/src/pages/diary/DiaryBoardPage.tsx",
+  "from": "    if (dragUnderwayRef.current) cancelDragRef.current();\n",
+  "to": ""
+ },
+ "board-work-never-counted-as-ended": {
+  "file": "packages/web/src/pages/diary/DiaryBoardPage.tsx",
+  "from": "    setBoardEpoch((epoch) => epoch + 1);\n",
+  "to": ""
+ },
+ "late-save-applied-after-the-venue-changed": {
+  "file": "packages/web/src/pages/diary/DiaryBoardPage.tsx",
+  "from": "      if (epoch !== boardEpochRef.current) return;\n      // A booking moved from the drawer",
+  "to": "      // A booking moved from the drawer"
+ },
+ "enquiry-of-another-venue-opens-a-drawer": {
+  "file": "packages/web/src/pages/diary/DiaryBoardPage.tsx",
+  "from": "    if (enquiryLink.enquiry.venueId !== venueId) return;\n    openConvertFor(enquiryLink.enquiry);\n  }, [enquiryLink, openConvertFor, roomsKnown, venueId]);\n\n  // --- the unplaced clipboard's drag-on (C1) ------------------------------\n  // A slip dragged from the tray follows the pointer as a paper chip; over a\n  // room lane it announces the snapped pencil time, and release opens the\n  // SAME convert drawer, prefilled — the drawer keeps every rule (hold\n  // hygiene, kinds, validation). Escape or releasing off-lane cancels.\n  // The chip tracks the cursor itself (EnquiryDragGhost); page state holds\n  // only the drop target, so the board re-renders when the target changes,\n  // not on every pointermove.\n  const [enquiryDrag, setEnquiryDrag] = useState<{\n    readonly enquiryId: string;\n    readonly name: string;\n    readonly originX: number;\n    readonly originY: number;\n    readonly laneId: string | null;\n    readonly startMs: number | null;\n  } | null>(null);\n\n  // The board's own work belongs to this account at this venue while the\n  // server lets it read the diary. When that changes under the open page\n  // (another venue, another account, a refusal), nothing begun or said there\n  // stays: the drawer and the changeover sheet close, a notice naming a\n  // booking and its Undo go, as do the board's Undo history, an enquiry being\n  // dragged and one waiting for the rooms to open a drawer. A drag or a move\n  // waiting to be confirmed is cancelled as soon as the change is drawn.\n  // Decided while rendering, so none of it is ever drawn for the other venue.\n  const boardOwner = refused === null ? `${userId ?? \"\"}|${venueId ?? \"\"}` : null;\n  const [boardOwnerShown, setBoardOwnerShown] = useState(boardOwner);\n  if (boardOwnerShown !== boardOwner) {\n    setBoardOwnerShown(boardOwner);\n    setBoardEpoch((epoch) => epoch + 1);\n    setDrawer(null);\n    setGapSheet(null);\n    setDrawerAsItStands(null);\n    setToast(null);\n    setUndoStack([]);\n    setEnquiryDrag(null);\n    setEnquiryLink(null);\n    // A place drawn ahead of a read that will never be waited for now.\n    setOverrides(new Map());\n  }\n",
+  "to": "    openConvertFor(enquiryLink.enquiry);\n  }, [enquiryLink, openConvertFor, roomsKnown, venueId]);\n\n  // --- the unplaced clipboard's drag-on (C1) ------------------------------\n  // A slip dragged from the tray follows the pointer as a paper chip; over a\n  // room lane it announces the snapped pencil time, and release opens the\n  // SAME convert drawer, prefilled — the drawer keeps every rule (hold\n  // hygiene, kinds, validation). Escape or releasing off-lane cancels.\n  // The chip tracks the cursor itself (EnquiryDragGhost); page state holds\n  // only the drop target, so the board re-renders when the target changes,\n  // not on every pointermove.\n  const [enquiryDrag, setEnquiryDrag] = useState<{\n    readonly enquiryId: string;\n    readonly name: string;\n    readonly originX: number;\n    readonly originY: number;\n    readonly laneId: string | null;\n    readonly startMs: number | null;\n  } | null>(null);\n\n  // The board's own work belongs to this account at this venue while the\n  // server lets it read the diary. When that changes under the open page\n  // (another venue, another account, a refusal), nothing begun or said there\n  // stays: the drawer and the changeover sheet close, a notice naming a\n  // booking and its Undo go, as do the board's Undo history, an enquiry being\n  // dragged and one waiting for the rooms to open a drawer. A drag or a move\n  // waiting to be confirmed is cancelled as soon as the change is drawn.\n  // Decided while rendering, so none of it is ever drawn for the other venue.\n  const boardOwner = refused === null ? `${userId ?? \"\"}|${venueId ?? \"\"}` : null;\n  const [boardOwnerShown, setBoardOwnerShown] = useState(boardOwner);\n  if (boardOwnerShown !== boardOwner) {\n    setBoardOwnerShown(boardOwner);\n    setBoardEpoch((epoch) => epoch + 1);\n    setDrawer(null);\n    setGapSheet(null);\n    setDrawerAsItStands(null);\n    setToast(null);\n    setUndoStack([]);\n    setEnquiryDrag(null);\n    // A place drawn ahead of a read that will never be waited for now.\n    setOverrides(new Map());\n  }\n"
+ },
+ "refusal-said-as-the-servers-word": {
+  "file": "packages/web/src/pages/diary/DiaryBoardPage.tsx",
+  "from": "{refused === 403 ? BOARD_COPY.accessRefused : error}",
+  "to": "{error}"
+ },
+ "drag-judged-on-this-range-alone": {
+  "file": "packages/web/src/pages/diary/DiaryBoardPage.tsx",
+  "from": "for (const entry of [...heldEntries, ...ahead.flatMap((read) => read.entries)]) {",
+  "to": "for (const entry of heldEntries) {"
+ },
+ "drag-judged-on-the-bookings-drawn": {
+  "file": "packages/web/src/pages/diary/DiaryBoardPage.tsx",
+  "from": "for (const entry of [...heldEntries, ...ahead.flatMap((read) => read.entries)]) {",
+  "to": "for (const entry of [...entries, ...ahead.flatMap((read) => read.entries)]) {"
+ },
+ "neighbours-reads-not-handed-to-the-board": {
+  "file": "packages/web/src/pages/diary/hooks/useCalendar.ts",
+  "from": "    return kept === undefined ? [] : [kept.response];",
+  "to": "    return kept === undefined ? [] : [];"
+ },
+ "first-of-two-refusal-guards-removed": {
+  "file": "packages/web/src/pages/diary/DiaryBoardPage.tsx",
+  "from": "if (refused !== null && (drawer !== null",
+  "to": "if (refused === undefined && (drawer !== null"
+ },
+ "account-change-not-seen": {
+  "file": "packages/web/src/pages/diary/DiaryBoardPage.tsx",
+  "from": "`${userId ?? \"\"}|${venueId ?? \"\"}`",
+  "to": "`${venueId ?? \"\"}`"
+ },
+ "page-closes-over-an-open-question": {
+  "file": "packages/web/src/pages/diary/DiaryBoardPage.tsx",
+  "from": "      if (staysOpenOver === undefined) setDrawer(",
+  "to": "      if (staysOpenOver === undefined || staysOpenOver !== null) setDrawer("
+ },
+ "late-refusal-applied-after-the-venue-changed": {
+  "file": "packages/web/src/pages/diary/DiaryBoardPage.tsx",
+  "from": "            if (drawer.epoch !== boardEpochRef.current) return;\n",
+  "to": ""
+ },
+ "late-move-said-after-the-venue-changed": {
+  "file": "packages/web/src/pages/diary/DiaryBoardPage.tsx",
+  "from": "          if (epoch !== boardEpochRef.current) return;\n          if (undoEntry !== null) {",
+  "to": "          if (undoEntry !== null) {"
+ },
+ "late-move-failure-said-after-the-venue-changed": {
+  "file": "packages/web/src/pages/diary/DiaryBoardPage.tsx",
+  "from": "          if (epoch !== boardEpochRef.current) return;\n          const movedSince",
+  "to": "          const movedSince"
+ },
+ "dragged-enquiry-kept-after-a-refusal": {
+  "file": "packages/web/src/pages/diary/DiaryBoardPage.tsx",
+  "from": "    setUndoStack([]);\n    setEnquiryDrag(null);\n",
+  "to": "    setUndoStack([]);\n"
+ },
+ "refused-read-keeps-what-was-read": {
+  "file": "packages/web/src/pages/diary/hooks/useCalendar.ts",
+  "from": "        if (refused === null) setFailure({ key, message, atMs: Date.now(), refused });\n        else letGo(key, message, refused);",
+  "to": "        setFailure({ key, message, atMs: Date.now(), refused });"
+ },
+ "letting-go-keeps-the-bookings-read": {
+  "file": "packages/web/src/pages/diary/hooks/useCalendar.ts",
+  "from": "    setReads(NO_READS);\n    setLatest(null);\n",
+  "to": "    setLatest(null);\n"
+ },
+ "letting-go-keeps-the-venues-frame": {
+  "file": "packages/web/src/pages/diary/hooks/useCalendar.ts",
+  "from": "    setReads(NO_READS);\n    setLatest(null);\n",
+  "to": "    setReads(NO_READS);\n"
+ },
+ "refused-read-ahead-says-nothing": {
+  "file": "packages/web/src/pages/diary/hooks/useCalendar.ts",
+  "from": "          if (refused === null || controller.signal.aborted) return;",
+  "to": "          if (refused !== null || controller.signal.aborted) return;"
+ },
+ "401-with-nobody-signed-in-is-only-a-failed-read": {
+  "file": "packages/web/src/pages/diary/hooks/useCalendar.ts",
+  "from": "  if (caught.status === 401) return useAuthStore.getState().user === null ? 401 : null;",
+  "to": "  if (caught.status === 401) return null;"
+ },
+ "403-is-only-a-failed-read": {
+  "file": "packages/web/src/pages/diary/hooks/useCalendar.ts",
+  "from": "  return caught.status === 403 ? 403 : null;",
+  "to": "  return null;"
+ },
+ "a-401-is-a-refusal-again": {
+  "file": "packages/web/src/pages/diary/hooks/useCalendar.ts",
+  "from": "  if (caught.status === 401) return useAuthStore.getState().user === null ? 401 : null;",
+  "to": "  if (caught.status === 401) return 401;"
+ },
+ "read-ahead-kept-after-a-refusal": {
+  "file": "packages/web/src/pages/diary/hooks/useCalendar.ts",
+  "from": "    generationRef.current += 1;\n    setReads(NO_READS);\n",
+  "to": "    setReads(NO_READS);\n"
+ },
+ "viewing-with-another-note-answered-as-booked": {
+  "file": "packages/api/src/routes/bookings.ts",
+  "from": "\n            && booked.notes === notes;",
+  "to": ";"
+ },
+ "viewing-with-another-end-answered-as-booked": {
+  "file": "packages/api/src/routes/bookings.ts",
+  "from": "const same = booked.endsAt.getTime() === new Date(input.endsAt).getTime()\n            && ",
+  "to": "const same = "
+ },
+ "viewing-with-another-title-answered-as-booked": {
+  "file": "packages/api/src/routes/bookings.ts",
+  "from": "            && booked.title === title\n",
+  "to": ""
+ },
+ "viewing-with-another-host-answered-as-booked": {
+  "file": "packages/api/src/routes/bookings.ts",
+  "from": "            && booked.ownerUserId?.toLowerCase() === ownerUserId.toLowerCase()\n",
+  "to": ""
+ },
+ "any-viewing-asked-again-answered-as-booked": {
+  "file": "packages/api/src/routes/bookings.ts",
+  "from": "          if (same) return reply.status(200).send({ data: serializeBooking(booked) });",
+  "to": "          if (same || booked.id !== \"\") return reply.status(200).send({ data: serializeBooking(booked) });"
+ },
+ "host-compared-letter-for-letter": {
+  "file": "packages/api/src/routes/bookings.ts",
+  "from": "booked.ownerUserId?.toLowerCase() === ownerUserId.toLowerCase()",
+  "to": "booked.ownerUserId === ownerUserId"
+ },
+ "refusal-does-not-carry-the-viewing": {
+  "file": "packages/api/src/routes/bookings.ts",
+  "from": "            details: { booking: serializeBooking(booked) },\n",
+  "to": ""
+ },
+ "hold-not-read-again-before-its-reminder": {
+  "file": "packages/api/src/services/hold-reminders.ts",
+  "from": "  return runHoldReminderPassOnHolds(holds, options, (hold) => readHoldNow(options.db, hold));",
+  "to": "  return runHoldReminderPassOnHolds(holds, options);"
+ },
+ "owner-read-again-at-any-venue-in-any-role": {
+  "file": "packages/api/src/services/hold-reminders.ts",
+  "from": "    .leftJoin(users, ownerAtTheVenue())\n    .where(eq(bookings.id, hold.id))",
+  "to": "    .leftJoin(users, eq(bookings.ownerUserId, users.id))\n    .where(eq(bookings.id, hold.id))"
+ },
+ "owner-read-again-at-any-venue": {
+  "file": "packages/api/src/services/hold-reminders.ts",
+  "from": "    .leftJoin(users, ownerAtTheVenue())\n    .where(eq(bookings.id, hold.id))",
+  "to": "    .leftJoin(users, and(eq(bookings.ownerUserId, users.id), inArray(users.role, [...HOLD_OWNER_ROLES])))\n    .where(eq(bookings.id, hold.id))"
+ },
+ "owner-read-again-in-any-role": {
+  "file": "packages/api/src/services/hold-reminders.ts",
+  "from": "    .leftJoin(users, ownerAtTheVenue())\n    .where(eq(bookings.id, hold.id))",
+  "to": "    .leftJoin(users, and(eq(bookings.ownerUserId, users.id), eq(users.venueId, bookings.venueId)))\n    .where(eq(bookings.id, hold.id))"
+ },
+ "confirmed-hold-still-reminded": {
+  "file": "packages/api/src/services/hold-reminders.ts",
+  "from": "row === undefined || row.kind !== \"hold\" || row.status",
+  "to": "row === undefined || row.status"
+ },
+ "released-hold-still-reminded": {
+  "file": "packages/api/src/services/hold-reminders.ts",
+  "from": " || row.status !== \"active\" || row.deletedAt !== null",
+  "to": " || row.deletedAt !== null"
+ },
+ "deleted-hold-still-reminded": {
+  "file": "packages/api/src/services/hold-reminders.ts",
+  "from": " || row.status !== \"active\" || row.deletedAt !== null",
+  "to": " || row.status !== \"active\""
+ },
+ "extended-hold-still-reminded": {
+  "file": "packages/api/src/services/hold-reminders.ts",
+  "from": "\n    || row.decisionAt?.getTime() !== hold.decisionAt.getTime()) return \"changed\";",
+  "to": ") return \"changed\";"
+ },
+ "reminder-nobody-is-told-still-counted-due": {
+  "file": "packages/api/src/services/hold-reminders.ts",
+  "from": "    due: due.length - noOwnerSince - changedSince,",
+  "to": "    due: due.length - changedSince,"
+ },
+ "changed-hold-still-counted-due": {
+  "file": "packages/api/src/services/hold-reminders.ts",
+  "from": "    due: due.length - noOwnerSince - changedSince,",
+  "to": "    due: due.length - noOwnerSince,"
+ },
+ "mailer-not-handed-the-check": {
+  "file": "packages/api/src/services/hold-reminders.ts",
+  "from": ", ...(stillWanted === undefined ? {} : { stillWanted }) }",
+  "to": " }"
+ },
+ "check-asks-about-the-hold-alone": {
+  "file": "packages/api/src/services/hold-reminders.ts",
+  "from": "return standing !== \"changed\" && standing !== null && standing.email === told;",
+  "to": "return standing !== \"changed\";"
+ },
+ "mailer-skips-the-check": {
+  "file": "packages/api/src/services/email.ts",
+  "from": "      if (options.stillWanted !== undefined && !(await options.stillWanted())) {",
+  "to": "      if (options.stillWanted !== undefined && options.stillWanted === null) {"
+ },
+ "mailer-stops-while-still-wanted": {
+  "file": "packages/api/src/services/email.ts",
+  "from": "      if (options.stillWanted !== undefined && !(await options.stillWanted())) {",
+  "to": "      if (options.stillWanted !== undefined) {"
+ },
+ "stopped-retry-not-recorded": {
+  "file": "packages/api/src/services/email.ts",
+  "from": "        await recordFailure(db, logger, idempotencyKey, \"No longer to be sent: asked again before a retry\", attempt);\n",
+  "to": ""
+ },
+ "hold-handed-over-during-the-pause-still-told-to-the-old-owner": {
+  "file": "packages/api/src/services/hold-reminders.ts",
+  "from": "return standing !== \"changed\" && standing !== null && standing.email === told;",
+  "to": "return standing !== \"changed\" && standing !== null;"
+ },
+ "moved-place-kept-after-the-board-let-go": {
+  "file": "packages/web/src/pages/diary/DiaryBoardPage.tsx",
+  "from": "    setOverrides(new Map());\n",
+  "to": ""
+ },
+ "late-changeover-time-read-for-another-venue": {
+  "file": "packages/web/src/pages/diary/DiaryBoardPage.tsx",
+  "from": "onChanged={() => { if (boardEpoch === boardEpochRef.current) refetch(); }}",
+  "to": "onChanged={refetch}"
+ }
+}

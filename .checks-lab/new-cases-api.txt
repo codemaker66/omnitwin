@@ -1,0 +1,7 @@
+tells no owner moved to another venue while the pass was sending earlier reminders
+tells no owner no longer in a role that owns holds while the pass was sending earlier reminders
+sends no reminder for a hold confirmed, released, deleted or extended while the pass was sending earlier ones
+hands the mailer a check, for each retry, that answers no once the owner is removed
+does not tell the old owner of a hold given to somebody else between a failed send and its retry
+asks before each retry whether the email is still to go, and stops, recorded as failed, when it is not
+answers a viewing asked for again as booked only when it is the same viewing: a different end, note, title or host is refused, and the first stands unchanged

@@ -1,0 +1,62 @@
+keeps both notes, the choice made and a value saved elsewhere through a save refused over a later change that brings nothing new for them
+keeps both from the note the person's own began as when theirs has changed again, so Keep both adds only what the person wrote
+keeps the person's own as Mine after Keep both, so Keep mine still gives back their own words
+keeps a choice made over the same two, so Save then sends what the box holds without asking again
+keeps Confirm from landing over a room and a note changed here, says which, and Save then sends them
+names every field changed, in the order the form reads
+keeps Confirm from landing over a change to Event type alone, and says so
+keeps Confirm from landing over a change to Starts alone, and says so
+keeps Confirm from landing over a change to Option alone, and says so
+keeps Confirm from landing over a change to Decision date alone, and says so
+keeps Confirm from landing over a change to Next action alone, and says so
+keeps Extend from landing over a note changed here
+keeps an ending from starting over a title changed here
+keeps the step to provisional from starting over a note changed here
+keeps an ending asked before the change from landing, and says so beside its reason
+keeps a step to provisional asked before the change from landing, and says so in its question
+keeps an ending and its reason open through the Save it waited for, then takes the ending with that reason
+keeps the step to provisional and its details open through the Save it waited for
+says /^Starts/u cannot be emptied, under it, and saves nothing, also beside another change
+says /^Ends/u cannot be emptied, under it, and saves nothing, also beside another change
+says /^Option/u cannot be emptied, under it, and saves nothing, also beside another change
+says /^Decision date/u cannot be emptied, under it, and saves nothing, also beside another change
+says /^Next action(?! due)/u cannot be emptied, under it, and saves nothing, also beside another change
+says /^Next action due/u cannot be emptied, under it, and saves nothing, also beside another change
+waits over a change a save would refuse as it stands, and names its field
+says it waits only while that is so: the line goes when the form changes, and the step goes once the change is put back
+takes the line away when the form is changed again, still unsaved, and says it afresh when the step is pressed again
+waits over the note chosen from two versions until it is saved, and keeps both versions and the choice
+holds every field while a save is on its way, and gives the draft back as it was sent when the save fails
+holds the form while a step is on its way
+holds a new booking's form while it is being added, and gives it back when that fails
+gives focus back to the field it was in when the wait ends with the drawer still open
+says the viewing that stands, books nothing, and keeps the end and the note that were typed
+says so without its times when the answer does not carry the viewing
+opens nothing for an enquiry read before the account's venue changed and the rooms came in
+leaves another booking's drawer open with what was typed in it, says the save and reads the board again
+leaves a new booking's drawer open with its title when the earlier save lands
+keeps the drawer that saved open while an ending is still being asked in it, with what was typed there
+keeps the drawer that saved open while the step to provisional is still being asked in it, with what was typed there
+closes a booking's drawer when the account's venue changes, and it stays closed once the other venue's diary is read
+closes the changeover sheet too
+applies nothing of a save that lands after the venue changed: no notice, and no read for it
+applies nothing of a save refused after the venue changed: nothing of the booking is said, and the board does not read for it
+says nothing of a move that lands after the venue changed, and offers no Undo of it
+says nothing of a move that fails after the venue changed
+leaves a second person of the same venue, signed in under the open page, no drawer, typed note, notice or Undo of the first one's
+still lets go of the drawer, the note and the board when the read is answered 403, and says why
+closes the open booking and clears the board when a read is refused with 403
+takes away a move's notice, its Undo and the board's Undo history when a read is refused
+cancels a drag under way, and what it announces, when a read is refused
+takes away an enquiry being dragged, with the guest's name, when a read is refused
+says a provisional evening moved to 19:00 to 02:00 lands under a confirmed booking at 00:30 the next morning
+refuses a confirmed evening moved to 19:00 to 02:00 over a confirmed booking at 00:30, on the night the clocks go back
+keeps the range on screen, the week just left and the frame when a read is answered 401, and says when the refresh failed
+reads the range again after a 401, by the path any failed refresh takes, and the failure goes once it lands
+says nothing when a read ahead is answered 401: the range on screen stays, and the visit reads the range itself
+drops the range on screen, the week just left and the frame when a read is answered 403 while the person is signed in
+drops the range on screen, the week just left and the frame when a read is answered 401 with nobody signed in any more
+lets go when a read ahead is refused, and keeps nothing another read ahead brings in after
+keeps nothing a read ahead brings in when it lands just after the refusal, before the board renders
+reads the venue again on Try again, and shows it once allowed
+does not read the other venue's board for a changeover time that lands after the venue changed

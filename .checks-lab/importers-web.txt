@@ -1,0 +1,16 @@
+src/__tests__/EventDayOpsPage.test.tsx
+src/components/auth/__tests__/GuardedPagePreload.test.tsx
+src/components/dashboard/__tests__/EnquiriesReplyAlarm.test.tsx
+src/components/dashboard/__tests__/EnquiriesView.test.tsx
+src/components/dashboard/__tests__/PromotionDraft.test.tsx
+src/components/dashboard/enquiries/__tests__/use-enquiry-day.test.ts
+src/components/dashboard/find/__tests__/FindPalette.test.tsx
+src/components/dashboard/rota/__tests__/RotaView.test.tsx
+src/components/editor/cockpit/__tests__/WhenRibbon.test.tsx
+src/components/planner-chrome/__tests__/slate-day.test.tsx
+src/pages/diary/__tests__/DiaryBoardPage.render.test.tsx
+src/pages/diary/__tests__/board-copy.test.ts
+src/pages/diary/lib/__tests__/drawer-form-seen.test.ts
+src/pages/diary/lib/__tests__/drawer-form-sessions.test.ts
+src/pages/diary/lib/__tests__/drawer-form.test.ts
+src/pages/diary/lib/__tests__/drawer-note-sessions.test.ts
