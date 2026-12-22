@@ -1,0 +1,435 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "slot-cases-on-old-code",
+     "tests": "slots.txt",
+     "pkg": "web",
+     "old": {
+      "commit": "5453c4600eb3ff34e5062e8df0a88f06544f81c2",
+      "paths": [
+       "packages/web/src/api/conversations.ts",
+       "packages/web/src/components/conversations/SlotConversation.tsx",
+       "packages/web/src/components/conversations/slot-conversation.css",
+       "packages/web/src/components/events/ClientRequests.tsx",
+       "packages/web/src/components/events/client-requests.css",
+       "packages/web/src/components/requests/slot-requests.css",
+       "packages/web/src/pages/ClientEventPage.tsx"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "each-new-slot-case-failed-on-old-code",
+     "dir": ".",
+     "run": "node .checks-lab/old-code-cases.mjs \"$LAB_OUT/slot-cases-on-old-code.json\" \"$LAB_OUT/results-1.txt\" new-slots.txt"
+    },
+    {
+     "name": "slot-cases",
+     "tests": "slots.txt",
+     "pkg": "web"
+    },
+    {
+     "name": "slot-cases-under-load",
+     "tests": "slots.txt",
+     "pkg": "web",
+     "times": 8,
+     "busy": 3
+    },
+    {
+     "name": "faults-in-a-slots-conversations-part-a",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs a"
+    }
+   ]
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "client-cases-on-old-code",
+     "tests": "client.txt",
+     "pkg": "web",
+     "old": {
+      "commit": "5453c4600eb3ff34e5062e8df0a88f06544f81c2",
+      "paths": [
+       "packages/web/src/api/conversations.ts",
+       "packages/web/src/components/conversations/SlotConversation.tsx",
+       "packages/web/src/components/conversations/slot-conversation.css",
+       "packages/web/src/components/events/ClientRequests.tsx",
+       "packages/web/src/components/events/client-requests.css",
+       "packages/web/src/components/requests/slot-requests.css",
+       "packages/web/src/pages/ClientEventPage.tsx"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "each-new-client-case-failed-on-old-code",
+     "dir": ".",
+     "run": "node .checks-lab/old-code-cases.mjs \"$LAB_OUT/client-cases-on-old-code.json\" \"$LAB_OUT/results-2.txt\" new-client.txt"
+    },
+    {
+     "name": "client-cases",
+     "tests": "client.txt",
+     "pkg": "web"
+    },
+    {
+     "name": "client-cases-under-load",
+     "tests": "client.txt",
+     "pkg": "web",
+     "times": 8,
+     "busy": 3
+    },
+    {
+     "name": "faults-in-the-clients-requests-part-b",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs b"
+    }
+   ]
+  },
+  "3": {
+   "steps": [
+    {
+     "name": "small-cases-on-old-code",
+     "tests": "small.txt",
+     "pkg": "web",
+     "old": {
+      "commit": "5453c4600eb3ff34e5062e8df0a88f06544f81c2",
+      "paths": [
+       "packages/web/src/api/conversations.ts",
+       "packages/web/src/components/conversations/SlotConversation.tsx",
+       "packages/web/src/components/conversations/slot-conversation.css",
+       "packages/web/src/components/events/ClientRequests.tsx",
+       "packages/web/src/components/events/client-requests.css",
+       "packages/web/src/components/requests/slot-requests.css",
+       "packages/web/src/pages/ClientEventPage.tsx"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "each-new-small-case-failed-on-old-code",
+     "dir": ".",
+     "run": "node .checks-lab/old-code-cases.mjs \"$LAB_OUT/small-cases-on-old-code.json\" \"$LAB_OUT/results-3.txt\" new-small.txt"
+    },
+    {
+     "name": "cases-of-the-kept-words-without-their-module",
+     "dir": "packages/web",
+     "run": "rm src/lib/unsent-words.ts || exit 0; node node_modules/vitest/vitest.mjs run src/lib/__tests__/unsent-words.test.ts",
+     "old": {
+      "commit": "5453c4600eb3ff34e5062e8df0a88f06544f81c2",
+      "paths": [
+       "packages/web/src/api/conversations.ts",
+       "packages/web/src/components/conversations/SlotConversation.tsx",
+       "packages/web/src/components/conversations/slot-conversation.css",
+       "packages/web/src/components/events/ClientRequests.tsx",
+       "packages/web/src/components/events/client-requests.css",
+       "packages/web/src/components/requests/slot-requests.css",
+       "packages/web/src/pages/ClientEventPage.tsx"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "every-changed-web-file",
+     "tests": "web.txt",
+     "pkg": "web"
+    },
+    {
+     "name": "faults-in-the-clients-requests-part-c",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs c"
+    },
+    {
+     "name": "faults-in-the-clients-page-part-d",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs d"
+    },
+    {
+     "name": "faults-in-the-kept-words-part-e",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs e"
+    },
+    {
+     "name": "faults-in-the-look-part-f",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs f"
+    },
+    {
+     "name": "faults-in-the-step-that-reopens-part-g",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs g"
+    }
+   ]
+  },
+  "4": {
+   "steps": [
+    {
+     "name": "api-cases-on-old-code",
+     "tests": "api.txt",
+     "pkg": "api",
+     "old": {
+      "commit": "5453c4600eb3ff34e5062e8df0a88f06544f81c2",
+      "paths": [
+       "packages/api/src/services/requests.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "the-new-api-case-failed-on-old-code",
+     "dir": ".",
+     "run": "node .checks-lab/old-code-cases.mjs \"$LAB_OUT/api-cases-on-old-code.json\" \"$LAB_OUT/results-4.txt\" new-api.txt"
+    },
+    {
+     "name": "api-cases",
+     "tests": "api.txt",
+     "pkg": "api"
+    },
+    {
+     "name": "api-cases-around",
+     "tests": "around-api.txt",
+     "pkg": "api"
+    },
+    {
+     "name": "no-api-case-was-skipped",
+     "dir": ".",
+     "run": "[ \"$(grep -c -E '^api-cases(-around)? exit=0: .* 0 failed, 0 other ' \"$LAB_OUT/results-4.txt\")\" = 2 ]"
+    },
+    {
+     "name": "api-cases-under-load",
+     "tests": "api.txt",
+     "pkg": "api",
+     "times": 4,
+     "busy": 3
+    },
+    {
+     "name": "types-cases-on-old-code",
+     "tests": "types.txt",
+     "pkg": "types",
+     "old": {
+      "commit": "5453c4600eb3ff34e5062e8df0a88f06544f81c2",
+      "paths": [
+       "packages/types/src/event-mission-control.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "the-new-types-case-failed-on-old-code",
+     "dir": ".",
+     "run": "node .checks-lab/old-code-cases.mjs \"$LAB_OUT/types-cases-on-old-code.json\" \"$LAB_OUT/results-4.txt\" new-types.txt"
+    },
+    {
+     "name": "types-cases",
+     "tests": "types.txt",
+     "pkg": "types"
+    },
+    {
+     "name": "web-cases-around",
+     "tests": "around.txt",
+     "pkg": "web"
+    },
+    {
+     "name": "faults-in-the-api-part-h",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs h"
+    },
+    {
+     "name": "faults-in-the-shared-shape-part-i",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs i"
+    }
+   ]
+  },
+  "a": {
+   "faults": {
+    "against": "slots.txt",
+    "pkg": "web",
+    "names": [
+     "words-kept-for-the-page-not-the-person",
+     "one-box-for-a-tab-whatever-the-slot",
+     "the-next-person-is-told-how-it-fared",
+     "the-next-person-writes-in-the-same-field",
+     "a-message-on-its-way-does-not-hold-up-a-reload",
+     "typed-words-do-not-hold-up-a-reload",
+     "one-field-for-every-tab",
+     "a-failure-is-spoken-though-its-tab-is-shown",
+     "the-sentence-says-this-whatever-the-box-holds",
+     "the-message-is-named-though-the-box-holds-it",
+     "a-refusal-after-a-lost-answer-leaves-its-reason-out",
+     "a-lost-answer-is-called-not-sent",
+     "a-refusal-after-a-lost-answer-called-not-sent",
+     "a-thread-that-is-not-here-yet-is-ignored",
+     "another-bookings-message-reads-this-slots-threads",
+     "a-first-note-arrives-unsaid",
+     "a-full-page-taken-for-the-end-of-the-thread",
+     "the-second-page-of-the-history-said-as-news",
+     "the-second-page-read-as-the-whole-thread",
+     "a-read-that-failed-says-nothing",
+     "a-conversation-not-read-is-called-empty",
+     "a-slot-not-read-is-said-to-have-no-notes",
+     "one-box-for-all-tabs",
+     "one-key-for-all",
+     "key-kept-whatever-the-words",
+     "keyed-by-the-tab-chosen-not-shown",
+     "landing-empties-the-tab-shown",
+     "landing-empties-the-whole-box",
+     "failure-dropped-at-a-tab-change",
+     "first-note-takes-the-person-to-the-floor",
+     "writing-does-not-choose-the-tab",
+     "failed-tab-not-marked",
+     "tab-shown-marked-too",
+     "failure-elsewhere-not-said-aloud",
+     "key-lost-after-a-failure",
+     "key-kept-after-a-landing",
+     "second-press-sends-again",
+     "a-new-message-cut-short",
+     "half-a-word-left",
+     "any-api-error-called-a-refusal",
+     "a-server-fault-called-a-refusal",
+     "a-refusal-called-not-confirmed",
+     "a-note-never-tried-called-not-confirmed",
+     "an-emptied-box-keeps-its-mark",
+     "words-taken-out-not-put-back",
+     "try-again-does-not-read-the-threads",
+     "try-again-does-not-read-the-messages",
+     "an-older-list-of-threads-wins",
+     "a-page-that-moves-no-further-is-read-for-ever"
+    ]
+   }
+  },
+  "b": {
+   "faults": {
+    "against": "client.txt",
+    "pkg": "web",
+    "names": [
+     "every-failure-is-told-as-a-refusal",
+     "only-a-dropped-connection-counts-as-no-answer",
+     "a-refusal-is-told-as-no-answer",
+     "a-refused-second-try-forgets-the-first-may-have-arrived",
+     "a-refused-second-reopening-forgets-the-first-may-have-landed",
+     "a-refusal-after-a-lost-answer-speaks-for-both-tries",
+     "a-request-nobody-can-tell-about-is-said-to-be-not-sent",
+     "a-reopening-nobody-can-tell-about-is-said-to-have-failed",
+     "a-request-put-away-on-its-way-does-not-hold-up-a-reload",
+     "a-request-put-away-unconfirmed-does-not-hold-up-a-reload",
+     "a-reason-put-away-unconfirmed-does-not-hold-up-a-reload",
+     "a-reopening-put-away-on-its-way-does-not-hold-up-a-reload",
+     "a-reload-is-asked-about-though-the-list-shows-it-open",
+     "a-request-never-sent-and-put-away-holds-up-a-reload",
+     "a-changed-request-is-still-called-unconfirmed",
+     "nothing-says-the-room-is-no-longer-held",
+     "the-sentence-is-not-tied-to-the-room-field",
+     "the-houses-answer-taken-for-whatever-the-form-says",
+     "a-changed-request-sent-under-the-first-ones-key",
+     "not-now-throws-the-words-and-the-key-away",
+     "a-send-that-failed-after-it-was-put-away-says-nothing",
+     "a-request-moved-to-another-room-by-itself",
+     "the-suggestion-goes-by-the-phones-own-clock"
+    ]
+   }
+  },
+  "c": {
+   "faults": {
+    "against": "client.txt",
+    "pkg": "web",
+    "names": [
+     "a-written-request-moved-by-a-new-schedule",
+     "the-room-held-only-once-the-venues-clock-is-read",
+     "the-rooms-and-times-stay-in-the-form-after-withdrawal",
+     "an-old-step-read-as-where-the-request-stands",
+     "messages-not-read-look-like-no-answer",
+     "requests-not-read-look-as-they-were",
+     "the-reason-left-behind-when-a-request-is-reopened",
+     "another-persons-request-offered-to-be-reopened",
+     "the-reason-let-go-at-any-step-of-the-thread",
+     "the-reason-let-go-though-the-thread-does-not-show-it",
+     "the-page-says-not-reopened-when-nobody-can-tell",
+     "words-written-while-it-is-reopened-thrown-away",
+     "a-reopening-that-failed-after-it-was-put-away-says-nothing",
+     "a-failed-reopening-does-not-read-the-list-again",
+     "a-refused-second-reopening-speaks-for-both-tries",
+     "reopening-offered-for-a-request-still-open",
+     "words-typed-in-the-form-do-not-hold-up-a-reload",
+     "a-number-alone-does-not-hold-up-a-reload",
+     "a-reason-being-typed-does-not-hold-up-a-reload",
+     "a-changed-room-taken-for-the-request-the-house-holds",
+     "a-changed-kind-or-urgency-taken-for-what-the-house-holds",
+     "a-form-opened-again-suggests-by-its-first-opening"
+    ]
+   }
+  },
+  "d": {
+   "faults": {
+    "against": "page.txt",
+    "pkg": "web",
+    "names": [
+     "the-event-stays-after-the-link-is-withdrawn",
+     "the-requests-stay-after-the-link-is-withdrawn",
+     "the-other-messages-stay-after-the-link-is-withdrawn",
+     "a-late-answer-is-said-aloud-after-the-link-is-withdrawn",
+     "the-event-never-comes-back-once-access-is-restored",
+     "the-hallkeeper-loses-the-schedule",
+     "a-request-kept-for-the-page-not-the-person",
+     "a-new-key-after-a-lost-answer"
+    ]
+   }
+  },
+  "e": {
+   "faults": {
+    "against": "store.txt",
+    "pkg": "web",
+    "names": [
+     "asks-the-next-person-about-anothers-words",
+     "asks-while-the-person-is-leaving-on-purpose",
+     "words-filed-by-the-place-alone",
+     "words-filed-by-the-person-alone"
+    ]
+   }
+  },
+  "f": {
+   "faults": {
+    "against": "contrast.txt",
+    "pkg": "web",
+    "names": [
+     "the-sentence-beside-the-box-in-the-pale-red",
+     "the-now-pills-old-ground",
+     "the-edge-of-the-sentence-too-pale"
+    ]
+   }
+  },
+  "g": {
+   "faults": {
+    "against": "reopen.txt",
+    "pkg": "web",
+    "names": [
+     "a-request-reopened-from-whatever-state",
+     "the-reason-left-out-of-the-step"
+    ]
+   }
+  },
+  "h": {
+   "faults": {
+    "against": "api.txt",
+    "pkg": "api",
+    "names": [
+     "a-repeated-press-answered-with-the-room-just-pressed",
+     "a-repeated-press-answered-with-no-room",
+     "a-new-request-answered-with-no-room"
+    ]
+   }
+  },
+  "i": {
+   "faults": {
+    "against": "types.txt",
+    "pkg": "types",
+    "names": [
+     "the-limit-back-at-500",
+     "no-limit-on-the-places-of-one-task"
+    ]
+   }
+  }
+ }
+}

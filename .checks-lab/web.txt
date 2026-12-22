@@ -1,0 +1,8 @@
+src/components/conversations/__tests__/SlotConversation.test.tsx
+src/components/conversations/__tests__/SlotConversation.lost-answer.test.tsx
+src/components/events/__tests__/ClientRequests.test.tsx
+src/components/events/__tests__/ClientRequests.lost-answer.test.tsx
+src/pages/__tests__/ClientEventPage.requests.test.tsx
+src/lib/__tests__/unsent-words.test.ts
+src/components/requests/__tests__/slot-requests-contrast.test.ts
+src/api/__tests__/reopen-event-request.test.ts

@@ -5,6 +5,7 @@ import {
   EventMissionEventSchema,
   EventMissionReplaySequenceError,
   EventMissionSpatialAnchorSchema,
+  EventMissionTaskSchema,
   eventMissionBaselineHash,
   replayEventMission,
   type EventMission,
@@ -145,6 +146,12 @@ describe("event mission control contracts", () => {
       ...task.spatialAnchors[0],
       confidence: "survey-grade",
     }).success).toBe(false);
+  });
+
+  it("holds a setup task that covers more than 500 places", () => {
+    const [anchor] = task.spatialAnchors;
+    const places = Array.from({ length: 501 }, (_unused, index) => ({ ...anchor, xM: index / 10 }));
+    expect(EventMissionTaskSchema.parse({ ...task, spatialAnchors: places }).spatialAnchors).toHaveLength(501);
   });
 
   it("hashes a strict immutable mission baseline deterministically", () => {

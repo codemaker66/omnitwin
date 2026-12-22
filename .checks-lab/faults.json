@@ -1,0 +1,582 @@
+{
+ "words-kept-for-the-page-not-the-person": {
+  "file": "packages/web/src/components/conversations/SlotConversation.tsx",
+  "from": "const person = meId ?? \"\";",
+  "to": "const person = \"\";"
+ },
+ "one-box-for-a-tab-whatever-the-slot": {
+  "file": "packages/web/src/lib/unsent-words.ts",
+  "from": "`${person}\\u0000${place}`;",
+  "to": "`${person}\\u0000${place === \"\" ? \"\" : \"slot\"}`;"
+ },
+ "the-next-person-is-told-how-it-fared": {
+  "file": "packages/web/src/components/conversations/SlotConversation.tsx",
+  "from": "if (shown.current.person === person && shown",
+  "to": "if (shown"
+ },
+ "the-next-person-writes-in-the-same-field": {
+  "file": "packages/web/src/components/conversations/SlotConversation.tsx",
+  "from": "key={`${person}/${selected.key}`}",
+  "to": "key={selected.key}"
+ },
+ "a-message-on-its-way-does-not-hold-up-a-reload": {
+  "file": "packages/web/src/components/conversations/SlotConversation.tsx",
+  "from": " || box.sending !== null));\nconst NO_BOXES",
+  "to": "));\nconst NO_BOXES"
+ },
+ "typed-words-do-not-hold-up-a-reload": {
+  "file": "packages/web/src/components/conversations/SlotConversation.tsx",
+  "from": "box.words.trim() !== \"\" || box.sending !== null));\nconst NO_BOXES",
+  "to": "box.sending !== null));\nconst NO_BOXES"
+ },
+ "one-field-for-every-tab": {
+  "file": "packages/web/src/components/conversations/SlotConversation.tsx",
+  "from": "key={`${person}/${selected.key}`}",
+  "to": "key={person}"
+ },
+ "a-failure-is-spoken-though-its-tab-is-shown": {
+  "file": "packages/web/src/components/conversations/SlotConversation.tsx",
+  "from": " && shown.current.shownKey !== tabKey)",
+  "to": ")"
+ },
+ "the-sentence-says-this-whatever-the-box-holds": {
+  "file": "packages/web/src/components/conversations/SlotConversation.tsx",
+  "from": "  if (box.trim() === sent) {",
+  "to": "  if (box.trim() !== sent + sent) {"
+ },
+ "the-message-is-named-though-the-box-holds-it": {
+  "file": "packages/web/src/components/conversations/SlotConversation.tsx",
+  "from": "  if (box.trim() === sent) {",
+  "to": "  if (box === sent + sent) {"
+ },
+ "a-refusal-after-a-lost-answer-leaves-its-reason-out": {
+  "file": "packages/web/src/components/conversations/SlotConversation.tsx",
+  "from": "  const whether = failure.refusal === null\n",
+  "to": "  const whether = failure.mark === \"Not confirmed\"\n"
+ },
+ "a-lost-answer-is-called-not-sent": {
+  "file": "packages/web/src/components/conversations/SlotConversation.tsx",
+  "from": "  if (asked && !refused) return",
+  "to": "  if (asked && !refused && sent === \"\") return"
+ },
+ "a-refusal-after-a-lost-answer-called-not-sent": {
+  "file": "packages/web/src/components/conversations/SlotConversation.tsx",
+  "from": "mark: unsure ? \"Not confirmed\" : \"Not sent\", sent,",
+  "to": "mark: unsure && sent === \"\" ? \"Not confirmed\" : \"Not sent\", sent,"
+ },
+ "a-thread-that-is-not-here-yet-is-ignored": {
+  "file": "packages/web/src/components/conversations/SlotConversation.tsx",
+  "from": "      else if (about === bookingId && !(threads",
+  "to": "      else if (about === \"\" && !(threads"
+ },
+ "another-bookings-message-reads-this-slots-threads": {
+  "file": "packages/web/src/components/conversations/SlotConversation.tsx",
+  "from": "      else if (about === bookingId && !(threads",
+  "to": "      else if (!(threads"
+ },
+ "a-first-note-arrives-unsaid": {
+  "file": "packages/web/src/components/conversations/SlotConversation.tsx",
+  "from": "        arrivedThread.current = threadId;\n",
+  "to": ""
+ },
+ "a-full-page-taken-for-the-end-of-the-thread": {
+  "file": "packages/web/src/components/conversations/SlotConversation.tsx",
+  "from": "more = fresh.messages.length >= PAGE_LIMIT && fresh.cursor > after;",
+  "to": "more = false;"
+ },
+ "the-second-page-of-the-history-said-as-news": {
+  "file": "packages/web/src/components/conversations/SlotConversation.tsx",
+  "from": "if (newcomer !== undefined && !history)",
+  "to": "if (newcomer !== undefined && !(history && whole))"
+ },
+ "the-second-page-read-as-the-whole-thread": {
+  "file": "packages/web/src/components/conversations/SlotConversation.tsx",
+  "from": "        whole = false;\n",
+  "to": ""
+ },
+ "a-read-that-failed-says-nothing": {
+  "file": "packages/web/src/components/conversations/SlotConversation.tsx",
+  "from": "      setNotRead((current) => new Set(current).add(threadId));",
+  "to": "      setNotRead((current) => new Set(current));"
+ },
+ "a-conversation-not-read-is-called-empty": {
+  "file": "packages/web/src/components/conversations/SlotConversation.tsx",
+  "from": "0 ? !behind && (",
+  "to": "0 ? ("
+ },
+ "a-slot-not-read-is-said-to-have-no-notes": {
+  "file": "packages/web/src/components/conversations/SlotConversation.tsx",
+  "from": "      setThreadsNotRead(true);",
+  "to": "      setThreadsNotRead(false);"
+ },
+ "one-box-for-all-tabs": {
+  "file": "packages/web/src/components/conversations/SlotConversation.tsx",
+  "from": "  const box = boxes.get(shownKey) ?? EMPTY_BOX;",
+  "to": "  const box = [...boxes.values()].find((each) => each.words !== \"\") ?? EMPTY_BOX;"
+ },
+ "one-key-for-all": {
+  "file": "packages/web/src/components/conversations/SlotConversation.tsx",
+  "from": "box.tried?.words === body ? box.tried : { words: body, key: mintRequestKey(), unsure: false };",
+  "to": "{ words: body, key: [...boxes.values()].map((each) => each.tried?.key).find((each) => each !== undefined) ?? mintRequestKey(), unsure: false };"
+ },
+ "key-kept-whatever-the-words": {
+  "file": "packages/web/src/components/conversations/SlotConversation.tsx",
+  "from": "box.tried?.words === body ? box.tried : { words: body, key: mintRequestKey(), unsure: false };",
+  "to": "box.tried !== null ? box.tried : { words: body, key: mintRequestKey(), unsure: false };"
+ },
+ "keyed-by-the-tab-chosen-not-shown": {
+  "file": "packages/web/src/components/conversations/SlotConversation.tsx",
+  "from": "  const shownKey = selected?.key ?? FLOOR_KEY;",
+  "to": "  const shownKey = selectedKey;"
+ },
+ "landing-empties-the-tab-shown": {
+  "file": "packages/web/src/components/conversations/SlotConversation.tsx",
+  "from": "        changeBox(tabKey, landed);",
+  "to": "        changeBox(tabKey, (current) => ({ ...current, sending: null })); changeBox(shown.current.shownKey, () => EMPTY_BOX);"
+ },
+ "landing-empties-the-whole-box": {
+  "file": "packages/web/src/components/conversations/SlotConversation.tsx",
+  "from": "        changeBox(tabKey, landed);",
+  "to": "        changeBox(tabKey, () => EMPTY_BOX);"
+ },
+ "failure-dropped-at-a-tab-change": {
+  "file": "packages/web/src/components/conversations/SlotConversation.tsx",
+  "from": "onClick={() => { setSelectedKey(tab.key); }}",
+  "to": "onClick={() => { setSelectedKey(tab.key); changeBox(selected.key, (current) => ({ ...current, failure: null })); }}"
+ },
+ "first-note-takes-the-person-to-the-floor": {
+  "file": "packages/web/src/components/conversations/SlotConversation.tsx",
+  "from": ": [...(current ?? []), opened]);\n",
+  "to": ": [...(current ?? []), opened]);\n          setSelectedKey(FLOOR_KEY);\n"
+ },
+ "writing-does-not-choose-the-tab": {
+  "file": "packages/web/src/components/conversations/SlotConversation.tsx",
+  "from": "                setSelectedKey(selected.key);\n",
+  "to": ""
+ },
+ "failed-tab-not-marked": {
+  "file": "packages/web/src/components/conversations/SlotConversation.tsx",
+  "from": "const failure = tab.key === selected.key ? null :",
+  "to": "const failure = tab.key !== \"\" ? null :"
+ },
+ "tab-shown-marked-too": {
+  "file": "packages/web/src/components/conversations/SlotConversation.tsx",
+  "from": "const failure = tab.key === selected.key ? null :",
+  "to": "const failure = tab.key === \"\" ? null :"
+ },
+ "failure-elsewhere-not-said-aloud": {
+  "file": "packages/web/src/components/conversations/SlotConversation.tsx",
+  "from": "shown.current.person === person && shown.current.shownKey !== tabKey) setAnnouncement(",
+  "to": "shown.current.person === \"\" && shown.current.shownKey !== tabKey) setAnnouncement("
+ },
+ "key-lost-after-a-failure": {
+  "file": "packages/web/src/components/conversations/SlotConversation.tsx",
+  "from": "    tried: tried === null ? null : { ...tried, unsure: failure.mark === \"Not confirmed\" },",
+  "to": "    tried: null,"
+ },
+ "key-kept-after-a-landing": {
+  "file": "packages/web/src/components/conversations/SlotConversation.tsx",
+  "from": "        changeBox(tabKey, landed);",
+  "to": "        changeBox(tabKey, (current) => ({ ...landed(current), tried: current.tried }));"
+ },
+ "second-press-sends-again": {
+  "file": "packages/web/src/components/conversations/SlotConversation.tsx",
+  "from": "venueId === null || box.sending !== null) return;",
+  "to": "venueId === null) return;"
+ },
+ "a-new-message-cut-short": {
+  "file": "packages/web/src/components/conversations/SlotConversation.tsx",
+  "from": "if (sending === null || !sending.intact) return",
+  "to": "if (sending === null) return"
+ },
+ "half-a-word-left": {
+  "file": "packages/web/src/components/conversations/SlotConversation.tsx",
+  "from": "words: /^\\S/u.test(after) ? words : after.trimStart()",
+  "to": "words: after.trimStart()"
+ },
+ "any-api-error-called-a-refusal": {
+  "file": "packages/web/src/components/conversations/SlotConversation.tsx",
+  "from": "cause instanceof ApiError && cause.status >= 400 && cause.status < 500;",
+  "to": "cause instanceof ApiError;"
+ },
+ "a-server-fault-called-a-refusal": {
+  "file": "packages/web/src/components/conversations/SlotConversation.tsx",
+  "from": "cause.status < 500;",
+  "to": "cause.status < 600;"
+ },
+ "a-refusal-called-not-confirmed": {
+  "file": "packages/web/src/components/conversations/SlotConversation.tsx",
+  "from": "  if (asked && !refused) return {",
+  "to": "  if (asked) return {"
+ },
+ "a-note-never-tried-called-not-confirmed": {
+  "file": "packages/web/src/components/conversations/SlotConversation.tsx",
+  "from": "  if (asked && !refused) return {",
+  "to": "  if (!refused) return {"
+ },
+ "an-emptied-box-keeps-its-mark": {
+  "file": "packages/web/src/components/conversations/SlotConversation.tsx",
+  "from": "  if (sending === null && words.trim() === \"\") return { ...EMPTY_BOX, words };\n",
+  "to": ""
+ },
+ "words-taken-out-not-put-back": {
+  "file": "packages/web/src/components/conversations/SlotConversation.tsx",
+  "from": "    words: words.trim() === \"\" && sending !== null ? sending.words : words,\n",
+  "to": "    words,\n"
+ },
+ "try-again-does-not-read-the-threads": {
+  "file": "packages/web/src/components/conversations/SlotConversation.tsx",
+  "from": "threadsNotRead ? loadThreads() : undefined,",
+  "to": "undefined,"
+ },
+ "try-again-does-not-read-the-messages": {
+  "file": "packages/web/src/components/conversations/SlotConversation.tsx",
+  "from": "selectedThreadId === null ? undefined : fetchThread(selectedThreadId, page === undefined),",
+  "to": "undefined,"
+ },
+ "an-older-list-of-threads-wins": {
+  "file": "packages/web/src/components/conversations/SlotConversation.tsx",
+  "from": "      const rows = await listThreads(venueId, { bookingId });\n      if (mine !== latestList.current) return;",
+  "to": "      const rows = await listThreads(venueId, { bookingId });"
+ },
+ "a-page-that-moves-no-further-is-read-for-ever": {
+  "file": "packages/web/src/components/conversations/SlotConversation.tsx",
+  "from": "more = fresh.messages.length >= PAGE_LIMIT && fresh.cursor > after;",
+  "to": "more = fresh.messages.length >= PAGE_LIMIT;"
+ },
+ "asks-the-next-person-about-anothers-words": {
+  "file": "packages/web/src/lib/unsent-words.ts",
+  "from": "  if (pageLetGo() || person === undefined) return;\n  if (shelves.some((shelf) => shelf.holds(person))) event.preventDefault();",
+  "to": "  if (pageLetGo() || person === undefined) return;\n  event.preventDefault();"
+ },
+ "asks-while-the-person-is-leaving-on-purpose": {
+  "file": "packages/web/src/lib/unsent-words.ts",
+  "from": "  if (pageLetGo() || person === undefined) return;",
+  "to": "  if (person === undefined) return;"
+ },
+ "words-filed-by-the-place-alone": {
+  "file": "packages/web/src/lib/unsent-words.ts",
+  "from": "`${person}\\u0000${place}`;",
+  "to": "`\\u0000${place}`;"
+ },
+ "words-filed-by-the-person-alone": {
+  "file": "packages/web/src/lib/unsent-words.ts",
+  "from": "`${person}\\u0000${place}`;",
+  "to": "`${person}\\u0000${place === \"\" ? \"\" : \"here\"}`;"
+ },
+ "the-sentence-beside-the-box-in-the-pale-red": {
+  "file": "packages/web/src/components/conversations/slot-conversation.css",
+  "from": "  color: var(--hk-ink, #2e382e);\n  font-size: 13px;",
+  "to": "  color: var(--hk-alert, #c2503e);\n  font-size: 13px;"
+ },
+ "the-now-pills-old-ground": {
+  "file": "packages/web/src/components/requests/slot-requests.css",
+  "from": ".vv-request-urgent {\n  background: var(--hk-copper-ink, #8a5840);",
+  "to": ".vv-request-urgent {\n  background: var(--hk-copper, #986246);"
+ },
+ "the-edge-of-the-sentence-too-pale": {
+  "file": "packages/web/src/components/conversations/slot-conversation.css",
+  "from": "  border-left: 3px solid var(--hk-alert, #c2503e);\n  color: var(--hk-ink, #2e382e);",
+  "to": "  border-left: 3px solid var(--hk-ivory, #f4f1e9);\n  color: var(--hk-ink, #2e382e);"
+ },
+ "every-failure-is-told-as-a-refusal": {
+  "file": "packages/web/src/components/events/ClientRequests.tsx",
+  "from": "cause instanceof ApiError && cause.status >= 400 && cause.status < 500 ? cause.message : null",
+  "to": "cause instanceof Error ? cause.message : null"
+ },
+ "only-a-dropped-connection-counts-as-no-answer": {
+  "file": "packages/web/src/components/events/ClientRequests.tsx",
+  "from": "cause instanceof ApiError && cause.status >= 400 && cause.status < 500 ? cause.message : null",
+  "to": "cause instanceof ApiError && cause.code !== \"NETWORK_ERROR\" ? cause.message : null"
+ },
+ "a-refusal-is-told-as-no-answer": {
+  "file": "packages/web/src/components/events/ClientRequests.tsx",
+  "from": "cause instanceof ApiError && cause.status >= 400 && cause.status < 500 ? cause.message : null",
+  "to": "cause === null ? \"\" : null"
+ },
+ "a-refused-second-try-forgets-the-first-may-have-arrived": {
+  "file": "packages/web/src/components/events/ClientRequests.tsx",
+  "from": "unsure: current.unsure || refusal === null,\n              failure: refusal === null\n                ? ASK",
+  "to": "unsure: refusal === null,\n              failure: refusal === null\n                ? ASK"
+ },
+ "a-refused-second-reopening-forgets-the-first-may-have-landed": {
+  "file": "packages/web/src/components/events/ClientRequests.tsx",
+  "from": "unsure: current.unsure || refusal === null,\n              failure: refusal === null\n                ? REOPEN",
+  "to": "unsure: refusal === null,\n              failure: refusal === null\n                ? REOPEN"
+ },
+ "a-refusal-after-a-lost-answer-speaks-for-both-tries": {
+  "file": "packages/web/src/components/events/ClientRequests.tsx",
+  "from": ": current.unsure ? thisTryOnly(refusal, \"This try was not sent",
+  "to": ": refusal === \"\" ? thisTryOnly(refusal, \"This try was not sent"
+ },
+ "a-request-nobody-can-tell-about-is-said-to-be-not-sent": {
+  "file": "packages/web/src/components/events/ClientRequests.tsx",
+  "from": "No clear answer came back, so this page cannot tell whether the house has your request.",
+  "to": "Not sent. The house does not have your request."
+ },
+ "a-reopening-nobody-can-tell-about-is-said-to-have-failed": {
+  "file": "packages/web/src/components/events/ClientRequests.tsx",
+  "from": "No clear answer came back, so this page cannot tell whether it was reopened.",
+  "to": "It was not reopened."
+ },
+ "a-request-put-away-on-its-way-does-not-hold-up-a-reload": {
+  "file": "packages/web/src/components/events/ClientRequests.tsx",
+  "from": "(draft) => draft.sending || draft.unsure || (draft.open",
+  "to": "(draft) => draft.unsure || (draft.open"
+ },
+ "a-request-put-away-unconfirmed-does-not-hold-up-a-reload": {
+  "file": "packages/web/src/components/events/ClientRequests.tsx",
+  "from": "(draft) => draft.sending || draft.unsure || (draft.open",
+  "to": "(draft) => draft.sending || (draft.open"
+ },
+ "a-reason-put-away-unconfirmed-does-not-hold-up-a-reload": {
+  "file": "packages/web/src/components/events/ClientRequests.tsx",
+  "from": "&& (draft.open || draft.unsure)));",
+  "to": "&& draft.open));"
+ },
+ "a-reopening-put-away-on-its-way-does-not-hold-up-a-reload": {
+  "file": "packages/web/src/components/events/ClientRequests.tsx",
+  "from": "(draft) => draft.sending || (draft.words",
+  "to": "(draft) => (draft.words"
+ },
+ "a-reload-is-asked-about-though-the-list-shows-it-open": {
+  "file": "packages/web/src/components/events/ClientRequests.tsx",
+  "from": "else if (confirmed) reopenings",
+  "to": "else if (confirmed && done) reopenings"
+ },
+ "a-request-never-sent-and-put-away-holds-up-a-reload": {
+  "file": "packages/web/src/components/events/ClientRequests.tsx",
+  "from": "(draft.open && (draft.detail.trim()",
+  "to": "((draft.detail.trim()"
+ },
+ "a-changed-request-is-still-called-unconfirmed": {
+  "file": "packages/web/src/components/events/ClientRequests.tsx",
+  "from": "    unsure: false,\n    failure: `The house",
+  "to": "    unsure: true,\n    failure: `The house"
+ },
+ "nothing-says-the-room-is-no-longer-held": {
+  "file": "packages/web/src/components/events/ClientRequests.tsx",
+  "from": "{slot === null && <p id={notHeldId}",
+  "to": "{slot === null && draft.sending && <p id={notHeldId}"
+ },
+ "the-sentence-is-not-tied-to-the-room-field": {
+  "file": "packages/web/src/components/events/ClientRequests.tsx",
+  "from": "aria-describedby={slot === null ? notHeldId : undefined}",
+  "to": "aria-describedby={undefined}"
+ },
+ "the-houses-answer-taken-for-whatever-the-form-says": {
+  "file": "packages/web/src/components/events/ClientRequests.tsx",
+  "from": "  const now = askedFor(draft);\n  if (",
+  "to": "  const now = askedFor(draft);\n  if (now.kind !== null || "
+ },
+ "a-changed-request-sent-under-the-first-ones-key": {
+  "file": "packages/web/src/components/events/ClientRequests.tsx",
+  "from": "    key: mintRequestKey(),\n    sending: false,\n    unsure: false,\n    failure: `The",
+  "to": "    sending: false,\n    unsure: false,\n    failure: `The"
+ },
+ "not-now-throws-the-words-and-the-key-away": {
+  "file": "packages/web/src/components/events/ClientRequests.tsx",
+  "from": "onClick={() => { set({ open: false }); }}>Not now</button>\n      </div>\n      {failure",
+  "to": "onClick={() => { onChange(() => null); }}>Not now</button>\n      </div>\n      {failure"
+ },
+ "a-send-that-failed-after-it-was-put-away-says-nothing": {
+  "file": "packages/web/src/components/events/ClientRequests.tsx",
+  "from": "it says so where it was written.\n            onChange((current) => ({\n              ...current,\n              open: true,\n",
+  "to": "it says so where it was written.\n            onChange((current) => ({\n              ...current,\n"
+ },
+ "a-request-moved-to-another-room-by-itself": {
+  "file": "packages/web/src/components/events/ClientRequests.tsx",
+  "from": "candidate.bookingId === draft.bookingId) ?? null;",
+  "to": "candidate.bookingId === draft.bookingId) ?? slots[0] ?? null;"
+ },
+ "the-suggestion-goes-by-the-phones-own-clock": {
+  "file": "packages/web/src/components/events/ClientRequests.tsx",
+  "from": "correctedNowMs(draft.openedAtMs)",
+  "to": "draft.openedAtMs"
+ },
+ "a-written-request-moved-by-a-new-schedule": {
+  "file": "packages/web/src/components/events/ClientRequests.tsx",
+  "from": "slot !== null ? { bookingId: slot.bookingId, ...changes }",
+  "to": "slot !== null && draft.openedAtMs < 0 ? { bookingId: slot.bookingId, ...changes }"
+ },
+ "the-room-held-only-once-the-venues-clock-is-read": {
+  "file": "packages/web/src/components/events/ClientRequests.tsx",
+  "from": "slot !== null ? { bookingId: slot.bookingId, ...changes }",
+  "to": "slot !== null && correctedNowMs(0) !== 0 ? { bookingId: slot.bookingId, ...changes }"
+ },
+ "the-rooms-and-times-stay-in-the-form-after-withdrawal": {
+  "file": "packages/web/src/components/events/ClientRequests.tsx",
+  "from": "{!closed && <div className=\"client-request-room\">",
+  "to": "{<div className=\"client-request-room\">"
+ },
+ "an-old-step-read-as-where-the-request-stands": {
+  "file": "packages/web/src/components/events/ClientRequests.tsx",
+  "from": " && Date.parse(latest.createdAt) >= Date.parse(request.updatedAt)) return",
+  "to": ") return"
+ },
+ "messages-not-read-look-like-no-answer": {
+  "file": "packages/web/src/components/events/ClientRequests.tsx",
+  "from": "(requests.error !== null || conversation.error !== null)",
+  "to": "(requests.error !== null)"
+ },
+ "requests-not-read-look-as-they-were": {
+  "file": "packages/web/src/components/events/ClientRequests.tsx",
+  "from": "(requests.error !== null || conversation.error !== null)",
+  "to": "(conversation.error !== null)"
+ },
+ "the-reason-left-behind-when-a-request-is-reopened": {
+  "file": "packages/web/src/components/events/ClientRequests.tsx",
+  "from": "reopenEventRequest(request.id, words === \"\" ? null : words)",
+  "to": "reopenEventRequest(request.id, null)"
+ },
+ "another-persons-request-offered-to-be-reopened": {
+  "file": "packages/web/src/components/events/ClientRequests.tsx",
+  "from": "{request.requestedByUserId === person && (",
+  "to": "{("
+ },
+ "the-reason-let-go-at-any-step-of-the-thread": {
+  "file": "packages/web/src/components/events/ClientRequests.tsx",
+  "from": "message.body.endsWith(`: ${words}`)",
+  "to": "message.body.length > 0"
+ },
+ "the-reason-let-go-though-the-thread-does-not-show-it": {
+  "file": "packages/web/src/components/events/ClientRequests.tsx",
+  "from": "const arrived = !finished && (",
+  "to": "const arrived = !finished || ("
+ },
+ "the-page-says-not-reopened-when-nobody-can-tell": {
+  "file": "packages/web/src/components/events/ClientRequests.tsx",
+  "from": "? REOPEN_NOT_CONFIRMED\n",
+  "to": "? \"It was not reopened.\"\n"
+ },
+ "words-written-while-it-is-reopened-thrown-away": {
+  "file": "packages/web/src/components/events/ClientRequests.tsx",
+  "from": "current === null || current.words.trim() === words ? null",
+  "to": "current === null || current.words !== \"\" ? null"
+ },
+ "a-reopening-that-failed-after-it-was-put-away-says-nothing": {
+  "file": "packages/web/src/components/events/ClientRequests.tsx",
+  "from": "(current === null ? null : {\n              ...current,\n              open: true,\n",
+  "to": "(current === null ? null : {\n              ...current,\n"
+ },
+ "a-failed-reopening-does-not-read-the-list-again": {
+  "file": "packages/web/src/components/events/ClientRequests.tsx",
+  "from": "            onFailed();",
+  "to": ""
+ },
+ "a-refused-second-reopening-speaks-for-both-tries": {
+  "file": "packages/web/src/components/events/ClientRequests.tsx",
+  "from": ": current.unsure ? thisTryOnly(refusal, \"This try did not reopen",
+  "to": ": refusal === \"\" ? thisTryOnly(refusal, \"This try did not reopen"
+ },
+ "reopening-offered-for-a-request-still-open": {
+  "file": "packages/web/src/components/events/ClientRequests.tsx",
+  "from": "  const finished = request.state === \"resolved\";",
+  "to": "  const finished = request.state !== \"sent\";"
+ },
+ "words-typed-in-the-form-do-not-hold-up-a-reload": {
+  "file": "packages/web/src/components/events/ClientRequests.tsx",
+  "from": "(draft.open && (draft.detail.trim() !== \"\" || draft.quantity !== \"\"))",
+  "to": "(draft.open && draft.quantity !== \"\")"
+ },
+ "a-number-alone-does-not-hold-up-a-reload": {
+  "file": "packages/web/src/components/events/ClientRequests.tsx",
+  "from": "(draft.open && (draft.detail.trim() !== \"\" || draft.quantity !== \"\"))",
+  "to": "(draft.open && draft.detail.trim() !== \"\")"
+ },
+ "a-reason-being-typed-does-not-hold-up-a-reload": {
+  "file": "packages/web/src/components/events/ClientRequests.tsx",
+  "from": "&& (draft.open || draft.unsure)));",
+  "to": "&& draft.unsure));"
+ },
+ "a-changed-room-taken-for-the-request-the-house-holds": {
+  "file": "packages/web/src/components/events/ClientRequests.tsx",
+  "from": "  if (now.bookingId === made.bookingId && now.kind",
+  "to": "  if (now.kind"
+ },
+ "a-changed-kind-or-urgency-taken-for-what-the-house-holds": {
+  "file": "packages/web/src/components/events/ClientRequests.tsx",
+  "from": "now.kind === made.kind && now.urgency === made.urgency && ",
+  "to": ""
+ },
+ "a-form-opened-again-suggests-by-its-first-opening": {
+  "file": "packages/web/src/components/events/ClientRequests.tsx",
+  "from": "{ ...current, open: true, openedAtMs: Date.now() }",
+  "to": "{ ...current, open: true }"
+ },
+ "the-event-stays-after-the-link-is-withdrawn": {
+  "file": "packages/web/src/pages/ClientEventPage.tsx",
+  "from": "const hidden = clientSide && data !== null && withdrawn === data;",
+  "to": "const hidden = clientSide && data !== null && withdrawn === data && data.event.id === \"\";"
+ },
+ "the-requests-stay-after-the-link-is-withdrawn": {
+  "file": "packages/web/src/components/events/ClientRequests.tsx",
+  "from": "{!closed && requests.requests.length > 0 && (",
+  "to": "{requests.requests.length > 0 && ("
+ },
+ "the-other-messages-stay-after-the-link-is-withdrawn": {
+  "file": "packages/web/src/components/events/ClientRequests.tsx",
+  "from": "{!closed && others.length > 0 &&",
+  "to": "{others.length > 0 &&"
+ },
+ "a-late-answer-is-said-aloud-after-the-link-is-withdrawn": {
+  "file": "packages/web/src/components/events/ClientRequests.tsx",
+  "from": "{closed ? \"\" : announcement}",
+  "to": "{announcement}"
+ },
+ "the-event-never-comes-back-once-access-is-restored": {
+  "file": "packages/web/src/pages/ClientEventPage.tsx",
+  "from": "withdrawn === data;",
+  "to": "withdrawn !== null;"
+ },
+ "the-hallkeeper-loses-the-schedule": {
+  "file": "packages/web/src/pages/ClientEventPage.tsx",
+  "from": "const hidden = clientSide && data",
+  "to": "const hidden = data"
+ },
+ "a-request-kept-for-the-page-not-the-person": {
+  "file": "packages/web/src/components/events/ClientRequests.tsx",
+  "from": "  const person = useAuthStore((state) => state.user?.id ?? \"\");",
+  "to": "  const person = \"\";"
+ },
+ "a-new-key-after-a-lost-answer": {
+  "file": "packages/web/src/components/events/ClientRequests.tsx",
+  "from": "unsure: current.unsure || refusal === null,\n              failure: refusal === null\n                ? ASK",
+  "to": "key: mintRequestKey(),\n              unsure: current.unsure || refusal === null,\n              failure: refusal === null\n                ? ASK"
+ },
+ "a-request-reopened-from-whatever-state": {
+  "file": "packages/web/src/api/conversations.ts",
+  "from": "{ to: \"reopened\", note, expectedState: \"resolved\" }",
+  "to": "{ to: \"reopened\", note }"
+ },
+ "the-reason-left-out-of-the-step": {
+  "file": "packages/web/src/api/conversations.ts",
+  "from": "{ to: \"reopened\", note, expectedState",
+  "to": "{ to: \"reopened\", note: null, expectedState"
+ },
+ "the-limit-back-at-500": {
+  "file": "packages/types/src/event-mission-control.ts",
+  "from": ".max(5_000)",
+  "to": ".max(500)"
+ },
+ "no-limit-on-the-places-of-one-task": {
+  "file": "packages/types/src/event-mission-control.ts",
+  "from": "spatialAnchors: z.array(EventMissionSpatialAnchorSchema).max(5_000),",
+  "to": "spatialAnchors: z.array(EventMissionSpatialAnchorSchema),"
+ },
+ "a-repeated-press-answered-with-the-room-just-pressed": {
+  "file": "packages/api/src/services/requests.ts",
+  "from": "const roomName = existing === undefined ? null : await roomNameFor(tx, existing.roomId);",
+  "to": "const roomName = seed.roomName;"
+ },
+ "a-repeated-press-answered-with-no-room": {
+  "file": "packages/api/src/services/requests.ts",
+  "from": "const roomName = existing === undefined ? null : await roomNameFor(tx, existing.roomId);",
+  "to": "const roomName = null;"
+ },
+ "a-new-request-answered-with-no-room": {
+  "file": "packages/api/src/services/requests.ts",
+  "from": "row: linked ?? fresh, roomName: seed.roomName, notificationIds };",
+  "to": "row: linked ?? fresh, roomName: null, notificationIds };"
+ }
+}

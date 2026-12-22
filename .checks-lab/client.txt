@@ -1,0 +1,3 @@
+src/components/events/__tests__/ClientRequests.test.tsx
+src/components/events/__tests__/ClientRequests.lost-answer.test.tsx
+src/pages/__tests__/ClientEventPage.requests.test.tsx

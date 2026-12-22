@@ -1,0 +1,7 @@
+src/components/auth/__tests__/EventArchitectRoutes.test.tsx
+src/components/auth/__tests__/GuardedPagePreload.test.tsx
+src/components/mission-control/__tests__/EventMissionControl.test.tsx
+src/components/requests/__tests__/SlotRequests.test.tsx
+src/hooks/__tests__/use-event-conversation.test.tsx
+src/hooks/__tests__/use-event-requests.test.tsx
+src/pages/__tests__/ClientEventPage.back.test.tsx

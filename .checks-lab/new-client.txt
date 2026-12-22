@@ -1,0 +1,34 @@
+a request being written while the schedule is read again > keeps its words, its room and its key, and sends again as the same request
+a request being written while the schedule is read again > shows it to nobody else signed in on the page, and hides it when the event is refused
+a link the office has withdrawn > takes the event off the page when the read of its messages is refused, and an older answer does not bring it back
+a link the office has withdrawn > takes the event off the page when the read of its requests is refused, and an older answer does not bring it back
+a link the office has withdrawn > asks the house again when the schedule is refreshed, and shows the event once access is back
+a request whose answer was lost > is one this page cannot tell about, and is asked for once when it is sent again: dropped
+a request whose answer was lost > is one this page cannot tell about, and is asked for once when it is sent again: unreadable
+a request whose answer was lost > is one this page cannot tell about, and is asked for once when it is sent again: bad gateway
+a request whose answer was lost > is still not known when sending it again is refused, and is asked for once when that passes
+a request whose answer was lost > holds up a reload though it was put away, while it is on its way and while nobody can tell
+a finished request whose reopening was not answered > may have been reopened, and holds up a reload though it was put away, on its way and until the list shows it: dropped
+a finished request whose reopening was not answered > may have been reopened, and holds up a reload though it was put away, on its way and until the list shows it: unreadable
+a finished request whose reopening was not answered > may have been reopened, and holds up a reload though it was put away, on its way and until the list shows it: bad gateway
+a finished request whose reopening was not answered > is still not known when pressing again is refused because it had been reopened
+a finished request whose reopening was not answered > is said to be refused, in the house's words, only when it was
+asking the house > keeps the draft and the key when the house cannot be reached, and sends again as the same request
+asking the house > closes the composer the instant the link is revoked, in one sentence
+a request written and not yet sent > does not take a correction for a retry: the first request stands once, the changed one waits to be sent
+a request written and not yet sent > keeps what was changed while the request was on its way, and says the house has the first
+a request written and not yet sent > keeps the words, and the key of a send nobody could confirm, when the form is put away and opened again
+a request written and not yet sent > opens the form again to say so when a request put away on its way did not go
+a request written and not yet sent > does not move a request to another room when the one chosen is no longer held
+the slot suggested on a phone whose clock is wrong > is the room in use by the venue's clock, and is the one asked for
+the slot suggested on a phone whose clock is wrong > is not swapped for another when the schedule changes before the venue's clock was read
+the slot suggested on a phone whose clock is wrong > stays the room it was once something is written beside it, whatever the schedule holds later
+the slot suggested on a phone whose clock is wrong > leaves a room chosen by hand alone while the page goes on reading
+reading what the house wrote > shows the outcome the house recorded at once, whatever older step the page has read, and once only
+reading what the house wrote > says that the messages could not be read rather than letting a request look unanswered
+reading what the house wrote > says that the requests could not be read rather than letting a request look unanswered
+the words and the slot > reads whichever is newer, the step or the request the house has moved on since
+a finished request that is not right > is reopened by the person who asked, with their reason, as the same request
+a finished request that is not right > keeps what is written while it is being reopened, and says that it was not sent
+a finished request that is not right > is not offered for a request still open, for another person's, or once the link has gone
+a finished request that is not right > keeps the reason when the answer is lost, until the thread shows the house has it

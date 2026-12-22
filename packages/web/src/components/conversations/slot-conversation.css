@@ -46,7 +46,7 @@
 }
 
 /* A message in another tab that was refused or not confirmed: said on that tab,
-   in the ink of the sentence that stands beside its words there. */
+   in the red of the edge its sentence has there. */
 .vv-conversation-tab-unsent {
   color: var(--hk-alert, #c2503e);
   font-size: 12px;
@@ -176,6 +176,21 @@
   gap: 8px;
 }
 
+/* What became of a message that did not go: the register's red on its edge and
+   the words in ink. When it names the message, that keeps its own lines, and
+   wraps inside the panel however long one of them is. */
+.vv-conversation-failure {
+  min-width: 0;
+  margin: 0;
+  padding-left: 10px;
+  border-left: 3px solid var(--hk-alert, #c2503e);
+  color: var(--hk-ink, #2e382e);
+  font-size: 13px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .vv-conversation-field {
   display: grid;
   gap: 4px;
@@ -208,6 +223,8 @@
 
 .vv-conversation-actions {
   display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   gap: 8px;
 }
 

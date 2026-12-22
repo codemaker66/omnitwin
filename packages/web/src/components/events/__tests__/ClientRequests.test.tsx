@@ -1,12 +1,15 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ClientEventScheduleSlot, ConversationSnapshot, Message, Thread, VenueRequest } from "@omnitwin/types";
 import { ApiError } from "../../../api/client.js";
+import { __resetClockForTests, clockSampleCount } from "../../../lib/clock-offset.js";
+import { forgetUnsentWords } from "../../../lib/unsent-words.js";
 import { useAuthStore, type AuthUser } from "../../../stores/auth-store.js";
 import {
+  ALREADY_OPEN,
+  ASK_NOT_CONFIRMED,
   ClientRequests,
   LINK_REVOKED,
-  OFFLINE_NOT_SENT,
   SENT_WAITING,
   preferredSlot,
   slotLabel,
@@ -27,11 +30,13 @@ const mocks = vi.hoisted(() => ({
   conversation: vi.fn(),
   create: vi.fn(),
   list: vi.fn(),
+  reopen: vi.fn(),
 }));
 vi.mock("../../../api/conversations.js", () => ({
   getEventConversation: mocks.conversation,
   createEventRequest: mocks.create,
   listEventRequests: mocks.list,
+  reopenEventRequest: mocks.reopen,
 }));
 
 const EVENT = "00000000-0000-4000-8000-00000000e001";
@@ -87,6 +92,8 @@ let conversationNow: ConversationSnapshot | (() => Promise<ConversationSnapshot>
 
 beforeEach(() => {
   vi.resetAllMocks();
+  forgetUnsentWords();
+  __resetClockForTests();
   requestsNow = [];
   conversationNow = snapshot();
   mocks.list.mockImplementation(() => Promise.resolve(requestsNow));
@@ -143,7 +150,7 @@ describe("asking the house", () => {
     fireEvent.change(within(region).getByLabelText("How many"), { target: { value: "10" } });
     fireEvent.click(within(region).getByRole("button", { name: "Send it" }));
 
-    expect((await within(region).findByRole("alert")).textContent).toBe(OFFLINE_NOT_SENT);
+    expect((await within(region).findByRole("alert")).textContent).toBe(ASK_NOT_CONFIRMED);
     expect(within(region).getByLabelText("How many")).toHaveProperty("value", "10");
     fireEvent.click(within(region).getByRole("button", { name: "Send again" }));
     await within(region).findByRole("list", { name: "Your requests" });
@@ -175,6 +182,8 @@ describe("asking the house", () => {
     conversationNow = () => Promise.reject(new ApiError(403, "This conversation is not yours to read.", "FORBIDDEN"));
     expect((await within(region).findByText(LINK_REVOKED)).textContent).toBe(LINK_REVOKED);
     expect(within(region).getByRole("button", { name: "Send it" })).toHaveProperty("disabled", true);
+    // Which rooms the event holds, and when, is no longer this person's to read.
+    expect(within(region).queryByLabelText("Room and time")).toBeNull();
   });
 
   it("says when the house holds no slot yet, and offers nothing to send", () => {
@@ -182,6 +191,215 @@ describe("asking the house", () => {
     const region = screen.getByRole("region", { name: "Requests" });
     expect(within(region).getByText("The house has not held a slot for this event yet, so there is nothing to ask about.")).toBeTruthy();
     expect(within(region).queryByRole("button", { name: "Ask for something" })).toBeNull();
+  });
+});
+
+describe("a request written and not yet sent", () => {
+  const LOST = new ApiError(0, "Network error — check your connection", "NETWORK_ERROR");
+  const region = (): HTMLElement => screen.getByRole("region", { name: "Requests" });
+  const ask = (): void => { fireEvent.click(within(region()).getByRole("button", { name: "Ask for something" })); };
+  const howMany = (): HTMLInputElement => within(region()).getByLabelText<HTMLInputElement>("How many");
+  const toAdd = (): HTMLInputElement => within(region()).getByLabelText<HTMLInputElement>("Anything to add");
+  const write = (box: HTMLInputElement, words: string): void => { fireEvent.change(box, { target: { value: words } }); };
+  const press = (name: string): void => { fireEvent.click(within(region()).getByRole("button", { name })); };
+  const reloadIsAsked = (): boolean => !window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
+  type Asked = Parameters<typeof made>[0] & { readonly idempotencyKey: string };
+  const asked = (index: number): Asked => mocks.create.mock.calls[index]?.[1] as Asked;
+
+  /** A house that keeps one request for each key, and answers a key it knows with the request it kept. */
+  function house(): { readonly kept: Map<string, VenueRequest>; readonly take: (input: Asked) => VenueRequest } {
+    const kept = new Map<string, VenueRequest>();
+    return {
+      kept,
+      take: (input) => {
+        const known = kept.get(input.idempotencyKey);
+        if (known !== undefined) return known;
+        const request = { ...made(input), id: `00000000-0000-4000-8000-0000000000d${String(kept.size + 1)}` };
+        kept.set(input.idempotencyKey, request);
+        requestsNow = [request, ...requestsNow];
+        return request;
+      },
+    };
+  }
+
+  it("does not take a correction for a retry: the first request stands once, the changed one waits to be sent", async () => {
+    const { kept, take } = house();
+    // The house records the first and its answer is lost on the way back.
+    mocks.create.mockImplementationOnce((_eventId: string, input: Asked) => { take(input); return Promise.reject(LOST); })
+      .mockImplementation((_eventId: string, input: Asked) => Promise.resolve(take(input)));
+    renderRequests();
+    ask();
+    write(howMany(), "10");
+    press("Send it");
+    await within(region()).findByRole("button", { name: "Send again" });
+    write(howMany(), "12");
+    press("Send again");
+
+    expect((await within(region()).findByText(/The house already has your request for Chairs × 10/u)).getAttribute("role")).toBe("alert");
+    expect(asked(1).idempotencyKey).toBe(asked(0).idempotencyKey);
+    expect(howMany().value).toBe("12");
+    expect([...kept.values()].map((request) => request.quantity)).toEqual([10]);
+
+    press("Send it");
+    await waitFor(() => { expect(within(region()).queryByLabelText("How many")).toBeNull(); });
+    expect(asked(2)).toMatchObject({ quantity: 12 });
+    expect(asked(2).idempotencyKey).not.toBe(asked(0).idempotencyKey);
+    const list = within(region()).getByRole("list", { name: "Your requests" });
+    expect(within(list).getAllByText(/^Chairs × 1[02]$/u)).toHaveLength(2);
+  });
+
+  it("keeps what was changed while the request was on its way, and says the house has the first", async () => {
+    const { take } = house();
+    let land: () => void = () => undefined;
+    mocks.create.mockImplementationOnce((_eventId: string, input: Asked) => new Promise<VenueRequest>((resolve) => { land = () => { resolve(take(input)); }; }));
+    renderRequests();
+    ask();
+    write(toAdd(), "By the north door.");
+    press("Send it");
+    write(toAdd(), "By the north door, with the red seats.");
+    await act(async () => { land(); await Promise.resolve(); });
+    expect(await within(region()).findByText(/The house already has your request for Chairs/u)).toBeTruthy();
+    expect(toAdd().value).toBe("By the north door, with the red seats.");
+    expect(within(region()).getByRole("button", { name: "Send it" })).toHaveProperty("disabled", false);
+  });
+
+  it("keeps the words, and the key of a send nobody could confirm, when the form is put away and opened again", async () => {
+    const { kept, take } = house();
+    mocks.create.mockImplementationOnce((_eventId: string, input: Asked) => { take(input); return Promise.reject(LOST); })
+      .mockImplementation((_eventId: string, input: Asked) => Promise.resolve(take(input)));
+    renderRequests();
+    ask();
+    write(toAdd(), "By the north door.");
+    press("Send it");
+    await within(region()).findByRole("alert");
+    expect(reloadIsAsked()).toBe(true);
+    press("Not now");
+    expect(within(region()).queryByLabelText("Anything to add")).toBeNull();
+    // Nobody can tell whether the house has it: put away, it still holds up a reload.
+    expect(reloadIsAsked()).toBe(true);
+    ask();
+    expect(toAdd().value).toBe("By the north door.");
+    press("Send again");
+    await waitFor(() => { expect(within(region()).queryByLabelText("Anything to add")).toBeNull(); });
+    expect(asked(1).idempotencyKey).toBe(asked(0).idempotencyKey);
+    expect(kept.size).toBe(1);
+    // Sent, it is let go: the next form starts empty.
+    expect(reloadIsAsked()).toBe(false);
+    ask();
+    expect(toAdd().value).toBe("");
+    // Never sent, and put away by the person, it holds up nothing.
+    write(toAdd(), "By the south door.");
+    expect(reloadIsAsked()).toBe(true);
+    press("Not now");
+    expect(reloadIsAsked()).toBe(false);
+  });
+
+  it("opens the form again to say so when a request put away on its way did not go", async () => {
+    let refuse: () => void = () => undefined;
+    mocks.create.mockImplementationOnce(() => new Promise<VenueRequest>((_resolve, reject) => { refuse = () => { reject(LOST); }; }));
+    renderRequests();
+    ask();
+    write(toAdd(), "By the north door.");
+    press("Send it");
+    press("Not now");
+    expect(reloadIsAsked()).toBe(true);
+    await act(async () => { refuse(); await Promise.resolve(); });
+    expect((await within(region()).findByRole("alert")).textContent).toBe(ASK_NOT_CONFIRMED);
+    expect(toAdd().value).toBe("By the north door.");
+  });
+
+  it("does not move a request to another room when the one chosen is no longer held", () => {
+    const { rerender } = render(<ClientRequests eventId={EVENT} slots={[live, later]} timeZone="Europe/London" pollMs={40} />);
+    ask();
+    write(toAdd(), "By the north door.");
+    const room = within(region()).getByLabelText("Room and time");
+    fireEvent.change(room, { target: { value: later.bookingId } });
+    rerender(<ClientRequests eventId={EVENT} slots={[live]} timeZone="Europe/London" pollMs={40} />);
+    expect(room).toHaveProperty("value", "");
+    // On a line of its own, where a phone shows the whole of it, and said aloud.
+    const notHeld = within(region()).getByRole("alert");
+    expect(notHeld.textContent).toBe("That slot is no longer held. Choose another.");
+    expect(room.getAttribute("aria-describedby")).toBe(notHeld.id);
+    expect(within(region()).getByRole("button", { name: "Send it" })).toHaveProperty("disabled", true);
+    expect(toAdd().value).toBe("By the north door.");
+    fireEvent.change(room, { target: { value: live.bookingId } });
+    expect(within(region()).getByRole("button", { name: "Send it" })).toHaveProperty("disabled", false);
+    expect(within(region()).queryByRole("alert")).toBeNull();
+  });
+});
+
+describe("the slot suggested on a phone whose clock is wrong", () => {
+  // The phone is an hour fast: by it the Saloon has begun, but in the venue the Hall has 15 minutes left.
+  const minute = 60_000;
+  const hallNow = slot("00000000-0000-4000-8000-0000000000b4", HALL, new Date(NOW - 180 * minute).toISOString(), new Date(NOW - 45 * minute).toISOString());
+  const saloonNext = slot("00000000-0000-4000-8000-0000000000b5", SALOON, new Date(NOW - 15 * minute).toISOString(), new Date(NOW + 120 * minute).toISOString());
+  const venueNow = (): ConversationSnapshot => ({ ...snapshot(), serverNowMs: Date.now() - hour });
+  const room = (): HTMLSelectElement => screen.getByLabelText<HTMLSelectElement>("Room and time");
+  const ask = (): void => { fireEvent.click(screen.getByRole("button", { name: "Ask for something" })); };
+
+  it("is the room in use by the venue's clock, and is the one asked for", async () => {
+    let read: () => void = () => undefined;
+    conversationNow = () => new Promise<ConversationSnapshot>((resolve) => { read = () => { resolve(venueNow()); }; });
+    mocks.create.mockImplementation((_eventId: string, input: Parameters<typeof made>[0]) => Promise.resolve(made(input)));
+    render(<ClientRequests eventId={EVENT} slots={[hallNow, saloonNext]} timeZone="Europe/London" pollMs={60_000} />);
+    // Asked before the house's clock was read: put right as soon as it is.
+    ask();
+    await act(async () => { read(); await Promise.resolve(); });
+    await waitFor(() => { expect(room().value).toBe(hallNow.bookingId); });
+    fireEvent.click(screen.getByRole("button", { name: "Send it" }));
+    await waitFor(() => { expect(mocks.create).toHaveBeenCalledTimes(1); });
+    expect(mocks.create.mock.calls[0]?.[1]).toMatchObject({ bookingId: hallNow.bookingId });
+  });
+
+  it("stays the room something was written beside when the venue's clock is read only afterwards, and is the one asked for", async () => {
+    let read: () => void = () => undefined;
+    conversationNow = () => new Promise<ConversationSnapshot>((resolve) => { read = () => { resolve(venueNow()); }; });
+    mocks.create.mockImplementation((_eventId: string, input: Parameters<typeof made>[0]) => Promise.resolve(made(input)));
+    render(<ClientRequests eventId={EVENT} slots={[hallNow, saloonNext]} timeZone="Europe/London" pollMs={60_000} />);
+    ask();
+    // Nothing has been read yet, so the phone's own clock makes the suggestion.
+    expect(room().value).toBe(saloonNext.bookingId);
+    fireEvent.change(screen.getByLabelText("How many"), { target: { value: "10" } });
+    await act(async () => { read(); await Promise.resolve(); });
+    await waitFor(() => { expect(clockSampleCount()).toBe(1); });
+    expect(room().value).toBe(saloonNext.bookingId);
+    fireEvent.click(screen.getByRole("button", { name: "Send it" }));
+    await waitFor(() => { expect(mocks.create).toHaveBeenCalledTimes(1); });
+    expect(mocks.create.mock.calls[0]?.[1]).toMatchObject({ bookingId: saloonNext.bookingId, quantity: 10 });
+  });
+
+  it("is not swapped for another when the schedule changes before the venue's clock was read", () => {
+    conversationNow = () => new Promise<ConversationSnapshot>(() => undefined);
+    const { rerender } = render(<ClientRequests eventId={EVENT} slots={[hallNow, saloonNext]} timeZone="Europe/London" pollMs={60_000} />);
+    ask();
+    fireEvent.change(screen.getByLabelText("How many"), { target: { value: "10" } });
+    rerender(<ClientRequests eventId={EVENT} slots={[hallNow]} timeZone="Europe/London" pollMs={60_000} />);
+    expect(clockSampleCount()).toBe(0);
+    expect(room().value).toBe("");
+    expect(screen.getByRole("button", { name: "Send it" })).toHaveProperty("disabled", true);
+  });
+
+  it("stays the room it was once something is written beside it, whatever the schedule holds later", async () => {
+    conversationNow = () => Promise.resolve(venueNow());
+    const { rerender } = render(<ClientRequests eventId={EVENT} slots={[hallNow, saloonNext]} timeZone="Europe/London" pollMs={40} />);
+    await waitFor(() => { expect(mocks.conversation.mock.calls.length).toBeGreaterThan(1); });
+    ask();
+    fireEvent.change(screen.getByLabelText("Anything to add"), { target: { value: "By the stage." } });
+    rerender(<ClientRequests eventId={EVENT} slots={[saloonNext]} timeZone="Europe/London" pollMs={40} />);
+    expect(room().value).toBe("");
+    expect(screen.getByRole("button", { name: "Send it" })).toHaveProperty("disabled", true);
+  });
+
+  it("leaves a room chosen by hand alone while the page goes on reading", async () => {
+    conversationNow = () => Promise.resolve(venueNow());
+    renderRequests([hallNow, saloonNext]);
+    await waitFor(() => { expect(mocks.conversation.mock.calls.length).toBeGreaterThan(1); });
+    ask();
+    expect(room().value).toBe(hallNow.bookingId);
+    fireEvent.change(room(), { target: { value: saloonNext.bookingId } });
+    const polls = mocks.conversation.mock.calls.length;
+    await waitFor(() => { expect(mocks.conversation.mock.calls.length).toBeGreaterThan(polls + 1); });
+    expect(room().value).toBe(saloonNext.bookingId);
   });
 });
 
@@ -201,6 +419,41 @@ describe("reading what the house wrote", () => {
     expect(within(messages).getByText("Sat 10 Oct · 14:02")).toBeTruthy();
     // Words are not a step: the line above still reads the house's latest step.
     expect(within(request).getByText("Elaine has seen this.")).toBeTruthy();
+  });
+
+  it("shows the outcome the house recorded at once, whatever older step the page has read, and once only", async () => {
+    const request = { ...chairs(), state: "accepted" as const, ownerName: "Elaine" };
+    requestsNow = [request];
+    conversationNow = snapshot([step("Elaine has this.", 2)]);
+    renderRequests();
+    const region = screen.getByRole("region", { name: "Requests" });
+    expect(await within(region).findByText("Elaine has this.")).toBeTruthy();
+
+    // The house finishes it another way; the messages cannot be read just now.
+    conversationNow = () => Promise.reject(new ApiError(503, "Unavailable", "UNAVAILABLE"));
+    requestsNow = [{ ...request, state: "resolved", outcome: "substituted", outcomeNote: "Benches instead.", updatedAt: new Date(Date.now() + 1_000).toISOString() }];
+    expect(await within(region).findByText("Done another way: Benches instead.")).toBeTruthy();
+    expect(within(region).queryByText("Elaine has this.")).toBeNull();
+    expect((await within(region).findByText(/may be out of date/u)).getAttribute("role")).toBe("alert");
+
+    // They are read again: the same outcome, in the step's own words.
+    conversationNow = snapshot([step("Elaine has this.", 2), { ...step("Done another way: Benches instead.", 3), createdAt: new Date(Date.now() + 1_000).toISOString() }]);
+    await waitFor(() => { expect(within(region).queryByText(/may be out of date/u)).toBeNull(); });
+    expect(within(region).getAllByText("Done another way: Benches instead.")).toHaveLength(1);
+  });
+
+  it.each(["messages", "requests"] as const)("says that the %s could not be read rather than letting a request look unanswered", async (failing) => {
+    requestsNow = [chairs()];
+    const unavailable = (): Promise<never> => Promise.reject(new ApiError(503, "Unavailable", "UNAVAILABLE"));
+    if (failing === "messages") conversationNow = unavailable;
+    else mocks.list.mockImplementation(unavailable);
+    renderRequests();
+    const region = screen.getByRole("region", { name: "Requests" });
+    expect((await within(region).findByText(/What the house has written could not be read/u)).getAttribute("role")).toBe("alert");
+    conversationNow = snapshot([step("Elaine has this.", 2)]);
+    mocks.list.mockImplementation(() => Promise.resolve(requestsNow));
+    expect(await within(region).findByText("Elaine has this.")).toBeTruthy();
+    await waitFor(() => { expect(within(region).queryByText(/could not be read/u)).toBeNull(); });
   });
 
   it("says once that a message has come, when it arrives on a later poll", async () => {
@@ -283,5 +536,99 @@ describe("the words and the slot", () => {
     expect(statusLine(request, [{ ...step("Fiona has this.", 3), threadId: "00000000-0000-4000-8000-00000000c009" }])).toBe(SENT_WAITING);
     expect(statusLine({ ...request, state: "resolved", outcome: "substituted", outcomeNote: "Benches instead." }, [])).toBe("Done another way: Benches instead.");
     expect(statusLine({ ...request, state: "accepted", ownerName: "Elaine" }, [])).toBe("Elaine has this.");
+  });
+
+  it("reads whichever is newer, the step or the request the house has moved on since", () => {
+    const at = (minute: number): string => new Date(Date.UTC(2026, 9, 10, 13, minute)).toISOString();
+    const request = made({ bookingId: live.bookingId, kind: "chairs", quantity: 10, urgency: "soon", detail: null });
+    const taken = { ...step("Elaine has this.", 2), createdAt: at(1) };
+    const done = { ...step("Done.", 3), createdAt: at(5) };
+    const moved = { ...request, ownerName: "Elaine", updatedAt: at(9) };
+    expect(statusLine({ ...moved, state: "resolved", outcome: "not_possible" }, [taken])).toBe("Could not be done.");
+    expect(statusLine({ ...moved, state: "underway" }, [taken])).toBe("Elaine is on it.");
+    expect(statusLine({ ...moved, state: "handed-over", handoverToName: "Fiona" }, [taken])).toBe("Elaine handed this to Fiona.");
+    expect(statusLine({ ...moved, state: "acknowledged", ownerName: null }, [taken])).toBe("The house has seen this.");
+    expect(statusLine({ ...moved, state: "reopened", ownerName: null }, [taken, done])).toBe("Open again · waiting for the house");
+    // The step is the newer when the messages were read last.
+    expect(statusLine({ ...moved, state: "accepted", updatedAt: at(1) }, [taken, done])).toBe("Done.");
+  });
+});
+
+describe("a finished request that is not right", () => {
+  const REASON = "The benches are too low for the older guests.";
+  const finished = (): VenueRequest => ({
+    ...made({ bookingId: live.bookingId, kind: "chairs", quantity: 10, urgency: "soon", detail: null }),
+    state: "resolved", outcome: "substituted", outcomeNote: "Benches instead.", ownerName: "Elaine", resolvedAt: "2026-10-10T13:05:00.000Z",
+  });
+  const reopened = (): VenueRequest => ({ ...finished(), state: "reopened", outcome: null, outcomeNote: null, ownerName: null, resolvedAt: null, updatedAt: new Date(Date.now() + 1_000).toISOString() });
+  const reason = (): HTMLInputElement => screen.getByLabelText<HTMLInputElement>("What is still needed");
+  async function open(): Promise<void> {
+    fireEvent.click(await screen.findByRole("button", { name: "Reopen this request" }));
+    fireEvent.change(await screen.findByLabelText("What is still needed"), { target: { value: REASON } });
+  }
+
+  it("is reopened by the person who asked, with their reason, as the same request", async () => {
+    requestsNow = [finished()];
+    mocks.reopen.mockImplementation(() => { requestsNow = [reopened()]; return Promise.resolve(reopened()); });
+    renderRequests();
+    await open();
+    fireEvent.click(screen.getByRole("button", { name: "Reopen it" }));
+    expect(await screen.findByText("Open again · waiting for the house")).toBeTruthy();
+    expect(mocks.reopen).toHaveBeenCalledTimes(1);
+    expect(mocks.reopen).toHaveBeenCalledWith(finished().id, REASON);
+    expect(screen.queryByLabelText("What is still needed")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Reopen this request" })).toBeNull();
+    expect(mocks.create).not.toHaveBeenCalled();
+  });
+
+  it("keeps what is written while it is being reopened, and says that it was not sent", async () => {
+    requestsNow = [finished()];
+    let land: () => void = () => undefined;
+    mocks.reopen.mockImplementation(() => new Promise<VenueRequest>((resolve) => { land = () => { requestsNow = [reopened()]; resolve(reopened()); }; }));
+    renderRequests();
+    await open();
+    fireEvent.click(screen.getByRole("button", { name: "Reopen it" }));
+    expect(screen.getByRole("button", { name: "Reopening…" })).toHaveProperty("disabled", true);
+    fireEvent.change(reason(), { target: { value: `${REASON} And two are broken.` } });
+    await act(async () => { land(); await Promise.resolve(); });
+    expect(await screen.findByText("Open again · waiting for the house")).toBeTruthy();
+    expect(mocks.reopen).toHaveBeenCalledWith(finished().id, REASON);
+    expect(reason().value).toBe(`${REASON} And two are broken.`);
+    expect(screen.getByText(ALREADY_OPEN).getAttribute("role")).toBe("alert");
+  });
+
+  it("is not offered for a request still open, for another person's, or once the link has gone", async () => {
+    requestsNow = [
+      { ...finished(), id: "00000000-0000-4000-8000-0000000000d2", state: "accepted", outcome: null, resolvedAt: null },
+      { ...finished(), id: "00000000-0000-4000-8000-0000000000d3", requestedByUserId: "00000000-0000-4000-8000-0000000000ab" },
+    ];
+    renderRequests();
+    await waitFor(() => { expect(screen.getAllByText("Chairs × 10")).toHaveLength(2); });
+    expect(screen.queryByRole("button", { name: "Reopen this request" })).toBeNull();
+    requestsNow = [finished()];
+    await screen.findByRole("button", { name: "Reopen this request" });
+    mocks.list.mockRejectedValue(new ApiError(403, "Not yours", "FORBIDDEN"));
+    await screen.findByText(LINK_REVOKED);
+    expect(screen.queryByRole("button", { name: "Reopen this request" })).toBeNull();
+  });
+
+  it("keeps the reason when the answer is lost, until the thread shows the house has it", async () => {
+    requestsNow = [finished()];
+    conversationNow = snapshot([step("Done another way: Benches instead.", 3)]);
+    mocks.reopen.mockRejectedValue(new ApiError(0, "Network error — check your connection", "NETWORK_ERROR"));
+    renderRequests();
+    await open();
+    fireEvent.click(screen.getByRole("button", { name: "Reopen it" }));
+    expect((await screen.findByText(/cannot tell whether it was reopened/u)).getAttribute("role")).toBe("alert");
+    expect(reason().value).toBe(REASON);
+
+    // It had landed: the list says so first, and nothing is claimed about the reason.
+    requestsNow = [reopened()];
+    expect(await screen.findByText(/This request is open again/u)).toBeTruthy();
+    expect(reason().value).toBe(REASON);
+    expect(screen.getByRole("button", { name: "Reopen it" })).toHaveProperty("disabled", true);
+    conversationNow = snapshot([{ ...step(`Reopened by Morag: ${REASON}`, 4), createdAt: new Date(Date.now() + 2_000).toISOString() }]);
+    await waitFor(() => { expect(screen.queryByLabelText("What is still needed")).toBeNull(); });
+    expect(screen.getByText(`Reopened by Morag: ${REASON}`)).toBeTruthy();
   });
 });

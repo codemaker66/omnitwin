@@ -1,0 +1,17 @@
+a message typed over another that then fails > is not taken for the one whose answer was lost: the sentence names that one, and each goes once
+a message typed over another that then fails > is not taken for the one that was refused: the sentence names that one, with the reason
+a message typed over another that then fails > is told apart from one that was refused after an answer was lost, and from one it was changed or added to afterwards
+each conversation of a slot keeps its own unsent words > when a send fails, leaves a new message begun in their place, and names the one it speaks of
+each conversation of a slot keeps its own unsent words > has the words of every tab when the slot is closed and opened again, and a send that lands meanwhile takes only its own
+each conversation of a slot keeps its own unsent words > keeps a message nobody could confirm when the slot is closed and opened again: the same message when it is sent again unchanged
+each conversation of a slot keeps its own unsent words > keeps a message nobody could confirm when the slot is closed and opened again: another message once it is changed
+each conversation of a slot keeps its own unsent words > keeps each slot's words in that slot
+each conversation of a slot keeps its own unsent words > shows one person's words, and says how they fared, to nobody else signed in on the page
+each conversation of a slot keeps its own unsent words > has the browser ask before a reload while words are here or on their way, whichever tab holds them
+what the slot's threads hold > shows a colleague's first note to someone already looking at the empty conversation, and says so once
+what the slot's threads hold > shows the conversation the office has just opened with the client, and leaves the note being written alone
+what the slot's threads hold > reads a long conversation to its newest message, each once, as history and not as news
+what the slot's threads hold > keeps a note sent while the rest of a long conversation is still being read
+what the slot's threads hold > says a long conversation may be out of date when the rest of it could not be read, and reads on when asked
+what the slot's threads hold > never calls a conversation empty that it could not read
+what the slot's threads hold > does not say that a slot has no notes when its conversations could not be read

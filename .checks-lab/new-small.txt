@@ -1,0 +1,3 @@
+the “Now” pill on a request > keeps its word at AA on its own ground
+the sentence beside a message that did not go > keeps its words at AA and its edge at 3:1 on every slot ground
+reopens one finished request with its reason, with no key and only from finished

@@ -1,0 +1,1 @@
+event mission control contracts > holds a setup task that covers more than 500 places

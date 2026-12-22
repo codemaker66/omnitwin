@@ -1,0 +1,2 @@
+src/api/__tests__/reopen-event-request.test.ts
+src/components/requests/__tests__/slot-requests-contrast.test.ts

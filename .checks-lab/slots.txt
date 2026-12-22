@@ -1,0 +1,2 @@
+src/components/conversations/__tests__/SlotConversation.test.tsx
+src/components/conversations/__tests__/SlotConversation.lost-answer.test.tsx
