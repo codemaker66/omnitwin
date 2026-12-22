@@ -1,0 +1,347 @@
+{
+ "f4-a-landed-tap-clears-its-row-whatever-tick-it-holds": {
+  "file": "packages/web/src/lib/progress-sync-queue.ts",
+  "from": "  return queueCache().deleteIf(keyFor(op.configId, op.rowKey, op.eventId), (stored) => isSameQueuedTick(stored.value, op));",
+  "to": "  return queueCache().deleteIf(keyFor(op.configId, op.rowKey, op.eventId), () => true);"
+ },
+ "f5-a-tick-being-sent-is-counted-as-waiting": {
+  "file": "packages/web/src/pages/HallkeeperPage.tsx",
+  "from": "    const pending = all.filter((op) => !sending.some((tick) => isSameQueuedTick(op, tick)));",
+  "to": "    const pending = all.filter((op) => sending.length < 0 || op !== undefined);"
+ },
+ "f8-discard-leaves-the-item-on-the-device": {
+  "file": "packages/web/src/components/shared/RefusedWorkLines.tsx",
+  "from": "onClick={() => { onDiscard(line.key); }}>Discard</button>",
+  "to": "onClick={() => { onDiscard(`${line.key} `); }}>Discard</button>"
+ },
+ "f3-the-tap-is-written-to-the-device-only-long-after-it-is-sent": {
+  "file": "packages/web/src/pages/HallkeeperPage.tsx",
+  "from": "const kept = enqueueProgress(configId, rowKey, desiredChecked, eventId, useAuthStore.getState().user?.id ?? null)",
+  "to": "const kept = new Promise<void>((resolve) => { setTimeout(resolve, 60_000); }).then(() => enqueueProgress(configId, rowKey, desiredChecked, eventId, useAuthStore.getState().user?.id ?? null))"
+ },
+ "f3b-a-tap-the-device-did-not-keep-stays-ticked-when-its-send-fails": {
+  "file": "packages/web/src/pages/HallkeeperPage.tsx",
+  "from": "      if (device.value === null) { nothingHolds(); rollback(); }",
+  "to": "      if (device.value === null && rowKey === \"\") rollback();"
+ },
+ "f6-a-tick-refused-for-good-is-cleared-without-being-set-aside": {
+  "file": "packages/web/src/pages/HallkeeperPage.tsx",
+  "from": "        await refusedStore.setAside(progressQueueKey(",
+  "to": "        if (op.queuedAt === \"never\") await refusedStore.setAside(progressQueueKey("
+ },
+ "f7-a-tick-refused-under-someone-else-is-set-aside-for-them": {
+  "file": "packages/web/src/pages/HallkeeperPage.tsx",
+  "from": "if (waitsForItsAuthor(op, sentAs)) return;",
+  "to": "if (waitsForItsAuthor(op, sentAs) && op.queuedAt === \"never\") return;"
+ },
+ "d2-sheet-what-the-device-said-after-its-ten-seconds-is-not-heard": {
+  "file": "packages/web/src/lib/device-answer.ts",
+  "from": "  return answer.answered ? answer : answeredWithin(asked, 0);",
+  "to": "  return answer;"
+ },
+ "g2-a-sync-takes-in-a-tick-a-tap-is-still-sending": {
+  "file": "packages/web/src/pages/HallkeeperPage.tsx",
+  "from": "        if (sending.some((tick) => isSameQueuedTick(op, tick))) continue;",
+  "to": "        if (sending.length < 0) continue;"
+ },
+ "g3-a-refused-tap-clears-its-row-instead-of-putting-the-earlier-tick-back": {
+  "file": "packages/web/src/pages/HallkeeperPage.tsx",
+  "from": "await (before === undefined ? ackProgressIf(tick) : restoreProgressIf(tick, before)).catch(",
+  "to": "await ackProgressIf(before === undefined ? tick : tick).catch("
+ },
+ "g4-a-read-answered-404-skips-the-sheet-s-ticks": {
+  "file": "packages/web/src/pages/HallkeeperPage.tsx",
+  "from": "          if (stateRes.status === 404) {",
+  "to": "          if (stateRes.status === 404 && ops.length === 0) {"
+ },
+ "g5-sheet-the-author-is-read-only-when-the-answer-comes": {
+  "file": "packages/web/src/pages/HallkeeperPage.tsx",
+  "from": "  return op.authorUserId !== sentAs || op.authorUserId !== useAuthStore.getState().user?.id;",
+  "to": "  return op.authorUserId !== useAuthStore.getState().user?.id;"
+ },
+ "o1-a-tick-is-taken-as-done-while-a-tap-from-before-the-sheet-was-opened-again-is-on-its-way": {
+  "file": "packages/web/src/lib/progress-sync-queue.ts",
+  "from": "  return rowTurns.has(keyFor(configId, rowKey, eventId));",
+  "to": "  return rowTurns.has(`${keyFor(configId, rowKey, eventId)} `);"
+ },
+ "o2-a-tick-refused-after-its-sheet-was-left-is-cleared-though-nobody-was-told": {
+  "file": "packages/web/src/pages/HallkeeperPage.tsx",
+  "from": "        if (told || !isLatest()) onDevice = takeOffDevice();",
+  "to": "        if (told || rowKey !== \"\") onDevice = takeOffDevice();"
+ },
+ "o4a-a-refused-check-comes-back-for-the-check-tapped-after-it": {
+  "file": "packages/web/src/pages/HallkeeperPage.tsx",
+  "from": "        nothingHolds();\n        const told = rollback();",
+  "to": "        const told = rollback();"
+ },
+ "o4b-a-double-tap-a-failing-device-did-not-keep-is-put-back-to-checked": {
+  "file": "packages/web/src/pages/HallkeeperPage.tsx",
+  "from": "      if (device.value === null) { nothingHolds(); rollback(); }",
+  "to": "      if (device.value === null) rollback();"
+ },
+ "o8a-a-sync-that-finds-a-tick-gone-does-not-read-the-shared-checks-again": {
+  "file": "packages/web/src/pages/HallkeeperPage.tsx",
+  "from": "            if (!(await stillQueued(op))) { replays.answered = true; return; }",
+  "to": "            if (!(await stillQueued(op))) return;"
+ },
+ "o8b-a-check-taken-back-does-not-read-the-shared-checks-again": {
+  "file": "packages/web/src/pages/HallkeeperPage.tsx",
+  "from": ".then(() => { if (takenBack) refreshChecksRef.current(); });",
+  "to": ".then(() => { if (takenBack && rowKey === \"\") refreshChecksRef.current(); });"
+ },
+ "f9-the-form-is-cleared-by-an-earlier-report-s-answer": {
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "from": "      setIssueDraft((draft) => (draft.title === input.title && draft.detail === input.detail && draft.severity === input.severity",
+  "to": "      setIssueDraft((draft) => (draft.title !== \"\\u0000\""
+ },
+ "f12-the-board-does-not-sync-when-it-opens": {
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "from": "        if (open && ops.some((op) => op.kind === \"task_status\" || op.kind === \"issue_create\")) flushQueueRef.current();",
+  "to": "        if (!open && ops.some((op) => op.kind === \"task_status\" || op.kind === \"issue_create\")) flushQueueRef.current();"
+ },
+ "f13-a-refused-issue-is-cleared-without-being-set-aside": {
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "from": "      await refusedStore.setAside(op.queueKey, { op, ...(taskTitle === undefined ? {} : { taskTitle }) }, err instanceof ApiError ? err.status : 0);",
+  "to": "      if (op.queueKey === \"never\") await refusedStore.setAside(op.queueKey, { op, ...(taskTitle === undefined ? {} : { taskTitle }) }, err instanceof ApiError ? err.status : 0);"
+ },
+ "f15-another-tab-s-row-is-judged-by-the-device-s-clock": {
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "from": "  const queuedBefore = (op: QueuedTaskStatus): boolean => (op.order === undefined",
+  "to": "  const queuedBefore = (op: QueuedTaskStatus): boolean => (op.order !== null"
+ },
+ "f16-a-queued-change-holding-text-that-cannot-be-stored-is-sent": {
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "from": "  return texts.some((text) => unstorableCharacter(text) !== null);",
+  "to": "  return texts.some((text) => unstorableCharacter(text) === \"never\");"
+ },
+ "f15b-the-device-s-stamp-follows-its-clock-back": {
+  "file": "packages/web/src/lib/event-day-kept.ts",
+  "from": "  const stamp = Math.max(Date.now(), last + 1);",
+  "to": "  const stamp = Math.max(Date.now(), last * 0);"
+ },
+ "f19-a-queued-issue-an-older-api-refuses-for-its-wording-is-let-go": {
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "from": "  if (err instanceof ZodError || refusedStaffWords(err)) return true;",
+  "to": "  if (err instanceof ZodError) return true;"
+ },
+ "a1-a-press-that-says-saved-on-this-device-does-not-tell-the-other-pres": {
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "from": "              report.kept = true;\n              issuesSending",
+  "to": "              issuesSending"
+ },
+ "a2-the-kept-report-stays-among-those-being-sent-so-it-is-not-counted-a": {
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "from": "              report.kept = true;\n              issuesSending.current.delete(sendingKey);",
+  "to": "              report.kept = true;"
+ },
+ "a3-a-press-whose-wait-ends-after-another-kept-the-issue-still-calls-it": {
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "from": "          if (report.kept) return;\n          setNotice(\"Issue could not be saved",
+  "to": "          setNotice(\"Issue could not be saved"
+ },
+ "a7-the-second-try-asks-the-device-again-though-another-press-has-the-i": {
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "from": "if (device.value !== null || report.kept) return;",
+  "to": "if (device.value !== null) return;"
+ },
+ "a8-a-press-that-finds-its-row-kept-calls-the-issue-saved-here-though-a": {
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "from": "              if (report.logged) {\n                onDevice = letGo;\n                return;\n              }\n              // From here on",
+  "to": "              // From here on"
+ },
+ "c1-the-sync-s-look-up-of-an-issue-has-no-end": {
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "from": "  const device = await answeredWithin(asked, DEVICE_WAIT_AFTER_FAILED_SEND_MS);\n  return",
+  "to": "  const device = { answered: true, value: await asked };\n  return"
+ },
+ "c2-a-look-up-that-fails-ends-the-whole-sync": {
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "from": "ops.some((op) => op.queueKey === queueKey), () => false);",
+  "to": "ops.some((op) => op.queueKey === queueKey));"
+ },
+ "c3-an-issue-the-device-did-not-answer-for-is-sent-all-the-same": {
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "from": "  return device.answered && device.value;",
+  "to": "  return !device.answered || device.value;"
+ },
+ "c4-the-look-up-is-given-only-the-short-wait": {
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "from": "answeredWithin(asked, DEVICE_WAIT_AFTER_FAILED_SEND_MS)",
+  "to": "answeredWithin(asked, DEVICE_WAIT_BEFORE_SENDING_MS)"
+ },
+ "l1-the-limit-before-sending-taken-out": {
+  "file": "packages/web/src/lib/device-answer.ts",
+  "from": "export const DEVICE_WAIT_BEFORE_SENDING_MS = 1_000;",
+  "to": "export const DEVICE_WAIT_BEFORE_SENDING_MS = 2_147_483_647;"
+ },
+ "l2-the-longer-limit-after-a-failed-send-taken-out": {
+  "file": "packages/web/src/lib/device-answer.ts",
+  "from": "export const DEVICE_WAIT_AFTER_FAILED_SEND_MS = 10_000;",
+  "to": "export const DEVICE_WAIT_AFTER_FAILED_SEND_MS = 2_147_483_647;"
+ },
+ "s1-the-second-try-s-late-row-is-not-the-one-waited-for-before-clearing": {
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "from": "              keeping = again.catch(() => null);",
+  "to": "              void again.catch(() => null);"
+ },
+ "f10-an-issue-is-not-on-the-device-while-it-is-sent": {
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "from": "let keeping: Promise<QueuedIssue | null> = keepIssueWhileSending(eventId, input, author);",
+  "to": "let keeping: Promise<QueuedIssue | null> = Promise.resolve(null);"
+ },
+ "f11-a-sync-sends-a-report-beside-its-own-send": {
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "from": "&& (issuesSending.current.has(op.queueKey) || !(await",
+  "to": "&& (issuesSending.current.has(`${op.queueKey} `) || !(await"
+ },
+ "f14-a-change-refused-under-someone-else-is-set-aside-for-them": {
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "from": "function waitsForItsAuthor(authorUserId: string | undefined, sentByAuthor: boolean): boolean {\n  return authorUserId !== undefined && !(sentByAuthor && sentByItsAuthor(authorUserId));\n}",
+  "to": "function waitsForItsAuthor(authorUserId: string | undefined, sentByAuthor: boolean): boolean {\n  return authorUserId === \"never\" && !sentByAuthor;\n}"
+ },
+ "a4-what-was-to-be-cleared-for-a-press-called-not-saved-goes-though-the-issue-is-kept": {
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "from": "const mayGo = (): boolean => report.logged || (!report.kept && !report.left && report.presses === 0);",
+  "to": "const mayGo = (): boolean => report.logged || report.presses === 0;"
+ },
+ "a5-it-is-cleared-while-another-press-is-on-its-way-and-counts-on-it": {
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "from": "const mayGo = (): boolean => report.logged || (!report.kept && !report.left && report.presses === 0);",
+  "to": "const mayGo = (): boolean => report.logged || (!report.kept && !report.left);"
+ },
+ "a10-the-clearing-does-not-wait-for-the-device-to-answer-for-its-press": {
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "from": "await Promise.all([clear(), keeping.then(clear)]);",
+  "to": "await clear();"
+ },
+ "d3-a-row-another-press-left-is-not-cleared-when-the-press-ends": {
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "from": "await Promise.all([clear(), keeping.then(clear)]);",
+  "to": "await keeping.then(clear);"
+ },
+ "d1-whether-a-row-may-go-is-asked-before-the-delete-not-in-it": {
+  "file": "packages/web/src/lib/event-day-kept.ts",
+  "from": "    await queueStore().deleteIf(issueQueueKey(issueOperationId(issueId)), mayGo);",
+  "to": "    if (!mayGo()) return;\n    await queueStore().deleteIf(issueQueueKey(issueOperationId(issueId)), () => true);"
+ },
+ "d2-board-what-the-device-said-after-its-ten-seconds-is-not-heard": {
+  "file": "packages/web/src/lib/device-answer.ts",
+  "from": "  return answer.answered ? answer : answeredWithin(asked, 0);",
+  "to": "  return answer;"
+ },
+ "d4-the-count-is-not-read-again-after-a-late-clearing": {
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "from": "letGoKeptIssue(id, mayGo).then(refreshPendingCount)",
+  "to": "letGoKeptIssue(id, mayGo)"
+ },
+ "d5-the-same-words-typed-again-go-under-the-first-report-while-a-press-of-it-is-out": {
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "from": "if (words !== inForm && (report.presses === 0 || report.logged || report.kept)) issuesOut",
+  "to": "if (words !== inForm && report.presses === 0) issuesOut"
+ },
+ "d6-a-later-end-of-the-first-report-clears-the-words-typed-again": {
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "from": "      if (report.logged || report.kept) return;\n      setIssueDraft(",
+  "to": "      setIssueDraft("
+ },
+ "d7-the-first-report-s-end-takes-the-later-report-s-id": {
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "from": "        report.presses -= 1;\n",
+  "to": "        report.presses -= 1;\n        if (report.presses === 0 && (report.logged || report.kept)) issuesOut.current.delete(words);\n"
+ },
+ "b1-the-id-is-dropped-once-the-issue-is-called-not-saved": {
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "from": "        report.presses -= 1;\n",
+  "to": "        report.presses -= 1;\n        if (report.presses === 0 && issuesOut.current.get(words) === report) issuesOut.current.delete(words);\n"
+ },
+ "b2-the-id-is-kept-though-the-words-in-the-form-were-changed": {
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "from": "if (words !== inForm && (report.presses === 0 || report.logged || report.kept)) issuesOut",
+  "to": "if (words !== inForm && (report.logged || report.kept)) issuesOut"
+ },
+ "g5-board-the-author-is-read-only-when-the-answer-comes": {
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "from": "!(sentByAuthor && sentByItsAuthor(authorUserId));",
+  "to": "!(sentByAuthor !== undefined && sentByItsAuthor(authorUserId));"
+ },
+ "g6-a-failed-send-writes-the-issue-again": {
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "from": "if (device.value !== null || report.kept) return;",
+  "to": "if (report.kept) return;"
+ },
+ "g7-a-status-refused-because-the-task-moved-on-is-cleared-without-being-set-aside": {
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "from": "      if (!(await setAside(op, err, ack))) {\n        if (press !== undefined) press.outcome = \"unsent\";\n        return standing;\n      }\n",
+  "to": "      await ack();\n"
+ },
+ "g8-a-press-the-device-could-not-set-aside-is-taken-for-refused": {
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "from": "      // so the next sync sends it again rather than take it as superseded.\n      if (press !== undefined) press.outcome = \"unsent\";",
+  "to": "      // so the next sync sends it again rather than take it as superseded.\n      if (press !== undefined) press.outcome = \"refused\";"
+ },
+ "o3-a-refusal-has-the-last-word-after-the-issue-was-kept-or-logged": {
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "from": "        if (!report.logged && !report.kept) setNotice(\"Issue could not be logged.",
+  "to": "        setNotice(\"Issue could not be logged."
+ },
+ "o5-a-board-left-marks-its-report-as-kept-though-the-device-has-nothing": {
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "from": "            report.left = true;",
+  "to": "            report.kept = true;"
+ },
+ "o6-a-press-between-the-answer-and-the-emptied-form-is-sent-again": {
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "from": "    if (report.logged || report.kept) return;\n    report.presses += 1;",
+  "to": "    report.presses += 1;"
+ },
+ "a9-a-board-closed-before-it-could-say-not-saved-does-not-keep-the-issue": {
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "from": "            report.left = true;\n",
+  "to": ""
+ },
+ "o6b-the-report-stays-after-its-words-left-the-form": {
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "from": "if (words !== inForm && (report.presses === 0 || report.logged || report.kept)) issuesOut",
+  "to": "if (words !== inForm && report.presses === 0 && !report.logged && !report.kept) issuesOut"
+ },
+ "o7-the-count-is-not-read-with-the-board": {
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "from": "      // A press of a board left before this one opened can have kept its issue, or its sync sent one, since.\n      refreshPendingCount();\n",
+  "to": ""
+ },
+ "f1-a-write-settles-on-its-request-not-its-commit": {
+  "file": "packages/web/src/lib/idb-cache.ts",
+  "from": "      transaction.oncomplete = () => {\n        resolve(req.result);\n      };",
+  "to": "      req.onsuccess = () => {\n        resolve(req.result);\n      };"
+ },
+ "f2-the-tick-queue-takes-work-on-a-device-that-keeps-nothing": {
+  "file": "packages/web/src/lib/progress-sync-queue.ts",
+  "from": "  if (!queueCache().durable) throw new Error(DEVICE_KEEPS_NOTHING);\n  const op",
+  "to": "  const op"
+ },
+ "f2b-the-event-day-queue-takes-work-on-a-device-that-keeps-nothing": {
+  "file": "packages/web/src/lib/event-day-offline-queue.ts",
+  "from": "    if (!handle.durable) throw new Error(DEVICE_KEEPS_NOTHING);",
+  "to": "    if (handle.durable === null) throw new Error(DEVICE_KEEPS_NOTHING);"
+ },
+ "g1-two-ticks-are-compared-by-time-and-state-not-by-their-id": {
+  "file": "packages/web/src/lib/progress-sync-queue.ts",
+  "from": "  if (now.opId !== undefined || then.opId !== undefined) return now.opId === then.opId;\n",
+  "to": ""
+ },
+ "f17-an-issue-s-detail-takes-a-nul-character": {
+  "file": "packages/types/src/event-day-ops.ts",
+  "from": "  /** Staff's own words (EventDayStaffTextSchema), storable. */\n  detail: StaffTextInputSchema,",
+  "to": "  /** Staff's own words (EventDayStaffTextSchema), storable. */\n  detail: EventDayStaffTextSchema,"
+ },
+ "f17b-a-task-s-note-takes-a-nul-character": {
+  "file": "packages/types/src/event-day-ops.ts",
+  "from": "  /** Staff's own words (EventDayStaffTextSchema), storable. */\n  note: StaffTextInputSchema.nullable().optional(),",
+  "to": "  /** Staff's own words (EventDayStaffTextSchema), storable. */\n  note: EventDayStaffTextSchema.nullable().optional(),"
+ },
+ "f18-the-check-refuses-as-a-custom-rule-read-by-the-board-as-the-wordin": {
+  "file": "packages/types/src/event-day-ops.ts",
+  "from": "ctx.addIssue({ code: \"invalid_format\", format: \"storable_text\", message: `Holds ${problem}, which cannot be stored.` });",
+  "to": "ctx.addIssue({ code: \"custom\", message: `Holds ${problem}, which cannot be stored.` });"
+ }
+}

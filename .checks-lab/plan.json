@@ -1,0 +1,85 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "sheet-cases-before-the-orders",
+     "dir": ".",
+     "expect": "fail",
+     "run": "git apply .checks-lab/before.txt || exit 0; (cd packages/web && node node_modules/vitest/vitest.mjs run src/pages/__tests__/HallkeeperPage.work-kept.test.tsx --maxWorkers=4 --reporter=default --reporter=json --outputFile.json=\"$LAB_OUT/sheet-before.json\"); s=$?; git apply -R .checks-lab/before.txt && git diff --quiet -- packages || exit 0; exit $s"
+    },
+    {
+     "name": "each-sheet-case-of-the-orders-failed-before",
+     "dir": ".",
+     "run": "node .checks-lab/old-code-cases.mjs \"$LAB_OUT/sheet-before.json\" \"$LAB_OUT/results-1.txt\" sheet-orders.txt"
+    },
+    {
+     "name": "sheet-cases",
+     "tests": "sheet.txt",
+     "pkg": "web"
+    },
+    {
+     "name": "sheet-cases-under-load",
+     "tests": "sheet-new.txt",
+     "pkg": "web",
+     "times": 5,
+     "busy": 3
+    },
+    {
+     "name": "typecheck-web",
+     "dir": "packages/web",
+     "run": "pnpm typecheck"
+    },
+    {
+     "name": "lint-web",
+     "dir": "packages/web",
+     "run": "pnpm lint"
+    }
+   ],
+   "faults": {
+    "against": "sheet-new.txt",
+    "pkg": "web",
+    "names": [
+     "o1-a-tick-is-taken-as-done-while-a-tap-from-before-the-sheet-was-opened-again-is-on-its-way",
+     "o2-a-tick-refused-after-its-sheet-was-left-is-cleared-though-nobody-was-told",
+     "o4a-a-refused-check-comes-back-for-the-check-tapped-after-it",
+     "o4b-a-double-tap-a-failing-device-did-not-keep-is-put-back-to-checked",
+     "o8a-a-sync-that-finds-a-tick-gone-does-not-read-the-shared-checks-again",
+     "o8b-a-check-taken-back-does-not-read-the-shared-checks-again"
+    ]
+   }
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "board-cases-before-the-orders",
+     "dir": ".",
+     "expect": "fail",
+     "run": "git apply .checks-lab/before.txt || exit 0; (cd packages/web && node node_modules/vitest/vitest.mjs run src/__tests__/EventDayOpsPage.work-kept.test.tsx --maxWorkers=4 --reporter=default --reporter=json --outputFile.json=\"$LAB_OUT/board-before.json\"); s=$?; git apply -R .checks-lab/before.txt && git diff --quiet -- packages || exit 0; exit $s"
+    },
+    {
+     "name": "each-board-case-of-the-orders-failed-before",
+     "dir": ".",
+     "run": "node .checks-lab/old-code-cases.mjs \"$LAB_OUT/board-before.json\" \"$LAB_OUT/results-2.txt\" board-orders.txt"
+    },
+    {
+     "name": "board-cases",
+     "tests": "board.txt",
+     "pkg": "web"
+    }
+   ],
+   "faults": {
+    "against": "board.txt",
+    "pkg": "web",
+    "names": [
+     "o3-a-refusal-has-the-last-word-after-the-issue-was-kept-or-logged",
+     "o5-a-board-left-marks-its-report-as-kept-though-the-device-has-nothing",
+     "o6-a-press-between-the-answer-and-the-emptied-form-is-sent-again",
+     "a9-a-board-closed-before-it-could-say-not-saved-does-not-keep-the-issue",
+     "o6b-the-report-stays-after-its-words-left-the-form",
+     "o7-the-count-is-not-read-with-the-board"
+    ]
+   }
+  }
+ }
+}

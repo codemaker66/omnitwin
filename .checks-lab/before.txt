@@ -1,0 +1,198 @@
+diff --git a/packages/web/src/lib/progress-sync-queue.ts b/packages/web/src/lib/progress-sync-queue.ts
+index dbc51e0cc..fb8a827b0 100644
+--- a/packages/web/src/lib/progress-sync-queue.ts
++++ b/packages/web/src/lib/progress-sync-queue.ts
+@@ -183,12 +183,6 @@ export function isSameQueuedTick(now: QueuedProgressOp, then: QueuedProgressOp):
+ /** Each row's line of writes: the last turn asked for, settled or not. */
+ const rowTurns = new Map<string, Promise<void>>();
+ 
+-/** Whether a write of this row is on its way or waits its turn, in this tab: the
+- *  server is about to be told something newer than what a read of it says. */
+-export function rowInTurn(configId: string, rowKey: string, eventId: string | null): boolean {
+-  return rowTurns.has(keyFor(configId, rowKey, eventId));
+-}
+-
+ /**
+  * Take a turn at one row of one sheet. Turns for the same row run one at a
+  * time, in the order they were asked for; other rows do not wait. A turn
+diff --git a/packages/web/src/pages/EventDayOpsPage.tsx b/packages/web/src/pages/EventDayOpsPage.tsx
+index 032e71f60..cafa42782 100644
+--- a/packages/web/src/pages/EventDayOpsPage.tsx
++++ b/packages/web/src/pages/EventDayOpsPage.tsx
+@@ -99,11 +99,9 @@ interface IssueReport {
+   presses: number;
+   /** The server has it: a press of it was answered. */
+   logged: boolean;
+-  /** Its row waits on the device to be sent: a press said it is saved there. */
++  /** Its row waits on the device to be sent: a press said it is saved there,
++   *  or the board was closed before a press could say that it is not. */
+   kept: boolean;
+-  /** The board was closed before a press could say that it is not saved: a row
+-   *  the device keeps after all is left for the next sync. */
+-  left: boolean;
+ }
+ 
+ /** What a report is known by while the form holds it: its event and its words. */
+@@ -1055,11 +1053,9 @@ export function EventDayOpsPage(): ReactElement {
+       // A wall tablet left on overnight must not poll a hidden tab.
+       if (typeof document !== "undefined" && document.hidden) return;
+       void refreshBoard();
+-      // A press of a board left before this one opened can have kept its issue, or its sync sent one, since.
+-      refreshPendingCount();
+     }, POLL_INTERVAL_MS);
+     return () => { window.clearInterval(timer); };
+-  }, [refreshBoard, refreshPendingCount]);
++  }, [refreshBoard]);
+ 
+   // One drain at a time, guarded here rather than by the rendered `syncing`,
+   // which a call made before the next render would not yet see. A drain
+@@ -1425,9 +1421,7 @@ export function EventDayOpsPage(): ReactElement {
+     // answered with the first one's words; so is the same report on another
+     // event, which the draft can be carried to.
+     const words = issueWords(eventId, issueDraft);
+-    const report: IssueReport = issuesOut.current.get(words) ?? { id: newOperationId(), presses: 0, logged: false, kept: false, left: false };
+-    // Logged or kept a moment ago, and the form not drawn empty yet.
+-    if (report.logged || report.kept) return;
++    const report: IssueReport = issuesOut.current.get(words) ?? { id: newOperationId(), presses: 0, logged: false, kept: false };
+     report.presses += 1;
+     issuesOut.current.set(words, report);
+     const { id } = report;
+@@ -1470,7 +1464,7 @@ export function EventDayOpsPage(): ReactElement {
+     // how this press ended: unless the server has it, its row stays while
+     // another press of it is on its way, which counts on that row if its send
+     // fails, and once it is kept there for the next sync.
+-    const mayGo = (): boolean => report.logged || (!report.kept && !report.left && report.presses === 0);
++    const mayGo = (): boolean => report.logged || (!report.kept && report.presses === 0);
+     // Clears the report from the device: at once, for a row another press of it
+     // left there, and again when the device has answered for this one, whose row
+     // can land long after, or never. The count is read again after each.
+@@ -1535,8 +1529,7 @@ export function EventDayOpsPage(): ReactElement {
+               setNotice("Issue saved on this device and will sync when the connection returns.");
+             });
+         }
+-        // Another press of it was logged or kept: what that press said stands.
+-        if (!report.logged && !report.kept) setNotice("Issue could not be logged. Check the wording and try again.");
++        setNotice("Issue could not be logged. Check the wording and try again.");
+         onDevice = letGo;
+       })
+       .catch(() => {
+@@ -1550,7 +1543,7 @@ export function EventDayOpsPage(): ReactElement {
+           // Closed before it could say so, the board leaves what the device
+           // keeps in the end: the next sync sends it.
+           if (!openRef.current) {
+-            report.left = true;
++            report.kept = true;
+             return;
+           }
+         }
+@@ -1559,9 +1552,10 @@ export function EventDayOpsPage(): ReactElement {
+       .finally(() => {
+         setPendingIssues((count) => count - 1);
+         report.presses -= 1;
+-        // Logged or kept, it is over once the form no longer holds its words,
+-        // and the same words pressed again are another report. Otherwise it
+-        // keeps its id while they stand there (above, where the draft is held).
++        // Logged or kept, it is over, and the same words pressed again are
++        // another report. Otherwise it keeps its id while they stand in the
++        // form (above, where the draft is held).
++        if (report.presses === 0 && (report.logged || report.kept) && issuesOut.current.get(words) === report) issuesOut.current.delete(words);
+         void onDevice().then(() => {
+           const left = (issuesSending.current.get(sendingKey) ?? 1) - 1;
+           if (left === 0) issuesSending.current.delete(sendingKey);
+diff --git a/packages/web/src/pages/HallkeeperPage.tsx b/packages/web/src/pages/HallkeeperPage.tsx
+index a3fd901d2..e047d11d1 100644
+--- a/packages/web/src/pages/HallkeeperPage.tsx
++++ b/packages/web/src/pages/HallkeeperPage.tsx
+@@ -11,7 +11,6 @@ import {
+   progressQueueKey,
+   QUEUE_RETRY_MS,
+   resolveReplayDisposition,
+-  rowInTurn,
+   restoreProgressIf,
+   SHARED_CHECKS_REFRESH_MS,
+   type QueuedProgressOp,
+@@ -880,14 +879,10 @@ export function HallkeeperPage(): React.ReactElement {
+     const unheldRows = unheldRowsRef.current;
+     /** How the row stood before this tap, and before any tap under it that nothing holds. */
+     const stood = (): RowStood => unheldRows.get(operationKey) ?? { checked: wasChecked, queued: queuedAtTap };
+-    /** This tap ended with nobody holding it: a later tap that is not saved either goes back to before both. */
+-    const nothingHolds = (): void => { if (!unheldRows.has(operationKey)) unheldRows.set(operationKey, stood()); };
+-    let takenBack = false;
+     /** Takes the check back on screen, and says so. Whether anybody was told:
+      *  not once the row was tapped again, or its sheet was left. */
+     const rollback = (): boolean => {
+       if (!isCurrent()) return false;
+-      takenBack = true;
+       const { checked } = stood();
+       checksRef.current = toggleCheck(checksRef.current, rowKey, checked);
+       setChecks(checksRef.current);
+@@ -998,11 +993,8 @@ export function HallkeeperPage(): React.ReactElement {
+       // replay is kept (resolveReplayDisposition), and while any waits the
+       // badge asks for a sign-in (sessionEnded).
+       if (result.status === 401 || (result.status !== null && isReplayStatusTerminal(result.status))) {
+-        nothingHolds();
+-        const told = rollback();
+-        // Nobody was told on a sheet left by then: the tick waits, and the next
+-        // sync sends it, or names it once it is refused for good.
+-        if (told || !isLatest()) onDevice = takeOffDevice();
++        rollback();
++        onDevice = takeOffDevice();
+         if (device.answered) await answeredWithin(onDevice, DEVICE_WAIT_BEFORE_SENDING_MS);
+         return true;
+       }
+@@ -1011,10 +1003,10 @@ export function HallkeeperPage(): React.ReactElement {
+       // the device and the optimistic UI is KEPT. A device that did not keep
+       // it takes the check back: it is neither on the server nor here.
+       if (!device.answered) {
+-        nothingHolds();
++        if (!unheldRows.has(operationKey)) unheldRows.set(operationKey, stood());
+         return false;
+       }
+-      if (device.value === null) { nothingHolds(); rollback(); }
++      if (device.value === null) rollback();
+       else unheldRows.delete(operationKey);
+       return true;
+     }).then(async (ended) => {
+@@ -1032,10 +1024,7 @@ export function HallkeeperPage(): React.ReactElement {
+         if (tick !== null) sendingTicksRef.current.delete(tick);
+         if (isLatest()) unheldRows.delete(operationKey);
+         return queuedTicks();
+-        // A read of the shared checks that waited for the device can have listed
+-        // the tick just before it went, and the server can have taken a tap whose
+-        // answer was lost: what it holds is read once more.
+-      }).then(showPending).then(() => { if (takenBack) refreshChecksRef.current(); });
++      }).then(showPending);
+       settleRow();
+       finishWrite();
+     });
+@@ -1113,10 +1102,6 @@ export function HallkeeperPage(): React.ReactElement {
+ 
+       for (const { eventId: scopeEventId, ops } of byEvent.values()) {
+         if (personRefused()) break;
+-        // A row with a write on its way, or waiting its turn, from this sheet or an
+-        // earlier opening of it: what the server says of it now is not the last
+-        // word, so its tick is not taken as done but looked up in its turn.
+-        const moving = new Set(ops.filter((op) => rowInTurn(op.configId, op.rowKey, scopeEventId)));
+         // Authoritative server truth. If we can't read it, leave this
+         // event's ops queued rather than guessing and dropping edits.
+         let serverChecked: Set<string>;
+@@ -1144,8 +1129,7 @@ export function HallkeeperPage(): React.ReactElement {
+           continue;
+         }
+ 
+-        const converged = partitionReplay(ops, serverChecked).converged.filter((op) => !moving.has(op));
+-        const replay = ops.filter((op) => !converged.includes(op));
++        const { replay, converged } = partitionReplay(ops, serverChecked);
+ 
+         // Each queued tick takes its row's turn, behind any tap already
+         // on its way, and is looked up again when the turn comes: a tap
+@@ -1161,8 +1145,7 @@ export function HallkeeperPage(): React.ReactElement {
+         for (const op of replay) {
+           if (personRefused()) break;
+           await inRowOrder(op.configId, op.rowKey, scopeEventId, async () => {
+-            // Gone since the queue was listed: the sheet may still show it.
+-            if (!(await stillQueued(op))) { replays.answered = true; return; }
++            if (!(await stillQueued(op))) return;
+             const sentAs = useAuthStore.getState().user?.id ?? null;
+             let result: ReplayResult;
+             try {

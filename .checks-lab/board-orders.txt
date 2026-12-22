@@ -1,0 +1,5 @@
+is one report when it is pressed again after its answer came and before the form was drawn empty
+says nothing of a press refused after another press of the same issue was saved on this device
+says nothing of a press refused after another press of the same issue was logged
+keeps an issue pressed twice on a board since left, when the device could not keep it for the first press and can for the second
+counts, within its ten seconds, an issue that a board left before it kept on the device after this one was opened
