@@ -641,9 +641,9 @@ test('the Test job passes only when every part did what the scope job\'s one cle
 //   - names docs/state, the folder or anything below it;
 //   - has anything but a plain name straight after docs/ (a glob, a pattern, a path built in
 //     place), has a glob or a pattern after the first letters of a name there (a star, a
-//     question mark, a class, a list in braces, a group, an extended glob, a bar, a counted
-//     dot, or an escape such as `\w`), or has the slash after docs escaped, as a pattern
-//     writes it;
+//     question mark, a class, a list in braces, a group, an extended glob, a bar, a dot that
+//     is counted by `*`, `+`, `?` or `{n}`, or an escape such as `\w`), or has the slash after
+//     docs escaped, as a pattern writes it;
 //   - picks out markdown files: by a glob, by a quoted `.md`, or by a pattern in which `.md` or
 //     `.mdx` ends the name (at the pattern's end, at a word boundary or before a group) or is one
 //     of the endings in a group.
@@ -659,8 +659,9 @@ test('the Test job passes only when every part did what the scope job\'s one cle
 // compared without its dot (`"md"`): that word is too common in code to refuse. It does not
 // find docs among the alternatives of a group or a brace list (`{docs,tools}`), where the word
 // is prose far more often than a path, or the first letters of a name written as a plain string
-// (`"docs/s"`) or followed by a dot that stands for one letter (`docs/st.te`), which no form can
-// tell from another folder's or file's name. Review holds those.
+// (`"docs/s"`), or followed by a letter written as a dot that stands for any one (`docs/st.te`)
+// or as an escape that spells it (`docs/s\x65ssions`), which no form can tell from another
+// folder's or file's name, or from a Windows path. Review holds those.
 const QUOTE = '["\'`]';
 // What cannot carry a path on: anything but a letter, a digit, `_`, `.`, `-` or a separator.
 const PATH_ENDS = String.raw`([^A-Za-z0-9_.\\/-]|$)`;
@@ -672,10 +673,11 @@ const RECORD_MENTION = [
   String.raw`(^|[[:space:]=^])docs[\\/]*${PATH_ENDS}`,
   String.raw`[\\/]docs[\\/]*${PATH_ENDS}`, // docs at the end of a relative path
   // anything but a plain name straight after docs/: a glob, a pattern, a path built in place
-  String.raw`docs[\\/]+([^A-Za-z0-9_.\\/"'` + '`' + String.raw`[:space:]-]|\.[*+?])`,
+  String.raw`docs[\\/]+([^A-Za-z0-9_.\\/"'` + '`' + String.raw`[:space:]-]|\.[*+?{])`,
   // a glob or a pattern after the first letters of a name there: a glob's own characters, the `+ @ !` of an
-  // extended glob, a bar, an escape (`\w`, `\S`, `\d`, written with one backslash or more) or a counted dot
-  String.raw`docs[\\/]+[A-Za-z0-9_-]+([*?[{(+@!|]|\\+[wWsSdD]|\.[*+?])`,
+  // extended glob, a bar, an escape (`\w`, `\S`, `\d`, written with one backslash or more) or a dot that is
+  // counted (`.*`, `.+`, `.?`, `.{n}`)
+  String.raw`docs[\\/]+[A-Za-z0-9_-]+([*?[{(+@!|]|\\+[wWsSdD]|\.[*+?{])`,
   String.raw`docs\\/`, // the slash after docs escaped, as a pattern writes it
   String.raw`\*\.md`, // a glob of markdown files
   String.raw`[{,]md[,}]`, // markdown among the kinds in a brace glob
@@ -794,7 +796,7 @@ test('the search finds the ways a check could read the record files, and leaves 
     // Anything below docs/state; docs/ in a pattern with its slash escaped or anchored, or in a path built in place.
     'tools/lint/below.mjs': 'for (const file of globSync("docs/state/**")) check(file);\nconst kinds = "docs/state/{tasks.md,tasks}";\n'
       + 'const inDocs = /^docs\\//u;\nconst anywhere = /(^|\\/)docs\\//u;\nconst built = `docs/${folder}/index`;\n',
-    'tools/lint/below.py': 'INSIDE = re.compile(r"^docs/")\nALL = re.compile(r"^docs/.*")\n',
+    'tools/lint/below.py': 'INSIDE = re.compile(r"^docs/")\nALL = re.compile(r"^docs/.*")\nEIGHT = re.compile(r"^docs/.{8}/")\n',
     // docs or docs/state as a shell word, ended by whatever ends a word there.
     'tools/lint/below.sh': '#!/bin/sh\nls docs/state/*\nrg -l TODO docs/state/**\nls ../docs;\n(cd ../docs) && ls\nfind docs| wc -l\ncheck --root=docs\n',
     // Markdown picked out by a pattern: with an x that may follow, among the endings in a group, or as one alternative.
@@ -810,7 +812,7 @@ test('the search finds the ways a check could read the record files, and leaves 
       + 'const twice = new RegExp("^docs/s\\\\w+/");\nconst cls = globSync("docs/s[et]*/**");\nconst caps = "docs/S*/**";\nconst digits = "docs/2026*/**";\n'
       + 'const under = "docs/s_*/**";\nconst hyphen = "docs/s-*/**";\n',
     'tools/lint/letters-more.py': 'RECORDS = re.compile(r"^docs/s\\w+/")\nLATER = r"^docs/se\\S*/"\nEITHER = re.compile(r"^docs/s|^tools/")\nREST = r"^docs/s.+"\nMAYBE = r"^docs/s.?essions"\n'
-      + 'DIGITS = r"^docs/s\\d+"\nNOT_DIGITS = r"^docs/s\\D+"\nNOT_WORD = r"^docs/s\\W"\nSPACE = r"^docs/s\\s"\n',
+      + 'DIGITS = r"^docs/s\\d+"\nNOT_DIGITS = r"^docs/s\\D+"\nNOT_WORD = r"^docs/s\\W"\nSPACE = r"^docs/s\\s"\nSEVEN = r"^docs/s.{7}/"\n',
     'tools/lint/letters-more.sh': '#!/bin/sh\ngrep -rlE "^docs/st\\w+/tasks" .\n',
     // Markdown picked out by a pattern that ends the name at a word boundary or in a group.
     'tools/lint/markdown-ends.ts': 'const PROSE = /\\.md\\b/u;\nconst ANCHORED = /\\.md(?:$|#)/u;\n',
@@ -830,14 +832,14 @@ test('the search finds the ways a check could read the record files, and leaves 
     'packages/web/scripts/sessions.mjs': [1, 2],
     'packages/web/src/quiet.ts': [4],
     'tools/lint/below.mjs': [1, 2, 3, 4, 5],
-    'tools/lint/below.py': [1, 2],
+    'tools/lint/below.py': [1, 2, 3],
     'tools/lint/below.sh': [2, 3, 4, 5, 6, 7],
     'tools/lint/build.py': [1, 2],
     'tools/lint/fields.ts': [4, 5],
     'tools/lint/format.yml': [2],
     'tools/lint/letters.mjs': [1, 2, 3, 4],
     'tools/lint/letters-more.mjs': [1, 2, 3, 4, 5, 6, 7, 8, 9],
-    'tools/lint/letters-more.py': [1, 2, 3, 4, 5, 6, 7, 8, 9],
+    'tools/lint/letters-more.py': [1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
     'tools/lint/letters-more.sh': [2],
     'tools/lint/letters.py': [1, 2],
     'tools/lint/longer.py': [1],
@@ -859,6 +861,7 @@ test('the search finds the ways a check could read the record files, and leaves 
     'tools/lint/letters-more.py: RECORDS = re.compile(r"^docs/s\\w+/")', 'tools/lint/letters-more.py: LATER = r"^docs/se\\S*/"', 'tools/lint/letters-more.py: EITHER = re.compile(r"^docs/s|^tools/")',
     'tools/lint/letters-more.py: REST = r"^docs/s.+"', 'tools/lint/letters-more.py: MAYBE = r"^docs/s.?essions"', 'tools/lint/letters-more.py: DIGITS = r"^docs/s\\d+"',
     'tools/lint/letters-more.py: NOT_DIGITS = r"^docs/s\\D+"', 'tools/lint/letters-more.py: NOT_WORD = r"^docs/s\\W"', 'tools/lint/letters-more.py: SPACE = r"^docs/s\\s"',
+    'tools/lint/letters-more.py: SEVEN = r"^docs/s.{7}/"', 'tools/lint/below.py: EIGHT = re.compile(r"^docs/.{8}/")',
     'tools/lint/letters-more.sh: grep -rlE "^docs/st\\w+/tasks" .', 'tools/lint/letters.mjs: const both = globSync("docs/s{essions,tate}/**");', 'tools/lint/letters.mjs: const any = globSync("docs/s*/**");',
     'tools/lint/letters.mjs: const one = "docs/sta?e/tasks";', 'tools/lint/letters.py: RECORDS = re.compile(r"^docs/s(essions|tate)/")', 'tools/lint/letters.py: REST = r"^docs/s.*"'])
     assert.ok(words.has(line), line);
@@ -1041,30 +1044,25 @@ const FIRST_KEY_IS_IF = /^\s*(?:-\s+)*["']?if["']?\s*:/u;
 // Outside a block of text (`|` or `>`), every line is blank, a comment, a plain key with its value,
 // or a list item that is a plain key with its value or one plain or quoted value. No value starts
 // an anchor, an alias or a tag. The only mapping in braces is an empty one: any other is refused
-// on the line it opens on, whatever follows it. And a list in brackets closes on the line it opens
-// on. So no later line can go on inside a mapping or a list, and a step's `if` can only be the
-// first key of its own line, which is what the reader and its count see.
+// on the line it opens on, whatever follows it. And a list in brackets is words and quoted values,
+// closed on the line it opens on (`PLAIN_LIST`). So no later line can go on inside a mapping or a
+// list, and a step's `if` can only be the first key of its own line, which is what the reader and
+// its count see.
 const UNPLAIN = ['a dash with nothing after it', 'a line that is not a plain key and its value', 'a list item that is not a plain value',
-  'a value that is an anchor, an alias or a tag', 'a mapping in braces', 'a list in brackets that does not close on its line'];
+  'a value that is an anchor, an alias or a tag', 'a mapping in braces', 'a list in brackets that is not plain values on one line'];
 const PLAIN_KEY = /^([A-Za-z_][A-Za-z0-9_-]*):(?:\s+(.*))?$/u;
 const BLOCK_OF_TEXT = /^[|>](?:[+-]?[1-9]?|[1-9][+-]?)$/u;
 const PLAIN_ITEM = /^(?:"[^"\\]*"|'[^']*'|[A-Za-z0-9_.\/$][^\s#]*)\s*(?:#.*)?$/u;
 
-/**
- * Whether a value closes as many brackets as it opens. What stands in quotes is no bracket, and a
- * backslash in double quotes takes the next character with it.
- */
-function closesItsBrackets(value) {
-  let open = 0, quote = null;
-  for (let at = 0; at < value.length; at += 1) {
-    const one = value[at];
-    if (quote !== null) { if (one === '\\' && quote === '"') at += 1; else if (one === quote) quote = null; }
-    else if (one === '"' || one === "'") quote = one;
-    else if (one === '[') open += 1;
-    else if (one === ']') open -= 1;
-  }
-  return open === 0;
-}
+// A plain list in brackets: words and quoted values with commas between, closed on the line it opens
+// on, and nothing else. A word is letters, digits, `_`, `.`, `/` and `-`, and starts with a letter, a
+// digit or `_`. A quoted value holds no quote of its own kind, and in double quotes no backslash.
+// Like the rule for a line, this says what is plain and does not try to follow YAML through the
+// rest: a count of brackets was tried first, and YAML read a quote inside a word and a hash with no
+// space before it in ways the count did not. So a list in a list, a key with its value, an
+// expression outside quotes, an anchor, an alias, a tag, a tab and a comma left over are all refused.
+const PLAIN_LIST_VALUE = String.raw`"[^"\\]*"|'[^']*'|[A-Za-z0-9_][A-Za-z0-9_.\/-]*`;
+const PLAIN_LIST = new RegExp(String.raw`^\[ *(?:(?:${PLAIN_LIST_VALUE})(?: *, *(?:${PLAIN_LIST_VALUE}))* *)?\]$`, 'u');
 
 /** The lines of a workflow that are not plain, as `line N: why`. */
 function unplainLines(workflow) {
@@ -1092,7 +1090,7 @@ function unplainLines(workflow) {
     if (BLOCK_OF_TEXT.test(value)) { block = indent + (text.length - body.length); return; }
     if (/^[&*!]/u.test(value)) { refuse(UNPLAIN[3]); return; }
     if ((value.startsWith('{') && value !== '{}') || (value.startsWith('[') && value.replace(/\$\{\{.*?\}\}/gu, '').includes('{'))) { refuse(UNPLAIN[4]); return; }
-    if (value.startsWith('[') && !closesItsBrackets(value)) refuse(UNPLAIN[5]);
+    if (value.startsWith('[') && !PLAIN_LIST.test(value)) refuse(UNPLAIN[5]);
   });
   return refused;
 }
@@ -1141,20 +1139,23 @@ test('no step is skipped by a condition that nobody has looked at', () => {
   const jobLevel = [...JOBS.values()].filter((job) => job.condition !== null).length;
   assert.equal(WORKFLOW.split('\n').filter((line) => FIRST_KEY_IS_IF.test(line)).length, jobLevel + Object.values(expected).flat().length);
   assert.deepEqual(unplainLines(WORKFLOW), [], 'Write each step as a dash and its keys, one plain key to a line: the test that lists the '
-    + 'step conditions reads them that way, and a condition it cannot see could skip a check unseen.');
+    + 'step conditions reads them that way, and a condition it cannot see could skip a check unseen. A list in brackets holds words '
+    + 'and simple quoted values on one line and nothing else: write any other list as a block, one item to a line.');
 });
 
 test('a workflow line that is not plain is refused, so no key can stand where the reader of step conditions does not look', () => {
   const head = ['jobs:', '  build:', '    steps:'];
   const lines = (...rows) => [...head, ...rows].join('\n');
-  // Plain: comments, keys with their values, list items, an empty mapping, a list in brackets closed on its
-  // own line, and anything at all inside a block of text, where braces, stars, ampersands and bangs are a command's.
+  // Plain: comments, keys with their values, list items, an empty mapping, a list in brackets of words and
+  // quoted values closed on its own line, and anything at all inside a block of text, where braces, stars,
+  // ampersands and bangs are a command's.
   assert.deepEqual(unplainLines(lines('      # a note', '      - name: One', "        if: github.event_name == 'push'", '        run: |',
     '          { echo one; } && ls *.md', '          if not ok:', '          ? what', '', '          - { a: 1 }', '      - uses: actions/checkout@v5',
     '        with:', '          fetch-depth: 0', '      - run: test -f a && ! test -f b', '        shell: bash  # not sh', '    needs: [changes, gate-tooling]',
     '    permissions: {}', '    ports:', '      - 55476:5432', "      - 'release/**'", '    strategy:', '      matrix:', '        shard: [1, 2]',
-    '        pairs: [[1, 2], [3, 4]]  # lists in a list, each closed', '        words: ["one ] two", three]', '        empty: []',
-    '        escaped: ["one \\" ] two", three]', "        single: ['it''s ] here', four]", "        back: ['one\\', two]", "        branches: ['release/[0-9]*']", '        shard: [3, 4]  # eight [of them', '        run: if [ -f a ]; then echo "[ok"; fi',
+    '        words: ["one ] two", three]', '        empty: []', "        back: ['one\\', two]", "        branches: ['release/[0-9]*']", '        after: [three, "one ] two"]',
+    '        spaced: [ "one ] two" , three ]', '        hash: ["one#two", three]', '        runner: ["${{ matrix.os }}", self-hosted]', '        paths: [packages/web/src, tools_v2, 1.5, a-b]',
+    '        shard: [3, 4]  # eight [of them', '        run: if [ -f a ]; then echo "[ok"; fi',
     '    env:', '      NAME: "a value: with a colon"', '      EXPRESSION: ${{ matrix.shard }}', '      FOLDED: >-', '        one', '        two')), []);
   const refused = {
     'a dash with nothing after it': [['      -', '        name: Extra', '        if: false'], ['      - # the step follows', '        name: Extra']],
@@ -1176,12 +1177,33 @@ test('a workflow line that is not plain is refused, so no key can stand where th
     'a mapping in braces': [['      - name: Extra', '        with: { fetch-depth: 0 }'], ['      - name: Extra', '        with: { "if": false }'], ['    steps: [{ name: Extra, run: echo }]'],
       ['      - name: Extra', '        with: {', '          fetch-depth: 0 }'], ['  lint:', '    steps: [{name: Lint (ESLint),', '      if: "false", run: pnpm -r lint}]']],
     // A list that goes on to a later line lets that line hold a step in braces behind a plain key: the reader
-    // sees `run:` and never the `if`. So the list must close where it opened, each bracket of it.
-    'a list in brackets that does not close on its line': [
+    // sees `run:` and never the `if`. So the list must close where it opened, and be nothing YAML could read
+    // otherwise than as it looks.
+    'a list in brackets that is not plain values on one line': [
       ['  lint:', '    steps: [', '      uses: actions/checkout@v5, {name: Install pnpm, uses: pnpm/action-setup@v4.4.0},', '      run: echo lint, {name: Lint (ESLint), if: "false", run: pnpm -r lint}]'],
       ['    needs: [changes,', '      gate-tooling]'],
       ['  lint:', '    steps: [uses: actions/checkout@v5, [x]', '      , run: echo lint, {name: Lint (ESLint), if: "false", run: pnpm -r lint}]'],
       ['    needs: [changes, "gate-tooling]"'], ['    needs: ["changes \\"]'], ["    needs: ['changes'']"], ['    needs: [changes]]'],
+      // A quote opens a quoted value only where a value starts. Inside a plain word it is a letter to YAML, so the
+      // brackets after it count there, and a count that took it for a quote would miss them: such a line is refused.
+      ["    steps: [run: echo it's, [x, y'z]", '      , run: echo lint, {name: Lint (ESLint), if: "false", run: pnpm -r lint}]'],
+      ['    steps: [run: echo 6"x4, [x, y"z]', '      , run: echo lint, {name: Lint (ESLint), if: "false", run: pnpm -r lint}]'],
+      ["    needs: [a'b, [c'd]", '      , e]'], ["    needs: [a:'b ]', c]"],
+      // Nothing but space may follow the bracket that closes the list.
+      ['    needs: [changes] gate'], ['    needs: [a]] [', '      b]'],
+      // A hash is a comment to YAML wherever a value could start or has just ended, with or without a space
+      // before it, so what follows it on the line is not read and the list stays open.
+      ['  lint:', '    steps: [#]', '      run: echo lint, {name: Lint (ESLint), if: "false", run: pnpm -r lint}]'],
+      ['  lint:', '    steps: [uses: actions/checkout@v5,# then]', '      run: echo lint, {name: Lint (ESLint), if: "false", run: pnpm -r lint}]'],
+      ["    needs: [''#]"], ['    needs: [[]#x]'], ['    needs: [a#b]'],
+      // A plain list holds words and quoted values and nothing else: no list in a list, no key with its value, no
+      // quote or backslash inside a quoted value, no anchor, alias or tag, no expression outside quotes, no tab,
+      // no comma left over.
+      ['        pairs: [[1, 2], [3, 4]]'], ['        escaped: ["one \\" ] two", three]'], ["        single: ['it''s ] here', four]"], ['        pair: [name: "one ] two"]'],
+      ['    steps: [run: echo, if: false]'], ['    needs: [*a]'], ['    needs: [!!str a]'], ['    needs: [&a b]'], ['    ports: [55476:5432]'],
+      ['    runs-on: [self-hosted, ${{ matrix.os }}]'], ['    needs: [a,\tb]'], ['    needs: [a, b,]'], ['    needs: [a b]'], ['    needs: [.hidden]'], ['    needs: [-a]'],
+      // A second list after the first, a quote inside a word, and a backslash before the quote that would close a value.
+      ['    needs: [changes] [gate]'], ["    needs: [it's, fine]"], ['    needs: ["a\\", b]'],
     ],
   };
   for (const [what, cases] of Object.entries(refused)) {

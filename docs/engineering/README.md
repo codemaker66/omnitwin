@@ -124,8 +124,8 @@ that has gone from its file. A search cannot find a walk that names nothing,
 such as a tool handed the whole repository. Nor can it find a path put together
 from parts it does not know, a file ending compared without its dot, `docs`
 among the alternatives of a group or a brace list, or the first letters of a
-name written as a plain string or followed by a dot that stands for one
-letter. Review holds those.
+name written as a plain string, or followed by a letter written as a dot that
+stands for any one or as an escape that spells it. Review holds those.
 
 The browser cases that need no GPU run in eight shards. The number is
 `BROWSER_POLICY.cpuShards` in `.github/gpu/reconcile-browser.mjs`, and the same
