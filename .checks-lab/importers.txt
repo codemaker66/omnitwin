@@ -1,0 +1,5 @@
+src/__tests__/client-event-schedule-routes.test.ts
+src/__tests__/event-access-postgres-gate.test.ts
+src/__tests__/inventory-decision-records.test.ts
+src/__tests__/inventory-reservations-routes.test.ts
+src/__tests__/required-postgres-suites-check.test.ts

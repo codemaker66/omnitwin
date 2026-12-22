@@ -1,0 +1,10 @@
+src/__tests__/booking-seen.test.ts
+src/__tests__/conversations.test.ts
+src/__tests__/crowded-day.test.ts
+src/__tests__/enquiry-funnel.test.ts
+src/__tests__/integration.test.ts
+src/__tests__/people.test.ts
+src/__tests__/room-layout-timeline.test.ts
+src/__tests__/sheet-paper-check.test.ts
+src/__tests__/zod-semantics.test.ts
+src/solver/__tests__/layouts.test.ts

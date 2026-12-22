@@ -1,0 +1,227 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "window-cases-on-parent-code",
+     "dir": "packages/api",
+     "run": "rm src/routes/event-planning-context.ts src/services/event-planning-context.ts && node node_modules/vitest/vitest.mjs run src/__tests__/event-planning-context-windows.test.ts",
+     "old": {
+      "commit": "243ed612a0a1aac232764ecce7de958ca58107df",
+      "paths": [
+       "packages/api/src/index.ts",
+       "packages/api/src/scripts/run-event-access-postgres-tests.ts",
+       "packages/api/src/services/client-event-schedule.ts",
+       "packages/api/src/services/inventory-reservations.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "types-cases-on-parent-code",
+     "dir": "packages/types",
+     "run": "rm src/event-planning-context.ts && node node_modules/vitest/vitest.mjs run src/__tests__/event-planning-context.test.ts",
+     "old": {
+      "commit": "243ed612a0a1aac232764ecce7de958ca58107df",
+      "paths": [
+       "packages/types/src/index.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "window-cases-on-first-pushed-code",
+     "tests": "windows.txt",
+     "pkg": "api",
+     "old": {
+      "commit": "2a01cf3f491bf92c756cdb2f1b8e8b72e5a1cc8b",
+      "paths": [
+       "packages/api/src/services/event-planning-context.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "types-cases-on-first-pushed-code",
+     "tests": "types.txt",
+     "pkg": "types",
+     "old": {
+      "commit": "2a01cf3f491bf92c756cdb2f1b8e8b72e5a1cc8b",
+      "paths": [
+       "packages/types/src/event-planning-context.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "window-cases",
+     "tests": "windows.txt",
+     "pkg": "api"
+    },
+    {
+     "name": "types-cases",
+     "tests": "types.txt",
+     "pkg": "types"
+    },
+    {
+     "name": "types-importers",
+     "tests": "types-importers.txt",
+     "pkg": "types"
+    }
+   ],
+   "faults": {
+    "against": "types.txt",
+    "names": [
+     "withheld-rank-accepted",
+     "digest-over-data-alone"
+    ],
+    "pkg": "types"
+   }
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "typecheck-types",
+     "dir": "packages/types",
+     "run": "node ./node_modules/typescript/bin/tsc --noEmit -p tsconfig.json"
+    },
+    {
+     "name": "typecheck-api",
+     "dir": "packages/api",
+     "run": "node --max-old-space-size=8192 ./node_modules/typescript/bin/tsc --noEmit -p tsconfig.json"
+    },
+    {
+     "name": "lint-types",
+     "dir": "packages/types",
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/event-planning-context.test.ts src/event-planning-context.ts src/index.ts"
+    },
+    {
+     "name": "lint-api",
+     "dir": "packages/api",
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/event-planning-context-postgres.test.ts src/__tests__/event-planning-context-windows.test.ts src/index.ts src/routes/event-planning-context.ts src/scripts/run-event-access-postgres-tests.ts src/services/client-event-schedule.ts src/services/event-planning-context.ts src/services/inventory-reservations.ts"
+    }
+   ],
+   "faults": {
+    "against": "windows.txt",
+    "names": [
+     "hour-cut-rounded-down"
+    ],
+    "pkg": "api"
+   }
+  },
+  "3": {
+   "steps": [
+    {
+     "name": "event-access-gate",
+     "dir": ".",
+     "run": "bash .checks-lab/gate-databases.sh pnpm --filter @omnitwin/api test:event-access-db"
+    },
+    {
+     "name": "event-access-part-a",
+     "dir": ".",
+     "run": "bash .checks-lab/gate-databases.sh node .checks-lab/run.mjs a"
+    },
+    {
+     "name": "importers",
+     "tests": "importers.txt",
+     "pkg": "api"
+    },
+    {
+     "name": "server-importers",
+     "tests": "server.txt",
+     "pkg": "api"
+    }
+   ]
+  },
+  "4": {
+   "steps": [
+    {
+     "name": "event-access-gate",
+     "dir": ".",
+     "run": "bash .checks-lab/gate-databases.sh pnpm --filter @omnitwin/api test:event-access-db"
+    },
+    {
+     "name": "event-access-part-b",
+     "dir": ".",
+     "run": "bash .checks-lab/gate-databases.sh node .checks-lab/run.mjs b"
+    },
+    {
+     "name": "importers-on-their-databases",
+     "tests": "importers-db.txt",
+     "pkg": "api"
+    },
+    {
+     "name": "platform-gate",
+     "dir": ".",
+     "run": "bash .checks-lab/gate-databases.sh pnpm --filter @omnitwin/api test:platform-db"
+    }
+   ]
+  },
+  "a": {
+   "steps": [
+    {
+     "name": "db-cases-on-parent-code",
+     "tests": "db.txt",
+     "pkg": "api",
+     "old": {
+      "commit": "243ed612a0a1aac232764ecce7de958ca58107df",
+      "paths": [
+       "packages/api/src/index.ts",
+       "packages/api/src/scripts/run-event-access-postgres-tests.ts",
+       "packages/api/src/services/client-event-schedule.ts",
+       "packages/api/src/services/inventory-reservations.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "db-cases",
+     "tests": "db.txt",
+     "pkg": "api"
+    }
+   ],
+   "faults": {
+    "against": "db.txt",
+    "names": [
+     "grant-any-owners-layout",
+     "grant-another-venues-team",
+     "grant-public-preview-layout",
+     "grant-deleted-layout",
+     "grant-archived-variant",
+     "grant-link-to-any-event",
+     "route-without-sign-in",
+     "route-answer-cacheable",
+     "rank-to-every-reader",
+     "rank-sent-while-withheld"
+    ],
+    "pkg": "api"
+   }
+  },
+  "b": {
+   "steps": [
+    {
+     "name": "db-cases-under-load",
+     "tests": "db.txt",
+     "pkg": "api",
+     "times": 5,
+     "busy": 3
+    }
+   ],
+   "faults": {
+    "against": "db.txt",
+    "names": [
+     "stock-to-the-clients-side",
+     "assessments-to-every-stock-reader",
+     "holdings-of-every-venue",
+     "phase-in-another-venues-room",
+     "event-notes-selected",
+     "expected-headcount-selected",
+     "assessment-refusal-thrown-on",
+     "booked-rooms-time-is-the-events",
+     "every-events-allocation-as-own"
+    ],
+    "pkg": "api"
+   }
+  }
+ }
+}

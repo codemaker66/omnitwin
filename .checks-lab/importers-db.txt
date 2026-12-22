@@ -1,0 +1,4 @@
+src/__tests__/client-home-postgres.test.ts
+src/__tests__/inventory-managers-postgres.test.ts
+src/__tests__/inventory-reservations-postgres.test.ts
+src/__tests__/requests-living-postgres.test.ts

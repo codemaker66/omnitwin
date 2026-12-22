@@ -1,0 +1,112 @@
+{
+ "grant-any-owners-layout": {
+  "file": "packages/api/src/services/client-event-schedule.ts",
+  "from": "managesVenue ? undefined : eq(configurations.userId, userId),",
+  "to": "undefined,"
+ },
+ "grant-another-venues-team": {
+  "file": "packages/api/src/services/client-event-schedule.ts",
+  "from": "canManageVenue({ ...actor, platformRole: platformRole.data }, context.venue.id);",
+  "to": "canManageVenue({ ...actor, platformRole: platformRole.data }, actor.venueId ?? context.venue.id);"
+ },
+ "grant-public-preview-layout": {
+  "file": "packages/api/src/services/client-event-schedule.ts",
+  "from": "eq(configurations.isPublicPreview, false),",
+  "to": "undefined,"
+ },
+ "grant-deleted-layout": {
+  "file": "packages/api/src/services/client-event-schedule.ts",
+  "from": "isNull(configurations.deletedAt),",
+  "to": "undefined,"
+ },
+ "grant-archived-variant": {
+  "file": "packages/api/src/services/client-event-schedule.ts",
+  "from": "eq(layoutVariants.status, \"approved\")),",
+  "to": "eq(layoutVariants.status, \"approved\"), eq(layoutVariants.status, \"archived\")),"
+ },
+ "grant-link-to-any-event": {
+  "file": "packages/api/src/services/client-event-schedule.ts",
+  "from": "eq(eventConfigurationLinks.eventId, context.event.id),",
+  "to": "undefined,"
+ },
+ "route-without-sign-in": {
+  "file": "packages/api/src/routes/event-planning-context.ts",
+  "from": "{ preHandler: [authenticate] }, ",
+  "to": ""
+ },
+ "route-answer-cacheable": {
+  "file": "packages/api/src/routes/event-planning-context.ts",
+  "from": "reply.header(\"Cache-Control\", \"private, no-store\");",
+  "to": ""
+ },
+ "rank-to-every-reader": {
+  "file": "packages/api/src/services/event-planning-context.ts",
+  "from": "const showsRank = grant.managesVenue;",
+  "to": "const showsRank = true;"
+ },
+ "rank-sent-while-withheld": {
+  "file": "packages/api/src/services/event-planning-context.ts",
+  "from": "rank: showsRank && slot.kind === \"hold\" ? slot.rank : null,",
+  "to": "rank: slot.kind === \"hold\" ? slot.rank : null,"
+ },
+ "stock-to-the-clients-side": {
+  "file": "packages/api/src/services/event-planning-context.ts",
+  "from": "!isClientSideRole(grant.actor.role) && canReadInventory(grant.actor, venueId)",
+  "to": "canReadInventory(grant.actor, venueId)"
+ },
+ "assessments-to-every-stock-reader": {
+  "file": "packages/api/src/services/event-planning-context.ts",
+  "from": "const assesses = readsStock && canAdjustVenueInventory({ userId, role: grant.actor.role, venueId: grant.actor.venueId }, venueId);",
+  "to": "const assesses = readsStock;"
+ },
+ "holdings-of-every-venue": {
+  "file": "packages/api/src/services/event-planning-context.ts",
+  "from": ".from(venueInventoryStock).where(eq(venueInventoryStock.venueId, venueId))",
+  "to": ".from(venueInventoryStock)"
+ },
+ "phase-in-another-venues-room": {
+  "file": "packages/api/src/services/event-planning-context.ts",
+  "from": ".leftJoin(spaces, and(eq(spaces.id, eventPhases.spaceId), eq(spaces.venueId, venueId), isNull(spaces.deletedAt)))",
+  "to": ".leftJoin(spaces, and(eq(spaces.id, eventPhases.spaceId), isNull(spaces.deletedAt)))"
+ },
+ "event-notes-selected": {
+  "file": "packages/api/src/services/event-planning-context.ts",
+  "from": "guestCount: events.guestCount, updatedAt: events.updatedAt,",
+  "to": "guestCount: events.guestCount, notes: events.notes, updatedAt: events.updatedAt,"
+ },
+ "expected-headcount-selected": {
+  "file": "packages/api/src/services/event-planning-context.ts",
+  "from": "guestCount: events.guestCount, updatedAt: events.updatedAt,",
+  "to": "guestCount: events.guestCount, headcountExpected: events.headcountExpected, updatedAt: events.updatedAt,"
+ },
+ "withheld-rank-accepted": {
+  "file": "packages/types/src/event-planning-context.ts",
+  "from": "if (withheld.has(\"rank\") && answer.data.slots.some(",
+  "to": "if (false && answer.data.slots.some("
+ },
+ "assessment-refusal-thrown-on": {
+  "file": "packages/api/src/services/event-planning-context.ts",
+  "from": "if (code === undefined) throw error;",
+  "to": "throw error;"
+ },
+ "booked-rooms-time-is-the-events": {
+  "file": "packages/api/src/services/event-planning-context.ts",
+  "from": "updatedAt: slot.updatedAt.toISOString(),",
+  "to": "updatedAt: record.event.updatedAt.toISOString(),"
+ },
+ "every-events-allocation-as-own": {
+  "file": "packages/api/src/services/event-planning-context.ts",
+  "from": "const ownSources = assessment.sources.filter((source) => source.eventId === eventId);",
+  "to": "const ownSources = assessment.sources;"
+ },
+ "digest-over-data-alone": {
+  "file": "packages/types/src/event-planning-context.ts",
+  "from": "CanonicalJsonValueSchema.parse({ withheld: [...withheld], data })",
+  "to": "CanonicalJsonValueSchema.parse(data)"
+ },
+ "hour-cut-rounded-down": {
+  "file": "packages/api/src/services/event-planning-context.ts",
+  "from": "Math.ceil(now / HOUR_MS) * HOUR_MS",
+  "to": "Math.floor(now / HOUR_MS) * HOUR_MS"
+ }
+}
