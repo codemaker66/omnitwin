@@ -80,7 +80,7 @@ that the target is safe for destructive fixtures. The end-to-end suite
 `venviewer_integration_test` database on 127.0.0.1:55477, the only target its
 guard accepts. Unset, it skips; any other value fails the run.
 `pnpm --filter @omnitwin/api test:integration-db` is its required gate, run by
-CI's Test (database gates) job on a fresh database: it migrates that database to the checkout's
+CI's second Test (database gates) job on a fresh database: it migrates that database to the checkout's
 journal (refusing a drifted one), seeds it once (`src/db/seed.ts`, only while
 it has no Trades Hall venue), runs the suite and fails unless the report shows
 every test ran and passed. Its receipts are in `.test-results/integration-db/`.
@@ -92,10 +92,12 @@ PostgreSQL row locks, competing requests and rollback through the route handlers
 It intentionally accepts only its loopback test database and never reads
 `DATABASE_URL`. Each of CI's Test (API) jobs provisions the same disposable PostgreSQL 16 target.
 
-CI's required Test check is six job definitions and ten runs. Side by side run
-the database gates above, Vitest for the smaller packages (with the web app's
+CI's required Test check is six job definitions and eleven runs. Side by side run
+the database gates above in two shards, Vitest for the smaller packages (with the web app's
 claim guard), the web app's Vitest in two shards, and the API's Vitest with its
-PostgreSQL suites in four shards. Vitest's `--shard` gives every API test file
+PostgreSQL suites in four shards. The platform gate deals its list of files out
+itself (`test:platform-db --shard 1/2`), and each of its shards has a server of its
+own and refuses a run that misses a file. Vitest's `--shard` gives every API test file
 to exactly one shard, so no one report holds every required PostgreSQL suite:
 each shard checks the suites in its own report and writes a receipt, and a job
 then requires every suite named in `REQUIRED_POSTGRES_TEST_FILES` to have run
@@ -112,17 +114,22 @@ The skip is safe only while no skipped check reads those files, and a check
 that does must take them out of `RECORD_PATHS` in the same change. A tooling
 test (`.github/scripts/record-only-scope.test.mjs`) searches the tracked code
 and config outside `docs/` for a line that could be such a read. It finds a
-line that names the record files; names `docs` as a folder, by itself or at the
-end of a path; names `docs/state` or anything below it; has anything but a
-plain name straight after `docs/` (a glob, a pattern, a path built in place);
-or picks out markdown files by a glob, a quoted `.md`, or a pattern in which
-`.md` ends the name or is one of a group of endings. It fails on any such line
-that is not listed, by its own words and with a reason, in
+line that names the record files; names `docs` as a folder by itself (in
+quotes, as a word of a command, as an option's value, at the start of an
+anchored pattern or at the end of a path); names `docs/state` or anything below
+it; has anything but a plain name straight after `docs/` (a glob, a pattern, a
+path built in place), or a glob or a pattern after the first letters of a name
+there (an extended glob, a bar and an escape such as `\w` among them); or
+picks out markdown files by a glob, a quoted `.md`, or a pattern in
+which `.md` ends the name or is one of a group of endings. It fails on any such
+line that is not listed, by its own words and with a reason, in
 `.github/scripts/record-only-scope.known-mentions.json`, and on a listed line
 that has gone from its file. A search cannot find a walk that names nothing,
 such as a tool handed the whole repository. Nor can it find a path put together
-from parts it does not know, or a file ending compared without its dot. Review
-holds those.
+from parts it does not know, a file ending compared without its dot, `docs`
+among the alternatives of a group or a brace list, or the first letters of a
+name written as a plain string, or followed by a letter written as a dot that
+stands for any one or as an escape that spells it. Review holds those.
 
 The browser cases that need no GPU run in eight shards. The number is
 `BROWSER_POLICY.cpuShards` in `.github/gpu/reconcile-browser.mjs`, and the same
@@ -169,7 +176,13 @@ the line reads the other package, add what it reads to `LEFT_IN_FULL_SCOPE` and
 list the line with that path; if it reads nothing, list the line with the
 reason. A listed line that climbs to a path of the other package, or holds one
 as a quoted string by itself, must name that path as a read whatever its reason
-says. A path read from the file's own folder says so on its line
+says. A glob or a hole where a package's name would stand (`../*/src`,
+`packages/a*/src`, `../${name}/src`) names the whole of the other package
+wherever what it stands for could be that package's name, so such a line
+cannot be listed: write the folders it reads by their names. One that could
+not be the name (`../*.json`, `../{src,test}/x`, `../@types/x`) names nothing
+and is listed with its reason. A path read from the file's own
+folder says so on its line
 (`resolve(import.meta.dirname, ...)` or `join` of `node:path`, or
 `new URL(..., import.meta.url)`); a glob handed to the bundler is written with
 the bundler's alias; and a quoted path that is only data is said in a sentence
@@ -223,7 +236,7 @@ on future experiments.
 | --- | --- |
 | Loading, saving or other visible work | [Activity convention](../../.claude/conventions/loading-and-working-motion.md) |
 | Prices, the Pricing desk, rates for particular dates, pricing suggestions, competitor prices or the competitor watch (comp set, dated captures, who won a lost deal, the page-change check) | [Pricing desk](pricing-desk.md) |
-| Visible composition or interaction | [Product experience](../../.claude/conventions/product-experience.md) |
+| Visible composition or interaction, and how things move | [Product experience](../../.claude/conventions/product-experience.md) |
 | What AI assistants and search engines may read (`/mcp`, schema.org) | [Public venue discovery](public-venue-discovery.md) |
 | An organiser's plan without an account (the plan PDF; the read-only link awaiting a migration) | [Visitor plan hand-off](visitor-plan-handoff.md) |
 | What an AI draft sends a provider, the model rule, what a draft may say | [AI drafts](ai-drafts.md) |
@@ -237,6 +250,7 @@ on future experiments.
 | Loader callbacks and rerenders | [Callback ownership](../../.claude/gotchas/spark-splat-layer-callback-identity.md) |
 | Camera bounds, poses or capture stills | [Camera and capture evidence](../../.claude/gotchas/splat-camera-and-capture.md) |
 | Camera resetting after updates | [Pose identity](../../.claude/gotchas/interior-camera-pose-identity.md) |
+| The orbit's pan bounds, who owns the camera, a glide over a coast, the capture's recovery | [The planner's orbit camera](planner-camera.md) |
 | Staging hidden splat layers | [Visibility and sorting](../../.claude/gotchas/spark-invisible-splat-load.md) |
 | Shadows, probes or postprocessing | [Render-target interactions](../../.claude/gotchas/spark-render-target-effects.md) |
 | Losing, replacing or disposing a renderer | [Renderer replacement](../../.claude/gotchas/three-renderer-replacement.md) |
@@ -247,13 +261,14 @@ on future experiments.
 | Raw SQL subqueries inside a Drizzle select | [Bare columns belong to the subquery](../../.claude/gotchas/drizzle-single-table-subquery-columns.md) |
 | Writing URL search params from hooks or loops | [setSearchParams builds on its render](../../.claude/gotchas/react-router-search-param-writes.md) |
 | Zod defaults and patches, refined objects, request arrays, test UUIDs, issue codes | [zod 4 semantics](../../.claude/gotchas/zod4-semantics.md) |
+| What the public pages load first: static imports, fonts, the splat manifest | [Front-door weight](../../.claude/gotchas/front-door-weight.md) |
 | Docker build arguments | [ARG scope](../../.claude/gotchas/dockerfile-arg-scope.md) |
 | Deploying the API or adding a migration | [Deploy ordering](deploy-ordering.md) |
+| A Neon branch, compute, connection string, restore or bill, or a query that runs on a timer | [Neon](neon.md) |
 | Adding a kind of work that runs later, or reading Stuck work | [The job list](the-job-list.md) |
 | Supplier passes, the supplier's page or their acknowledgements | [Supplier passes](supplier-passes.md) |
+| What a client or planner may see of their event | [Client event access](event-client-access.md) |
 | Deposits, Stripe, the webhook or the contract's signature | [Deposits and contract signatures](deposits-and-signatures.md) |
 | Windows pycolmap/database work | [pycolmap traps](../../.claude/gotchas/pycolmap-windows-traps.md) |
 
-The existing directories are retained for stable references. Vendored design
-skills are listed in [the skills README](../../.claude/skills/README.md); use only
-relevant skills supported by the current host.
+The existing directories are retained for stable references.

@@ -170,6 +170,7 @@ src/__tests__/plan-save-admit.test.ts
 src/__tests__/plan-save-routes.test.ts
 src/__tests__/platform-admin-bootstrap.test.ts
 src/__tests__/platform-admin-schema.test.ts
+src/__tests__/platform-postgres-shards.test.ts
 src/__tests__/pool-work-after-a-commit.test.ts
 src/__tests__/postgres-test-target-guards.test.ts
 src/__tests__/price-calculator.test.ts

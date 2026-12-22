@@ -131,6 +131,8 @@ export function placedItemToEditor(item: PlacedItem, existing: EditorObject | un
     // is the piece's, not the scene's: it passes through unchanged, or the
     // history would record every rebuild as taking it off.
     ...(existing?.noteHeld === true ? { noteHeld: true } : {}),
+    // So is the mark of the put-back it stands by.
+    ...(existing?.putBackAs === undefined ? {} : { putBackAs: existing.putBackAs }),
   };
   const label = (item.label ?? "").trim();
   return label.length > 0 ? { ...base, label } : base;

@@ -949,6 +949,51 @@
   "from": "    if (!reads && !isRowPlanFormat(row.planFormat)) return;\n",
   "to": "    if (!isRowPlanFormat(row.planFormat)) return;\n"
  },
+ "a-signed-in-save-enters-the-history-as-a-documents": {
+  "file": "packages/api/src/routes/placed-objects.ts",
+  "from": "        source: \"authenticated_batch\",\n        actorUserId: request.user.id,\n        payload: {",
+  "to": "        source: \"plan_document\",\n        actorUserId: request.user.id,\n        payload: {"
+ },
+ "a-signed-in-save-names-the-revision-before": {
+  "file": "packages/api/src/routes/placed-objects.ts",
+  "from": "configurationRevisionEtag(saveResult.revision)",
+  "to": "configurationRevisionEtag(saveResult.revision - 1)"
+ },
+ "a-signed-in-save-is-announced-as-a-visitors": {
+  "file": "packages/api/src/routes/placed-objects.ts",
+  "from": "      actorUserId: request.user.id,\n      source: \"authenticated_batch\",\n      at:",
+  "to": "      actorUserId: request.user.id,\n      source: \"public_batch\",\n      at:"
+ },
+ "a-public-save-enters-the-history-as-a-documents": {
+  "file": "packages/api/src/routes/public-configs.ts",
+  "from": "        source: \"public_batch\",\n        actorUserId: null,\n        payload: {",
+  "to": "        source: \"plan_document\",\n        actorUserId: null,\n        payload: {"
+ },
+ "a-public-save-names-the-revision-before": {
+  "file": "packages/api/src/routes/public-configs.ts",
+  "from": "configurationRevisionEtag(saveResult.revision)",
+  "to": "configurationRevisionEtag(saveResult.revision - 1)"
+ },
+ "a-public-save-is-announced-as-staffs": {
+  "file": "packages/api/src/routes/public-configs.ts",
+  "from": "      actorUserId: null,\n      source: \"public_batch\",\n      at:",
+  "to": "      actorUserId: null,\n      source: \"authenticated_batch\",\n      at:"
+ },
+ "an-address-makes-twice-as-many-plans": {
+  "file": "packages/api/src/routes/public-configs.ts",
+  "from": "? { config: { rateLimit: { max: 60, timeWindow: \"1 hour\" } } }\n    : { onRequest: opts.createLimit };",
+  "to": "? { config: { rateLimit: { max: 120, timeWindow: \"1 hour\" } } }\n    : { onRequest: opts.createLimit };"
+ },
+ "a-spent-address-is-told-in-other-words": {
+  "file": "packages/api/src/routes/public-configs.ts",
+  "from": "return reply.status(429).send({ error: \"Too many requests — please slow down.\", code: \"RATE_LIMITED\" });",
+  "to": "return reply.status(429).send({ error: \"Too many requests\", code: \"RATE_LIMITED\" });"
+ },
+ "a-wrong-new-plan-is-not-told-the-field": {
+  "file": "packages/api/src/routes/public-configs.ts",
+  "from": "const parsed = CreatePublicConfigBody.safeParse(request.body);\n    if (!parsed.success) {\n      return reply.status(400).send({ error: \"Validation failed\", code: \"VALIDATION_ERROR\", details: parsed.error.issues });",
+  "to": "const parsed = CreatePublicConfigBody.safeParse(request.body);\n    if (!parsed.success) {\n      return reply.status(400).send({ error: \"Validation failed\", code: \"VALIDATION_ERROR\" });"
+ },
  "a-claim-answers-the-api-s-own-columns": {
   "file": "packages/api/src/routes/claim-config.ts",
   "from": "configurationAnswer(outcome.config)",
@@ -1014,10 +1059,100 @@
   "from": "if (called !== undefined) findings.push(...callerFindings(tree.source, called));",
   "to": "if (called === null) findings.push(...callerFindings(tree.source, called));"
  },
+ "a-table-emptied-among-others-is-not-seen": {
+  "file": "packages/api/src/__tests__/helpers/plan-writers.inventory.ts",
+  "from": "copy|truncate(?:\\s+table)?(?:[^;]*,)?)",
+  "to": "copy|truncate(?:\\s+table)?)"
+ },
+ "a-second-statement-of-a-kind-passes": {
+  "file": "packages/api/src/__tests__/helpers/plan-writers.inventory.ts",
+  "from": "if (!many && sites.length > 1) findings.push(",
+  "to": "if (!many && sites.length > 2) findings.push("
+ },
+ "the-erasure-need-not-declare-itself": {
+  "file": "packages/api/src/__tests__/helpers/plan-writers.inventory.ts",
+  "from": "if (entry.class === 2 || (entry.class === 4 && admitted !== undefined)) {",
+  "to": "if (entry.class === 2) {"
+ },
+ "a-later-migration-may-leave-the-documents-behind": {
+  "file": "packages/api/src/__tests__/helpers/plan-writers.inventory.ts",
+  "from": "      if (!read.writes.some((write) => write.endsWith(\" plan_documents\"))) findings.push(`${tag} writes pieces' rows and not the documents they are written from`);\n",
+  "to": ""
+ },
+ "a-later-migration-need-not-declare-itself": {
+  "file": "packages/api/src/__tests__/helpers/plan-writers.inventory.ts",
+  "from": "      if (!read.declares) findings.push(`${tag} writes pieces' rows and does not declare itself for its transaction`);\n",
+  "to": ""
+ },
  "a-route-does-not-look-at-what-it-held": {
   "file": "packages/api/src/routes/placed-objects.ts",
   "from": "    const removed = await db.transaction(async (tx) => {\n      const lock = await holdEditableRowPlan(tx, params.data.configId, request.user);\n      if (lock.status !== \"editable\") return lock;\n",
   "to": "    const removed = await db.transaction(async (tx) => {\n      const lock = await holdEditableRowPlan(tx, params.data.configId, request.user);\n      if (lock.status === \"not_found\") return lock;\n"
+ },
+ "a-format-put-in-an-object-is-not-seen": {
+  "file": "packages/api/src/__tests__/helpers/plan-writers.inventory.ts",
+  "from": "if (written || !readAgain) formats.push(",
+  "to": "if (written) formats.push("
+ },
+ "a-migration-that-changes-the-formats-default-is-not-seen": {
+  "file": "packages/api/src/__tests__/helpers/plan-writers.inventory.ts",
+  "from": "\n      || /\\bplan_format\"?\\s+set\\s+default\\b/iu.test(code),",
+  "to": ","
+ },
+ "an-erasure-may-change-any-column-beside": {
+  "file": "packages/api/src/__tests__/helpers/plan-writers.inventory.ts",
+  "from": "write.columns.every((column) => may.columns?.includes(column) === true)",
+  "to": "write.columns.some((column) => may.columns?.includes(column) === true)"
+ },
+ "a-check-that-is-only-dropped-admits-nothing": {
+  "file": "packages/api/src/__tests__/helpers/plan-writers.inventory.ts",
+  "from": ".test(code)) return tag;",
+  "to": ".test(code)) continue;"
+ },
+ "two-checks-in-a-row-give-one-answer": {
+  "file": "packages/api/src/__tests__/plan-save-admit.test.ts",
+  "from": "answer: refusal(400, \"DIGEST_MISMATCH\", \"The save's id is not that of the save received\"), signInCalls: 0, openCalls: 0,",
+  "to": "answer: refusal(400, \"DIGEST_MISMATCH\", \"The digest is not that of the document received\"), signInCalls: 0, openCalls: 0,"
+ },
+ "the-migration-takes-a-column-away": {
+  "file": "packages/api/drizzle/0115_plan_documents.sql",
+  "from": "  ADD COLUMN \"removals\" integer NOT NULL DEFAULT 1,\n",
+  "to": "  ADD COLUMN \"removals\" integer NOT NULL DEFAULT 1,\n  DROP COLUMN \"thumbnail_url\",\n"
+ },
+ "the-history-forgets-a-source": {
+  "file": "packages/api/drizzle/0115_plan_documents.sql",
+  "from": "'authenticated_batch', 'event_architect_candidate', 'plan_document'",
+  "to": "'authenticated_batch', 'plan_document'"
+ },
+ "the-lock-wait-is-a-minute": {
+  "file": "packages/api/drizzle/0115_plan_documents.sql",
+  "from": "SET LOCAL lock_timeout = '5s';",
+  "to": "SET LOCAL lock_timeout = '60s';"
+ },
+ "the-lock-limit-is-not-given-back": {
+  "file": "packages/api/drizzle/0115_plan_documents.sql",
+  "from": "SET LOCAL lock_timeout TO DEFAULT;",
+  "to": "SELECT 1;"
+ },
+ "the-nightly-work-keeps-a-save-a-week": {
+  "file": "packages/api/src/scripts/run-plan-nightly.ts",
+  "from": "const SAVE_RECORDS_KEPT_DAYS = 30;",
+  "to": "const SAVE_RECORDS_KEPT_DAYS = 7;"
+ },
+ "a-failed-pass-holds-back-the-next": {
+  "file": "packages/api/src/scripts/run-plan-nightly.ts",
+  "from": "pass failed`);\n      return undefined;",
+  "to": "pass failed`);\n      throw error;"
+ },
+ "a-failed-pass-logs-its-error": {
+  "file": "packages/api/src/scripts/run-plan-nightly.ts",
+  "from": "log(`[plans] The ${name} pass failed`);",
+  "to": "log(`[plans] The ${name} pass failed: ${String(error)}`);"
+ },
+ "the-nightly-script-runs-when-it-is-imported": {
+  "file": "packages/api/src/scripts/run-plan-nightly.ts",
+  "from": "if (entry !== undefined && import.meta.url === pathToFileURL(resolve(entry)).href) {",
+  "to": "if (entry !== undefined) {"
  },
  "the-nightly-script-ends-green-after-a-failure": {
   "file": "packages/api/src/scripts/run-plan-nightly.ts",
@@ -1053,6 +1188,11 @@
   "file": "packages/api/src/__tests__/plan-rows-guard-postgres.test.ts",
   "from": "      await client.query(\"VACUUM (ANALYZE) configurations\").catch(() => undefined);\n",
   "to": ""
+ },
+ "a-version-somebody-else-saved-is-no-choice": {
+  "file": "packages/web/src/stores/editor-store.ts",
+  "from": "const conflict = parseRevisionConflict(err);",
+  "to": "const conflict = err instanceof ApiError && err.code === \"REVISION_CONFLICT\" ? null : parseRevisionConflict(err);"
  },
  "a-newer-plan-is-read-as-somebody-elses-save": {
   "file": "packages/web/src/stores/editor-store.ts",

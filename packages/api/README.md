@@ -37,9 +37,13 @@ pnpm --filter @omnitwin/api build
 Local development:
 
 ```bash
-cp packages/api/.env.example packages/api/.env
+cp -n packages/api/.env.example packages/api/.env
 pnpm --filter @omnitwin/api dev
 ```
+
+`cp -n` leaves a settings file that is already there alone. That one may name the live
+database: don't start the API on it, but point `DOTENV_CONFIG_PATH` at a settings file of
+your own.
 
 Database work:
 
@@ -66,7 +70,8 @@ Provision the disposable `venviewer_platform_test` database on loopback port
 55477 and explicitly set `VENVIEWER_PLATFORM_TEST_DATABASE_URL` for this command.
 It does not use an ambient `DATABASE_URL`. The runner checks the full migration
 journal and replay, then requires all specified database test files to pass with
-zero skips. Receipts are written under `packages/api/.test-results/platform-db/`
+zero skips. CI runs it as two jobs, `--shard 1/2` and `--shard 2/2`, each on a server
+of its own; without `--shard` it runs every file. Receipts are written under `packages/api/.test-results/platform-db/`
 and uploaded by CI. See [platform evidence](../../docs/engineering/intelligent-platform.md)
 for current scope and remaining goal gates.
 

@@ -13,5 +13,5 @@ const forwarder = net.createServer((one) => {
 await new Promise((ready) => { forwarder.listen(55477, "127.0.0.1", ready); });
 const url = new URL(process.env.VENVIEWER_PLATFORM_TEST_DATABASE_URL);
 url.port = "55477";
-const gate = spawn(process.execPath, ["--import", "tsx", "src/scripts/run-platform-postgres-tests.ts"], { stdio: "inherit", env: { ...process.env, VENVIEWER_PLATFORM_TEST_DATABASE_URL: url.toString() } });
+const gate = spawn(process.execPath, ["--import", "tsx", "src/scripts/run-platform-postgres-tests.ts", ...process.argv.slice(2)], { stdio: "inherit", env: { ...process.env, VENVIEWER_PLATFORM_TEST_DATABASE_URL: url.toString() } });
 gate.on("exit", (code) => { process.exit(code ?? 1); });

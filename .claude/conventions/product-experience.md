@@ -27,6 +27,19 @@ The Enquiries desk (T-633, [design record](../../docs/design/enquiries-desk-2026
 - WCAG AA text and a visible focus ring on every surface;
 - real, sourced venue photography as the moment of scale.
 
+### How things move
+
+Timing and easing come from `packages/web/src/styles/house-tokens.css`, springs from `packages/web/src/lib/springs.ts`.
+
+- What someone does all day, and anything started from the keyboard, happens at once, with no animation. What moves all the same is there for the eye, and the next press never waits for it: the press itself, the stamp on a status that has really changed (`enq-chip--stamped`, as it is), the planner's own springs, and a list.
+- When a row leaves a list or comes back, the others slide to their new places in `--house-motion-reveal` with `--house-ease-out`, so that the eye keeps its place.
+- Everything else in the tools is short: `--house-motion-press`, `--house-motion-hover` or `--house-motion-reveal` with `--house-ease-out` (a panel or a sheet may arrive in `--house-motion-deliberate`), and leaving takes less time than arriving. Only the public pages take longer, where the movement tells the story.
+- A menu or a tip grows out of what opened it (`transform-origin`), from about 0.96 and faded. A sheet slides in from the edge it rests on, and leaves the same way.
+- It can be turned round halfway: use transitions or a spring, not keyframes. What a finger drags stays under the finger. A sheet keeps its speed when it is let go, and gives way gently at its edges; furniture settles where it was put down, on a spring.
+- Only `transform` and `opacity` move.
+- A press answers at once, at about 0.97 on a button and 0.995 on a full-width row. Hover is a quiet change of colour, inside `@media (hover: hover) and (pointer: fine)`, or it sticks after a tap on a phone.
+- With reduced motion nothing travels or grows. Fades and colour stay, and so does whatever follows the pointer.
+
 ### Founder decisions on reach and priorities — 26 September 2026
 
 Blake answered four scoping questions:

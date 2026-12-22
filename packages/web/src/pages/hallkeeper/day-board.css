@@ -41,6 +41,10 @@
   --lt-live: var(--vv-oxblood, #8e3a2c);
   --lt-sage: var(--hk-sage, #a9c3a4);
   --lt-sage-ink: var(--house-sage-text);
+  /* The two instructions the ramp has no colour for. Not the house's loch or
+     heather, which are kept for an estimate and for words an AI drafted. */
+  --lt-phase: #29658b;
+  --lt-supplier: #75518b;
   --lt-faded: var(--house-slate-dot);
   --lt-red: var(--hk-alert, #c2503e);
   --lt-ring: var(--house-copper-text);
@@ -793,6 +797,8 @@ button.dayboard-stage:hover { background: var(--house-plane-hover); }
 
 .dayboard-slab {
   position: relative;
+  /* Its own ground, so the signal edge lies on it and under every word. */
+  isolation: isolate;
   box-sizing: border-box;
   margin: 0;
   border: 0;
@@ -1212,9 +1218,61 @@ button.dayboard-slab:active { transform: translateY(1px); }
   animation: lt-arrive var(--lt-arrival) var(--db-ease-out) 1;
 }
 
+/* One edge per booking, under its words and clear of the open slot's bar.
+   The ink, clock and focus outline stay still. The existing ring and the verb
+   keep their independent meanings. A new instruction dips the edge twice and
+   leaves it as it stands: no first or last frame is stated, so the pulse
+   begins and ends at the edge's own resting look and never jumps. */
+@keyframes lt-signal {
+  50% { opacity: .4; transform: scaleX(.62); }
+}
+
+@media screen {
+  .dayboard-slab[data-signal] { --signal: var(--db-tone); }
+  .dayboard-slab:is([data-signal="urgent"], [data-signal="risk"]) { --signal: var(--lt-red); }
+  .dayboard-slab:is([data-signal="request"], [data-signal="changed"]) { --signal: var(--lt-ring); }
+  .dayboard-slab:is([data-signal="staffing"], [data-signal="finish"]),
+  .dayboard-duty:is([data-duty="staffing"], [data-duty="finish"]) { --signal: var(--lt-amber-deep); }
+  .dayboard-slab[data-signal="reset"] { --signal: var(--lt-sage-ink); }
+  .dayboard-slab[data-signal="supplier"], .dayboard-duty[data-duty="supplier"] { --signal: var(--lt-supplier); }
+  .dayboard-slab[data-signal="phase"], .dayboard-duty[data-duty="phase"] { --signal: var(--lt-phase); }
+  .dayboard-duty {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    max-width: 100%;
+    min-width: 0;
+    overflow-wrap: anywhere;
+    padding: 1px 7px;
+    border-radius: 4px;
+    color: var(--lt-ink);
+    background: color-mix(in srgb, var(--signal) 13%, var(--lt-ground));
+    font: 600 13px/1.35 var(--house-sans);
+  }
+  .dayboard-duty svg { flex: none; color: var(--signal); }
+  .dayboard-signal {
+    position: absolute;
+    z-index: -1;
+    pointer-events: none;
+    inset: 2px auto 2px 3px;
+    width: min(80%, 24rem);
+    border-left: 5px solid var(--signal);
+    border-radius: 3px;
+    background: linear-gradient(90deg, color-mix(in srgb, var(--signal) 8%, transparent), transparent);
+    transform-origin: left;
+  }
+  .is-next .dayboard-signal, .is-line .dayboard-signal { left: -5px; }
+  .dayboard[data-register="wall"] .is-lead .dayboard-signal { left: -8px; }
+  .dayboard-signal[data-pulse] { animation: lt-signal 2s ease-in-out 2; }
+  .dayboard-slab:is([data-signal="urgent"], [data-signal="risk"]) .dayboard-signal[data-pulse] {
+    animation-duration: var(--lt-pulse-urgent);
+  }
+}
+
 /* The socket down, offline or stale: every breath stops; the words still
    stand (D3 law 6). */
 .dayboard[data-frozen="true"] .dayboard-dot,
+.dayboard[data-frozen="true"] .dayboard-signal,
 .dayboard[data-frozen="true"] .dayboard-slab::after,
 .dayboard[data-frozen="true"] .dayboard-ring,
 .dayboard[data-frozen="true"] .dayboard-ring::after {
@@ -2634,6 +2692,8 @@ button.dayboard-rail-item:disabled { cursor: default; }
    of the line's em (about 6.2em) to stay on one line. */
 .dayboard[data-register="wall"] .dayboard-line { grid-template-columns: 6.6em minmax(0, 1fr); }
 .dayboard[data-register="wall"] .dayboard-ring { font-size: clamp(12px, 1.35vh, 15px); padding-top: 1px; padding-bottom: 1px; }
+/* What the floor is asked to do next reads as large as the verb beside it. */
+.dayboard[data-register="wall"] .dayboard-duty { font-size: clamp(13px, 1.5vh, 16px); }
 .dayboard[data-register="wall"] .dayboard-bar { height: clamp(10px, 1.4vh, 16px); margin: clamp(4px, 0.9vh, 10px) 0 2px; }
 
 .dayboard[data-register="wall"] .dayboard-free {
@@ -2663,6 +2723,14 @@ button.dayboard-rail-item:disabled { cursor: default; }
      is at risk, the next function's ring and the changed mark (read on the
      office view) rather than cut a room. */
   .dayboard[data-register="wall"] :is(.dayboard-legend, .dayboard-slab-why, .dayboard-room-photo, .is-next .dayboard-ring, .dayboard-slab-changed) { display: none; }
+  /* A short wall must still say why a booking has lit up. */
+  .dayboard[data-register="wall"] [data-signal="changed"] .dayboard-slab-changed,
+  .dayboard[data-register="wall"] .is-next [data-signal] .dayboard-ring:not([data-level="owned"]) {
+    display: inline-flex;
+    min-height: 0;
+    padding: 1px 5px;
+    font-size: 12px;
+  }
   .dayboard[data-register="wall"] .dayboard-room { grid-template-columns: minmax(0, 1fr); }
   /* Seven rooms or more on a short screen: each keeps what it is doing and
      its day's bar; what comes next is a step away on the office view. */
@@ -2745,6 +2813,7 @@ button.dayboard-rail-item:disabled { cursor: default; }
   .dayboard-room-field,
   .dayboard-days,
   .dayboard-status,
+  .dayboard-duty,
   .dayboard-ring,
   .dayboard-rail,
   .dayboard-panel,

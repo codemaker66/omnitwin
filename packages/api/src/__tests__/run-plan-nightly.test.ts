@@ -31,9 +31,14 @@ beforeEach(() => {
 });
 
 describe("the nightly script for document plans", () => {
+  afterEach(() => { vi.unstubAllEnvs(); });
+
   it("does not run when it is imported", async () => {
+    // With a database named: without one a script that did run would stop at its first line, and nothing here would show it.
+    vi.stubEnv("DATABASE_URL", "postgres://nobody.invalid/none");
     vi.resetModules();
     await import("../scripts/run-plan-nightly.js");
+    expect(createDbMock).not.toHaveBeenCalled();
     expect(verifyMock).not.toHaveBeenCalled();
     expect(pruneMock).not.toHaveBeenCalled();
   });

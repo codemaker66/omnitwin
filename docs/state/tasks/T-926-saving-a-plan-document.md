@@ -10,7 +10,9 @@
 ## What this release is
 
 The first of two. It puts in place everything that has to stand around a save before any save can be stored, and
-proves it while there is nothing to lose. Nothing people use calls any of it, and today's planner saves as before.
+proves it while there is nothing to lose. Nothing people use calls the new addresses. Every save of today passes the new
+guard, which lets it through, and the routes that write a plan's pieces now ask what kind of plan it is as they write.
+Today's planner saves as before.
 
 1. **This release.** The tables, the guard on today's write routes, the two reads and the routes of a save, which can
    only refuse.
@@ -36,7 +38,8 @@ proves it while there is nothing to lose. Nothing people use calls any of it, an
   save's own id (`plan-save-id.ts`), what the server keeps back and puts back (`plan-held.ts`), a document written as
   rows (`plan-projection.ts`), and the rewording of a person's words in a document and in a row (`plan-texts.ts`).
 - **A nightly check**, as a script nothing runs yet: every document plan's rows are compared with its document, and
-  the record of a save is removed after thirty days. It repairs nothing, and its log gives counts only.
+  the record of a save is removed after thirty days. A plan that differs is left as it is and gets one line in the audit
+  log, which names it; the script's own log gives counts only.
 - **Two lists that tests hold**: who may write a piece's row, and who may write a stored document
   (`packages/api/src/__tests__/helpers/plan-writers.inventory.ts`).
 
@@ -70,7 +73,7 @@ answers `removals: 1` where it said 0, because the count now begins at 1 on ever
   hold that skips the format would be an invitation to write by it.
 - 22 December 2026. The guard looks plans up by a list of the ids its statement touched. As first written it read the
   whole table of plans three times a save, so that what a save paid grew with the number of plans. A save of 500 pieces
-  gained 0.3 to 7.5 ms from it then and 0.3 to 2.1 ms now, of 5 to 56 ms.
+  gained up to 7.5 ms from it then and up to 2.1 ms now, over two hosted runs, of 4 to 56 ms.
 - 22 December 2026. Both writing addresses have an allowance of their own from this release: 60 saves a minute and 60
   new plans an hour, as today's public preview has. A save that will be refused still costs a parse, a schema and a
   digest of up to two megabytes. Saves take nothing from the allowance of somebody who only opens plans.
@@ -111,13 +114,34 @@ With no database: the shared types over generated documents and rows, the order 
 a plan, the migration held to what it may do, the two lists, the nightly script to the code it ends with, and the older
 planner's own handling of the refusal (it shows the server's sentence, keeps the work and does not offer "keep mine").
 
-A fault is planted for each rule, and a case catches each.
+Every case this release adds has been seen to fail: under a planted fault, or on the code as it was before the change.
+
+## How it is taken back
+
+By a revert that goes forward, and never by an earlier image. Once the migration is in the database's ledger, the gate
+that comes first in a deploy refuses an image whose journal lacks it
+([deploy ordering](../../engineering/deploy-ordering.md)). Whether the host's own rollback runs that gate is not known, so
+it is not used to go past this release.
+
+The revert takes back the code and keeps at least three things:
+
+- `packages/api/drizzle/0115_plan_documents.sql`, byte for byte;
+- its entry in `packages/api/drizzle/meta/_journal.json`;
+- the two lines for `plan_documents` and `plan_document_saves` in `preview-sweep-kept-postgres.test.ts`. That file reads
+  from the database which keys point at a plan and fails for one it has no meaning for, and it is a required check.
+
+The tables, the columns and the guard stay in the database. The source before this release works beside them for as long
+as no document plan can exist, which is so in this release.
+
+If the migration fails, the database is as it was and the migration is still pending on master: the next deploy, whatever
+it is for, tries it again. So what to do about it is settled before anything else is merged.
 
 ## Open
 
-- **After the deploy, read only.** `GET /health/version` names the release. `GET /plans/new` answers `open: false`. The load
-  of a plan gives `removals: 1` and `format: 1`, and the state read agrees. A save in the contract's form is answered 409
-  `SAVING_NOT_OPEN`. Then a plan saved through today's planner, on a fresh plan made for the check.
+- **After the deploy.** Nothing but the last of these changes anything. `GET /health/version` names the release.
+  `GET /plans/new` answers `open: false`. The load of a plan gives `removals: 1` and `format: 1`, and the state read
+  agrees. A save in the contract's form is answered 409 `SAVING_NOT_OPEN`. The last one is a write: a plan made for the
+  check is saved in today's planner and opened again.
 - **The retention and the erasure** (T-993) are to pass together with this release in one run before it merges. Which
   list, if any, classes `plan_documents.updated_by` for an erasure belongs there: this repository has no list or test that
   classes the columns naming a user (searched in the source, the tests and the documents), and the new column is a plain

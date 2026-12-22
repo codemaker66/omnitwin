@@ -2,6 +2,7 @@
 name: deep-reviewer
 description: Adversarial reviewer at maximum reasoning effort. Use before shipping to review a diff, a design choice or a claimed finding when being wrong would be costly. Give it the exact commits, files or claim to check.
 tools: Read, Grep, Glob, Bash
+model: opus
 effort: max
 ---
 

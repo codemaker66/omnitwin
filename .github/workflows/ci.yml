@@ -21,9 +21,11 @@
 #   test       — four parts that run side by side, a check across the API
 #                shards once they have finished, and one job named Test that
 #                passes only when all of them did:
-#                  database gates — required migrated PostgreSQL regressions and
-#                                   the API integration suite on a migrated and
-#                                   seeded database
+#                  database gates — required migrated PostgreSQL regressions, in
+#                                   two shards, the second of which also runs
+#                                   the event access regressions and the API
+#                                   integration suite on a migrated and seeded
+#                                   database
 #                  packages       — Vitest for every package but the API and the
 #                                   web app
 #                  web            — the web app's Vitest, in two shards
@@ -459,17 +461,19 @@ jobs:
           retention-days: 14
 
   # The parts of the test suite. None reads what another writes: the database
-  # gates use the platform PostgreSQL service, each API shard uses a route
-  # service of its own, and the package and web runs use neither. They ran one
+  # gates each use a platform PostgreSQL service of their own, each API shard
+  # uses a route service of its own, and the package and web runs use neither. They ran one
   # after another in a single 41-minute job. Every step is the one that job
   # ran, with the same command, except these:
+  #   - the platform database gate is two jobs, each a shard of its list of
+  #     files (--shard);
   #   - the package run leaves out the web app (--filter "!@omnitwin/web"),
   #     which runs in two jobs of its own, each a shard of its Vitest (--shard);
   #   - the API run is four jobs, each a shard of the API's Vitest (--shard);
   #   - the check that the required PostgreSQL suites ran is made in each API
   #     shard for the suites in that shard, and then once across the shards.
   test-db-gates:
-    name: Test (database gates)
+    name: Test (database gates ${{ matrix.shard }}/2)
     needs: changes
     # An API-side job: skipped for a web-only change (see the scope job).
     if: needs.changes.outputs.record_only != 'true' && needs.changes.outputs.web_only != 'true'
@@ -479,6 +483,16 @@ jobs:
     # uses a secret.
     permissions:
       contents: read
+    # The platform gate's files were near the limit of one run (T-807). Each
+    # job has a server of its own, not a database on one server: every file
+    # accepts one address alone, and a migration makes roles for the whole
+    # server. The gate deals its list out itself (platformFilesInShard) and
+    # refuses a run that misses a file of its shard, so the two together have
+    # run them all. The second also runs the two smaller gates.
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     services:
       platform-postgres:
         # postgres:16 by its digest on Google's public mirror of Docker Hub: the same bytes as
@@ -534,24 +548,25 @@ jobs:
         # lives in src/ but runtime consumers need the compiled bundle.
         run: pnpm --filter @omnitwin/types build
 
-      - name: Required platform PostgreSQL migrations and regressions
+      - name: Required platform PostgreSQL migrations and regressions, shard ${{ matrix.shard }} of 2
         timeout-minutes: 10
         env:
           # The runner rejects missing/unsafe targets and skipped tests. This
           # service is disposable; DATABASE_URL and env files are not used.
           VENVIEWER_PLATFORM_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:55477/venviewer_platform_test
-        run: pnpm --filter @omnitwin/api test:platform-db
+        run: pnpm --filter @omnitwin/api run test:platform-db --shard ${{ matrix.shard }}/2
 
       - name: Upload platform PostgreSQL receipts
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: platform-postgres-results-${{ github.run_id }}
+          name: platform-postgres-results-${{ github.run_id }}-shard-${{ matrix.shard }}
           path: packages/api/.test-results/platform-db/
           if-no-files-found: warn
           retention-days: 7
 
       - name: Create dedicated event access test database
+        if: matrix.shard == 2
         env:
           PGPASSWORD: postgres
         run: >-
@@ -560,6 +575,7 @@ jobs:
           --command="CREATE DATABASE venviewer_event_access_test"
 
       - name: Required event access PostgreSQL migrations and regressions
+        if: matrix.shard == 2
         timeout-minutes: 10
         env:
           # Separate database; never reuse the platform or production fixture.
@@ -568,7 +584,7 @@ jobs:
         run: pnpm --filter @omnitwin/api test:event-access-db
 
       - name: Upload event access PostgreSQL receipts
-        if: always()
+        if: always() && matrix.shard == 2
         uses: actions/upload-artifact@v4
         with:
           name: event-access-postgres-results-${{ github.run_id }}
@@ -577,6 +593,7 @@ jobs:
           retention-days: 7
 
       - name: Create dedicated API integration suite test database
+        if: matrix.shard == 2
         env:
           PGPASSWORD: postgres
         run: >-
@@ -585,6 +602,7 @@ jobs:
           --command="CREATE DATABASE venviewer_integration_test"
 
       - name: Required API integration suite (migrated, seeded disposable database)
+        if: matrix.shard == 2
         timeout-minutes: 10
         env:
           # The suite's own database (T-794); never the platform fixture,
@@ -595,7 +613,7 @@ jobs:
         run: pnpm --filter @omnitwin/api test:integration-db
 
       - name: Upload API integration suite receipts
-        if: always()
+        if: always() && matrix.shard == 2
         uses: actions/upload-artifact@v4
         with:
           name: integration-postgres-results-${{ github.run_id }}

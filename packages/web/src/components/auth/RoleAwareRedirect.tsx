@@ -25,7 +25,7 @@ function LoadingView(): ReactElement {
   return (
     <div style={{
       minHeight: "100vh", display: "flex", alignItems: "center", justifyContent: "center",
-      fontFamily: "'Inter', sans-serif", color: "#999", background: "#f5f5f0",
+      fontFamily: "'Inter', sans-serif", color: "#575a4e", background: "#f5f5f0",
     }}>
       <ActivityStatus>Opening your workspace…</ActivityStatus>
     </div>

@@ -3,6 +3,16 @@
   "1": {
    "steps": [
     {
+     "name": "database-gate-half-1",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/platform-gate.mjs --shard 1/2"
+    },
+    {
+     "name": "clean-database-after-half-1",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/fresh-platform-db.mjs"
+    },
+    {
      "name": "readback",
      "dir": "packages/api",
      "run": "node --import tsx ../../.checks-lab/readback.mjs"
@@ -82,6 +92,11 @@
      "workers": 1,
      "times": 10,
      "busy": 3
+    },
+    {
+     "name": "a-version-somebody-else-saved-is-no-choice",
+     "run": "FAULT_PKG=web bash .checks-lab/fault.sh a-version-somebody-else-saved-is-no-choice same src/stores/__tests__/plan-format-newer.test.ts",
+     "expect": "fail"
     },
     {
      "name": "a-newer-plan-is-read-as-somebody-elses-save",
@@ -255,6 +270,26 @@
      "expect": "fail"
     },
     {
+     "name": "static-the-migration-takes-a-column-away",
+     "run": "bash .checks-lab/fault.sh the-migration-takes-a-column-away same src/__tests__/plan-documents-migration.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "static-the-history-forgets-a-source",
+     "run": "bash .checks-lab/fault.sh the-history-forgets-a-source same src/__tests__/plan-documents-migration.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "static-the-lock-wait-is-a-minute",
+     "run": "bash .checks-lab/fault.sh the-lock-wait-is-a-minute same src/__tests__/plan-documents-migration.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "static-the-lock-limit-is-not-given-back",
+     "run": "bash .checks-lab/fault.sh the-lock-limit-is-not-given-back same src/__tests__/plan-documents-migration.test.ts",
+     "expect": "fail"
+    },
+    {
      "name": "clean-database-after-the-faults",
      "dir": "packages/api",
      "run": "node ../../.checks-lab/fresh-platform-db.mjs"
@@ -334,7 +369,7 @@
      "dir": "packages/api",
      "run": "node node_modules/vitest/vitest.mjs run src/__tests__/older-routes-refuse-postgres.test.ts --maxWorkers=1 --reporter=verbose --reporter=json --outputFile.json=\"$LAB_OUT/refuse-cases-on-master.json\"; node ../../.checks-lab/old-cases.mjs \"$LAB_OUT/refuse-cases-on-master.json\" refuse",
      "old": {
-      "commit": "569c3de15868046246683df320b91fe0043e0a4e",
+      "commit": "24cfd5b8c08ab01f2fac4a6219b1c29e32a9225d",
       "paths": [
        "packages/api/src/routes/public-configs.ts",
        "packages/api/src/middleware/require-editable-config.ts",
@@ -347,7 +382,7 @@
      "dir": "packages/api",
      "run": "node node_modules/vitest/vitest.mjs run src/__tests__/older-routes-held-postgres.test.ts --maxWorkers=1 --reporter=verbose --reporter=json --outputFile.json=\"$LAB_OUT/held-cases-on-master.json\"; node ../../.checks-lab/old-cases.mjs \"$LAB_OUT/held-cases-on-master.json\" held",
      "old": {
-      "commit": "569c3de15868046246683df320b91fe0043e0a4e",
+      "commit": "24cfd5b8c08ab01f2fac4a6219b1c29e32a9225d",
       "paths": [
        "packages/api/src/routes/placed-objects.ts",
        "packages/api/src/routes/configurations.ts",
@@ -360,7 +395,7 @@
      "dir": "packages/api",
      "run": "node node_modules/vitest/vitest.mjs run src/__tests__/older-routes-answers-postgres.test.ts --maxWorkers=1 --reporter=verbose --reporter=json --outputFile.json=\"$LAB_OUT/answers-cases-on-master.json\"; node ../../.checks-lab/old-cases.mjs \"$LAB_OUT/answers-cases-on-master.json\" answers",
      "old": {
-      "commit": "569c3de15868046246683df320b91fe0043e0a4e",
+      "commit": "24cfd5b8c08ab01f2fac4a6219b1c29e32a9225d",
       "paths": [
        "packages/api/src",
        ":(exclude)packages/api/src/__tests__"
@@ -451,6 +486,36 @@
     {
      "name": "the-format-of-a-deleted-plan-is-read",
      "run": "bash .checks-lab/fault.sh the-format-of-a-deleted-plan-is-read same src/__tests__/older-routes-refuse-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-public-save-enters-the-history-as-a-documents",
+     "run": "bash .checks-lab/fault.sh a-public-save-enters-the-history-as-a-documents same src/__tests__/older-routes-refuse-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-public-save-names-the-revision-before",
+     "run": "bash .checks-lab/fault.sh a-public-save-names-the-revision-before same src/__tests__/older-routes-refuse-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-public-save-is-announced-as-staffs",
+     "run": "bash .checks-lab/fault.sh a-public-save-is-announced-as-staffs same src/__tests__/older-routes-refuse-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "an-address-makes-twice-as-many-plans",
+     "run": "bash .checks-lab/fault.sh an-address-makes-twice-as-many-plans same src/__tests__/older-routes-answers-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-spent-address-is-told-in-other-words",
+     "run": "bash .checks-lab/fault.sh a-spent-address-is-told-in-other-words same src/__tests__/older-routes-answers-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-wrong-new-plan-is-not-told-the-field",
+     "run": "bash .checks-lab/fault.sh a-wrong-new-plan-is-not-told-the-field same src/__tests__/older-routes-answers-postgres.test.ts",
      "expect": "fail"
     },
     {
@@ -621,12 +686,25 @@
      "the-patch-refuses-without-a-guest-count",
      "the-patch-answers-retry-for-a-document-plan",
      "the-check-names-the-lock-before-the-format",
-     "a-read-in-review-goes-past-the-check"
+     "a-read-in-review-goes-past-the-check",
+     "a-signed-in-save-enters-the-history-as-a-documents",
+     "a-signed-in-save-names-the-revision-before",
+     "a-signed-in-save-is-announced-as-a-visitors"
     ]
    }
   },
   "4": {
    "steps": [
+    {
+     "name": "database-gate-half-2",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/platform-gate.mjs --shard 2/2"
+    },
+    {
+     "name": "clean-database-after-half-2",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/fresh-platform-db.mjs"
+    },
     {
      "name": "migrate",
      "dir": "packages/api",
@@ -738,8 +816,73 @@
      "expect": "fail"
     },
     {
+     "name": "a-table-emptied-among-others-is-not-seen",
+     "run": "bash .checks-lab/fault.sh a-table-emptied-among-others-is-not-seen same src/__tests__/placed-object-writers.inventory.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-second-statement-of-a-kind-passes",
+     "run": "bash .checks-lab/fault.sh a-second-statement-of-a-kind-passes same src/__tests__/placed-object-writers.inventory.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "the-erasure-need-not-declare-itself",
+     "run": "bash .checks-lab/fault.sh the-erasure-need-not-declare-itself same src/__tests__/placed-object-writers.inventory.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-later-migration-may-leave-the-documents-behind",
+     "run": "bash .checks-lab/fault.sh a-later-migration-may-leave-the-documents-behind same src/__tests__/placed-object-writers.inventory.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-later-migration-need-not-declare-itself",
+     "run": "bash .checks-lab/fault.sh a-later-migration-need-not-declare-itself same src/__tests__/placed-object-writers.inventory.test.ts",
+     "expect": "fail"
+    },
+    {
      "name": "a-route-does-not-look-at-what-it-held",
      "run": "bash .checks-lab/fault.sh a-route-does-not-look-at-what-it-held same src/__tests__/placed-object-writers.inventory.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-format-put-in-an-object-is-not-seen",
+     "run": "bash .checks-lab/fault.sh a-format-put-in-an-object-is-not-seen same src/__tests__/plan-document-writers.inventory.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-migration-that-changes-the-formats-default-is-not-seen",
+     "run": "bash .checks-lab/fault.sh a-migration-that-changes-the-formats-default-is-not-seen same src/__tests__/plan-document-writers.inventory.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "an-erasure-may-change-any-column-beside",
+     "run": "bash .checks-lab/fault.sh an-erasure-may-change-any-column-beside same src/__tests__/plan-document-writers.inventory.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-check-that-is-only-dropped-admits-nothing",
+     "run": "bash .checks-lab/fault.sh a-check-that-is-only-dropped-admits-nothing same src/__tests__/plan-document-writers.inventory.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "the-nightly-work-keeps-a-save-a-week",
+     "run": "bash .checks-lab/fault.sh the-nightly-work-keeps-a-save-a-week same src/__tests__/run-plan-nightly.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-failed-pass-holds-back-the-next",
+     "run": "bash .checks-lab/fault.sh a-failed-pass-holds-back-the-next same src/__tests__/run-plan-nightly.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-failed-pass-logs-its-error",
+     "run": "bash .checks-lab/fault.sh a-failed-pass-logs-its-error same src/__tests__/run-plan-nightly.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "the-nightly-script-runs-when-it-is-imported",
+     "run": "bash .checks-lab/fault.sh the-nightly-script-runs-when-it-is-imported same src/__tests__/run-plan-nightly.test.ts",
      "expect": "fail"
     },
     {
@@ -788,6 +931,100 @@
      "tests": "api-postgres-b.txt",
      "pkg": "api",
      "workers": 1
+    },
+    {
+     "name": "clean-database-for-the-way-back",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/fresh-platform-db.mjs"
+    },
+    {
+     "name": "the-deploy-gate-lets-this-release-on",
+     "dir": "packages/api",
+     "run": "node --import tsx ../../.checks-lab/neon-deploy.mjs gate 55476"
+    },
+    {
+     "name": "the-deploy-gate-refuses-the-image-before",
+     "dir": "packages/api",
+     "run": "node --import tsx ../../.checks-lab/neon-deploy.mjs gate 55476",
+     "old": {
+      "commit": "24cfd5b8c08ab01f2fac4a6219b1c29e32a9225d",
+      "paths": [
+       "packages/api/drizzle/meta/_journal.json"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "the-sweeps-file-as-it-was-fails-beside-the-tables",
+     "tests": "sweep-key.txt",
+     "pkg": "api",
+     "workers": 1,
+     "old": {
+      "commit": "24cfd5b8c08ab01f2fac4a6219b1c29e32a9225d",
+      "paths": [
+       "packages/api/src/__tests__/preview-sweep-kept-postgres.test.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "the-code-taken-back-and-three-things-kept",
+     "dir": "packages/api",
+     "run": "bash ../../.checks-lab/way-back.sh tests",
+     "old": {
+      "commit": "24cfd5b8c08ab01f2fac4a6219b1c29e32a9225d",
+      "paths": [
+       "packages",
+       ":(exclude)packages/api/drizzle/meta/_journal.json",
+       ":(exclude)packages/api/src/__tests__/preview-sweep-kept-postgres.test.ts"
+      ]
+     }
+    },
+    {
+     "name": "the-code-taken-back-and-the-database-gate",
+     "dir": "packages/api",
+     "run": "bash ../../.checks-lab/way-back.sh gate",
+     "old": {
+      "commit": "24cfd5b8c08ab01f2fac4a6219b1c29e32a9225d",
+      "paths": [
+       "packages",
+       ":(exclude)packages/api/drizzle/meta/_journal.json",
+       ":(exclude)packages/api/src/__tests__/preview-sweep-kept-postgres.test.ts"
+      ]
+     }
+    },
+    {
+     "name": "the-shared-types-of-this-release-again",
+     "dir": "packages/api",
+     "run": "bash ../../.checks-lab/way-back.sh types"
+    },
+    {
+     "name": "clean-database-after-the-way-back",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/fresh-platform-db.mjs"
+    },
+    {
+     "name": "postgres-17-stands",
+     "run": "bash .checks-lab/postgres-17.sh start"
+    },
+    {
+     "name": "migrated-on-17-through-neons-driver",
+     "dir": "packages/api",
+     "run": "node --import tsx ../../.checks-lab/neon-deploy.mjs migrate 55477"
+    },
+    {
+     "name": "the-deploy-gate-on-17",
+     "dir": "packages/api",
+     "run": "node --import tsx ../../.checks-lab/neon-deploy.mjs gate 55477"
+    },
+    {
+     "name": "new-files-on-17",
+     "dir": "packages/api",
+     "run": "VENVIEWER_PLATFORM_TEST_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:55477/venviewer_platform_test node node_modules/vitest/vitest.mjs run src/__tests__/older-routes-answers-postgres.test.ts src/__tests__/older-routes-held-postgres.test.ts src/__tests__/older-routes-refuse-postgres.test.ts src/__tests__/plan-closed-postgres.test.ts src/__tests__/plan-load-postgres.test.ts src/__tests__/plan-rows-guard-postgres.test.ts src/__tests__/plan-state-postgres.test.ts src/__tests__/plan-verify-postgres.test.ts --maxWorkers=1 --reporter=default --reporter=json --outputFile.json=\"$LAB_OUT/new-files-on-17.json\"; node ../../.checks-lab/report.mjs \"$LAB_OUT/new-files-on-17.json\" 8 pass"
+    },
+    {
+     "name": "postgres-17-is-gone",
+     "run": "bash .checks-lab/postgres-17.sh stop"
     }
    ],
    "faults": {
@@ -825,7 +1062,8 @@
      "a-state-may-be-kept",
      "the-load-and-the-state-are-told-other-switches",
      "review-never-holds-a-reader-with-no-account",
-     "a-save-logs-its-plan"
+     "a-save-logs-its-plan",
+     "two-checks-in-a-row-give-one-answer"
     ]
    }
   }
