@@ -1,1 +1,0 @@
-src/components/auth/__tests__/LeavingTheDevice.test.tsx

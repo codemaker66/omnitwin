@@ -3,13 +3,30 @@
   "1": {
    "steps": [
     {
-     "name": "push-alerts-first",
-     "tests": "push.txt",
-     "pkg": "web"
-    },
+     "name": "board-file-on-this-change-a",
+     "tests": "board.txt",
+     "pkg": "web",
+     "times": 25,
+     "busy": 3
+    }
+   ]
+  },
+  "2": {
+   "steps": [
     {
-     "name": "new-cases-on-old-code",
-     "tests": "new.txt",
+     "name": "board-file-on-this-change-b",
+     "tests": "board.txt",
+     "pkg": "web",
+     "times": 25,
+     "busy": 3
+    }
+   ]
+  },
+  "3": {
+   "steps": [
+    {
+     "name": "board-file-on-master-code-a",
+     "tests": "board.txt",
      "pkg": "web",
      "old": {
       "commit": "38119aa5c7ede29a735eaa53bfc6a9fe8e8a7e3f",
@@ -27,117 +44,37 @@
        "packages/web/src/pages/ClientHomePage.tsx"
       ]
      },
-     "expect": "fail"
-    },
-    {
-     "name": "each-new-case-on-old-code",
-     "dir": ".",
-     "run": "node .checks-lab/old-code-cases.mjs \"$LAB_OUT/new-cases-on-old-code.json\" \"$LAB_OUT/results-1.txt\" || echo \"the new cases named above pass on the old code too\""
-    },
-    {
-     "name": "new-cases",
-     "tests": "new.txt",
-     "pkg": "web"
-    },
-    {
-     "name": "lint",
-     "dir": "packages/web",
-     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/auth-components.test.ts src/components/auth/ClerkExitButton.tsx src/components/auth/ProtectedRoute.tsx src/components/auth/WorkspaceAccessGate.tsx src/components/auth/__tests__/LeavingTheDevice.test.tsx src/components/auth/__tests__/WorkspaceAccess.test.tsx src/components/auth/confirmed-here.ts src/components/auth/leave-device.ts src/components/auth/sign-out-layouts.tsx src/components/dashboard/DashboardLayout.tsx src/components/dashboard/__tests__/DashboardLayout.test.tsx src/components/dashboard/staff-shell.ts src/lib/__tests__/push-alerts.test.ts src/lib/push-alerts.ts src/lib/push-worker.ts src/pages/ClientHomePage.tsx"
+     "times": 25,
+     "busy": 3
     }
-   ],
-   "faults": {
-    "against": "push.txt",
-    "names": [
-     "time-limit-never-reached",
-     "limit-not-asked-about",
-     "sign-in-not-asked-about",
-     "not-asked-again-after-the-lookup",
-     "sign-in-never-checked",
-     "shown-alerts-not-closed",
-     "f01-read-outside-limit"
-    ],
-    "pkg": "web"
-   }
-  },
-  "2": {
-   "steps": [
-    {
-     "name": "whole-web-suite-first-half",
-     "dir": "packages/web",
-     "run": "node --max-old-space-size=8192 ./node_modules/vitest/vitest.mjs run --shard=1/2"
-    }
-   ],
-   "faults": {
-    "against": "leaving.txt",
-    "names": [
-     "f02-shared-path-forgets-nothing",
-     "f03-signs-out-before-forgetting",
-     "sign-in-not-checked-before-the-sign-out",
-     "page-not-held-again",
-     "nobody-remembered-as-confirmed",
-     "confirmed-person-given-to-another-sign-in",
-     "f04-refusal-skips-shared-path"
-    ],
-    "pkg": "web"
-   }
-  },
-  "3": {
-   "steps": [
-    {
-     "name": "whole-web-suite-second-half",
-     "dir": "packages/web",
-     "run": "node --max-old-space-size=8192 ./node_modules/vitest/vitest.mjs run --shard=2/2"
-    }
-   ],
-   "faults": {
-    "against": "leaving-dashboard.txt",
-    "names": [
-     "count-not-taken-again-at-discard",
-     "f06-header-skips-shared-path",
-     "button-not-marked-as-going",
-     "client-home-skips-shared-path",
-     "f05-access-card-skips-shared-path",
-     "question-not-tied-to-the-sign-in",
-     "f07-outside-shell-asks-nothing",
-     "f08-question-never-drawn"
-    ],
-    "pkg": "web"
-   }
+   ]
   },
   "4": {
    "steps": [
     {
-     "name": "typecheck",
-     "dir": "packages/web",
-     "run": "node --max-old-space-size=8192 ./node_modules/typescript/bin/tsc --noEmit && node --max-old-space-size=8192 ./node_modules/typescript/bin/tsc -p e2e --noEmit"
-    },
-    {
-     "name": "new-cases-under-load",
-     "tests": "new.txt",
+     "name": "board-file-on-master-code-b",
+     "tests": "board.txt",
      "pkg": "web",
-     "times": 5,
+     "old": {
+      "commit": "38119aa5c7ede29a735eaa53bfc6a9fe8e8a7e3f",
+      "paths": [
+       "packages/web/src/components/auth/ClerkExitButton.tsx",
+       "packages/web/src/components/auth/ProtectedRoute.tsx",
+       "packages/web/src/components/auth/WorkspaceAccessGate.css",
+       "packages/web/src/components/auth/WorkspaceAccessGate.tsx",
+       "packages/web/src/components/auth/sign-out-layouts.tsx",
+       "packages/web/src/components/dashboard/DashboardLayout.css",
+       "packages/web/src/components/dashboard/DashboardLayout.tsx",
+       "packages/web/src/components/dashboard/staff-shell.ts",
+       "packages/web/src/lib/push-alerts.ts",
+       "packages/web/src/lib/push-worker.ts",
+       "packages/web/src/pages/ClientHomePage.tsx"
+      ]
+     },
+     "times": 25,
      "busy": 3
     }
-   ],
-   "faults": {
-    "against": "access.txt",
-    "names": [
-     "f09-form-forgotten-at-a-check",
-     "f10-form-shared-between-sign-ins",
-     "late-answer-not-checked-against-the-sign-in",
-     "one-form-for-every-venue",
-     "f11-fixed-venue-back",
-     "route-code-not-checked",
-     "f12-not-found-said-as-did-not-send",
-     "lost-answer-said-as-did-not-send",
-     "server-failure-said-as-did-not-send",
-     "send-kept-once-the-venue-takes-no-requests",
-     "return-address-ignored",
-     "f13-recipient-not-named",
-     "f14-asset-spelling-sent-as-is"
-    ],
-    "pkg": "web"
-   }
+   ]
   }
  }
 }

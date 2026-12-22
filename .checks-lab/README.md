@@ -1,2 +1,2 @@
-Checks lab for one branch: every way a signed-in person leaves a shared device takes one path, which forgets the device's alerts before the account signs out, and a request for access is recorded for the venue it is for (web).
-Measuring only, never merged: the new cases on the code before the change (`old-code-cases.mjs` says for each whether it failed there) and after it, the whole web suite in two halves, the typecheck, lint, the new cases under load, and planted faults, each one changed decision in the source against the cases that must catch it.
+Checks lab for one branch: every way out of a shared device takes one path (web).
+Measuring only, never merged: one test file of the Day Board, which this branch does not change, run 25 times over in each of four jobs beside busy processes, twice on this branch joined with master and twice with the source files this branch changes taken as master has them, to see whether one of its cases fails now and then on either.
