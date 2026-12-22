@@ -14,7 +14,7 @@ import type { QueueAuthor, QueuedEventDayOp } from "./event-day-offline-queue.js
 //     very row the queue would write after a failure. A page that is closed,
 //     reloaded or discarded while the issue is on its way leaves that row
 //     behind, and the next sync sends it. When the answer comes, the row is
-//     cleared, only while it is still that row.
+//     cleared.
 //
 //   - A press and a queued row are ordered by a time that never runs
 //     backwards on this device (deviceStamp), whatever its clock does.
@@ -105,14 +105,14 @@ export async function keepIssueWhileSending(
   }
 }
 
-/** Clears the row written before a send, only while the store still holds
- *  that very row (compared and deleted in one step): a row a later failure
- *  wrote under the same key stays. A store that cannot be reached leaves the
- *  row, which the next sync sends again under the issue's own id. */
-export async function letGoKeptIssue(row: QueuedIssue): Promise<void> {
+/** Clears an issue from the device, by its own id. The presses of one issue
+ *  share one row, so whichever of them wrote the row that stands, it is this
+ *  issue: whether it may go is for the board to say, which knows them all.
+ *  A store that cannot be reached leaves the row, which the next sync sends
+ *  again under the issue's own id. */
+export async function letGoKeptIssue(issueId: string): Promise<void> {
   try {
-    await queueStore().deleteIf(row.queueKey, (stored) =>
-      stored.value.kind === "issue_create" && stored.value.queuedAt === row.queuedAt && stored.value.issueId === row.issueId);
+    await queueStore().delete(issueQueueKey(issueOperationId(issueId)));
   } catch {
     // Left queued: sent again under its own id, and answered with the issue it made.
   }

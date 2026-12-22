@@ -89,6 +89,21 @@ const EMPTY_ISSUE_DRAFT: IssueDraft = {
   severity: "attention",
 };
 
+/** One report, shared by every press of the same words on the same event
+ *  (submitIssue). Each press holds the report itself, so what one of them
+ *  learns of it the others see, however late they end. Logged counts before
+ *  kept, and kept before not saved. */
+interface IssueReport {
+  readonly id: string;
+  /** How many presses of it are on their way now. */
+  presses: number;
+  /** The server has it: a press of it was answered. */
+  logged: boolean;
+  /** Its row waits on the device to be sent: a press said it is saved there,
+   *  or the board was closed before a press could say that it is not. */
+  kept: boolean;
+}
+
 // Every clock face on this page is the VENUE's wall clock. An un-pinned
 // toLocaleString reads the tablet's zone, which is whatever the device was
 // last set to — not a property of the event.
@@ -761,14 +776,14 @@ export function EventDayOpsPage(): ReactElement {
   const [syncing, setSyncing] = useState(false);
   const [pendingWrites, setPendingWrites] = useState(0);
   const [pendingIssues, setPendingIssues] = useState(0);
-  // The reports on their way now, by their words: the id each went under,
-  // how many presses of those words share it, and whether one of them has
-  // logged it (submitIssue).
-  const issuesOut = useRef<Map<string, { readonly id: string; presses: number; logged: boolean }>>(new Map());
+  // The reports on their way now, by their words (submitIssue).
+  const issuesOut = useRef<Map<string, IssueReport>>(new Map());
   // The queue rows of the reports this page is sending now, each with how
   // many presses share it. Such a row is on the device while its report
   // travels (submitIssue), but it is not waiting: it is neither counted as
-  // pending nor sent by a sync beside its own send.
+  // pending nor sent by a sync beside its own send. A press that says the
+  // report is saved on the device takes it out, for the presses of it that
+  // are still on their way too: from then on its row waits as any other does.
   const issuesSending = useRef<Map<string, number>>(new Map());
   // Whether this board is still open: what it says once closed reaches nobody.
   const openRef = useRef(true);
@@ -1380,10 +1395,10 @@ export function EventDayOpsPage(): ReactElement {
     // answered with the first one's words; so is the same report on another
     // event, which the draft can be carried to.
     const words = JSON.stringify([eventId, issueDraft.title, issueDraft.detail, issueDraft.severity]);
-    const out = issuesOut.current.get(words);
-    const id = out?.id ?? newOperationId();
-    if (out !== undefined) out.presses += 1;
-    else issuesOut.current.set(words, { id, presses: 1, logged: false });
+    const report: IssueReport = issuesOut.current.get(words) ?? { id: newOperationId(), presses: 0, logged: false, kept: false };
+    report.presses += 1;
+    issuesOut.current.set(words, report);
+    const { id } = report;
     const input: CreateEventDayIssueInput = {
       id,
       title: issueDraft.title,
@@ -1403,29 +1418,38 @@ export function EventDayOpsPage(): ReactElement {
     // On the device BEFORE it is sent, as the very row the queue keeps after
     // a failure: a page closed, reloaded or discarded while the report is on
     // its way leaves it there, and the next sync sends it under the same id.
-    // Cleared once the server has answered, only while it is still that row.
-    // Queued after a failure, it keeps the id: if this send did land, its
-    // replay is answered with the issue it made.
+    // Cleared once the server has answered. Queued after a failure, it keeps
+    // the id: if this send did land, its replay is answered with the issue it
+    // made.
     const sendingKey = issueQueueKey(issueOperationId(id));
     issuesSending.current.set(sendingKey, (issuesSending.current.get(sendingKey) ?? 0) + 1);
     // A device can also never answer (device-answer.ts). The issue is then sent
     // without it after a moment, and if the send fails, its words are kept in
     // the form after a longer wait, as when the device could not keep it. A row
-    // the device keeps later is cleared by its own id when it lands.
+    // the device keeps later is cleared when it lands (letGo).
     // `keeping` is the write the device was asked for last.
     let keeping: Promise<QueuedIssue | null> = keepIssueWhileSending(eventId, input, author);
     const keptBeforeSend = answeredWithin(keeping, DEVICE_WAIT_BEFORE_SENDING_MS);
     const keptAfterAll = answeredWithin(keeping, DEVICE_WAIT_AFTER_FAILED_SEND_MS);
-    const letGo = (): Promise<void> => keeping.then((row) => (row === null ? undefined : letGoKeptIssue(row)));
-    // What is left to do on the device once the report's end is known: done
-    // whenever the device answers. Until then its row is not taken for one
-    // that waits to be sent; the form does not wait for it.
-    let onDevice: Promise<void> = Promise.resolve();
+    // Clears the report from the device once the device has answered for this
+    // press. What the report is by then decides, not how this press ended:
+    // unless the server has it, its row stays while another press of it is on
+    // its way, which counts on that row if its send fails, and once it is kept
+    // there for the next sync.
+    const letGo = async (): Promise<void> => {
+      await keeping;
+      if (!report.logged && (report.kept || report.presses > 0)) return;
+      await letGoKeptIssue(id);
+    };
+    // What is left to do on the device once this press has ended: done
+    // whenever the device answers. Until then the report's row is not taken for
+    // one that waits to be sent, unless it is kept; the form does not wait for
+    // it.
+    let onDevice = (): Promise<void> => Promise.resolve();
     void keptBeforeSend.then(() => sendIssue(eventId, input))
       .then((issue) => {
         heard(false);
-        const sharing = issuesOut.current.get(words);
-        if (sharing !== undefined && sharing.id === id) sharing.logged = true;
+        report.logged = true;
         clearIfStillSent();
         // The API records the issue as a plan change addressed to staff and
         // hallkeepers (createEventDayIssue, api services/event-day-ops.ts, in
@@ -1437,7 +1461,7 @@ export function EventDayOpsPage(): ReactElement {
           ? { kind: "ready", board: { ...prev.board, issues: [issue, ...prev.board.issues.filter((row) => row.id !== issue.id)] } }
           : prev);
         void refreshBoard();
-        onDevice = letGo();
+        onDevice = letGo;
       })
       .catch((err: unknown) => {
         heard(sessionEndedBy(err));
@@ -1448,7 +1472,9 @@ export function EventDayOpsPage(): ReactElement {
           return keptAfterAll
             .then(async (device) => {
               if (!device.answered) throw new Error("The device never answered.");
-              if (device.value !== null) return;
+              // Kept, from this press or from another of it: there is nothing
+              // more to ask of the device.
+              if (device.value !== null || report.kept) return;
               // The device could not keep it before the send. It is asked once
               // more, and this wait has an end too, counted from here: the
               // send can have taken longer than that to fail.
@@ -1457,37 +1483,51 @@ export function EventDayOpsPage(): ReactElement {
               if (!(await answeredWithin(again, DEVICE_WAIT_AFTER_FAILED_SEND_MS)).answered) throw new Error("The device never answered.");
             })
             .then(() => {
+              // Another press of it was answered first: it is logged, and is
+              // not said to wait.
+              if (report.logged) {
+                onDevice = letGo;
+                return;
+              }
+              // From here on it waits on the device for every press of it: it
+              // is counted, and the next sync's to send.
+              report.kept = true;
+              issuesSending.current.delete(sendingKey);
               clearIfStillSent();
               refreshPendingCount();
               setNotice("Issue saved on this device and will sync when the connection returns.");
             });
         }
         setNotice("Issue could not be logged. Check the wording and try again.");
-        onDevice = letGo();
+        onDevice = letGo;
       })
       .catch(() => {
-        // A second press of the very words may have logged the report while
-        // this one waited for the device: it is not said to be unsaved then.
-        if (issuesOut.current.get(words)?.logged !== true) {
+        // Another press of the very words may have settled the report while
+        // this one waited for the device, and what that press said stands:
+        // logged, it is only cleared from the device; saved there, it is left
+        // there too.
+        if (!report.logged) {
+          if (report.kept) return;
           setNotice("Issue could not be saved on this device. Please try again.");
           // Closed before it could say so, the board leaves what the device
           // keeps in the end: the next sync sends it.
-          if (!openRef.current) return;
+          if (!openRef.current) {
+            report.kept = true;
+            return;
+          }
         }
-        onDevice = letGo();
+        onDevice = letGo;
       })
       .finally(() => {
         setPendingIssues((count) => count - 1);
-        void onDevice.then(() => {
+        report.presses -= 1;
+        if (report.presses === 0) issuesOut.current.delete(words);
+        void onDevice().then(() => {
           const left = (issuesSending.current.get(sendingKey) ?? 1) - 1;
           if (left === 0) issuesSending.current.delete(sendingKey);
           else issuesSending.current.set(sendingKey, left);
           refreshPendingCount();
         });
-        const sending = issuesOut.current.get(words);
-        if (sending === undefined || sending.id !== id) return;
-        sending.presses -= 1;
-        if (sending.presses === 0) issuesOut.current.delete(words);
       });
   }, [eventId, issueDraft, refreshBoard, refreshPendingCount, heard]);
 
