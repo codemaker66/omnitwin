@@ -98,17 +98,17 @@ describe("the slate's save states", () => {
     expect(conflict).toMatchObject({ kind: "changed-elsewhere", status: "Not saved", detail: "changed elsewhere", mark: "problem" });
     expect(conflict.notice).toEqual({
       heading: "Elaine changed this layout at 21:58.",
-      body: "Elaine moved Tables 3 and 4 and added a lectern. Whichever you keep, the other stays in History.",
+      body: "Elaine moved Tables 3 and 4 and added a lectern. Look at that version first if you like: until you leave this layout, Undo brings yours back. Keeping yours replaces that version.",
       actions: [{ id: "show-theirs", label: "Show Elaine's version" }, { id: "keep-mine", label: "Keep mine" }],
     });
     expect(JSON.stringify(conflict)).not.toMatch(/revision|\d+ is newer/iu);
   });
 
-  it("says when the other change was this person's own, in another tab", () => {
+  it("says when the other change was this person's own, in another tab or on another device", () => {
     const own = slateSaveState({ ...steady, saveError: "x", conflict: { changedByName: "Blake", byYou: true, changedAt: AT_2158, theirChange: { ...nothing, removed: [{ noun: "table", label: null }] } } });
     expect(own.notice).toEqual({
-      heading: "You changed this layout in another tab at 21:58.",
-      body: "That tab removed a table. Whichever you keep, the other stays in History.",
+      heading: "You changed this layout in another tab or on another device at 21:58.",
+      body: "There you removed a table. Look at that version first if you like: until you leave this layout, Undo brings this one back. Keeping this one replaces that version.",
       actions: [{ id: "show-theirs", label: "Show that version" }, { id: "keep-mine", label: "Keep this one" }],
     });
   });
@@ -117,7 +117,7 @@ describe("the slate's save states", () => {
     const unknown = slateSaveState({ ...steady, saveError: "x", conflict: { changedByName: null, byYou: false, changedAt: null, theirChange: null } });
     expect(unknown.notice).toEqual({
       heading: "This layout was changed elsewhere.",
-      body: "Whichever you keep, the other stays in History.",
+      body: "Look at that version first if you like: until you leave this layout, Undo brings yours back. Keeping yours replaces that version.",
       actions: [{ id: "show-theirs", label: "Show the newer version" }, { id: "keep-mine", label: "Keep mine" }],
     });
   });

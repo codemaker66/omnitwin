@@ -4,30 +4,23 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "../api/client.js";
 import * as configApi from "../api/configurations.js";
 import type { Configuration, PlacedObject } from "../api/configurations.js";
+import { SaveClashNotice } from "../components/editor/SaveClashNotice.js";
 import { SaveSendPanel } from "../components/editor/SaveSendPanel.js";
-import { SaveErrorToast } from "../pages/EditorPage.js";
 import { placedObjectToEditor, useEditorStore } from "../stores/editor-store.js";
 
 // ---------------------------------------------------------------------------
-// Send, stopped by a save clash, says to use the save notice first. A guest
-// whose work is kept on this device does what it says: the notice's own choice
-// settles the clash, and the next press of Send goes.
+// Send, stopped by a save clash, says to choose which version to keep. A guest
+// whose work is kept on this device does what it says: the planner's notice
+// asks, the guest keeps theirs, and the next press of Send goes.
 //
-// The sentence used to say to reload the page. That settles nothing: a reload
-// restores the work kept on the device and raises the same clash again, and
-// where the work is not kept it is lost without a word.
+// It never says to reload the page. That settles nothing: a reload restores
+// the work kept on the device and raises the same clash again, and where the
+// work is not kept it is lost without a word.
 //
 // The real notice, the real Send panel, the real store and its save; only the
-// network, the room and the form after Send are replaced.
+// network and the form after Send are replaced.
 // ---------------------------------------------------------------------------
 
-vi.mock("../App.js", () => ({ App: () => null }));
-vi.mock("../components/editor/cockpit/PlannerCockpit.js", () => ({ PlannerCockpit: () => null }));
-vi.mock("../pages/BlueprintPage.js", () => ({ BlueprintPage: () => null }));
-vi.mock("../components/editor/MobilePlannerTopBar.js", () => ({ MobilePlannerTopBar: () => null }));
-vi.mock("../components/editor/SubmitForReviewPanel.js", () => ({ SubmitForReviewPanel: () => null }));
-vi.mock("../components/editor/ObjectNotePanel.js", () => ({ ObjectNotePanel: () => null }));
-vi.mock("../components/editor/EventDetailsPanel.js", () => ({ EventDetailsPanel: () => null }));
 vi.mock("../components/editor/GuestEnquiryModal.js", () => ({ GuestEnquiryModal: () => <div data-testid="enquiry-ready" /> }));
 vi.mock("../hooks/use-media-query.js", async (importOriginal) => ({
   ...await importOriginal<typeof import("../hooks/use-media-query.js")>(),
@@ -46,7 +39,7 @@ const PLAN = "00000000-0000-4000-8000-00000000c0f2";
 const SPACE = "00000000-0000-4000-8000-000000000052";
 const VENUE = "00000000-0000-4000-8000-0000000000a2";
 const TABLE = "00000000-0000-4000-8000-000000000011";
-const SAID = "Not sent: this layout was changed in another tab. Use the save notice first, then send again.";
+const SAID = "Not sent: this layout was changed in another tab. Choose which version to keep, then send again.";
 
 function wire(positionX: number): PlacedObject {
   return {
@@ -61,14 +54,9 @@ function onServer(revision: number, positionX: number): Configuration {
   return { id: PLAN, spaceId: SPACE, venueId: VENUE, userId: null, name: "TEST ONLY plan", isPublicPreview: true, notesIncluded: true, revision, objects: [wire(positionX)] };
 }
 
-/** The page's save notice as the planner mounts it, and the desk's Send beside it. */
+/** The planner's notice of a clash and the desk's Send beside it, as today's planner mounts them. */
 function NoticeAndSend(): ReactElement {
-  const saveError = useEditorStore((state) => state.saveError);
-  const conflict = useEditorStore((state) => state.saveConflict);
-  return <>
-    {saveError !== null ? <SaveErrorToast message={saveError} isAuthenticated={false} conflict={conflict} /> : null}
-    <SaveSendPanel embedded />
-  </>;
+  return <><SaveClashNotice /><SaveSendPanel embedded /></>;
 }
 
 const send = (): HTMLElement => screen.getByRole("button", { name: "Send to Events Team" });
@@ -87,9 +75,10 @@ beforeEach(async () => {
   await act(async () => { await useEditorStore.getState().loadConfiguration(PLAN, false); });
   act(() => { useEditorStore.setState({ objects: [placedObjectToEditor(wire(7))], isDirty: true }); });
   vi.mocked(configApi.getPublicConfig).mockResolvedValue(onServer(3, 4));
-  vi.mocked(configApi.publicBatchSave).mockRejectedValue(new ApiError(409, "Layout changed on the server. Reload before saving again.", "REVISION_CONFLICT", {
+  vi.mocked(configApi.publicBatchSave).mockRejectedValueOnce(new ApiError(409, "Layout changed on the server. Reload before saving again.", "REVISION_CONFLICT", {
     expectedRevision: 2, currentRevision: 3, changedBy: null, changedAt: "2026-12-19T19:00:00.000Z",
   }));
+  vi.mocked(configApi.publicBatchSave).mockResolvedValue({ objects: [wire(7)], revision: 4 });
 });
 
 afterEach(() => {
@@ -99,7 +88,7 @@ afterEach(() => {
 });
 
 describe("Send after a save clash, for a guest whose work is kept on this device", () => {
-  it("says to use the save notice first; the notice's own choice settles the clash, and the next press goes", async () => {
+  it("says to choose which version to keep; Keep mine saves the guest's own over the newer one, and the next press goes", async () => {
     render(<NoticeAndSend />);
     expect(useEditorStore.getState().keptOnDevice).toBe(true);
 
@@ -108,33 +97,33 @@ describe("Send after a save clash, for a guest whose work is kept on this device
     expect(useEditorStore.getState().saveConflict).not.toBeNull();
     expect(screen.getByRole("alert").textContent).toBe(SAID);
     expect(screen.queryByTestId("enquiry-ready")).toBeNull();
-    // The save notice is there, with its own choice.
-    const reload = screen.getByRole("button", { name: "Reload" });
 
-    await press(reload);
+    await press(screen.getByRole("button", { name: "Keep mine" }));
 
     const settled = useEditorStore.getState();
     expect(settled.saveConflict).toBeNull();
-    expect(settled.configRevision).toBe(3);
-    expect(settled.objects.map((piece) => piece.positionX)).toEqual([4]);
+    expect(settled.configRevision).toBe(4);
+    expect(settled.objects.map((piece) => piece.positionX)).toEqual([7]);
     expect(screen.getByRole("alert").textContent).toBe("");
-    expect(screen.queryByRole("button", { name: "Reload" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Keep mine" })).toBeNull();
 
     await press(send());
 
     expect(screen.getByTestId("enquiry-ready")).toBeTruthy();
-    expect(configApi.publicBatchSave).toHaveBeenCalledTimes(1);
+    expect(configApi.publicBatchSave).toHaveBeenCalledTimes(2);
   });
 
-  it("stops pointing to the save notice once it is put away, and advises nothing that cannot be done", async () => {
+  it("brings the choice back when it was put away, since the sentence points to it", async () => {
     render(<NoticeAndSend />);
     await press(send());
-    expect(screen.getByRole("alert").textContent).toBe(SAID);
-
-    await press(screen.getByRole("button", { name: "Dismiss" }));
-
+    await press(screen.getByRole("button", { name: "Not now" }));
+    expect(screen.queryByRole("button", { name: "Keep mine" })).toBeNull();
     expect(useEditorStore.getState().saveConflict).not.toBeNull();
-    expect(screen.queryByRole("button", { name: "Reload" })).toBeNull();
-    expect(screen.getByRole("alert").textContent).toBe("Not sent: this layout was changed in another tab, and cannot be sent until that is settled.");
+
+    await press(send());
+
+    expect(screen.getByRole("alert").textContent).toBe(SAID);
+    expect(screen.getByRole("button", { name: "Keep mine" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Show the newer version" })).toBeTruthy();
   });
 });

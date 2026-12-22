@@ -1,0 +1,392 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import * as authBridge from "../../../api/auth-bridge.js";
+import * as configurations from "../../../api/configurations.js";
+import type { PlacedObject } from "../../../api/configurations.js";
+import * as bridge from "../../../components/editor/EditorBridge.js";
+import * as actionLog from "../../../stores/action-log-store.js";
+import * as auth from "../../../stores/auth-store.js";
+import * as store from "../../../stores/editor-store.js";
+import * as liveStore from "../../../stores/layout-live-store.js";
+import { usePlacementNoticeStore } from "../../../stores/placement-notice-store.js";
+import * as selection from "../../../stores/selection-store.js";
+import * as live from "../live-client.js";
+import * as liveDocument from "../live-document.js";
+import { Planner, ROUND_TABLE, StandInServer, storedTable, type PlannerModules, type SaveFate } from "./stand-in-layout.js";
+
+// ---------------------------------------------------------------------------
+// One person and a colleague in the same layout, neither seeing the other
+// work, over hundreds of short sessions made up at random: moves, new tables,
+// removals, undo and redo, the colleague's saves, "Show their version", "Keep
+// mine", "Not now", a page that is closed and opened again, and saves whose
+// answer never comes.
+//
+// The judge beside them holds no opinion on what the planner compares or
+// decides. It writes down what the person did and what was on their screen
+// when they did it, takes the colleague's saves from the server's own record,
+// and after every step asks three things:
+//
+//  - the screen shows exactly the person's version as they left it, until they
+//    ask for the other one; and asked back with Undo, it is that version again;
+//  - nothing the planner stores replaces a colleague's save that the person was
+//    not shown, and did not choose to replace;
+//  - what the planner stores is a version the person had on their screen.
+//
+// Every table is known by where it stands across the room, which nobody
+// changes here; what changes is how deep it stands, a value used once.
+// ---------------------------------------------------------------------------
+
+vi.mock("../../../api/spaces.js", () => ({ getSpace: vi.fn(async () => Promise.reject(new Error("no space in tests"))) }));
+
+const PAGE: PlannerModules = { store, bridge, live, liveDocument, liveStore, selection, actionLog, authBridge, auth, configurations };
+const ME = { userId: "planner-here", name: "Planner Here" };
+const COLLEAGUE = "planner-there";
+const SESSIONS = 160;
+const STEPS = 22;
+
+/** Table (where it stands across the room) to how deep it stands. */
+type Room = ReadonlyMap<string, number>;
+
+/** One thing Undo takes back: an act of the person's, their having opened the other version, or the work this device had
+ *  kept, which came back as one step when the page did: undone, the layout is a version the server has had. */
+type Step =
+  | { readonly kind: "act"; readonly before: Room }
+  | { readonly kind: "opened"; readonly own: Version }
+  | { readonly kind: "brought back"; readonly before: readonly string[] };
+
+/** `settled` is what the server is known to have answered for, or what was opened from it. */
+interface Version { readonly room: Room; readonly past: readonly Step[]; readonly future: readonly Room[]; readonly settled: Room }
+
+function roomOf(rows: readonly { readonly positionX: string | number; readonly positionZ: string | number }[]): Room {
+  return new Map(rows.map((row) => [Number(row.positionX).toFixed(3), Number(row.positionZ)] as const));
+}
+
+const words = (room: Room): string => [...room].sort(([a], [b]) => Number(a) - Number(b)).map(([x, z]) => `${x}:${z.toFixed(3)}`).join(" ");
+
+function seeded(seed: number): () => number {
+  let state = seed >>> 0;
+  return () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let t = state;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4_294_967_296;
+  };
+}
+
+class Judge {
+  version: Version;
+  /** Every version the person had on their screen, in order. */
+  readonly shown: string[];
+  /** The saves of the layout the person was shown, made, or chose to replace. */
+  readonly known: Set<number>;
+  readonly #opened: string;
+  #checked = 0;
+
+  constructor(room: Room, revision: number, readonly say: (line: string) => void) {
+    this.version = { room, past: [], future: [], settled: room };
+    this.#opened = words(room);
+    this.shown = [this.#opened];
+    this.known = new Set([revision]);
+  }
+
+  #now(version: Version): void {
+    this.version = version;
+    this.shown.push(words(version.room));
+  }
+
+  acts(change: (room: Map<string, number>) => void): void {
+    const room = new Map(this.version.room);
+    change(room);
+    this.#now({ ...this.version, room, past: [...this.version.past, { kind: "act", before: this.version.room }], future: [] });
+  }
+
+  /** Undo was pressed, and left this on the screen. */
+  goesBack(screen: Room): Step["kind"] | null {
+    const last = this.version.past.at(-1);
+    if (last === undefined) return null;
+    if (last.kind === "opened") this.#now(last.own);
+    else {
+      if (last.kind === "brought back") expect(last.before).toContain(words(screen));
+      const room = last.kind === "act" ? last.before : screen;
+      this.#now({ ...this.version, room, past: this.version.past.slice(0, -1), future: [...this.version.future, this.version.room] });
+    }
+    return last.kind;
+  }
+
+  goesForward(): void {
+    const room = this.version.future.at(-1);
+    if (room === undefined) return;
+    this.#now({ ...this.version, room, past: [...this.version.past, { kind: "act", before: this.version.room }], future: this.version.future.slice(0, -1) });
+  }
+
+  opens(room: Room, revision: number): void {
+    this.known.add(revision);
+    this.#now({ room, past: [{ kind: "opened", own: this.version }], future: [], settled: room });
+  }
+
+  /** The person's own version waits behind the one on screen, which they have not touched. */
+  onlyLooking(): Version | null {
+    const last = this.version.past.at(-1);
+    return last?.kind === "opened" && this.version.future.length === 0 && words(this.version.room) === words(this.version.settled) ? last.own : null;
+  }
+
+  /** The page was closed and opened again. What was not saved is on it as one step, and nothing else can be taken back. */
+  comesBack(room: Room, server: StandInServer): void {
+    if (words(room) === words(roomOf(server.rows))) {
+      this.known.add(server.revision);
+      this.#now({ room, past: [], future: [], settled: room });
+      return;
+    }
+    const { settled } = this.onlyLooking() ?? this.version;
+    this.#now({ room, past: [{ kind: "brought back", before: [this.#opened, ...server.commits.map((one) => words(roomOf(one.rows)))] }], future: [], settled });
+  }
+
+  /** Every save stored since last asked. */
+  stored(server: StandInServer): void {
+    for (const commit of server.commits.slice(this.#checked)) {
+      this.#checked += 1;
+      if (commit.by === COLLEAGUE) continue;
+      const over = server.commits.find((one) => one.revision === commit.revision - 1);
+      if (over?.by === COLLEAGUE) expect(this.known.has(over.revision), `revision ${String(commit.revision)} replaced the colleague's ${String(over.revision)}, which the person was neither shown nor asked about`).toBe(true);
+      const stored = words(roomOf(commit.rows));
+      expect(this.shown, `revision ${String(commit.revision)} stored what was never on the person's screen`).toContain(stored);
+      this.known.add(commit.revision);
+      if (commit.heard) this.version = { ...this.version, settled: roomOf(commit.rows) };
+      this.say(`    (stored as ${String(commit.revision)}${commit.heard ? "" : ", the answer lost"})`);
+    }
+  }
+}
+
+let planner: Planner | null = null;
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  localStorage.clear();
+});
+
+afterEach(async () => {
+  planner?.close();
+  planner = null;
+  await vi.advanceTimersByTimeAsync(1_000);
+  vi.clearAllTimers();
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+describe("a layout two people save without seeing each other", () => {
+  it("loses nothing the person did, and nothing of the colleague's, but by the person's own choice", async () => {
+    const reached = new Map<string, number>();
+    const reach = (what: string): void => { reached.set(what, (reached.get(what) ?? 0) + 1); };
+    for (let seed = 1; seed <= SESSIONS; seed += 1) {
+      localStorage.clear();
+      const next = seeded(seed);
+      const pick = <T>(from: readonly T[]): T | undefined => from[Math.floor(next() * from.length)];
+      const steps: string[] = [];
+      const say = (line: string): void => { steps.push(line); };
+      const guest = seed % 2 === 0;
+      const server = new StandInServer({ guest, rows: ["000000000001", "000000000002", "000000000003"].map((end, index) => storedTable(`00000000-0000-4000-8000-${end}`, index + 1, 1)) });
+      server.fate = (): SaveFate => {
+        const roll = next();
+        const fate: SaveFate = roll < 0.12 ? "dropped-after-commit" : roll < 0.2 ? "dropped-before-commit" : roll < 0.25 ? "unavailable" : "answered";
+        if (fate === "dropped-after-commit") reach("a save stored whose answer was lost");
+        return fate;
+      };
+      server.readFails = () => next() < 0.08;
+      vi.stubGlobal("fetch", server.fetch);
+      planner = new Planner(PAGE, ME, server);
+      planner.open();
+      // Outside the live room, as a guest always is and a signed-in person is on their own layout.
+      planner.client?.stop();
+      planner.client = null;
+      const opened = words(roomOf(server.rows));
+      const judge = new Judge(roomOf(server.rows), server.revision, say);
+      let depth = 1;
+      let across = 100;
+      const state = (): ReturnType<typeof store.useEditorStore.getState> => store.useEditorStore.getState();
+      const idOf = (table: string): string => state().objects.find((piece) => piece.positionX.toFixed(3) === table)?.id ?? "";
+      const inOrder = (when: string): void => {
+        judge.stored(server);
+        const account = `session ${String(seed)}${guest ? " (a guest)" : ""}, ${when}\n${steps.join("\n")}`;
+        expect(words(roomOf(state().objects)), account).toBe(words(judge.version.room));
+      };
+      const saveSettles = async (): Promise<void> => {
+        for (let turn = 0; turn < 40 && state().isSaving; turn += 1) await vi.advanceTimersByTimeAsync(50);
+        expect(state().isSaving).toBe(false);
+      };
+
+      const showTheirs = async (): Promise<void> => {
+        say("the person opens the newer version");
+        const wasAside = judge.version.past.some((one) => one.kind === "opened");
+        const showing = state().showTheirVersion(!guest);
+        // Now and then the colleague saves again while it is being read.
+        if (next() < 0.2) colleague();
+        await vi.advanceTimersByTimeAsync(1_000);
+        if (!await showing) {
+          say("  which could not be read");
+          return;
+        }
+        const revision = state().configRevision ?? 0;
+        const asStored = server.commits.find((one) => one.revision === revision);
+        judge.opens(roomOf(asStored?.rows ?? []), revision);
+        reach("the newer version opened");
+        if (wasAside) reach("a newer version still opened from the newer one");
+        expect(state().saveConflict).toBeNull();
+      };
+      const keepMine = async (): Promise<void> => {
+        const over = state().saveConflict?.currentRevision;
+        if (over === undefined) return;
+        say(`the person keeps theirs over ${String(over)}`);
+        judge.known.add(over);
+        const keeping = state().keepMine(!guest);
+        await vi.advanceTimersByTimeAsync(1_000);
+        if (await keeping) reach("the person's version kept over the newer one");
+        else say("  which did not go through");
+      };
+      const colleague = (): void => {
+        const rows = server.rows;
+        const roll = next();
+        const table = pick(rows);
+        depth += 1;
+        const to = (depth / 100).toFixed(3);
+        if (roll < 0.6 && table !== undefined) server.commitAs(COLLEAGUE, (all) => all.map((row) => (row.id === table.id ? { ...row, positionZ: to } : row)));
+        else if (roll < 0.8 || table === undefined) {
+          across += 1;
+          const made: PlacedObject = { ...storedTable(`00000000-0000-4000-9000-${String(seed * 1000 + across).padStart(12, "0")}`, across), positionZ: to };
+          server.commitAs(COLLEAGUE, (all) => [...all, made]);
+        } else server.commitAs(COLLEAGUE, (all) => all.filter((row) => row.id !== table.id));
+        say(`the colleague saves ${String(server.revision)}: ${words(roomOf(server.rows))}`);
+      };
+      const undo = (): void => {
+        const before = words(roomOf(state().objects));
+        usePlacementNoticeStore.setState({ notice: null });
+        state().undo();
+        const refused = usePlacementNoticeStore.getState().notice?.text.startsWith("Nothing was undone") === true;
+        if (refused && judge.version.past.at(-1)?.kind === "opened") {
+          // It says it waits, and it does.
+          say("the person presses Undo, which has to wait");
+          expect(words(roomOf(state().objects))).toBe(before);
+          reach("an Undo that had to wait");
+          return;
+        }
+        const kind = judge.goesBack(roomOf(state().objects));
+        say(`the person presses Undo${kind === "opened" ? ", back to their own version" : ""}`);
+        if (kind === "opened") {
+          reach("the person's own version brought back by Undo");
+          // Going back chooses nothing: they are asked again.
+          expect(state().saveConflict, steps.join("\n")).not.toBeNull();
+        }
+      };
+      const reload = async (): Promise<void> => {
+        const asking = state().saveConflict !== null;
+        const looking = judge.onlyLooking();
+        const own = looking ?? judge.version;
+        const expected = own.room;
+        // With nothing of theirs unsaved (a move undone again before it was sent), the page opens on what the server has.
+        const changed = words(own.room) !== words(own.settled);
+        say(`the page closes and opens again${looking !== null ? ", with their own version waiting behind the newer one" : asking ? ", with the choice still to be made" : ""}`);
+        server.readFails = () => false;
+        const opening = planner?.reopen();
+        await vi.advanceTimersByTimeAsync(1_000);
+        await opening;
+        planner?.client?.stop();
+        if (planner !== null) planner.client = null;
+        server.readFails = () => next() < 0.08;
+        judge.stored(server);
+        const screen = roomOf(state().objects);
+        if (changed) {
+          expect(words(screen), `session ${String(seed)}: work gone with the page\n${steps.join("\n")}`).toBe(words(expected));
+          reach(looking !== null ? "the page closed while the newer version was only looked at" : asking ? "the page closed with the choice still to be made" : "the page closed with work unsaved");
+        } else expect([words(expected), words(roomOf(server.rows))], steps.join("\n")).toContain(words(screen));
+        judge.comesBack(screen, server);
+      };
+
+      for (let step = 0; step < STEPS; step += 1) {
+        const roll = next();
+        const here = [...judge.version.room.keys()];
+        const first = here[0];
+        if (judge.version.past.at(-1)?.kind === "opened" && roll > 0.85 && first !== undefined) {
+          // They change the newer version, and go back while that is being saved.
+          depth += 1;
+          const to = depth / 100;
+          say(`the person moves ${first} to ${to.toFixed(3)}, and goes back as it is saved`);
+          planner.move(idOf(first), to);
+          judge.acts((room) => { room.set(first, to); });
+          await vi.advanceTimersByTimeAsync(3_010);
+          judge.stored(server);
+          undo();
+          undo();
+        } else if (state().saveConflict !== null && roll < 0.45) {
+          if (roll < 0.22) await showTheirs();
+          else if (roll < 0.38) await keepMine();
+          else state().putConflictAway();
+        } else if (roll < 0.26) {
+          const table = pick(here);
+          if (table !== undefined) {
+            depth += 1;
+            const to = depth / 100;
+            say(`the person moves ${table} to ${to.toFixed(3)}`);
+            planner.move(idOf(table), to);
+            judge.acts((room) => { room.set(table, to); });
+          }
+        } else if (roll < 0.33) {
+          across += 1;
+          depth += 1;
+          const table = across.toFixed(3);
+          const at = depth / 100;
+          say(`the person places ${table}`);
+          planner.place(ROUND_TABLE, across, at);
+          judge.acts((room) => { room.set(table, at); });
+        } else if (roll < 0.4) {
+          const table = pick(here);
+          if (table !== undefined) {
+            say(`the person takes ${table} away`);
+            planner.takeAway(idOf(table));
+            judge.acts((room) => { room.delete(table); });
+          }
+        } else if (roll < 0.58) undo();
+        else if (roll < 0.63) {
+          say("the person presses Redo");
+          state().redo();
+          judge.goesForward();
+        } else if (roll < 0.83) colleague();
+        else if (roll < 0.9) await reload();
+        else {
+          // Time passes: a save that was waiting goes, and is answered or not.
+          await vi.advanceTimersByTimeAsync(4_000);
+          await saveSettles();
+        }
+        // Now and then the next act comes while a save is still out.
+        if (next() < 0.5) {
+          await vi.advanceTimersByTimeAsync(next() < 0.5 ? 3_050 : 200);
+        }
+        inOrder(`after step ${String(step)}`);
+      }
+
+      // The end of the day: every save gets through, and the person makes the choice that is left.
+      server.fate = () => "answered";
+      server.readFails = () => false;
+      await vi.advanceTimersByTimeAsync(4_000);
+      await saveSettles();
+      for (let tries = 0; tries < 6 && (state().saveConflict !== null || state().isDirty); tries += 1) {
+        if (state().saveConflict !== null) await keepMine();
+        else {
+          void state().saveToServer(!guest);
+          await vi.advanceTimersByTimeAsync(1_000);
+        }
+        inOrder("at the end");
+      }
+      expect(state(), steps.join("\n")).toMatchObject({ saveConflict: null, isDirty: false });
+      // What is on the screen is a version the server took: the newest, unless the colleague has saved again since.
+      expect([opened, ...server.commits.map((one) => words(roomOf(one.rows)))], steps.join("\n")).toContain(words(judge.version.room));
+      if (server.commits.at(-1)?.by !== COLLEAGUE) expect(words(roomOf(server.rows)), steps.join("\n")).toBe(words(judge.version.room));
+      planner.close();
+      planner = null;
+      await vi.advanceTimersByTimeAsync(1_000);
+    }
+    for (const what of [
+      "the newer version opened", "a newer version still opened from the newer one", "the person's own version brought back by Undo", "an Undo that had to wait",
+      "the person's version kept over the newer one", "a save stored whose answer was lost",
+      "the page closed while the newer version was only looked at", "the page closed with the choice still to be made", "the page closed with work unsaved",
+    ]) expect(reached.get(what) ?? 0, `${what}: ${JSON.stringify([...reached])}`).toBeGreaterThan(4);
+  }, 120_000);
+});

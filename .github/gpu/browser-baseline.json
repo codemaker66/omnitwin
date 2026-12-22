@@ -1188,6 +1188,20 @@
       ],
       "expectedStatus": "passed",
       "limits": "This is reviewed inventory admission, not execution evidence. The case replaces the retired identity 1b07f1b6eeb3a7bdbe8c-63ca41fae157497f7f90 one for one, so the totals are unchanged; it was absent from sourceRunId, sourceReports and the earlier admissions, and every current case still requires execution in the hosted browser gate. The listing covers this one spec file, so a re-listing reproduces these identities, not this hash."
+    },
+    {
+      "date": "2026-12-22",
+      "reason": "When another page had saved the same layout first, one press of the save notice's Reload, or of any of three save controls, let go of everything unsaved here without a word. The notice now asks which version goes on. Whether the press a thumb makes on a phone reaches those keys, whether the newer version and the way back from it are really drawn, and what two pages leave on one server are the browser's to show, so one browser case holds them (T-883). It also measures the notice of a save that plainly failed, which was half a phone's width.",
+      "sourceCommit": "4a8e8a471d5c39a51e6e85bf5f802f0c2c160d9d",
+      "sourceFile": "packages/web/e2e/planner-work-survives.spec.ts",
+      "sourceFileGitBlobSha256": "c1b9309936b85f11aa22da2d11a0cd8b6818350c8eac9b01a7b30623fa928109",
+      "inventoryCommand": "pnpm --filter @omnitwin/web exec playwright test --list --update-snapshots=none --reporter=json",
+      "inventorySha256": "eee474eec9e5d8b77114e09df5a61e6be74fe6e68e32790dcb4f547f266366b5",
+      "caseIds": [
+        "0d8ceb1ff5fdd4fd6824-bd374da2509399033b34"
+      ],
+      "expectedStatus": "passed",
+      "limits": "This is reviewed inventory admission, not execution evidence. This case was absent from sourceRunId, sourceReports and the earlier admissions. It runs in today's planner, signed in, on a phone of 390 by 844 with touch and on a desk page beside it, against an in-memory layout server that keeps revisions; the desk moves one table and saves, the phone moves another and its save is refused. It does not cover a guest, the live room (neither page is on it), the heads-up chrome, a page closed meanwhile or a real screen reader. The listing was made with E2E_START_SERVER=false; its bytes carry absolute paths and its start time, so a re-listing reproduces this identity, not this hash. Every current case still requires execution in the hosted browser gate."
     }
   ],
   "cases": [
@@ -6198,6 +6212,16 @@
         "editor-mobile-shell.spec.ts",
         "Small phone canvas placement",
         "as a phone's own browser answers"
+      ],
+      "project": "chromium",
+      "expectedStatus": "passed"
+    },
+    {
+      "id": "0d8ceb1ff5fdd4fd6824-bd374da2509399033b34",
+      "file": "planner-work-survives.spec.ts",
+      "title": "v1 on a phone: a newer version saved from another page opens with this one an Undo away, and only Keep mine replaces it",
+      "suitePath": [
+        "planner-work-survives.spec.ts"
       ],
       "project": "chromium",
       "expectedStatus": "passed"

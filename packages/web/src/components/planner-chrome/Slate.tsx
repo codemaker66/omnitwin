@@ -311,7 +311,8 @@ export function Slate(): ReactElement {
   // notice), and focus on it would fall to the page: it goes to the save
   // status instead, which says where saving now stands (ruling (1) on #388,
   // delta review U1 and T2). Only when focus was on that key: a notice put
-  // away while the person is elsewhere takes nothing from them.
+  // away while the person is elsewhere takes nothing from them. So does a way
+  // forward that settles the notice, such as either answer to a save clash.
   const statusRef = useRef<HTMLElement>(null);
   const [focusFrom, setFocusFrom] = useState<Element | null>(null);
   useLayoutEffect(() => {
@@ -438,6 +439,7 @@ export function Slate(): ReactElement {
     }
     const editor = useEditorStore.getState();
     const waiting = id === "try-again" ? held : null;
+    const pressed = document.activeElement?.closest(`.${SLATE_NOTICE_CLASS}`) === null ? null : document.activeElement;
     setBusy(id);
     const running = id === "try-again" ? editor.saveToServer(signedIn)
       : id === "keep-mine" ? editor.keepMine(signedIn)
@@ -450,7 +452,10 @@ export function Slate(): ReactElement {
           waiting.go();
         }
       })
-      .finally(() => { setBusy(null); });
+      .finally(() => {
+        setBusy(null);
+        setFocusFrom(pressed);
+      });
   };
 
   const onRoom = (slug: PublishedRoomSlug): void => {

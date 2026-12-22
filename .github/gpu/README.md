@@ -1,7 +1,7 @@
 # Browser release verification
 
-The reviewed browser inventory has 469 cases. Eight hosted CPU shards execute
-463 cases, a hosted built-site job executes one, and the five Twin performance
+The reviewed browser inventory has 470 cases. Eight hosted CPU shards execute
+464 cases, a hosted built-site job executes one, and the five Twin performance
 cases execute on the existing RTX 4090 through WSL D3D12. The final hosted job
 reconciles every case against the reviewed inventory, including the original
 skips and expected failures.
@@ -378,6 +378,14 @@ performance spec (T-965). It times the built site in a job of its own (see
 loads, so its title no longer names ten seconds (`performance.spec.ts`). The
 inventory stays at 469; the CPU partition goes from 464 to 463, and the
 built-site partition holds the one case.
+
+On 22 December 2026 one ordinary case is admitted to the spec for planner work
+that survives leaving (T-883). A phone and a desk page save the same layout:
+the phone's save meets the desk's version, which opens with the phone's own an
+Undo away, and only "Keep mine" replaces it; the notice of a save that plainly
+failed is then measured on that phone (`planner-work-survives.spec.ts`). This
+changes the inventory from 469 to 470 and the CPU partition from 463 to
+464.
 
 On 22 November 2026 Blake chose the sentence first for the Day Board (T-753):
 the day's sentence heads it, the next action offers Take it, one line of counts

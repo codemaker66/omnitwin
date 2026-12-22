@@ -1,5 +1,5 @@
 import type { Action, ActionActor, JsonValue } from "@omnitwin/types";
-import type { EditorHistory, HistoryEntry, HistoryObject } from "./editor-history.js";
+import { highestSeq, type EditorHistory, type HistoryEntry, type HistoryObject } from "./editor-history.js";
 import type { HistoryActionIntent } from "./action-log-intents.js";
 
 // ---------------------------------------------------------------------------
@@ -101,6 +101,9 @@ export interface ActionEmitter<T extends HistoryObject> {
    *  is reset to empty (config boundaries): gesture seqs restart at 1 there,
    *  and a stale cursor would silently skip every gesture that follows. */
   readonly reset: () => void;
+  /** Another timeline takes this one's place, all that is on it already in
+   *  the log or not to go there: only gestures made on it from now are sealed. */
+  readonly resume: (history: EditorHistory<T>) => void;
 }
 
 export function createActionEmitter<T extends HistoryObject>(options: {
@@ -152,6 +155,9 @@ export function createActionEmitter<T extends HistoryObject>(options: {
     },
     reset: () => {
       lastSealedSeq = 0;
+    },
+    resume: (history) => {
+      lastSealedSeq = highestSeq(history);
     },
   };
 }

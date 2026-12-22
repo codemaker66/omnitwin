@@ -1,4 +1,4 @@
-import { expect, test, type Browser, type BrowserContext, type Page } from "@playwright/test";
+import { expect, test, type Browser, type BrowserContext, type BrowserContextOptions, type Page } from "@playwright/test";
 import {
   PlannerSaveServer,
   SAVE_GRAND_HALL,
@@ -8,7 +8,8 @@ import {
 } from "./support/planner-save-server.js";
 
 // ---------------------------------------------------------------------------
-// E2E: planner work survives leaving the page or the layout (QoL D-01, D-X3).
+// E2E: planner work survives leaving the page or the layout (QoL D-01, D-X3),
+// and a newer version of the same layout saved from another page (T-883).
 //
 // D-01: edits wait 3 s for the autosave, and nothing sent them when the page
 // hid or closed. Hiding now sends them at once; a close that cuts the request
@@ -22,6 +23,11 @@ import {
 // clean. Without an event the room switch did not even open the room. Here a
 // planner moves a table, switches to the Saloon within a second, and a second
 // browser opening the Grand Hall layout sees the move.
+//
+// T-883: when another page had saved the layout meanwhile, one press of the
+// save notice's Reload, or of a save control, let go of everything unsaved
+// here without a word. Now the notice asks which version goes on: the newer
+// one opens with this one an Undo away, and only Keep mine replaces it.
 //
 // Edits go through the planner's own store, by importing the module Vite
 // serves to the app (one module instance per URL): the very gesture calls a
@@ -50,6 +56,7 @@ const PLANNER: SeedUser = {
 };
 const GRAND_HALL_LAYOUT = "e2e-save-grand-hall-layout";
 const TABLE = `${GRAND_HALL_LAYOUT}-table-1`;
+const OTHER_TABLE = `${GRAND_HALL_LAYOUT}-table-2`;
 
 test.describe.configure({ timeout: 120_000 });
 
@@ -59,8 +66,8 @@ function newServer(): PlannerSaveServer {
   return server;
 }
 
-async function signedInContext(browser: Browser, server: PlannerSaveServer): Promise<BrowserContext> {
-  const context = await browser.newContext();
+async function signedInContext(browser: Browser, server: PlannerSaveServer, options: BrowserContextOptions = {}): Promise<BrowserContext> {
+  const context = await browser.newContext(options);
   await server.attach(context);
   await signInAs(context, PLANNER);
   return context;
@@ -76,26 +83,26 @@ async function openLayout(page: Page, configId: string, chrome: "v1" | "v2"): Pr
   }, configId), { timeout: 60_000 }).toBe(true);
 }
 
-async function tableX(page: Page): Promise<number | null> {
+async function tableX(page: Page, table = TABLE): Promise<number | null> {
   return page.evaluate(async (tableId) => {
     const editor = await import("/src/stores/editor-store.ts") as EditorModule;
     return editor.useEditorStore.getState().objects.find((object) => object.id === tableId)?.positionX ?? null;
-  }, TABLE);
+  }, table);
 }
 
 /** The move a drag ends in: one gesture, released. */
-async function moveTable(page: Page, x: number): Promise<void> {
+async function moveTable(page: Page, x: number, table = TABLE): Promise<void> {
   await page.evaluate(async ({ tableId, to }) => {
     const editor = await import("/src/stores/editor-store.ts") as EditorModule;
     const state = editor.useEditorStore.getState();
     const token = state.beginHistoryGesture();
     state.updateObject(tableId, { positionX: to });
     if (token !== null) editor.useEditorStore.getState().endHistoryGesture(token);
-  }, { tableId: TABLE, to: x });
+  }, { tableId: table, to: x });
 }
 
-function storedTableX(server: PlannerSaveServer): string | undefined {
-  return server.layout(GRAND_HALL_LAYOUT)?.objects.find((object) => object.id === TABLE)?.positionX;
+function storedTableX(server: PlannerSaveServer, table = TABLE): string | undefined {
+  return server.layout(GRAND_HALL_LAYOUT)?.objects.find((object) => object.id === table)?.positionX;
 }
 
 for (const chrome of ["v1", "v2"] as const) {
@@ -208,4 +215,52 @@ test("v2: a switch the save cannot make in time still opens the Saloon, and says
   expect(await tableX(page)).toBe(7.25);
   await expect.poll(() => storedTableX(server), { timeout: 10_000 }).toBe("7.250");
   await context.close();
+});
+
+test("v1 on a phone: a newer version saved from another page opens with this one an Undo away, and only Keep mine replaces it", async ({ browser }) => {
+  const server = newServer();
+  const phone = await signedInContext(browser, server, { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  const desk = await signedInContext(browser, server);
+  const [page, other] = await Promise.all([phone.newPage(), desk.newPage()]);
+  await Promise.all([openLayout(page, GRAND_HALL_LAYOUT, "v1"), openLayout(other, GRAND_HALL_LAYOUT, "v1")]);
+
+  // The other page moves its table and presses Save; then the phone, which has not seen that, moves another table.
+  await moveTable(other, 8, OTHER_TABLE);
+  await other.locator(".reference-save").click();
+  await expect.poll(() => storedTableX(server, OTHER_TABLE)).toBe("8.000");
+  await moveTable(page, 7.25);
+
+  // The phone's own save meets the newer version, and the choice comes. Nothing has been let go of.
+  const choice = page.locator(".save-clash");
+  await expect(choice.getByRole("button", { name: "Keep mine" })).toBeVisible({ timeout: 15_000 });
+  expect([await tableX(page), await tableX(page, OTHER_TABLE)]).toEqual([7.25, 9]);
+
+  await choice.getByRole("button", { name: "Show the newer version" }).tap();
+  await expect.poll(async () => [await tableX(page), await tableX(page, OTHER_TABLE)]).toEqual([5, 8]);
+  await expect(choice).toHaveCount(0);
+
+  // The receipt's Undo brings the phone's version back, and with it the choice: nothing is saved by going back.
+  await page.getByTestId("placement-notice").getByRole("button", { name: "Undo", exact: true }).tap();
+  await expect.poll(async () => [await tableX(page), await tableX(page, OTHER_TABLE)]).toEqual([7.25, 9]);
+  await expect(choice.getByRole("button", { name: "Keep mine" })).toBeVisible();
+  expect(server.saves).toHaveLength(1);
+
+  await choice.getByRole("button", { name: "Keep mine" }).tap();
+  await expect.poll(() => [storedTableX(server), storedTableX(server, OTHER_TABLE)]).toEqual(["7.250", "9.000"]);
+  await expect(choice).toHaveCount(0);
+
+  // A save that plainly fails says so across the phone, its keys under the words and big enough for a thumb.
+  server.dropSaves = true;
+  await moveTable(page, 6);
+  const failure = page.locator(".save-error");
+  await expect(failure.getByRole("button", { name: "Retry" })).toBeVisible({ timeout: 15_000 });
+  const drawn = await failure.evaluate((node) => {
+    const box = node.getBoundingClientRect();
+    const words = node.querySelector(".save-error__words")?.getBoundingClientRect().bottom ?? Infinity;
+    const keys = [...node.querySelectorAll("button")].map((key) => key.getBoundingClientRect());
+    return { margins: [box.left, innerWidth - box.right], keysUnderTheWords: keys.every((key) => key.top >= words), smallestKey: Math.min(...keys.map((key) => Math.min(key.width, key.height))) };
+  });
+  expect(drawn, JSON.stringify(drawn)).toMatchObject({ margins: [16, 16], keysUnderTheWords: true });
+  expect(drawn.smallestKey).toBeGreaterThanOrEqual(44);
+  await Promise.all([phone.close(), desk.close()]);
 });
