@@ -502,7 +502,7 @@
   .rooms__capacityLabel {
     display: block;
     font-weight: 500;
-    font-size: 0.72rem;
+    font-size: 0.75rem;
     letter-spacing: 0.05em;
     text-transform: uppercase;
     color: var(--fr-ink-2);
