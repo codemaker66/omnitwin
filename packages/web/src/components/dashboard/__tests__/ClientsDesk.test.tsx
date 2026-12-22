@@ -291,6 +291,20 @@ describe("the search", () => {
     renderDesk();
     expect(screen.getByText("Names, emails, organisations, deals and proposals. A near spelling finds them too.")).toBeDefined();
   });
+
+  it("says over the list when some of its people may be one person, and only then", async () => {
+    const people = [{ ref: { kind: "contact" as const, id: AILSA }, name: "Ailsa Henderson", email: "ailsa@example.test", phone: null, records: [{ kind: "contact" as const, id: AILSA }], rank: 1 }];
+    mocks.searchClients.mockResolvedValue(results({ people, peopleComplete: false }));
+    renderDesk({ initialQuery: "ailsa" });
+    await findRow(/^Ailsa Henderson, client/u);
+    expect(screen.getByText("Some of these people may be one person: not every linked record was followed.")).toBeDefined();
+    cleanup();
+
+    mocks.searchClients.mockResolvedValue(results({ people, peopleComplete: true }));
+    renderDesk({ initialQuery: "ailsa" });
+    await findRow(/^Ailsa Henderson, client/u);
+    expect(screen.queryByText(/may be one person/u)).toBeNull();
+  });
 });
 
 describe("opening what the search found", () => {
@@ -353,6 +367,34 @@ describe("opening what the search found", () => {
     renderDesk({ initialQuery: "ailsa", initialClient: { kind: "lead", id: LEAD } });
     expect((await findRow(/^Ailsa Henderson, client/u)).getAttribute("aria-current")).toBe("true");
     expect(mocks.getClientFile).toHaveBeenLastCalledWith({ kind: "lead", id: LEAD });
+  });
+
+  it("stays on the open file, unread again, when the row it stands on is pressed from another of their records", async () => {
+    mocks.searchClients.mockResolvedValue(results({
+      people: [{
+        ref: { kind: "contact", id: AILSA }, name: "Ailsa Henderson", email: "ailsa@example.test", phone: null,
+        records: [{ kind: "contact", id: AILSA }, { kind: "lead", id: LEAD }], rank: 1,
+      }],
+      peopleComplete: true,
+    }));
+    const seen = renderDesk({ initialQuery: "ailsa", initialClient: { kind: "lead", id: LEAD } });
+    const heading = await screen.findByRole("heading", { level: 2, name: "Ailsa Henderson" });
+    fireEvent.click(await findRow(/^Ailsa Henderson, client/u));
+    await waitFor(() => { expect(document.activeElement).toBe(heading); });
+    expect(seen.clients).toEqual([]);
+    expect(mocks.getClientFile).toHaveBeenCalledTimes(1);
+  });
+
+  it("opens a client as the reader's own role, so the page says what that role is not shown", async () => {
+    mocks.getClientFile.mockResolvedValue(clientFile({}, []));
+    renderDesk({ initialClient: { kind: "contact", id: AILSA }, commercial: false });
+    await screen.findByRole("heading", { level: 2, name: "Ailsa Henderson" });
+    expect(screen.getByText(/^Your role is not shown deals, proposals, agreements and deposits/u)).toBeDefined();
+    cleanup();
+
+    renderDesk({ initialClient: { kind: "contact", id: AILSA } });
+    await screen.findByRole("heading", { level: 2, name: "Ailsa Henderson" });
+    expect(screen.queryByText(/^Your role is not shown/u)).toBeNull();
   });
 
   it("closes the client with Escape and puts the reader back on the row they opened", async () => {

@@ -309,6 +309,10 @@ describe("the best match", () => {
   it("opens a client by an address or a number, which no name holds", () => {
     expect(first("9512@exam", { people: [person(PRINGLE, "Morag Pringle")], configurations: [] })).toBe(`contact:${PRINGLE}`);
     expect(first("0141 555 0177", { people: [person(PRINGLE, "Morag Pringle")] })).toBe(`contact:${PRINGLE}`);
+    // Before a layout somebody named by the same address or number.
+    const layout = (name: string) => [{ id: LAYOUT, name, spaceName: "Grand Hall", userName: null, createdAt: "2026-09-01T10:00:00.000Z" }];
+    expect(first("9512@example.test", { people: [person(PRINGLE, "Morag Pringle")], configurations: layout("9512@example.test tables") })).toBe(`contact:${PRINGLE}`);
+    expect(first("0141 555 0177", { people: [person(PRINGLE, "Morag Pringle")], configurations: layout("0141 555 0177 dinner") })).toBe(`contact:${PRINGLE}`);
   });
 
   it("knows a client by the name of any of their records", () => {

@@ -1025,6 +1025,20 @@ describe.skipIf(target === undefined)("one person, one file, on the migrated dis
     expect(accounts.enquiriesElsewhere).toBe(0);
   });
 
+  it("names no room for an enquiry whose guest chose none, though the enquiry is filed under one", async () => {
+    const db = drizzle(pool, { schema });
+    const iona = only(await db.insert(schema.contacts).values({ venueId, name: "Iona Fairlie", email: `iona-${venueId}@file.invalid` }).returning({ id: schema.contacts.id }), "Iona").id;
+    const enquiry = async (roomChosen: boolean): Promise<string> => only(await db.insert(schema.enquiries).values({
+      venueId, spaceId: id("space"), roomChosen, contactId: iona, name: "Iona Fairlie", email: `iona-${venueId}@file.invalid`, state: "submitted",
+    }).returning({ id: schema.enquiries.id }), "an enquiry").id;
+    const chose = await enquiry(true);
+    const choseNone = await enquiry(false);
+    const opened = await file(`contact/${iona}`, "admin");
+    const factsOf = (one: string) => opened.entries.find((entry) => entry.id === one)?.facts;
+    expect(factsOf(chose)).toEqual({ state: "submitted", room: "TEST ONLY room" });
+    expect(factsOf(choseNone)).toEqual({ state: "submitted" });
+  });
+
   it("keeps two people in two files though the mark that they are two is held on a record merged into one of them since", async () => {
     const db = drizzle(pool, { schema });
     // The office marked an earlier record of Aila's and Bruce as two people,
