@@ -1,0 +1,3 @@
+src/components/dashboard/find/__tests__/FindPalette.test.tsx
+src/components/dashboard/__tests__/DashboardAsyncAccessibility.test.tsx
+src/__tests__/dashboard.test.ts

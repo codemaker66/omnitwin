@@ -1,0 +1,6 @@
+src/components/dashboard/rota/__tests__/RotaView.test.tsx
+src/components/dashboard/rota/__tests__/ShiftEditor.test.tsx
+src/components/dashboard/rota/__tests__/StaffDrawer.test.tsx
+src/components/dashboard/inventory/__tests__/InventoryKeptWords.test.tsx
+src/components/dashboard/pricing/__tests__/PricingKeptWords.test.tsx
+src/components/dashboard/__tests__/desk-words.test.ts

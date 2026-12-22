@@ -1,0 +1,212 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "typecheck-every-package",
+     "dir": ".",
+     "run": "pnpm -r typecheck"
+    },
+    {
+     "name": "lint-every-package",
+     "dir": ".",
+     "run": "pnpm -r --no-bail lint"
+    },
+    {
+     "name": "types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "older-cases-put-right",
+     "tests": "older.txt",
+     "pkg": "web"
+    },
+    {
+     "name": "find-cases-under-load",
+     "tests": "find.txt",
+     "pkg": "web",
+     "times": 15,
+     "busy": 4
+    },
+    {
+     "name": "what-the-find-case-did-before",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs f || true"
+    },
+    {
+     "name": "the-faults-no-case-caught",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs g"
+    }
+   ]
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "browser-installed",
+     "dir": "packages/web",
+     "run": "timeout --kill-after=10 300 pnpm exec playwright install --with-deps chromium"
+    },
+    {
+     "name": "types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "button-action-audit",
+     "dir": "packages/web",
+     "run": "E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/button-action-audit.spec.ts --reporter=list --retries=0"
+    },
+    {
+     "name": "diary-timetable",
+     "dir": "packages/web",
+     "run": "E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/diary-timetable.spec.ts --reporter=list --retries=0"
+    },
+    {
+     "name": "enquiries-list-paging",
+     "dir": "packages/web",
+     "run": "E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/enquiries-list-paging.spec.ts --reporter=list --retries=0"
+    },
+    {
+     "name": "staff-shell",
+     "dir": "packages/web",
+     "run": "E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/staff-shell.spec.ts --reporter=list --retries=0"
+    }
+   ]
+  },
+  "3": {
+   "steps": [
+    {
+     "name": "browser-installed",
+     "dir": "packages/web",
+     "run": "timeout --kill-after=10 300 pnpm exec playwright install --with-deps chromium"
+    },
+    {
+     "name": "types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "dashboard-state-visual-performance",
+     "dir": "packages/web",
+     "run": "E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/dashboard-state-visual-performance.spec.ts --reporter=list --retries=0"
+    },
+    {
+     "name": "operational-state-visual-performance",
+     "dir": "packages/web",
+     "run": "E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/operational-state-visual-performance.spec.ts --reporter=list --retries=0"
+    },
+    {
+     "name": "keyboard-focus-performance",
+     "dir": "packages/web",
+     "run": "E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/keyboard-focus-performance.spec.ts --reporter=list --retries=0"
+    },
+    {
+     "name": "reviews-desk",
+     "dir": "packages/web",
+     "run": "E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/reviews-desk.spec.ts --reporter=list --retries=0"
+    },
+    {
+     "name": "staff-review",
+     "dir": "packages/web",
+     "run": "E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/staff-review.spec.ts --reporter=list --retries=0"
+    }
+   ]
+  },
+  "4": {
+   "steps": [
+    {
+     "name": "browser-installed",
+     "dir": "packages/web",
+     "run": "timeout --kill-after=10 300 pnpm exec playwright install --with-deps chromium"
+    },
+    {
+     "name": "types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "accessibility-route-audit",
+     "dir": "packages/web",
+     "run": "E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/accessibility-route-audit.spec.ts --reporter=list --retries=0"
+    },
+    {
+     "name": "sspp-hardening",
+     "dir": "packages/web",
+     "run": "E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/sspp-hardening.spec.ts --reporter=list --retries=0"
+    },
+    {
+     "name": "enquiries-diary-answer",
+     "dir": "packages/web",
+     "run": "E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/enquiries-diary-answer.spec.ts --reporter=list --retries=0"
+    },
+    {
+     "name": "enquiries-hand-offs",
+     "dir": "packages/web",
+     "run": "E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/enquiries-hand-offs.spec.ts --reporter=list --retries=0"
+    },
+    {
+     "name": "proposals-desk",
+     "dir": "packages/web",
+     "run": "E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/proposals-desk.spec.ts --reporter=list --retries=0"
+    }
+   ]
+  },
+  "f": {
+   "steps": [
+    {
+     "name": "find-as-master-has-it",
+     "tests": "find.txt",
+     "pkg": "web",
+     "times": 15,
+     "busy": 4,
+     "old": {
+      "commit": "ce75071b69e5dd23ee0c73711270d177ca6144dd",
+      "paths": [
+       "packages/web/src/components/dashboard/DashboardLayout.tsx",
+       "packages/web/src/components/dashboard/NotificationCenter.tsx",
+       "packages/web/src/components/dashboard/proposals/sign-out-words.tsx",
+       "packages/web/src/components/dashboard/find/__tests__/FindPalette.test.tsx"
+      ]
+     }
+    },
+    {
+     "name": "find-case-of-master-on-the-change",
+     "tests": "find.txt",
+     "pkg": "web",
+     "times": 15,
+     "busy": 4,
+     "old": {
+      "commit": "ce75071b69e5dd23ee0c73711270d177ca6144dd",
+      "paths": [
+       "packages/web/src/components/dashboard/find/__tests__/FindPalette.test.tsx"
+      ]
+     }
+    }
+   ]
+  },
+  "g": {
+   "steps": [],
+   "faults": {
+    "against": "late.txt",
+    "pkg": "web",
+    "names": [
+     "ro-shown-with-another-week",
+     "ro-put-in-every-week",
+     "ro-answer-brings-back-let-go",
+     "ro-nobody-for-a-named-person",
+     "ro-staff-replaces-unseen",
+     "st-listed-for-another-venue",
+     "st-newer-words-written-over",
+     "pr-saving-shown-on-another",
+     "pr-kept-rates-of-another-venue",
+     "pr-form-opens-without-its-words",
+     "pr-saved-on-a-retired-rate",
+     "pr-discard-keeps-it",
+     "tw-sign-out-forgets-nothing"
+    ]
+   }
+  }
+ }
+}

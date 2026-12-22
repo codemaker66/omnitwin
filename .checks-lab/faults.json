@@ -1,0 +1,67 @@
+{
+ "ro-shown-with-another-week": {
+  "file": "packages/web/src/components/dashboard/rota/RotaView.tsx",
+  "from": "heldPanel.kind === \"staff\" || heldPanel.week === week?.weekStart ? heldPanel : null",
+  "to": "heldPanel.kind === \"staff\" || heldPanel.week !== \"\" ? heldPanel : null"
+ },
+ "ro-put-in-every-week": {
+  "file": "packages/web/src/components/dashboard/rota/RotaView.tsx",
+  "from": "falls ? upsert(shifts, shift) : shifts.filter((one) => one.id !== shift.id)",
+  "to": "upsert(shifts, shift)"
+ },
+ "ro-answer-brings-back-let-go": {
+  "file": "packages/web/src/components/dashboard/rota/ShiftEditor.tsx",
+  "from": "    if (kept === null) return;\n    const made = { ...kept,",
+  "to": "    const made = { ...(kept ?? words as ShiftWords),"
+ },
+ "ro-nobody-for-a-named-person": {
+  "file": "packages/web/src/components/dashboard/rota/ShiftEditor.tsx",
+  "from": "id === null ? \"Nobody\" : nameOnRota(week, id) ?? \"Someone no longer on the rota\"",
+  "to": "records.get(id ?? \"\")?.displayName ?? \"Nobody\""
+ },
+ "ro-staff-replaces-unseen": {
+  "file": "packages/web/src/components/dashboard/rota/StaffDrawer.tsx",
+  "from": "if (record !== null && both.length > 0 && words?.toldOf !== record.revision) {",
+  "to": "if (record !== null && both.length > 0 && words?.toldOf === -1) {"
+ },
+ "st-listed-for-another-venue": {
+  "file": "packages/web/src/components/dashboard/inventory/InventoryDemand.tsx",
+  "from": "kept.filter(({ form, record, words }) => words.venueId === venueId\n    && ",
+  "to": "kept.filter(({ form, record, words }) => words.venueId !== \"\"\n    && "
+ },
+ "st-newer-words-written-over": {
+  "file": "packages/web/src/components/dashboard/inventory/stock-unsaved.ts",
+  "from": "if (recallWords(person, \"reservation\", typed.record) === null) keepWords",
+  "to": "keepWords"
+ },
+ "pr-saving-shown-on-another": {
+  "file": "packages/web/src/components/dashboard/pricing/PricingDesk.tsx",
+  "from": "const savingHere = busy === \"save\" && busyAt === place;",
+  "to": "const savingHere = busy === \"save\";"
+ },
+ "pr-kept-rates-of-another-venue": {
+  "file": "packages/web/src/components/dashboard/pricing/PricingDesk.tsx",
+  "from": "...unsavedRates.filter(({ words }) => words.venueId === venueId && placeOf",
+  "to": "...unsavedRates.filter(({ words }) => placeOf"
+ },
+ "pr-form-opens-without-its-words": {
+  "file": "packages/web/src/components/dashboard/pricing/PricingDesk.tsx",
+  "from": "openThing({ kind: \"form\", ...(kept?.form ?? form) }, rowKey);",
+  "to": "openThing({ kind: \"form\", ...form }, rowKey);"
+ },
+ "pr-saved-on-a-retired-rate": {
+  "file": "packages/web/src/components/dashboard/pricing/RateForm.tsx",
+  "from": "if (saving || waiting || retired || problem !== null",
+  "to": "if (saving || waiting || problem !== null"
+ },
+ "pr-discard-keeps-it": {
+  "file": "packages/web/src/components/dashboard/pricing/CompetitorPanels.tsx",
+  "from": "onClick={() => { keep(null); onCancel(); }}>{kept === null ? \"Cancel\" : \"Discard this figure\"}",
+  "to": "onClick={() => { onCancel(); }}>{kept === null ? \"Cancel\" : \"Discard this figure\"}"
+ },
+ "tw-sign-out-forgets-nothing": {
+  "file": "packages/web/src/components/dashboard/desk-words.ts",
+  "from": "if (at.startsWith(prefix)) words.delete(at);",
+  "to": "if (at.startsWith(prefix)) void at;"
+ }
+}

@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { PricingAdvice, PricingAdviceItem } from "@omnitwin/types";
 import type { DeskRule, PricingDesk as Desk } from "../../../../api/pricing-desk.js";
+import { forgetAllDeskWords } from "../../desk-words.js";
 import { PricingDesk } from "../PricingDesk.js";
 
 // ---------------------------------------------------------------------------
@@ -131,6 +132,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  forgetAllDeskWords();
   vi.restoreAllMocks();
   for (const mock of Object.values(mocks)) mock.mockReset();
 });
