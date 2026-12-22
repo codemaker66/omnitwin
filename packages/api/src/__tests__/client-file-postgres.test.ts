@@ -453,6 +453,33 @@ describe.skipIf(target === undefined)("one person, one file, on the migrated dis
     for (const text of ["Daughters", "Mother", "work-", "555 0101", person]) expect(response.body, text).not.toContain(text);
   });
 
+  it("names the number and the address a returning guest gave on an enquiry alone, after what the book holds, the newest first", async () => {
+    const db = drizzle(pool, { schema });
+    // Filing an enquiry under someone already in the book writes them no new
+    // number, and the guest's record keeps the first they gave.
+    const address = `rhona-${venueId}@file.invalid`;
+    const enquiry = async (phone: string, createdAt: string, values: Partial<typeof schema.enquiries.$inferInsert> = {}): Promise<string> =>
+      only(await db.insert(schema.enquiries).values({
+        venueId, spaceId: id("space"), name: "Rhona Struan", email: address, guestEmail: address, guestName: "Rhona Struan", guestPhone: phone,
+        state: "submitted", createdAt: new Date(createdAt), ...values,
+      }).returning({ id: schema.enquiries.id }), "Rhona's enquiry").id;
+    const first = await enquiry("07700 900441", "2026-03-01T09:00:00.000Z");
+    const person = only(await db.insert(schema.contacts).values({
+      venueId, name: "Rhona Struan", email: address, phone: "07700900441", sourceEnquiryId: first,
+    }).returning({ id: schema.contacts.id }), "Rhona").id;
+    const lead = only(await db.insert(schema.guestLeads).values({ email: address, phone: "07700 900441", name: "Rhona Struan", firstEnquiryId: first })
+      .returning({ id: schema.guestLeads.id }), "Rhona's lead").id;
+    await enquiry("07700 900442", "2026-05-01T09:00:00.000Z", { contactId: person });
+    await enquiry("+44 7700 900443", "2026-10-01T09:00:00.000Z", { contactId: person, email: `work-${address}`, guestEmail: `work-${address}` });
+
+    for (const [ref, role] of [[`contact/${person}`, "staff"], [`lead/${lead}`, "staff"], [`lead/${lead}`, "hallkeeper"]] as const) {
+      const opened = await file(ref, role);
+      expect(opened.person.emails, `${ref} ${role}`).toEqual([address, `work-${address}`]);
+      expect(opened.person.phones.map((phone) => phone.replace(/\s/gu, "")), `${ref} ${role}`)
+        .toEqual(["07700900441", "+447700900443", "07700900442"]);
+    }
+  });
+
   it("shows each role exactly what it reads on each record's own route", async () => {
     const commercialRecords = ["deal", "note", "followUp", "proposal", "proposalVersion", "agreement", "signature", "deposit", "payment", "unconfirmedPayment"];
     const seen = async (ref: string, role: string): Promise<string[]> => (await file(ref, role)).entries.map((entry) => entry.id).sort();

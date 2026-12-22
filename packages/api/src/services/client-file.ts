@@ -717,6 +717,19 @@ function distinctBy(values: readonly (string | null)[], keyOf: (value: string) =
   return [...written.values()];
 }
 
+/** The addresses and numbers given on a person's enquiries, in the order the
+ *  enquiries come. The address of an account that sent one and is not this
+ *  person's (`othersAddress`: a household's, a planner's) is that account's,
+ *  and is left out. */
+export function givenOnEnquiries(
+  rows: readonly { readonly email: string; readonly phone: string | null; readonly othersAddress: string | null }[],
+): { emails: string[]; phones: string[] } {
+  return {
+    emails: rows.flatMap((row) => (row.othersAddress !== null && normaliseEmail(row.email) === normaliseEmail(row.othersAddress) ? [] : [row.email])),
+    phones: rows.flatMap((row) => row.phone ?? []),
+  };
+}
+
 /**
  * The person `seed` stands for, at the venue, as `actor` may read them.
  * Another venue's record answers as no such record. A People Book person
@@ -795,9 +808,12 @@ async function gatherFile(
     id: enquiries.id, state: enquiries.state, name: enquiries.name, email: enquiries.email, guestPhone: enquiries.guestPhone,
     eventType: enquiries.eventType, preferredDate: enquiries.preferredDate, estimatedGuests: enquiries.estimatedGuests,
     createdAt: enquiries.createdAt, layoutId: enquiries.configurationId, roomChosen: enquiries.roomChosen, room: spaces.name,
+    userId: enquiries.userId, sentFrom: users.email,
   }).from(enquiries)
     .leftJoin(spaces, and(eq(spaces.id, enquiries.spaceId), eq(spaces.venueId, enquiries.venueId)))
-    .where(and(inArray(enquiries.id, enquiryIds), eq(enquiries.venueId, venueId)));
+    .leftJoin(users, eq(users.id, enquiries.userId))
+    .where(and(inArray(enquiries.id, enquiryIds), eq(enquiries.venueId, venueId)))
+    .orderBy(desc(enquiries.createdAt), enquiries.id);
   // Enquiries: the venue floor and the commercial team (canWorkEnquiry).
   if (floor || commercial) {
     for (const row of enquiryRows) {
@@ -1107,6 +1123,10 @@ async function gatherFile(
   const addresses = distinctBy([
     ...inTheBook("email"), ...people.map((row) => row.email), ...userRows.map((row) => row.email), ...leadRowsFound.map((row) => row.email),
   ], normaliseEmail);
+  // Last, what only an enquiry says: a returning guest's new number is on it alone.
+  const given = givenOnEnquiries(floor || commercial ? enquiryRows.map((row) => ({
+    email: row.email, phone: row.guestPhone, othersAddress: row.userId === null || links.users.has(row.userId) ? null : row.sentFrom,
+  })) : []);
   const name = people[0]?.name ?? userRows.find((row) => row.name !== null)?.name
     ?? leadRowsFound.find((row) => row.name !== null)?.name ?? enquiryRows[0]?.name ?? null;
   return {
@@ -1114,9 +1134,10 @@ async function gatherFile(
     complete: links.complete,
     person: {
       name,
-      emails: addresses,
+      emails: distinctBy([...addresses, ...given.emails], normaliseEmail),
       phones: distinctBy([
         ...inTheBook("phone"), ...people.map((row) => row.phone), ...userRows.map((row) => row.phone), ...leadRowsFound.map((row) => row.phone),
+        ...given.phones,
       ], normalisePhone),
       records,
       organisation: people.find((row) => row.organisation !== null)?.organisation

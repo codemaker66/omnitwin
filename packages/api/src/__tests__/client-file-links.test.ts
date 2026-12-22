@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { linkedGroups, personOf, type LinkEdge, type LinkNode, type PersonLinks } from "../services/client-file.js";
+import { givenOnEnquiries, linkedGroups, personOf, type LinkEdge, type LinkNode, type PersonLinks } from "../services/client-file.js";
 
 // ---------------------------------------------------------------------------
 // One person, one file (T-942): which of the records the stored links reached
@@ -130,5 +130,25 @@ describe("the people the stored links make", () => {
       [`contact:${ISLA}`, `enquiry:${ISLA_ENQUIRY}`, `user:${ACCOUNT}`],
       [`contact:${TOM}`],
     ]);
+  });
+});
+
+describe("what a person's own enquiries say of how to reach them", () => {
+  it("gives every address and number on them, in the order the enquiries come", () => {
+    expect(givenOnEnquiries([
+      { email: "rhona@new.invalid", phone: "07700 900222", othersAddress: null },
+      { email: "rhona@old.invalid", phone: null, othersAddress: null },
+      { email: "rhona@old.invalid", phone: "07700 900111", othersAddress: null },
+    ])).toEqual({
+      emails: ["rhona@new.invalid", "rhona@old.invalid", "rhona@old.invalid"],
+      phones: ["07700 900222", "07700 900111"],
+    });
+  });
+
+  it("leaves out the address of an account that is not theirs, however it is written, and keeps one they gave instead", () => {
+    expect(givenOnEnquiries([
+      { email: "Household@file.invalid ", phone: null, othersAddress: "household@file.invalid" },
+      { email: "isla@file.invalid", phone: null, othersAddress: "household@file.invalid" },
+    ])).toEqual({ emails: ["isla@file.invalid"], phones: [] });
   });
 });

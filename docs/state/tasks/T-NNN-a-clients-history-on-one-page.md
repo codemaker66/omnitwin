@@ -35,7 +35,9 @@
 - **An enquiry sent for nobody named, from an account or an inbox that two people share,** is now in that account's or
   that guest's own file, and in no one else's (`personOf` and `linkPeople` in `services/client-file.ts`).
 - The person in a file also carries every email and phone the People Book holds, their organisation and their role, and the
-  layouts their account saved. A platform administrator with no venue opens a person at the one venue that holds them;
+  layouts their account saved. After those come the address and number on each of their enquiries, the newest first: a
+  returning guest's new number is on the enquiry alone. The address of an account two people share stays the account's
+  (`givenOnEnquiries`). A platform administrator with no venue opens a person at the one venue that holds them;
   where two do, the API asks which and the page says so.
 - The three older profile reads (`/clients/:userId/profile`, `/clients/leads/:leadId/profile` and
   `/clients/contacts/:contactId/profile`) still answer, for pages already open. This web app no longer calls them.
