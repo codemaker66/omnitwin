@@ -4,8 +4,8 @@ import { pageLetGo } from "./page-leave.js";
 
 // ---------------------------------------------------------------------------
 // Words a person has typed and not yet sent, filed under whose they are and
-// where they were typed: one thread of a slot, one event's request. They live
-// as long as the page does, not as long as the box, so another thread opened,
+// where they were typed: one slot's conversations, one event's request. They
+// live as long as the page does, not as long as the box, so a slot opened again,
 // the page's data read again or a send that answers late finds them where they
 // were; and a person signed in after another never reads or sends theirs. A
 // reload would take them, so the browser asks first while the person signed in
@@ -69,16 +69,6 @@ function subscribe(listener: () => void): () => void {
 /** What this person has not yet sent here, and again each time it changes. */
 export function useUnsentWords<T>(words: UnsentWords<T>, person: string, place: string): T | null {
   return useSyncExternalStore(subscribe, useCallback(() => words.recall(person, place), [words, person, place]));
-}
-
-/** What is still unsent in a box once `sent` has landed: the words typed after
- *  it, never the sent ones again. "Yes" sent and "Yesterday…" typed over it are
- *  different words, and are kept whole. */
-export function wordsStillUnsent(current: string, sent: string): string {
-  const words = current.trimStart();
-  if (words.trimEnd() === sent) return "";
-  const after = words.slice(sent.length);
-  return words.startsWith(sent) && /^\s/u.test(after) ? after.trimStart() : current;
 }
 
 /** Forgets everything; for tests, which share one page. */

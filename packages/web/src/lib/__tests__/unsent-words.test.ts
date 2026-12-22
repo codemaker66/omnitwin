@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { useAuthStore, type AuthUser } from "../../stores/auth-store.js";
 import { letPageGo } from "../page-leave.js";
-import { forgetUnsentWords, unsentWords, wordsStillUnsent } from "../unsent-words.js";
+import { forgetUnsentWords, unsentWords } from "../unsent-words.js";
 
 // Words typed and not yet sent stay with the person and the place they were
 // typed in, and leave only once they were sent.
@@ -48,17 +48,5 @@ describe("words kept where they were typed", () => {
     letPageGo(false);
     notes.change(elaine.id, "slot/floor", () => null);
     expect(reloadIsAsked()).toBe(false);
-  });
-});
-
-describe("what is still unsent once a send has landed", () => {
-  it.each([
-    ["the same words", "Doors at six.", "Doors at six.", ""],
-    ["the same words with spaces round them", "  Doors at six. \n", "Doors at six.", ""],
-    ["words typed after them", "Doors at six.\nChairs out by five.", "Doors at six.", "Chairs out by five."],
-    ["other words that begin alike", "Yesterday was fine.", "Yes", "Yesterday was fine."],
-    ["other words", "Doors at seven.", "Doors at six.", "Doors at seven."],
-  ])("%s", (_name, current, sent, left) => {
-    expect(wordsStillUnsent(current, sent)).toBe(left);
   });
 });

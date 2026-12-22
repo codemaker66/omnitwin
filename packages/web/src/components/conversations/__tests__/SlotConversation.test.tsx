@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Message, Thread, VenueRequest } from "@omnitwin/types";
+import { ApiError } from "../../../api/client.js";
 import { useAuthStore, type AuthUser } from "../../../stores/auth-store.js";
 import type { RequestsLiveEvent } from "../../../lib/requests-live.js";
 import { forgetUnsentWords } from "../../../lib/unsent-words.js";
@@ -102,7 +103,7 @@ describe("the floor's notes", () => {
     mocks.openThread.mockResolvedValue(floor);
     mocks.messages.mockResolvedValue(page(floor, []));
     mocks.sendMessage
-      .mockRejectedValueOnce(new Error("The house could not be reached."))
+      .mockRejectedValueOnce(new ApiError(0, "Network error — check your connection", "NETWORK_ERROR"))
       .mockImplementationOnce((_threadId: string, input: { body: string; idempotencyKey: string }) =>
         Promise.resolve(message({ id: "00000000-0000-4000-8000-00000000e001", threadId: FLOOR_THREAD, cursor: 1, authorUserId: elaine.id, authorName: "Elaine", authorRole: "hallkeeper", body: input.body })));
     renderSlot();
@@ -112,7 +113,7 @@ describe("the floor's notes", () => {
     fireEvent.change(screen.getByLabelText("Note to the floor"), { target: { value: "Doors at six, chairs out by five." } });
     fireEvent.click(screen.getByRole("button", { name: "Send" }));
 
-    expect((await screen.findByRole("alert")).textContent).toBe("The house could not be reached.");
+    expect((await screen.findByRole("alert")).textContent).toBe("We could not confirm that this was sent. Send it again: unchanged, it goes once.");
     expect(screen.getByLabelText("Note to the floor")).toHaveProperty("value", "Doors at six, chairs out by five.");
     expect(mocks.openThread).toHaveBeenCalledWith(VENUE, { audience: "staff-private", subject: "booking", bookingId: BOOKING });
 
@@ -124,6 +125,356 @@ describe("the floor's notes", () => {
     const keys = mocks.sendMessage.mock.calls.map((call) => (call[1] as { idempotencyKey: string }).idempotencyKey);
     expect(keys[0]).toBe(keys[1]);
     expect(screen.getByLabelText("Note to the floor")).toHaveProperty("value", "");
+  });
+});
+
+describe("each conversation of a slot keeps its own unsent words", () => {
+  const floor = thread({ id: FLOOR_THREAD, audience: "staff-private", subject: "booking" });
+  const asked = thread({ id: REQUEST_THREAD, audience: "client-facing", subject: "request", requestId: REQUEST, title: "Chairs × 10 · Grand Hall", createdAt: "2026-10-10T09:04:00.000Z" });
+  const NOTE = "Doors at six.";
+  const REPLY = "Ten more are on their way.";
+  const REFUSED = new ApiError(403, "This conversation is closed to you now.", "FORBIDDEN");
+
+  /** A send that answers when the test says so. */
+  interface Held { readonly promise: Promise<Message>; readonly land: (threadId: string, body: string) => Promise<void>; readonly fail: () => Promise<void> }
+  function held(): Held {
+    let resolve: (value: Message) => void = () => undefined;
+    let reject: (cause: Error) => void = () => undefined;
+    const promise = new Promise<Message>((accept, decline) => { resolve = accept; reject = decline; });
+    return {
+      promise,
+      land: (threadId, body) => act(async () => { resolve(saved(threadId, body)); await Promise.resolve(); }),
+      fail: () => act(async () => { reject(REFUSED); await Promise.resolve(); }),
+    };
+  }
+  let savedCount = 0;
+  function saved(threadId: string, body: string): Message {
+    savedCount += 1;
+    return message({ id: `00000000-0000-4000-8000-0000000fe${String(savedCount).padStart(3, "0")}`, threadId, cursor: savedCount, authorUserId: elaine.id, authorName: elaine.name, authorRole: "hallkeeper", body });
+  }
+  const floorBox = (): HTMLTextAreaElement => screen.getByLabelText<HTMLTextAreaElement>("Note to the floor");
+  const clientBox = (): HTMLTextAreaElement => screen.getByLabelText<HTMLTextAreaElement>("Reply to the client");
+  const write = (box: HTMLTextAreaElement, words: string): void => { fireEvent.change(box, { target: { value: words } }); };
+  const press = (): void => { fireEvent.click(screen.getByRole("button", { name: "Send" })); };
+  const toFloor = (): void => { fireEvent.click(screen.getByRole("tab", { name: /^Floor notes/u })); };
+  const toClient = (): void => { fireEvent.click(screen.getByRole("tab", { name: /Chairs × 10/u })); };
+  function sent(index: number): { readonly to: string; readonly body: string; readonly key: string } {
+    const [to, input] = mocks.sendMessage.mock.calls[index] as [string, { body: string; idempotencyKey: string }];
+    return { to, body: input.body, key: input.idempotencyKey };
+  }
+  async function openSlot(rows: readonly Thread[] = [floor, asked]): Promise<ReturnType<typeof render>> {
+    mocks.threads.mockResolvedValue(rows);
+    mocks.messages.mockImplementation((threadId: string) => Promise.resolve(page(threadId === REQUEST_THREAD ? asked : floor, [])));
+    const view = render(<SlotConversation bookingId={BOOKING} roomName="Grand Hall" requests={[chairs]} />);
+    await screen.findByRole("tab", { name: /Chairs × 10/u });
+    return view;
+  }
+
+  it("shows a note only in the floor's box and a reply only in the client's, and has both on return", async () => {
+    await openSlot();
+    write(floorBox(), NOTE);
+    const floors = floorBox();
+    toClient();
+    expect(clientBox().value).toBe("");
+    // A box of its own, with an undo of its own.
+    expect(clientBox()).not.toBe(floors);
+    expect(screen.getByRole("button", { name: "Send" })).toHaveProperty("disabled", true);
+    fireEvent.keyDown(clientBox(), { key: "Enter", ctrlKey: true });
+    expect(mocks.sendMessage).not.toHaveBeenCalled();
+    write(clientBox(), REPLY);
+    toFloor();
+    expect(floorBox().value).toBe(NOTE);
+    toClient();
+    expect(clientBox().value).toBe(REPLY);
+  });
+
+  it("sends the words of the tab shown with Ctrl+Enter, each tab's under its own key", async () => {
+    mocks.sendMessage.mockImplementation((threadId: string, input: { body: string }) => Promise.resolve(saved(threadId, input.body)));
+    await openSlot();
+    write(floorBox(), NOTE);
+    toClient();
+    write(clientBox(), REPLY);
+    fireEvent.keyDown(clientBox(), { key: "Enter", ctrlKey: true });
+    await waitFor(() => { expect(clientBox().value).toBe(""); });
+    toFloor();
+    expect(floorBox().value).toBe(NOTE);
+    fireEvent.keyDown(floorBox(), { key: "Enter", ctrlKey: true });
+    await waitFor(() => { expect(floorBox().value).toBe(""); });
+    expect([sent(0), sent(1)]).toMatchObject([{ to: REQUEST_THREAD, body: REPLY }, { to: FLOOR_THREAD, body: NOTE }]);
+    expect(sent(0).key).not.toBe(sent(1).key);
+  });
+
+  it("resends after a failure under that tab's first key, whatever was sent in another tab meanwhile", async () => {
+    mocks.sendMessage
+      .mockRejectedValueOnce(REFUSED)
+      .mockImplementation((threadId: string, input: { body: string }) => Promise.resolve(saved(threadId, input.body)));
+    await openSlot();
+    write(floorBox(), NOTE);
+    press();
+    await screen.findByText(REFUSED.message);
+    toClient();
+    write(clientBox(), REPLY);
+    press();
+    await waitFor(() => { expect(clientBox().value).toBe(""); });
+    toFloor();
+    press();
+    await waitFor(() => { expect(floorBox().value).toBe(""); });
+    expect(sent(2)).toEqual(sent(0));
+    expect(sent(1).key).not.toBe(sent(0).key);
+    // Once it has landed the same words are another message.
+    write(floorBox(), NOTE);
+    press();
+    await waitFor(() => { expect(floorBox().value).toBe(""); });
+    expect(sent(3).key).not.toBe(sent(0).key);
+  });
+
+  it("empties only the tab a message was sent from when it lands after the tab was changed", async () => {
+    const note = held();
+    mocks.sendMessage.mockReturnValueOnce(note.promise);
+    await openSlot();
+    write(floorBox(), NOTE);
+    press();
+    expect(screen.getByRole("button", { name: "Sending…" })).toHaveProperty("disabled", true);
+    toClient();
+    // The other tab is not sending, and its words can go meanwhile.
+    write(clientBox(), REPLY);
+    expect(screen.getByRole("button", { name: "Send" })).toHaveProperty("disabled", false);
+    await note.land(FLOOR_THREAD, NOTE);
+    expect(clientBox().value).toBe(REPLY);
+    toFloor();
+    expect(floorBox().value).toBe("");
+    expect(within(screen.getByRole("list", { name: "Messages" })).getByText(NOTE)).toBeTruthy();
+  });
+
+  it.each([
+    ["words typed after them on the same line", [`${NOTE} Chairs out by five.`], "Chairs out by five."],
+    ["words typed after them on a new line", [`${NOTE}\nChairs out by five.`], "Chairs out by five."],
+    ["a new message begun in their place", ["", "Doors at seven."], "Doors at seven."],
+    ["a new message that begins alike", ["", `${NOTE} Chairs out by five.`], `${NOTE} Chairs out by five.`],
+    ["a last word made longer", [`${NOTE}.. or half past`], `${NOTE}.. or half past`],
+    ["nothing but a space", [`${NOTE} `], ""],
+  ])("takes only what was sent out of the box when it lands, and keeps %s", async (_name, typing, left) => {
+    const note = held();
+    mocks.sendMessage.mockReturnValueOnce(note.promise);
+    await openSlot();
+    write(floorBox(), NOTE);
+    press();
+    for (const words of typing) write(floorBox(), words);
+    await note.land(FLOOR_THREAD, NOTE);
+    expect(floorBox().value).toBe(left);
+  });
+
+  it("says a failure in the tab it belongs to, marks that tab from the others, and still says it on return", async () => {
+    const note = held();
+    mocks.sendMessage.mockReturnValueOnce(note.promise);
+    await openSlot();
+    write(floorBox(), NOTE);
+    press();
+    toClient();
+    await note.fail();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByRole("tab", { name: "Floor notes Not sent" })).toBeTruthy();
+    expect(screen.getByRole("status").textContent).toBe("Not sent: your message in “Floor notes”");
+    toFloor();
+    expect(screen.getByRole("alert").textContent).toBe(REFUSED.message);
+    expect(floorBox().value).toBe(NOTE);
+    // Beside its own words the tab needs no mark.
+    expect(screen.getByRole("tab", { name: "Floor notes" })).toBeTruthy();
+    toClient();
+    toFloor();
+    expect(screen.getByRole("alert").textContent).toBe(REFUSED.message);
+    // Emptied, the box holds nothing that failed.
+    write(floorBox(), "");
+    expect(screen.queryByRole("alert")).toBeNull();
+    toClient();
+    expect(screen.getByRole("tab", { name: "Floor notes" })).toBeTruthy();
+  });
+
+  it.each([
+    ["puts the words back when they were taken out while they travelled", "", NOTE],
+    ["leaves a new message begun in their place", "Doors at seven.", "Doors at seven."],
+  ])("when a send fails, %s", async (_name, meanwhile, left) => {
+    const note = held();
+    mocks.sendMessage.mockReturnValueOnce(note.promise);
+    await openSlot();
+    write(floorBox(), NOTE);
+    press();
+    write(floorBox(), meanwhile);
+    await note.fail();
+    expect(floorBox().value).toBe(left);
+    expect(screen.getByRole("alert").textContent).toBe(REFUSED.message);
+  });
+
+  it("says a floor's first note was not sent when its thread could not be opened, whatever stopped it", async () => {
+    mocks.openThread.mockRejectedValueOnce(new ApiError(0, "Network error — check your connection", "NETWORK_ERROR"));
+    await openSlot([asked]);
+    write(floorBox(), NOTE);
+    press();
+    toClient();
+    expect(await screen.findByRole("tab", { name: "Floor notes Not sent" })).toBeTruthy();
+    toFloor();
+    expect(screen.getByRole("alert").textContent).toBe("Network error — check your connection");
+    expect(mocks.sendMessage).not.toHaveBeenCalled();
+  });
+
+  it("keeps the floor's first note with the floor's tab while its thread is being opened, and stays on the tab chosen", async () => {
+    let open: (value: Thread) => void = () => undefined;
+    const note = held();
+    mocks.openThread.mockReturnValueOnce(new Promise<Thread>((resolve) => { open = resolve; }));
+    mocks.sendMessage.mockReturnValueOnce(note.promise)
+      .mockImplementation((threadId: string, input: { body: string }) => Promise.resolve(saved(threadId, input.body)));
+    await openSlot([asked]);
+    write(floorBox(), NOTE);
+    press();
+    toClient();
+    write(clientBox(), REPLY);
+    await act(async () => { open(floor); await Promise.resolve(); });
+    expect(clientBox().value).toBe(REPLY);
+    await note.fail();
+    expect(clientBox().value).toBe(REPLY);
+    toFloor();
+    expect(screen.getByRole("alert").textContent).toBe(REFUSED.message);
+    expect(floorBox().value).toBe(NOTE);
+    press();
+    await waitFor(() => { expect(floorBox().value).toBe(""); });
+    expect(sent(1)).toEqual(sent(0));
+    expect(mocks.openThread).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows the floor's own words when the thread that was open leaves the list, and keeps its place when it comes back", async () => {
+    const view = await openSlot();
+    write(floorBox(), NOTE);
+    toClient();
+    write(clientBox(), REPLY);
+    const readWith = async (rows: readonly Thread[], requests: readonly VenueRequest[]): Promise<void> => {
+      mocks.threads.mockResolvedValue(rows);
+      await act(async () => {
+        view.rerender(<SlotConversation bookingId={BOOKING} roomName="Grand Hall" requests={requests} />);
+        await Promise.resolve();
+      });
+    };
+    await readWith([floor], []);
+    expect(screen.queryByRole("tab", { name: /Chairs × 10/u })).toBeNull();
+    expect(floorBox().value).toBe(NOTE);
+    write(floorBox(), `${NOTE} Side door too.`);
+    await readWith([floor, asked], [chairs]);
+    await screen.findByRole("tab", { name: /Chairs × 10/u });
+    expect(floorBox().value).toBe(`${NOTE} Side door too.`);
+    toClient();
+    expect(clientBox().value).toBe(REPLY);
+  });
+
+  it("sends once however often it is pressed before the answer", async () => {
+    const note = held();
+    mocks.sendMessage.mockReturnValue(note.promise);
+    await openSlot();
+    write(floorBox(), NOTE);
+    press();
+    fireEvent.keyDown(floorBox(), { key: "Enter", ctrlKey: true });
+    fireEvent.keyDown(floorBox(), { key: "Enter", ctrlKey: true });
+    await note.land(FLOOR_THREAD, NOTE);
+    expect(mocks.sendMessage).toHaveBeenCalledTimes(1);
+  });
+
+  /** The slot is closed, and opened again at the floor's tab. */
+  async function closeAndOpen(): Promise<void> {
+    cleanup();
+    await openSlot();
+  }
+  const reloadIsAsked = (): boolean => !window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
+
+  it("has the words of every tab when the slot is closed and opened again, and a send that lands meanwhile takes only its own", async () => {
+    const note = held();
+    mocks.sendMessage.mockReturnValueOnce(note.promise);
+    await openSlot();
+    write(floorBox(), NOTE);
+    press();
+    write(floorBox(), `${NOTE} Chairs out by five.`);
+    toClient();
+    write(clientBox(), REPLY);
+    await closeAndOpen();
+    // Still on its way: no second press is offered.
+    expect(screen.getByRole("button", { name: "Sending…" })).toHaveProperty("disabled", true);
+    await note.land(FLOOR_THREAD, NOTE);
+    expect(floorBox().value).toBe("Chairs out by five.");
+    toClient();
+    expect(clientBox().value).toBe(REPLY);
+    expect(mocks.sendMessage).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["the same message when it is sent again unchanged", NOTE, true],
+    ["another message once it is changed", "Doors at seven.", false],
+  ])("keeps a message nobody could confirm when the slot is closed and opened again: %s", async (_name, words, same) => {
+    mocks.sendMessage
+      .mockRejectedValueOnce(new ApiError(0, "Network error — check your connection", "NETWORK_ERROR"))
+      .mockImplementation((threadId: string, input: { body: string }) => Promise.resolve(saved(threadId, input.body)));
+    await openSlot();
+    write(floorBox(), NOTE);
+    press();
+    await screen.findByRole("alert");
+    await closeAndOpen();
+    expect(screen.getByRole("alert").textContent).toMatch(/^We could not confirm/u);
+    expect(floorBox().value).toBe(NOTE);
+    write(floorBox(), words);
+    press();
+    await waitFor(() => { expect(floorBox().value).toBe(""); });
+    expect(sent(1).body).toBe(words);
+    expect(sent(1).key === sent(0).key).toBe(same);
+  });
+
+  it("keeps each slot's words in that slot", async () => {
+    await openSlot();
+    write(floorBox(), NOTE);
+    cleanup();
+    render(<SlotConversation bookingId="00000000-0000-4000-8000-0000000000b9" roomName="Saloon" requests={[]} />);
+    await screen.findByRole("tab", { name: "Floor notes" });
+    expect(floorBox().value).toBe("");
+    await closeAndOpen();
+    expect(floorBox().value).toBe(NOTE);
+  });
+
+  it("shows one person's words, and says how they fared, to nobody else signed in on the page", async () => {
+    const note = held();
+    mocks.sendMessage.mockReturnValueOnce(note.promise);
+    await openSlot();
+    write(floorBox(), NOTE);
+    press();
+    toClient();
+    const fiona: AuthUser = { ...elaine, id: FIONA, name: "Fiona", email: "fiona@example.test" };
+    act(() => { useAuthStore.getState().setUser(fiona); });
+    await note.fail();
+    expect(screen.getByRole("status").textContent).toBe("");
+    expect(screen.getByRole("tab", { name: "Floor notes" })).toBeTruthy();
+    toFloor();
+    expect(floorBox().value).toBe("");
+    expect(screen.queryByRole("alert")).toBeNull();
+    act(() => { useAuthStore.getState().setUser(elaine); });
+    expect(floorBox().value).toBe(NOTE);
+    expect(screen.getByRole("alert").textContent).toBe(REFUSED.message);
+    // The next person's is a box of its own: undo in it cannot bring these words back.
+    const elaines = floorBox();
+    act(() => { useAuthStore.getState().setUser(fiona); });
+    expect(floorBox()).not.toBe(elaines);
+    expect(floorBox().value).toBe("");
+  });
+
+  it("has the browser ask before a reload while words are here or on their way, whichever tab holds them", async () => {
+    const reply = held();
+    mocks.sendMessage.mockReturnValueOnce(reply.promise);
+    await openSlot();
+    expect(reloadIsAsked()).toBe(false);
+    toClient();
+    write(clientBox(), REPLY);
+    toFloor();
+    expect(reloadIsAsked()).toBe(true);
+    toClient();
+    press();
+    // Taken out of the box, they come back if the send fails.
+    write(clientBox(), "");
+    expect(reloadIsAsked()).toBe(true);
+    await reply.land(REQUEST_THREAD, REPLY);
+    expect(reloadIsAsked()).toBe(false);
   });
 });
 
@@ -356,201 +707,6 @@ describe("audiences", () => {
     fireEvent.click(screen.getByRole("tab", { name: /Chairs × 10/u }));
     await screen.findByLabelText("Reply to the client");
     expect(mocks.markReceipt).toHaveBeenCalledTimes(1);
-  });
-});
-
-describe("words not yet sent", () => {
-  const floor = thread({ id: FLOOR_THREAD, audience: "staff-private", subject: "booking" });
-  const asked = thread({ id: REQUEST_THREAD, audience: "client-facing", subject: "request", requestId: REQUEST, title: "Chairs × 10 · Grand Hall", createdAt: "2026-10-10T09:04:00.000Z" });
-  const PRIVATE = "The father is difficult, keep him away from the top table.";
-  const REPLY = "Ten more are on their way.";
-  const EARLIER_ARRIVED = /first message had already arrived/u;
-
-  function savedAs(threadId: string, cursor: number, body: string): Message {
-    return message({ id: `00000000-0000-4000-8000-00000000e1${String(cursor).padStart(2, "0")}`, threadId, cursor, authorUserId: elaine.id, authorName: "Elaine", authorRole: "hallkeeper", body });
-  }
-  function held(): { readonly promise: Promise<Message>; readonly answer: (value: Message) => Promise<void>; readonly refuse: (cause: Error) => Promise<void> } {
-    let resolve: (value: Message) => void = () => undefined;
-    let reject: (cause: Error) => void = () => undefined;
-    const promise = new Promise<Message>((accept, decline) => { resolve = accept; reject = decline; });
-    return {
-      promise,
-      answer: (value) => act(async () => { resolve(value); await Promise.resolve(); }),
-      refuse: (cause) => act(async () => { reject(cause); await Promise.resolve(); }),
-    };
-  }
-  const box = (label: string): HTMLTextAreaElement => screen.getByLabelText<HTMLTextAreaElement>(label);
-  const type = (label: string, words: string): void => { fireEvent.change(box(label), { target: { value: words } }); };
-  const press = (): void => { fireEvent.click(screen.getByRole("button", { name: "Send" })); };
-  const sentAt = (index: number): { readonly threadId: string; readonly body: string; readonly key: string } => {
-    const call = mocks.sendMessage.mock.calls[index] as [string, { body: string; idempotencyKey: string }];
-    return { threadId: call[0], body: call[1].body, key: call[1].idempotencyKey };
-  };
-  async function openBoth(): Promise<void> {
-    mocks.threads.mockResolvedValue([floor, asked]);
-    mocks.messages.mockImplementation((threadId: string) => Promise.resolve(page(threadId === REQUEST_THREAD ? asked : floor, [])));
-    renderSlot([chairs]);
-    await screen.findByRole("tab", { name: /Chairs × 10/u });
-  }
-  const toClient = (): void => { fireEvent.click(screen.getByRole("tab", { name: /Chairs × 10/u })); };
-  const toFloor = (): void => { fireEvent.click(screen.getByRole("tab", { name: "Floor notes" })); };
-
-  it("keeps a private floor note out of the thread the client reads, and each thread's words and key its own", async () => {
-    mocks.sendMessage.mockImplementation((threadId: string, input: { body: string }) => Promise.resolve(savedAs(threadId, 1, input.body)));
-    await openBoth();
-    type("Note to the floor", PRIVATE);
-    toClient();
-    expect(box("Reply to the client").value).toBe("");
-    // The shortcut on the client's thread has nothing of the floor's to send.
-    fireEvent.keyDown(box("Reply to the client"), { key: "Enter", ctrlKey: true });
-    expect(mocks.sendMessage).not.toHaveBeenCalled();
-
-    type("Reply to the client", REPLY);
-    toFloor();
-    expect(box("Note to the floor").value).toBe(PRIVATE);
-    toClient();
-    expect(box("Reply to the client").value).toBe(REPLY);
-    fireEvent.keyDown(box("Reply to the client"), { key: "Enter", ctrlKey: true });
-    await waitFor(() => { expect(box("Reply to the client").value).toBe(""); });
-    expect(sentAt(0)).toMatchObject({ threadId: REQUEST_THREAD, body: REPLY });
-
-    toFloor();
-    expect(box("Note to the floor").value).toBe(PRIVATE);
-    press();
-    await waitFor(() => { expect(box("Note to the floor").value).toBe(""); });
-    expect(sentAt(1)).toMatchObject({ threadId: FLOOR_THREAD, body: PRIVATE });
-    expect(sentAt(1).key).not.toBe(sentAt(0).key);
-  });
-
-  it("says a failed or travelling send only on the thread it was sent to", async () => {
-    const sending = held();
-    mocks.sendMessage.mockReturnValueOnce(sending.promise);
-    await openBoth();
-    type("Note to the floor", PRIVATE);
-    press();
-    expect(screen.getByRole("button", { name: "Sending…" })).toHaveProperty("disabled", true);
-    toClient();
-    expect(screen.queryByRole("button", { name: "Sending…" })).toBeNull();
-    type("Reply to the client", REPLY);
-    await sending.refuse(new Error("The house could not be reached."));
-    expect(screen.queryByText("The house could not be reached.")).toBeNull();
-    expect(box("Reply to the client").value).toBe(REPLY);
-    toFloor();
-    expect(screen.getByRole("alert").textContent).toBe("The house could not be reached.");
-    expect(box("Note to the floor").value).toBe(PRIVATE);
-  });
-
-  it("stays on the thread chosen while the floor's first note is still opening its own", async () => {
-    let open: (value: Thread) => void = () => undefined;
-    mocks.openThread.mockReturnValueOnce(new Promise<Thread>((resolve) => { open = resolve; }));
-    mocks.sendMessage.mockImplementation((threadId: string, input: { body: string }) => Promise.resolve(savedAs(threadId, 1, input.body)));
-    mocks.threads.mockResolvedValue([asked]);
-    mocks.messages.mockImplementation((threadId: string) => Promise.resolve(page(threadId === REQUEST_THREAD ? asked : floor, [])));
-    renderSlot([chairs]);
-    await screen.findByRole("tab", { name: /Chairs × 10/u });
-    type("Note to the floor", PRIVATE);
-    press();
-    toClient();
-    type("Reply to the client", REPLY);
-    await act(async () => { open(floor); await Promise.resolve(); });
-    await waitFor(() => { expect(mocks.sendMessage).toHaveBeenCalledTimes(1); });
-    expect(sentAt(0)).toMatchObject({ threadId: FLOOR_THREAD, body: PRIVATE });
-    expect(box("Reply to the client").value).toBe(REPLY);
-  });
-
-  it("takes only the words that were sent out of the box when a send lands", async () => {
-    const first = held();
-    mocks.sendMessage.mockReturnValueOnce(first.promise)
-      .mockImplementation((threadId: string, input: { body: string }) => Promise.resolve(savedAs(threadId, 2, input.body)));
-    await openBoth();
-    type("Note to the floor", "Doors at six.");
-    press();
-    type("Note to the floor", "Doors at six.\nChairs out by five.");
-    await first.answer(savedAs(FLOOR_THREAD, 1, "Doors at six."));
-    expect(box("Note to the floor").value).toBe("Chairs out by five.");
-    press();
-    await waitFor(() => { expect(box("Note to the floor").value).toBe(""); });
-    expect(sentAt(1).body).toBe("Chairs out by five.");
-    expect(sentAt(1).key).not.toBe(sentAt(0).key);
-    const list = screen.getByRole("list", { name: "Messages" });
-    expect(within(list).getAllByText("Doors at six.")).toHaveLength(1);
-    expect(within(list).getAllByText("Chairs out by five.")).toHaveLength(1);
-  });
-
-  it("keeps a new message whole when it only begins with the words that were sent", async () => {
-    const first = held();
-    mocks.sendMessage.mockReturnValueOnce(first.promise);
-    await openBoth();
-    type("Note to the floor", "Yes");
-    press();
-    type("Note to the floor", "");
-    type("Note to the floor", "Yes please, both doors.");
-    await first.answer(savedAs(FLOOR_THREAD, 1, "Yes"));
-    expect(box("Note to the floor").value).toBe("Yes please, both doors.");
-  });
-
-  it("does not take a correction for a retry: the first message stands once, the changed words wait to be sent", async () => {
-    // The first send was saved and its answer lost; the server answers its key with what it saved.
-    mocks.sendMessage
-      .mockRejectedValueOnce(new Error("Network error — check your connection"))
-      .mockResolvedValueOnce(savedAs(FLOOR_THREAD, 1, "Doors at six."))
-      .mockImplementation((threadId: string, input: { body: string }) => Promise.resolve(savedAs(threadId, 2, input.body)));
-    await openBoth();
-    type("Note to the floor", "Doors at six.");
-    press();
-    await screen.findByText("Network error — check your connection");
-    type("Note to the floor", "Doors at seven.");
-    press();
-    expect((await screen.findByText(EARLIER_ARRIVED)).getAttribute("role")).toBe("alert");
-    expect(sentAt(1).key).toBe(sentAt(0).key);
-    expect(box("Note to the floor").value).toBe("Doors at seven.");
-    const list = screen.getByRole("list", { name: "Messages" });
-    expect(within(list).getAllByRole("listitem")).toHaveLength(1);
-    expect(within(list).getByText("Doors at six.")).toBeTruthy();
-
-    press();
-    await waitFor(() => { expect(box("Note to the floor").value).toBe(""); });
-    expect(sentAt(2)).toMatchObject({ body: "Doors at seven." });
-    expect(sentAt(2).key).not.toBe(sentAt(0).key);
-    expect(screen.queryByText(EARLIER_ARRIVED)).toBeNull();
-  });
-
-  it("sends once however often it is pressed before the answer", async () => {
-    const first = held();
-    mocks.sendMessage.mockReturnValue(first.promise);
-    await openBoth();
-    type("Note to the floor", "Doors at six.");
-    press();
-    fireEvent.keyDown(box("Note to the floor"), { key: "Enter", ctrlKey: true });
-    fireEvent.keyDown(box("Note to the floor"), { key: "Enter", ctrlKey: true });
-    await first.answer(savedAs(FLOOR_THREAD, 1, "Doors at six."));
-    expect(mocks.sendMessage).toHaveBeenCalledTimes(1);
-  });
-
-  it("keeps the words when the slot is closed and opened again, and a send that lands meanwhile takes only its own", async () => {
-    const first = held();
-    mocks.sendMessage.mockReturnValueOnce(first.promise);
-    await openBoth();
-    type("Note to the floor", "Doors at six.");
-    press();
-    type("Note to the floor", "Doors at six. Chairs out by five.");
-    cleanup();
-    renderSlot([chairs]);
-    await screen.findByRole("tab", { name: /Chairs × 10/u });
-    // Still on its way: no second press is offered.
-    expect(screen.getByRole("button", { name: "Sending…" })).toHaveProperty("disabled", true);
-    await first.answer(savedAs(FLOOR_THREAD, 1, "Doors at six."));
-    expect(box("Note to the floor").value).toBe("Chairs out by five.");
-    expect(mocks.sendMessage).toHaveBeenCalledTimes(1);
-  });
-
-  it("never shows one person's words to the next person signed in on the page", async () => {
-    await openBoth();
-    type("Note to the floor", PRIVATE);
-    act(() => { useAuthStore.getState().setUser({ ...elaine, id: FIONA, name: "Fiona", email: "fiona@example.test" }); });
-    expect(box("Note to the floor").value).toBe("");
-    act(() => { useAuthStore.getState().setUser(elaine); });
-    expect(box("Note to the floor").value).toBe(PRIVATE);
   });
 });
 

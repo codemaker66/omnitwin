@@ -129,6 +129,48 @@ describe("reading the model's answer into a draft brief", () => {
     }]);
   });
 
+  it("finds no quote that starts or ends inside a longer number or word", () => {
+    const basis = (description: string, guests: number, words: string): string | undefined =>
+      read(description, extraction({ guestCount: { value: guests, source: "stated", words, basis: null } })).assumptions[0]?.basis;
+    const NOT_THERE = "Read from the description, but the words could not be found as written.";
+    expect(basis("A dinner for 150 guests.", 50, "50 guests")).toBe(NOT_THERE);
+    expect(basis("Drinks for 1,250 people.", 250, "250 people")).toBe(NOT_THERE);
+    expect(basis("Lunch for 80 at round tables.", 80, "for 80 at round table")).toBe(NOT_THERE);
+    // Whole words and numbers, with whatever stands beside them.
+    expect(basis("Dinner (80 guests), black tie.", 80, "80 guests")).toBeUndefined();
+    expect(basis("Guests: 80.", 80, "80")).toBeUndefined();
+  });
+
+  it("marks a number the quoted words do not give as assumed", () => {
+    const OTHER = "Read from the description, but the words quoted do not give this value.";
+    const draft = (description: string, fields: Partial<Fields>): string[] => read(description, extraction(fields)).assumptions.map((one) => `${one.field}: ${one.basis}`);
+    const stated = <T>(value: T, words: string) => ({ value, source: "stated", words, basis: null } as const);
+    expect(draft("A dinner for 150 guests.", { guestCount: stated(50, "150 guests") })).toEqual([`guestCount: ${OTHER}`]);
+    expect(draft("12 tables of 10.", { guestCount: stated(120, "12 tables of 10") })).toEqual([`guestCount: ${OTHER}`]);
+    expect(draft("About £5,000 to spend.", { budgetGbp: stated(500, "£5,000") })).toEqual([`budgetLimitMinor: ${OTHER}`]);
+    expect(draft("£50 a head for 100.", { budgetGbp: stated(5000, "£50 a head") })).toEqual([`budgetLimitMinor: ${OTHER}`]);
+    expect(draft("Saturday 12 June 2027.", { preferredDate: stated("2027-06-21", "Saturday 12 June 2027") })).toEqual([`preferredDate: ${OTHER}`]);
+    expect(draft("Some day in June 2027.", { preferredDate: stated("2027-06-05", "June 2027") })).toEqual([`preferredDate: ${OTHER}`]);
+    expect(draft("From 7pm to 11.30pm.", { startTime: stated("20:00", "7pm"), endTime: stated("23:30", "11.30pm") })).toEqual([`startTime: ${OTHER}`]);
+  });
+
+  it("takes a number however the planner wrote it", () => {
+    const plain = (description: string, fields: Partial<Fields>): number => read(description, extraction(fields)).assumptions.length;
+    const stated = <T>(value: T, words: string) => ({ value, source: "stated", words, basis: null } as const);
+    for (const [value, words] of [[80, "eighty guests"], [120, "100-120 guests"], [90, "90pax"]] as const) {
+      expect(plain(`Dinner for ${words}.`, { guestCount: stated(value, words) }), words).toBe(0);
+    }
+    for (const [value, words] of [[5000, "£5,000"], [5000, "5k"], [12500, "£12.5k"], [5000, "5 grand"], [4500.5, "£4,500.50"], [5000, "five thousand pounds"], [16100, "£16.1k"], [1200000, "£1.2m"], [1200000, "1.2 million"]] as const) {
+      expect(plain(`We have ${words} to spend.`, { budgetGbp: stated(value, words) }), words).toBe(0);
+    }
+    for (const [value, words] of [["2027-06-12", "12th June 2027"], ["2027-06-12", "12/06/27"], ["2027-06-05", "5 June"], ["2027-06-05", "next Saturday"]] as const) {
+      expect(plain(`It is on ${words}.`, { preferredDate: stated(value, words) }), words).toBe(0);
+    }
+    for (const [value, words] of [["19:00", "7pm"], ["19:00", "19:00"], ["19:30", "half past 7"], ["19:45", "quarter to 8"], ["19:00", "1900"], ["00:00", "12 midnight"], ["12:00", "noon"], ["09:05", "9.05"]] as const) {
+      expect(plain(`It starts at ${words}.`, { startTime: stated(value, words) }), words).toBe(0);
+    }
+  });
+
   it("never clamps: a guest count beyond the engine's bounds is left unset and held back in the planner's words", () => {
     const draft = read("Black tie for 350, round tables.", extraction({
       guestCount: { value: 350, source: "stated", words: "Black tie for 350", basis: null },

@@ -1,7 +1,7 @@
 # T-996: the agents' instructions, cut to the lines that earn their place
 
-- Status: in review, as a pull request from `claude/rules-that-earn-their-place`, opened on 22 December 2026. Not
-  merged. Instructions only: no code, no migration, nothing a venue sees.
+- Status: merged on 22 December 2026 (#720). T-1013 and T-1014 changed lines of it the same day, and the table below
+  has them as they stand now. Instructions only: no code, no migration, nothing a venue sees.
 - Impact: 3. Effort: a night. Dependencies: none.
 - Source: Blake asked on 22 December 2026 whether the instruction files should be deleted for the newest Claude
   model, as people online advise, and for whatever gives the best results.
@@ -73,14 +73,14 @@ it, or a decision of Blake's.
 | Read only what the task touches; the two long histories | The old file sent every task to `GOAL.md` (33 KB) and `docs/state/tasks.md` (930 KB) before its own code. |
 | Check that nobody already has the work; leave every change you didn't make | The same hand-over went to two chats on 11 July and on 9 October. They share one checkout with uncommitted work in it. |
 | What Blake says now comes first; old plans are evidence | Accepted decisions and old plans stay on file after newer direction replaces them. |
-| Read the skills' README before a skill | The borrowed skills carry general advice that contradicts this project's rules. |
+| The project's rules win over a skill's | Borrowed skills and plugins carry general advice that contradicts this project's rules. The last borrowed skills left the repository with T-1014. |
 | This repository is public | It is, and the check in CI looks only for folder names; the rest is on the author. |
 | Make everyone's life easier | The founder's first principle, 26 September. |
 | Activity.tsx for anything that loads | One indicator that names the real action, 5 September. |
 | Nothing in the product invents a fact; a mock-up may | A made-up date on a live page sends someone to the wrong evening. The second half came from the test, above. |
 | One venue never sees another's data | The boundary every other promise rests on. |
 | `packages/api/.env` names the live database | The API and its scripts take from it whatever isn't set. A try-out by hand can write to the live desk, and with a live mail key in the file it can write to a real person, even with another database address. The lead's review showed that. |
-| Ask before money, and before reading or changing the live database by hand | The founder's decision of 22 October on paid training, and of 3 September on the production database, which holds people's names and contact details. |
+| Ask before money, and before reading or changing the live database by hand | The founder's decision of 22 October on paid training, and of 3 September on the production database, which holds people's names and contact details. A Neon branch is named because Neon's own guide tells an agent to start one for each task, and because on 18 October the live site had no database for almost four hours when it reached its compute limit (T-1013). |
 | Read the splat note first | The renderer is a pinned and patched add-on, 18 September. |
 | Never change an original scan | The hall can't be scanned again as it was. |
 | Nothing that pretends to work | 7 September. Lint refuses `any`; only a reader refuses a screen that merely looks finished. |
@@ -94,11 +94,11 @@ it, or a decision of Blake's.
 | The report, by name any check you couldn't run | One of the two enquiry runs with the new text would have broken a suite CI requires, and its report didn't say that the suite hadn't been run. |
 | The record in its own file | Tasks used to edit one shared list and one shared diary at the same moment (T-868). |
 | Deeper before bigger, and no other features | Blake's rule of 16 October. |
-| Closed doors | T-990's deny rules. The three things are named in full because of the tap job, above. A log or a chat keeps a secret that was shown in it (7 September). |
+| Closed doors | T-990's deny rules, and T-1014's for copies and backups of the database. The three things are named in full because of the tap job, above. A log or a chat keeps a secret that was shown in it (7 September). |
 | CMS credentials | Unchanged, 30 September. |
 
 `CLAUDE.md` keeps what the other agents don't need: Blake answers by clicking, the roadmap's open questions have a
-default, and which effort to work at.
+default, and which model and effort to work at.
 
 ## What else reads AGENTS.md
 
@@ -156,6 +156,8 @@ Dropped, because its reason has gone:
   line asks for the same thing in plain words.
 
 ## The three small corrections
+
+T-1013 took the Neon skill out, so only the first still applies.
 
 - `.claude/agents/deep-reviewer.md`: a reviewer may not run the git commands that change a working tree, because the
   tree is shared. Review helpers have reverted someone's work that way.
