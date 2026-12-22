@@ -6,6 +6,7 @@ import {
   GuestEnquirySchema,
   TRADES_HALL_ENQUIRY_VENUE_SLUG,
 } from "@omnitwin/types";
+import { ApiError } from "../../api/client.js";
 import { TwinEnquiryModal } from "../TwinEnquiryModal.js";
 import { MeasureLayer, type MeasurePoint } from "../measure/MeasureLayer.js";
 import { TWIN_ENQUIRE_EMAIL_INVALID, twinEnquireSuccessBody } from "../twin-copy.js";
@@ -524,6 +525,147 @@ describe("TwinEnquiryModal — after a send", () => {
     expect(document.activeElement).toBe(document.body);
     fireEvent.keyDown(document.body, { key: "Escape" });
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+});
+
+// The form is held while a send is on its way, so a send that is never answered
+// must not hold it for ever. It is given back after 35 seconds, as the planner's
+// form is, with what is known: the enquiry may or may not have arrived.
+describe("TwinEnquiryModal — a send with no answer", () => {
+  const UNANSWERED =
+    "We have not heard back, so your enquiry may or may not have arrived. Nothing you typed is lost. "
+    + "Check your connection and send it again, and the team may then get it twice.";
+
+  interface SentRequest {
+    readonly arrive: () => void;
+    readonly fail: (reason: Error) => void;
+  }
+  let requests: SentRequest[];
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    requests = [];
+    submitMock.mockReset();
+    submitMock.mockImplementation(() => new Promise((resolve, reject) => {
+      requests.push({ arrive: () => { resolve({ enquiryId: "e1", message: "ok" }); }, fail: reject });
+    }));
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  function wait(ms: number): void {
+    act(() => { vi.advanceTimersByTime(ms); });
+  }
+
+  /** The answer to the nth send, and everything it leads to. */
+  async function answer(nth: number, give: (request: SentRequest) => void): Promise<void> {
+    await act(async () => {
+      const request = requests[nth];
+      if (request === undefined) throw new Error(`no send ${String(nth)}`);
+      give(request);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+  }
+
+  function send(address: string): void {
+    fireEvent.change(screen.getByLabelText(/^email/i), { target: { value: address } });
+    fireEvent.click(screen.getByRole("button", { name: "Send to the events team" }));
+  }
+
+  it("holds the form for 35 seconds, then gives it back, says that nobody can tell, and lets it close", () => {
+    const onClose = vi.fn();
+    render(<TwinEnquiryModal venueName="Trades Hall Glasgow" onClose={onClose} />);
+    send("guest@example.com");
+
+    wait(34_999);
+    expect(screen.getByRole("button", { name: /sending/i })).toBeTruthy();
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Close" }).disabled).toBe(true);
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    expect(onClose).not.toHaveBeenCalled();
+
+    wait(1);
+    expect(screen.getByRole("alert").textContent).toBe(UNANSWERED);
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Send to the events team" }).disabled).toBe(false);
+    expect(screen.getByLabelText<HTMLInputElement>(/^email/i).value).toBe("guest@example.com");
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("brings what a send came to into view, and gives Send back the keyboard it lost while it worked", () => {
+    const shown = vi.spyOn(Element.prototype, "scrollIntoView");
+    renderModal();
+    wait(80);
+    const button = screen.getByRole("button", { name: "Send to the events team" });
+    button.focus();
+    send("guest@example.com");
+    // A browser takes the keyboard from a button as it is switched off.
+    button.blur();
+    expect(document.activeElement).toBe(document.body);
+
+    wait(35_000);
+    expect(shown.mock.contexts).toEqual([screen.getByRole("alert")]);
+    expect(document.activeElement).toBe(button);
+  });
+
+  it("still shows the sent screen when the answer comes late", async () => {
+    const onSent = vi.fn();
+    render(<TwinEnquiryModal venueName="Trades Hall Glasgow" onClose={vi.fn()} onSent={onSent} />);
+    send("guest@example.com");
+    wait(35_000);
+    await answer(0, (request) => { request.arrive(); });
+
+    expect(screen.getByRole("heading", { name: "Enquiry sent" })).toBeTruthy();
+    expect(screen.queryByText(UNANSWERED)).toBeNull();
+    expect(onSent).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ email: "guest@example.com" }), true);
+  });
+
+  it("keeps saying that nobody can tell when the connection then fails, and says a refusal when one comes", async () => {
+    renderModal();
+    send("guest@example.com");
+    wait(35_000);
+    await answer(0, (request) => { request.fail(new ApiError(0, "Network error", "NETWORK_ERROR")); });
+    expect(screen.getByRole("alert").textContent).toBe(UNANSWERED);
+
+    send("guest@example.com");
+    wait(35_000);
+    await answer(1, (request) => { request.fail(new ApiError(429, "Too many enquiries", "RATE_LIMITED")); });
+    expect(screen.getByRole("alert").textContent).toBe("Too many enquiries");
+  });
+
+  it("says nothing of the 35 seconds once an answer has come", async () => {
+    renderModal();
+    send("guest@example.com");
+    await answer(0, (request) => { request.fail(new ApiError(429, "Too many enquiries", "RATE_LIMITED")); });
+    wait(35_000);
+    expect(screen.getByRole("alert").textContent).toBe("Too many enquiries");
+  });
+
+  it("does not let an earlier send's late answer give back the form a later one holds", async () => {
+    renderModal();
+    send("guest@example.com");
+    wait(35_000);
+    send("guest@example.com");
+    await answer(0, (request) => { request.fail(new ApiError(400, "Validation failed", "VALIDATION_ERROR")); });
+
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByRole("button", { name: /sending/i })).toBeTruthy();
+  });
+
+  it("names the later of two sends that both arrive, whichever answer comes last", async () => {
+    renderModal();
+    send("first@example.com");
+    wait(35_000);
+    send("second@example.com");
+    await answer(1, (request) => { request.arrive(); });
+    await answer(0, (request) => { request.arrive(); });
+
+    expect(screen.getByText("second@example.com")).toBeTruthy();
+    expect(document.body.textContent).not.toContain("first@example.com");
   });
 });
 

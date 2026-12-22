@@ -17,7 +17,11 @@ import {
 } from "./twin-copy.js";
 import { ActivityIndicator } from "../components/shared/Activity.js";
 import { useFullscreen } from "./useFullscreen.js";
-import { EMPTY_TWIN_ENQUIRY_DRAFT, type TwinEnquiryDraft } from "./enquiry-draft.js";
+import {
+  EMPTY_TWIN_ENQUIRY_DRAFT,
+  sameTwinEnquiryDraft,
+  type TwinEnquiryDraft,
+} from "./enquiry-draft.js";
 
 // -----------------------------------------------------------------------------
 // TwinViewerControls — the right-edge utility rail (finding [2]/[4]/[5]).
@@ -104,6 +108,8 @@ export function TwinViewerControls({
   // What the guest has typed, held here so closing the form keeps it until a
   // send succeeds. Memory only, never storage (enquiry-draft.ts).
   const [enquiryDraft, setEnquiryDraft] = useState<TwinEnquiryDraft>(EMPTY_TWIN_ENQUIRY_DRAFT);
+  /** An enquiry arrived after its form was closed, so the next form says it. */
+  const [arrivedUnsaid, setArrivedUnsaid] = useState(false);
   const revertTimer = useRef<number | null>(null);
 
   const onShare = useCallback((): void => {
@@ -160,8 +166,13 @@ export function TwinViewerControls({
           venueName={venueName}
           draft={enquiryDraft}
           onDraftChange={setEnquiryDraft}
-          onSent={() => {
-            setEnquiryDraft(EMPTY_TWIN_ENQUIRY_DRAFT);
+          arrivedBefore={arrivedUnsaid}
+          onSent={(sent, saidHere) => {
+            // What was changed since that Send has not been sent: it is kept.
+            setEnquiryDraft((typed) =>
+              sameTwinEnquiryDraft(typed, sent) ? EMPTY_TWIN_ENQUIRY_DRAFT : typed,
+            );
+            if (!saidHere) setArrivedUnsaid(true);
           }}
           onClose={() => {
             setEnquireOpen(false);

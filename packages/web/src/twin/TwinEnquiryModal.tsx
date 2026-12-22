@@ -17,6 +17,7 @@ import {
 } from "@omnitwin/types/enquiry";
 import { ActivityIndicator } from "../components/shared/Activity.js";
 import { EnquiryTrapField, useEnquiryTrap } from "../components/shared/EnquiryTrap.js";
+import { ApiError } from "../api/client.js";
 import { submitGuestEnquiry } from "../api/configurations.js";
 import { useEscapeToClose, useFocusTrap } from "../lib/use-focus-trap.js";
 import { isValidEmail } from "../lib/email-validation.js";
@@ -52,11 +53,36 @@ import {
 // the planner's GuestEnquiryModal, which is coupled to placement/room stores the
 // twin does not have. It keeps that form's rules: focus-trapped, email
 // required, Escape closes it wherever focus is, and nothing closes it while a
-// send is on its way. What the guest typed is held above it (enquiry-draft.ts)
-// until a send succeeds. The dark margin closes it only for a press that began
-// and ended there, because a drag that starts in the message and is let go
-// outside the panel is still writing.
+// send is on its way, for ANSWER_LIMIT_MS at most. What the guest typed is held
+// above it (enquiry-draft.ts) until a send succeeds. The dark margin closes it
+// only for a press that began and ended there, because a drag that starts in
+// the message and is let go outside the panel is still writing.
 // -----------------------------------------------------------------------------
+
+/**
+ * How long a send holds the form for its answer: as long as the planner's form
+ * waits, past the 30 seconds after which the API drops a request that says
+ * nothing. Then the form is given back. The request goes on, and its answer is
+ * shown whenever it comes.
+ */
+const ANSWER_LIMIT_MS = 35_000;
+
+/** Said once that limit has passed. Sending again can make a second enquiry,
+ *  so it says that too, in the planner's form's words. */
+const UNANSWERED_WORDS =
+  "We have not heard back, so your enquiry may or may not have arrived. Nothing you typed is lost. "
+  + "Check your connection and send it again, and the team may then get it twice.";
+
+/** Said by the next form to open when the answer came after the form that sent
+ *  the enquiry was closed. */
+const ARRIVED_BEFORE_WORDS =
+  "The enquiry you sent before has arrived, and the events team will reply to the address you gave. "
+  + "Sending now sends another.";
+
+/** The API refused the enquiry, which it does before it stores anything. */
+function isRefusal(error: unknown): boolean {
+  return error instanceof ApiError && error.status >= 400 && error.status < 500;
+}
 
 export interface TwinEnquiryModalProps {
   readonly venueName: string;
@@ -66,8 +92,11 @@ export interface TwinEnquiryModalProps {
   readonly draft?: TwinEnquiryDraft;
   /** Told each change to what the guest has typed, until a send succeeds. */
   readonly onDraftChange?: (draft: TwinEnquiryDraft) => void;
-  /** The enquiry reached the venue, so the kept draft can go. */
-  readonly onSent?: () => void;
+  /** The enquiry reached the venue: what was sent, and whether this form is
+   *  still open to say so. */
+  readonly onSent?: (sent: TwinEnquiryDraft, saidHere: boolean) => void;
+  /** An enquiry arrived after its form was closed, so this one says it. */
+  readonly arrivedBefore?: boolean;
 }
 
 export function TwinEnquiryModal({
@@ -76,6 +105,7 @@ export function TwinEnquiryModal({
   draft = EMPTY_TWIN_ENQUIRY_DRAFT,
   onDraftChange,
   onSent,
+  arrivedBefore = false,
 }: TwinEnquiryModalProps): ReactElement {
   // Read once, as the form opens; from then on the fields are the form's own.
   const [opening] = useState(draft);
@@ -91,10 +121,13 @@ export function TwinEnquiryModal({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   /** The address the venue has, as it was sent: the field can still be edited
-   *  while a send is on its way, and the receipt must not name that edit. */
-  const [sentTo, setSentTo] = useState("");
+   *  while a send is on its way, and the receipt must not name that edit. Of
+   *  two sends that arrive, the one made later is named. */
+  const [sentTo, setSentTo] = useState({ address: "", send: 0 });
   /** Counts Sends; the alert below is a new one each Send (review of #405, F1). */
   const [sends, setSends] = useState(0);
+  /** Counts the sends that gave the form back without the sent screen. */
+  const [givenBack, setGivenBack] = useState(0);
   /** Whether a Send has held the message for its length; from then on the
    *  sentence beside it follows the message as the guest edits it. */
   const [messageChecked, setMessageChecked] = useState(false);
@@ -106,6 +139,12 @@ export function TwinEnquiryModal({
   const messageProblemRef = useRef<HTMLParagraphElement>(null);
   const dateRef = useRef<HTMLInputElement>(null);
   const successHeadingRef = useRef<HTMLHeadingElement>(null);
+  const errorRef = useRef<HTMLDivElement>(null);
+  const sendRef = useRef<HTMLButtonElement>(null);
+  /** The number of the latest send: an earlier one's answer, come late, never
+   *  gives back a form that a later one holds. */
+  const latestSend = useRef(0);
+  const onScreen = useRef(true);
   const trapRef = useFocusTrap<HTMLDivElement>();
   /** Where the press now on the overlay stands: begun on the dark margin, or
    *  begun and ended there. Only the second closes the form. */
@@ -134,6 +173,24 @@ export function TwinEnquiryModal({
     if (submitted) return;
     onDraftChangeRef.current?.({ email, phone, name, eventDate, eventType, guestCount, message });
   }, [submitted, email, phone, name, eventDate, eventType, guestCount, message]);
+
+  useEffect(() => {
+    onScreen.current = true;
+    return () => {
+      onScreen.current = false;
+    };
+  }, []);
+
+  // A send that did not end in the sent screen is said above the form, which a
+  // phone has scrolled out of view from Send. And Send, switched off while it
+  // worked, dropped the keyboard: it takes it back.
+  useEffect(() => {
+    if (givenBack === 0) return;
+    errorRef.current?.scrollIntoView({ block: "nearest" });
+    if (trapRef.current?.contains(document.activeElement) !== true) {
+      sendRef.current?.focus({ preventScroll: true });
+    }
+  }, [givenBack, trapRef]);
 
   // Sent: the reader is taken to the answer, which the status region below
   // also says (the planner's form does the same).
@@ -182,6 +239,20 @@ export function TwinEnquiryModal({
           ? parsedGuests
           : undefined;
       const address = email.trim();
+      const asSent: TwinEnquiryDraft = { email, phone, name, eventDate, eventType, guestCount, message };
+      latestSend.current += 1;
+      const thisSend = latestSend.current;
+      const giveBack = (words: string): void => {
+        if (latestSend.current !== thisSend) return;
+        setError(words);
+        setIsSubmitting(false);
+        setGivenBack((count) => count + 1);
+      };
+      let unanswered = false;
+      const limit = window.setTimeout(() => {
+        unanswered = true;
+        giveBack(UNANSWERED_WORDS);
+      }, ANSWER_LIMIT_MS);
       setIsSubmitting(true);
       void submitGuestEnquiry({
         // The DATABASE slug, never the twin manifest's asset slug — the two
@@ -197,15 +268,18 @@ export function TwinEnquiryModal({
         ...readHiddenTrap(),
       })
         .then(() => {
-          setSentTo(address);
+          setSentTo((shown) => (shown.send > thisSend ? shown : { address, send: thisSend }));
           setSubmitted(true);
-          onSent?.();
+          setIsSubmitting(false);
+          onSent?.(asSent, onScreen.current);
         })
         .catch((err: unknown) => {
-          setError(err instanceof Error ? err.message : TWIN_ENQUIRE_GENERIC_ERROR);
+          // Once the form has said that nobody can tell, only a refusal says more.
+          if (unanswered && !isRefusal(err)) return;
+          giveBack(err instanceof Error ? err.message : TWIN_ENQUIRE_GENERIC_ERROR);
         })
         .finally(() => {
-          setIsSubmitting(false);
+          window.clearTimeout(limit);
         });
     },
     [email, phone, name, eventDate, eventType, guestCount, message, emailValid, readHiddenTrap, onSent],
@@ -250,8 +324,11 @@ export function TwinEnquiryModal({
   // and the words are put into it when the send succeeds, so a screen reader
   // hears them arrive. Focus goes to the heading, which names the outcome; the
   // region says, in the success screen's own words, who has the enquiry and
-  // where they will reply.
-  const outcome = submitted ? `${twinEnquireSuccessBody(venueName)} ${sentTo}` : "";
+  // where they will reply. An earlier enquiry's late arrival is said there too,
+  // over the open form.
+  const outcome = submitted
+    ? `${twinEnquireSuccessBody(venueName)} ${sentTo.address}`
+    : arrivedBefore ? ARRIVED_BEFORE_WORDS : "";
 
   return (
     <div
@@ -259,6 +336,7 @@ export function TwinEnquiryModal({
       role="dialog"
       aria-modal="true"
       aria-labelledby={submitted ? "vv-twin-enq-success-title" : "vv-twin-enq-title"}
+      aria-describedby={arrivedBefore && !submitted ? "vv-twin-enq-arrived-before" : undefined}
       tabIndex={-1}
       onPointerDown={onOverlayPointerDown}
       onPointerUp={onOverlayPointerUp}
@@ -289,7 +367,7 @@ export function TwinEnquiryModal({
               {TWIN_ENQUIRE_SUCCESS_TITLE}
             </h2>
             <p className="vv-twin-enq-sub">{twinEnquireSuccessBody(venueName)}</p>
-            <p className="vv-twin-enq-email">{sentTo}</p>
+            <p className="vv-twin-enq-email">{sentTo.address}</p>
             <button type="button" className="vv-twin-enq-submit" onClick={close}>
               {TWIN_ENQUIRE_DONE}
             </button>
@@ -301,6 +379,7 @@ export function TwinEnquiryModal({
               className="vv-twin-enq-close"
               aria-label={TWIN_ENQUIRE_CLOSE}
               disabled={isSubmitting}
+              style={isSubmitting ? { opacity: 0.6, cursor: "wait" } : undefined}
               onClick={close}
             >
               ×
@@ -310,12 +389,17 @@ export function TwinEnquiryModal({
               {twinEnquireTitle(venueName)}
             </h2>
             <p className="vv-twin-enq-sub">{TWIN_ENQUIRE_SUBHEAD}</p>
+            {arrivedBefore && (
+              <p id="vv-twin-enq-arrived-before" className="vv-twin-enq-sub">
+                {ARRIVED_BEFORE_WORDS}
+              </p>
+            )}
 
             {/* What Send found, spoken even when focus does not move (Enter in
                 the email field). A new alert each Send, so the same problem
                 found again is heard again (review of #405, F1). */}
             {error !== null && (
-              <div key={sends} role="alert" className="vv-twin-enq-error">
+              <div key={sends} ref={errorRef} role="alert" className="vv-twin-enq-error">
                 {error}
               </div>
             )}
@@ -475,6 +559,7 @@ export function TwinEnquiryModal({
               <EnquiryTrapField inputRef={hiddenFieldRef} />
 
               <button
+                ref={sendRef}
                 type="submit"
                 className="vv-twin-enq-submit"
                 disabled={isSubmitting}

@@ -38,7 +38,12 @@ const DRAFT_FIELDS = [
   "message",
 ] as const satisfies readonly (keyof TwinEnquiryDraft)[];
 
+/** Whether two drafts hold the same words in every field. */
+export function sameTwinEnquiryDraft(a: TwinEnquiryDraft, b: TwinEnquiryDraft): boolean {
+  return DRAFT_FIELDS.every((field) => a[field] === b[field]);
+}
+
 /** Whether nothing has been typed yet. */
 export function isEmptyTwinEnquiryDraft(draft: TwinEnquiryDraft): boolean {
-  return DRAFT_FIELDS.every((field) => draft[field] === "");
+  return sameTwinEnquiryDraft(draft, EMPTY_TWIN_ENQUIRY_DRAFT);
 }

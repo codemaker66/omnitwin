@@ -166,5 +166,80 @@ describe("TwinViewerControls — what the guest typed", () => {
     fireEvent.click(enquire);
     expect(typedMessage()).toBe("");
     expect(typedEmail()).toBe("");
+    // The sent screen has said it: the next form does not say it again.
+    expect(screen.getByRole("status").textContent).toBe("");
+  });
+
+  describe("when the answer to a send comes late", () => {
+    let arrive: () => void;
+
+    beforeEach(() => {
+      submitMock.mockImplementation(() => new Promise((resolve) => {
+        arrive = () => { resolve({ enquiryId: "e1", message: "ok" }); };
+      }));
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    /** Sends, and waits past the 35 seconds the form is held for. */
+    function sendAndWait(): void {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      fireEvent.change(screen.getByLabelText(/^email/i), { target: { value: "guest@example.com" } });
+      fireEvent.change(screen.getByRole("textbox", { name: "Anything else?" }), { target: { value: MESSAGE } });
+      fireEvent.click(screen.getByRole("button", { name: "Send to the events team" }));
+      act(() => { vi.advanceTimersByTime(35_000); });
+    }
+
+    async function theAnswerComes(): Promise<void> {
+      await act(async () => {
+        arrive();
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+    }
+
+    const ARRIVED =
+      "The enquiry you sent before has arrived, and the events team will reply to the address you gave. Sending now sends another.";
+
+    it("says so at the next opening, which starts empty, when the form was closed before it came", async () => {
+      renderControls();
+      const enquire = await openForm();
+      sendAndWait();
+      fireEvent.click(screen.getByRole("button", { name: "Close" }));
+      await theAnswerComes();
+      expect(screen.queryByRole("dialog")).toBeNull();
+
+      fireEvent.click(enquire);
+      expect(typedMessage()).toBe("");
+      expect(screen.getByRole("dialog", { name: "Enquire about Trades Hall Glasgow", description: ARRIVED })).toBeTruthy();
+    });
+
+    it("says so over a form that was closed and opened again before it came", async () => {
+      renderControls();
+      const enquire = await openForm();
+      sendAndWait();
+      fireEvent.click(screen.getByRole("button", { name: "Close" }));
+      fireEvent.click(enquire);
+      expect(typedMessage()).toBe(MESSAGE);
+      expect(screen.getByRole("status").textContent).toBe("");
+
+      await theAnswerComes();
+      expect(screen.getByRole("status").textContent).toBe(ARRIVED);
+      expect(typedMessage(), "the form open now is left as it is").toBe(MESSAGE);
+    });
+
+    it("keeps what was changed after the send, which has not been sent", async () => {
+      renderControls();
+      const enquire = await openForm();
+      sendAndWait();
+      fireEvent.change(screen.getByRole("textbox", { name: "Anything else?" }), { target: { value: "For 140 now" } });
+      await theAnswerComes();
+      fireEvent.click(screen.getByRole("button", { name: "Back to the walkthrough" }));
+
+      fireEvent.click(enquire);
+      expect(typedMessage()).toBe("For 140 now");
+    });
   });
 });
