@@ -15,6 +15,7 @@ const migrationsFolder = join(apiRoot, "drizzle");
 export const EVENT_ACCESS_POSTGRES_TEST_FILES = [
   "src/__tests__/client-event-schedule-postgres.test.ts",
   "src/__tests__/event-capability-coherence-postgres.test.ts",
+  "src/__tests__/event-planning-context-postgres.test.ts",
 ] as const;
 
 export function requireEventAccessTestDatabaseUrl(raw: string | undefined): string {
