@@ -65,8 +65,9 @@ A device whose store never answers (22 December 2026):
   on a healthy device, and neither the row's next tap nor the board's form waits for the store.
 - When the send fails too and the device has still said nothing ten seconds after the press, the sheet puts the check
   back and the board keeps the issue's words, and each says it could not be saved, as for a store that fails.
-- What the device keeps later is cleared by its own id when it lands, so no sync sends again what the server took, or
-  sends what the person was told was not saved. A page closed before it could say so leaves it for the next sync.
+- What the device keeps later is cleared by its own id when it lands, and a sync looks each tick and issue up again when
+  its turn comes: one that was already waiting for the device neither sends again what the server took, nor sends what
+  the person was told was not saved. A page closed before it could say so leaves it for the next sync.
 - A device that answers within the second is used as before: the work is on it before it is sent, and is sent once.
 
 ## Decisions
@@ -98,10 +99,14 @@ A device whose store never answers (22 December 2026):
   branch before the change, because nothing was sent or nobody was told, and all pass with it; the last of each (a store
   that is slow but answers in time) holds before and after, as do the cases for a healthy and a failing store. With the
   first limit taken out the same 26 fail; with the second, 6 and 5; the controls pass with either.
+- The case for a sync of the board that was already waiting for the device: before the board looked an issue up again,
+  the issue called not saved was sent once an older task status had been answered. It is not sent now. Driven in
+  Chromium with a real store kept silent, the person pressing again as asked: the server held the issue twice before,
+  and once with the change.
 - Both pages were driven in Chromium with a real store made to stay silent, the API answered by the test: work was sent
   about 1.0 s after the press, the person was told about 10.0 s after it when there was no connection, and nothing was
   left on the device, or sent again, once the store had answered.
-- On the code as it stands these passed locally: the sheet's (34) and board's (37) case files, the board's existing suite
+- On the code as it stands these passed locally: the sheet's (34) and board's (38) case files, the board's existing suite
   (289), the sheet's offline-queue (23), main (36), scope-moved (21) and release (9) suites, the floor plan (7), the tick
   identity (2), tick queue (28) and keep-or-say-so (3) cases, the Day Board's suite (161), the types build, the
   typecheck of types and web, and lint of the files this last change touches. The full suites are left to CI.
@@ -115,6 +120,9 @@ A device whose store never answers (22 December 2026):
 - On a device whose store never opens, the sheet still waits for the device's list of ticks before it reads the
   server, so it stays on "Loading sheet…", as it did before this change. A replay, and a task status whose send
   failed, wait for the store without an end in the same way. The first was seen in a browser; the others are read from
+  the code. Not built here.
+- Another tab's sync that reads a late tick or issue in the millisecond or two between the device keeping it and its
+  clearing can still send it, and one whose clearing fails stays on the device and is sent by the next sync. Read from
   the code. Not built here.
 - An older offline tick replayed from one device can undo a colleague's later tick made on another: the server keeps
   the last write it hears for a row and has nothing to compare. Sending the state a tick was pressed against is not

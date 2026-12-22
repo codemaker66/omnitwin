@@ -525,6 +525,40 @@ describe("an issue is sent though the device never answers for it", () => {
     expect(formWords()).toEqual(["Lift unavailable", "Use the north stair."]);
   });
 
+  it("does not send an issue called not saved from a sync that was already waiting for the device when it kept the issue", async () => {
+    // An earlier visit left a task status on the device, and the board could not send it as it opened.
+    await enqueueEventDayTaskStatus(TASK_ID, { status: "done", idempotencyKey: "queued-on-an-earlier-visit" }, null);
+    api.updateOpsTaskStatus.mockRejectedValue(noConnection());
+    api.createEventDayIssue.mockRejectedValueOnce(noConnection());
+    api.createEventDayIssue.mockResolvedValue(issueFixture("Lift unavailable", "Use the north stair."));
+    await openBoard();
+    silenceDevice("everything");
+    logIssue();
+    await pass(11_500);
+    expect(screen.getByText(ISSUE_NOT_SAVED_HERE)).toBeTruthy();
+
+    // The connection is back while the device is still silent: a sync asks it
+    // what waits. The task status takes a moment to be answered.
+    const triedBefore = api.updateOpsTaskStatus.mock.calls.length;
+    api.updateOpsTaskStatus.mockImplementation(() => new Promise<OpsTask>((resolve) => { setTimeout(() => { resolve(task("done")); }, 200); }));
+    act(() => { window.dispatchEvent(new Event("online")); });
+    await pass(0);
+    expect(api.updateOpsTaskStatus).toHaveBeenCalledTimes(triedBefore);
+
+    // The device answers: it keeps the issue late, the sync reads it there, and
+    // it is cleared while the older task status is on its way.
+    await answerFromDevice();
+    await pass(0);
+    expect(api.updateOpsTaskStatus).toHaveBeenCalledTimes(triedBefore + 1);
+    expect((await listPendingEventDayOps()).map((op) => op.kind)).toEqual(["task_status"]);
+
+    await pass(200);
+    expect(api.createEventDayIssue).toHaveBeenCalledTimes(1);
+    expect(await deviceStoreRows(QUEUE_STORE)).toEqual([]);
+    expect(screen.getByText("Synced")).toBeTruthy();
+    expect(formWords()).toEqual(["Lift unavailable", "Use the north stair."]);
+  });
+
   it("says an issue is saved on this device when the device keeps it after the send failed but before the words are given back", async () => {
     api.createEventDayIssue.mockRejectedValue(noConnection());
     await openBoard();

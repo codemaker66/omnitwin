@@ -525,6 +525,15 @@ async function rowHolds(opsTaskId: string, idempotencyKey: string): Promise<bool
     && op.opsTaskId === opsTaskId && op.input.idempotencyKey === idempotencyKey);
 }
 
+/** Whether an issue's row is still on the device. A sync reads the queue once
+ *  and then waits on the network for each change in it: by an issue's turn, a
+ *  row that a device slow to answer kept late may have been cleared, since the
+ *  server had taken the issue or the person was told it was not saved
+ *  (submitIssue). */
+async function issueStillQueued(queueKey: string): Promise<boolean> {
+  return (await listPendingEventDayOps()).some((op) => op.queueKey === queueKey);
+}
+
 /** The person signed in now, as a queued row names them: their id, and
  *  their name when the account has one. Never their sign-in email, which
  *  would sit on the device until the row is sent. */
@@ -1052,8 +1061,10 @@ export function EventDayOpsPage(): ReactElement {
         // are the Day Board's to replay; they stay queued here, untouched,
         // for that screen.
         if (op.kind !== "task_status" && op.kind !== "issue_create") continue;
-        // A report this page is sending now is its send's to settle.
-        if (op.kind === "issue_create" && issuesSending.current.has(op.queueKey)) continue;
+        // A report this page is sending now is its send's to settle, and one
+        // whose row has gone since the queue was read is nobody's to send.
+        if (op.kind === "issue_create"
+          && (issuesSending.current.has(op.queueKey) || !(await issueStillQueued(op.queueKey)))) continue;
         // Text no API will store is never sent: refused for good before it
         // goes, set aside and named (or kept for its author).
         if (holdsUnstorableText(op)) {
