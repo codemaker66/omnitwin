@@ -3,8 +3,10 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { MemoryRouter, useLocation } from "react-router-dom";
 import type { ReactElement } from "react";
 import { ApiError } from "../../../api/client.js";
-import type { Booking, CalendarBookingEntry, CalendarEntry, CalendarResponse } from "@omnitwin/types";
+import { bookingFieldsChangedSinceSeen, type Booking, type CalendarBookingEntry, type CalendarEntry, type CalendarResponse } from "@omnitwin/types";
+import type { EditBookingPatch } from "../../../api/diary.js";
 import { DiaryBoardPage } from "../DiaryBoardPage.js";
+import { shownFields } from "../lib/drawer-form.js";
 import { useAuthStore } from "../../../stores/auth-store.js";
 import { welcomeStorageKey } from "../lib/welcome.js";
 
@@ -366,6 +368,41 @@ describe("DiaryBoardPage", () => {
       seen: { spaceId: GRAND_HALL, startsAt: "2026-09-18T18:15:00.000Z", endsAt: "2026-09-18T23:15:00.000Z" },
     }]);
     expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+  });
+
+  it("refuses an Undo over a start a colleague has pulled back to where it was, and says the booking has been moved (T-1000)", async () => {
+    // The Diary of this case holds the booking and judges each move by its own rule.
+    const entry = fixture().entries.find((candidate) => candidate.id === HOLD_ID);
+    if (entry?.entryType !== "booking") throw new Error("fixture changed");
+    let stored = shownFields(entry);
+    const written: string[] = [];
+    updateBookingAsSeenMock.mockReset().mockImplementation((_id: string, { seen, ...patch }: EditBookingPatch) => {
+      const fields = bookingFieldsChangedSinceSeen(stored, seen ?? {}, patch);
+      if (fields.length > 0) {
+        return Promise.reject(new ApiError(409, "This booking was changed elsewhere after it was opened here, so nothing was saved.",
+          "BOOKING_CHANGED_SINCE_SEEN"));
+      }
+      stored = { ...stored, ...patch };
+      written.push(`${stored.startsAt} to ${stored.endsAt}`);
+      return Promise.resolve({});
+    });
+    renderPage();
+    fireEvent.click(screen.getByRole("button", { name: "Timeline" }));
+    const block = await screen.findByRole("button", { name: new RegExp(`${titleOf(HOLD_ID)} — Provisional`, "u") });
+    fireEvent.keyDown(block, { key: " " });
+    fireEvent.keyDown(block, { key: "ArrowRight" });
+    fireEvent.keyDown(block, { key: " " });
+    const undo = await screen.findByRole("button", { name: "Undo" });
+    expect(written).toEqual(["2026-09-18T18:15:00.000Z to 2026-09-18T23:15:00.000Z"]);
+    // A colleague pulls the start back to 18:00 and keeps the later end: a longer evening.
+    stored = { ...stored, startsAt: "2026-09-18T18:00:00.000Z" };
+    fireEvent.click(undo);
+    expect(await screen.findByText(
+      `${entry.title} has been moved since you last saw it, so nothing was changed. The board has been refreshed.`,
+    )).toBeTruthy();
+    expect(updateBookingAsSeenMock).toHaveBeenCalledTimes(2);
+    expect(written).toHaveLength(1);
+    expect(stored).toMatchObject({ startsAt: "2026-09-18T18:00:00.000Z", endsAt: "2026-09-18T23:15:00.000Z" });
   });
 
   it("says the ending of a booking moved elsewhere with the holds around it where it now stands, and reads the board again", async () => {
