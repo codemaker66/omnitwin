@@ -2728,3 +2728,11 @@ export * from "./reference-loadouts.js";
 export * from "./decision.js";
 // The job list (T-702): Stuck work for platform administrators.
 export * from "./jobs.js";
+// The plan document and the one read that opens a plan (T-925): the typed
+// document, its digests and limits, the document a plan's rows give, what a
+// table is laid with, the rooms Studio furnishes, and the load's answer.
+export * from "./plan-table-service.js";
+export * from "./plan-document.js";
+export * from "./plan-rows.js";
+export * from "./plan-rooms.js";
+export * from "./plan-envelope.js";
