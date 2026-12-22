@@ -28,6 +28,7 @@ import {
 } from "../services/piece-note-retention.js";
 import { sqlStateOf } from "../utils/sql-state.js";
 import { describeFailure, runScheduledCleanup } from "../scripts/run-cleanup.js";
+import type { UploadObjectStore } from "../services/cleanup.js";
 import {
   DEEPEST_LEVELS,
   GENERATED_SECRET,
@@ -70,6 +71,8 @@ if (target !== undefined) {
 const DAY_MS = 24 * 60 * 60 * 1000;
 const NOW = new Date("2031-03-01T12:00:00.000Z");
 const NOTE = "Table 4: severe sesame allergy";
+// These nights hold no uploads; the job still has to be told where objects live.
+const noUploadObjects: UploadObjectStore = { remove: () => Promise.resolve(false) };
 
 function daysBefore(days: number): Date {
   return new Date(NOW.getTime() - days * DAY_MS);
@@ -836,7 +839,7 @@ describe.skipIf(target === undefined)("dietary note retention on migrated Postgr
     const lines: string[] = [];
     const outcome: { failure: unknown } = { failure: null };
     try {
-      await runScheduledCleanup(db, (line) => { lines.push(line); });
+      await runScheduledCleanup(db, noUploadObjects, (line) => { lines.push(line); });
     } catch (error) {
       outcome.failure = error;
     } finally {
@@ -1432,7 +1435,7 @@ describe.skipIf(target === undefined)("dietary note retention on migrated Postgr
     const night: { failure: unknown } = { failure: null };
     const answered: { status: number; message: string; data: unknown } = { status: 0, message: "", data: null };
     try {
-      await runScheduledCleanup(db, (line) => { lines.push(line); }).catch((error: unknown) => { night.failure = error; });
+      await runScheduledCleanup(db, noUploadObjects, (line) => { lines.push(line); }).catch((error: unknown) => { night.failure = error; });
       const res = await app.inject({ method: "POST", url: "/admin/cleanup", headers: { authorization: `Bearer ${JSON.stringify({
         id: randomUUID(), email: "admin@example.test", role: "admin", platformRole: "admin", venueId: null })}` } });
       answered.status = res.statusCode;

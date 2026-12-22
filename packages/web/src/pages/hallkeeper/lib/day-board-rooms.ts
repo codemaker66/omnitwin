@@ -272,10 +272,10 @@ function sentences(clauses: readonly (readonly SummaryPart[])[]): readonly Summa
 
 /**
  * One sentence of what matters on the day shown, or null when nothing is
- * booked (the board says that in its own words). Today it names the rooms at
- * risk, the rooms with a change to read, the requests nobody has and how
- * many rooms are live or getting ready; another day says how much is booked,
- * anything already at risk and any change to read.
+ * booked (the board says that in its own words) and nobody waits. Today it
+ * names the rooms at risk, the rooms with a change to read, the requests
+ * nobody has and how many rooms are live or getting ready; another day says
+ * how much is booked, anything already at risk and any change to read.
  */
 export function boardSummary(input: {
   readonly lanes: readonly DayBoardLane[];
@@ -295,7 +295,8 @@ export function boardSummary(input: {
   const late = input.arrivals?.late ?? [];
   const soon = input.arrivals?.soon ?? [];
   const bookings = lanes.reduce((sum, lane) => sum + lane.slots.length, 0);
-  if (bookings === 0) return null;
+  // A request can wait on a day with nothing booked, and is said first there too.
+  if (bookings === 0) return today && unowned.length > 0 ? sentences([requestParts(lanes, unowned, nowMs), ["Nothing scheduled today."]]) : null;
   const risk = riskParts(lanes, today);
   if (!today) {
     const rooms = lanes.filter((lane) => lane.slots.length > 0).length;

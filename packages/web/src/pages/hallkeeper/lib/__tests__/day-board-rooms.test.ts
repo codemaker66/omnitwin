@@ -387,6 +387,12 @@ describe("the sentence under the title", () => {
 
   it("says nothing when nothing is booked: the board says so in its own words", () => {
     expect(today([])).toBeNull();
+    // A request waits on a day with nothing booked: it is said there first too.
+    const waiting = deriveDayBoard(response([]), NOW, TZ, [request("r", "elsewhere", 4)]);
+    expect(summaryText(boardSummary({ lanes: waiting.lanes, unowned: waiting.unowned, today: true, nowMs: NOW }) ?? []))
+      .toBe("One request has no one on it, waiting 4\u00a0min. Nothing scheduled today.");
+    // Another day's board says only what that day holds.
+    expect(boardSummary({ lanes: waiting.lanes, unowned: waiting.unowned, today: false, nowMs: NOW })).toBeNull();
   });
 
   it("names one request and how long it has waited, or that every request is in hand", () => {
