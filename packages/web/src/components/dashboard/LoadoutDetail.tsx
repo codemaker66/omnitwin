@@ -471,7 +471,7 @@ export function LoadoutDetail({ venueId, spaceId, loadoutId, onBack, onDeleted }
                     />
                     <button type="button" data-caption-save={p.id} onClick={() => { void saveCaption(p.id); }}
                       disabled={busyAction !== null}
-                      style={{ ...linkButtonStyle, fontSize: 11 }}>{busyAction === `caption:${p.id}` && <ActivityIndicator size={16} />} {busyAction === `caption:${p.id}` ? "Saving…" : "Save"}</button>
+                      style={{ ...linkButtonStyle, fontSize: 12 }}>{busyAction === `caption:${p.id}` && <ActivityIndicator size={16} />} {busyAction === `caption:${p.id}` ? "Saving…" : "Save"}</button>
                   </div>
                 ) : (
                   <button
@@ -496,20 +496,20 @@ export function LoadoutDetail({ venueId, spaceId, loadoutId, onBack, onDeleted }
                   <button type="button" disabled={idx === 0 || busyAction !== null}
                     aria-label={`Move ${p.filename} up`}
                     onClick={() => { handleMove(p.id, "up"); }}
-                    style={{ fontSize: 11, color: idx === 0 ? "rgba(246,241,232,0.34)" : "#68d8d2", background: "none", border: "none", cursor: idx === 0 || busyAction !== null ? "default" : "pointer", padding: 0 }}>
+                    style={{ fontSize: 12, color: idx === 0 ? "rgba(246,241,232,0.34)" : "#68d8d2", background: "none", border: "none", cursor: idx === 0 || busyAction !== null ? "default" : "pointer", padding: 0 }}>
                     Move Up
                   </button>
                   <button type="button" disabled={idx === loadout.photos.length - 1 || busyAction !== null}
                     aria-label={`Move ${p.filename} down`}
                     onClick={() => { handleMove(p.id, "down"); }}
-                    style={{ fontSize: 11, color: idx === loadout.photos.length - 1 ? "rgba(246,241,232,0.34)" : "#68d8d2", background: "none", border: "none", cursor: idx === loadout.photos.length - 1 || busyAction !== null ? "default" : "pointer", padding: 0 }}>
+                    style={{ fontSize: 12, color: idx === loadout.photos.length - 1 ? "rgba(246,241,232,0.34)" : "#68d8d2", background: "none", border: "none", cursor: idx === loadout.photos.length - 1 || busyAction !== null ? "default" : "pointer", padding: 0 }}>
                     Move Down
                   </button>
                   {/* Held while another change saves, like Move Up and Down:
                       handleDeletePhoto drops a confirm made mid-save. */}
                   <button type="button" disabled={busyAction !== null}
                     aria-label={`Remove ${p.filename}`} onClick={() => { setShowDeletePhoto(p.id); }}
-                    style={{ fontSize: 11, color: "#ff8a75", background: "none", border: "none", cursor: busyAction !== null ? "default" : "pointer", padding: 0, marginLeft: "auto" }}>
+                    style={{ fontSize: 12, color: "#ff8a75", background: "none", border: "none", cursor: busyAction !== null ? "default" : "pointer", padding: 0, marginLeft: "auto" }}>
                     Remove
                   </button>
                 </div>

@@ -1648,9 +1648,33 @@ describe("the sent screen's links", () => {
     expect(stops).toHaveLength(5);
     const [first] = stops;
     if (first === undefined) throw new Error("no Stop");
-    await act(async () => { fireEvent.click(first); await Promise.resolve(); });
+    fireEvent.click(first);
+    expect(mocks.stopLink, "Stop asks first").not.toHaveBeenCalled();
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Stop it" })); await Promise.resolve(); });
     expect(mocks.stopLink).toHaveBeenCalledWith(PLAN, link(1).id);
     expect(screen.getAllByRole("button", { name: /^Stop the link made/u })).toHaveLength(4);
+    expect(screen.queryByRole("alert"), "a link can be made again, so the limit's words have gone").toBeNull();
+    expect(screen.getByRole("button", { name: "Copy a view-only link" })).toBeTruthy();
+  });
+
+  it("answers Escape on Stop's question with Keep it, and the next Escape closes the sent screen", async () => {
+    mocks.listLinks.mockResolvedValue([link(1)]);
+    const { onClose } = await open();
+    type(email(), "guest@example.test");
+    pressSend();
+    await nthSend(0).arrive();
+    fireEvent.click(await screen.findByRole("button", { name: /^Stop the link made/u }));
+    const keep = screen.getByRole("button", { name: "Keep it" });
+    expect(document.activeElement).toBe(keep);
+
+    fireEvent.keyDown(keep, { key: "Escape", code: "Escape" });
+    const stop = screen.getByRole("button", { name: /^Stop the link made/u });
+    expect(document.activeElement, "the keyboard is back on that link's Stop").toBe(stop);
+    expect(onClose).not.toHaveBeenCalled();
+    expect(mocks.stopLink).not.toHaveBeenCalled();
+
+    fireEvent.keyDown(stop, { key: "Escape", code: "Escape" });
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 
   it("keeps Back to layout outside what scrolls", async () => {

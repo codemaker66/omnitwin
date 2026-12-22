@@ -75,7 +75,7 @@ Only for what the route refuses or leaves. Run the change twice:
 2. **Real run:** the same transaction ending `COMMIT`.
 
 Take a Neon snapshot first, as for any hand change to production, **with an expiry no more than 14 days
-away** (or delete it within 14 days), and write its id in the erasure log. A snapshot that never expires
+away**, and write its id in the erasure log. A snapshot that never expires
 keeps the erased person past the privacy page's promise that backups lose them within 14 days.
 
 - **The person and every tombstone of theirs:**

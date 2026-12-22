@@ -186,12 +186,21 @@ function row(id: string): HTMLElement {
   return screen.getByTestId(`proposal-row-${id}`);
 }
 
-async function openProposal(id = "p1", title = "Autumn gala"): Promise<HTMLElement> {
-  fireEvent.click(await screen.findByTestId(`proposal-row-${id}`));
+/** The open proposal's panel, once it has started. React draws it first and
+ *  starts it a moment later: in that second step the focus moves to its heading
+ *  and it begins to listen to the words kept for the proposal. Nobody types or
+ *  presses in between, so no test may either: on a slow machine it would be lost. */
+async function startedPanel(title: string): Promise<HTMLElement> {
   const heading = await screen.findByRole("heading", { level: 2, name: title });
+  await waitFor(() => { expect(document.activeElement).toBe(heading); });
   const panel = heading.closest("section");
   if (panel === null) throw new Error("No panel");
   return panel;
+}
+
+async function openProposal(id = "p1", title = "Autumn gala"): Promise<HTMLElement> {
+  fireEvent.click(await screen.findByTestId(`proposal-row-${id}`));
+  return startedPanel(title);
 }
 
 /** Whether the page asks before a reload, as it does while words are unsaved. */
@@ -1884,7 +1893,7 @@ describe("the next version", () => {
     fireEvent.change(await first.findByTestId("composer-message"), { target: { value: "A later finish, as asked." } });
     // j to the next proposal (from outside a text field), then back.
     fireEvent.keyDown(first.getByRole("heading", { level: 2, name: "Autumn gala" }), { key: "j" });
-    await screen.findByRole("heading", { level: 2, name: "Winter dinner" });
+    await startedPanel("Winter dinner");
     const back = within(await openProposal());
     expect((await back.findByTestId<HTMLTextAreaElement>("composer-message")).value).toBe("A later finish, as asked.");
     expect(back.queryByTestId("kept-version")).toBeNull();
@@ -4630,7 +4639,10 @@ describe("proposal templates", () => {
       fireEvent.click(form.getByTestId("template-save-submit"));
       const replace = await form.findByTestId("template-replace-existing");
       expect(replace.getAttribute("aria-disabled")).toBe("false");
-      fireEvent.click(panel.getByRole("button", { name: "Save version 2" }));
+      // The composer waits for the template's answer to be drawn before it saves again.
+      const save = panel.getByRole<HTMLButtonElement>("button", { name: "Save version 2" });
+      await waitFor(() => { expect(save.disabled || save.getAttribute("aria-disabled") === "true").toBe(false); });
+      fireEvent.click(save);
       await waitFor(() => { expect(mocks.createQuote).toHaveBeenCalledTimes(1); });
       expect(replace.getAttribute("aria-disabled")).toBe("true");
       fireEvent.click(replace);
@@ -4919,7 +4931,13 @@ describe("Draft the message with AI", () => {
   async function drafted(panel: HTMLElement, answer: Record<string, unknown> = draft()): Promise<HTMLElement> {
     mocks.draftProposalMessage.mockResolvedValueOnce(answer);
     fireEvent.click(await within(panel).findByTestId("ai-draft-ask"));
-    return within(panel).findByTestId("ai-draft-block");
+    const block = await within(panel).findByTestId("ai-draft-block");
+    // The draft is drawn, and a moment later the focus goes to it, or it is said to be there. From then on the
+    // composer watches for its words: nobody copies them in between, so no test may.
+    await waitFor(() => {
+      expect(document.activeElement === block.querySelector(".pr-ai__heading") || (panel.textContent ?? "").includes("The AI draft is ready, under the message.")).toBe(true);
+    });
+    return block;
   }
   /** A version-2 composer carrying version 1's message, capacity note and hire line. */
   function carried(): void {

@@ -23,7 +23,7 @@ export async function getProposalContract(proposalId: string, signal?: AbortSign
   return api.get(`/proposals/${encodeURIComponent(proposalId)}/contract`, StaffContractViewSchema, signal);
 }
 
-export async function prepareProposalContract(proposalId: string, input: { readonly terms: string; readonly version: number }): Promise<StaffContractVersion> {
+export async function prepareProposalContract(proposalId: string, input: { readonly terms: string; readonly version: number; readonly basedOn: number }): Promise<StaffContractVersion> {
   return api.post(`/proposals/${encodeURIComponent(proposalId)}/contract`, input, false, StaffContractVersionSchema);
 }
 

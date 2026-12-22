@@ -65,7 +65,7 @@
 .cl-tile {
   display: grid;
   place-items: center;
-  width: 58px;
+  width: 62px;
   min-height: 60px;
   border: 1px solid var(--enq-rule-strong);
   border-radius: 3px;
@@ -75,7 +75,7 @@
 .cl-tile--person {
   width: 52px;
   min-height: 52px;
-  margin: 0 3px;
+  margin: 0 5px;
   border-radius: 50%;
   color: var(--enq-ink);
   font: 400 19px/1 var(--enq-serif);
@@ -179,8 +179,8 @@
 @media (max-width: 760px) {
   .cl-search__input { min-height: 54px; font-size: 19px; }
   .cl-search__key { display: none; }
-  .cl-tile { width: 52px; min-height: 52px; }
-  .cl-tile--person { width: 46px; min-height: 46px; margin: 0 3px; font-size: 17px; }
+  .cl-tile { width: 60px; min-height: 52px; }
+  .cl-tile--person { width: 46px; min-height: 46px; margin: 0 7px; font-size: 17px; }
   /* A client's three facts are short: they stay on one line. */
   .cl-facts { grid-template-columns: auto auto minmax(0, 1fr); gap: 0; }
   .cl-facts dd, .cl-facts dd.enq-facts__muted, .cl-facts dd.enq-facts__room { font-size: 18px; }

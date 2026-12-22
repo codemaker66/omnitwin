@@ -44,7 +44,7 @@ export function StatusBadge({ status }: StatusBadgeProps): React.ReactElement {
   return (
     <span style={{
       display: "inline-block", padding: "2px 9px", borderRadius: 9999,
-      fontSize: 11, fontWeight: 600, textTransform: "capitalize",
+      fontSize: 12, fontWeight: 600, textTransform: "capitalize",
       background: colors.bg, color: colors.text,
       border: `1px solid ${colors.border}`,
     }}>

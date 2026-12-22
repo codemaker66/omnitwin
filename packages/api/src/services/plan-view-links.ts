@@ -9,7 +9,7 @@ import {
   type PlanView,
   type PlanViewLink,
 } from "@omnitwin/types";
-import { configurations, configurationViewTokens } from "../db/schema.js";
+import { configurations, configurationViewTokens, venues } from "../db/schema.js";
 import type { Database } from "../db/client.js";
 import { loadVisitorPlan, summariseVisitorPlanItems, type VisitorPlan } from "./visitor-plan-pdf.js";
 
@@ -58,26 +58,32 @@ function linkOf(row: {
   readonly tokenPrefix: string;
   readonly createdAt: Date;
   readonly expiresAt: Date;
-}): PlanViewLink {
+}, timezone: string | null): PlanViewLink {
   return {
     id: row.id,
     prefix: row.tokenPrefix,
     createdAt: row.createdAt.toISOString(),
     expiresAt: row.expiresAt.toISOString(),
+    ...(timezone === null ? {} : { timezone }),
   };
 }
 
-/** The organiser's capability: the id of a live, unclaimed public preview. */
-async function isLivePublicPreview(db: Database, configId: string): Promise<boolean> {
-  const [plan] = await db.select({ id: configurations.id })
+/**
+ * The organiser's capability: the id of a live, unclaimed public preview.
+ * Answers with its venue's zone, in which the recipient reads the last day,
+ * or null for any other id.
+ */
+async function livePublicPreview(db: Database, configId: string): Promise<{ readonly timezone: string | null } | null> {
+  const [plan] = await db.select({ timezone: venues.timezone })
     .from(configurations)
+    .leftJoin(venues, eq(venues.id, configurations.venueId))
     .where(and(
       eq(configurations.id, configId),
       eq(configurations.isPublicPreview, true),
       isNull(configurations.deletedAt),
     ))
     .limit(1);
-  return plan !== undefined;
+  return plan ?? null;
 }
 
 export type IssuePlanViewLinkResult =
@@ -96,7 +102,8 @@ export async function issuePlanViewLink(
 ): Promise<IssuePlanViewLinkResult> {
   // The PDF's read rule, room and venue included: a link must never show a
   // plan the organiser could not print.
-  if (await loadVisitorPlan(db, configId) === null) return { kind: "not_found" };
+  const visitorPlan = await loadVisitorPlan(db, configId);
+  if (visitorPlan === null) return { kind: "not_found" };
 
   const token = generatePlanViewToken();
   const expiresAt = new Date(now.getTime() + PLAN_VIEW_LINK_DAYS * DAY_MS);
@@ -128,7 +135,7 @@ export async function issuePlanViewLink(
       expiresAt,
     }).returning();
     if (row === undefined) throw new Error("configuration_view_tokens insert returned no row");
-    return { kind: "issued", link: { ...linkOf(row), token } };
+    return { kind: "issued", link: { ...linkOf(row, visitorPlan.timezone), token } };
   });
 }
 
@@ -138,7 +145,8 @@ export async function listPlanViewLinks(
   configId: string,
   now: Date = new Date(),
 ): Promise<readonly PlanViewLink[] | null> {
-  if (!await isLivePublicPreview(db, configId)) return null;
+  const preview = await livePublicPreview(db, configId);
+  if (preview === null) return null;
   const rows = await db.select({
     id: configurationViewTokens.id,
     tokenPrefix: configurationViewTokens.tokenPrefix,
@@ -148,7 +156,7 @@ export async function listPlanViewLinks(
     .from(configurationViewTokens)
     .where(and(eq(configurationViewTokens.configurationId, configId), working(now)))
     .orderBy(desc(configurationViewTokens.createdAt), desc(configurationViewTokens.id));
-  return rows.map(linkOf);
+  return rows.map((row) => linkOf(row, preview.timezone));
 }
 
 /**
@@ -162,7 +170,7 @@ export async function revokePlanViewLink(
   linkId: string,
   now: Date = new Date(),
 ): Promise<"revoked" | "not_found"> {
-  if (!await isLivePublicPreview(db, configId)) return "not_found";
+  if (await livePublicPreview(db, configId) === null) return "not_found";
   const [row] = await db.update(configurationViewTokens)
     .set({ revokedAt: sql`coalesce(${configurationViewTokens.revokedAt}, ${now.toISOString()}::timestamptz)` })
     .where(and(
