@@ -145,6 +145,8 @@
 }
 
 @media (max-width: 760px) {
+  /* Five do not fit across a phone: they stand in two rows. */
+  .pdk-stages:has(> .enq-stage:nth-child(5)) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .cw-figure { text-align: left; }
   .cw-includes { grid-template-columns: minmax(0, 1fr); }
   .cw-bar__actions { width: 100%; }
