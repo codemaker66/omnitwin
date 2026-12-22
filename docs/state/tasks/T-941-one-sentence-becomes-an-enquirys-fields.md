@@ -47,7 +47,8 @@ the fields first, and a later change keeps them.
 - One capitalised word after "call from" or "enquiry from" is a guess: it may be a company or a place.
 - The day of a call is not the day of the event: "called today, wedding in June", "phoned on Friday", "call from Sarah Jones
   today". It is not read as a date, nor sent back as not understood. A date with its month straight after "rang" is let go
-  only when another date is said; alone it is kept, as a guess that says it may be the day of the call.
+  only when another date is said, which is then a guess that names it ("called to see if 14 June or 5 July is free"); alone it
+  is kept, as a guess that says it may be the day of the call.
 - A month, or a number of months, said beside a day counted from today ("in June, on Saturday if possible") makes the date a
   guess that says it was not used.
 - It does not over-read: a phone number's digits are never a date or a guest count; "Mrs March" and "Ellen March" are
