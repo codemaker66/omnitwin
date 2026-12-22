@@ -109,7 +109,8 @@
   width: 100%;
   min-height: 44px;
   padding: 9px 12px;
-  border: 1px solid var(--enq-forest-rule);
+  /* An empty field is known by its edge alone. */
+  border: 1px solid var(--house-forest-edge);
   border-radius: 3px;
   background: var(--enq-forest-deep);
   color: var(--enq-forest-ink);

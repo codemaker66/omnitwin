@@ -286,6 +286,8 @@
 .event-architect-generate:hover:not(:disabled),
 .event-architect-select:hover:not(:disabled) {
   background: var(--ea-mint-bright);
+  /* The lighter button's own words are ivory, which this ground does not carry. */
+  color: #06100e;
 }
 
 .event-architect-generate,

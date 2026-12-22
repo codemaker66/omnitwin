@@ -190,7 +190,6 @@
 .visual-rail-button:focus-visible {
   border-color: rgba(201, 138, 91, 0.34);
   background: rgba(201, 138, 91, 0.1);
-  outline: none;
 }
 
 .visual-rail-button.is-active {
@@ -936,7 +935,6 @@
 .visual-phase-card:hover,
 .visual-phase-card:focus-visible {
   border-color: rgba(107, 217, 232, 0.4);
-  outline: none;
 }
 
 .visual-phase-card.is-selected {
