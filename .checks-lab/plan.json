@@ -1,0 +1,391 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "new-cases-on-masters-code-lib",
+     "tests": "new-lib.txt",
+     "pkg": "web",
+     "old": {
+      "commit": "3c2cf60ca166524bd003163f8342a307abad10fd",
+      "paths": [
+       "packages/web/src/components/editor/cockpit/CockpitBottom.css",
+       "packages/web/src/components/editor/cockpit/PhaseLayoutSnapshotAction.css",
+       "packages/web/src/components/editor/cockpit/PhaseLayoutSnapshotAction.tsx",
+       "packages/web/src/components/editor/cockpit/PlannerCockpit.css",
+       "packages/web/src/components/editor/cockpit/PlannerCockpit.tsx",
+       "packages/web/src/components/editor/cockpit/RoomLayoutTimelineDock.tsx",
+       "packages/web/src/hooks/use-freeze-phase-layout-snapshot.ts",
+       "packages/web/src/lib/room-layout-timeline-ui.ts",
+       "packages/web/src/stores/layout-timeline-preview-store.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "new-cases-on-masters-code-dock",
+     "tests": "new-dock.txt",
+     "pkg": "web",
+     "old": {
+      "commit": "3c2cf60ca166524bd003163f8342a307abad10fd",
+      "paths": [
+       "packages/web/src/components/editor/cockpit/CockpitBottom.css",
+       "packages/web/src/components/editor/cockpit/PhaseLayoutSnapshotAction.css",
+       "packages/web/src/components/editor/cockpit/PhaseLayoutSnapshotAction.tsx",
+       "packages/web/src/components/editor/cockpit/PlannerCockpit.css",
+       "packages/web/src/components/editor/cockpit/PlannerCockpit.tsx",
+       "packages/web/src/components/editor/cockpit/RoomLayoutTimelineDock.tsx",
+       "packages/web/src/hooks/use-freeze-phase-layout-snapshot.ts",
+       "packages/web/src/lib/room-layout-timeline-ui.ts",
+       "packages/web/src/stores/layout-timeline-preview-store.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "new-cases-on-masters-code-cockpit",
+     "tests": "new-cockpit.txt",
+     "pkg": "web",
+     "old": {
+      "commit": "3c2cf60ca166524bd003163f8342a307abad10fd",
+      "paths": [
+       "packages/web/src/components/editor/cockpit/CockpitBottom.css",
+       "packages/web/src/components/editor/cockpit/PhaseLayoutSnapshotAction.css",
+       "packages/web/src/components/editor/cockpit/PhaseLayoutSnapshotAction.tsx",
+       "packages/web/src/components/editor/cockpit/PlannerCockpit.css",
+       "packages/web/src/components/editor/cockpit/PlannerCockpit.tsx",
+       "packages/web/src/components/editor/cockpit/RoomLayoutTimelineDock.tsx",
+       "packages/web/src/hooks/use-freeze-phase-layout-snapshot.ts",
+       "packages/web/src/lib/room-layout-timeline-ui.ts",
+       "packages/web/src/stores/layout-timeline-preview-store.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "new-cases-on-masters-code-action",
+     "tests": "new-action.txt",
+     "pkg": "web",
+     "old": {
+      "commit": "3c2cf60ca166524bd003163f8342a307abad10fd",
+      "paths": [
+       "packages/web/src/components/editor/cockpit/CockpitBottom.css",
+       "packages/web/src/components/editor/cockpit/PhaseLayoutSnapshotAction.css",
+       "packages/web/src/components/editor/cockpit/PhaseLayoutSnapshotAction.tsx",
+       "packages/web/src/components/editor/cockpit/PlannerCockpit.css",
+       "packages/web/src/components/editor/cockpit/PlannerCockpit.tsx",
+       "packages/web/src/components/editor/cockpit/RoomLayoutTimelineDock.tsx",
+       "packages/web/src/hooks/use-freeze-phase-layout-snapshot.ts",
+       "packages/web/src/lib/room-layout-timeline-ui.ts",
+       "packages/web/src/stores/layout-timeline-preview-store.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "new-cases-on-masters-code-hook",
+     "tests": "new-hook.txt",
+     "pkg": "web",
+     "old": {
+      "commit": "3c2cf60ca166524bd003163f8342a307abad10fd",
+      "paths": [
+       "packages/web/src/components/editor/cockpit/CockpitBottom.css",
+       "packages/web/src/components/editor/cockpit/PhaseLayoutSnapshotAction.css",
+       "packages/web/src/components/editor/cockpit/PhaseLayoutSnapshotAction.tsx",
+       "packages/web/src/components/editor/cockpit/PlannerCockpit.css",
+       "packages/web/src/components/editor/cockpit/PlannerCockpit.tsx",
+       "packages/web/src/components/editor/cockpit/RoomLayoutTimelineDock.tsx",
+       "packages/web/src/hooks/use-freeze-phase-layout-snapshot.ts",
+       "packages/web/src/lib/room-layout-timeline-ui.ts",
+       "packages/web/src/stores/layout-timeline-preview-store.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "new-cases-on-masters-code-fold",
+     "tests": "new-fold.txt",
+     "pkg": "web",
+     "old": {
+      "commit": "3c2cf60ca166524bd003163f8342a307abad10fd",
+      "paths": [
+       "packages/web/src/components/editor/cockpit/CockpitBottom.css",
+       "packages/web/src/components/editor/cockpit/PhaseLayoutSnapshotAction.css",
+       "packages/web/src/components/editor/cockpit/PhaseLayoutSnapshotAction.tsx",
+       "packages/web/src/components/editor/cockpit/PlannerCockpit.css",
+       "packages/web/src/components/editor/cockpit/PlannerCockpit.tsx",
+       "packages/web/src/components/editor/cockpit/RoomLayoutTimelineDock.tsx",
+       "packages/web/src/hooks/use-freeze-phase-layout-snapshot.ts",
+       "packages/web/src/lib/room-layout-timeline-ui.ts",
+       "packages/web/src/stores/layout-timeline-preview-store.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "new-cases-on-the-code-of-21-december-dock",
+     "tests": "new-dock.txt",
+     "pkg": "web",
+     "old": {
+      "commit": "da40041d0d6322c5c003ecdd9ebe4c14e1332326",
+      "paths": [
+       "packages/web/src/components/editor/cockpit/CockpitBottom.css",
+       "packages/web/src/components/editor/cockpit/PhaseLayoutSnapshotAction.tsx",
+       "packages/web/src/components/editor/cockpit/RoomLayoutTimelineDock.tsx",
+       "packages/web/src/hooks/use-freeze-phase-layout-snapshot.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "new-cases-on-the-code-of-21-december-action",
+     "tests": "new-action.txt",
+     "pkg": "web",
+     "old": {
+      "commit": "da40041d0d6322c5c003ecdd9ebe4c14e1332326",
+      "paths": [
+       "packages/web/src/components/editor/cockpit/CockpitBottom.css",
+       "packages/web/src/components/editor/cockpit/PhaseLayoutSnapshotAction.tsx",
+       "packages/web/src/components/editor/cockpit/RoomLayoutTimelineDock.tsx",
+       "packages/web/src/hooks/use-freeze-phase-layout-snapshot.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "new-cases-on-the-code-of-21-december-hook",
+     "tests": "new-hook.txt",
+     "pkg": "web",
+     "old": {
+      "commit": "da40041d0d6322c5c003ecdd9ebe4c14e1332326",
+      "paths": [
+       "packages/web/src/components/editor/cockpit/CockpitBottom.css",
+       "packages/web/src/components/editor/cockpit/PhaseLayoutSnapshotAction.tsx",
+       "packages/web/src/components/editor/cockpit/RoomLayoutTimelineDock.tsx",
+       "packages/web/src/hooks/use-freeze-phase-layout-snapshot.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "new-cases",
+     "tests": "new.txt",
+     "pkg": "web"
+    },
+    {
+     "name": "lint",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/components/editor/cockpit/PhaseLayoutSnapshotAction.tsx src/components/editor/cockpit/PlannerCockpit.tsx src/components/editor/cockpit/RoomLayoutTimelineDock.tsx src/components/editor/cockpit/__tests__/CockpitBottom.test.tsx src/components/editor/cockpit/__tests__/PhaseLayoutSnapshotAction.test.tsx src/components/editor/cockpit/__tests__/PlannerCockpit.test.tsx src/components/editor/cockpit/__tests__/WhenRibbon.fold.test.tsx src/hooks/__tests__/use-freeze-phase-layout-snapshot.test.tsx src/hooks/use-freeze-phase-layout-snapshot.ts src/lib/__tests__/room-layout-timeline-ui.test.ts src/lib/room-layout-timeline-ui.ts src/stores/layout-timeline-preview-store.ts"
+    },
+    {
+     "name": "typecheck-web-src",
+     "dir": "packages/web",
+     "run": "node ./node_modules/typescript/bin/tsc --noEmit"
+    },
+    {
+     "name": "typecheck-web-e2e",
+     "dir": "packages/web",
+     "run": "node ./node_modules/typescript/bin/tsc -p e2e --noEmit"
+    },
+    {
+     "name": "build-after",
+     "run": "bash .checks-lab/build-frames.sh HEAD \"$RUNNER_TEMP/builds/after\""
+    },
+    {
+     "name": "frames-after-phase-freeze",
+     "run": "QOL_SOFTWARE=1 FRAMES_RESULTS=\"$LAB_OUT/results-1.txt\" node .checks-lab/journey-phase-freeze.mjs --build \"$RUNNER_TEMP/builds/after\" --label after --out \"$LAB_OUT/frames-phase-freeze\""
+    },
+    {
+     "name": "frames-after-ribbon-fold",
+     "run": "QOL_SOFTWARE=1 FRAMES_RESULTS=\"$LAB_OUT/results-1.txt\" node .checks-lab/journey-ribbon-fold.mjs --build \"$RUNNER_TEMP/builds/after\" --label after --out \"$LAB_OUT/frames-ribbon-fold\""
+    }
+   ],
+   "faults": {
+    "against": "new.txt",
+    "pkg": "web",
+    "names": [
+     "first-phase-in-its-place",
+     "refused-read-works-on",
+     "panel-exit-skips-the-timeline",
+     "eight-hours-padded-past-the-day",
+     "opening-said-as-unavailable",
+     "panel-button-does-nothing",
+     "ribbon-read-while-folded",
+     "preview-escape-before-open-panels",
+     "bar-names-another-phase-over-nothing",
+     "missing-phase-outlives-a-shown-phase",
+     "two-voices-for-one-wait",
+     "focus-left-on-nothing",
+     "cleared-focus-to-a-hidden-bar",
+     "crest-focus-said-aloud",
+     "timeline-words-on-the-stage",
+     "unknown-state-said-as-failed-checks",
+     "phone-focus-to-a-switched-off-control",
+     "quiet-caption-left-in-sight",
+     "new-failure-said-quietly",
+     "freeze-hold-gone-on-a-failed-read",
+     "freeze-refusal-in-the-route-words",
+     "failed-checks-said-generically",
+     "another-phase-as-the-read-lands",
+     "unseen-answer-without-its-phase",
+     "unconfirmed-freeze-goes-by-itself",
+     "one-phase-bar-gone-with-its-answer",
+     "unseen-answer-not-told",
+     "change-while-freezing-not-said",
+     "changed-plan-marked-as-done"
+    ]
+   }
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "importers",
+     "tests": "importers.txt",
+     "pkg": "web",
+     "workers": 4
+    },
+    {
+     "name": "build-before",
+     "run": "bash .checks-lab/build-frames.sh 3c2cf60ca166524bd003163f8342a307abad10fd \"$RUNNER_TEMP/builds/before\""
+    },
+    {
+     "name": "frames-before-phase-freeze",
+     "run": "QOL_SOFTWARE=1 FRAMES_RESULTS=\"$LAB_OUT/results-2.txt\" node .checks-lab/journey-phase-freeze.mjs --build \"$RUNNER_TEMP/builds/before\" --label before --out \"$LAB_OUT/frames-phase-freeze\""
+    },
+    {
+     "name": "frames-before-ribbon-fold",
+     "run": "QOL_SOFTWARE=1 FRAMES_RESULTS=\"$LAB_OUT/results-2.txt\" node .checks-lab/journey-ribbon-fold.mjs --build \"$RUNNER_TEMP/builds/before\" --label before --out \"$LAB_OUT/frames-ribbon-fold\""
+    },
+    {
+     "name": "frames-before-phase-links",
+     "run": "QOL_SOFTWARE=1 FRAMES_RESULTS=\"$LAB_OUT/results-2.txt\" node .checks-lab/journey-phase-links.mjs --build \"$RUNNER_TEMP/builds/before\" --label before --out \"$LAB_OUT/frames-phase-links\""
+    },
+    {
+     "name": "frames-before-phase-answers",
+     "run": "QOL_SOFTWARE=1 FRAMES_RESULTS=\"$LAB_OUT/results-2.txt\" node .checks-lab/journey-phase-answers.mjs --build \"$RUNNER_TEMP/builds/before\" --label before --out \"$LAB_OUT/frames-phase-answers\""
+    },
+    {
+     "name": "frames-before-phase-round4",
+     "run": "QOL_SOFTWARE=1 FRAMES_RESULTS=\"$LAB_OUT/results-2.txt\" node .checks-lab/journey-phase-round4.mjs --build \"$RUNNER_TEMP/builds/before\" --label before --out \"$LAB_OUT/frames-phase-round4\""
+    }
+   ]
+  },
+  "3": {
+   "steps": [
+    {
+     "name": "under-load",
+     "tests": "new.txt",
+     "pkg": "web",
+     "times": 10,
+     "busy": 3
+    },
+    {
+     "name": "ribbon-as-master-tests-it",
+     "tests": "ribbon.txt",
+     "pkg": "web",
+     "workers": 4
+    },
+    {
+     "name": "build-after",
+     "run": "bash .checks-lab/build-frames.sh HEAD \"$RUNNER_TEMP/builds/after\""
+    },
+    {
+     "name": "frames-after-phase-round4",
+     "run": "QOL_SOFTWARE=1 FRAMES_RESULTS=\"$LAB_OUT/results-3.txt\" node .checks-lab/journey-phase-round4.mjs --build \"$RUNNER_TEMP/builds/after\" --label after --out \"$LAB_OUT/frames-phase-round4\""
+    },
+    {
+     "name": "frames-after-phase-answers",
+     "run": "QOL_SOFTWARE=1 FRAMES_RESULTS=\"$LAB_OUT/results-3.txt\" node .checks-lab/journey-phase-answers.mjs --build \"$RUNNER_TEMP/builds/after\" --label after --out \"$LAB_OUT/frames-phase-answers\""
+    }
+   ],
+   "faults": {
+    "against": "new.txt",
+    "pkg": "web",
+    "names": [
+     "one-phase-day-opens-the-live-plan",
+     "address-move-keeps-the-old-phase",
+     "day-starts-before-the-day-read",
+     "gap-from-the-last-listed",
+     "old-caption-words",
+     "escape-does-not-leave",
+     "unmount-on-close",
+     "panel-titled-phase-preview-over-nothing",
+     "bar-names-the-one-phase-over-an-empty-stage",
+     "freeze-gone-after-a-missing-phase",
+     "sign-in-said-as-a-failure",
+     "focus-taken-from-elsewhere",
+     "folded-focus-to-a-hidden-bar",
+     "latch-kept-through-a-read",
+     "timeline-words-on-the-card",
+     "bar-repeats-the-stage",
+     "caption-inserted-with-its-words",
+     "quiet-caption-taken-from-the-tree",
+     "freeze-gone-while-read-back",
+     "freeze-switched-off-while-working",
+     "refused-freeze-said-unconfirmed",
+     "request-limit-said-generically",
+     "stage-to-the-first-phase-after-a-freeze",
+     "unseen-answer-said-for-another-plan",
+     "saved-freeze-said-for-good",
+     "freeze-not-pressable-once-read-back",
+     "seen-answer-told-twice",
+     "own-save-taken-for-a-change",
+     "unsent-freeze-says-nothing"
+    ]
+   }
+  },
+  "4": {
+   "steps": [
+    {
+     "name": "source-guards",
+     "tests": "guards.txt",
+     "pkg": "web",
+     "workers": 4
+    },
+    {
+     "name": "build-after",
+     "run": "bash .checks-lab/build-frames.sh HEAD \"$RUNNER_TEMP/builds/after\""
+    },
+    {
+     "name": "frames-after-phase-links",
+     "run": "QOL_SOFTWARE=1 FRAMES_RESULTS=\"$LAB_OUT/results-4.txt\" node .checks-lab/journey-phase-links.mjs --build \"$RUNNER_TEMP/builds/after\" --label after --out \"$LAB_OUT/frames-phase-links\""
+    }
+   ],
+   "faults": {
+    "against": "new.txt",
+    "pkg": "web",
+    "names": [
+     "live-plan-while-the-link-is-read",
+     "address-drops-the-missing-phase",
+     "day-ends-after-the-day-read",
+     "opening-without-working-motion",
+     "not-here-without-its-second-sentence",
+     "no-timeline-no-way-out",
+     "tools-hidden-ends-the-preview",
+     "gap-said-in-old-words",
+     "folded-bar-hides-the-missing-phase",
+     "expand-forgets-the-missing-phase",
+     "paused-layout-said-open-to-edit",
+     "bar-names-the-one-phase-over-a-flip",
+     "no-timeline-focus-past-a-folded-crest",
+     "address-drop-chooses-nothing",
+     "timeline-words-while-scrubbing",
+     "phone-exit-focus-to-nothing",
+     "quiet-caption-says-a-phase",
+     "said-failure-alerted-again",
+     "freeze-hold-dropped-at-once",
+     "freeze-switched-off-once-frozen",
+     "unconfirmed-freeze-said-refused",
+     "bar-to-the-first-phase-after-a-freeze",
+     "stage-back-to-the-phase-it-is-leaving",
+     "unseen-answer-outlives-the-next-press",
+     "saved-freeze-said-as-a-failure",
+     "freeze-pressable-while-read-back",
+     "word-kept-for-a-changed-plan",
+     "unanswered-save-said-as-not-arrived",
+     "refusal-kept-from-the-freeze-before"
+    ]
+   }
+  }
+ }
+}

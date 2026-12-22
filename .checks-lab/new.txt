@@ -1,0 +1,6 @@
+src/components/editor/cockpit/__tests__/CockpitBottom.test.tsx
+src/components/editor/cockpit/__tests__/PhaseLayoutSnapshotAction.test.tsx
+src/components/editor/cockpit/__tests__/PlannerCockpit.test.tsx
+src/components/editor/cockpit/__tests__/WhenRibbon.fold.test.tsx
+src/hooks/__tests__/use-freeze-phase-layout-snapshot.test.tsx
+src/lib/__tests__/room-layout-timeline-ui.test.ts
