@@ -1,0 +1,137 @@
+{
+ "marks-not-carried": {
+  "file": "packages/api/src/services/ops-compiler.ts",
+  "from": "if (standing !== null && standing.configId === input.configId) {\n      const sameSheet",
+  "to": "if (standing !== null && standing.configId === \"\") {\n      const sameSheet"
+ },
+ "another-layouts-marks-taken": {
+  "file": "packages/api/src/services/ops-compiler.ts",
+  "from": "if (standing !== null && standing.configId === input.configId) {\n      const sameSheet",
+  "to": "if (standing !== null) {\n      const sameSheet"
+ },
+ "history-not-copied": {
+  "file": "packages/api/src/services/ops-compiler.ts",
+  "from": "on moved.ops_task_id = pair.earlier_id`);",
+  "to": "on moved.ops_task_id = pair.earlier_id and false`);"
+ },
+ "last-change-stamped-at-the-compile": {
+  "file": "packages/api/src/services/ops-compiler.ts",
+  "from": "set status = earlier.status, updated_at = earlier.updated_at",
+  "to": "set status = earlier.status"
+ },
+ "line-marked-then-unmarked-forgotten": {
+  "file": "packages/api/src/services/ops-compiler.ts",
+  "from": "and (earlier.status <> 'todo'\n         or exists (select 1 from ${taskCompletionEvents} as moved where moved.ops_task_id = earlier.id))`);",
+  "to": "and earlier.status <> 'todo'`);"
+ },
+ "mark-being-written-not-waited-for": {
+  "file": "packages/api/src/services/ops-compiler.ts",
+  "from": ".orderBy(opsTasks.sortOrder, opsTasks.id)\n    .for(\"share\");",
+  "to": ".orderBy(opsTasks.sortOrder, opsTasks.id);"
+ },
+ "one-line-given-to-two-tasks": {
+  "file": "packages/api/src/services/ops-compiler.ts",
+  "from": "const freshId = at < 0 ? undefined : candidates?.splice(at, 1)[0]?.id;",
+  "to": "const freshId = at < 0 ? undefined : candidates?.[at]?.id;"
+ },
+ "sheet-id-read-into-the-line": {
+  "file": "packages/api/src/services/ops-compiler.ts",
+  "from": "JSON.stringify([anchor.objectId, anchor.xM, anchor.zM, anchor.floorLabel, anchor.label]))",
+  "to": "JSON.stringify([anchor.snapshotId, anchor.objectId, anchor.xM, anchor.zM, anchor.floorLabel, anchor.label]))"
+ },
+ "compile-lock-not-taken": {
+  "file": "packages/api/src/services/ops-compiler.ts",
+  "from": "    await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`ops-handoff:${scopeKey}`}, 0))`);\n",
+  "to": ""
+ },
+ "set-up-line-by-its-words-alone": {
+  "file": "packages/api/src/services/ops-compiler.ts",
+  "from": "    case \"setup\":\n      return setupBasis(sheet, task.sourceRef);",
+  "to": "    case \"setup\":\n      return \"\";"
+ },
+ "chairs-at-tables-left-out": {
+  "file": "packages/api/src/services/ops-compiler.ts",
+  "from": "const seated = SEATED_TABLE_ROW.test(row.name) || row.isAccessory ? sheet.unplaced : [];",
+  "to": "const seated: readonly SheetPiece[] = [];"
+ },
+ "a-rows-own-pieces-left-out": {
+  "file": "packages/api/src/services/ops-compiler.ts",
+  "from": "const own = piecesAt(row.positions);",
+  "to": "const own: SheetPiece[] | null = [];"
+ },
+ "supplier-line-by-its-words-alone": {
+  "file": "packages/api/src/services/ops-compiler.ts",
+  "from": "    case \"supplier\":\n      return supplierBasis(sheet, task);",
+  "to": "    case \"supplier\":\n      return \"\";"
+ },
+ "catering-line-keeps-its-mark": {
+  "file": "packages/api/src/services/ops-compiler.ts",
+  "from": "  if (task.sourceRef !== null && LINES_THAT_DO_NOT_QUOTE_THEIR_NOTES.has(task.sourceRef)) return null;\n",
+  "to": ""
+ },
+ "event-gate-answers-everyone": {
+  "file": "packages/api/src/routes/ops-handoff.ts",
+  "from": "return canAccessInternalEvent(user, event.venueId) ? \"ok\" : \"forbidden\";",
+  "to": "return \"ok\";"
+ },
+ "layout-gate-answers-everyone": {
+  "file": "packages/api/src/routes/ops-handoff.ts",
+  "from": "return canAccessResource(user, config.userId, config.venueId) ? \"ok\" : \"forbidden\";",
+  "to": "return \"ok\";"
+ },
+ "read-skips-the-event-gate": {
+  "file": "packages/api/src/routes/ops-handoff.ts",
+  "from": "if (bundle.pack.eventId !== null) {",
+  "to": "if (false) {"
+ },
+ "compile-skips-the-event-gate": {
+  "file": "packages/api/src/routes/ops-handoff.ts",
+  "from": "if (eventId !== null) {",
+  "to": "if (false) {"
+ },
+ "read-skips-the-layout-gate": {
+  "file": "packages/api/src/routes/ops-handoff.ts",
+  "from": "if (access === \"forbidden\") {",
+  "to": "if (false) {"
+ },
+ "compile-skips-the-layout-gate": {
+  "file": "packages/api/src/routes/ops-handoff.ts",
+  "from": "if (configAccess === \"forbidden\") {",
+  "to": "if (false) {"
+ },
+ "floor-role-reaches-every-venue": {
+  "file": "packages/api/src/utils/query.ts",
+  "from": "return VENUE_FLOOR_ROLES.has(user.role) && user.venueId === venueId;",
+  "to": "return VENUE_FLOOR_ROLES.has(user.role);"
+ },
+ "sales-counted-on-the-floor": {
+  "file": "packages/api/src/utils/query.ts",
+  "from": "const VENUE_FLOOR_ROLES: ReadonlySet<string> = new Set([\"admin\", \"manager\", \"staff\", \"hallkeeper\"]);",
+  "to": "const VENUE_FLOOR_ROLES: ReadonlySet<string> = new Set([\"admin\", \"manager\", \"staff\", \"hallkeeper\", \"sales\"]);"
+ },
+ "platform-operator-read-as-admin": {
+  "file": "packages/api/src/middleware/auth.ts",
+  "from": "return user.platformRole === \"admin\";",
+  "to": "return user.platformRole !== \"none\";"
+ },
+ "layout-id-printed-on-a-working-copy": {
+  "file": "packages/api/src/services/sheet-paper-check.ts",
+  "from": "? { kind: \"working\", configId: workingCopyHandle(configId) }",
+  "to": "? { kind: \"working\", configId }"
+ },
+ "deleted-layout-answered": {
+  "file": "packages/api/src/services/sheet-paper-check.ts",
+  "from": ".where(and(eq(configurations.id, configId), isNull(configurations.deletedAt)))",
+  "to": ".where(eq(configurations.id, configId))"
+ },
+ "sheet-with-no-check-prints-its-own-address": {
+  "file": "packages/api/src/services/hallkeeper-pdf-v2.ts",
+  "from": "if (data.paperCheck === undefined) return null;",
+  "to": "if (data.paperCheck === undefined) return { url: data.webViewUrl, caption: \"Scan to open this sheet on a phone (sign-in needed).\" };"
+ },
+ "download-named-after-the-layout": {
+  "file": "packages/web/src/pages/HallkeeperPage.tsx",
+  "from": "a.download = \"hallkeeper-sheet.pdf\";",
+  "to": "a.download = `hallkeeper-${configId}.pdf`;"
+ }
+}

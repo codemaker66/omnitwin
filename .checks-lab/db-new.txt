@@ -1,0 +1,3 @@
+src/__tests__/ops-handoff-recompile-postgres.test.ts
+src/__tests__/ops-handoff-access-postgres.test.ts
+src/__tests__/sheet-paper-check-postgres.test.ts

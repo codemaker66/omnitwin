@@ -1,0 +1,7 @@
+src/__tests__/hallkeeper-timing-postgres.test.ts
+src/__tests__/ops-phase-postgres.test.ts
+src/__tests__/sheet-release-identity-postgres.test.ts
+src/__tests__/hallkeeper-long-notes-postgres.test.ts
+src/__tests__/protected-premises-postgres.test.ts
+src/__tests__/hallkeeper-progress-postgres.test.ts
+src/__tests__/internal-demo-review-postgres.test.ts

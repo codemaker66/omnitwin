@@ -1,0 +1,306 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "platform-database-ready",
+     "dir": ".",
+     "run": "bash .checks-lab/platform-database.sh echo ready"
+    },
+    {
+     "name": "recompile-part-a",
+     "dir": ".",
+     "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs a"
+    },
+    {
+     "name": "typecheck-api",
+     "dir": "packages/api",
+     "run": "node --max-old-space-size=8192 ./node_modules/typescript/bin/tsc --noEmit"
+    },
+    {
+     "name": "lint-api",
+     "dir": "packages/api",
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/claim-new-draft-postgres.test.ts src/__tests__/hallkeeper-pdf-v2.test.ts src/__tests__/ops-handoff-access-postgres.test.ts src/__tests__/ops-handoff-recompile-postgres.test.ts src/__tests__/sheet-paper-check-encoder.test.ts src/__tests__/sheet-paper-check-postgres.test.ts src/__tests__/sheet-paper-check.test.ts src/scripts/run-platform-postgres-tests.ts src/services/hallkeeper-pdf-v2.ts src/services/ops-compiler.ts src/services/sheet-paper-check.ts"
+    }
+   ]
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "platform-database-ready-2",
+     "dir": ".",
+     "run": "bash .checks-lab/platform-database.sh echo ready"
+    },
+    {
+     "name": "recompile-part-b",
+     "dir": ".",
+     "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs b"
+    },
+    {
+     "name": "importers-api",
+     "tests": "importers.txt",
+     "pkg": "api"
+    }
+   ]
+  },
+  "3": {
+   "steps": [
+    {
+     "name": "platform-gate-on-an-empty-database",
+     "dir": ".",
+     "run": "bash .checks-lab/platform-database.sh --unmigrated pnpm --filter @omnitwin/api test:platform-db"
+    },
+    {
+     "name": "platform-gate-held-the-handoff-suites",
+     "dir": ".",
+     "run": "node .checks-lab/gate-receipt.mjs"
+    },
+    {
+     "name": "access-part-c",
+     "dir": ".",
+     "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs c"
+    },
+    {
+     "name": "typecheck-web",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/typescript/bin/tsc --noEmit -p tsconfig.json"
+    },
+    {
+     "name": "lint-web",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/pages/HallkeeperPage.tsx src/pages/__tests__/HallkeeperPage.test.tsx"
+    }
+   ]
+  },
+  "4": {
+   "steps": [
+    {
+     "name": "platform-database-ready-4",
+     "dir": ".",
+     "run": "bash .checks-lab/platform-database.sh echo ready"
+    },
+    {
+     "name": "paper-part-d",
+     "dir": ".",
+     "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs d"
+    },
+    {
+     "name": "importers-on-their-databases",
+     "tests": "importers-db.txt",
+     "pkg": "api"
+    },
+    {
+     "name": "web-case-on-parent-code",
+     "tests": "web-new.txt",
+     "pkg": "web",
+     "old": {
+      "commit": "053862cb8b1a575585dc659c3665086dba25b893",
+      "paths": [
+       "packages/web/src/pages/HallkeeperPage.tsx"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "web-case",
+     "tests": "web-new.txt",
+     "pkg": "web"
+    },
+    {
+     "name": "web-importers",
+     "tests": "web-importers.txt",
+     "pkg": "web"
+    }
+   ],
+   "faults": {
+    "against": "web-new.txt",
+    "pkg": "web",
+    "names": [
+     "download-named-after-the-layout"
+    ]
+   }
+  },
+  "a": {
+   "steps": [
+    {
+     "name": "recompile-cases-on-parent-code",
+     "tests": "recompile.txt",
+     "pkg": "api",
+     "old": {
+      "commit": "053862cb8b1a575585dc659c3665086dba25b893",
+      "paths": [
+       "packages/api/src/scripts/run-platform-postgres-tests.ts",
+       "packages/api/src/services/hallkeeper-pdf-v2.ts",
+       "packages/api/src/services/ops-compiler.ts",
+       "packages/api/src/services/sheet-paper-check.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "recompile-cases",
+     "tests": "recompile.txt",
+     "pkg": "api"
+    }
+   ],
+   "faults": {
+    "against": "recompile.txt",
+    "pkg": "api",
+    "names": [
+     "marks-not-carried",
+     "another-layouts-marks-taken",
+     "history-not-copied",
+     "last-change-stamped-at-the-compile",
+     "line-marked-then-unmarked-forgotten",
+     "mark-being-written-not-waited-for",
+     "one-line-given-to-two-tasks",
+     "sheet-id-read-into-the-line",
+     "compile-lock-not-taken"
+    ]
+   }
+  },
+  "b": {
+   "steps": [
+    {
+     "name": "database-cases-under-load",
+     "tests": "db-new.txt",
+     "pkg": "api",
+     "times": 5,
+     "busy": 3
+    }
+   ],
+   "faults": {
+    "against": "recompile.txt",
+    "pkg": "api",
+    "names": [
+     "set-up-line-by-its-words-alone",
+     "chairs-at-tables-left-out",
+     "a-rows-own-pieces-left-out",
+     "supplier-line-by-its-words-alone",
+     "catering-line-keeps-its-mark"
+    ]
+   }
+  },
+  "c": {
+   "steps": [
+    {
+     "name": "access-cases-on-parent-code",
+     "tests": "access.txt",
+     "pkg": "api",
+     "old": {
+      "commit": "053862cb8b1a575585dc659c3665086dba25b893",
+      "paths": [
+       "packages/api/src/scripts/run-platform-postgres-tests.ts",
+       "packages/api/src/services/hallkeeper-pdf-v2.ts",
+       "packages/api/src/services/ops-compiler.ts",
+       "packages/api/src/services/sheet-paper-check.ts"
+      ]
+     }
+    },
+    {
+     "name": "access-cases",
+     "tests": "access.txt",
+     "pkg": "api"
+    },
+    {
+     "name": "importers-on-the-platform-database",
+     "tests": "platform-importers.txt",
+     "pkg": "api"
+    }
+   ],
+   "faults": {
+    "against": "access.txt",
+    "pkg": "api",
+    "names": [
+     "event-gate-answers-everyone",
+     "layout-gate-answers-everyone",
+     "read-skips-the-event-gate",
+     "compile-skips-the-event-gate",
+     "read-skips-the-layout-gate",
+     "compile-skips-the-layout-gate",
+     "floor-role-reaches-every-venue",
+     "sales-counted-on-the-floor",
+     "platform-operator-read-as-admin"
+    ]
+   }
+  },
+  "d": {
+   "steps": [
+    {
+     "name": "paper-cases-on-parent-code",
+     "tests": "paper-unit.txt",
+     "pkg": "api",
+     "old": {
+      "commit": "053862cb8b1a575585dc659c3665086dba25b893",
+      "paths": [
+       "packages/api/src/scripts/run-platform-postgres-tests.ts",
+       "packages/api/src/services/hallkeeper-pdf-v2.ts",
+       "packages/api/src/services/ops-compiler.ts",
+       "packages/api/src/services/sheet-paper-check.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "paper-database-cases-on-parent-code",
+     "tests": "paper-db.txt",
+     "pkg": "api",
+     "old": {
+      "commit": "053862cb8b1a575585dc659c3665086dba25b893",
+      "paths": [
+       "packages/api/src/scripts/run-platform-postgres-tests.ts",
+       "packages/api/src/services/hallkeeper-pdf-v2.ts",
+       "packages/api/src/services/ops-compiler.ts",
+       "packages/api/src/services/sheet-paper-check.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "encoder-cases-on-parent-code",
+     "tests": "encoder.txt",
+     "pkg": "api",
+     "old": {
+      "commit": "053862cb8b1a575585dc659c3665086dba25b893",
+      "paths": [
+       "packages/api/src/scripts/run-platform-postgres-tests.ts",
+       "packages/api/src/services/hallkeeper-pdf-v2.ts",
+       "packages/api/src/services/ops-compiler.ts",
+       "packages/api/src/services/sheet-paper-check.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "pdf-cases-on-parent-code",
+     "tests": "pdf.txt",
+     "pkg": "api",
+     "old": {
+      "commit": "053862cb8b1a575585dc659c3665086dba25b893",
+      "paths": [
+       "packages/api/src/scripts/run-platform-postgres-tests.ts",
+       "packages/api/src/services/hallkeeper-pdf-v2.ts",
+       "packages/api/src/services/ops-compiler.ts",
+       "packages/api/src/services/sheet-paper-check.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "paper-cases",
+     "tests": "paper.txt",
+     "pkg": "api"
+    }
+   ],
+   "faults": {
+    "against": "paper.txt",
+    "pkg": "api",
+    "names": [
+     "layout-id-printed-on-a-working-copy",
+     "deleted-layout-answered",
+     "sheet-with-no-check-prints-its-own-address"
+    ]
+   }
+  }
+ }
+}

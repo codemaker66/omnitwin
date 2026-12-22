@@ -1,0 +1,13 @@
+src/__tests__/event-architect-routes.test.ts
+src/__tests__/event-authority-routes.test.ts
+src/__tests__/event-day-ops.test.ts
+src/__tests__/hallkeeper-pdf-v2.test.ts
+src/__tests__/hallkeeper-progress-gate.test.ts
+src/__tests__/ops-compiler.test.ts
+src/__tests__/ops-handoff-routes.test.ts
+src/__tests__/required-postgres-suites-check.test.ts
+src/__tests__/sheet-paper-check-encoder.test.ts
+src/__tests__/sheet-paper-check.test.ts
+src/__tests__/sheet-pdf-privacy.test.ts
+src/__tests__/sheet-release-identity.test.ts
+src/__tests__/visitor-plan-pdf.test.ts

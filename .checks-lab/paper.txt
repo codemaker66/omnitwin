@@ -1,0 +1,4 @@
+src/__tests__/sheet-paper-check.test.ts
+src/__tests__/sheet-paper-check-encoder.test.ts
+src/__tests__/sheet-paper-check-postgres.test.ts
+src/__tests__/hallkeeper-pdf-v2.test.ts
