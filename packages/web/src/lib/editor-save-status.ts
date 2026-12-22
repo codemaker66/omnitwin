@@ -573,6 +573,20 @@ export function describePieces(pieces: readonly ChangedPiece[]): string {
   }));
 }
 
+/**
+ * What the person is told when a removal of theirs gives way to a colleague's change (lib/unheard-save ownPiecesIn):
+ * the table stands again, and says so by the name it has on their screen, so that they can remove it again
+ * knowingly. One sentence, calm, in the planner's own way of naming pieces; null for none.
+ */
+export function removalGaveWayLine(pieces: readonly ChangedPiece[]): string | null {
+  if (pieces.length === 0) return null;
+  const names = describePieces(pieces);
+  const led = `${names.charAt(0).toUpperCase()}${names.slice(1)}`;
+  return pieces.length === 1
+    ? `${led} was not removed: a colleague changed it meanwhile, so it stands again.`
+    : `${led} were not removed: a colleague changed them meanwhile, so they stand again.`;
+}
+
 /** The change as a clause after a name, or null when nothing differs. */
 export function describeLayoutChange(summary: LayoutChangeSummary): string | null {
   const clauses: string[] = [];

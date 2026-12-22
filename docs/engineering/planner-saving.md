@@ -19,7 +19,9 @@ guarantee.
   with the revision's compare-and-swap; a save sent as the page goes travels as
   `keepalive` when its body is at most 60,000 bytes (`api/client.ts`;
   browsers refuse more than 64 KiB of pending keepalive bodies). A larger
-  layout still goes, as an ordinary request, while the page stays.
+  layout still goes, as an ordinary request, while the page stays. Each piece
+  not yet answered carries its identity (`newId`, about 47 bytes more), so a
+  layout with many new pieces passes that budget sooner.
 
 ## Leaving (QoL D-01, D-X2, D-X3)
 
@@ -31,8 +33,8 @@ guarantee.
 | The planner's route unmounts | The waiting autosave is flushed, not cancelled. | `editor-bridge-leave.test.tsx` |
 | Another layout opens in this page | `loadConfiguration` runs `saveBeforeLayoutChange` beside its read: the outgoing work gets up to `LAYOUT_CHANGE_SAVE_MS` (2 s), a save already in flight first. What does not arrive stays on this device and `leftBehind` says so on the next layout. | `editor-store-leaving.test.ts` |
 | The slate switches room or layout | The slate awaits the same call before navigating (its line says "Saving · N changes"). Work this device cannot keep holds the switch, with Try again and "Open … without them". The room switch names the layout it leaves in the navigation state (`lib/planner-room-switch.ts`) so `EditorPage` closes exactly that one and the bootstrap opens the room. | `slate-leaving.test.tsx`, `EditorPage.room-switch.test.tsx`, e2e |
-| The layout opens with a device copy | The copy restores as one undo step ("Restore changes kept on this device") with `restoredFromDevice` for the receipt, unless the server already holds it (`lib/saved-layout-content.ts`, compared at the database's precision, new pieces paired by content) or it changes nothing; then it is forgotten and the layout opens clean, with no conflict. The load's request for a save waits for the bridge (the page shows its loading screen during the load, so the bridge mounts after it): `requestAutosave` hands a request made with no bridge listening to the next one registered. | `editor-store-leaving.test.ts`, `restored-work-autosave.test.tsx` (without StrictMode: in development its remount flushes the work and hides a missing save) |
-| A save meets a newer revision | Before raising the conflict, the save reads the newer copy; when it holds exactly this document (an earlier save of it landed unheard: sent as the page hid, or before a switch, then answered to a session that had moved on) the save is taken as done, placed pieces taking the server's ids (`adoptAsSaved`). | `editor-store-leaving.test.ts` |
+| The layout opens with a device copy | The copy restores as one undo step ("Restore changes kept on this device") with `restoredFromDevice` for the receipt, unless the server already holds it (`lib/saved-layout-content.ts`: every piece there under its own id or the identity it was sent under, as kept, compared at the database's precision, and nothing else) or it changes nothing; then it is forgotten and the layout opens clean, with no conflict. The load's request for a save waits for the bridge (the page shows its loading screen during the load, so the bridge mounts after it): `requestAutosave` hands a request made with no bridge listening to the next one registered. | `editor-store-leaving.test.ts`, `restored-work-autosave.test.tsx` (without StrictMode: in development its remount flushes the work and hides a missing save) |
+| A save meets a newer revision | Before raising the conflict, the save reads the newer copy; when it is nothing but a save of this page's whose answer never came (every piece that save sent there under its id or identity, as sent, and nothing else) it is taken as that save's answer, and nobody is asked (`answerUnheardSave`). | `editor-store-leaving.test.ts`, `piece-identity.test.ts` |
 | The room switch closes the layout | `closeLayout` seals the open gesture and sends the action log's unsent tail, as a load does, then resets. Only the slate's own navigation is approved to close at once (`lib/planner-room-switch.ts`); reaching that history entry another way gives the work its chance first, and work that can be neither saved nor kept keeps the layout open. | `EditorPage.room-switch.test.tsx`, `editor-store-leaving.test.ts` |
 
 The receipt and the left-behind note stay until the person's next change to
@@ -72,4 +74,179 @@ The floor rule looks a piece up by id or identity. A page that sends no `newId`
 is answered as before. An API that does not know it drops it: once pages send
 identities, the API is never rolled back past this step
 (`docs/operations/deploy-flow-current.md`). The cases are on PostgreSQL in
+`packages/api/src/__tests__/placed-object-batch-postgres.test.ts`.
+
+## A save whose answer is lost
+
+The batch save is stored whole or not at all, against the revision it names;
+its answer can still be lost (a connection that drops as it comes back, a
+gateway that gives up after the commit, the browser sending it twice, a page
+frozen as it hides). Nothing then guesses which stored piece is whose:
+
+- Every piece not yet answered is sent with an identity the planner made for
+  it the first time it went (`newId`), the same every time after, through a
+  failed save, "Keep mine", a held note's second try, an undo, a redo and a
+  reload (the device copy keeps it). The API stores the piece under it, and a
+  piece sent again under an identity that is already a row of the layout is
+  that row (`packages/api/src/lib/placed-object-batch.ts` `ownIdentities`).
+- A newer copy that holds a row under a piece's identity holds that piece: it
+  takes the row's id wherever an answer would give it (document, confirmed
+  copy, undo, selection, a held drag, words being typed, the live room; the
+  change record's tail goes with the next save). One that does not hold it does
+  not, and the piece goes again.
+  When the copy proves which unanswered save landed (it holds a piece minted on
+  this page that only that save carried), it is read as that save's answer.
+- A row an unanswered save left out may be gone by it: brought back with Undo,
+  it goes as new under its own id. So does a piece their version deleted that
+  "Keep mine" brings back: two people who each bring the same piece back store
+  it once. A newer copy taken in that no longer holds such a row keeps the step
+  that took it away, as an answer does: it is the person's own change, not
+  someone else's (`adoptServerConfiguration`), so Undo still brings it back.
+  While it stands under its local id, a colleague's live change to the
+  row never puts a second one beside it (`yieldObjectsToRemote`); the piece
+  takes the row's id at once only when no save of the person's is out and none
+  that may have landed removed the row, and otherwise keeps its identity, to be
+  stored again if the row is gone and to be the row if a copy holds it; a
+  change the person makes to it meanwhile is theirs, over the colleague's. A
+  row the copy holds exactly as an unanswered save sent it is the person's own
+  state, so a move put back stays.
+- An identity speaks for the person only while its piece is in their document,
+  or the page made it, or an unanswered save sent it. A row brought back and
+  taken away again before any save keeps its identity, but a copy holding that
+  row holds a colleague's (they kept their version with it): it arrives as
+  theirs, and no save of the person's takes it away. A later step back that
+  returns the piece lands on that row: never a second one beside it, nor the
+  person's older place and note over it. The row stays as it stands, marked as
+  put back by them too (below), and every step forgets its part in the piece.
+  So does any step back or forward that returns a piece where one already
+  stands on the screen: under the row it was healed from, where a copy has put
+  that row there since, under its identity, or under its own id, as the row
+  itself beside one a copy has put there since. No id stands twice on the
+  screen, and no save names a row twice. A step takes pieces off by the ids
+  its record names before it heals any: a step that names one row on both
+  sides (work kept on this device, restored as one step and stored by "Keep
+  mine") takes the row off and brings its copy back, with the work, as new
+  under the row's id.
+- A removal whose save's answer was lost goes again, however many saves came
+  since, where a copy still holds the table under the mark the page knew, or
+  with none as before: whoever puts a table back stores it under a new mark
+  (below), so nobody has, and that save never landed. Under a mark the page
+  does not know, somebody put the table back after the removal landed: it
+  stays, and the person gives the removal up. So it does, mark or none, where
+  the copy is two or more revisions on from every save that carried the
+  removal and holds the table otherwise than the page last confirmed or sent
+  it: somebody has changed it since. Someone who is being asked which version
+  to keep gives nothing up until they choose.
+- A table put back keeps its id, so each put-back is marked: the save that
+  stores it writes a short random `putBackAs` in the piece's details, new each
+  time, wherever a planner that gives returned pieces new ids would have given
+  one (Undo and Redo, where the row may be gone; "Keep mine", for a piece
+  their version lacks or holds only because somebody put it back; a new piece
+  sent again after an unanswered save, once a copy two or more revisions on
+  lacks it). A piece put back goes under a new mark too where an unanswered
+  save, one from before a reload among them, may have stored the old one and
+  somebody who read it taken the piece away. It is made at the press, waits with the piece until a save that
+  carries it is accepted (through a refusal, a newer copy, a live change and a
+  reload: the device copy keeps it), and is unsaved work until then. Taken
+  away again, the piece takes it along, but not onto a row a copy says it
+  stands for while it is off the screen: that row stands by someone else's
+  doing, and a mark the person no longer stands by would make a removal of
+  it give way. Unless the row holds that very mark: it is the person's own,
+  stored by a save whose answer was lost, so it stays known until a copy is
+  taken in, and a removal of theirs made since is not taken for one made
+  without knowing it. Every other save hands back the mark its confirmed copy has,
+  so every page knows which put-back a table stands by.
+- When a page takes a copy in with nobody asked, a removal still waiting there
+  of a table the copy holds under a mark the page neither confirmed nor made
+  is given up: the table stands as the copy has it, as it would have stood
+  under a new id, and the steps that took it away are forgotten. With the mark
+  it knows, or none, the removal goes as any does. Someone who is asked and
+  keeps their version without the table takes it away: that is their choice.
+- A removal given up is never undone in silence. As the table stands again the
+  person is told, once, on the placement channel (`postPlacementNotice`, the
+  line every chrome shows as a status that a screen reader announces:
+  `PlacementNotice`, the new chrome's receipt and the HUD's notices), by the
+  name the table has on their screen as the planner names a piece anywhere
+  (`describePieces`): "Table 2 was not removed: a colleague changed it
+  meanwhile, so it stands again." Several at once: "Tables 3 and 5 were not
+  removed: a colleague changed them meanwhile, so they stand again." A table
+  with no name of its own is "A table". The line (`removalGaveWayLine`) is
+  raised where a copy is taken in with nobody asked (`takeOwnPieces`, from
+  `adoptServerConfiguration`), in the live room and out of it, where a save of
+  theirs is refused and the page reads what a colleague changed. It is not
+  raised for a removal that stands, nor for a table the person has put back
+  themselves: nothing was given up there.
+- Two people who each put one table back: whoever did nothing else to it
+  leaves it as the other has it, and the table is then marked as theirs too. So
+  it is where the other only changed the table and never knew it was gone. If
+  both changed it, the later save has it, as for any piece. The mark is never a
+  change in itself (`sameObjectState`): reading one saves nothing, sends no
+  live message and forgets no step.
+- "Nothing else" counts what they did before they took it away. A table can come
+  back with a note or a move on it that no save had stored, and the step that
+  held it is forgotten once a copy is taken in, so giving way would lose it
+  unsaid. The mark therefore keeps what the table came back with otherwise than
+  this page last knew it stored (`PutBack.unsaved`: against its row in the
+  confirmed copy, or, once the removal is stored, the row as it last stood
+  there), and the table then stands as the person has it, as any table with
+  their unsaved work does. It gives way all the same where nothing would be
+  lost: the copy's table has that work too, or a save of theirs is known to have
+  stored it (the row stands under the mark that save sent, or the copy proves
+  that one of their unanswered saves landed and each that can have carried it).
+  The device copy says only whether a put-back still gives way.
+- A removal by someone who saw a colleague's put-back, but not this person's
+  of the same table, can be stored while this one's mark still waits. If the
+  person has worked on the table since it came back, it is sent again as new
+  under its mark, with the work and its undo steps
+  (`workedOnPutBacksGoAgain`). It stays on their screen meanwhile: a live
+  removal of it is not drawn and nobody is told of it (`putBackStandsFor`). If
+  they have done nothing else to it, it goes, as any table does that a
+  colleague removes.
+- Any program that writes a layout whole must hand the marks back
+  (`PlacedObjectMetadataSchema` in `packages/types`). One that drops them, a
+  planner tab opened before they existed among them, leaves a table put back
+  with no mark: a removal whose answer was lost still gives way to it two or
+  more revisions on if anybody changed it since, but one put back with nothing
+  changed goes with that removal. The API keeping the mark, whatever a save
+  sends, closes that, as a change of its own.
+- A copy is always read before anything is sent on its revision, so no piece
+  goes by its row's id and by its identity both, and a colleague's change to a
+  piece the person has not touched since it was sent stays.
+- A save refused because an identity is another layout's row
+  (`PIECE_IDENTITY_TAKEN`: a piece put back by Undo or "Keep mine" whose id
+  has been taken since) stored nothing. Those pieces take new identities and
+  the save goes again at once, and nobody is told. Each new identity is made
+  from the refused one and the layout (`lib/unheard-save.ts`
+  `replacementIdentity`, a name-based UUID, the same in every release), so
+  two people who bring one removed piece back store it once, unless both its
+  replacements are taken as well (someone who can read the layout, a guest
+  plan's link included, can store them in a layout of their own: the pages
+  then take random identities and the piece is stored twice); a copy holding a
+  piece's replacement and not its identity holds that piece, and an Undo
+  that brings the piece back while its replacement stands leaves that row. A
+  replacement refused in turn has its own, twice at most in one save; then
+  the pieces take random identities, and one more refusal fails the save.
+
+Two orders still end with the colleague's table, not the person's, where both
+had put one table back and the person had worked on it.
+
+A mark does not tell whether a save that put a table back was stored, once the
+table stands under somebody else's, two or more revisions on. A person puts a table back and works on it, and that save
+never arrives; a colleague keeps their own version of the table, and something
+else is saved besides. The person's page cannot tell that its save never
+landed, so it reads the table as the colleague's later change to it. The
+colleague's stands, no table goes, and the person is not told. One revision on
+it can be told, and the person's change stands as the later save.
+
+And a colleague's live move of the table is the later change to it, as for any
+table. The person's work, not saved yet, gives way to it on their screen, and
+the room tells them who moved the table. If the colleague then takes it away
+before that is saved, nothing of the person's is left on it, and it goes. The
+room says that too while the person has the table selected, as it is from the
+step that put it back until they select something else; after that they see it
+go and are not told.
+
+The rules and what cannot be told apart are in `lib/unheard-save.ts`; the
+cases in `lib/layout-live/__tests__/piece-identity.test.ts`,
+`put-back-with-own-work.test.ts` and `piece-identity-sessions.test.ts`, and on PostgreSQL in
 `packages/api/src/__tests__/placed-object-batch-postgres.test.ts`.
