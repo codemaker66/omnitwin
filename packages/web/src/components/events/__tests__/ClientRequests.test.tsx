@@ -7,9 +7,9 @@ import { forgetUnsentWords } from "../../../lib/unsent-words.js";
 import { useAuthStore, type AuthUser } from "../../../stores/auth-store.js";
 import {
   ALREADY_OPEN,
+  ASK_NOT_CONFIRMED,
   ClientRequests,
   LINK_REVOKED,
-  OFFLINE_NOT_SENT,
   SENT_WAITING,
   preferredSlot,
   slotLabel,
@@ -150,7 +150,7 @@ describe("asking the house", () => {
     fireEvent.change(within(region).getByLabelText("How many"), { target: { value: "10" } });
     fireEvent.click(within(region).getByRole("button", { name: "Send it" }));
 
-    expect((await within(region).findByRole("alert")).textContent).toBe(OFFLINE_NOT_SENT);
+    expect((await within(region).findByRole("alert")).textContent).toBe(ASK_NOT_CONFIRMED);
     expect(within(region).getByLabelText("How many")).toHaveProperty("value", "10");
     fireEvent.click(within(region).getByRole("button", { name: "Send again" }));
     await within(region).findByRole("list", { name: "Your requests" });
@@ -275,8 +275,8 @@ describe("a request written and not yet sent", () => {
     expect(reloadIsAsked()).toBe(true);
     press("Not now");
     expect(within(region()).queryByLabelText("Anything to add")).toBeNull();
-    // Put away by the person, it no longer holds up a reload.
-    expect(reloadIsAsked()).toBe(false);
+    // Nobody can tell whether the house has it: put away, it still holds up a reload.
+    expect(reloadIsAsked()).toBe(true);
     ask();
     expect(toAdd().value).toBe("By the north door.");
     press("Send again");
@@ -284,8 +284,14 @@ describe("a request written and not yet sent", () => {
     expect(asked(1).idempotencyKey).toBe(asked(0).idempotencyKey);
     expect(kept.size).toBe(1);
     // Sent, it is let go: the next form starts empty.
+    expect(reloadIsAsked()).toBe(false);
     ask();
     expect(toAdd().value).toBe("");
+    // Never sent, and put away by the person, it holds up nothing.
+    write(toAdd(), "By the south door.");
+    expect(reloadIsAsked()).toBe(true);
+    press("Not now");
+    expect(reloadIsAsked()).toBe(false);
   });
 
   it("opens the form again to say so when a request put away on its way did not go", async () => {
@@ -296,8 +302,9 @@ describe("a request written and not yet sent", () => {
     write(toAdd(), "By the north door.");
     press("Send it");
     press("Not now");
+    expect(reloadIsAsked()).toBe(true);
     await act(async () => { refuse(); await Promise.resolve(); });
-    expect((await within(region()).findByRole("alert")).textContent).toBe(OFFLINE_NOT_SENT);
+    expect((await within(region()).findByRole("alert")).textContent).toBe(ASK_NOT_CONFIRMED);
     expect(toAdd().value).toBe("By the north door.");
   });
 
@@ -553,7 +560,7 @@ describe("a finished request that is not right", () => {
   const reason = (): HTMLInputElement => screen.getByLabelText<HTMLInputElement>("What is still needed");
   async function open(): Promise<void> {
     fireEvent.click(await screen.findByRole("button", { name: "Reopen this request" }));
-    fireEvent.change(reason(), { target: { value: REASON } });
+    fireEvent.change(await screen.findByLabelText("What is still needed"), { target: { value: REASON } });
   }
 
   it("is reopened by the person who asked, with their reason, as the same request", async () => {

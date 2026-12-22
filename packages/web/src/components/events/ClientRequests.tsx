@@ -47,6 +47,8 @@ import "./client-requests.css";
 // "Send again" replays the same request rather than making a second. The house
 // answers a key it knows with the request it kept; where that is not what the
 // form says now, the form keeps what differs and says it has not been sent.
+// Only a refusal says that the house does not have a request, or did not
+// reopen one: every other failure says that this page cannot tell.
 //
 // A finished request that is not right is reopened by the person who asked:
 // the same request, back on the floor as unanswered, with what is still
@@ -58,10 +60,10 @@ import "./client-requests.css";
 // ---------------------------------------------------------------------------
 
 export const SENT_WAITING = "Sent · waiting for the house";
-export const OFFLINE_NOT_SENT = "No answer came back, so this page cannot tell whether the house has your request. It is kept here; send it again when you’re back online, and it will not be asked for twice.";
+export const ASK_NOT_CONFIRMED = "No clear answer came back, so this page cannot tell whether the house has your request. It is kept here; send it again as it is, and it will not be asked for twice.";
 export const LINK_REVOKED = "This event is no longer linked to your account.";
 export const NOT_READ = "What the house has written could not be read just now, so this may be out of date. The page keeps trying.";
-export const REOPEN_NOT_CONFIRMED = "No answer came back, so this page cannot tell whether it was reopened. What you wrote is kept here.";
+export const REOPEN_NOT_CONFIRMED = "No clear answer came back, so this page cannot tell whether it was reopened. What you wrote is kept here.";
 export const ALREADY_OPEN = "This request is open again, and nothing this page has read shows that the house has what is written here. If it still matters, ask for it as a new request.";
 
 const COUNTABLE: readonly RequestKind[] = COUNTABLE_REQUEST_KINDS;
@@ -191,9 +193,16 @@ function Words({ label, messages, timeZone }: {
   );
 }
 
-function isOffline(cause: unknown): boolean {
-  if (typeof navigator !== "undefined" && !navigator.onLine) return true;
-  return cause instanceof ApiError && cause.code === "NETWORK_ERROR";
+/** Why the house refused, in its own words. Null when nobody can tell whether
+ *  it did: a dropped connection, an answer that cannot be read and a fault of
+ *  the house's own leave that open. */
+function refusalOf(cause: unknown): string | null {
+  return cause instanceof ApiError && cause.status >= 400 && cause.status < 500 ? cause.message : null;
+}
+
+/** A refusal that follows a try left open speaks of itself alone. */
+function thisTryOnly(refusal: string, open: string): string {
+  return `${refusal.replace(/[\s.]+$/u, "")}. ${open}`;
 }
 
 /** A request being written, and what became of its last send. */
@@ -212,13 +221,17 @@ interface AskDraft {
    *  is the same request to the house. */
   readonly key: string;
   readonly sending: boolean;
-  readonly failure: { readonly offline: boolean; readonly message: string } | null;
+  /** A try under this key was left without a clear answer: the house may have it. */
+  readonly unsure: boolean;
+  readonly failure: string | null;
 }
 
-const asks = unsentWords<AskDraft>((draft) => draft.open && (draft.detail.trim() !== "" || draft.quantity !== ""));
+// Put away, a request holds up a reload only while it is on its way or nobody
+// can tell whether it arrived: a reload would lose the key it went under.
+const asks = unsentWords<AskDraft>((draft) => draft.sending || draft.unsure || (draft.open && (draft.detail.trim() !== "" || draft.quantity !== "")));
 
 function newAsk(): AskDraft {
-  return { open: true, openedAtMs: Date.now(), kind: "chairs", urgency: "soon", quantity: "", detail: "", bookingId: null, key: mintRequestKey(), sending: false, failure: null };
+  return { open: true, openedAtMs: Date.now(), kind: "chairs", urgency: "soon", quantity: "", detail: "", bookingId: null, key: mintRequestKey(), sending: false, unsure: false, failure: null };
 }
 
 /** What the form asks for, as the house would keep it. */
@@ -245,10 +258,8 @@ function afterAsking(draft: AskDraft, made: VenueRequest): AskDraft | null {
     open: true,
     key: mintRequestKey(),
     sending: false,
-    failure: {
-      offline: false,
-      message: `The house already has your request for ${whatWasAsked(made)}, as you first sent it. What you have changed here has not been sent. “Send it” asks for it as a second request.`,
-    },
+    unsure: false,
+    failure: `The house already has your request for ${whatWasAsked(made)}, as you first sent it. What you have changed here has not been sent. “Send it” asks for it as a second request.`,
   };
 }
 
@@ -291,14 +302,17 @@ function Composer({ draft, onChange, eventId, slots, timeZone, closed, onMade }:
             onChange((current) => afterAsking(current, made));
           })
           .catch((cause: unknown) => {
+            const refusal = refusalOf(cause);
             // Open again if it was put away meanwhile: it says so where it was written.
-            set({
+            onChange((current) => ({
+              ...current,
               open: true,
               sending: false,
-              failure: isOffline(cause)
-                ? { offline: true, message: OFFLINE_NOT_SENT }
-                : { offline: false, message: cause instanceof Error && cause.message !== "" ? cause.message : "That could not be sent — try again in a moment." },
-            });
+              unsure: current.unsure || refusal === null,
+              failure: refusal === null
+                ? ASK_NOT_CONFIRMED
+                : current.unsure ? thisTryOnly(refusal, "This try was not sent; the house may have the one before it.") : refusal,
+            }));
           });
       }}
     >
@@ -345,11 +359,11 @@ function Composer({ draft, onChange, eventId, slots, timeZone, closed, onMade }:
       <div className="client-request-actions">
         <button type="submit" className="client-event-button client-request-send" disabled={sending || closed || slot === null} aria-busy={sending}>
           {sending ? <ActivityIndicator size={16} /> : null}
-          {sending ? "Sending…" : failure?.offline === true ? "Send again" : "Send it"}
+          {sending ? "Sending…" : draft.unsure ? "Send again" : "Send it"}
         </button>
         <button type="button" className="client-event-button client-request-cancel" onClick={() => { set({ open: false }); }}>Not now</button>
       </div>
-      {failure !== null && !sending && <p className="client-request-error" role="alert">{failure.message}</p>}
+      {failure !== null && !sending && <p className="client-request-error" role="alert">{failure}</p>}
     </form>
   );
 }
@@ -359,10 +373,12 @@ interface ReopenDraft {
   readonly open: boolean;
   readonly words: string;
   readonly sending: boolean;
+  /** A try was left without a clear answer: it may have been reopened. */
+  readonly unsure: boolean;
   readonly failure: string | null;
 }
 
-const reopenings = unsentWords<ReopenDraft>((draft) => draft.open && draft.words.trim() !== "");
+const reopenings = unsentWords<ReopenDraft>((draft) => draft.sending || (draft.words.trim() !== "" && (draft.open || draft.unsure)));
 
 /** Puts a finished request of this person's own back on the floor. Shown
  *  once the request is open again only while words are left that the thread
@@ -383,7 +399,12 @@ function Reopen({ request, person, eventId, messages, onReopened, onFailed }: {
   const arrived = !finished && (words === "" || messages.some((message) =>
     message.threadId === request.threadId && message.kind === "system" && message.body.endsWith(`: ${words}`)));
   const done = draft !== null && !sending && arrived;
-  useEffect(() => { if (done) reopenings.change(person, place, () => null); }, [done, person, place]);
+  // Open again, it was reopened: nothing about that is left to confirm.
+  const confirmed = draft?.unsure === true && !sending && !finished;
+  useEffect(() => {
+    if (done) reopenings.change(person, place, () => null);
+    else if (confirmed) reopenings.change(person, place, (current) => (current === null ? null : { ...current, unsure: false, failure: null }));
+  }, [done, confirmed, person, place]);
 
   if (draft?.open !== true) {
     return finished
@@ -391,7 +412,7 @@ function Reopen({ request, person, eventId, messages, onReopened, onFailed }: {
         <button
           type="button"
           className="client-event-button client-request-reopen"
-          onClick={() => { reopenings.change(person, place, (current) => ({ words: "", sending: false, failure: null, ...current, open: true })); }}
+          onClick={() => { reopenings.change(person, place, (current) => ({ words: "", sending: false, unsure: false, failure: null, ...current, open: true })); }}
         >
           Reopen this request
         </button>
@@ -413,17 +434,20 @@ function Reopen({ request, person, eventId, messages, onReopened, onFailed }: {
         void reopenEventRequest(request.id, words === "" ? null : words)
           .then((reopened) => {
             // Only the words that were sent go; any written since stay.
-            reopenings.change(person, place, (current) => (current === null || current.words.trim() === words ? null : { ...current, sending: false }));
+            reopenings.change(person, place, (current) => (current === null || current.words.trim() === words ? null : { ...current, sending: false, unsure: false }));
             onReopened(reopened);
           })
           .catch((cause: unknown) => {
-            set({
+            const refusal = refusalOf(cause);
+            reopenings.change(person, place, (current) => (current === null ? null : {
+              ...current,
               open: true,
               sending: false,
-              failure: isOffline(cause)
+              unsure: current.unsure || refusal === null,
+              failure: refusal === null
                 ? REOPEN_NOT_CONFIRMED
-                : cause instanceof Error && cause.message !== "" ? cause.message : "It could not be reopened. Try again in a moment.",
-            });
+                : current.unsure ? thisTryOnly(refusal, "This try did not reopen it; the one before it may have.") : refusal,
+            }));
             // It may have landed, or somebody else moved it: the list knows.
             onFailed();
           });
