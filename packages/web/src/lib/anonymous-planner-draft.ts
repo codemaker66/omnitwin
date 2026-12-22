@@ -91,7 +91,7 @@ const AnonymousPlannerDraftSchema = z.object({
    *  that after a reload it goes again under the same one. Absent on older drafts. */
   identities: z.array(z.tuple([z.string().min(1), z.uuid()])).max(MAX_DRAFT_OBJECTS).optional(),
   /** Each piece put back whose mark is still to be stored (lib/unheard-save PutBack): the piece, the mark, and
-   *  whether it stands just as it was put back. Absent when there is none. */
+   *  whether it stands just as it was put back, with no unsaved work of its person's on it. Absent when there is none. */
   putBacks: z.array(z.tuple([z.string().min(1), z.string().min(1), z.boolean()])).max(MAX_DRAFT_OBJECTS).optional(),
 });
 
@@ -253,7 +253,7 @@ export function persistAnonymousPlannerDraft(
   });
   const putBacks = input.objects.flatMap((object): [string, string, boolean][] => {
     const putBack = input.putBacks?.get(object.id);
-    return putBack === undefined ? [] : [[object.id, putBack.mark, putBack.untouched !== null && sameObjectState(putBack.untouched, object)]];
+    return putBack === undefined ? [] : [[object.id, putBack.mark, putBack.untouched !== null && putBack.unsaved.length === 0 && sameObjectState(putBack.untouched, object)]];
   });
   const draft: AnonymousPlannerDraft = {
     version: DRAFT_VERSION,

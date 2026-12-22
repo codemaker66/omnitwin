@@ -4,7 +4,7 @@ import type { BatchObjectInput } from "../api/configurations.js";
 import type { EditorObject } from "../stores/editor-store.js";
 import { sameObjectState } from "./layout-live/live-document.js";
 import { nameBasedUuid } from "./name-based-uuid.js";
-import { holdsDocument, sameSavedPiece } from "./saved-layout-content.js";
+import { holdsDocument, sameSavedField, sameSavedPiece, type SavedField } from "./saved-layout-content.js";
 
 // ---------------------------------------------------------------------------
 // A planner's own pieces, across a save whose answer never came.
@@ -52,11 +52,11 @@ import { holdsDocument, sameSavedPiece } from "./saved-layout-content.js";
 // mark this page neither confirmed nor made holds one that somebody put back
 // since: a removal of it still waiting here was made without knowing that, and
 // is given up, and so is this page's own put-back of it when nothing else was
-// done to the table (ownPiecesIn). A table with no mark, or a known one, goes
-// by the rules above alone, but for one: two or more revisions on from the
-// saves that carried a removal, a table somebody has changed since stands, as
-// a page of the previous release may have stored their put-back of it without
-// its mark.
+// done to the table and it came back with no unsaved work of its person's
+// (ownPiecesIn). A table with no mark, or a known one, goes by the rules above
+// alone, but for one: two or more revisions on from the saves that carried a
+// removal, a table somebody has changed since stands, as a page of the
+// previous release may have stored their put-back of it without its mark.
 //
 // What cannot be told apart remains, and comes back rather than go. When
 // nothing in the copy proves which save landed:
@@ -165,6 +165,8 @@ export interface PutBack {
   readonly mark: string;
   /** The table just as it came back: while it stands so, its person has done nothing else to it. Null where they have, or chose it whole. */
   readonly untouched: EditorObject | null;
+  /** What it came back with otherwise than this page last knew it stored: their work from before they took it away, which no save is known to have stored. */
+  readonly unsaved: readonly SavedField[];
 }
 
 /** A save sent and not yet answered, or answered with a failure that may have followed its commit. */
@@ -301,9 +303,13 @@ export interface OwnPieces {
  * Null when the copy proves nothing, or not which.
  */
 function provenSave(proof: readonly string[], saves: readonly UnheardSave[]): UnheardSave | null {
-  if (proof.length === 0) return null;
-  const carrying = saves.filter((save) => proof.every((identity) => save.sent.some((piece) => piece.id === identity)));
+  const carrying = carryingAll(proof, saves);
   return carrying.length === 1 ? carrying[0] ?? null : null;
+}
+
+/** The saves that carried everything a copy proves one of them stored: one of these landed. None when it proves nothing. */
+function carryingAll(proof: readonly string[], saves: readonly UnheardSave[]): readonly UnheardSave[] {
+  return proof.length === 0 ? [] : saves.filter((save) => proof.every((identity) => save.sent.some((piece) => piece.id === identity)));
 }
 
 /**
@@ -343,7 +349,9 @@ function provenSave(proof: readonly string[], saves: readonly UnheardSave[]): Un
  * - A table this page put back and did nothing else to (`putBacks`) gives way
  *   to one somebody else put back or changed since: it is confirmed as the
  *   person has it, so taking the copy in takes the copy's. One they changed
- *   since is the later save's, as for any piece.
+ *   since is the later save's, as for any piece. So is one that came back with
+ *   work of theirs, done before they took it away, that would go with it: the
+ *   copy lacks it, and no save is known to have stored it.
  * - `merging`: the copy is being taken in with nobody asked. Then a table taken
  *   away here that the copy holds under a mark this page does not know stands
  *   as the copy has it, and the person gives the removal up. So does one the
@@ -432,15 +440,32 @@ export function ownPiecesIn(
       return (sentStates.get(piece.id) ?? []).some((sent) => sameSavedPiece(sent, row)) ? row : piece;
     });
   }
+  /**
+   * Whether work the table came back with goes for good if the copy's row is taken: it is not on the row, and no save is
+   * known to have stored it. One is where the copy holds the table under the very mark it sent, or proves that one of
+   * these saves landed and each that may have carried the work. One that took the table away did not land while the row
+   * stands by nobody's put-back.
+   */
+  const losesWork = (row: EditorObject, { mark, untouched, unsaved }: PutBack): boolean => {
+    if (untouched === null) return false;
+    const underMark = (sentStates.get(row.id) ?? []).filter((sent) => row.putBackAs === mark && sent.putBackAs === mark);
+    const landedAs = carryingAll(proof, saves).filter((save) => putBackSince(row) || !save.removed.has(row.id))
+      .map((save) => save.sent.find((sent) => sent.id === row.id));
+    return unsaved.some((field) => {
+      const has = (state: EditorObject | undefined): boolean => state !== undefined && sameSavedField(field, untouched, state);
+      return !has(row) && !underMark.some(has) && !(landedAs.length > 0 && landedAs.every(has));
+    });
+  };
   // A table put back here and not touched since gives way to the copy's, unless nobody else has touched that one: the
-  // copy has it as it was last confirmed, or as one of these saves sent it.
-  for (const [pieceId, { untouched }] of putBacks) {
+  // copy has it as it was last confirmed, or as one of these saves sent it. Nor where work of its person's would go too.
+  for (const [pieceId, putBack] of putBacks) {
+    const { untouched } = putBack;
     const id = renames.get(pieceId) ?? pieceId;
     const mine = now.get(id);
     const row = rows.get(id);
     if (untouched === null || mine === undefined || row === undefined || row.noteHeld === true || !sameObjectState(untouched, mine)) continue;
     const asLeftHere = [confirmed.get(id), ...(sentStates.get(id) ?? [])].some((state) => state !== undefined && sameSavedPiece(state, row));
-    if (asLeftHere && !putBackSince(row)) continue;
+    if ((asLeftHere && !putBackSince(row)) || losesWork(row, putBack)) continue;
     base = [...base.filter((piece) => piece.id !== id), { ...mine, putBackAs: confirmed.get(id)?.putBackAs }];
   }
   base = base.map((piece) => (putBackSince(piece) ? { ...piece, putBackAs: confirmed.get(piece.id)?.putBackAs } : piece));

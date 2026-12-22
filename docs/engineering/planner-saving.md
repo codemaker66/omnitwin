@@ -177,10 +177,23 @@ frozen as it hides). Nothing then guesses which stored piece is whose:
   raised for a removal that stands, nor for a table the person has put back
   themselves: nothing was given up there.
 - Two people who each put one table back: whoever did nothing else to it
-  leaves it as the other has it, and the table is then marked as theirs too. If
+  leaves it as the other has it, and the table is then marked as theirs too. So
+  it is where the other only changed the table and never knew it was gone. If
   both changed it, the later save has it, as for any piece. The mark is never a
   change in itself (`sameObjectState`): reading one saves nothing, sends no
   live message and forgets no step.
+- "Nothing else" counts what they did before they took it away. A table can come
+  back with a note or a move on it that no save had stored, and the step that
+  held it is forgotten once a copy is taken in, so giving way would lose it
+  unsaid. The mark therefore keeps what the table came back with otherwise than
+  this page last knew it stored (`PutBack.unsaved`: against its row in the
+  confirmed copy, or, once the removal is stored, the row as it last stood
+  there), and the table then stands as the person has it, as any table with
+  their unsaved work does. It gives way all the same where nothing would be
+  lost: the copy's table has that work too, or a save of theirs is known to have
+  stored it (the row stands under the mark that save sent, or the copy proves
+  that one of their unanswered saves landed and each that can have carried it).
+  The device copy says only whether a put-back still gives way.
 - A removal by someone who saw a colleague's put-back, but not this person's
   of the same table, can be stored while this one's mark still waits. If the
   person has worked on the table since it came back, it is sent again as new
@@ -234,6 +247,6 @@ step that put it back until they select something else; after that they see it
 go and are not told.
 
 The rules and what cannot be told apart are in `lib/unheard-save.ts`; the
-cases in `lib/layout-live/__tests__/piece-identity.test.ts` and
-`piece-identity-sessions.test.ts`, and on PostgreSQL in
+cases in `lib/layout-live/__tests__/piece-identity.test.ts`,
+`put-back-with-own-work.test.ts` and `piece-identity-sessions.test.ts`, and on PostgreSQL in
 `packages/api/src/__tests__/placed-object-batch-postgres.test.ts`.

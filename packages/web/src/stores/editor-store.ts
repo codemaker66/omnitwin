@@ -92,7 +92,7 @@ import { postActionBatch } from "../api/action-log.js";
 import { isLayoutTimelineMutationLocked, onLayoutTimelineMutationLockChange } from "../lib/layout-timeline-preview-lock.js";
 import { createOneShotHandoff } from "../lib/one-shot-handoff.js";
 import { changedBetween, locallyModifiedIds, rebaseOntoServer, sameObjectState } from "../lib/layout-live/live-document.js";
-import { holdsDocument } from "../lib/saved-layout-content.js";
+import { holdsDocument, unsavedFields } from "../lib/saved-layout-content.js";
 import {
   DERIVED_REPLACEMENTS,
   UnheardSaves,
@@ -608,24 +608,32 @@ const healedCopies = new Map<string, string>();
  */
 const putBackMarks = new Map<string, PutBack>();
 
-/** Marks this piece as put back now. `untouched`: the piece just as it comes back, when nothing else of its person's stands on it. */
-function markPutBack(pieceId: string, untouched: EditorObject | null = null, mark = crypto.randomUUID().slice(0, 8)): void {
+/** Marks this piece as put back now. `cameBack`: the piece just as it comes back, and what of it is work not stored; nothing for one its person chose whole. */
+function markPutBack(pieceId: string, cameBack: Partial<Pick<PutBack, "untouched" | "unsaved">> = {}, mark = crypto.randomUUID().slice(0, 8)): void {
   // Compared only with the marks one table has had, and stored with it from now on: short.
-  putBackMarks.set(pieceId, { mark, untouched });
+  putBackMarks.set(pieceId, { mark, untouched: cameBack.untouched ?? null, unsaved: cameBack.unsaved ?? [] });
 }
+
+/**
+ * Each row that has left the open layout's confirmed document, as it was last
+ * confirmed: what a table put back once its removal is stored is compared with,
+ * to tell its person's unsaved work on it. Of the open layout only.
+ */
+const lastConfirmed = new Map<string, EditorObject>();
 
 /** Whether a table on this document was put back and its mark is not stored yet. */
 function putBackMarksWait(objects: readonly EditorObject[]): boolean {
   return putBackMarks.size > 0 && objects.some((object) => putBackMarks.has(object.id));
 }
 
-/** Whether this piece is a table put back here, its mark not stored yet, that its person has done something to since. */
+/** Whether this piece is a table put back here, its mark not stored yet, with work of its person's on it: done since, or unsaved when they took it away. */
 function workedOnSincePutBack(piece: EditorObject, confirmed: readonly EditorObject[]): boolean {
   const putBack = putBackMarks.get(piece.id);
   if (putBack === undefined) return false;
   // Once it goes by its row's id, it came back as the confirmed document has the row.
-  const cameBackAs = EDITOR_HISTORY_IDS.isLocalId(piece.id) ? putBack.untouched : confirmed.find((row) => row.id === piece.id) ?? null;
-  return cameBackAs === null || !sameObjectState(cameBackAs, piece) || changedOverColleague.has(piece.id);
+  const local = EDITOR_HISTORY_IDS.isLocalId(piece.id);
+  const cameBackAs = local ? putBack.untouched : confirmed.find((row) => row.id === piece.id) ?? null;
+  return cameBackAs === null || !sameObjectState(cameBackAs, piece) || changedOverColleague.has(piece.id) || (local && putBack.unsaved.length > 0);
 }
 
 /**
@@ -944,16 +952,21 @@ function historyIdsFor(state: Pick<EditorState, "baseObjects" | "isSaving" | "co
  * the same removed piece back store that one row, and it stands once. Each is
  * marked as put back (putBackMarks), with the mark it has if that is still to
  * be stored. `returned`: the document a step left,
- * which holds each just as it came back; a version kept whole is its person's
- * choice, and gives way to nothing.
+ * which holds each just as it came back, their unsaved work from before they
+ * took it away included; a version kept whole is its person's choice, and
+ * gives way to nothing.
  */
 function comeBackAsNew(healed: ReadonlyMap<string, string>, returned: readonly EditorObject[] = []): void {
-  const untouched = new Map(returned.map((object) => [object.id, object]));
+  const cameBack = new Map(returned.map((object) => [object.id, object]));
+  const confirmed = new Map(useEditorStore.getState().baseObjects.map((row) => [row.id, row]));
   for (const [original, copy] of healed) {
+    const untouched = cameBack.get(copy);
     healedCopies.set(original, copy);
     identities().set(copy, original);
     pieceIdentities.broughtBack.add(original);
-    markPutBack(copy, untouched.get(copy), putBackMarks.get(copy)?.mark);
+    markPutBack(copy, untouched === undefined ? {} : {
+      untouched, unsaved: unsavedFields(untouched, confirmed.get(original) ?? lastConfirmed.get(original)),
+    }, putBackMarks.get(copy)?.mark);
   }
 }
 
@@ -1760,7 +1773,7 @@ export const useEditorStore = create<EditorStore>()(withSaveFacts((set, get) => 
       const sentUnder = new Map<string, string>(restoredDraft === null ? localDraft?.identities ?? [] : []);
       const putBacksKept = (localDraft?.putBacks ?? []).flatMap(([pieceId, mark, untouched]): [string, PutBack][] => {
         const piece = objects.find((object) => object.id === (sentUnder.get(pieceId) ?? pieceId));
-        return piece === undefined || piece.putBackAs === mark ? [] : [[piece.id, { mark, untouched: untouched ? piece : null }]];
+        return piece === undefined || piece.putBackAs === mark ? [] : [[piece.id, { mark, untouched: untouched ? piece : null, unsaved: [] }]];
       });
       const unsaved = restoredDraft !== null || putBacksKept.length > 0;
       if (restoredDraft !== null) bumpLocalIdsPast(restoredDraft.objects);
@@ -3343,7 +3356,7 @@ function takeOwnPieces(revision: number, copy: readonly EditorObject[], merging 
   for (const [localId, identity] of revision > s.configRevision + 1 ? pieces : []) {
     const waiting = putBackMarks.get(localId);
     const mayBeStored = carried.has(identity) || !pieceIdentities.minted.has(identity);
-    if (mayBeStored && (!rows.has(identity) || (waiting !== undefined && rows.get(identity) !== waiting.mark))) markPutBack(localId, waiting?.untouched);
+    if (mayBeStored && (!rows.has(identity) || (waiting !== undefined && rows.get(identity) !== waiting.mark))) markPutBack(localId, waiting);
   }
   if (!own.changed) return;
   // A piece renamed onto a row while it is off the person's document hands no waiting mark on: they took that put-back
@@ -3691,6 +3704,15 @@ if (typeof window !== "undefined") window.addEventListener("storage", onPlannerD
 // The scene's stores and commands ask which pieces hold a note this browser is
 // not shown without loading this store (lib/guest-plan-notes).
 registerHeldNotes(() => heldNoteIds(useEditorStore.getState()), () => carriedNoteIds(useEditorStore.getState()));
+
+// A row that leaves the confirmed document is kept as it was last confirmed there (lastConfirmed), for the open layout.
+useEditorStore.subscribe((now, was) => {
+  if (now.configId !== was.configId) lastConfirmed.clear();
+  else if (now.baseObjects !== was.baseObjects) {
+    const standing = new Set(now.baseObjects.map((row) => row.id));
+    for (const row of was.baseObjects) if (!standing.has(row.id)) lastConfirmed.set(row.id, row);
+  }
+});
 
 // This page holds its lock for its lifetime, so another tab can tell its
 // in-progress drafts from those a closed page left behind.

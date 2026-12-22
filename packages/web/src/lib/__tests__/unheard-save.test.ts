@@ -128,7 +128,8 @@ describe("the saves kept unanswered", () => {
 describe("the mark of the put-back a table stands by", () => {
   const marked = (id: string, positionX: number, putBackAs: string, positionZ = 1): EditorObject => piece(id, positionX, positionZ, { putBackAs });
   const local = (id: string, positionX: number, positionZ = 1): EditorObject => ({ ...piece(FIRST, positionX, positionZ), id });
-  const waiting = (pieceId: string, mark: string, untouched: EditorObject | null): ReadonlyMap<string, PutBack> => new Map([[pieceId, { mark, untouched }]]);
+  const waiting = (pieceId: string, mark: string, untouched: EditorObject | null, unsaved: PutBack["unsaved"] = []): ReadonlyMap<string, PutBack> =>
+    new Map([[pieceId, { mark, untouched, unsaved }]]);
   const never = (): boolean => false;
 
   it("is kept with a save as it was really sent, whatever the piece on screen carries", () => {
@@ -196,6 +197,44 @@ describe("the mark of the put-back a table stands by", () => {
     expect(taken(read(local("local-9", 2, 3), marked(SECOND, 2, "theirs", 5)))).toBe(false);
     // The row never left the layout, and somebody moved it.
     expect(taken(read(local("local-9", 2), piece(SECOND, 2, 5), BASE))).toBe(true);
+  });
+
+  it("leaves a table put back with unsaved work on it to its person, unless the row holds that work or a save is known to have stored it", () => {
+    const mine: EditorObject = { ...local("local-9", 2), notes: "Nut allergy" };
+    const asSentThen = { ...marked(SECOND, 2, "mine"), notes: "Nut allergy" };
+    const taken = (row: EditorObject, unsaved: PutBack["unsaved"], saves: readonly UnheardSave[] = []): boolean => {
+      const own = ownPiecesIn([piece(FIRST, 1), row], { objects: [piece(FIRST, 1), mine], baseObjects: BASE },
+        new Map([["local-9", SECOND]]), saves, never, always, 3, waiting("local-9", "mine", mine, unsaved));
+      const [confirmed, now] = [own.base, own.objects].map((objects) => objects.find((one) => one.id === SECOND)?.notes);
+      return confirmed === now;
+    };
+    const moved = piece(SECOND, 2, 5);
+    expect(taken(moved, [])).toBe(true);
+    expect(taken(moved, ["notes"])).toBe(false);
+    expect(taken({ ...moved, notes: "Nut allergy" }, ["notes"])).toBe(true);
+    // The row stands under the mark their own save sent, so that save was stored, its answer lost, and the note went later.
+    expect(taken(marked(SECOND, 2, "mine", 5), ["notes"], [save([piece(FIRST, 1), asSentThen])])).toBe(true);
+    // One that sent it under that mark says nothing of a row under another, or under none.
+    expect(taken(marked(SECOND, 2, "theirs", 5), ["notes"], [save([piece(FIRST, 1), asSentThen])])).toBe(false);
+    expect(taken(moved, ["notes"], [save([piece(FIRST, 1), asSentThen])])).toBe(false);
+  });
+
+  it("knows unsaved work was stored after all by what the copy proves of two saves, one with the work and one without the table", () => {
+    const mine: EditorObject = { ...local("local-9", 2), notes: "Nut allergy" };
+    const noted: EditorObject = { ...piece(SECOND, 2), notes: "Nut allergy" };
+    const withNote = save([piece(FIRST, 1), noted, piece(MINE, 6)]);
+    const without = save([piece(FIRST, 1), piece(MINE, 6)], [SECOND]);
+    const taken = (row: EditorObject, saves: readonly UnheardSave[]): boolean => {
+      const own = ownPiecesIn([piece(FIRST, 1), row, piece(MINE, 6)], { objects: [piece(FIRST, 1), mine, { ...local("local-1", 6) }], baseObjects: BASE },
+        new Map([["local-9", SECOND], ["local-1", MINE]]), saves, (identity) => identity === MINE, (identity) => identity === SECOND, 4, waiting("local-9", "mine", mine, ["notes"]));
+      const [confirmed, now] = [own.base, own.objects].map((objects) => objects.find((one) => one.id === SECOND)?.notes);
+      return confirmed === now;
+    };
+    // The new table proves that one of the two landed, and the second, which took this one away, did not: it stands, put back by nobody.
+    expect(taken(piece(SECOND, 2, 5), [withNote, without])).toBe(true);
+    // Put back by somebody since, it may have been taken away first; and a save that never held the note proves nothing of it.
+    expect(taken(marked(SECOND, 2, "theirs", 5), [withNote, without])).toBe(false);
+    expect(taken(piece(SECOND, 2, 5), [withNote, save([piece(FIRST, 1), piece(SECOND, 2), piece(MINE, 6)])])).toBe(false);
   });
 });
 

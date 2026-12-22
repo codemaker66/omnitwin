@@ -50,7 +50,14 @@ import {
 // while a question waited for their answer. Now and then another layout takes
 // the id of a table taken away here, so that bringing it back needs a new one.
 //
-// Told too, and never judged: what becomes of a put-back. A put-back is a
+// Third rule, at the end: a table a person put back, their last act on it, that
+// came back with work of theirs from before they took it away, which no save had
+// stored, does not end without that work unless a save of theirs has stored it
+// since. The other's change of the table stands over it only where it reached
+// that person's screen live, with both of them in the room, as it does over any
+// work not stored yet: those are told apart, and not judged.
+//
+// Told too, and never judged: what else becomes of a put-back. A put-back is a
 // person's act, not what their save did: a table comes back on their own screen
 // with a step back or forward where, for all their page can tell, it may be gone
 // from the layout, or comes back to the layout with "Keep mine". So one that
@@ -127,8 +134,8 @@ import {
 // Not here: a note, and a guest whose notes are hidden from their own browser.
 // Those are named cases, in editor-store-guest-notes.test.ts and the suites
 // beside it. And nobody presses "Show their version" while their own link is
-// down: it cannot be read then, and the planner keeps the work they gave up
-// and saves it later, a fault of its own that these sessions are not about.
+// down: the newer version cannot be read then, and what the planner does
+// about it is a named case too, in editor-store-conflict-choice.test.ts.
 // ---------------------------------------------------------------------------
 
 const SESSIONS = Number(process.env["LAB_SESSIONS"] ?? "40");
@@ -314,8 +321,16 @@ interface BroughtBack {
   readonly atMs: number;
   readonly seen: Seen;
   readonly heldRevision: number;
-  /** It came back otherwise than it stood stored when they took it away: with work of theirs that no save had stored. */
-  readonly withOwnWork: boolean;
+  /** It came back otherwise than it stood stored when they took it away, with work of theirs that no save had stored: how it stood stored then. Null where it did not. */
+  readonly ownWorkOver: Seen | null;
+}
+
+/** Whether this state holds the work a table came back with: each thing about it that was not as it stood stored is so here too. */
+function holdsWork(state: Seen | null, { seen, ownWorkOver }: BroughtBack): boolean {
+  if (state === null || ownWorkOver === null) return ownWorkOver === null;
+  const same = (one: number, other: number): boolean => Math.abs(one - other) < 0.001;
+  return (same(seen.x, ownWorkOver.x) || same(state.x, seen.x)) && (same(seen.z, ownWorkOver.z) || same(state.z, seen.z))
+    && (seen.centerpiece === ownWorkOver.centerpiece || state.centerpiece === seen.centerpiece);
 }
 
 /** A put-back as it was stored: when its act was made, and the save that stored it. */
@@ -599,6 +614,8 @@ class ActsJudge {
   readonly #broughtBack: Map<string, BroughtBack>[];
   /** The tables each person's last act put back, however it was stored since. */
   readonly #lastPutBack: Map<string, BroughtBack>[];
+  /** Of those, the ones someone else has acted on since while both were in the live room, so that it reached that person's screen. */
+  readonly #metLive: Set<string>[];
   /** The tables a step of each person's came to while they stood on their screen, and how it left them, until they act on them again. */
   readonly #landed: Map<string, Seen>[];
   /**
@@ -679,6 +696,7 @@ class ActsJudge {
     this.#keepsFrom = people.map(() => -1);
     this.#broughtBack = people.map(() => new Map<string, BroughtBack>());
     this.#lastPutBack = people.map(() => new Map<string, BroughtBack>());
+    this.#metLive = people.map(() => new Set<string>());
     this.#landed = people.map(() => new Map<string, Seen>());
     this.#piecePutBack = people.map(() => new Map<string, { readonly back: BroughtBack; readonly storedIn: number | null }>());
     this.#heldAsStored = people.map(() => new Set<string>());
@@ -897,6 +915,20 @@ class ActsJudge {
     return back !== undefined && sameSeen(back.seen, state);
   }
 
+  /**
+   * Whether this person's last act on the table put it back with work of theirs from before they took it away, which no
+   * save had stored, and the work is gone: the table ends (`ended`) without it, and no save of theirs has stored it since.
+   * "live" where the other changed the table on their screen meanwhile. `state`: how that last act left the table.
+   */
+  ownWorkGone(person: number, name: string, state: Seen | null, ended: Seen | null): "gave way" | "live" | null {
+    const back = this.#lastPutBack[person]?.get(name);
+    if (back === undefined || back.ownWorkOver === null || !sameSeen(back.seen, state) || holdsWork(ended, back)) return null;
+    const { userId } = this.#people[person] ?? { userId: "" };
+    if (this.#server.commits.some((commit) => commit.by === userId && commit.atMs >= back.atMs
+      && (storedByName(commit.rows).get(name) ?? []).some((one) => holdsWork(one, back)))) return null;
+    return this.#metLive[person]?.has(name) === true ? "live" : "gave way";
+  }
+
   /** The pages are open, in the people's order. */
   opened(pages: readonly (() => Page)[]): void {
     this.#pages = pages;
@@ -916,6 +948,7 @@ class ActsJudge {
     this.#goneLive[person]?.delete(name);
     const inRoom = this.#people.every((one) => this.#server.inRoom(one.userId));
     this.#people.forEach((_, other) => {
+      if (other !== person && inRoom && this.#lastPutBack[other]?.has(name) === true) this.#metLive[other]?.add(name);
       const work = other === person ? undefined : this.#workOnPutBacks(other).get(name);
       if (work === undefined) return;
       if (seen !== null) {
@@ -990,6 +1023,7 @@ class ActsJudge {
     const pieces = this.#piecePutBack[person];
     if (broughtBack === undefined || pieces === undefined) return;
     this.#lastPutBack[person]?.delete(name);
+    this.#metLive[person]?.delete(name);
     const heldRevision = held.configRevision ?? -1;
     const piece = pieces.get(name);
     const samePiece = piece !== undefined && (piece.storedIn === null || heldRevision < piece.storedIn);
@@ -1017,8 +1051,8 @@ class ActsJudge {
     const storedThen = tookAwayOn === undefined ? undefined : single(this.#statesAt.get(tookAwayOn)?.get(name));
     const storedAsItCame = (): boolean => [...this.#statesAt].some(([revision, states]) => revision >= (tookAwayOn ?? -1)
       && sameSeen(single(states.get(name)) ?? null, seen));
-    const withOwnWork = storedThen !== undefined && storedThen !== null && !sameSeen(seen, storedThen) && !storedAsItCame();
-    const back: BroughtBack = { atMs: Date.now(), seen, heldRevision, withOwnWork };
+    const ownWorkOver = storedThen !== undefined && storedThen !== null && !sameSeen(seen, storedThen) && !storedAsItCame() ? storedThen : null;
+    const back: BroughtBack = { atMs: Date.now(), seen, heldRevision, ownWorkOver };
     broughtBack.set(name, back);
     this.#lastPutBack[person]?.set(name, back);
     pieces.set(name, { back, storedIn: null });
@@ -1116,7 +1150,7 @@ class ActsJudge {
    */
   #bareOver(person: number, name: string, carried: Carried | undefined, was: readonly Seen[], now: readonly Seen[]): boolean {
     const back = carried?.broughtBack.get(name);
-    if (carried === undefined || back === undefined || back.withOwnWork || carried.keepsAllAt >= 0 || was.length !== 1 || now.length !== 1) return false;
+    if (carried === undefined || back === undefined || back.ownWorkOver !== null || carried.keepsAllAt >= 0 || was.length !== 1 || now.length !== 1) return false;
     const left = carried.unsent.get(name);
     const last = this.#lastChanged.get(name);
     return sameSeen(now[0] ?? null, back.seen) && (left === undefined || sameSeen(left.seen, back.seen))
@@ -1298,6 +1332,11 @@ interface Outcome {
    * so does one given up to a change somebody made since, and so does a put-back that left the table as a colleague had it.
    */
   readonly neverSaved: readonly string[];
+  /**
+   * Tables put back with work of their person's from before they took them away, never stored, that end without it, by
+   * the third rule; "(live)" where the other changed the table on their screen meanwhile, which is told and not judged.
+   */
+  readonly ownWorkGone: readonly string[];
   /** Tables that changed on the screen of a person who was being asked which version to keep. */
   readonly changedWhileAsked: readonly string[];
   /** Rows no table of anyone's accounts for. */
@@ -1846,8 +1885,13 @@ async function session(
     const states = storedByName(commit.rows).get(name) ?? [];
     return states.length <= 1 && sameSeen(states[0] ?? null, state);
   });
+  const ownWorkGone: string[] = [];
   for (const [name, expected] of tables) {
     const rows = rowsOf.get(name) ?? [];
+    for (const [person, left] of expected.lefts) {
+      const gone = judge.ownWorkGone(person, name, left.state, rows[0] ?? null);
+      if (gone !== null) ownWorkGone.push(`${name} by ${desks[person]?.person.name ?? ""}${gone === "live" ? " (live)" : ""}`);
+    }
     let failure: Failure | null = null;
     if (rows.length > 1) failure = "twice";
     else if (expected.state === null) failure = rows.length > 0 ? "back" : null;
@@ -1889,7 +1933,7 @@ async function session(
     putBacks: [...judge.putBacks], putBacksTaken: [...judge.putBacksTaken], writtenOverBare: [...judge.writtenOverBare],
     writtenOverByAStep: [...judge.writtenOverByAStep], storedTwice: [...judge.storedTwice],
     workGivenWay, workGoneLive,
-    own, shared, nobodys, neverSaved, changedWhileAsked, strays,
+    own, shared, nobodys, neverSaved, ownWorkGone, changedWhileAsked, strays,
     unsettled: desks.some((desk) => desk.state.isDirty || desk.state.saveConflict !== null || desk.state.configRevision !== server.revision),
     sceneMoves, wide, orders, ordersLosing, ordersReached: judge.ordersReached(held),
     ...(replay === undefined ? {} : {
@@ -1897,7 +1941,7 @@ async function session(
     }),
   };
   say(`verdict ${JSON.stringify({
-    unexplained: outcome.unexplained, own, shared, nobodys, neverSaved, changedWhileAsked,
+    unexplained: outcome.unexplained, own, shared, nobodys, neverSaved, ownWorkGone, changedWhileAsked,
     putBacksTaken: outcome.putBacksTaken, writtenOverBare: outcome.writtenOverBare, writtenOverByAStep: outcome.writtenOverByAStep, storedTwice: outcome.storedTwice,
     workGivenWay: outcome.workGivenWay, workGoneLive: outcome.workGoneLive,
   })}`);
@@ -2041,6 +2085,7 @@ for (const { name, variant, outside, wide, seeds } of FAMILIES) describe(name, (
       sessionsWrittenOverByAStep: count((one) => one.writtenOverByAStep.length > 0), writtenOverByAStep: tagged((one) => one.writtenOverByAStep),
       sessionsWhereWorkGaveWay: count((one) => one.workGivenWay.length > 0), workGivenWayByTag: tagged((one) => one.workGivenWay),
       sessionsWhereWorkWentLive: count((one) => one.workGoneLive.length > 0), tablesWhereWorkWentLive: outcomes.reduce((total, one) => total + one.workGoneLive.length, 0),
+      sessionsLosingWorkAPutBackCameWith: count((one) => one.ownWorkGone.some((line) => !line.endsWith("(live)"))), workAPutBackCameWithGone: tagged((one) => one.ownWorkGone),
       sessionsStoringATableTwice: count((one) => one.storedTwice.length > 0),
       sessionsEndingWithATableTwice: count((one) => one.own.some((line) => line.startsWith("twice"))),
       unexplainedByRepeat: Object.fromEntries([...outcomes.flatMap((one) => one.unexplained.map((line) => line.replace(/ t\d+ by \S+/u, "")))
@@ -2075,11 +2120,12 @@ for (const { name, variant, outside, wide, seeds } of FAMILIES) describe(name, (
     expect({
       unexplained: judged.filter((one) => one.unexplained.length > 0).length,
       own: judged.filter((one) => one.own.length > 0).length, strays: summary.sessionsWithAStray.count,
-      nobodys: judged.filter((one) => one.nobodys.length > 0).length, namedTwice: summary.sessionsNamingARowTwice.count,
+      nobodys: judged.filter((one) => one.nobodys.length > 0).length,
+      ownWorkGone: summary.sessionsLosingWorkAPutBackCameWith.count, namedTwice: summary.sessionsNamingARowTwice.count,
       unsettled: summary.unsettled, unplanned: [...unplanned.keys()],
       // At least one session in five moves a table through the scene, in a run long enough to say so.
       sceneMovesEnough: outcomes.length < 50 || summary.sessionsWithASceneMove >= Math.floor(outcomes.length / 5),
-    }).toEqual({ unexplained: 0, own: 0, strays: 0, nobodys: 0, namedTwice: 0, unsettled: 0, unplanned: [], sceneMovesEnough: true });
+    }).toEqual({ unexplained: 0, own: 0, strays: 0, nobodys: 0, ownWorkGone: 0, namedTwice: 0, unsettled: 0, unplanned: [], sceneMovesEnough: true });
   }, 2_400_000);
 });
 
