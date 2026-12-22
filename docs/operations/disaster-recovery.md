@@ -66,11 +66,20 @@ measurement at the next drill.
      [in place](https://neon.com/docs/postgres/backup-restore/branch-restore),
      [a protected branch](https://neon.com/docs/guides/protected-branches),
      [a snapshot](https://neon.com/docs/guides/backup-restore).
-  4. After either of the last two, what was saved after the restore point is only in the branch that is left over. Once
-     the data is back and checked, copy over what is still needed. **Production is the branch with production's
-     endpoint.** Neither the name nor the protection shows it: a finalized restore swaps the names, and after a restore
-     in place the copy is protected as well.
-  5. Then ask Blake, and give every branch that is left over, and any snapshot taken for the rescue, an expiry date
+  4. After either of the last two, **`/health/ready` refuses if a migration has run since the restore point**, because
+     the database is now behind the server ([deploy ordering](../engineering/deploy-ordering.md)):
+     - **That migration did no harm:** re-run the last green run of the Deploy workflow, which Blake approves. It applies
+       the migration again, and the server is ready without a new deployment. Don't count on a redeploy on Railway for
+       this: Railway's pages don't say whether one runs the migration step.
+     - **That migration did the damage:** every deployment that carries it can run it again, also one that a changed
+       variable starts on Railway. So Blake redeploys the release from before it, and nothing else goes onto `master`
+       until the migration is corrected there. After a finalized restore, make sure that this older release has the new
+       `DATABASE_URL`: Railway's own rollback brings back the variables of that time.
+  5. What was saved after the restore point is then only in the branch that is left over. Once the data is back and
+     checked, copy over what is still needed. **Production is the branch with production's endpoint.** Neither the name
+     nor the protection shows it: a finalized restore swaps the names, and after a restore in place the copy is
+     protected as well.
+  6. Then ask Blake, and give every branch that is left over, and any snapshot taken for the rescue, an expiry date
      ([how far away](../engineering/neon.md)). If Neon refuses, look again where production's endpoint is, and **stop if
      it is on that branch**. If it isn't, tell Blake the same day, because he clears it on Neon's site: he takes the
      protection off the copy (each one counts toward the plan's limit), makes production's branch the default, or
