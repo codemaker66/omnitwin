@@ -121,7 +121,8 @@ describe.skipIf(explicitUrl === undefined)("Martyn's Law readiness through the c
     const { configId, home, homeKeeper } = await seed();
     const saved = await server.inject({
       method: "PATCH", url: `/configurations/${configId}`, headers: bearer(home),
-      payload: { metadata: { instructions: { specialInstructions: "DEMO ONLY note", protectedPremises: RECORD } } },
+      // With the (empty) instructions the Event details sheet opened with (T-935).
+      payload: { metadata: { instructions: { specialInstructions: "DEMO ONLY note", protectedPremises: RECORD } }, instructionsBase: {} },
     });
     expect(saved.statusCode).toBe(200);
     expect(await storedMetadata(configId)).toMatchObject({ instructions: { protectedPremises: RECORD } });
