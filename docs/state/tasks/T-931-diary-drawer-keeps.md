@@ -1,7 +1,7 @@
 # T-931: the Diary's booking drawer keeps what was typed
 
-- Status: in review. Draft pull request; hosted CI is its test runner for typecheck, lint, the full suites and every
-  case added since 20 December.
+- Status: in review. Draft pull request; hosted CI is its test runner for typecheck, lint, the full suites, every
+  case on PostgreSQL and the mailer's cases.
 - Impact: 2. Effort: two to three days. Dependencies: none.
 - Source: a reading of the Diary's drawer, board and booking routes against the code on the default branch, two items
   read afterwards (the board's hold of a venue's reads when the server refuses them, and the Day view's drag across
@@ -84,16 +84,30 @@ What ran on this machine, each run logged:
     and the same 6 passed; the file was put back, the tree was clean, and the 11 cases passed again.
   - The installed packages on this machine hold a build of the shared types package from before the default branch
     was merged in, so these runs do not stand in for the hosted run on the final code.
+- Later on 22 December, cases for nine decisions the code made and no case held. No product code changed. Each case
+  passed on the code as it stands, then failed on its own expectation with its one decision taken out by hand; the
+  file was put back and checked after each.
+  - The drawer: a changed event type, start, option, decision date or next action, each alone, holds a step back; the
+    line saying a step waited goes when the form is changed again.
+  - The board page: a drawer with an ending or the step to provisional still being asked in it stays open over its own
+    save; a save refused, a move that lands and a move that fails after the venue changed are not said or read for; a
+    second person of the same venue who signs in under the open page finds nothing the first one typed or opened; an
+    enquiry being dragged goes when the diary is refused.
+  - The hold reminder: a hold given to somebody else between a failed send and its retry is not told to its old owner.
+  - Whole files at that code: the board page 130 of 130, the drawer 116 of 116 (its first run since the default branch
+    was merged in), the calendar hook 28 of 28, the hold reminder's unit file 29 of 29. eslint on those four test
+    files: clean. A type check of those four files with everything they import, against this branch's own shared
+    types: clean.
 
 Not run on this machine, left to the pull request's CI:
 
-- The web and api typechecks, the full suites, and the drawer file since the default branch was merged in.
+- The whole web and api typechecks and the full suites.
 - Every api case added or changed on 20 and 21 December, failing first and passing: the reminder cases on PostgreSQL,
   the host id case, the mailer's retry check. No PostgreSQL case ran on 22 December.
 - Failing first for the board page's cases added on 21 December (the let-go cases, the linked enquiry after a venue
   change, the day shown when cancelled bookings are hidden), and for the calendar hook's cases added before
   22 December (the refusal block, the read ahead that lands just after a refusal).
-- eslint on the files changed before 22 December, and every planted fault but the one above.
+- eslint on the other files changed before 22 December, and every planted fault but the ten above.
 
 ## Open
 
