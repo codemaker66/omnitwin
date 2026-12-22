@@ -1,7 +1,6 @@
 # T-957: what the venue said about my plan
 
-- Status: built and checked on the branch `claude/t957-on-master`, which stands on master f3915c8a9. Not merged, not
-  live.
+- Status: in review as pull request 745, on master 7c2f43602. Not merged, not live.
 - Impact: 3. Effort: 1 day, and a day more for the reviews' points. Dependencies: T-956, merged as #736. A batch of
   goal 22 ([T-923](T-923-the-platform-on-studio.md)).
 - Source: twelve findings of the December 2026 review of the planner, taken by goal 22. The planner never showed a
@@ -52,12 +51,30 @@
   the new status; after an aisle check saved by its Try again, to Submit. A keyboard the person moved stays theirs.
   The summary's name says ", action failed" only while the panel is folded over a failure: open, the failure has been
   said once, by its own line, and the summary names where the layout stands.
-- A refused Submit or Withdraw is said in the panel's own words, chosen by the route's code and never its text: its
-  review had already moved on, in another tab or at the venue; another change was being saved at the same moment;
-  this account cannot send it; the plan cannot have a practice review; it could not be found; reload the page; too
-  many requests reached Venviewer from here in the last minute, send it again in a minute; you have been signed out.
-  Where no clear answer came back (no answer, one the client could not read, or the server's own failure), it says
-  the layout may have gone and to check where it stands before sending again.
+- A refused Submit or Withdraw is said in the panel's own words, chosen by the route's code and never its text: another
+  change was being saved at the same moment; this account cannot send it; the plan cannot have a practice review; it
+  could not be found; reload the page; too many requests reached Venviewer from here in the last minute, send it again
+  in a minute; you have been signed out. Where no clear answer came back (no answer, one the client could not read or
+  that stopped part way, a request given up on, or the server's own failure), it says the layout may have gone and to
+  check where it stands before sending again.
+- Once a layout is known to have gone to the venue, the panel does not say that it has not. Beside "Awaiting Review" and
+  a Withdraw, those words would have a person take it back. The route's answer names where the layout stands, and the
+  words go by it. Sent already, from another tab or by a press whose answer was lost: "This layout has already gone
+  to the venue, so it was not sent again. Check where it stands above." Where the answer does not say: "Nothing was sent
+  this time: another change to this layout was being made at the same moment. Check where it stands above before you
+  send it again." A Withdraw of a layout taken back or answered meanwhile: "Nothing was taken back this time: this
+  layout's review had already moved on. Check where it stands above."; of one the venue has begun to review at the same
+  moment: "The layout has not been taken back from the venue. Check where it stands above before you withdraw it again."
+  The review lock's refusal of the aisle check on the way to a send: "This layout has already gone to the venue and is
+  locked, so it was not sent again."; of a save, the same with "Your latest changes are not saved."; and of the aisle
+  check's own Try again: "This layout has already gone to the venue and is locked, so its aisle check cannot be saved."
+  None of the three offers a Try again, which the lock would refuse.
+- A send stopped by something else (its aisle check or its save failed, a newer layout, too many requests, signed out) can
+  be of a layout that has gone too, which this tab learns only when it reads the layout again. Once that reading says so,
+  "This layout has already gone to the venue, so it was not sent again. Check where it stands above." takes the place
+  of the words about the send, or "Your latest changes are not saved." for its last sentence where they are not; the
+  aisle check's notice goes, with its Try again. A send whose answer never came keeps "No clear answer came back", since
+  that press may be the one that sent it.
 - A status that cannot be read keeps the panel: "Could not check where this layout stands." with Try again; its label
   reads "Not known". A history that cannot be read, on a layout the venue has answered or one withdrawn or archived,
   says "Could not load the venue's answer, so a note from them may be missing." with Try again, which takes no press
@@ -138,20 +155,43 @@
 - The refusal words are held to the API's own source, so the five API files that case reads are declared in
   `.github/scripts/package-scope.mjs`: a change to one of them alone runs the web tests too.
 - The metadata write the aisle check uses carries no revision condition (an API matter, unchanged). A try made by
-  itself now writes only from a tab holding the stored revision; a record a person asks for, or the first record after
-  their change, follows a save that the server checks against its revision.
+  itself now writes only from a tab holding the stored revision; the first record after a change follows a save that the
+  server checks against its revision. One a person asks for with nothing unsaved follows no save, so a tab that shows
+  an older layout can still write its own aisle check over the newer layout's, as before.
 
 ## Checked
 
-Hosted run 51143758116 of 22 December 2026, on e8431e684, which stands on master f3915c8a9. After it only this record and
-two rows of the [parity table](../../engineering/studio-parity.md) (P-75, P-76) changed.
+Two hosted runs of 22 December 2026. The first, 51143758116, was of the whole change, on e8431e684 on master f3915c8a9.
+The second, 51178474424, was after the words of a refusal were corrected: on 208456404, on master 7c2f43602, for what the
+correction touches. After it only this record changed.
+
+The second run, on the panel, its words for a refusal and their cases:
+
+- On the panel as it stood before the correction 42 of the 136 cases of the three files that hold those words fail: 23 in
+  `review-move-refusal`, 15 in `SubmitForReviewPanel.venue-answer`, 4 in `submit-what-is-on-screen`. With it all 256
+  cases of the eight new or changed files pass, and ten runs of the three beside three busy processes had no failure.
+- An earlier set of the day failed one case of the view-only link (T-956), which looked where the keyboard is in the
+  instant after a drawing; React puts it there a moment later. With React's scheduler held back 15 ms it failed each
+  time, and so did cases of this panel. Those cases wait for the keyboard now, and pass with it held back. The link's 46
+  cases were among the ten runs above.
+- The 103 web test files that reach a changed module: 2,418 cases pass. The 152 other web test files that read source
+  files: 3,594 pass, and 45 are left out by their own files. Lint of the changed files, both web typechecks and the
+  browser gate's own tests pass.
+- 106 planted faults in the panel and its words, 29 of them new for the correction: every one is caught by a case.
+- In Chromium the four cases of `planner-submit.spec.ts` pass.
+- Twelve pictures, at 1366 by 641 and 390 by 844, of the moment a first table is put down on an empty floor: the panel
+  stays folded; the API refuses the send because the layout has gone already; a save meets a newer layout, with the save
+  notice showing and put away; the review lock refuses a save; and a send is stopped by its aisle check, of a layout
+  that had gone. Each sentence and state it checks reads as written.
+
+The first run, on the whole change:
 
 - On master's own sources these cases fail: 60 of 61 in `SubmitForReviewPanel.venue-answer`, 9 of 11 in
   `submit-what-is-on-screen`, 18 of 30 in `gangway-review-record`, 3 of 15 in `native-ortho-capture`, 2 of 16 in
   `send-layout-request-ownership`, 7 of 27 in `timeline-preview-action-isolation` and 2 of 32 in `save-send-panel`.
   The others are master's own, or hold what master already does. (`review-move-refusal` tests a module master does not
-  have.) With the change all 213 cases of the eight files pass, and ten runs of them beside three busy processes had no
-  failure.
+  have.) With the change all 213 cases the eight files then held pass, and ten runs of them beside three busy processes
+  had no failure.
 - What bringing it onto master added fails on the panel as it was before that: the aisle check's second press and the
   earlier layout's try, and both cases of a newer layout. In one of those two the other tab's layout was sent. The case
   of a lost answer passes on that panel too: it holds what #643 gives. The two-presses cases of Submit and Withdraw fail
@@ -164,12 +204,8 @@ two rows of the [parity table](../../engineering/studio-parity.md) (P-75, P-76) 
   client or venue cannot read the note fails. API lint and typecheck pass.
 - In Chromium the four cases of `planner-submit.spec.ts` pass, all four fail on master's sources, and five times each
   beside busy processes 20 of 20 pass, the slowest in 21.6 s.
-- Eight pictures, at 1366 by 641 and 390 by 844, of the moment a first table is put down on an empty floor: the panel
-  stays folded; the API then refuses the send; and a save meets a newer layout, with the save notice showing and put
-  away. The step that takes them is marked failed, because its stand-in server had no answer for the planner's action
-  log, which two of the four sessions sent. The sentences and states it checks read as written in all eight.
-- The rest of the panel looks as photographed on 21 December for the earlier branch (run 50859511363): only the
-  sentences about a newer layout are drawn anew since.
+- The rest of the panel looks as photographed on 21 December for the earlier branch (run 50859511363): only its
+  sentences have changed since.
 
 ## Open
 
@@ -184,6 +220,18 @@ two rows of the [parity table](../../engineering/studio-parity.md) (P-75, P-76) 
 - On a phone the planner's save notice, as master draws it, is a column half the screen wide with a word or two to a
   line. The open review panel covers its first words; its Reload and its close button stay in reach. The notice is in
   `EditorPage.tsx`, held by other open work.
+- The planner's save notice, when the review lock refuses a save, gives the API's own words and offers Retry, which the
+  lock refuses again. It did so before; it is in `EditorPage.tsx` too.
+- Until the layout has been read again, or while its status cannot be read, a send stopped by its aisle check, its save,
+  a newer layout, the API's limit or a sign-in that has ended still says that the layout has not gone to the venue. That
+  is true of this press, and not known of another tab's. No Withdraw is offered while the status cannot be read. A layout
+  sent from another tab after that reading goes on standing here as it was read, until the next press or opening.
+- "Your latest changes are not saved." is said as things stood when the layout was read again. It is not taken back by a
+  save that lands afterwards, and the lock's sentence about a send does not mention a change made while the aisle check
+  was on its way.
+- Withdraw takes no press while the aisle check's own Try again is at work, and does not show that it waits.
+- The aisle check's Try again, pressed with work unsaved under the review lock, says "Wait for it to save, then try
+  again.", which cannot happen while the lock stands.
 - "Submit for Approval" keeps its words, which the browser cases and their admitted titles name.
 - On a short desk window a note a few lines longer than the one photographed can grow the open panel over the
   Plan, Room and Walk bar until it is folded. Read from the stylesheet and a picture, not photographed.

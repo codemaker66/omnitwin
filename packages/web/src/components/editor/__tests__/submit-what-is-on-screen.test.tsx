@@ -8,6 +8,7 @@ import { resetGangwayReviewRecordForTesting } from "../../../lib/gangway-review-
 import { useAuthStore } from "../../../stores/auth-store.js";
 import { useEditorStore } from "../../../stores/editor-store.js";
 import { useRoomDimensionsStore } from "../../../stores/room-dimensions-store.js";
+import { moveRefusal } from "../review-move-refusal.js";
 import { LAYOUT_IS_EMPTY, NOT_SAVED_AS_DRAWN, SEND_ROUNDS_AT_MOST, submitConfigurationForReview } from "../SubmitForReviewPanel.js";
 
 // ---------------------------------------------------------------------------
@@ -273,6 +274,21 @@ describe("a send that meets a newer layout saved elsewhere", () => {
     });
     await expect(submitConfigurationForReview(CONFIG_ID)).rejects.toThrow(CHANGED_ELSEWHERE);
     expect([useEditorStore.getState().isDirty, useEditorStore.getState().isSaving]).toEqual([false, false]);
+    expect(mocks.submitForReview).not.toHaveBeenCalled();
+  });
+});
+
+describe("a send of a layout the venue already has, with a change here not yet saved", () => {
+  it.each(["submitted", "under_review", "approved", "archived"])("says it has gone, is locked, and that the change is not saved, when it is %s", async (reviewStatus) => {
+    vi.mocked(configApi.authBatchSave).mockRejectedValue(new ApiError(409,
+      `Configuration is locked for editing in state '${reviewStatus}'. Withdraw the submission to edit, or request an admin override.`, "CONFIG_LOCKED", undefined,
+      { code: "CONFIG_LOCKED", reviewStatus }));
+    const refusal: unknown = await submitConfigurationForReview(CONFIG_ID).then(() => null, (reason: unknown) => reason);
+    // It cannot save while the venue has it, so never "send it again once it has saved", nor that it has not gone.
+    expect(moveRefusal(refusal, "submit"))
+      .toBe("This layout has already gone to the venue and is locked, so it was not sent again. Your latest changes are not saved.");
+    expect(useEditorStore.getState().isDirty).toBe(true);
+    expect(onScreen()).toBe("1.000,0.000");
     expect(mocks.submitForReview).not.toHaveBeenCalled();
   });
 });

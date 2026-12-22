@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "../../../api/client.js";
 import { _resetTokenGetterForTests } from "../../../api/auth-bridge.js";
 import { submitForReview, withdrawReview } from "../../../api/configuration-reviews.js";
-import { moveRefusal, type ReviewMove } from "../review-move-refusal.js";
+import { moveRefusal, ReviewMoveStopped, type ReviewMove } from "../review-move-refusal.js";
 
 // ---------------------------------------------------------------------------
 // What the review panel says when Submit or Withdraw does not go through. Each
@@ -56,8 +56,8 @@ async function said(move: ReviewMove, status: number, body: unknown): Promise<st
 }
 
 // The route's own answers (configuration-reviews.ts, sql-state.ts, internal-demo-review.ts, index.ts).
-const SUBMIT_FROM_SUBMITTED = { error: "Cannot submit from state 'submitted'", code: "INVALID_TRANSITION", currentStatus: "submitted" };
-const WITHDRAW_FROM_APPROVED = { error: "Cannot withdraw from state 'approved'", code: "INVALID_TRANSITION", currentStatus: "approved" };
+const cannotSubmitFrom = (status: string) => ({ error: `Cannot submit from state '${status}'`, code: "INVALID_TRANSITION", currentStatus: status });
+const cannotWithdrawFrom = (status: string) => ({ error: `Cannot withdraw from state '${status}'`, code: "INVALID_TRANSITION", currentStatus: status });
 const ANOTHER_SUBMISSION = { error: "Another submission is in progress for this configuration. Please refresh and try again.", code: "SNAPSHOT_CONFLICT" };
 const MOVED_ON = { error: "The review moved to 'under_review' before this change was saved", code: "INVALID_TRANSITION", currentStatus: "under_review" };
 const LOCK_CONFLICT = { error: "Someone else changed this at the same moment. Please try again.", code: "RETRY" };
@@ -72,13 +72,19 @@ const PRACTICE_REFUSED = {
 const LIMITED = { error: "Too many requests — please slow down.", code: "RATE_LIMITED" };
 const SERVER_FAULT = { error: "Internal server error.", code: "INTERNAL_ERROR" };
 
+const MAY_HAVE_GONE = "No clear answer came back, so the layout may have gone to the venue. Check where it stands above before you send it again.";
+const MAY_BE_BACK = "No clear answer came back, so the layout may have been taken back from the venue. Check where it stands above before you withdraw it again.";
+const ALREADY_GONE = "This layout has already gone to the venue, so it was not sent again. Check where it stands above.";
+const CHANGING_NOW = "Nothing was sent this time: another change to this layout was being made at the same moment. Check where it stands above before you send it again.";
+const MOVED_ON_FROM_WITHDRAW = "Nothing was taken back this time: this layout's review had already moved on. Check where it stands above.";
+const STILL_WITH_THE_VENUE = "The layout has not been taken back from the venue. Check where it stands above before you withdraw it again.";
+
 /** Words of the API's that must never reach the person. */
 const API_WORDS = /Cannot (?:submit|withdraw) from state|Another submission|Someone else changed|Insufficient permissions|Configuration not found|Invalid body|Disabling team notifications|Too many requests —|please slow down|Internal server error|Please refresh/u;
 
 describe("a Submit that does not go through, said in the panel's own words", () => {
   it.each([
-    ["the layout already sent from another tab", 409, SUBMIT_FROM_SUBMITTED, "The layout has not gone to the venue: its review had already moved on, in another tab or at the venue."],
-    ["another submission at the same moment", 409, ANOTHER_SUBMISSION, "The layout has not gone to the venue: its review had already moved on, in another tab or at the venue."],
+    ["another submission at the same moment", 409, ANOTHER_SUBMISSION, CHANGING_NOW],
     ["a lock conflict with another write", 409, LOCK_CONFLICT, "The layout has not gone to the venue: another change was being saved at the same moment. Send it again."],
     ["an account that may not send it", 403, NOT_ALLOWED, "The layout has not gone to the venue: this account cannot send it."],
     ["a practice review the plan may not have", 403, PRACTICE_REFUSED, "The layout has not gone to the venue: this plan cannot have a practice review. Tick Email the venue's reviewers, then send it."],
@@ -91,19 +97,28 @@ describe("a Submit that does not go through, said in the panel's own words", () 
     expect(sentence).not.toMatch(API_WORDS);
   });
 
-  it("says it may have gone when the server failed on its own, with nothing of its words", async () => {
-    const sentence = await said("submit", 500, SERVER_FAULT);
-    expect(sentence).toBe("No clear answer came back, so the layout may have gone to the venue. Check where it stands above before you send it again.");
+  // A layout comes to these four only by having been sent, so the venue has it, or has answered it.
+  it.each(["submitted", "under_review", "approved", "archived"])("never says a layout that is %s has not gone to the venue", async (status) => {
+    const sentence = await said("submit", 409, cannotSubmitFrom(status));
+    expect(sentence).toBe(ALREADY_GONE);
+    expect(sentence).not.toMatch(/has not gone|not sent to the venue/u);
     expect(sentence).not.toMatch(API_WORDS);
   });
 
-  it("says it may have gone when no answer came back, or one that could not be read", async () => {
-    const lost = await refusalOf("submit", () => Promise.reject(new TypeError("Failed to fetch")));
-    const garbled = await refusalOf("submit", json(200, { data: { reviewStatus: "submitted" } }));
-    const proxy = await refusalOf("submit", () => Promise.resolve(new Response("<html>Bad gateway</html>", { status: 502 })));
-    for (const error of [lost, garbled, proxy]) {
-      expect(moveRefusal(error, "submit")).toBe("No clear answer came back, so the layout may have gone to the venue. Check where it stands above before you send it again.");
-    }
+  // From these a send is open, so the route refuses it only for who asks: nothing has moved on.
+  it.each(["draft", "changes_requested", "rejected", "withdrawn"])("says it is the account when a layout that is %s could be sent by another", async (status) => {
+    expect(await said("submit", 409, cannotSubmitFrom(status))).toBe("The layout has not gone to the venue: this account cannot send it.");
+  });
+
+  it("claims only that nothing was sent this time when the answer does not say where the layout stands", async () => {
+    expect(await said("submit", 409, { error: "Cannot submit from state 'paused'", code: "INVALID_TRANSITION" })).toBe(CHANGING_NOW);
+    expect(await said("submit", 409, cannotSubmitFrom("paused"))).toBe(CHANGING_NOW);
+  });
+
+  it("says it may have gone when the server failed on its own, with nothing of its words", async () => {
+    const sentence = await said("submit", 500, SERVER_FAULT);
+    expect(sentence).toBe(MAY_HAVE_GONE);
+    expect(sentence).not.toMatch(API_WORDS);
   });
 
   it("says a signed-out person is signed out", async () => {
@@ -112,15 +127,15 @@ describe("a Submit that does not go through, said in the panel's own words", () 
   });
 
   it("says the panel's own words as they are", () => {
-    expect(moveRefusal(new Error("A piece is still being moved, so the layout has not gone to the venue. Put it down, then send it again."), "submit"))
+    expect(moveRefusal(new ReviewMoveStopped("A piece is still being moved, so the layout has not gone to the venue. Put it down, then send it again."), "submit"))
       .toBe("A piece is still being moved, so the layout has not gone to the venue. Put it down, then send it again.");
   });
 });
 
 describe("a Withdraw that does not go through, said in the panel's own words", () => {
   it.each([
-    ["a layout the venue has answered meanwhile", 409, WITHDRAW_FROM_APPROVED, "The layout has not been taken back from the venue: its review had already moved on, in another tab or at the venue."],
-    ["a review that moved on during the move", 409, MOVED_ON, "The layout has not been taken back from the venue: its review had already moved on, in another tab or at the venue."],
+    ["a review the venue began at the same moment", 409, MOVED_ON, STILL_WITH_THE_VENUE],
+    ["a layout still waiting for its review", 409, cannotWithdrawFrom("submitted"), STILL_WITH_THE_VENUE],
     ["a lock conflict with another write", 409, LOCK_CONFLICT, "The layout has not been taken back from the venue: another change was being saved at the same moment. Withdraw it again."],
     ["an account that may not withdraw it", 403, NOT_ALLOWED, "The layout has not been taken back from the venue: this account cannot withdraw it."],
     ["the API's limit by the minute", 429, LIMITED, "The layout has not been taken back from the venue: too many requests reached Venviewer from here in the last minute. Withdraw it again in a minute."],
@@ -130,10 +145,31 @@ describe("a Withdraw that does not go through, said in the panel's own words", (
     expect(sentence).not.toMatch(API_WORDS);
   });
 
-  it("says it may have been taken back when no answer came back", async () => {
-    const lost = await refusalOf("withdraw", () => Promise.reject(new TypeError("Failed to fetch")));
-    expect(moveRefusal(lost, "withdraw"))
-      .toBe("No clear answer came back, so the layout may have been taken back from the venue. Check where it stands above before you withdraw it again.");
+  // Taken back already, from another tab or by a press whose answer was lost, or answered by the venue.
+  it.each(["withdrawn", "draft", "changes_requested", "rejected", "approved", "archived"])("never says a layout that is %s has not been taken back", async (status) => {
+    const sentence = await said("withdraw", 409, cannotWithdrawFrom(status));
+    expect(sentence).toBe(MOVED_ON_FROM_WITHDRAW);
+    expect(sentence).not.toMatch(/has not been taken back/u);
+    expect(sentence).not.toMatch(API_WORDS);
+  });
+});
+
+describe("an answer that does not say whether the move was made", () => {
+  const cutOff = (): Promise<Response> => Promise.resolve(new Response("{\"data\":{\"reviewStatus\":\"subm", { status: 200 }));
+  const droppedPartWay = (): Promise<Response> => Promise.resolve(new Response(new ReadableStream({
+    start: (stream) => { stream.enqueue(new TextEncoder().encode("{\"data\":")); stream.error(new TypeError("terminated")); },
+  }), { status: 200 }));
+  it.each([
+    ["no answer at all", () => Promise.reject(new TypeError("Failed to fetch"))],
+    ["a yes in a shape the client does not know", json(200, { data: { reviewStatus: 7 } })],
+    ["a yes cut off in its body", cutOff],
+    ["a yes whose connection drops part way", droppedPartWay],
+    ["a page where the answer should be", () => Promise.resolve(new Response("<html>Sign in to this network</html>", { status: 200 }))],
+    ["a request the server or a proxy gave up waiting for", json(408, { error: "Request Timeout", code: "REQUEST_TIMEOUT" })],
+    ["a proxy's own failure", () => Promise.resolve(new Response("<html>Bad gateway</html>", { status: 502 }))],
+  ] as const)("is said as perhaps made, never as not made nor in the browser's words: %s", async (_what, answer) => {
+    expect(moveRefusal(await refusalOf("submit", answer), "submit")).toBe(MAY_HAVE_GONE);
+    expect(moveRefusal(await refusalOf("withdraw", answer), "withdraw")).toBe(MAY_BE_BACK);
   });
 });
 

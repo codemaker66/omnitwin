@@ -12,7 +12,7 @@ import { isLayoutTimelineMutationLocked } from "../../lib/layout-timeline-previe
 import { useEscapeLayer } from "../../lib/planner-keys.js";
 import { SAVED_AS_DRAWN_LIMIT_MS, savedAsDrawn } from "../../lib/saved-as-drawn.js";
 import { capturePlanPicture, reportPlanImageFailure } from "./send-layout-flow.js";
-import { moveRefusal } from "./review-move-refusal.js";
+import { ALREADY_GONE, ALREADY_GONE_LOOK, isMoveRefused, moveRefusal, ReviewMoveStopped } from "./review-move-refusal.js";
 import {
   GangwayReviewNotSavedError,
   GangwayRoomNotReadError,
@@ -148,7 +148,7 @@ export const TIMELINE_PREVIEW_REVIEW_MESSAGE =
 
 function assertReviewMutationAllowed(): void {
   if (isLayoutTimelineMutationLocked()) {
-    throw new Error(TIMELINE_PREVIEW_REVIEW_MESSAGE);
+    throw new ReviewMoveStopped(TIMELINE_PREVIEW_REVIEW_MESSAGE);
   }
 }
 
@@ -183,11 +183,34 @@ const CHANGED_ELSEWHERE =
 const CHANGED_ELSEWHERE_NOTICE_AWAY =
   "The layout has not gone to the venue: it was changed elsewhere, and cannot be sent until that is settled.";
 
+/**
+ * The review lock refused a write, to the pieces or to the aisle check: the layout was sent from another tab, or by a
+ * press whose answer was lost. It holds in every state a layout reaches only by being sent (with the venue, approved,
+ * archived), and the same write meets it again for as long as it stands, so nothing here says to try again.
+ */
+const LOCKED_NOT_SENT = "This layout has already gone to the venue and is locked, so it was not sent again.";
+const LOCKED_NOT_SAVED = `${LOCKED_NOT_SENT} Your latest changes are not saved.`;
+const LOCKED_NOT_CHECKED = "This layout has already gone to the venue and is locked, so its aisle check cannot be saved.";
+const LOCKED_LINES: ReadonlySet<string | null> = new Set([LOCKED_NOT_SENT, LOCKED_NOT_SAVED, LOCKED_NOT_CHECKED]);
+
+/**
+ * Whether the last Submit is known to have sent nothing. A room timeline preview can also stop the panel once the send
+ * has landed, so its words are no sign of that.
+ */
+function sentNothing(error: unknown): boolean {
+  return error instanceof ReviewMoveStopped ? error.message !== TIMELINE_PREVIEW_REVIEW_MESSAGE : isMoveRefused(error);
+}
+
+/** Whether the review lock is what kept the aisle check from being saved. */
+function lockedByReview(error: GangwayReviewNotSavedError): boolean {
+  return error.cause instanceof ApiError && error.cause.code === "CONFIG_LOCKED";
+}
+
 /** Why the layout on screen is not the one the server holds, said as the send stops for it. */
 function notSavedBecause(): string {
-  const { saveConflict, saveError } = useEditorStore.getState();
-  if (saveConflict === null) return NOT_SAVED_AS_DRAWN;
-  return saveError === null ? CHANGED_ELSEWHERE_NOTICE_AWAY : CHANGED_ELSEWHERE;
+  const { saveConflict, saveError, reviewLockRefused } = useEditorStore.getState();
+  if (saveConflict !== null) return saveError === null ? CHANGED_ELSEWHERE_NOTICE_AWAY : CHANGED_ELSEWHERE;
+  return reviewLockRefused ? LOCKED_NOT_SAVED : NOT_SAVED_AS_DRAWN;
 }
 
 /**
@@ -225,7 +248,7 @@ async function submitReviewWithNotifications(configId: string, notifyTeam?: bool
   const assertCurrent = (): void => {
     assertReviewMutationAllowed();
     if (useEditorStore.getState().configId !== configId || !isCurrentEditorSession(session)) {
-      throw new Error("The open layout changed. Submit from the current layout.");
+      throw new ReviewMoveStopped("The open layout changed. Submit from the current layout.");
     }
   };
   assertCurrent();
@@ -237,23 +260,23 @@ async function submitReviewWithNotifications(configId: string, notifyTeam?: bool
     if (isEditorGestureActive()) {
       const putDown = await pieceIsPutDown(() => useEditorStore.getState().configId === configId && isCurrentEditorSession(session));
       assertCurrent();
-      if (!putDown) throw new Error(PIECE_STILL_HELD);
+      if (!putDown) throw new ReviewMoveStopped(PIECE_STILL_HELD);
     }
     const saved = await savedAsDrawn();
     assertCurrent();
-    if (!saved) throw new Error(notSavedBecause());
+    if (!saved) throw new ReviewMoveStopped(notSavedBecause());
     const asSaved = useEditorStore.getState().objects;
     // The round that ends the loop sends what it saved here, so an empty floor is never sent.
-    if (asSaved.length === 0) throw new Error(LAYOUT_IS_EMPTY);
+    if (asSaved.length === 0) throw new ReviewMoveStopped(LAYOUT_IS_EMPTY);
     await recordAisleCheck();
     assertCurrent();
     await attachPlanPicture(configId, assertCurrent);
     assertCurrent();
     const now = useEditorStore.getState();
     // A Save pressed meanwhile met a newer layout: the server holds that one, though nothing here has moved.
-    if (now.saveConflict !== null) throw new Error(notSavedBecause());
+    if (now.saveConflict !== null) throw new ReviewMoveStopped(notSavedBecause());
     if (now.objects === asSaved && !now.isDirty && !now.isSaving && !isEditorGestureActive()) break;
-    if (round >= SEND_ROUNDS_AT_MOST) throw new Error(LAYOUT_KEPT_CHANGING);
+    if (round >= SEND_ROUNDS_AT_MOST) throw new ReviewMoveStopped(LAYOUT_KEPT_CHANGING);
   }
 
   const result = notifyTeam === undefined ? await submitForReview(configId) : await submitForReview(configId, undefined, notifyTeam);
@@ -267,10 +290,13 @@ async function recordAisleCheck(): Promise<void> {
     await recordGangwayReview();
   } catch (error) {
     // Named in gangway-review-record until a record of this layout succeeds; the panel says it beside Try again.
-    if (error instanceof GangwayReviewNotSavedError) throw new Error(AISLE_CHECK_NOT_SAVED, { cause: error });
-    if (!(error instanceof GangwayRoomNotReadError)) throw new Error(AISLE_CHECK_NOT_SAVED);
+    if (error instanceof GangwayReviewNotSavedError) {
+      if (lockedByReview(error)) throw new ReviewMoveStopped(LOCKED_NOT_SENT);
+      throw new ReviewMoveStopped(AISLE_CHECK_NOT_SAVED, { cause: error });
+    }
+    if (!(error instanceof GangwayRoomNotReadError)) throw new ReviewMoveStopped(AISLE_CHECK_NOT_SAVED);
     // A read still out may yet answer, so trying again can work. One that failed is made again only with the layout.
-    throw new Error(error.readFailed
+    throw new ReviewMoveStopped(error.readFailed
       ? "This layout is saved, but its room could not be loaded, so it was not sent. Reload the page, then send it again."
       : "This layout is saved, but its room has not loaded yet, so it was not sent. Try again in a moment.");
   }
@@ -493,6 +519,8 @@ export function SubmitForReviewPanel(): React.ReactElement | null {
   const [error, setError] = useState<string | null>(null);
   /** The last press was refused because the aisle check was not saved: said until the next press. */
   const [refusedForAisleCheck, setRefusedForAisleCheck] = useState(false);
+  /** The last press was a Submit that sent nothing: its words hold only until the layout is read as gone already. */
+  const sendStopped = useRef(false);
   /**
    * Where the keyboard goes once the press, or the reading, that has just ended is drawn. State, not a ref: it is
    * drawn in the same render as the change it answers (a Submit gone, a notice answered), never in one before it.
@@ -513,6 +541,7 @@ export function SubmitForReviewPanel(): React.ReactElement | null {
   useEffect(() => {
     submitOperation.current += 1;
     pressing.current = false;
+    sendStopped.current = false;
     setKeyboardTo(null);
     setExpanded(false);
     setTouched(false);
@@ -576,6 +605,13 @@ export function SubmitForReviewPanel(): React.ReactElement | null {
       // has none, and a layout sent again waits for a new one.
       const historyFailed = history.status === "rejected" && !NO_STANDING_ANSWER.has(currentStatus);
       setReviewStatus(currentStatus);
+      // A send stopped here, whatever stopped it, of a layout that another tab or an earlier press had sent: beside its
+      // status and a Withdraw, words that it has not gone would have the person take it back.
+      if (sendStopped.current && !isPlannerEditable(currentStatus)) {
+        const gone = useEditorStore.getState().isDirty ? `${ALREADY_GONE} Your latest changes are not saved.` : ALREADY_GONE_LOOK;
+        setRefusedForAisleCheck(false);
+        setError((was) => (LOCKED_LINES.has(was) ? was : gone));
+      }
       // The editor's view-only reason follows the review state too.
       useEditorStore.getState().setReviewStatus(configId, currentStatus);
       setDemoEligible(internalDemoReviewEligible);
@@ -605,8 +641,8 @@ export function SubmitForReviewPanel(): React.ReactElement | null {
   const isLocked = reviewStatus === "submitted" || reviewStatus === "under_review";
   const canSubmit = ready !== null && isEditable && ready.sender && (hasObjects || inFlight);
   const canWithdraw = ready !== null && isLocked && ready.sender;
-  /** Said, with its Try again, where the person sends from. */
-  const aisleCheckFailed = canSubmit && aisleCheckUnsaved;
+  /** Said, with its Try again, where the person sends from; not beside words that the lock has just refused it. */
+  const aisleCheckFailed = canSubmit && aisleCheckUnsaved && !LOCKED_LINES.has(error);
 
   // An aisle check left unsaved (its own tries by itself spent, or a send
   // refused for it) is said where the person sends from.
@@ -701,6 +737,7 @@ export function SubmitForReviewPanel(): React.ReactElement | null {
     setInFlight(true);
     setError(null);
     setRefusedForAisleCheck(false);
+    sendStopped.current = false;
     setCompletion(null);
     // A reading still out is set aside by this press (it began before it), so it no longer marks the panel busy.
     setRechecking(false);
@@ -723,6 +760,7 @@ export function SubmitForReviewPanel(): React.ReactElement | null {
           // An aisle check that did not save is said, with its Try again, by its own line.
           if (err instanceof Error && err.cause instanceof GangwayReviewNotSavedError) setRefusedForAisleCheck(true);
           else setError(moveRefusal(err, "submit"));
+          sendStopped.current = sentNothing(err);
           keyboardGoesTo("submit");
           readAgain("submit-refused");
         }
@@ -743,6 +781,7 @@ export function SubmitForReviewPanel(): React.ReactElement | null {
     setInFlight(true);
     setError(null);
     setRefusedForAisleCheck(false);
+    sendStopped.current = false;
     setCompletion(null);
     // A reading still out is set aside by this press (it began before it), so it no longer marks the panel busy.
     setRechecking(false);
@@ -781,12 +820,19 @@ export function SubmitForReviewPanel(): React.ReactElement | null {
       try {
         await retryGangwayReviewRecord();
       } catch (err) {
-        // Failing again, its line stays. Anything else (the layout itself not
-        // saved, its room not read) is said as a submit would say it.
-        if (!(err instanceof GangwayReviewNotSavedError) && isCurrentEditorSession(session) && submitOperation.current === operation) {
-          setError(err instanceof GangwayRoomNotReadError
-            ? "The layout's room has not loaded, so its aisle check cannot be saved yet. Reload the page if this stays."
-            : "This layout has not saved yet, so its aisle check cannot be saved. Wait for it to save, then try again.");
+        // Failing again, its line stays, unless the review lock refused it: the layout has gone since, so the panel
+        // says that and reads where it stands. Anything else (the layout itself not saved, its room not read) is said
+        // as a submit would say it.
+        if (isCurrentEditorSession(session) && submitOperation.current === operation) {
+          if (!(err instanceof GangwayReviewNotSavedError)) {
+            setError(err instanceof GangwayRoomNotReadError
+              ? "The layout's room has not loaded, so its aisle check cannot be saved yet. Reload the page if this stays."
+              : "This layout has not saved yet, so its aisle check cannot be saved. Wait for it to save, then try again.");
+          } else if (lockedByReview(err)) {
+            setRefusedForAisleCheck(false);
+            setError(LOCKED_NOT_CHECKED);
+            readAgain("submit-refused");
+          }
         }
       } finally {
         // Another layout opened since has its own: the end of this one's try says nothing of it.
