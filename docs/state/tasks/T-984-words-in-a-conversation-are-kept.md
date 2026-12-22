@@ -111,7 +111,8 @@ No database change, no new dependency.
   as if they were another message.
 - Kept words live in the page's memory: they outlast a refresh of the data, not a reload. The browser asks first, except about a
   request or a reason that was put away with "Not now" and is neither on its way nor unconfirmed. Signing out does not count
-  them.
+  them. Nor does the browser ask while the app cannot tell who is signed in: once a sign-in has ended, or when an access check
+  has failed.
 - A message that fails once its slot was closed and opened again, while another tab is shown, is marked on its own tab but not
   said aloud.
 - When a link is withdrawn while a client is writing why a finished request should be reopened, those words go off the page with
