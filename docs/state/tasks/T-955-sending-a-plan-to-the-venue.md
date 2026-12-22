@@ -270,16 +270,19 @@ address changed, so the draft is the second's from then on.
 
 ## Checked
 
-- On GitHub's hosted runners (checks run 50932667236), on this change's code, on master as part one left it: 190 cases
+- On GitHub's hosted runners (checks run 50950397519), on this change's code, on master as part one left it: 191 cases
   in the form's two test files, all passing, among them the state table (every moment of each cell in both rows), the
-  hourly limit's wait with the field, without it and with values it must not promise, and the three cases for another
-  enquiry with no answer once one has arrived. Of those cases 108 fail on the merged #698's form, which is master's,
-  and 142 on the form before #698. Nine fail on the follow-up's form as it was before the "Another unanswered"
-  sentence was reworded: the three new cases, the five cells of the table that reach that sentence, and the case of a
-  superseded refusal, which quotes it. 36 more test files pass, with no case failing: those that import the form or a
-  screen that opens it, and the guards that read the whole web source. Lint and the web typecheck of `src` and `e2e`
-  pass. The two files ran ten times beside three busy processes without a failure. The commit that was checked differs
-  from the one that carries this version of the record by this section alone.
+  hourly limit's wait with the field, without it and with values it must not promise, the cases for another enquiry
+  with no answer once one has arrived, and the cases for a draft changed after Send. Of those cases 109 fail on the
+  merged #698's form, which is master's, and 143 on the form before #698. Nineteen fail on the follow-up's form as it
+  was before the "Another unanswered" sentence was reworded. Fourteen fail on the follow-up's form as its pull request
+  first had it (commit 88068217e), which removed a draft changed after Send: the three cases of a late answer after
+  the form was changed, ten moments of the state table with two Sends on their way, and the later opening after
+  another enquiry had no answer. 36 more test files pass, with no case failing (682 cases passed, 7 skipped): those
+  that import the form or a screen that opens it, and the guards that read the whole web source. Lint and the web
+  typecheck of `src` and `e2e` pass. The two files ran ten times beside three busy processes without a failure. The
+  commit that was checked (71c34b47c) differs from the one that carries this version of the record by this section
+  alone.
 - In that run seventy-seven planted faults were each caught, among them: the promise that nothing is lost said again
   of another enquiry with no answer, what to do about it left unsaid, or the venue's number left off it; an arrival
   undone by a later Send; a sentence after an arrival speaking of the layout at large; the arrival said no more once a
@@ -290,9 +293,14 @@ address changed, so the draft is the second's from then on.
   the page showing it; the event type's list free while held; the hourly limit, a refused field or an unknown plan
   said as any refusal, or a refusal not said to be unsent; the wait at 15 or 30 seconds; the old advice back on the
   thank-you; the message's length said twice or not at all; contact details, or the address of an enquiry that
-  arrived, kept in the tab; a draft changed after Send, or one whose answer came late, kept once the enquiry arrived;
-  the thank-you's status put into the page already holding its words; and the earlier ones, from the count read by its
-  first digits to a dropped connection read as a refusal.
+  arrived, kept in the tab; a draft changed after Send deleted when that Send arrives, or the draft that went kept
+  when its answer comes late; the thank-you's status put into the page already holding its words; and the earlier
+  ones, from the count read by its first digits to a dropped connection read as a refusal.
+- The package-scope guard, run in this branch's checkout (`node --test .github/scripts/package-scope.test.mjs`): 26 of
+  26 pass, with the sending test's two reads of the API's source declared. The follow-up's first pushed head failed it
+  in its own checks (run 50939482664, "Browser gate tooling", 1 of 112).
+- An earlier run (checks run 50932667236) was of the follow-up's form as its pull request first had it: its 190 cases
+  passed and seventy-seven planted faults were caught, one of them the rule now put back, planted then as a fault.
 - An earlier run (checks run 50842904040) was of the follow-up before the rewording and before master was taken in,
   with the form and its two test files otherwise as they are here. Its 187 cases passed, and 68 of them failed on the
   follow-up as it stood before an arrival was made a standing fact: every cell that was wrong (after an arrival, the
@@ -324,12 +332,23 @@ address changed, so the draft is the second's from then on.
   and every painted word read 4.5:1 or more. Earlier runs drew the merged #698's form and the follow-up's first
   commit: with #698's the keyboard fell to the page and Tab did nothing, and it offered to send again at 15 seconds;
   with the follow-up's first commit, what was typed after Send was kept once the answer came late.
-- The reworded sentence, as drawn (frames run 50934775131: a production build of this follow-up's code as it now is,
-  the same journey at the same two sizes). After an arrival, another Send with no answer was said once, in the new
-  words, with the venue's number as a link, at 1366 by 641 and at 390 by 844. Opened again, the form said the arrival
-  and the new sentence together, in the window at both sizes, heard as the form opens and at Send. 172 expectations
-  were met. The run ended in failure on the same one expectation as the run before and on no other: at 1366 by 641, a
-  form opened after a refusal while it was away did not have its notice in the window (Open, the first point).
+- The reworded sentence, as drawn (frames run 50934775131: a production build of this follow-up's code as its pull
+  request first had it, the same journey at the same two sizes). After an arrival, another Send with no answer was
+  said once, in the new words, with the venue's number as a link, at 1366 by 641 and at 390 by 844. Opened again, the
+  form said the arrival and the new sentence together, in the window at both sizes, heard as the form opens and at
+  Send. 172 expectations were met. The run ended in failure on the same one expectation as the run before and on no
+  other: at 1366 by 641, a form opened after a refusal while it was away did not have its notice in the window (Open,
+  the first point).
+- What was changed after Send, as drawn (frames run 50951877200: a production build of commit 71c34b47c, the same
+  journey at the same two sizes). A Send with its answer held back, the address and the guest count changed once the
+  form said it had not heard back, then the answer let go: the thank-you named the address that went, the venue held
+  one enquiry, as sent, and the tab kept the changed address and count and not the address that went. The same plan's
+  form then opened with the changed words in its fields, said that the enquiry had arrived, and Send read "Send
+  another". The same held with the form put away before the answer came. With two Sends on their way, the first
+  arrived and the second refused for its date: the form opened again said both, and the address the refused Send
+  carried was in its field. 176 expectations were met. The run ended in failure on the same one expectation as the
+  runs before and on no other: at 1366 by 641, a form opened after a refusal while it was away did not have its notice
+  in the window (Open, the first point).
 
 ## Open
 
@@ -349,6 +368,11 @@ address changed, so the draft is the second's from then on.
   refusal with those words over an empty form. The team has those words, so nothing is lost; the clause reads oddly
   over empty fields. This is read from the code; no case runs it. Where the second Send carried other words, they are
   kept and are in the fields (Decisions), as the state table's cases hold.
+- **The sending test puts two API files in full scope.** It reads the API's server file and its enquiry route, to hold
+  the form's sentences and its wait to what the API answers and allows, so both are now left in full scope by the
+  package-scope guard: a change to either runs every job, where a change to the API alone otherwise skips the
+  browser's and the web app's. On master the server file changed eleven times in the last thirty days and the route
+  eight. Moving the values the test reads into a small file of their own would take the server file off that list.
 - **What part one's build keeps in a tab that stays open across this change.** It wrote
   `venviewer.enquiry-contact.<plan>` (name, email, phone) on every Send that arrived, and kept the address as
   `arrivedFor` inside `venviewer.enquiry-sends.<plan>`. This form removes only the older key that has no plan in it,
