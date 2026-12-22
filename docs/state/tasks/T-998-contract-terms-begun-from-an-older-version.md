@@ -27,6 +27,10 @@ first person's change, and nobody was told. It is the same when the client signe
 
 - `packages/api/src/__tests__/contract-signatures-postgres.test.ts` holds seven cases for it, on migrated PostgreSQL
   through the route. `packages/types/src/__tests__/contracts.test.ts` holds the field's shape.
+- 22 December, on GitHub's runners (run 51042537968), joined with the default branch at 9a6b40d89, the Journeys check's own
+  file left out: five of the seven failed on the code before, all passed on this change, and eight times over beside three
+  busy processes; 11 planted faults, all caught; the API's and the types' whole suites, the platform gate, typecheck and
+  lint passed.
 
 ## Open
 
