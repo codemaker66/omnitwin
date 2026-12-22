@@ -495,7 +495,8 @@ function count(value: number, one: string, many: string): LifetimeFact {
  *  the day an account was made; a file that is not whole, or not all shown to
  *  this role, says only "at least". Where enquiries of theirs are in other
  *  files, or the API does not say, none on this page is not none: a fact that
- *  would say so is left out. */
+ *  would say so is left out. So is what was won, where an older API sends a
+ *  deal without saying whether it was. */
 function factsOf(file: LiveClientFile, reader: FileReader): LifetimeFact[] {
   const allHere = file.enquiriesElsewhere === 0;
   const first = file.entries.reduce<string | null>((earliest, entry) =>
@@ -523,6 +524,7 @@ function factsOf(file: LiveClientFile, reader: FileReader): LifetimeFact[] {
   }
   const worth = [...wonByCurrency].map(([currency, minor]) => formatMinorAsCurrency(minor, currency)).join(" + ");
   const dealsFacts = deals.length === 0 && !allHere ? [] : [count(deals.length, "deal", "deals")];
+  if (deals.some((deal) => deal.facts === undefined)) return [...sinceFacts, ...dealsFacts];
   if (won === 0) return [...sinceFacts, ...dealsFacts, ...(allHere ? [{ value: "None yet", label: "won", tone: "muted" } as const] : [])];
   return [...sinceFacts, ...dealsFacts,
     worth === "" ? { value: won.toLocaleString("en-GB"), label: "won, worth not recorded" } : { value: worth, label: "won" }];

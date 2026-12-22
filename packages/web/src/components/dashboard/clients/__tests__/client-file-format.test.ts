@@ -321,6 +321,16 @@ describe("the facts at the head of the file", () => {
     expect(facts(entries, HALLKEEPER)[0]?.label).toBe("with the venue since at least");
   });
 
+  it("says nothing of what was won where a deal comes without saying whether it was", () => {
+    // An older API sends a deal with no facts of its own, won or not.
+    const older = entry("deal", "2026-11-02T09:00:00.000Z");
+    const labels = (entries: readonly ClientFileEntry[]): string[] => facts(entries).map((fact) => fact.label);
+    expect(labels([older])).toEqual(["with the venue since", "deal"]);
+    expect(labels([older, deal({ won: true, amountMinor: 100_000, currency: "GBP" })])).toEqual(["with the venue since", "deals"]);
+    expect(fileView({ ...file([older]), enquiriesElsewhere: undefined }, EVERYTHING, NOW).facts.map((fact) => fact.label))
+      .toEqual(["with the venue since at least", "deal"]);
+  });
+
   it("adds up only what was won, archived since or not, and never two currencies together", () => {
     const won = (amountMinor: number, state = "won", currency = "GBP"): ClientFileEntry => deal({ state, won: true, amountMinor, currency });
     expect(facts([won(1_000_000), won(250_000), deal({ state: "negotiation", won: false, amountMinor: 9_000_000, currency: "GBP" })]).slice(1))

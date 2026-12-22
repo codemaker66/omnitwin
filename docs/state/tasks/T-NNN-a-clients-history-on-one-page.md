@@ -30,7 +30,8 @@
   where the planner opens it.
 - **Days are the venue's clock.** An entry now also sends what it is made of (`facts`), instants among them, so the page
   reads the day in the venue's zone: a booking at 00:30 in summer is on its own day. The line and the route an entry had
-  before are unchanged, and `facts` is optional, so a page and an API of different ages still work together.
+  before are unchanged, and `facts` is optional, so a page and an API of different ages still work together: where an
+  older API does not say whether a deal was won, the page leaves that figure out.
 - "With the venue since" is the first thing on record, never the day an account was made.
 - **An enquiry sent for nobody named, from an account or an inbox that two people share,** is now in that account's or
   that guest's own file, and in no one else's (`personOf` and `linkPeople` in `services/client-file.ts`).
