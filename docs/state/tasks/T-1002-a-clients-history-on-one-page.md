@@ -54,22 +54,27 @@
 - **The journey, `job-10-find-a-client.journey.ts`: 2 presses and 1 field, against a target of 2 and 1.** Staff open Find,
   type a name and press Enter. The client stands as three records, with two enquiries, a deal, a call, a follow-up, a
   proposal, a signed agreement and two bookings with their events. The page must show each of the thirteen once, and what
-  the admin reads back from the API must be those thirteen and no other. While building it was run in a real browser
-  against a stand-in that answers with the seed's own rows: it passed, and it failed when one record was left out of the
-  answer. **It has not been run against the real API and PostgreSQL**: the Journeys workflow does that on this pull request,
-  after the stack's own check of the same file.
+  the admin reads back from the API must be those thirteen and no other. It passes against the real API and PostgreSQL on a
+  hosted runner, beside the four older journeys and after the stack's own check, and fails, naming the record, when one is
+  left out of the API's answer (run 51137362811). It keeps the browser's real clock: the Clients desk corrects its clock by
+  the server's, so a made-up one did not last.
+- **On PostgreSQL, on a hosted runner:** the 36 cases of a client's file and of what links them, and 79 in the files that
+  read the same modules, none skipped. On the code before this change the 17 new ones fail (the same run).
 - Failing first: on the code before each change, 1 of 4 cases for the shared account, 17 of the cases for one row and
   Enter, and all 13 for the page failed; and since, 4 for the enquiries in other people's files, 2 for what an enquiry
   gives, 1 for what was won and 1 for the pointer. All pass now.
-- 26 faults planted one at a time, ten of them in who may see or open what; each was caught by a named case, and each was
-  taken out again with the file's checksum the same. With one status's words taken out of each of the two desks' tables,
-  the typecheck failed on both.
+- 94 faults planted one at a time on hosted runners. 93 were caught at the first asking (run 51131698423). The one that was
+  not, enquiries from the person's account left out of the count, is caught since a case sends one from the account's older
+  address (run 51137362811). With one status's words taken out of each of the two desks' tables, the typecheck failed on both.
+- The API's whole suite on every database CI gives it, and the web app's (run 51122826541), before the last commits, which
+  change tests, the journey and one comment. Two web cases failed there and were put right: one read the address before the
+  router had moved, and a comment held a letter the site's fonts do not. Types and lint of every package passed at the end.
 - 43 web test files that use the Clients desk, Find, the Enquiries desk, the dashboard page or the staff header, the guards
   for colour, contrast, motion, size and wording among them; the API's tests that touch clients and need no database; the
   typecheck of the API, the web app and the browser specs; lint on every file changed. Two suites first ran out of their
   setup time on a cold disk, and passed unchanged when run again.
-- `clients-desk.spec.ts` and `find-anything.spec.ts` in a real browser: 5 of 5, with their accessibility audits. No new
-  browser case was added.
+- `clients-desk.spec.ts` and `find-anything.spec.ts` in a real browser: 5 of 5, with their accessibility audits, and all 5
+  fail on the code before. No new browser case was added.
 - Looked at in a browser at 1440 and 390 px wide, with long names and addresses: the page whole, not whole, with one line,
   two hundred lines and none, with enquiries in other people's files, and from an older API; as a hallkeeper and as sales;
   opening, refused, failed, gone, signed out, joined to someone else, and on record at more than one venue; and Find
@@ -77,10 +82,7 @@
 
 ## Not run
 
-- Every PostgreSQL case, `client-file-postgres.test.ts` among them, which this change adds to: the shared account's enquiry,
-  the shared inbox's, how many of either are in other people's files, the facts of every kind, the venue's own midnight,
-  and a platform administrator's venue. They were read against the code line by line. This pull request's CI runs them.
-- The journeys' stack and its `--check`, `scripts/check.sh`, the whole suites and the production build.
+- `scripts/check.sh` as one command, the production build and the graphics checks. Nothing ran in Safari.
 
 ## Open
 
