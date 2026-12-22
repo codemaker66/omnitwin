@@ -2,7 +2,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import {
   PROCEDURE_NOTE_MAX,
-  PROTECTED_PREMISES_NOTES_MAX,
   emptyAccessibilityRequirements,
   emptyDietarySummary,
   emptyEventInstructions,
@@ -13,8 +12,9 @@ import { useEditorStore } from "../../../stores/editor-store.js";
 import { useActionLogStore } from "../../../stores/action-log-store.js";
 import { useAuthStore } from "../../../stores/auth-store.js";
 
-// Every text field of the event details sheet that is cut to a length must cut
-// on a whole character. A limit counts UTF-16 units and an emoji takes two, so
+// Every one-line field of the event details sheet that is cut to a length must
+// cut on a whole character. (A text box cuts nothing: it keeps what was put in
+// it and holds Save, EventDetailsPanel.limits.test.tsx.) A limit counts UTF-16 units and an emoji takes two, so
 // text typed with an emoji straddling the limit must lose the whole emoji, not
 // keep half of it (a lone half cannot be stored). Each row seeds one field
 // with its own value, types limit - 1 plain characters followed by an emoji
@@ -83,24 +83,17 @@ interface FieldRow {
 
 const FIELDS: readonly FieldRow[] = [
   { field: "door label", limit: 100, seed: "seed-door-label", read: (i) => i.doorSchedule?.entries[0]?.label, logged: true },
-  { field: "special instructions", limit: 4000, seed: "seed-special-instructions", read: (i) => i.specialInstructions, logged: true },
   { field: "day-of contact name", limit: 120, seed: "seed-contact-name", read: (i) => i.dayOfContact?.name, logged: true },
   { field: "day-of contact role", limit: 120, seed: "seed-contact-role", read: (i) => i.dayOfContact?.role, logged: true },
   { field: "day-of contact phone", limit: 40, seed: "seed-contact-phone", read: (i) => i.dayOfContact?.phone, logged: true },
   { field: "day-of contact email", limit: 255, seed: SEED_CONTACT, read: (i) => i.dayOfContact?.email, logged: true },
-  { field: "access notes", limit: 1500, seed: "seed-access-notes", read: (i) => i.accessNotes, logged: true },
   { field: "phase deadline reason", limit: 200, seed: "seed-deadline-reason", read: (i) => i.phaseDeadlines[0]?.reason, logged: true },
-  { field: "accessibility notes", limit: 1000, seed: "seed-accessibility-notes", read: (i) => i.accessibility?.notes, logged: true },
-  // The guests' allergy note is blanked in the action log on purpose, so this
-  // row is checked on the saved value only.
-  { field: "other allergies", limit: 1000, seed: "seed-other-allergies", read: (i) => i.dietary?.otherAllergies, logged: false },
   { field: "door event note", limit: 200, seed: "seed-door-event-note", read: (i) => i.doorSchedule?.entries[0]?.events[0]?.note, logged: true },
   { field: "responsible person", limit: 200, seed: "seed-responsible-person", read: (i) => i.protectedPremises?.responsiblePerson, logged: true },
   { field: "duty lead name", limit: 120, seed: "seed-duty-lead-name", read: (i) => i.protectedPremises?.dutyLead?.name, logged: true },
   { field: "duty lead role", limit: 120, seed: "seed-duty-lead-role", read: (i) => i.protectedPremises?.dutyLead?.role, logged: true },
   { field: "procedure note", limit: PROCEDURE_NOTE_MAX, seed: "seed-evacuation-note", read: (i) => i.protectedPremises?.procedures?.evacuation?.note, logged: true },
   { field: "door supervision note", limit: PROCEDURE_NOTE_MAX, seed: "seed-door-supervision-note", read: (i) => i.protectedPremises?.doorSupervision?.note, logged: true },
-  { field: "protected premises notes", limit: PROTECTED_PREMISES_NOTES_MAX, seed: "seed-premises-notes", read: (i) => i.protectedPremises?.notes, logged: true },
 ];
 
 beforeEach(() => {
@@ -117,7 +110,7 @@ afterEach(cleanup);
 describe("event details cut typed text on a whole character", () => {
   it("covers every length-limited field once", () => {
     expect(new Set(FIELDS.map((row) => row.seed)).size).toBe(FIELDS.length);
-    expect(FIELDS).toHaveLength(17);
+    expect(FIELDS).toHaveLength(12);
   });
 
   it.each(FIELDS)("$field: cut at $limit units, the emoji across the limit is dropped whole", async (row) => {

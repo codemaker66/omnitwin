@@ -12,9 +12,9 @@ export interface FieldNote {
   readonly at: string;
   /**
    * `notShown`: what is stored there can't be shown, said at the head of its section. Under the field: `holds`, nothing
-   * can be saved until it is put right; `leftOut`, a save leaves it out.
+   * can be saved until it is put right; `leftOut`, a save leaves it out; `room`, how much more fits in it.
    */
-  readonly kind: "notShown" | "holds" | "leftOut";
+  readonly kind: "notShown" | "holds" | "leftOut" | "room";
   readonly words: string;
 }
 

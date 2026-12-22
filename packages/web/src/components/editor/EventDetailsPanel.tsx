@@ -23,7 +23,6 @@ import {
   DOOR_EVENT_TYPES,
   PHASE_METADATA,
   PROCEDURE_NOTE_MAX,
-  PROTECTED_PREMISES_NOTES_MAX,
   PROTECTION_PROCEDURES,
   PROTECTION_PROCEDURE_COPY,
   SETUP_PHASES,
@@ -1201,12 +1200,13 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
               <Section part="specialInstructions" notes={notes}>
                 <textarea
                   value={state.specialInstructions}
-                  onChange={(e) => { setState((s) => s === null ? s : ({ ...s, specialInstructions: cutToLength(e.target.value, 4000) })); }}
+                  onChange={(e) => { setState((s) => s === null ? s : ({ ...s, specialInstructions: e.target.value })); }}
                   rows={5}
                   placeholder="e.g. Fire exits must remain clear. Board arriving at 6:45pm. Bride's family seated at table 3."
                   style={textareaStyle}
                   {...notes.ties("specialInstructions")}
                 />
+                {notes.under("specialInstructions")}
               </Section>
 
               <Section part="dayOfContact" notes={notes}>
@@ -1262,12 +1262,13 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
               <Section part="accessNotes" notes={notes}>
                 <textarea
                   value={state.accessNotes}
-                  onChange={(e) => { setState((s) => s === null ? s : ({ ...s, accessNotes: cutToLength(e.target.value, 1500) })); }}
+                  onChange={(e) => { setState((s) => s === null ? s : ({ ...s, accessNotes: e.target.value })); }}
                   rows={3}
                   placeholder="Service entrance at south door. Parking in cobbled yard. No vehicles after 15:00."
                   style={textareaStyle}
                   {...notes.ties("accessNotes")}
                 />
+                {notes.under("accessNotes")}
               </Section>
 
               <Section part="phaseDeadlines" notes={notes} hint={["Overrides the default setup deadline.", byTheVenuesClock].filter((line) => line !== undefined).join(" ")}>
@@ -1751,13 +1752,14 @@ function AccessibilityEditor({ value, notes, onChange, onClear }: AccessibilityE
       <Field label="Notes">
         <textarea
           value={value.notes}
-          onChange={(e) => { onChange({ notes: cutToLength(e.target.value, 1000) }); }}
+          onChange={(e) => { onChange({ notes: e.target.value }); }}
           rows={3}
           placeholder="BSL interpreter stage-left. Assistance dogs welcome."
           style={textareaStyle}
           {...notes.ties("accessibility.notes")}
         />
       </Field>
+      {notes.under("accessibility.notes")}
 
       <button type="button" onClick={onClear} style={secondaryBtnStyle}>
         Remove accessibility block
@@ -1818,13 +1820,14 @@ function DietaryEditor({ value, notes, onChange, onClear, memoryControl }: Dieta
       <Field label="Other allergies / notes">
         <textarea
           value={value.otherAllergies}
-          onChange={(e) => { onChange({ otherAllergies: cutToLength(e.target.value, 1000) }); }}
+          onChange={(e) => { onChange({ otherAllergies: e.target.value }); }}
           rows={2}
           placeholder="One guest: shellfish, severe. Two guests: sesame intolerance."
           style={textareaStyle}
           {...notes.ties("dietary.otherAllergies", allergyHintId)}
         />
       </Field>
+      {notes.under("dietary.otherAllergies")}
       {/* What happens to the note, said where it is written (fix-first 18).
           On a client's own layout the opt-in beneath says how long it is
           kept, ticked or not, so the line stops before the period. */}
@@ -2120,12 +2123,13 @@ function ProtectedPremisesEditor({ value, timeZone, byTheVenuesClock, notes, onC
       <Field label="Notes">
         <textarea
           value={value.notes ?? ""}
-          onChange={(e) => { const typed = cutToLength(e.target.value, PROTECTED_PREMISES_NOTES_MAX); onChange((current) => ({ ...current, notes: typed })); }}
+          onChange={(e) => { const typed = e.target.value; onChange((current) => ({ ...current, notes: typed })); }}
           rows={3}
           style={textareaStyle}
           {...notes.ties("protectedPremises.notes")}
         />
       </Field>
+      {notes.under("protectedPremises.notes")}
 
       <button type="button" onClick={onClear} style={secondaryBtnStyle}>
         Remove Martyn's Law block
