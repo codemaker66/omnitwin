@@ -114,6 +114,9 @@ describe("direct dependency reproducibility", () => {
     expect(web.devDependencies?.["vite"]).toBe("6.4.6");
     // The root override decides which vite every dependent resolves to, so it moves with the pin.
     expect(root.pnpmOverrides?.["vite"]).toBe("6.4.6");
+    // Past GHSA-42h4-gpjh-8xhf and four more in domutils up to 4.0.2 (2026-12-22). No 3.x has the
+    // fix; the mail renderer's htmlparser2 8 asks for 3.x, so the override moves it a major on.
+    expect(root.pnpmOverrides?.["domutils@<4.1.0"]).toBe("4.1.2");
     // 4.1.12 is the first release past GHSA-qxg6-89mg-rqv8 and the @vitest/mocker
     // backslash-traversal advisory (2026-10-22).
     expect(web.devDependencies?.["vitest"]).toBe("4.1.12");
