@@ -1,0 +1,2 @@
+leaves Event details, a sheet and a proposal that can still be read, so a save from a copy opened before keeps another guest's allergy
+leaves another person's address that ends with theirs, in Event details as elsewhere

@@ -1,0 +1,3 @@
+src/__tests__/people-erasure-documents.test.ts
+src/__tests__/people-erasure-text.test.ts
+src/__tests__/people-erasure-plan.test.ts

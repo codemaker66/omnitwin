@@ -1,0 +1,102 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "unit-cases",
+     "tests": "units.txt",
+     "pkg": "api"
+    },
+    {
+     "name": "faults-in-the-documents-part-e",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs e"
+    },
+    {
+     "name": "typecheck-api",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/api typecheck"
+    },
+    {
+     "name": "lint-api",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/api lint"
+    }
+   ]
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "the-erasure-file-part-a",
+     "dir": ".",
+     "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs a"
+    },
+    {
+     "name": "faults-in-the-erasure-part-c",
+     "dir": ".",
+     "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs c"
+    },
+    {
+     "name": "the-fix-on-the-joint-heads-services",
+     "dir": ".",
+     "run": "bash .checks-lab/platform-database.sh node .checks-lab/old-services.mjs joint only new-in-the-fix.txt src/__tests__/erasure-plan-document-postgres.test.ts"
+    }
+   ]
+  },
+  "a": {
+   "steps": [
+    {
+     "name": "erasure-cases",
+     "tests": "document.txt",
+     "pkg": "api"
+    }
+   ]
+  },
+  "c": {
+   "faults": {
+    "against": "document.txt",
+    "pkg": "api",
+    "names": [
+     "r1b-erasure-does-not-say-who-it-is",
+     "r1b-erasure-counts-nothing",
+     "r1b-erasure-counts-once-a-copy",
+     "r1b-erasure-counts-every-plan-of-theirs",
+     "r1b-a-piece-s-change-does-not-count",
+     "r1b-a-sheet-s-change-does-not-count",
+     "r1b-a-plan-s-own-name-does-not-count",
+     "r1b-a-history-entry-s-change-does-not-count",
+     "r1b-a-document-s-change-does-not-count",
+     "r1b-erasure-moves-the-revision",
+     "r1b-erasure-moves-the-time",
+     "r1b-erasure-moves-the-pass-s-mark",
+     "r1b-erasure-counts-only-document-plans",
+     "r1b-erasure-leaves-the-stored-document",
+     "r1b-only-a-changed-plan-s-document-is-read",
+     "r1b-erasure-gives-a-row-plan-a-document",
+     "r1b-the-digest-is-not-made-again",
+     "r1b-erasure-moves-the-document-s-time",
+     "r1b-erasure-forgets-who-saved-the-document",
+     "r1b-a-row-is-not-cut",
+     "r1b-a-history-entry-s-document-is-only-reworded",
+     "r1b-event-details-left-too-long",
+     "r1b-a-sheet-left-too-long",
+     "r1b-a-proposal-left-too-long"
+    ]
+   }
+  },
+  "e": {
+   "faults": {
+    "against": "documents.txt",
+    "pkg": "api",
+    "names": [
+     "r1b-fit-does-not-cut",
+     "r1b-fit-cuts-one-too-many",
+     "r1b-fit-cuts-through-a-pair",
+     "r1b-fit-leaves-an-address-that-is-none",
+     "r1b-fit-mends-what-was-damaged-before",
+     "r1b-fit-asks-an-early-sheet-for-its-stamp"
+    ]
+   }
+  }
+ }
+}

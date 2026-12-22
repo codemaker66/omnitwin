@@ -1,0 +1,272 @@
+{
+ "r1b-pass-does-not-hold-the-plan": {
+  "file": "packages/api/src/services/piece-note-retention.ts",
+  "from": "    await tx.select({ id: configurations.id }).from(configurations).where(eq(configurations.id, configurationId)).for(\"no key update\");\n",
+  "to": ""
+ },
+ "r1b-pass-holds-the-plan-too-weakly": {
+  "file": "packages/api/src/services/piece-note-retention.ts",
+  "from": "eq(configurations.id, configurationId)).for(\"no key update\");",
+  "to": "eq(configurations.id, configurationId)).for(\"key share\");"
+ },
+ "r1b-pass-holds-the-plan-too-hard": {
+  "file": "packages/api/src/services/piece-note-retention.ts",
+  "from": "eq(configurations.id, configurationId)).for(\"no key update\");",
+  "to": "eq(configurations.id, configurationId)).for(\"update\");"
+ },
+ "r1b-pass-counts-nothing": {
+  "file": "packages/api/src/services/piece-note-retention.ts",
+  "from": ".set({ removals: sql`${configurations.removals} + 1`, notesRemovedAt: sql`${configurations.removals} + 1` })",
+  "to": ".set({ removals: configurations.removals, notesRemovedAt: configurations.notesRemovedAt })"
+ },
+ "r1b-pass-moves-the-revision": {
+  "file": "packages/api/src/services/piece-note-retention.ts",
+  "from": ".set({ removals: sql`${configurations.removals} + 1`, notesRemovedAt: sql`${configurations.removals} + 1` })",
+  "to": ".set({ removals: sql`${configurations.removals} + 1`, notesRemovedAt: sql`${configurations.removals} + 1`, revision: sql`${configurations.revision} + 1` })"
+ },
+ "r1b-pass-moves-the-time": {
+  "file": "packages/api/src/services/piece-note-retention.ts",
+  "from": ".set({ removals: sql`${configurations.removals} + 1`, notesRemovedAt: sql`${configurations.removals} + 1` })",
+  "to": ".set({ removals: sql`${configurations.removals} + 1`, notesRemovedAt: sql`${configurations.removals} + 1`, updatedAt: new Date() })"
+ },
+ "r1b-pass-s-mark-does-not-follow": {
+  "file": "packages/api/src/services/piece-note-retention.ts",
+  "from": ".set({ removals: sql`${configurations.removals} + 1`, notesRemovedAt: sql`${configurations.removals} + 1` })",
+  "to": ".set({ removals: sql`${configurations.removals} + 1` })"
+ },
+ "r1b-dry-run-counts": {
+  "file": "packages/api/src/services/piece-note-retention.ts",
+  "from": "if (!dryRun && any) {",
+  "to": "if (any) {"
+ },
+ "r1b-pass-counts-where-nothing-was-taken": {
+  "file": "packages/api/src/services/piece-note-retention.ts",
+  "from": "if (!dryRun && any) {",
+  "to": "if (!dryRun) {"
+ },
+ "r1b-pass-does-not-say-who-it-is": {
+  "file": "packages/api/src/services/piece-note-retention.ts",
+  "from": "    await declarePlanRowsWriter(tx, \"retention\");\n",
+  "to": ""
+ },
+ "r1b-pass-counts-only-document-plans": {
+  "file": "packages/api/src/services/piece-note-retention.ts",
+  "from": "      .where(eq(configurations.id, configurationId));",
+  "to": "      .where(and(eq(configurations.id, configurationId), eq(configurations.planFormat, 2)));"
+ },
+ "r1b-erasure-does-not-say-who-it-is": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "  await declarePlanRowsWriter(tx, \"erasure\");\n",
+  "to": ""
+ },
+ "r1b-erasure-counts-nothing": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "    await tx.update(configurations).set({ removals: sql`${configurations.removals} + 1` }).where(inArray(configurations.id, [...touched]));\n",
+  "to": ""
+ },
+ "r1b-erasure-counts-once-a-copy": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "    touched.add(piece.configurationId);\n",
+  "to": "    touched.add(piece.configurationId);\n    await tx.update(configurations).set({ removals: sql`${configurations.removals} + 1` }).where(eq(configurations.id, piece.configurationId));\n"
+ },
+ "r1b-erasure-counts-every-plan-of-theirs": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "  if (touched.size > 0) {\n",
+  "to": "  for (const id of layoutIds) touched.add(id);\n  if (touched.size > 0) {\n"
+ },
+ "r1b-a-piece-s-change-does-not-count": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "    touched.add(piece.configurationId);\n",
+  "to": ""
+ },
+ "r1b-a-sheet-s-change-does-not-count": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "    touched.add(sheet.configurationId);\n",
+  "to": ""
+ },
+ "r1b-a-plan-s-own-name-does-not-count": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "    touched.add(layout.id);\n",
+  "to": ""
+ },
+ "r1b-a-history-entry-s-change-does-not-count": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "    touched.add(revision.configurationId);\n",
+  "to": ""
+ },
+ "r1b-a-document-s-change-does-not-count": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "    touched.add(plan.configurationId);\n",
+  "to": ""
+ },
+ "r1b-erasure-moves-the-revision": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "await tx.update(configurations).set({ removals: sql`${configurations.removals} + 1` }).where(inArray(configurations.id, [...touched]));",
+  "to": "await tx.update(configurations).set({ removals: sql`${configurations.removals} + 1`, revision: sql`${configurations.revision} + 1` }).where(inArray(configurations.id, [...touched]));"
+ },
+ "r1b-erasure-moves-the-time": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "await tx.update(configurations).set({ removals: sql`${configurations.removals} + 1` }).where(inArray(configurations.id, [...touched]));",
+  "to": "await tx.update(configurations).set({ removals: sql`${configurations.removals} + 1`, updatedAt: new Date() }).where(inArray(configurations.id, [...touched]));"
+ },
+ "r1b-erasure-moves-the-pass-s-mark": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "await tx.update(configurations).set({ removals: sql`${configurations.removals} + 1` }).where(inArray(configurations.id, [...touched]));",
+  "to": "await tx.update(configurations).set({ removals: sql`${configurations.removals} + 1`, notesRemovedAt: sql`${configurations.removals} + 1` }).where(inArray(configurations.id, [...touched]));"
+ },
+ "r1b-erasure-counts-only-document-plans": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "await tx.update(configurations).set({ removals: sql`${configurations.removals} + 1` }).where(inArray(configurations.id, [...touched]));",
+  "to": "await tx.update(configurations).set({ removals: sql`${configurations.removals} + 1` }).where(and(inArray(configurations.id, [...touched]), eq(configurations.planFormat, 2)));"
+ },
+ "r1b-erasure-leaves-the-stored-document": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "  for (const plan of plans) {",
+  "to": "  for (const plan of plans.slice(0, 0)) {"
+ },
+ "r1b-only-a-changed-plan-s-document-is-read": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "inArray(planDocuments.configurationId, layoutIds)",
+  "to": "inArray(planDocuments.configurationId, [...touched])"
+ },
+ "r1b-erasure-gives-a-row-plan-a-document": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "  for (const plan of plans) {",
+  "to": "  await tx.insert(planDocuments).values(layoutIds.map((configurationId) => ({ configurationId, schema: \"plan-document.v1\", document: {}, contentDigest: \"0\".repeat(64) }))).onConflictDoNothing();\n  for (const plan of plans) {"
+ },
+ "r1b-the-digest-is-not-made-again": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "{ document, contentDigest })",
+  "to": "{ document })"
+ },
+ "r1b-erasure-moves-the-document-s-time": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "{ document, contentDigest })",
+  "to": "{ document, contentDigest, updatedAt: new Date() })"
+ },
+ "r1b-erasure-forgets-who-saved-the-document": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "{ document, contentDigest })",
+  "to": "{ document, contentDigest, updatedBy: null })"
+ },
+ "r1b-a-row-is-not-cut": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "const metadata = pieceDetailsWithoutNames(piece.metadata, names);",
+  "to": "const metadata = deepWithoutNames(piece.metadata, names);"
+ },
+ "r1b-a-history-entry-s-document-is-only-reworded": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "planRevisionWithoutNames(revision.payload, documentWithoutThem(revision.payload, names, records.phones), names)",
+  "to": "documentWithoutThem(revision.payload, names, records.phones)"
+ },
+ "r1b-rule-does-not-cut-a-row": {
+  "file": "packages/api/src/services/people-erasure-plan.ts",
+  "from": "return rewritePlanRowTexts(details, without(names));",
+  "to": "return deepWithoutNames(details, names);"
+ },
+ "r1b-rule-leaves-the-row": {
+  "file": "packages/api/src/services/people-erasure-plan.ts",
+  "from": "return rewritePlanRowTexts(details, without(names));",
+  "to": "return details;"
+ },
+ "r1b-rule-does-not-cut-the-document": {
+  "file": "packages/api/src/services/people-erasure-plan.ts",
+  "from": "const { stored, changed } = rewriteStoredTexts(read.data, without(names));",
+  "to": "const stored = deepWithoutNames(read.data, names); const changed = stored !== read.data;"
+ },
+ "r1b-rule-leaves-the-document": {
+  "file": "packages/api/src/services/people-erasure-plan.ts",
+  "from": "return changed ? { document: stored, contentDigest: planStoredContentDigest(stored) } : null;",
+  "to": "return null;"
+ },
+ "r1b-rule-digests-the-old-document": {
+  "file": "packages/api/src/services/people-erasure-plan.ts",
+  "from": "contentDigest: planStoredContentDigest(stored)",
+  "to": "contentDigest: planStoredContentDigest(read.data)"
+ },
+ "r1b-rule-writes-a-document-that-names-nobody": {
+  "file": "packages/api/src/services/people-erasure-plan.ts",
+  "from": "return changed ? {",
+  "to": "return stored !== null ? {"
+ },
+ "r1b-rule-passes-over-an-unreadable-document": {
+  "file": "packages/api/src/services/people-erasure-plan.ts",
+  "from": "return reworded === document ? null : { document: reworded, contentDigest: null };",
+  "to": "return null;"
+ },
+ "r1b-rule-writes-an-unreadable-document-that-names-nobody": {
+  "file": "packages/api/src/services/people-erasure-plan.ts",
+  "from": "return reworded === document ? null : { document: reworded, contentDigest: null };",
+  "to": "return { document: reworded, contentDigest: null };"
+ },
+ "r1b-rule-leaves-a-history-entry-s-document-too-long": {
+  "file": "packages/api/src/services/people-erasure-plan.ts",
+  "from": "return held === null ? reworded : { ...reworded, document: held.document };",
+  "to": "return reworded;"
+ },
+ "r1b-rule-rewords-a-history-entry-s-document-twice": {
+  "file": "packages/api/src/services/people-erasure-plan.ts",
+  "from": "planDocumentWithoutNames(payload[\"document\"], names)",
+  "to": "planDocumentWithoutNames(reworded[\"document\"], names)"
+ },
+ "r1b-the-two-packages-leave-different-words": {
+  "file": "packages/api/src/services/people-erasure-text.ts",
+  "from": "export const ERASED_TEXT = \"Erased\";",
+  "to": "export const ERASED_TEXT = \"Removed\";"
+ },
+ "r1b-event-details-left-too-long": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "document : withReadableEventDetails(fields, reworded)) as T;",
+  "to": "document : reworded) as T;"
+ },
+ "r1b-a-sheet-left-too-long": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "readableSheet(sheet.payload, documentWithoutThem(sheet.payload, names, records.phones))",
+  "to": "documentWithoutThem(sheet.payload, names, records.phones)"
+ },
+ "r1b-a-proposal-left-too-long": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "readableProposalVersion(version.payload, deepWithoutNames(version.payload, names))",
+  "to": "deepWithoutNames(version.payload, names)"
+ },
+ "r1b-an-address-matches-the-end-of-another": {
+  "file": "packages/api/src/services/people-erasure-text.ts",
+  "from": "wholeWords(names.filter(isAddress), \"giu\", ADDRESS_EDGE_BEFORE)",
+  "to": "wholeWords(names.filter(isAddress), \"giu\")"
+ },
+ "r1b-an-address-after-any-dash-is-left": {
+  "file": "packages/api/src/services/people-erasure-text.ts",
+  "from": "[\\\\p{L}\\\\p{N}][._%+'-]{0,63})\";",
+  "to": "[\\\\p{L}\\\\p{N}._%+'-])\";"
+ },
+ "r1b-fit-does-not-cut": {
+  "file": "packages/api/src/services/people-erasure-documents.ts",
+  "from": "return withText(document, refusal.path, (text) => cutToCharacters(text, most));",
+  "to": "return most < 0 ? withText(document, refusal.path, (text) => cutToCharacters(text, most)) : document;"
+ },
+ "r1b-fit-cuts-one-too-many": {
+  "file": "packages/api/src/services/people-erasure-documents.ts",
+  "from": "cutToCharacters(text, most)",
+  "to": "cutToCharacters(text, most - 1)"
+ },
+ "r1b-fit-cuts-through-a-pair": {
+  "file": "packages/api/src/services/people-erasure-documents.ts",
+  "from": "cutToCharacters(text, most)",
+  "to": "text.slice(0, most)"
+ },
+ "r1b-fit-leaves-an-address-that-is-none": {
+  "file": "packages/api/src/services/people-erasure-documents.ts",
+  "from": "if (refusal.code === \"invalid_format\") return withText(document, refusal.path, () => \"\");\n",
+  "to": ""
+ },
+ "r1b-fit-mends-what-was-damaged-before": {
+  "file": "packages/api/src/services/people-erasure-documents.ts",
+  "from": "if (after === before || reader(before).length > 0) return after;",
+  "to": "if (after === before) return after;"
+ },
+ "r1b-fit-asks-an-early-sheet-for-its-stamp": {
+  "file": "packages/api/src/services/people-erasure-documents.ts",
+  "from": "(isRecord(payload) && !Object.hasOwn(payload, \"approval\") ? { ...payload, approval: null } : payload)",
+  "to": "(payload)"
+ }
+}

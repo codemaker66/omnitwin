@@ -4,6 +4,7 @@ import { resolve } from "node:path";
 import Fastify, { type FastifyInstance } from "fastify";
 import {
   PLAN_DOCUMENT_LIMITS,
+  PLAN_LOAD_REFUSAL_CODES,
   planDocumentDigest,
   readPlanLoadResponse,
   withNotesWithheld,
@@ -22,8 +23,11 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool, type PoolClient } from "pg";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import * as schema from "../db/schema.js";
+import { PLAN_ROWS_WRITER_SETTING } from "../lib/plan-rows-guard.js";
 import { hashClaimSecret } from "../services/configuration-claim-secrets.js";
 import { releaseOwnedWork } from "../services/offboarding.js";
+import { plantDocumentPlan, withDocumentPlans } from "./helpers/document-plan.js";
+import { STORED_CARRIED, STORED_PLAN_NAMES, storedPlan, type StoredPlan } from "./helpers/stored-plans.js";
 
 // ---------------------------------------------------------------------------
 // Opening a plan with one read: GET /plans/:ref (T-925).
@@ -33,7 +37,12 @@ import { releaseOwnedWork } from "../services/offboarding.js";
 // app on the migrated database, and each answer is held to two things: what it
 // must be, written down below, and what today's routes tell the same caller of
 // the same plan. Nobody may be told more than today, and nobody who can open a
-// plan today may be refused it.
+// plan today may be refused it, with one exception made on purpose: a sign-in
+// that is sent and does not stand is refused here at every plan, a public
+// preview too, which today's public read opens without looking at it.
+//
+// A plan kept as one document is opened too, planted as its writer would leave
+// it: no release before the one that saves them can hold one.
 //
 // Opt-in, disposable PostgreSQL only. The server it builds is pointed at the
 // validated URL in-process; .env is never consulted.
@@ -426,6 +435,8 @@ describe.skipIf(target === undefined)("opening a plan with one read, on the migr
     pool = new Pool({ connectionString: target, application_name: `plan_load_${randomUUID()}`, max: 4 });
     expect((await pool.query<{ name: string }>("SELECT current_database() AS name")).rows[0]?.name).toBe("venviewer_platform_test");
     db = drizzle(pool, { schema });
+    // One venue at a time may have this slug, and a run that was stopped never gave it back.
+    await pool.query("UPDATE venues SET slug = id::text WHERE slug = 'trades-hall-glasgow'");
     await db.insert(schema.venues).values([
       { id: venueId, name: "TEST ONLY plan load venue", slug: "trades-hall-glasgow", address: "Disposable fixture" },
       { id: otherVenueId, name: "TEST ONLY other plan load venue", slug: otherVenueId, address: "Disposable fixture" },
@@ -530,7 +541,7 @@ describe.skipIf(target === undefined)("opening a plan with one read, on the migr
           const document = byLink ? withNotesWithheld(stored.document) : stored.document;
           expect(envelope, where).toEqual({
             envelope: "plan-envelope.v1",
-            plan: { id: stored.id, code: stored.code, name: "TEST ONLY plan", class: kind.class, format: 1, revision: 7, removals: 0, guestCount: 48, savedAt: envelope.plan.savedAt },
+            plan: { id: stored.id, code: stored.code, name: "TEST ONLY plan", class: kind.class, format: 1, revision: 7, removals: 1, guestCount: 48, savedAt: envelope.plan.savedAt },
             venue: { id: venueId, slug: "trades-hall-glasgow", name: "TEST ONLY plan load venue" },
             space: {
               id: kind.room === "saloon" ? saloonId : hallId, slug: kind.room ?? "grand-hall", name: kind.room === "saloon" ? "Saloon" : "Grand Hall",
@@ -737,7 +748,7 @@ describe.skipIf(target === undefined)("opening a plan with one read, on the migr
       }
     });
 
-    it("writes nothing: a plan opened by everyone is as it was", async () => {
+    it("changes no plan: one opened by everyone is as it was", async () => {
       const asItWas = async (): Promise<unknown> => (await pool.query(
         "SELECT to_jsonb(c) AS plan, (SELECT jsonb_agg(to_jsonb(p) ORDER BY p.id) FROM placed_objects p WHERE p.configuration_id = c.id) AS pieces, (SELECT count(*) FROM configuration_layout_revisions r WHERE r.configuration_id = c.id) AS history FROM configurations c WHERE c.id = $1",
         [plan("a public preview").id],
@@ -845,6 +856,8 @@ describe.skipIf(target === undefined)("opening a plan with one read, on the migr
       const refs = everyRef();
       for (const [token, code] of [["no-email", "EMAIL_REQUIRED"], ["unverified", "EMAIL_UNVERIFIED"], ["no-account", "INVITATION_REQUIRED"]] as const) {
         const authorization = `Bearer ${token}`;
+        // A client reads the code, never the status alone, so each is one the shared types name.
+        expect(PLAN_LOAD_REFUSAL_CODES).toContain(code);
         const todays = await server.inject({ method: "GET", url: `/configurations/${plan("a public preview").id}`, headers: { authorization } });
         for (const { where, ref, from, secret } of refs) {
           const answer = await open(ref, { authorization, ...(secret === null ? {} : { "x-plan-claim-secret": secret }) }, from);
@@ -1090,6 +1103,192 @@ describe.skipIf(target === undefined)("opening a plan with one read, on the migr
         await watched.close();
       }
     });
+  });
+
+  describe("a plan kept as one document", () => {
+    interface Planted extends StoredPlan { readonly id: string; readonly secret: string }
+    /** A document plan with a claim secret of its own. One of a private plan opens nothing, as with a row plan. */
+    async function plant(stored: StoredPlan, kind: "preview" | "owned"): Promise<Planted> {
+      const id = randomUUID();
+      const secret = madeSecret();
+      await plantDocumentPlan(pool, { id, venueId, spaceId: hallId, ownerId: kind === "owned" ? OWNER.id : null, isPublicPreview: kind === "preview", stored: stored.stored, notes: stored.notes });
+      await db.insert(schema.configurationClaimSecrets).values({ configurationId: id, secretHash: hashClaimSecret(secret) });
+      return { ...stored, id, secret };
+    }
+    const failuresIn = (written: readonly string[]) => written.map((line) => JSON.parse(line) as { level: number; msg: string; err?: { message?: string } })
+      .filter((line) => line.level >= 50).map((line) => [line.msg, line.err?.message]);
+    const INTERNAL = { status: 500, body: { error: "Internal server error.", code: "INTERNAL_ERROR" }, cacheControl: "private, no-store" };
+
+    it("a document plan is answered from its stored document, to the last digit, with its stacks, table sets, rigid groups and services, and its digest is the one a device composes from the answer", async () => {
+      await withDocumentPlans(pool, async () => {
+        for (const name of STORED_PLAN_NAMES) {
+          const plan = await plant(storedPlan(name), "owned");
+          // Words were taken out of it three times: the count is the plan's own, and not where every plan starts.
+          await pool.query("UPDATE configurations SET removals = 4 WHERE id = $1", [plan.id]);
+          for (const [who, reader] of [["the owner", { user: OWNER }], ["the venue's staff", { user: STAFF }], ["a platform administrator", { user: PLATFORM }]] as const) {
+            const where = `${name}, ${who}`;
+            const answer = await open(plan.id, headersFor(reader));
+            const envelope = envelopeOf(answer);
+            // The answer as it was sent, not as a schema read it: strictly equal, and numbers to their last digit.
+            expect(answer.body, where).toContain('"data"');
+            expect((JSON.parse(answer.body) as { data: { document: unknown } }).data.document, where).toStrictEqual(plan.answered);
+            expect(envelope.digest, where).toBe(planDocumentDigest(envelope.document));
+            expect(envelope.digest, where).toBe(planDocumentDigest(plan.answered));
+            expect(envelope.decisions, where).toEqual([]);
+            expect(envelope.plan, where).toMatchObject({ id: plan.id, class: "owned", format: 2, revision: 1, removals: 4, guestCount: plan.stored.counts.plannedGuests ?? 0 });
+            // Nothing can be saved to it from this release either.
+            expect(envelope.access, where).toMatchObject({ mode: "view", viewReason: "saving-not-open", withheld: [] });
+          }
+        }
+        // What these plans hold that their rows do not, so that an answer made from the rows is none of them.
+        const [stack, services, exact, , groups] = STORED_PLAN_NAMES.map((name) => storedPlan(name).answered);
+        expect(stack?.room.pieces[0]?.stacked).toHaveLength(9);
+        expect(services?.room.pieces.filter((piece) => piece.tableSetting?.startsWith("service-") === true)).toHaveLength(64);
+        expect(exact?.room.pieces[1]?.positionX).toBe(0.30000000000000004);
+        expect([groups?.room.tableSets?.length, groups?.rigidGroups?.current.length, groups?.counts.plannedGuests]).toEqual([1, 1, 2]);
+      });
+    }, 30_000);
+
+    it("a carried key is in no answer", async () => {
+      await withDocumentPlans(pool, async () => {
+        const plan = await plant(storedPlan("carried-keys"), "preview");
+        // It is on the plan's rows and in its stored document.
+        expect((await pool.query("SELECT count(*)::int AS rows FROM placed_objects WHERE configuration_id = $1 AND metadata::text LIKE '%' || $2 || '%'", [plan.id, STORED_CARRIED])).rows).toEqual([{ rows: 2 }]);
+        for (const name of CALLER_NAMES) {
+          const answer = await open(plan.id, headersFor(CALLERS[name], plan));
+          envelopeOf(answer);
+          expect(answer.body.includes("CANARYCARRIED"), name).toBe(false);
+          const keys = keysIn(JSON.parse(answer.body));
+          expect(["assignedTo", "another", ...NEVER_ANSWERED].filter((key) => keys.has(key)), name).toEqual([]);
+        }
+      });
+    });
+
+    it("a reader by link is given the same pieces, with a mark for each note", async () => {
+      await withDocumentPlans(pool, async () => {
+        for (const name of STORED_PLAN_NAMES) {
+          const plan = await plant(storedPlan(name), "preview");
+          const byLink = await open(plan.id);
+          const envelope = envelopeOf(byLink);
+          expect((JSON.parse(byLink.body) as { data: { document: unknown } }).data.document, name).toStrictEqual(plan.answeredByLink);
+          expect([envelope.access.as, envelope.access.withheld, envelope.digest], name).toEqual(["link", ["notes", "brief"], planDocumentDigest(plan.answeredByLink)]);
+          expect(byLink.body.includes("CANARYNOTE"), name).toBe(false);
+          // The browser that made it is given every note.
+          const maker = await open(plan.id, headersFor({ secret: "its own" }, plan));
+          expect((JSON.parse(maker.body) as { data: { document: unknown } }).data.document, name).toStrictEqual(plan.answered);
+          expect(envelopeOf(maker).access.as, name).toBe("maker");
+        }
+      });
+    }, 30_000);
+
+    it("a note its rows hold and no document can is marked, and reported by its field to whoever is shown notes", async () => {
+      await withDocumentPlans(pool, async () => {
+        const stored = storedPlan("stack-of-ten");
+        const [base] = stored.stored.room.pieces;
+        const member = base?.stacked?.[4];
+        if (base === undefined || member === undefined) throw new Error("no stack");
+        const plan = await plant({ ...stored, notes: new Map([[base.id, LONG_NOTE], [member.id, LONG_NOTE]]) }, "owned");
+        lines.length = 0;
+        const envelope = envelopeOf(await open(plan.id, headersFor({ user: OWNER })));
+        const marked = envelope.document.room.pieces.flatMap((piece) => [piece, ...(piece.stacked ?? [])]).filter((piece) => piece.noteHeld === true).map((piece) => piece.id);
+        expect(marked).toEqual([base.id, member.id]);
+        expect(envelope.decisions).toEqual(marked.map((id) => ({ id, kind: "note-unreadable", field: "notes" })));
+        expect(lines.map((line) => JSON.parse(line) as Record<string, unknown>).filter((line) => line["event"] === "plan.values_do_not_fit"))
+          .toEqual([expect.objectContaining({ fields: ["notes"], count: 2, configId: plan.id })]);
+        expect(lines.join("")).not.toContain("CANARY");
+        await db.update(schema.configurations).set({ isPublicPreview: true, userId: null }).where(eq(schema.configurations.id, plan.id));
+        expect(envelopeOf(await open(plan.id)).decisions).toEqual([]);
+      });
+    });
+
+    it("a document plan with no stored document is the server's failure, and the log names no public preview", async () => {
+      await withDocumentPlans(pool, async () => {
+        const preview = await plant(storedPlan("stack-of-ten"), "preview");
+        const owned = await plant(storedPlan("stack-of-ten"), "owned");
+        const wrong = { ...preview.stored, room: { ...preview.stored.room, pieces: [{ ...preview.stored.room.pieces[0], label: ["CANARYLABEL"], CANARYKEY: 1 }] } };
+        const broken: readonly (readonly [string, (id: string) => Promise<unknown>, string])[] = [
+          ["with a document that cannot be read", (id) => pool.query("UPDATE plan_documents SET document = $2::jsonb WHERE configuration_id = $1", [id, JSON.stringify(wrong)]),
+            "has a stored document that cannot be read, at room.pieces.0.label (invalid_type), room.pieces.0 (unrecognized_keys)"],
+          ["with none", (id) => pool.query("DELETE FROM plan_documents WHERE configuration_id = $1", [id]), "is kept as a document and has none stored"],
+        ];
+        for (const [what, breakIt, said] of broken) {
+          for (const { id } of [preview, owned]) await breakIt(id);
+          const readers: readonly (readonly [string, string, Record<string, string>, string])[] = [
+            ["a link", preview.id, {}, `A public preview at venue ${venueId}`], ["its maker", preview.id, headersFor({ secret: "its own" }, preview), `A public preview at venue ${venueId}`],
+            ["the owner", owned.id, headersFor({ user: OWNER }), `Plan ${owned.id}`], ["the venue's staff", owned.id, headersFor({ user: STAFF }), `Plan ${owned.id}`],
+          ];
+          for (const [who, id, headers, named] of readers) {
+            lines.length = 0;
+            const answer = await open(id, headers);
+            // Never an empty plan, and never the rows: either would be saved over the plan.
+            expect({ ...answer, body: JSON.parse(answer.body) as unknown }, `${who}, ${what}`).toEqual(INTERNAL);
+            expect(failuresIn(lines), `${who}, ${what}`).toEqual([["request errored", `${named} ${said}`]]);
+            for (const word of [preview.id, preview.secret, "CANARY"]) expect(lines.join("").includes(word), `${who}, ${what}: ${word}`).toBe(false);
+          }
+          // Whoever may not open the plan is told what they are told of any plan.
+          for (const [headers, status, body] of [[{}, 404, SIGNED_OUT_404], [headersFor({ user: STRANGER }), 403, REFUSALS[403]]] as const) {
+            lines.length = 0;
+            const answer = await open(owned.id, headers);
+            expect([answer.status, JSON.parse(answer.body), failuresIn(lines)], what).toEqual([status, body, []]);
+          }
+        }
+      });
+    });
+
+    it("a document plan replaced between the load's first read and its last is answered as one version, whole", async () => {
+      await withDocumentPlans(pool, async () => {
+        const plan = await plant(storedPlan("carried-keys"), "owned");
+        const [noted] = plan.stored.room.pieces;
+        if (noted === undefined) throw new Error("no piece");
+        const watched = await watchedRoute("plan_load_document_interrupted");
+        /** What a save of a document does: the revision moves, the document and the plan's rows are written, in one transaction. */
+        const save = async (version: number): Promise<void> => {
+          const document = { ...plan.stored, room: { ...plan.stored.room, pieces: plan.stored.room.pieces.map((piece) => ({ ...piece, positionX: version })) }, counts: { plannedGuests: version } };
+          const client = await pool.connect();
+          try {
+            await client.query("BEGIN");
+            await client.query("SELECT set_config($1, 'document', true)", [PLAN_ROWS_WRITER_SETTING]);
+            await client.query("UPDATE configurations SET revision = $2, guest_count = $2 WHERE id = $1", [plan.id, version]);
+            await client.query("UPDATE plan_documents SET document = $2::jsonb WHERE configuration_id = $1", [plan.id, JSON.stringify(document)]);
+            await client.query("UPDATE placed_objects SET metadata = metadata || jsonb_build_object('notes', $2::text) WHERE id = $1", [noted.id, `version ${String(version)}`]);
+            await client.query("COMMIT");
+          } finally {
+            client.release();
+          }
+        };
+        const picture = async (): Promise<unknown> => {
+          const response = await watched.alone.inject({ method: "GET", url: `/plans/${plan.id}`, headers: headersFor({ user: OWNER }) });
+          expect(response.statusCode, response.body.slice(0, 300)).toBe(200);
+          const read = readPlanLoadResponse(response.json());
+          if (read.kind !== "whole") throw new Error("A document this version cannot read");
+          const { plan: opened, document } = read.envelope;
+          return { revision: opened.revision, guests: [opened.guestCount, document.counts.plannedGuests], at: [...new Set(document.room.pieces.map((piece) => piece.positionX))], note: document.room.pieces[0]?.notes };
+        };
+        const version = (n: number): unknown => ({ revision: n, guests: [n, n], at: [n], note: `version ${String(n)}` });
+        try {
+          await save(2);
+          expect(await picture()).toEqual(version(2));
+          const reads = watched.statements.filter((statement) => /^\s*select/iu.test(statement));
+          // The plan, its document and the notes on its rows, at the least.
+          expect(reads.length).toBeGreaterThanOrEqual(3);
+          for (let interrupted = 1; interrupted < reads.length; interrupted += 1) {
+            let seen = 0;
+            watched.before = async (statement) => {
+              if (!/^\s*select/iu.test(statement)) return;
+              if (seen === interrupted) await save(interrupted + 2);
+              seen += 1;
+            };
+            const during = await picture();
+            watched.before = null;
+            expect(seen, `before read ${String(interrupted + 1)}`).toBe(reads.length);
+            expect(during, `before read ${String(interrupted + 1)}`).toEqual(version(interrupted + 1));
+            expect(await picture()).toEqual(version(interrupted + 2));
+          }
+        } finally {
+          await watched.close();
+        }
+      });
+    }, 30_000);
   });
 
   describe("a save that lands in the middle of a load", () => {
