@@ -1035,7 +1035,7 @@ describe.skipIf(target === undefined)("API hot paths through real routes and Pos
       const sentTitles: string[] = [];
       const summary = await runHoldReminderPass({
         db, dryRun: false, now: new Date(now + 60_000),
-        send: async (payload, options) => {
+        send: async (_payload, options) => {
           const mineSent = rows.find((row) => options.idempotencyKey.startsWith(`hold-reminder:${row.id}:`));
           if (mineSent === undefined) return true;
           sentTitles.push(mineSent.title);
