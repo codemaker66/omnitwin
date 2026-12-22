@@ -39,5 +39,5 @@ New file: `packages/web/src/lib/unsent-words.ts`, which holds the words for the 
 - Mission Control says "Live now" after its own reads have stopped, and goes on reading a finished mission and a hidden tab.
 - "Delivered" is recorded when the server builds the answer, not when the reader's screen has it. A reader who drops offline at that instant is still counted. It needs the reader's screen to confirm.
 - Some small pale text on the client's event page is below the contrast bar. T-982 works on those colours; this change does not touch them.
-- Kept words live in the page's memory: they outlast a refresh of the data, not a reload, which asks first. Signing out does not count them.
+- Kept words live in the page's memory: they outlast a refresh of the data, not a reload. The browser asks first, except about a request or a reason put away with "Not now". Signing out does not count them.
 - When a link is withdrawn while a client is writing why a finished request should be reopened, those words go off the page with the request. They come back if the access does.
