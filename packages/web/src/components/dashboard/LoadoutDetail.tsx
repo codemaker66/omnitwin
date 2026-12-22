@@ -415,7 +415,8 @@ export function LoadoutDetail({ venueId, spaceId, loadoutId, onBack, onDeleted }
   }
 
   return (
-    <div style={{ display: "grid", gap: 18, color: "#fff7e8" }}>
+    // minmax(0, …): one long file name must not make the page wider than a phone.
+    <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 18, color: "#fff7e8" }}>
       <button type="button" onClick={onBack}
         style={{ ...linkButtonStyle, fontSize: 13, justifySelf: "start" }}>
         &larr; Back to loadouts
