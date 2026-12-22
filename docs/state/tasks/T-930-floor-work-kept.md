@@ -196,6 +196,8 @@ A device whose store never answers (22 December 2026):
   keep work. It is outside this slice.
 - Two tabs of one sheet can still send the same row's ticks side by side; the server keeps the one it hears last.
   Neither tab now clears the other's newer tick.
+- On a phone the board says that an issue could not be saved near the top of the page, out of sight of the form it is
+  about, and does not announce it. It is to be said beside the form, in the next change.
 - Stills are owed at desk and phone sizes: the sheet with one and with two refused lines, and with the words shown
   where the device cannot copy; the board with a refused issue, a refused task status and an issue that holds a
   character that cannot be stored.
