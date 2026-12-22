@@ -1,0 +1,4 @@
+src/components/dashboard/__tests__/PipelineDesk.test.tsx
+src/components/dashboard/__tests__/LoadoutPhotos.test.tsx
+src/components/dashboard/__tests__/LoadoutsView.test.tsx
+src/components/shared/__tests__/ActivityFlows.test.tsx

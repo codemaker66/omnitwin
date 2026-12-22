@@ -1,0 +1,172 @@
+{
+ "dl-any-persons-closing-is-saved": {
+  "file": "packages/api/src/routes/opportunities.ts",
+  "from": "\n    && last.changedBy === closing.actorId",
+  "to": ""
+ },
+ "dl-the-words-are-not-compared": {
+  "file": "packages/api/src/routes/opportunities.ts",
+  "from": "\n    && (last.note ?? \"\").trim() === (closing.note ?? \"\").trim()",
+  "to": ""
+ },
+ "dl-the-venue-that-won-is-not-compared": {
+  "file": "packages/api/src/routes/opportunities.ts",
+  "from": "\n    && last.competitorId === (closing.lostTo?.competitorId ?? null)",
+  "to": ""
+ },
+ "dl-the-typed-winner-is-not-compared": {
+  "file": "packages/api/src/routes/opportunities.ts",
+  "from": "\n    && last.otherName === (closing.lostTo?.otherName ?? null)",
+  "to": ""
+ },
+ "dl-their-figure-is-not-compared": {
+  "file": "packages/api/src/routes/opportunities.ts",
+  "from": "\n    && last.clientFigureMinor === (closing.lostTo?.clientFigureMinor ?? null)",
+  "to": ""
+ },
+ "dl-another-closing-is-called-saved": {
+  "file": "packages/api/src/routes/opportunities.ts",
+  "from": "if (!onRecord) return { kind: \"stage_changed\", opportunity: locked };",
+  "to": "if (!onRecord) return { kind: \"updated\", opportunity: locked };"
+ },
+ "dl-the-refusal-carries-no-deal": {
+  "file": "packages/api/src/routes/opportunities.ts",
+  "from": ": { ...STAGE_CHANGED, details: { opportunity: outcome.opportunity } }",
+  "to": ": STAGE_CHANGED"
+ },
+ "dl-an-old-page-is-judged-too": {
+  "file": "packages/api/src/routes/opportunities.ts",
+  "from": "if (seen !== undefined && toStage !== undefined && CLOSING_STAGES.has(toStage)",
+  "to": "if (toStage !== undefined && CLOSING_STAGES.has(toStage)"
+ },
+ "dl-the-rest-of-the-change-is-dropped": {
+  "file": "packages/api/src/routes/opportunities.ts",
+  "from": "if (Object.values(settingOf(parsed.data)).every((value) => value === undefined)) return",
+  "to": "return"
+ },
+ "dl-the-oldest-line-is-read": {
+  "file": "packages/api/src/routes/opportunities.ts",
+  "from": ".orderBy(desc(opportunityStatusHistory.createdAt), desc(opportunityStatusHistory.id))\n    .limit(1);\n  return last",
+  "to": ".orderBy(opportunityStatusHistory.createdAt, opportunityStatusHistory.id)\n    .limit(1);\n  return last"
+ },
+ "dl-sent-again-is-added-twice": {
+  "file": "packages/api/src/routes/reference-photos.ts",
+  "from": "if (standing !== undefined) {",
+  "to": "if (standing !== undefined && standing.id === \"\") {"
+ },
+ "dl-any-photo-there-is-the-answer": {
+  "file": "packages/api/src/routes/reference-photos.ts",
+  "from": "and(eq(referencePhotos.loadoutId, params.data.loadoutId), eq(referencePhotos.fileId, parsed.data.fileId))",
+  "to": "eq(referencePhotos.loadoutId, params.data.loadoutId)"
+ },
+ "dl-sent-again-is-called-new": {
+  "file": "packages/api/src/routes/reference-photos.ts",
+  "from": "added ? 201 : 200",
+  "to": "201"
+ },
+ "dl-dropped-while-saving-is-ignored": {
+  "file": "packages/web/src/components/dashboard/LoadoutDetail.tsx",
+  "from": "    photosAdding.current += 1;\n",
+  "to": "    if (busy) return;\n    photosAdding.current += 1;\n"
+ },
+ "dl-done-is-said-before-it-is-on": {
+  "file": "packages/web/src/components/shared/FileUploader.tsx",
+  "from": "      await onUploaded(fileId, row.file.name, row.person);\n      change(row, { status: \"done\" });",
+  "to": "      change(row, { status: \"done\" });\n      await onUploaded(fileId, row.file.name, row.person);"
+ },
+ "dl-trying-again-uploads-again": {
+  "file": "packages/web/src/components/shared/FileUploader.tsx",
+  "from": "if (row.status === \"not-added\" && row.fileId !== null) void add(row, row.fileId);\n    else void upload(row);",
+  "to": "void upload(row);"
+ },
+ "dl-no-change-waits-its-turn": {
+  "file": "packages/web/src/components/dashboard/LoadoutDetail.tsx",
+  "from": "const turn = lastChange.current.then(change);",
+  "to": "const turn = change();"
+ },
+ "dl-added-for-whoever-is-signed-in": {
+  "file": "packages/web/src/components/dashboard/LoadoutDetail.tsx",
+  "from": "if ((useAuthStore.getState().user?.id ?? null) !== person) {",
+  "to": "if (person === \"nobody\") {"
+ },
+ "dl-a-lost-answer-is-a-refusal": {
+  "file": "packages/web/src/components/dashboard/LoadoutDetail.tsx",
+  "from": "if (!mayHaveLanded(error)) throw refused;",
+  "to": "if (!mayHaveLanded(error) || true) throw refused;"
+ },
+ "dl-nobody-can-tell-is-called-not-added": {
+  "file": "packages/web/src/components/dashboard/LoadoutDetail.tsx",
+  "from": "if (now === null) throw new Error(\"No answer came, so this photo may or may not be on this loadout. Trying again adds it only once.\");",
+  "to": "if (now === null) throw refused;"
+ },
+ "dl-the-page-goes-while-it-is-read": {
+  "file": "packages/web/src/components/dashboard/LoadoutDetail.tsx",
+  "from": "if (shownLoadout.current === null) {\n      setLoadState",
+  "to": "if (generation > 0) {\n      setLoadState"
+ },
+ "dl-the-page-is-read-after-every-photo": {
+  "file": "packages/web/src/components/dashboard/LoadoutDetail.tsx",
+  "from": "if (photosAdding.current === 1) await refresh();",
+  "to": "await refresh();"
+ },
+ "dl-a-save-closes-the-next-caption": {
+  "file": "packages/web/src/components/dashboard/LoadoutDetail.tsx",
+  "from": "setEditingCaption((open) => (open === photoId ? null : open));",
+  "to": "setEditingCaption(null);"
+ },
+ "dl-a-refused-captions-words-are-not-said": {
+  "file": "packages/web/src/components/dashboard/LoadoutDetail.tsx",
+  "from": "setActionError(captionOpen.current === photoId ? reason :",
+  "to": "setActionError(photoId !== \"\" ? reason :"
+ },
+ "dl-a-page-behind-does-not-say-so": {
+  "file": "packages/web/src/components/dashboard/LoadoutDetail.tsx",
+  "from": "        setBehind(true);\n",
+  "to": ""
+ },
+ "dl-a-typed-name-is-written-over": {
+  "file": "packages/web/src/components/dashboard/LoadoutDetail.tsx",
+  "from": "      setLoadout(data);\n      setBrokenPhotoIds(new Set(sameUrl",
+  "to": "      setLoadout(data);\n      setNameValue(data.name);\n      setBrokenPhotoIds(new Set(sameUrl"
+ },
+ "dl-rows-go-by-name": {
+  "file": "packages/web/src/components/shared/FileUploader.tsx",
+  "from": "one.key === row.key",
+  "to": "one.file.name === row.file.name"
+ },
+ "dl-their-own-closing-is-said-unsaved": {
+  "file": "packages/web/src/components/dashboard/pipeline/DealPanel.tsx",
+  "from": " || isOnRecord(closing, newest) ? work.putAway",
+  "to": " ? work.putAway"
+ },
+ "dl-closed-already-is-said-as-moved": {
+  "file": "packages/web/src/components/dashboard/pipeline/DealPanel.tsx",
+  "from": "stage === closing.to ? closedAlreadyWords(dealStageWords(closing.to), given)\n        : closingPutAwayWords",
+  "to": "closingPutAwayWords"
+ },
+ "dl-a-failure-is-said-on-the-next-deal": {
+  "file": "packages/web/src/components/dashboard/PipelineDesk.tsx",
+  "from": "if (openingRef.current !== opening) {\n        addToast(notDoneAwayWords",
+  "to": "if (title === \"\") {\n        addToast(notDoneAwayWords"
+ },
+ "dl-a-success-is-said-on-the-next-deal": {
+  "file": "packages/web/src/components/dashboard/PipelineDesk.tsx",
+  "from": "if (openingRef.current === opening) setAnnouncement(said);",
+  "to": "if (title !== \"\") setAnnouncement(said);"
+ },
+ "dl-words-of-an-empty-form-stay": {
+  "file": "packages/web/src/components/dashboard/pipeline/DealPanel.tsx",
+  "from": "(failure.ofForm !== true || closing !== null)",
+  "to": "failure.message !== null"
+ },
+ "dl-the-step-is-called-the-stages-own": {
+  "file": "packages/web/src/components/dashboard/changed-elsewhere.ts",
+  "from": "The deal's next step is now ${standing}.",
+  "to": "The deal took its new stage's own step."
+ },
+ "dl-only-the-reason-goes-with-them": {
+  "file": "packages/web/src/components/dashboard/PipelineDesk.tsx",
+  "from": "{ to: dealStageWords(to), given, drafted: false }",
+  "to": "{ to: dealStageWords(to), given: given.slice(0, 1), drafted: false }"
+ }
+}

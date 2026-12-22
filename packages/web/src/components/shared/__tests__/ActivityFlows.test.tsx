@@ -34,9 +34,9 @@ describe("shared operation feedback", () => {
     act(() => { report?.({ loaded: 3, total: 5, percent: 60 }); });
     expect(screen.getByRole("progressbar").getAttribute("aria-valuenow")).toBe("60");
     await act(async () => { finish?.({ fileId: "photo-1", publicUrl: null }); await Promise.resolve(); });
+    expect(await screen.findByText("Done")).toBeTruthy();
     expect(screen.queryByRole("status")).toBeNull();
-    expect(screen.getByText("Done")).toBeTruthy();
-    expect(onUploaded).toHaveBeenCalledWith("photo-1", "hall.jpg");
+    expect(onUploaded).toHaveBeenCalledWith("photo-1", "hall.jpg", null);
   });
 
   it("replaces failed upload motion with an actionable error", async () => {

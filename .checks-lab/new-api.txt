@@ -1,0 +1,6 @@
+answers a person's own closing sent again as saved, won or lost, with or without who won, and writes it once
+refuses a colleague's closing of a deal closed already, with the deal as it stands, and keeps the first reason as the only one
+refuses a person's own closing in other words, or with another winner, once the deal is closed
+weighs a closing sent again against the newest reason on the record, not an older one of the same person's
+answers both of a person's two identical closings pressed at once as saved, with one reason on the record
+answers an upload sent again with the photo it already is, once on the loadout, also when both are sent at once

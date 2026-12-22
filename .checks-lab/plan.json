@@ -1,0 +1,191 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "the-routes-part-a",
+     "dir": ".",
+     "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs a"
+    },
+    {
+     "name": "faults-in-the-closing-part-c",
+     "dir": ".",
+     "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs c"
+    },
+    {
+     "name": "faults-in-the-photo-route-part-d",
+     "dir": ".",
+     "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs d"
+    }
+   ]
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "new-web-cases-on-old-code",
+     "tests": "web-changed.txt",
+     "pkg": "web",
+     "old": {
+      "commit": "7c2f43602aba5feffa4ce972b71b9bf1102114ce",
+      "paths": [
+       "packages/web/src/components/dashboard/PipelineDesk.tsx",
+       "packages/web/src/components/dashboard/pipeline/DealPanel.tsx",
+       "packages/web/src/components/dashboard/changed-elsewhere.ts",
+       "packages/web/src/components/dashboard/LoadoutDetail.tsx",
+       "packages/web/src/components/shared/FileUploader.tsx"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "each-new-web-case-failed-on-old-code",
+     "dir": ".",
+     "run": "node .checks-lab/old-code-cases.mjs \"$LAB_OUT/new-web-cases-on-old-code.json\" \"$LAB_OUT/results-2.txt\" new-web.txt"
+    },
+    {
+     "name": "web-cases",
+     "tests": "web.txt",
+     "pkg": "web"
+    },
+    {
+     "name": "web-cases-around",
+     "tests": "around.txt",
+     "pkg": "web"
+    },
+    {
+     "name": "web-cases-under-load",
+     "tests": "web.txt",
+     "pkg": "web",
+     "times": 6,
+     "busy": 3
+    }
+   ]
+  },
+  "3": {
+   "steps": [
+    {
+     "name": "faults-in-the-desk-part-e",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs e"
+    },
+    {
+     "name": "faults-in-the-photos-part-f",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs f"
+    }
+   ]
+  },
+  "4": {
+   "steps": [
+    {
+     "name": "typecheck-every-package",
+     "dir": ".",
+     "run": "pnpm -r typecheck"
+    },
+    {
+     "name": "lint-every-package",
+     "dir": ".",
+     "run": "pnpm -r --no-bail lint"
+    }
+   ]
+  },
+  "a": {
+   "steps": [
+    {
+     "name": "new-api-cases-on-old-code",
+     "tests": "api.txt",
+     "pkg": "api",
+     "old": {
+      "commit": "7c2f43602aba5feffa4ce972b71b9bf1102114ce",
+      "paths": [
+       "packages/api/src/routes/opportunities.ts",
+       "packages/api/src/routes/reference-photos.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "each-new-api-case-failed-on-old-code",
+     "dir": ".",
+     "run": "node .checks-lab/old-code-cases.mjs \"$LAB_OUT/new-api-cases-on-old-code.json\" \"$LAB_OUT/results-a.txt\" new-api.txt"
+    },
+    {
+     "name": "api-cases",
+     "tests": "api.txt",
+     "pkg": "api"
+    },
+    {
+     "name": "no-api-case-was-skipped",
+     "dir": ".",
+     "run": "[ \"$(grep -c -E '^api-cases exit=0: .* 0 failed, 0 other ' \"$LAB_OUT/results-a.txt\")\" = 1 ]"
+    }
+   ]
+  },
+  "c": {
+   "faults": {
+    "against": "opp.txt",
+    "pkg": "api",
+    "names": [
+     "dl-any-persons-closing-is-saved",
+     "dl-the-words-are-not-compared",
+     "dl-the-venue-that-won-is-not-compared",
+     "dl-the-typed-winner-is-not-compared",
+     "dl-their-figure-is-not-compared",
+     "dl-another-closing-is-called-saved",
+     "dl-the-refusal-carries-no-deal",
+     "dl-an-old-page-is-judged-too",
+     "dl-the-rest-of-the-change-is-dropped",
+     "dl-the-oldest-line-is-read"
+    ]
+   }
+  },
+  "d": {
+   "faults": {
+    "against": "ref.txt",
+    "pkg": "api",
+    "names": [
+     "dl-sent-again-is-added-twice",
+     "dl-any-photo-there-is-the-answer",
+     "dl-sent-again-is-called-new"
+    ]
+   }
+  },
+  "e": {
+   "faults": {
+    "against": "desk.txt",
+    "pkg": "web",
+    "names": [
+     "dl-their-own-closing-is-said-unsaved",
+     "dl-closed-already-is-said-as-moved",
+     "dl-a-failure-is-said-on-the-next-deal",
+     "dl-a-success-is-said-on-the-next-deal",
+     "dl-words-of-an-empty-form-stay",
+     "dl-the-step-is-called-the-stages-own",
+     "dl-only-the-reason-goes-with-them"
+    ]
+   }
+  },
+  "f": {
+   "faults": {
+    "against": "photos.txt",
+    "pkg": "web",
+    "names": [
+     "dl-dropped-while-saving-is-ignored",
+     "dl-done-is-said-before-it-is-on",
+     "dl-trying-again-uploads-again",
+     "dl-no-change-waits-its-turn",
+     "dl-added-for-whoever-is-signed-in",
+     "dl-a-lost-answer-is-a-refusal",
+     "dl-nobody-can-tell-is-called-not-added",
+     "dl-the-page-goes-while-it-is-read",
+     "dl-the-page-is-read-after-every-photo",
+     "dl-a-save-closes-the-next-caption",
+     "dl-a-refused-captions-words-are-not-said",
+     "dl-a-page-behind-does-not-say-so",
+     "dl-a-typed-name-is-written-over",
+     "dl-rows-go-by-name"
+    ]
+   }
+  }
+ }
+}

@@ -1,0 +1,3 @@
+src/components/dashboard/pipeline/__tests__/pipeline-desk-format.test.ts
+src/api/__tests__/crm-move-as-seen.test.ts
+src/__tests__/dashboard.test.ts
