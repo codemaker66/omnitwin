@@ -17,6 +17,8 @@ const ACCOUNT = "30000000-0000-4000-8000-000000000003";
 const ISLA_ENQUIRY = "40000000-0000-4000-8000-000000000004";
 const TOM_ENQUIRY = "50000000-0000-4000-8000-000000000005";
 const UNNAMED_ENQUIRY = "60000000-0000-4000-8000-000000000006";
+const LEAD = "70000000-0000-4000-8000-000000000007";
+const OTHER_ACCOUNT = "80000000-0000-4000-8000-000000000008";
 
 function inOrder(groups: readonly (readonly LinkNode[])[]): string[][] {
   return groups.map((group) => [...group].sort()).sort((a, b) => a.join().localeCompare(b.join()));
@@ -54,7 +56,7 @@ describe("the people the stored links make", () => {
 
       // The links each file is gathered from: a person's hold no account and
       // the one enquiry filed under them; the account's hold neither person
-      // and none of their enquiries.
+      // and none of their enquiries, only the one it sent that names nobody.
       const links: PersonLinks = {
         contacts: new Set([ISLA, TOM]),
         users: new Set([ACCOUNT]),
@@ -72,7 +74,34 @@ describe("the people the stored links make", () => {
       const accounts = personOf(links, { kind: "user", id: ACCOUNT });
       expect([...accounts.users]).toEqual([ACCOUNT]);
       expect([...accounts.contacts]).toEqual([]);
-      expect([...accounts.enquiries]).toEqual([]);
+      expect([...accounts.enquiries]).toEqual([UNNAMED_ENQUIRY]);
+      expect(accounts.edges).toEqual([NOBODYS]);
+    }
+  });
+
+  it("gives a shared account's file only the enquiries it sent itself that stand in nobody else's file", () => {
+    // The account's third enquiry was sent from an address a guest lead stands
+    // for: that enquiry is in the lead's file. A second account enquired from
+    // nowhere near either person.
+    const elsewhere = "90000000-0000-4000-8000-000000000009";
+    const links: PersonLinks = {
+      contacts: new Set([ISLA, TOM]),
+      users: new Set([ACCOUNT, OTHER_ACCOUNT]),
+      leads: new Map([[LEAD, "household@file.invalid"]]),
+      enquiries: new Set([ISLA_ENQUIRY, TOM_ENQUIRY, UNNAMED_ENQUIRY, elsewhere]),
+      edges: [
+        ISLAS, TOMS, NOBODYS, ...FILED,
+        [`enquiry:${UNNAMED_ENQUIRY}`, `lead:${LEAD}`, "enquiry-lead"],
+        [`enquiry:${elsewhere}`, `user:${OTHER_ACCOUNT}`, "enquiry-user"],
+      ],
+      complete: true,
+    };
+    expect([...personOf(links, { kind: "user", id: ACCOUNT }).enquiries]).toEqual([]);
+    expect([...personOf(links, { kind: "lead", id: LEAD }).enquiries]).toEqual([UNNAMED_ENQUIRY]);
+    expect([...personOf(links, { kind: "user", id: OTHER_ACCOUNT }).enquiries]).toEqual([elsewhere]);
+    // Opened from a person, the enquiry that names nobody is still not theirs.
+    for (const id of [ISLA, TOM]) {
+      expect([...personOf(links, { kind: "contact", id }).enquiries]).not.toContain(UNNAMED_ENQUIRY);
     }
   });
 

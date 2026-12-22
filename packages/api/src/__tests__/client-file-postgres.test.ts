@@ -43,6 +43,7 @@ interface Entry { readonly kind: string; readonly id: string; readonly at: strin
 interface Ref { readonly kind: string; readonly id: string }
 interface LiveFile {
   readonly status: "live";
+  readonly complete: boolean;
   readonly person: { readonly name: string | null; readonly emails: string[]; readonly phones: string[]; readonly records: Ref[] };
   readonly entries: Entry[];
 }
@@ -676,9 +677,11 @@ describe.skipIf(target === undefined)("one person, one file, on the migrated dis
     expect(islaFile.person.emails).toEqual([`isla-rennie-${venueId}@file.invalid`]);
     expect(tomFile.person.name).toBe("Tom Rennie");
     expect(tomFile.person.emails).toEqual([`tom-rennie-${venueId}@file.invalid`]);
-    // Opened on the account, neither of them is in it.
+    // Opened on the account, neither of them is in it: it holds the enquiry
+    // that names nobody, which no other file does, and its own event.
     const accountFile = await file(`user/${account}`, "admin");
     expect(accountFile.person.records).toEqual([{ kind: "user", id: account }]);
+    expect(accountFile.entries.map((entry) => entry.id).sort()).toEqual([...theAccounts].sort());
     for (const theirs of [islaEnquiry, islaDeal, tomEnquiry, tomDeal]) {
       expect(accountFile.entries.map((entry) => entry.id)).not.toContain(theirs);
     }
@@ -693,6 +696,60 @@ describe.skipIf(target === undefined)("one person, one file, on the migrated dis
       { ref: { kind: "user", id: account }, name: "Rennie household", records: [{ kind: "user", id: account }] },
     ]));
     expect(people).toHaveLength(3);
+  });
+
+  it("shows an enquiry that a shared account sent and that names nobody in the account's own file, to the roles that read it, and nobody else's records with it", async () => {
+    const db = drizzle(pool, { schema });
+    // An agency's one sign-in: an enquiry for Nora, one for Percy, two that
+    // name nobody, one more sent as a guest from an address of its own, which
+    // a lead stands for, and one at another venue.
+    const account = randomUUID();
+    const inbox = `corbie-guest-${venueId}@file.invalid`;
+    await db.insert(schema.users).values({ id: account, email: `${account}@file.invalid`, name: "Corbie Agency", role: "client" });
+    const person = async (name: string): Promise<string> => only(await db.insert(schema.contacts).values({
+      venueId, name, email: `${name.split(" ")[0]?.toLowerCase() ?? "person"}-corbie-${venueId}@file.invalid`,
+    }).returning({ id: schema.contacts.id }), name).id;
+    const nora = await person("Nora Corbie");
+    const percy = await person("Percy Corbie");
+    const enquiry = async (name: string, contactId: string | null, guestEmail: string | null = null, venue = venueId, room = id("space")): Promise<string> =>
+      only(await db.insert(schema.enquiries).values({
+        venueId: venue, spaceId: room, userId: account, contactId, name, email: `${account}@file.invalid`, guestEmail, state: "submitted",
+      }).returning({ id: schema.enquiries.id }), `${name}'s enquiry`).id;
+    const noras = await enquiry("Nora Corbie", nora);
+    const percys = await enquiry("Percy Corbie", percy);
+    const unnamed = await enquiry("Corbie Agency", null);
+    const unnamedToo = await enquiry("Corbie Agency", null);
+    const guests = await enquiry("Corbie guest", null, inbox);
+    const lead = only(await db.insert(schema.guestLeads).values({ email: inbox, name: "Corbie guest", firstEnquiryId: guests })
+      .returning({ id: schema.guestLeads.id }), "the guest's lead").id;
+    const elsewhere = await enquiry("Corbie Agency", null, null, otherVenueId, id("otherSpace"));
+    // A deal made from one of the two that name nobody is the account's; one
+    // made from the other, and led by Nora, is Nora's.
+    const deal = async (title: string, sourceEnquiryId: string, contactId: string | null): Promise<string> =>
+      only(await db.insert(schema.opportunities).values({ venueId, title, sourceEnquiryId, primaryContactId: contactId })
+        .returning({ id: schema.opportunities.id }), title).id;
+    const accountsDeal = await deal("Corbie launch", unnamed, null);
+    const norasDeal = await deal("Corbie supper", unnamedToo, nora);
+
+    const seen = async (ref: string, role: string): Promise<string[]> => (await file(ref, role)).entries.map((entry) => entry.id).sort();
+    for (const role of ["admin", "manager", "staff", "sales"]) {
+      expect(await seen(`user/${account}`, role), role).toEqual([unnamed, unnamedToo, accountsDeal].sort());
+      expect(await seen(`contact/${nora}`, role), role).toEqual([noras, norasDeal].sort());
+      expect(await seen(`contact/${percy}`, role), role).toEqual([percys]);
+      expect(await seen(`lead/${lead}`, role), role).toEqual([guests]);
+    }
+    // The floor's hallkeeper reads the enquiries, and none of the commercial record.
+    expect(await seen(`user/${account}`, "hallkeeper")).toEqual([unnamed, unnamedToo].sort());
+    // Every enquiry this venue holds is in one file, and in one alone; the
+    // account's names neither person, and says it is whole.
+    const opened = await answered(`user/${account}`, "admin");
+    expect(opened.opened.person.records).toEqual([{ kind: "user", id: account }]);
+    expect(opened.opened.complete).toBe(true);
+    for (const text of [nora, percy, noras, percys, guests, norasDeal, elsewhere, "Nora", "Percy"]) expect(opened.body, text).not.toContain(text);
+    // The other venue reads its own enquiry from the account, and none of these.
+    const other = await open(`user/${account}`, "admin", otherVenueId);
+    expect(other.statusCode).toBe(200);
+    expect(other.json<{ data: LiveFile }>().data.entries.map((entry) => entry.id)).toEqual([elsewhere]);
   });
 
   it("keeps two people in two files though the mark that they are two is held on a record merged into one of them since", async () => {

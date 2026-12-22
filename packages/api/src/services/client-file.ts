@@ -406,11 +406,25 @@ function nodesOf(links: PersonLinks): LinkNode[] {
   ];
 }
 
-/** The links of the one person `seed` stands for: the records in its group
- *  (linkedGroups), so another person the walk passed through is left out. */
+/**
+ * The links of the one person `seed` stands for: the records in its group
+ * (linkedGroups), so another person the walk passed through is left out.
+ *
+ * An account two people enquire from stands alone, so an enquiry it sent that
+ * names nobody is in no person's group: it is the account's own, and is in
+ * the account's file. Only an enquiry whose group holds no person, account or
+ * lead is taken back, so nothing that is in anyone's file is in two.
+ */
 export function personOf(links: PersonLinks, seed: PersonRef): PersonLinks {
   const at = nodeOf(seed.kind, seed.id);
-  const group = new Set(linkedGroups(nodesOf(links), links.edges).find((members) => members.includes(at)) ?? [at]);
+  const groups = linkedGroups(nodesOf(links), links.edges);
+  const group = new Set(groups.find((members) => members.includes(at)) ?? [at]);
+  if (seed.kind === "user") {
+    const nobodys = new Set(groups.filter((members) => members.every((node) => node.startsWith("enquiry:"))).flat());
+    for (const [enquiry, account, by] of links.edges) {
+      if (by === "enquiry-user" && account === at && nobodys.has(enquiry)) group.add(enquiry);
+    }
+  }
   const idsIn = (kind: PersonKind | "enquiry", ids: Iterable<string>): Set<string> =>
     new Set([...ids].filter((id) => group.has(nodeOf(kind, id))));
   return {
