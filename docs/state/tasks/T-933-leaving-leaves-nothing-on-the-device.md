@@ -99,12 +99,17 @@ No API change and no migration.
   package's typecheck, lint of the changed files, the new cases five times over beside busy processes, and planted
   faults (each decision of the change undone in the smallest way, against the cases that must catch it). The pull
   request gives the figures, names the new cases that pass on master too, and lists every fault.
-- The first hosted run found two things no local run had. The lint rule that refuses a condition it can prove
-  constant read the alert code's second look at the time limit as always false; both looks now go through one
-  function. And an existing test's stand-in for the router lacked what the access card now reads from it. Two cases
-  were added for the second look (the browser's answer about the subscription coming after the limit; another
-  sign-in while it is still answering): with that look taken out both fail and the file's other twelve pass (run
-  locally), and with it back all fourteen pass.
+- The hosted runs found four things no local run had, each fixed here before the push. The lint rule that refuses a
+  condition it can prove constant read the alert code's second look at the time limit as always false; both looks
+  now go through one function, and two cases were added for the second look (the browser's answer about the
+  subscription coming after the limit; another sign-in while it is still answering): with that look taken out both
+  fail and the file's other twelve pass. An existing test's stand-in for the router lacked what the access card now
+  reads from it. The guard that walks the planner's imports (`planner-keyboard-owner.test.ts`) follows a type's
+  import like any other, and through the type the shared way out had imported from the staff shell it reached the
+  staff pages' layout, which reads Escape; the type is written out in `leave-device.ts` now, and the walk reaches
+  no file of the staff pages. And one planted fault was not caught: an answer that is no answer of the API's, said
+  as "did not send"; a case was added ("says a request may have arrived when the answer could not be read…"), which
+  fails with that fault planted while the file's other 37 pass.
 - Not run: the browser suites (the pull request's CI runs them), and a walk through the access card in a browser (it
   shows only under the real sign-in provider; the local stack's sign-in bypass skips it).
 

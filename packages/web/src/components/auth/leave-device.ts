@@ -1,6 +1,5 @@
 import { forgetPushAlertsThen } from "../../lib/push-alerts.js";
 import { useAuthStore } from "../../stores/auth-store.js";
-import type { AskBeforeSignOut } from "../dashboard/staff-shell.js";
 
 // ---------------------------------------------------------------------------
 // The one way a signed-in person leaves this device. The staff header's Sign
@@ -29,8 +28,12 @@ import type { AskBeforeSignOut } from "../dashboard/staff-shell.js";
 
 export interface LeavingThisDevice {
   /** Asks first and removes what is kept here; with nobody to ask for, or
-   *  nothing kept, it leaves at once. */
-  readonly askFirst: AskBeforeSignOut;
+   *  nothing kept, it leaves at once. The staff shell's own question has this
+   *  shape (AskBeforeSignOut in staff-shell.ts). It is written out here and
+   *  not imported: the planner loads this file, and the guard on who reads
+   *  the planner's keys (planner-keyboard-owner.test.ts) follows a type's
+   *  import like any other, so that import led its walk into the staff pages. */
+  readonly askFirst: (signOut: () => void) => void;
   /** The person is going: nothing more will be asked of them. */
   readonly onLeaving?: () => void;
   /** Signs the account out, once this device holds nothing of theirs. */

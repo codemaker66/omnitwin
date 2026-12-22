@@ -208,6 +208,8 @@ describe("authoritative account access", () => {
   it.each([
     ["no answer came", new ApiError(0, "Network error", "NETWORK_ERROR")],
     ["the server failed", new ApiError(503, "Unavailable", "SERVER_ERROR")],
+    // An answer that came and could not be read is not a refusal: the request may be recorded.
+    ["the answer could not be read", new SyntaxError("Unexpected end of JSON input")],
   ])("says a request may have arrived when %s, since sending again may record it twice", async (_case, failure) => {
     mocks.getCurrentAuthUser.mockRejectedValueOnce(new ApiError(403, "Invitation required", "INVITATION_REQUIRED"));
     mocks.submitGuestEnquiry.mockRejectedValueOnce(failure).mockResolvedValueOnce({ id: "enq-5" });
