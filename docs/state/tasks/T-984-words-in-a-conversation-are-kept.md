@@ -1,4 +1,4 @@
-# T-984: Words in a conversation or a request are kept, reach only their reader, and are never said to be delivered when they are not
+# T-984: Words in a slot's conversation or a client's request are kept, and reach only their reader
 
 - Status: In review
 - Dependencies: none. Cut from master f474ae138.
