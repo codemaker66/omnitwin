@@ -113,6 +113,8 @@ export interface SlotAttention {
   readonly count: number;
   /** Of those, the ones nobody owns yet. */
   readonly unownedCount: number;
+  /** Which those are, so a new one is told from one that was already waiting. */
+  readonly unownedIds: readonly string[];
   /** The owner to name when every open request has one. */
   readonly ownerName: string | null;
   /** The oldest unowned request's arrival, for "waiting 3 min". */
@@ -287,6 +289,7 @@ export function deriveSlotAttention(
     level: urgent ? "urgent" : nobodyHas.length > 0 ? "attention" : "owned",
     count: open.length,
     unownedCount: nobodyHas.length,
+    unownedIds: nobodyHas.map((request) => request.id),
     ownerName,
     waitingSinceMs: nobodyHas.length === 0 ? null : Math.min(...nobodyHas.map((request) => Date.parse(request.createdAt))),
     arrived,
