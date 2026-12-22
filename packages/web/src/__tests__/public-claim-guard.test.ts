@@ -309,7 +309,6 @@ const PLANNER_VERDICT_ROOTS: readonly string[] = [
   "src/lib/cockpit-share-model.ts",
   "src/lib/dmx.ts",
   "src/lib/layout-capacity.ts",
-  "src/lib/layout-intelligence.ts",
   "src/lib/measurement.ts",
   "src/lib/planner-truth.ts",
   "src/lib/power.ts",

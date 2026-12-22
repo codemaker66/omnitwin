@@ -673,7 +673,7 @@ const TYPE_FLOOR_PX = 11;
  */
 const PAGE_TYPE_FLOOR_PX = 12;
 const NOT_A_PAGE: readonly RegExp[] = [
-  /^App\.css$/, // the planner's own header, deck and HUD
+  /^App\.css$/, // the planner's own header and deck
   /^components[\\/](?:editor|planner-chrome|planner-hud|truth|evidence)[\\/]/,
   /^components[\\/](?:CameraReferenceComposer|CirculationOverlay|MeasurementOverlay|PlacementHint|SectionSlider|TapeMeasure|WallTogglePanel)\.tsx$/,
   /^components[\\/]shared[\\/](?:FloatingWidgetFrame|RouteArrival)\.css$/,
