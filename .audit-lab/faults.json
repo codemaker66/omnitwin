@@ -1,0 +1,22 @@
+{
+  "a-live-removal-drawn-over-a-worked-on-put-back": {
+    "what": "in the live room a colleague's removal takes a table off the screen that will be sent again, puts the work on it back, and tells its person that it was removed",
+    "edits": [
+      {
+        "file": "packages/web/src/lib/layout-live/live-client.ts",
+        "from": "    const overlay = withoutRemovalsOf(drawn, putBackStandsFor);\n",
+        "to": "    const overlay = drawn;\n"
+      }
+    ]
+  },
+  "a-removal-of-the-selected-table-not-told": {
+    "what": "the room tells of a colleague's live change only where the person's own change to the table still stands: once their work has given way, the table they have selected is taken away without a word",
+    "edits": [
+      {
+        "file": "packages/web/src/lib/layout-live/live-client.ts",
+        "from": "    const landedOn = claimedIds.find((id) => modified.has(id) || selected.has(id));\n",
+        "to": "    void selected;\n    const landedOn = claimedIds.find((id) => modified.has(id));\n"
+      }
+    ]
+  }
+}
