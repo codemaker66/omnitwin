@@ -1,7 +1,8 @@
 # T-1014: how things move, in our own words, and database copies that Claude's Neon tools can't delete
 
-- Status: in review, as a pull request from `claude/how-things-move`, opened on 22 December 2026. Instructions and
-  settings only: no code, no migration, nothing a venue sees.
+- Status: merged on 22 December 2026 (#737). One point of its review, what to do when a migration has run since the
+  restore point, follows as a pull request from `claude/rescue-after-migration`. Instructions and settings only: no
+  code, no migration, nothing a venue sees.
 - Impact: 2. Effort: half a day. Dependencies: T-1013 (#734), which it builds on.
 - Source: two decisions of 22 December 2026. T-1013 had put both to Blake. He chose the short text, and left the block
   to the agent, which had recommended it. The question named two rules, for copies and for backups. The agent chose the
@@ -22,8 +23,8 @@
   the API's `DATABASE_URL` stays the same after a finalized restore. Neon gives every database role a new password when
   the branch it replaces is protected, as production has been since 25 October, so whoever followed the steps would have
   left the live API without its database. For wide damage within the last 7 days, a restore in place now comes first: it
-  keeps the passwords and the point-in-time history. The steps also say how to tell production from the copy that is left
-  over, and when that copy gets its expiry date.
+  keeps the passwords and the point-in-time history. The steps also say what to do when a migration has run since the
+  restore point, how to tell production from the copy that is left over, and when that copy gets its expiry date.
 - **The runbook no longer tells Claude to open those doors.** It showed how to let Claude put the server live, push to
   `master`, change the live variables and run SQL without asking, and how to have it print the live server's secrets. It
   says now what the settings file refuses, and names the tools as they are called today.
