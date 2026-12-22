@@ -35,3 +35,9 @@ Source: eight findings of the December review of the platform.
 - Three findings about the room captures page, a page that draws in 3D: built, and kept for the next change that takes the
   graphics check.
 - The note names the one company configured today; if another reads briefs one day, the note must follow it.
+
+## Checked
+
+- Hosted run 51056911793 (this change joined with master db5adf990): 16 of the changed files' cases failed on the code before it and all 193 pass
+  on it; the screen's 40 five times over beside three busy processes; 22 planted faults, all caught; the API's, the web app's and
+  the types' whole suites, typecheck and lint passed.
