@@ -39,6 +39,13 @@ const TransitionBody = z.object({
   supersededByQuoteId: z.uuid().optional(),
 });
 
+// A replaced quote points at the quote that replaced it, and the database
+// keeps that link only while the quote stays replaced
+// (quotes_superseded_coherent), so no move takes it out of superseded. The
+// refusal says why in plain words: the reason is the quote that replaced it,
+// not the person's role. That quote need not be newer, nor open to change.
+const REPLACED_QUOTE_STAYS = "This quote cannot change status because another quote replaced it.";
+
 const ListQuery = z.object({
   status: z.enum(QUOTE_STATES).optional(),
   proposalId: z.uuid().optional(),
@@ -507,7 +514,9 @@ export async function quoteRoutes(
     }
     if (!canTransitionQuote(quote.status, parsed.data.status, request.user.role, isPlatformAdmin(request.user))) {
       return reply.status(422).send({
-        error: `Cannot transition from '${quote.status}' to '${parsed.data.status}' with role '${request.user.role}'`,
+        error: quote.status === "superseded"
+          ? REPLACED_QUOTE_STAYS
+          : `Cannot transition from '${quote.status}' to '${parsed.data.status}' with role '${request.user.role}'`,
         code: "INVALID_TRANSITION",
       });
     }
@@ -525,7 +534,9 @@ export async function quoteRoutes(
           code: "SUPERSEDED_REQUIRES_SUCCESSOR",
         });
       }
-      if (parsed.data.supersededByQuoteId === params.data.id) {
+      // One id however its letters are cased, as PostgreSQL reads it and
+      // quotes_superseded_not_self compares it.
+      if (parsed.data.supersededByQuoteId.toLowerCase() === params.data.id.toLowerCase()) {
         return reply.status(422).send({ error: "A quote cannot supersede itself", code: "SUPERSEDED_SELF" });
       }
       const [successor] = await db.select({ venueId: quotes.venueId })

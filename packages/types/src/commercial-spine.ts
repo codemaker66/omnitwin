@@ -4,6 +4,7 @@ import { EnquiryIdSchema } from "./enquiry.js";
 import { UserIdSchema } from "./user.js";
 import { ProposalIdSchema, QuoteIdSchema, MinorUnitAmountSchema, findUnsupportedProposalClaim } from "./proposal.js";
 import { OpportunityLostToSchema } from "./competitor-watch.js";
+import { SUPPORTED_CURRENCIES } from "./pricing.js";
 
 export const COMMERCIAL_SPINE_SCHEMA_VERSION = "venviewer.commercial-spine.v1";
 
@@ -259,7 +260,8 @@ export const CreateOpportunitySchema = z.object({
   preferredDate: DateStringSchema.nullable().optional(),
   guestCount: z.number().int().nonnegative().nullable().optional(),
   estimatedValueMinor: MinorUnitAmountSchema.optional(),
-  currency: z.string().length(3).default("GBP"),
+  // Pounds only: every figure the desk adds up is labelled GBP.
+  currency: z.enum(SUPPORTED_CURRENCIES, { error: "Deals are in pounds (GBP). No other currency can be saved." }).default("GBP"),
   nextAction: z.string().trim().max(500).optional(),
   nextActionDueAt: IsoDateTimeSchema.nullable().optional(),
 });
@@ -275,6 +277,10 @@ export type CreateOpportunity = z.infer<typeof CreateOpportunitySchema>;
 // stands, so the person is shown what was saved beside what they typed. Two
 // people changing two different fields both still save. A stage has its own
 // guard (OPPORTUNITY_STAGE_CHANGED) and is not named here.
+// A move to another stage replaces the deal's next step with its stage's own,
+// and clears its date unless it names them: it may say what the person saw of
+// the step and its date, though it names neither, and is refused when someone
+// else has changed either since.
 // Optional: a page from before this says nothing of what it saw and is judged
 // as before; an API from before this drops the key (this schema strips the
 // keys it does not know) and saves as before.
@@ -375,7 +381,12 @@ export const UpdateOpportunitySchema = CreateOpportunitySchema.omit({ venueId: t
   if (seen === undefined) return;
   const said = namedOpportunityFields(seen);
   const changed = namedOpportunityFields(changes);
-  if (said.length !== changed.length || said.some((field, index) => field !== changed[index])) {
+  // A change naming a stage may also replace the step and its date, so it may
+  // say what was seen of them; any other field it says it of, it names.
+  const replaced: readonly string[] = changes.stage === undefined ? [] : ["nextAction", "nextActionDueAt"];
+  const unsaid = changed.some((field) => !said.includes(field));
+  const surplus = said.some((field) => !changed.includes(field) && !replaced.includes(field));
+  if (unsaid || surplus) {
     ctx.addIssue({ code: "custom", path: ["seen"], message: "Say what was seen of exactly the fields this changes." });
   }
 });

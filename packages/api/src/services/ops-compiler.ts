@@ -66,6 +66,7 @@ import {
   roomFlipPlans,
   snapshotDiffs,
   supplierInstructions,
+  taskCompletionEvents,
   taskGroups,
   venues,
 } from "../db/schema.js";
@@ -691,12 +692,16 @@ function categoryOrNameIncludes(
   });
 }
 
+/** The items the technical and the decor supplier lines are written for. */
+const TECHNICAL_ITEMS: readonly string[] = ["av", "audio", "lighting", "stage", "screen", "microphone"];
+const DECOR_ITEMS: readonly string[] = ["decor", "linen", "cloth", "runner", "centrepiece", "candle", "floral"];
+
 function compileSupplierInstructions(snapshot: ConfigurationSheetSnapshot): readonly DraftSupplierInstruction[] {
   const entries = snapshot.payload.totals.entries;
   const instructions = snapshot.payload.instructions;
   const drafts: DraftSupplierInstruction[] = [];
 
-  if (categoryOrNameIncludes(entries, ["av", "audio", "lighting", "stage", "screen", "microphone"])) {
+  if (categoryOrNameIncludes(entries, TECHNICAL_ITEMS)) {
     drafts.push({
       supplierId: null,
       category: "technical",
@@ -708,7 +713,7 @@ function compileSupplierInstructions(snapshot: ConfigurationSheetSnapshot): read
     });
   }
 
-  if (categoryOrNameIncludes(entries, ["decor", "linen", "cloth", "runner", "centrepiece", "candle", "floral"])) {
+  if (categoryOrNameIncludes(entries, DECOR_ITEMS)) {
     drafts.push({
       supplierId: null,
       category: "decor",
@@ -1216,6 +1221,289 @@ export interface OpsHandoffCompileResult {
   readonly created: boolean;
 }
 
+type CompileTransaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
+
+/**
+ * What a task asks the floor to do: its words, the phase it belongs to and
+ * where its pieces stand. Two tasks with the same line ask for the same
+ * work. Not the task's place in the pack's order, and not the snapshot its
+ * anchors were read from: a newly approved plan that leaves a row's pieces
+ * where they stood asks for that row again in the same words, at the same
+ * places.
+ */
+function taskLine(task: {
+  readonly kind: string;
+  readonly phaseId: string | null;
+  readonly title: string;
+  readonly detail: string;
+  readonly dueLabel: string | null;
+  readonly sourceRef: string | null;
+  readonly spatialAnchors: readonly EventMissionSpatialAnchor[];
+}): string {
+  const places = task.spatialAnchors
+    .map((anchor) => JSON.stringify([anchor.objectId, anchor.xM, anchor.zM, anchor.floorLabel, anchor.label]))
+    .sort();
+  return JSON.stringify([task.kind, task.phaseId, task.title, task.detail, task.dueLabel, task.sourceRef, places]);
+}
+
+/**
+ * Sources of lines whose words point at notes without quoting them. The
+ * catering line asks catering to read the dietary notes; a change to those
+ * notes leaves its words as they were, so a mark on it cannot say which notes
+ * were read. Such a line is never carried: catering confirms again on every
+ * new pack, and the earlier mark stays on the pack it was made on.
+ */
+const LINES_THAT_DO_NOT_QUOTE_THEIR_NOTES: ReadonlySet<string> = new Set(["snapshot.instructions.dietary"]);
+
+type SheetPayload = ConfigurationSheetSnapshot["payload"];
+type SheetRow = SheetPayload["phases"][number]["zones"][number]["rows"][number];
+type SheetPiece = NonNullable<SheetPayload["floorPlan"]>["objects"][number];
+
+/** A frozen sheet, read once for what its lines stand on. */
+interface SheetEvidence {
+  readonly payload: SheetPayload;
+  /** Each manifest row by its key, with its phase and zone. */
+  readonly rows: ReadonlyMap<string, readonly { readonly phase: string; readonly zone: string; readonly row: SheetRow }[]>;
+  /** Each piece of the frozen floor plan by its id; null for a sheet frozen without one. */
+  readonly pieces: ReadonlyMap<string, SheetPiece> | null;
+  /** The pieces no row places: the chairs set at tables, which the manifest folds into their tables' rows. */
+  readonly unplaced: readonly SheetPiece[];
+}
+
+function byObjectId<T extends { readonly objectId: string }>(items: readonly T[]): T[] {
+  return [...items].sort((a, b) => (a.objectId < b.objectId ? -1 : a.objectId > b.objectId ? 1 : 0));
+}
+
+function sheetEvidence(payload: SheetPayload): SheetEvidence {
+  const rows = new Map<string, { readonly phase: string; readonly zone: string; readonly row: SheetRow }[]>();
+  const placed = new Set<string>();
+  for (const phase of payload.phases) {
+    for (const zone of phase.zones) {
+      for (const row of zone.rows) {
+        rows.set(row.key, [...(rows.get(row.key) ?? []), { phase: phase.phase, zone: zone.zone, row }]);
+        for (const position of row.positions) placed.add(position.objectId);
+      }
+    }
+  }
+  const plan = payload.floorPlan ?? null;
+  return {
+    payload,
+    rows,
+    pieces: plan === null ? null : new Map(plan.objects.map((piece) => [piece.objectId, piece])),
+    unplaced: plan === null ? [] : byObjectId(plan.objects.filter((piece) => !placed.has(piece.objectId))),
+  };
+}
+
+/**
+ * What a set-up line was asked against: its row as frozen (each piece's place
+ * and turn, the row's notes and names) and each of its pieces as the floor
+ * plan froze it (model, size, turn, the planner's own note on it). A table set
+ * with chairs also stands on the chairs at it, and a dressing row (cloths,
+ * runners) on the pieces of its zone and the seated chairs it may dress.
+ * Which table a chair is set at is not frozen, so every chair set at a table
+ * counts for every seated table's line: a chair that moves, turns or changes
+ * model starts each seated table's line again. Null when the sheet was frozen
+ * without a floor plan, or a row or one of its pieces cannot be found: nothing
+ * then shows the work is the same.
+ */
+function setupBasis(sheet: SheetEvidence, key: string | null): string | null {
+  const { pieces } = sheet;
+  if (key === null || pieces === null) return null;
+  const found = sheet.rows.get(key) ?? [];
+  const entry = found[0];
+  if (entry === undefined || found.length !== 1) return null;
+  const { phase, zone, row } = entry;
+  if (!row.isAccessory && row.positions.length === 0) return null;
+  const piecesAt = (positions: readonly { readonly objectId: string }[]): SheetPiece[] | null => {
+    const at: SheetPiece[] = [];
+    for (const position of positions) {
+      const piece = pieces.get(position.objectId);
+      if (piece === undefined) return null;
+      at.push(piece);
+    }
+    return byObjectId(at);
+  };
+  const own = piecesAt(row.positions);
+  const dressed = row.isAccessory
+    ? piecesAt([...sheet.rows.values()].flat()
+      .filter((other) => other.zone === zone && !other.row.isAccessory)
+      .flatMap((other) => other.row.positions))
+    : [];
+  if (own === null || dressed === null) return null;
+  const seated = SEATED_TABLE_ROW.test(row.name) || row.isAccessory ? sheet.unplaced : [];
+  return JSON.stringify([phase, zone, { ...row, positions: byObjectId(row.positions) }, own, dressed, seated]);
+}
+
+/** The supplier lines whose words never change, by their title, and the items each is written for. */
+const SUPPLIER_LINE_ITEMS: ReadonlyMap<string, readonly string[]> = new Map([
+  ["Technical supplier handoff", TECHNICAL_ITEMS],
+  ["Decor supplier handoff", DECOR_ITEMS],
+]);
+
+/** Counts in a fixed order, so the same counts listed differently read the same. */
+function countsInOrder(counts: readonly PieceCount[]): string[] {
+  return counts.map((count) => JSON.stringify([itemKey(count), count.qty])).sort();
+}
+
+/**
+ * What a supplier line was asked against. The technical and decor lines ask
+ * the supplier to confirm delivery, setup order and removal for the items
+ * they are written for, in words that never change, so they stand on every
+ * count, manifest row and floor-plan piece of those items: one microphone
+ * becoming twenty starts the line again; a table moved elsewhere does not.
+ * The coordination check, written when no supplier note was captured, stands
+ * on every count in the sheet. The access line quotes its note in its words.
+ * Null for any other supplier line, and for a sheet frozen without a floor
+ * plan.
+ */
+function supplierBasis(sheet: SheetEvidence, task: { readonly title: string; readonly sourceRef: string | null }): string | null {
+  const { payload, pieces } = sheet;
+  if (task.sourceRef === "snapshot.instructions.accessNotes") return "";
+  if (task.sourceRef === "snapshot") return JSON.stringify([countsInOrder(payload.totals.entries), countsInOrder(placedCounts(payload))]);
+  const items = task.sourceRef === "snapshot.totals" ? SUPPLIER_LINE_ITEMS.get(task.title) : undefined;
+  if (items === undefined || pieces === null) return null;
+  const forTheLine = (item: { readonly name: string; readonly category: string }): boolean => categoryOrNameIncludes([item], items);
+  return JSON.stringify([
+    countsInOrder(payload.totals.entries.filter(forTheLine)),
+    countsInOrder(placedCounts(payload).filter(forTheLine)),
+    [...sheet.rows.values()].flat().filter((entry) => forTheLine(entry.row))
+      .map((entry) => JSON.stringify([entry.phase, entry.zone, { ...entry.row, positions: byObjectId(entry.row.positions) }]))
+      .sort(),
+    byObjectId([...pieces.values()].filter(forTheLine)),
+  ]);
+}
+
+/**
+ * What a line stands on in its sheet beyond its own words (taskLine). A mark
+ * travels to a pack compiled from another sheet only when its line reads the
+ * same and stands on the same; within one sheet the words decide. Null when
+ * that cannot be established, and for a line that is never carried.
+ */
+function lineBasis(
+  sheet: SheetEvidence | "same sheet",
+  task: { readonly kind: string; readonly title: string; readonly sourceRef: string | null },
+): string | null {
+  if (task.sourceRef !== null && LINES_THAT_DO_NOT_QUOTE_THEIR_NOTES.has(task.sourceRef)) return null;
+  if (sheet === "same sheet") return "";
+  switch (task.kind) {
+    case "setup":
+      return setupBasis(sheet, task.sourceRef);
+    case "breakdown":
+      // "Account for 12 x Round Table": the count and the piece are its words.
+      return "";
+    case "room_flip":
+      // Read from the event's running order, never from the sheet.
+      return "";
+    case "supplier":
+      return supplierBasis(sheet, task);
+    default:
+      return null;
+  }
+}
+
+/** The evidence of the sheet a standing pack was compiled from; null if it no longer reads. */
+async function sheetEvidenceOf(tx: CompileTransaction, snapshotId: string): Promise<SheetEvidence | null> {
+  const [row] = await tx.select({ payload: configurationSheetSnapshots.payload, coordinateSpace: configurationSheetSnapshots.coordinateSpace })
+    .from(configurationSheetSnapshots)
+    .where(eq(configurationSheetSnapshots.id, snapshotId))
+    .limit(1);
+  const payload = row === undefined ? null : parseHallkeeperSnapshotPayload(row.payload, row.coordinateSpace);
+  return payload === null ? null : sheetEvidence(payload);
+}
+
+/** What became of the floor's marks when a new pack took a pack's place. */
+interface CarriedTaskProgress {
+  /** Marked tasks (any state but "todo") whose line the new pack asks for again. */
+  readonly kept: number;
+  /** Marked tasks whose line the new pack no longer asks for. */
+  readonly leftOnEarlierPack: number;
+}
+
+/**
+ * A new pack is taking the place of this layout's own standing pack on the
+ * Event Day board. Each new task that asks for the same work as a task of
+ * that pack (taskLine) takes that task's state, the moment it was last
+ * changed and its completion history: who moved it, from what to what, with
+ * what note and when. Lines that read alike are paired in the board's order.
+ * The history is copied without its idempotency keys: a key names a press
+ * made on the earlier task, and answers only for that task.
+ *
+ * A new pack compiled from another approved sheet asks for the same work only
+ * where the line also stands on the same frozen evidence (lineBasis): a table
+ * turned round, a chair at it moved, a piece's own note changed, leave the
+ * words as they were but not the work.
+ *
+ * A marked task whose line the new pack no longer asks for (its words, where
+ * its pieces stand, or what it stands on, changed) is not carried: the new
+ * line starts at "todo", and the mark stays, with its history, on the pack it
+ * was made on. No pack is ever deleted by a compile.
+ *
+ * The earlier tasks are read FOR SHARE. A status write holds its task's row
+ * until it commits (event-day-ops.ts), so a write still in flight is waited
+ * for and the task is copied as that write left it. Taken after the event,
+ * the layout and the sheet: the order every writer of a task keeps.
+ */
+async function carryTaskProgress(
+  tx: CompileTransaction,
+  earlierPackId: string,
+  fresh: readonly { readonly id: string; readonly line: string; readonly basis: string | null }[],
+  basisOfEarlier: (task: { readonly kind: string; readonly title: string; readonly sourceRef: string | null }) => string | null,
+): Promise<CarriedTaskProgress> {
+  const earlier = await tx.select({
+    id: opsTasks.id,
+    kind: opsTasks.kind,
+    phaseId: opsTasks.phaseId,
+    title: opsTasks.title,
+    detail: opsTasks.detail,
+    dueLabel: opsTasks.dueLabel,
+    sourceRef: opsTasks.sourceRef,
+    spatialAnchors: opsTasks.spatialAnchors,
+    status: opsTasks.status,
+  })
+    .from(opsTasks)
+    .where(eq(opsTasks.handoffPackId, earlierPackId))
+    .orderBy(opsTasks.sortOrder, opsTasks.id)
+    .for("share");
+
+  const unclaimed = new Map<string, { readonly id: string; readonly basis: string }[]>();
+  for (const task of fresh) {
+    if (task.basis === null) continue;
+    unclaimed.set(task.line, [...(unclaimed.get(task.line) ?? []), { id: task.id, basis: task.basis }]);
+  }
+  const pairs: { readonly earlierId: string; readonly freshId: string }[] = [];
+  let kept = 0;
+  let leftOnEarlierPack = 0;
+  for (const task of earlier) {
+    const basis = basisOfEarlier(task);
+    const candidates = basis === null ? undefined : unclaimed.get(taskLine(task));
+    const at = candidates?.findIndex((candidate) => candidate.basis === basis) ?? -1;
+    const freshId = at < 0 ? undefined : candidates?.splice(at, 1)[0]?.id;
+    if (freshId !== undefined) pairs.push({ earlierId: task.id, freshId });
+    if (task.status === "todo") continue;
+    if (freshId === undefined) leftOnEarlierPack += 1;
+    else kept += 1;
+  }
+  if (pairs.length === 0) return { kept, leftOnEarlierPack };
+
+  // Copied inside PostgreSQL, so every instant is kept to the microsecond it
+  // was stamped with; through the API's Date the completion history of one
+  // task could come back in another order.
+  const paired = sql.join(pairs.map((pair) => sql`(${pair.earlierId}::uuid, ${pair.freshId}::uuid)`), sql`, `);
+  await tx.execute(sql`
+    update ${opsTasks} as fresh
+       set status = earlier.status, updated_at = earlier.updated_at
+      from ${opsTasks} as earlier, (values ${paired}) as pair (earlier_id, fresh_id)
+     where fresh.id = pair.fresh_id and earlier.id = pair.earlier_id
+       and (earlier.status <> 'todo'
+         or exists (select 1 from ${taskCompletionEvents} as moved where moved.ops_task_id = earlier.id))`);
+  await tx.execute(sql`
+    insert into ${taskCompletionEvents} (ops_task_id, event_id, actor_user_id, from_status, to_status, note, created_at)
+    select pair.fresh_id, moved.event_id, moved.actor_user_id, moved.from_status, moved.to_status, moved.note, moved.created_at
+      from ${taskCompletionEvents} as moved
+      join (values ${paired}) as pair (earlier_id, fresh_id) on moved.ops_task_id = pair.earlier_id`);
+  return { kept, leftOnEarlierPack };
+}
+
 /**
  * Compile the configuration's approved snapshot into the event's handoff
  * pack. When the pack that stands for the event (newest-handoff-pack.ts) is
@@ -1224,7 +1512,10 @@ export interface OpsHandoffCompileResult {
  * floor has marked, and no supplier pass is told the plan changed. Otherwise
  * a new pack is made and becomes the event's: a new snapshot, a change to the
  * event's own plan (its room flips, its name or status, the notes given), or
- * another layout's pack standing for the event since.
+ * another layout's pack standing for the event since. A new pack that takes
+ * the place of this layout's own standing pack keeps the floor's marks on
+ * every line it still asks for (carryTaskProgress); another layout's pack is
+ * another plan, and none of its marks are taken.
  */
 export async function compileOpsHandoffPackFromConfiguration(
   db: Database,
@@ -1370,20 +1661,39 @@ export async function compileOpsHandoffPackFromConfiguration(
       if (row !== undefined) groupByKey.set(group.key, row.id);
     });
 
-    if (draft.opsTasks.length > 0) {
-      await tx.insert(opsTasks).values(draft.opsTasks.map((task) => ({
-        handoffPackId: pack.id,
-        taskGroupId: groupByKey.get(task.groupKey) ?? null,
-        phaseId: task.phaseId,
-        kind: task.kind,
-        title: task.title,
-        detail: task.detail,
-        status: "todo",
-        sortOrder: task.sortOrder,
-        dueLabel: task.dueLabel,
-        sourceRef: task.sourceRef,
-        spatialAnchors: [...task.spatialAnchors],
-      })));
+    const taskRows = draft.opsTasks.length === 0 ? [] : await tx.insert(opsTasks).values(draft.opsTasks.map((task) => ({
+      handoffPackId: pack.id,
+      taskGroupId: groupByKey.get(task.groupKey) ?? null,
+      phaseId: task.phaseId,
+      kind: task.kind,
+      title: task.title,
+      detail: task.detail,
+      status: "todo",
+      sortOrder: task.sortOrder,
+      dueLabel: task.dueLabel,
+      sourceRef: task.sourceRef,
+      spatialAnchors: [...task.spatialAnchors],
+    }))).returning({ id: opsTasks.id, sortOrder: opsTasks.sortOrder });
+
+    // The pack this one replaces on the board, when it is this layout's own:
+    // what the floor marked there travels to the lines this pack still asks
+    // for. A task's place in the order is its own in a pack, so it names the
+    // row each draft task became. Compiled from another approved sheet, a line
+    // must also stand on the same frozen evidence in both (lineBasis).
+    let taskProgress: (CarriedTaskProgress & { readonly fromPackId: string }) | null = null;
+    if (standing !== null && standing.configId === input.configId) {
+      const sameSheet = standing.snapshotId === snapshot.id;
+      const freshSheet = sameSheet ? "same sheet" : sheetEvidence(snapshot.payload);
+      const earlierSheet = sameSheet ? "same sheet" : await sheetEvidenceOf(tx, standing.snapshotId);
+      const rowBySortOrder = new Map(taskRows.map((row) => [row.sortOrder, row.id]));
+      const fresh = draft.opsTasks.flatMap((task) => {
+        const id = rowBySortOrder.get(task.sortOrder);
+        return id === undefined ? [] : [{ id, line: taskLine(task), basis: lineBasis(freshSheet, task) }];
+      });
+      taskProgress = {
+        fromPackId: standing.id,
+        ...await carryTaskProgress(tx, standing.id, fresh, (task) => (earlierSheet === null ? null : lineBasis(earlierSheet, task))),
+      };
     }
 
     const [pickList] = await tx.insert(furniturePickLists).values({
@@ -1477,6 +1787,8 @@ export async function compileOpsHandoffPackFromConfiguration(
         snapshotId: snapshot.id,
         digest: draft.digest,
         ...(replaced === null ? {} : { replacedUnreadablePackId: replaced.packId, unreadableIssuePaths: replaced.issuePaths }),
+        // Counts and the earlier pack's id, never a task's words.
+        ...(taskProgress === null ? {} : { taskProgress }),
       },
     });
 

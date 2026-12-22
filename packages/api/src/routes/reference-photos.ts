@@ -86,7 +86,8 @@ function photosAsRead(db: Pick<Database, "select">, loadoutId: string, photoId?:
     .where(photoId === undefined
       ? eq(referencePhotos.loadoutId, loadoutId)
       : and(eq(referencePhotos.loadoutId, loadoutId), eq(referencePhotos.id, photoId)))
-    .orderBy(referencePhotos.sortOrder);
+    // Two added at once before today may share a place: the earlier comes first.
+    .orderBy(referencePhotos.sortOrder, referencePhotos.createdAt, referencePhotos.id);
 }
 
 // ---------------------------------------------------------------------------
@@ -128,12 +129,15 @@ export async function referencePhotoRoutes(
       return reply.status(400).send({ error: "File not found or does not belong to this loadout", code: "VALIDATION_ERROR" });
     }
 
-    // Atomic insert: compute sort order and insert in a single transaction
-    // to prevent concurrent requests from getting the same sort order.
+    // The loadout is held while its next place is worked out and taken, so two
+    // photos added at once (the web sends every chosen file together) get two
+    // places, not the same one.
     // The answer is read on the photo's own connection before it commits. Read
     // after, it could be refused in a full pool: the photo stood but was
     // answered 503, and sending it again added it twice.
     const [linked] = await db.transaction(async (tx) => {
+      await tx.select({ id: referenceLoadouts.id }).from(referenceLoadouts)
+        .where(eq(referenceLoadouts.id, params.data.loadoutId)).for("no key update");
       let sortOrder = parsed.data.sortOrder;
       if (sortOrder === undefined) {
         const [maxRow] = await tx.select({ max: sql<number>`coalesce(max(sort_order), -1)::int` })

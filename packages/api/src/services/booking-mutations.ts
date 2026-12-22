@@ -239,9 +239,9 @@ const BOOKING_STATE_CHANGED: BookingMutationDeny = {
 /**
  * What the person saw, judged against the booking as it stands (the owner's
  * decision of 5 December 2026): a field stored as neither what they saw nor
- * what they are setting was changed by someone else since, and the whole
- * write is refused, naming the fields, with the booking as it stands so the
- * person is shown what was saved. Null when the write may go ahead. A write
+ * what they are setting was changed by someone else since (the two hours
+ * judged as one thing), and the whole write is refused, naming the fields,
+ * with the booking as it stands so the person is shown what was saved. Null when the write may go ahead. A write
  * goes ahead only on a judgement made with the booking read under its row
  * lock, so nothing can change between that judgement and the write: an
  * update is judged only there. A step is also judged once before its locks,

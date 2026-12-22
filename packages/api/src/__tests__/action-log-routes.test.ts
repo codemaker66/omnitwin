@@ -1,8 +1,15 @@
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
-import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import type { FastifyInstance } from "fastify";
-import { ACTION_LOG_MAX_BATCH, ACTION_LOG_MAX_REQUEST_BYTES, ACTION_MAX_BYTES, ACTION_MAX_DEPTH } from "@omnitwin/types";
+import {
+  ACTION_LOG_MAX_BATCH,
+  ACTION_LOG_MAX_REQUEST_BYTES,
+  ACTION_MAX_BYTES,
+  ACTION_MAX_DEPTH,
+  ActionLogBatchSchema,
+  jsonDepth,
+} from "@omnitwin/types";
 
 process.env["DATABASE_URL"] = "postgresql://mock:mock@localhost/mock";
 process.env["JWT_SECRET"] = "test-jwt-secret-that-is-at-least-32-characters-long";
@@ -137,8 +144,8 @@ describe("action-log routes: ingestion bounds run before any db touch", () => {
   });
 
   it("names what it refuses by code, path and message only, however deep the value it refused", async () => {
-    // Every branch of the JSON value's union refuses a forbidden key, level
-    // after level; zod's own issue carries all of those refusals, nested.
+    // A forbidden key under many levels and under one: the answer names the
+    // entry and its field by code, path and message, and is the same size.
     const raw = (levels: number): string => {
       const payload = `${'{"next":'.repeat(levels)}{"constructor":{"x":1}}${"}".repeat(levels)}`;
       const entry = JSON.stringify(action("6f9619ff-8b86-4d01-b42d-00cf4fc964ff", "PAYLOAD")).replace('"PAYLOAD"', payload);
@@ -272,6 +279,166 @@ describe("action-log routes: the server's rate limit", () => {
       expect(over.json<{ limits?: unknown }>().limits).toBeUndefined();
     } finally {
       await limited.close();
+    }
+  });
+});
+
+describe("action-log routes: a body's shape is checked before the schema reads it", () => {
+  const FIRST = "6f9619ff-8b86-4d01-b42d-00cf4fc964ff";
+  const SECOND = "7a9619ff-8b86-4d01-b42d-00cf4fc964ff";
+  const LIMITS = { actionBytes: ACTION_MAX_BYTES, requestBytes: ACTION_LOG_MAX_REQUEST_BYTES, batchActions: ACTION_LOG_MAX_BATCH };
+  const TOO_DEEP = `nested deeper than ${String(ACTION_MAX_DEPTH + 2)} levels`;
+
+  /** Posts a body, and counts how often the route hands it to the batch schema. */
+  async function send(payload: string | Record<string, unknown>) {
+    const schema = vi.spyOn(ActionLogBatchSchema, "safeParse");
+    try {
+      const res = await server.inject({
+        method: "POST",
+        url: `/configurations/${CONFIG_ID}/actions`,
+        headers: { authorization: `Bearer ${token()}`, "content-type": "application/json" },
+        payload,
+      });
+      return { res, schemaCalls: schema.mock.calls.length };
+    } finally {
+      schema.mockRestore();
+    }
+  }
+
+  /** A raw body of one entry with this JSON as its payload: JSON.parse must be
+   *  the one that makes a forbidden word a record's own key, and 1e999 a number. */
+  function rawBody(payloadJson: string, afterActions = ""): string {
+    const entry = JSON.stringify(action(FIRST, "PAYLOAD")).replace('"PAYLOAD"', payloadJson);
+    return `{"batchId":"0d4d0b6e-3a63-4a5d-9c1e-2f6b8a7c5d4e","revision":3,"actions":[${entry}]${afterActions}}`;
+  }
+
+  function refusal(path: readonly (string | number)[], message: string): Record<string, unknown> {
+    return { error: "Invalid action batch", code: "VALIDATION_ERROR", details: [{ code: "custom", path, message }], limits: LIMITS };
+  }
+
+  it("refuses a body nested deeper than an action may be with one short answer naming the entry, and never hands it to the schema", async () => {
+    // nested(n) is n + 1 levels: a payload as deep as an action may be puts its action one level past.
+    const tooDeep = action(SECOND, nested(ACTION_MAX_DEPTH - 1));
+    expect(jsonDepth(tooDeep)).toBe(ACTION_MAX_DEPTH + 1);
+    const { res, schemaCalls } = await send(batchBody([action(FIRST), tooDeep]));
+    expect(res.statusCode, res.body.slice(0, 300)).toBe(400);
+    expect(res.json()).toEqual(refusal(["actions", 1, "payload"], TOO_DEEP));
+    expect(schemaCalls).toBe(0);
+  });
+
+  it("hands a body whose deepest action is exactly as deep as an action may be to the schema, which judges it as before", async () => {
+    const deepest = action(FIRST, nested(ACTION_MAX_DEPTH - 2));
+    expect(jsonDepth(deepest)).toBe(ACTION_MAX_DEPTH);
+    // The second entry's id is no id: the schema refuses the batch for that
+    // alone, so the answer is the schema's and no database is asked.
+    const { res, schemaCalls } = await send(batchBody([deepest, action("not-a-uuid")]));
+    expect(res.statusCode, res.body.slice(0, 300)).toBe(400);
+    expect(schemaCalls).toBe(1);
+    expect(res.json<{ details: readonly { readonly path: readonly unknown[] }[] }>().details.map((issue) => issue.path))
+      .toEqual([["actions", 1, "id"]]);
+  });
+
+  it("answers a forbidden key or a number that is not finite the same way, in the same bytes for many as for one, and never hands the body to the schema", async () => {
+    const leaves = [
+      ['{"constructor":0}', "forbidden record key: constructor"],
+      ['{"prototype":[]}', "forbidden record key: prototype"],
+      ["1e999", "a number that is not finite"],
+    ] as const;
+    for (const [leaf, message] of leaves) {
+      const chain = `[[[${leaf}]]]`;
+      const one = await send(rawBody(`[${chain}]`));
+      const many = await send(rawBody(`[${Array.from({ length: 400 }, () => chain).join(",")}]`));
+      for (const { res, schemaCalls } of [one, many]) {
+        expect(res.statusCode, res.body.slice(0, 300)).toBe(400);
+        expect(res.json(), leaf).toEqual(refusal(["actions", 0, "payload"], message));
+        expect(schemaCalls, leaf).toBe(0);
+      }
+      expect(many.res.body, leaf).toBe(one.res.body);
+    }
+  });
+
+  it("looks over the whole body, not only its list of actions", async () => {
+    const good = '{"label":"Place"}';
+    const cases: readonly { readonly body: string; readonly path: readonly (string | number)[]; readonly message: string }[] = [
+      { body: rawBody(good, ',"constructor":1'), path: ["constructor"], message: "forbidden record key: constructor" },
+      { body: rawBody(good).replace('"revision":3', '"revision":1e999'), path: ["revision"], message: "a number that is not finite" },
+      { body: rawBody(good).replace('"revision":3', `"revision":${"[".repeat(40)}${"]".repeat(40)}`), path: ["revision", 0, 0], message: TOO_DEEP },
+    ];
+    for (const { body, path, message } of cases) {
+      const { res, schemaCalls } = await send(body);
+      expect(res.statusCode, res.body.slice(0, 300)).toBe(400);
+      expect(res.json(), message).toEqual(refusal(path, message));
+      expect(schemaCalls, message).toBe(0);
+    }
+  });
+
+  it("refuses a list of more actions than a batch may hold before the schema reads any of them, and hands a full batch to the schema", async () => {
+    const ids = (count: number) => Array.from({ length: count }, (_, i) => action(`00000000-0000-4000-8000-${String(i).padStart(12, "0")}`));
+    const over = await send(batchBody(ids(ACTION_LOG_MAX_BATCH + 1)));
+    expect(over.res.statusCode, over.res.body.slice(0, 300)).toBe(400);
+    expect(over.res.json()).toEqual({
+      error: "Invalid action batch",
+      code: "VALIDATION_ERROR",
+      details: [{ code: "too_big", path: ["actions"], message: `more than ${String(ACTION_LOG_MAX_BATCH)} actions` }],
+      limits: LIMITS,
+    });
+    expect(over.schemaCalls).toBe(0);
+    // A full batch is the schema's to judge: its last id is no id, so the
+    // schema refuses it for that alone and no database is asked.
+    const full = [...ids(ACTION_LOG_MAX_BATCH - 1), action("not-a-uuid")];
+    const atTheLimit = await send(batchBody(full));
+    expect(atTheLimit.res.statusCode, atTheLimit.res.body.slice(0, 300)).toBe(400);
+    expect(atTheLimit.schemaCalls).toBe(1);
+    expect(atTheLimit.res.json<{ details: readonly { readonly path: readonly unknown[] }[] }>().details.map((issue) => issue.path))
+      .toEqual([["actions", ACTION_LOG_MAX_BATCH - 1, "id"]]);
+  });
+
+  it("keeps a refusal of the body's shape short, however long the keys on the way to what it refused", async () => {
+    const longKey = "k".repeat(5_000);
+    const atTheTop = await send(rawBody('{"label":"Place"}', `,"${longKey}":{"constructor":1}`));
+    const inAnEntry = await send(rawBody(`{"${longKey}":{"${longKey}":1e999}}`));
+    for (const { res, schemaCalls } of [atTheTop, inAnEntry]) {
+      expect(res.statusCode, res.body.slice(0, 300)).toBe(400);
+      expect(Buffer.byteLength(res.body)).toBeLessThan(500);
+      expect(schemaCalls).toBe(0);
+    }
+  });
+
+  it("counts the list of actions before it looks the body over, so an over-long list is refused for its length whatever its entries hold", async () => {
+    const ordinary = Array.from({ length: ACTION_LOG_MAX_BATCH }, (_, i) =>
+      JSON.stringify(action(`00000000-0000-4000-8000-${String(i).padStart(12, "0")}`)));
+    // The first entry holds a forbidden key: the list's length is what is refused.
+    const first = JSON.stringify(action(FIRST, "PAYLOAD")).replace('"PAYLOAD"', '{"constructor":0}');
+    const body = `{"batchId":"0d4d0b6e-3a63-4a5d-9c1e-2f6b8a7c5d4e","revision":3,"actions":[${[first, ...ordinary].join(",")}]}`;
+    const { res, schemaCalls } = await send(body);
+    expect(res.statusCode, res.body.slice(0, 300)).toBe(400);
+    expect(res.json()).toEqual({
+      error: "Invalid action batch",
+      code: "VALIDATION_ERROR",
+      details: [{ code: "too_big", path: ["actions"], message: `more than ${String(ACTION_LOG_MAX_BATCH)} actions` }],
+      limits: LIMITS,
+    });
+    expect(schemaCalls).toBe(0);
+  });
+
+  it("answers keys a batch or an action does not take in fixed words, however long the keys", async () => {
+    const longKey = "k".repeat(5_000);
+    const entry = JSON.stringify({ ...action(FIRST), [longKey]: 1, [`${longKey}2`]: 2 });
+    const cases = [
+      { body: rawBody('{"label":"Place"}', `,"${longKey}":1`), path: [] },
+      { body: `{"batchId":"0d4d0b6e-3a63-4a5d-9c1e-2f6b8a7c5d4e","revision":3,"actions":[${entry}]}`, path: ["actions", 0] },
+    ];
+    for (const { body, path } of cases) {
+      const { res, schemaCalls } = await send(body);
+      expect(res.statusCode, res.body.slice(0, 300)).toBe(400);
+      expect(schemaCalls).toBe(1);
+      expect(res.json()).toEqual({
+        error: "Invalid action batch",
+        code: "VALIDATION_ERROR",
+        details: [{ code: "unrecognized_keys", path, message: "unrecognized keys" }],
+        limits: LIMITS,
+      });
+      expect(Buffer.byteLength(res.body)).toBeLessThan(500);
     }
   });
 });

@@ -1,0 +1,26 @@
+.vv-plan-form .ts-options{border-top:1px solid var(--pf-rule);padding-top:10px}
+.vv-plan-form .ts-top{display:flex;align-items:center;gap:6px;margin-bottom:8px}
+.vv-plan-form .ts-top strong{margin-right:auto}
+.vv-plan-form .ts-top button{background:none;color:var(--bronze);min-height:36px;padding:0 7px;text-decoration:underline;text-underline-offset:4px;font-size:13px}
+.vv-plan-form .ts-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+#layoutPanel .ts-grid{grid-template-columns:repeat(6,minmax(0,1fr))}
+.vv-plan-form .ts-grid button{display:flex;position:relative;flex-direction:column;align-items:center;justify-content:center;gap:6px;color:var(--ink);height:78px;border-radius:4px;background:#fffdf580;border:1px solid #bcbcae;padding:6px;font:500 14px Inter,sans-serif}
+.vv-plan-form .ts-grid svg{height:27px;width:32px;color:#81532b}
+.vv-plan-form .ts-grid button:hover{border-color:#355743;background:#e7e9df}
+.vv-plan-form .ts-grid button[aria-pressed=true]{color:#fffaf0;background:#173f34;border-color:#173f34}
+.vv-plan-form .ts-grid button[aria-pressed=true] svg{color:#ffdb9f}
+.vv-plan-form .ts-grid button[aria-pressed=true]::after{content:'';position:absolute;right:9px;top:6px;width:5px;height:10px;transform:rotate(45deg);border:solid #ffe5b5;border-width:0 2px 2px 0}
+.vv-plan-form .ts-options button:focus-visible{outline:3px solid #af5627;outline-offset:2px}
+#serviceDialog h2{overflow-wrap:anywhere}
+#serviceDialog .ts-all{display:flex;align-items:center;cursor:pointer;gap:12px;padding:6px 0}
+#serviceDialog .ts-grid button:only-child{grid-column:1/-1}
+@media(max-width:680px){
+  #layoutPanel .ts-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .vv-plan-form .ts-grid button{height:68px;font-size:12px}
+  .vv-plan-form .ts-grid svg{height:23px}
+}
+@media(max-width:370px){
+  .vv-plan-form .ts-top{flex-wrap:wrap}
+  .vv-plan-form .ts-top strong{flex-basis:100%}
+  .vv-plan-form .ts-grid,#layoutPanel .ts-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+}

@@ -66,10 +66,11 @@ exception and the known limits are in [Room floors](../../engineering/room-floor
   rectangle, so it plans on the centred rectangle of the bounds while the API judges the row. Done means the API
   refuses such an outline with a clear error, or the planner treats an area of 0 as no floor, with a test for each
   degenerate shape.
-- **T-815, not started. Style a room as the Grand Hall only when it is the recorded hall.** Impact 2, effort half a
-  day. Found in the first review (WG7). `PlannerScene`'s `roomVariant` gives any room named "Grand Hall" the hall's
-  parquet and ornaments. Done means it follows `isRecordedGrandHall`, as the model does, with a case for another
-  venue's hall and one for an edited row.
+- **T-815, in review. Style a room as the Grand Hall only when it is the recorded hall.** Impact 2, effort half a
+  day. Found in the first review (WG7). `PlannerScene`'s `roomVariant` gave any room named "Grand Hall" the hall's
+  parquet and ornaments. The planner draws the procedural shell only for a room that is not the recorded hall, so that
+  shell is now always plain there. A test holds it for an edited row, a second space of that name and another venue's
+  hall; on the code before the change it fails for all three.
 - The other rooms' captures and surveyed models follow the slug, not the row, so an edited shaped room would show them
   where its record lies. It needs a number of its own.
 - T-826, the action log refusing one very large Lay out while the layout itself saves, was found in this release's
