@@ -52,7 +52,7 @@ describe("a request being written while the schedule is read again", () => {
   async function writeAndLose(): Promise<void> {
     show();
     fireEvent.click(await screen.findByRole("button", { name: "Ask for something" }));
-    fireEvent.change(screen.getByLabelText("Anything to add"), { target: { value: "By the north door." } });
+    fireEvent.change(await screen.findByLabelText("Anything to add"), { target: { value: "By the north door." } });
     fireEvent.change(screen.getByLabelText("Room and time"), { target: { value: inSaloon.bookingId } });
     mocks.create.mockRejectedValueOnce(new ApiError(0, "Network error — check your connection", "NETWORK_ERROR"));
     fireEvent.click(screen.getByRole("button", { name: "Send it" }));
@@ -118,7 +118,7 @@ describe("a link the office has withdrawn", () => {
     await screen.findByText("We can only spare 6.");
     for (const shown of ["Chamber dinner", "Speeches", "Banquet 120", "Grand Hall", "Chairs × 10", "Glassford Street"]) expect(words()).toContain(shown);
     fireEvent.click(screen.getByRole("button", { name: "Ask for something" }));
-    fireEvent.change(screen.getByLabelText("Anything to add"), { target: { value: "By the north door." } });
+    fireEvent.change(await screen.findByLabelText("Anything to add"), { target: { value: "By the north door." } });
 
     let older: () => void = () => undefined;
     if (refused === "messages") {
