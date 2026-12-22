@@ -5,12 +5,9 @@
 - Impact: 2. Effort: two to three days. Dependencies: none.
 - Source: a reading of the Diary's drawer, board and booking routes against the code on the default branch, two items
   read afterwards (the board's hold of a venue's reads when the server refuses them, and the Day view's drag across
-  midnight), an independent review of the branch on 21 December, and a reading of the whole branch before its push on
-  22 December.
+  midnight).
 
 ## What has changed
-
-Each item below is one commit holding its test and its fix.
 
 - A next step in the booking drawer (Confirm, Extend, the step to provisional, every ending) waits while the form holds
   changes nobody saved. Nothing is sent; the drawer names the changed fields and asks for Save or Discard first. The
@@ -91,10 +88,14 @@ What ran on this machine, each run logged:
     line saying a step waited goes when the form is changed again.
   - The board page: a drawer with an ending or the step to provisional still being asked in it stays open over its own
     save; a save refused, a move that lands and a move that fails after the venue changed are not said or read for; a
-    second person of the same venue who signs in under the open page finds nothing the first one typed or opened; an
-    enquiry being dragged goes when the diary is refused.
+    second person of the same venue who signs in under the open page finds no drawer, typed note, notice or Undo of the
+    first one's; an enquiry being dragged goes when the diary is refused.
+  - The board page again, two repairs with their cases: when the board comes back to a venue a booking was moved in, the
+    booking is drawn where the venue's own read has it, not where this person last put it, since a colleague may have
+    moved it; and a changeover time that lands after the venue changed has the other venue's board read nothing for it.
+    Each case failed before its repair.
   - The hold reminder: a hold given to somebody else between a failed send and its retry is not told to its old owner.
-  - Whole files at that code: the board page 130 of 130, the drawer 116 of 116 (its first run since the default branch
+  - Whole files at that code: the board page 132 of 132 with the two repairs in, the drawer 116 of 116 (its first run since the default branch
     was merged in), the calendar hook 28 of 28, the hold reminder's unit file 29 of 29. eslint on those four test
     files: clean. A type check of those four files with everything they import, against this branch's own shared
     types: clean.
