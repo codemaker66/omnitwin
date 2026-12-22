@@ -38,9 +38,12 @@ function refused(): Promise<never> {
 /** What was asked of the device while it was silent, in the order it was asked. */
 const unanswered: { readonly answer: () => Promise<void>; readonly fail: () => void }[] = [];
 
+/** Whether the device is working through what it was asked while it was silent. */
+let answering = false;
+
 /** Asks the device now, or leaves the question unanswered while it is silent. */
 function ask<T>(kind: "read" | "write", run: () => Promise<T>): Promise<T> {
-  if (device.silence === "nothing" || (device.silence === "writes" && kind === "read")) return run();
+  if (!answering && (device.silence === "nothing" || (device.silence === "writes" && kind === "read"))) return run();
   return new Promise<T>((resolve, reject) => {
     unanswered.push({
       answer: () => run().then(resolve, reject),
@@ -104,10 +107,21 @@ export function silenceDevice(silence: DeviceSilence): void {
 }
 
 /** The device answers at last: what it was asked while it was silent is done
- *  now, in the order it was asked, and it answers from here on. */
+ *  now, in the order it was asked, and it answers from here on. What an answer
+ *  makes the page ask goes behind what already waits, as in a database, whose
+ *  transactions run in the order they were begun. */
 export async function answerFromDevice(): Promise<void> {
   device.silence = "nothing";
-  for (const asked of unanswered.splice(0)) await asked.answer();
+  answering = true;
+  try {
+    while (unanswered.length > 0) {
+      await unanswered.shift()?.answer();
+      // Whatever that answer sets in motion is asked before the next is done.
+      await new Promise<void>((next) => { setImmediate(next); });
+    }
+  } finally {
+    answering = false;
+  }
 }
 
 /** The device answers the first thing it was asked while it was silent, and that
