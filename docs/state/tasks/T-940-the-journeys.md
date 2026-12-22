@@ -40,7 +40,7 @@
 - `.github/workflows/journeys.yml`: one job on ubuntu-24.04 with its own PostgreSQL service on loopback, for pull
   requests that change the API, the web app or the shared types and for every push to master; drafts are skipped.
   Its own concurrency group, a 25-minute limit, read-only contents and no secret. It runs the instrument's checks,
-  the stack's check, then the journeys on the pull request joined with the default branch, as CI does, and uploads the report. (Until
+  the stack's check, then the journeys on the pull request joined with the branch it is for, as CI does, and uploads the report. (Until
   22 December it ran the pull request's own head alone, and so had nothing to run on a branch begun before it.)
 - `packages/web/e2e/journeys/README.md`: what a journey is, how to run them, how a target is changed, and that, until
   the workflow is a required check, a pull request that says a job passes links the Journeys run for its head.
