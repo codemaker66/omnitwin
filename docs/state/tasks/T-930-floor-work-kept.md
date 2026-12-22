@@ -72,7 +72,8 @@ A device whose store never answers (22 December 2026):
   without an end.
 - What the device keeps later is cleared by its own id when it lands, and a sync looks each tick and issue up again when
   its turn comes: one that was already waiting for the device neither sends again what the server took, nor sends what
-  the person was told was not saved. A page closed before it could say so leaves it for the next sync.
+  the person was told was not saved. A sheet or board left before it could say so leaves it for the next sync; a page
+  closed before the device has answered loses it.
 - A device that answers within the second is used as before: the work is on it before it is sent, and is sent once.
 
 ## Decisions
@@ -136,6 +137,9 @@ A device whose store never answers (22 December 2026):
   server, so it stays on "Loading sheet…", as it did before this change. A replay, and a task status whose send
   failed, wait for the store without an end in the same way. The first was seen in a browser; the others are read from
   the code. Not built here.
+- A page closed, reloaded or discarded while the device's store is silent loses, without a word, a tick or an issue that
+  has not reached the server: the write is asked for only once the database has opened, and a closed page's unfinished
+  write is called off, so nothing is on the device. Read from the code and the IndexedDB specification. Not built here.
 - Another tab's sync that reads a late tick or issue in the millisecond or two between the device keeping it and its
   clearing can still send it, and one whose clearing fails stays on the device and is sent by the next sync. Read from
   the code. Not built here.
