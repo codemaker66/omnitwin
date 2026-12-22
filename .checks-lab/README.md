@@ -1,0 +1,1 @@
+Looks for what once made one older test case reach its time limit on a hosted runner: the same files in the same order, four times on four fresh databases, with PostgreSQL recording every statement over two seconds and its plan.
