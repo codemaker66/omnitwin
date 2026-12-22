@@ -64,7 +64,7 @@ describe("an issue logged with text the database cannot store is refused", () =>
   it.each([
     ["title", { title: `Lift${NUL} unavailable` }],
     ["detail", { detail: `${LOW_HALF} north stair` }],
-    ["escalationNote", { escalationNote: `${NUL}` }],
+    ["escalationNote", { escalationNote: NUL }],
   ])("refuses it in a change to an issue's %s", (field, input) => {
     expect(refusal(UpdateEventDayIssueInputSchema.safeParse(input))).toEqual([{ code: "invalid_format", path: [field] }]);
   });

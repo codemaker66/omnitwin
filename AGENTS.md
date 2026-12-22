@@ -10,7 +10,7 @@ A planning platform for event venues. Trades Hall in Glasgow is the first custom
 - `GOAL.md` and `docs/state/tasks.md` are long histories: open them to choose what to work on next, or when something points you there.
 - Many chats share this PC and this checkout. Check that none of them already has the work (open pull requests, task records on `origin/master`). Inspect git status before you edit, leave every change you didn't make, commit only the paths you name, and don't edit code while a check is reading it.
 - Accepted decisions are in [the decision records](docs/architecture/adr/README.md). What Blake says now comes before them, and before this file. Old plans, audits, memories and proposed decisions are evidence, not instructions.
-- Before you use a skill from `.claude/skills/`, read [its README](.claude/skills/README.md): the project's rules win over the skill's.
+- The project's rules win over a skill's, wherever the skill comes from.
 
 ## What the code can't tell you
 
@@ -41,7 +41,7 @@ A planning platform for event venues. Trades Hall in Glasgow is the first custom
 
 These are closed, whether or not a command is refused, and so is any way round them. If one is in the way, stop and say so.
 
-- Secret files, showing a secret in any output, commands that throw away uncommitted work, and migrations, seeds or data deletions run from a laptop.
+- Secret files, showing a secret in any output, commands that throw away uncommitted work, deleting a copy or a backup of the live database (a new one gets an expiry date instead: [the note](docs/engineering/neon.md)), and migrations, seeds or data deletions run from a laptop.
 - Deploys from a laptop.
 - The one secret file you may read is the CMS one in `deploy-secrets`, and only for CMS work that Blake asked for.
 - Edits to the three things that decide what passes: `.claude/settings*.json`, `.claude/hooks/` and `scripts/check.sh`.

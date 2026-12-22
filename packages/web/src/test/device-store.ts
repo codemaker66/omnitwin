@@ -110,6 +110,12 @@ export async function answerFromDevice(): Promise<void> {
   for (const asked of unanswered.splice(0)) await asked.answer();
 }
 
+/** The device answers the first thing it was asked while it was silent, and that
+ *  alone: the rest stays unanswered, and it is as silent as it was. */
+export async function answerOldestFromDevice(): Promise<void> {
+  await unanswered.shift()?.answer();
+}
+
 /** What a case left unanswered fails, so that nothing a page is still waiting
  *  on (a row's turn, held for the whole module) reaches the next case. */
 export function failUnansweredDevice(): void {

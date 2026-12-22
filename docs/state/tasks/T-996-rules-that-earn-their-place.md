@@ -1,7 +1,7 @@
 # T-996: the agents' instructions, cut to the lines that earn their place
 
-- Status: merged on 22 December 2026 (#720). T-1013 changed the money line and the paragraph on effort the same day, and the
-  table below has them as they stand now. Instructions only: no code, no migration, nothing a venue sees.
+- Status: merged on 22 December 2026 (#720). T-1013 and T-1014 changed lines of it the same day, and the table below
+  has them as they stand now. Instructions only: no code, no migration, nothing a venue sees.
 - Impact: 3. Effort: a night. Dependencies: none.
 - Source: Blake asked on 22 December 2026 whether the instruction files should be deleted for the newest Claude
   model, as people online advise, and for whatever gives the best results.
@@ -73,7 +73,7 @@ it, or a decision of Blake's.
 | Read only what the task touches; the two long histories | The old file sent every task to `GOAL.md` (33 KB) and `docs/state/tasks.md` (930 KB) before its own code. |
 | Check that nobody already has the work; leave every change you didn't make | The same hand-over went to two chats on 11 July and on 9 October. They share one checkout with uncommitted work in it. |
 | What Blake says now comes first; old plans are evidence | Accepted decisions and old plans stay on file after newer direction replaces them. |
-| Read the skills' README before a skill | The borrowed skills carry general advice that contradicts this project's rules. |
+| The project's rules win over a skill's | Borrowed skills and plugins carry general advice that contradicts this project's rules. The last borrowed skills left the repository with T-1014. |
 | This repository is public | It is, and the check in CI looks only for folder names; the rest is on the author. |
 | Make everyone's life easier | The founder's first principle, 26 September. |
 | Activity.tsx for anything that loads | One indicator that names the real action, 5 September. |
@@ -94,7 +94,7 @@ it, or a decision of Blake's.
 | The report, by name any check you couldn't run | One of the two enquiry runs with the new text would have broken a suite CI requires, and its report didn't say that the suite hadn't been run. |
 | The record in its own file | Tasks used to edit one shared list and one shared diary at the same moment (T-868). |
 | Deeper before bigger, and no other features | Blake's rule of 16 October. |
-| Closed doors | T-990's deny rules. The three things are named in full because of the tap job, above. A log or a chat keeps a secret that was shown in it (7 September). |
+| Closed doors | T-990's deny rules, and T-1014's for copies and backups of the database. The three things are named in full because of the tap job, above. A log or a chat keeps a secret that was shown in it (7 September). |
 | CMS credentials | Unchanged, 30 September. |
 
 `CLAUDE.md` keeps what the other agents don't need: Blake answers by clicking, the roadmap's open questions have a

@@ -1,11 +1,14 @@
 import { randomBytes } from "node:crypto";
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
 import {
   IssuedPlanViewLinkSchema,
+  PlanViewLinkSchema,
   PlanViewSchema,
   PlanViewTokenSchema,
   VISITOR_PLAN_PROVENANCE,
 } from "../plan-view.js";
+import { FloorPlanOutlineSchema } from "../space.js";
 
 // The view-only link's contract (fix-first item 11): the token shape the API
 // issues and the web page accepts, and the projection a recipient reads.
@@ -57,5 +60,54 @@ describe("view-only link contract", () => {
       token,
     });
     expect(link.token).toBe(token);
+  });
+
+  it("reads a room recorded with any number of points, as the room itself is stored", () => {
+    // A surveyed wall is a point every few centimetres. The room takes them
+    // all, and so does its PDF, so a link to it must open as well.
+    const outline = Array.from({ length: 4000 }, (_, index) => {
+      const angle = (index / 4000) * Math.PI * 2;
+      return { x: 10 * Math.cos(angle), z: 5 * Math.sin(angle) };
+    });
+    expect(FloorPlanOutlineSchema.safeParse(outline.map(({ x, z: y }) => ({ x, y }))).success).toBe(true);
+    expect(PlanViewSchema.parse({ ...VIEW, outline }).outline).toHaveLength(4000);
+    // Two points are still not a room.
+    expect(PlanViewSchema.safeParse({ ...VIEW, outline: outline.slice(0, 2) }).success).toBe(false);
+  });
+});
+
+describe("the venue's clock on a link", () => {
+  const LINK = {
+    id: "8f1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d",
+    prefix: "AbCdEfGh",
+    createdAt: "2026-10-17T13:02:00.000Z",
+    expiresAt: "2026-11-16T13:02:00.000Z",
+  } as const;
+  const token = randomBytes(32).toString("base64url");
+
+  it("is read from an API that sends it, when a link is made and when it is listed", () => {
+    expect(PlanViewLinkSchema.parse({ ...LINK, timezone: "Europe/London" }).timezone).toBe("Europe/London");
+    expect(IssuedPlanViewLinkSchema.parse({ ...LINK, token, timezone: "Europe/London" }).timezone).toBe("Europe/London");
+  });
+
+  it("may be missing: an API from before it answers as it always has", () => {
+    expect(PlanViewLinkSchema.parse(LINK)).toEqual(LINK);
+    expect(IssuedPlanViewLinkSchema.parse({ ...LINK, token })).toEqual({ ...LINK, token });
+  });
+
+  it("never hides a link: a value that is no name reads as missing", () => {
+    for (const timezone of ["", null, 1, "x".repeat(101)]) {
+      const read = PlanViewLinkSchema.safeParse({ ...LINK, timezone });
+      expect(read.success, String(timezone)).toBe(true);
+      expect(read.data?.timezone, String(timezone)).toBeUndefined();
+    }
+  });
+
+  it("does not trouble a page from before it, which reads the four fields it knows", () => {
+    // The link as the pages already open read it.
+    const before = z.object({
+      id: z.uuid(), prefix: z.string().min(4).max(16), createdAt: z.iso.datetime(), expiresAt: z.iso.datetime(),
+    });
+    expect(before.parse({ ...LINK, timezone: "Europe/London" })).toEqual(LINK);
   });
 });

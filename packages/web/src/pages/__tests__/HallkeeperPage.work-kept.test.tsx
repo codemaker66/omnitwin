@@ -491,6 +491,26 @@ describe("a tick is sent though the device never answers for it", () => {
     expect(await listPendingProgress()).toEqual([expect.objectContaining({ rowKey: ROW_KEY, desiredChecked: true })]);
   });
 
+  it("says a tick waits when the device keeps it later than that, while the send is still out, and the send then fails", async () => {
+    const out = deferred<Answer>();
+    const server = serve(() => out.promise);
+    await openSheet();
+    silenceDevice("writes");
+    fireEvent.click(rowNow());
+    await pass(11_500);
+    expect(server.writes).toEqual([CHECK]);
+    expect(screen.getByText(SAVING)).toBeTruthy();
+
+    await answerFromDevice();
+    await pass(0);
+    await act(async () => { out.reject(new TypeError("Failed to fetch")); await Promise.resolve(); });
+    await pass(0);
+    expect(screen.queryByText(NOT_SAVED)).toBeNull();
+    expect(rowNow().getAttribute("aria-checked")).toBe("true");
+    expect(screen.getByRole("status", { name: ONE_PENDING })).toBeTruthy();
+    expect(await listPendingProgress()).toEqual([expect.objectContaining({ rowKey: ROW_KEY, desiredChecked: true })]);
+  });
+
   it("shows the row as it stood before two quick taps when neither could be saved", async () => {
     const server = serve(noConnection);
     await openSheet();

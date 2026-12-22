@@ -7,7 +7,7 @@
      "tests": "sheet-new.txt",
      "pkg": "web",
      "old": {
-      "commit": "1a52f6087eac2a85b36d3817884094186271aef2",
+      "commit": "5453c4600eb3ff34e5062e8df0a88f06544f81c2",
       "paths": [
        "packages/web/src/lib/event-day-offline-queue.ts",
        "packages/web/src/lib/idb-cache.ts",
@@ -51,7 +51,12 @@
      "f3-the-tap-is-written-to-the-device-only-long-after-it-is-sent",
      "f3b-a-tap-the-device-did-not-keep-stays-ticked-when-its-send-fails",
      "f6-a-tick-refused-for-good-is-cleared-without-being-set-aside",
-     "f7-a-tick-refused-under-someone-else-is-set-aside-for-them"
+     "f7-a-tick-refused-under-someone-else-is-set-aside-for-them",
+     "d2-sheet-what-the-device-said-after-its-ten-seconds-is-not-heard",
+     "g2-a-sync-takes-in-a-tick-a-tap-is-still-sending",
+     "g3-a-refused-tap-clears-its-row-instead-of-putting-the-earlier-tick-back",
+     "g4-a-read-answered-404-skips-the-sheet-s-ticks",
+     "g5-sheet-the-author-is-read-only-when-the-answer-comes"
     ]
    }
   },
@@ -62,7 +67,7 @@
      "tests": "board.txt",
      "pkg": "web",
      "old": {
-      "commit": "1a52f6087eac2a85b36d3817884094186271aef2",
+      "commit": "5453c4600eb3ff34e5062e8df0a88f06544f81c2",
       "paths": [
        "packages/web/src/lib/event-day-offline-queue.ts",
        "packages/web/src/lib/idb-cache.ts",
@@ -100,15 +105,9 @@
      "a1-a-press-that-says-saved-on-this-device-does-not-tell-the-other-pres",
      "a2-the-kept-report-stays-among-those-being-sent-so-it-is-not-counted-a",
      "a3-a-press-whose-wait-ends-after-another-kept-the-issue-still-calls-it",
-     "a4-what-was-to-be-cleared-for-a-press-called-not-saved-is-cleared-thou",
-     "a5-it-is-cleared-while-another-press-of-the-issue-is-on-its-way-and-co",
      "a7-the-second-try-asks-the-device-again-though-another-press-has-the-i",
      "a8-a-press-that-finds-its-row-kept-calls-the-issue-saved-here-though-a",
      "a9-a-board-closed-before-it-could-say-not-saved-does-not-keep-the-issu",
-     "a10-the-clearing-does-not-wait-for-the-device-to-answer-for-its-press",
-     "b1-the-id-is-dropped-once-the-issue-is-called-not-saved",
-     "b2-the-id-is-kept-though-the-words-in-the-form-were-changed",
-     "b3-a-report-that-was-saved-or-logged-keeps-its-id-for-the-same-words-t",
      "c1-the-sync-s-look-up-of-an-issue-has-no-end",
      "c2-a-look-up-that-fails-ends-the-whole-sync",
      "c3-an-issue-the-device-did-not-answer-for-is-sent-all-the-same",
@@ -118,7 +117,23 @@
      "s1-the-second-try-s-late-row-is-not-the-one-waited-for-before-clearing",
      "f10-an-issue-is-not-on-the-device-while-it-is-sent",
      "f11-a-sync-sends-a-report-beside-its-own-send",
-     "f14-a-change-refused-under-someone-else-is-set-aside-for-them"
+     "f14-a-change-refused-under-someone-else-is-set-aside-for-them",
+     "a4-what-was-to-be-cleared-for-a-press-called-not-saved-goes-though-the-issue-is-kept",
+     "a5-it-is-cleared-while-another-press-is-on-its-way-and-counts-on-it",
+     "a10-the-clearing-does-not-wait-for-the-device-to-answer-for-its-press",
+     "d3-a-row-another-press-left-is-not-cleared-when-the-press-ends",
+     "d1-whether-a-row-may-go-is-asked-before-the-delete-not-in-it",
+     "d2-board-what-the-device-said-after-its-ten-seconds-is-not-heard",
+     "d4-the-count-is-not-read-again-after-a-late-clearing",
+     "d5-the-same-words-typed-again-go-under-the-first-report-while-a-press-of-it-is-out",
+     "d6-a-later-end-of-the-first-report-clears-the-words-typed-again",
+     "d7-the-first-report-s-end-takes-the-later-report-s-id",
+     "b1-the-id-is-dropped-once-the-issue-is-called-not-saved",
+     "b2-the-id-is-kept-though-the-words-in-the-form-were-changed",
+     "g5-board-the-author-is-read-only-when-the-answer-comes",
+     "g6-a-failed-send-writes-the-issue-again",
+     "g7-a-status-refused-because-the-task-moved-on-is-cleared-without-being-set-aside",
+     "g8-a-press-the-device-could-not-set-aside-is-taken-for-refused"
     ]
    }
   },
@@ -137,6 +152,16 @@
      "name": "whole-web-suite-second-half",
      "dir": "packages/web",
      "run": "node --max-old-space-size=8192 ./node_modules/vitest/vitest.mjs run --shard=2/2"
+    },
+    {
+     "name": "typecheck-every-package",
+     "dir": ".",
+     "run": "pnpm -r typecheck"
+    },
+    {
+     "name": "lint-every-package",
+     "dir": ".",
+     "run": "pnpm -r --no-bail lint"
     }
    ]
   },
@@ -147,7 +172,7 @@
      "tests": "lib-new.txt",
      "pkg": "web",
      "old": {
-      "commit": "1a52f6087eac2a85b36d3817884094186271aef2",
+      "commit": "5453c4600eb3ff34e5062e8df0a88f06544f81c2",
       "paths": [
        "packages/web/src/lib/event-day-offline-queue.ts",
        "packages/web/src/lib/idb-cache.ts",
@@ -170,7 +195,8 @@
     "names": [
      "f1-a-write-settles-on-its-request-not-its-commit",
      "f2-the-tick-queue-takes-work-on-a-device-that-keeps-nothing",
-     "f2b-the-event-day-queue-takes-work-on-a-device-that-keeps-nothing"
+     "f2b-the-event-day-queue-takes-work-on-a-device-that-keeps-nothing",
+     "g1-two-ticks-are-compared-by-time-and-state-not-by-their-id"
     ]
    }
   },
@@ -181,7 +207,7 @@
      "tests": "types.txt",
      "pkg": "types",
      "old": {
-      "commit": "1a52f6087eac2a85b36d3817884094186271aef2",
+      "commit": "5453c4600eb3ff34e5062e8df0a88f06544f81c2",
       "paths": [
        "packages/types/src/event-day-ops.ts"
       ]

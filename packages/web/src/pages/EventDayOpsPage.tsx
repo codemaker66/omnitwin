@@ -28,7 +28,7 @@ import {
   type QueuedEventDayOp,
 } from "../lib/event-day-offline-queue.js";
 import { deviceKeepsEventDayWork, deviceStamp, issueOperationId, issueQueueKey, keepIssueWhileSending, letGoKeptIssue } from "../lib/event-day-kept.js";
-import { answeredWithin, DEVICE_WAIT_AFTER_FAILED_SEND_MS, DEVICE_WAIT_BEFORE_SENDING_MS } from "../lib/device-answer.js";
+import { answeredWithin, DEVICE_WAIT_AFTER_FAILED_SEND_MS, DEVICE_WAIT_BEFORE_SENDING_MS, heardByNow } from "../lib/device-answer.js";
 import { newOperationId } from "../lib/operation-id.js";
 import { openRefusedWork, type RefusedWork } from "../lib/refused-work.js";
 import { RefusedWorkLines, type RefusedLine } from "../components/shared/RefusedWorkLines.js";
@@ -806,11 +806,13 @@ export function EventDayOpsPage(): ReactElement {
   // A report that ended neither logged nor kept keeps its id for as long as
   // the form holds its words as they were sent: pressed again, it is the same
   // report (submitIssue). Once they are changed it is let go of here, and the
-  // same words typed another time are a report of their own.
+  // same words typed another time are a report of their own. So are words typed
+  // again once a press of the first was logged or kept, while another press of
+  // it is still on its way: that press holds the report it was made with.
   useEffect(() => {
     const inForm = issueWords(eventId, issueDraft);
     for (const [words, report] of issuesOut.current) {
-      if (report.presses === 0 && words !== inForm) issuesOut.current.delete(words);
+      if (words !== inForm && (report.presses === 0 || report.logged || report.kept)) issuesOut.current.delete(words);
     }
   }, [eventId, issueDraft, pendingIssues]);
   // Queued changes the server refused for good, set aside on this device and
@@ -1432,8 +1434,11 @@ export function EventDayOpsPage(): ReactElement {
     const author = queueAuthor();
     // The form stays open while the report travels. What is typed into it
     // meanwhile (a line added, the next report begun) is not this report's
-    // to clear: the form is cleared only while it still holds these words.
+    // to clear: the form is cleared only while it still holds these words, and
+    // only by the press that logged or kept the report first. The same words
+    // standing there after that were typed again, for another.
     const clearIfStillSent = (): void => {
+      if (report.logged || report.kept) return;
       setIssueDraft((draft) => (draft.title === input.title && draft.detail === input.detail && draft.severity === input.severity
         ? EMPTY_ISSUE_DRAFT
         : draft));
@@ -1455,15 +1460,17 @@ export function EventDayOpsPage(): ReactElement {
     let keeping: Promise<QueuedIssue | null> = keepIssueWhileSending(eventId, input, author);
     const keptBeforeSend = answeredWithin(keeping, DEVICE_WAIT_BEFORE_SENDING_MS);
     const keptAfterAll = answeredWithin(keeping, DEVICE_WAIT_AFTER_FAILED_SEND_MS);
-    // Clears the report from the device once the device has answered for this
-    // press. What the report is by then decides, not how this press ended:
-    // unless the server has it, its row stays while another press of it is on
-    // its way, which counts on that row if its send fails, and once it is kept
-    // there for the next sync.
+    // Whether the report's row may go. What the report is by then decides, not
+    // how this press ended: unless the server has it, its row stays while
+    // another press of it is on its way, which counts on that row if its send
+    // fails, and once it is kept there for the next sync.
+    const mayGo = (): boolean => report.logged || (!report.kept && report.presses === 0);
+    // Clears the report from the device: at once, for a row another press of it
+    // left there, and again when the device has answered for this one, whose row
+    // can land long after, or never. The count is read again after each.
     const letGo = async (): Promise<void> => {
-      await keeping;
-      if (!report.logged && (report.kept || report.presses > 0)) return;
-      await letGoKeptIssue(id);
+      const clear = (): Promise<void> => letGoKeptIssue(id, mayGo).then(refreshPendingCount);
+      await Promise.all([clear(), keeping.then(clear)]);
     };
     // What is left to do on the device once this press has ended: done
     // whenever the device answers. Until then the report's row is not taken for
@@ -1473,8 +1480,8 @@ export function EventDayOpsPage(): ReactElement {
     void keptBeforeSend.then(() => sendIssue(eventId, input))
       .then((issue) => {
         heard(false);
-        report.logged = true;
         clearIfStillSent();
+        report.logged = true;
         // The API records the issue as a plan change addressed to staff and
         // hallkeepers (createEventDayIssue, api services/event-day-ops.ts, in
         // the issue's own transaction), which is what raises their
@@ -1493,7 +1500,7 @@ export function EventDayOpsPage(): ReactElement {
           // Already on the device from before the send, as the very row the
           // queue keeps: it waits as it is. Written again, a write that did
           // not commit would let the kept one go below.
-          return keptAfterAll
+          return heardByNow(keeping, keptAfterAll)
             .then(async (device) => {
               if (!device.answered) throw new Error("The device never answered.");
               // Kept, from this press or from another of it: there is nothing
@@ -1515,9 +1522,9 @@ export function EventDayOpsPage(): ReactElement {
               }
               // From here on it waits on the device for every press of it: it
               // is counted, and the next sync's to send.
+              clearIfStillSent();
               report.kept = true;
               issuesSending.current.delete(sendingKey);
-              clearIfStillSent();
               refreshPendingCount();
               setNotice("Issue saved on this device and will sync when the connection returns.");
             });
@@ -1548,7 +1555,7 @@ export function EventDayOpsPage(): ReactElement {
         // Logged or kept, it is over, and the same words pressed again are
         // another report. Otherwise it keeps its id while they stand in the
         // form (above, where the draft is held).
-        if (report.presses === 0 && (report.logged || report.kept)) issuesOut.current.delete(words);
+        if (report.presses === 0 && (report.logged || report.kept) && issuesOut.current.get(words) === report) issuesOut.current.delete(words);
         void onDevice().then(() => {
           const left = (issuesSending.current.get(sendingKey) ?? 1) - 1;
           if (left === 0) issuesSending.current.delete(sendingKey);

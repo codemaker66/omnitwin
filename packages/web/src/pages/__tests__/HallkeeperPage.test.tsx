@@ -22,7 +22,7 @@ vi.mock("../../components/hallkeeper/useHallkeeperContext.js", () => ({
   useHallkeeperContext: () => ({ status: "idle", context: null, error: null, retry: vi.fn() }),
 }));
 vi.mock("../../lib/progress-sync-queue.js", async (importOriginal) => {
-  const ackProgress = vi.fn().mockResolvedValue(undefined);
+  const ackProgress = vi.fn<(configId: string, rowKey: string, eventId: string | null) => Promise<void>>().mockResolvedValue(undefined);
   return {
     ...await importOriginal<typeof import("../../lib/progress-sync-queue.js")>(),
     listPendingProgress: vi.fn().mockResolvedValue([]),
