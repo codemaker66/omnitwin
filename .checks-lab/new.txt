@@ -1,0 +1,3 @@
+src/__tests__/client-file-postgres.test.ts
+src/__tests__/client-search-postgres.test.ts
+src/__tests__/guest-lead-tenancy-postgres.test.ts

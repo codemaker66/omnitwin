@@ -1,0 +1,2 @@
+Checks of one change (T-999): the 24-month night pass runs with PostgreSQL's compiler off, in transactions of its own.
+The API's whole suite in the four shards CI uses, typecheck and lint; and, four times on four fresh databases, five rounds of other cases and then the pass's own file, with PostgreSQL recording its statements and their plans, as it was measured before the change; and one decision changed at a time to see that a case notices.

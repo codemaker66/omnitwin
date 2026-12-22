@@ -1,0 +1,237 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "api-suite-shard-1-of-4",
+     "dir": "packages/api",
+     "run": "pnpm run test --shard=1/4"
+    },
+    {
+     "name": "platform-database-ready",
+     "dir": ".",
+     "run": "bash .checks-lab/platform-database.sh echo ready"
+    },
+    {
+     "name": "same-order",
+     "dir": ".",
+     "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs a"
+    }
+   ]
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "typecheck-every-package",
+     "dir": ".",
+     "run": "pnpm -r typecheck"
+    },
+    {
+     "name": "lint-every-package",
+     "dir": ".",
+     "run": "pnpm -r --no-bail lint"
+    },
+    {
+     "name": "api-suite-shard-2-of-4",
+     "dir": "packages/api",
+     "run": "pnpm run test --shard=2/4"
+    },
+    {
+     "name": "platform-database-ready",
+     "dir": ".",
+     "run": "bash .checks-lab/platform-database.sh echo ready"
+    },
+    {
+     "name": "same-order",
+     "dir": ".",
+     "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs b"
+    }
+   ]
+  },
+  "3": {
+   "steps": [
+    {
+     "name": "api-suite-shard-3-of-4",
+     "dir": "packages/api",
+     "run": "pnpm run test --shard=3/4"
+    },
+    {
+     "name": "platform-database-ready",
+     "dir": ".",
+     "run": "bash .checks-lab/platform-database.sh echo ready"
+    },
+    {
+     "name": "same-order",
+     "dir": ".",
+     "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs c"
+    }
+   ]
+  },
+  "4": {
+   "steps": [
+    {
+     "name": "api-suite-shard-4-of-4",
+     "dir": "packages/api",
+     "run": "pnpm run test --shard=4/4"
+    },
+    {
+     "name": "platform-database-ready",
+     "dir": ".",
+     "run": "bash .checks-lab/platform-database.sh echo ready"
+    },
+    {
+     "name": "same-order",
+     "dir": ".",
+     "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs d"
+    }
+   ]
+  },
+  "a": {
+   "steps": [
+    {
+     "name": "record-statements",
+     "dir": ".",
+     "run": "bash .checks-lab/slow-statements.sh on"
+    },
+    {
+     "name": "other-cases-five-times",
+     "tests": "new.txt",
+     "pkg": "api",
+     "times": 5,
+     "busy": 3
+    },
+    {
+     "name": "statistics-before",
+     "dir": ".",
+     "run": "bash .checks-lab/slow-statements.sh statistics \"$LAB_OUT/results-a.txt\""
+    },
+    {
+     "name": "the-erasure-file-straight-after",
+     "tests": "erasure.txt",
+     "pkg": "api"
+    },
+    {
+     "name": "what-was-slow",
+     "dir": ".",
+     "run": "bash .checks-lab/slow-statements.sh show \"$LAB_OUT/results-a.txt\""
+    }
+   ]
+  },
+  "b": {
+   "steps": [
+    {
+     "name": "record-statements",
+     "dir": ".",
+     "run": "bash .checks-lab/slow-statements.sh on"
+    },
+    {
+     "name": "other-cases-five-times",
+     "tests": "new.txt",
+     "pkg": "api",
+     "times": 5,
+     "busy": 3
+    },
+    {
+     "name": "statistics-before",
+     "dir": ".",
+     "run": "bash .checks-lab/slow-statements.sh statistics \"$LAB_OUT/results-b.txt\""
+    },
+    {
+     "name": "the-erasure-file-straight-after",
+     "tests": "erasure.txt",
+     "pkg": "api"
+    },
+    {
+     "name": "what-was-slow",
+     "dir": ".",
+     "run": "bash .checks-lab/slow-statements.sh show \"$LAB_OUT/results-b.txt\""
+    }
+   ],
+   "faults": {
+    "against": "night.txt",
+    "pkg": "api",
+    "names": [
+     "setting-left-out",
+     "reads-moved-back-outside-a-transaction",
+     "steps-without-the-setting",
+     "rehearsal-without-the-setting",
+     "setting-that-outlasts-the-transaction"
+    ]
+   }
+  },
+  "c": {
+   "steps": [
+    {
+     "name": "record-statements",
+     "dir": ".",
+     "run": "bash .checks-lab/slow-statements.sh on"
+    },
+    {
+     "name": "other-cases-five-times",
+     "tests": "new.txt",
+     "pkg": "api",
+     "times": 5,
+     "busy": 3
+    },
+    {
+     "name": "statistics-before",
+     "dir": ".",
+     "run": "bash .checks-lab/slow-statements.sh statistics \"$LAB_OUT/results-c.txt\""
+    },
+    {
+     "name": "the-erasure-file-straight-after",
+     "tests": "erasure.txt",
+     "pkg": "api"
+    },
+    {
+     "name": "what-was-slow",
+     "dir": ".",
+     "run": "bash .checks-lab/slow-statements.sh show \"$LAB_OUT/results-c.txt\""
+    },
+    {
+     "name": "the-pass-file-on-old-code",
+     "tests": "erasure.txt",
+     "pkg": "api",
+     "old": {
+      "commit": "78f7c084656c44f03f514d8d28bf9e8f9a755fae",
+      "paths": [
+       "packages/api/src/services/people-retention.ts"
+      ]
+     },
+     "expect": "fail"
+    }
+   ]
+  },
+  "d": {
+   "steps": [
+    {
+     "name": "record-statements",
+     "dir": ".",
+     "run": "bash .checks-lab/slow-statements.sh on"
+    },
+    {
+     "name": "other-cases-five-times",
+     "tests": "new.txt",
+     "pkg": "api",
+     "times": 5,
+     "busy": 3
+    },
+    {
+     "name": "statistics-before",
+     "dir": ".",
+     "run": "bash .checks-lab/slow-statements.sh statistics \"$LAB_OUT/results-d.txt\""
+    },
+    {
+     "name": "the-erasure-file-straight-after",
+     "tests": "erasure.txt",
+     "pkg": "api"
+    },
+    {
+     "name": "what-was-slow",
+     "dir": ".",
+     "run": "bash .checks-lab/slow-statements.sh show \"$LAB_OUT/results-d.txt\""
+    }
+   ]
+  }
+ }
+}
