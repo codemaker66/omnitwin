@@ -18,6 +18,8 @@ export interface EventDetailsCloseQuestionProps {
   readonly blockedBy: string | null;
   /** The person is leaving the planner, not closing the sheet. */
   readonly leaving: boolean;
+  /** What the question says where saving is open and there is more to say than that changes are not saved (T-935). */
+  readonly words?: string | undefined;
   readonly onSave: () => void;
   readonly onDiscard: () => void;
   readonly onKeep: () => void;
@@ -30,7 +32,7 @@ const buttonStyle: React.CSSProperties = {
 const firstStyle: React.CSSProperties = { ...buttonStyle, background: GOLD, color: "#111", border: "none" };
 const otherStyle: React.CSSProperties = { ...buttonStyle, background: "transparent", color: "#ddd", border: `1px solid ${BORDER}` };
 
-export function EventDetailsCloseQuestion({ firstAnswerRef, blockedBy, leaving, onSave, onDiscard, onKeep }: EventDetailsCloseQuestionProps): ReactElement {
+export function EventDetailsCloseQuestion({ firstAnswerRef, blockedBy, leaving, words, onSave, onDiscard, onKeep }: EventDetailsCloseQuestionProps): ReactElement {
   const titleId = useId();
   const wordsId = useId();
   const canSave = blockedBy === null;
@@ -38,7 +40,7 @@ export function EventDetailsCloseQuestion({ firstAnswerRef, blockedBy, leaving, 
     <div role="alertdialog" aria-labelledby={titleId} aria-describedby={wordsId}>
       <h3 id={titleId} style={{ margin: 0, fontSize: 14, color: "#fff" }}>{canSave ? (leaving ? "Save before leaving?" : "Save before closing?") : (leaving ? "Leave without saving?" : "Close without saving?")}</h3>
       <p id={wordsId} style={{ margin: "4px 0 12px", fontSize: 12, lineHeight: 1.5, color: TEXT_SEC }}>
-        {blockedBy ?? "This sheet has changes that are not saved yet."}
+        {blockedBy ?? words ?? "This sheet has changes that are not saved yet."}
       </p>
       <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
         {canSave && <button ref={firstAnswerRef} type="button" style={firstStyle} onClick={onSave}>{leaving ? "Save and leave" : "Save and close"}</button>}
