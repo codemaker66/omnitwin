@@ -74,8 +74,10 @@
   `client-search-postgres.test.ts`: one file from each of a person's three records with every record once and in time
   order; the exact entries for admin, manager, staff, sales, hallkeeper and a platform admin; client, planner and
   caterer refused; a second venue whose person shares her email sees none of her records and does not find her; an
-  account of another venue kept out; a merged and an erased person; search by phone for each kind; one search row for
-  each human, for the office and for a hallkeeper. They run in this pull request's CI.
+  account of another venue kept out; a merged and an erased person; search by phone for each kind; one phone number
+  held at two venues, by an account at each and by a People Book person at each, found by each venue's staff as their
+  own record only; one search row for each human, for the office and for a hallkeeper. They run in this pull
+  request's CI.
 
 - A second independent review (21 December) found eight more ways the read could join or show the wrong records:
   the guest lead after an erasure, a shared inbox, a deal another person took over, the account a lead became in the
@@ -116,6 +118,17 @@
   touches: each is an export the shared types lacked, or follows from one, because the shared-types package linked
   into that tree was behind the main branch. The pull request's CI builds the types first, then runs the typecheck
   and every suite.
+- Two cases were added to `client-search-postgres.test.ts` on 22 December, as tests only, for a rule the search
+  already had and no case held: a record found by its phone is held to the caller's venue. "finds an account by its
+  phone at its own venue only, though another venue's account has the same number" and "finds a People Book person
+  by their phone at their own venue only, though another venue's person has the same number" each put one number at
+  two venues and expect each venue's staff to be answered their own record alone, with nothing of the other venue's
+  record anywhere in either answer. With the venue rule applied only when the query is not a phone number, the
+  venue's staff are answered both records and the case's first check fails. Run while building: eslint on that
+  file reported nothing, and the API typecheck reported the same 81 errors as before, none in that file (its first
+  run reported one there, a helper's parameter typed too narrowly for the new case, corrected before the commit).
+  Neither case has been run, because the disposable database was not running, and no fault was planted against
+  them. The pull request's CI runs them.
 
 ## Open
 
@@ -137,8 +150,8 @@
   is, would leave it out of both files.
 - An enquiry that two people's records were both made from, and that is filed under neither, goes into the file of
   whichever of the two is read first.
-- A file with no named person, account or lead is named from one of its enquiries, read in no fixed order. The phone
-  search has no case with a second venue holding the number, nor one with two people of one full name. A guest lead
-  with no first enquiry recorded skips the check that the enquiry which wrote it is still there (nothing in the API
-  leaves it empty today). The guest lead's own profile still returns the account it became as stored. The role case
-  does not open each record's own read with the same callers.
+- A file with no named person, account or lead is named from one of its enquiries, read in no fixed order. The
+  search has no case with two people of one full name. A guest lead with no first enquiry recorded skips the check
+  that the enquiry which wrote it is still there (nothing in the API leaves it empty today). The guest lead's own
+  profile still returns the account it became as stored. The role case does not open each record's own read with
+  the same callers.
