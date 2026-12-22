@@ -28,6 +28,7 @@ import {
   spaces,
   threads,
   users,
+  venues,
 } from "../db/schema.js";
 import type { JwtUser } from "../middleware/auth.js";
 import { outerColumn } from "../utils/outer-column.js";
@@ -635,6 +636,27 @@ async function seedIsTheVenues(db: PeopleConn, venueId: string, seed: PersonRef)
   return false;
 }
 
+/**
+ * The venues a record is on the books of, two at most: enough to tell one from
+ * several. For a platform admin with no venue of their own, who then need not
+ * name the venue of a person who has only one; each venue is held to the same
+ * rule the file itself is (seedIsTheVenues, and the book for a contact).
+ */
+export async function venuesOf(db: PeopleConn, seed: PersonRef): Promise<string[]> {
+  if (seed.kind === "contact") {
+    return (await db.select({ id: contacts.venueId }).from(contacts).where(eq(contacts.id, seed.id)).limit(1)).map((row) => row.id);
+  }
+  const here = outerColumn(venues.id);
+  if (seed.kind === "lead") {
+    return idsOf(await db.select({ id: venues.id }).from(venues).innerJoin(guestLeads, eq(guestLeads.id, seed.id))
+      .where(leadGivenToVenue(OUTER_GUEST_LEAD, here)).limit(2));
+  }
+  return idsOf(await db.select({ id: venues.id }).from(venues).where(or(
+    sql`EXISTS (SELECT 1 FROM configurations c WHERE c.user_id = ${seed.id} AND c.venue_id = ${here} AND c.deleted_at IS NULL)`,
+    sql`EXISTS (SELECT 1 FROM enquiries e WHERE e.user_id = ${seed.id} AND e.venue_id = ${here})`,
+  )).limit(2));
+}
+
 function dateOf(value: Date | string | null): string | null {
   if (value === null) return null;
   return typeof value === "string" ? value : value.toISOString().slice(0, 10);
@@ -786,6 +808,7 @@ async function gatherFile(
   const dealsReached = dealReach.length === 0 ? [] : await db.select({
     id: opportunities.id, title: opportunities.title, stage: opportunities.stage, createdAt: opportunities.createdAt,
     lead: opportunities.primaryContactId, valueMinor: opportunities.estimatedValueMinor, currency: opportunities.currency, won: dealWasWonSql(),
+    preferredDate: opportunities.preferredDate, guests: opportunities.guestCount,
   }).from(opportunities).where(and(eq(opportunities.venueId, venueId), isNull(opportunities.deletedAt), or(...dealReach)));
   const ours = new Set(linkedContactIds);
   const otherLeads = [...new Set(dealsReached.flatMap((deal) => (deal.lead === null || ours.has(deal.lead) ? [] : [deal.lead])))];
@@ -817,6 +840,7 @@ async function gatherFile(
         facts: {
           title: deal.title, state: deal.stage, won: deal.won,
           ...(deal.valueMinor > 0 ? { amountMinor: deal.valueMinor, currency: deal.currency } : {}),
+          day: deal.preferredDate ?? undefined, guests: deal.guests ?? undefined,
         },
       });
     }

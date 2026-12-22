@@ -119,97 +119,6 @@ const SearchResultsSchema = z.object({
 });
 export type SearchResults = z.infer<typeof SearchResultsSchema>;
 
-const ContactProfileSchema = z.object({
-  contact: z.object({
-    id: z.string(),
-    venueId: z.string(),
-    name: z.string(),
-    email: z.string().nullable(),
-    phone: z.string().nullable(),
-    roleLabel: z.string().nullable(),
-    sourceEnquiryId: z.string().nullable(),
-    createdAt: z.string(),
-    account: z.object({ id: z.string(), name: z.string() }).nullable(),
-  }),
-  deals: z.array(z.object({
-    id: z.string(),
-    title: z.string(),
-    stage: z.string(),
-    preferredDate: z.string().nullable(),
-    guestCount: z.number().nullable(),
-    estimatedValueMinor: z.number(),
-    currency: z.string(),
-    updatedAt: z.string(),
-    /** Won, or archived after it was won. Absent from an API from before it,
-     *  which said only the stage. */
-    won: z.boolean().optional(),
-  })),
-  proposals: z.array(z.object({
-    id: z.string(),
-    opportunityId: z.string().nullable(),
-    title: z.string(),
-    status: z.string(),
-    currentVersion: z.number(),
-    sentAt: z.string().nullable(),
-    /** The version the client was last sent; one saved since has not been.
-     *  Null when not known (an API from before it said). */
-    sentVersion: z.number().nullable().default(null),
-  })),
-});
-export type ContactProfile = z.infer<typeof ContactProfileSchema>;
-
-const ClientProfileSchema = z.object({
-  user: z.object({
-    id: z.string(),
-    displayName: z.string().nullable(),
-    organizationName: z.string().nullable(),
-    email: z.string(),
-    phone: z.string().nullable(),
-    name: z.string(),
-    role: z.string(),
-    createdAt: z.string(),
-  }),
-  configurations: z.array(z.object({
-    id: z.string(),
-    name: z.string(),
-    spaceName: z.string(),
-    objectCount: z.number(),
-    createdAt: z.string(),
-  })),
-  enquiries: z.array(z.object({
-    id: z.string(),
-    state: z.string(),
-    eventType: z.string().nullable(),
-    preferredDate: z.string().nullable(),
-    spaceName: z.string(),
-    /** False when the guest named no room: spaceName is then only where the
-     *  enquiry is filed. Absent from an API that predates it. */
-    roomChosen: z.boolean().optional(),
-  })),
-});
-export type ClientProfile = z.infer<typeof ClientProfileSchema>;
-
-const LeadProfileSchema = z.object({
-  lead: z.object({
-    id: z.string(),
-    email: z.string(),
-    phone: z.string().nullable(),
-    name: z.string().nullable(),
-    convertedToUserId: z.string().nullable(),
-    createdAt: z.string(),
-  }),
-  enquiries: z.array(z.object({
-    id: z.string(),
-    state: z.string(),
-    eventType: z.string().nullable(),
-    preferredDate: z.string().nullable(),
-    spaceName: z.string(),
-    roomChosen: z.boolean().optional(),
-    createdAt: z.string(),
-  })),
-});
-export type LeadProfile = z.infer<typeof LeadProfileSchema>;
-
 const RecentEnquirySchema = z.object({
   id: z.string(),
   state: z.string(),
@@ -243,14 +152,6 @@ export async function getClientFile(ref: ClientRecordRef): Promise<ClientFile> {
   return api.get(`/clients/file/${ref.kind}/${ref.id}`, ClientFileSchema);
 }
 
-export async function getClientProfile(userId: string): Promise<ClientProfile> {
-  return api.get(`/clients/${userId}/profile`, ClientProfileSchema);
-}
-
-export async function getLeadProfile(leadId: string): Promise<LeadProfile> {
-  return api.get(`/clients/leads/${leadId}/profile`, LeadProfileSchema);
-}
-
 export async function getRecentEnquiries(): Promise<RecentEnquiry[]> {
   return api.get("/clients/recent", RecentEnquiryListSchema);
 }
@@ -258,8 +159,4 @@ export async function getRecentEnquiries(): Promise<RecentEnquiry[]> {
 /** Live enquiries whose date is today or within the year ahead, soonest first. */
 export async function getUpcomingClients(): Promise<RecentEnquiry[]> {
   return api.get("/clients/upcoming", RecentEnquiryListSchema);
-}
-
-export async function getContactProfile(contactId: string): Promise<ContactProfile> {
-  return api.get(`/clients/contacts/${contactId}/profile`, ContactProfileSchema);
 }

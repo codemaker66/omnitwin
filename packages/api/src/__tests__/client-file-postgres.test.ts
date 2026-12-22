@@ -149,7 +149,7 @@ describe.skipIf(target === undefined)("one person, one file, on the migrated dis
     // The deal, its note and follow-up; the proposal and its version.
     ids["deal"] = only(await db.insert(schema.opportunities).values({
       venueId, title: "Lindsay wedding", primaryContactId: id("contact"), sourceEnquiryId: id("firstEnquiry"), stage: "proposal_sent",
-      createdAt: new Date("2026-11-02T09:00:00.000Z"),
+      preferredDate: "2027-06-05", guestCount: 110, createdAt: new Date("2026-11-02T09:00:00.000Z"),
     }).returning({ id: schema.opportunities.id }), "deal").id;
     ids["note"] = only(await db.insert(schema.activities).values({
       opportunityId: id("deal"), type: "call", body: "Rang about the menu\nSecond line kept out", createdAt: new Date("2026-11-03T09:00:00.000Z"),
@@ -370,7 +370,7 @@ describe.skipIf(target === undefined)("one person, one file, on the migrated dis
     }
     const factsOf = (name: string) => opened.entries.find((entry) => entry.id === id(name))?.facts;
     expect(factsOf("firstEnquiry")).toEqual({ state: "submitted", type: "wedding", day: "2027-06-05", guests: 120, room: "TEST ONLY room" });
-    expect(factsOf("deal")).toEqual({ title: "Lindsay wedding", state: "proposal_sent", won: false });
+    expect(factsOf("deal")).toEqual({ title: "Lindsay wedding", state: "proposal_sent", won: false, day: "2027-06-05", guests: 110 });
     expect(factsOf("note")).toEqual({ type: "call", text: "Rang about the menu" });
     expect(factsOf("followUp")).toEqual({ title: "Send the tasting dates", state: "open" });
     expect(factsOf("proposal")).toEqual({ title: "Lindsay wedding", state: "accepted", sentAt: "2026-11-06T09:00:00.000Z", version: 1 });
@@ -472,17 +472,41 @@ describe.skipIf(target === undefined)("one person, one file, on the migrated dis
       idsOf(["firstEnquiry", "secondEnquiry", "thirdEnquiry", "event", "booking", "floorRequest", "staffThread"]),
     );
     expect(floor.person.records.map((record) => record.kind).sort()).toEqual(["lead", "user"]);
-    // A platform admin names the venue.
+    // A platform admin may name the venue.
     const platform = await open(`user/${id("user")}`, "admin", null, "admin", `?venueId=${venueId}`);
     expect(platform.statusCode).toBe(200);
     expect(platform.json<{ data: LiveFile }>().data.entries.map((entry) => entry.id).sort()).toEqual(idsOf([...EVERYTHING, "adminRequest"]));
-    expect((await open(`user/${id("user")}`, "admin", null, "admin")).statusCode).toBe(400);
     // Nobody outside the venue's team opens a file.
     for (const role of ["client", "planner", "caterer"]) {
       for (const ref of [`contact/${id("contact")}`, `user/${id("user")}`, `lead/${id("lead")}`]) {
         expect((await open(ref, role)).statusCode, `${role} ${ref}`).toBe(403);
       }
     }
+  });
+
+  it("opens a person at the one venue that holds them for a platform admin with no venue, and asks which where two do", async () => {
+    const platform = (ref: string) => open(ref, "admin", null, "admin");
+    for (const ref of [`contact/${id("contact")}`, `user/${id("user")}`, `lead/${id("lead")}`]) {
+      const response = await platform(ref);
+      expect(response.statusCode, ref).toBe(200);
+      expect(response.json<{ data: LiveFile }>().data.person.name, ref).toBe("Morag Lindsay");
+    }
+    // An account with an enquiry at each of two venues is two venues' client.
+    const db = drizzle(pool, { schema });
+    const account = randomUUID();
+    const address = `sorley-${venueId}@file.invalid`;
+    await db.insert(schema.users).values({ id: account, email: address, name: "Sorley Bothwell", role: "client" });
+    await db.insert(schema.enquiries).values([
+      { venueId, spaceId: id("space"), userId: account, name: "Sorley Bothwell", email: address, state: "submitted" },
+      { venueId: otherVenueId, spaceId: id("otherSpace"), userId: account, name: "Sorley Bothwell", email: address, state: "submitted" },
+    ]);
+    const asked = await platform(`user/${account}`);
+    expect(asked.statusCode).toBe(400);
+    expect(asked.json<{ code: string }>().code).toBe("VENUE_REQUIRED");
+    // A record no venue holds is nobody's client.
+    expect((await platform(`user/${randomUUID()}`)).statusCode).toBe(404);
+    // Only a platform admin is given this: the venue's own admin with no venue is refused.
+    expect((await open(`user/${id("user")}`, "admin", null)).statusCode).toBe(403);
   });
 
   it("keeps another venue's records out of her file, and her out of another venue's", async () => {
@@ -565,6 +589,7 @@ describe.skipIf(target === undefined)("one person, one file, on the migrated dis
     const { opened, body } = await answered(`lead/${lead}`);
     expect(opened.person).toEqual({
       name: "Eilidh Gatewell", emails: [address], phones: ["07700 900311"], records: [{ kind: "lead", id: lead }],
+      organisation: null, role: null,
     });
     expect(opened.entries.map((entry) => entry.id)).toEqual([asked]);
     // Nothing in it names the account, its address or its phone, nor the other venue's enquiry.

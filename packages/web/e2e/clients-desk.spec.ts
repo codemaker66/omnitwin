@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
-import type { ContactProfile, RecentEnquiry, SearchResults } from "../src/api/clients.js";
+import type { LiveClientFile } from "@omnitwin/types";
+import type { RecentEnquiry, SearchResults } from "../src/api/clients.js";
 import {
   collectAccessibilityAudit,
   expectAccessibilityAuditClean,
@@ -29,6 +30,7 @@ const ACCOUNT_ID = "00000000-0000-4000-8000-000000009521";
 const DEAL_ID = "00000000-0000-4000-8000-000000009531";
 const PROPOSAL_ID = "00000000-0000-4000-8000-000000009541";
 const LEAD_ID = "00000000-0000-4000-8000-000000009551";
+const AILSA_LEAD_ID = "00000000-0000-4000-8000-000000009552";
 /** 10:00 in Glasgow on Tuesday 6 October 2026. */
 const NOW = new Date("2026-10-06T09:00:00.000Z");
 
@@ -37,13 +39,18 @@ const VENUE = {
   logoUrl: null, brandColour: null, timezone: "Europe/London", spaces: [],
 };
 
-const NOTHING: SearchResults = { users: [], guestLeads: [], configurations: [], contacts: [], accounts: [], deals: [], proposals: [] };
+const NOTHING: SearchResults = {
+  users: [], guestLeads: [], configurations: [], contacts: [], accounts: [], deals: [], proposals: [], people: [], peopleComplete: true,
+};
 
 /** What the client search answers, row for row, on the API test's venue. */
 const FOUND: Readonly<Record<string, SearchResults>> = {
   henderson: {
     ...NOTHING,
     contacts: [{ id: AILSA_ID, name: "Ailsa Henderson", email: "ailsa.henderson@example.test", phone: "0141 555 0142", accountName: "Henderson Family" }],
+    // She also enquired as a guest: two records, and one row for her.
+    people: [{ ref: { kind: "contact", id: AILSA_ID }, name: "Ailsa Henderson", email: "ailsa.henderson@example.test", phone: "0141 555 0142", rank: 1,
+      records: [{ kind: "contact", id: AILSA_ID }, { kind: "lead", id: AILSA_LEAD_ID }] }],
     accounts: [{ id: ACCOUNT_ID, name: "Henderson Family", accountType: "individual", primaryContactId: AILSA_ID }],
     deals: [{ id: DEAL_ID, title: "Wedding reception, 5 June", stage: "proposal_sent", preferredDate: "2027-06-05", guestCount: 160, contactName: "Ailsa Henderson" }],
     proposals: [{ id: PROPOSAL_ID, title: "Henderson wedding proposal", status: "sent", currentVersion: 2, opportunityId: DEAL_ID, sentAt: "2026-09-30T14:00:00.000Z" }],
@@ -51,19 +58,28 @@ const FOUND: Readonly<Record<string, SearchResults>> = {
   mcdonald: {
     ...NOTHING,
     contacts: [{ id: FIONA_ID, name: "Fiona MacDonald", email: "fiona.macdonald@example.test", phone: null, accountName: null }],
+    people: [{ ref: { kind: "contact", id: FIONA_ID }, name: "Fiona MacDonald", email: "fiona.macdonald@example.test", phone: null, rank: 0.6,
+      records: [{ kind: "contact", id: FIONA_ID }] }],
   },
 };
 
-const AILSA: ContactProfile = {
-  contact: {
-    id: AILSA_ID, venueId: VENUE_ID, name: "Ailsa Henderson", email: "ailsa.henderson@example.test", phone: "0141 555 0142",
-    roleLabel: "Bride", sourceEnquiryId: null, createdAt: "2026-08-14T10:00:00.000Z",
-    account: { id: ACCOUNT_ID, name: "Henderson Family" },
+const AILSA: LiveClientFile = {
+  status: "live", complete: true, layouts: [],
+  person: {
+    name: "Ailsa Henderson", emails: ["ailsa.henderson@example.test"], phones: ["0141 555 0142"], organisation: "Henderson Family", role: "Bride",
+    records: [{ kind: "contact", id: AILSA_ID }, { kind: "lead", id: AILSA_LEAD_ID }],
   },
-  deals: [{ id: DEAL_ID, title: "Wedding reception, 5 June", stage: "proposal_sent", preferredDate: "2027-06-05", guestCount: 160,
-    estimatedValueMinor: 1_840_000, currency: "GBP", updatedAt: "2026-09-30T14:00:00.000Z" }],
-  proposals: [{ id: PROPOSAL_ID, opportunityId: DEAL_ID, title: "Henderson wedding proposal", status: "sent", currentVersion: 2,
-    sentAt: "2026-09-30T14:00:00.000Z", sentVersion: 2 }],
+  entries: [
+    { kind: "enquiry", id: "00000000-0000-4000-8000-000000009563", at: "2026-08-14T10:00:00.000Z", summary: "Enquiry · wedding",
+      route: "/enquiries/00000000-0000-4000-8000-000000009563", facts: { state: "approved", type: "wedding", day: "2027-06-05", guests: 160, room: "Grand Hall" } },
+    { kind: "deal", id: DEAL_ID, at: "2026-08-20T10:00:00.000Z", summary: "Deal · Wedding reception, 5 June", route: `/opportunities/${DEAL_ID}`,
+      facts: { title: "Wedding reception, 5 June", state: "proposal_sent", won: false, amountMinor: 1_840_000, currency: "GBP", day: "2027-06-05", guests: 160 } },
+    { kind: "booking", id: "00000000-0000-4000-8000-000000009571", at: "2026-08-21T10:00:00.000Z", summary: "Diary · Henderson wedding",
+      route: "/bookings/00000000-0000-4000-8000-000000009571",
+      facts: { title: "Henderson wedding", type: "hold", state: "hold", rank: 1, joint: false, room: "Grand Hall", startsAt: "2027-06-05T14:00:00.000Z", endsAt: "2027-06-05T23:00:00.000Z" } },
+    { kind: "proposal", id: PROPOSAL_ID, at: "2026-09-29T14:00:00.000Z", summary: "Proposal · Henderson wedding proposal", route: `/proposals/${PROPOSAL_ID}`,
+      facts: { title: "Henderson wedding proposal", state: "sent", sentAt: "2026-09-30T14:00:00.000Z", version: 2 } },
+  ],
 };
 
 function enquiry(overrides: Partial<RecentEnquiry>): RecentEnquiry {
@@ -108,7 +124,7 @@ async function openDesk(page: Page, width = 1440, height = 900): Promise<Emulato
       void route.fulfill({ json: { data: UPCOMING } });
     } else if (path === "/clients/recent") {
       void route.fulfill({ json: { data: RECENT } });
-    } else if (path === `/clients/contacts/${AILSA_ID}/profile`) {
+    } else if (path === `/clients/file/contact/${AILSA_ID}`) {
       void route.fulfill({ json: { data: AILSA } });
     } else if (path === `/venues/${VENUE_ID}` || path === "/venues") {
       void route.fulfill({ json: { data: path === "/venues" ? [VENUE] : VENUE } });
@@ -154,7 +170,7 @@ test.describe("Clients desk", () => {
     await expect(resultRow(page, "Henderson wedding proposal, proposal, With the client")).toBeVisible();
 
     await search.press("ArrowDown");
-    await expect(resultRow(page, "Ailsa Henderson, contact")).toBeFocused();
+    await expect(resultRow(page, "Ailsa Henderson, client")).toBeFocused();
     await page.keyboard.press("Enter");
     const heading = page.getByRole("heading", { level: 2, name: "Ailsa Henderson" });
     await expect(heading).toBeFocused();
@@ -163,12 +179,16 @@ test.describe("Clients desk", () => {
     await expect(panel.getByRole("link", { name: "ailsa.henderson@example.test" })).toHaveAttribute("href", "mailto:ailsa.henderson@example.test");
     await expect(panel.getByRole("link", { name: "0141 555 0142" })).toHaveAttribute("href", "tel:01415550142");
     await expect(panel.locator(".cl-facts")).toContainText("None yet");
+    // Her history in the office's words: what is to come above what has been.
+    await expect(panel.getByRole("heading", { level: 3 })).toHaveText(["Still to come", "History"]);
+    await expect(panel.getByRole("link", { name: "Booking, Henderson wedding, 1st option, Grand Hall" })).toContainText("Sat 5 Jun 2027, 15:00–00:00");
+    await expect(panel.getByRole("button", { name: "Deal, Wedding reception, 5 June, Proposal sent" })).toBeVisible();
 
     // The browser's Back closes the client and returns the reader to its row;
     // Forward opens it again.
     await page.goBack();
     await expect(page.getByRole("heading", { level: 2, name: "Ailsa Henderson" })).toHaveCount(0);
-    await expect(resultRow(page, "Ailsa Henderson, contact")).toBeFocused();
+    await expect(resultRow(page, "Ailsa Henderson, client")).toBeFocused();
     await page.goForward();
     await expect(page.getByRole("heading", { level: 2, name: "Ailsa Henderson" })).toBeVisible();
 
@@ -176,7 +196,7 @@ test.describe("Clients desk", () => {
     await page.reload();
     await expect(page.getByRole("heading", { level: 2, name: "Ailsa Henderson" })).toBeVisible();
     await expect(page.getByRole("searchbox", { name: "Search clients" })).toHaveValue("henderson");
-    await expect(resultRow(page, "Ailsa Henderson, contact")).toHaveAttribute("aria-current", "true");
+    await expect(resultRow(page, "Ailsa Henderson, client")).toHaveAttribute("aria-current", "true");
 
     // Back closes the client onto the same results.
     await page.goBack();
@@ -194,11 +214,11 @@ test.describe("Clients desk", () => {
     await page.goto("/dashboard?view=search");
     const search = page.getByRole("searchbox", { name: "Search clients" });
     await search.fill("Mcdonald");
-    await expect(resultRow(page, "Fiona MacDonald, contact")).toBeVisible();
+    await expect(resultRow(page, "Fiona MacDonald, client")).toBeVisible();
     expect(emulator.searches).toEqual(["Mcdonald"]);
 
     await search.fill("henderson");
-    await resultRow(page, "Ailsa Henderson, contact").click();
+    await resultRow(page, "Ailsa Henderson, client").click();
     await expect(page.getByRole("heading", { level: 2, name: "Ailsa Henderson" })).toBeFocused();
     const result = await collectAccessibilityAudit(page, {
       name: "clients desk with a client open", path: "/dashboard?view=search", problems, maxFocusSteps: 16,
@@ -209,14 +229,14 @@ test.describe("Clients desk", () => {
   test("on a phone the client replaces the list, Back to clients returns to it, and nothing scrolls sideways", async ({ page }) => {
     await openDesk(page, 390, 844);
     await page.goto("/dashboard?view=search&q=henderson");
-    await resultRow(page, "Ailsa Henderson, contact").click();
+    await resultRow(page, "Ailsa Henderson, client").click();
     await expect(page.getByRole("heading", { level: 2, name: "Ailsa Henderson" })).toBeFocused();
     await expect(page.getByRole("searchbox", { name: "Search clients" })).toHaveCount(0);
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     expect(overflow).toBeLessThanOrEqual(0);
 
     await page.getByRole("button", { name: "Back to clients" }).click();
-    await expect(resultRow(page, "Ailsa Henderson, contact")).toBeFocused();
+    await expect(resultRow(page, "Ailsa Henderson, client")).toBeFocused();
     await expect(page).not.toHaveURL(/client=/u);
   });
 });

@@ -85,7 +85,7 @@ export const ClientFileFactsSchema = z.object({
   type: z.string().optional(),
   /** How a resolved request ended (REQUEST_OUTCOMES). */
   outcome: z.string().optional(),
-  /** The date an enquiry asks for: a calendar date, "2027-06-05". */
+  /** The date an enquiry or a deal asks for: a calendar date, "2027-06-05". */
   day: z.string().optional(),
   startsAt: z.string().optional(),
   endsAt: z.string().optional(),

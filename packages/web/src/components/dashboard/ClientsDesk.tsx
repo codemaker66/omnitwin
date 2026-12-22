@@ -358,6 +358,8 @@ export function ClientsDesk(props: ClientsDeskProps): ReactElement {
           client={client}
           layout={wide ? "wide" : "single"}
           headingRef={panelHeadingRef}
+          canSeeCommercial={canSeeCommercial}
+          nowMs={nowMs}
           onClose={close}
           onViewEnquiry={props.onViewEnquiry}
           onOpenDeal={props.onOpenDeal}

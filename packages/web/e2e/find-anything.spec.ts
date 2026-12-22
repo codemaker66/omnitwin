@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import type { LiveClientFile } from "@omnitwin/types";
 import type { SearchResults } from "../src/api/clients.js";
 import {
   collectAccessibilityAudit,
@@ -33,20 +34,23 @@ const VENUE = {
     widthM: "21", lengthM: "10.5", heightM: "7", floorPlanOutline: [] }],
 };
 
-const NOTHING: SearchResults = { users: [], guestLeads: [], configurations: [], contacts: [], accounts: [], deals: [], proposals: [] };
+const NOTHING: SearchResults = {
+  users: [], guestLeads: [], configurations: [], contacts: [], accounts: [], deals: [], proposals: [], people: [], peopleComplete: true,
+};
 const HENDERSON: SearchResults = {
   ...NOTHING,
   contacts: [{ id: AILSA_ID, name: "Ailsa Henderson", email: "ailsa.henderson@example.test", phone: "0141 555 0142", accountName: "Henderson Family" }],
+  people: [{ ref: { kind: "contact", id: AILSA_ID }, name: "Ailsa Henderson", email: "ailsa.henderson@example.test", phone: "0141 555 0142", rank: 1,
+    records: [{ kind: "contact", id: AILSA_ID }] }],
   deals: [{ id: DEAL_ID, title: "Wedding reception, 5 June", stage: "proposal_sent", preferredDate: "2027-06-05", guestCount: 160, contactName: "Ailsa Henderson" }],
 };
 
-const AILSA_PROFILE = {
-  contact: {
-    id: AILSA_ID, venueId: VENUE_ID, name: "Ailsa Henderson", email: "ailsa.henderson@example.test", phone: "0141 555 0142",
-    roleLabel: "Bride", sourceEnquiryId: null, createdAt: "2026-08-14T10:00:00.000Z", account: null,
+const AILSA_FILE: LiveClientFile = {
+  status: "live", complete: true, entries: [], layouts: [],
+  person: {
+    name: "Ailsa Henderson", emails: ["ailsa.henderson@example.test"], phones: ["0141 555 0142"], organisation: null, role: "Bride",
+    records: [{ kind: "contact", id: AILSA_ID }],
   },
-  deals: [],
-  proposals: [],
 };
 
 /** The Fraser wedding, confirmed in the Grand Hall on Saturday 14 November. */
@@ -97,8 +101,8 @@ async function openWorkspace(page: Page, { role, path, width = 1440, height = 90
       void route.fulfill({ json: { data: q.toLowerCase().startsWith("hender") ? HENDERSON : NOTHING } });
     } else if (at === "/clients/upcoming" || at === "/clients/recent") {
       void route.fulfill({ json: { data: [] } });
-    } else if (at === `/clients/contacts/${AILSA_ID}/profile`) {
-      void route.fulfill({ json: { data: AILSA_PROFILE } });
+    } else if (at === `/clients/file/contact/${AILSA_ID}`) {
+      void route.fulfill({ json: { data: AILSA_FILE } });
     } else if (at === "/enquiries") {
       void route.fulfill({ json: { data: [], meta: { total: 0, limit: 20, offset: 0, order: "created_desc" } } });
     } else if (at === "/calendar") {
@@ -169,8 +173,8 @@ test.describe("Find", () => {
     await expect(field).toBeFocused();
     await expect(find.getByText("Dates, pages, people, organisations, deals, proposals and layouts, by a near spelling too.")).toBeVisible();
     await page.keyboard.type("henderson");
-    await expect(find.getByRole("option", { name: /^Ailsa Henderson, contact/u })).toBeVisible();
-    await expect.poll(() => activeRow(page)).toBe("Ailsa Henderson, contact, Henderson Family · ailsa.henderson@example.test");
+    await expect(find.getByRole("option", { name: /^Ailsa Henderson, client/u })).toBeVisible();
+    await expect.poll(() => activeRow(page)).toBe("Ailsa Henderson, client, Henderson Family · ailsa.henderson@example.test");
     expect(emulator.searches.at(-1)).toBe("henderson");
     expect(emulator.searches.every((q) => q.length >= 2)).toBe(true);
     await expect(find.getByRole("option", { name: /^Wedding reception, 5 June, deal, Saturday 5 June 2027/u })).toBeVisible();
@@ -258,7 +262,7 @@ test.describe("Find", () => {
     const salesFind = sales.getByRole("dialog", { name: "Find" });
     await expect(salesFind.getByRole("combobox", { name: "Find" })).toHaveAttribute("placeholder", "A name, a date or a page");
     await sales.keyboard.type("henderson");
-    await expect(salesFind.getByRole("option", { name: /^Ailsa Henderson, contact/u })).toBeVisible();
+    await expect(salesFind.getByRole("option", { name: /^Ailsa Henderson, client/u })).toBeVisible();
     expect(salesSearches.searches.at(-1)).toBe("henderson");
     await sales.close();
 

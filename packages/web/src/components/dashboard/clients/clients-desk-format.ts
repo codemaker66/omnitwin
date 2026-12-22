@@ -1,9 +1,8 @@
 import { occasionLabel } from "@omnitwin/types";
 import type {
-  AccountSearchResult, ClientUser, ConfigSearchResult, ContactProfile, ContactSearchResult, DealSearchResult,
+  AccountSearchResult, ClientUser, ConfigSearchResult, ContactSearchResult, DealSearchResult,
   GuestLead, PersonSearchResult, ProposalSearchResult, RecentEnquiry, SearchResults,
 } from "../../../api/clients.js";
-import { formatMinorAsCurrency } from "../../../lib/money-input.js";
 import { eventDateLong, venueMoment } from "../enquiries/enquiry-desk-format.js";
 import { dealStageWords } from "../pipeline/pipeline-desk-format.js";
 
@@ -255,56 +254,4 @@ export function rowLabel(row: ResultRow): string {
   const date = "date" in row ? eventDateLong(row.date) : null;
   return [row.title, kind[row.kind], date, row.detail === "" ? null : row.detail]
     .filter((part): part is string => part !== null).join(", ");
-}
-
-// ---------------------------------------------------------------------------
-// A contact's lifetime, in a few facts and a timeline
-// ---------------------------------------------------------------------------
-
-export interface LifetimeFact {
-  readonly value: string;
-  readonly label: string;
-  /** "words" for a value that is a date or a phrase rather than a count;
-   *  "muted" for one that says there is nothing yet. */
-  readonly tone?: "words" | "muted";
-}
-
-/** Deals, proposals, and what won deals were worth, each currency its own sum.
- *  A won deal stays won once it is archived; an API from before it said so
- *  gives only the stage. */
-export function contactFacts(profile: ContactProfile): LifetimeFact[] {
-  const wonByCurrency = new Map<string, number>();
-  for (const deal of profile.deals) {
-    if (deal.won ?? deal.stage === "won") wonByCurrency.set(deal.currency, (wonByCurrency.get(deal.currency) ?? 0) + deal.estimatedValueMinor);
-  }
-  const won = [...wonByCurrency].map(([currency, minor]) => formatMinorAsCurrency(minor, currency)).join(" + ");
-  return [
-    { value: profile.deals.length.toLocaleString("en-GB"), label: profile.deals.length === 1 ? "deal" : "deals" },
-    { value: profile.proposals.length.toLocaleString("en-GB"), label: profile.proposals.length === 1 ? "proposal" : "proposals" },
-    won === "" ? { value: "None yet", label: "won", tone: "muted" } : { value: won, label: "won" },
-  ];
-}
-
-export interface TimelineMoment {
-  readonly key: string;
-  readonly at: string;
-  readonly sentence: string;
-}
-
-/** What happened with this contact, newest first. */
-export function contactTimeline(profile: ContactProfile): TimelineMoment[] {
-  const moments: TimelineMoment[] = [
-    { key: "contact", at: profile.contact.createdAt, sentence: "Became a contact." },
-    ...profile.deals.map((deal) => ({
-      key: `deal:${deal.id}`, at: deal.updatedAt, sentence: `${deal.title}: ${dealStageWords(deal.stage).toLowerCase()}.`,
-    })),
-    // The version last sent, never the current one: a version saved since
-    // (while the client's changes are worked in) has not been sent.
-    ...profile.proposals.flatMap((proposal) => proposal.sentAt === null ? [] : [{
-      key: `proposal:${proposal.id}`, at: proposal.sentAt,
-      sentence: proposal.sentVersion === null ? `${proposal.title} sent.`
-        : `${proposal.title} sent (version ${proposal.sentVersion.toLocaleString("en-GB")}).`,
-    }]),
-  ];
-  return moments.sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
 }

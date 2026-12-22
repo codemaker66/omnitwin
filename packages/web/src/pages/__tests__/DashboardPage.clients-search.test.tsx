@@ -2,7 +2,8 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import type { ReactNode } from "react";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ContactProfile, SearchResults } from "../../api/clients.js";
+import type { LiveClientFile } from "@omnitwin/types";
+import type { SearchResults } from "../../api/clients.js";
 import { useAuthStore, type AuthUser } from "../../stores/auth-store.js";
 import { DashboardPage } from "../DashboardPage.js";
 
@@ -24,9 +25,7 @@ const mocks = vi.hoisted(() => ({
   searchClients: vi.fn(),
   getUpcomingClients: vi.fn(),
   getRecentEnquiries: vi.fn(),
-  getClientProfile: vi.fn(),
-  getLeadProfile: vi.fn(),
-  getContactProfile: vi.fn(),
+  getClientFile: vi.fn(),
 }));
 
 vi.mock("../../api/clients.js", async (importOriginal) => ({
@@ -34,9 +33,7 @@ vi.mock("../../api/clients.js", async (importOriginal) => ({
   searchClients: mocks.searchClients,
   getUpcomingClients: mocks.getUpcomingClients,
   getRecentEnquiries: mocks.getRecentEnquiries,
-  getClientProfile: mocks.getClientProfile,
-  getLeadProfile: mocks.getLeadProfile,
-  getContactProfile: mocks.getContactProfile,
+  getClientFile: mocks.getClientFile,
 }));
 
 vi.mock("../../components/dashboard/DashboardLayout.js", async (importOriginal) => {
@@ -57,14 +54,10 @@ vi.mock("../../components/dashboard/rota/RotaView.js", () => ({ RotaView: () => 
 
 const STAFF: AuthUser = { id: "staff-1", email: "staff@example.test", name: "Catherine Tait", role: "staff", platformRole: "none", venueId: "venue-a" };
 
-function profile(id: string, name: string): ContactProfile {
+function clientFile(id: string, name: string): LiveClientFile {
   return {
-    contact: {
-      id, venueId: "venue-a", name, email: `${id}@example.test`, phone: null, roleLabel: null, sourceEnquiryId: null,
-      createdAt: "2026-03-02T09:00:00.000Z", account: null,
-    },
-    deals: [],
-    proposals: [],
+    status: "live", complete: true, entries: [], layouts: [],
+    person: { name, emails: [`${id}@example.test`], phones: [], records: [{ kind: "contact", id }], organisation: null, role: null },
   };
 }
 
@@ -109,9 +102,9 @@ describe("a client open on the Clients desk while the search changes", () => {
   it("stays as read when a search settles, and is read when another client opens", async () => {
     // Any read after the first never answers, so a second read would leave
     // the panel saying it is opening the client.
-    mocks.getContactProfile
-      .mockResolvedValueOnce(profile(AILSA, "Ailsa Henderson"))
-      .mockReturnValue(new Promise<ContactProfile>(() => undefined));
+    mocks.getClientFile
+      .mockResolvedValueOnce(clientFile(AILSA, "Ailsa Henderson"))
+      .mockReturnValue(new Promise<LiveClientFile>(() => undefined));
     render(
       <MemoryRouter initialEntries={[`/dashboard?view=search&client=contact%3A${AILSA}`]}>
         <DashboardPage />
@@ -119,20 +112,20 @@ describe("a client open on the Clients desk while the search changes", () => {
       </MemoryRouter>,
     );
     expect(await screen.findByRole("heading", { level: 2, name: "Ailsa Henderson" })).toBeDefined();
-    expect(mocks.getContactProfile).toHaveBeenCalledTimes(1);
+    expect(mocks.getClientFile).toHaveBeenCalledTimes(1);
 
     fireEvent.change(screen.getByRole("searchbox", { name: "Search clients" }), { target: { value: "henderson" } });
     await waitFor(() => { expect(address()).toContain("q=henderson"); });
     await screen.findByRole("button", { name: /^Morag Henderson/u });
 
-    expect(mocks.getContactProfile).toHaveBeenCalledTimes(1);
+    expect(mocks.getClientFile).toHaveBeenCalledTimes(1);
     expect(screen.queryByText("Opening client…")).toBeNull();
     expect(screen.getByRole("heading", { level: 2, name: "Ailsa Henderson" })).toBeDefined();
 
     // Another client is another read.
     fireEvent.click(screen.getByRole("button", { name: /^Morag Henderson/u }));
-    await waitFor(() => { expect(mocks.getContactProfile).toHaveBeenLastCalledWith(MORAG); });
-    expect(mocks.getContactProfile).toHaveBeenCalledTimes(2);
+    await waitFor(() => { expect(mocks.getClientFile).toHaveBeenLastCalledWith({ kind: "contact", id: MORAG }); });
+    expect(mocks.getClientFile).toHaveBeenCalledTimes(2);
     expect(await screen.findByText("Opening client…")).toBeDefined();
   });
 });
