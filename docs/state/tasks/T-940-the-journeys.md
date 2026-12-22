@@ -1,9 +1,9 @@
 # T-940: the journeys
 
 - Status: built on its branch, master merged on 21 December, then changed on 21 December in answer to an
-  independent review (section "Changed after review"). Not yet pushed. The journeys themselves run in a browser only
-  in the Journeys workflow, which skips drafts: it first runs when the pull request is marked ready. Every count
-  below is the count each journey is pinned at: expected, to be measured by that first run.
+  independent review (section "Changed after review"). Run on 22 December before its
+  one push (section "Checked"): the four journeys passed twice in a real browser at the counts they are pinned at. The
+  Journeys workflow itself skips drafts: it first runs when the pull request is marked ready.
 - Impact and effort: not set. Dependencies: none. Part of T-924 (goal 23), which counts a job only when its
   journey passes.
 - Source: goal 23, [the house behind the room](../../../goals/23-the-house-behind-the-room.md): a job counts only
@@ -106,15 +106,24 @@ merge of 21 December touched none of this suite's files; its checks are the pull
   wraps them in place. The lint after that change is the pull request's CI.
 - The GPU scope rule, on this branch's own change and on the merged head against master, asks for no GPU run.
 
-Not run here: the hand counter's own checks and the four journeys, which need a browser; the typecheck, lint and
-test suites after the merge of 21 December. The Journeys workflow runs the first two once the pull request is ready
-for review; the job's duration on that run belongs in the pull request.
+Run on 22 December, before the push:
 
-Not run anywhere yet, for the changes after review: the new unit cases of the stack (the guard's exact address,
-the refused arguments, the lock), the new checks of the hand counter and of the report, and the journeys as
-changed. Two attempts to run the new cases against this branch's earlier code on the machine this was built on
-never started (the shared test queue was quiet, then full); the pull request's CI runs the unit cases and the
-Journeys workflow runs the rest.
+- On GitHub's runners, on a copy joined with master: the typecheck of every package passed, and the lint of every
+  package but the API, where it found six errors in `journeys-stack.ts`, all for one reason: to the linter the server
+  that script starts had no type. The next commit names it, and with it the same linter finds nothing in that file.
+  The API's whole suite passed in the four shards CI runs it in and the web app's whole suite in its two halves. The
+  stack's unit files ran there: the guard, 43 of 43; the lock, 4 of 4.
+- By the release lead, with a throwaway PostgreSQL 16, on a copy from before the two lint repairs, neither of which
+  changes what runs: the four journeys twice, each time on a fresh stack, 4 of 4 both times at the same counts (job 3:
+  1 click and 1 typed field; job 5: 3 and none; job 16: 1 and none; job 17: 2 and none), and the report exited 0. With
+  a fault planted in the app, a dragged hold that looks moved while nothing is saved, job 5 failed at its read-back
+  and the report exited 1. The stack's own check: 21 of 21. The hand counter's and the report's checks: 81 of 81.
+- Fourteen faults planted in the hand counter and the report by the release lead, one at a time: thirteen caught. The
+  one not caught counts a pointer-down a script raises; a script's pointer event is never the primary one, so no count
+  changes.
+
+Not run before the push: the Journeys workflow itself. It runs for the first time when the pull request is marked
+ready; the job's duration on that run belongs in the pull request.
 
 ## Open
 
