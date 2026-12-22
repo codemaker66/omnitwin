@@ -1,0 +1,182 @@
+# =============================================================================
+# Journeys: each everyday office job done in a browser as a person would,
+# against the real API and a disposable PostgreSQL database, and scored on the
+# clicks and typed fields it cost, against one committed targets file.
+#
+# packages/web/e2e/journeys/README.md says what a journey is, how a target is
+# changed and how to run them on a computer of your own.
+#
+# One job, in order:
+#   1. the instrument's own checks, with no stack: the targets file, the
+#      judging of a count, the completeness rule and the hand counter itself,
+#      with faults planted on purpose to show the measure can fail;
+#   2. the stack's own check: it empties and migrates its database, seeds the
+#      journeys' venue and reads every seeded record back through the API;
+#   3. the stack started again, fresh, and left running;
+#   4. the journeys, one case for each job that has one, in a real browser;
+#   5. the report: each job measured against its target, written to the run's
+#      summary and to journeys-report/journeys.json, and the completeness
+#      check (exactly one passed case in each journey file, with nothing
+#      skipped, focused, marked to fail or retried), which fails the job.
+#
+# It reads no secret. The database is the job's own service, on loopback, and
+# the stack refuses any other. Mail goes to a stand-in on loopback.
+#
+# Its own concurrency group: sharing CI's would let one cancel the other.
+# Not yet a required check; until it is, a pull request that says a job passes
+# names this workflow's run on its own head.
+# =============================================================================
+
+name: Journeys
+
+on:
+  pull_request:
+    # The same target branches as CI's pull requests (ci.yml), so a change bound for a release branch is measured too.
+    branches: [master, 'release/**']
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - 'packages/api/**'
+      - 'packages/web/**'
+      - 'packages/types/**'
+      - '.github/workflows/journeys.yml'
+  push:
+    branches: [master]
+
+concurrency:
+  group: journeys-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  journeys:
+    name: Journeys
+    # A draft is skipped; marking it ready runs it.
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    services:
+      journeys-postgres:
+        # postgres:16 by its digest, from the same mirror and at the same digest as CI's database gates (T-920).
+        image: mirror.gcr.io/library/postgres:16@sha256:a58e0deb74f7f4e9241cabc21dc18b9ba9d1e6d311fe099edbfd52fc8692c811
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: venviewer_journeys_test
+        ports:
+          # Loopback only (T-921). The stack accepts this one address and no other.
+          - 127.0.0.1:55477:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d venviewer_journeys_test"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 20
+    env:
+      VENVIEWER_JOURNEYS_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:55477/venviewer_journeys_test
+      # The commit the journeys run on (a pull request's own head, not the merge GitHub would make), and this run, so
+      # that each row of the report says what measured it.
+      JOURNEYS_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
+      JOURNEYS_EVIDENCE: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}/attempts/${{ github.run_attempt }}
+    steps:
+      - name: Note when the job started
+        run: echo "JOURNEYS_STARTED_AT=$(date +%s)" >> "$GITHUB_ENV"
+
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4.4.0
+        with:
+          version: 9.15.4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build @omnitwin/types (read by the API and by the web app's dev server)
+        run: pnpm --filter @omnitwin/types build
+
+      - name: Install Playwright's Chromium
+        run: |
+          if timeout --kill-after=10 180 pnpm --filter @omnitwin/web exec playwright install --with-deps chromium; then exit 0; fi
+          echo "::warning::playwright install --with-deps failed or ran past 180 s; the Ubuntu apt mirror may be unreachable"
+          sudo pkill -TERM -x apt-get || true
+          sudo pkill -TERM -x dpkg || true
+          for _ in $(seq 1 15); do pgrep -x apt-get >/dev/null || pgrep -x dpkg >/dev/null || break; sleep 1; done
+          sudo pkill -KILL -x apt-get || true
+          sudo pkill -KILL -x dpkg || true
+          echo "::warning::Installing Chromium without apt; relying on the runner image's own system libraries"
+          pnpm --filter @omnitwin/web exec playwright install chromium
+
+      - name: The instrument's own checks, with faults planted (no stack)
+        timeout-minutes: 5
+        run: pnpm --filter @omnitwin/web exec playwright test -c playwright.journeys-instrument.config.ts
+
+      - name: The stack's own check (migrate, seed, read every seeded record back)
+        timeout-minutes: 5
+        run: pnpm --filter @omnitwin/api journeys:stack --check
+
+      - name: Start the stack
+        timeout-minutes: 5
+        run: |
+          # Its log is kept outside the report folder, which the journeys empty as they start.
+          setsid pnpm --filter @omnitwin/api journeys:stack > "$RUNNER_TEMP/journeys-stack.log" 2>&1 &
+          echo "$!" > "$RUNNER_TEMP/journeys-stack.pid"
+          for _ in $(seq 1 120); do
+            if curl --silent --fail --max-time 2 http://127.0.0.1:3184/journeys/ready > /dev/null; then
+              echo "The stack is ready."
+              exit 0
+            fi
+            if ! kill -0 "$(cat "$RUNNER_TEMP/journeys-stack.pid")" 2> /dev/null; then
+              echo "::error::The journeys' stack stopped before it was ready."
+              cat "$RUNNER_TEMP/journeys-stack.log"
+              exit 1
+            fi
+            sleep 1
+          done
+          echo "::error::The journeys' stack was not ready after 120 s."
+          cat "$RUNNER_TEMP/journeys-stack.log"
+          exit 1
+
+      - name: Run the journeys
+        id: journeys
+        timeout-minutes: 12
+        run: pnpm --filter @omnitwin/web exec playwright test -c playwright.journeys.config.ts
+
+      - name: Report each job against its target, and check the run was complete
+        if: always() && steps.journeys.outcome != 'skipped'
+        working-directory: packages/web
+        run: node --experimental-strip-types scripts/journeys-report.mjs
+
+      - name: Stop the stack
+        if: always()
+        run: |
+          if [ -f "$RUNNER_TEMP/journeys-stack.pid" ]; then
+            kill -TERM -- "-$(cat "$RUNNER_TEMP/journeys-stack.pid")" 2> /dev/null || true
+          fi
+          if [ -f "$RUNNER_TEMP/journeys-stack.log" ]; then
+            mkdir -p packages/web/journeys-report
+            cp "$RUNNER_TEMP/journeys-stack.log" packages/web/journeys-report/stack.log
+            tail -n 40 packages/web/journeys-report/stack.log
+          fi
+
+      - name: Upload the journeys report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: journeys-report-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            packages/web/journeys-report/
+            packages/web/test-results/journeys/
+            packages/web/test-results/journeys-instrument/
+          if-no-files-found: warn
+          retention-days: 14

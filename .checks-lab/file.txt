@@ -1,2 +1,0 @@
-src/__tests__/client-file-postgres.test.ts
-src/__tests__/client-file-links.test.ts

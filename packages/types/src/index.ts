@@ -2657,6 +2657,8 @@ export * from "./room-layout-timeline.js";
 export * from "./staff-rota.js";
 export * from "./staff-rota-checks.js";
 
+// A look over a value's depth, keys and numbers before a schema reads it.
+export * from "./json-shape.js";
 // G4 (03 §1): the one Action envelope — LIVE from Slice 1 (web action log).
 export * from "./action.js";
 export * from "./action-log-batch.js";
