@@ -74,6 +74,8 @@ interface VenueServer {
   readonly ticked: (rowKey?: string) => boolean;
   /** Another hallkeeper's device sets a row. */
   readonly set: (rowKey: string, checked: boolean) => void;
+  /** Every request from now on ends this way, a read of the shared checks too. */
+  readonly endAll: (ending: () => Promise<Response>) => void;
 }
 
 function unavailable(): Response {
@@ -114,6 +116,7 @@ function giveClipboard(clipboard: { readonly writeText: (text: string) => Promis
 function serve(onWrite?: (write: Write, nth: number) => Answer | Promise<Answer>): VenueServer {
   const ticks = new Set<string>();
   const writes: Write[] = [];
+  let ending: (() => Promise<Response>) | null = null;
   const json = (data: unknown): Response => new Response(JSON.stringify({ data }), { status: 200 });
   vi.stubGlobal("fetch", vi.fn(async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
     const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
@@ -123,12 +126,14 @@ function serve(onWrite?: (write: Write, nth: number) => Answer | Promise<Answer>
       const body = JSON.parse(typeof init.body === "string" ? init.body : "{}") as Write;
       const write: Write = { rowKey: body.rowKey, checked: body.checked };
       writes.push(write);
+      if (ending !== null) return ending();
       const answer = await (onWrite?.(write, writes.length) ?? "take");
       if (answer !== "take") return answer;
       if (write.checked) ticks.add(write.rowKey);
       else ticks.delete(write.rowKey);
       return json({ configId: CONFIG_A, eventId: null, rowKey: write.rowKey, checked: write.checked });
     }
+    if (ending !== null) return ending();
     const checked: Record<string, string> = {};
     for (const rowKey of ticks) checked[rowKey] = "2026-09-07T08:00:00.000Z";
     return json({ configId: CONFIG_A, eventId: null, linkedEvents: 0, checked });
@@ -140,6 +145,7 @@ function serve(onWrite?: (write: Write, nth: number) => Answer | Promise<Answer>
       if (checked) ticks.add(rowKey);
       else ticks.delete(rowKey);
     },
+    endAll: (how) => { ending = how; },
   };
 }
 
@@ -704,13 +710,15 @@ describe("clearing a tick from the device never clears a newer one", () => {
   });
 
   it.each([
-    ["the device cannot keep them and there is no connection", true, 503],
-    ["the session has ended", false, 401],
-  ] as const)("puts a row tapped twice back to what somebody holds, when neither tap was taken: %s", async (_why, fails, status) => {
-    const server = serve(() => new Response(null, { status }));
+    ["the device cannot keep them and there is no connection", true, () => Promise.reject(new TypeError("Failed to fetch"))],
+    ["the session has ended", false, () => Promise.resolve(new Response(null, { status: 401 }))],
+  ] as const)("puts a row tapped twice back to what somebody holds, when neither tap was taken: %s", async (_why, fails, ending) => {
+    const server = serve();
     failDeviceWrites(fails);
     mount();
     await row(false);
+    // The shared checks cannot be read either, so nothing but the sheet itself can put the row right.
+    server.endAll(ending);
     // Twice at once: the second tap is made before the first has ended.
     fireEvent.click(rowNow());
     fireEvent.click(rowNow());
