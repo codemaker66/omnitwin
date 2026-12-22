@@ -118,6 +118,17 @@
         "const route = readFileSync(resolve(import.meta.dirname, \"../../../../api/src/routes/public-configs.ts\"), \"utf8\");"
       ]
     },
+    "packages/web/src/components/editor/__tests__/GuestEnquiryModal.sending.test.tsx": {
+      "why": "Reads the API's enquiry route and its server file, to hold what the planner's Send form says of each refusal, and how long it waits for an answer, to what the API itself answers and allows.",
+      "reads": [
+        "packages/api/src/index.ts",
+        "packages/api/src/routes/public-enquiries.ts"
+      ],
+      "lines": [
+        "const API_SERVER = resolve(import.meta.dirname, \"../../../../../api/src/index.ts\");",
+        "const API_ENQUIRY_ROUTE = resolve(import.meta.dirname, \"../../../../../api/src/routes/public-enquiries.ts\");"
+      ]
+    },
     "packages/web/src/pages/TradesHallVisualPage.tsx": {
       "why": "A state of the replay panel, named after where its data came from. It is a word, not a path.",
       "lines": [

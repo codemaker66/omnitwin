@@ -159,11 +159,12 @@ interface GuestEnquiryModalProps {
 
 // The guest's draft, kept for this tab (planner-qol E-08): closing the form,
 // on purpose or by a stray click, never loses what was typed. Kept under the
-// plan's own id until an answer says an enquiry from the plan has arrived, and
-// no longer: then nothing typed for it is kept to fill the next form, not even
-// what was changed after Send, because on a shared screen the next person at
-// this plan, or at another, can be someone else. Session storage only, so
-// nothing outlives the tab, and a failure to store changes nothing else.
+// plan's own id until an answer says the enquiry it was sent as has arrived:
+// what was sent is then kept no longer, so it fills no next form, because on
+// a shared screen the next person at this plan, or at another, can be someone
+// else. What was changed after that Send has not been sent, and is kept as
+// any unsent draft is. Session storage only, so nothing outlives the tab, and
+// a failure to store changes nothing else.
 interface EnquiryDraft {
   readonly email: string;
   readonly phone: string;
@@ -809,6 +810,8 @@ export function GuestEnquiryModal({ configId, onClose, onSubmitted }: GuestEnqui
     latestSends.set(configId, sentAs);
     const asSent: SentEnquiry = { email: email.trim(), layout: layoutSummary, sentAs };
     const contact = { email: email.trim(), phone: phone.trim(), name: name.trim() };
+    /** The draft as it stands at this press: what this Send carries. */
+    const draftAsSent = storedText(DRAFT_KEY_PREFIX + configId);
     const held = { now: true };
     const stopWaiting = (): void => {
       held.now = false;
@@ -856,11 +859,12 @@ export function GuestEnquiryModal({ configId, onClose, onSubmitted }: GuestEnqui
       return;
     }
     clearTimeout(limit);
-    // It has arrived, so nothing typed for this plan is kept, not even what
-    // was changed after Send (a late answer): nothing of it fills the next
-    // form, on this plan or any other. The sent screen names what went, and
-    // says how to tell the team of a change.
-    storeJson(DRAFT_KEY_PREFIX + configId, null);
+    // It has arrived, so what was sent is kept no longer: nothing of it fills
+    // the next form, on this plan or any other. What was changed since this
+    // press (a late answer, after the form gave the fields back) has not been
+    // sent, so it is kept, as any unsent draft is, and is in the fields at
+    // the next opening.
+    if (storedText(DRAFT_KEY_PREFIX + configId) === draftAsSent) storeJson(DRAFT_KEY_PREFIX + configId, null);
     // The press stays held: the sent screen takes the form's place.
     setIsSubmitting(false);
     setBusyName(null);

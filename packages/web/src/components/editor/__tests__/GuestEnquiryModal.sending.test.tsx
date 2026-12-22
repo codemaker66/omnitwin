@@ -7,7 +7,8 @@ import type { VenueDetail } from "../../../api/spaces.js";
 
 // What a guest sends to the venue and what they are told of it: the count is
 // the one they typed, the sent screen is what was sent, the next person in the
-// tab is shown nothing typed for an enquiry that has arrived, a refusal is said
+// tab is shown nothing that went with an enquiry that has arrived (what was
+// changed after its Send is an unsent draft, and is kept), a refusal is said
 // in the form's own words with the hourly limit's wait where it is given, the
 // keyboard stays where it is while the enquiry is on its way, and a Send with no
 // answer is never repeated without saying that the first may have arrived. That
@@ -56,7 +57,8 @@ const UNANSWERED = "We have not heard back, so your layout may or may not have a
 // meets them in a browser.
 // ---------------------------------------------------------------------------
 
-const API = resolve(import.meta.dirname, "../../../../../api/src");
+const API_SERVER = resolve(import.meta.dirname, "../../../../../api/src/index.ts");
+const API_ENQUIRY_ROUTE = resolve(import.meta.dirname, "../../../../../api/src/routes/public-enquiries.ts");
 /** What the route says, read from its source, so a change there shows here. */
 const ROUTE_SAYS = {
   configuration: '{ error: "Configuration not found", code: "NOT_FOUND" }',
@@ -225,7 +227,7 @@ function holdTheClock(): void { vi.useFakeTimers({ toFake: ["setTimeout", "clear
 function pass(ms: number): void { act(() => { vi.advanceTimersByTime(ms); }); }
 const LONG_ENOUGH = 40_000;
 /** The API's own limit on a request that says nothing (its socket's idle time), read from its source. */
-const API_SOCKET_LIMIT_MS = Number((/const SOCKET_IDLE_TIMEOUT_MS = ([\d_]+);/u.exec(readFileSync(resolve(API, "index.ts"), "utf8"))?.[1] ?? "").replaceAll("_", ""));
+const API_SOCKET_LIMIT_MS = Number((/const SOCKET_IDLE_TIMEOUT_MS = ([\d_]+);/u.exec(readFileSync(API_SERVER, "utf8"))?.[1] ?? "").replaceAll("_", ""));
 
 describe("the guest count reaches the venue as it was typed", () => {
   it.each(["1e2", "100.5", "about 100", "12 guests", "1,200", "-5", "1 000"])("holds %s beside the field, and sends nothing", async (typed) => {
@@ -473,9 +475,9 @@ describe("the next person in the tab is shown nothing of an enquiry that has arr
 
   // On a shared screen the next person at this plan can be someone else. What
   // planner-qol E-08 asked for, that closing the form never loses what was
-  // typed, holds until an answer says an enquiry from the plan has arrived;
-  // from then nothing typed for it is kept (late answers: "a Send with no
-  // answer", below).
+  // typed, holds until an answer says the enquiry has arrived; from then what
+  // went with it is kept no longer, and what was changed after its Send still
+  // is (late answers: "a Send with no answer", below).
   it("opens the next plan's form empty, and the same plan's too once its enquiry has gone", async () => {
     await open();
     type(email(), "first.person@example.test");
@@ -611,8 +613,8 @@ describe("who is told is said before Send", () => {
 
 describe("a refusal is said in the form's own words, never the API's", () => {
   it("names the route's answers as its source gives them", () => {
-    const route = readFileSync(resolve(API, "routes/public-enquiries.ts"), "utf8").replace(/\r\n/gu, "\n");
-    const server = readFileSync(resolve(API, "index.ts"), "utf8").replace(/\r\n/gu, "\n");
+    const route = readFileSync(API_ENQUIRY_ROUTE, "utf8").replace(/\r\n/gu, "\n");
+    const server = readFileSync(API_SERVER, "utf8").replace(/\r\n/gu, "\n");
     expect(route).toContain(ROUTE_SAYS.configuration);
     expect(route).toContain(ROUTE_SAYS.venue);
     expect(route).toContain(ROUTE_SAYS.validation);
@@ -722,10 +724,11 @@ describe("a Send with no answer", () => {
     expect(screen.queryByText(MAY_HAVE_ARRIVED)).toBeNull();
   });
 
-  // On a shared screen the next person at this plan can be someone else. Once
-  // the answer says the enquiry arrived, nothing typed for the plan is kept, not
-  // even what was changed after Send: the sent screen names what went.
-  it("shows the sent screen when the answer comes late, with what was sent, and keeps nothing typed for the plan, though it was changed since", async () => {
+  // On a shared screen the next person at this plan can be someone else, so once
+  // the answer says the enquiry arrived, what went with it is kept no longer. What
+  // was changed after Send has not been sent: it is kept, as any unsent draft is,
+  // and is in the fields at the next opening. The sent screen names what went.
+  it("shows the sent screen when the answer comes late, with what was sent, and keeps what was changed since, which has not been sent", async () => {
     const { onSubmitted } = await sendAndWait();
     pass(LONG_ENOUGH);
     type(email(), "corrected@example.test");
@@ -736,18 +739,21 @@ describe("a Send with no answer", () => {
     expect(document.activeElement).toBe(heading);
     expect(screen.getByText("guest@example.test")).toBeTruthy();
     expect(onSubmitted).toHaveBeenCalledTimes(1);
-    expect(keptInTheTab(), "neither what was sent nor what was changed since").not.toMatch(/guest@example|corrected|Corrected Name|"130"|"120"/u);
+    const kept = keptInTheTab();
+    for (const changed of ["corrected@example.test", "Corrected Name", '"130"']) expect(kept, "what was changed since is kept").toContain(changed);
+    expect(kept, "what went and was typed over is not").not.toMatch(/guest@example|"120"/u);
     vi.useRealTimers();
     cleanup();
 
     await open();
-    expect([email().value, screen.getByLabelText<HTMLInputElement>("Your name").value, guests().value]).toEqual(["", "", ""]);
+    expect([email().value, screen.getByLabelText<HTMLInputElement>("Your name").value, guests().value], "in the fields at the next opening")
+      .toEqual(["corrected@example.test", "Corrected Name", "130"]);
     expect(screen.queryByText(MAY_HAVE_ARRIVED), "it is known to have arrived").toBeNull();
     expect(screen.getByTestId("enquiry-before").textContent, "and is said to have, though its thank-you was seen").toBe(ARRIVED_NOTICE);
     expect(screen.getByRole("button", { name: "Send another" })).toBeTruthy();
   });
 
-  it("keeps nothing typed for the plan once it has arrived while the form was put away, though it was changed after Send", async () => {
+  it("keeps what was changed after Send when the enquiry arrives while the form is put away", async () => {
     const { putAway } = await sendAndWait();
     pass(LONG_ENOUGH);
     type(email(), "corrected@example.test");
@@ -755,14 +761,17 @@ describe("a Send with no answer", () => {
     putAway();
     await nthSend(0).arrive();
     vi.useRealTimers();
-    expect(keptInTheTab()).not.toMatch(/guest@example|corrected|Corrected Name/u);
+    const kept = keptInTheTab();
+    for (const changed of ["corrected@example.test", "Corrected Name"]) expect(kept, "what was changed since is kept").toContain(changed);
+    expect(kept, "the address that went is not").not.toContain("guest@example");
 
     await open();
     expect(screen.getByTestId("enquiry-before").textContent).toMatch(/^The enquiry you sent before has arrived/u);
-    expect([email().value, screen.getByLabelText<HTMLInputElement>("Your name").value, guests().value]).toEqual(["", "", ""]);
+    expect([email().value, screen.getByLabelText<HTMLInputElement>("Your name").value, guests().value], "the draft as it was left, its count as typed before")
+      .toEqual(["corrected@example.test", "Corrected Name", "120"]);
   });
 
-  it("keeps nothing typed for the plan when the answer reaches a form opened again and typed in since", async () => {
+  it("keeps what was typed since when the answer reaches a form opened again", async () => {
     const { putAway } = await sendAndWait();
     pass(LONG_ENOUGH);
     vi.useRealTimers();
@@ -772,11 +781,26 @@ describe("a Send with no answer", () => {
     type(screen.getByLabelText(/^Phone/u), "0141 496 0009");
     await nthSend(0).arrive();
     expect(screen.getByRole("heading", { name: "Layout sent" })).toBeTruthy();
-    expect(keptInTheTab()).not.toMatch(/guest@example|next\.person|496 0009/u);
+    const kept = keptInTheTab();
+    for (const typed of ["next.person@example.test", "0141 496 0009"]) expect(kept, "typed since, and not sent").toContain(typed);
+    expect(kept, "the address that went is not").not.toContain("guest@example");
     cleanup();
 
     await open();
-    expect([email().value, screen.getByLabelText<HTMLInputElement>(/^Phone/u).value]).toEqual(["", ""]);
+    expect([email().value, screen.getByLabelText<HTMLInputElement>(/^Phone/u).value]).toEqual(["next.person@example.test", "0141 496 0009"]);
+  });
+
+  it("keeps nothing when the words were changed after Send and then put back as they went", async () => {
+    await sendAndWait();
+    pass(LONG_ENOUGH);
+    type(email(), "corrected@example.test");
+    type(email(), "guest@example.test");
+    await nthSend(0).arrive();
+    expect(keptInTheTab(), "the draft is what went, so it is kept no longer").not.toMatch(/guest@example|corrected|"120"/u);
+    vi.useRealTimers();
+    cleanup();
+    await open();
+    expect([email().value, guests().value]).toEqual(["", ""]);
   });
 
   it("forgets the sent draft, and keeps nothing of it, when the answer comes late and nothing was changed", async () => {
@@ -1116,7 +1140,7 @@ interface Kept {
   readonly unanswered: number;
   /** The kind of a refusal kept for the next opening. */
   readonly refused: string | null;
-  /** The address the plan's draft holds, "" for none. */
+  /** The address the plan's draft holds, "" for none. What went with an enquiry that arrived is not kept; what was changed after its Send is. */
   readonly typed: string;
 }
 type View =
@@ -1302,8 +1326,8 @@ const CELLS: readonly Cell[] = [
   {
     name: "two in flight: the first arrives, then the second",
     run: async (send) => { await twoInFlight(); await send(0).arrive(); const one = look(); await send(1).arrive(); return [one, look(), await reopened()]; },
-    no: [sentView(GUEST, { arrived: true, unanswered: 1 }), sentView(CORRECTED, { arrived: true }), formView({ top: TOP, button: NOT_YET.yes, kept: { arrived: true } })],
-    yes: [sentView(GUEST, { arrived: true, unanswered: 1 }), sentView(CORRECTED, { arrived: true }), formView({ top: TOP, button: NOT_YET.yes, kept: { arrived: true } })],
+    no: [sentView(GUEST, { arrived: true, unanswered: 1, typed: CORRECTED }), sentView(CORRECTED, { arrived: true }), formView({ top: TOP, button: NOT_YET.yes, kept: { arrived: true } })],
+    yes: [sentView(GUEST, { arrived: true, unanswered: 1, typed: CORRECTED }), sentView(CORRECTED, { arrived: true }), formView({ top: TOP, button: NOT_YET.yes, kept: { arrived: true } })],
   },
   {
     name: "two in flight: the second arrives, then the first",
@@ -1315,12 +1339,12 @@ const CELLS: readonly Cell[] = [
     name: "two in flight: the first arrives, then the second is refused",
     run: async (send) => { await twoInFlight(); await send(0).arrive(); const one = look(); await send(1).fail(LIMITED); return [one, look(), await reopened()]; },
     no: [
-      sentView(GUEST, { arrived: true, unanswered: 1 }), sentView(GUEST, { arrived: true, refused: "limit" }),
-      formView({ top: [...TOP, `${LEAD.beforeAfterAnArrival} ${LIMIT_WORDS}`], button: NOT_YET.yes, kept: { arrived: true, refused: "limit" } }),
+      sentView(GUEST, { arrived: true, unanswered: 1, typed: CORRECTED }), sentView(GUEST, { arrived: true, refused: "limit", typed: CORRECTED }),
+      formView({ top: [...TOP, `${LEAD.beforeAfterAnArrival} ${LIMIT_WORDS}`], button: NOT_YET.yes, kept: { arrived: true, refused: "limit", typed: CORRECTED } }),
     ],
     yes: [
-      sentView(GUEST, { arrived: true, unanswered: 1 }), sentView(GUEST, { arrived: true, refused: "limit" }),
-      formView({ top: [...TOP, `${LEAD.beforeAfterAnArrival} ${LIMIT_WORDS}`], button: NOT_YET.yes, kept: { arrived: true, refused: "limit" } }),
+      sentView(GUEST, { arrived: true, unanswered: 1, typed: CORRECTED }), sentView(GUEST, { arrived: true, refused: "limit", typed: CORRECTED }),
+      formView({ top: [...TOP, `${LEAD.beforeAfterAnArrival} ${LIMIT_WORDS}`], button: NOT_YET.yes, kept: { arrived: true, refused: "limit", typed: CORRECTED } }),
     ],
   },
   {
@@ -1328,18 +1352,18 @@ const CELLS: readonly Cell[] = [
     run: async (send) => { await twoInFlight(); await send(1).fail(LIMITED); const one = look(); await send(0).arrive(); return [one, look(), await reopened()]; },
     no: [
       formView({ came: [`${LEAD.nowBesideAnEarlier} ${LIMIT_WORDS}`, EARLIER_UNANSWERED], button: NOT_YET.noAgain, kept: { unanswered: 1, typed: CORRECTED } }),
-      sentView(GUEST, { arrived: true }), formView({ top: TOP, button: NOT_YET.yes, kept: { arrived: true } }),
+      sentView(GUEST, { arrived: true, typed: CORRECTED }), formView({ top: TOP, button: NOT_YET.yes, kept: { arrived: true, typed: CORRECTED } }),
     ],
     yes: [
       formView({ top: TOP, came: [`${LEAD.nowAfterAnArrival} ${LIMIT_WORDS}`, ANOTHER_UNANSWERED], button: NOT_YET.yes, kept: { arrived: true, unanswered: 1, typed: CORRECTED } }),
-      sentView(GUEST, { arrived: true }), formView({ top: TOP, button: NOT_YET.yes, kept: { arrived: true } }),
+      sentView(GUEST, { arrived: true, typed: CORRECTED }), formView({ top: TOP, button: NOT_YET.yes, kept: { arrived: true, typed: CORRECTED } }),
     ],
   },
   {
     name: "two in flight, put away: the second is refused, then the first arrives",
     run: async (send) => { await twoInFlight(); pass(LONG_ENOUGH); cleanup(); await send(1).fail(LIMITED); await send(0).arrive(); return [await reopened()]; },
-    no: [formView({ top: [...TOP, `${LEAD.beforeAfterAnArrival} ${LIMIT_WORDS}`], button: NOT_YET.yes, kept: { arrived: true, refused: "limit" } })],
-    yes: [formView({ top: [...TOP, `${LEAD.beforeAfterAnArrival} ${LIMIT_WORDS}`], button: NOT_YET.yes, kept: { arrived: true, refused: "limit" } })],
+    no: [formView({ top: [...TOP, `${LEAD.beforeAfterAnArrival} ${LIMIT_WORDS}`], button: NOT_YET.yes, kept: { arrived: true, refused: "limit", typed: CORRECTED } })],
+    yes: [formView({ top: [...TOP, `${LEAD.beforeAfterAnArrival} ${LIMIT_WORDS}`], button: NOT_YET.yes, kept: { arrived: true, refused: "limit", typed: CORRECTED } })],
   },
   {
     name: "two in flight: the first is refused, then the second arrives",
@@ -1388,12 +1412,12 @@ const CELLS: readonly Cell[] = [
     name: "two in flight: the first arrives, and the second never answers",
     run: async (send) => { await twoInFlight(); await send(0).arrive(); const one = look(); pass(LONG_ENOUGH); return [one, look(), await reopened()]; },
     no: [
-      sentView(GUEST, { arrived: true, unanswered: 1 }), sentView(GUEST, { arrived: true, unanswered: 1 }),
-      formView({ top: [`${ARRIVED} ${ANOTHER_UNANSWERED} ${SENDS_ANOTHER}`], button: NOT_YET.yes, kept: { arrived: true, unanswered: 1 } }),
+      sentView(GUEST, { arrived: true, unanswered: 1, typed: CORRECTED }), sentView(GUEST, { arrived: true, unanswered: 1, typed: CORRECTED }),
+      formView({ top: [`${ARRIVED} ${ANOTHER_UNANSWERED} ${SENDS_ANOTHER}`], button: NOT_YET.yes, kept: { arrived: true, unanswered: 1, typed: CORRECTED } }),
     ],
     yes: [
-      sentView(GUEST, { arrived: true, unanswered: 1 }), sentView(GUEST, { arrived: true, unanswered: 1 }),
-      formView({ top: [`${ARRIVED} ${ANOTHER_UNANSWERED} ${SENDS_ANOTHER}`], button: NOT_YET.yes, kept: { arrived: true, unanswered: 1 } }),
+      sentView(GUEST, { arrived: true, unanswered: 1, typed: CORRECTED }), sentView(GUEST, { arrived: true, unanswered: 1, typed: CORRECTED }),
+      formView({ top: [`${ARRIVED} ${ANOTHER_UNANSWERED} ${SENDS_ANOTHER}`], button: NOT_YET.yes, kept: { arrived: true, unanswered: 1, typed: CORRECTED } }),
     ],
   },
 ];
@@ -1467,8 +1491,9 @@ describe("another enquiry with no answer, once one from the plan has arrived", (
 
   // The very case: the first Send had no answer, the address was corrected and
   // sent again, the first then arrived and the second never answered. The
-  // correction is with nobody, and is no longer in the form either.
-  it("is not said to cost nothing on a later opening, where the corrected address it carried is in neither the form nor the tab", async () => {
+  // correction may be with nobody. It was not what the first Send carried, so
+  // it is still in the form, to send again.
+  it("is not said to cost nothing on a later opening, where the corrected address it carried is still in the form to send again", async () => {
     await open();
     type(email(), GUEST);
     holdTheClock();
@@ -1486,8 +1511,8 @@ describe("another enquiry with no answer, once one from the plan has arrived", (
     expect(above).toBe(`${ARRIVED} ${ANOTHER_UNANSWERED} ${SENDS_ANOTHER}`);
     expect(describedAs(screen.getByRole("dialog")), "heard as the form opens").toBe(above);
     expect(describedAs(screen.getByRole("button", { name: "Send another" })), "and at Send").toBe(above);
-    expect(email().value, "the correction is not in the form").toBe("");
-    expect(keptInTheTab(), "nor in the tab").not.toContain(CORRECTED);
+    expect(email().value, "the correction is still in the form").toBe(CORRECTED);
+    expect(keptInTheTab(), "the address that arrived is not kept").not.toContain(GUEST);
   });
 
   it("gives the venue's number to ring where it publishes one", async () => {

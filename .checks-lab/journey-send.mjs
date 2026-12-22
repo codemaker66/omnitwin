@@ -638,7 +638,8 @@ try {
       const recordHas = (pattern) => ({ check: ({ id, source }) => new RegExp(source, "u").test(sessionStorage.getItem(`venviewer.enquiry-sends.${id}`) ?? ""), arg: { id: fourth, source: pattern } });
 
       // An answer that comes after the form said it had not heard back, and after the person changed the form: the sent
-      // screen names what went, and the tab keeps nothing typed for the plan.
+      // screen names what went. What was changed since has not been sent: the tab keeps it, and it is in the fields when
+      // the form is opened again. The address that went is kept nowhere.
       await visit.openPlan(fifth);
       await visit.pressSend();
       const late = `late.${size}@example.test`;
@@ -666,8 +667,11 @@ try {
       say(`    the venue holds: ${JSON.stringify(held24)}`);
       check(shown24 && held24.length === 1 && held24[0].email === late && held24[0].guests === 80, "the late answer shows the sent screen, and the venue holds one enquiry, as sent");
       check((receipt24.match(/\S+@\S+/gu) ?? []).includes(late) && !receipt24.includes(changed), "the sent screen names the address that went, not the one typed after");
-      const anyOf24 = (text) => text.includes(late) || text.includes(changed) || text.includes("Anderson") || text.includes("496 0007");
-      if (AFTER) check(!anyOf24(JSON.stringify(kept24)), `the tab keeps nothing typed for the plan: ${JSON.stringify(kept24)}`);
+      const text24 = JSON.stringify(kept24);
+      if (AFTER) {
+        check(text24.includes(changed) && /guestCount[^,]*85/u.test(text24), `the tab keeps what was changed after Send, which has not been sent: ${text24}`);
+        check(!text24.includes(late), `and not the address that went: ${text24}`);
+      }
       else note(`the tab keeps: ${JSON.stringify(kept24)}`);
       await visit.hit(visit.dialog().getByRole("button", { name: "Back to layout" }));
       await page.waitForTimeout(400);
@@ -675,7 +679,7 @@ try {
       const fields25 = [await visit.value("#ge-email"), await visit.value("#ge-name"), await visit.value("#ge-phone"), await visit.value("#ge-guests")];
       const heard25 = await visit.heard();
       await visit.take("25-same-plan-after-a-late-answer", { fields: fields25, heard: heard25 });
-      if (AFTER) check(fields25.every((one) => one === "") && heard25.send === "Send another" && heard25.dialogDescribed === WORDS.arrived, `the same plan's form opens empty, says the enquiry arrived, and Send sends another: ${JSON.stringify(fields25)} ${String(heard25.send)} "${heard25.dialogDescribed}"`);
+      if (AFTER) check(JSON.stringify(fields25) === JSON.stringify([changed, "Morag Anderson", "0141 496 0007", "85"]) && heard25.send === "Send another" && heard25.dialogDescribed === WORDS.arrived, `the same plan's form opens with what was changed after Send still in its fields, says the enquiry arrived, and Send sends another: ${JSON.stringify(fields25)} ${String(heard25.send)} "${heard25.dialogDescribed}"`);
       else note(`the same plan's form opens with ${JSON.stringify(fields25)}, Send reading ${JSON.stringify(heard25.send)}, described by "${heard25.dialogDescribed}"`);
 
       // After the arrival, another Send that has no answer in time: it is said of that Send alone.
@@ -813,6 +817,8 @@ try {
       if (AFTER) {
         check(notice36 === `${WORDS.arrived} ${WORDS.anotherRefused(WORDS.dateReason)}` && heard36.dialogDescribed === notice36 && heard36.send === "Send another" && shown36, `opened again, it says the enquiry arrived and that another, the later, did not, with why: "${notice36}"`);
         check(!LAYOUT_AT_LARGE.test(notice36), "and nothing speaks of the layout at large");
+        const email36 = await visit.value("#ge-email");
+        check(email36 === `eight.second.${size}@example.test`, `and the address the refused Send carried is still in the form, to check and send again: ${JSON.stringify(email36)}`);
       } else {
         note(`opened again it says "${notice36}"; Send reads ${JSON.stringify(heard36.send)}; the tab kept ${String(kept35)}`);
       }
@@ -845,11 +851,10 @@ try {
       const fields17 = [await visit.value("#ge-email"), await visit.value("#ge-name")];
       await visit.take("17-arrived-while-away", { words: words17, noticeInView: shown17, heard: heard17, kept: kept17, fields: fields17 });
       check(/has arrived/u.test(words17) && /Sending now sends another\./u.test(words17) && shown17, "opened again after it arrived while away, the form says so, in the window");
-      const anyOf17 = (text) => text.includes(`away.${size}`) || text.includes(`away.changed.${size}`) || text.includes("Anderson");
       if (AFTER) {
         check(words17 === "The enquiry you sent before has arrived, and Trades Hall of Glasgow will reply to the address you gave. Sending now sends another.", `and names no address: "${words17}"`);
-        check(!anyOf17(JSON.stringify(kept17)), `the tab keeps nothing typed for the plan, neither what was sent nor what was changed after Send: ${JSON.stringify(kept17)}`);
-        check(fields17.every((one) => one === ""), `the form opened again is empty: ${JSON.stringify(fields17)}`);
+        check(JSON.stringify(kept17).includes(`away.changed.${size}@example.test`) && !JSON.stringify(kept17).includes(`away.${size}@example.test`), `the tab keeps what was changed after Send, and not the address that went: ${JSON.stringify(kept17)}`);
+        check(JSON.stringify(fields17) === JSON.stringify([`away.changed.${size}@example.test`, "Morag A. Anderson"]), `the form opened again has what was changed after Send in its fields: ${JSON.stringify(fields17)}`);
       } else {
         note(`the tab keeps for it: ${JSON.stringify(kept17)}; the form opens with ${JSON.stringify(fields17)}`);
       }
