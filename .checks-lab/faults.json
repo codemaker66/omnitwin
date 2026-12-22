@@ -1,0 +1,87 @@
+{
+ "one-box-for-all-tabs": {
+  "file": "packages/web/src/components/conversations/SlotConversation.tsx",
+  "from": "  const box = boxes.get(shownKey) ?? EMPTY_BOX;",
+  "to": "  const box = [...boxes.values()].find((each) => each.words !== \"\") ?? EMPTY_BOX;"
+ },
+ "one-key-for-all": {
+  "file": "packages/web/src/components/conversations/SlotConversation.tsx",
+  "from": "box.key ?? mintRequestKey()",
+  "to": "[...boxes.values()].map((each) => each.key).find((each) => each !== null) ?? mintRequestKey()"
+ },
+ "keyed-by-the-tab-chosen-not-shown": {
+  "file": "packages/web/src/components/conversations/SlotConversation.tsx",
+  "from": "  const shownKey = selected?.key ?? FLOOR_KEY;",
+  "to": "  const shownKey = selectedKey;"
+ },
+ "landing-empties-the-tab-shown": {
+  "file": "packages/web/src/components/conversations/SlotConversation.tsx",
+  "from": "        changeBox(tabKey, landed);",
+  "to": "        changeBox(tabKey, (current) => ({ ...current, sending: null })); changeBox(shownKeyRef.current, () => EMPTY_BOX);"
+ },
+ "landing-empties-the-whole-box": {
+  "file": "packages/web/src/components/conversations/SlotConversation.tsx",
+  "from": "        changeBox(tabKey, landed);",
+  "to": "        changeBox(tabKey, () => EMPTY_BOX);"
+ },
+ "failure-dropped-at-a-tab-change": {
+  "file": "packages/web/src/components/conversations/SlotConversation.tsx",
+  "from": "onClick={() => { setSelectedKey(tab.key); }}",
+  "to": "onClick={() => { setSelectedKey(tab.key); changeBox(selected.key, (current) => ({ ...current, failure: null })); }}"
+ },
+ "first-note-takes-the-person-to-the-floor": {
+  "file": "packages/web/src/components/conversations/SlotConversation.tsx",
+  "from": ": [...(current ?? []), opened]);\n",
+  "to": ": [...(current ?? []), opened]);\n          setSelectedKey(FLOOR_KEY);\n"
+ },
+ "writing-does-not-choose-the-tab": {
+  "file": "packages/web/src/components/conversations/SlotConversation.tsx",
+  "from": "                setSelectedKey(selected.key);\n",
+  "to": ""
+ },
+ "failed-tab-not-marked": {
+  "file": "packages/web/src/components/conversations/SlotConversation.tsx",
+  "from": "{tab.key !== selected.key && (boxes",
+  "to": "{tab.key === \"\" && (boxes"
+ },
+ "tab-shown-marked-too": {
+  "file": "packages/web/src/components/conversations/SlotConversation.tsx",
+  "from": "{tab.key !== selected.key && (boxes",
+  "to": "{(boxes"
+ },
+ "failure-elsewhere-not-said-aloud": {
+  "file": "packages/web/src/components/conversations/SlotConversation.tsx",
+  "from": "if (shownKeyRef.current !== tabKey) setAnnouncement(",
+  "to": "if (shownKeyRef.current === \"\") setAnnouncement("
+ },
+ "key-lost-after-a-failure": {
+  "file": "packages/web/src/components/conversations/SlotConversation.tsx",
+  "from": "({ ...current, sending: null, failure: messageFor(cause) })",
+  "to": "({ ...current, key: null, sending: null, failure: messageFor(cause) })"
+ },
+ "key-kept-after-a-landing": {
+  "file": "packages/web/src/components/conversations/SlotConversation.tsx",
+  "from": "        changeBox(tabKey, landed);",
+  "to": "        changeBox(tabKey, (current) => ({ ...landed(current), key: current.key }));"
+ },
+ "second-press-sends-again": {
+  "file": "packages/web/src/components/conversations/SlotConversation.tsx",
+  "from": "venueId === null || box.sending !== null) return;",
+  "to": "venueId === null) return;"
+ },
+ "a-new-message-cut-short": {
+  "file": "packages/web/src/components/conversations/SlotConversation.tsx",
+  "from": "if (sending === null || !sending.intact) return",
+  "to": "if (sending === null) return"
+ },
+ "half-a-word-left": {
+  "file": "packages/web/src/components/conversations/SlotConversation.tsx",
+  "from": "words: /^\\S/u.test(after) ? words : after.trimStart()",
+  "to": "words: after.trimStart()"
+ },
+ "one-field-for-every-tab": {
+  "file": "packages/web/src/components/conversations/SlotConversation.tsx",
+  "from": "              key={selected.key}\n              value={box.words}",
+  "to": "              value={box.words}"
+ }
+}

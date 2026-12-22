@@ -1,0 +1,87 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "page-cases-on-old-code",
+     "tests": "page.txt",
+     "pkg": "web",
+     "old": {
+      "commit": "f2fba3f6680acc187674e94010871e89f0834a2d",
+      "paths": [
+       "packages/web/src/components/conversations/SlotConversation.tsx"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "page-cases",
+     "tests": "page.txt",
+     "pkg": "web"
+    },
+    {
+     "name": "page-cases-under-load",
+     "tests": "page.txt",
+     "pkg": "web",
+     "times": 8,
+     "busy": 3
+    }
+   ],
+   "faults": {
+    "against": "page.txt",
+    "pkg": "web",
+    "names": [
+     "one-box-for-all-tabs",
+     "one-key-for-all",
+     "keyed-by-the-tab-chosen-not-shown",
+     "landing-empties-the-tab-shown",
+     "landing-empties-the-whole-box",
+     "failure-dropped-at-a-tab-change",
+     "first-note-takes-the-person-to-the-floor",
+     "writing-does-not-choose-the-tab",
+     "failed-tab-not-marked",
+     "tab-shown-marked-too",
+     "failure-elsewhere-not-said-aloud",
+     "key-lost-after-a-failure",
+     "key-kept-after-a-landing",
+     "second-press-sends-again",
+     "a-new-message-cut-short",
+     "half-a-word-left",
+     "one-field-for-every-tab"
+    ]
+   }
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "typecheck-every-package",
+     "dir": ".",
+     "run": "pnpm -r typecheck"
+    },
+    {
+     "name": "lint-every-package",
+     "dir": ".",
+     "run": "pnpm -r --no-bail lint"
+    }
+   ]
+  },
+  "3": {
+   "steps": [
+    {
+     "name": "whole-web-suite-first-half",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/vitest/vitest.mjs run --shard=1/2"
+    }
+   ]
+  },
+  "4": {
+   "steps": [
+    {
+     "name": "whole-web-suite-second-half",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/vitest/vitest.mjs run --shard=2/2"
+    }
+   ]
+  }
+ }
+}
