@@ -1932,12 +1932,14 @@ describe("WhenRibbon phase markers on an event the product made", () => {
     fireEvent.pointerMove(ingot, { pointerId: 9, clientX: 440 });
     fireEvent.pointerUp(ingot, { pointerId: 9, clientX: 440 });
     await screen.findByTestId("when-ribbon-confirm", {}, { timeout: 10_000 });
-    expect(screen.getByTestId("when-ribbon-ingot").style.transform).not.toBe("");
+    // It asks about 19:30 and stands there, 40 px to the hour, with nothing added to its place.
+    expect(screen.getByTestId("when-ribbon-ingot").style).toMatchObject({ left: "780px", transform: "" });
 
-    colleagueMovesBooking(server, 60);
-    await waitFor(() => { expect(bar()).toContain("19:30"); });
+    // To 19:45, which is neither where the booking stood nor where the question has the bar.
+    colleagueMovesBooking(server, 75);
+    await waitFor(() => { expect(bar()).toContain("19:45"); });
     expect(screen.queryByTestId("when-ribbon-confirm")).toBeNull();
-    expect(screen.getByTestId("when-ribbon-ingot").style.transform).toBe("");
+    expect(screen.getByTestId("when-ribbon-ingot").style).toMatchObject({ left: "790px", transform: "" });
     expect(moveBookingMock).not.toHaveBeenCalled();
     await act(async () => {
       read.resolve({ event: { id: EVENT, venueId: VENUE }, phases: server.stored() });
@@ -3530,20 +3532,26 @@ describe("WhenRibbon phase markers on an event the product made", () => {
     const before = timed({ arrival: [45, 45], breakdown: [255, 45] });
     const server = serve(before);
     moveBookingMock.mockResolvedValue({});
+    // The case turns the frames itself, so the spring is still settling however slow the machine.
+    vi.useFakeTimers({ toFake: ["requestAnimationFrame", "cancelAnimationFrame", "performance"] });
     renderEvening(before, bookingAt(0, 300, "hold"));
     const ingot = await screen.findByTestId("when-ribbon-ingot");
     await settle();
     fireEvent.pointerDown(ingot, { pointerId: 9, clientX: 400 });
-    fireEvent.pointerMove(ingot, { pointerId: 9, clientX: 440 });
-    fireEvent.pointerUp(ingot, { pointerId: 9, clientX: 440 });
+    fireEvent.pointerMove(ingot, { pointerId: 9, clientX: 443 });
+    fireEvent.pointerUp(ingot, { pointerId: 9, clientX: 443 });
+    act(() => { vi.advanceTimersToNextFrame(); });
+    expect(screen.getByTestId("when-ribbon-ingot").style.transform).not.toBe("");
     // While its spring settles, a colleague moves the booking in the Diary.
     server.set(shifted(before, 120));
     getCalendarMock.mockResolvedValue(calendarFixture([bookingAt(120, 420, "hold")]));
     act(() => { live.refetch?.(); });
     await waitFor(() => { expect(bar()).toContain("20:30"); });
     expect(screen.getByTestId("when-ribbon-ingot").style.transform).toBe("");
-    // Past the time the spring would have taken to settle.
-    await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 2_500); }); });
+    // Past the time the spring would have taken to settle: four seconds of frames.
+    act(() => { for (let count = 0; count < 250; count += 1) vi.advanceTimersToNextFrame(); });
+    await settle();
+    expect(screen.getByTestId("when-ribbon-ingot").style.transform).toBe("");
     expect(moveBookingMock).not.toHaveBeenCalled();
     expect(screen.queryByTestId("when-ribbon-confirm")).toBeNull();
   }, 25_000);
@@ -3746,10 +3754,10 @@ describe("WhenRibbon phase markers on an event the product made", () => {
     expect(setDoorsAt("19:30")).toHaveProperty("disabled", false);
     expect(legend()).toBe(LIVE_ASKED_LEGEND);
     expect(noticeText()).toBeNull();
-    // Said with its choices, as a screen reader hears it when it opens.
-    expect(spokenLine()).toBe(`${DOORS_FIRST} Set Doors at 19:30, or Leave it.`);
-    // From the keys the line takes them, on "Leave it", which stores nothing; the pointer's leaves the focus be.
+    // Given once. From the keys the line takes them, on "Leave it", which stores nothing, and its name says it as they go
+    // in; opened by the pointer, which leaves the focus be, the live region says it, with its choices.
     expect(document.activeElement === screen.getByRole("button", { name: "Leave it" })).toBe(how === "keys");
+    expect(spokenLine()).toBe(how === "keys" ? "" : `${DOORS_FIRST} Set Doors at 19:30, or Leave it.`);
   });
 
   it.each(["answered", "with its answer lost"] as const)("Set Doors at 19:30 stores one arrival, from Doors as shown to the Live asked for, and the line gives way to Phases saved (%s)", async (how) => {
@@ -4094,7 +4102,7 @@ describe("WhenRibbon phase markers on an event the product made", () => {
     expect(sayLine() === null).toBe(toLive);
   });
 
-  it("from the keys the bar's question takes them on \"Move it\": the Enter that opened it and a held key's repeats press nothing, Enter moves the booking, and Escape leaves it with the keys back on the bar", async () => {
+  it("from the keys the bar's question takes them on \"Move it\", and its name says it: the Enter that opened it and a held key's repeats press nothing, Enter moves the booking, and Escape leaves it with the keys back on the bar", async () => {
     serve(apiDefaultPhases(EVENT));
     moveBookingMock.mockResolvedValue({});
     renderEvening(apiDefaultPhases(EVENT));
@@ -4105,10 +4113,12 @@ describe("WhenRibbon phase markers on an event the product made", () => {
     const opening = createEvent.keyDown(ingot, { key: "Enter" });
     fireEvent(ingot, opening);
     const moveIt = screen.getByRole("button", { name: "Move it" });
-    // The question has the keys and is said with its choices; the Enter that opened it presses nothing more.
+    // The question has the keys, and is given once, by its name as they go in: the live region says nothing more. The
+    // Enter that opened it presses nothing more.
     expect(document.activeElement).toBe(moveIt);
+    expect(moveIt.closest("[role=alertdialog]")?.getAttribute("aria-label")).toBe("Move the confirmed booking to 18:45 – 23:45?");
     expect(opening.defaultPrevented).toBe(true);
-    expect(spokenLine()).toBe("Move the confirmed booking to 18:45 – 23:45? Move it, or Leave it.");
+    expect(spokenLine()).toBe("");
     const repeat = createEvent.keyDown(moveIt, { key: "Enter", repeat: true });
     fireEvent(moveIt, repeat);
     expect(repeat.defaultPrevented).toBe(true);
@@ -4127,7 +4137,7 @@ describe("WhenRibbon phase markers on an event the product made", () => {
     await waitFor(() => { expect(moveBookingMock).toHaveBeenCalledTimes(1); });
   });
 
-  it("from the keys \"Confirm this time\" hands them to \"Not yet\", which stores nothing, said with its choices, and Escape answers not yet with the keys back on the bar", async () => {
+  it("from the keys \"Confirm this time\" hands them to \"Not yet\", which stores nothing, in the question that names the time, and Escape answers not yet with the keys back on the bar", async () => {
     serve(apiDefaultPhases(EVENT));
     renderEvening(apiDefaultPhases(EVENT), bookingAt(0, 300, "hold"));
     await screen.findByTestId("when-ribbon-ingot");
@@ -4139,8 +4149,9 @@ describe("WhenRibbon phase markers on an event the product made", () => {
     // A confirmation has no Undo: the keys land on the answer that stores nothing, and "Confirm it" is one Shift+Tab back.
     const notYet = screen.getByRole("button", { name: "Not yet" });
     expect(document.activeElement).toBe(notYet);
-    expect(spokenLine().startsWith("Confirm 18:30 – 23:30 for ")).toBe(true);
-    expect(spokenLine().endsWith(" Confirm it, or Not yet.")).toBe(true);
+    // Given once, by the question's name as the keys go in: the live region says nothing more.
+    expect(notYet.closest("[role=alertdialog]")?.getAttribute("aria-label")?.startsWith("Confirm 18:30 – 23:30 for ")).toBe(true);
+    expect(spokenLine()).toBe("");
     fireEvent.keyDown(notYet, { key: "Escape", code: "Escape" });
     expect(screen.queryByTestId("when-ribbon-confirm-time")).toBeNull();
     expect(document.activeElement).toBe(screen.getByTestId("when-ribbon-ingot"));
