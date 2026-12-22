@@ -66,6 +66,7 @@ import { authRouteWithReturnTo } from "../lib/auth-return.js";
 import { CLIENT_SIDE_ROLES, hasRole } from "../lib/role-capabilities.js";
 import { PlannerWorkContext, type PlannerWork } from "../components/scene/planner-work.js";
 import "../components/editor/MobilePlannerChrome.css";
+import "../components/editor/SaveErrorToast.css";
 const TRACKED_CONFIGS_KEY = "omnitwin_my_configs";
 const MAX_REUSABLE_CONFIG_PROBES = 5;
 /** How long an empty plan of one's own is offered again before a fresh one. */
@@ -1319,66 +1320,25 @@ export function SaveErrorToast({
   const body = refusedForHeldNote ? heldNoteRefusal : failure;
   if (putAway && refusedForHeldNote) return null;
   return (
-    <div
-      role="status"
-      aria-live="polite"
-      style={{
-        position: "fixed", left: "50%", transform: "translateX(-50%)",
-        bottom: "calc(var(--toolbox-bottom, 0px) + 16px)",
-        zIndex: 40,
-        background: "rgba(20,19,17,0.95)",
-        border: "1px solid rgba(201, 138, 91,0.5)",
-        borderRadius: 8,
-        padding: "12px 16px",
-        display: "flex", alignItems: "center", gap: 12,
-        fontFamily: "'Inter', system-ui, sans-serif",
-        color: "#f5f0e8", fontSize: 13,
-        maxWidth: "90vw",
-        boxShadow: "0 8px 24px -8px rgba(0,0,0,0.6)",
-      }}
-    >
-      <span style={{ color: "#e88", fontSize: 15 }}>⚠</span>
-      <span style={{ flex: 1 }}>{body}</span>
-      {refusedForHeldNote ? null : outsideLine !== null ? (
-        <button
-          type="button"
-          onClick={showOutside}
-          style={{
-            padding: "4px 12px", fontSize: 12, fontWeight: 600,
-            background: "#c98a5b", color: "#141311", border: "none",
-            borderRadius: 4, cursor: "pointer",
-          }}
-        >
-          Show
-        </button>
-      ) : (
-        <button
-          type="button"
-          onClick={retry}
-          disabled={timelinePreviewActive}
-          title={timelinePreviewActive ? "Exit the room timeline preview before retrying this save." : undefined}
-          style={{
-            padding: "4px 12px", fontSize: 12, fontWeight: 600,
-            background: "#c98a5b", color: "#141311", border: "none",
-            borderRadius: 4, cursor: timelinePreviewActive ? "default" : "pointer",
-            opacity: timelinePreviewActive ? 0.6 : 1,
-          }}
-        >
-          {timelinePreviewActive ? "Exit preview to retry" : "Retry"}
-        </button>
-      )}
-      <button
-        type="button"
-        onClick={dismiss}
-        aria-label="Dismiss"
-        style={{
-          padding: "4px 10px", fontSize: 14, background: "transparent",
-          color: "#f5f0e8", border: "1px solid rgba(245,240,232,0.25)",
-          borderRadius: 4, cursor: "pointer",
-        }}
-      >
-        ✕
-      </button>
+    <div className="save-error" role="status" aria-live="polite">
+      <span className="save-error__mark" aria-hidden="true">⚠</span>
+      <span className="save-error__words">{body}</span>
+      <span className="save-error__keys">
+        {refusedForHeldNote ? null : outsideLine !== null ? (
+          <button type="button" className="save-error__key is-first" onClick={showOutside}>Show</button>
+        ) : (
+          <button
+            type="button"
+            className="save-error__key is-first"
+            onClick={retry}
+            disabled={timelinePreviewActive}
+            title={timelinePreviewActive ? "Exit the room timeline preview before retrying this save." : undefined}
+          >
+            {timelinePreviewActive ? "Exit preview to retry" : "Retry"}
+          </button>
+        )}
+        <button type="button" className="save-error__key" onClick={dismiss} aria-label="Dismiss">✕</button>
+      </span>
     </div>
   );
 }

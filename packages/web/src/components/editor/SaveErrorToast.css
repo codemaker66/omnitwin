@@ -1,0 +1,60 @@
+/* The planner's notice of a save that did not go through (pages/EditorPage
+   SaveErrorToast): above the foot of the room, on a desk with its keys beside
+   the words. Placed by its left edge at the middle, it can take no more than half
+   the window's width there, which on a phone was one word to a line: there it has
+   the width of the screen less its margins, and the keys stand under the words,
+   big enough for a thumb. */
+
+.save-error {
+  position: fixed;
+  left: 50%;
+  bottom: calc(var(--toolbox-bottom, 0px) + 16px);
+  z-index: 40;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  max-width: 90vw;
+  transform: translateX(-50%);
+  padding: 12px 16px;
+  border: 1px solid rgba(201, 138, 91, 0.5);
+  border-radius: 8px;
+  background: rgba(20, 19, 17, 0.95);
+  box-shadow: 0 8px 24px -8px rgba(0, 0, 0, 0.6);
+  color: #f5f0e8;
+  font-family: "Inter", system-ui, sans-serif;
+  font-size: 13px;
+}
+
+.save-error__mark { color: #e88; font-size: 15px; }
+.save-error__words { flex: 1; }
+.save-error__keys { display: flex; flex: none; align-items: center; gap: 12px; }
+
+.save-error__key {
+  padding: 4px 10px;
+  border: 1px solid rgba(245, 240, 232, 0.25);
+  border-radius: 4px;
+  background: transparent;
+  color: #f5f0e8;
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.save-error__key.is-first { padding: 4px 12px; border-color: transparent; background: #c98a5b; color: #141311; font-size: 12px; font-weight: 600; }
+.save-error__key:disabled { opacity: 0.6; cursor: default; }
+
+@media (max-width: 640px), (hover: none) and (pointer: coarse) {
+  .save-error {
+    flex-wrap: wrap;
+    align-items: flex-start;
+    width: min(480px, calc(100vw - 32px));
+    /* Solid: on a phone it stands over the pale card above the bar, whose words would show through. */
+    background: #141311;
+  }
+  .save-error__words { flex: 1 1 0; min-width: 0; line-height: 1.45; }
+  .save-error__keys { flex: 1 0 100%; justify-content: flex-end; }
+  .save-error__key,
+  .save-error__key.is-first { min-width: 44px; min-height: 44px; }
+  .save-error__key.is-first { flex: 1 1 auto; font-size: 14px; }
+}
