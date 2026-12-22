@@ -61,7 +61,6 @@ describe("the people the stored links make", () => {
         leads: new Map(),
         enquiries: new Set([ISLA_ENQUIRY, TOM_ENQUIRY, UNNAMED_ENQUIRY]),
         edges,
-        keptApart: new Set(),
         complete: true,
       };
       for (const [person, enquiry] of [[ISLA, ISLA_ENQUIRY], [TOM, TOM_ENQUIRY]] as const) {

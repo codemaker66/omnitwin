@@ -5,7 +5,6 @@ import {
   activities,
   bookings,
   configurations,
-  contactKeptApart,
   contactPoints,
   contacts,
   depositPayments,
@@ -98,15 +97,8 @@ export interface PersonLinks {
   readonly leads: ReadonlyMap<string, string>;
   readonly enquiries: ReadonlySet<string>;
   readonly edges: readonly LinkEdge[];
-  /** Pairs of the people reached that the venue has decided are two people
-   *  (contact_kept_apart, standing), each as `low:high`. */
-  readonly keptApart: ReadonlySet<string>;
   /** False when the walk stopped at its limits with links left to follow. */
   readonly complete: boolean;
-}
-
-function pairKey(a: string, b: string): string {
-  return a < b ? `${a}:${b}` : `${b}:${a}`;
 }
 
 function nodeOf(kind: PersonKind | "enquiry", id: string): LinkNode {
@@ -125,8 +117,11 @@ function nodeOf(kind: PersonKind | "enquiry", id: string): LinkNode {
  * Book will not link an enquiry by: people-link.ts), or one the venue's
  * enquiries file under two different people or two different accounts, joins
  * nobody: neither the lead that stands for it nor its other enquiries are
- * reached by it. Which of the records reached are one person, and the
- * venue's decisions that two people are two, are linkedGroups' to settle.
+ * reached by it. Which of the records reached are one person is
+ * linkedGroups' to settle, from the links alone. The People Book's marks
+ * that two people are two (contact_kept_apart) are not read: two of its
+ * people are never one person here, marked or not, so no mark is needed,
+ * and one left on a record that was merged away since cannot be missed.
  */
 export async function linkPeople(
   db: PeopleConn,
@@ -314,21 +309,7 @@ export async function linkPeople(
     }
   }
 
-  // The venue's standing decisions that two of the people reached are two.
-  const keptApart = new Set<string>();
-  if (contactIds.size > 1) {
-    const reached = [...contactIds];
-    const pairs = await db.select({ low: contactKeptApart.lowContactId, high: contactKeptApart.highContactId }).from(contactKeptApart)
-      .where(and(
-        eq(contactKeptApart.venueId, venueId),
-        isNull(contactKeptApart.withdrawnAt),
-        inArray(contactKeptApart.lowContactId, reached),
-        inArray(contactKeptApart.highContactId, reached),
-      ));
-    for (const pair of pairs) keptApart.add(pairKey(pair.low, pair.high));
-  }
-
-  return { contacts: contactIds, users: userIds, leads, enquiries: enquiryIds, edges, keptApart, complete };
+  return { contacts: contactIds, users: userIds, leads, enquiries: enquiryIds, edges, complete };
 }
 
 async function leadRows(db: PeopleConn, ids: readonly string[]): Promise<{ id: string; convertedToUserId: string | null }[]> {
@@ -438,7 +419,6 @@ export function personOf(links: PersonLinks, seed: PersonRef): PersonLinks {
     leads: new Map([...links.leads].filter(([id]) => group.has(nodeOf("lead", id)))),
     enquiries: idsIn("enquiry", links.enquiries),
     edges: links.edges.filter(([a, b]) => group.has(a) && group.has(b)),
-    keptApart: links.keptApart,
     complete: links.complete,
   };
 }

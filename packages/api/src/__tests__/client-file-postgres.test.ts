@@ -532,6 +532,62 @@ describe.skipIf(target === undefined)("one person, one file, on the migrated dis
     expect(people).toHaveLength(3);
   });
 
+  it("keeps two people in two files though the mark that they are two is held on a record merged into one of them since", async () => {
+    const db = drizzle(pool, { schema });
+    // The office marked an earlier record of Aila's and Bruce as two people,
+    // then merged that record into Aila's other one. A merge rewrites no
+    // mark, so it stays on the record merged away, and no mark names Aila's
+    // live record. One account sent an enquiry for each of them.
+    const person = async (name: string): Promise<string> => only(await db.insert(schema.contacts).values({
+      venueId, name, email: `${name.split(" ")[0]?.toLowerCase() ?? "person"}-moncrieff-${venueId}@file.invalid`,
+    }).returning({ id: schema.contacts.id }), name).id;
+    const aila = await person("Aila Moncrieff");
+    const bruce = await person("Bruce Moncrieff");
+    const earlier = only(await db.insert(schema.contacts).values({
+      venueId, name: "A. Moncrieff", mergedIntoId: aila, deletedAt: new Date(),
+    }).returning({ id: schema.contacts.id }), "the record merged away").id;
+    await pool.query(
+      "INSERT INTO record_merges (venue_id, kind, survivor_id, merged_id, snapshot, moves) VALUES ($1, 'person', $2, $3, '{}'::jsonb, '[]'::jsonb)",
+      [venueId, aila, earlier],
+    );
+    await pool.query(
+      "INSERT INTO contact_kept_apart (venue_id, low_contact_id, high_contact_id) VALUES ($1, LEAST($2::uuid, $3::uuid), GREATEST($2::uuid, $3::uuid))",
+      [venueId, earlier, bruce],
+    );
+    const account = randomUUID();
+    await db.insert(schema.users).values({ id: account, email: `${account}@file.invalid`, name: "Moncrieff office", role: "client" });
+    const enquiry = async (name: string, contactId: string): Promise<string> => only(await db.insert(schema.enquiries).values({
+      venueId, spaceId: id("space"), userId: account, contactId, name, email: `${account}@file.invalid`, state: "submitted",
+    }).returning({ id: schema.enquiries.id }), `${name}'s enquiry`).id;
+    const ailaEnquiry = await enquiry("Aila Moncrieff", aila);
+    const bruceEnquiry = await enquiry("Bruce Moncrieff", bruce);
+    const deal = async (title: string, contactId: string): Promise<string> => only(await db.insert(schema.opportunities).values({
+      venueId, title, primaryContactId: contactId,
+    }).returning({ id: schema.opportunities.id }), title).id;
+    const ailaDeal = await deal("Moncrieff launch", aila);
+    const bruceDeal = await deal("Moncrieff dinner", bruce);
+
+    const ailaFile = await file(`contact/${aila}`, "admin");
+    expect(ailaFile.person.records).toEqual([{ kind: "contact", id: aila }]);
+    expect(ailaFile.person.name).toBe("Aila Moncrieff");
+    expect(ailaFile.entries.map((entry) => entry.id).sort()).toEqual([ailaEnquiry, ailaDeal].sort());
+    const bruceFile = await file(`contact/${bruce}`, "admin");
+    expect(bruceFile.person.records).toEqual([{ kind: "contact", id: bruce }]);
+    expect(bruceFile.person.name).toBe("Bruce Moncrieff");
+    expect(bruceFile.entries.map((entry) => entry.id).sort()).toEqual([bruceEnquiry, bruceDeal].sort());
+    // The account both enquired from is in neither file, and names neither of them.
+    const accountFile = await file(`user/${account}`, "admin");
+    expect(accountFile.person.records).toEqual([{ kind: "user", id: account }]);
+    // The search lists the two of them, and the account, as a row each.
+    const response = await server.inject({ method: "GET", url: "/clients/search?q=moncrieff", headers: bearer("staff") });
+    expect(response.statusCode).toBe(200);
+    const people = response.json<{ data: { people: { records: Ref[] }[] } }>().data.people;
+    expect(people.map((row) => row.records)).toEqual(expect.arrayContaining([
+      [{ kind: "contact", id: aila }], [{ kind: "contact", id: bruce }], [{ kind: "user", id: account }],
+    ]));
+    expect(people).toHaveLength(3);
+  });
+
   it("leaves a deal made from someone's enquiry, and taken over by another person, in that other person's file", async () => {
     const db = drizzle(pool, { schema });
     const person = async (name: string): Promise<string> => only(await db.insert(schema.contacts).values({
