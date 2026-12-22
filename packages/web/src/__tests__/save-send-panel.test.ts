@@ -293,8 +293,9 @@ describe("SaveSendPanel ortho capture wiring (#24) — source-grep", () => {
     const { codeOnly } = await readSource("src/components/editor/send-layout-flow.ts");
     // PLAN_THUMBNAIL (an 800×533 JPEG within the thumbnail route's 270,000-character
     // cap, pinned in lib/__tests__/native-ortho-capture.test.ts), not the capture's
-    // 2400×1600 PNG default: as PNG the Grand Hall's plan was refused.
-    expect(codeOnly).toMatch(/captureOrthographic\([^)]*PLAN_THUMBNAIL\s*\)/);
+    // 2400×1600 PNG default: as PNG the Grand Hall's plan was refused. Aimed at the
+    // middle of the room's bounds (send-layout-request-ownership.test.ts).
+    expect(codeOnly).toMatch(/captureOrthographic\([^;]*\{ \.\.\.PLAN_THUMBNAIL, centre \}\)/);
   });
 
   it("calls updatePublicThumbnail with the captured data URL", async () => {
@@ -311,7 +312,7 @@ describe("SaveSendPanel ortho capture wiring (#24) — source-grep", () => {
     const { codeOnly } = await readSource("src/components/editor/send-layout-flow.ts");
     // The capture block must be inside a try/catch so failures don't
     // prevent the modal from opening.
-    expect(codeOnly).toMatch(/try\s*\{[\s\S]*?captureOrthographic[\s\S]*?\}\s*catch/);
+    expect(codeOnly).toMatch(/try\s*\{[\s\S]*?capturePlanPicture\(scene\)[\s\S]*?\}\s*catch/);
   });
 });
 
