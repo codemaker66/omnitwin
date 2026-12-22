@@ -446,14 +446,14 @@ describe("the decision", () => {
     mockApproveProposalShare.mockReturnValue(new Promise((_resolve, reject) => { refuse = reject; }));
     renderTokenPage();
     const name = await screen.findByLabelText<HTMLInputElement>("Your name");
-    fireEvent.change(name, { target: { value: "Elaine Crawford" } });
+    fireEvent.change(name, { target: { value: "Bea Crawford" } });
     fireEvent.click(screen.getByRole("button", { name: "Accept version 1" }));
     await waitFor(() => { expect(mockApproveProposalShare).toHaveBeenCalledTimes(1); });
     // The acceptance carries the name as pressed.
     expect(name.readOnly).toBe(true);
     refuse(new Error("network"));
     await waitFor(() => { expect(screen.getByLabelText<HTMLInputElement>("Your name").readOnly).toBe(false); });
-    expect(screen.getByLabelText<HTMLInputElement>("Your name").value).toBe("Elaine Crawford");
+    expect(screen.getByLabelText<HTMLInputElement>("Your name").value).toBe("Bea Crawford");
   });
 
   it("holds the request for changes still while it sends, and gives it back as typed when it does not arrive", async () => {

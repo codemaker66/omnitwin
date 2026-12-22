@@ -24,13 +24,21 @@ export interface WrittenDraft {
 
 export type KeptCopies = Readonly<Record<string, readonly KeptVersion[]>>;
 
+/** A contract's terms being written, and the contract version they were
+ *  started from (0 when none was prepared yet), as a composer's words keep
+ *  theirs: a version prepared since is told from the one they began on. */
+export interface WrittenTerms {
+  readonly start: number;
+  readonly words: string;
+}
+
 const NONE: KeptCopies = {};
 const drafts = new Map<string, WrittenDraft>();
 const kept = new Map<string, KeptCopies>();
 const replies = new Map<string, string>();
 const replySends = new Set<string>();
 // A contract's terms being written, while they differ from the version on record.
-const contractTerms = new Map<string, string>();
+const contractTerms = new Map<string, WrittenTerms>();
 const listeners = new Set<() => void>();
 
 function key(person: string, proposalId: string): string {
@@ -121,16 +129,18 @@ export function replyPosted(person: string, proposalId: string, posted: string):
   if (recallReply(person, proposalId) === posted) rememberReply(person, proposalId, "");
 }
 
-/** A contract's terms being written on this proposal and not yet saved, or null. */
-export function recallTerms(person: string, proposalId: string): string | null {
+/** A contract's terms being written on this proposal and not yet saved, with
+ *  the version they were started from, or null. */
+export function recallTerms(person: string, proposalId: string): WrittenTerms | null {
   return contractTerms.get(key(person, proposalId)) ?? null;
 }
 
-/** Remembers terms as they are typed, or forgets them when given null (saved,
- *  or the version on record kept by a press). */
-export function rememberTerms(person: string, proposalId: string, words: string | null): void {
-  if (words === null) contractTerms.delete(key(person, proposalId));
-  else contractTerms.set(key(person, proposalId), words);
+/** Remembers terms as they are typed, with the version they were started
+ *  from, or forgets them when given null (saved, or the version on record
+ *  kept by a press). */
+export function rememberTerms(person: string, proposalId: string, written: WrittenTerms | null): void {
+  if (written === null) contractTerms.delete(key(person, proposalId));
+  else contractTerms.set(key(person, proposalId), written);
   guardUnload();
 }
 

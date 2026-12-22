@@ -5,7 +5,7 @@ import { getProposalContract, prepareProposalContract } from "../../../api/contr
 import type { DeskProposal } from "../../../api/proposals.js";
 import { useLatestRequest } from "../../../hooks/use-latest-request.js";
 import { useAuthStore } from "../../../stores/auth-store.js";
-import { recallTerms, rememberTerms } from "./proposal-memory.js";
+import { recallTerms, rememberTerms, type WrittenTerms } from "./proposal-memory.js";
 import { ActivityIndicator, ActivityStatus } from "../../shared/Activity.js";
 import { venueMoment } from "../enquiries/enquiry-desk-format.js";
 
@@ -178,15 +178,28 @@ function PrepareContract({ proposal, person, acceptedVersion, latest, onDone, on
 }): ReactElement {
   const termsId = useId();
   const onRecord = latest?.document.terms ?? "";
-  const [terms, setTerms] = useState(() => recallTerms(person, proposal.id) ?? onRecord);
+  // The words in the box, and the contract version they were started from
+  // (0: none yet). Kept terms carry theirs, as a composer's words do.
+  const [written, setWritten] = useState<WrittenTerms>(() => recallTerms(person, proposal.id) ?? { start: latest?.version ?? 0, words: onRecord });
+  const terms = written.words;
+  // What a save would carry is the latest version's terms already.
+  const asOnRecord = terms.trim() === onRecord.trim();
   // Remembered while they differ from the terms on record, a refused save's included.
   const write = (words: string): void => {
-    setTerms(words);
-    rememberTerms(person, proposal.id, words === onRecord ? null : words);
+    // Words written on from the terms on record are begun from that version.
+    const kept: WrittenTerms = { start: asOnRecord ? (latest?.version ?? 0) : written.start, words };
+    setWritten(kept);
+    rememberTerms(person, proposal.id, words === onRecord ? null : kept);
   };
   const [working, setWorking] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const next = (latest?.version ?? 0) + 1;
+  // A version prepared since the words were begun, found on coming back to
+  // the proposal or read while the form is open: its terms are not in them,
+  // and saving would put them aside unseen. Saving is still the person's to choose.
+  const overtaken = latest !== null && latest.version !== written.start && !asOnRecord
+    ? `Version ${String(latest.version)} was prepared after you began these terms, and its terms are not in them. Save yours as version ${String(next)}, or keep version ${String(latest.version)}.`
+    : null;
 
   const save = (event: FormEvent): void => {
     event.preventDefault();
@@ -219,6 +232,7 @@ function PrepareContract({ proposal, person, acceptedVersion, latest, onDone, on
           Version {String(latest.version)} is signed. Saving makes version {String(next)}, which the client signs afresh; the signature on version {String(latest.version)} stays on record.
         </p>
       )}
+      {overtaken !== null && <p className="enq-next__hint" role="alert">{overtaken}</p>}
       <div className="enq-actions">
         <button type="submit" className="enq-cta" disabled={working || terms.trim() === ""} aria-busy={working} data-testid="contract-save">
           {working && <ActivityIndicator size={18} />}
