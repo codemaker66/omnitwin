@@ -32,6 +32,8 @@
        "packages/web/src/components/dashboard/pipeline/DealPanel.tsx",
        "packages/web/src/components/dashboard/changed-elsewhere.ts",
        "packages/web/src/components/dashboard/LoadoutDetail.tsx",
+       "packages/web/src/components/dashboard/AdminPanel.tsx",
+       "packages/web/src/components/dashboard/proposals/ProposalPanel.tsx",
        "packages/web/src/components/shared/FileUploader.tsx"
       ]
      },
@@ -72,6 +74,11 @@
      "name": "faults-in-the-photos-part-f",
      "dir": ".",
      "run": "node .checks-lab/run.mjs f"
+    },
+    {
+     "name": "faults-in-the-last-points-part-g",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs g"
     }
    ]
   },
@@ -184,6 +191,21 @@
      "dl-a-page-behind-does-not-say-so",
      "dl-a-typed-name-is-written-over",
      "dl-rows-go-by-name"
+    ]
+   }
+  },
+  "g": {
+   "faults": {
+    "against": "last.txt",
+    "pkg": "web",
+    "names": [
+     "dl-no-new-link-once-accepted",
+     "dl-an-accepted-link-is-called-a-send",
+     "dl-a-link-is-offered-once-declined",
+     "dl-a-refusal-naming-a-room-is-anybodys",
+     "dl-a-large-photo-is-named-to-anybody",
+     "dl-a-deal-gone-is-one-to-try-again",
+     "dl-a-quiet-failure-writes-over-a-failed-panel"
     ]
    }
   }

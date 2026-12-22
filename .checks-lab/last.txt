@@ -1,0 +1,4 @@
+src/components/dashboard/__tests__/PipelineDesk.test.tsx
+src/components/dashboard/__tests__/ProposalsDesk.test.tsx
+src/components/dashboard/__tests__/AdminPanel.test.tsx
+src/components/shared/__tests__/ActivityFlows.test.tsx

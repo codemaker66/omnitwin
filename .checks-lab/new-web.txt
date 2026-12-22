@@ -12,11 +12,12 @@ keeps its row when another photo's save reads the page again
 is done when the answer was lost and the loadout, read again, has it
 says nobody can tell when neither the answer nor the page came, and claims neither
 is not added for the next person to sign in, though its upload ended after they did
-is not added for the next person when they signed in while it waited its turn
 a new name and a caption stay as typed when a photo's save reads the page again
 the next caption stays open when the one before it has saved
 a caption refused after the person moved on is said with its words
 stays, says it may be behind, and is read again on a press
+gives a client who has lost their link another to the proposal they accepted, and says that nothing is sent or changed
+keeps a refusal that names a room for the person whose press it answers, though another has signed in since
 when a closing's answer never came and the deal, read again, holds that closing, says nothing of a move not made
 when a closing's answer never came and the deal, read again, holds another reason, says the one given here is not saved
 when a closing's answer never came and the deal, read again, holds another figure, says what was given here is not saved

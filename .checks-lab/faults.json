@@ -168,5 +168,40 @@
   "file": "packages/web/src/components/dashboard/PipelineDesk.tsx",
   "from": "{ to: dealStageWords(to), given, drafted: false }",
   "to": "{ to: dealStageWords(to), given: given.slice(0, 1), drafted: false }"
+ },
+ "dl-no-new-link-once-accepted": {
+  "file": "packages/web/src/components/dashboard/proposals/ProposalPanel.tsx",
+  "from": "\"changes_requested\", \"sent\", \"accepted\"];",
+  "to": "\"changes_requested\", \"sent\"];"
+ },
+ "dl-an-accepted-link-is-called-a-send": {
+  "file": "packages/web/src/components/dashboard/proposals/ProposalPanel.tsx",
+  "from": "const accepted = proposal.status === \"accepted\";",
+  "to": "const accepted = proposal.status === \"draft\" && sent;"
+ },
+ "dl-a-link-is-offered-once-declined": {
+  "file": "packages/web/src/components/dashboard/proposals/ProposalPanel.tsx",
+  "from": "\"changes_requested\", \"sent\", \"accepted\"];",
+  "to": "\"changes_requested\", \"sent\", \"accepted\", \"declined\"];"
+ },
+ "dl-a-refusal-naming-a-room-is-anybodys": {
+  "file": "packages/web/src/components/dashboard/AdminPanel.tsx",
+  "from": "addToast(actionError(error, \"Failed to delete space\"), \"error\", { person });",
+  "to": "addToast(actionError(error, \"Failed to delete space\"), \"error\");"
+ },
+ "dl-a-large-photo-is-named-to-anybody": {
+  "file": "packages/web/src/components/shared/FileUploader.tsx",
+  "from": "addToast(`${f.name} exceeds 10 MB limit`, \"error\", { person });",
+  "to": "addToast(`${f.name} exceeds 10 MB limit`, \"error\");"
+ },
+ "dl-a-deal-gone-is-one-to-try-again": {
+  "file": "packages/web/src/components/dashboard/PipelineDesk.tsx",
+  "from": "error instanceof ApiError && error.status === 404 ? { status: \"missing\", id }",
+  "to": "error instanceof ApiError && error.status === 410 ? { status: \"missing\", id }"
+ },
+ "dl-a-quiet-failure-writes-over-a-failed-panel": {
+  "file": "packages/web/src/components/dashboard/PipelineDesk.tsx",
+  "from": "!quietly || (state.status === \"loading\" && state.id === id) ? failed",
+  "to": "!quietly || state.status !== \"ready\" ? failed"
  }
 }
