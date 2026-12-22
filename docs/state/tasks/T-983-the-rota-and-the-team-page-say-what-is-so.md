@@ -27,6 +27,9 @@ Source: four findings of the December review of the platform.
 - `packages/api/src/__tests__/venue-team-postgres.test.ts`: "says when each person joined the venue, not when their account was
   made".
 - `packages/api/src/__tests__/venue-team-role-words.test.ts`: each role's line against what the API lets that role do.
+- 22 December, on GitHub's runners (run 51045610999), joined with the default branch at f474ae138: the changed cases failed on
+  the code before and passed here; 12 of 13 planted faults were caught, and the thirteenth (a long gap counted as one stretch
+  of work) has had its case since; the API's and the types' whole suites, typecheck and lint passed.
 
 ## Not in this change
 
