@@ -7,7 +7,7 @@
      "dir": "packages/types",
      "run": "pnpm run clean && pnpm run build",
      "old": {
-      "commit": "3e7d49857ea6464575660298ed6b404d5d0fcf49",
+      "commit": "053862cb8b1a575585dc659c3665086dba25b893",
       "paths": [
        "packages/types/src/commercial-spine.ts",
        "packages/types/src/index.ts",
@@ -20,7 +20,7 @@
      "tests": "new-api.txt",
      "pkg": "api",
      "old": {
-      "commit": "3e7d49857ea6464575660298ed6b404d5d0fcf49",
+      "commit": "053862cb8b1a575585dc659c3665086dba25b893",
       "paths": [
        "packages/api/src/routes/crm.ts",
        "packages/api/src/routes/pricing-rules.ts",
@@ -37,7 +37,7 @@
      "tests": "new-types.txt",
      "pkg": "types",
      "old": {
-      "commit": "3e7d49857ea6464575660298ed6b404d5d0fcf49",
+      "commit": "053862cb8b1a575585dc659c3665086dba25b893",
       "paths": [
        "packages/types/src/commercial-spine.ts",
        "packages/types/src/index.ts",
@@ -124,7 +124,7 @@
      "dir": "packages/api",
      "run": "VENVIEWER_PLATFORM_TEST_DATABASE_URL=\"${LAB_PG/%55476/55477}/venviewer_platform_test\" node node_modules/vitest/vitest.mjs run src/__tests__/quote-permissions-postgres.test.ts",
      "old": {
-      "commit": "3e7d49857ea6464575660298ed6b404d5d0fcf49",
+      "commit": "053862cb8b1a575585dc659c3665086dba25b893",
       "paths": [
        "packages/api/src/routes/quotes.ts"
       ]
@@ -141,7 +141,7 @@
      "dir": ".",
      "run": "node --test .github/scripts/package-scope.test.mjs; s=$?; git checkout --quiet HEAD -- .github/scripts/package-scope.mjs .github/scripts/package-scope.known-reads.json; exit $s",
      "old": {
-      "commit": "3e7d49857ea6464575660298ed6b404d5d0fcf49",
+      "commit": "053862cb8b1a575585dc659c3665086dba25b893",
       "paths": [
        ".github/scripts/package-scope.mjs",
        ".github/scripts/package-scope.known-reads.json"
@@ -172,7 +172,7 @@
     {
      "name": "lint-api",
      "dir": "packages/api",
-     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/crm-postgres.test.ts src/__tests__/opportunities-postgres.test.ts src/__tests__/price-calculator.test.ts src/__tests__/price-parity.test.ts src/__tests__/pricing-desk-postgres.test.ts src/__tests__/quote-permissions-postgres.test.ts src/routes/crm.ts src/routes/pricing-rules.ts src/routes/quotes.ts src/services/commercial-pipeline.ts src/services/price-calculator.ts src/services/pricing-rule-audit.ts"
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/crm-postgres.test.ts src/__tests__/enquiries-acknowledgement-postgres.test.ts src/__tests__/opportunities-postgres.test.ts src/__tests__/price-calculator.test.ts src/__tests__/price-parity.test.ts src/__tests__/pricing-desk-postgres.test.ts src/__tests__/quote-permissions-postgres.test.ts src/routes/crm.ts src/routes/pricing-rules.ts src/routes/quotes.ts src/services/commercial-pipeline.ts src/services/price-calculator.ts src/services/pricing-rule-audit.ts"
     },
     {
      "name": "lint-types",
