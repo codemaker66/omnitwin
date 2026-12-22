@@ -23,6 +23,13 @@
   couple's shared inbox), or one the venue's enquiries file under two people or two accounts, joins nobody. The
   records reached are grouped strongest link first (an enquiry's own People Book person decides whose it is), and two
   people the venue has kept apart are never one file or one search row.
+- A signed-in account that two people the venue has kept apart both enquire from (its enquiries are filed under each
+  of them) is shared, as such an address is, and joins nobody: it, and whatever only it reached (an enquiry that names
+  nobody, the events laid out from its layouts, requests it asked and conversations about it), are in neither
+  person's file, in whichever order the rows are read. Each keeps the records filed under them; the account's own
+  file names neither of them and none of their enquiries, and the search lists it as a row of its own. An account
+  whose enquiries are all one person's stays theirs, and two people not kept apart who share an account are still
+  one person.
 - Whose a record is follows the erasure's rule: a deal made from someone's enquiry and led by another live person is
   that person's, with its notes, proposals, agreements, deposits and events; a proposal goes with its deal; a booking
   pencilled from someone's enquiry onto another person's event goes with the event.
@@ -77,6 +84,14 @@
   `guest-lead-tenancy-postgres.test.ts` 5 of 5 passed; the API typecheck showed no error in the files this change
   touches. `client-search-postgres.test.ts`, `correlated-subqueries-postgres.test.ts`, eslint after its fixes and
   every check against the main branch were not run there: the pull request's CI runs them.
+- The shared account (22 December): the grouping is tested with no database in `client-file-links.test.ts`, with
+  the account's links read in four orders, beside a case each for an account that is one person's and for two people
+  not kept apart. Run while building: 1 of its 3 cases failed before the change (the account and the enquiry naming
+  nobody were in the first person's group) and 3 of 3 passed after it. The PostgreSQL case, "keeps two people who
+  sign in with one account, and whom the venue keeps apart, in two files without it" in
+  `client-file-postgres.test.ts`, failed before the change in a run of that file (1 failed, 13 passed: the first
+  person's file held the account). It was not run after the change, because the disposable database was not
+  running; the pull request's CI runs it.
 
 ## Open
 
@@ -86,5 +101,9 @@
 - Dates in a file's lines are the UTC day (a booking at 00:30 British Summer Time reads as the day before), stored
   codes such as `proposal_sent` are shown as stored, and a deal's notes and follow-ups are all listed although the
   deal's own read returns its newest 100 of each.
-- A signed-in account two people share, when the venue has kept those two apart, is placed with whichever of them its
-  links reach first; their own People Book records stay apart.
+- A guest lead whose address is on one person's enquiry, and which became an account that sent an enquiry filed
+  under someone the venue keeps apart from them, goes with the account into that second person's file, with the name
+  and phone the lead holds. Neither is read as shared today: the address is on one person's enquiries and so is the
+  account. The same holds for a lead whose address is on one person's enquiry and on an enquiry a kept-apart person's
+  record was made from: it goes with whichever is read first. Treating a lead at a link not taken as shared, as an
+  account there now is, would leave it out of both files.
