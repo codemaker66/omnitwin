@@ -1,4 +1,4 @@
-import type { EventInstructions } from "@omnitwin/types";
+import type { EventInstructions, ReadInstructions, UnreadInstruction } from "@omnitwin/types";
 import type { InstructionsCollision } from "./event-details-conflict.js";
 import { AS_FIRST_ADDED, isRecord, readsTheSame, readsTheSameAt, sameValue } from "./event-details-saved-values.js";
 
@@ -38,6 +38,8 @@ export interface LayoutReading {
   /** What else a write to the layout can change: its event details and its pieces apart, which the revision stands for. */
   readonly rest: unknown;
   readonly details: EventInstructions;
+  /** Those of its event details that do not read, and are blank in `details`. */
+  readonly unread: readonly UnreadInstruction[];
 }
 
 /** The layout's own fields that some write changes (api/configurations.ts, ConfigurationResponseSchema). */
@@ -51,13 +53,14 @@ const WRITTEN = [
  * reads them. Null where the answer does not say when the layout was written,
  * or its details do not read: nothing can be told from it then.
  */
-export function layoutReading(layout: unknown, details: EventInstructions | null | undefined): LayoutReading | null {
+export function layoutReading(layout: unknown, details: ReadInstructions | null | undefined): LayoutReading | null {
   if (!isRecord(layout) || typeof layout["updatedAt"] !== "string" || details === null || details === undefined) return null;
   const metadata = isRecord(layout["metadata"]) ? layout["metadata"] : {};
   return {
     writtenAt: layout["updatedAt"],
     rest: [WRITTEN.map((key) => layout[key] ?? null), Object.fromEntries(Object.entries(metadata).filter(([key]) => key !== "instructions"))],
-    details,
+    details: details.instructions,
+    unread: details.unread,
   };
 }
 
@@ -70,7 +73,9 @@ function isBlock(value: unknown): value is Readonly<Record<string, unknown>> | u
  * The fields that a save with no answer changed and somebody has put back since
  * (see the top), each with what the layout holds there. `opened` is the copy the
  * sheet stands on, `sent` what that save sent; `before` is the reading the sheet
- * stood on when it was sent, `now` the one just made.
+ * stood on when it was sent, `now` the one just made. A field that does not read
+ * is none of them: it is blank only because it can't be shown, and nobody could
+ * have put that there from a sheet.
  */
 export function putBackSince(opened: EventInstructions, sent: EventInstructions, before: LayoutReading | null, now: LayoutReading | null): readonly InstructionsCollision[] {
   if (now === null) return [];
@@ -88,10 +93,11 @@ export function putBackSince(opened: EventInstructions, sent: EventInstructions,
       }
       return;
     }
+    const at = path.join(".");
     if (readsTheSameAt(path, held, mine)) landed = true;
-    else if (readsTheSameAt(path, held, was)) asOpened.push({ at: path.join("."), stored: held, readOtherwise: before !== null && !readsTheSameAt(path, read, held) });
+    else if (readsTheSameAt(path, held, was) && !now.unread.some((one) => one.at === at)) asOpened.push({ at, stored: held, readOtherwise: before !== null && !readsTheSameAt(path, read, held) });
   };
   look(opened, sent, now.details, before?.details, []);
-  const onlyWritten = before !== null && before.writtenAt !== now.writtenAt && sameValue(before.rest, now.rest) && readsTheSame(before.details, now.details);
+  const onlyWritten = before !== null && before.writtenAt !== now.writtenAt && sameValue([before.rest, before.unread], [now.rest, now.unread]) && readsTheSame(before.details, now.details);
   return asOpened.filter(({ readOtherwise }) => landed || onlyWritten || readOtherwise).map(({ at, stored }) => ({ at, stored }));
 }

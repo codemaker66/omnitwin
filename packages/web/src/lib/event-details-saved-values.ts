@@ -234,6 +234,11 @@ export function placeInWords(path: readonly (string | number)[]): string | null 
   return section !== undefined && isSection(section) ? SECTION_TITLES[section] : null;
 }
 
+/** A place's own label in its section, as the sheet writes it; null where the section is the field, undefined for a place the sheet does not show. */
+export function fieldLabel(at: string): string | null | undefined {
+  return FIELDS.get(at)?.label;
+}
+
 /** The titles of the sections some fields are in, each once. */
 export function sectionTitlesOf(fields: readonly SavedField[]): readonly string[] {
   return [...new Set(fields.map(({ title }) => title))];

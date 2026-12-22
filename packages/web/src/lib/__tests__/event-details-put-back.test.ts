@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { emptyDietarySummary, emptyEventInstructions, type EventInstructions } from "@omnitwin/types";
+import { emptyDietarySummary, emptyEventInstructions, type EventInstructions, type UnreadInstruction } from "@omnitwin/types";
 import { layoutReading, putBackSince, type LayoutReading } from "../event-details-put-back.js";
 
 // T-1016: which fields of a save with no answer somebody has put back since,
@@ -9,8 +9,8 @@ const EMPTY = emptyEventInstructions();
 const CONTACT = { name: "Sarah Reid", role: "", phone: "111", email: "" };
 const OPENED: EventInstructions = { ...EMPTY, specialInstructions: "Old", accessNotes: "South door.", dayOfContact: CONTACT };
 const MINE: EventInstructions = { ...OPENED, specialInstructions: "Mine" };
-const at = (minute: number, details: EventInstructions, row: object = {}, metadata: object = {}): LayoutReading | null =>
-  layoutReading({ updatedAt: `2026-12-12T09:0${String(minute)}:00.000Z`, revision: 4, name: "Winter dinner", reviewStatus: "draft", ...row, metadata: { ...metadata, instructions: details } }, details);
+const at = (minute: number, details: EventInstructions, row: object = {}, metadata: object = {}, unread: readonly UnreadInstruction[] = []): LayoutReading | null =>
+  layoutReading({ updatedAt: `2026-12-12T09:0${String(minute)}:00.000Z`, revision: 4, name: "Winter dinner", reviewStatus: "draft", ...row, metadata: { ...metadata, instructions: details } }, { instructions: details, unread });
 const dietary = (vegan: number, otherAllergies = ""): EventInstructions["dietary"] => ({ ...emptyDietarySummary(), vegan, otherAllergies });
 
 describe("fields put back since a save with no answer (T-1016)", () => {
@@ -72,8 +72,17 @@ describe("fields put back since a save with no answer (T-1016)", () => {
     expect(putBackSince(OPENED, phone, at(0, OPENED), at(2, OPENED))).toEqual([{ at: "dayOfContact.phone", stored: "111" }]);
   });
 
+  it("are none of those that do not read, which are blank only because they can't be shown", () => {
+    const blank = { ...OPENED, specialInstructions: "" };
+    const mine = { ...blank, specialInstructions: "Mine", accessNotes: "Side door." };
+    const unread = [{ at: "specialInstructions", stored: "x".repeat(4001) }];
+    expect(putBackSince(blank, mine, at(0, blank, {}, {}, unread), at(2, blank, {}, {}, unread))).toEqual([{ at: "accessNotes", stored: "South door." }]);
+    // Nor is a field that stopped reading meanwhile a sign that nothing else changed.
+    expect(putBackSince(OPENED, MINE, at(0, OPENED), at(2, OPENED, {}, {}, [{ at: "dayOfContact.email", stored: "anna.Erased" }]))).toEqual([]);
+  });
+
   it("are none where a reading does not say when the layout was written, or its details do not read", () => {
-    expect(layoutReading({ metadata: { instructions: OPENED } }, OPENED)).toBeNull();
+    expect(layoutReading({ metadata: { instructions: OPENED } }, { instructions: OPENED, unread: [] })).toBeNull();
     expect(layoutReading({ updatedAt: "2026-12-12T09:00:00.000Z", metadata: {} }, null)).toBeNull();
     expect(putBackSince(OPENED, MINE, null, at(2, OPENED))).toEqual([]);
     expect(putBackSince(OPENED, MINE, at(0, OPENED), null)).toEqual([]);

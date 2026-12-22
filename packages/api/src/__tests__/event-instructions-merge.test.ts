@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { emptyAccessibilityRequirements, emptyDietarySummary, emptyDoorSchedule, emptyEventInstructions, type EventInstructions } from "@omnitwin/types";
-import { mergeInstructions, settledInstructions } from "../lib/event-instructions-merge.js";
+import { mergeInstructions, settledInstructions, unreadIn } from "../lib/event-instructions-merge.js";
 
 // T-935: an Event details save is merged onto the instructions as stored now,
 // from the copy its sheet opened with. A field the sheet left alone keeps
@@ -248,5 +248,73 @@ describe("settledInstructions", () => {
   it("holds nothing stored, or a value that does not read as instructions, as the empty set", () => {
     expect(settledInstructions(undefined)).toEqual(emptyEventInstructions());
     expect(settledInstructions({ phaseDeadlines: "not a list" })).toEqual(emptyEventInstructions());
+  });
+});
+
+// T-1016: a stored field that no longer reads (a person's erasure can leave
+// one) is kept as it is stored. It used to make the whole stored set read as
+// empty, and any save wrote over all of it, the guests' allergies included.
+describe("a stored field that does not read as event details (T-1016)", () => {
+  const TOO_LONG = "x".repeat(4001);
+  const NO_ADDRESS = "anna.[name removed]";
+  const HELD = {
+    ...OPENED, specialInstructions: TOO_LONG,
+    dayOfContact: { name: "Sarah", role: "Planner", phone: "+44 7700 900000", email: NO_ADDRESS },
+  };
+  // What a sheet that opened on it shows: the fields that read, and the two that do not left blank.
+  const SHOWN: EventInstructions = { ...OPENED, specialInstructions: "" };
+  const save = (base: EventInstructions, mine: EventInstructions, held: unknown = HELD, over: readonly { at: string; stored?: unknown }[] = []): Merge =>
+    mergeInstructions(base, mine, settledInstructions(held), over, unreadIn(held));
+  const stored = (result: Merge): unknown => {
+    if (result.kind !== "merged") throw new Error(`expected a merge, got a collision in ${result.sections.join(", ")}`);
+    return result.stored;
+  };
+
+  it("is left as it is stored by a save of another field, with everything else the layout holds", () => {
+    expect(settledInstructions(HELD)).toEqual(SHOWN);
+    expect(unreadIn(HELD)).toEqual([{ at: "specialInstructions", stored: TOO_LONG }, { at: "dayOfContact.email", stored: NO_ADDRESS }]);
+    expect(stored(save(SHOWN, { ...SHOWN, accessNotes: "South door." }))).toEqual({ ...HELD, accessNotes: "South door." });
+  });
+
+  it("is left so by a sheet that opened before the field stopped reading, and by one that opened empty", () => {
+    const before = { ...OPENED, specialInstructions: "Li Na arrives at six." };
+    expect(stored(save(before, { ...before, accessNotes: "South door." }))).toEqual({ ...HELD, accessNotes: "South door." });
+    const empty = emptyEventInstructions();
+    expect(stored(save(empty, { ...empty, accessNotes: "South door." }))).toEqual({ ...HELD, accessNotes: "South door." });
+  });
+
+  it("is left so beside another field of its section, and under a contact's corrected name", () => {
+    const contact = { name: "Sarah", role: "Planner", phone: "+44 7700 900000", email: "" };
+    const corrected = { ...SHOWN, dayOfContact: { ...contact, name: "Sara", phone: "0141 552 2418" } };
+    expect(stored(save(SHOWN, corrected))).toEqual({ ...HELD, dayOfContact: { ...HELD.dayOfContact, name: "Sara", phone: "0141 552 2418" } });
+  });
+
+  it("is written over only by a save that says it knows of it, and refuses any other", () => {
+    const mine = { ...SHOWN, specialInstructions: "Board arrives 18:45." };
+    expect(refused(save(SHOWN, mine)).collisions).toEqual([{ at: "specialInstructions", stored: TOO_LONG }]);
+    expect(stored(save(SHOWN, mine, HELD, [{ at: "specialInstructions", stored: TOO_LONG }]))).toEqual({ ...HELD, specialInstructions: "Board arrives 18:45." });
+    // It has changed since it was told of.
+    expect(refused(save(SHOWN, mine, HELD, [{ at: "specialInstructions", stored: `${TOO_LONG}x` }])).sections).toEqual(["specialInstructions"]);
+  });
+
+  it("goes with its section when the person removes that, knowing of it", () => {
+    const mine = { ...SHOWN, dayOfContact: null };
+    expect(refused(save(SHOWN, mine)).collisions).toEqual([{ at: "dayOfContact", stored: HELD.dayOfContact }]);
+    expect(stored(save(SHOWN, mine, HELD, [{ at: "dayOfContact", stored: HELD.dayOfContact }]))).toEqual({ ...HELD, dayOfContact: null });
+  });
+
+  it("is a whole list where one entry does not read, kept with a door or a deadline that does", () => {
+    const deadline = { phase: "furniture", deadline: "2026-12-12T16:30:00.000Z", reason: "" };
+    const held = { ...OPENED, phaseDeadlines: [deadline, { ...deadline, reason: "x".repeat(201) }], doorSchedule: { entries: [{ label: "", events: [] }] } };
+    expect(unreadIn(held).map(({ at }) => at)).toEqual(["phaseDeadlines", "doorSchedule.entries"]);
+    expect(stored(save(OPENED, { ...OPENED, accessNotes: "South door." }, held))).toEqual({ ...held, accessNotes: "South door." });
+  });
+
+  it("stays when the Martyn's Law record round it is changed or removed", () => {
+    const held = { ...OPENED, protectedPremises: { responsiblePerson: "The Trades House", notes: "x".repeat(1501) } };
+    const opened = settledInstructions(held);
+    expect(opened.protectedPremises).toEqual({ responsiblePerson: "The Trades House" });
+    expect(stored(save(opened, { ...opened, protectedPremises: { responsiblePerson: "The hirer" } }, held))).toEqual({ ...held, protectedPremises: { ...held.protectedPremises, responsiblePerson: "The hirer" } });
+    expect(stored(save(opened, { ...opened, protectedPremises: undefined }, held))).toEqual({ ...held, protectedPremises: { notes: "x".repeat(1501) } });
   });
 });

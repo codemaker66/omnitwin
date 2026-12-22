@@ -13,11 +13,12 @@ import type {
   ProcedureBriefing,
   ProtectedPremises,
   ProtectionProcedure,
+  ReadInstructions,
   SetupPhase,
+  UnreadInstruction,
   Zone,
 } from "@omnitwin/types";
 import {
-  ConfigurationMetadataSchema,
   DIETARY_NOTE_RETENTION,
   DOOR_EVENT_TYPES,
   PHASE_METADATA,
@@ -61,10 +62,10 @@ import {
 } from "../../lib/dietary-memory.js";
 import {
   allergyNoteIn,
-  asOpened,
+  detailsIn,
+  detailsSaved,
   instructionsConflictOf,
   instructionsConflictWords,
-  instructionsSaved,
   putBackWords,
   savedValuesTakenWords,
   type InstructionsCollision,
@@ -81,6 +82,7 @@ import {
   type SectionKey,
 } from "../../lib/event-details-saved-values.js";
 import { layoutReading, putBackSince, type LayoutReading } from "../../lib/event-details-put-back.js";
+import { hidesWhatWasSent, unreadOutcome, unreadToReplace, unreadWords } from "../../lib/event-details-unread.js";
 import {
   UNANSWERED_SAVE_MAY_LAND_MS,
   openedAfterUnanswered,
@@ -94,6 +96,7 @@ import { RememberDietaryNote } from "./RememberDietaryNote.js";
 import { EventDetailsCloseQuestion } from "./EventDetailsCloseQuestion.js";
 import { EventDetailsLeavingGuard } from "./EventDetailsLeavingGuard.js";
 import { EventDetailsConflictNotice } from "./EventDetailsConflictNotice.js";
+import { fieldNotes, goldNoteStyle, type FieldNotes } from "./EventDetailsFieldNotes.js";
 import { GOLD, BORDER, CARD_BG, INPUT_BG, TEXT_MUT, TEXT_SEC } from "../../constants/ui-palette.js";
 
 // ---------------------------------------------------------------------------
@@ -222,6 +225,9 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
   // the person's two values the draft does not show (openedFor). Emptied when a
   // save lands or the sheet is filled afresh.
   const unsettledRef = useRef<readonly Unsettled[]>([]);
+  // The fields of that copy that are stored but can't be shown (T-1016): blank here, named in their section, and left as they
+  // are stored by a save that puts nothing in their place.
+  const [unread, setUnread] = useState<readonly UnreadInstruction[]>([]);
   // The layout as it was last read, or as a save's answer gave it: what a reading after a save with no answer is held
   // against, to tell a field a colleague has put back from one that save never reached (T-1016).
   const readingRef = useRef<LayoutReading | null>(null);
@@ -269,12 +275,13 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
         if (guard.cancelled) return;
         // Narrow the unknown metadata blob at the point we actually
         // consume it. The response-schema uses z.unknown() so the
-        // JSONB survives Zod strip-mode; here is where we validate it
-        // against the canonical shape the panel edits.
-        const parsed = ConfigurationMetadataSchema.nullable().safeParse(config.metadata ?? null);
-        const loaded = parsed.success ? parsed.data?.instructions : undefined;
+        // JSONB survives Zod strip-mode; here is where its event details
+        // are read, field by field: one that does not read costs nobody the
+        // rest (T-1016). Anything else in the metadata is not this sheet's.
+        const details = detailsIn(config.metadata) ?? null;
+        const loaded = details?.instructions;
 
-        readingRef.current = layoutReading(config, loaded === undefined ? emptyEventInstructions() : asOpened(loaded));
+        readingRef.current = layoutReading(config, details ?? { instructions: emptyEventInstructions(), unread: [] });
 
         // Only the client's own layout offers the box: nobody agrees on
         // someone else's behalf.
@@ -290,20 +297,11 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
         // the client saves.
         const prefilling = eligible && shouldPrefill(remembered, loaded !== undefined);
 
+        setUnread(details?.unread ?? []);
         if (loaded !== undefined) {
-          // Spread the parsed blob verbatim — Zod .default()s on the
-          // EventInstructions fields guarantee dayOfContact/phaseDeadlines
-          // are present post-parse, so no `??` fallbacks are needed here.
-          // Martyn's Law entries (T-648) are held in their saved, normalised
-          // form so an untouched block never reads as an unsaved change.
-          const hydrated = {
-            ...emptyEventInstructions(),
-            ...loaded,
-            protectedPremises: normalizeProtectedPremises(loaded.protectedPremises),
-          };
-          serverStateRef.current = hydrated;
+          serverStateRef.current = loaded;
           unsettledRef.current = [];
-          setState(hydrated);
+          setState(loaded);
         } else {
           serverStateRef.current = emptyEventInstructions();
           unsettledRef.current = [];
@@ -349,6 +347,7 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
   // Tab for a sheet that is gone, and could not reach the answers of the question that brings it back.
   const dialogRef = useFocusTrap<HTMLDivElement>(!hidden);
 
+  const notesId = useId();
   const allergyNote = state?.dietary?.otherAllergies ?? "";
 
   // Edits not yet saved: the draft, as it would be sent, differs from what
@@ -661,8 +660,10 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
     // while the sheet still stands on what this save began from: filled afresh
     // meanwhile, it holds an older copy, which would then pass for an edit of
     // the person's and be offered for saving.
-    const standOn = (held: EventInstructions | null): void => {
+    const standOn = (read: ReadInstructions | null): void => {
       if (serverStateRef.current !== before) return;
+      const held = read?.instructions ?? null;
+      setUnread(read?.unread ?? unread.filter((one) => unreadOutcome(one, before, payload) === "kept"));
       // The API keeps changes made elsewhere to fields this sheet left
       // alone (T-935): what the layout holds then is shown in place of
       // what was sent, unless something was typed while the save was on its way.
@@ -681,7 +682,7 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
       if (unanswered !== null) {
         // The last save had no answer. What the layout really holds decides what
         // is still to be saved; nothing is sent, or called saved, on a guess.
-        const read = (): Promise<CheckedLayout | null> => checkUnansweredSave(inTime(getConfig(configId)), unanswered.base, unanswered.sent, payload);
+        const read = (): Promise<CheckedLayout | null> => checkUnansweredSave(inTime(getConfig(configId)), unanswered.base, unanswered.sent, payload, unread);
         // What sending the draft would write over although a colleague may have put it back to how this sheet opened it
         // (T-1016). Held against the reading the sheet stood on when that save was sent.
         const putBack = ({ opened: copy, reading }: CheckedLayout): readonly InstructionsCollision[] =>
@@ -713,6 +714,7 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
         before = checked.opened;
         serverStateRef.current = before;
         unsettledRef.current = unsettled;
+        setUnread(checked.held.unread);
         readingRef.current = checked.reading;
         base = openedFor(before, unsettled, payload);
         changed = JSON.stringify(base) !== JSON.stringify(payload);
@@ -740,12 +742,16 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
       }
       if (changed) {
         if (isLayoutTimelineMutationLocked()) return;
+        // What this save knowingly writes over: what a refusal told the person of, and what the sheet told them it can't show.
+        const toReplace = [...(over?.collisions ?? []), ...unreadToReplace(unread, before, payload)];
         const answer = await inTime(patchConfigMetadata(configId, { instructions: payload }, limit.signal, {
           instructionsBase: base,
-          ...(over === null ? {} : { instructionsToReplace: over.collisions }),
+          ...(toReplace.length === 0 ? {} : { instructionsToReplace: toReplace }),
         }));
-        const saved = instructionsSaved(answer);
-        noteWritten = saved === undefined || (saved !== null && (saved.dietary?.otherAllergies ?? "") === sheetNote);
+        const told = detailsSaved(answer);
+        // A field this save changed is on the layout as it was sent: an answer in which it does not read is not read at all.
+        const saved = told === null || told === undefined || !hidesWhatWasSent(told.unread, [], base, payload) ? told : null;
+        noteWritten = saved === undefined || (saved !== null && (saved.instructions.dietary?.otherAllergies ?? "") === sheetNote);
         // G4: one Action per changed save.
         //
         // Guarded: a PATCH for layout A can answer after layout B has taken the
@@ -824,7 +830,9 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
     const draft = draftWithSaved(collisions, state, savedCopy);
     serverStateRef.current = savedCopy;
     // Those fields stand on what is saved now, whatever a save with no answer left unsettled there (T-935).
-    unsettledRef.current = unsettledApartFrom(unsettledRef.current, collisions.map(({ at }) => at));
+    const settled = collisions.map(({ at }) => at);
+    unsettledRef.current = unsettledApartFrom(unsettledRef.current, settled);
+    setUnread(unsettledApartFrom(unread, settled));
     setState(draft);
     setTaken({ draft, titles: sectionTitlesOf(collided) });
     // The note is the layout's own now, not one filled in from memory, and the box stands as it would had the sheet opened on it.
@@ -1082,6 +1090,10 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
     });
   };
 
+  const standsOn = serverStateRef.current;
+  const notes = fieldNotes(notesId, standsOn === null || draftAsSent === null
+    ? []
+    : unread.map((one) => ({ at: one.at, kind: "notShown", words: unreadWords(one, unreadOutcome(one, standsOn, draftAsSent)) })));
   const signInRequired = isPublicPreview;
   const saveBlocked = computeSaveBlocked({ saving, loading, configId, state });
   const noticeWords = conflict?.putBack === true ? putBackWords() : instructionsConflictWords(conflict?.again === true);
@@ -1148,12 +1160,7 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
           padding: FORM_PADDING, display: "flex", flexDirection: "column", gap: 18,
         }}>
           {signInRequired && (
-            <div role="status" style={{
-              fontSize: 12, color: GOLD,
-              background: "rgba(201, 138, 91,0.08)",
-              border: `1px solid rgba(201, 138, 91,0.2)`,
-              padding: 12, borderRadius: 6,
-            }}>
+            <div role="status" style={goldNoteStyle}>
               Event details persist to your saved layout. Sign in and claim this
               layout to add instructions for the hallkeeper — that way only you
               can edit them later.
@@ -1180,17 +1187,18 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
           )}
           {!signInRequired && state !== null && (
             <>
-              <Section part="specialInstructions">
+              <Section part="specialInstructions" notes={notes}>
                 <textarea
                   value={state.specialInstructions}
                   onChange={(e) => { setState((s) => s === null ? s : ({ ...s, specialInstructions: cutToLength(e.target.value, 4000) })); }}
                   rows={5}
                   placeholder="e.g. Fire exits must remain clear. Board arriving at 6:45pm. Bride's family seated at table 3."
                   style={textareaStyle}
+                  {...notes.ties("specialInstructions")}
                 />
               </Section>
 
-              <Section part="dayOfContact">
+              <Section part="dayOfContact" notes={notes}>
                 {state.dayOfContact !== null ? (
                   <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
                     <Field label="Name" error={state.dayOfContact.name.trim().length === 0 ? "Required" : null}>
@@ -1207,6 +1215,7 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
                         onChange={(e) => { updateContact({ role: cutToLength(e.target.value, 120) }); }}
                         placeholder="Planner, MOH, best man…"
                         style={inputStyle}
+                        {...notes.ties("dayOfContact.role")}
                       />
                     </Field>
                     <Field label="Phone">
@@ -1215,6 +1224,7 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
                         onChange={(e) => { updateContact({ phone: cutToLength(e.target.value, 40) }); }}
                         placeholder="+44 …"
                         style={inputStyle}
+                        {...notes.ties("dayOfContact.phone")}
                       />
                     </Field>
                     <Field label="Email">
@@ -1222,6 +1232,7 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
                         type="email" value={state.dayOfContact.email}
                         onChange={(e) => { updateContact({ email: cutToLength(e.target.value, 255) }); }}
                         style={inputStyle}
+                        {...notes.ties("dayOfContact.email")}
                       />
                     </Field>
                     <button type="button" onClick={clearContact} style={secondaryBtnStyle}>Remove contact</button>
@@ -1237,17 +1248,18 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
                 )}
               </Section>
 
-              <Section part="accessNotes">
+              <Section part="accessNotes" notes={notes}>
                 <textarea
                   value={state.accessNotes}
                   onChange={(e) => { setState((s) => s === null ? s : ({ ...s, accessNotes: cutToLength(e.target.value, 1500) })); }}
                   rows={3}
                   placeholder="Service entrance at south door. Parking in cobbled yard. No vehicles after 15:00."
                   style={textareaStyle}
+                  {...notes.ties("accessNotes")}
                 />
               </Section>
 
-              <Section part="phaseDeadlines" hint="Overrides the default setup deadline.">
+              <Section part="phaseDeadlines" notes={notes} hint="Overrides the default setup deadline.">
                 {state.phaseDeadlines.map((d, i) => (
                   <div key={`${String(i)}-${d.phase}`} style={{ display: "grid", gridTemplateColumns: "120px 160px 1fr 28px", gap: 6, alignItems: "center", marginBottom: 6 }}>
                     <select value={d.phase} onChange={(e) => { updateDeadline(i, { phase: e.target.value as SetupPhase }); }} style={inputStyle}>
@@ -1280,9 +1292,7 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
                 )}
               </Section>
 
-              <Section
-                part="accessibility"
-              >
+              <Section part="accessibility" notes={notes}>
                 {state.accessibility === null ? (
                   <button type="button" onClick={addAccessibility} style={secondaryBtnStyle}>
                     + Add accessibility requirements
@@ -1290,15 +1300,14 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
                 ) : (
                   <AccessibilityEditor
                     value={state.accessibility}
+                    notes={notes}
                     onChange={updateAccessibility}
                     onClear={clearAccessibility}
                   />
                 )}
               </Section>
 
-              <Section
-                part="dietary"
-              >
+              <Section part="dietary" notes={notes}>
                 {state.dietary === null ? (
                   <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-start", gap: 8 }}>
                     <button type="button" onClick={addDietary} style={secondaryBtnStyle}>
@@ -1309,6 +1318,7 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
                 ) : (
                   <DietaryEditor
                     value={state.dietary}
+                    notes={notes}
                     onChange={updateDietary}
                     onClear={clearDietary}
                     memoryControl={memory.status === "off" ? undefined : memoryControl}
@@ -1316,9 +1326,7 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
                 )}
               </Section>
 
-              <Section
-                part="doorSchedule"
-              >
+              <Section part="doorSchedule" notes={notes}>
                 {state.doorSchedule === null ? (
                   <button type="button" onClick={addDoorSchedule} style={secondaryBtnStyle}>
                     + Add door schedule
@@ -1339,6 +1347,7 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
 
               <Section
                 part="protectedPremises"
+                notes={notes}
                 hint="Prompts for the hallkeeper sheet, from what you enter here. Not a legal assessment: the venue's responsible person decides what the Act requires."
               >
                 {state.protectedPremises === undefined || state.protectedPremises === null ? (
@@ -1348,6 +1357,7 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
                 ) : (
                   <ProtectedPremisesEditor
                     value={state.protectedPremises}
+                    notes={notes}
                     onChange={updateProtectedPremises}
                     onClear={clearProtectedPremises}
                   />
@@ -1501,22 +1511,24 @@ async function layoutAllergyNoteNow(configId: string): Promise<string | null> {
 
 /** The layout as it is read after a save that had no answer. */
 interface CheckedLayout extends CheckedSave {
-  readonly held: EventInstructions;
+  readonly held: ReadInstructions;
   readonly reading: LayoutReading | null;
 }
 
 /**
  * What became of a save that had no answer, from the layout as it is read now
- * (T-935); null when that cannot be told, because it was not read or does not
- * read as the sheet's.
+ * (T-935); null when that cannot be told, because it was not read, or what
+ * that save changed does not read there. `known`: the fields the sheet already
+ * knew it can't show.
  */
 async function checkUnansweredSave(
   layout: Promise<{ readonly metadata?: unknown }>, opened: EventInstructions, sent: EventInstructions, draft: EventInstructions,
+  known: readonly UnreadInstruction[],
 ): Promise<CheckedLayout | null> {
   try {
     const read = await layout;
-    const held = instructionsSaved({ metadata: read.metadata }) ?? null;
-    const checked = held === null ? null : openedAfterUnanswered(opened, sent, held, draft);
+    const held = detailsSaved({ metadata: read.metadata }) ?? null;
+    const checked = held === null || hidesWhatWasSent(held.unread, known, opened, sent) ? null : openedAfterUnanswered(opened, sent, held.instructions, draft);
     return held === null || checked === null ? null : { ...checked, held, reading: layoutReading(read, held) };
   } catch {
     return null;
@@ -1597,13 +1609,14 @@ export function fromDateTimeLocal(local: string, fallback: string): string {
 // Section / Field wrappers
 // ---------------------------------------------------------------------------
 
-function Section({ part, hint, children }: { part: SectionKey; hint?: string; children: React.ReactNode }): React.ReactElement {
+function Section({ part, hint, notes, children }: { part: SectionKey; hint?: string; notes: FieldNotes; children: React.ReactNode }): React.ReactElement {
   return (
     <section data-part={part}>
       <div style={{ fontSize: 11, fontWeight: 700, color: "#fff", letterSpacing: "0.04em", textTransform: "uppercase" }}>
         {SECTION_TITLES[part]}
       </div>
       {hint !== undefined && <div style={{ fontSize: 11, color: TEXT_MUT, margin: "2px 0 6px" }}>{hint}</div>}
+      {notes.atHead(part)}
       {children}
     </section>
   );
@@ -1691,11 +1704,12 @@ function defaultDeadlineTime(): string {
 
 interface AccessibilityEditorProps {
   readonly value: AccessibilityRequirements;
+  readonly notes: FieldNotes;
   readonly onChange: (patch: Partial<AccessibilityRequirements>) => void;
   readonly onClear: () => void;
 }
 
-function AccessibilityEditor({ value, onChange, onClear }: AccessibilityEditorProps): React.ReactElement {
+function AccessibilityEditor({ value, notes, onChange, onClear }: AccessibilityEditorProps): React.ReactElement {
   const clampInt = (raw: string, max: number): number => {
     const n = Number.parseInt(raw, 10);
     if (Number.isNaN(n) || n < 0) return 0;
@@ -1766,6 +1780,7 @@ function AccessibilityEditor({ value, onChange, onClear }: AccessibilityEditorPr
           rows={3}
           placeholder="BSL interpreter stage-left. Assistance dogs welcome."
           style={textareaStyle}
+          {...notes.ties("accessibility.notes")}
         />
       </Field>
 
@@ -1784,6 +1799,7 @@ function AccessibilityEditor({ value, onChange, onClear }: AccessibilityEditorPr
 
 interface DietaryEditorProps {
   readonly value: DietarySummary;
+  readonly notes: FieldNotes;
   readonly onChange: (patch: Partial<DietarySummary>) => void;
   readonly onClear: () => void;
   /** The "remember these" opt-in, offered on a client's own layout. Its
@@ -1800,7 +1816,7 @@ const DIETARY_FIELDS: readonly { readonly key: keyof DietarySummary; readonly la
   { key: "kosher", label: "Kosher" },
 ];
 
-function DietaryEditor({ value, onChange, onClear, memoryControl }: DietaryEditorProps): React.ReactElement {
+function DietaryEditor({ value, notes, onChange, onClear, memoryControl }: DietaryEditorProps): React.ReactElement {
   const allergyHintId = useId();
   const clampInt = (raw: string): number => {
     const n = Number.parseInt(raw, 10);
@@ -1818,6 +1834,7 @@ function DietaryEditor({ value, onChange, onClear, memoryControl }: DietaryEdito
               value={typeof value[key] === "number" ? value[key] : 0}
               onChange={(e) => { onChange({ [key]: clampInt(e.target.value) } as Partial<DietarySummary>); }}
               style={inputStyle}
+              {...notes.ties(`dietary.${key}`)}
             />
           </Field>
         ))}
@@ -1829,8 +1846,8 @@ function DietaryEditor({ value, onChange, onClear, memoryControl }: DietaryEdito
           onChange={(e) => { onChange({ otherAllergies: cutToLength(e.target.value, 1000) }); }}
           rows={2}
           placeholder="One guest: shellfish, severe. Two guests: sesame intolerance."
-          aria-describedby={allergyHintId}
           style={textareaStyle}
+          {...notes.ties("dietary.otherAllergies", allergyHintId)}
         />
       </Field>
       {/* What happens to the note, said where it is written (fix-first 18).
@@ -1998,11 +2015,12 @@ function fromTriState(value: TriState): boolean | undefined {
 
 interface ProtectedPremisesEditorProps {
   readonly value: ProtectedPremises;
+  readonly notes: FieldNotes;
   readonly onChange: (change: (current: ProtectedPremises) => ProtectedPremises) => void;
   readonly onClear: () => void;
 }
 
-function ProtectedPremisesEditor({ value, onChange, onClear }: ProtectedPremisesEditorProps): React.ReactElement {
+function ProtectedPremisesEditor({ value, notes, onChange, onClear }: ProtectedPremisesEditorProps): React.ReactElement {
   const updateProcedure = (procedure: ProtectionProcedure, patch: Partial<ProcedureBriefing>): void => {
     onChange((current) => ({
       ...current,
@@ -2018,6 +2036,7 @@ function ProtectedPremisesEditor({ value, onChange, onClear }: ProtectedPremises
           onChange={(e) => { const next = cutToLength(e.target.value, 200); onChange((current) => ({ ...current, responsiblePerson: next })); }}
           placeholder="Person or organisation in control of the premises for this event"
           style={inputStyle}
+          {...notes.ties("protectedPremises.responsiblePerson")}
         />
       </Field>
 
@@ -2028,6 +2047,7 @@ function ProtectedPremisesEditor({ value, onChange, onClear }: ProtectedPremises
             onChange={(e) => { const name = cutToLength(e.target.value, 120); onChange((current) => ({ ...current, dutyLead: { ...current.dutyLead, name } })); }}
             placeholder="Who leads the procedures"
             style={inputStyle}
+            {...notes.ties("protectedPremises.dutyLead.name")}
           />
         </Field>
         <Field label="Their role">
@@ -2036,6 +2056,7 @@ function ProtectedPremisesEditor({ value, onChange, onClear }: ProtectedPremises
             onChange={(e) => { const role = cutToLength(e.target.value, 120); onChange((current) => ({ ...current, dutyLead: { ...current.dutyLead, role } })); }}
             placeholder="Duty manager, head of security…"
             style={inputStyle}
+            {...notes.ties("protectedPremises.dutyLead.role")}
           />
         </Field>
       </div>
@@ -2065,6 +2086,7 @@ function ProtectedPremisesEditor({ value, onChange, onClear }: ProtectedPremises
                   onChange={(e) => { updateProcedure(procedure, { note: cutToLength(e.target.value, PROCEDURE_NOTE_MAX) }); }}
                   placeholder="Note or document reference (optional)"
                   style={{ ...inputStyle, marginTop: 8 }}
+                  {...notes.ties(`protectedPremises.procedures.${procedure}.note`)}
                 />
               </div>
             );
@@ -2110,15 +2132,17 @@ function ProtectedPremisesEditor({ value, onChange, onClear }: ProtectedPremises
           onChange={(e) => { const note = cutToLength(e.target.value, PROCEDURE_NOTE_MAX); onChange((current) => ({ ...current, doorSupervision: { ...current.doorSupervision, note } })); }}
           placeholder="Note (optional)"
           style={{ ...inputStyle, marginTop: 8 }}
+          {...notes.ties("protectedPremises.doorSupervision.note")}
         />
       </div>
 
       <Field label="Notes">
         <textarea
           value={value.notes ?? ""}
-          onChange={(e) => { const notes = cutToLength(e.target.value, PROTECTED_PREMISES_NOTES_MAX); onChange((current) => ({ ...current, notes })); }}
+          onChange={(e) => { const typed = cutToLength(e.target.value, PROTECTED_PREMISES_NOTES_MAX); onChange((current) => ({ ...current, notes: typed })); }}
           rows={3}
           style={textareaStyle}
+          {...notes.ties("protectedPremises.notes")}
         />
       </Field>
 

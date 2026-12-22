@@ -7,7 +7,6 @@ import {
   EventInstructionsSchema,
   LayoutStyleSchema,
   VisibilitySchema,
-  type ConfigurationMetadata,
 } from "@omnitwin/types";
 import { configurations, spaces, placedObjects } from "../db/schema.js";
 import type { Database } from "../db/client.js";
@@ -24,6 +23,7 @@ import {
   instructionsChangedBody,
   mergeInstructions,
   settledInstructions,
+  unreadIn,
 } from "../lib/event-instructions-merge.js";
 
 // ---------------------------------------------------------------------------
@@ -109,7 +109,7 @@ const TOO_LATE = Symbol("too late");
  * an array put there from outside the route) starts again from {}, as the old
  * read-and-spread did, instead of `||` wrapping it into an array.
  */
-function metadataMergedOntoRow(metadata: ConfigurationMetadata): SQL {
+function metadataMergedOntoRow(metadata: Readonly<Record<string, unknown>>): SQL {
   return sql`(case when jsonb_typeof(${configurations.metadata}) = 'object' then ${configurations.metadata} else '{}'::jsonb end) || ${JSON.stringify(metadata)}::jsonb`;
 }
 
@@ -349,9 +349,9 @@ export async function configurationRoutes(
     for (let attempt = 1; attempt <= INSTRUCTIONS_SAVE_ATTEMPTS; attempt += 1) {
       if (merging !== null) {
         const stored: unknown = seen === null ? undefined : JSON.parse(seen);
-        const merge = mergeInstructions(merging.base, merging.mine, settledInstructions(stored), merging.toReplace);
+        const merge = mergeInstructions(merging.base, merging.mine, settledInstructions(stored), merging.toReplace, unreadIn(stored));
         if (merge.kind === "conflict") return reply.status(409).send(instructionsChangedBody(merge));
-        updateData["metadata"] = metadataMergedOntoRow({ ...merging.metadata, instructions: merge.instructions });
+        updateData["metadata"] = metadataMergedOntoRow({ ...merging.metadata, instructions: merge.stored });
       }
 
       const where = and(

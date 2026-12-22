@@ -3,7 +3,9 @@ import {
   ConfigurationMetadataSchema,
   emptyEventInstructions,
   normalizeProtectedPremises,
+  readEventInstructions,
   type EventInstructions,
+  type ReadInstructions,
 } from "@omnitwin/types";
 import { ApiError } from "../api/client.js";
 
@@ -80,27 +82,44 @@ function inWords(titles: readonly string[]): string {
 }
 
 /**
- * The allergy note a layout's metadata holds, read as the sheet reads it when
- * it opens; null when the metadata does not read as the sheet's.
+ * The event details a layout's metadata holds, read field by field as the API
+ * reads them (T-1016): what reads, held as the sheet holds a copy it loads, and
+ * the fields that do not. Undefined where none are saved; null where what is
+ * there is no set of event details at all.
  */
-export function allergyNoteIn(metadata: unknown): string | null {
-  const parsed = ConfigurationMetadataSchema.nullable().safeParse(metadata ?? null);
-  return parsed.success ? parsed.data?.instructions?.dietary?.otherAllergies ?? "" : null;
+export function detailsIn(metadata: unknown): ReadInstructions | null | undefined {
+  if (metadata === null || metadata === undefined) return undefined;
+  if (typeof metadata !== "object" || Array.isArray(metadata)) return null;
+  const stored: unknown = "instructions" in metadata ? metadata.instructions : undefined;
+  if (stored === null || stored === undefined) return undefined;
+  if (typeof stored !== "object" || Array.isArray(stored)) return null;
+  const { instructions, unread } = readEventInstructions(stored);
+  return { instructions: asOpened(instructions), unread };
 }
 
 /**
- * The instructions a save's answer says the layout holds now, held as the
- * sheet holds a copy it loads. The API keeps changes made elsewhere to fields
- * the sheet left alone, so this can differ from what the sheet sent. Undefined
- * when the answer carries no metadata and says nothing; null when its
- * metadata does not read as the sheet's.
+ * The allergy note a layout's metadata holds, read as the sheet reads it when
+ * it opens; null when the note there does not read, or anything beside the
+ * event details does not.
  */
-export function instructionsSaved(answer: unknown): EventInstructions | null | undefined {
+export function allergyNoteIn(metadata: unknown): string | null {
+  const details = detailsIn(metadata);
+  const besides = typeof metadata === "object" && metadata !== null ? { ...metadata, instructions: undefined } : metadata ?? null;
+  if (details === null || !ConfigurationMetadataSchema.nullable().safeParse(besides).success) return null;
+  if (details?.unread.some(({ at }) => at === "dietary" || at === "dietary.otherAllergies") === true) return null;
+  return details?.instructions.dietary?.otherAllergies ?? "";
+}
+
+/**
+ * The event details a save's answer says the layout holds now. The API keeps
+ * changes made elsewhere to fields the sheet left alone, so they can differ from
+ * what the sheet sent. Undefined when the answer carries no metadata and says
+ * nothing; null when what it carries is no set of event details.
+ */
+export function detailsSaved(answer: unknown): ReadInstructions | null | undefined {
   if (typeof answer !== "object" || answer === null || !("metadata" in answer)) return undefined;
-  const parsed = ConfigurationMetadataSchema.nullable().safeParse(answer.metadata ?? null);
-  if (!parsed.success) return null;
-  const saved = parsed.data?.instructions;
-  return saved === undefined ? emptyEventInstructions() : asOpened(saved);
+  const saved = detailsIn(answer.metadata);
+  return saved === undefined ? { instructions: emptyEventInstructions(), unread: [] } : saved;
 }
 
 /** Instructions as the sheet holds a copy it loads, so comparing one with the sheet's draft compares like with like. */

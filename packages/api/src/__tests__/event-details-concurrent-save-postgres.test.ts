@@ -259,6 +259,45 @@ describe.skipIf(testUrl === undefined)("Event details saves at once on isolated 
     expect((await stored()).instructions).toEqual(OPENED);
   });
 
+  // T-1016: an erasure can leave a stored field longer than the sheet allows, or no address where one is needed. The whole
+  // set then read as nothing saved, and any save wrote over all of it.
+  describe("with stored details that no longer read", () => {
+    const TOO_LONG = `TEST ONLY: ${"x".repeat(4000)}`;
+    const HELD = {
+      ...OPENED, specialInstructions: TOO_LONG,
+      dayOfContact: { name: "TEST ONLY Anna", role: "Planner", phone: "0141 000 0000", email: "anna.Erased" },
+      phaseDeadlines: [{ phase: "furniture", deadline: "2027-01-10T16:30:00.000Z", reason: "" }],
+    };
+    /** What a sheet that opens on it holds: what reads, and the two that do not left blank. */
+    const SHOWN = { ...HELD, specialInstructions: "", dayOfContact: { ...HELD.dayOfContact, email: "" } } as EventInstructions;
+    beforeEach(async () => {
+      await pool.query("UPDATE configurations SET metadata = $2::jsonb WHERE id = $1", [CONFIG, JSON.stringify({ fixtureKept: "Kept", instructions: HELD })]);
+    });
+
+    it("saves another field and leaves everything else as it is stored, from a sheet that shows them and from one that opened empty", async () => {
+      const first = await save("staff", SHOWN, { ...SHOWN, accessNotes: "TEST ONLY: south door." });
+      expect(first.statusCode).toBe(200);
+      expect((await stored()).instructions).toEqual({ ...HELD, accessNotes: "TEST ONLY: south door." });
+      const empty = emptyEventInstructions();
+      const second = await save("client", empty, { ...empty, doorSchedule: { entries: [{ label: "TEST ONLY: side door", events: [] }] } });
+      expect(second.statusCode).toBe(200);
+      expect((await stored()).metadata).toEqual({
+        fixtureKept: "Kept",
+        instructions: { ...HELD, accessNotes: "TEST ONLY: south door.", doorSchedule: { entries: [{ label: "TEST ONLY: side door", events: [] }] } },
+      });
+    });
+
+    it("writes over one of them only for a save that says what stands there", async () => {
+      const mine = { ...SHOWN, specialInstructions: "TEST ONLY: board arrives 18:30." };
+      const refused = await save("staff", SHOWN, mine);
+      expect(refused.statusCode).toBe(409);
+      expect((refused.json() as Refusal).details).toEqual({ sections: ["specialInstructions"], collisions: [{ at: "specialInstructions", stored: TOO_LONG }] });
+      expect((await stored()).instructions).toEqual(HELD);
+      expect((await save("staff", SHOWN, mine, refused.json() as Refusal)).statusCode).toBe(200);
+      expect((await stored()).instructions).toEqual({ ...HELD, specialInstructions: mine.specialInstructions });
+    });
+  });
+
   it("does not take the keys an older record lacks for changes made elsewhere", async () => {
     // Stored before the newer keys existed: the sheet opens it with their defaults.
     await pool.query(`UPDATE configurations SET metadata = '{"instructions":{"specialInstructions":"TEST ONLY: older note."}}'::jsonb WHERE id = $1`, [CONFIG]);
