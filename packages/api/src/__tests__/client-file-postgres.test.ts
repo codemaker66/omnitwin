@@ -936,12 +936,13 @@ describe.skipIf(target === undefined)("one person, one file, on the migrated dis
     }).returning({ id: schema.contacts.id }), name).id;
     const una = await person("Una Tarbet");
     const vic = await person("Vic Tarbet");
-    const enquiry = async (contactId: string | null, venue = venueId, room = id("space")): Promise<string> =>
+    const enquiry = async (contactId: string | null, venue = venueId, room = id("space"), email = `${account}@file.invalid`): Promise<string> =>
       only(await db.insert(schema.enquiries).values({
-        venueId: venue, spaceId: room, userId: account, contactId, name: "Tarbet Planning", email: `${account}@file.invalid`, state: "submitted",
+        venueId: venue, spaceId: room, userId: account, contactId, name: "Tarbet Planning", email, state: "submitted",
       }).returning({ id: schema.enquiries.id }), "an enquiry").id;
     const unas = [await enquiry(una), await enquiry(una)];
-    const vics = await enquiry(vic);
+    // Sent before the account changed its address: only the account says whose it was.
+    const vics = await enquiry(vic, venueId, id("space"), `before-${account}@file.invalid`);
     await enquiry(null, otherVenueId, id("otherSpace"));
 
     for (const role of ["admin", "sales", "hallkeeper"]) {
@@ -1033,7 +1034,7 @@ describe.skipIf(target === undefined)("one person, one file, on the migrated dis
     }).returning({ id: schema.enquiries.id }), "an enquiry").id;
     const chose = await enquiry(true);
     const choseNone = await enquiry(false);
-    const opened = await file(`contact/${iona}`, "admin");
+    const opened = await read(`contact/${iona}`, "admin");
     const factsOf = (one: string) => opened.entries.find((entry) => entry.id === one)?.facts;
     expect(factsOf(chose)).toEqual({ state: "submitted", room: "TEST ONLY room" });
     expect(factsOf(choseNone)).toEqual({ state: "submitted" });
