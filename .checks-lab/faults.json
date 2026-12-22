@@ -291,7 +291,7 @@
   },
   "doubt-speaks-of-the-layout-after-an-arrival": {
     "file": "packages/web/src/components/editor/GuestEnquiryModal.tsx",
-    "from": "  if (arrived) return <>{ANOTHER_UNANSWERED_WORDS}</>;\n",
+    "from": "  if (arrived) return <RingTheVenue phone={phone} opening={ANOTHER_UNANSWERED_WORDS} />;\n",
     "to": ""
   },
   "arrival-unsaid-once-a-send-has-answered": {
@@ -368,5 +368,20 @@
     "file": "packages/web/src/components/editor/GuestEnquiryModal.tsx",
     "from": "{\"Enquiries from this connection have reached the hourly limit. Nothing you typed is lost. \"}",
     "to": "{\"You have sent too many enquiries this hour. Nothing you typed is lost. \"}"
+  },
+  "nothing-lost-promised-after-an-arrival": {
+    "file": "packages/web/src/components/editor/GuestEnquiryModal.tsx",
+    "from": "  + \"The team already has the one that arrived, and opens your layout as last saved. \"\n  + \"If the other one said anything new, send it again or ring the venue\";",
+    "to": "  + \"The team already has your enquiry and opens your layout as last saved, so nothing is lost if it did not\";"
+  },
+  "no-word-on-what-to-do-after-an-arrival": {
+    "file": "packages/web/src/components/editor/GuestEnquiryModal.tsx",
+    "from": "and opens your layout as last saved. \"\n  + \"If the other one said anything new, send it again or ring the venue\";",
+    "to": "and opens your layout as last saved\";"
+  },
+  "no-number-for-another-unanswered": {
+    "file": "packages/web/src/components/editor/GuestEnquiryModal.tsx",
+    "from": "<RingTheVenue phone={phone} opening={ANOTHER_UNANSWERED_WORDS} />",
+    "to": "<RingTheVenue phone={null} opening={ANOTHER_UNANSWERED_WORDS} />"
   }
 }

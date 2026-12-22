@@ -3,11 +3,11 @@
     "1": {
       "steps": [
         {
-          "name": "changed-cases-on-the-round-two-head",
+          "name": "changed-cases-on-the-form-before-the-rewording",
           "tests": "new.txt",
           "pkg": "web",
           "old": {
-            "commit": "c9b7b0bc107721bef5e2dbaddc2712d51c6baad5",
+            "commit": "abbf588b2306bf27ad684a1b911c836cfce7297a",
             "paths": [
               "packages/web/src/components/editor/GuestEnquiryModal.tsx"
             ]
@@ -15,11 +15,11 @@
           "expect": "fail"
         },
         {
-          "name": "changed-cases-on-the-round-one-head",
+          "name": "changed-cases-on-the-form-on-master",
           "tests": "new.txt",
           "pkg": "web",
           "old": {
-            "commit": "b7a8906c3cba14d4d50d2571b286ff892b864603",
+            "commit": "df26d1cf5c005abcce9dd9ca9b064bf2f89e2a73",
             "paths": [
               "packages/web/src/components/editor/GuestEnquiryModal.tsx"
             ]
@@ -27,19 +27,7 @@
           "expect": "fail"
         },
         {
-          "name": "changed-cases-on-the-pull-request-head",
-          "tests": "new.txt",
-          "pkg": "web",
-          "old": {
-            "commit": "9185e6d667daa1d85f7523610495f63f0e6ea634",
-            "paths": [
-              "packages/web/src/components/editor/GuestEnquiryModal.tsx"
-            ]
-          },
-          "expect": "fail"
-        },
-        {
-          "name": "new-cases-on-old-code",
+          "name": "changed-cases-on-the-form-before-part-one",
           "tests": "new.txt",
           "pkg": "web",
           "old": {
@@ -83,7 +71,8 @@
           "sending-the-layout-after-an-arrival",
           "arrival-clears-a-kept-refusal",
           "refusal-beside-an-earlier-said-of-the-layout",
-          "wait-as-words-promised"
+          "wait-as-words-promised",
+          "no-number-for-another-unanswered"
         ]
       }
     },
@@ -156,7 +145,8 @@
           "doubt-speaks-of-the-layout-after-an-arrival",
           "superseded-refusal-said",
           "refusal-told-to-the-sent-screen",
-          "wait-said-without-about"
+          "wait-said-without-about",
+          "nothing-lost-promised-after-an-arrival"
         ]
       }
     },
@@ -191,7 +181,8 @@
           "arrival-unsaid-once-a-send-has-answered",
           "arrival-clears-what-is-unanswered",
           "earlier-doubt-said-of-the-layout",
-          "wait-over-the-hour-promised"
+          "wait-over-the-hour-promised",
+          "no-word-on-what-to-do-after-an-arrival"
         ]
       }
     }

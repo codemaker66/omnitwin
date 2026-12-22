@@ -107,7 +107,8 @@ const ARRIVED = "The enquiry you sent before has arrived, and Sending Rooms will
 const SENDS_ANOTHER = "Sending now sends another.";
 const ARRIVED_NOTICE = `${ARRIVED} ${SENDS_ANOTHER}`;
 const ANOTHER_UNANSWERED = "We have not heard back about another enquiry from this plan, so it may or may not have arrived. "
-  + "The team already has your enquiry and opens your layout as last saved, so nothing is lost if it did not.";
+  + "The team already has the one that arrived, and opens your layout as last saved. "
+  + "If the other one said anything new, send it again or ring the venue.";
 const EARLIER_UNANSWERED = "We have not heard back about an earlier enquiry from this plan, so it may or may not have arrived.";
 /** How a refusal begins: which Send it speaks of. */
 const LEAD = {
@@ -120,6 +121,9 @@ const LEAD = {
 } as const;
 /** A sentence about what became of a Send that speaks of the layout at large: untrue once an enquiry has arrived. */
 const LAYOUT_AT_LARGE = /your layout (?:was not sent|may or may not have arrived)|layout you sent before/u;
+/** A promise that an enquiry which may not have arrived costs nothing: untrue where it said something the one that
+ *  arrived did not. ("Nothing you typed is lost." is another sentence, about the fields.) */
+const NOTHING_LOST_PROMISED = /nothing is lost/iu;
 
 /** One Send, answered when the case says so. */
 interface HeldSend {
@@ -1406,6 +1410,7 @@ function holdsTheStandingFact(views: readonly View[]): void {
     if (view.kept.arrived) {
       expect(view.top[0], `moment ${String(index + 1)}: said first`).toMatch(new RegExp(`^${ARRIVED}`, "u"));
       expect(said, `moment ${String(index + 1)}: never the layout at large`).not.toMatch(LAYOUT_AT_LARGE);
+      expect(said, `moment ${String(index + 1)}: never that nothing is lost`).not.toMatch(NOTHING_LOST_PROMISED);
     } else {
       expect(said, `moment ${String(index + 1)}: nothing says an enquiry arrived`).not.toMatch(/has arrived|another|already has/u);
     }
@@ -1428,6 +1433,78 @@ describe("the state table: what the form says of each Send, before an enquiry fr
       expect(views).toEqual(arrivedBefore ? cell.yes : cell.no);
       holdsTheStandingFact(views);
     });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Once an enquiry from the plan has arrived, another with no answer may have
+// said something the one that arrived did not: a corrected address, a new
+// date. If it did not arrive, that is lost, so the form never says that
+// nothing is. It says what the team has, and what to do about the rest.
+// ---------------------------------------------------------------------------
+
+describe("another enquiry with no answer, once one from the plan has arrived", () => {
+  const WHAT_TO_DO = /If the other one said anything new, send it again or ring the venue(?: on [+\d ]+)?\.$/u;
+
+  it("is not said to cost nothing beside Send: it says what the team has, and what to do if it said anything new", async () => {
+    await open();
+    type(email(), GUEST);
+    pressSend();
+    await nthSend(0).arrive();
+    cleanup();
+    await open();
+    type(email(), CORRECTED);
+    holdTheClock();
+    pressSend("Send another");
+    pass(LONG_ENOUGH);
+    const said = screen.getByRole("alert").textContent ?? "";
+    expect(said).not.toMatch(NOTHING_LOST_PROMISED);
+    expect(said).toMatch(WHAT_TO_DO);
+    expect(said).toBe(ANOTHER_UNANSWERED);
+    expect(email().value, "what was typed for it is still in the form, to send again").toBe(CORRECTED);
+    expect(screen.queryByRole("link"), "no number where the venue publishes none").toBeNull();
+  });
+
+  // The very case: the first Send had no answer, the address was corrected and
+  // sent again, the first then arrived and the second never answered. The
+  // correction is with nobody, and is no longer in the form either.
+  it("is not said to cost nothing on a later opening, where the corrected address it carried is in neither the form nor the tab", async () => {
+    await open();
+    type(email(), GUEST);
+    holdTheClock();
+    pressSend();
+    pass(LONG_ENOUGH);
+    type(email(), CORRECTED);
+    pressSend("Send it again");
+    await nthSend(0).arrive();
+    pass(LONG_ENOUGH);
+    vi.useRealTimers();
+    cleanup();
+    await open();
+    const above = screen.getByTestId("enquiry-before").textContent ?? "";
+    expect(above).not.toMatch(NOTHING_LOST_PROMISED);
+    expect(above).toBe(`${ARRIVED} ${ANOTHER_UNANSWERED} ${SENDS_ANOTHER}`);
+    expect(describedAs(screen.getByRole("dialog")), "heard as the form opens").toBe(above);
+    expect(describedAs(screen.getByRole("button", { name: "Send another" })), "and at Send").toBe(above);
+    expect(email().value, "the correction is not in the form").toBe("");
+    expect(keptInTheTab(), "nor in the tab").not.toContain(CORRECTED);
+  });
+
+  it("gives the venue's number to ring where it publishes one", async () => {
+    await openTradesHall();
+    type(email(), GUEST);
+    pressSend();
+    await nthSend(0).arrive();
+    cleanup();
+    await openTradesHall();
+    type(email(), CORRECTED);
+    holdTheClock();
+    pressSend("Send another");
+    pass(LONG_ENOUGH);
+    const said = screen.getByRole("alert");
+    expect(said.textContent).toBe(ANOTHER_UNANSWERED.replace("or ring the venue.", "or ring the venue on +44 141 552 2418."));
+    expect(said.textContent).toMatch(WHAT_TO_DO);
+    expect(within(said).getByRole("link", { name: "+44 141 552 2418" }).getAttribute("href")).toBe("tel:+441415522418");
   });
 });
 
