@@ -24,6 +24,15 @@ function commaList<T extends z.ZodType<unknown, string>>(item: T) {
     .transform((values) => [...new Set(values)]);
 }
 
+/** Whether an address names a database at the hosting provider, not one on this machine or in a test's own network. */
+function isHostedDatabase(url: string): boolean {
+  try {
+    return new URL(url).hostname.toLowerCase().endsWith(".neon.tech");
+  } catch {
+    return false;
+  }
+}
+
 const EnvSchema = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
   DATABASE_URL: z.string().min(1, "DATABASE_URL is required"),
@@ -184,6 +193,18 @@ const EnvSchema = z.object({
   JOBS_WORKER: z.enum(["on", "off"]).optional(),
   JOBS_MAX_SLEEP_MINUTES: z.coerce.number().int().min(1).max(360).optional(),
 }).superRefine((env, ctx) => {
+  // In test mode the API believes whatever person a caller says they are
+  // (middleware/auth.ts). It must never run so beside real people's data: not
+  // where the platform deploys it, nor with live sign-in keys, nor on the
+  // hosted database.
+  if (env.NODE_ENV === "test") {
+    const refuse = (path: string, why: string): void => {
+      ctx.addIssue({ code: "custom", path: [path], message: `NODE_ENV must not be "test" ${why}: in test mode the API believes whoever a caller says they are` });
+    };
+    if (env.CLERK_SECRET_KEY?.startsWith("sk_live_") === true) refuse("CLERK_SECRET_KEY", "beside live sign-in keys");
+    if ((process.env["RAILWAY_ENVIRONMENT_NAME"] ?? process.env["RAILWAY_ENVIRONMENT"] ?? "") !== "") refuse("NODE_ENV", "on a deployed server");
+    if (isHostedDatabase(env.DATABASE_URL)) refuse("DATABASE_URL", "beside the hosted database");
+  }
   // Punch list #5: in production, CLERK_WEBHOOK_SECRET MUST be set so
   // the webhook route can verify signatures. The route itself also fails
   // closed without the secret, but production should catch that at startup.

@@ -111,7 +111,8 @@ import { createReconstructionFoundryService } from "./services/reconstruction-fo
 import { registerLayoutSocket } from "./ws/layout-socket.js";
 import { registerDiaryLive } from "./ws/diary-live.js";
 import websocket from "@fastify/websocket";
-import { initSentry, buildSentryCapture } from "./observability/sentry.js";
+import { captureBackgroundError, initSentry, buildSentryCapture } from "./observability/sentry.js";
+import { unhandledRejectionHandler } from "./observability/unhandled-rejection.js";
 import { apiLoggerOptions, type LogLineStream } from "./observability/health-redaction.js";
 import { registerDefaultSubscribers } from "./observability/subscribers.js";
 import { registerSecurityHeaders } from "./middleware/security-headers.js";
@@ -815,4 +816,8 @@ if (isDirectRun) {
 
   process.on("SIGTERM", () => { shutdown("SIGTERM"); });
   process.on("SIGINT", () => { shutdown("SIGINT"); });
+  process.on("unhandledRejection", unhandledRejectionHandler({
+    log: (fields, message) => { server.log.error(fields, message); },
+    report: captureBackgroundError,
+  }));
 }
