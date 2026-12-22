@@ -205,6 +205,16 @@ describe("a time nobody has given (T-1016)", () => {
     expect(within(footer()).getByText("No unsaved changes")).toBeTruthy();
   });
 
+  it.each<[string, string]>([["phaseDeadlines", "+ Add deadline"], ["doorSchedule", "+ Add open / lock event"]])("asks for the rest of one that was only begun in %s", async (name, button) => {
+    await openSheet();
+    add(button);
+    // As a browser has it when the date is typed and the time is not: the value is empty.
+    Object.defineProperty(lastTime(name), "validity", { configurable: true, value: { badInput: true } });
+    fireEvent.blur(lastTime(name));
+    expect(saidOf(lastTime(name))).toBe("Needs a date and a time.");
+    expect(save()).toHaveProperty("disabled", true);
+  });
+
   it("lets a year be typed a figure at a time", async () => {
     await openSheet();
     for (const typed of ["0002-06-15T16:30", "0020-06-15T16:30", "0202-06-15T16:30"]) {

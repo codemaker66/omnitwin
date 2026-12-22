@@ -56,6 +56,17 @@ describe("the day-of contact's email (T-1016)", () => {
     expect(screen.getByLabelText("Email")).toBe(email());
   });
 
+  it("is not told at the first letter that it is unfinished: by the field once that is left, and by Save meanwhile", async () => {
+    await openSheet();
+    fireEvent.focus(email());
+    type(email(), "a");
+    expect(saidOf(email())).toBe("");
+    expect(save()).toHaveProperty("disabled", true);
+    expect(within(footer()).getByRole("status").textContent).toBe("The day-of contact's email needs finishing before this can be saved.");
+    fireEvent.blur(email());
+    expect(saidOf(email())).toBe("Not a whole email address yet. Finish it, or leave this empty.");
+  });
+
   it("is saved once it is whole, and so is none", async () => {
     await openSheet();
     type(email(), "anna");

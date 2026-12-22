@@ -354,6 +354,8 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
   const dialogRef = useFocusTrap<HTMLDivElement>(!hidden);
 
   const notesId = useId();
+  // Said once the field is left: under somebody still typing their first letters it would only be in the way.
+  const [emailInHand, setEmailInHand] = useState(false);
   const allergyNote = state?.dietary?.otherAllergies ?? "";
 
   // Edits not yet saved: the draft, as it would be sent, differs from what
@@ -1095,7 +1097,7 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
     ? []
     : unread.map((one) => ({ at: one.at, kind: "notShown", words: unreadWords(one, unreadOutcome(one, standsOn, draftAsSent)) }));
   const onDraft = state === null ? [] : draftNotes(state, standsOn);
-  const notes = fieldNotes(notesId, [...notShown, ...onDraft]);
+  const notes = fieldNotes(notesId, [...notShown, ...onDraft.filter(({ at }) => !(emailInHand && at === "dayOfContact.email"))]);
   const signInRequired = isPublicPreview;
   // What the draft still needs before any of it can be saved, said beside the field and again by Save, which may be a long
   // way from it (T-1016).
@@ -1240,6 +1242,8 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
                       <input
                         type="email" value={state.dayOfContact.email}
                         onChange={(e) => { updateContact({ email: cutToLength(e.target.value, 255) }); }}
+                        onFocus={() => { setEmailInHand(true); }}
+                        onBlur={() => { setEmailInHand(false); }}
                         style={inputStyle}
                         {...notes.ties("dayOfContact.email")}
                       />

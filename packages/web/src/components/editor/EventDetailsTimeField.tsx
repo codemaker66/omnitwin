@@ -1,5 +1,5 @@
 import { useState, type CSSProperties, type ReactElement } from "react";
-import { isWholeTime, timeFromField, timeOnField } from "../../lib/event-details-times.js";
+import { NO_TIME_YET, NO_WHOLE_TIME, isWholeTime, timeFromField, timeOnField } from "../../lib/event-details-times.js";
 
 // ---------------------------------------------------------------------------
 // EventDetailsTimeField: a date and time on the Event details sheet, by the
@@ -31,7 +31,12 @@ export function EventDetailsTimeField({ value, timeZone, onChange, onLeft, ...re
         setHalf(isWholeTime(at) ? "" : typed);
         onChange(at);
       }}
-      onBlur={(event) => { onLeft?.(event.currentTarget.validity.badInput || half !== ""); }}
+      onBlur={(event) => {
+        // Part of a date and time is somebody's answer begun: asked for from here on, and not left out as never touched.
+        const unfinished = event.currentTarget.validity.badInput || half !== "";
+        if (unfinished && value === NO_TIME_YET) onChange(NO_WHOLE_TIME);
+        onLeft?.(unfinished);
+      }}
       {...rest}
     />
   );
