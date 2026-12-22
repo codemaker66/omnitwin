@@ -21,15 +21,18 @@
   it has a layout or an enquiry there.
 - An email address joins people only while it is one person's: an address two of the venue's live people hold (a
   couple's shared inbox), or one the venue's enquiries file under two people or two accounts, joins nobody. The
-  records reached are grouped strongest link first (an enquiry's own People Book person decides whose it is), and two
-  people the venue has kept apart are never one file or one search row.
-- A signed-in account that two people the venue has kept apart both enquire from (its enquiries are filed under each
-  of them) is shared, as such an address is, and joins nobody: it, and whatever only it reached (an enquiry that names
-  nobody, the events laid out from its layouts, requests it asked and conversations about it), are in neither
-  person's file, in whichever order the rows are read. Each keeps the records filed under them; the account's own
-  file names neither of them and none of their enquiries, and the search lists it as a row of its own. An account
-  whose enquiries are all one person's stays theirs, and two people not kept apart who share an account are still
-  one person.
+  records reached are grouped strongest link first (an enquiry's own People Book person decides whose it is).
+- Two different People Book people are never one file or one search row unless the People Book has merged them,
+  whether or not anyone has marked them as two people. The book never merges people by itself, and a mark is made
+  only when someone looks at a pair it suggests, so most pairs carry none. A link that would join two such people
+  (one person's record made from the other's enquiry, one account that sent an enquiry for each) is not taken, and
+  each keeps what its stronger links hold. The file reads no marks, so one left on a record that was merged away
+  since cannot be missed.
+- A signed-in account whose enquiries are filed under two People Book people (one sign-in a household or an agency
+  shares) is shared, as such an address is, and joins nobody: it is in neither person's file, in whichever order the
+  rows are read. Each keeps the records filed under them; the account's own file names neither of them and none of
+  their enquiries, and the search lists it as a row of its own. An account whose enquiries are all one person's
+  stays theirs, with an enquiry it sent that names nobody.
 - Whose a record is follows the erasure's rule: a deal made from someone's enquiry and led by another live person is
   that person's, with its notes, proposals, agreements, deposits and events; a proposal goes with its deal; a booking
   pencilled from someone's enquiry onto another person's event goes with the event.
@@ -85,16 +88,27 @@
   touches. `client-search-postgres.test.ts`, `correlated-subqueries-postgres.test.ts`, eslint after its fixes and
   every check against the main branch were not run there: the pull request's CI runs them.
 - The shared account (22 December): the grouping is tested with no database in `client-file-links.test.ts`, with
-  the account's three links read in each of their six orders, beside a case each for an account that is one
-  person's and for two people not kept apart. Run while building: 1 of its 3 cases failed before the change (the
-  account and the enquiry naming nobody were in the first person's group) and 3 of 3 passed after it. The
-  PostgreSQL case, "keeps two people who sign in with one account, and whom the venue keeps apart, in two files
-  without it" in `client-file-postgres.test.ts`, failed before the change in a run of that file (1 failed, 13
-  passed: the first person's file held the account). It was not run after the change, because the disposable
-  database was not running; the pull request's CI runs it. Three faults planted in the grouping were each caught
-  by the first file: never setting an account aside (its first case), setting aside whatever stands at a link not
-  taken (its first and third), and reading an account as shared whether or not its two people are kept apart (its
-  second).
+  the account's three links read in each of their six orders. When the setting aside was added its cases carried a
+  mark that the two people are two: 1 of the 3 failed before that change (the account and the enquiry naming nobody
+  were in the first person's group) and 3 of 3 passed after it, and the PostgreSQL account case in
+  `client-file-postgres.test.ts` failed before it in a run of that file (1 failed, 13 passed: the first person's
+  file held the account). That PostgreSQL case has not been run since, because the disposable database was not
+  running; the pull request's CI runs it.
+- A final independent review (22 December) found that the file still made one person of two People Book people
+  nobody had marked as two, and did not read a mark held on a record merged since. Both are answered by one rule,
+  each with its own commit: two People Book people are never one file, marked or not, and the file reads no marks.
+  The no-database cases no longer carry a mark. Run while building, on the code as it now stands:
+  `client-file-links.test.ts` 3 of 3 passed, and eslint on `client-file.ts` and the two test files reported
+  nothing. Five faults planted in the grouping one at a time were each caught by that file: taking every link, which
+  is what the code did before for two unmarked people (its first and third cases failed); never setting an account
+  aside (its first); setting aside whatever stands at a link not taken (its first and third); reading every account
+  as shared (its second and third); taking links in the order read, not strongest first (its first and third). The
+  new cases were not run on the code before the change other than as that first fault. The API typecheck reported
+  the same 81 errors as after the merge, none in a file this change touches. Not run: the three PostgreSQL cases
+  that prove the rule on stored rows ("keeps two people who enquire from one account in two files without it,
+  though nobody has marked them as two", the shared-inbox case without its mark, and "keeps two people in two files
+  though the mark that they are two is held on a record merged into one of them since"); no fault was planted
+  against them. The pull request's CI runs them.
 - The main branch was merged in on 22 December. One file was changed on both sides, the list of PostgreSQL suites:
   it keeps this change's suite, the plan-read suite the main branch added, and that branch's eight-minute limit.
   Run on the merged tree while building: `client-file-links.test.ts` 3 of 3, and eslint on the three files the
@@ -111,9 +125,20 @@
 - Dates in a file's lines are the UTC day (a booking at 00:30 British Summer Time reads as the day before), stored
   codes such as `proposal_sent` are shown as stored, and a deal's notes and follow-ups are all listed although the
   deal's own read returns its newest 100 of each.
+- An enquiry that a shared account sent and that names no person is listed in no file, the account's own included,
+  and the account's file still says it is whole. Any two People Book people on one account now make it shared, so
+  this is met more often than when only marked pairs did. Showing those enquiries in the account's own file is the
+  first thing for the follow-up change.
 - A guest lead whose address is on one person's enquiry, and which became an account that sent an enquiry filed
-  under someone the venue keeps apart from them, goes with the account into that second person's file, with the name
-  and phone the lead holds. Neither is read as shared today: the address is on one person's enquiries and so is the
-  account. The same holds for a lead whose address is on one person's enquiry and on an enquiry a kept-apart person's
-  record was made from: it goes with whichever is read first. Treating a lead at a link not taken as shared, as an
-  account there now is, would leave it out of both files.
+  under another person, goes with the account into that second person's file, with the name and phone the lead
+  holds. Neither is read as shared today: the address is on one person's enquiries and so is the account. The same
+  holds for a lead whose address is on one person's enquiry and on an enquiry another person's record was made
+  from: it goes with whichever is read first. Treating a lead at a link not taken as shared, as an account there
+  is, would leave it out of both files.
+- An enquiry that two people's records were both made from, and that is filed under neither, goes into the file of
+  whichever of the two is read first.
+- A file with no named person, account or lead is named from one of its enquiries, read in no fixed order. The phone
+  search has no case with a second venue holding the number, nor one with two people of one full name. A guest lead
+  with no first enquiry recorded skips the check that the enquiry which wrote it is still there (nothing in the API
+  leaves it empty today). The guest lead's own profile still returns the account it became as stored. The role case
+  does not open each record's own read with the same callers.
