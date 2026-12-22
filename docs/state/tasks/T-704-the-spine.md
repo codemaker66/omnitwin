@@ -37,7 +37,8 @@
 
 ## Before it merges
 
-- T-807, the database gate in two jobs: this adds six files to it.
+- The database gate's two halves (T-807) hold this change's six files: 288 s and 131 s on GitHub on 22 December, of the
+  360 s each may take, with no test skipped. The migration suite alone takes 113 s.
 - The owner's read-only count of what the join would touch in production. If two venues or more have such records, the
   join must settle each venue in rounds of its own first (T-808).
 - A database slot of its own, with nothing else merging until its release is live and read.
@@ -45,4 +46,5 @@
 ## Follow-ups
 
 - T-763: the 24-month pass's reading and its step agree in every case.
+- The migration suite leaves the gate's list once the join has run live, and stays to be run by hand.
 - T-808: the join settles each venue in rounds of its own, before a second venue's old records are brought in.

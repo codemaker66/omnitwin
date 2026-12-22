@@ -1,6 +1,6 @@
 # T-807: the database gate runs as two jobs
 
-- Status: in progress. Goes in before the event links (T-704, #436), which add six files to the gate.
+- Status: done. Live since 22 December 2026 (#741), before the event links (T-704, #436), which add six files to the gate.
 - Dependencies: T-868.
 - Source: the release lead's and the merges chat's order of 22 December 2026.
 
@@ -26,4 +26,5 @@ holds.
 
 ## Proof
 
-- By 22 December's times the shards come to about 150 s and 135 s.
+- On #741's own run (51111979769) the two shards held 40 files each, all 80 once, with 1,290 tests passed and none
+  skipped. They took 146 s and 96 s.
