@@ -1,6 +1,6 @@
 # T-949: event-day text the database cannot store is refused on the way in
 
-- Status: built with T-930, brought up to date with master (3216a3f3f); to be opened as a draft pull request with
+- Status: built with T-930, brought up to date with master (59ab5b599); to be opened as a draft pull request with
   T-930, whose CI runs the full suites, typecheck and lint.
 - Impact: 2. Effort: half a day. Dependencies: T-930 (the board's line for queued work refused for good).
 - Source: noted while T-803 was built: an event-day issue whose title or detail holds a NUL character was read in the

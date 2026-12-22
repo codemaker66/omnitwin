@@ -1,6 +1,6 @@
 # T-930: work done on the floor is never lost without a word
 
-- Status: built, brought up to date with master (3216a3f3f); to be opened as a draft pull request, whose CI runs the
+- Status: built, brought up to date with master (59ab5b599); to be opened as a draft pull request, whose CI runs the
   full suites, typecheck and lint.
 - Impact: 4. Effort: 2 days. Dependencies: T-924 (the goal this slice belongs to), T-803 (staff's own words on the
   event-day board, whose rule for a queued row refused by an older API is kept as it stands).
@@ -56,6 +56,19 @@ Answering an independent review of the branch (21 December 2026):
 - Event-day board: an issue written to the device before its send waits as it is when the send fails; it is no
   longer written a second time, whose failed write could clear the copy already kept.
 
+A device whose store never answers (22 December 2026):
+
+- A browser's store can also never answer: a write that neither commits nor fails, or a database that never opens.
+  Because a tick and an issue are kept before they are sent, that silence stopped the sending: the row stayed ticked
+  with "Saving shared checks…", the board said nothing, and closing the page lost the work.
+- Both pages now wait one second for the device, then send. When the server takes the work, the person is told so as
+  on a healthy device, and neither the row's next tap nor the board's form waits for the store.
+- When the send fails too and the device has still said nothing ten seconds after the press, the sheet puts the check
+  back and the board keeps the issue's words, and each says it could not be saved, as for a store that fails.
+- What the device keeps later is cleared by its own id when it lands, so no sync sends again what the server took, or
+  sends what the person was told was not saved. A page closed before it could say so leaves it for the next sync.
+- A device that answers within the second is used as before: the work is on it before it is sent, and is sent once.
+
 ## Decisions
 
 - The rule held with T-803: `keepsQueuedRow` and `refusedStaffWords` keep their shape and body. A queued row that an
@@ -65,6 +78,9 @@ Answering an independent review of the branch (21 December 2026):
 - The new cases are in test files of their own. The board's existing suite mocks the whole queue module and runs on a
   device without IndexedDB, so the board's new calls live in modules it does not mock, and its sync on opening runs
   only on a device that keeps work.
+- The two limits are named once, in `lib/device-answer.ts`, and both pages use them. One second before sending: a
+  healthy store answers in milliseconds. Ten seconds after the press when the send failed: the beat on which the board
+  already says it tries again, so the person is still there to do the work again.
 
 ## Checked
 
@@ -78,12 +94,28 @@ Answering an independent review of the branch (21 December 2026):
   files (14 and 21 cases), the write-commit and queue case files, the tick queue, the event-day queue, the device store,
   the sheet's offline-queue, main and release suites, the floor plan, and the board's existing suite (289 cases).
   The Day Board suite and the rest of the dependent files did not finish locally; CI runs them.
+- The cases for a store that never answers (22 December): 15 of the sheet's 16 and 11 of the board's 12 failed on this
+  branch before the change, because nothing was sent or nobody was told, and all pass with it; the last of each (a store
+  that is slow but answers in time) holds before and after, as do the cases for a healthy and a failing store. With the
+  first limit taken out the same 26 fail; with the second, 6 and 5; the controls pass with either.
+- Both pages were driven in Chromium with a real store made to stay silent, the API answered by the test: work was sent
+  about 1.0 s after the press, the person was told about 10.0 s after it when there was no connection, and nothing was
+  left on the device, or sent again, once the store had answered.
+- On the code as it stands these passed locally: the sheet's (34) and board's (37) case files, the board's existing suite
+  (289), the sheet's offline-queue (23), main (36), scope-moved (21) and release (9) suites, the floor plan (7), the tick
+  identity (2), tick queue (28) and keep-or-say-so (3) cases, the Day Board's suite (161), the types build, the
+  typecheck of types and web, and lint of the files this last change touches. The full suites are left to CI.
 - Planted faults (a small change to the fixed code that should bring each defect back, one per behaviour) are listed
-  in the pull request; they have not been run yet.
-- Typecheck and lint of the changed packages are left to the pull request's CI.
+  in the pull request; apart from the two of the store that never answers, they have not been run yet.
+- Lint of the files the last change does not touch, and the typecheck of the web's browser specs, are left to the pull
+  request's CI.
 
 ## Open
 
+- On a device whose store never opens, the sheet still waits for the device's list of ticks before it reads the
+  server, so it stays on "Loading sheet…", as it did before this change. A replay, and a task status whose send
+  failed, wait for the store without an end in the same way. The first was seen in a browser; the others are read from
+  the code. Not built here.
 - An older offline tick replayed from one device can undo a colleague's later tick made on another: the server keeps
   the last write it hears for a row and has nothing to compare. Sending the state a tick was pressed against is not
   enough: a colleague who checks and then clears a row leaves it as it was, and the older tick would still land.
