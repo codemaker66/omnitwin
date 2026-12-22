@@ -264,27 +264,33 @@ pressed after it, with the address changed.
 
 ## Checked
 
-- On GitHub's hosted runners (checks run 50842904040), on the follow-up before its "Another unanswered" sentence was
-  reworded and before master was taken in, with the form and its two test files otherwise as they are here: 187 cases
-  in the two files, all passing, among them the state table (every moment of each cell in both rows) and the hourly
-  limit's wait with the field, without it and with values it must not promise. Of those cases 105 fail on the merged
-  #698's form, which is master's, and 139 on the form before #698. On the follow-up as it stood before an arrival was
-  made a standing fact, 68 fail: every cell that was wrong (after an arrival, the hourly limit, two Sends in flight,
-  the arrival while the form was away), while the cells that were right pass. 36 more test files pass: those that
-  import the form or a screen that opens it, and the guards that read the whole web source. Lint and the web typecheck
-  of `src` and `e2e` pass. The two files ran ten times beside three busy processes without a failure.
-- In that run seventy-four planted faults were each caught, among them: an arrival undone by a later Send; a sentence
-  after an arrival speaking of the layout at large; the arrival said no more once a Send has answered; a superseded
-  Send's refusal said; an arrival clearing other Sends or a kept refusal; the thank-you going back to an earlier Send;
-  the hourly wait rounded to the nearest minute, said without "about", promised over the hour or from words; the limit
-  blaming the person; Send, the fields or Close switched off while sending; Send renamed while it works; a second
-  press let through while held, or in the moment between the answer and the page showing it; the event type's list
-  free while held; the hourly limit, a refused field or an unknown plan said as any refusal, or a refusal not said to
-  be unsent; the wait at 15 or 30 seconds; the old advice back on the thank-you; the message's length said twice or
-  not at all; contact details, or the address of an enquiry that arrived, kept in the tab; a draft changed after Send,
-  or one whose answer came late, kept once the enquiry arrived; the thank-you's status put into the page already
-  holding its words; and the earlier ones, from the count read by its first digits to a dropped connection read as a
-  refusal.
+- On GitHub's hosted runners (checks run 50932667236), on this change's code, on master as part one left it: 190 cases
+  in the form's two test files, all passing, among them the state table (every moment of each cell in both rows), the
+  hourly limit's wait with the field, without it and with values it must not promise, and the three cases for another
+  enquiry with no answer once one has arrived. Of those cases 108 fail on the merged #698's form, which is master's,
+  and 142 on the form before #698. Nine fail on the follow-up's form as it was before the "Another unanswered"
+  sentence was reworded: the three new cases, the five cells of the table that reach that sentence, and the case of a
+  superseded refusal, which quotes it. 36 more test files pass, with no case failing: those that import the form or a
+  screen that opens it, and the guards that read the whole web source. Lint and the web typecheck of `src` and `e2e`
+  pass. The two files ran ten times beside three busy processes without a failure. The commit that was checked differs
+  from the one that carries this version of the record by this section alone.
+- In that run seventy-seven planted faults were each caught, among them: the promise that nothing is lost said again
+  of another enquiry with no answer, what to do about it left unsaid, or the venue's number left off it; an arrival
+  undone by a later Send; a sentence after an arrival speaking of the layout at large; the arrival said no more once a
+  Send has answered; a superseded Send's refusal said; an arrival clearing other Sends or a kept refusal; the
+  thank-you going back to an earlier Send; the hourly wait rounded to the nearest minute, said without "about",
+  promised over the hour or from words; the limit blaming the person; Send, the fields or Close switched off while
+  sending; Send renamed while it works; a second press let through while held, or in the moment between the answer and
+  the page showing it; the event type's list free while held; the hourly limit, a refused field or an unknown plan
+  said as any refusal, or a refusal not said to be unsent; the wait at 15 or 30 seconds; the old advice back on the
+  thank-you; the message's length said twice or not at all; contact details, or the address of an enquiry that
+  arrived, kept in the tab; a draft changed after Send, or one whose answer came late, kept once the enquiry arrived;
+  the thank-you's status put into the page already holding its words; and the earlier ones, from the count read by its
+  first digits to a dropped connection read as a refusal.
+- An earlier run (checks run 50842904040) was of the follow-up before the rewording and before master was taken in,
+  with the form and its two test files otherwise as they are here. Its 187 cases passed, and 68 of them failed on the
+  follow-up as it stood before an arrival was made a standing fact: every cell that was wrong (after an arrival, the
+  hourly limit, two Sends in flight, the arrival while the form was away), while the cells that were right passed.
 - As drawn (frames run 50846278372): production builds of the same follow-up code, before the rewording, and of the
   follow-up as it stood before an arrival was made a standing fact, opened as a visitor in Chromium against the
   product's own API and a disposable database on the runner, at 1366 by 641 and 390 by 844, with where the keyboard is
