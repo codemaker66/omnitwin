@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type ReactElement, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement, type ReactNode } from "react";
 import type { FloorPlanPoint } from "@omnitwin/types";
 import * as spacesApi from "../../api/spaces.js";
 import * as pricingApi from "../../api/pricing.js";
@@ -38,9 +38,61 @@ function actionError(error: unknown, fallback: string): string {
   return error instanceof Error && error.message.trim().length > 0 ? error.message : fallback;
 }
 
-function formatCurrency(amount: string): string {
+/** A new rule whose answer never came back, came back broken, or was a
+ *  failure of the server's own: it may have been created, so it is not said
+ *  that it was not. A refusal (4xx) created nothing. */
+function createMayHaveSaved(error: unknown): boolean {
+  const status: unknown = typeof error === "object" && error !== null ? Reflect.get(error, "status") : undefined;
+  return !(typeof status === "number" && status >= 400 && status < 500);
+}
+
+/** What a new rule was sent as, to find it in the venue's rules read again. */
+interface SentRule {
+  readonly name: string;
+  readonly type: PricingRule["type"];
+  readonly amount: number;
+  readonly spaceId: string | null;
+  readonly appliesFrom: string | null;
+  readonly appliesUntil: string | null;
+}
+
+/** A new rule whose answer was lost, and what the venue's rules, read again,
+ *  say of it. Create Rule is held until a read answers, and held for good
+ *  once the rule is found; the doubt is said in the form while it is open. */
+type RuleCheck =
+  | { readonly kind: "reading"; readonly sent: SentRule; readonly known: ReadonlySet<string> }
+  | { readonly kind: "found"; readonly sent: SentRule; readonly known: ReadonlySet<string>; readonly name: string }
+  | { readonly kind: "absent"; readonly sent: SentRule; readonly known: ReadonlySet<string> }
+  | { readonly kind: "unread"; readonly sent: SentRule; readonly known: ReadonlySet<string> };
+
+const RULE_UNCONFIRMED = "We could not confirm whether the pricing rule was created.";
+
+function clockOrNull(time: string | null | undefined): string | null {
+  return time === null || time === undefined ? null : clockFace(time);
+}
+
+/** A rule read back that was not in the list at the press and says what was sent. */
+function isSentRule(rule: PricingRule, sent: SentRule, known: ReadonlySet<string>): boolean {
+  return !known.has(rule.id) && rule.name === sent.name && rule.type === sent.type
+    && Number.parseFloat(rule.amount) === sent.amount && (rule.spaceId ?? null) === sent.spaceId
+    && clockOrNull(rule.appliesFrom) === sent.appliesFrom && clockOrNull(rule.appliesUntil) === sent.appliesUntil;
+}
+
+/** An amount in the currency it is held in: pounds as £, any other by its
+ *  code, never labelled as pounds. */
+function formatCurrency(amount: string, currency: string): string {
   const parsed = Number.parseFloat(amount);
-  return Number.isFinite(parsed) ? `£${parsed.toFixed(2)}` : amount;
+  if (!Number.isFinite(parsed)) return amount;
+  return currency === "GBP" ? `£${parsed.toFixed(2)}` : `${currency} ${parsed.toFixed(2)}`;
+}
+
+/** A tiered rate's guest bands, lowest first, as the estimate charges them:
+ *  the band a party's size falls in, and the last band above it. */
+function tierBandsWords(rule: Pick<PricingRule, "tiers" | "currency">): string {
+  if (rule.tiers === null || rule.tiers === undefined || rule.tiers.length === 0) return "Its guest bands could not be read.";
+  const bands = [...rule.tiers].sort((a, b) => a.upTo - b.upTo)
+    .map((tier, index) => `${index === 0 ? "Up" : "up"} to ${String(tier.upTo)} guests: ${formatCurrency(String(tier.amount), rule.currency)}`);
+  return `${bands.join("; ")}. More guests pay the last band.`;
 }
 
 function labelize(value: string): string {
@@ -145,6 +197,7 @@ interface TextFieldProps {
   readonly min?: string;
   readonly describedBy?: string;
   readonly invalid?: boolean;
+  readonly disabled?: boolean;
 }
 
 function TextField({
@@ -158,6 +211,7 @@ function TextField({
   min,
   describedBy,
   invalid = false,
+  disabled = false,
 }: TextFieldProps): ReactElement {
   return (
     <label className="admin-panel-field">
@@ -168,6 +222,7 @@ function TextField({
         placeholder={placeholder}
         step={step}
         min={min}
+        disabled={disabled}
         aria-describedby={describedBy}
         aria-invalid={invalid ? true : undefined}
         onChange={(event) => {
@@ -187,14 +242,16 @@ interface SelectFieldProps {
   readonly value: string;
   readonly onChange: (value: string) => void;
   readonly children: ReactNode;
+  readonly disabled?: boolean;
 }
 
-function SelectField({ label, value, onChange, children }: SelectFieldProps): ReactElement {
+function SelectField({ label, value, onChange, children, disabled = false }: SelectFieldProps): ReactElement {
   return (
     <label className="admin-panel-field">
       <span>{label}</span>
       <select
         value={value}
+        disabled={disabled}
         onChange={(event) => {
           onChange(event.target.value);
         }}
@@ -287,6 +344,10 @@ export function AdminPanel(): ReactElement {
   // What the form said when it opened, so a stray click only closes an
   // untouched form.
   const [ruleFormOpened, setRuleFormOpened] = useState<RuleFormFields>(EMPTY_RULE_FIELDS);
+  // A new rule whose answer was lost, while its form is open; each opening
+  // and closing of the form is a turn, so a late read speaks to no other.
+  const [ruleCheck, setRuleCheck] = useState<RuleCheck | null>(null);
+  const ruleFormTurn = useRef(0);
 
   const generatedVenueSlug = useMemo(() => slugify(venueName), [venueName]);
   const createVenueDisabled = creatingVenue || venueName.trim() === "" || venueAddress.trim() === "";
@@ -305,7 +366,21 @@ export function AdminPanel(): ReactElement {
   const ruleFormFields: RuleFormFields = { name: ruleName, type: ruleType, amount: ruleAmount, spaceId: ruleSpaceId, from: ruleFrom, until: ruleUntil };
   const ruleFormDirty = (Object.keys(ruleFormFields) as (keyof RuleFormFields)[]).some((key) => ruleFormFields[key] !== ruleFormOpened[key]);
   const saveRuleDisabled = savingRule || ruleName.trim() === "" || ruleAmount.trim() === "" || ruleWindowNote !== null
-    || (ruleForm?.mode === "edit" && !ruleFormDirty);
+    || (ruleForm?.mode === "edit" && !ruleFormDirty)
+    || (ruleCheck !== null && ruleCheck.kind !== "absent");
+  // Rates are kept in pounds only: one held in another currency is shown in
+  // it, and its amount is not changed here, where the figure would be read
+  // as pounds.
+  // An old tiered rate is priced by its guest bands, which cannot be entered
+  // here: the bands are shown, and its amount and type are held, since either
+  // changed would charge a figure no one set.
+  const ruleCurrency = ruleForm?.mode === "edit" ? ruleForm.rule.currency : "GBP";
+  const ruleTiered = ruleForm?.mode === "edit" && ruleForm.rule.type === "tiered";
+  const ruleAmountNote = ruleForm?.mode === "edit" && ruleCurrency !== "GBP"
+    ? `This rate is held in ${ruleCurrency}. Rates are kept in pounds only, so its amount cannot be changed here. Its name, room and hours can.`
+    : ruleForm?.mode === "edit" && ruleTiered
+      ? `This rate charges by its guest bands, not this amount: ${tierBandsWords(ruleForm.rule)} The bands, its amount and its type cannot be changed here. Its name, room and hours can.`
+      : null;
   // A rule's room may have left the venue since; it is named so the office
   // can keep it or move the rule, instead of reading as venue-wide.
   const ruleRoomMissing = ruleForm?.mode === "edit" && ruleFormOpened.spaceId !== ""
@@ -532,11 +607,15 @@ export function AdminPanel(): ReactElement {
     setRuleFromPartial(false);
     setRuleUntilPartial(false);
     setRuleFormOpened(fields);
+    ruleFormTurn.current += 1;
+    setRuleCheck(null);
     setRuleForm(form);
   };
 
   const closeRuleForm = (): void => {
     setRuleForm(null);
+    ruleFormTurn.current += 1;
+    setRuleCheck(null);
     setRuleName("");
     setRuleType("flat_rate");
     setRuleAmount("");
@@ -546,6 +625,32 @@ export function AdminPanel(): ReactElement {
     setRuleFromPartial(false);
     setRuleUntilPartial(false);
     setRuleFormOpened(EMPTY_RULE_FIELDS);
+  };
+
+  /** Reads the venue's rules again after a new rule's answer was lost, and
+   *  says in the form whether the rule is among them. Create Rule waits. */
+  const checkLostCreate = async (venueId: string, sent: SentRule, known: ReadonlySet<string>): Promise<void> => {
+    const turn = ruleFormTurn.current;
+    const say = (check: RuleCheck): void => { if (ruleFormTurn.current === turn) setRuleCheck(check); };
+    say({ kind: "reading", sent, known });
+    const ownsRequest = pricingRequest.begin();
+    setPricingError(null);
+    setPricingRequests(1);
+    try {
+      const rules = await pricingApi.listPricingRules(venueId);
+      if (!ownsRequest()) {
+        say({ kind: "unread", sent, known });
+        return;
+      }
+      setPricingRules(rules);
+      const made = rules.find((rule) => isSentRule(rule, sent, known));
+      say(made === undefined ? { kind: "absent", sent, known } : { kind: "found", sent, known, name: made.name });
+    } catch (error: unknown) {
+      if (ownsRequest()) setPricingError(actionError(error, "Pricing rules could not be loaded."));
+      say({ kind: "unread", sent, known });
+    } finally {
+      if (ownsRequest()) setPricingRequests(0);
+    }
   };
 
   const handleSaveRule = async (): Promise<void> => {
@@ -566,19 +671,23 @@ export function AdminPanel(): ReactElement {
       appliesFrom: ruleWindow.appliesFrom,
       appliesUntil: ruleWindow.appliesUntil,
     };
+    // The rules as they stood at the press, so one read back can be told apart.
+    const known: ReadonlySet<string> = new Set(pricingRules.map((rule) => rule.id));
     setSavingRule(true);
     try {
       if (ruleForm.mode === "edit") {
         // Only what changed goes: a field left as it was is not re-sent,
         // so a rule whose room has since left the venue can still be renamed.
+        // Each end of the window goes alone; the API keeps the stored other
+        // end under the rule's lock and judges the pair as it will be stored.
         const opened = ruleFormOpened;
-        const windowChanged = ruleFrom !== opened.from || ruleUntil !== opened.until;
         const change: pricingApi.UpdatePricingRuleInput = {
           ...(ruleName !== opened.name ? { name: body.name } : {}),
           ...(ruleType !== opened.type ? { type: body.type } : {}),
           ...(ruleAmount !== opened.amount ? { amount: body.amount } : {}),
           ...(ruleSpaceId !== opened.spaceId ? { spaceId: body.spaceId } : {}),
-          ...(windowChanged ? { appliesFrom: body.appliesFrom, appliesUntil: body.appliesUntil } : {}),
+          ...(ruleFrom !== opened.from ? { appliesFrom: body.appliesFrom } : {}),
+          ...(ruleUntil !== opened.until ? { appliesUntil: body.appliesUntil } : {}),
         };
         await pricingApi.updatePricingRule(selectedVenue.id, ruleForm.rule.id, change);
         addToast("Pricing rule saved", "success");
@@ -589,6 +698,13 @@ export function AdminPanel(): ReactElement {
       closeRuleForm();
       loadPricingRules(selectedVenue.id);
     } catch (error: unknown) {
+      if (ruleForm.mode === "create" && createMayHaveSaved(error)) {
+        // The create carries no key the API could answer a repeat with, so a
+        // second press could add the rule twice: the list is read again
+        // first, and the form says what it found.
+        void checkLostCreate(selectedVenue.id, body, known);
+        return;
+      }
       addToast(ruleSaveError(error, ruleForm.mode === "edit" ? "Failed to save pricing rule" : "Failed to create pricing rule"), "error");
     } finally {
       setSavingRule(false);
@@ -815,7 +931,8 @@ export function AdminPanel(): ReactElement {
           )}
           {pricingRequests > 0 && <ActivityStatus>Loading pricing rules…</ActivityStatus>}
           {pricingRules.length === 0 ? (
-            pricingRequests === 0 && <div className="admin-panel-empty">No pricing rules configured.</div>
+            // Said only when the rules were read: a failed read knows nothing.
+            pricingRequests === 0 && pricingError === null && <div className="admin-panel-empty">No pricing rules configured.</div>
           ) : (
             <div className="admin-panel-table-wrap">
               <table className="admin-panel-table">
@@ -833,7 +950,7 @@ export function AdminPanel(): ReactElement {
                   {pricingRules.map((rule) => (
                     <tr key={rule.id}>
                       <td>{rule.name}</td>
-                      <td>{formatCurrency(rule.amount)}</td>
+                      <td>{rule.type === "tiered" ? tierBandsWords(rule) : formatCurrency(rule.amount, rule.currency)}</td>
                       <td>{labelize(rule.type)}</td>
                       <td className="admin-panel-hours">{describeWindow(rule)}</td>
                       <td>
@@ -954,7 +1071,7 @@ export function AdminPanel(): ReactElement {
                   disabled={savingRule}
                   onClick={closeRuleForm}
                 >
-                  Cancel
+                  {ruleCheck?.kind === "found" ? "Close" : "Cancel"}
                 </button>
                 <button
                   type="button"
@@ -969,8 +1086,37 @@ export function AdminPanel(): ReactElement {
               </>
             )}
           >
-            <TextField label="Rule Name" value={ruleName} onChange={setRuleName} placeholder="Grand Hall Half Day" />
-            <SelectField label="Space (optional)" value={ruleSpaceId} onChange={setRuleSpaceId}>
+            {ruleCheck !== null ? (
+              <div className="admin-panel-inline-error" role="alert" data-testid="rule-create-unconfirmed">
+                <div>
+                  {ruleCheck.kind === "found" ? (
+                    <p>A rule with these details, &ldquo;{ruleCheck.name}&rdquo;, is now in the venue's rules, so it is not created again here.</p>
+                  ) : <p>{RULE_UNCONFIRMED}</p>}
+                  {ruleCheck.kind === "reading" ? <ActivityStatus>Reading the venue's rules again…</ActivityStatus> : null}
+                  {ruleCheck.kind === "absent" ? (
+                    <p>The venue's rules, read again just now, do not hold it. Create Rule sends it again; check the list once it has.</p>
+                  ) : null}
+                  {ruleCheck.kind === "unread" ? (
+                    <p>Create Rule waits, because the venue's rules could not be read again: it may already be among them.</p>
+                  ) : null}
+                </div>
+                {ruleCheck.kind === "unread" ? (
+                  <button
+                    type="button"
+                    className="admin-panel-link"
+                    onClick={() => {
+                      void checkLostCreate(selectedVenue.id, ruleCheck.sent, ruleCheck.known);
+                    }}
+                  >
+                    Read the rules again
+                  </button>
+                ) : null}
+              </div>
+            ) : null}
+            {/* Every field is held while a save is on its way: the form closes once
+                it lands, so words typed meanwhile would go with it. */}
+            <TextField label="Rule Name" value={ruleName} onChange={setRuleName} placeholder="Grand Hall Half Day" disabled={savingRule} />
+            <SelectField label="Space (optional)" value={ruleSpaceId} onChange={setRuleSpaceId} disabled={savingRule}>
               <option value="">Venue-wide</option>
               {ruleRoomMissing ? <option value={ruleFormOpened.spaceId}>Room no longer listed (as entered)</option> : null}
               {selectedVenue.spaces.map((space) => (
@@ -980,6 +1126,7 @@ export function AdminPanel(): ReactElement {
             <SelectField
               label="Type"
               value={ruleType}
+              disabled={savingRule || ruleTiered}
               onChange={(value) => {
                 setRuleType(value as PricingRule["type"]);
               }}
@@ -993,7 +1140,20 @@ export function AdminPanel(): ReactElement {
                   keeps its type. */}
               {ruleForm.mode === "edit" && ruleForm.rule.type === "tiered" ? <option value="tiered">Tiered (as entered)</option> : null}
             </SelectField>
-            <TextField label="Amount (GBP)" value={ruleAmount} onChange={setRuleAmount} type="number" step="0.01" min="0" placeholder="500" />
+            <TextField
+              label={`Amount (${ruleCurrency})`}
+              value={ruleAmount}
+              onChange={setRuleAmount}
+              type="number"
+              step="0.01"
+              min="0"
+              placeholder="500"
+              describedBy={ruleAmountNote === null ? undefined : "pricing-rule-amount-note"}
+              disabled={savingRule || ruleAmountNote !== null}
+            />
+            {ruleAmountNote !== null ? (
+              <p id="pricing-rule-amount-note" className="admin-panel-field-note admin-panel-field-note--hold">{ruleAmountNote}</p>
+            ) : null}
             <fieldset className="admin-panel-fieldset">
               <legend>Time of day</legend>
               <div className="admin-panel-field-row">
@@ -1003,6 +1163,7 @@ export function AdminPanel(): ReactElement {
                   type="time"
                   describedBy="pricing-rule-window-note"
                   invalid={ruleWindowNote !== null}
+                  disabled={savingRule}
                   onChange={setRuleFrom}
                   onPartial={setRuleFromPartial}
                 />
@@ -1012,6 +1173,7 @@ export function AdminPanel(): ReactElement {
                   type="time"
                   describedBy="pricing-rule-window-note"
                   invalid={ruleWindowNote !== null}
+                  disabled={savingRule}
                   onChange={setRuleUntil}
                   onPartial={setRuleUntilPartial}
                 />

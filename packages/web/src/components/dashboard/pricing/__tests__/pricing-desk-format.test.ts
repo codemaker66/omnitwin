@@ -150,6 +150,37 @@ describe("the form", () => {
     expect(change({ validFrom: "", validTo: "" })).toEqual({ validFrom: null, validTo: null });
     expect(change({})).toEqual({});
   });
+
+  it("sends one end of the time window alone when only that end changed, so a colleague's other end is not sent back", () => {
+    const original = draftOf(rule({ appliesFrom: "19:00:00", appliesUntil: "00:30:00" }));
+    const change = (edit: Partial<typeof original>) => {
+      const draft = { ...original, ...edit };
+      const reading = readDraft(draft);
+      if (!reading.ok) throw new Error(reading.problem);
+      return changeOf(original, reading.body, draft);
+    };
+    expect(change({ until: "01:00" })).toEqual({ appliesUntil: "01:00" });
+    expect(change({ from: "18:30" })).toEqual({ appliesFrom: "18:30" });
+    // Both changed are both sent; both emptied is any time.
+    expect(change({ from: "09:00", until: "13:00" })).toEqual({ appliesFrom: "09:00", appliesUntil: "13:00" });
+    expect(change({ from: "", until: "" })).toEqual({ appliesFrom: null, appliesUntil: null });
+  });
+
+  it("does not send back an end of the time window whose clock is unchanged but for spaces around it", () => {
+    const original = draftOf(rule({ appliesFrom: "19:00:00", appliesUntil: "00:30:00" }));
+    const draft = { ...original, from: "19:00 ", until: "01:00" };
+    const reading = readDraft(draft);
+    if (!reading.ok) throw new Error(reading.problem);
+    expect(changeOf(original, reading.body, draft)).toEqual({ appliesUntil: "01:00" });
+  });
+
+  it("does not send back the end of the time window when only its start changed and the end has spaces around its clock", () => {
+    const original = draftOf(rule({ appliesFrom: "19:00:00", appliesUntil: "00:30:00" }));
+    const draft = { ...original, from: "18:30", until: " 00:30 " };
+    const reading = readDraft(draft);
+    if (!reading.ok) throw new Error(reading.problem);
+    expect(changeOf(original, reading.body, draft)).toEqual({ appliesFrom: "18:30" });
+  });
 });
 
 describe("what saving does, said before Save", () => {

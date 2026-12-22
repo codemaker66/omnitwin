@@ -3,6 +3,8 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { CONTRACT_CONSENT_STATEMENT, type StaffContractVersion, type StaffContractView } from "@omnitwin/types";
 import { DeskProposalSchema, type DeskProposal } from "../../../../api/proposals.js";
 import { ContractPanel } from "../ContractPanel.js";
+import { forgetProposalMemory, proposalsWithWords } from "../proposal-memory.js";
+import { useAuthStore, type AuthUser } from "../../../../stores/auth-store.js";
 
 const { mockGet, mockPrepare } = vi.hoisted(() => ({ mockGet: vi.fn(), mockPrepare: vi.fn() }));
 vi.mock("../../../../api/contracts.js", () => ({ getProposalContract: mockGet, prepareProposalContract: mockPrepare }));
@@ -38,7 +40,8 @@ const SIGNED: StaffContractVersion = {
 };
 const view = (versions: StaffContractVersion[], extra: Partial<StaffContractView> = {}): StaffContractView => ({ acceptedVersion: 1, clientEmail: "ada@example.test", versions, ...extra });
 
-beforeEach(() => { mockGet.mockReset(); mockPrepare.mockReset(); });
+// Terms being written live for the page; each test is a fresh page.
+beforeEach(() => { mockGet.mockReset(); mockPrepare.mockReset(); forgetProposalMemory(); });
 afterEach(() => { cleanup(); });
 
 describe("the contract on the desk", () => {
@@ -69,6 +72,58 @@ describe("the contract on the desk", () => {
     expect(screen.getByTestId("contract-save").textContent).toBe("Save as version 2");
   });
 
+  it("holds the terms still while a version is being prepared, and gives them back as typed when it does not save", async () => {
+    mockGet.mockResolvedValue(view([VERSION]));
+    let refuse: (error: unknown) => void = () => undefined;
+    mockPrepare.mockReturnValue(new Promise((_resolve, reject) => { refuse = reject; }));
+    render(<ContractPanel proposal={PROPOSAL} />);
+    fireEvent.click(await screen.findByTestId("contract-change"));
+    const terms = screen.getByTestId("contract-terms");
+    if (!(terms instanceof HTMLTextAreaElement)) throw new Error("the terms are a text area");
+    fireEvent.change(terms, { target: { value: "1. Deposit 30%." } });
+    fireEvent.click(screen.getByTestId("contract-save"));
+    await waitFor(() => { expect(mockPrepare).toHaveBeenCalledWith(PROPOSAL.id, { terms: "1. Deposit 30%.", version: 1 }); });
+    // What is on its way is what the field shows: nothing can be added that the version would not carry.
+    expect(terms.disabled).toBe(true);
+    refuse(new Error("offline"));
+    await waitFor(() => { expect(terms.disabled).toBe(false); });
+    expect(terms.value).toBe("1. Deposit 30%.");
+    expect(screen.getByRole("alert").textContent).toBe("The contract did not save. Please try again.");
+  });
+
+  it("shows the first version as soon as it is prepared, leaving no form open to type into", async () => {
+    // The contract's own read afterwards is slow to answer.
+    mockGet.mockResolvedValueOnce(view([])).mockReturnValue(new Promise(() => undefined));
+    mockPrepare.mockResolvedValue(VERSION);
+    render(<ContractPanel proposal={PROPOSAL} />);
+    fireEvent.change(await screen.findByTestId("contract-terms"), { target: { value: "1. Deposit 25%." } });
+    fireEvent.click(screen.getByTestId("contract-save"));
+    expect((await screen.findByTestId("contract-version")).textContent).toContain("Version 1, prepared");
+    expect(screen.queryByTestId("contract-terms")).toBeNull();
+    expect(screen.getByTestId("contract-change")).toBeTruthy();
+  });
+
+  it("keeps terms being written, and terms refused, for the proposal when the panel is left and opened again", async () => {
+    mockGet.mockResolvedValue(view([VERSION]));
+    mockPrepare.mockRejectedValue(new Error("offline"));
+    const first = render(<ContractPanel proposal={PROPOSAL} />);
+    fireEvent.click(await screen.findByTestId("contract-change"));
+    fireEvent.change(screen.getByTestId("contract-terms"), { target: { value: "1. Deposit 30%." } });
+    fireEvent.click(screen.getByTestId("contract-save"));
+    expect((await screen.findByRole("alert")).textContent).toBe("The contract did not save. Please try again.");
+    // Another proposal opened, and this one again.
+    first.unmount();
+    render(<ContractPanel proposal={PROPOSAL} />);
+    const terms = await screen.findByTestId("contract-terms");
+    expect(terms instanceof HTMLTextAreaElement && terms.value).toBe("1. Deposit 30%.");
+    // Kept on purpose: the version on record is kept, and the words go.
+    fireEvent.click(screen.getByRole("button", { name: "Keep version 1" }));
+    cleanup();
+    render(<ContractPanel proposal={PROPOSAL} />);
+    await screen.findByTestId("contract-change");
+    expect(screen.queryByTestId("contract-terms")).toBeNull();
+  });
+
   it("asks for the client's email first, when there is none", async () => {
     mockGet.mockResolvedValue(view([], { clientEmail: null }));
     render(<ContractPanel proposal={PROPOSAL} />);
@@ -83,6 +138,166 @@ describe("the contract on the desk", () => {
     expect(screen.getByTestId("signature-record")).toBeTruthy();
     expect(screen.getByTestId("contract-blocked").textContent).toContain("Add the client's email");
     expect(screen.queryByTestId("contract-change")).toBeNull();
+  });
+});
+
+describe("terms begun before a newer version was prepared", () => {
+  // Version 2, prepared by a colleague with other terms.
+  const NEWER: StaffContractVersion = {
+    ...VERSION, id: "1f3e2d4c-5b6a-4c7d-8e9f-0a1b2c3d4e5f", version: 2,
+    document: { ...VERSION.document, contractVersion: 2, terms: "1. Deposit 20%." },
+  };
+  const SAID = "Version 2 was prepared after you began these terms, and its terms are not in them. Save yours as version 3, or keep version 2.";
+
+  /** Terms written over version 1, and the proposal left. */
+  async function writeOverVersionOneAndLeave(): Promise<void> {
+    const first = render(<ContractPanel proposal={PROPOSAL} />);
+    fireEvent.click(await screen.findByTestId("contract-change"));
+    fireEvent.change(screen.getByTestId("contract-terms"), { target: { value: "1. Deposit 30%." } });
+    first.unmount();
+  }
+
+  it("says by the form that the newer version's terms are not in them, names it, and lets them go for it", async () => {
+    mockGet.mockResolvedValueOnce(view([VERSION])).mockResolvedValue(view([NEWER, VERSION]));
+    await writeOverVersionOneAndLeave();
+    // Version 2 was prepared meanwhile; the proposal is opened again.
+    render(<ContractPanel proposal={PROPOSAL} />);
+    const terms = await screen.findByTestId("contract-terms");
+    expect(terms instanceof HTMLTextAreaElement && terms.value).toBe("1. Deposit 30%.");
+    expect(screen.getByTestId("contract-version").textContent).toContain("Version 2, prepared");
+    // Said where a screen reader hears it as it appears.
+    expect(screen.queryByRole("alert")?.textContent).toBe(SAID);
+    expect(screen.getByTestId("contract-save").textContent).toBe("Save as version 3");
+    fireEvent.click(screen.getByRole("button", { name: "Keep version 2" }));
+    // Version 2 stands as it is: no form, nothing said, and its own terms when the form is opened.
+    expect(screen.queryByTestId("contract-terms")).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+    fireEvent.click(screen.getByTestId("contract-change"));
+    const fresh = screen.getByTestId("contract-terms");
+    expect(fresh instanceof HTMLTextAreaElement && fresh.value).toBe("1. Deposit 20%.");
+    expect(screen.queryByRole("alert")).toBeNull();
+    // The kept terms are forgotten: the proposal opened again offers no form.
+    cleanup();
+    render(<ContractPanel proposal={PROPOSAL} />);
+    await screen.findByTestId("contract-change");
+    expect(screen.queryByTestId("contract-terms")).toBeNull();
+  });
+
+  it("says no such thing when no version was prepared since", async () => {
+    mockGet.mockResolvedValue(view([VERSION]));
+    await writeOverVersionOneAndLeave();
+    render(<ContractPanel proposal={PROPOSAL} />);
+    const terms = await screen.findByTestId("contract-terms");
+    expect(terms instanceof HTMLTextAreaElement && terms.value).toBe("1. Deposit 30%.");
+    expect(screen.getByTestId("contract-save").textContent).toBe("Save as version 2");
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("says so when the newer version is read while the form is open", async () => {
+    mockGet.mockResolvedValueOnce(view([VERSION])).mockResolvedValue(view([NEWER, VERSION]));
+    const { rerender } = render(<ContractPanel proposal={PROPOSAL} readKey={0} />);
+    fireEvent.click(await screen.findByTestId("contract-change"));
+    fireEvent.change(screen.getByTestId("contract-terms"), { target: { value: "1. Deposit 30%." } });
+    expect(screen.queryByRole("alert")).toBeNull();
+    rerender(<ContractPanel proposal={PROPOSAL} readKey={1} />);
+    await waitFor(() => { expect(screen.getByTestId("contract-version").textContent).toContain("Version 2, prepared"); });
+    expect(screen.queryByRole("alert")?.textContent).toBe(SAID);
+    const terms = screen.getByTestId("contract-terms");
+    expect(terms instanceof HTMLTextAreaElement && terms.value).toBe("1. Deposit 30%.");
+    // Written on, they were still begun before version 2: it goes on being said.
+    fireEvent.change(terms, { target: { value: "1. Deposit 30%, due in 14 days." } });
+    expect(screen.queryByRole("alert")?.textContent).toBe(SAID);
+  });
+
+  it("says so of a first version, for terms begun when there was none, and lets them go for it", async () => {
+    mockGet.mockResolvedValueOnce(view([])).mockResolvedValue(view([VERSION]));
+    const first = render(<ContractPanel proposal={PROPOSAL} />);
+    fireEvent.change(await screen.findByTestId("contract-terms"), { target: { value: "1. Deposit 30%." } });
+    first.unmount();
+    // A colleague prepared version 1 meanwhile; the proposal is opened again.
+    render(<ContractPanel proposal={PROPOSAL} />);
+    const terms = await screen.findByTestId("contract-terms");
+    expect(terms instanceof HTMLTextAreaElement && terms.value).toBe("1. Deposit 30%.");
+    expect(screen.queryByRole("alert")?.textContent).toBe(
+      "Version 1 was prepared after you began these terms, and its terms are not in them. Save yours as version 2, or keep version 1.",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Keep version 1" }));
+    cleanup();
+    render(<ContractPanel proposal={PROPOSAL} />);
+    await screen.findByTestId("contract-change");
+    expect(screen.queryByTestId("contract-terms")).toBeNull();
+  });
+
+  it("says nothing of a newer version whose terms are the very words kept, nor once they are written on from it", async () => {
+    // As after a save whose answer was lost: version 2 holds these words.
+    const SAME: StaffContractVersion = { ...NEWER, document: { ...NEWER.document, terms: "1. Deposit 30%." } };
+    mockGet.mockResolvedValueOnce(view([VERSION])).mockResolvedValue(view([SAME, VERSION]));
+    await writeOverVersionOneAndLeave();
+    const second = render(<ContractPanel proposal={PROPOSAL} />);
+    const terms = await screen.findByTestId("contract-terms");
+    expect(terms instanceof HTMLTextAreaElement && terms.value).toBe("1. Deposit 30%.");
+    expect(screen.queryByRole("alert")).toBeNull();
+    // Written on from there, the words hold version 2's terms: they are kept as begun from it.
+    fireEvent.change(terms, { target: { value: "1. Deposit 30%, due in 14 days." } });
+    expect(screen.queryByRole("alert")).toBeNull();
+    second.unmount();
+    render(<ContractPanel proposal={PROPOSAL} />);
+    const again = await screen.findByTestId("contract-terms");
+    expect(again instanceof HTMLTextAreaElement && again.value).toBe("1. Deposit 30%, due in 14 days.");
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+});
+
+describe("terms being written are their writer's, until they are saved", () => {
+  const WRITER: AuthUser = { id: "u1", email: "writer@trades.test", role: "staff", platformRole: "none", venueId: PROPOSAL.venueId, name: "First booker" };
+  const COLLEAGUE: AuthUser = { ...WRITER, id: "u2", email: "colleague@trades.test", name: "Second booker" };
+  afterEach(() => { useAuthStore.getState().setUser(null); });
+
+  it("opens no form of them for a colleague who signs in afterwards, and gives the writer them back", async () => {
+    mockGet.mockResolvedValue(view([VERSION]));
+    useAuthStore.getState().setUser(WRITER);
+    const first = render(<ContractPanel proposal={PROPOSAL} />);
+    fireEvent.click(await screen.findByTestId("contract-change"));
+    fireEvent.change(screen.getByTestId("contract-terms"), { target: { value: "1. Deposit 30%." } });
+    first.unmount();
+    // A colleague signs in on the same page and opens the proposal.
+    useAuthStore.getState().setUser(COLLEAGUE);
+    const second = render(<ContractPanel proposal={PROPOSAL} />);
+    await screen.findByTestId("contract-version");
+    expect(screen.queryByTestId("contract-terms")).toBeNull();
+    // The form they open holds the terms on record, none of the writer's.
+    fireEvent.click(screen.getByTestId("contract-change"));
+    const theirs = screen.getByTestId("contract-terms");
+    expect(theirs instanceof HTMLTextAreaElement && theirs.value).toBe("1. Deposit 25%.");
+    second.unmount();
+    // The writer, signed in again, finds the words as written.
+    useAuthStore.getState().setUser(WRITER);
+    render(<ContractPanel proposal={PROPOSAL} />);
+    const terms = await screen.findByTestId("contract-terms");
+    expect(terms instanceof HTMLTextAreaElement && terms.value).toBe("1. Deposit 30%.");
+  });
+
+  it("are forgotten once saved as a version: sign-out has nothing of them to ask about, and the proposal opened again offers no form", async () => {
+    const SAVED: StaffContractVersion = {
+      ...VERSION, id: "2a4f3e5d-6c7b-4d8e-9fa0-1b2c3d4e5f6a", version: 2,
+      document: { ...VERSION.document, contractVersion: 2, terms: "1. Deposit 30%." },
+    };
+    mockGet.mockResolvedValueOnce(view([VERSION])).mockResolvedValue(view([SAVED, VERSION]));
+    mockPrepare.mockResolvedValue(SAVED);
+    useAuthStore.getState().setUser(WRITER);
+    const first = render(<ContractPanel proposal={PROPOSAL} />);
+    fireEvent.click(await screen.findByTestId("contract-change"));
+    fireEvent.change(screen.getByTestId("contract-terms"), { target: { value: "1. Deposit 30%." } });
+    // Not yet saved, they are words a sign-out asks about.
+    expect(proposalsWithWords(WRITER.id)).toBe(1);
+    fireEvent.click(screen.getByTestId("contract-save"));
+    await waitFor(() => { expect(screen.getByTestId("contract-version").textContent).toContain("Version 2, prepared"); });
+    expect(proposalsWithWords(WRITER.id)).toBe(0);
+    first.unmount();
+    render(<ContractPanel proposal={PROPOSAL} />);
+    await screen.findByTestId("contract-version");
+    expect(screen.queryByTestId("contract-terms")).toBeNull();
+    expect(screen.getByTestId("contract-change")).toBeTruthy();
   });
 });
 
