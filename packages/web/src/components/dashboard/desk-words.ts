@@ -5,6 +5,7 @@ import { useAuthStore } from "../../stores/auth-store.js";
 import type { DecisionNote } from "./enquiries/decision-note.js";
 import type { RequestWords, ReservationWords } from "./inventory/stock-unsaved.js";
 import type { CaptureWords, CompetitorWords, RateWords } from "./pricing/pricing-unsaved.js";
+import type { BillingFields, ReviewFields, SetupWords } from "./setup-unsaved.js";
 import { isShiftUnsaved, type LeaveWords, type ShiftWords, type StaffWords } from "./rota/rota-unsaved.js";
 
 // ---------------------------------------------------------------------------
@@ -51,6 +52,10 @@ export interface DeskWords {
   readonly reservation: ReservationWords;
   /** An internal request about stock being made, by requestRecord(). */
   readonly request: RequestWords;
+  /** Changes to a client's setup review, by the review's id. */
+  readonly review: SetupWords<ReviewFields>;
+  /** Changes to a client's billing record, by the record's id. */
+  readonly billing: SetupWords<BillingFields>;
 }
 export type DeskForm = keyof DeskWords;
 
@@ -89,8 +94,10 @@ const FORMS: { readonly [Form in DeskForm]: FormKept<DeskWords[Form]> } = {
   figure: kept(() => true, counted("a competitor's figure", "competitors' figures")),
   reservation: kept(({ reason }) => reason.trim() !== "", counted("a reason for a stock decision", "reasons for stock decisions")),
   request: kept(() => true, counted("an internal stock request", "internal stock requests")),
+  review: kept(({ changes }) => changes.length > 0, counted("a client's setup review", "clients' setup reviews")),
+  billing: kept(({ changes }) => changes.length > 0, counted("a client's billing record", "clients' billing records")),
 };
-const EVERY_FORM: readonly DeskForm[] = ["email", "shift", "staff", "leave", "decision", "rate", "competitor", "figure", "reservation", "request"];
+const EVERY_FORM: readonly DeskForm[] = ["email", "shift", "staff", "leave", "decision", "rate", "competitor", "figure", "reservation", "request", "review", "billing"];
 
 const listeners = new Set<() => void>();
 

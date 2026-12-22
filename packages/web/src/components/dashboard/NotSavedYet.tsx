@@ -21,6 +21,7 @@ export interface NotSaved {
 const LOOKS = {
   sheet: { notice: "enq-notice", link: "enq-link" },
   stock: { notice: "inventory-notice inventory-kept", link: "inventory-kept-link" },
+  clients: { notice: "onboarding-kept", link: "onboarding-kept-link" },
 } as const;
 
 export function NotSavedYet({ intro, items, on = "sheet" }: {
