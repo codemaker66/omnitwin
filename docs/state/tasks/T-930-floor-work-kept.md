@@ -148,17 +148,18 @@ A device whose store never answers (22 December 2026):
   sent. With the changes the first is counted and sent, the second stays logged, the third stands once, and the issue
   behind is sent.
 - Nothing ran in Safari or on an iPad.
-- On the code as it stands these passed locally: the board's case file (56) and existing suite (289), the event-day
-  queue (24) and keep-or-say-so (3) cases, the types build, the typecheck of types and web, and lint of the files
-  changed since the store that never answers. Before the board's last five fixes, which touch only the board and its
-  queue, so did the sheet's case file (34), its offline-queue (23), main (36), scope-moved (21) and release (9) suites,
-  the floor plan (7), the tick identity (2) and tick queue (28) cases and the Day Board's suite (161). The full suites
-  are left to CI.
-- Planted faults (a small change to the fixed code that should bring each defect back, one per behaviour) are listed
-  in the pull request; apart from the two of the store that never answers and those of the board's last five fixes,
-  they have not been run yet.
-- Lint of the files the last change does not touch, and the typecheck of the web's browser specs, are left to the pull
-  request's CI.
+- On GitHub's runners, on this change joined with master (hosted run 51099682291): the six case files, on the code before (96 of 125
+  cases failed) and on this change (all pass); the web app's whole suite, typecheck and lint of every package; 58 planted faults,
+  one decision changed at a time, of which 57 were caught. The one that was not, a board closed before it could say "not saved",
+  showed that the stand-in device answered out of the order it was asked in, which a browser's store never does. The stand-in
+  keeps that order now, and the case that names the fault catches it. The API's and the shared types' whole suites passed before
+  the last fixes of the two pages (run 51095712691).
+- Joined with master, five newer cases of the sheet were brought along: three ran on a device with no store, where the queue refuses a
+  tick; one expected an older tick to wait beside the untick being sent, which now takes its place; one only followed another's
+  request that never ended.
+- The lines that name refused work were looked at in a build of this change, its API answered by the test, at 1440 x 900, 390 x 844
+  and 360 x 800: on the sheet two, one after Discard, one copied and one the device could not copy; on the board a refused issue, a
+  status refused because the task was changed elsewhere, and text that cannot be stored.
 
 ## Open
 
@@ -206,6 +207,6 @@ A device whose store never answers (22 December 2026):
   Neither tab now clears the other's newer tick.
 - On a phone the board says that an issue could not be saved near the top of the page, out of sight of the form it is
   about, and does not announce it. It is to be said beside the form, in the next change.
-- Stills are owed at desk and phone sizes: the sheet with one and with two refused lines, and with the words shown
-  where the device cannot copy; the board with a refused issue, a refused task status and an issue that holds a
-  character that cannot be stored.
+- The board's "Issue saved on this device and will sync when the connection returns." stays on the page after the sync was refused,
+  above the line that says so. As before this change; it goes with saying the board's words beside the form.
+- The sheet that cannot load, with a line that names a refused tick, was not looked at on a screen.
