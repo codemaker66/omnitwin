@@ -2924,6 +2924,27 @@ describe("the next version", () => {
     expect(mocks.listSpaces).not.toHaveBeenCalledWith("v1");
   });
 
+  it("never shows one venue's rooms in the capacity guidance of another venue's proposal while that venue's rooms are read", async () => {
+    // A platform administrator with proposals of two venues in the ledger.
+    existing = [proposal(), proposal({ id: "p2", venueId: "v2", title: "Winter dinner" })];
+    const SALOON = { ...SEEDED_GRAND_HALL, id: "s2", venueId: "v2", name: "Saloon", slug: "saloon" };
+    let read: (rooms: unknown[]) => void = () => undefined;
+    const reading = new Promise<unknown[]>((resolve) => { read = resolve; });
+    mocks.listSpaces.mockImplementation((venueId: string) => venueId === "v2" ? reading : Promise.resolve([SEEDED_GRAND_HALL]));
+    render(<ProposalsDesk />);
+    let panel = within(await openProposal());
+    const first = await panel.findByTestId<HTMLSelectElement>("capacity-space");
+    expect([...first.options].map((option) => option.textContent)).toEqual(["Grand Hall"]);
+    // The other venue's proposal is opened, and its rooms are still being read.
+    panel = within(await openProposal("p2", "Winter dinner"));
+    await waitFor(() => { expect(mocks.listSpaces).toHaveBeenCalledWith("v2"); });
+    expect(panel.queryByTestId("capacity-space")).toBeNull();
+    expect(panel.getByText("Reading the rooms for guidance…")).toBeTruthy();
+    await act(async () => { read([SALOON]); await reading; });
+    const second = await panel.findByTestId<HTMLSelectElement>("capacity-space");
+    expect([...second.options].map((option) => option.textContent)).toEqual(["Saloon"]);
+  });
+
   it("inserting capacity guidance keeps a capacity note the booker already typed", async () => {
     mocks.listSpaces.mockResolvedValue([SEEDED_GRAND_HALL]);
     render(<ProposalsDesk />);
@@ -3144,6 +3165,43 @@ describe("the conversation and the history", () => {
     await waitFor(() => { expect(panel.getByTestId<HTMLTextAreaElement>("reply-input").value).toBe(""); });
     expect(panel.queryByTestId("reply-error")).toBeNull();
     expect(await panel.findByText("We can hold the date until Friday.")).toBeTruthy();
+    expect(mocks.postProposalComment).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not take an earlier reply of the same words for the one whose answer was lost: the words stay, said as unconfirmed", async () => {
+    mocks.postProposalComment.mockRejectedValueOnce(new ApiError(0, "Network error — check your connection", "NETWORK_ERROR"));
+    // Said once already, and now written again.
+    const earlier = clientComment({ id: "comment-earlier", authorType: "staff", authorName: "Venue team", body: "We can hold the date until Friday." });
+    mocks.getProposalComments.mockResolvedValue([clientComment(), earlier]);
+    render(<ProposalsDesk />);
+    const panel = within(await openProposal());
+    await panel.findByTestId("comment-client");
+    fireEvent.change(panel.getByTestId("reply-input"), { target: { value: "We can hold the date until Friday." } });
+    fireEvent.click(panel.getByTestId("reply-submit"));
+    await waitFor(() => {
+      expect(panel.queryByTestId("reply-error")?.textContent).toBe(
+        "We could not confirm whether the reply was posted. The conversation, read again just now, does not show it, so your words are still here to post again.",
+      );
+    });
+    expect(panel.getByTestId<HTMLTextAreaElement>("reply-input").value).toBe("We can hold the date until Friday.");
+    expect(mocks.postProposalComment).toHaveBeenCalledTimes(1);
+  });
+
+  it("says the conversation could not be checked when it cannot be read again after a reply's answer is lost, never that it does not show the reply", async () => {
+    const lost = new ApiError(0, "Network error — check your connection", "NETWORK_ERROR");
+    mocks.postProposalComment.mockRejectedValueOnce(lost);
+    mocks.getProposalComments.mockResolvedValueOnce([clientComment()]).mockRejectedValueOnce(lost).mockResolvedValue([clientComment()]);
+    render(<ProposalsDesk />);
+    const panel = within(await openProposal());
+    await panel.findByTestId("comment-client");
+    fireEvent.change(panel.getByTestId("reply-input"), { target: { value: "We can hold the date until Friday." } });
+    fireEvent.click(panel.getByTestId("reply-submit"));
+    await waitFor(() => {
+      expect(panel.queryByTestId("reply-error")?.textContent).toBe(
+        "We could not confirm whether the reply was posted, and the conversation could not be checked for it. Your words are still here: look at the conversation before posting them again.",
+      );
+    });
+    expect(panel.getByTestId<HTMLTextAreaElement>("reply-input").value).toBe("We can hold the date until Friday.");
     expect(mocks.postProposalComment).toHaveBeenCalledTimes(1);
   });
 
