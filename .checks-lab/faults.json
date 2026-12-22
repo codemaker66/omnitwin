@@ -1,0 +1,132 @@
+{
+ "intake-stopped-after-a-run-of-them": {
+  "file": "packages/api/src/observability/unhandled-rejection.ts",
+  "from": "  return (reason) => {\n",
+  "to": "  let seen = 0;\n  return (reason) => {\n    seen += 1;\n    if (seen > 5) process.exit(1);\n"
+ },
+ "intake-failing-log-ends-the-handler": {
+  "file": "packages/api/src/observability/unhandled-rejection.ts",
+  "from": "    try {\n      step();\n    } catch {\n      // The step is a log line or a report: failing to say it changes nothing else.\n    }",
+  "to": "    step();"
+ },
+ "intake-monitoring-answers-in-its-own-way": {
+  "file": "packages/api/src/observability/sentry.ts",
+  "from": ".filter((integration) => integration.name !== \"OnUnhandledRejection\")",
+  "to": ".filter(() => true)"
+ },
+ "intake-live-keys-let-through": {
+  "file": "packages/api/src/env.ts",
+  "from": "env.CLERK_SECRET_KEY?.startsWith(\"sk_live_\") === true",
+  "to": "env.CLERK_SECRET_KEY === \"\""
+ },
+ "intake-deployed-server-let-through": {
+  "file": "packages/api/src/env.ts",
+  "from": "if ((process.env[\"RAILWAY_ENVIRONMENT_NAME\"] ?? process.env[\"RAILWAY_ENVIRONMENT\"] ?? \"\") !== \"\") refuse",
+  "to": "if (process.env[\"RAILWAY_NOTHING\"] === \"x\") refuse"
+ },
+ "intake-hosted-database-let-through": {
+  "file": "packages/api/src/env.ts",
+  "from": "return new URL(url).hostname.toLowerCase().endsWith(\".neon.tech\");",
+  "to": "return url === \"\";"
+ },
+ "intake-name-cut-by-units": {
+  "file": "packages/api/src/lib/cut-text.ts",
+  "from": "return Array.from(text).slice(0, max).join(\"\");",
+  "to": "return text.slice(0, max);"
+ },
+ "intake-any-address-taken": {
+  "file": "packages/api/src/routes/spaces.ts",
+  "from": "slug: z.string().trim().pipe(SpaceSlugSchema),",
+  "to": "slug: z.string().trim().min(1).max(100).regex(/^[a-z0-9-]+$/),"
+ },
+ "intake-any-size-taken": {
+  "file": "packages/api/src/routes/spaces.ts",
+  "from": "return widthM > 0 && lengthM > 0 && widthM <= MAX_DIMENSION_METRES && lengthM <= MAX_DIMENSION_METRES;",
+  "to": "return widthM >= 0 || lengthM >= 0;"
+ },
+ "intake-ready-taken-again-at-every-save": {
+  "file": "packages/api/src/routes/onboarding.ts",
+  "from": "case when ${onboardingProjects.status} = 'ready' then",
+  "to": "case when false then"
+ },
+ "intake-ready-never-taken-again": {
+  "file": "packages/api/src/routes/onboarding.ts",
+  "from": "case when ${onboardingProjects.status} = 'ready' then",
+  "to": "case when ${onboardingProjects.completedAt} is not null then"
+ },
+ "intake-page-change-by-the-day-in-the-watch": {
+  "file": "packages/api/src/services/competitor-watch-data.ts",
+  "from": "const changed = change === null ? null : { on: venueToday(change, venue.timezone), at: change.toISOString() };",
+  "to": "const changed = change === null ? null : { on: venueToday(change, venue.timezone), at: \"1970-01-01T00:00:00.000Z\" };"
+ },
+ "intake-page-change-by-the-day-beside-a-suggestion": {
+  "file": "packages/api/src/services/competitor-watch-data.ts",
+  "from": "      change === null ? null : { on: venueToday(change, venue.timezone), at: change.toISOString() },\n    );",
+  "to": "      change === null ? null : { on: venueToday(change, venue.timezone), at: \"1970-01-01T00:00:00.000Z\" },\n    );"
+ },
+ "intake-enquirys-name-cut-by-units": {
+  "file": "packages/api/src/routes/public-enquiries.ts",
+  "from": "name: cutToCharacters(displayName, ENQUIRY_NAME_MAX),",
+  "to": "name: displayName.slice(0, ENQUIRY_NAME_MAX),"
+ },
+ "intake-persons-name-cut-by-units": {
+  "file": "packages/api/src/services/people-link.ts",
+  "from": "return cutToCharacters(given === \"\" ? enquiry.email.trim() : given, NAME_MAX);",
+  "to": "return (given === \"\" ? enquiry.email.trim() : given).slice(0, NAME_MAX);"
+ },
+ "intake-loadout-not-held": {
+  "file": "packages/api/src/routes/reference-photos.ts",
+  "from": "\n        .where(eq(referenceLoadouts.id, params.data.loadoutId)).for(\"no key update\");",
+  "to": "\n        .where(eq(referenceLoadouts.id, params.data.loadoutId));"
+ },
+ "intake-cover-without-its-tie-break": {
+  "file": "packages/api/src/routes/reference-loadouts.ts",
+  "from": "ORDER BY rp.sort_order, rp.created_at, rp.id LIMIT 1",
+  "to": "ORDER BY rp.sort_order, rp.created_at DESC, rp.id LIMIT 1"
+ },
+ "intake-loadouts-list-without-its-tie-break": {
+  "file": "packages/api/src/routes/reference-loadouts.ts",
+  "from": ".orderBy(referencePhotos.sortOrder, referencePhotos.createdAt, referencePhotos.id);",
+  "to": ".orderBy(referencePhotos.sortOrder, sql`${referencePhotos.createdAt} desc`, referencePhotos.id);"
+ },
+ "intake-the-day-alone": {
+  "file": "packages/types/src/competitor-watch.ts",
+  "from": "capture.seenOn < change.on || (capture.seenOn === change.on && Date.parse(capture.capturedAt) <= Date.parse(change.at))",
+  "to": "capture.seenOn < change.on"
+ },
+ "intake-the-hour-alone": {
+  "file": "packages/types/src/competitor-watch.ts",
+  "from": "capture.seenOn < change.on || (capture.seenOn === change.on && Date.parse(capture.capturedAt) <= Date.parse(change.at))",
+  "to": "Date.parse(capture.capturedAt) <= Date.parse(change.at)"
+ },
+ "intake-search-companies-refused-whole": {
+  "file": "packages/types/src/competitor-watch.ts",
+  "from": "SEARCH_PAGE_HOSTS.find((search) => host === search)",
+  "to": "SEARCH_PAGE_HOSTS.find((search) => host === search || host.endsWith(`.${search}`))"
+ },
+ "drawer-mailer-skips-the-check": {
+  "file": "packages/api/src/services/email.ts",
+  "from": "        if (options.stillWanted !== undefined && !(await options.stillWanted())) {",
+  "to": "        if (options.stillWanted !== undefined && options.stillWanted === null) {"
+ },
+ "drawer-mailer-stops-while-still-wanted": {
+  "file": "packages/api/src/services/email.ts",
+  "from": "        if (options.stillWanted !== undefined && !(await options.stillWanted())) {",
+  "to": "        if (options.stillWanted !== undefined) {"
+ },
+ "drawer-stopped-retry-not-recorded": {
+  "file": "packages/api/src/services/email.ts",
+  "from": "      await recordFailure(db, logger, idempotencyKey, ended, attempt);\n",
+  "to": "      if (ended === lastError) await recordFailure(db, logger, idempotencyKey, ended, attempt);\n"
+ },
+ "drawer-exhausted-send-not-recorded": {
+  "file": "packages/api/src/services/email.ts",
+  "from": "      await recordFailure(db, logger, idempotencyKey, ended, attempt);\n",
+  "to": "      if (ended !== lastError) await recordFailure(db, logger, idempotencyKey, ended, attempt);\n"
+ },
+ "drawer-last-try-goes-on": {
+  "file": "packages/api/src/services/email.ts",
+  "from": "let ended = !transient || attempt >= RETRY_DELAYS_MS.length ? lastError : null;",
+  "to": "let ended = attempt >= RETRY_DELAYS_MS.length ? lastError : null;"
+ }
+}

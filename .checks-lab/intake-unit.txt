@@ -1,0 +1,4 @@
+src/__tests__/unhandled-rejection.test.ts
+src/__tests__/cut-text.test.ts
+src/__tests__/env.test.ts
+src/__tests__/spaces.test.ts

@@ -195,6 +195,20 @@ export async function bookViewing(input: BookViewingInput): Promise<Booking> {
   return api.post("/bookings/viewings", input, undefined, BookingSchema);
 }
 
+/** The API's refusal of a viewing the enquiry already has in that room at
+ *  that start, asked for with another end, host, title or note. */
+export const VIEWING_EXISTS = "VIEWING_EXISTS";
+
+const ViewingExistsSchema = z.object({ booking: BookingSchema });
+
+/** Whether a failed booking of a viewing is that refusal, and the viewing
+ *  that stands when the answer carries it. Null for any other failure. */
+export function viewingAlreadyBooked(caught: unknown): { readonly stands: Booking | null } | null {
+  if (!(caught instanceof ApiError) || caught.code !== VIEWING_EXISTS) return null;
+  const told = ViewingExistsSchema.safeParse(caught.details);
+  return { stands: told.success ? told.data.booking : null };
+}
+
 /** One booking as it stands. */
 export async function getBooking(bookingId: string, signal?: AbortSignal): Promise<Booking> {
   return api.get(`/bookings/${encodeURIComponent(bookingId)}`, BookingSchema, signal);

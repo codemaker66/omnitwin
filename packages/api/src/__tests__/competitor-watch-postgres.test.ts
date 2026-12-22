@@ -408,6 +408,25 @@ describe.skipIf(testUrl === undefined)("the competitor watch on isolated Postgre
     expect(by).toEqual({ "Current": "current", "Due a check": "check_due", "Stale": "stale", "Year passed": "stale", "No year": "unverified" });
   });
 
+  it("asks for a figure to be checked when its page changed later the same day, and leaves it out beside a suggestion until it is seen again", async () => {
+    const voco = idOf(await startSet(), VOCO);
+    const today = isoDate(Date.now());
+    const old = await record(voco, { packageName: "Morning", seenOn: today });
+    // The page was found changed after the figure was written down, still today at the venue.
+    await pool.query("UPDATE competitor_price_captures SET captured_at = now() - interval '2 minutes' WHERE id = $1", [old.id]);
+    await pool.query("UPDATE competitor_venues SET page_changed_at = now() - interval '1 minute' WHERE id = $1", [voco]);
+    const figures = async (): Promise<Record<string, string>> => Object.fromEntries(((await watch()).competitors.find((entry) => entry.id === voco)?.captures ?? []).map((entry) => [entry.packageName, entry.freshness]));
+    const beside = async (): Promise<string[]> => {
+      const res = await server.inject({ method: "GET", url: `/venues/${VENUE}/competitor-watch/context?year=${String(NEXT_YEAR)}`, headers: asManager });
+      return MarketContextSchema.parse(res.json<{ data: unknown }>().data).lines.map((line) => line.packageName);
+    };
+    expect(await figures()).toEqual({ Morning: "check_due" });
+    expect(await beside()).toEqual([]);
+    await record(voco, { packageName: "Evening", seenOn: today });
+    expect(await figures()).toMatchObject({ Evening: "current" });
+    expect(await beside()).toContain("Evening");
+  });
+
   it("never lets one venue see or write another's watch", async () => {
     const voco = idOf(await startSet(), VOCO);
     await record(voco);

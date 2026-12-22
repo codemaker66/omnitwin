@@ -1,0 +1,258 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "api-suite-shard-1-of-4",
+     "dir": "packages/api",
+     "run": "pnpm run test --shard=1/4"
+    },
+    {
+     "name": "api-suite-shard-2-of-4",
+     "dir": "packages/api",
+     "run": "pnpm run test --shard=2/4"
+    }
+   ]
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "api-suite-shard-3-of-4",
+     "dir": "packages/api",
+     "run": "pnpm run test --shard=3/4"
+    },
+    {
+     "name": "api-suite-shard-4-of-4",
+     "dir": "packages/api",
+     "run": "pnpm run test --shard=4/4"
+    }
+   ]
+  },
+  "3": {
+   "steps": [
+    {
+     "name": "platform-gate-on-an-empty-database",
+     "dir": ".",
+     "run": "bash .checks-lab/platform-database.sh --unmigrated pnpm --filter @omnitwin/api test:platform-db"
+    },
+    {
+     "name": "types-whole-suite",
+     "dir": "packages/types",
+     "run": "node node_modules/vitest/vitest.mjs run"
+    },
+    {
+     "name": "typecheck-every-package",
+     "dir": ".",
+     "run": "pnpm -r typecheck"
+    },
+    {
+     "name": "lint-every-package",
+     "dir": ".",
+     "run": "pnpm -r --no-bail lint"
+    },
+    {
+     "name": "part-drawer3",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs drawer3"
+    }
+   ]
+  },
+  "4": {
+   "steps": [
+    {
+     "name": "part-intake4",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs intake4"
+    },
+    {
+     "name": "part-intaked",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs intaked"
+    },
+    {
+     "name": "part-intakep",
+     "dir": ".",
+     "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs intakep"
+    },
+    {
+     "name": "part-intaket",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs intaket"
+    }
+   ]
+  },
+  "drawer3": {
+   "steps": [
+    {
+     "name": "drawer-mailer-cases",
+     "tests": "drawer-mailer.txt",
+     "pkg": "api"
+    },
+    {
+     "name": "drawer-diary-pages",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/vitest/vitest.mjs run src/pages/diary src/components/editor/cockpit"
+    }
+   ],
+   "faults": {
+    "against": "drawer-mailer.txt",
+    "pkg": "api",
+    "names": [
+     "drawer-mailer-skips-the-check",
+     "drawer-mailer-stops-while-still-wanted",
+     "drawer-stopped-retry-not-recorded",
+     "drawer-exhausted-send-not-recorded",
+     "drawer-last-try-goes-on"
+    ]
+   }
+  },
+  "intake4": {
+   "steps": [
+    {
+     "name": "intake-unit-cases-on-old-code",
+     "tests": "intake-unit-old.txt",
+     "pkg": "api",
+     "old": {
+      "commit": "e82dcf47a01f252419ab4e2c0e8392d88379ad3b",
+      "paths": [
+       "packages/api/src/env.ts",
+       "packages/api/src/routes/spaces.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "intake-unit-cases",
+     "tests": "intake-unit.txt",
+     "pkg": "api"
+    }
+   ],
+   "faults": {
+    "against": "intake-unit.txt",
+    "pkg": "api",
+    "names": [
+     "intake-stopped-after-a-run-of-them",
+     "intake-failing-log-ends-the-handler",
+     "intake-monitoring-answers-in-its-own-way",
+     "intake-live-keys-let-through",
+     "intake-deployed-server-let-through",
+     "intake-hosted-database-let-through",
+     "intake-name-cut-by-units",
+     "intake-any-address-taken",
+     "intake-any-size-taken"
+    ]
+   }
+  },
+  "intaked": {
+   "steps": [
+    {
+     "name": "intake-database-cases-on-old-code",
+     "tests": "intake-db.txt",
+     "pkg": "api",
+     "old": {
+      "commit": "e82dcf47a01f252419ab4e2c0e8392d88379ad3b",
+      "paths": [
+       "packages/api/src/routes/onboarding.ts",
+       "packages/api/src/services/competitor-watch-data.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "intake-database-cases",
+     "tests": "intake-db.txt",
+     "pkg": "api"
+    },
+    {
+     "name": "intake-database-cases-under-load",
+     "tests": "intake-db.txt",
+     "pkg": "api",
+     "times": 3,
+     "busy": 3
+    }
+   ],
+   "faults": {
+    "against": "intake-db.txt",
+    "pkg": "api",
+    "names": [
+     "intake-ready-taken-again-at-every-save",
+     "intake-ready-never-taken-again",
+     "intake-page-change-by-the-day-in-the-watch",
+     "intake-page-change-by-the-day-beside-a-suggestion"
+    ]
+   }
+  },
+  "intakep": {
+   "steps": [
+    {
+     "name": "intake-platform-cases-on-old-code",
+     "tests": "intake-platform.txt",
+     "pkg": "api",
+     "old": {
+      "commit": "e82dcf47a01f252419ab4e2c0e8392d88379ad3b",
+      "paths": [
+       "packages/api/src/routes/public-enquiries.ts",
+       "packages/api/src/services/people-link.ts",
+       "packages/api/src/routes/reference-photos.ts",
+       "packages/api/src/routes/reference-loadouts.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "intake-platform-cases",
+     "tests": "intake-platform.txt",
+     "pkg": "api"
+    },
+    {
+     "name": "intake-platform-cases-under-load",
+     "tests": "intake-platform.txt",
+     "pkg": "api",
+     "times": 5,
+     "busy": 3
+    }
+   ],
+   "faults": {
+    "against": "intake-platform.txt",
+    "pkg": "api",
+    "names": [
+     "intake-enquirys-name-cut-by-units",
+     "intake-persons-name-cut-by-units",
+     "intake-loadout-not-held",
+     "intake-cover-without-its-tie-break",
+     "intake-loadouts-list-without-its-tie-break"
+    ]
+   }
+  },
+  "intaket": {
+   "steps": [
+    {
+     "name": "intake-shared-cases-on-old-code",
+     "tests": "intake-types.txt",
+     "pkg": "types",
+     "old": {
+      "commit": "e82dcf47a01f252419ab4e2c0e8392d88379ad3b",
+      "paths": [
+       "packages/types/src/competitor-watch.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "intake-shared-cases",
+     "tests": "intake-types.txt",
+     "pkg": "types"
+    }
+   ],
+   "faults": {
+    "against": "intake-types.txt",
+    "pkg": "types",
+    "names": [
+     "intake-the-day-alone",
+     "intake-the-hour-alone",
+     "intake-search-companies-refused-whole"
+    ]
+   }
+  }
+ }
+}
