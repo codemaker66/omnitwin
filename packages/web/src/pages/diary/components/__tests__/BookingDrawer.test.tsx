@@ -2007,6 +2007,22 @@ describe("BookingDrawer — keeps what was typed: a next step waits for changes 
     expect(screen.getByRole("alert").textContent).toBe(waits("Title, Ends, Joint 1st, Next action due and Notes"));
   });
 
+  it.each([
+    ["Event type", /^Event type/u, "dinner dance"],
+    ["Starts", /^Starts/u, "2026-11-14T18:30"],
+    ["Option", /^Option/u, "2"],
+    ["Decision date", /^Decision date/u, "2026-09-25T12:00"],
+    ["Next action", /^Next action(?! due)/u, "Call the caterer"],
+  ] as const)("keeps Confirm from landing over a change to %s alone, and says so", (name, label, value) => {
+    const onSaved = renderAt({ ...guild, nextAction: "Call on Tuesday", nextActionDueAt: "2026-09-18T09:00:00.000Z" });
+    const field = screen.getByLabelText<HTMLInputElement>(label);
+    fireEvent.change(field, { target: { value } });
+    fireEvent.click(screen.getByRole("button", { name: "Confirm it" }));
+    nothingSent(onSaved);
+    expect(screen.getByRole("alert").textContent).toBe(waits(name));
+    expect(field.value).toBe(value);
+  });
+
   it("keeps Extend from landing over a note changed here", () => {
     const onSaved = renderAt(guild);
     writeNote("Doors at 18:00\nCake by the south door");
@@ -2177,6 +2193,22 @@ describe("BookingDrawer — keeps what was typed: a next step waits for changes 
     fireEvent.click(screen.getByRole("button", { name: "Confirm it" }));
     await waitFor(() => { expect(transitionBookingMock).toHaveBeenCalledWith(BOOKING_ID, "ink", undefined, undefined, undefined, standing(guild)); });
     expect(screen.queryByText(waits("Notes"))).toBeNull();
+  });
+
+  it("takes the line away when the form is changed again, still unsaved, and says it afresh when the step is pressed again", () => {
+    const onSaved = renderAt(guild);
+    writeNote("Doors at 18:30");
+    fireEvent.click(screen.getByRole("button", { name: "Confirm it" }));
+    expect(screen.getByRole("alert").textContent).toBe(waits("Notes"));
+    // Written on, neither as it was nor as it stood when the step was
+    // pressed: the line spoke of that press, and goes.
+    writeNote("Doors at 18:30, cake at 21:00");
+    expect(screen.queryByRole("alert")).toBeNull();
+    // It is still not saved, so the step still waits, and says what for now.
+    fireEvent.change(screen.getByRole("textbox", { name: "Title" }), { target: { value: "Guild dinner and dance" } });
+    fireEvent.click(screen.getByRole("button", { name: "Confirm it" }));
+    expect(screen.getByRole("alert").textContent).toBe(waits("Title and Notes"));
+    nothingSent(onSaved);
   });
 
   it("waits over the note chosen from two versions until it is saved, and keeps both versions and the choice", async () => {
