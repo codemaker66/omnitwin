@@ -7,7 +7,7 @@ import {
   TRADES_HALL_ENQUIRY_VENUE_SLUG,
 } from "@omnitwin/types";
 import { TwinEnquiryModal } from "../TwinEnquiryModal.js";
-import { TWIN_ENQUIRE_EMAIL_INVALID } from "../twin-copy.js";
+import { TWIN_ENQUIRE_EMAIL_INVALID, twinEnquireSuccessBody } from "../twin-copy.js";
 import { pressEnterIn } from "../../test/implicit-submit.js";
 import { expectOutOfReach, hiddenTrapIn } from "../../test/enquiry-trap.js";
 
@@ -348,5 +348,64 @@ describe("TwinEnquiryModal", () => {
     expect(screen.getByRole("alert")).toBeTruthy();
     expect(screen.queryByRole("button", { name: /sending/i })).toBeNull();
     expect(screen.getByTestId("twin-enquiry-form").querySelector("[data-activity-indicator]")).toBeNull();
+  });
+});
+
+describe("TwinEnquiryModal — after a send", () => {
+  beforeEach(() => {
+    submitMock.mockReset();
+    submitMock.mockResolvedValue({ enquiryId: "e1", message: "ok" });
+  });
+
+  afterEach(() => {
+    cleanup();
+  });
+
+  it("names the address the enquiry was sent to, not one edited while it was on its way", async () => {
+    let arrive: (answer: { enquiryId: string; message: string }) => void = () => undefined;
+    submitMock.mockReturnValue(new Promise((resolve) => { arrive = resolve; }));
+    render(<TwinEnquiryModal venueName="Trades Hall Glasgow" onClose={vi.fn()} />);
+    const email = screen.getByLabelText(/^email/i);
+    fireEvent.change(email, { target: { value: "sent@example.com" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send to the events team" }));
+    fireEvent.change(email, { target: { value: "edited@example.com" } });
+    await act(async () => {
+      arrive({ enquiryId: "e1", message: "ok" });
+      await Promise.resolve();
+    });
+
+    await screen.findByRole("heading", { name: "Enquiry sent" });
+    expect(submitMock).toHaveBeenCalledWith(expect.objectContaining({ email: "sent@example.com" }));
+    expect(screen.getByText("sent@example.com")).toBeTruthy();
+    expect(screen.getByRole("status").textContent).toContain("sent@example.com");
+    expect(document.body.textContent).not.toContain("edited@example.com");
+  });
+
+  it("takes focus to the outcome, says it once in a region that was already there, and closes on Escape wherever focus is", async () => {
+    const onClose = vi.fn();
+    render(<TwinEnquiryModal venueName="Trades Hall Glasgow" onClose={onClose} />);
+    const status = screen.getByRole("status");
+    expect(status.textContent).toBe("");
+
+    fireEvent.change(screen.getByLabelText(/^email/i), { target: { value: "guest@example.com" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send to the events team" }));
+    const heading = await screen.findByRole("heading", { name: "Enquiry sent" });
+    await act(async () => { await Promise.resolve(); });
+
+    expect(document.activeElement, "focus after a send").toBe(heading);
+    // The same region, there before the words: a screen reader hears them arrive.
+    expect(screen.getByRole("status")).toBe(status);
+    expect(status.textContent).toBe(`${twinEnquireSuccessBody("Trades Hall Glasgow")} guest@example.com`);
+
+    // Shift+Tab from the heading stays in the dialog: there is nothing before
+    // it but the tour behind.
+    fireEvent.keyDown(heading, { key: "Tab", shiftKey: true });
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Back to the walkthrough" }));
+
+    // Focus fallen to the page behind it: Escape still closes it.
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    expect(document.activeElement).toBe(document.body);
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 });
