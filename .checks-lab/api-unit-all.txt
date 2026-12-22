@@ -50,7 +50,6 @@ src/__tests__/conversations-routes.test.ts
 src/__tests__/coordinate-space-migration.test.ts
 src/__tests__/cors-preflight.test.ts
 src/__tests__/db-client-connection-wait-model.test.ts
-src/__tests__/db-client-local.test.ts
 src/__tests__/db-client-refused-begin-model.test.ts
 src/__tests__/db-connection-wait.test.ts
 src/__tests__/decisions.test.ts

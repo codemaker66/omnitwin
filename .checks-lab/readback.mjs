@@ -70,6 +70,7 @@ writeFileSync(join(before, "meta", "_journal.json"), JSON.stringify({ ...journal
 
 const venue = randomUUID(); const room = randomUUID(); const asset = randomUUID(); const rowPlan = randomUUID();
 let existing = {};
+let checksBefore = [];
 await check("the journal holds the migration once, last, with the latest when", () => {
   const last = journal.entries.at(-1);
   const earlier = journal.entries.slice(0, -1).map((entry) => entry.when);
@@ -94,6 +95,7 @@ await check("the database before it takes a plan, its rows and a history entry",
     rows: (await q("SELECT row_to_json(p) AS row FROM placed_objects p WHERE configuration_id = $1 ORDER BY id", [rowPlan])).map((one) => one.row),
     history: (await q("SELECT row_to_json(h) AS row FROM configuration_layout_revisions h WHERE configuration_id = $1", [rowPlan])).map((one) => one.row),
   };
+  checksBefore = (await q("SELECT conname::text AS name FROM pg_constraint WHERE conrelid = 'configurations'::regclass AND contype = 'c'")).map((one) => one.name);
   return same(Object.keys(existing.plan).includes("plan_format"), false);
 });
 rmSync(before, { recursive: true, force: true });
@@ -131,17 +133,17 @@ async function catalogueColumns(table) {
 }
 async function catalogueConstraints(table) {
   return q(`SELECT c.conname AS name, c.contype AS kind, pg_get_constraintdef(c.oid) AS definition,
-                   (SELECT array_agg(a.attname ORDER BY k.n) FROM unnest(c.conkey) WITH ORDINALITY AS k(attnum, n)
+                   (SELECT array_agg(a.attname::text ORDER BY k.n) FROM unnest(c.conkey) WITH ORDINALITY AS k(attnum, n)
                       JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = k.attnum) AS columns,
                    c.confrelid::regclass::text AS "foreignTable",
-                   (SELECT array_agg(a.attname ORDER BY k.n) FROM unnest(c.confkey) WITH ORDINALITY AS k(attnum, n)
+                   (SELECT array_agg(a.attname::text ORDER BY k.n) FROM unnest(c.confkey) WITH ORDINALITY AS k(attnum, n)
                       JOIN pg_attribute a ON a.attrelid = c.confrelid AND a.attnum = k.attnum) AS "foreignColumns",
                    c.confdeltype AS "onDelete"
               FROM pg_constraint c WHERE c.conrelid = $1::regclass ORDER BY c.conname`, [table]);
 }
 async function catalogueIndexes(table) {
   return q(`SELECT i.relname AS name, ix.indisunique AS "unique",
-                   (SELECT array_agg(a.attname ORDER BY k.n) FROM unnest(ix.indkey::int2[]) WITH ORDINALITY AS k(attnum, n)
+                   (SELECT array_agg(a.attname::text ORDER BY k.n) FROM unnest(ix.indkey::int2[]) WITH ORDINALITY AS k(attnum, n)
                       JOIN pg_attribute a ON a.attrelid = ix.indrelid AND a.attnum = k.attnum) AS columns
               FROM pg_index ix JOIN pg_class i ON i.oid = ix.indexrelid
              WHERE ix.indrelid = $1::regclass AND NOT EXISTS (SELECT 1 FROM pg_constraint c WHERE c.conindid = ix.indexrelid)
@@ -216,7 +218,15 @@ await check("configurations: every other column is the schema's", () => {
   return onlyRead.length === 0 && onlyDeclared.length === 0 ? true : { onlyInTheDatabase: onlyRead, onlyInTheSchema: onlyDeclared };
 });
 await check("configurations: the three new columns default to 1", () => same([configurations.defaults.plan_format, configurations.defaults.removals, configurations.defaults.notes_removed_at], ["1", "1", "1"]));
-await check("configurations: its checks are the schema's", () => same(configurations.checks, declaredConfigurations.checks));
+// The schema declares some of the table's checks and not every one, so each side is held to what it says: the
+// migration to the checks that were there before it and the format's, the schema to each check it declares being
+// in the database. The checks the schema does not declare are printed, not judged.
+await check("configurations: its checks are those it had before and the format's, and each check the schema declares is among them", () => {
+  console.log(`  checks before the migration: ${JSON.stringify(checksBefore)}`);
+  console.log(`  in the database and not declared in the schema: ${JSON.stringify(configurations.checks.filter((name) => !declaredConfigurations.checks.includes(name)))}`);
+  return same([configurations.checks, declaredConfigurations.checks.filter((name) => !configurations.checks.includes(name))],
+    [[...checksBefore, "configurations_plan_format_check"].sort(), []]);
+});
 const narrowCheck = configurations.definitions.configurations_plan_format_check;
 await check("configurations: the format check admits 1 alone", () => same(["CHECK ((plan_format = 1))", "CHECK ((plan_format = ANY (ARRAY[1])))"].includes(narrowCheck), true));
 await check("configurations: its keys, uniques and indexes are as before", () => same(
