@@ -236,7 +236,8 @@ describe("the words a person has changed in the drafted email", () => {
     mocks.list.mockResolvedValue([notice()]);
     mocks.draft.mockResolvedValue(DRAFT);
     const writeText = vi.fn().mockRejectedValueOnce(new Error("refused")).mockResolvedValue(undefined);
-    vi.stubGlobal("navigator", Object.assign(Object.create(navigator) as Navigator, { clipboard: { writeText } }));
+    // An own property shadows the environment's clipboard for this test only.
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
     try {
       renderCenter();
       const body = await writeOwnWords();
@@ -254,7 +255,7 @@ describe("the words a person has changed in the drafted email", () => {
       expect(hasUnsavedWords(sales.id, "email", HOLD)).toBe(false);
       expect(body.value).toBe("My own words, and more");
     } finally {
-      vi.unstubAllGlobals();
+      Reflect.deleteProperty(navigator, "clipboard");
     }
   });
 

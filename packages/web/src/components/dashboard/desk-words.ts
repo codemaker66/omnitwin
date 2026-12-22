@@ -34,18 +34,26 @@ export type DeskForm = keyof DeskWords;
 
 interface FormKept<Words> {
   readonly words: Map<string, Words>;
-  /** Whether these words would be lost with the page. */
-  readonly unsaved: (words: Words) => boolean;
+  /** Whether the words kept here would be lost with the page. */
+  readonly isUnsaved: (at: string) => boolean;
   /** What they are, for the question at Sign Out. */
   readonly named: (count: number) => string;
 }
 
+function kept<Words>(unsaved: (words: Words) => boolean, named: (count: number) => string): FormKept<Words> {
+  const words = new Map<string, Words>();
+  return {
+    words,
+    isUnsaved: (at) => {
+      const held = words.get(at);
+      return held !== undefined && unsaved(held);
+    },
+    named,
+  };
+}
+
 const FORMS: { readonly [Form in DeskForm]: FormKept<DeskWords[Form]> } = {
-  email: {
-    words: new Map(),
-    unsaved: (email) => !email.taken,
-    named: (count) => count === 1 ? "an email to a client" : `${String(count)} emails to clients`,
-  },
+  email: kept((email) => !email.taken, (count) => count === 1 ? "an email to a client" : `${String(count)} emails to clients`),
 };
 const EVERY_FORM: readonly DeskForm[] = ["email"];
 
@@ -56,12 +64,10 @@ function key(person: string, record: string): string {
 }
 
 /** How many records of a form hold this person's unsaved words; everyone's when no person is named. */
-function unsavedIn<Form extends DeskForm>(form: Form, person?: string): number {
-  const { words, unsaved } = FORMS[form];
+function unsavedIn(form: DeskForm, person?: string): number {
+  const { words, isUnsaved } = FORMS[form];
   const prefix = person === undefined ? "" : key(person, "");
-  let count = 0;
-  for (const [at, held] of words) if (at.startsWith(prefix) && unsaved(held)) count += 1;
-  return count;
+  return [...words.keys()].filter((at) => at.startsWith(prefix) && isUnsaved(at)).length;
 }
 
 let guarding = false;
@@ -97,9 +103,8 @@ export function keepWords<Form extends DeskForm>(person: string, form: Form, rec
 }
 
 /** Whether this record holds words of the person's that would be lost with the page. */
-export function hasUnsavedWords<Form extends DeskForm>(person: string, form: Form, record: string): boolean {
-  const words = recallWords(person, form, record);
-  return words !== null && FORMS[form].unsaved(words);
+export function hasUnsavedWords(person: string, form: DeskForm, record: string): boolean {
+  return FORMS[form].isUnsaved(key(person, record));
 }
 
 /** The person's unsaved words, each kind named with how many there are. */
