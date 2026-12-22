@@ -2423,20 +2423,154 @@ describe("DiaryBoardPage — keeps what was typed: a drawer belongs to the venue
 });
 
 // ---------------------------------------------------------------------------
-// A read the server refuses (signed out, or no longer allowed at the venue)
-// leaves nothing read before on screen: not the board, not the drawer.
+// A read answered 401 while the person is still signed in is a passing one:
+// the request went without a token because the sign-in provider could not be
+// reached for a moment, or with one that expired on a slow connection or
+// while the laptop slept. It is a refresh that failed, not the diary refused:
+// the board, the drawer and what was typed in it stay, the board says it
+// could not refresh, and the read is tried again. A session that has really
+// ended leaves nobody signed in, and an account no longer allowed at the
+// venue is answered 403: those let go (the next block).
+// ---------------------------------------------------------------------------
+
+describe("DiaryBoardPage — keeps what was typed: a read answered 401 while the person is still signed in", () => {
+  const NOTE = "Piper at 18:45, two coeliacs on table 4";
+  const sessionExpired = (): ApiError => new ApiError(401, "Session expired — please sign in again", "UNAUTHORIZED");
+
+  function readsOf(from: string): number {
+    return getCalendarMock.mock.calls.filter((call) => call[1] === from).length;
+  }
+
+  /** The board on screen with this week's neighbours read ahead, so the next
+   *  read of this week is a refresh of the board. */
+  async function boardRead(): Promise<void> {
+    renderPage();
+    await screen.findByRole("button", { name: /^MacLeod wedding — Provisional/u });
+    await waitFor(() => { expect(getCalendarMock.mock.calls.length).toBeGreaterThanOrEqual(3); });
+  }
+
+  /** MacLeod's drawer open, with a note typed in it and not saved. */
+  async function noteTyped(): Promise<void> {
+    await boardRead();
+    fireEvent.keyDown(screen.getByRole("button", { name: /^MacLeod wedding — Provisional/u }), { key: "Enter" });
+    await screen.findByDisplayValue("MacLeod wedding");
+    fireEvent.change(screen.getByRole("textbox", { name: "Notes" }), { target: { value: NOTE } });
+  }
+
+  /** The note in the open drawer; null when no drawer is open. */
+  function noteInDrawer(): string | null {
+    return screen.queryByRole<HTMLTextAreaElement>("textbox", { name: "Notes" })?.value ?? null;
+  }
+
+  /** The next read of the week on screen fails with this; every other read lands. */
+  function nextRefreshAnswered(failure: () => ApiError): void {
+    let answered = false;
+    getCalendarMock.mockImplementation((_venue: string, from: string) => {
+      if (from !== THIS_WEEK || answered) return Promise.resolve(fixture());
+      answered = true;
+      return Promise.reject(failure());
+    });
+  }
+
+  it("keeps the drawer open with the note typed in it when one refresh of the board is answered 401", async () => {
+    await noteTyped();
+    nextRefreshAnswered(sessionExpired);
+    await colleagueChangeArrives();
+    expect(useAuthStore.getState().user).not.toBeNull();
+    expect(screen.queryByRole("dialog", { name: "Booking details" })).not.toBeNull();
+    expect(noteInDrawer()).toBe(NOTE);
+  });
+
+  it("keeps the drawer and the note when only next week's read ahead is answered 401", async () => {
+    await noteTyped();
+    getCalendarMock.mockImplementation((_venue: string, from: string) => (
+      from === NEXT_WEEK ? Promise.reject(sessionExpired()) : Promise.resolve(fixture())));
+    const aheadBefore = readsOf(NEXT_WEEK);
+    await colleagueChangeArrives();
+    // The board's own read is in; next week is read ahead again, and answered 401.
+    await waitFor(() => { expect(readsOf(NEXT_WEEK)).toBeGreaterThan(aheadBefore); });
+    await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 0); }); });
+    expect(noteInDrawer()).toBe(NOTE);
+    expect(screen.queryByRole("button", { name: /^Chamber dinner — /u })).not.toBeNull();
+    // A read ahead that fails says nothing.
+    expect(screen.queryByText(/^Couldn't refresh/u)).toBeNull();
+  });
+
+  it("keeps a new booking being written, nothing of it saved yet", async () => {
+    await boardRead();
+    fireEvent.click(screen.getByRole("button", { name: "New booking" }));
+    const drawer = await screen.findByRole("dialog", { name: "New booking" });
+    fireEvent.change(within(drawer).getByLabelText("Title"), { target: { value: "Fraser wedding" } });
+    nextRefreshAnswered(sessionExpired);
+    await colleagueChangeArrives();
+    expect(screen.queryByRole("dialog", { name: "New booking" })).not.toBeNull();
+    expect(within(screen.getByRole("dialog", { name: "New booking" })).getByLabelText<HTMLInputElement>("Title").value).toBe("Fraser wedding");
+  });
+
+  it("still says a save that was on its way when the 401 came, once it lands", async () => {
+    let land: (saved: Booking) => void = () => undefined;
+    updateBookingAsSeenMock.mockReset().mockReturnValueOnce(new Promise<Booking>((resolve) => { land = resolve; }));
+    await noteTyped();
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => { expect(updateBookingAsSeenMock).toHaveBeenCalledTimes(1); });
+    nextRefreshAnswered(sessionExpired);
+    await colleagueChangeArrives();
+
+    await act(async () => { land(macleodSavedAs("MacLeod wedding", { notes: NOTE })); await Promise.resolve(); });
+    expect(await screen.findByText("Saved MacLeod wedding.")).toBeDefined();
+  });
+
+  it("says the refresh failed, keeps the board, and reads the week again on Try again", async () => {
+    await noteTyped();
+    nextRefreshAnswered(sessionExpired);
+    await colleagueChangeArrives();
+    // Met as any refresh that failed on its way, with the board as it was read.
+    const notice = await screen.findByText(/^Couldn't refresh at/u);
+    expect(screen.queryByText("The diary could not load.")).toBeNull();
+    expect(screen.queryByRole("button", { name: /^MacLeod wedding — Provisional/u })).not.toBeNull();
+    expect(screen.queryByRole("button", { name: /^Chamber dinner — /u })).not.toBeNull();
+
+    const weekReads = readsOf(THIS_WEEK);
+    fireEvent.click(within(notice).getByRole("button", { name: "Try again" }));
+    await waitFor(() => { expect(screen.queryByText(/^Couldn't refresh/u)).toBeNull(); });
+    expect(readsOf(THIS_WEEK)).toBe(weekReads + 1);
+    expect(noteInDrawer()).toBe(NOTE);
+  });
+
+  it("keeps the board and the drawer when a refresh fails on the server's side (500), as before", async () => {
+    await noteTyped();
+    nextRefreshAnswered(() => new ApiError(500, "Internal error", "INTERNAL_ERROR"));
+    await colleagueChangeArrives();
+    expect(noteInDrawer()).toBe(NOTE);
+    expect(await screen.findByText(/^Couldn't refresh at/u)).toBeDefined();
+    expect(screen.queryByRole("button", { name: /^Chamber dinner — /u })).not.toBeNull();
+  });
+
+  it("still lets go of the drawer, the note and the board when the read is answered 403, and says why", async () => {
+    await noteTyped();
+    nextRefreshAnswered(() => new ApiError(403, "Forbidden", "FORBIDDEN"));
+    await colleagueChangeArrives();
+    expect(noteInDrawer()).toBeNull();
+    expect(screen.queryByRole("dialog", { name: "Booking details" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^MacLeod wedding — /u })).toBeNull();
+    expect(screen.getByText("The diary could not load.")).toBeDefined();
+    expect(screen.getByText("Your account can no longer read this venue's diary, so nothing from it is shown — ask an administrator if it should.")).toBeDefined();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// A read the server refuses (no longer allowed at the venue, or answered 401
+// with nobody signed in any more) leaves nothing read before on screen: not
+// the board, not the drawer.
 // ---------------------------------------------------------------------------
 
 describe("DiaryBoardPage — a diary the server refuses shows nothing read before", () => {
-  it.each([
-    [403, new ApiError(403, "Forbidden", "FORBIDDEN"), "Your account can no longer read this venue's diary, so nothing from it is shown — ask an administrator if it should."],
-    [401, new ApiError(401, "Session expired — please sign in again", "UNAUTHORIZED"), "Session expired — please sign in again"],
-  ] as const)("closes the open booking and clears the board when a read is refused with %i", async (_status, refusal, said) => {
+  it("closes the open booking and clears the board when a read is refused with 403", async () => {
     renderPage();
     fireEvent.keyDown(await screen.findByRole("button", { name: /^MacLeod wedding — Provisional/u }), { key: "Enter" });
     expect(await screen.findByDisplayValue("MacLeod wedding")).toBeDefined();
 
-    getCalendarMock.mockRejectedValue(refusal);
+    getCalendarMock.mockRejectedValue(new ApiError(403, "Forbidden", "FORBIDDEN"));
     await colleagueChangeArrives();
     expect(screen.queryByRole("dialog", { name: "Booking details" })).toBeNull();
     expect(screen.queryByDisplayValue("MacLeod wedding")).toBeNull();
@@ -2444,7 +2578,35 @@ describe("DiaryBoardPage — a diary the server refuses shows nothing read befor
     expect(screen.queryByRole("button", { name: /^Chamber dinner — /u })).toBeNull();
     expect(screen.queryByText("Call Fiona MacLeod.")).toBeNull();
     expect(screen.getByText("The diary could not load.")).toBeDefined();
-    expect(screen.getByText(said)).toBeDefined();
+    expect(screen.getByText("Your account can no longer read this venue's diary, so nothing from it is shown — ask an administrator if it should.")).toBeDefined();
+  });
+
+  it("closes the open booking and clears the board when the session has ended: a read is answered 401 with nobody signed in any more", async () => {
+    renderPage();
+    fireEvent.keyDown(await screen.findByRole("button", { name: /^MacLeod wedding — Provisional/u }), { key: "Enter" });
+    expect(await screen.findByDisplayValue("MacLeod wedding")).toBeDefined();
+
+    // A refresh of the week is on its way when the session ends: by the time
+    // it is answered 401 the sign-in store holds nobody.
+    let answer401: () => void = () => undefined;
+    getCalendarMock.mockImplementation((_venue: string, from: string) => (from !== THIS_WEEK ? Promise.resolve(fixture())
+      : new Promise<CalendarResponse>((_resolve, reject) => {
+        answer401 = () => { reject(new ApiError(401, "Session expired — please sign in again", "UNAUTHORIZED")); };
+      })));
+    const weekReads = (): number => getCalendarMock.mock.calls.filter((call) => call[1] === THIS_WEEK).length;
+    const readsBefore = weekReads();
+    act(() => { void liveState.onChange?.("changed"); });
+    await waitFor(() => { expect(weekReads()).toBe(readsBefore + 1); });
+    await act(async () => {
+      useAuthStore.setState({ user: null, isAuthenticated: false, isLoading: false, error: null });
+      answer401();
+      for (let turn = 0; turn < 5; turn += 1) await Promise.resolve();
+    });
+    expect(screen.queryByRole("dialog", { name: "Booking details" })).toBeNull();
+    expect(screen.queryByDisplayValue("MacLeod wedding")).toBeNull();
+    expect(screen.queryByRole("button", { name: /^MacLeod wedding — /u })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Chamber dinner — /u })).toBeNull();
+    expect(screen.queryByText("Call Fiona MacLeod.")).toBeNull();
   });
 
   it("takes away a move's notice, its Undo and the board's Undo history when a read is refused", async () => {

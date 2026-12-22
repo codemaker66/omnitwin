@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { CalendarResponse } from "@omnitwin/types";
 import { ApiError } from "../../../api/client.js";
 import { getCalendar } from "../../../api/diary.js";
+import { useAuthStore } from "../../../stores/auth-store.js";
 import type { BoardRange } from "../lib/board-time.js";
 
 // ---------------------------------------------------------------------------
@@ -13,9 +14,12 @@ import type { BoardRange } from "../lib/board-time.js";
 // venue-wide decisions list), so the board keeps its rooms while a week
 // loads (roadmap N3). A range read in the last few minutes, visited or read
 // ahead as a neighbour, shows at once and is read again at the same moment.
-// A refresh that fails keeps what is on screen and says when; one the server
-// refuses (signed out, or no longer allowed at the venue) keeps nothing read
-// for the venue. Stale requests are aborted on range change and unmount.
+// A refresh that fails keeps what is on screen and says when, and the next
+// refresh reads the range again. A read answered 401 while the person is
+// still signed in is such a failure (see refusalOf). One the server refuses
+// (403: no longer allowed at the venue; or 401 with nobody signed in any
+// more) keeps nothing read for the venue. Stale requests are aborted on range
+// change and unmount.
 // ---------------------------------------------------------------------------
 
 export type CalendarStatus = "loading" | "ready" | "error";
@@ -43,15 +47,21 @@ interface Failure {
   readonly refused: Refusal | null;
 }
 
-/** 401: the person is signed out. 403: they may no longer read the venue's
- *  diary. */
+/** 401: the read was answered "not signed in" and nobody is signed in any
+ *  more. 403: the person may no longer read the venue's diary. */
 export type Refusal = 401 | 403;
 
 /** Whether a failed read was the server refusing the venue's diary, rather
- *  than a read that failed on its way. */
+ *  than a read that failed on its way. A 401 while someone is still signed in
+ *  is one that failed on its way: the request went without a token because
+ *  the sign-in provider could not be reached for a moment, or with one that
+ *  expired on a slow connection or while the laptop slept. A session that has
+ *  really ended leaves nobody signed in, and only then is a 401 a refusal
+ *  (the rule lib/event-kind-record.ts keeps for its own writes). */
 function refusalOf(caught: unknown): Refusal | null {
   if (!(caught instanceof ApiError)) return null;
-  return caught.status === 401 ? 401 : caught.status === 403 ? 403 : null;
+  if (caught.status === 401) return useAuthStore.getState().user === null ? 401 : null;
+  return caught.status === 403 ? 403 : null;
 }
 
 export interface UseCalendarResult {
